@@ -9,12 +9,9 @@ import unittest
 sys.path[:0]=[sys.argv[1],"/repo"]
 sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
 
-from skyfield import almanac
-from prototypes.panchang.astronomy import Astronomy, DELHI, MODELS, Unsupported, aware
-from prototypes.panchang.festivals import (DayWindows, LunarInterval, Observance, RULES,
-                                          compare_traditions, daylight_ingress, evaluate)
-from prototypes.panchang.investigation import LahiriHypothesis
-from prototypes.panchang.recurrence import RecurrenceResearch
+from prototypes.panchang.astronomy import Astronomy, DELHI, Unsupported
+from prototypes.panchang.festivals import (DayWindows, FestivalCalendar, LunarInterval, Observance, RULES,
+                                          compare_traditions, evaluate)
 
 
 FIXTURES=Path("/repo/prototypes/panchang/observance-validation.json")
@@ -25,55 +22,24 @@ def local(day, clock=time()):
     return datetime.combine(day,clock,DELHI)
 
 
-def day_windows(sky,day,model):
-    midnight=local(day)
-    sunset,found=almanac.find_settings(sky.observer,sky.sun,sky.ts.from_datetime(midnight),
-        sky.ts.from_datetime(midnight+timedelta(days=1)),horizon_degrees=MODELS[model])
-    if len(sunset)!=1 or not bool(found[0]):
-        raise Unsupported("missing_or_ambiguous_sunset")
-    return DayWindows(day,sky.sunrise(day,model),aware(sunset[0].utc_datetime()),
-                      sky.sunrise(day+timedelta(days=1),model))
-
-
-def intervals(sky,day):
-    labels=RecurrenceResearch(sky)
-    roots=sky.transitions(local(day-timedelta(days=3)),local(day+timedelta(days=4)))
-    rows=[]
-    for start,finish in zip(roots,roots[1:]):
-        lower,upper=(datetime.fromisoformat(item["at"]) for item in (start,finish))
-        n=start["ordinal"]
-        label=labels.label_at(lower+(upper-lower)/2,n,"purnimanta")
-        rows.append(LunarInterval(lower,upper,n,label["month"],label["intercalation"]))
-    return rows
-
-
 class FestivalTests(unittest.TestCase):
     def test_published_delhi_cases_under_both_sun_models(self):
         data=json.loads(FIXTURES.read_bytes())
         with Astronomy(KERNEL) as sky:
+            calendar=FestivalCalendar(sky)
             for sample in data["cases"]:
                 with self.subTest(festival=sample["festival"]):
                     day=date.fromisoformat(sample["day"])
-                    rule=RULES[sample["festival"],sample["tradition"]]
-                    spans=intervals(sky,day)
-                    results=[]
-                    for model in MODELS:
-                        geometry=[day_windows(sky,day+timedelta(days=n), model) for n in (-1,0,1)]
-                        results.append(evaluate(rule,geometry,spans))
-                    self.assertEqual(results[0],results[1])
-                    self.assertEqual(results[0].day.isoformat() if results[0].day else None,sample["expected"])
+                    result=calendar.search(sample["festival"],sample["tradition"],day-timedelta(days=1),day+timedelta(days=2))
+                    self.assertEqual(result.day.isoformat() if result.day else None,sample["expected"])
 
     def test_makara_night_ingress_does_not_imply_observance_on_transit_day(self):
         sample=json.loads(FIXTURES.read_bytes())["night_ingress"]
         day=date.fromisoformat(sample["day"])
         self.assertEqual(day+timedelta(days=1),date.fromisoformat(sample["published_observance"]))
         with Astronomy(KERNEL) as sky:
-            rows=LahiriHypothesis(sky).solar_ingresses(local(day),local(day+timedelta(days=1)))
-            self.assertEqual([row["sign"] for row in rows],[9])
-            for model in MODELS:
-                d=day_windows(sky,day,model)
-                result=daylight_ingress(d,"makara",datetime.fromisoformat(rows[0]["at"]))
-                self.assertEqual(result,Observance(None,"night_or_boundary_ingress_requires_review"))
+            result=FestivalCalendar(sky).makara_on(day)
+            self.assertEqual(result,Observance(None,"night_or_boundary_ingress_requires_review"))
 
     def test_ekadashi_traditions_test_different_predicates(self):
         d=date(2027,6,1)

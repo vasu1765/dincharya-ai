@@ -1,9 +1,13 @@
 """Conservative festival research rules, separate from personal recurrence."""
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
-from .astronomy import DELHI, Unsupported, aware
-from .recurrence import DATE_GUARD_SECONDS
+from skyfield import almanac
+
+from .astronomy import DELHI, MODELS, Unsupported, aware
+from .guarded import MODELS as GUARDED_MODELS
+from .investigation import LahiriHypothesis
+from .recurrence import DATE_GUARD_SECONDS, RecurrenceResearch
 
 
 @dataclass(frozen=True)
@@ -164,3 +168,56 @@ def compare_traditions(smarta, vaishnava):
         else:
             by_day.setdefault(result.day,[]).append(label)
     return tuple((day,tuple(labels)) for day,labels in sorted(by_day.items())),tuple(withheld)
+
+
+class FestivalCalendar:
+    """Bounded offline gateway from the pinned sky to explicit ritual policies."""
+
+    def __init__(self, astronomy):
+        self.sky=astronomy
+        self.labels=RecurrenceResearch(astronomy)
+
+    def _geometry(self,day,model):
+        midnight=datetime.combine(day,time(),DELHI)
+        sunset,found=almanac.find_settings(self.sky.observer,self.sky.sun,self.sky.ts.from_datetime(midnight),
+            self.sky.ts.from_datetime(midnight+timedelta(days=1)),horizon_degrees=MODELS[model])
+        if len(sunset)!=1 or not bool(found[0]):
+            raise Unsupported("missing_or_ambiguous_sunset")
+        return DayWindows(day,self.sky.sunrise(day,model),aware(sunset[0].utc_datetime()),
+                          self.sky.sunrise(day+timedelta(days=1),model))
+
+    def search(self, name, tradition, first, end, *, evidence=None):
+        rule=RULES.get((name,tradition))
+        if (rule is None or type(first) is not date or type(end) is not date
+                or not date(1901,1,1)<=first<end<=date(2100,1,1) or not 2<=(end-first).days<=5):
+            raise Unsupported("unsupported_observance_profile_or_range")
+        left=datetime.combine(first-timedelta(days=2),time(),DELHI)
+        right=datetime.combine(end+timedelta(days=2),time(),DELHI)
+        transitions=self.sky.transitions(left,right)
+        spans=[]
+        for a,b in zip(transitions,transitions[1:]):
+            if a["ordinal"] not in rule.ordinals:
+                continue
+            lower,upper=(datetime.fromisoformat(item["at"]) for item in (a,b))
+            label=self.labels.label_at(lower+(upper-lower)/2,a["ordinal"],"purnimanta")
+            if not label["supported"]:
+                return Observance(None,"unqualified_observance_month")
+            spans.append(LunarInterval(lower,upper,a["ordinal"],label["month"],label["intercalation"]))
+        results=[evaluate(rule,tuple(self._geometry(first+timedelta(days=n),model)
+                                     for n in range((end-first).days)),spans,evidence=evidence)
+                 for model in GUARDED_MODELS]
+        if results[0]!=results[1]:
+            return Observance(None,"observance_sun_models_disagree")
+        return results[0]
+
+    def makara_on(self, transit_day):
+        if type(transit_day) is not date or not 1901<=transit_day.year<=2099:
+            raise Unsupported("unsupported_solar_observance_range")
+        start=datetime.combine(transit_day,time(),DELHI)
+        rows=LahiriHypothesis(self.sky).solar_ingresses(start,start+timedelta(days=1))
+        rows=[row for row in rows if row["sign"]==9]
+        if len(rows)!=1:
+            return Observance(None,"unqualified_solar_ingress")
+        instant=datetime.fromisoformat(rows[0]["at"])
+        evaluated=[daylight_ingress(self._geometry(transit_day,model),"makara",instant) for model in GUARDED_MODELS]
+        return evaluated[0] if evaluated[0]==evaluated[1] else Observance(None,"observance_sun_models_disagree")
