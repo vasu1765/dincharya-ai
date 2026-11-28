@@ -1,5 +1,9 @@
 # Daily-use Feedback Release 2B
 
+The [cloud and monthly follow-up](DAILY_FEEDBACK_2B_CLOUD.md) supersedes this
+checkpoint's provider preference and monthly coverage limits. The results
+below document the earlier release pin.
+
 This isolated candidate starts from Release 2A `b28771d31dac87e90d8e82a57fb0938e14f99611`.
 The tested runtime source is `8644e9b5066bba41e6c42757916e82795e679d0c`.
 The source review used the consolidated feedback and the approved provider architecture.

@@ -1,5 +1,12 @@
 # Dincharya AI roadmap
 
+## Release 2B cloud and limited monthly recurrence
+
+The cloud comparison is ready for explicit synthetic paid approval. Delhi
+ordinary Krishna Dashami monthly recurrence passed within the 2027–2028
+profile. Wider annual and monthly coverage remains gated.
+[Scope and readiness](DAILY_FEEDBACK_2B_CLOUD.md)
+
 ## Feedback Release 2B
 
 The isolated candidate passed changed-path dispatcher, schedule review,

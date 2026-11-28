@@ -1,5 +1,14 @@
 # Dincharya AI — handoff
 
+## Release 2B cloud and monthly candidate
+
+Runtime `ad074d9` passed 20 focused tests and the networkless PG17 monthly
+fixture, plus the 2027–2028 Delhi Krishna Dashami whole-window comparison.
+Monthly ordinary Dashami can be owner-approved in that finite scope.
+Sarvam and OpenAI are ready for an explicitly approved paid synthetic smoke
+using existing credits. Anthropic is optional. Actual cost and model selection
+remain pending. [Benchmark, calendar scope and upgrade](DAILY_FEEDBACK_2B_CLOUD.md)
+
 ## Feedback Release 2B candidate
 
 The isolated candidate `8644e9b` passed 45 focused tests, 50 release checksums,

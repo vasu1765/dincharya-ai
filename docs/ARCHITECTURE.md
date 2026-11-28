@@ -1,5 +1,14 @@
 # Dincharya AI architecture
 
+## Cloud qualification and monthly recurrence
+
+The provider adapters use an explicit origin and strict typed results. A
+protected live cloud profile and consent are bound to the release. A
+synthetic-only benchmark uses separate keys and a durable budget reservation.
+PostgreSQL migration 0009 adds generated evidence for one finite monthly
+policy. Projection reuses approved proposals, the rolling worker and the
+current delivery ledger. [Cloud and monthly scope](DAILY_FEEDBACK_2B_CLOUD.md)
+
 ## Feedback Release 2B daily reads and reviewed changes
 
 The authenticated daily gateway separates IST civil date reads, agenda reads,

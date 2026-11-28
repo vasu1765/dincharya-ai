@@ -1,5 +1,12 @@
 # Dincharya AI — repository instructions
 
+## Release 2B cloud and scoped monthly recurrence
+
+Use the [cloud qualification and monthly gate](docs/DAILY_FEEDBACK_2B_CLOUD.md).
+A benchmark approval is synthetic-only and separate from personal release
+authority. Keep provider requests isolated, explicit and budgeted.
+Monthly projection is confined to the reviewed Delhi profile in migration 0009.
+
 ## Feedback Release 2B
 
 Use the [2B changed-path evidence and upgrade notes](docs/DAILY_FEEDBACK_2B.md).
