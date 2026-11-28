@@ -1,5 +1,13 @@
 # Milestone 2 completion plan
 
+## Current API-efficient completion order
+
+Finish qualified annual and monthly lunar projection, distinct festival
+observance rules and Dincharya operational acceptance before starting another
+orchestrator. Current deterministic routing and model isolation are accepted
+only in the changed-path fixture. Wider calendar writes and source
+provenance are still gated. [Scope and qualification progress](M2_API_EFFICIENT.md)
+
 ## Exit checkpoint
 
 Use [the consolidated exit matrix and operating package](M2_EXIT.md) for current release decisions. The accepted attended journey is complete. Persistent source adoption, daily supervisor integration, UI transport approval and calendar observance selection remain open.

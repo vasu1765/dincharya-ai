@@ -1,5 +1,8 @@
 # Release 2B cloud qualification and monthly lunar projection
 
+The [API-efficient development policy](M2_API_EFFICIENT.md) defers model
+qualification and adds an explicit network gate to this historical plan.
+
 The candidate extends `acde326efb42c1b3576c94ca32d78984b7766682`. The tested
 runtime revision is `ad074d91df6eeebcddb402892fc0bb8885d610d7`. The previous
 2B dispatcher, PG17 and calendar results carry forward. Paid qualification,

@@ -1,5 +1,13 @@
 # Dincharya AI — repository instructions
 
+## API-efficient Milestone 2
+
+Default model development and CI to mock mode. Keep real provider credentials
+outside development and require separate exact authorization before model
+network access. Authenticate first, resolve exact commands and local context,
+then use at most one typed fallback. Complete and accept Milestone 2 before
+building another orchestrator. [Current scope](docs/M2_API_EFFICIENT.md)
+
 ## Release 2B cloud and scoped monthly recurrence
 
 Use the [cloud qualification and monthly gate](docs/DAILY_FEEDBACK_2B_CLOUD.md).

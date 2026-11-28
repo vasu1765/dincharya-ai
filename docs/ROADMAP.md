@@ -1,5 +1,23 @@
 # Dincharya AI roadmap
 
+## API-efficient milestones
+
+Paid and local model qualification are deferred. Complete the independent
+calendar and remaining operational work in [Milestone 2](M2_API_EFFICIENT.md)
+first. After Milestone 2 acceptance, use the same approval and gateway
+contracts. Add one orchestrator with mocked typed inputs per milestone.
+
+| Domain | First deterministic contract after Milestone 2 | Later model evaluation |
+| --- | --- | --- |
+| Adhyayan | Owner-reviewed study blocks and due practice, integrated with the agenda. | Multilingual topic/time interpretation and ambiguous next actions. |
+| Arogya | Reviewed wellness routines and opt-in reminders. | Distinguishing routine requests from requests for diagnosis or treatment. |
+| Atma-Chintan | Explicit private reflection prompts and bounded, opt-in records. | Ambiguous reflection intent and privacy-preserving context selection. |
+| Vittiya | Owner-entered budgets and reviewed review-reminder templates. | Correct intent across budgets, transfers and unsupported investment requests. |
+
+Measure typed schema compliance, semantic and clarification accuracy,
+cross-domain rejection, latency, actual cost and the number of requests
+served without a model before requesting paid execution.
+
 ## Release 2B cloud and limited monthly recurrence
 
 The cloud comparison is ready for explicit synthetic paid approval. Delhi

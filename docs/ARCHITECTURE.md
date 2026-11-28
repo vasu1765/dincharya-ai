@@ -1,5 +1,15 @@
 # Dincharya AI architecture
 
+## Deterministic-first intelligence
+
+The authenticated gateway serves exact inputs, pending structured context
+and supported local intentions through Dincharya. An authorized unresolved
+request may use one asynchronous typed inference. The validator and
+deterministic router still mediate all backend actions. Mock mode is the
+default and CI disables model network access. Release-level PostgreSQL
+counters track reservations, metered calls, tokens and estimated cost.
+[Policy and changed-path evidence](M2_API_EFFICIENT.md)
+
 ## Cloud qualification and monthly recurrence
 
 The provider adapters use an explicit origin and strict typed results. A

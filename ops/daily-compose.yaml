@@ -35,7 +35,10 @@ services:
     restart: "no"
     entrypoint: ["python","-B","-m","dincharya.daily_live"]
     working_dir: /repo
-    environment: {PYTHONPATH: /repo}
+    environment:
+      PYTHONPATH: /repo
+      DINCHARYA_MODEL_MODE: ${DINCHARYA_MODEL_MODE:-mock}
+      CI: ${CI:-}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

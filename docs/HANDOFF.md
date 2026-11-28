@@ -1,5 +1,14 @@
 # Dincharya AI — handoff
 
+## API-efficient Milestone 2
+
+The isolated runtime `d5ab17c` passed 26 changed-path tests and migration 0010.
+Deterministic routing now precedes model fallback, and CI and mock mode
+disable model networking. Paid and local model qualification are deferred.
+Shukla Dashami research and read-only Janmashtami comparisons extend the
+evidence. Wider lunar and festival writes remain gated.
+[Scope, evidence and remaining work](M2_API_EFFICIENT.md)
+
 ## Release 2B cloud and monthly candidate
 
 Runtime `ad074d9` passed 20 focused tests and the networkless PG17 monthly
