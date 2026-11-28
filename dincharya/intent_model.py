@@ -1,6 +1,7 @@
 """Bounded language interpretation. Providers never receive execution capabilities."""
 from dataclasses import dataclass
 from datetime import date
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import stat
 import httpx
 
 from dincharya.daily_queries import READ_COMMANDS
+from dincharya.intent_cloud import ENDPOINTS, complete, endpoint_allowed
 
 KINDS=("clarify","panchang","civil_once","civil_daily","civil_weekly","lunar_this_year","lunar_annual", *READ_COMMANDS)
 WEEKDAYS=("monday","tuesday","wednesday","thursday","friday","saturday","sunday")
@@ -132,7 +134,20 @@ def as_request(intent, context):
 def model_input(text,context):
     # Provider gets the last relevant calendar fields only, without sender IDs,
     # scheduling tokens, Telegram updates, full chat history or private state.
-    data=json.dumps({"request":text,"calendar":context},ensure_ascii=False,separators=(",",":"))
+    calendar=None
+    if isinstance(context,dict) and isinstance(context.get("basis"),dict):
+        safe_basis={}
+        for convention in ("amanta","purnimanta"):
+            basis=context["basis"].get(convention)
+            if not isinstance(basis,dict):
+                continue
+            month,paksha,tithi,kind=(basis.get(k) for k in ("month","paksha","tithi","intercalation"))
+            if (type(month) is str and re.fullmatch(r"[a-z]{3,14}",month) and paksha in ("shukla","krishna")
+                and type(tithi) is int and 1<=tithi<=15 and kind in ("ordinary","adhika")):
+                safe_basis[convention]=dict(month=month,paksha=paksha,tithi=tithi,intercalation=kind)
+        if safe_basis:
+            calendar={"basis":safe_basis}
+    data=json.dumps({"request":text,"calendar":calendar},ensure_ascii=False,separators=(",",":"))
     if len(data.encode())>INPUT_LIMIT:
         raise Uninterpretable("request too large")
     return data
@@ -150,7 +165,7 @@ class Profile:
     per_call_micro_usd: int
 
     @classmethod
-    def read(cls,raw):
+    def read(cls,raw,*,compatible_origins=()):
         value=json.loads(raw)
         if not isinstance(value,dict) or set(value)!=set(cls.__annotations__):
             raise Uninterpretable("provider profile fields")
@@ -164,8 +179,8 @@ class Profile:
                     or not re.fullmatch(r"[a-f0-9]{64}",p.digest)
                     or (p.max_calls,p.max_micro_usd,p.per_call_micro_usd)!=(0,0,0)):
                 raise Uninterpretable("Ollama pin")
-        elif p.provider=="openai":
-            if (p.endpoint!="https://api.openai.com" or p.digest or
+        elif p.provider in (*ENDPOINTS,"compatible"):
+            if (not endpoint_allowed(p.provider,p.endpoint,compatible_origins) or p.digest or
                     not all(type(x) is int and x>0 for x in (p.max_calls,p.max_micro_usd,p.per_call_micro_usd))
                     or not p.per_call_micro_usd<=p.max_micro_usd<=10_000_000 or p.max_calls>500):
                 raise Uninterpretable("cloud must be explicitly budgeted")
@@ -201,35 +216,47 @@ class Provider:
             })
             response.raise_for_status()
             return parse(response.json()["message"]["content"])
+        result=self.complete_cloud(text,context)
+        if result.state!="completed" or not result.text:
+            raise Uninterpretable("cloud completion withheld")
+        return parse(result.text)
+
+    def complete_cloud(self,text,context):
         if not self.key:
             raise Uninterpretable("cloud key missing")
-        response=self.client.post(p.endpoint+"/v1/responses",headers={"Authorization":"Bearer "+self.key},json={
-            "model":p.model,"instructions":INSTRUCTIONS,"input":prompt,"max_output_tokens":OUTPUT_LIMIT,
-            "text":{"format":{"type":"json_schema","name":"dincharya_intent","strict":True,"schema":SCHEMA}},"store":False,
-        })
-        response.raise_for_status()
-        raw=response.json()
-        usage=raw["usage"]
-        counts=(usage["input_tokens"],usage["output_tokens"])
-        if (raw.get("status")!="completed"
-                or not all(type(n) is int and 0<=n<=cap for n,cap in zip(counts,(CLOUD_INPUT_RESERVATION,OUTPUT_LIMIT)))):
-            raise Uninterpretable("cloud completion outside reserved envelope")
-        chunks=[c["text"] for item in raw["output"] if item.get("type")=="message"
-                for c in item["content"] if c.get("type")=="output_text"]
-        if len(chunks)!=1:
-            raise Uninterpretable("one structured response required")
-        return parse(chunks[0])
+        return complete(self.client,self.profile,self.key,INSTRUCTIONS,model_input(text,context),SCHEMA,
+                        input_limit=CLOUD_INPUT_RESERVATION,output_limit=OUTPUT_LIMIT)
 
 
-def configured(root,tls):
-    path=Path(root)/"llm.json"
+def private_token(root,provider):
+    token=protected(Path(root)/f"{provider}.key",512).decode().strip()
+    if not re.fullmatch(r"[a-zA-Z0-9_./+=-]{20,500}",token):
+        raise Uninterpretable("private cloud key invalid")
+    return token
+
+
+def provider_client(profile,tls):
+    return httpx.Client(timeout=profile.timeout,verify=tls,trust_env=False,follow_redirects=False,
+                        transport=httpx.HTTPTransport(verify=tls,retries=0,trust_env=False))
+
+
+def configured(root,tls,release_digest=None):
+    root=Path(root)
+    path=root/"llm.json"
     if not path.exists() and not path.is_symlink():
         return None
-    p=Profile.read(protected(path,4096))
+    raw=protected(path,4096)
+    config=json.loads(raw)
+    allowed=()
+    if isinstance(config,dict) and config.get("provider")=="compatible":
+        allowed=tuple(protected(root/"compatible.origins",4096).decode().splitlines())
+    profile=Profile.read(raw,compatible_origins=allowed)
     token=None
-    if p.provider=="openai":
-        token=protected(Path(root)/"openai.key",512).decode().strip()
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{20,500}",token):
-            raise Uninterpretable("private cloud key invalid")
-    return Provider(httpx.Client(timeout=p.timeout,verify=tls,trust_env=False,follow_redirects=False,
-                                 transport=httpx.HTTPTransport(verify=tls,retries=0,trust_env=False)),p,token)
+    if profile.provider!="ollama":
+        # A benchmark credential cannot authorize transfer of personal requests.
+        scope=json.loads(protected(root/"cloud-live.json",1024))
+        if (not release_digest or scope!={"release_sha256":release_digest,
+                "profile_sha256":hashlib.sha256(raw).hexdigest(),"personal_processing":True}):
+            raise Uninterpretable("live cloud consent required")
+        token=private_token(root,profile.provider)
+    return Provider(provider_client(profile,tls),profile,token)

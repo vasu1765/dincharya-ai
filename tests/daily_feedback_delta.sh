@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -63,6 +63,15 @@ if sys.argv[1]=="completion":
     subprocess.run([sys.executable,"-I","-S","-B","tests/daily_completion_astronomy.py",
                     "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
     raise SystemExit(0)
+if sys.argv[1]=="cloud":
+    suite=unittest.TestSuite(unittest.defaultTestLoader.discover("tests",pattern=pattern)
+        for pattern in ("test_cloud_intent.py","test_intent_model.py","test_release_2b_dispatch.py"))
+    result=unittest.TextTestRunner(verbosity=1).run(suite)
+    if not result.wasSuccessful() or result.skipped:
+        raise SystemExit(1)
+    subprocess.run([sys.executable,"-I","-S","-B","tests/cloud_lunar_qualification.py",
+                    "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
+    raise SystemExit(0)
 if sys.argv[1]=="release2b":
     suite=unittest.TestSuite(unittest.defaultTestLoader.discover("tests",pattern=pattern)
         for pattern in ("test_release_2b_dispatch.py","test_daily_feedback.py","test_daily_review.py",
@@ -99,6 +108,10 @@ if not result.wasSuccessful() or result.skipped: raise SystemExit(1)
 """,str(wheel)],check=True)
 
 PY
+if [[ "$mode" == cloud ]]; then
+  echo 'PASS cloud mock qualification and lunar rolling-window comparison'
+  exit 0
+fi
 stage=postgres_start
 POSTGRES_PASSWORD=$(openssl rand -hex 32) docker run --network none --pull never -d \
   --label "org.dincharya.feedback-fixture=$mark" --tmpfs /var/lib/postgresql/data \

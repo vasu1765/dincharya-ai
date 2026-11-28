@@ -638,7 +638,7 @@ def run(root,revision,host):
         interpret,pending=None,None
         if a.profile=="daily":
             try:
-                provider=configured(root,tls)
+                provider=configured(root,tls,pin)
             except (OSError,ValueError,TypeError) as exc:
                 model_failure(exc)
                 provider=None

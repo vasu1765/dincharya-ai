@@ -65,7 +65,7 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(req.url.host,"api.openai.com")
             self.assertEqual(req.url.path,"/v1/responses")
             self.assertFalse(json.loads(req.content)["store"])
-            return httpx.Response(200,json={"status":"completed","usage":{"input_tokens":30,"output_tokens":15},
+            return httpx.Response(200,json={"status":"completed","model":"mock","usage":{"input_tokens":30,"output_tokens":15},
                 "output":[{"type":"message","content":[{"type":"output_text","text":intent(kind="clarify")}]}]})
         with httpx.Client(transport=httpx.MockTransport(receive)) as c:
             self.assertEqual(Provider(c,p,"synthetic-only").infer("fixture",None).kind,"clarify")
