@@ -46,7 +46,7 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(body["options"]["num_ctx"],2048)
             self.assertNotIn("owner",body["messages"][1]["content"])
             return httpx.Response(200,json={"message":{"content":intent(kind="clarify")}})
-        with httpx.Client(transport=httpx.MockTransport(receive)) as c:
+        with httpx.MockTransport(receive) as c:
             self.assertEqual(Provider(c,p).infer("synthetic",None).kind,"clarify")
             again=Provider(c,Profile("ollama",model,"b"*64,p.endpoint,4,0,0,0))
             with self.assertRaises(Uninterpretable):
@@ -67,7 +67,7 @@ class ModelTest(unittest.TestCase):
             self.assertFalse(json.loads(req.content)["store"])
             return httpx.Response(200,json={"status":"completed","model":"mock","usage":{"input_tokens":30,"output_tokens":15},
                 "output":[{"type":"message","content":[{"type":"output_text","text":intent(kind="clarify")}]}]})
-        with httpx.Client(transport=httpx.MockTransport(receive)) as c:
+        with httpx.MockTransport(receive) as c:
             self.assertEqual(Provider(c,p,"synthetic-only").infer("fixture",None).kind,"clarify")
 
     def test_foreign_updates_never_reach_model_or_relay(self):
@@ -117,3 +117,26 @@ class ModelTest(unittest.TestCase):
         finally:
             latch.set()
             q.close()
+
+    def test_meter_settles_once_and_does_not_refund_unknown_usage(self):
+        from dincharya.intent_model import ModelUsage
+        meter=Mock(return_value=True)
+        meter_result=ModelUsage(None,100,20,40)
+        provider=Mock()
+        provider.infer_metered.side_effect=[meter_result,TimeoutError()]
+        reserve=Mock(side_effect=[1,2])
+        engine=Interpretation(provider,reserve,meter)
+        try:
+            job=engine.offer("synthetic",None)
+            self.assertEqual(job.result(1),meter_result)
+            engine.record_usage(job)
+            engine.record_usage(job)
+            meter.assert_called_once_with(1,meter_result)
+            job=engine.offer("second",None)
+            with self.assertRaises(TimeoutError):
+                job.result(1)
+            engine.record_usage(job)
+            meter.assert_called_once()
+            provider.infer.assert_not_called()
+        finally:
+            engine.close()

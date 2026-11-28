@@ -25,6 +25,7 @@ from dincharya.intent_model import (
     CLOUD_INPUT_RESERVATION, OUTPUT_LIMIT, Profile, Provider, private_token, protected, provider_client,
 )
 from intent_benchmark_cases import score
+from dincharya.model_mode import require_network
 
 PAISE_LIMIT = 20_000
 FX_CEILING = 120  # Budgeting assumption, not a live exchange-rate quote.
@@ -237,6 +238,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("command",choices=("plan","prepare","smoke","full","report"))
     parser.add_argument("--anthropic",action="store_true")
+    parser.add_argument("--execute-approved",action="store_true")
     parser.add_argument("--state",type=Path)
     args=parser.parse_args()
     names=(*PRIMARY,"anthropic") if args.anthropic else PRIMARY
@@ -251,6 +253,10 @@ def main():
     if args.command=="prepare":
         prepare(args.state,plan)
         return 0
+    if args.command in ("smoke","full"):
+        if not args.execute_approved:
+            raise ValueError("explicit_model_execution_required")
+        require_network()
     private_dir(args.state)
     if protected(args.state/"approval.json",8192)!=canonical(plan):
         raise ValueError("approved_scope_mismatch")

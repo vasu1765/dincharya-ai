@@ -4,6 +4,7 @@ from threading import Event, Thread
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from intent_benchmark_cases import CASES, request as fixture_request, score
+from dincharya.model_mode import require_network
 
 models={"qwen2.5:3b":"357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
         "qwen2.5:7b-instruct-q4_K_M":"845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
@@ -138,6 +139,7 @@ class TickProbe:
 
 
 def main():
+    require_network()
     if stats()[1]<MIN_FREE_MIB:
         raise RuntimeError("need more than 3 GiB available Acer RAM")
     started=run("""if (Get-NetTCPConnection -LocalPort 11439 -ErrorAction SilentlyContinue) { throw 'port in use' }

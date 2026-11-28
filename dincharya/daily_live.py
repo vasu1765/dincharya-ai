@@ -181,18 +181,40 @@ def model_failure(exc,operation="intent_model"):
 
 
 class Interpretation:
-    def __init__(self,provider,reserve):
-        self.provider,self.reserve=provider,reserve
+    def __init__(self,provider,reserve,meter=None):
+        self.provider,self.reserve,self.meter=provider,reserve,meter
         self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="intent")
         self.future=None
+        self.reservation=None
+        self.disabled=False
 
     def offer(self,text,context):
-        if self.future and not self.future.done():
+        if self.disabled or self.future and not self.future.done():
             return None
-        if not self.reserve():
+        try:
+            self.reservation=self.reserve()
+        except Exception as exc:
+            model_failure(exc,"model_budget")
+            self.disabled=True
             return None
-        self.future=self.pool.submit(self.provider.infer,text,context)
+        if not self.reservation:
+            return None
+        infer=self.provider.infer_metered if self.meter else self.provider.infer
+        self.future=self.pool.submit(infer,text,context)
         return self.future
+
+    def record_usage(self,job):
+        if not self.meter or job is not self.future or not job or not job.done() or not self.reservation:
+            return
+        reservation,self.reservation=self.reservation,None
+        try:
+            if job.cancelled() or job.exception() is not None:
+                return  # Retain the durable reservation when usage is unknown.
+            if not self.meter(reservation,job.result()):
+                raise RuntimeError("Model usage could not be settled")
+        except Exception as exc:
+            model_failure(exc,"model_budget")
+            self.disabled=True
 
     def close(self):
         self.pool.shutdown(wait=False,cancel_futures=True)
@@ -225,43 +247,51 @@ class LiveReview(PersonalReview):
     def model_candidate(self,update,now):
         from dincharya.beta_preview import preview
         from dincharya.daily_queries import read_command
-        from dincharya.feedback_intent import civil_relative, panchang_question
+        from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, civil_relative, lunar_followup,
+                                               panchang_question, pending_clock, reviewed_observance)
         from dincharya.lunar_intent import Clarify
+
         msg=update.get("message") or {}
         text=msg.get("text")
-        if not self.daily or not isinstance(text,str) or not 1<=len(text)<=1000 or text.startswith("/") or "\n" in text:
+        if not self.daily or not isinstance(text,str) or not 1<=len(text)<=1000 or "\n" in text:
             return None
-        if read_command(text) or text.casefold().startswith(("replace with ", "remind me on this tithi ")):
+        text=text.strip()
+        if not text or text.startswith("/") or text.casefold().startswith("replace with "):
             return None
-        if self.pending_intent and self.pending_intent[0]>now.timestamp() and self.pending_intent[1][0]=="clock":
+        context=self.model_context(now)
+        if context and pending_clock(self.pending_intent,text,now):
+            return None
+        if (read_command(text) or reviewed_observance(text) or INCOMPLETE_LUNAR.fullmatch(text)
+                or lunar_followup(text,context)):
             return None
         try:
-            # The complete canonical civil grammar still goes directly to validation.
             normalized=civil_relative(text,now)
+        except Clarify:
+            return None
+        try:
             preview({**update,"message":{**msg,"text":normalized}},self.owner,now)
             return None
-        except (ValueError,Clarify):
+        except ValueError:
             pass
         try:
-            # Supported exact lookups, not an expanding general language parser.
-            q=None if re.match(r"^(?:schedule|remind)\b",text,re.I) else panchang_question(text,now,self.model_context(now))
-            if q is not None:
+            if not CALENDAR_CHANGE.match(text) and panchang_question(text,now,context) is not None:
                 return None
-        except (ValueError,Clarify):
-            pass
-        return text,self.model_context(now)
+        except Clarify:
+            return None
+        return text,context
 
     def model_result(self,update,job,now):
-        from dincharya.intent_model import as_request
+        from dincharya.intent_model import ModelUsage, as_request
         from dincharya.lunar_intent import LUNAR
         if now.timestamp()-update["message"]["date"]>60:
             return
         interpreted=None
         if job and job.done():
             try:
-                choice=job.result()
+                result=job.result()
+                choice=result.intent if isinstance(result,ModelUsage) else result
                 original=update["message"]["text"]
-                if not (LUNAR.search(original) and choice.kind.startswith("civil_")):
+                if choice and not (LUNAR.search(original) and choice.kind.startswith("civil_")):
                     interpreted=as_request(choice,self.model_context(now))
             except Exception as exc:
                 model_failure(exc)
@@ -275,7 +305,9 @@ class LiveReview(PersonalReview):
 
     def message(self,u,m,now):
         from dincharya.daily_queries import EXAMPLES, agenda, read_command
-        from dincharya.feedback_intent import IST, LUNAR_FOLLOW, MEDIA, civil_relative, panchang_question, parse_followup
+        from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
+                                               MEDIA, civil_relative, lunar_followup, panchang_question, parse_followup,
+                                               pending_clock, reviewed_observance)
         from dincharya.lunar_intent import Clarify
         from uuid import UUID
         request=u["update_id"]
@@ -291,10 +323,8 @@ class LiveReview(PersonalReview):
             return super().message(u,m,now)
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
-        if re.match(r"^(?:schedule\s|/modify\s|मुझे\s|mujhe\s|remind me\s)",text,re.I):
-            withheld=r"ek[aā]da[sś]h?[iī]|deepa[wv]ali|d[iī]p[aā]val[iī]|rama?\s*navam[iī]|janm[aā]s[hṣ]?[tṭ]am[iī]|vai(?:sh|ṣ)\w*nava|smarta|दीपावली|रामनवमी|जन्माष्टमी|एकादशी|वैष्णव|स्मार्त"
-            if re.search(withheld,text,re.I):
-                return reply("This observance needs a reviewed tradition and date rule.")
+        if reviewed_observance(text):
+            return reply("This observance needs a reviewed tradition and date rule.")
         if not getattr(self,"daily",True):
             return super().message(u,m,now)
         day=now.astimezone(IST).date()
@@ -348,16 +378,15 @@ class LiveReview(PersonalReview):
             self.pending_intent=None
         remembered=self.context[1] if self.context else None
         try:
-            if remembered and self.pending_intent and self.pending_intent[1][0]=="clock" and re.fullmatch(
-                    r"(?:at )?\d{1,2}(?::\d{2})?(?:\s*[ap]m)?",lower):
-                period=self.pending_intent[1][1]
+            period=pending_clock(self.pending_intent,lower,now) if remembered else None
+            if remembered and period:
                 self.pending_intent=None
                 text=f"Remind me {period} at {re.sub(r'^at ', '', lower)}"
-            incomplete=re.fullmatch(r"remind me (?:when this occurs? )?(this year|next year|every year)[.?!]?",lower)
+            incomplete=INCOMPLETE_LUNAR.fullmatch(lower)
             if incomplete and remembered and remembered.get("basis"):
                 self.pending_intent=(now.timestamp()+900,("clock",incomplete[1]))
                 return reply("What time in IST should I use? For example, at 7 AM.")
-            history_prefix=re.match(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b",lower)
+            history_prefix=HISTORICAL_START.match(lower)
             if history_prefix and LUNAR_FOLLOW.search(text) and "every month" in lower:
                 return reply("For monthly lunar rules, first look up the Delhi Panchang date, then ask to repeat that tithi every month.")
             if history_prefix and LUNAR_FOLLOW.search(text):
@@ -375,10 +404,9 @@ class LiveReview(PersonalReview):
                     raise Clarify("The event’s Māsa, Paksha or Tithi needs review.")
                 return self.lunar_preview(u,dict(title=title,annual=not one_year,clock=clock,offsets=offsets,
                     rule={**basis,"repeated":repeat},year=day.year+bool(one_year and one_year[1].lower()=="next")),now)
-            if LUNAR_FOLLOW.search(text) and (re.search(r"tithi|(?:this|next) year|every month|when this",text,re.I)
-                    or (remembered and lower.startswith("remind me"))):
+            if lunar_followup(text,remembered) or period:
                 return self.lunar_preview(u,parse_followup(text,remembered,now),now)
-            if not re.match(r"^(?:schedule|remind|/modify|/cancel|मुझे|mujhe)\b",text,re.I):
+            if not CALENDAR_CHANGE.match(text):
                 q=panchang_question(text,now,remembered)
                 if q is not None:
                     self.context=None
@@ -574,10 +602,11 @@ class LiveReview(PersonalReview):
 
 def dispatch(review,tg,update,now,relay,interpret=None):
     a=tg.approval
-    if not isinstance(update,dict) or set(update) not in ({"message","update_id"},{"callback_query","update_id"}):
+    if (not isinstance(update,dict) or set(update) not in ({"message","update_id"},{"callback_query","update_id"})
+            or not positive(update.get("update_id"))):
         return
     callback=update.get("callback_query")
-    item=callback if callback is not None else update["message"]
+    item=callback if "callback_query" in update else update["message"]
     if not isinstance(item,dict) or not identity(item.get("from"),a.owner,False):
         return
     msg=item.get("message") if callback is not None else item
@@ -674,13 +703,17 @@ def run(root,revision,host):
                 model_failure(exc)
                 provider=None
             if provider is not None:
+                p=provider.profile
                 def reserve():
-                    p=provider.profile
-                    if p.provider=="ollama":
-                        return True
-                    return gateway.execute("SELECT beta.reserve_model(%s,%s,%s,%s,%s,%s)",
-                        (a.owner,a.bot,pin,p.max_calls,p.max_micro_usd,p.per_call_micro_usd)).fetchone()==(True,)
-                interpret=Interpretation(provider,reserve)
+                    return gateway.execute("SELECT beta.reserve_model_call(%s,%s,%s,%s,%s,%s)",
+                        (a.owner,a.bot,pin,p.max_calls,p.max_micro_usd,p.per_call_micro_usd)).fetchone()[0]
+
+                def meter(seq,usage):
+                    return gateway.execute("SELECT beta.record_model_usage(%s,%s,%s,%s,%s,%s,%s)",
+                        (a.owner,a.bot,pin,seq,usage.input_tokens,usage.output_tokens,usage.micro_usd)).fetchone()==(True,)
+
+                interpret=(Interpretation(provider,lambda:True) if p.provider=="ollama"
+                           else Interpretation(provider,reserve,meter))
                 stack.callback(interpret.close)
         projection=0
         while not stopped():
@@ -702,6 +735,7 @@ def run(root,revision,host):
                     continue
                 if stopped():
                     return
+                interpret.record_usage(job)
                 review.model_result(original,job,datetime.now(timezone.utc))
                 gate("ack",original["update_id"]+1)
                 pending=None

@@ -14,8 +14,33 @@ DAY_WORD = re.compile(r"\b(today|tomorrow|yesterday)(?:['’]s)?\b",re.I)
 LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|next year|every year|every month|when this occur)",re.I)
 
 
+CLOCK_REPLY = re.compile(r"(?:at )?\d{1,2}(?::\d{2})?(?:\s*[ap]m)?", re.I)
+INCOMPLETE_LUNAR = re.compile(r"remind me (?:when this occurs? )?(this year|next year|every year|every month)[.?!]?", re.I)
+HISTORICAL_START = re.compile(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b", re.I)
+CALENDAR_CHANGE = re.compile(r"^(?:schedule|remind|/modify|/cancel|मुझे|mujhe)\b", re.I)
+OBSERVANCE = re.compile(r"ek[aā]da[sś]h?[iī]|deepa[wv]ali|d[iī]p[aā]val[iī]|rama?\s*navam[iī]|"
+                        r"janm[aā]s[hṣ]?[tṭ]am[iī]|vai(?:sh|ṣ)\w*nava|smarta|"
+                        r"दीपावली|रामनवमी|जन्माष्टमी|एकादशी|वैष्णव|स्मार्त", re.I)
+
+
+def reviewed_observance(text):
+    return CALENDAR_CHANGE.match(text) and OBSERVANCE.search(text)
+
+
+def lunar_followup(text, remembered):
+    return LUNAR_FOLLOW.search(text) and (HISTORICAL_START.match(text)
+        or re.search(r"tithi|(?:this|next) year|every month|when this",text,re.I)
+        or remembered and text.casefold().startswith("remind me"))
+
+
+def pending_clock(pending, text, now):
+    if (pending and pending[0]>now.timestamp() and pending[1][0]=="clock"
+            and CLOCK_REPLY.fullmatch(text.strip())):
+        return pending[1][1]
+
+
 def panchang_question(text, now, remembered=None):
-    from dincharya.historical_intent import DATE, NUMERIC_DATE
+    from dincharya.historical_intent import DATE, NUMERIC_DATE, historical_text
     q=text.strip()
     explicit=q.startswith(("/details ","/panchang"))
     if q.startswith("/details "):
@@ -41,9 +66,13 @@ def panchang_question(text, now, remembered=None):
             raise Clarify("Give one Delhi date.")
         return DAY_WORD.sub(lambda m:(local.date()+timedelta(days=RELATIVE[m[1].lower()])).isoformat(),
                             re.sub(r"\bdate\b(?!\w)"," ",q,flags=re.I))
-    if DATE.search(q) or NUMERIC_DATE.search(q):
+    if explicit or re.search(r"tithi|panchang|तिथि|पंचांग",q,re.I):
         return q
-    if re.search(r"tithi|panchang|तिथि|पंचांग",q,re.I):
+    if DATE.search(q) or NUMERIC_DATE.search(q):
+        try:
+            historical_text(q)
+        except Clarify:
+            return None
         return q
     return None
 

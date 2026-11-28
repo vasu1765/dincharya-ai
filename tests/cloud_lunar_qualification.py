@@ -37,9 +37,11 @@ def assess_year(sky, fixture, ordinal):
     reported=set()
     discrepancies=[]
     eligible=[]
+    month_evidence=set()
     for convention in ("amanta","purnimanta"):
         # No expected dates or month selectors are passed to the algorithm.
-        rule=LunarRule("krishna",ordinal-15,"both",convention)
+        paksha="shukla" if ordinal<=15 else "krishna"
+        rule=LunarRule(paksha,(ordinal-1)%15+1,"both",convention)
         rows=[m.preview(rule,start,end)["occurrences"] for m in evaluators]
         assert len(rows[0])==len(rows[1])==len(fixture["intervals"]), (year,convention,[len(a) for a in rows])
         identities=set()
@@ -65,6 +67,7 @@ def assess_year(sky, fixture, ordinal):
                 continue
             status,dates=outcomes[0]
             if status=="single":
+                month_evidence.add((convention,left["identity"]["month"],left["identity"]["intercalation"]))
                 assert all(row["selected_date"]==dates[0] for row in (left,right))
                 if left["identity"]["intercalation"]=="ordinary":
                     eligible.append([convention,dates[0],left["identity"]["lunation_cycle"]])
@@ -72,7 +75,7 @@ def assess_year(sky, fixture, ordinal):
                 assert all(row["selected_date"] is None for row in (left,right))
             comparisons[status]+=1
     return dict(year=year,classes=dict(comparisons),guarded=sorted(reported),
-                differing_dates=sorted(set(discrepancies)),eligible=eligible)
+                differing_dates=sorted(set(discrepancies)),eligible=eligible,month_evidence=sorted(month_evidence))
 
 
 def main():
@@ -80,7 +83,7 @@ def main():
     with Astronomy(Path(sys.argv[2])) as sky:
         results=[assess_year(sky,fixture,refs["ordinal"]) for fixture in refs["years"]]
         print("Delhi monthly date evidence "+json.dumps(
-            [{k:v for k,v in row.items() if k!="eligible"} for row in results],sort_keys=True))
+            [{k:v for k,v in row.items() if k not in ("eligible","month_evidence")} for row in results],sort_keys=True))
         eligible=[item for row in results for item in row["eligible"]]
         if "--list" in sys.argv:
             print("ELIGIBLE "+json.dumps(eligible))

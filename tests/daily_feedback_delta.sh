@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -61,6 +61,15 @@ if sys.argv[1]=="completion":
     if not result.wasSuccessful() or result.skipped:
         raise SystemExit(1)
     subprocess.run([sys.executable,"-I","-S","-B","tests/daily_completion_astronomy.py",
+                    "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
+    raise SystemExit(0)
+if sys.argv[1]=="intelligence":
+    suite=unittest.TestSuite(unittest.defaultTestLoader.discover("tests",pattern=pattern)
+        for pattern in ("test_cloud_intent.py","test_intent_model.py","test_release_2b_dispatch.py"))
+    result=unittest.TextTestRunner(verbosity=1).run(suite)
+    if not result.wasSuccessful() or result.skipped:
+        raise SystemExit(1)
+    subprocess.run([sys.executable,"-I","-S","-B","tests/m2_calendar_window.py",
                     "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
     raise SystemExit(0)
 if sys.argv[1]=="cloud":
@@ -131,6 +140,9 @@ elif [[ "$mode" == release2b ]]; then
 elif [[ "$mode" == cloud ]]; then
   steps+=(database/personal/0007_delhi_lunar_coverage.sql database/personal/0008_agenda_and_rules.sql
           database/personal/0009_monthly_dashami.sql tests/cloud_monthly.sql)
+elif [[ "$mode" == intelligence ]]; then
+  steps+=(database/personal/0007_delhi_lunar_coverage.sql database/personal/0008_agenda_and_rules.sql
+          database/personal/0009_monthly_dashami.sql database/personal/0010_model_usage.sql tests/model_usage.sql)
 else
   steps+=(tests/daily_feedback.sql)
 fi
@@ -155,6 +167,10 @@ if [[ "$mode" == release2b ]]; then
 fi
 if [[ "$mode" == cloud ]]; then
   echo 'PASS cloud mock qualification and scoped monthly PostgreSQL acceptance'
+  exit 0
+fi
+if [[ "$mode" == intelligence ]]; then
+  echo 'PASS deterministic-first routing, default mock policy, aggregate budget receipts and calendar comparison'
   exit 0
 fi
 stage=cancelled_replay

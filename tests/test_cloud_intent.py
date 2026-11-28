@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -9,7 +10,8 @@ import httpx
 
 from cloud_benchmark import CASES, PAISE_LIMIT, PRIMARY, RATES, SMOKE, execute, ledger, proposal, write_once
 from dincharya.intent_cloud import ENDPOINTS, CloudFailure, Completion
-from dincharya.intent_model import FIELDS, Profile, Provider, Uninterpretable, configured, model_input
+from dincharya.intent_model import (FIELDS, Profile, Provider, TokenRates, Uninterpretable, configured,
+                                   model_input, provider_client)
 
 
 def intent(**fields):
@@ -65,7 +67,7 @@ class MockContracts(TestCase):
                         reply=dict(model=p.model,usage={"prompt_tokens":100,"completion_tokens":80},
                                    choices=[dict(finish_reason="stop",message={"content":text})])
                     return httpx.Response(200,json=reply)
-                with httpx.Client(transport=httpx.MockTransport(wire)) as client:
+                with httpx.MockTransport(wire) as client:
                     got=Provider(client,p,"fixture-only").infer("Today's tithi?",{"telegram_id":876})
                 self.assertEqual(got.kind,"panchang")
                 self.assertEqual(calls,[path])
@@ -87,7 +89,7 @@ class MockContracts(TestCase):
             Profile.read(json.dumps(vars(profile("sarvam"))|{"endpoint":"https://api.sarvam.ai.example.org"}))
 
     def test_cloud_live_requires_release_and_profile_bound_consent(self):
-        with TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp, patch.dict(os.environ,{"DINCHARYA_MODEL_MODE":"live","CI":""}):
             root=Path(tmp)
             raw=json.dumps(vars(profile("sarvam"))).encode()
             write_once(root/"llm.json",raw)
@@ -95,11 +97,32 @@ class MockContracts(TestCase):
             with self.assertRaises(OSError):
                 configured(root,True,"a"*64)
             write_once(root/"cloud-live.json",json.dumps(dict(release_sha256="a"*64,
-                profile_sha256=hashlib.sha256(raw).hexdigest(),personal_processing=True)).encode())
+                profile_sha256=hashlib.sha256(raw).hexdigest(),personal_processing=True,
+                rates_micro_usd_per_million=dict(regular=100_000,cached=10_000,written=125_000,output=500_000))).encode())
             with self.assertRaises(Uninterpretable):
                 configured(root,True,"b"*64)
             with patch("dincharya.intent_model.provider_client"):
                 self.assertEqual(configured(root,True,"a"*64).profile.provider,"sarvam")
+
+    def test_mock_default_and_ci_block_network_before_reading_files(self):
+        for environ in ({}, {"CI":"1","DINCHARYA_MODEL_MODE":"live"}, {"DINCHARYA_MODEL_MODE":"mock"}):
+            with self.subTest(environ=environ), patch.dict(os.environ,environ,clear=True):
+                with patch("dincharya.intent_model.protected") as secret, patch("httpx.HTTPTransport") as dial:
+                    self.assertIsNone(configured(Path("/private-fixture"),True,"a"*64))
+                    with self.assertRaises(ValueError):
+                        provider_client(profile("openai"),True)
+                    with self.assertRaises(ValueError):
+                        Provider(object(),profile("openai"),"fixture")
+                    secret.assert_not_called()
+                    dial.assert_not_called()
+
+    def test_priced_envelope_rejects_underfunded_per_request_budget(self):
+        quote=dict(regular=100_000,cached=10_000,written=125_000,output=500_000)
+        with self.assertRaises(Uninterpretable):
+            TokenRates.read(quote,1100)
+        rates=TokenRates.read(quote,1152)
+        usage=Completion(None,100,50,10,"fixture","refused")
+        self.assertEqual(rates.measured(usage),35)
 
     def test_sarvam_status_identity_usage_and_tool_outputs_fail_closed(self):
         p=profile("sarvam")
@@ -112,13 +135,13 @@ class MockContracts(TestCase):
             ("response_size",httpx.Response(200,content=b"x"*66_000)),
         ):
             requests=[]
-            with httpx.Client(transport=httpx.MockTransport(lambda req:requests.append(req) or reply)) as client:
+            with httpx.MockTransport(lambda req:requests.append(req) or reply) as client:
                 with self.assertRaises(CloudFailure) as err:
                     Provider(client,p,"fixture-only").infer("Sample",None)
             self.assertEqual(err.exception.category,name)
             self.assertEqual(len(requests),1)
         base["choices"][0]["message"]["tool_calls"]=[{"name":"approve"}]
-        with httpx.Client(transport=httpx.MockTransport(lambda _:httpx.Response(200,json=base))) as client:
+        with httpx.MockTransport(lambda _:httpx.Response(200,json=base)) as client:
             with self.assertRaises(Uninterpretable):
                 Provider(client,p,"fixture-only").infer("Sample",None)
 

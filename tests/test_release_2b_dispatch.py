@@ -183,3 +183,28 @@ class DispatcherTest(TestCase):
         text=self.route("Remind me on this tithi every month at 7 AM; Amanta")
         self.assertIn("ordinary Krishna Dashami",text)
         self.assertFalse(any("draft" in sql for sql,_ in self.calls))
+
+    def test_deterministic_routes_skip_model_with_pending_context(self):
+        self.review.context=(NOW.timestamp()+300,{"day":"2023-12-06","basis":{"purnimanta":{
+            "month":"margashirsha","intercalation":"ordinary","convention":"purnimanta",
+            "paksha":"krishna","tithi":10,"birth_basis":"instant",
+        }}})
+        self.assertIn("What time",self.route("Remind me when this occurs this year"))
+        self.recurrence.return_value={"status":"qualified","candidate":{
+            "day":"2026-12-03","rule":"fixture-key","month_kind":"ordinary",
+        }}
+        self.assertIn("2026 only",self.route("5AM"))
+        self.assertIn("This observance",self.route("Schedule Ekadashi at 7 AM"))
+        self.assertIn("Māsa",self.route("6 December 2023 Delhi"))
+
+    def test_unresolved_passive_date_routes_once_only_with_interpreter(self):
+        text="A robotics class is to be booked for 6th December 2027 at 7 PM."
+        route=Mock()
+        result=dispatch(self.review,SimpleNamespace(approval=self.approval),self.update(text),NOW,route)
+        self.assertIsNone(result)
+        self.lookup.assert_not_called()
+        interpreter=Mock()
+        pending=dispatch(self.review,SimpleNamespace(approval=self.approval),self.update(text),NOW,route,interpreter)
+        self.assertIsNotNone(pending)
+        interpreter.offer.assert_called_once_with(text,None)
+        self.lookup.assert_not_called()
