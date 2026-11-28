@@ -27,11 +27,11 @@ def lookup(question,detailed,kernel,wheel,*,structured=False):
     return json.loads(r.stdout) if structured else r.stdout
 
 
-def anniversary(rule,year,kernel,wheel):
+def anniversary(rule,year,kernel,wheel,*,diagnostics=False):
     from dincharya.attended_runtime import verify_wheel
     verify_wheel(wheel)
     result=child([sys.executable,"-I","-S","-B",str(Path(__file__).resolve()),str(wheel),str(kernel),
-                           "guarded-anniversary"],input=json.dumps(dict(rule=rule,year=year)),text=True,
+                           ("guarded-assessment" if diagnostics else "guarded-anniversary")],input=json.dumps(dict(rule=rule,year=year)),text=True,
                           env={"TZ":"UTC","OPENBLAS_NUM_THREADS":"1"},cwd="/",timeout=45,capture_output=True,close_fds=True)
     if result.returncode or not 0<len(result.stdout)<=4096:
         raise RuntimeError("Lunar calculation unavailable")
@@ -41,7 +41,7 @@ def anniversary(rule,year,kernel,wheel):
 if __name__=="__main__":
     wheel,kernel,mode=sys.argv[1:]
     if not (sys.flags.isolated and sys.flags.no_site and Path(wheel).is_absolute() and Path(kernel).is_absolute()
-            and mode in ("detail","brief","structured-detail","structured-brief","guarded-anniversary")):
+            and mode in ("detail","brief","structured-detail","structured-brief","guarded-anniversary","guarded-assessment")):
         raise SystemExit(2)
     sys.path[:0]=[wheel,str(Path(__file__).resolve().parents[1])]
     sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
@@ -51,14 +51,15 @@ if __name__=="__main__":
     from prototypes.panchang.astronomy import Unsupported
     from prototypes.panchang.guarded import GuardedCalendar
     calendar=GuardedCalendar(Path(kernel))
-    if mode=="guarded-anniversary":
-        from dincharya.personal_lunar import candidate
+    if mode.startswith("guarded-"):
+        from dincharya.personal_lunar import assessment, candidate
         try:
             value=json.loads(sys.stdin.read(1025))
-            result=candidate(calendar,value["rule"],value["year"])
+            result=(assessment(calendar,value["rule"],value["year"])
+                    if mode=="guarded-assessment" else candidate(calendar,value["rule"],value["year"]))
             sys.stdout.write(json.dumps(result))
         except (Unsupported, Clarify, ValueError):
-            sys.stdout.write("null")
+            sys.stdout.write('{ "status": "unqualified" }' if mode=="guarded-assessment" else "null")
         raise SystemExit(0)
     context=None
     try:

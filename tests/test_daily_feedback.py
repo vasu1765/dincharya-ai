@@ -66,11 +66,7 @@ class FeedbackTest(unittest.TestCase):
         for field,label in (("photo","images"),("video","videos"),("document","documents")):
             review.message({"update_id":2},{field:{}},NOW)
             self.assertIn(label,review.reply.call_args.args[1])
-        review.conn.execute.return_value.fetchall.return_value=[(n,"🌙"*80,"lunar annual") for n in range(100)]
-        review.message({"update_id":3},{"text":"/rules 7"},NOW)
-        value=review.reply.call_args.args[1]
-        self.assertIn("page 7/7",value)
-        self.assertLess(len(value.encode("utf-16-le")),8000)
+        # Authenticated rule rendering and page length are exercised in the Release 2B dispatcher suite.
 
     def test_unavailable_calendar_cannot_draft_and_valid_preview_requires_click(self):
         review=object.__new__(LiveReview)

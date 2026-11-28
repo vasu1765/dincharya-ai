@@ -1,0 +1,165 @@
+from concurrent.futures import Future
+from datetime import date, datetime, time, timedelta, timezone
+import json
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock
+from uuid import uuid4
+
+from dincharya.daily_live import LiveReview, dispatch
+from dincharya.intent_model import FIELDS, Uninterpretable, parse
+from dincharya.personal_recorded import Recorder, dispatch_recorded
+
+NOW = datetime(2026, 11, 28, 21, 15, tzinfo=timezone.utc)
+OWNER, BOT = 901, 902
+
+
+class DispatcherTest(TestCase):
+    def setUp(self):
+        self.approval = SimpleNamespace(owner=OWNER, bot=BOT, profile="daily", start=0)
+        self.conn = Mock(autocommit=True)
+        self.calls = []
+        self.target = uuid4()
+        self.next = 0
+        self.record = Recorder(OWNER, BOT)
+        self.lookup = Mock(return_value={"text":"Delhi · Māsa, Paksha and Tithi", "context":None})
+        self.recurrence = Mock(return_value={"status":"unqualified"})
+        self.conn.execute.side_effect = self.query
+        self.review = LiveReview(self.conn, "fixture-"*5, self.approval, self.record, self.lookup, self.recurrence)
+
+    def query(self, sql, params=None):
+        self.calls.append((sql, params))
+        result = Mock()
+        if "current_database" in sql:
+            result.fetchone.return_value = LiveReview.database_identity
+        elif "ui_reply" in sql:
+            result.fetchone.return_value = (uuid4(),)
+        elif "ui_finish" in sql:
+            result.fetchone.return_value = (True,)
+        elif "ui_agenda" in sql:
+            result.fetchall.return_value = [
+                ("First fixture", NOW-timedelta(minutes=5)), ("Second fixture", NOW+timedelta(hours=1)),
+            ] if params[-1] else [("Later fixture", NOW+timedelta(days=1))]
+        elif "ui_rule_page" in sql:
+            result.fetchall.return_value = [
+                (self.target, 8, "Fixture "+str(n), "weekly", date(2026, 11, 29), time(7),
+                 [60, 0], NOW+timedelta(days=1),100) for n in range(3)
+            ]
+        elif "ui_status" in sql:
+            result.fetchone.return_value = (0, 0, 0)
+        elif "ui_change_revision" in sql:
+            result.fetchone.return_value = (self.target, uuid4(), "Rule fixture")
+        elif "ui_draft_lunar" in sql:
+            result.fetchone.return_value = (self.target, uuid4())
+        else:
+            raise AssertionError("Unexpected SQL operation")
+        return result
+
+    def update(self, text):
+        self.next += 1
+        return dict(update_id=self.next, message={
+            "date":int(NOW.timestamp()), "from":{"id":OWNER,"is_bot":False},
+            "chat":{"id":OWNER,"type":"private"}, "text":text,
+        })
+
+    def route(self, text, *, bypass_provider=True):
+        interpret = Mock()
+        dispatch(self.review,SimpleNamespace(approval=self.approval),self.update(text),NOW,Mock(),
+                 interpret if bypass_provider else None)
+        interpret.offer.assert_not_called()
+        return self.record.messages[max(self.record.messages)]["text"]
+
+    def callback(self, data, message, *, owner=OWNER, now=NOW):
+        self.next += 1
+        return dispatch_recorded(self.review,{"update_id":self.next,"callback_query":{
+            "id":"fixture", "from":{"id":owner,"is_bot":False}, "message":message, "data":data,
+        }},now)
+
+    def test_actual_owner_phrases_and_equivalent_slash_commands(self):
+        rows={
+            "/today": ("What's my schedule today?", "What do I have planned for today?",
+                       "Are there any appointments scheduled for today?", "आज मेरी दिनचर्या क्या है?",
+                       "Aaj mera schedule kya hai?"),
+            "/tomorrow": ("What is scheduled for tomorrow?",),
+            "/upcoming": ("What are my upcoming appointments?", "What have I planned for the next seven days?"),
+            "/rules": ("What recurring activities have I scheduled?",),
+            "/date": ("What's the date today?", "What’s today’s date?"),
+            "/help": ("How do I use Dincharya?",),
+            "/status": ("Show reminder status",),
+        }
+        for command, variants in rows.items():
+            expected=self.route(command)
+            for phrase in variants:
+                with self.subTest(phrase=phrase):
+                    self.assertEqual(self.route(phrase),expected)
+        self.lookup.assert_not_called()
+        self.assertIn("29 November 2026",self.route("What's the date today?"))
+        for phrase in ("What's the tithi today?", "Tell me today’s Panchang.", "/panchang"):
+            self.assertIn("Māsa",self.route(phrase))
+            self.lookup.assert_called_with("2026-11-29",False)
+
+    def test_agenda_groups_and_marks_elapsed_as_time_only(self):
+        text=self.route("/today")
+        self.assertEqual(text.count("Sunday, 29 Nov"),1)
+        self.assertIn("First fixture · Time elapsed",text)
+        self.assertNotIn("Second fixture · Time elapsed",text)
+        self.assertIn("Monday, 30 Nov",self.route("/upcoming"))
+        self.assertFalse(any("draft" in sql for sql,_ in self.calls))
+
+    def test_provider_result_is_signed_and_restricted_to_read_route(self):
+        request=self.update("Give me the current itinerary")
+        interp=Mock()
+        job=Future()
+        job.set_result(parse(json.dumps(dict.fromkeys(FIELDS,"")|{"kind":"agenda_today"})))
+        interp.offer.return_value=job
+        pending=dispatch(self.review,SimpleNamespace(approval=self.approval),request,NOW,Mock(),interp)
+        self.assertEqual(pending[0],job)
+        self.review.model_result(request,job,NOW)
+        self.assertIn("First fixture",self.record.messages[1]["text"])
+        for intent in ({"kind":"agenda_today","title":"Schedule"},
+                       {"kind":"approve"}, {"kind":"agenda_today","sql":"SELECT 1"}):
+            with self.assertRaises(Uninterpretable):
+                parse(json.dumps(dict.fromkeys(FIELDS,"")|intent))
+        self.lookup.assert_not_called()
+
+    def test_rule_actions_bind_owner_origin_and_revision(self):
+        self.assertIn("page 17/17",self.route("/rules 17"))
+        message=self.record.messages[1]
+        modify,cancel=[b["callback_data"] for b in message["reply_markup"]["inline_keyboard"][0]]
+        self.assertNotIn(str(self.target),message["text"])
+        self.assertEqual(self.callback(cancel,message,owner=OWNER+1),"denied")
+        self.assertEqual(self.callback(cancel,message|{"message_id":7}),"denied")
+        self.assertEqual(self.callback(cancel,message,now=NOW+timedelta(minutes=16)),"denied")
+        self.assertIn("Replace with Schedule",self.callback(modify,message))
+        self.assertEqual(self.callback(modify,message),"denied")
+        self.assertIn("Replace Rule fixture",self.route("Replace with Schedule Class tomorrow at 7 AM; none"))
+        self.assertEqual(self.callback(cancel,message),"preview")
+        self.assertEqual(self.callback(cancel,message),"denied")
+        changes=[params for sql,params in self.calls if "ui_change_revision" in sql]
+        self.assertEqual([(p[3],p[4],p[5]) for p in changes],[(self.target,8,"replace"),(self.target,8,"cancel")])
+        self.assertFalse(any("ui_decide" in sql for sql,_ in self.calls))
+
+    def test_expired_or_missing_replace_context_never_creates_a_new_rule(self):
+        text=self.route("Replace with Schedule Class tomorrow at 7 AM; none")
+        self.assertIn("choose Modify again",text)
+        self.assertFalse(any("draft" in sql or "ui_change_revision" in sql for sql,_ in self.calls))
+
+    def test_lunar_outcomes_require_review_and_passed_annual_offers_next_year(self):
+        self.review.context=(NOW.timestamp()+300,{"basis":{"purnimanta":{
+            "month":"margashirsha","intercalation":"ordinary","convention":"purnimanta",
+            "paksha":"krishna","tithi":10,"birth_basis":"instant",
+        }}})
+        for status,label in (("skipped","skipped"),("repeated","repeats"),("unqualified","approved evidence"),
+                             ("ambiguous","ambiguous")):
+            self.recurrence.return_value={"status":status}
+            self.assertIn(label,self.route("Remind me on this tithi this year at 7 AM",bypass_provider=False))
+        self.recurrence.return_value={"status":"qualified","candidate":{
+            "day":"2026-11-28","rule":"fixture-key","month_kind":"ordinary",
+        }}
+        self.assertIn("already passed",self.route("Remind me on this tithi this year at 7 AM",bypass_provider=False))
+        self.assertIn("Monthly lunar",self.route("Remind me on this tithi every month at 7 AM",bypass_provider=False))
+        self.assertFalse(any("draft" in sql for sql,_ in self.calls))
+        self.recurrence.return_value["candidate"]["day"]="2027-11-23"
+        self.assertIn("2027 only",self.route("Remind me on this tithi next year at 7 AM",bypass_provider=False))
+        self.assertEqual(self.recurrence.call_args.args[1],2027)
+        self.assertFalse(any("ui_decide" in sql for sql,_ in self.calls))

@@ -110,6 +110,7 @@ class Review:
                 (self.owner,self.bot,ticket,valid,message if valid else None)).fetchone()[0]
         if not settled:
             raise RuntimeError("UI operation requires inspection")
+        return message
 
     def reply(self,request,text):
         if len(text.encode("utf-16-le"))>8000:
@@ -133,7 +134,7 @@ class Review:
         if any(not positive(cmd[k]) or cmd[k]!=v for k,v in (("bot_id",self.bot),("recipient",self.owner))):
             return "denied"
         if set(u)=={"update_id","callback_query"}:
-            return self.callback(u["callback_query"])
+            return self.callback_update(u["update_id"],u["callback_query"],now)
         m=u.get("message")
         if not isinstance(m,dict) or not private(m.get("chat"),self.owner) or not identity(m.get("from"),self.owner,False):
             return "denied"
@@ -188,6 +189,9 @@ class Review:
         p,t=self.conn.execute("SELECT * FROM beta.ui_draft(%s,%s,%s,%s,%s,%s,%s,%s::integer[])",
             (self.owner,self.bot,u["update_id"],title,freq,day,clock,offsets)).fetchone()
         return p,t,title
+
+    def callback_update(self,request,q,now):
+        return self.callback(q)
 
     def callback(self,q):
         if not isinstance(q,dict) or not identity(q.get("from"),self.owner,False):

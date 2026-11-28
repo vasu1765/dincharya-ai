@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -63,6 +63,16 @@ if sys.argv[1]=="completion":
     subprocess.run([sys.executable,"-I","-S","-B","tests/daily_completion_astronomy.py",
                     "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
     raise SystemExit(0)
+if sys.argv[1]=="release2b":
+    suite=unittest.TestSuite(unittest.defaultTestLoader.discover("tests",pattern=pattern)
+        for pattern in ("test_release_2b_dispatch.py","test_daily_feedback.py","test_daily_review.py",
+                        "test_daily_live_release.py","test_intent_model.py","test_intent_benchmark_cases.py"))
+    result=unittest.TextTestRunner(verbosity=1).run(suite)
+    if not result.wasSuccessful() or result.skipped:
+        raise SystemExit(1)
+    subprocess.run([sys.executable,"-I","-S","-B","tests/release_2b_astronomy.py",
+                    "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
+    raise SystemExit(0)
 suite=unittest.TestSuite(unittest.defaultTestLoader.discover("tests",pattern=pattern)
                          for pattern in ("test_daily_feedback.py","test_intent_model.py","test_daily_live_release.py","test_daily_review.py"))
 result=unittest.TextTestRunner(verbosity=1).run(suite)
@@ -107,6 +117,8 @@ done
 steps=(database/personal/000[1-6]_*.sql)
 if [[ "$mode" == completion ]]; then
   steps+=(database/personal/0007_delhi_lunar_coverage.sql tests/daily_completion.sql)
+elif [[ "$mode" == release2b ]]; then
+  steps+=(database/personal/0007_delhi_lunar_coverage.sql database/personal/0008_agenda_and_rules.sql tests/release_2b.sql)
 else
   steps+=(tests/daily_feedback.sql)
 fi
@@ -123,6 +135,10 @@ for item in "${steps[@]}"; do
 done
 if [[ "$mode" == completion ]]; then
   echo 'PASS additive Delhi evidence register and runtime write fences'
+  exit 0
+fi
+if [[ "$mode" == release2b ]]; then
+  echo 'PASS Release 2B authenticated dispatcher, changed calendar cases and scoped SQL'
   exit 0
 fi
 stage=cancelled_replay

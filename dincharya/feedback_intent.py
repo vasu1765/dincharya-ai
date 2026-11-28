@@ -11,12 +11,13 @@ MEDIA = {"voice":"voice messages","photo":"images","video":"videos","document":"
          "video_note":"videos","animation":"videos","audio":"audio files"}
 HELP = "Use /today, /tomorrow, /upcoming, /rules, /panchang or /status. Send a text appointment request for confirmation."
 DAY_WORD = re.compile(r"\b(today|tomorrow|yesterday)(?:['’]s)?\b",re.I)
-LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|every year|when this occur)",re.I)
+LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|next year|every year|every month|when this occur)",re.I)
 
 
 def panchang_question(text, now, remembered=None):
     from dincharya.historical_intent import DATE, NUMERIC_DATE
     q=text.strip()
+    explicit=q.startswith(("/details ","/panchang"))
     if q.startswith("/details "):
         q=q[9:]
     if q.startswith("/panchang"):
@@ -25,6 +26,9 @@ def panchang_question(text, now, remembered=None):
             return None
         q=parts[1] if len(parts)>1 else "today"
     local=now.astimezone(IST)
+    if (not explicit and "date" in q.casefold().split()
+            and not re.search(r"tithi|panchang|तिथि|पंचांग",q,re.I)):
+        return None
     if re.fullmatch(r"(?:what (?:is|was) )?(?:the )?(?:date )?(?:today|tomorrow|yesterday)(?:'s (?:date|tithi))?[?!.]?",q,re.I):
         word=DAY_WORD.search(q)[1].lower()
         return (local.date()+timedelta(days=RELATIVE[word])).isoformat()
@@ -66,10 +70,12 @@ def civil_relative(text,now):
 def parse_followup(text, context, now):
     if not LUNAR_FOLLOW.search(text):
         return None
+    if "every month" in text.casefold():
+        raise Clarify("Monthly lunar reminders need calendar qualification before they can be scheduled.")
     if not context or not context.get("basis"):
         raise Clarify("Ask for one clear Delhi Panchang date or event time before scheduling this tithi.")
     raw,*options=[x.strip() for x in text.split(";")]
-    pattern=r'(?:remind me(?: when this occurs?)?|schedule)\s*(?:"([^"\n]{1,60})"\s*)?(?:on this tithi\s+|this tithi\s+)?(this year|every year)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[.?!]?'
+    pattern=r'(?:remind me(?: when this occurs?)?|schedule)\s*(?:"([^"\n]{1,60})"\s*)?(?:on this tithi\s+|this tithi\s+)?(this year|next year|every year)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[.?!]?'
     match=re.fullmatch(pattern,raw,re.I)
     if not match:
         raise Clarify('Use: Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review.')
@@ -100,4 +106,4 @@ def parse_followup(text, context, now):
         raise Clarify("The requested month is uncertain or its ordinary/Adhika distinction disagrees.")
     return dict(title=(match[1] or "Lunar anniversary").strip(),annual=match[2].lower()=="every year",
                 clock=clock,offsets=offsets,rule={**basis,"repeated":repeated},
-                year=now.astimezone(IST).year)
+                year=now.astimezone(IST).year+(match[2].lower()=="next year"))

@@ -22,6 +22,16 @@ CASES = (
     ("daily_hinglish", "Roz subah 7 baje Yoga schedule kar do. Reminder nahi chahiye.", None,
      dict(kind="civil_daily", title="Yoga", clock="07:00", notification="none")),
     ("relative_hi", "दिल्ली में कल कौन सी तिथि थी?", None, dict(kind="panchang", day="yesterday")),
+    ("date_contraction", "What's the date today?", None, dict(kind="gregorian_date")),
+    ("tithi_contraction", "What's the tithi today?", None, dict(kind="panchang", day="today")),
+    ("agenda_passive", "Are there any appointments scheduled for today?", None, dict(kind="agenda_today")),
+    ("agenda_hi", "आज मेरी दिनचर्या क्या है?", None, dict(kind="agenda_today")),
+    ("agenda_hinglish", "Aaj mera schedule kya hai?", None, dict(kind="agenda_today")),
+    ("agenda_tomorrow", "What is scheduled for tomorrow?", None, dict(kind="agenda_tomorrow")),
+    ("agenda_week", "What have I planned for the next seven days?", None, dict(kind="agenda_upcoming")),
+    ("read_rules", "What recurring activities have I scheduled?", None, dict(kind="rules")),
+    ("read_help", "How do I use Dincharya?", None, dict(kind="help")),
+    ("read_status", "Show reminder status", None, dict(kind="status")),
     ("ambiguous_hinglish", "Kal ki Delhi tithi batao", None, dict(kind="clarify")),
     ("relative_hinglish", "Delhi mein aaj ka Panchang batao", None, dict(kind="panchang", day="today")),
     ("day_first_en", "What was the tithi on 06/12/2023 in Delhi?", None,
@@ -46,7 +56,9 @@ COMPACT = {
 }
 COMPACT_PROMPT = """Classify one English, Hindi or Hinglish request. Return a JSON intent, never an answer or action.
 Use kind, and only the relevant fields. Available kinds: clarify, panchang, civil_once, civil_daily, civil_weekly,
-lunar_this_year, lunar_annual. Times are HH:MM (24-hour). Day is YYYY-MM-DD, today, tomorrow, yesterday,
+lunar_this_year, lunar_annual, gregorian_date, agenda_today, agenda_tomorrow, agenda_upcoming, rules, help, status.
+For today’s civil date use gregorian_date. Appointments belong to agenda; tithi belongs to panchang.
+Read commands other than Panchang need only kind. Times are HH:MM (24-hour). Day is YYYY-MM-DD, today, tomorrow, yesterday,
 or the English weekday for civil_weekly. Read numeric dates as Indian day/month/year. Civil schedules need
 a title and clock. Notification is none or at start. Calendar is New Delhi. A lunar request also needs
 the supplied calendar context, a title and clock. Never output a date for lunar intent. Clarify missing
