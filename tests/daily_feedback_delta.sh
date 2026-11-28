@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -63,6 +63,10 @@ if sys.argv[1]=="completion":
     subprocess.run([sys.executable,"-I","-S","-B","tests/daily_completion_astronomy.py",
                     "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
     raise SystemExit(0)
+if sys.argv[1]=="calendar":
+    subprocess.run([sys.executable,"-I","-S","-B","tests/m2_generic_calendar.py",
+                    "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
+    raise SystemExit(0)
 if sys.argv[1]=="intelligence":
     suite=unittest.TestSuite(unittest.defaultTestLoader.discover("tests",pattern=pattern)
         for pattern in ("test_cloud_intent.py","test_intent_model.py","test_release_2b_dispatch.py"))
@@ -117,6 +121,10 @@ if not result.wasSuccessful() or result.skipped: raise SystemExit(1)
 """,str(wheel)],check=True)
 
 PY
+if [[ "$mode" == calendar ]]; then
+  echo 'PASS isolated calendar verification'
+  exit 0
+fi
 stage=postgres_start
 POSTGRES_PASSWORD=$(openssl rand -hex 32) docker run --network none --pull never -d \
   --label "org.dincharya.feedback-fixture=$mark" --tmpfs /var/lib/postgresql/data \

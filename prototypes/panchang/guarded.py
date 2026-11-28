@@ -68,7 +68,13 @@ def guarded_occurrence(astronomy, rule, start, end, *, references=None, endpoint
         raise Unsupported("no_occurrence_in_window")
     if not left or not right:
         raise Unsupported("sunrise_models_disagree")
-    first, second = left[0], right[0]
+    return guard_selection(astronomy, rule, left[0], right[0],
+                           model_profiles=[p["profile"] for p in previews], references=references,
+                           endpoints=endpoints)
+
+
+def guard_selection(astronomy, rule, first, second, *, model_profiles, references=None, endpoints=None):
+    """Apply the same date guard to one paired occurrence within a batch."""
     compare = ("identity", "sunrise_dates", "selected_date")
     if any(first[key] != second[key] for key in compare):
         raise Unsupported("sunrise_models_disagree")
@@ -109,7 +115,7 @@ def guarded_occurrence(astronomy, rule, start, end, *, references=None, endpoint
     if not margins or min(margins) <= DATE_GUARD_SECONDS:
         raise Unsupported("boundary_uncertainty")
 
-    return dict(first, guarded_policy=POLICY, model_profiles=[p["profile"] for p in previews],
+    return dict(first, guarded_policy=POLICY, model_profiles=model_profiles,
                 minimum_margin_seconds=round(min(margins), 3))
 
 

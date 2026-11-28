@@ -57,6 +57,7 @@ class RecurrenceResearch:
         self.profile=VERSION+'/'+self._profile
         self._months=OrderedDict()
         self._previews=OrderedDict()
+        self._root_window=None
         self.month_misses=0
         self.preview_hits=0
 
@@ -77,6 +78,7 @@ class RecurrenceResearch:
 
     def clear(self):
         self._months.clear();self._previews.clear();self.a._sunrises.clear()
+        self._root_window=None
 
     def _month(self,instant):
         instant=aware(instant)
@@ -165,7 +167,9 @@ class RecurrenceResearch:
             return deepcopy(self._previews[key])
         start=datetime.combine(start_day,datetime.min.time(),DELHI).astimezone(UTC)
         end=datetime.combine(end_day,datetime.min.time(),DELHI).astimezone(UTC)
-        roots=self.a._transitions(start-timedelta(days=2),end+timedelta(days=2))
+        if self._root_window is None or self._root_window[0]!=(start,end):
+            self._root_window=((start,end),self.a._transitions(start-timedelta(days=2),end+timedelta(days=2)))
+        roots=self._root_window[1]
         occurrences=[]
         for first,last in zip(roots,roots[1:]):
             if first['ordinal']!=rule.ordinal:continue
