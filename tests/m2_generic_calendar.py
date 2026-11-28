@@ -141,6 +141,30 @@ def demonstrate(sky, editions):
     for policy,expected in (("first",date(2023,4,2)),("last",date(2023,4,3))):
         selected=projector.monthly(replace(repeated,repeated=policy),a,c).candidates[0]
         assert selected.date==expected and selected.calendar_key==both[0].calendar_key
+    ordinary=projector.from_birth(at("2025-11-14",10*60),basis="instant",convention="purnimanta")
+    prior=json.loads(SOURCE.with_name("personal-annual-references.json").read_bytes())["rows"]
+    for row in prior:
+        forecast=projector.annual(ordinary,row["year"]).candidates
+        assert [c.date.isoformat() for c in forecast if c.date]==[row["selected"]]
+    dashami=json.loads(SOURCE.with_name("monthly-dashami-projection.json").read_bytes())["rows"]
+    epochs=json.loads(SOURCE.with_name("monthly-dashami-references.json").read_bytes())["years"]
+    edges=tuple((n,point) for epoch in epochs for span in epoch["intervals"]
+                for n,point in zip((25,26),span,strict=True))
+    prior_monthly=LunarProjector(sky,transition_references=edges)
+    for year in (2027,2028):
+        for convention in ("amanta","purnimanta"):
+            rule=LunarRule("krishna",10,"ordinary",convention)
+            forecast=prior_monthly.monthly(rule,date(year,1,1),date(year+1,1,1)).candidates
+            projected=[[convention,c.date.isoformat(),json.loads(c.calendar_key)["lunation_cycle"]]
+                       for c in forecast if c.date]
+            expected=[r for r in dashami if r[0]==convention and r[1].startswith(str(year))]
+            assert projected==expected
+    try:
+        projector.from_birth(at("1983-01-25",11*60),basis="instant")
+    except Unsupported:
+        pass
+    else:
+        raise AssertionError("exceptional month allowed as a birth basis")
     try:
         projector.from_birth(at("2023-08-10"),basis="local-midnight")
     except Unsupported:
@@ -157,10 +181,11 @@ def main():
         for outcome in results:
             print("REFERENCE",json.dumps(outcome,sort_keys=True),flush=True)
         demonstrate(sky,editions)
-        if any(result["differences"] for result in results):
-            print("WITHHELD publication: independent evidence disagrees outside the guard")
-        else:
-            print("PASS observed reference window; production publication requires separate review")
+        assert len(editions[0]["rows"])==365 and len(editions[1]["rows"])==366 and len(editions[2]["rows"])==365
+        assert all(r["ordinals"]==30 and r["ordinary_months"]==12 for r in results[:2])
+        assert results[0]["differences"]==[["ordinal","2023-12-27",1,16,2207]]
+        assert not results[1]["differences"] and not results[2]["differences"]
+        print("WITHHELD publication: exact known PAC disagreement remains recorded outside the guard")
 
 
 if __name__=="__main__":
