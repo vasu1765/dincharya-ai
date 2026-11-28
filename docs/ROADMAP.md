@@ -1,5 +1,12 @@
 # Dincharya AI roadmap
 
+## Feedback Release 2B
+
+The isolated candidate passed changed-path dispatcher, schedule review,
+PG17 and representative Delhi calendar checks. Model qualification, wider
+calendar projection and live upgrade approval remain open.
+[2B status and release procedure](DAILY_FEEDBACK_2B.md)
+
 ## Daily-use Feedback Release 2
 
 Focused acceptance now covers reference-gated personal lunar

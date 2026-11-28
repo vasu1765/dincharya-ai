@@ -1,5 +1,13 @@
 # Dincharya AI — repository instructions
 
+## Feedback Release 2B
+
+Use the [2B changed-path evidence and upgrade notes](docs/DAILY_FEEDBACK_2B.md).
+Keep civil date, agenda and guarded Panchang as distinct typed read routes.
+Rule-list actions must be owner-, origin- and revision-bound before the
+existing confirmation. Keep model and broader lunar activation gated on
+qualification and exact owner approval.
+
 ## Feedback Release 2
 
 The owner-approved provider boundary and Acer benchmark are documented in

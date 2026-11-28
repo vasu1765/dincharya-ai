@@ -1,5 +1,15 @@
 # Dincharya AI architecture
 
+## Feedback Release 2B daily reads and reviewed changes
+
+The authenticated daily gateway separates IST civil date reads, agenda reads,
+and guarded Delhi Panchang. A bounded set of complete phrases and exact commands
+take the deterministic path. Other phrasing can use the configured provider and
+typed validator. The router emits only known backend requests. Rule actions
+carry transient owner/message bindings and a database-checked revision; the
+existing proposal, approval and receipt workflow still governs changes.
+[2B evidence](DAILY_FEEDBACK_2B.md)
+
 ## Daily intent interpretation
 
 The Feedback Release 2 gateway authenticates the update through its signed

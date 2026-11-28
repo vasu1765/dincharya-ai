@@ -1,5 +1,15 @@
 # Dincharya AI — handoff
 
+## Feedback Release 2B candidate
+
+The isolated candidate `8644e9b` passed 45 focused tests, 50 release checksums,
+networkless PG17 migration 0008 and the 30-ordinal Delhi sunrise comparison.
+It adds civil date, agenda and Panchang dispatch parity for the reported phrases,
+grouped agenda, and revision-bound rule actions. Acer fell below the model
+benchmark start guard, so local model selection is pending. The existing
+four-date annual projection registry is the only scheduling scope; broader
+lunar and monthly cases remain withheld. [2B evidence and upgrade/rollback](DAILY_FEEDBACK_2B.md)
+
 ## Feedback Release 2 completion
 
 The scoped completion delta adds three independently sourced Purnimanta
