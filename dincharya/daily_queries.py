@@ -38,7 +38,8 @@ Multiple: Schedule Visit tomorrow at 4 PM; 1 day before, 1 hour before
 Lunar: Ask /panchang about a Delhi date, then say Remind me on this tithi every year at 7 AM.
 Modify or cancel: Open /rules and choose an action, then review the preview.
 
-Lunar reminders require validated Delhi dates. Festival rules and media processing remain unavailable."""
+Lunar reminders require validated Delhi dates. /observance janmashtami 2025 shows verified tradition dates.
+Festival scheduling and media processing remain unavailable."""
 
 
 def read_command(text):

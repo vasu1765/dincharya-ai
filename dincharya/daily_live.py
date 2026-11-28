@@ -323,6 +323,7 @@ class LiveReview(PersonalReview):
             return super().message(u,m,now)
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
+        text=text.strip()
         if reviewed_observance(text):
             return reply("This observance needs a reviewed tradition and date rule.")
         if not getattr(self,"daily",True):
@@ -334,6 +335,9 @@ class LiveReview(PersonalReview):
             return reply(EXAMPLES)
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
+        if lower=="/observance" or lower.startswith("/observance "):
+            from dincharya.daily_observance import observance_reply
+            return reply(observance_reply(text))
         if lower=="/status":
             pending,uncertain,unsettled=self.conn.execute("SELECT * FROM beta.ui_status(%s,%s)",(self.owner,self.bot)).fetchone()
             return reply(f"Reminders due: {pending} · Delivery uncertain: {uncertain} · Replies need review: {unsettled}")

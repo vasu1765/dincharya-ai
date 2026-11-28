@@ -1,4 +1,5 @@
 """Validate unselected Shukla slices without adding them to the scheduling register."""
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import sys
@@ -6,7 +7,7 @@ import sys
 # The import installs the same verified dependency overlay and CLI parameters
 # as the earlier Krishna Dashami whole-window test.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from cloud_lunar_qualification import Astronomy, REFERENCE_PATH, assess_year
+from cloud_lunar_qualification import Astronomy, REFERENCE_PATH, assess_year, classify
 
 
 def main():
@@ -22,7 +23,14 @@ def main():
         print(convention,"ordinary_months",len(names),"adhika_months",len(adhika))
     assert all(not row["differing_dates"] for row in results), "unresolved Shukla civil-date disagreement"
     assert sum(sum(row["classes"].values()) for row in results)==50
-    assert any(row["guarded"] for row in results)
+    assert sum(row["classes"].get("repeated",0) for row in results)==2
+    assert sum(row["classes"].get("skipped",0) for row in results)==2
+    # This public Shukla window yields no guarded samples. Use a separate
+    # positive control so the guard still has to reject a near-sunrise interval.
+    dawn=datetime.fromisoformat("2027-01-18T07:10:00+05:30")
+    lower=dawn-timedelta(minutes=4)
+    upper=dawn+timedelta(hours=12)
+    assert classify([dawn],(lower,upper),lower,upper)==("guarded",())
     print("PASS independent dates, monthly and named-month identities, and sunrise withholding. Research only.")
 
 

@@ -208,3 +208,12 @@ class DispatcherTest(TestCase):
         self.assertIsNotNone(pending)
         interpreter.offer.assert_called_once_with(text,None)
         self.lookup.assert_not_called()
+
+    def test_festival_comparison_is_neutral_and_read_only(self):
+        choice=self.route("/observance janmashtami 2025")
+        self.assertIn("Smarta (Drik Panchang): 15 August",choice)
+        self.assertIn("Vaishnava (ISKCON Delhi): 16 August",choice)
+        self.assertEqual(self.route("/observance janmashtami 2026").count("04 September"),1)
+        self.assertIn("need a reviewed",self.route("/observance janmashtami 2028"))
+        self.lookup.assert_not_called()
+        self.assertFalse(any("draft" in sql for sql,_ in self.calls))
