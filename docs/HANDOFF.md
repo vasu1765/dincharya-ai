@@ -1,5 +1,14 @@
 # Dincharya AI — handoff
 
+## Milestone 2 calendar completion checkpoint
+
+The isolated branch adds one parameterized Delhi lunar projector and a
+separate tradition-aware festival evaluator. The public grid covers 731 PAC
+rows and 365 independent Drik Delhi sunrise rows. The PAC discrepancy on
+27 December 2023 remains recorded. General recurring calendar writes and
+festival scheduling stay gated. Migration 0010 and existing scoped schedules
+retain their accepted evidence. [Results and exit matrix](M2_CALENDAR_COMPLETION.md)
+
 ## API-efficient Milestone 2
 
 The isolated runtime `d5ab17c` passed 26 changed-path tests and migration 0010.

@@ -1,5 +1,13 @@
 # Dincharya AI roadmap
 
+## Calendar qualification before Milestone 2 exit
+
+The generic Delhi projector and festival-window evaluator are available for
+isolated review. Qualify a finite future horizon against independent Delhi
+and directly labeled convention references, including held-out intercalary
+cases. Complete persistence and operational gates before any rollout or
+another orchestrator. [Calendar evidence and exit matrix](M2_CALENDAR_COMPLETION.md)
+
 ## API-efficient milestones
 
 Paid and local model qualification are deferred. Complete the independent

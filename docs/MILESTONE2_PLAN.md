@@ -1,5 +1,12 @@
 # Milestone 2 completion plan
 
+## Calendar checkpoint
+
+Use the [calendar completion matrix](M2_CALENDAR_COMPLETION.md) for 2A–2H
+status, evaluation coverage, deployment gates and owner decisions. The
+generic recurrence work replaces further Tithi-specific development. The
+existing scoped approval and delivery paths retain their accepted behavior.
+
 ## Current API-efficient completion order
 
 Finish qualified annual and monthly lunar projection, distinct festival

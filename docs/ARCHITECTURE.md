@@ -1,5 +1,14 @@
 # Dincharya AI architecture
 
+## Isolated calendar qualification
+
+The research lunar projector returns stable logical keys, candidate dates and
+review reasons. It reuses the existing recurrence identity and sunrise guard.
+The separate observance evaluator applies tradition-specific ritual windows.
+Both are offline evaluation components. Follow the
+[calendar evidence and exit matrix](M2_CALENDAR_COMPLETION.md) before adding
+either to approval or projection wiring.
+
 ## Deterministic-first intelligence
 
 The authenticated gateway serves exact inputs, pending structured context

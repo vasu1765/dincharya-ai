@@ -1,5 +1,14 @@
 # Dincharya AI — repository instructions
 
+## Generic lunar calendar
+
+Use the [calendar completion matrix](docs/M2_CALENDAR_COMPLETION.md) for
+current evidence. Qualify a parameterized profile against independent
+held-out data. Keep the Delhi sunrise guard and exceptional-date review.
+Use the prior Dashami data as regression fixtures. Keep festival observance
+profiles separate from personal lunar recurrence. Research projections carry
+no authority to create appointments.
+
 ## API-efficient Milestone 2
 
 Default model development and CI to mock mode. Keep real provider credentials
