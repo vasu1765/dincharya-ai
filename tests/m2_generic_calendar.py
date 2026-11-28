@@ -183,7 +183,7 @@ def main():
         demonstrate(sky,editions)
         assert len(editions[0]["rows"])==365 and len(editions[1]["rows"])==366 and len(editions[2]["rows"])==365
         assert all(r["ordinals"]==30 and r["ordinary_months"]==12 for r in results[:2])
-        assert results[0]["differences"]==[["ordinal","2023-12-27",1,16,2207]]
+        assert results[0]["differences"]==[("ordinal","2023-12-27",1,16,2207)]
         assert not results[1]["differences"] and not results[2]["differences"]
         print("WITHHELD publication: exact known PAC disagreement remains recorded outside the guard")
 
