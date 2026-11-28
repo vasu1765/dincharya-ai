@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar || "$mode" == observance ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -63,8 +63,9 @@ if sys.argv[1]=="completion":
     subprocess.run([sys.executable,"-I","-S","-B","tests/daily_completion_astronomy.py",
                     "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
     raise SystemExit(0)
-if sys.argv[1]=="calendar":
-    subprocess.run([sys.executable,"-I","-S","-B","tests/m2_generic_calendar.py",
+if sys.argv[1] in ("calendar","observance"):
+    script={"calendar":"m2_generic_calendar.py","observance":"m2_festival_windows.py"}[sys.argv[1]]
+    subprocess.run([sys.executable,"-I","-S","-B","tests/"+script,
                     "/fixtures/certifi-2025.10.5-py3-none-any.whl","/fixtures/de440s.bsp"],check=True)
     raise SystemExit(0)
 if sys.argv[1]=="intelligence":
@@ -121,7 +122,7 @@ if not result.wasSuccessful() or result.skipped: raise SystemExit(1)
 """,str(wheel)],check=True)
 
 PY
-if [[ "$mode" == calendar ]]; then
+if [[ "$mode" == calendar || "$mode" == observance ]]; then
   echo 'PASS isolated calendar verification'
   exit 0
 fi

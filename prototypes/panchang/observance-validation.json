@@ -1,0 +1,12 @@
+{
+  "scope": "Published dates for Delhi research comparison; no scheduling or ritual-window authorization",
+  "cases": [
+    {"festival":"ram_navami","tradition":"delhi","day":"2027-04-15","expected":"2027-04-15","url":"https://www.drikpanchang.com/dashavatara/rama-navami/rama-navami-date-time.html?geoname-id=1261481"},
+    {"festival":"maha_shivaratri","tradition":"delhi","day":"2027-03-06","expected":"2027-03-06","url":"https://www.drikpanchang.com/festivals/maha-shivaratri/maha-shivaratri-date-time.html?geoname-id=1273294"},
+    {"festival":"ganesh_chaturthi","tradition":"delhi","day":"2027-09-04","expected":"2027-09-04","url":"https://www.drikpanchang.com/festivals/ganesh-chaturthi/ganesh-chaturthi-date-time.html?year=2027"},
+    {"festival":"ekadashi","tradition":"smarta","day":"2027-03-18","expected":"2027-03-18","url":"https://www.drikpanchang.com/vrats/ekadashidates.html?geoname-id=1261481&year=2027"},
+    {"festival":"janmashtami","tradition":"smarta","day":"2027-08-25","expected":null,"published":"2027-08-25","url":"https://www.drikpanchang.com/dashavatara/lord-krishna/krishna-janmashtami-date-time.html?geoname-id=1261481&year=2027"},
+    {"festival":"holika_dahan","tradition":"delhi","day":"2027-03-21","expected":null,"published":"2027-03-21","url":"https://www.drikpanchang.com/festivals/month/festivals-march.html?year=2027"}
+  ],
+  "night_ingress": {"day":"2027-01-14","published_observance":"2027-01-15","url":"https://www.drikpanchang.com/sankranti/makar-sankranti-date-time.html?geoname-id=1273294"}
+}
