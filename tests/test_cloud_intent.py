@@ -125,8 +125,8 @@ class MockContracts(TestCase):
 
 class BenchmarkTest(TestCase):
     def test_scope_cost_and_distinct_multilingual_cases(self):
-        self.assertEqual(len(CASES),126)
-        self.assertEqual(len({case.id for case in CASES}),126)
+        self.assertEqual(len(CASES),129)
+        self.assertEqual(len({case.id for case in CASES}),129)
         self.assertEqual(len({case.language for case in CASES}),3)
         self.assertLess(proposal((*PRIMARY,"anthropic"),"fixture")["reservation_paise"],PAISE_LIMIT)
 

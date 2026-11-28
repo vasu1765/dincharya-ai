@@ -49,6 +49,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (0, 0, 0)
         elif "ui_change_revision" in sql:
             result.fetchone.return_value = (self.target, uuid4(), "Rule fixture")
+        elif "ui_draft_monthly_dashami" in sql:
+            result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
         elif "ui_draft_lunar" in sql:
             result.fetchone.return_value = (self.target, uuid4())
         else:
@@ -157,9 +159,27 @@ class DispatcherTest(TestCase):
             "day":"2026-11-28","rule":"fixture-key","month_kind":"ordinary",
         }}
         self.assertIn("already passed",self.route("Remind me on this tithi this year at 7 AM",bypass_provider=False))
-        self.assertIn("Monthly lunar",self.route("Remind me on this tithi every month at 7 AM",bypass_provider=False))
         self.assertFalse(any("draft" in sql for sql,_ in self.calls))
+        self.assertIn("Monthly Krishna Dashami",self.route("Remind me on this tithi every month at 7 AM"))
         self.recurrence.return_value["candidate"]["day"]="2027-11-23"
         self.assertIn("2027 only",self.route("Remind me on this tithi next year at 7 AM",bypass_provider=False))
         self.assertEqual(self.recurrence.call_args.args[1],2027)
         self.assertFalse(any("ui_decide" in sql for sql,_ in self.calls))
+
+    def test_model_cannot_convert_lunar_request_to_civil(self):
+        original=self.update("Please make an appointment on this tithi")
+        job=Future()
+        job.set_result(parse(json.dumps(dict.fromkeys(FIELDS,"")|{
+            "kind":"civil_once","title":"Fixture","day":"today","clock":"10:00"})))
+        self.review.model_result(original,job,NOW)
+        self.assertIn("couldn’t resolve",self.record.messages[1]["text"])
+        self.assertFalse(any("draft" in sql for sql,_ in self.calls))
+
+    def test_monthly_policy_is_confined_to_ordinary_dashami(self):
+        self.review.context=(NOW.timestamp()+300,{"basis":{"amanta":{
+            "month":"kartika","intercalation":"adhika","convention":"amanta",
+            "paksha":"krishna","tithi":10,"birth_basis":"instant",
+        }}})
+        text=self.route("Remind me on this tithi every month at 7 AM; Amanta")
+        self.assertIn("ordinary Krishna Dashami",text)
+        self.assertFalse(any("draft" in sql for sql,_ in self.calls))

@@ -253,12 +253,16 @@ class LiveReview(PersonalReview):
 
     def model_result(self,update,job,now):
         from dincharya.intent_model import as_request
+        from dincharya.lunar_intent import LUNAR
         if now.timestamp()-update["message"]["date"]>60:
             return
         interpreted=None
         if job and job.done():
             try:
-                interpreted=as_request(job.result(),self.model_context(now))
+                choice=job.result()
+                original=update["message"]["text"]
+                if not (LUNAR.search(original) and choice.kind.startswith("civil_")):
+                    interpreted=as_request(choice,self.model_context(now))
             except Exception as exc:
                 model_failure(exc)
         if interpreted is None:
@@ -354,8 +358,8 @@ class LiveReview(PersonalReview):
                 self.pending_intent=(now.timestamp()+900,("clock",incomplete[1]))
                 return reply("What time in IST should I use? For example, at 7 AM.")
             history_prefix=re.match(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b",lower)
-            if LUNAR_FOLLOW.search(text) and "every month" in lower:
-                return reply("Monthly lunar reminders need calendar qualification before they can be scheduled.")
+            if history_prefix and LUNAR_FOLLOW.search(text) and "every month" in lower:
+                return reply("For monthly lunar rules, first look up the Delhi Panchang date, then ask to repeat that tithi every month.")
             if history_prefix and LUNAR_FOLLOW.search(text):
                 from dincharya.historical_intent import anniversary_text
                 one_year=re.search(r"\b(this|next) year\b",text,re.I)
@@ -371,7 +375,7 @@ class LiveReview(PersonalReview):
                     raise Clarify("The event’s Māsa, Paksha or Tithi needs review.")
                 return self.lunar_preview(u,dict(title=title,annual=not one_year,clock=clock,offsets=offsets,
                     rule={**basis,"repeated":repeat},year=day.year+bool(one_year and one_year[1].lower()=="next")),now)
-            if LUNAR_FOLLOW.search(text) and (re.search(r"tithi|(?:this|next) year|when this",text,re.I)
+            if LUNAR_FOLLOW.search(text) and (re.search(r"tithi|(?:this|next) year|every month|when this",text,re.I)
                     or (remembered and lower.startswith("remind me"))):
                 return self.lunar_preview(u,parse_followup(text,remembered,now),now)
             if not re.match(r"^(?:schedule|remind|/modify|/cancel|मुझे|mujhe)\b",text,re.I):
@@ -471,6 +475,8 @@ class LiveReview(PersonalReview):
         rule=intent["rule"]
         if clock.second or not intent["title"] or not intent["title"].isprintable():
             raise Clarify("Use a short plain title and a time to the minute.")
+        if intent.get("monthly"):
+            return self.monthly_dashami_preview(u,intent,now)
         labels={
             "unqualified":"No Delhi date in the approved evidence for that year.",
             "skipped":"That tithi was skipped at sunrise. Choose a different rule or request review.",
@@ -518,6 +524,31 @@ class LiveReview(PersonalReview):
                                                        for v in ("confirm","cancel")]]})
         self.emit(t,"sendMessage",body)
         self.pending_intent=(now.timestamp()+900,("approval",p))
+        return "preview"
+
+    def monthly_dashami_preview(self,u,intent,now):
+        from dincharya.daily_queries import reminder_text
+        from dincharya.daily_review import when
+        from dincharya.lunar_intent import Clarify
+
+        rule=intent["rule"]
+        if (rule["paksha"],rule["tithi"],rule["intercalation"],rule["repeated"])!=("krishna",10,"ordinary","review"):
+            raise Clarify("Monthly lunar scheduling is qualified only for ordinary Krishna Dashami with repeated dates held for review.")
+        preview=self.conn.execute(
+            "SELECT * FROM beta.ui_draft_monthly_dashami(%s,%s,%s,%s,%s,%s::integer[],%s,%s)",
+            (self.owner,self.bot,u["update_id"],intent["title"],intent["clock"],intent["offsets"],
+             rule["convention"],rule["birth_basis"])).fetchone()
+        if preview is None:
+            raise Clarify("No eligible date in the reviewed 2027–2028 Delhi window.")
+        proposal,ticket,first=preview
+        text=(f"{intent['title']}\nMonthly Krishna Dashami · {rule['convention'].title()}\n"
+              "Ordinary months only · Delhi sunrise · independently checked 2027–2028 window\n"
+              "Skipped, repeated and sunrise-sensitive dates are withheld. No Gregorian substitution.\n"
+              f"Next: {when(first,intent['clock'])}\nReminders: {reminder_text(intent['offsets'])}")
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
+            reply_markup={"inline_keyboard":[[{"text":action.title(),"callback_data":f"{action}/{proposal}"}
+                                              for action in ("confirm","cancel")]]}))
+        self.pending_intent=(now.timestamp()+900,("approval",proposal))
         return "preview"
 
     def emit(self,ticket,method,body):

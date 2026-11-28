@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import date, datetime, timedelta
 import json
+import re
 from pathlib import Path
 import sys
 import sysconfig
@@ -35,6 +36,7 @@ def assess_year(sky, fixture, ordinal):
     comparisons=Counter()
     reported=set()
     discrepancies=[]
+    eligible=[]
     for convention in ("amanta","purnimanta"):
         # No expected dates or month selectors are passed to the algorithm.
         rule=LunarRule("krishna",ordinal-15,"both",convention)
@@ -64,18 +66,32 @@ def assess_year(sky, fixture, ordinal):
             status,dates=outcomes[0]
             if status=="single":
                 assert all(row["selected_date"]==dates[0] for row in (left,right))
+                if left["identity"]["intercalation"]=="ordinary":
+                    eligible.append([convention,dates[0],left["identity"]["lunation_cycle"]])
             else:
                 assert all(row["selected_date"] is None for row in (left,right))
             comparisons[status]+=1
     return dict(year=year,classes=dict(comparisons),guarded=sorted(reported),
-                differing_dates=sorted(set(discrepancies)))
+                differing_dates=sorted(set(discrepancies)),eligible=eligible)
 
 
 def main():
     refs=json.loads(REFERENCE_PATH.with_name("monthly-dashami-references.json").read_bytes())
     with Astronomy(Path(sys.argv[2])) as sky:
         results=[assess_year(sky,fixture,refs["ordinal"]) for fixture in refs["years"]]
-        print("Delhi monthly date evidence "+json.dumps(results,sort_keys=True))
+        print("Delhi monthly date evidence "+json.dumps(
+            [{k:v for k,v in row.items() if k!="eligible"} for row in results],sort_keys=True))
+        eligible=[item for row in results for item in row["eligible"]]
+        if "--list" in sys.argv:
+            print("ELIGIBLE "+json.dumps(eligible))
+        else:
+            expected=json.loads(REFERENCE_PATH.with_name("monthly-dashami-projection.json").read_bytes())
+            assert eligible==expected["rows"], "monthly projection register diverged from evidence"
+            sql=Path("/repo/database/personal/0009_monthly_dashami.sql").read_text()
+            section=sql.split("-- BEGIN GENERATED CALENDAR\n",1)[1].split("-- END GENERATED CALENDAR",1)[0]
+            materialized=[[conv,day,int(cycle)] for conv,day,cycle in re.findall(
+                r"\('([a-z]+)',DATE '(\d{4}-\d{2}-\d{2})',(\d+)\)",section)]
+            assert materialized==eligible,"migration month evidence differs from guarded analysis"
         assert all(not row["differing_dates"] for row in results), "unresolved civil date disagreement"
         assert sum(row["classes"].get("guarded",0) for row in results)>0, "near-sunrise positive control missing"
         assert sum(row["classes"].get("repeated",0) for row in results)>0, "repeated sunrise positive control missing"

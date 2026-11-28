@@ -108,10 +108,6 @@ if not result.wasSuccessful() or result.skipped: raise SystemExit(1)
 """,str(wheel)],check=True)
 
 PY
-if [[ "$mode" == cloud ]]; then
-  echo 'PASS cloud mock qualification and lunar rolling-window comparison'
-  exit 0
-fi
 stage=postgres_start
 POSTGRES_PASSWORD=$(openssl rand -hex 32) docker run --network none --pull never -d \
   --label "org.dincharya.feedback-fixture=$mark" --tmpfs /var/lib/postgresql/data \
@@ -132,6 +128,9 @@ if [[ "$mode" == completion ]]; then
   steps+=(database/personal/0007_delhi_lunar_coverage.sql tests/daily_completion.sql)
 elif [[ "$mode" == release2b ]]; then
   steps+=(database/personal/0007_delhi_lunar_coverage.sql database/personal/0008_agenda_and_rules.sql tests/release_2b.sql)
+elif [[ "$mode" == cloud ]]; then
+  steps+=(database/personal/0007_delhi_lunar_coverage.sql database/personal/0008_agenda_and_rules.sql
+          database/personal/0009_monthly_dashami.sql tests/cloud_monthly.sql)
 else
   steps+=(tests/daily_feedback.sql)
 fi
@@ -152,6 +151,10 @@ if [[ "$mode" == completion ]]; then
 fi
 if [[ "$mode" == release2b ]]; then
   echo 'PASS Release 2B authenticated dispatcher, changed calendar cases and scoped SQL'
+  exit 0
+fi
+if [[ "$mode" == cloud ]]; then
+  echo 'PASS cloud mock qualification and scoped monthly PostgreSQL acceptance'
   exit 0
 fi
 stage=cancelled_replay

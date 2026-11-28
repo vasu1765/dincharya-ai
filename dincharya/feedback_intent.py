@@ -70,12 +70,10 @@ def civil_relative(text,now):
 def parse_followup(text, context, now):
     if not LUNAR_FOLLOW.search(text):
         return None
-    if "every month" in text.casefold():
-        raise Clarify("Monthly lunar reminders need calendar qualification before they can be scheduled.")
     if not context or not context.get("basis"):
         raise Clarify("Ask for one clear Delhi Panchang date or event time before scheduling this tithi.")
     raw,*options=[x.strip() for x in text.split(";")]
-    pattern=r'(?:remind me(?: when this occurs?)?|schedule)\s*(?:"([^"\n]{1,60})"\s*)?(?:on this tithi\s+|this tithi\s+)?(this year|next year|every year)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[.?!]?'
+    pattern=r'(?:remind me(?: when this occurs?)?|schedule)\s*(?:"([^"\n]{1,60})"\s*)?(?:on this tithi\s+|this tithi\s+)?(this year|next year|every year|every month)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[.?!]?'
     match=re.fullmatch(pattern,raw,re.I)
     if not match:
         raise Clarify('Use: Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review.')
@@ -105,5 +103,6 @@ def parse_followup(text, context, now):
     if basis is None or (requested and requested!=basis["intercalation"]):
         raise Clarify("The requested month is uncertain or its ordinary/Adhika distinction disagrees.")
     return dict(title=(match[1] or "Lunar anniversary").strip(),annual=match[2].lower()=="every year",
+                monthly=match[2].lower()=="every month",
                 clock=clock,offsets=offsets,rule={**basis,"repeated":repeated},
                 year=now.astimezone(IST).year+(match[2].lower()=="next year"))

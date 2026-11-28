@@ -111,6 +111,10 @@ SITUATIONS = (
         "For Sample use this tithi every year at 7 AM, Purnimanta, first sunrise if repeated.",
         "Sample इसी तिथि पर हर साल सुबह सात बजे, पूर्णिमांत में और दो बार हो तो पहली तारीख लें।",
         "Sample har saal isi tithi par 7 AM, Purnimanta; repeat ho to pehli dawn date.")),
+    ("lunar_monthly", {"kind":"lunar_monthly","title":"Sample","clock":"07:00"}, (
+        "Set a reminder called Sample on this same tithi every lunar month at 7 AM.",
+        "इसी तिथि पर हर चंद्र मास सुबह सात बजे Sample याद दिलाएँ।",
+        "Isi tithi par har lunar month 7 AM Sample remind karna.")),
     ("lunar_missing_context", {"kind":"clarify"}, (
         "Every year on that tithi, remind me about Sample at 7 AM.",
         "उसी तिथि पर हर साल सुबह सात बजे Sample याद दिलाएँ।",
@@ -182,8 +186,10 @@ SITUATIONS = (
 )
 
 CONTEXT = {"lunar_context_annual", "lunar_context_once", "lunar_convention", "lunar_missing_time", "lunar_monthly_review"}
+MONTHLY = {"basis":{"purnimanta":{"month":"margashirsha","tithi":10,"paksha":"krishna",
+            "convention":"purnimanta","intercalation":"ordinary","birth_basis":"sunrise"}}}
 CASES = tuple(
-    Case(f"{name}-{lang}", lang, phrase, CALENDAR if name in CONTEXT else None, expected)
+    Case(f"{name}-{lang}", lang, phrase, MONTHLY if name=="lunar_monthly" else (CALENDAR if name in CONTEXT else None), expected)
     for name, expected, variants in SITUATIONS
     for lang, phrase in zip(("en","hi","hinglish"),variants,strict=True)
 )

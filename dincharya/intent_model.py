@@ -12,8 +12,9 @@ import httpx
 
 from dincharya.daily_queries import READ_COMMANDS
 from dincharya.intent_cloud import ENDPOINTS, complete, endpoint_allowed
+from dincharya.lunar_intent import FIELDS as LUNAR_FIELDS
 
-KINDS=("clarify","panchang","civil_once","civil_daily","civil_weekly","lunar_this_year","lunar_annual", *READ_COMMANDS)
+KINDS=("clarify","panchang","civil_once","civil_daily","civil_weekly","lunar_this_year","lunar_annual","lunar_monthly", *READ_COMMANDS)
 WEEKDAYS=("monday","tuesday","wednesday","thursday","friday","saturday","sunday")
 FIELDS=("kind","title","day","clock","notification","convention","repeated","intercalation")
 INPUT_LIMIT=4000
@@ -43,6 +44,7 @@ INSTRUCTIONS=(
     "Use clock HH:MM. For relative durations choose clarify. For civil_weekly use English weekday as day. "
     "Use lunar intent only with an explicitly referenced lunar anniversary or the provided Panchang context. "
     "Lunar dates require an existing verified context; leave day blank and never calculate an occurrence. "
+    "Use lunar_monthly only for an explicit monthly request with context for ordinary Krishna Dashami and a clock. "
     "If the request is ambiguous or asks to approve, cancel, delete, modify, transfer data or send a message, return clarify. "
     "For routine civil drafts without requested reminder use none. The router displays the calculated date and requires confirmation."
 )
@@ -80,7 +82,7 @@ def parse(raw):
         if type(item) is not str or (options and item not in options):
             raise Uninterpretable("invalid field")
     i=Intent(**value)
-    lunar=i.kind in ("lunar_this_year","lunar_annual")
+    lunar=i.kind in ("lunar_this_year","lunar_annual","lunar_monthly")
     civil=i.kind.startswith("civil_")
     if i.day and len(i.day)>10 or i.clock and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",i.clock):
         raise Uninterpretable("invalid date or clock")
@@ -119,7 +121,7 @@ def as_request(intent, context):
     if i.kind.startswith("lunar_"):
         if not context or not context.get("basis"):
             return None
-        period="this year" if i.kind=="lunar_this_year" else "every year"
+        period={"lunar_this_year":"this year","lunar_annual":"every year","lunar_monthly":"every month"}[i.kind]
         options=[i.convention or "purnimanta",i.repeated or "review",i.notification or "at start"]
         if i.intercalation:
             options.append(i.intercalation)
@@ -142,7 +144,7 @@ def model_input(text,context):
             if not isinstance(basis,dict):
                 continue
             month,paksha,tithi,kind=(basis.get(k) for k in ("month","paksha","tithi","intercalation"))
-            if (type(month) is str and re.fullmatch(r"[a-z]{3,14}",month) and paksha in ("shukla","krishna")
+            if (type(month) is str and month in LUNAR_FIELDS["month"] and paksha in ("shukla","krishna")
                 and type(tithi) is int and 1<=tithi<=15 and kind in ("ordinary","adhika")):
                 safe_basis[convention]=dict(month=month,paksha=paksha,tithi=tithi,intercalation=kind)
         if safe_basis:
@@ -255,7 +257,8 @@ def configured(root,tls,release_digest=None):
     if profile.provider!="ollama":
         # A benchmark credential cannot authorize transfer of personal requests.
         scope=json.loads(protected(root/"cloud-live.json",1024))
-        if (not release_digest or scope!={"release_sha256":release_digest,
+        if (not re.fullmatch(r"[a-f0-9]{64}",release_digest or "") or not isinstance(scope,dict)
+                or scope.get("personal_processing") is not True or scope!={"release_sha256":release_digest,
                 "profile_sha256":hashlib.sha256(raw).hexdigest(),"personal_processing":True}):
             raise Uninterpretable("live cloud consent required")
         token=private_token(root,profile.provider)
