@@ -1,5 +1,9 @@
 # Dincharya AI — repository instructions
 
+## Current product roadmap
+
+Follow [commercial MVP roadmap](docs/COMMERCIAL_MVP_ROADMAP.md) for future milestone order and scope. Finish existing M2 acceptance first; M3 is general-purpose Adhyayan, not spiritual-only. Design reusable local parsing, versioned preferences and tenant-aware/privacy-preserving interfaces now; do not activate multi-user operation or change live data without approval. M4 intelligence, M5 trust and M6 closed beta precede optional M7–M9 domains. Codex and other coding agents follow the same isolation, mock-only, review and approval rules. Older roadmap sequencing is historical.
+
 ## Generic lunar calendar
 
 Use the [calendar completion matrix](docs/M2_CALENDAR_COMPLETION.md) for
