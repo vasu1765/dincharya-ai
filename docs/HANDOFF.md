@@ -1,5 +1,9 @@
 # Dincharya AI — handoff
 
+## Current roadmap decision — 30 November 2026
+
+Read [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) before planning new work. The pending M2 final calendar qualification/integration task remains next; no deployment or paid inference authorized. After M2 acceptance specify general-purpose Adhyayan for adult students, professionals and optional spiritual learners. Dincharya + Adhyayan form the proposed first commercial product, gated on intelligence qualification and multi-user security. Later domains do not block the MVP. All existing acceptance evidence and live release boundaries remain unchanged.
+
 ## Milestone 2 calendar completion checkpoint
 
 The isolated branch adds one parameterized Delhi lunar projector and a
