@@ -1,5 +1,9 @@
 # Dincharya AI roadmap
 
+## Current product direction — 30 November 2026
+
+The [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) is the controlling future milestone sequence. M2 remains the immediate gate; M3 is general-purpose Adhyayan, M4 intelligence qualification, M5 trust/configurability, M6 closed beta, M7–M9 optional domain expansion and M10 commercial scaling. Older sequencing below is historical evidence, not current priorities.
+
 ## Calendar qualification before Milestone 2 exit
 
 The generic Delhi projector and festival-window evaluator are available for
