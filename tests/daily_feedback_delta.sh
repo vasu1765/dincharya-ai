@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar || "$mode" == observance || "$mode" == duration || "$mode" == lunar || "$mode" == preferences ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar || "$mode" == observance || "$mode" == duration || "$mode" == lunar || "$mode" == preferences || "$mode" == lunar-members ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -11,9 +11,9 @@ pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
 app=sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca
 [[ $(docker info --format '{{.ID}}') == "$expected" ]]
 images=("$pg")
-if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences ]]; then images+=("$app"); fi
+if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members ]]; then images+=("$app"); fi
 for image in "${images[@]}"; do [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]; done
-if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences ]]; then
+if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members ]]; then
 kernel=${KERNEL:?pinned public DE440s}
 wheel=${CERTIFI_WHEEL:?pinned public certifi wheel}
 [[ "$kernel" == /* && "$wheel" == /* && -f "$kernel" && -f "$wheel" ]]
@@ -50,7 +50,7 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences ]]; then
+if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members ]]; then
 stage=python_fixture
 docker run --rm -i --network none --pull never --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
   --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
@@ -159,9 +159,12 @@ elif [[ "$mode" == preferences ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
           database/personal/0011_duration.sql database/personal/0012_generic_lunar.sql
           tests/duration_upgrade_seed.sql database/personal/0013_preferences.sql tests/preference_acceptance.sql)
-elif [[ "$mode" == lunar ]]; then
+elif [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
           database/personal/0011_duration.sql database/personal/0012_generic_lunar.sql)
+  if [[ "$mode" == lunar-members ]]; then
+    steps+=(database/personal/0013_preferences.sql database/personal/0014_lunar_lookup.sql)
+  fi
 elif [[ "$mode" == duration ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
           tests/duration_upgrade_seed.sql database/personal/0011_duration.sql tests/duration_acceptance.sql)
@@ -208,11 +211,22 @@ if [[ "$mode" == preferences ]]; then
   fi
   exit 0
 fi
-if [[ "$mode" == lunar ]]; then
+if [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
   stage=lunar_synthetic_bundle
   today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
   PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_profile_fixture.py "$today" > "$tmp/lunar.sql"
-  for item in "$tmp/lunar.sql" tests/lunar_acceptance.sql; do
+  lunar_steps=("$tmp/lunar.sql" tests/lunar_acceptance.sql)
+  gateway_case=tests/lunar_concurrent_gateway.sql
+  final_case=tests/lunar_verify.sql
+  if [[ "$mode" == lunar-members ]]; then
+    stage=lunar_members_synthetic_bundle
+    PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_members_fixture.py "$today" > "$tmp/lunar-members.sql"
+    lunar_steps=("$tmp/lunar.sql" tests/lunar_members_upgrade.sql database/personal/0015_lunar_members.sql
+                 "$tmp/lunar-members.sql" tests/lunar_members_acceptance.sql)
+    gateway_case=tests/lunar_members_concurrent.sql
+    final_case=tests/lunar_members_verify.sql
+  fi
+  for item in "${lunar_steps[@]}"; do
     stage=${item##*/}
     if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
       printf 'PASS %s\n' "$stage"
@@ -223,7 +237,7 @@ if [[ "$mode" == lunar ]]; then
     fi
   done
   stage=lunar_concurrent
-  sql -f - < tests/lunar_concurrent_gateway.sql > "$tmp/gateway" 2> "$tmp/error-a" &
+  sql -f - < "$gateway_case" > "$tmp/gateway" 2> "$tmp/error-a" &
   gateway_pid=$!
   sql -f - < tests/lunar_concurrent_worker.sql > "$tmp/worker" 2> "$tmp/error-b" &
   worker_pid=$!
@@ -238,8 +252,8 @@ if [[ "$mode" == lunar ]]; then
     exit "$rc"
   fi
   stage=lunar_final
-  if sql -f - < tests/lunar_verify.sql > "$tmp/result" 2> "$tmp/error"; then
-    echo 'PASS generic lunar persistence, concurrency and withdrawal'
+  if sql -f - < "$final_case" > "$tmp/result" 2> "$tmp/error"; then
+    printf 'PASS %s persistence, concurrency and withdrawal\n' "$mode"
   else
     rc=$?
     sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2

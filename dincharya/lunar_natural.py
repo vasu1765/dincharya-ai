@@ -62,10 +62,12 @@ def parse(text, prior=None):
     if both_pakshas and pakshas:
         raise ValueError("Choose one Paksha or both Pakshas.")
     paksha = "both" if both_pakshas else next(iter(pakshas),None)
-    if not paksha and set(words)&{"purnima","poornima","पूर्णिमा"}:
-        paksha = "shukla"
-    if not paksha and set(words)&{"amavasya","अमावस्या"}:
-        paksha = "krishna"
+    for names, intrinsic in (({"purnima","poornima","पूर्णिमा"}, "shukla"),
+                             ({"amavasya","अमावस्या"}, "krishna")):
+        if names.intersection(words):
+            if paksha and paksha != intrinsic:
+                raise ValueError("This named Tithi belongs to one Paksha. Choose its matching Paksha.")
+            paksha = intrinsic
     frequency = ("annual" if re.search(r"yearly|annual|every year|har saal|हर साल",raw) else
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
@@ -109,6 +111,8 @@ def parse(text, prior=None):
     conventions={v for v in ("amanta","purnimanta") if v in words}
     kinds={v for v in ("ordinary","adhika","both") if v in words and not (v == "both" and both_pakshas)}
     repeats={v for v in ("first","last","review") if v in words}
+    if re.search(r"first only|this year only|^first$",raw) and not re.search(r"repeat\s+first",raw):
+        repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
         raise ValueError("Choose one calendar policy for each field.")
     mode = ("auto" if re.search(r"automatic|automatically|^auto$",raw) else
@@ -137,5 +141,7 @@ def missing(intent):
     if intent.frequency=="annual" and not intent.month:
         return "Which lunar month should I use?"
     if not intent.approval:
+        if intent.paksha == "both":
+            return "Approve the first occurrence in each Paksha only, or automatic future occurrences?"
         return "Approve the first occurrence only, or automatic future occurrences?"
     return None

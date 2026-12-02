@@ -1,34 +1,62 @@
-# LUN-002 implementation checkpoint
+# LUN-002B atomic multi-member lunar recurrence
 
-Status: incomplete. Both-Paksha requests remain withheld. No scheduling
-permission or real profile has been added.
+Migration 0015 extends the existing single-proposal contract with immutable
+ordered member bindings. It backfills one binding for each existing generic
+rule and redirects the occurrence foreign key to the member table. The same
+proposal, canonical logical occurrence identities and reminder slots serve
+single and compound rules. No dates or deliveries are moved. The storage
+contract has up to four member positions. The only new admission path accepts
+exactly two complementary ordinals of one Tithi.
 
-The existing `beta.lunar_generic_rule` has one profile per proposal and
-`beta.lunar_generic_occurrence` enforces a foreign key to that single binding.
-The current withdrawal procedure cancels occurrences only for rules directly
-bound to the withdrawn profile. Creating two independent proposals would not
-provide one approval, atomic cancellation or all-member withdrawal fencing.
+An authenticated owner request resolves both profiles with migration 0014
+inside the lock shared with approval, the worker and profile publication.
+Each ordinal must have one unique matching, unwithdrawn profile. The profiles
+must agree on the schedule policy and provenance, including the source and
+engine digests, and each must have a future selected date inside the exact
+intersection of the admitted windows and the 400-day projection horizon.
+Incompatible, ambiguous, unavailable, exhausted or same-date members yield no
+draft. Guarded, skipped and unresolved forecasts remain withheld. The preview
+shows both first dates, the common coverage with its last included date,
+duration, reminders and the withheld count.
 
-A candidate additive design is a single proposal with an immutable member
-binding for each ordinal, a shared approval snapshot, and a member-aware
-occurrence mapping. Drafting must atomically verify the same owner, matching
-profile attributes and coverage, exactly one qualified unwithdrawn profile per
-member, and selected future coverage for both members. The preview must show
-both members and the common coverage. Initial confirmation must validate both
-members under the existing advisory lock and roll back both on conflict.
+First-only approval schedules the first date of **each** Paksha. Automatic
+approval projects both members within the common window and the existing
+rolling horizon. Initial projection rolls back all members and slots on a
+conflict or stale approval. The rolling worker projects no new batch when a
+member has no remaining eligible date within the common coverage and rolling horizon. Previously
+approved dates survive ordinary exhaustion. A rolling duration or start
+conflict rolls back all new work from that pass and records a sticky conflict
+for owner review. Cancel and create a new reviewed rule to replace the pair.
 
-For rolling projection, a missing, exhausted or withdrawn member must fence
-new projections for the entire pair; it must not silently allow the other
-member to continue. Withdrawal must atomically cancel pending future slots for
-both members, preserve sending, sent and uncertain history according to the
-existing delivery safeguards, and prevent resurrection. The implementation
-must define how a worker in flight is handled using the existing shared lock.
-Logical identity and profile identity must both remain bound to each member;
-a change of engine or selected date must not manufacture another occurrence.
+Cancellation uses the shared proposal and fences both members. Withdrawing
+either profile fences all paired projection and cancels pending slots across
+the whole rule. Withdrawal and cancellation refuse while a member is sending.
+Sent and uncertain records remain in the ledger. Replays must match the
+original bound rule and preferences and cannot produce another preview ticket.
 
-Required offline and separately authorized disposable PG17 tests include
-migration 0014 lookup permissions, unavailable and ambiguous profiles,
-withdrawal and exhaustion, replay, concurrent confirmation and projection,
-all-or-nothing initial conflicts, cancellation, deduplication, history
-preservation and upgrades of historical single-profile rules. No native
-acceptance has been run for this checkpoint.
+The initial natural-language scope is bounded English, Hindi and Hinglish
+requests already handled by the lunar parser. An ordinary request for every
+Ekadashi means both Pakshas. Names intrinsic to one Paksha, such as Purnima
+and Amavasya, retain their specific meanings. Explicit duration, point and
+reminder choices take precedence over approved preferences. Festival
+observance, real profiles and arbitrary combinations remain outside this scope.
+
+Fifty focused offline tests passed across lunar parsing, the dispatcher, local
+intent, lunar bundle validation and typed preferences. Migration 0014, 0015
+and the SQL fixtures passed offline PostgreSQL and PL/pgSQL syntax parsing.
+These checks do not establish PostgreSQL runtime behavior.
+
+Run the following only with separate scoped authorization from the clean
+committed checkout. The runner uses the existing pinned daemon and PG17
+image, network isolation, locally generated synthetic artifacts and Docker
+inventory checks.
+
+    REV="$(git rev-parse HEAD)" bash tests/daily_feedback_delta.sh lunar-members
+
+The runner covers migrations 0001–0015, lookup role and owner checks,
+historical single-profile upgrade, ambiguity, disjoint coverage, same-date
+collisions, exhaustion, first-only approval, automatic approval and worker
+concurrency, replay and civil bypass, duration conflicts, cancellation,
+withdrawal with in-flight protection, sent and uncertain history, and
+reminder deduplication. Native execution, encrypted restore and release
+qualification are outstanding.

@@ -66,6 +66,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
         elif "ui_matching_lunar_profiles" in sql:
             result.fetchall.return_value = getattr(self,"profiles",[])
+        elif "ui_draft_lunar_pair" in sql:
+            result.fetchone.return_value = getattr(self,"pair",None)
         elif "ui_draft_generic_lunar" in sql:
             result.fetchone.return_value = (self.target,uuid4(),date(2026,12,2),date(2027,1,2),
                                              "monthly · purnimanta · Tithi ordinal 14",4)
@@ -164,13 +166,56 @@ class DispatcherTest(TestCase):
         self.assertEqual(drafts[0][-2:],([15],60))
         self.assertNotIn("a"*64,self.record.messages[max(self.record.messages)]["text"])
 
-    def test_both_pakshas_and_unqualified_never_draft(self):
-        self.assertIn("first occurrence",self.route("Schedule yoga every Ekadashi at 6 AM"))
-        self.assertIn("Both Pakshas",self.route("automatic"))
+    def test_both_pakshas_use_one_preview_and_preserve_preferences(self):
+        self.preferences = {"lunar_convention":"amanta","intercalation":"ordinary",
+                            "repeat_policy":"last","default_duration":30,"reminder_offsets":[15]}
+        self.pair=(self.target,uuid4(),date(2026,12,2),date(2026,12,16),
+                   date(2026,12,1),date(2027,1,4),2)
+        answer=self.route("Schedule a yoga session every Ekadashi at 6 AM for one hour")
+        self.assertIn("first occurrence in each Paksha",answer)
+        self.assertIn("Both Pakshas".lower(),self.route("first").lower())
+        preview=self.record.messages[max(self.record.messages)]
+        self.assertIn("yoga session",preview["text"])
+        self.assertIn("Shukla:",preview["text"])
+        self.assertIn("Krishna:",preview["text"])
+        self.assertIn("60 min",preview["text"])
+        self.assertIn("15 min before",preview["text"])
+        self.assertIn("through 03 Jan 2027",preview["text"])
+        self.assertEqual([params[3:] for sql,params in self.calls if "ui_draft_lunar_pair" in sql],
+            [("yoga session","monthly",11,None,"amanta","ordinary","last",
+              "explicit_rule",False,time(6),[15],60)])
+        self.assertFalse(any("ui_draft_generic_lunar" in sql or "ui_decide" in sql for sql,_ in self.calls))
+        self.assertEqual(len(preview["reply_markup"]["inline_keyboard"]),1)
+        self.assertTrue(any("ui_bind_preferences" in sql for sql,_ in self.calls))
+
+    def test_pair_without_unique_coverage_has_no_approval_button(self):
         self.preferences = {"lunar_convention":"amanta","intercalation":"ordinary"}
+        self.route("Schedule yoga every Ekadashi at 6 AM")
+        self.assertIn("No unique compatible coverage",self.route("automatic"))
+        self.assertFalse(self.record.messages[max(self.record.messages)]["reply_markup"])
+        self.assertFalse(any("ui_bind_preferences" in sql for sql,_ in self.calls))
         self.assertIn("first occurrence",self.route("Schedule puja every Shukla Purnima at 6 AM"))
         self.assertIn("No unique qualified",self.route("automatic"))
         self.assertFalse(any("ui_draft_generic_lunar" in sql for sql,_ in self.calls))
+
+    def test_pair_preserves_explicit_silent_point(self):
+        self.preferences={"lunar_convention":"amanta","intercalation":"ordinary",
+                          "default_duration":30,"reminder_offsets":[15]}
+        self.pair=(self.target,uuid4(),date(2026,12,2),date(2026,12,16),
+                   date(2026,12,1),date(2027,1,4),0)
+        self.route("Schedule yoga every Ekadashi at 6 AM; none; point")
+        self.assertIn("Reminders: none",self.route("automatic"))
+        args=[args for sql,args in self.calls if "ui_draft_lunar_pair" in sql][-1]
+        self.assertEqual(args[-4:],(True,time(6),[],None))
+
+    def test_pair_replay_with_no_ticket_emits_no_second_preview(self):
+        self.preferences = {"lunar_convention":"amanta","intercalation":"ordinary"}
+        self.pair=(self.target,None,date(2026,12,2),date(2026,12,16),
+                   date(2026,12,1),date(2027,1,4),0)
+        self.route("Schedule yoga every Ekadashi at 6 AM")
+        count=len(self.record.messages)
+        self.route("automatic")
+        self.assertEqual(len(self.record.messages),count)
 
     def test_lunar_ambiguity_and_unauthorized_are_withheld(self):
         self.preferences={"lunar_convention":"purnimanta","intercalation":"ordinary"}

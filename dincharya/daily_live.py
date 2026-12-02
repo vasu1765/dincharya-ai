@@ -656,23 +656,52 @@ class LiveReview(PersonalReview):
             self.pending_lunar_natural=(now.timestamp()+900,intent)
             return self.reply(request,question)
         self.pending_lunar_natural=None
-        if intent.paksha=="both":
-            return self.reply(request,"Both Pakshas need one atomic combined approval. This recurrence is awaiting that support.")
         convention=intent.convention or settings.get("lunar_convention")
         kind=intent.intercalation or settings.get("intercalation")
         if not convention or not kind:
             self.pending_lunar_natural=(now.timestamp()+900,intent)
             return self.reply(request,"Choose Amanta or Purnimanta and ordinary or Adhika.")
         repeated=intent.repeated or settings.get("repeat_policy") or "review"
-        ordinal=intent.tithi+(15 if intent.paksha=="krishna" else 0)
         clock=civil_time.fromisoformat(intent.clock)
+        duration = None if intent.point else intent.duration if intent.duration is not None else settings.get("default_duration")
+        offsets = list(intent.offsets if intent.offsets is not None else settings.get("reminder_offsets", ()))
+        if intent.paksha == "both":
+            return self.lunar_pair_draft(request,intent,snapshot,convention,kind,repeated,clock,duration,offsets)
+        ordinal=intent.tithi+(15 if intent.paksha=="krishna" else 0)
         rows=self.conn.execute("SELECT * FROM beta.ui_matching_lunar_profiles(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (self.owner,self.bot,intent.frequency,ordinal,intent.month,convention,kind,repeated,intent.birth_basis,clock)).fetchall()
         if len(rows)!=1:
             return self.reply(request, "No unique qualified lunar profile is available for this rule. No schedule was proposed.")
-        duration = None if intent.point else intent.duration if intent.duration is not None else settings.get("default_duration")
-        offsets = list(intent.offsets if intent.offsets is not None else settings.get("reminder_offsets", ()))
         return self.generic_lunar_draft(request,rows[0][0],intent.approval,clock,intent.title,duration,offsets,snapshot)
+
+    def lunar_pair_draft(self,request,intent,snapshot,convention,kind,repeated,clock,duration,offsets):
+        from dincharya.daily_queries import reminder_text
+        from dincharya.daily_review import reviewed_time
+
+        automatic = intent.approval == "auto"
+        row = self.preference_draft(request,snapshot,
+            """SELECT * FROM beta.ui_draft_lunar_pair(
+                %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)""",
+            (self.owner,self.bot,request,intent.title,intent.frequency,intent.tithi,intent.month,
+             convention,kind,repeated,intent.birth_basis,automatic,clock,offsets,duration))
+        if row is None:
+            return self.reply(request,"No unique compatible coverage for both Pakshas. No schedule was proposed.")
+        proposal,ticket,shukla,krishna,start,end,withheld = row
+        if ticket is None:
+            return "preview"
+        mode = ("Automatic within this common coverage" if automatic else
+                "First occurrence in each Paksha only. Future dates require review.")
+        month = intent.month.title() if intent.month else "Admitted months"
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=(
+            f"{intent.title} · {intent.frequency} lunar recurrence · both Pakshas\n"
+            f"{convention.title()} · {month} · Tithi {intent.tithi} · {kind} · repeat {repeated}\n"
+            f"Shukla: {reviewed_time(shukla,clock,duration)}\n"
+            f"Krishna: {reviewed_time(krishna,clock,duration)}\n"
+            f"Common coverage {start:%d %b %Y} through {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
+            f"{mode}\nReminders: {reminder_text(offsets)}"),
+            reply_markup={"inline_keyboard":[[{"text":v.title(),"callback_data":f"{v}/{proposal}"}
+                                               for v in ("confirm","cancel")]]}))
+        return "preview"
 
     def generic_lunar_draft(self,request,profile,policy,clock,title,duration,offsets,snapshot):
         from dincharya.daily_queries import reminder_text

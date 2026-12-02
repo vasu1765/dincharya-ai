@@ -37,5 +37,12 @@ class NaturalLunarTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse("What is the weather?",original)
 
+    def test_pair_does_not_change_repeat_preference_or_named_full_moon(self):
+        original=parse("Schedule yoga every Ekadashi at 7 AM")
+        choice=parse("first",original)
+        self.assertEqual((choice.approval,choice.repeated,choice.paksha),("first",None,"both"))
+        with self.assertRaisesRegex(ValueError,"one Paksha"):
+            parse("Schedule yoga every Purnima in both Pakshas at 7 AM")
+
     def test_same_date_is_explicit(self):
         self.assertTrue(parse("Schedule this on the same lunar date every year").same_date)

@@ -1,10 +1,11 @@
 # Dincharya AI — handoff
 
-## INTENT-002
+## LUN-002B
 
-Bounded natural-language lunar requests use exact profile lookup and existing
-owner approval. Both-Paksha requests await an atomic persistence extension.
-[Grammar and acceptance](M2_NATURAL_LUNAR_INTENT.md)
+Migration 0015 binds both Pakshas to one owner proposal and preserves the
+existing occurrence and reminder ledger. Fifty focused offline tests passed.
+Native acceptance remains pending separately scoped execution.
+[Contract and disposable PG17 command](M2_MULTI_PAKSHA_CHECKPOINT.md)
 
 ## PREF-001B
 
