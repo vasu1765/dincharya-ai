@@ -55,6 +55,9 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (uuid4(), uuid4())
         elif "ui_draft_monthly_dashami" in sql:
             result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
+        elif "ui_draft_generic_lunar" in sql:
+            result.fetchone.return_value = (self.target,uuid4(),date(2026,12,2),date(2027,1,2),
+                                             "monthly · purnimanta · Tithi ordinal 14",4)
         elif "ui_draft_lunar" in sql:
             result.fetchone.return_value = (self.target, uuid4())
         else:
@@ -111,6 +114,17 @@ class DispatcherTest(TestCase):
         answer = self.route("Schedule yoga every Ekadashi at 6 AM")
         self.assertIn("reviewed", answer.lower())
         self.assertFalse(any("draft" in sql for sql, _ in self.calls))
+
+    def test_generic_lunar_preserves_review_route_and_duration(self):
+        profile = "a" * 64
+        answer = self.route(f"/lunar-rule {profile} auto 11:00 Synthetic; duration 60; 15 minutes before")
+        self.assertIn("Automatic within this exact profile",answer)
+        self.assertIn("60 min",answer)
+        self.assertIn("4 withheld",answer)
+        self.assertEqual([params for sql,params in self.calls if "ui_draft_generic_lunar" in sql],
+                         [(OWNER,BOT,1,"Synthetic",profile,True,time(11),[15],60)])
+        self.assertFalse(any("ui_decide" in sql or "beta.ui_draft(" in sql for sql,_ in self.calls))
+        self.assertIn("Use /lunar-rule",self.route(f"/lunar-rule {profile} 11:00 Synthetic"))
 
     def test_actual_owner_phrases_and_equivalent_slash_commands(self):
         rows={

@@ -1,5 +1,11 @@
 # Dincharya AI — handoff
 
+## LUN-001
+
+Generic lunar profiles, forecasts and scheduling are implemented for synthetic review.
+43 focused offline tests passed. Scoped native PG17 acceptance remains pending.
+[Contract, verification and release gates](M2_LUNAR_PERSISTENCE_ACCEPTANCE.md)
+
 ## INTEGRATE-001
 
 Candidate source revisions and focused test evidence are recorded in

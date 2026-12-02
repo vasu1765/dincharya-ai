@@ -352,6 +352,8 @@ class LiveReview(PersonalReview):
             text = local.request
         text=read_command(text) or text
         lower=text.strip().casefold()
+        if lower.split(maxsplit=1)[:1] == ["/lunar-rule"]:
+            return self.generic_lunar_preview(request,text)
         if lower=="/help":
             return reply(EXAMPLES)
         if lower=="/date":
@@ -473,6 +475,8 @@ class LiveReview(PersonalReview):
         for n,(rule,revision,title,freq,day,clock,offsets,next_start,duration,_) in enumerate(rows,1):
             cadence={"weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}.get(freq,freq.title())
             upcoming=f" · Next {next_start.astimezone(IST):%d %b %Y, %H:%M}" if next_start else ""
+            if not next_start and freq.startswith("lunar "):
+                upcoming = " · No upcoming materialized occurrence"
             length = f"{duration} min" if duration is not None else "Duration unspecified"
             lines.append(f"{n}. {title} · {cadence} at {clock:%H:%M} · {length}{upcoming}\nReminders: {reminder_text(offsets)}")
             buttons=[]
@@ -533,6 +537,37 @@ class LiveReview(PersonalReview):
             "SELECT * FROM beta.ui_change_revision(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[])",
             (self.owner,self.bot,u["update_id"],target,u["change_revision"],op,title,freq,day,clock,offsets)
         ).fetchone()
+
+    def generic_lunar_preview(self, request, text):
+        from dincharya.daily_queries import reminder_text
+        from dincharya.daily_review import reviewed_time
+        from dincharya.lunar_intent import Clarify
+        from dincharya.lunar_persistence import parse_command
+        from datetime import time as civil_time
+
+        try:
+            profile, policy, clock, title, duration, offsets = parse_command(text)
+        except Clarify as exc:
+            return self.reply(request,str(exc))
+        clock = civil_time.fromisoformat(clock)
+        row = self.conn.execute(
+            "SELECT * FROM beta.ui_draft_generic_lunar(%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
+            (self.owner,self.bot,request,title,profile,policy=="auto",clock,offsets,duration),
+        ).fetchone()
+        if row is None:
+            return self.reply(request,"This profile has no eligible reviewed date.")
+        proposal, ticket, first, end, description, withheld = row
+        mode = ("Automatic within this exact profile" if policy == "auto"
+                else "First occurrence only. Future dates require review.")
+        body = dict(chat_id=self.owner, text=(
+            f"{title} · synthetic lunar profile {profile}\n{description}\n"
+            f"{reviewed_time(first,clock,duration)}\n{mode}\n"
+            f"Profile ends {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
+            f"Reminders: {reminder_text(offsets)}"),
+            reply_markup={"inline_keyboard":[[{"text":choice.title(),"callback_data":f"{choice}/{proposal}"}
+                                               for choice in ("confirm","cancel")]]})
+        self.emit(ticket,"sendMessage",body)
+        return "preview"
 
     def lunar_preview(self,u,intent,now):
         from dincharya.daily_review import IST, label_for_rule, when
