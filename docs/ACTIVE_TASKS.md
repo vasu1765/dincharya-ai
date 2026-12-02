@@ -4,6 +4,7 @@ Updated 2 December 2026. Task status is reported unless backed by committed evid
 
 | ID | Owner/tool | Scope | Status/dependency |
 | --- | --- | --- | --- |
+| CX-001 | Codex | Local intent recognition | Draft corpus and dispatcher safety checks; broader extraction and acceptance pending. See CX001_LOCAL_INTENT.md. |
 | OC-001 | OpenCode Go | Independent Delhi calendar qualification, fixtures, extractor and focused offline checks | Local uncommitted work reported; closeout pending after quota interruption. Use economical Go model (Flash if available), no extra usage. Preserve checkout. |
 | REVIEW-001 | ChatGPT / Work | Review final OC-001 diff and independent evidence | Blocked on committed/pushed result. Use Codex only for unresolved critical or native issues. |
 | DESIGN-002 | ChatGPT / Work | Profile-bound generic lunar persistence and acceptance design | Can proceed independently of final date-range selection; no implementation or release authority. |
