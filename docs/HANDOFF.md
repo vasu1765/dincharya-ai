@@ -1,5 +1,15 @@
 # Dincharya AI — handoff
 
+## Recovery checkpoint
+
+The separate recovery candidate includes the hardened journal and migrations
+0019–0022. Native PG17 at `ed8a141` passed archive fencing, transactional
+marker rollback after backend termination, and worker exclusion. The journal
+and fake transport also have process-kill evidence. Database reactivation,
+native end-to-end receipt reconciliation, and recovery release acceptance
+remain open. See [the recovery checkpoint](REC_OVERNIGHT_CHECKPOINT.md).
+
+
 ## SEC-002B and CAL-003B
 
 CAL-003B passed disposable PG17 at `8f120ad88c4152cc87eb1eed685012353d0c705e`.
