@@ -14,6 +14,7 @@ Updated 2 December 2026. Task status is reported unless backed by committed evid
 | LUN-001 / INTEGRATE-002 | Codex or suitable local agent | Generic profile-bound persistence on existing occurrence/slot ledger | Synthetic implementation and 43 focused offline tests complete. Scoped native PG17 acceptance pending. See M2_LUNAR_PERSISTENCE_ACCEPTANCE.md. |
 | INTENT-002 | Codex | Natural-language lunar scheduling | Offline implementation and 46 focused tests passed. Native lookup is covered by the prepared LUN-002B runner. See M2_NATURAL_LUNAR_INTENT.md. |
 | LUN-002B | Codex | One reviewed recurrence across both Pakshas | Migration 0015 and 50 focused offline tests complete. Disposable PG17 acceptance pending. See M2_MULTI_PAKSHA_CHECKPOINT.md. |
+| CAL-002B | Codex | Offline evidence-bound lunar candidate preparation | Projector adapter and exact coverage contract complete. Real qualification and admission remain open. See CAL002A_CHECKPOINT.md. |
 | M2-EXIT | Coordinator | Source disposition, festival gaps, local intent/preferences, operational and owner gates | Open; consolidated release gate register in M2_REMAINING_GATES.md. |
 
 Current OC-001 closeout: finish independent no-reference checks, explicit coverage/dispositions, manifest linkage, bounded parsing, atomic result writing; rerun only invalidated focused tests; finalize supported/withheld scope; commit and push draft PR. No live DB, messaging, Docker, application model calls or deployment. No concurrent editing of its checkout.
