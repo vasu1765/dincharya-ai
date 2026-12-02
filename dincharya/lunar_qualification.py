@@ -28,6 +28,14 @@ def qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest,
     entries. Matching candidate and inventory bytes alone are insufficient. No
     database calls occur.
     """
+    return _qualify(candidate_raw, inventory_raw, candidate_digest=candidate_digest,
+                    inventory_digest=inventory_digest, coverage=coverage, coverage_digest=coverage_digest,
+                    source_manifest=source_manifest, kernel=kernel, wheels=wheels, as_of=as_of,
+                    engine_root=engine_root)
+
+
+def _qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest, coverage,
+             coverage_digest, source_manifest, kernel, wheels, as_of, engine_root=_ENGINE_ROOT, _batch=None):
     candidate = _checked_json(candidate_raw, candidate_digest, "candidate")
     inventory = _checked_json(inventory_raw, inventory_digest, "inventory")
     _object(candidate, "version authority qualification evidence coverage_sha256 profile_sha256 "
@@ -45,7 +53,7 @@ def qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest,
 
     engine, source = engine_digest(engine_root), digest(source_manifest)
     metadata = json.loads((engine_root / "ephemeris.json").read_bytes())
-    kernel_sha, dependencies = _pins(engine_root, kernel, wheels)
+    kernel_sha, dependencies = (_pins(engine_root, kernel, wheels) if _batch is None else _batch.pins)
     if ((candidate["engine_sha256"], candidate["source_sha256"], candidate["coverage_sha256"],
          candidate["kernel_sha256"], candidate["dependency_sha256"])
             != (engine, source, coverage_digest, kernel_sha, dependencies)):
@@ -89,8 +97,13 @@ def qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest,
 
     # Dependency verification must precede the first astronomy import. Compare
     # the complete ordered projector output, not merely the two review inputs.
-    verify_dependencies(metadata["dependencies"], wheels)
-    reproduced = _forecasts(_project(research["rule"], first, end, kernel), research["rule"], first, end)
+    rule = research["rule"]
+    if _batch is None:
+        verify_dependencies(metadata["dependencies"], wheels)
+        projected = _project(rule, first, end, kernel)
+    else:
+        projected = _batch.project(rule, first, end)
+    reproduced = _forecasts(projected, rule, first, end)
     if canonical(reproduced) != canonical(forecasts):
         raise ValueError("candidate is not the complete verified ordered reprojection")
 

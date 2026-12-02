@@ -19,6 +19,7 @@ Updated 2 December 2026. Task status is reported unless backed by committed evid
 | SEC-002A / B | OpenCode, Codex | Lunar authority hardening | PR #25 integrated in draft PR #23. Three disposable PG17 modes passed at bfac54a through migration 0018, including both races and grant immutability. Qualified restore remains blocked. See HANDOFF.md. |
 | CAL-004A | Codex | Real pinned astronomy rehearsal | Five research candidates reproduced. Exact direct qualification remains open. See CAL004A_ASTRONOMICAL_REHEARSAL.md. |
 | CAL-004B | Codex | Independent Delhi forecast inventory | One offline direct qualification for 17 January 2027 Shukla Navami. Publication review and broader evidence remain open. See CAL004B_INDEPENDENT_INVENTORY.md. |
+| CAL-005A | Codex | Generic independent inventory | 30 ordinary Delhi monthly rules qualified offline for 1 Jan through 7 Mar 2027; 15 compatible pairs. Wider coverage and publication remain open. See CAL005A_GENERIC_INVENTORY.md. |
 | M2-EXIT | Coordinator | Source disposition, festival gaps, local intent/preferences, operational and owner gates | Open; consolidated release gate register in M2_REMAINING_GATES.md. |
 
 Current OC-001 closeout: finish independent no-reference checks, explicit coverage/dispositions, manifest linkage, bounded parsing, atomic result writing; rerun only invalidated focused tests; finalize supported/withheld scope; commit and push draft PR. No live DB, messaging, Docker, application model calls or deployment. No concurrent editing of its checkout.
