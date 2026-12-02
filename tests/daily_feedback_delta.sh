@@ -244,24 +244,24 @@ if [[ "$mode" == lunar-qualification ]]; then
     grant_fixture_membership "$item"
   done
   stage=lunar_grant_lock_expiry
-  sql -f - < tests/lunar_grant_lock_holder.sql > "$tmp/holder" 2> "$tmp/error-holder" &
-  holder_pid=$!
-  lock_ready=false
-  for _ in {1..100}; do
-    if [[ $(sql -c "SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=18890421 AND granted)") == t ]]; then
-      lock_ready=true
-      break
-    fi
-    sleep 0.05
-  done
+  hold_qualification_lock() {
+    local waiters=$1
+    sql -v "waiters=$waiters" -f - < tests/lunar_grant_lock_holder.sql > "$tmp/holder" 2> "$tmp/error-holder" &
+    holder_pid=$!
+    for _ in {1..50}; do
+      if [[ $(sql -c "SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=18890421 AND granted)") == t ]]; then
+        return 0
+      fi
+      sleep 0.05
+    done
+    wait "$holder_pid" || sql_diagnostics "$tmp/error-holder"
+    return 1
+  }
+  hold_qualification_lock 1
   rc=0
-  if [[ $lock_ready == true ]]; then
-    cat "$tmp/qualification-inputs.sql" tests/lunar_grant_lock_expiry.sql > "$tmp/lock-expiry.sql"
-    qualification_sql "$tmp/lock-expiry.sql" || rc=$?
-  else
-    rc=1
-  fi
-  wait "$holder_pid" || rc=$?
+  cat "$tmp/qualification-inputs.sql" tests/lunar_grant_lock_expiry.sql > "$tmp/lock-expiry.sql"
+  qualification_sql "$tmp/lock-expiry.sql" || rc=$?
+  wait "$holder_pid" || { rc=$?; sql_diagnostics "$tmp/error-holder"; }
   [[ $rc == 0 ]]
 
   cat "$tmp/qualification-inputs.sql" tests/lunar_authorization_race_seed.sql > "$tmp/race-seed.sql"
@@ -269,6 +269,7 @@ if [[ "$mode" == lunar-qualification ]]; then
   for race in authorization publication; do
     stage=lunar_${race}_race
     cat "$tmp/qualification-inputs.sql" "tests/lunar_${race}_race.sql" > "$tmp/race.sql"
+    hold_qualification_lock 2
     sql -f - < "$tmp/race.sql" > "$tmp/race-a" 2> "$tmp/error-a" &
     pid_a=$!
     sql -f - < "$tmp/race.sql" > "$tmp/race-b" 2> "$tmp/error-b" &
@@ -276,12 +277,13 @@ if [[ "$mode" == lunar-qualification ]]; then
     rc=0
     wait "$pid_a" || rc=$?
     wait "$pid_b" || rc=$?
-    if [[ $rc != 0 ]]; then sql_diagnostics "$tmp/error-a" "$tmp/error-b"; exit "$rc"; fi
+    wait "$holder_pid" || rc=$?
+    if [[ $rc != 0 ]]; then sql_diagnostics "$tmp/error-a" "$tmp/error-b" "$tmp/error-holder"; exit "$rc"; fi
     case "$race" in
       authorization) first=AUTHORIZED; second=STALE; published=0 ;;
       publication) first=PUBLISHED; second=REPLAY; published=1 ;;
     esac
-    actual=$(sed -nE 's/^.*NOTICE: +LUNAR_(AUTHORIZATION|PUBLICATION)_RACE=([A-Z]+)$/\2/p' "$tmp/error-a" "$tmp/error-b" | sort)
+    actual=$(sed -nE 's/^.*NOTICE: +(00000: +)?LUNAR_(AUTHORIZATION|PUBLICATION)_RACE=([A-Z]+)$/\3/p' "$tmp/error-a" "$tmp/error-b" | sort)
     expected=$(printf '%s\n' "$first" "$second" | sort)
     if [[ "$actual" != "$expected" ]]; then
       printf 'FAIL %s outcomes actual=%q expected=%q\n' "$race" "$actual" "$expected" >&2
