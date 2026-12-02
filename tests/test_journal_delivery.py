@@ -35,7 +35,7 @@ class DeliveryFixture:
         if self.state == "sending":
             self.state = "uncertain"
 
-    def finish(self, claim, operation, outcome, evidence_sha256):
+    def finish(self, claim, operation, outcome, evidence_sha256, evidence):
         if self.finalize_failure:
             raise OSError("injected database finalization failure")
         self.state = "pending" if outcome == "rejected" and claim.number < 5 else outcome
