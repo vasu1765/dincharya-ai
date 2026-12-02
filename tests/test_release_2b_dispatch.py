@@ -49,6 +49,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (0, 0, 0)
         elif "ui_change_revision" in sql:
             result.fetchone.return_value = (self.target, uuid4(), "Rule fixture")
+        elif "beta.ui_draft(" in sql:
+            result.fetchone.return_value = (uuid4(), uuid4())
         elif "ui_draft_monthly_dashami" in sql:
             result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
         elif "ui_draft_lunar" in sql:
@@ -76,6 +78,28 @@ class DispatcherTest(TestCase):
         return dispatch_recorded(self.review,{"update_id":self.next,"callback_query":{
             "id":"fixture", "from":{"id":owner,"is_bot":False}, "message":message, "data":data,
         }},now)
+
+    def test_local_create_reaches_existing_owner_review(self):
+        answer = self.route("Book a meeting every Monday at 10 AM")
+        self.assertIn("a meeting", answer)
+        self.assertIn("Every Monday", answer)
+        drafts = [params for sql, params in self.calls if "beta.ui_draft(" in sql]
+        self.assertEqual(len(drafts), 1)
+        self.assertEqual(drafts[0][3:5], ("a meeting", "weekly"))
+        self.assertFalse(any("ui_decide" in sql for sql, _ in self.calls))
+
+    def test_non_affirmative_changes_never_reach_model_or_draft(self):
+        for phrase in ("Don't schedule yoga tomorrow", "Can I schedule yoga every Monday?",
+                       "If I cancel the meeting, what happens?", "kal yoga schedule mat karo"):
+            with self.subTest(phrase=phrase):
+                answer = self.route(phrase)
+                self.assertIn("clarify", answer.lower())
+        self.assertFalse(any("draft" in sql or "ui_change_revision" in sql for sql, _ in self.calls))
+
+    def test_local_lunar_recognition_preserves_qualification_gate(self):
+        answer = self.route("Schedule yoga every Ekadashi at 6 AM")
+        self.assertIn("reviewed", answer.lower())
+        self.assertFalse(any("draft" in sql for sql, _ in self.calls))
 
     def test_actual_owner_phrases_and_equivalent_slash_commands(self):
         rows={
