@@ -104,8 +104,8 @@ def send(archive):
         work = configure_recorded_recovery(review,journal,attestor,driver)
         check(work() == "sent", "one signed send")
         STAGE = "verify_database_finalization"
-        check(admin.execute("SELECT state,attempts,chat,message FROM beta.slot").fetchall() ==
-              [("sent",1,101,23001)], "original receipt state")
+        check(admin.execute("SELECT state,attempts,chat,message FROM beta.slot ORDER BY due").fetchall() ==
+              [("sent",1,101,23001),("pending",0,None,None)], "original receipt and future state")
         check(admin.execute("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent'").fetchone() == (1,),
               "one original journal-bound outcome")
         exercise_application(stack,db,admin,attestor,gateway,journal,review,recorder)
@@ -185,10 +185,14 @@ def recover(archive):
     with ExitStack() as stack:
         db = "dincharya_recovery_fixture_receipt"
         admin = connect(stack,db)
-        check(admin.execute("SELECT state,attempts FROM beta.slot").fetchall() == [("pending",0)],"pre-send restore state")
+        check(admin.execute("SELECT state,attempts FROM beta.slot ORDER BY due").fetchall() ==
+              [("pending",0),("pending",0)],"pre-send restore state")
+        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>now()").fetchone()==(1,),
+              "one restored future occurrence before fence")
         check(admin.execute("SELECT count(*) FROM beta.journal_delivery_outcome").fetchone() == (0,), "no restored receipt")
         admin.execute("""INSERT INTO beta.slot(occurrence,minutes,due,state,attempts,lease,deadline)
-                         SELECT id,5,now(),'sending',1,gen_random_uuid(),now()+interval '1 minute' FROM beta.occurrence""")
+                         SELECT id,5,now(),'sending',1,gen_random_uuid(),now()+interval '1 minute'
+                         FROM beta.occurrence WHERE rule='11111111-1111-4111-8111-111111111111'""")
         admin.execute("SELECT beta.fence_restore()")
         enabled, epoch = admin.execute("SELECT enabled,epoch FROM beta.authority").fetchone()
         check(not enabled,"restore must remain disabled")
@@ -222,6 +226,10 @@ def recover(archive):
         now = datetime.now(timezone.utc)
         denied(lambda:reviewer.review(str(uuid4()),operation,"0"*64,"1"*64,now+timedelta(minutes=5)))
         denied(lambda:reviewer.review(str(uuid4()),operation,binding,"1"*64,now-timedelta(seconds=1)))
+        expires_soon = str(uuid4())
+        reviewer.review(expires_soon,operation,binding,"3"*64,datetime.now(timezone.utc)+timedelta(seconds=1))
+        admin.execute("SELECT pg_sleep(1.05)")
+        denied(lambda:reviewer.consume(expires_soon,driver,operation,evidence))
         permit = str(uuid4())
         reviewer.review(permit,operation,binding,"2"*64,now+timedelta(minutes=5))
         claim,_ = driver.verified_sent(operation,evidence)
@@ -235,12 +243,13 @@ def recover(archive):
         STAGE = "consume_and_verify_recovered_receipt"
         check(reviewer.consume(permit,driver,operation,evidence), "settle exact authorized receipt")
         denied(lambda:reviewer.consume(permit,driver,operation,evidence))
-        check(admin.execute("SELECT state,chat,message FROM beta.slot ORDER BY minutes").fetchall() ==
-              [("sent",101,23001),("uncertain",None,None)],"one restored final receipt")
+        check(admin.execute("""SELECT s.state,s.chat,s.message FROM beta.slot s
+              JOIN beta.occurrence o ON o.id=s.occurrence ORDER BY o.starts,s.minutes""").fetchall() ==
+              [("sent",101,23001),("uncertain",None,None),("cancelled",None,None)],"one restored final receipt")
         check(admin.execute("SELECT count(*) FROM beta.recovered_delivery_resolution").fetchone() == (1,),
               "one immutable permit consumption")
         check(invocations == 1 and (STATE/"invocation").read_text()==operation, "exactly one invocation")
-        print("PASS restored_pending=1 reconciled_sent=1 permit_consumed=1 transport_calls_total=1")
+        print("PASS restored_pending=2 reconciled_sent=1 permit_consumed=1 expired_permit_denied=1 transport_calls_total=1")
 
         # Keep the independently observed post-renewal tip separate from the
         # restored database. Load the review before opening a new writer.
@@ -296,8 +305,13 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
           "burned request absent for post-checkpoint approval")
     check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>clock_timestamp()").fetchone()==(0,),
           "restored future occurrences remain disabled")
-    check(admin.execute("SELECT state FROM beta.slot ORDER BY minutes").fetchall()==[("sent",),("uncertain",)],
-          "terminal receipt and quarantine preserved")
+    check(dict(admin.execute("SELECT state,count(*) FROM beta.slot GROUP BY state").fetchall())
+          == {"sent":1,"uncertain":1,"cancelled":1}, "terminal receipt, quarantine and cancellation preserved")
+    worker = connect(stack,db,"personal_worker")
+    check(worker.execute("SELECT beta.acquire()").fetchone()==(True,), "worker in fresh epoch")
+    worker.execute("SELECT beta.roll_forward()")
+    check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE starts>now() AND enabled").fetchone()==(0,),
+          "rolling projection resurrected restored future work")
     admin.execute("UPDATE beta.authority SET enabled=false")
     denied(lambda:admin.execute("UPDATE beta.authority SET enabled=true"))
     print("PASS activation SIGKILLs=2 committed=1 replay_denied=1 burned_requests=1 restored_active=0 uncertain=1")
