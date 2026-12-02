@@ -51,3 +51,51 @@ class SyntheticPostgresDelivery:
 
     def reconcile_sent(self, identity, operation, evidence):
         raise InvalidTransition("Restore reconciliation requires the existing reviewed receipt permit path")
+
+
+class ReviewedPostgresReceipt:
+    """A separately reviewed permit may settle one historical receipt while fenced."""
+
+    def __init__(self, journal, attestor, operator):
+        if attestor is operator:
+            raise ValueError("Recovery witness and operator require separate connections")
+        self.journal, self.attestor, self.operator = journal, attestor, operator
+
+    def attest(self, delivery, operation, evidence):
+        from hashlib import sha256
+        from dincharya.authority_journal import record_bytes
+        from dincharya.journal_delivery import evidence_digest
+
+        if delivery.journal is not self.journal:
+            raise InvalidTransition("Receipt verifier uses a different journal")
+        claim, outcome = delivery.verified_sent(operation, evidence)
+        receipt = json.loads(evidence.payload)
+        if (type(receipt) is not dict or set(receipt) != {"chat","message"}
+                or any(type(receipt[k]) is not int or receipt[k]<=0 for k in receipt)):
+            raise InvalidTransition("Invalid synthetic paired receipt")
+        _idle(self.attestor)
+        head = self.journal.head
+        return self.attestor.execute(
+            "SELECT beta.attest_recovery_receipt(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (operation,head["authority_epoch"],*claim.identity,head["record_digest"],
+             sha256(record_bytes(outcome)).hexdigest(),evidence_digest(evidence),
+             receipt["chat"],receipt["message"])).fetchone()[0]
+
+    def review(self, permit, operation, binding, review_digest, expires):
+        self.journal.require_authority_tip()
+        _idle(self.operator)
+        self.operator.execute("SELECT beta.review_recovery_receipt(%s,%s,%s,%s,%s,%s)",
+                              (permit,operation,self.journal.head["authority_epoch"],binding,
+                               review_digest,expires))
+
+    def consume(self, permit, delivery, operation, evidence):
+        from dincharya.journal_delivery import evidence_digest
+
+        if delivery.journal is not self.journal:
+            raise InvalidTransition("Receipt verifier uses a different journal")
+        claim, _ = delivery.verified_sent(operation,evidence)
+        _idle(self.operator)
+        head = self.journal.head
+        return self.operator.execute("SELECT beta.apply_recovery_receipt(%s,%s,%s,%s,%s,%s,%s,%s)",
+                                     (permit,operation,head["authority_epoch"],*claim.identity,
+                                      head["record_digest"],evidence_digest(evidence))).fetchone()[0]

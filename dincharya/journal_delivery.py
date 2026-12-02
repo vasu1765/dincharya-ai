@@ -115,6 +115,10 @@ class JournalDelivery:
 
     def reconcile_sent(self, operation, evidence: DeliveryEvidence):
         """Reconcile a journaled sent result using separately retained evidence."""
+        claim, _ = self.verified_sent(operation, evidence)
+        return self.store.reconcile_sent(claim.identity,operation,evidence)
+
+    def verified_sent(self, operation, evidence: DeliveryEvidence):
         self.journal.require_authority_tip()
         intent, outcome = self.journal.operation(operation)
         if intent["event"] != "reminder" or outcome["phase"] != "outcome" \
@@ -126,4 +130,4 @@ class JournalDelivery:
         if (not self.verifier.authenticate(claim,operation,evidence) or evidence.outcome != "sent"
                 or evidence_digest(evidence) != outcome["evidence"]["receipt_sha256"]):
             raise InvalidTransition("Receipt does not match the durable sent outcome")
-        return self.store.reconcile_sent(claim.identity,operation,evidence)
+        return claim, outcome
