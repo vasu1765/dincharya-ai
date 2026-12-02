@@ -9,6 +9,8 @@ Dincharya AI: Telegram-first configurable productivity and learning assistant. P
 - Last recorded personal deployment: Release 2A, not proof of current process state. No live inspection authorized.
 - Accepted calendar evidence checkpoint 1601d0a3310f76ca37e6a88ba984dd999a852ea1; tested runtime f65b4f4dd53482fd1dd51e6b2f68d26c81b97cab. Read M2_CALENDAR_COMPLETION.md for authoritative scope.
 - OC-001 on development/opencode-m2 has uncommitted local qualification changes as last reported. Preliminary 2026–27 evidence is NOT accepted. Final independent no-reference qualification and closeout pending. No new scheduling range authorized.
+- Parser draft #19 at a51e02309de8dd70eeb8c44c68c1c8b3011177cb is included in duration draft #20 at d3e1e8fc547f78a353fdc6c788c259083edb0b4b. Reported scoped PG17 acceptance exit 0, comment 7342471536; not a deployment or complete release. Avoid duplicate integration of #19.
+- Preference design: M2_PREFERENCES_DESIGN.md; pure typed resolver can proceed independently, shared persistence serialized.
 - M2 remains open: calendar qualification, profile-bound persistence, reviewed festival rules, source adoption, focused migration integrity, operational gates. Preserve 300s sunrise guard and 90s publisher diagnostic. No repeated accepted tests without invalidating changes.
 - Paid/local application model qualification deferred. No commercial or multi-user deployment authorized.
 
