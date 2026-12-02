@@ -240,6 +240,27 @@ if [[ "$mode" == journal ]]; then
   PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/journal-inputs.sql"
   cat "$tmp/journal-inputs.sql" tests/journal_operations.sql tests/journal_restore_fence.sql > "$tmp/journal-case.sql"
   qualification_sql "$tmp/journal-case.sql"
+  for point in publication withdrawal; do
+    stage="journal_restore_before_$point"
+    restored="dincharya_recovery_fixture_$point"
+    docker exec "$id" createdb -U postgres "$restored" > "$tmp/result" 2> "$tmp/error"
+    docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" \
+      -c "REVOKE ALL ON DATABASE $restored FROM PUBLIC" > "$tmp/result" 2> "$tmp/error"
+    docker exec "$id" pg_restore --exit-on-error -U postgres -d "$restored" \
+      "/tmp/recovery-before-$point.dump" > "$tmp/result" 2> "$tmp/error"
+    expected_publications=0
+    if [[ "$point" == withdrawal ]]; then expected_publications=1; fi
+    if docker exec -i "$id" psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose \
+         -v "expected_publications=$expected_publications" -U postgres -d "$restored" -f - \
+         < tests/journal_archive_verify.sql > "$tmp/result" 2> "$tmp/error"; then
+      printf 'PASS %s
+' "$stage"
+    else
+      rc=$?
+      sql_diagnostics "$tmp/error"
+      exit "$rc"
+    fi
+  done
   exit 0
 fi
 if [[ "$mode" == lunar-qualification ]]; then

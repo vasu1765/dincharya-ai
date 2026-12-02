@@ -95,6 +95,12 @@ DO $$ BEGIN
 END $$;
 RESET SESSION AUTHORIZATION;
 
+-- Retain this disposable database image for the native restore follow-up.
+\! pg_dump -U postgres -d dincharya_personal_candidate -Fc --file=/tmp/recovery-before-publication.dump
+\if :SHELL_ERROR
+SELECT 1/0;
+\endif
+
 SELECT set_config('j.publish_body',jsonb_build_object(
  'object',jsonb_build_object('profile_sha256',current_setting('lun.left_profile_sha'),
  'qualification_sha256',current_setting('lun.left_qualification_sha'),'authorization_version',1),
@@ -115,6 +121,12 @@ SET SESSION AUTHORIZATION personal_lunar_publisher;
 SELECT beta.journal_publish_lunar('00000000-0000-0000-0000-000000000002',
  current_setting('lun.left_profile'),current_setting('lun.left_profile_sha'),
  current_setting('lun.left_qualification_sha'),1);
+RESET SESSION AUTHORIZATION;
+\! pg_dump -U postgres -d dincharya_personal_candidate -Fc --file=/tmp/recovery-before-withdrawal.dump
+\if :SHELL_ERROR
+SELECT 1/0;
+\endif
+SET SESSION AUTHORIZATION personal_lunar_publisher;
 SELECT beta.journal_withdraw_lunar('00000000-0000-0000-0000-000000000003',
  current_setting('lun.left_profile_sha'),repeat('4',64));
 RESET SESSION AUTHORIZATION;
