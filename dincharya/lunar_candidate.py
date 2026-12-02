@@ -89,18 +89,22 @@ def _coverage(raw, expected_digest, engine_sha, source_sha):
     return entries
 
 
-def _project(rule, first, end, kernel):
-    from prototypes.panchang.astronomy import Astronomy
-    from prototypes.panchang.projection import LunarProjector
+def _project_with(projector, rule, first, end):
     from prototypes.panchang.recurrence import LunarRule
 
     ordinal = rule["ordinal"]
     typed = LunarRule("shukla" if ordinal <= 15 else "krishna", (ordinal - 1) % 15 + 1,
                       rule["intercalation"], rule["convention"], rule["month"],
                       rule["repeated"], rule["birth_basis"])
+    return projector.project(typed, first, end).candidates
+
+
+def _project(rule, first, end, kernel):
+    from prototypes.panchang.astronomy import Astronomy
+    from prototypes.panchang.projection import LunarProjector
+
     with Astronomy(Path(kernel)) as astronomy:
-        result = LunarProjector(astronomy).project(typed, first, end)
-    return result.candidates
+        return _project_with(LunarProjector(astronomy), rule, first, end)
 
 
 def _forecasts(candidates, rule, first, end):
@@ -150,7 +154,7 @@ def _forecasts(candidates, rule, first, end):
 
 
 def _prepare_projected(rule, first, end, *, coverage, coverage_digest, source_manifest,
-                       kernel, wheels, as_of, verify_environment):
+                       kernel, wheels, as_of, verify_environment, _batch=None):
     """Produce a research envelope for an exactly evidenced rule and window."""
     _rule(rule)
     _window(first, end)
@@ -162,11 +166,12 @@ def _prepare_projected(rule, first, end, *, coverage, coverage_digest, source_ma
         (canonical(rule), first.isoformat(), end.isoformat()))
     if evidence is None:
         raise ValueError("no exact evidence for requested rule and window")
-    kernel_sha, dependencies = _pins(_ENGINE_ROOT, kernel, wheels)
+    kernel_sha, dependencies = (_pins(_ENGINE_ROOT, kernel, wheels) if _batch is None else _batch.pins)
     if verify_environment:
         metadata = json.loads((_ENGINE_ROOT / "ephemeris.json").read_text())
         verify_dependencies(metadata["dependencies"], wheels)
-    forecasts = _forecasts(_project(rule, first, end, kernel), rule, first, end)
+    projected = _project(rule, first, end, kernel) if _batch is None else _batch.project(rule, first, end)
+    forecasts = _forecasts(projected, rule, first, end)
     profile = dict(version=1, scope="research", engine_sha256=engine_sha, source_sha256=source_sha,
                    location="delhi", timezone="Asia/Kolkata", guard_seconds=300, publisher_seconds=90,
                    sunrise_models=["upper_limb_50", "pac_47_hypothesis"], first=first.isoformat(),
@@ -179,8 +184,10 @@ def _prepare_projected(rule, first, end, *, coverage, coverage_digest, source_ma
     return data, digest(data)
 
 
-def prepare_projected(rule, first, end, **pins):
-    return _prepare_projected(rule, first, end, verify_environment=True, **pins)
+def prepare_projected(rule, first, end, *, coverage, coverage_digest, source_manifest, kernel, wheels, as_of):
+    return _prepare_projected(rule, first, end, coverage=coverage, coverage_digest=coverage_digest,
+                              source_manifest=source_manifest, kernel=kernel, wheels=wheels,
+                              as_of=as_of, verify_environment=True)
 
 
 def prepare_pair(shukla, krishna, first, end, **pins):
