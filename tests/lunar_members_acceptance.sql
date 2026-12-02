@@ -68,30 +68,31 @@ BEGIN
  SELECT status INTO STRICT outcome FROM beta.ui_decide(101,102,rec.proposal,1404,true);
  IF outcome<>'conflict' THEN RAISE EXCEPTION 'initial overlap accepted'; END IF;
 
+ -- Keep the success case clear of the intentional 06:30–07:30 civil conflict.
  SELECT * INTO STRICT rec FROM beta.ui_draft_lunar_pair(101,102,1405,'Automatic pair',
-      'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',true,'07:00',ARRAY[0,15],60);
+      'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',true,'10:00',ARRAY[0,15],60);
  IF EXISTS(SELECT FROM beta.ui_decide(101,102,rec.proposal,1405,true))
  THEN RAISE EXCEPTION 'approval without preview receipt'; END IF;
  PERFORM beta.ui_finish(101,102,rec.ticket,true,1405);
  BEGIN
-   PERFORM beta.ui_draft_v2(101,102,1405,'Automatic pair','once',rec.shukla_day,'07:00',ARRAY[0,15],60);
+   PERFORM beta.ui_draft_v2(101,102,1405,'Automatic pair','once',rec.shukla_day,'10:00',ARRAY[0,15],60);
    RAISE EXCEPTION 'civil replay accepted' USING ERRCODE='P9999';
  EXCEPTION WHEN raise_exception THEN NULL;
  END;
  BEGIN
    PERFORM beta.ui_draft_generic_lunar(101,102,1405,'Automatic pair',
      (SELECT profile_digest FROM beta.ui_matching_lunar_profiles(101,102,'monthly',11,
-       NULL,'purnimanta','ordinary','review','explicit_rule','07:00')),true,'07:00',ARRAY[0,15],60);
+       NULL,'purnimanta','ordinary','review','explicit_rule','10:00')),true,'10:00',ARRAY[0,15],60);
    RAISE EXCEPTION 'single-member replay accepted' USING ERRCODE='P9999';
  EXCEPTION WHEN raise_exception THEN NULL;
  END;
  SELECT * INTO STRICT replay FROM beta.ui_draft_lunar_pair(101,102,1405,'Automatic pair',
-      'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',true,'07:00',ARRAY[0,15],60);
+      'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',true,'10:00',ARRAY[0,15],60);
  IF (replay.proposal,replay.ticket) IS DISTINCT FROM (rec.proposal,NULL::uuid)
  THEN RAISE EXCEPTION 'pair replay changed review'; END IF;
  BEGIN
    PERFORM beta.ui_draft_lunar_pair(101,102,1405,'Automatic pair',
-       'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',false,'07:00',ARRAY[0,15],60);
+       'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',false,'10:00',ARRAY[0,15],60);
    RAISE EXCEPTION 'altered replay accepted' USING ERRCODE='P9999';
  EXCEPTION WHEN raise_exception THEN NULL;
  END;

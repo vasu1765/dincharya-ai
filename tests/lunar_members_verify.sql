@@ -4,6 +4,7 @@ DO $$
 DECLARE fixture_day date:=current_setting('lun.fixture_day');
  effective_day date:=(clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date;
  eligible_offsets text;
+ projected_offsets integer[];
  automatic_occurrences bigint:=(SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405);
  distinct_profiles bigint:=(SELECT count(DISTINCT g.profile) FROM beta.lunar_generic_occurrence g JOIN beta.proposal p ON p.id=g.rule WHERE p.request_id=1405);
  reminder_slots bigint:=(SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405);
@@ -15,19 +16,75 @@ BEGIN
  JOIN beta.lunar_rule_member m USING(profile) JOIN beta.proposal p ON p.id=m.rule
  WHERE p.request_id=1405 AND f.selected_day BETWEEN effective_day AND effective_day+400
  AND (f.selected_day+p.at_time) AT TIME ZONE 'Asia/Kolkata'>clock_timestamp();
+ SELECT array_agg((o.starts AT TIME ZONE 'Asia/Kolkata')::date-fixture_day ORDER BY o.starts)
+ INTO projected_offsets FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
+ WHERE p.request_id=1405;
  RAISE NOTICE 'LUN002D fixture_day=% effective_day=% horizon_day=% eligible_offsets=%',
    fixture_day,effective_day,effective_day+400,coalesce(eligible_offsets,'none');
- RAISE NOTICE 'LUN002D automatic_occurrences actual=% expected=6',automatic_occurrences;
+ RAISE NOTICE 'LUN002D automatic_occurrences actual=% expected=4',automatic_occurrences;
  RAISE NOTICE 'LUN002D distinct_profiles actual=% expected=2',distinct_profiles;
- RAISE NOTICE 'LUN002D reminder_slots actual=% expected=12',reminder_slots;
+ RAISE NOTICE 'LUN002D reminder_slots actual=% expected=8',reminder_slots;
  RAISE NOTICE 'LUN002D unexpected_occurrences actual=% expected=0',unexpected_occurrences;
  RAISE NOTICE 'LUN002D sticky_conflicts actual=% expected=1',sticky_conflicts;
- IF automatic_occurrences<>6 THEN RAISE EXCEPTION 'LUN002D failed=automatic_occurrences'; END IF;
+ IF automatic_occurrences<>4 THEN RAISE EXCEPTION 'LUN002D failed=automatic_occurrences'; END IF;
  IF distinct_profiles<>2 THEN RAISE EXCEPTION 'LUN002D failed=distinct_profiles'; END IF;
- IF reminder_slots<>12 THEN RAISE EXCEPTION 'LUN002D failed=reminder_slots'; END IF;
+ IF reminder_slots<>8 THEN RAISE EXCEPTION 'LUN002D failed=reminder_slots'; END IF;
  IF unexpected_occurrences<>0 THEN RAISE EXCEPTION 'LUN002D failed=unexpected_occurrences'; END IF;
  IF sticky_conflicts<>1 THEN RAISE EXCEPTION 'LUN002D failed=sticky_conflicts'; END IF;
+ IF projected_offsets IS DISTINCT FROM ARRAY[10,24,39,53]
+ THEN RAISE EXCEPTION 'LUN002D failed=initial_horizon'; END IF;
 END $$;
+
+-- Advance only the projection clock in the disposable database. DDL and
+-- projected work roll back together before cancellation and withdrawal checks.
+BEGIN;
+DO $$
+DECLARE definition text:=pg_get_functiondef('beta.project_lunar_members(beta.proposal,boolean)'::regprocedure);
+ clock_expression constant text:='cutoff timestamptz:=clock_timestamp()';
+BEGIN
+ IF cardinality(string_to_array(definition,clock_expression))<>2
+ THEN RAISE EXCEPTION 'projector clock substitution mismatch'; END IF;
+ EXECUTE replace(definition,clock_expression,
+   $clock$cutoff timestamptz:=(current_setting('lun.fixture_day')::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+     +current_setting('lun.advance_days')::integer*interval '24 hours'$clock$);
+END $$;
+
+SELECT set_config('lun.advance_days','1',true);
+SET LOCAL SESSION AUTHORIZATION personal_worker;
+SELECT beta.acquire();
+SELECT beta.roll_forward();
+RESET SESSION AUTHORIZATION;
+DO $$
+DECLARE projected_offsets integer[];
+BEGIN
+ SELECT array_agg((o.starts AT TIME ZONE 'Asia/Kolkata')::date-current_setting('lun.fixture_day')::date ORDER BY o.starts)
+ INTO projected_offsets FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
+ WHERE p.request_id=1405;
+ IF projected_offsets IS DISTINCT FROM ARRAY[10,24,39,53,401]
+ THEN RAISE EXCEPTION 'LUN002D failed=horizon_after_one_day'; END IF;
+END $$;
+
+SELECT set_config('lun.advance_days','15',true);
+SET LOCAL SESSION AUTHORIZATION personal_worker;
+SELECT beta.roll_forward();
+SELECT beta.roll_forward();
+SELECT pg_advisory_unlock(943821,2);
+RESET SESSION AUTHORIZATION;
+DO $$
+DECLARE projected_offsets integer[]; slot_count bigint;
+BEGIN
+ SELECT array_agg((o.starts AT TIME ZONE 'Asia/Kolkata')::date-current_setting('lun.fixture_day')::date ORDER BY o.starts)
+ INTO projected_offsets FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
+ WHERE p.request_id=1405;
+ SELECT count(*) INTO slot_count FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
+ JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405;
+ IF projected_offsets IS DISTINCT FROM ARRAY[10,24,39,53,401,415]
+ THEN RAISE EXCEPTION 'LUN002D failed=horizon_after_fifteen_days'; END IF;
+ IF slot_count<>12 THEN RAISE EXCEPTION 'LUN002D failed=rolling_slot_deduplication'; END IF;
+ RAISE NOTICE 'LUN002D rolling_occurrences actual=6 expected=6';
+ RAISE NOTICE 'LUN002D rolling_reminder_slots actual=% expected=12',slot_count;
+END $$;
+ROLLBACK;
 
 SELECT id AS automatic FROM beta.proposal WHERE request_id=1405 \gset
 SELECT id AS pending FROM beta.proposal WHERE request_id=1407 \gset
