@@ -1,0 +1,2142 @@
+{
+  "authority_context": {
+    "drik_iskcon_2027": {
+      "authority": "ISKCON-specific supplement; not GCal and not authority for all Vaishnava traditions",
+      "location": "New Delhi",
+      "publisher": "Drik Panchang",
+      "timezone": "Asia/Kolkata"
+    },
+    "drik_smarta_2027": {
+      "authority": "primary Smarta list; not independent corroboration by itself",
+      "location": "New Delhi",
+      "publisher": "Drik Panchang",
+      "timezone": "Asia/Kolkata"
+    },
+    "iskcon_gurugram_2027": {
+      "authority": "official ISKCON temple publication using standard GCal rules; not canonical GBC GCal",
+      "location": "Gurugram/Delhi NCR",
+      "publisher": "ISKCON Gurugram \u2013 Sri Sri Radha Damodar Mandir",
+      "timezone": "Asia/Kolkata"
+    }
+  },
+  "basis_commit": "766ce945bdb781ae6aea7611b7dc920dfb4d0550",
+  "differing_observances": [
+    {
+      "date": "2027-01-18",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-01-18T00:08:50.807864+00:00",
+          "2027-01-18T01:44:50.807864+00:00"
+        ],
+        "next_sunrise": "2027-01-19T01:44:39.014826+00:00",
+        "sunrise": "2027-01-18T01:44:50.807864+00:00",
+        "sunset": "2027-01-18T12:18:13.541390+00:00",
+        "tithi_interval": {
+          "end": "2027-01-18T04:57:33.725947+00:00",
+          "ordinal": 10,
+          "paksha": "shukla",
+          "paksha_day": 10,
+          "review_required": false,
+          "start": "2027-01-17T06:57:09.803217+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-01-18T00:08:35.941014+00:00",
+          "2027-01-18T01:44:35.941014+00:00"
+        ],
+        "next_sunrise": "2027-01-19T01:44:24.174405+00:00",
+        "sunrise": "2027-01-18T01:44:35.941014+00:00",
+        "sunset": "2027-01-18T12:18:28.407190+00:00",
+        "tithi_interval": {
+          "end": "2027-01-18T04:57:33.731861+00:00",
+          "ordinal": 10,
+          "paksha": "shukla",
+          "paksha_day": 10,
+          "review_required": false,
+          "start": "2027-01-17T06:57:09.809132+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-06-14",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-06-13T22:17:08.183063+00:00",
+          "2027-06-13T23:53:08.183063+00:00"
+        ],
+        "next_sunrise": "2027-06-14T23:53:12.928537+00:00",
+        "sunrise": "2027-06-13T23:53:08.183063+00:00",
+        "sunset": "2027-06-14T13:49:42.063610+00:00",
+        "tithi_interval": {
+          "end": "2027-06-14T20:38:29.125745+00:00",
+          "ordinal": 11,
+          "paksha": "shukla",
+          "paksha_day": 11,
+          "review_required": false,
+          "start": "2027-06-13T20:42:35.329358+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-06-13T22:16:52.812551+00:00",
+          "2027-06-13T23:52:52.812551+00:00"
+        ],
+        "next_sunrise": "2027-06-14T23:52:57.549883+00:00",
+        "sunrise": "2027-06-13T23:52:52.812551+00:00",
+        "sunset": "2027-06-14T13:49:57.441730+00:00",
+        "tithi_interval": {
+          "end": "2027-06-14T20:38:29.122365+00:00",
+          "ordinal": 11,
+          "paksha": "shukla",
+          "paksha_day": 11,
+          "review_required": false,
+          "start": "2027-06-13T20:42:35.325978+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-07-29",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-07-28T22:34:55.493002+00:00",
+          "2027-07-29T00:10:55.493002+00:00"
+        ],
+        "next_sunrise": "2027-07-30T00:11:29.350373+00:00",
+        "sunrise": "2027-07-29T00:10:55.493002+00:00",
+        "sunset": "2027-07-29T13:44:05.392562+00:00",
+        "tithi_interval": {
+          "end": "2027-07-29T02:04:37.055214+00:00",
+          "ordinal": 25,
+          "paksha": "krishna",
+          "paksha_day": 10,
+          "review_required": false,
+          "start": "2027-07-28T03:45:54.568336+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-07-28T22:34:40.737303+00:00",
+          "2027-07-29T00:10:40.737303+00:00"
+        ],
+        "next_sunrise": "2027-07-30T00:11:14.623232+00:00",
+        "sunrise": "2027-07-29T00:10:40.737303+00:00",
+        "sunset": "2027-07-29T13:44:20.119940+00:00",
+        "tithi_interval": {
+          "end": "2027-07-29T02:04:37.048656+00:00",
+          "ordinal": 25,
+          "paksha": "krishna",
+          "paksha_day": 10,
+          "review_required": false,
+          "start": "2027-07-28T03:45:54.561778+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-10-25",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-10-24T23:22:10.825879+00:00",
+          "2027-10-25T00:58:10.825879+00:00"
+        ],
+        "next_sunrise": "2027-10-26T00:58:51.035444+00:00",
+        "sunrise": "2027-10-25T00:58:10.825879+00:00",
+        "sunset": "2027-10-25T12:12:00.398478+00:00",
+        "tithi_interval": {
+          "end": "2027-10-25T21:52:38.681694+00:00",
+          "ordinal": 26,
+          "paksha": "krishna",
+          "paksha_day": 11,
+          "review_required": false,
+          "start": "2027-10-25T00:10:39.173333+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-10-24T23:21:56.778989+00:00",
+          "2027-10-25T00:57:56.778989+00:00"
+        ],
+        "next_sunrise": "2027-10-26T00:58:36.965433+00:00",
+        "sunrise": "2027-10-25T00:57:56.778989+00:00",
+        "sunset": "2027-10-25T12:12:14.440756+00:00",
+        "tithi_interval": {
+          "end": "2027-10-25T21:52:38.683585+00:00",
+          "ordinal": 26,
+          "paksha": "krishna",
+          "paksha_day": 11,
+          "review_required": false,
+          "start": "2027-10-25T00:10:39.175224+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-01-19",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-01-19T00:08:39.014826+00:00",
+          "2027-01-19T01:44:39.014826+00:00"
+        ],
+        "next_sunrise": "2027-01-20T01:44:25.613507+00:00",
+        "sunrise": "2027-01-19T01:44:39.014826+00:00",
+        "sunset": "2027-01-19T12:19:03.354123+00:00",
+        "tithi_interval": {
+          "end": "2027-01-19T02:19:59.554696+00:00",
+          "ordinal": 11,
+          "paksha": "shukla",
+          "paksha_day": 11,
+          "review_required": false,
+          "start": "2027-01-18T04:57:33.715768+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-01-19T00:08:24.174405+00:00",
+          "2027-01-19T01:44:24.174405+00:00"
+        ],
+        "next_sunrise": "2027-01-20T01:44:10.799957+00:00",
+        "sunrise": "2027-01-19T01:44:24.174405+00:00",
+        "sunset": "2027-01-19T12:19:18.193555+00:00",
+        "tithi_interval": {
+          "end": "2027-01-19T02:19:59.587003+00:00",
+          "ordinal": 11,
+          "paksha": "shukla",
+          "paksha_day": 11,
+          "review_required": false,
+          "start": "2027-01-18T04:57:33.706876+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-06-15",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-06-14T22:17:12.928537+00:00",
+          "2027-06-14T23:53:12.928537+00:00"
+        ],
+        "next_sunrise": "2027-06-15T23:53:18.885047+00:00",
+        "sunrise": "2027-06-14T23:53:12.928537+00:00",
+        "sunset": "2027-06-15T13:50:02.038687+00:00",
+        "tithi_interval": {
+          "end": "2027-06-15T21:01:22.781460+00:00",
+          "ordinal": 12,
+          "paksha": "shukla",
+          "paksha_day": 12,
+          "review_required": false,
+          "start": "2027-06-14T20:38:29.133389+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-06-14T22:16:57.549883+00:00",
+          "2027-06-14T23:52:57.549883+00:00"
+        ],
+        "next_sunrise": "2027-06-15T23:53:03.499347+00:00",
+        "sunrise": "2027-06-14T23:52:57.549883+00:00",
+        "sunset": "2027-06-15T13:50:17.423923+00:00",
+        "tithi_interval": {
+          "end": "2027-06-15T21:01:22.769913+00:00",
+          "ordinal": 12,
+          "paksha": "shukla",
+          "paksha_day": 12,
+          "review_required": false,
+          "start": "2027-06-14T20:38:29.121842+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-07-30",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-07-29T22:35:29.350373+00:00",
+          "2027-07-30T00:11:29.350373+00:00"
+        ],
+        "next_sunrise": "2027-07-31T00:12:03.259088+00:00",
+        "sunrise": "2027-07-30T00:11:29.350373+00:00",
+        "sunset": "2027-07-30T13:43:27.253308+00:00",
+        "tithi_interval": {
+          "end": "2027-07-30T20:48:46.702359+00:00",
+          "ordinal": 27,
+          "paksha": "krishna",
+          "paksha_day": 12,
+          "review_required": false,
+          "start": "2027-07-29T23:43:30.213711+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-07-29T22:35:14.623232+00:00",
+          "2027-07-30T00:11:14.623232+00:00"
+        ],
+        "next_sunrise": "2027-07-31T00:11:48.560644+00:00",
+        "sunrise": "2027-07-30T00:11:14.623232+00:00",
+        "sunset": "2027-07-30T13:43:41.951875+00:00",
+        "tithi_interval": {
+          "end": "2027-07-30T20:48:46.724366+00:00",
+          "ordinal": 27,
+          "paksha": "krishna",
+          "paksha_day": 12,
+          "review_required": false,
+          "start": "2027-07-29T23:43:30.194520+00:00"
+        }
+      }
+    },
+    {
+      "date": "2027-10-26",
+      "pac_47_hypothesis": {
+        "arunodaya_interval": [
+          "2027-10-25T23:22:51.035444+00:00",
+          "2027-10-26T00:58:51.035444+00:00"
+        ],
+        "next_sunrise": "2027-10-27T00:59:31.688039+00:00",
+        "sunrise": "2027-10-26T00:58:51.035444+00:00",
+        "sunset": "2027-10-26T12:11:06.853195+00:00",
+        "tithi_interval": {
+          "end": "2027-10-26T19:33:59.998471+00:00",
+          "ordinal": 27,
+          "paksha": "krishna",
+          "paksha_day": 12,
+          "review_required": false,
+          "start": "2027-10-25T21:52:38.681332+00:00"
+        }
+      },
+      "upper_limb_50": {
+        "arunodaya_interval": [
+          "2027-10-25T23:22:36.965433+00:00",
+          "2027-10-26T00:58:36.965433+00:00"
+        ],
+        "next_sunrise": "2027-10-27T00:59:17.594375+00:00",
+        "sunrise": "2027-10-26T00:58:36.965433+00:00",
+        "sunset": "2027-10-26T12:11:20.918891+00:00",
+        "tithi_interval": {
+          "end": "2027-10-26T19:33:59.977228+00:00",
+          "ordinal": 27,
+          "paksha": "krishna",
+          "paksha_day": 12,
+          "review_required": false,
+          "start": "2027-10-25T21:52:38.660089+00:00"
+        }
+      }
+    }
+  ],
+  "engine": {
+    "evidence_assisted_selection": {
+      "enabled": false,
+      "source_bound_evidence_rows": []
+    },
+    "expected_dates_supplied_to_prediction": false,
+    "independent_calculation": true,
+    "kernel": "/tmp/opencode/oc001-public/de440s.bsp",
+    "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2"
+  },
+  "non_goals": [
+    "No evaluator modification",
+    "No scheduling activation",
+    "No Parana rule invention",
+    "No Mahadvadashi rule inference"
+  ],
+  "profiles": {
+    "drik_iskcon_2027": {
+      "additional_or_incorrect_dates": [],
+      "evidence_assisted_selection": [],
+      "matched_dates": [],
+      "missing_occurrences": [],
+      "missing_required_evidence_dates": [
+        "2027-01-03",
+        "2027-01-19",
+        "2027-02-02",
+        "2027-02-17",
+        "2027-03-04",
+        "2027-03-18",
+        "2027-04-02",
+        "2027-04-17",
+        "2027-05-02",
+        "2027-05-16",
+        "2027-06-01",
+        "2027-06-15",
+        "2027-06-30",
+        "2027-07-14",
+        "2027-07-30",
+        "2027-08-12",
+        "2027-08-28",
+        "2027-09-11",
+        "2027-09-26",
+        "2027-10-11",
+        "2027-10-26",
+        "2027-11-10",
+        "2027-11-24",
+        "2027-12-09",
+        "2027-12-23"
+      ],
+      "selected_dates": [],
+      "withheld_dates": [
+        {
+          "date": "2027-01-03",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-01-19",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-02-02",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-02-17",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-03-04",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-03-18",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-04-02",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-04-17",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-05-02",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-05-16",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-06-01",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-06-15",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-06-30",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-07-14",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-07-30",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-08-12",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-08-28",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-09-11",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-09-26",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-10-11",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-10-26",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-11-10",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-11-24",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-12-09",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-12-23",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        }
+      ]
+    },
+    "drik_smarta_2027": {
+      "additional_or_incorrect_dates": [
+        "2027-01-19"
+      ],
+      "evidence_assisted_selection": [],
+      "matched_dates": [
+        "2027-01-03",
+        "2027-02-02",
+        "2027-02-17",
+        "2027-03-18",
+        "2027-04-02",
+        "2027-04-17",
+        "2027-05-02",
+        "2027-05-16",
+        "2027-06-01",
+        "2027-06-14",
+        "2027-06-30",
+        "2027-07-14",
+        "2027-08-12",
+        "2027-08-28",
+        "2027-09-11",
+        "2027-09-26",
+        "2027-10-11",
+        "2027-10-25",
+        "2027-11-10",
+        "2027-11-24",
+        "2027-12-09",
+        "2027-12-23"
+      ],
+      "missing_occurrences": [
+        {
+          "date": "2027-01-18",
+          "reason": "clear_research_window"
+        },
+        {
+          "date": "2027-03-04",
+          "reason": "ambiguous_observance"
+        },
+        {
+          "date": "2027-07-29",
+          "reason": "no_qualified_observance"
+        }
+      ],
+      "missing_required_evidence_dates": [],
+      "selected_dates": [
+        "2027-01-03",
+        "2027-01-19",
+        "2027-02-02",
+        "2027-02-17",
+        "2027-03-18",
+        "2027-04-02",
+        "2027-04-17",
+        "2027-05-02",
+        "2027-05-16",
+        "2027-06-01",
+        "2027-06-14",
+        "2027-06-30",
+        "2027-07-14",
+        "2027-08-12",
+        "2027-08-28",
+        "2027-09-11",
+        "2027-09-26",
+        "2027-10-11",
+        "2027-10-25",
+        "2027-11-10",
+        "2027-11-24",
+        "2027-12-09",
+        "2027-12-23"
+      ],
+      "withheld_dates": []
+    },
+    "iskcon_gurugram_2027": {
+      "additional_or_incorrect_dates": [],
+      "evidence_assisted_selection": [],
+      "matched_dates": [],
+      "missing_occurrences": [],
+      "missing_required_evidence_dates": [
+        "2027-01-03",
+        "2027-01-19",
+        "2027-02-02",
+        "2027-02-17",
+        "2027-03-04",
+        "2027-03-18",
+        "2027-04-02",
+        "2027-04-17",
+        "2027-05-02",
+        "2027-05-16",
+        "2027-06-01",
+        "2027-06-15",
+        "2027-06-30",
+        "2027-07-14",
+        "2027-07-30",
+        "2027-08-12",
+        "2027-08-28",
+        "2027-09-11",
+        "2027-09-26",
+        "2027-10-11",
+        "2027-10-26",
+        "2027-11-10",
+        "2027-11-24",
+        "2027-12-09",
+        "2027-12-23"
+      ],
+      "selected_dates": [],
+      "withheld_dates": [
+        {
+          "date": "2027-01-03",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-01-19",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-02-02",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-02-17",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-03-04",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-03-18",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-04-02",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-04-17",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-05-02",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-05-16",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-06-01",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-06-15",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-06-30",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-07-14",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-07-30",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-08-12",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-08-28",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-09-11",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-09-26",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-10-11",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-10-26",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-11-10",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-11-24",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-12-09",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        },
+        {
+          "date": "2027-12-23",
+          "missing_required_evidence": [
+            "mahadvadashi_excluded"
+          ],
+          "reason": "overlap_or_ritual_policy_requires_review"
+        }
+      ]
+    }
+  },
+  "reconciliation": {
+    "corrected_2027_shat_tila": {
+      "date": "2027-02-02",
+      "ordinal": 26,
+      "paksha": "krishna",
+      "status": "source_bound_2027_fixture_row"
+    },
+    "published_2026_shat_tila": {
+      "status": "retained_as_2026_published_example_not_used_in_2027_benchmark"
+    }
+  },
+  "scan": {
+    "step_days": 4,
+    "window_days": 5,
+    "windows": [
+      {
+        "day": "2027-01-03",
+        "end": "2027-01-06",
+        "first": "2027-01-01",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-06",
+        "first": "2027-01-01",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-01-10",
+        "first": "2027-01-05",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-10",
+        "first": "2027-01-05",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-01-14",
+        "first": "2027-01-09",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-14",
+        "first": "2027-01-09",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-01-18",
+        "first": "2027-01-13",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-18",
+        "first": "2027-01-13",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-01-19",
+        "end": "2027-01-22",
+        "first": "2027-01-17",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-22",
+        "first": "2027-01-17",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-01-26",
+        "first": "2027-01-21",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-26",
+        "first": "2027-01-21",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-01-30",
+        "first": "2027-01-25",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-01-30",
+        "first": "2027-01-25",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-02-02",
+        "end": "2027-02-03",
+        "first": "2027-01-29",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-03",
+        "first": "2027-01-29",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-02-02",
+        "end": "2027-02-07",
+        "first": "2027-02-02",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-07",
+        "first": "2027-02-02",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-02-11",
+        "first": "2027-02-06",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-11",
+        "first": "2027-02-06",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-02-15",
+        "first": "2027-02-10",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-15",
+        "first": "2027-02-10",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-02-17",
+        "end": "2027-02-19",
+        "first": "2027-02-14",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-19",
+        "first": "2027-02-14",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-02-23",
+        "first": "2027-02-18",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-23",
+        "first": "2027-02-18",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-02-27",
+        "first": "2027-02-22",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-02-27",
+        "first": "2027-02-22",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-03-03",
+        "first": "2027-02-26",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-03",
+        "first": "2027-02-26",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-03-07",
+        "first": "2027-03-02",
+        "reason": "ambiguous_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-07",
+        "first": "2027-03-02",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-03-11",
+        "first": "2027-03-06",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-11",
+        "first": "2027-03-06",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-03-15",
+        "first": "2027-03-10",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-15",
+        "first": "2027-03-10",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-03-18",
+        "end": "2027-03-19",
+        "first": "2027-03-14",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-19",
+        "first": "2027-03-14",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-03-18",
+        "end": "2027-03-23",
+        "first": "2027-03-18",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-23",
+        "first": "2027-03-18",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-03-27",
+        "first": "2027-03-22",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-27",
+        "first": "2027-03-22",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-03-31",
+        "first": "2027-03-26",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-03-31",
+        "first": "2027-03-26",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-04-02",
+        "end": "2027-04-04",
+        "first": "2027-03-30",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-04",
+        "first": "2027-03-30",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-04-08",
+        "first": "2027-04-03",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-08",
+        "first": "2027-04-03",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-04-12",
+        "first": "2027-04-07",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-12",
+        "first": "2027-04-07",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-04-16",
+        "first": "2027-04-11",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-16",
+        "first": "2027-04-11",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-04-17",
+        "end": "2027-04-20",
+        "first": "2027-04-15",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-20",
+        "first": "2027-04-15",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-04-24",
+        "first": "2027-04-19",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-24",
+        "first": "2027-04-19",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-04-28",
+        "first": "2027-04-23",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-04-28",
+        "first": "2027-04-23",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-05-02",
+        "first": "2027-04-27",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-02",
+        "first": "2027-04-27",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-05-02",
+        "end": "2027-05-06",
+        "first": "2027-05-01",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-06",
+        "first": "2027-05-01",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-05-10",
+        "first": "2027-05-05",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-10",
+        "first": "2027-05-05",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-05-14",
+        "first": "2027-05-09",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-14",
+        "first": "2027-05-09",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-05-16",
+        "end": "2027-05-18",
+        "first": "2027-05-13",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-18",
+        "first": "2027-05-13",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-05-22",
+        "first": "2027-05-17",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-22",
+        "first": "2027-05-17",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-05-26",
+        "first": "2027-05-21",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-26",
+        "first": "2027-05-21",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-05-30",
+        "first": "2027-05-25",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-05-30",
+        "first": "2027-05-25",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-06-01",
+        "end": "2027-06-03",
+        "first": "2027-05-29",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-03",
+        "first": "2027-05-29",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-06-07",
+        "first": "2027-06-02",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-07",
+        "first": "2027-06-02",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-06-11",
+        "first": "2027-06-06",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-11",
+        "first": "2027-06-06",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-06-14",
+        "end": "2027-06-15",
+        "first": "2027-06-10",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-15",
+        "first": "2027-06-10",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-06-14",
+        "end": "2027-06-19",
+        "first": "2027-06-14",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-19",
+        "first": "2027-06-14",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-06-23",
+        "first": "2027-06-18",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-23",
+        "first": "2027-06-18",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-06-27",
+        "first": "2027-06-22",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-06-27",
+        "first": "2027-06-22",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-06-30",
+        "end": "2027-07-01",
+        "first": "2027-06-26",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-01",
+        "first": "2027-06-26",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-06-30",
+        "end": "2027-07-05",
+        "first": "2027-06-30",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-05",
+        "first": "2027-06-30",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-07-09",
+        "first": "2027-07-04",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-09",
+        "first": "2027-07-04",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-07-13",
+        "first": "2027-07-08",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-13",
+        "first": "2027-07-08",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-07-14",
+        "end": "2027-07-17",
+        "first": "2027-07-12",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-17",
+        "first": "2027-07-12",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-07-21",
+        "first": "2027-07-16",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-21",
+        "first": "2027-07-16",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-07-25",
+        "first": "2027-07-20",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-25",
+        "first": "2027-07-20",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-07-29",
+        "first": "2027-07-24",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-07-29",
+        "first": "2027-07-24",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-08-02",
+        "first": "2027-07-28",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-02",
+        "first": "2027-07-28",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-08-06",
+        "first": "2027-08-01",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-06",
+        "first": "2027-08-01",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-08-10",
+        "first": "2027-08-05",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-10",
+        "first": "2027-08-05",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-08-12",
+        "end": "2027-08-14",
+        "first": "2027-08-09",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-14",
+        "first": "2027-08-09",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-08-18",
+        "first": "2027-08-13",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-18",
+        "first": "2027-08-13",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-08-22",
+        "first": "2027-08-17",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-22",
+        "first": "2027-08-17",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-08-26",
+        "first": "2027-08-21",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-26",
+        "first": "2027-08-21",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-08-28",
+        "end": "2027-08-30",
+        "first": "2027-08-25",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-08-30",
+        "first": "2027-08-25",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-09-03",
+        "first": "2027-08-29",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-03",
+        "first": "2027-08-29",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-09-07",
+        "first": "2027-09-02",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-07",
+        "first": "2027-09-02",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-09-11",
+        "first": "2027-09-06",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-11",
+        "first": "2027-09-06",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-09-11",
+        "end": "2027-09-15",
+        "first": "2027-09-10",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-15",
+        "first": "2027-09-10",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-09-19",
+        "first": "2027-09-14",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-19",
+        "first": "2027-09-14",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-09-23",
+        "first": "2027-09-18",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-23",
+        "first": "2027-09-18",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-09-26",
+        "end": "2027-09-27",
+        "first": "2027-09-22",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-09-27",
+        "first": "2027-09-22",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-09-26",
+        "end": "2027-10-01",
+        "first": "2027-09-26",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-01",
+        "first": "2027-09-26",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-10-05",
+        "first": "2027-09-30",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-05",
+        "first": "2027-09-30",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-10-09",
+        "first": "2027-10-04",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-09",
+        "first": "2027-10-04",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-10-11",
+        "end": "2027-10-13",
+        "first": "2027-10-08",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-13",
+        "first": "2027-10-08",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-10-17",
+        "first": "2027-10-12",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-17",
+        "first": "2027-10-12",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-10-21",
+        "first": "2027-10-16",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-21",
+        "first": "2027-10-16",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-10-25",
+        "first": "2027-10-20",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-25",
+        "first": "2027-10-20",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-10-25",
+        "end": "2027-10-29",
+        "first": "2027-10-24",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-10-29",
+        "first": "2027-10-24",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-11-02",
+        "first": "2027-10-28",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-02",
+        "first": "2027-10-28",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-11-06",
+        "first": "2027-11-01",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-06",
+        "first": "2027-11-01",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-11-10",
+        "first": "2027-11-05",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-10",
+        "first": "2027-11-05",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-11-10",
+        "end": "2027-11-14",
+        "first": "2027-11-09",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-14",
+        "first": "2027-11-09",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-11-18",
+        "first": "2027-11-13",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-18",
+        "first": "2027-11-13",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-11-22",
+        "first": "2027-11-17",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-22",
+        "first": "2027-11-17",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-11-24",
+        "end": "2027-11-26",
+        "first": "2027-11-21",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-26",
+        "first": "2027-11-21",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-11-30",
+        "first": "2027-11-25",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-11-30",
+        "first": "2027-11-25",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-12-04",
+        "first": "2027-11-29",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-04",
+        "first": "2027-11-29",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-12-08",
+        "first": "2027-12-03",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-08",
+        "first": "2027-12-03",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-12-09",
+        "end": "2027-12-12",
+        "first": "2027-12-07",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-12",
+        "first": "2027-12-07",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-12-16",
+        "first": "2027-12-11",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-16",
+        "first": "2027-12-11",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2027-12-20",
+        "first": "2027-12-15",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-20",
+        "first": "2027-12-15",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-12-23",
+        "end": "2027-12-24",
+        "first": "2027-12-19",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-24",
+        "first": "2027-12-19",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": "2027-12-23",
+        "end": "2027-12-28",
+        "first": "2027-12-23",
+        "reason": "clear_research_window",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2027-12-28",
+        "first": "2027-12-23",
+        "reason": "overlap_or_ritual_policy_requires_review",
+        "tradition": "iskcon"
+      },
+      {
+        "day": null,
+        "end": "2028-01-01",
+        "first": "2027-12-27",
+        "reason": "no_qualified_observance",
+        "tradition": "smarta"
+      },
+      {
+        "day": null,
+        "end": "2028-01-01",
+        "first": "2027-12-27",
+        "reason": "no_qualified_observance",
+        "tradition": "iskcon"
+      }
+    ]
+  },
+  "schema": "fest001c-ekadashi-benchmark-v1",
+  "scope": "Independent evaluator benchmark for Delhi 2027 only; no engine or scheduling change",
+  "source_integrity": {
+    "drik_iskcon_2027": {
+      "fixture_sha256": "66e0fc230312a4f1c0abfa2de300b4432fa17e16f7d54bbc5415d2825bc116c2",
+      "source_file_sha256": "66e0fc230312a4f1c0abfa2de300b4432fa17e16f7d54bbc5415d2825bc116c2",
+      "status": "verified"
+    },
+    "drik_smarta_2027": {
+      "fixture_sha256": "995884be680588dcf7317304a845742003002676c357b22dd9e5b71f2aa91927",
+      "source_file_sha256": "995884be680588dcf7317304a845742003002676c357b22dd9e5b71f2aa91927",
+      "status": "verified"
+    },
+    "iskcon_gurugram_2027": {
+      "fixture_sha256": "61e3a3de52c2c59b5bde253345a88630eab11819a9419b05716e1d0eaa3a8864",
+      "source_file_sha256": "61e3a3de52c2c59b5bde253345a88630eab11819a9419b05716e1d0eaa3a8864",
+      "status": "verified"
+    }
+  }
+}

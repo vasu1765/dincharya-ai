@@ -4,6 +4,8 @@ Status: **evidence and acceptance planning only.** No festival engine implementa
 
 FEST-001B now adds the 2027 source qualification in [`ekadashi-2027-evidence.json`](../prototypes/panchang/ekadashi-2027-evidence.json), with the consolidated report in [`FEST001B_EKADASHI_QUALIFICATION.md`](FEST001B_EKADASHI_QUALIFICATION.md). It records Drik Smarta 2027, Drik ISKCON-specific 2027 and the official ISKCON Gurugram temple calendar. The Gurugram page uses standard ISKCON/GCal rules but is **not** the canonical GBC GCal edition. Shat Tila in 2027 is **Krishna Ekadashi, ordinal 26** on 2027-02-02; the earlier 2026 example remains a separate published fact. Synthetic cases remain distinct from these published rows.
 
+FEST-001C independently benchmarks the existing evaluator against the 2027 fixture in [`FEST001C_EKADASHI_EVALUATOR_VERIFICATION.md`](FEST001C_EKADASHI_EVALUATOR_VERIFICATION.md). It does not change the evaluator, shared runtime or scheduling behavior.
+
 ## Source basis
 
 | Source | Role | Established use | Status and boundary |

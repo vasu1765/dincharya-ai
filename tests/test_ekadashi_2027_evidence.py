@@ -39,6 +39,22 @@ class EkadashiEvidenceTests(unittest.TestCase):
             self.assertTrue(all(date.fromisoformat(value).year == 2027 for value in dates), source["id"])
             self.assertTrue(all(r["name"] for r in rows), source["id"])
 
+    def test_alternate_names_do_not_become_mahadvadashi_classifications(self):
+        for source in self.data["sources"]:
+            for row in source["rows"]:
+                combined = " ".join([row["name"], *row["other_names"]])
+                if row["mahadvadashi_name"]:
+                    self.assertTrue(row["mahadvadashi_name"], source["id"])
+                else:
+                    self.assertNotRegex(combined, r"Mahadwadashi|Mahadvadashi", source["id"])
+
+    def test_parana_windows_are_published_evidence_or_absent(self):
+        for source in self.data["sources"]:
+            for row in source["rows"]:
+                if row["parana"] is not None:
+                    self.assertRegex(row["parana"][0], r"^\d\d:\d\d$", source["id"])
+                    self.assertRegex(row["parana"][1], r"^\d\d:\d\d$", source["id"])
+
     def test_shat_tila_is_krishna_ekadashi_ordinal_26(self):
         for source_id in ("drik_smarta_2027", "drik_iskcon_2027"):
             row = next(r for r in self.source(source_id)["rows"] if r["date"] == "2027-02-02")
