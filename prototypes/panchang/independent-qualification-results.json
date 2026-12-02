@@ -1,0 +1,2522 @@
+{
+  "delhi": {
+    "comparisons": {
+      "guarded": 3,
+      "matched": 727
+    },
+    "differences": [],
+    "end_exclusive": "2028-01-01",
+    "first": "2026-01-01",
+    "guarded_cases": [
+      [
+        "2026-03-13",
+        25
+      ],
+      [
+        "2026-06-30",
+        16
+      ],
+      [
+        "2027-04-25",
+        20
+      ]
+    ],
+    "ordinals": 30,
+    "role": "held_out_delhi_sunrise"
+  },
+  "direct_month_comparisons": [
+    [
+      "New Delhi month grid 2026-01",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "pausha"
+      },
+      [
+        "pausha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-01",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "pausha"
+      },
+      [
+        "pausha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-02",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "magha"
+      },
+      [
+        "magha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-02",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "phalguna"
+      },
+      [
+        "phalguna",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-03",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "phalguna"
+      },
+      [
+        "phalguna",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-03",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "phalguna"
+      },
+      [
+        "phalguna",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-04",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "chaitra"
+      },
+      [
+        "chaitra",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-04",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "chaitra"
+      },
+      [
+        "chaitra",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-05",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "vaishakha"
+      },
+      [
+        "vaishakha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-05",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "jyeshtha"
+      },
+      [
+        "jyeshtha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-06",
+      "amanta",
+      {
+        "intercalation": "adhika",
+        "month": "jyeshtha"
+      },
+      [
+        "jyeshtha",
+        "adhika"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-06",
+      "purnimanta",
+      {
+        "intercalation": "adhika",
+        "month": "jyeshtha"
+      },
+      [
+        "jyeshtha",
+        "adhika"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-07",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "jyeshtha"
+      },
+      [
+        "jyeshtha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-07",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "ashadha"
+      },
+      [
+        "ashadha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-08",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "ashadha"
+      },
+      [
+        "ashadha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-08",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "shravana"
+      },
+      [
+        "shravana",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-09",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "shravana"
+      },
+      [
+        "shravana",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-09",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "bhadrapada"
+      },
+      [
+        "bhadrapada",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-10",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "bhadrapada"
+      },
+      [
+        "bhadrapada",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-10",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "ashvina"
+      },
+      [
+        "ashvina",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-11",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "ashvina"
+      },
+      [
+        "ashvina",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-11",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "kartika"
+      },
+      [
+        "kartika",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-12",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "kartika"
+      },
+      [
+        "kartika",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2026-12",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "margashirsha"
+      },
+      [
+        "margashirsha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2027-01",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "margashirsha"
+      },
+      [
+        "margashirsha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2027-01",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "pausha"
+      },
+      [
+        "pausha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2027-02",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "pausha"
+      },
+      [
+        "pausha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2027-02",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "magha"
+      },
+      [
+        "magha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2027-03",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "magha"
+      },
+      [
+        "magha",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi month grid 2027-03",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "phalguna"
+      },
+      [
+        "phalguna",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi 8 December 2026 Amavasya convention check",
+      "amanta",
+      {
+        "intercalation": "ordinary",
+        "month": "kartika"
+      },
+      [
+        "kartika",
+        "ordinary"
+      ],
+      true
+    ],
+    [
+      "New Delhi 8 December 2026 Amavasya convention check",
+      "purnimanta",
+      {
+        "intercalation": "ordinary",
+        "month": "margashirsha"
+      },
+      [
+        "margashirsha",
+        "ordinary"
+      ],
+      true
+    ]
+  ],
+  "evidence_split": "held_out_from_engine_design; inspected_during_this_qualification",
+  "festival_comparisons": [
+    {
+      "actual": "2026-03-26",
+      "case": {
+        "day": "2026-03-26",
+        "expected": "2026-03-26",
+        "festival": "ram_navami",
+        "source": "pac",
+        "tradition": "delhi"
+      },
+      "reason": "clear_research_window"
+    },
+    {
+      "actual": "2026-09-14",
+      "case": {
+        "day": "2026-09-14",
+        "expected": "2026-09-14",
+        "festival": "ganesh_chaturthi",
+        "source": "pac",
+        "tradition": "delhi"
+      },
+      "reason": "clear_research_window"
+    },
+    {
+      "actual": "2026-12-20",
+      "case": {
+        "authority_limit": "Shared-date cross-check only; the ISKCON list is not independent Smarta tradition authority",
+        "day": "2026-12-20",
+        "expected": "2026-12-20",
+        "festival": "ekadashi",
+        "name": "Mokshada Ekadashi",
+        "source": "iskcon",
+        "tradition": "smarta"
+      },
+      "reason": "clear_research_window"
+    },
+    {
+      "actual": "2026-01-14",
+      "case": {
+        "day": "2026-01-14",
+        "evidence": [
+          "mahadvadashi_excluded"
+        ],
+        "expected": "2026-01-14",
+        "festival": "ekadashi",
+        "name": "Shat Tila Ekadashi",
+        "parana": {
+          "day": "2026-01-15",
+          "end": "10:45",
+          "start": "07:15"
+        },
+        "source": "iskcon",
+        "tradition": "iskcon"
+      },
+      "reason": "clear_research_window"
+    },
+    {
+      "actual": null,
+      "case": {
+        "day": "2026-08-24",
+        "expected": null,
+        "festival": "ekadashi",
+        "gap": "Mahadvadashi selection is not the ordinary Ekadashi predicate; do not infer a date from ordinal alone",
+        "name": "Vyanjuli Mahadvadashi",
+        "parana": {
+          "day": "2026-08-25",
+          "end": "06:20",
+          "start": "05:55"
+        },
+        "published_observance": "2026-08-24",
+        "source": "iskcon",
+        "tradition": "iskcon"
+      },
+      "reason": "overlap_or_ritual_policy_requires_review"
+    }
+  ],
+  "historical_event_basis": {
+    "instant_date": [
+      "2026-06-16"
+    ],
+    "instant_rule": {
+      "birth_basis": "instant",
+      "convention": "purnimanta",
+      "intercalation": "ordinary",
+      "month": "jyeshtha",
+      "paksha": "shukla",
+      "repeated": "review",
+      "tithi": 2
+    },
+    "stable_identity_with_repeat_policy": true,
+    "sunrise_rule": {
+      "birth_basis": "sunrise",
+      "convention": "purnimanta",
+      "intercalation": "ordinary",
+      "month": "jyeshtha",
+      "paksha": "shukla",
+      "repeated": "review",
+      "tithi": 2
+    }
+  },
+  "manifest_source_count": 19,
+  "pac": [
+    {
+      "adhika_observations": 0,
+      "comparisons": {
+        "guarded": 3,
+        "matched": 362
+      },
+      "differences": [],
+      "edition": "1947 Saka Era (2025-26 English Rashtriya Panchang)",
+      "guarded_cases": [
+        [
+          "2025-05-17",
+          "sunrise_boundary"
+        ],
+        [
+          "2025-10-08",
+          "sunrise_boundary"
+        ],
+        [
+          "2025-10-27",
+          "sunrise_boundary"
+        ]
+      ],
+      "maximum_seconds": 38.572,
+      "median_seconds": 14.938,
+      "ordinals": 30,
+      "ordinary_months": 12,
+      "over_90s": 0,
+      "role": "held_out_central_station",
+      "sha256": "b67440c7c59a68aed6b20e5cadc171da83579fa7a568e0e3dc9d2b8f3e842c02",
+      "transitions": 371
+    },
+    {
+      "adhika_observations": 29,
+      "comparisons": {
+        "guarded": 5,
+        "matched": 359
+      },
+      "differences": [
+        [
+          "month",
+          "2026-12-08",
+          "margashirsha",
+          "ordinary",
+          "kartika",
+          "ordinary"
+        ]
+      ],
+      "edition": "1948 Saka Era (2026-27 English Rashtriya Panchang)",
+      "guarded_cases": [
+        [
+          "2026-05-05",
+          "sunrise_boundary"
+        ],
+        [
+          "2026-05-26",
+          "sunrise_boundary"
+        ],
+        [
+          "2026-07-11",
+          "sunrise_boundary"
+        ],
+        [
+          "2026-10-04",
+          "sunrise_boundary"
+        ],
+        [
+          "2026-10-17",
+          "sunrise_boundary"
+        ]
+      ],
+      "maximum_seconds": 35.733,
+      "median_seconds": 14.487,
+      "ordinals": 30,
+      "ordinary_months": 12,
+      "over_90s": 0,
+      "role": "held_out_central_station",
+      "sha256": "fe3cb9fc27647fafc92cedfab3e25d53d19bbfb49e4949a8436312641174a835",
+      "transitions": 371
+    }
+  ],
+  "pdf_purnimanta_month_headings": [
+    "ashadha",
+    "ashvina",
+    "bhadrapada",
+    "chaitra",
+    "jyeshtha",
+    "kartika",
+    "magha",
+    "margashirsha",
+    "pausha",
+    "phalguna",
+    "shravana",
+    "vaishakha"
+  ],
+  "projection_2026": {
+    "adjacent_identity_deduplicated": true,
+    "all_ordinary_months_both_conventions": true,
+    "annual_rules": [
+      {
+        "convention": "amanta",
+        "dates": [],
+        "month": "chaitra",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-04-18"
+        ],
+        "month": "vaishakha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [],
+        "month": "jyeshtha",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-07-15"
+        ],
+        "month": "ashadha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-08-13"
+        ],
+        "month": "shravana",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-09-12"
+        ],
+        "month": "bhadrapada",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-10-11"
+        ],
+        "month": "ashvina",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-11-10"
+        ],
+        "month": "kartika",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [],
+        "month": "margashirsha",
+        "reasons": [
+          "repeated_requires_policy"
+        ],
+        "selected": 0,
+        "status": "withheld:repeated_requires_policy"
+      },
+      {
+        "convention": "amanta",
+        "dates": [],
+        "month": "pausha",
+        "reasons": [],
+        "selected": 0,
+        "status": "no_occurrence_in_civil_window"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-01-19"
+        ],
+        "month": "magha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-02-18"
+        ],
+        "month": "phalguna",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2026-05-17"
+        ],
+        "month": "jyeshtha_adhika",
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [],
+        "month": "chaitra",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-04-18"
+        ],
+        "month": "vaishakha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [],
+        "month": "jyeshtha",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-07-15"
+        ],
+        "month": "ashadha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-08-13"
+        ],
+        "month": "shravana",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-09-12"
+        ],
+        "month": "bhadrapada",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-10-11"
+        ],
+        "month": "ashvina",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-11-10"
+        ],
+        "month": "kartika",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [],
+        "month": "margashirsha",
+        "reasons": [
+          "repeated_requires_policy"
+        ],
+        "selected": 0,
+        "status": "withheld:repeated_requires_policy"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [],
+        "month": "pausha",
+        "reasons": [],
+        "selected": 0,
+        "status": "no_occurrence_in_civil_window"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-01-19"
+        ],
+        "month": "magha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-02-18"
+        ],
+        "month": "phalguna",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2026-05-17"
+        ],
+        "month": "jyeshtha_adhika",
+        "selected": 1,
+        "status": "selected_matches"
+      }
+    ],
+    "counts": {
+      "boundary_uncertainty": 4,
+      "repeated_requires_policy": 18,
+      "selected_matched": 682,
+      "skipped_at_sunrise": 34,
+      "sunrise_models_disagree": 4
+    },
+    "mismatches": [],
+    "month_convention_pairs": 24,
+    "new_references_supplied_to_projector": false,
+    "pac_month_differences": [
+      [
+        "2026-12-08",
+        [
+          "margashirsha",
+          "ordinary"
+        ],
+        [
+          "kartika",
+          "ordinary"
+        ]
+      ]
+    ],
+    "pdf_month_mismatches": [],
+    "selected_ordinals": [
+      [
+        "amanta",
+        1
+      ],
+      [
+        "amanta",
+        2
+      ],
+      [
+        "amanta",
+        3
+      ],
+      [
+        "amanta",
+        4
+      ],
+      [
+        "amanta",
+        5
+      ],
+      [
+        "amanta",
+        6
+      ],
+      [
+        "amanta",
+        7
+      ],
+      [
+        "amanta",
+        8
+      ],
+      [
+        "amanta",
+        9
+      ],
+      [
+        "amanta",
+        10
+      ],
+      [
+        "amanta",
+        11
+      ],
+      [
+        "amanta",
+        12
+      ],
+      [
+        "amanta",
+        13
+      ],
+      [
+        "amanta",
+        14
+      ],
+      [
+        "amanta",
+        15
+      ],
+      [
+        "amanta",
+        16
+      ],
+      [
+        "amanta",
+        17
+      ],
+      [
+        "amanta",
+        18
+      ],
+      [
+        "amanta",
+        19
+      ],
+      [
+        "amanta",
+        20
+      ],
+      [
+        "amanta",
+        21
+      ],
+      [
+        "amanta",
+        22
+      ],
+      [
+        "amanta",
+        23
+      ],
+      [
+        "amanta",
+        24
+      ],
+      [
+        "amanta",
+        25
+      ],
+      [
+        "amanta",
+        26
+      ],
+      [
+        "amanta",
+        27
+      ],
+      [
+        "amanta",
+        28
+      ],
+      [
+        "amanta",
+        29
+      ],
+      [
+        "amanta",
+        30
+      ],
+      [
+        "purnimanta",
+        1
+      ],
+      [
+        "purnimanta",
+        2
+      ],
+      [
+        "purnimanta",
+        3
+      ],
+      [
+        "purnimanta",
+        4
+      ],
+      [
+        "purnimanta",
+        5
+      ],
+      [
+        "purnimanta",
+        6
+      ],
+      [
+        "purnimanta",
+        7
+      ],
+      [
+        "purnimanta",
+        8
+      ],
+      [
+        "purnimanta",
+        9
+      ],
+      [
+        "purnimanta",
+        10
+      ],
+      [
+        "purnimanta",
+        11
+      ],
+      [
+        "purnimanta",
+        12
+      ],
+      [
+        "purnimanta",
+        13
+      ],
+      [
+        "purnimanta",
+        14
+      ],
+      [
+        "purnimanta",
+        15
+      ],
+      [
+        "purnimanta",
+        16
+      ],
+      [
+        "purnimanta",
+        17
+      ],
+      [
+        "purnimanta",
+        18
+      ],
+      [
+        "purnimanta",
+        19
+      ],
+      [
+        "purnimanta",
+        20
+      ],
+      [
+        "purnimanta",
+        21
+      ],
+      [
+        "purnimanta",
+        22
+      ],
+      [
+        "purnimanta",
+        23
+      ],
+      [
+        "purnimanta",
+        24
+      ],
+      [
+        "purnimanta",
+        25
+      ],
+      [
+        "purnimanta",
+        26
+      ],
+      [
+        "purnimanta",
+        27
+      ],
+      [
+        "purnimanta",
+        28
+      ],
+      [
+        "purnimanta",
+        29
+      ],
+      [
+        "purnimanta",
+        30
+      ]
+    ],
+    "window": [
+      "2026-01-01",
+      "2027-01-01"
+    ],
+    "withheld": [
+      [
+        "amanta",
+        1,
+        "2026-03-19",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        1,
+        "2026-06-15",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        1,
+        "2026-12-09",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        4,
+        "2026-04-20",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        4,
+        "2026-07-17",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        7,
+        "2026-05-22",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        7,
+        "2026-10-17",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        8,
+        "2026-02-24",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        9,
+        "2026-07-22",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        9,
+        "2026-11-18",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        11,
+        "2026-05-26",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        11,
+        "2026-11-20",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        12,
+        "2026-08-24",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        14,
+        "2026-01-31",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        15,
+        "2026-06-29",
+        "sunrise_models_disagree"
+      ],
+      [
+        "amanta",
+        15,
+        "2026-12-23",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        16,
+        "2026-06-30",
+        "sunrise_models_disagree"
+      ],
+      [
+        "amanta",
+        17,
+        "2026-10-27",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        19,
+        "2026-01-06",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        19,
+        "2026-05-05",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        19,
+        "2026-11-27",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        21,
+        "2026-09-02",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        22,
+        "2026-01-09",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        23,
+        "2026-02-09",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        23,
+        "2026-10-03",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        24,
+        "2026-03-12",
+        "boundary_uncertainty"
+      ],
+      [
+        "amanta",
+        25,
+        "2026-03-13",
+        "boundary_uncertainty"
+      ],
+      [
+        "amanta",
+        26,
+        "2026-07-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        28,
+        "2026-08-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        29,
+        "2026-05-15",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        1,
+        "2026-03-19",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        1,
+        "2026-06-15",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        1,
+        "2026-12-09",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        4,
+        "2026-04-20",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        4,
+        "2026-07-17",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        7,
+        "2026-05-22",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        7,
+        "2026-10-17",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        8,
+        "2026-02-24",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        9,
+        "2026-07-22",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        9,
+        "2026-11-18",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        11,
+        "2026-05-26",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        11,
+        "2026-11-20",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        12,
+        "2026-08-24",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        14,
+        "2026-01-31",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        15,
+        "2026-06-29",
+        "sunrise_models_disagree"
+      ],
+      [
+        "purnimanta",
+        15,
+        "2026-12-23",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        16,
+        "2026-06-30",
+        "sunrise_models_disagree"
+      ],
+      [
+        "purnimanta",
+        17,
+        "2026-10-27",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        19,
+        "2026-01-06",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        19,
+        "2026-05-05",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        19,
+        "2026-11-27",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        21,
+        "2026-09-02",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        22,
+        "2026-01-09",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        23,
+        "2026-02-09",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        23,
+        "2026-10-03",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        24,
+        "2026-03-12",
+        "boundary_uncertainty"
+      ],
+      [
+        "purnimanta",
+        25,
+        "2026-03-13",
+        "boundary_uncertainty"
+      ],
+      [
+        "purnimanta",
+        26,
+        "2026-07-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        28,
+        "2026-08-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        29,
+        "2026-05-15",
+        "skipped_at_sunrise"
+      ]
+    ]
+  },
+  "projection_2027": {
+    "adjacent_identity_deduplicated": true,
+    "all_ordinary_months_both_conventions": true,
+    "annual_rules": [
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-04-07"
+        ],
+        "month": "chaitra",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-05-07"
+        ],
+        "month": "vaishakha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-06-05"
+        ],
+        "month": "jyeshtha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [],
+        "month": "ashadha",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-08-03"
+        ],
+        "month": "shravana",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-09-01"
+        ],
+        "month": "bhadrapada",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [],
+        "month": "ashvina",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-10-30"
+        ],
+        "month": "kartika",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-11-29"
+        ],
+        "month": "margashirsha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-01-08",
+          "2027-12-28"
+        ],
+        "month": "pausha",
+        "reasons": [
+          "single_sunrise",
+          "single_sunrise"
+        ],
+        "selected": 2,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-02-07"
+        ],
+        "month": "magha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "amanta",
+        "dates": [
+          "2027-03-09"
+        ],
+        "month": "phalguna",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-04-07"
+        ],
+        "month": "chaitra",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-05-07"
+        ],
+        "month": "vaishakha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-06-05"
+        ],
+        "month": "jyeshtha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [],
+        "month": "ashadha",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-08-03"
+        ],
+        "month": "shravana",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-09-01"
+        ],
+        "month": "bhadrapada",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [],
+        "month": "ashvina",
+        "reasons": [
+          "skipped_at_sunrise"
+        ],
+        "selected": 0,
+        "status": "withheld:skipped_at_sunrise"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-10-30"
+        ],
+        "month": "kartika",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-11-29"
+        ],
+        "month": "margashirsha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-01-08",
+          "2027-12-28"
+        ],
+        "month": "pausha",
+        "reasons": [
+          "single_sunrise",
+          "single_sunrise"
+        ],
+        "selected": 2,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-02-07"
+        ],
+        "month": "magha",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      },
+      {
+        "convention": "purnimanta",
+        "dates": [
+          "2027-03-09"
+        ],
+        "month": "phalguna",
+        "reasons": [
+          "single_sunrise"
+        ],
+        "selected": 1,
+        "status": "selected_matches"
+      }
+    ],
+    "counts": {
+      "boundary_uncertainty": 4,
+      "repeated_requires_policy": 22,
+      "selected_matched": 680,
+      "skipped_at_sunrise": 34
+    },
+    "mismatches": [],
+    "month_convention_pairs": 24,
+    "new_references_supplied_to_projector": false,
+    "pac_month_differences": [],
+    "pdf_month_mismatches": [],
+    "selected_ordinals": [
+      [
+        "amanta",
+        1
+      ],
+      [
+        "amanta",
+        2
+      ],
+      [
+        "amanta",
+        3
+      ],
+      [
+        "amanta",
+        4
+      ],
+      [
+        "amanta",
+        5
+      ],
+      [
+        "amanta",
+        6
+      ],
+      [
+        "amanta",
+        7
+      ],
+      [
+        "amanta",
+        8
+      ],
+      [
+        "amanta",
+        9
+      ],
+      [
+        "amanta",
+        10
+      ],
+      [
+        "amanta",
+        11
+      ],
+      [
+        "amanta",
+        12
+      ],
+      [
+        "amanta",
+        13
+      ],
+      [
+        "amanta",
+        14
+      ],
+      [
+        "amanta",
+        15
+      ],
+      [
+        "amanta",
+        16
+      ],
+      [
+        "amanta",
+        17
+      ],
+      [
+        "amanta",
+        18
+      ],
+      [
+        "amanta",
+        19
+      ],
+      [
+        "amanta",
+        20
+      ],
+      [
+        "amanta",
+        21
+      ],
+      [
+        "amanta",
+        22
+      ],
+      [
+        "amanta",
+        23
+      ],
+      [
+        "amanta",
+        24
+      ],
+      [
+        "amanta",
+        25
+      ],
+      [
+        "amanta",
+        26
+      ],
+      [
+        "amanta",
+        27
+      ],
+      [
+        "amanta",
+        28
+      ],
+      [
+        "amanta",
+        29
+      ],
+      [
+        "amanta",
+        30
+      ],
+      [
+        "purnimanta",
+        1
+      ],
+      [
+        "purnimanta",
+        2
+      ],
+      [
+        "purnimanta",
+        3
+      ],
+      [
+        "purnimanta",
+        4
+      ],
+      [
+        "purnimanta",
+        5
+      ],
+      [
+        "purnimanta",
+        6
+      ],
+      [
+        "purnimanta",
+        7
+      ],
+      [
+        "purnimanta",
+        8
+      ],
+      [
+        "purnimanta",
+        9
+      ],
+      [
+        "purnimanta",
+        10
+      ],
+      [
+        "purnimanta",
+        11
+      ],
+      [
+        "purnimanta",
+        12
+      ],
+      [
+        "purnimanta",
+        13
+      ],
+      [
+        "purnimanta",
+        14
+      ],
+      [
+        "purnimanta",
+        15
+      ],
+      [
+        "purnimanta",
+        16
+      ],
+      [
+        "purnimanta",
+        17
+      ],
+      [
+        "purnimanta",
+        18
+      ],
+      [
+        "purnimanta",
+        19
+      ],
+      [
+        "purnimanta",
+        20
+      ],
+      [
+        "purnimanta",
+        21
+      ],
+      [
+        "purnimanta",
+        22
+      ],
+      [
+        "purnimanta",
+        23
+      ],
+      [
+        "purnimanta",
+        24
+      ],
+      [
+        "purnimanta",
+        25
+      ],
+      [
+        "purnimanta",
+        26
+      ],
+      [
+        "purnimanta",
+        27
+      ],
+      [
+        "purnimanta",
+        28
+      ],
+      [
+        "purnimanta",
+        29
+      ],
+      [
+        "purnimanta",
+        30
+      ]
+    ],
+    "window": [
+      "2027-01-01",
+      "2028-01-01"
+    ],
+    "withheld": [
+      [
+        "amanta",
+        1,
+        "2027-07-04",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        1,
+        "2027-09-30",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        3,
+        "2027-01-10",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        3,
+        "2027-08-04",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        3,
+        "2027-12-30",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        5,
+        "2027-05-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        7,
+        "2027-06-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        8,
+        "2027-10-07",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        10,
+        "2027-03-17",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        10,
+        "2027-11-08",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        12,
+        "2027-01-19",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        13,
+        "2027-08-14",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        14,
+        "2027-04-19",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        15,
+        "2027-02-20",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        15,
+        "2027-06-18",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        17,
+        "2027-09-17",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        17,
+        "2027-11-15",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        19,
+        "2027-01-25",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        19,
+        "2027-04-24",
+        "boundary_uncertainty"
+      ],
+      [
+        "amanta",
+        19,
+        "2027-07-22",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        20,
+        "2027-04-25",
+        "boundary_uncertainty"
+      ],
+      [
+        "amanta",
+        21,
+        "2027-09-21",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        21,
+        "2027-12-18",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        22,
+        "2027-05-27",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        25,
+        "2027-01-31",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        25,
+        "2027-10-24",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        26,
+        "2027-03-03",
+        "repeated_requires_policy"
+      ],
+      [
+        "amanta",
+        26,
+        "2027-07-29",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        29,
+        "2027-06-03",
+        "skipped_at_sunrise"
+      ],
+      [
+        "amanta",
+        29,
+        "2027-08-30",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        1,
+        "2027-07-04",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        1,
+        "2027-09-30",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        3,
+        "2027-01-10",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        3,
+        "2027-08-04",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        3,
+        "2027-12-30",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        5,
+        "2027-05-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        7,
+        "2027-06-10",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        8,
+        "2027-10-07",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        10,
+        "2027-03-17",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        10,
+        "2027-11-08",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        12,
+        "2027-01-19",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        13,
+        "2027-08-14",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        14,
+        "2027-04-19",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        15,
+        "2027-02-20",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        15,
+        "2027-06-18",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        17,
+        "2027-09-17",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        17,
+        "2027-11-15",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        19,
+        "2027-01-25",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        19,
+        "2027-04-24",
+        "boundary_uncertainty"
+      ],
+      [
+        "purnimanta",
+        19,
+        "2027-07-22",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        20,
+        "2027-04-25",
+        "boundary_uncertainty"
+      ],
+      [
+        "purnimanta",
+        21,
+        "2027-09-21",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        21,
+        "2027-12-18",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        22,
+        "2027-05-27",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        25,
+        "2027-01-31",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        25,
+        "2027-10-24",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        26,
+        "2027-03-03",
+        "repeated_requires_policy"
+      ],
+      [
+        "purnimanta",
+        26,
+        "2027-07-29",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        29,
+        "2027-06-03",
+        "skipped_at_sunrise"
+      ],
+      [
+        "purnimanta",
+        29,
+        "2027-08-30",
+        "skipped_at_sunrise"
+      ]
+    ]
+  },
+  "publisher_discrepancy": {
+    "calculated_delhi_sunrise": "2023-12-27T01:42:05.457788+00:00",
+    "calculated_interval": {
+      "end": "2023-12-28T01:16:42.711520+00:00",
+      "ordinal": 16,
+      "paksha": "krishna",
+      "paksha_day": 1,
+      "review_required": false,
+      "start": "2023-12-27T00:33:12.730746+00:00"
+    },
+    "day": "2023-12-27",
+    "disposition": "preserve_and_withhold_pac_row; probable_publisher_paksha_transcription_issue; no_source_correction",
+    "drik_delhi_published": [
+      "2023-12-27",
+      "07:12",
+      16
+    ],
+    "pac_preceding_day": [
+      "2023-12-26",
+      399,
+      15,
+      "margashirsha",
+      "ordinary",
+      [
+        [
+          16,
+          1803
+        ]
+      ]
+    ],
+    "pac_published_ordinal": 1,
+    "pac_published_sunrise_minutes": 400
+  },
+  "qualification_status": "partial_with_documented_source_discrepancies",
+  "reference_fixture_sha256": "193ffa9c9fc49cc822db58a9bdff91867617cdf5f61218c716848691b99f005f",
+  "reference_guard_separation": {
+    "injected_disagreement_reasons": [
+      "delhi_reference_disagreement"
+    ],
+    "injected_disagreement_selected_dates": [],
+    "matching_reference_date": [
+      "2026-12-08"
+    ]
+  },
+  "reference_manifest_sha256": "302dc084d1279aa051d94a3d82401e07b7d4bb9c811b6db276f86fdb3791c50b",
+  "scheduling_authorized": false,
+  "schema": "independent-calendar-qualification-v2"
+}

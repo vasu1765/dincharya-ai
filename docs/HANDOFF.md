@@ -14,6 +14,10 @@ grammar, duration persistence and qualified lunar integration remain open.
 
 Pure typed preference snapshots and proposal resolution are ready for review.
 [Contract and focused checks](M2_PREFERENCES_CONTRACT.md)
+## OC-001 independent calendar qualification — 2 December 2026
+
+The isolated `development/opencode-m2` workstream adds a reusable digest-pinned extractor and independent PAC 1947/1948 plus continuous Drik Delhi 2026–2027 fixtures. It preserves the 2023 PAC discrepancy and records a second, 8 December 2026 PAC month-label discrepancy with direct Delhi Amanta/Purnimanta resolution. The result is a calculation-qualification candidate only: 2028–2030, complete direct annual-name coverage, festival exceptions, persistent integration and release approval remain gated. Final evidence: 727 Delhi matches/three guarded/no disagreement; 2026 monthly 682 selected matches with 18 repeated, 34 skipped, four boundary and four sunrise-model withholding; 2027 monthly 680 selected matches with 22 repeated, 34 skipped and four boundary withholding. PAC 1947 passed 362/three guarded; PAC 1948 passed 359/five guarded with the documented source discrepancy. All 32 guarded direct-month comparisons and 60 ordinal/convention selected-coverage pairs passed. Eight extraction/source tests passed (seven plus one declared skip without public inputs), two policy tests and the prior generic/four festival regressions passed. Full result validation also passed under `python -O`, with negative leakage/mismatch/coverage checks. See [the qualification report](OC001_CALENDAR_QUALIFICATION.md) for source hashes, coverage, dispositions and exact offline commands. No database, messaging, Docker, application model or live service was used. Coding-agent execution is `opencode-go/kimi-k3.1-pro`; reasoning effort and remaining allowance are not exposed by this harness, Read-only public-research and independent-review subagents were used; no paid/provider fallback was initiated.
+
 
 ## Current roadmap decision — 30 November 2026
 
