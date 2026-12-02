@@ -1,5 +1,11 @@
 # Dincharya AI — handoff
 
+## INTEGRATE-001
+
+Candidate source revisions and focused test evidence are recorded in
+[M2 integration results](M2_INTEGRATION_RESULTS.md). Calendar evidence is
+partial calculation evidence. No new scheduling profile is authorized.
+
 ## DUR-001 offline checkpoint
 
 Duration approval, occurrence snapshots and conflict handling are ready for the
