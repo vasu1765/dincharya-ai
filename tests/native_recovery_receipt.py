@@ -24,7 +24,7 @@ from dincharya.recovery_activation import activate, owner_tag, plan_review, stag
 from dincharya.recovery_inspection import reconcile_withdrawals
 from dincharya.daily_live import LiveReview
 from dincharya.journal_runtime import JournalLunarAdministration, configure_recorded_recovery
-from dincharya.personal_recorded import Recorder
+from dincharya.personal_recorded import Recorder, dispatch_recorded
 from lunar_qualification_fixture import prepare
 
 SOCKET = Path("/var/run/postgresql")
@@ -120,8 +120,13 @@ def exercise_application(stack, db, admin, attestor, gateway, journal, review, r
     cases = ((23003,"Schedule Class tomorrow from 06:00 to 07:15; 15 minutes before"),
              (23004,"/settings set default_duration 45"))
 
+    def message(request,text):
+        return dispatch_recorded(review,dict(update_id=request,message={
+            "text":text,"date":int(now.timestamp()),"from":{"id":101,"is_bot":False},
+            "chat":{"id":101,"type":"private"}}),now)
+
     def proposed(request,text):
-        check(review.message({"update_id":request},{"text":text},now)=="preview","deterministic preview")
+        check(message(request,text)=="preview","deterministic preview")
         message = recorder.messages[max(recorder.messages)]
         return dict(id=f"fixture-{request}",message=message,**{"from":{"id":101,"is_bot":False}},
                     data=message["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
@@ -154,7 +159,7 @@ def exercise_application(stack, db, admin, attestor, gateway, journal, review, r
         check(lunar.authorize(qualification.decode(),qd,1,expiry)==1, "invented grant")
         lunar.publish(raw.decode(),pd,qd,1)
         profiles.append(pd)
-    review.message({"update_id":23006},{"text":"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta"},now)
+    message(23006,"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta")
     cb = proposed(23005,"first")
     review.callback_update(23105,cb,now)
     check(admin.execute("""SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
