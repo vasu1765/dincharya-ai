@@ -6,7 +6,8 @@ import sys
 import sysconfig
 import unittest
 
-sys.path[:0]=[sys.argv[1],"/repo"]
+REPO=Path(__file__).resolve().parents[1]
+sys.path[:0]=[sys.argv[1],str(REPO)]
 sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
 
 from prototypes.panchang.astronomy import Astronomy, DELHI, Unsupported
@@ -14,7 +15,7 @@ from prototypes.panchang.festivals import (DayWindows, FestivalCalendar, LunarIn
                                           compare_traditions, evaluate)
 
 
-FIXTURES=Path("/repo/prototypes/panchang/observance-validation.json")
+FIXTURES=REPO/"prototypes/panchang/observance-validation.json"
 KERNEL=Path(sys.argv[2])
 
 

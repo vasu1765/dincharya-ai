@@ -1,5 +1,10 @@
 # Milestone 2 calendar completion review
 
+## OC-001 independent future-edition extension
+
+[OC-001](OC001_CALENDAR_QUALIFICATION.md) adds independent complete PAC 1947/1948 editions and continuous primary Delhi grids for 2026–2027, with reusable extraction and focused offline comparisons. The 2023 PAC row and a new 8 December 2026 PAC month-label discrepancy remain preserved with explicit dispositions. A 2026–2027 Delhi daily/Purnimanta calculation-qualification candidate is supported only for unguarded outcomes, with both-convention evidence in 2026 and limited 2027 Amanta naming coverage; 2028–2030, complete direct annual-name coverage, persistent integration and scheduling release remain withheld. Earlier accepted fixtures and gates below remain unchanged.
+
+
 This checkpoint starts from `bbdca4f1b0f0849afc357e628103c93c54a6338c`.
 It carries forward deterministic-first routing, mock-only development,
 migration 0010, and the recorded daily-release and operational evidence.

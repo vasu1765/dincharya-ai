@@ -1,0 +1,324 @@
+{
+  "schema": "calendar-reference-sources-v1",
+  "sources": [
+    {
+      "publisher": "IMD Positional Astronomy Centre",
+      "role": "secondary",
+      "edition": "1947 Saka Era (2025-26 English Rashtriya Panchang)",
+      "url": "https://packolkata.imd.gov.in/download/EnglishRP2526.zip",
+      "file": "EnglishRP2526.zip",
+      "sha256": "b67440c7c59a68aed6b20e5cadc171da83579fa7a568e0e3dc9d2b8f3e842c02",
+      "kind": "pac_central",
+      "pdf_member": "RP 1947 SE English Final.pdf",
+      "geographic_profile": "PAC Central Station; not a Delhi civil-sunrise label",
+      "convention": "Amanta with Mala/Shuddha intercalation markers",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "first": "2025-03-22",
+      "end": "2026-03-22"
+    },
+    {
+      "publisher": "IMD Positional Astronomy Centre",
+      "role": "secondary",
+      "edition": "1948 Saka Era (2026-27 English Rashtriya Panchang)",
+      "url": "https://packolkata.imd.gov.in/download/EnglishRP2627.zip",
+      "file": "EnglishRP2627.zip",
+      "sha256": "fe3cb9fc27647fafc92cedfab3e25d53d19bbfb49e4949a8436312641174a835",
+      "kind": "pac_central",
+      "pdf_member": "RP 1948 SE Final.pdf",
+      "geographic_profile": "PAC Central Station; not a Delhi civil-sunrise label",
+      "convention": "Amanta with Mala/Shuddha intercalation markers",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "first": "2026-03-22",
+      "end": "2027-03-22"
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-01",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/01/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-01.html",
+      "sha256": "8ee2f8fb88fc3d9fcbdce700939f13e8fddd5f745cb5a911db95afc858d9a17c",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        1
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-02",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/02/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-02.html",
+      "sha256": "eaa9de59e6bb5c84c97672d04ad745815e1ce4d86649418dd599674d42bdc399",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        2
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-03",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/03/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-03.html",
+      "sha256": "a17ff30ffbdfdd390c72cf01cb73393a13df3a85740f147aa8fea3edb702f156",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        3
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-04",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/04/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-04.html",
+      "sha256": "a4603e7a2de239c581a092c203f13336e078e96d7dcbd95a03131a74800805c3",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        4
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-05",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/05/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-05.html",
+      "sha256": "eb26453a239c2110d77d90be68f6eb9660da1730bed8f822ff31da1e3cb97ac5",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        5
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-06",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/06/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-06.html",
+      "sha256": "b01aae8b96f4bbb1cdd226bcefc2bf919081d82cbb61164acd598bffae5b2491",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        6
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-07",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/07/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-07.html",
+      "sha256": "17edae0fe5921fe71a6f0ad5182a91db067a6d106b09e99778e67c183b2ad9b6",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        7
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-08",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/08/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-08.html",
+      "sha256": "39f7455d76595e89ddb86e8e1072146c134fe82f7c4d313a3373bf897abda887",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        8
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-09",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/09/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-09.html",
+      "sha256": "8ff7e20bd79cc7125c21151aee851200dc6af9c746dfd8ae01814990cea2ac14",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        9
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-10",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/10/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-10.html",
+      "sha256": "8b6f39285b0b452c6790a52458787dde3e23acda128d47482e6d9bd24ce179e8",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        10
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-11",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/11/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-11.html",
+      "sha256": "99aa54720d1aac55daef897f6dfdc1a1809d84ef414fedce70899d9139ffe3b2",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        11
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2026-12",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/12/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-12.html",
+      "sha256": "6400977f2a4b4989c06e55f49b9342b4cd525d6fde023d2b0b5a5277742c4523",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        12
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2027-01",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/01/2027&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2027-01.html",
+      "sha256": "806bdb5faa703237f0320d491bdba359f34ff95477df64738648b41125e6307e",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2027,
+        1
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2027-02",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/02/2027&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2027-02.html",
+      "sha256": "330f9aa023cb59f6061be6e92474a5c1009fe39b49164769c21836854e17bf9a",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2027,
+        2
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi month grid 2027-03",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=02/03/2027&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2027-03.html",
+      "sha256": "248855e7970e4d67bbd881bc669fc33be456f69b97f5c16cbe7ed2bd5f4d3ca4",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Purnimanta grid with direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2027,
+        3
+      ]
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "New Delhi 8 December 2026 Amavasya convention check",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=08/12/2026&geoname-id=1261481&time-format=24hour",
+      "file": "delhi-2026-12-08-month.html",
+      "sha256": "8f32069c6806a175332fd453cec75c763dddcf510482d1dc05b4ad50b26afc1e",
+      "kind": "drik_delhi_html",
+      "geographic_profile": "New Delhi, India; Asia/Kolkata; 24-hour published sunrise",
+      "convention": "Direct Amanta/Purnimanta selected-day labels",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "month": [
+        2026,
+        12
+      ],
+      "selected_day_only": true
+    },
+    {
+      "publisher": "Drik Panchang",
+      "role": "primary",
+      "edition": "2027 Drik Panchang Hindu Calendar v1.0.4, Delhi Purnimanta",
+      "url": "https://www.drikpanchang.com/download/hindu-calendar/drikpanchang-pdf-download.html?lang=en",
+      "file": "Delhi2027.pdf",
+      "sha256": "9fca33ec177ca5683828e7e5134485b5521dc318fc30c4e3809566c50767cb09",
+      "kind": "drik_delhi_pdf",
+      "geographic_profile": "Delhi, NCT, India; Purnimanta; Asia/Kolkata",
+      "convention": "Purnimanta daily grid",
+      "split": "held_out",
+      "retrieved_utc": "2026-12-02",
+      "year": 2027
+    }
+  ]
+}
