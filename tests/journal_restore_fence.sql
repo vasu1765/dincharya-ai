@@ -48,6 +48,10 @@ SELECT beta.ui_finish(101,102,:'ticket',true,1904);
 SELECT pg_advisory_unlock(943821,1);
 RESET SESSION AUTHORIZATION;
 
+\! pg_dump -U postgres -d dincharya_personal_candidate -Fc --file=/tmp/recovery-before-activity-fence.dump
+\if :SHELL_ERROR
+SELECT 1/0;
+\endif
 SELECT beta.fence_restore();
 DO $$ BEGIN
  IF EXISTS(SELECT FROM beta.authority WHERE enabled OR epoch=current_setting('j.epoch')::uuid)

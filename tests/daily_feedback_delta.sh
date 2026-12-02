@@ -241,9 +241,9 @@ if [[ "$mode" == journal ]]; then
   cat "$tmp/journal-inputs.sql" tests/journal_operations.sql tests/journal_delivery_pg.sql tests/journal_restore_fence.sql > "$tmp/journal-case.sql"
   qualification_sql "$tmp/journal-case.sql"
   cat "$tmp/journal-inputs.sql" tests/journal_native_interrupt.sql > "$tmp/journal-interrupt.sql"
-  for point in publication withdrawal; do
+  for point in publication withdrawal activity-fence; do
     stage="journal_restore_before_$point"
-    restored="dincharya_recovery_fixture_$point"
+    restored="dincharya_recovery_fixture_${point//-/_}"
     docker exec "$id" createdb -U postgres "$restored" > "$tmp/result" 2> "$tmp/error"
     docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" \
       -c "REVOKE ALL ON DATABASE $restored FROM PUBLIC" > "$tmp/result" 2> "$tmp/error"
@@ -275,6 +275,35 @@ if [[ "$mode" == journal ]]; then
       [[ "$reverted" == t ]]
       printf 'PASS interrupted native transaction (SQLSTATE=57P01 client_exit=%s; only intent survives)\n' "$interrupt_rc"
       stage="journal_restore_before_$point"
+    fi
+    if [[ "$point" == activity-fence ]]; then
+      # POSIX process is fixture-scoped, with dedicated database and session label.
+      docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" -c \
+        "SET application_name='dincharya_test_worker_lock'; SET SESSION AUTHORIZATION personal_worker;
+         SELECT beta.acquire(); SELECT pg_sleep(2)" > "$tmp/worker-hold" 2> "$tmp/error-worker" &
+      holder_pid=$!
+      lock_ready=f
+      for _ in {1..40}; do
+        lock_ready=$(docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" -c \
+          "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
+           AND application_name='dincharya_test_worker_lock' AND wait_event='PgSleep')")
+        if [[ "$lock_ready" == t ]]; then break; fi
+        sleep .05
+      done
+      contender=$(docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" -c \
+        "SET SESSION AUTHORIZATION personal_worker; SELECT beta.acquire()")
+      wait "$holder_pid"
+      [[ "$lock_ready" == t && "$contender" == f && $(head -n 1 "$tmp/worker-hold") == t ]]
+      echo 'PASS concurrent worker exclusion'
+      if docker exec -i "$id" psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U postgres \
+          -d "$restored" -f - < tests/journal_activity_restore.sql > "$tmp/result" 2> "$tmp/error"; then
+        printf 'PASS %s\n' "$stage"
+      else
+        rc=$?
+        sql_diagnostics "$tmp/error"
+        exit "$rc"
+      fi
+      continue
     fi
     expected_publications=0
     if [[ "$point" == withdrawal ]]; then expected_publications=1; fi
