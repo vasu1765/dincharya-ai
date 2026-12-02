@@ -2,6 +2,8 @@
 # A disposable PostgreSQL and Python pair sharing only a fresh Unix socket volume.
 set -euo pipefail
 umask 077
+mode=${1:-journey}
+[[ "$mode" == journey || "$mode" == upgrade ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
@@ -68,7 +70,8 @@ for _ in {1..45}; do
   sleep 1
 done
 [[ $ready == true ]]
-for item in database/personal/00{01..25}_*.sql tests/native_recovery_receipt_seed.sql; do
+migration() {
+  local item=$1 rc
   stage=${item##*/}
   if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
     printf 'PASS %s\n' "$stage"
@@ -77,10 +80,7 @@ for item in database/personal/00{01..25}_*.sql tests/native_recovery_receipt_see
     sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2
     exit "$rc"
   fi
-done
-stage=backup_pre_send
-docker exec "$db" pg_dump -Fc -U postgres -d dincharya_personal_candidate -f /tmp/recovery-receipt.dump
-archive=$(docker exec "$db" sha256sum /tmp/recovery-receipt.dump | cut -d' ' -f1)
+}
 phase() {
   stage="python_$1"
   docker run --rm --network none --pull never --read-only --user 0:0 \
@@ -88,8 +88,29 @@ phase() {
     --label "org.dincharya.recovery-fixture=$mark" \
     --mount "type=volume,src=$volume,dst=/var/run/postgresql" \
     --mount "type=bind,src=$PWD,dst=/repo,readonly" -w /repo -e PYTHONPATH=/repo \
-    --entrypoint python "$app" -B tests/native_recovery_receipt.py "$1" "$archive"
+    --entrypoint python "$app" -B tests/native_recovery_receipt.py "$1" "${archive:-}"
 }
+for item in database/personal/00{01..18}_*.sql; do migration "$item"; done
+if [[ "$mode" == upgrade ]]; then
+  stage=populated_baseline
+  today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
+  PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/qualification.sql"
+  cat "$tmp/qualification.sql" tests/native_recovery_upgrade_seed.sql > "$tmp/upgrade-seed.sql"
+  migration "$tmp/upgrade-seed.sql"
+  sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/before-upgrade"
+fi
+for item in database/personal/00{19..25}_*.sql; do migration "$item"; done
+if [[ "$mode" == upgrade ]]; then
+  stage=compare_populated_upgrade
+  sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/after-upgrade"
+  cmp -s "$tmp/before-upgrade" "$tmp/after-upgrade"
+  phase upgrade
+  exit 0
+fi
+migration tests/native_recovery_receipt_seed.sql
+stage=backup_pre_send
+docker exec "$db" pg_dump -Fc -U postgres -d dincharya_personal_candidate -f /tmp/recovery-receipt.dump
+archive=$(docker exec "$db" sha256sum /tmp/recovery-receipt.dump | cut -d' ' -f1)
 phase send
 stage=restore_pre_send
 docker exec "$db" createdb -U postgres dincharya_recovery_fixture_receipt

@@ -10,6 +10,7 @@ import signal
 import subprocess
 from pathlib import Path
 import sys
+import traceback
 from uuid import uuid4
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -127,9 +128,9 @@ def exercise_application(stack, db, admin, attestor, gateway, journal, review, r
 
     def proposed(request,text):
         check(message(request,text)=="preview","deterministic preview")
-        message = recorder.messages[max(recorder.messages)]
-        return dict(id=f"fixture-{request}",message=message,**{"from":{"id":101,"is_bot":False}},
-                    data=message["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
+        recorded = recorder.messages[max(recorder.messages)]
+        return dict(id=f"fixture-{request}",message=recorded,**{"from":{"id":101,"is_bot":False}},
+                    data=recorded["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
 
     for request,text in cases:
         cb = proposed(request,text)
@@ -313,6 +314,66 @@ def kill_activation(phase, token):
         os.kill(os.getpid(),signal.SIGKILL)
 
 
+def upgrade(_):
+    global STAGE
+    STAGE = "populated_upgrade_retention"
+    with ExitStack() as stack:
+        db = "dincharya_personal_candidate"
+        admin = connect(stack,db)
+        counts = dict(admin.execute("SELECT state,count(*) FROM beta.slot GROUP BY state").fetchall())
+        check(counts.get("sent")==1 and counts.get("uncertain")==1 and counts.get("pending",0)>1,
+              "populated receipt and slot history")
+        check(admin.execute("SELECT count(*) FROM beta.lunar_qualification_grant WHERE authority_epoch IS NULL").fetchone()
+              ==(2,), "legacy grants retain no epoch")
+        check(admin.execute("SELECT count(*) FROM beta.lunar_profile_withdrawal").fetchone()==(1,),
+              "legacy withdrawal retained")
+        epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
+        gateway = connect(stack,db,"personal_gateway")
+        worker = connect(stack,db,"personal_worker")
+        attestor = connect(stack,db,"personal_journal_attestor")
+        publisher = connect(stack,db,"personal_lunar_publisher")
+        reviewer = connect(stack,db,"personal_lunar_reviewer")
+        for cn in gateway,worker:
+            check(cn.execute("SELECT beta.acquire()").fetchone()==(True,), "legacy role lease")
+        admin.execute("GRANT personal_journal_delivery_test TO personal_gateway")
+        STATE.mkdir(mode=0o700)
+        journal = stack.enter_context(AuthorityJournal.create(STATE/"journal",os.urandom(32),authority_epoch=str(epoch)))
+        transport = Recorder(101,102,allocate=lambda:25100)
+        forbidden = lambda *_: (_ for _ in ()).throw(AssertionError("upgrade cannot send"))
+        driver = JournalDelivery(journal,SyntheticPostgresDelivery(attestor,worker),forbidden,
+                                  SyntheticTransportVerifier(os.urandom(32)))
+        view = LiveReview(gateway,"synthetic upgrade signer for tests only",
+                          SimpleNamespace(owner=101,bot=102,profile="daily"),transport,lambda *_:None)
+        proposal, = admin.execute("SELECT id FROM beta.proposal WHERE request_id=25003").fetchone()
+        cb = dict(id="synthetic-upgrade-callback",data="confirm/"+str(proposal),
+                  message=dict(message_id=25003,chat={"id":101,"type":"private"},**{"from":{"id":102,"is_bot":True}}),
+                  **{"from":{"id":101,"is_bot":False}})
+        STAGE = "populated_legacy_bypass_denial"
+        now = datetime.now(timezone.utc)
+        denied(lambda:view.callback_update(25007,cb,now))
+        denied(lambda:worker.execute("SELECT beta.recording_claim()"))
+        denied(lambda:gateway.execute("SELECT beta.ui_decide_preference(101::bigint,102::bigint,%s,25004::bigint,true)",
+                                      (str(uuid4()),)))
+        check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(proposal,)).fetchone()==("pending",),
+              "legacy binary cannot decide populated preview")
+        raw,q = prepare(now.astimezone(ZoneInfo("Asia/Kolkata")).date(),26)
+        sd,qd = sha256(raw).hexdigest(),sha256(q).hexdigest()
+        lunar = JournalLunarAdministration(journal,attestor,reviewer,publisher)
+        denied(lambda:lunar.publish(raw.decode(),sd,qd,1))
+        check(admin.execute("SELECT count(*) FROM beta.lunar_profile").fetchone()==(1,),
+              "legacy grant cannot publish through journal wrapper")
+        STAGE = "populated_compatibility"
+        configure_recorded_recovery(view,journal,attestor,driver)
+        view.callback_update(25008,cb,now)
+        check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(proposal,)).fetchone()==("active",),
+              "reviewed adapter consumes preserved preview")
+        check(admin.execute("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON s.occurrence=o.id WHERE o.rule=%s",
+                            (proposal,)).fetchone()==(0,), "preserved silent offsets")
+        check(admin.execute("SELECT count(*) FROM beta.journal_operation WHERE outcome='active'").fetchone()==(1,),
+              "exactly one permitted new decision")
+        print(f"PASS populated upgrade pending_slots={counts['pending']} sent=1 uncertain=1 legacy_grants=2 legacy_denials=4 new_decisions=1")
+
+
 if __name__ == "__main__":
     try:
         check(version("psycopg")=="3.2.13","reviewed psycopg pin")
@@ -321,10 +382,12 @@ if __name__ == "__main__":
             epoch, gen, sha, owner = sys.argv[2:]
             kill_activation(phase,(epoch,int(gen),sha,owner))
         else:
-            {"send":send,"recover":recover}[phase](sys.argv[2])
+            {"send":send,"recover":recover,"upgrade":upgrade}[phase](sys.argv[2] if len(sys.argv)>2 else None)
     except FixtureMismatch as exc:
         print(f"FAIL python_stage={STAGE} assertion={exc}")
         raise SystemExit(1)
     except Exception as exc:
-        print(f"FAIL python_stage={STAGE} exception={type(exc).__name__} SQLSTATE={getattr(exc,'sqlstate',None)}")
+        frames = ":".join(f"{Path(f.filename).name}.{f.name}.{f.lineno}" for f in traceback.extract_tb(exc.__traceback__)
+                          if "/repo/" in f.filename)
+        print(f"FAIL python_stage={STAGE} exception={type(exc).__name__} SQLSTATE={getattr(exc,'sqlstate',None)} {frames}")
         raise SystemExit(1)
