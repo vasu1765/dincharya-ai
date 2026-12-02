@@ -799,6 +799,13 @@ class AuthorityJournal:
         if not self._independently_pinned:
             raise TrustedHeadRequired("A current independent tip is required before side effects")
 
+    def authority_snapshot(self):
+        """Return a detached view while holding the verified exclusive writer."""
+        self.require_authority_tip()
+        with self._mutex:
+            self._refresh()
+            return Verification(tuple(deepcopy(self._records)), dict(self._head), "trusted_tip_match")
+
     def operation(self, operation_id):
         """Return detached original and latest records for an exact operation."""
         if self._closed or self._poisoned:
