@@ -240,6 +240,7 @@ if [[ "$mode" == journal ]]; then
   PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/journal-inputs.sql"
   cat "$tmp/journal-inputs.sql" tests/journal_operations.sql tests/journal_delivery_pg.sql tests/journal_restore_fence.sql > "$tmp/journal-case.sql"
   qualification_sql "$tmp/journal-case.sql"
+  cat "$tmp/journal-inputs.sql" tests/journal_native_interrupt.sql > "$tmp/journal-interrupt.sql"
   for point in publication withdrawal; do
     stage="journal_restore_before_$point"
     restored="dincharya_recovery_fixture_$point"
@@ -248,6 +249,33 @@ if [[ "$mode" == journal ]]; then
       -c "REVOKE ALL ON DATABASE $restored FROM PUBLIC" > "$tmp/result" 2> "$tmp/error"
     docker exec "$id" pg_restore --exit-on-error -U postgres -d "$restored" \
       "/tmp/recovery-before-$point.dump" > "$tmp/result" 2> "$tmp/error"
+    if [[ "$point" == publication ]]; then
+      stage=journal_interrupt_transaction
+      docker exec -i "$id" psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U postgres \
+        -d "$restored" -f - < "$tmp/journal-interrupt.sql" > "$tmp/interrupt-out" 2> "$tmp/interrupt-error" &
+      interrupt_pid=$!
+      killed=f
+      for _ in {1..100}; do
+        killed=$(docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" -c \
+          "SELECT coalesce(bool_and(pg_terminate_backend(pid,5000)),false) FROM pg_stat_activity
+           WHERE datname=current_database() AND application_name='dincharya_journal_interrupt'
+             AND wait_event='PgSleep' AND pid<>pg_backend_pid()")
+        if [[ "$killed" == t ]]; then break; fi
+        sleep .05
+      done
+      interrupt_rc=0
+      wait "$interrupt_pid" || interrupt_rc=$?
+      [[ "$killed" == t && "$interrupt_rc" != 0 ]]
+      rg -q 'FATAL: +57P01:' "$tmp/interrupt-error"
+      reverted=$(docker exec "$id" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d "$restored" -c \
+        "SELECT count(*)=1 AND NOT EXISTS(SELECT FROM beta.journal_operation
+         WHERE operation='00000000-0000-0000-0000-000000000021')
+         AND (SELECT count(*) FROM beta.lunar_qualification_grant)=1
+         FROM beta.journal_intent WHERE operation='00000000-0000-0000-0000-000000000021'")
+      [[ "$reverted" == t ]]
+      printf 'PASS interrupted native transaction (SQLSTATE=57P01 client_exit=%s; only intent survives)\n' "$interrupt_rc"
+      stage="journal_restore_before_$point"
+    fi
     expected_publications=0
     if [[ "$point" == withdrawal ]]; then expected_publications=1; fi
     if docker exec -i "$id" psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose \
