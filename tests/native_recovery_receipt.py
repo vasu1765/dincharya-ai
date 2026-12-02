@@ -154,7 +154,8 @@ def exercise_application(stack, db, admin, attestor, gateway, journal, review, r
         check(lunar.authorize(qualification.decode(),qd,1,expiry)==1, "invented grant")
         lunar.publish(raw.decode(),pd,qd,1)
         profiles.append(pd)
-    cb = proposed(23005,"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta")
+    review.message({"update_id":23006},{"text":"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta"},now)
+    cb = proposed(23005,"first")
     review.callback_update(23105,cb,now)
     check(admin.execute("""SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
                           WHERE p.request_id=23005 AND p.duration_minutes=60 AND o.enabled""").fetchone()==(2,),
