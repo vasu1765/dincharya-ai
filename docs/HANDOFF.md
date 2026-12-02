@@ -3,7 +3,8 @@
 ## CX-001 local intent draft
 
 See [the bounded corpus and remaining scope](CX001_LOCAL_INTENT.md).
-The draft needs broader grammar and acceptance before CX-001 is complete.
+The 113-case safety corpus and focused dispatcher checks pass. Wider multilingual
+grammar, duration persistence and qualified lunar integration remain open.
 
 ## Current roadmap decision — 30 November 2026
 

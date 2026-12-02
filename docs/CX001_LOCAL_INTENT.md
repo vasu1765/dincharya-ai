@@ -1,42 +1,50 @@
-# CX-001 local intent checkpoint
+# CX-001 local intent review
 
-This draft extends the daily dispatcher with a side-effect-free recognition
-result. Existing authenticated routing, reviewed drafts and calendar gates
-remain responsible for execution. The typed result identifies supported
-reads, bounded civil creates, change/cancellation requests requiring rule
-selection, lunar intent requiring qualification and unresolved input. It
-extracts lunar month, paksha and tithi where explicit. A future preference
-contract must be versioned and reviewed before recognition uses it.
+The dispatcher uses a bounded action recognizer, parameter extractor, typed
+validation and handler registry before its existing local paths and single
+model fallback. Read commands, authenticated pending replies and revision
+bound rule actions retain their existing entry points. A delayed model result
+is rechecked against the original non-affirmative or unsupported request.
 
-The corpus is independently specified in tests/test_local_intent.py.
-Among 21 synthetic examples, 12 resolved locally, eight requested
-clarification and one remained unresolved. All 20 explicitly checked
-parameter values matched. Eight additional negative or hypothetical
-examples produced zero resolved write proposals. These figures describe
-this small corpus, not a measured population accuracy.
+The result retains detected duration, location, timezone and observance
+terms. A duration needs a duration-aware preview and persistence interface,
+including approved snapshots and notification semantics, before it can be
+saved. Until then the dispatcher asks for clarification. Location and
+timezone changes also require review. Recognition of a lunar rule confers
+no calendar scheduling authority. Existing qualified lunar follow-ups
+continue through their existing gate.
 
-Dispatcher tests exercised one create through the existing owner preview,
-four negative requests with no model offer or draft, the existing lunar
-qualification gate and the existing command and model contract regressions.
-All locally resolved and clarified examples in those checks made zero
-application model calls. The existing single fallback remains for
-unresolved requests.
+The independently authored 113-case corpus contains 56 negative or
+adversarial examples, 24 read requests, 13 bounded civil creates, 14
+other clarification cases and six unresolved inputs. Results were:
 
-Focused commands, using a disposable Python environment with httpx 0.28.1,
-psycopg 3.2.13 and python-telegram-bot 22.5:
+- Recognition: 113/113 expected outcomes, including 37 resolved locally.
+- Clarification: 70/70 expected cases, including all 56 adversarial inputs.
+- Fallback: six of 113 inputs remained unresolved.
+- Parameter checks: 50/50 explicit read-kind and civil title/time checks.
+- False-positive write proposals: zero in 56 adversarial cases.
+- Model avoidance: 107 of 113 corpus inputs resolved or clarified before
+  a fallback was offered. This is an offline routing measurement, not a
+  production call-rate estimate.
 
-    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python -B -m unittest discover -s tests -p test_local_intent.py -v
-    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python -B -m unittest discover -s tests -p test_release_2b_dispatch.py -v
+The dispatcher suite additionally checks the owner preview, existing
+commands and a deliberately supplied model response for non-affirmative,
+duration and unsupported location requests. It records no model calls for
+deterministic cases and confirms an unresolved example offers one fallback.
+All assertions use synthetic fixtures and a mocked transport.
 
-The first command passed three tests and the second passed fourteen. No
-application model, database, Telegram or Docker calls were used.
+Focused commands:
 
-This is an incomplete CX-001 draft. English create grammar is narrow, Hindi
-and Hinglish create coverage is limited, and ambiguous kal asks for a date.
-Duration is extracted but withheld because the current preview contract does
-not persist duration. Location and timezone extraction, broader relative
-dates, parameterized lunar write requests, and more multilingual and
-adversarial cases require follow-up. The registry is a bounded vocabulary,
-and a typed, extensible handler registry still needs design and coverage.
-Update and cancellation currently require selecting an owner-bound rule.
-Lunar recognition is independent of permission to schedule.
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python -B -m unittest discover -s tests -p 'test_local_intent*.py' -q
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python -B -m unittest discover -s tests -p test_release_2b_dispatch.py -q
+
+The first command passed nine tests and the second passed fifteen tests.
+No database, messaging, Docker or application model calls were made.
+
+Coverage is bounded. The underlying civil grammar does not yet accept all
+Hindi and Hinglish word orders, arbitrary timezones, or general duration
+persistence. Ambiguous kal requires clarification. Lunar extraction does
+not authorize general annual or monthly projection. The registry is an
+in-process typed extension point; future domains need explicit contracts and
+their own validation. Independent model safety and multilingual evaluation
+remain necessary before claiming general language coverage.

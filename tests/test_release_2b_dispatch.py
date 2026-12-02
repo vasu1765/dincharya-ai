@@ -93,7 +93,7 @@ class DispatcherTest(TestCase):
                        "If I cancel the meeting, what happens?", "kal yoga schedule mat karo"):
             with self.subTest(phrase=phrase):
                 answer = self.route(phrase)
-                self.assertIn("clarify", answer.lower())
+                self.assertIn("explicitly", answer.lower())
         self.assertFalse(any("draft" in sql or "ui_change_revision" in sql for sql, _ in self.calls))
 
     def test_local_lunar_recognition_preserves_qualification_gate(self):
@@ -189,6 +189,18 @@ class DispatcherTest(TestCase):
         self.assertIn("2027 only",self.route("Remind me on this tithi next year at 7 AM",bypass_provider=False))
         self.assertEqual(self.recurrence.call_args.args[1],2027)
         self.assertFalse(any("ui_decide" in sql for sql,_ in self.calls))
+
+    def test_model_result_cannot_turn_nonaffirmative_or_unsupported_into_write(self):
+        for text in ("Can I schedule yoga tomorrow?", "Schedule yoga tomorrow at 6 AM for one hour",
+                     "Schedule yoga tomorrow at 6 AM in Mumbai"):
+            with self.subTest(text=text):
+                original = self.update(text)
+                job = Future()
+                job.set_result(parse(json.dumps(dict.fromkeys(FIELDS, "") | {
+                    "kind": "civil_once", "title": "Yoga", "day": "tomorrow", "clock": "06:00"})))
+                self.review.model_result(original, job, NOW)
+                self.assertIn("couldn’t resolve", self.record.messages[max(self.record.messages)]["text"])
+        self.assertFalse(any("beta.ui_draft(" in sql for sql, _ in self.calls))
 
     def test_model_cannot_convert_lunar_request_to_civil(self):
         original=self.update("Please make an appointment on this tithi")
