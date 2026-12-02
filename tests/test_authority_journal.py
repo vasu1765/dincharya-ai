@@ -230,10 +230,11 @@ sys.exit(0)
         renewed = "88888888-8888-4888-8888-888888888888"
         with self.create() as journal:
             self.checkpoint(journal)
-            journal.renew_epoch(renewed, D[9], D[10])
+            checkpoint = journal.head["record_digest"]
+            journal.renew_epoch(renewed, D[6], checkpoint)
             operation = journal.begin("recovery_activation", {"recovery_epoch": renewed}, {
                 "reconciliation_sha256": D[11], "owner_authorization_sha256": D[12],
-                "checkpoint_sha256": D[13],
+                "checkpoint_sha256": checkpoint,
             })["operation_id"]
             journal.finish(operation, "activate")
             self.checkpoint(journal, operation=str(uuid4()), checkpoint_id=str(uuid4()))
@@ -262,19 +263,176 @@ sys.exit(0)
             self.grant(journal)
             journal.finish(OP, "commit")
             self.checkpoint(journal)
-            journal.renew_epoch(renewed, D[9], D[10])
+            checkpoint = journal.head["record_digest"]
+            journal.renew_epoch(renewed, D[6], checkpoint)
             with self.assertRaises(InvalidTransition):
-                journal.renew_epoch(EPOCH, D[9], D[10])
+                journal.renew_epoch(EPOCH, D[6], checkpoint)
             with self.assertRaises(InvalidTransition):
                 journal.begin("recovery_activation", {"recovery_epoch": EPOCH}, {
                     "reconciliation_sha256": D[11], "owner_authorization_sha256": D[12],
-                    "checkpoint_sha256": D[13],
+                    "checkpoint_sha256": checkpoint,
                 })
             trusted = journal.head
         inspection = AuthorityJournal.inspect(self.root, KEY, trusted_head=trusted)
         self.assertTrue(inspection.valid)
         self.assertEqual(inspection.negative_authority, ())
         self.assertEqual(inspection.unresolved_intents, ())
+
+    def test_stable_delivery_unresolved_and_bounded_retries(self):
+        with self.create() as journal:
+            original = self.reminder(journal)
+            def retry(number, *, lease=None, offset=0):
+                return journal.begin("reminder", dict(original["object"], attempt_number=number,
+                                                      attempt_lease=lease or str(uuid4()),
+                                                      offset_minutes=offset), {})
+            with self.assertRaises(InvalidTransition):
+                retry(2)
+            with self.assertRaises(InvalidTransition):
+                retry(1, lease=original["object"]["attempt_lease"], offset=15)
+            journal.reminder_outcome(original["operation_id"], "rejected", D[0])
+            for n in (1, 3):
+                with self.assertRaises(InvalidTransition):
+                    retry(n)
+            for n in range(2, 6):
+                record = retry(n)
+                journal.reminder_outcome(record["operation_id"], "rejected", D[0])
+            with self.assertRaises(EncodingError):
+                retry(6)
+
+    def test_old_epoch_intent_quarantine_does_not_release_delivery_or_approval(self):
+        with self.create() as journal:
+            self.checkpoint(journal)
+            checkpoint = journal.head["record_digest"]
+            send = self.reminder(journal)
+            withdrawal = self.withdrawal(journal)
+            approval = self.approval(journal)
+            epoch = str(uuid4())
+            journal.renew_epoch(epoch, D[6], checkpoint)
+            with self.assertRaises(InvalidTransition):
+                journal.reminder_outcome(send["operation_id"], "sent", D[1])
+            with self.assertRaises(InvalidTransition):
+                journal.finish(withdrawal["operation_id"], "abort")
+            activation = journal.begin("recovery_activation", {"recovery_epoch":epoch}, {
+                "reconciliation_sha256":D[2], "owner_authorization_sha256":D[3],
+                "checkpoint_sha256":checkpoint})["operation_id"]
+            with self.assertRaises(InvalidTransition):
+                journal.finish(activation, "activate")
+            with self.assertRaises(InvalidTransition):
+                journal.reconcile_earlier(send["operation_id"], D[0], D[1])
+            for intent in (send, withdrawal, approval):
+                sha = __import__("hashlib").sha256(record_bytes(intent)).hexdigest()
+                journal.reconcile_earlier(intent["operation_id"], sha, D[1])
+                with self.assertRaises(InvalidTransition):
+                    journal.reconcile_earlier(intent["operation_id"], sha, D[1])
+            journal.finish(activation, "activate")
+            with self.assertRaises(InvalidTransition):
+                self.reminder(journal)
+            with self.assertRaises(DuplicateOperation):
+                self.approval(journal)
+            trusted = journal.head
+        report = AuthorityJournal.inspect(self.root, KEY, trusted_head=trusted)
+        self.assertEqual(len(report.reconciled_intents), 3)
+        self.assertEqual(len(report.negative_authority), 1)
+        self.assertEqual(report.final_deliveries, ())
+
+    def test_activation_abort_and_duplicate_activation(self):
+        with self.create() as journal:
+            epoch = str(uuid4())
+            self.checkpoint(journal)
+            checkpoint = journal.head["record_digest"]
+            with self.assertRaises(InvalidTransition):
+                journal.renew_epoch(epoch, D[0], checkpoint)
+            journal.renew_epoch(epoch, D[6], checkpoint)
+            with self.assertRaises(InvalidTransition):
+                self.approval(journal)
+            def intent():
+                return journal.begin("recovery_activation", {"recovery_epoch":epoch}, {
+                    "reconciliation_sha256":D[2], "owner_authorization_sha256":D[3],
+                    "checkpoint_sha256":checkpoint})["operation_id"]
+            op = intent()
+            with self.assertRaises(InvalidTransition):
+                intent()
+            journal.finish(op, "abort")
+            journal.finish(intent(), "activate")
+            with self.assertRaises(InvalidTransition):
+                intent()
+
+    def test_checkpoint_authenticates_suffix_without_proving_current_tip(self):
+        with self.create() as journal:
+            self.checkpoint(journal)
+            checkpoint = journal.head
+            self.grant(journal)
+            current = journal.head
+        report = AuthorityJournal.inspect(self.root, KEY, trusted_checkpoint=checkpoint)
+        self.assertEqual(report.history_status, "authenticated_suffix")
+        self.assertIn("tip_not_independently_proven", report.blockers)
+        with self.assertRaises(TrustedHeadError):
+            AuthorityJournal.open(self.root, KEY, trusted_head=checkpoint)
+        with self.assertRaises(TrustedHeadError):
+            AuthorityJournal.read(self.root, KEY, trusted_checkpoint=current)
+        records = AuthorityJournal.read(self.root, KEY).records
+        (self.root / "journal.log").write_bytes(record_bytes(records[0]))
+        (self.root / "head.json").write_bytes(canonical(checkpoint))
+        report = AuthorityJournal.inspect(self.root, KEY, trusted_checkpoint=checkpoint)
+        self.assertEqual(report.history_status, "checkpoint_only")
+        self.assertIn("tip_not_independently_proven", report.blockers)
+        with self.assertRaises(TrustedHeadError):
+            AuthorityJournal.read(self.root, KEY, trusted_head=current)
+
+    def test_ambiguous_head_replace_poisons_session(self):
+        from unittest.mock import patch
+        from dincharya.authority_journal import AppendIndeterminate
+
+        with self.create() as journal:
+            with patch("dincharya.authority_journal._atomic_write", side_effect=OSError("injected")):
+                with self.assertRaises(AppendIndeterminate):
+                    self.grant(journal)
+            with self.assertRaises(AppendIndeterminate):
+                self.grant(journal)
+        with self.assertRaises(HeadMismatchError):
+            AuthorityJournal.read(self.root, KEY)
+
+    def test_hardlink_and_fifo_reject_without_waiting(self):
+        with self.create():
+            pass
+        head = self.root / "head.json"
+        twin = self.root / "alias"
+        os.link(head, twin)
+        with self.assertRaises(PermissionError):
+            AuthorityJournal.read(self.root, KEY)
+        twin.unlink()
+        head.unlink()
+        os.mkfifo(head, 0o600)
+        with self.assertRaises(PermissionError):
+            AuthorityJournal.read(self.root, KEY)
+
+    def test_authenticated_unknown_phase_is_rejected(self):
+        from dincharya.authority_journal import _digest_record, _head, _tag
+
+        with self.create() as journal:
+            intent = self.grant(journal)
+        intent.pop("auth_tag")
+        intent["phase"] = "invented"
+        intent["auth_tag"] = _tag(KEY, b"DINCHARYA-JOURNAL-RECORD-v1\0", intent)
+        (self.root / "journal.log").write_bytes(record_bytes(intent))
+        (self.root / "head.json").write_bytes(canonical(_head(
+            KEY, STREAM, 1, 1, _digest_record(intent), EPOCH)))
+        with self.assertRaises(InvalidTransition):
+            AuthorityJournal.read(self.root, KEY)
+
+    def test_writer_serializes_shared_instance_and_returns_detached_values(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with self.create() as journal:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                records = list(pool.map(lambda version: self.grant(journal, operation=str(uuid4()),
+                                                                    version=version), range(1,17)))
+            records[0]["object"]["authorization_version"] = 999
+            trusted = journal.head
+            self.grant(journal, operation=str(uuid4()), version=17)
+        self.assertEqual(AuthorityJournal.read(self.root, KEY).head["sequence"], 17)
+        with self.assertRaises(TrustedHeadError):
+            AuthorityJournal.read(self.root, KEY, trusted_head=trusted)
 
     def test_sigkill_during_partial_append_leaves_detectable_truncation(self):
         with self.create() as journal:
