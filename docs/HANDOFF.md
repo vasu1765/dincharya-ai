@@ -10,6 +10,10 @@ scoped synthetic PG17 run. [Evidence and command](M2_DURATION_ACCEPTANCE.md)
 See [the bounded corpus and remaining scope](CX001_LOCAL_INTENT.md).
 The 113-case safety corpus and focused dispatcher checks pass. Wider multilingual
 grammar, duration persistence and qualified lunar integration remain open.
+## PREF-001A
+
+Pure typed preference snapshots and proposal resolution are ready for review.
+[Contract and focused checks](M2_PREFERENCES_CONTRACT.md)
 
 ## Current roadmap decision — 30 November 2026
 
