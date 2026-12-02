@@ -22,3 +22,36 @@ DO $$ BEGIN
    WHERE p.request_id=804 AND b.revision=1 AND o.duration_minutes=45 AND s.minutes=15)
  THEN RAISE EXCEPTION 'expired review or frozen schedule mismatch'; END IF;
 END $$;
+
+DO $$
+BEGIN
+ IF beta.valid_preferences('{"reminder_offsets":[],"default_duration":null}') IS DISTINCT FROM true
+ OR beta.valid_preferences('{"reminder_offsets":[10,10]}') IS DISTINCT FROM false
+ OR beta.valid_preferences('{"default_duration":true}') IS DISTINCT FROM false
+ OR beta.valid_preferences('{"observance_preferences":{"ekadashi":"smarta"}}') IS DISTINCT FROM false
+ OR beta.valid_preferences('{"calendar_profile":"all"}') IS DISTINCT FROM false
+ OR has_function_privilege('personal_gateway','beta.admit_synthetic_lunar(text,text,text)','EXECUTE')
+ OR has_table_privilege('personal_gateway','beta.proposal_preference','UPDATE')
+ THEN RAISE EXCEPTION 'invalid values or privilege boundary'; END IF;
+ BEGIN
+   UPDATE beta.preference_revision SET settings='{}';
+   RAISE EXCEPTION 'revision mutable' USING ERRCODE='P9999';
+ EXCEPTION WHEN raise_exception THEN NULL;
+ END;
+ BEGIN
+   UPDATE beta.proposal_preference SET revision=0;
+   RAISE EXCEPTION 'proposal binding mutable' USING ERRCODE='P9999';
+ EXCEPTION WHEN raise_exception THEN NULL;
+ END;
+END $$;
+SELECT id AS old_change FROM beta.preference_change WHERE request=801 \gset
+SELECT beta.fence_restore();
+UPDATE beta.authority SET enabled=true;
+SET SESSION AUTHORIZATION personal_gateway;
+SELECT beta.acquire();
+SELECT beta.ui_decide_preference(101,102,:'old_change',801,true) IS NULL AS fenced \gset
+SELECT set_config('pref.cross_epoch_fenced', :'fenced',false);
+RESET SESSION AUTHORIZATION;
+DO $$ BEGIN
+ IF current_setting('pref.cross_epoch_fenced')<>'true' THEN RAISE EXCEPTION 'old epoch accepted'; END IF;
+END $$;
