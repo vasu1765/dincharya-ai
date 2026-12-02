@@ -1,14 +1,34 @@
 # Dincharya AI — handoff
 
-## CAL-003A
+## SEC-002B and CAL-003B
 
-Migration 0016 adds exact publication grants from a separate lunar reviewer
-role. The offline qualification tool requires a pinned direct outcome
-inventory and the candidate projector checks the installed environment.
-Focused tests use invented evidence. Native acceptance and real profile
-approval are still pending.
-[Contract and scoped command](CAL003A_CONTROLLED_ADMISSION.md)
+CAL-003B passed disposable PG17 at `8f120ad88c4152cc87eb1eed685012353d0c705e`.
+The SEC-002A candidate from draft PR #25 (`8a16f1c4f9df8e33d4bc38f64e0a6057e9f359f1`)
+was reviewed and integrated with corrections for worker claim permissions and
+lock order, and for authorization expiry during lock contention.
 
+At `bfac54ad6f8dcc620ba9a53536bd88c708faacd9`, the `lunar`, `lunar-members`
+and `lunar-qualification` PG17 modes all exited 0 through migration 0018.
+Each fixture was removed and its Docker inventory comparison matched. Grant
+UPDATE, DELETE and TRUNCATE were rejected. Two queued authorization sessions
+produced one new grant and one stale result. Two queued publication sessions
+produced one profile and one replay rejection. Post-race SQL independently
+counted grant history, profile and forecast rows, and absence of scheduling
+bindings for the race profile. The existing single-member and paired scheduling
+fixtures passed reminder and history checks. Eighty focused offline tests passed.
+
+The broader legacy offline baseline remains environment dependent. The system
+interpreter lacks HTTPX, NumPy and Telegram SDK dependencies. The available
+venv runs the focused suite, but the six legacy Telegram SDK fixture cases
+require a separate compatible environment. Its 22.5 SDK makes
+`BaseRequest.read_timeout` abstract, and the legacy fixture targets the
+`21.11.1` gateway pin. No dependency installation was needed for this run.
+
+Independent scientific qualification and distinct publication and owner
+approvals remain required. Restoration of qualified authority remains blocked
+pending separately accepted recovery controls and an external ledger.
+See [SEC-002A](SEC002A_CAL003A_HARDENING.md) for the restore barrier and
+[CAL-003A](CAL003A_CONTROLLED_ADMISSION.md) for the admission contract.
 
 ## LUN-002B
 
