@@ -41,6 +41,10 @@ BEGIN
       WHERE jsonb_typeof(q->k) IS DISTINCT FROM 'string' OR (q->>k) !~ '^[0-9a-f]{64}$')
  THEN RAISE EXCEPTION 'invalid direct lunar qualification'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
+ cutoff:=clock_timestamp();
+ IF expires<=cutoff THEN
+  RAISE EXCEPTION 'lunar authorization expired while waiting for publication lock';
+ END IF;
  IF EXISTS(SELECT FROM beta.lunar_profile WHERE digest=q->>'profile_sha256') THEN
   RAISE EXCEPTION 'published or withdrawn lunar profile cannot be reauthorized';
  END IF;

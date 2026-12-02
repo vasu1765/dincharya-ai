@@ -1,5 +1,12 @@
 DO $$ BEGIN
- IF has_function_privilege('personal_gateway','beta.authorize_qualified_lunar(text,text,timestamptz)','EXECUTE')
+ IF has_function_privilege('personal_worker','beta.claim()','EXECUTE')
+ OR has_function_privilege('personal_worker','beta.claim_notice()','EXECUTE')
+ OR NOT has_function_privilege('personal_worker','beta.recording_claim()','EXECUTE')
+ OR has_function_privilege('personal_gateway','beta.draft_lunar_pair_scope_base(bigint,bigint,bigint,text,text,integer,text,text,text,text,text,boolean,time,integer[],integer)','EXECUTE')
+ OR has_function_privilege('personal_gateway','beta.draft_generic_lunar_scope_base(bigint,bigint,bigint,text,text,boolean,time,integer[],integer)','EXECUTE')
+ OR has_function_privilege('personal_worker','beta.project_generic_lunar_scope_base(beta.proposal,boolean)','EXECUTE')
+ OR has_function_privilege('personal_lunar_publisher','beta.admit_synthetic_lunar_base(text,text,text)','EXECUTE')
+ OR has_function_privilege('personal_gateway','beta.authorize_qualified_lunar(text,text,timestamptz)','EXECUTE')
  OR has_function_privilege('personal_gateway','beta.publish_qualified_lunar(text,text,text,integer)','EXECUTE')
  OR has_function_privilege('personal_lunar_publisher','beta.authorize_qualified_lunar(text,text,timestamptz)','EXECUTE')
  OR has_function_privilege('personal_lunar_reviewer','beta.publish_qualified_lunar(text,text,text,integer)','EXECUTE')
@@ -156,6 +163,7 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'append-only grant history missing'; END IF;
 END $$;
 
+REVOKE personal_lunar_test_authority FROM personal_gateway;
 SET SESSION AUTHORIZATION personal_gateway;
 SELECT beta.acquire();
 DO $$
@@ -224,6 +232,7 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'withdrawal fencing or legacy compatibility failure'; END IF;
 END $$;
 
+GRANT personal_lunar_test_authority TO personal_gateway;
 -- Preserve a pending synthetic approval before removing disposable authority.
 SET SESSION AUTHORIZATION personal_gateway;
 SELECT beta.acquire();
@@ -267,10 +276,14 @@ RESET SESSION AUTHORIZATION;
 
 UPDATE beta.slot s SET due=now() FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
  WHERE s.occurrence=o.id AND p.request_id=1401 AND s.state='pending';
+SET SESSION AUTHORIZATION personal_gateway;
+SELECT beta.acquire();
+RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION personal_worker;
 SELECT beta.acquire();
 DO $$ DECLARE claimed bigint; BEGIN
- SELECT count(*) INTO claimed FROM beta.claim();
+ IF NOT beta.recording_ready() THEN RAISE EXCEPTION 'worker fixture was not ready to claim'; END IF;
+ SELECT count(*) INTO claimed FROM beta.recording_claim();
  IF claimed<>0 THEN RAISE EXCEPTION 'live worker claimed synthetic delivery'; END IF;
  PERFORM beta.roll_forward();
 END $$;
@@ -298,3 +311,24 @@ DO $$ DECLARE blocked boolean:=false; BEGIN
       NOT LIKE '%pg_advisory_xact_lock(18890421)%'
  THEN RAISE EXCEPTION 'publication advisory lock coverage missing'; END IF;
 END $$;
+
+-- Exercise the trigger with its owning role, independently of restricted ACLs.
+SET ROLE personal_executor;
+DO $$
+DECLARE statement text; message text;
+BEGIN
+ FOREACH statement IN ARRAY ARRAY[
+   'UPDATE beta.lunar_qualification_grant SET expires_at=expires_at',
+   'DELETE FROM beta.lunar_qualification_grant',
+   'TRUNCATE beta.lunar_qualification_grant'
+ ] LOOP
+  BEGIN
+   EXECUTE statement;
+   RAISE EXCEPTION 'qualification grant mutation succeeded' USING ERRCODE='P9999';
+  EXCEPTION WHEN raise_exception THEN
+   GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;
+   IF message<>'immutable lunar evidence or occurrence binding' THEN RAISE; END IF;
+  END;
+ END LOOP;
+END $$;
+RESET ROLE;

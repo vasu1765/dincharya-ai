@@ -162,7 +162,7 @@ elif [[ "$mode" == preferences ]]; then
 elif [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualification ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
           database/personal/0011_duration.sql database/personal/0012_generic_lunar.sql)
-  if [[ "$mode" == lunar-members || "$mode" == lunar-qualification ]]; then
+  if [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualification ]]; then
     steps+=(database/personal/0013_preferences.sql database/personal/0014_lunar_lookup.sql)
   fi
 elif [[ "$mode" == duration ]]; then
@@ -211,6 +211,26 @@ if [[ "$mode" == preferences ]]; then
   fi
   exit 0
 fi
+sql_diagnostics() {
+  sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$@" >&2
+}
+qualification_sql() {
+  local item=$1 rc
+  stage=${item##*/}
+  if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
+    printf 'PASS %s\n' "$stage"
+  else
+    rc=$?
+    sql_diagnostics "$tmp/error"
+    return "$rc"
+  fi
+}
+grant_fixture_membership() {
+  if [[ "$1" == database/personal/0017_lunar_scope_hardening.sql ]]; then
+    stage=lunar_fixture_membership
+    sql -c "GRANT personal_lunar_test_authority TO personal_lunar_publisher,personal_gateway,personal_worker" > "$tmp/result" 2> "$tmp/error"
+  fi
+}
 if [[ "$mode" == lunar-qualification ]]; then
   stage=lunar_qualification_fixture
   today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
@@ -220,17 +240,60 @@ if [[ "$mode" == lunar-qualification ]]; then
   for item in "$tmp/lunar.sql" tests/lunar_members_upgrade.sql database/personal/0015_lunar_members.sql \
       database/personal/0016_qualified_lunar.sql database/personal/0017_lunar_scope_hardening.sql \
       database/personal/0018_lunar_grant_versions.sql "$tmp/qualification-case.sql"; do
-    stage=${item##*/}
-    if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
-      printf 'PASS %s\n' "$stage"
-      if [[ "$item" == database/personal/0017_lunar_scope_hardening.sql ]]; then
-        sql -c "GRANT personal_lunar_test_authority TO personal_lunar_publisher,personal_gateway,personal_worker" > "$tmp/result" 2> "$tmp/error" || exit $?
-      fi
-    else
-      rc=$?
-      sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2
-      exit "$rc"
+    qualification_sql "$item"
+    grant_fixture_membership "$item"
+  done
+  stage=lunar_grant_lock_expiry
+  sql -f - < tests/lunar_grant_lock_holder.sql > "$tmp/holder" 2> "$tmp/error-holder" &
+  holder_pid=$!
+  lock_ready=false
+  for _ in {1..100}; do
+    if [[ $(sql -c "SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=18890421 AND granted)") == t ]]; then
+      lock_ready=true
+      break
     fi
+    sleep 0.05
+  done
+  rc=0
+  if [[ $lock_ready == true ]]; then
+    cat "$tmp/qualification-inputs.sql" tests/lunar_grant_lock_expiry.sql > "$tmp/lock-expiry.sql"
+    qualification_sql "$tmp/lock-expiry.sql" || rc=$?
+  else
+    rc=1
+  fi
+  wait "$holder_pid" || rc=$?
+  [[ $rc == 0 ]]
+
+  cat "$tmp/qualification-inputs.sql" tests/lunar_authorization_race_seed.sql > "$tmp/race-seed.sql"
+  qualification_sql "$tmp/race-seed.sql"
+  for race in authorization publication; do
+    stage=lunar_${race}_race
+    cat "$tmp/qualification-inputs.sql" "tests/lunar_${race}_race.sql" > "$tmp/race.sql"
+    sql -f - < "$tmp/race.sql" > "$tmp/race-a" 2> "$tmp/error-a" &
+    pid_a=$!
+    sql -f - < "$tmp/race.sql" > "$tmp/race-b" 2> "$tmp/error-b" &
+    pid_b=$!
+    rc=0
+    wait "$pid_a" || rc=$?
+    wait "$pid_b" || rc=$?
+    if [[ $rc != 0 ]]; then sql_diagnostics "$tmp/error-a" "$tmp/error-b"; exit "$rc"; fi
+    case "$race" in
+      authorization) first=AUTHORIZED; second=STALE; published=0 ;;
+      publication) first=PUBLISHED; second=REPLAY; published=1 ;;
+    esac
+    actual=$(sed -nE 's/^.*NOTICE: +LUNAR_(AUTHORIZATION|PUBLICATION)_RACE=([A-Z]+)$/\2/p' "$tmp/error-a" "$tmp/error-b" | sort)
+    expected=$(printf '%s\n' "$first" "$second" | sort)
+    if [[ "$actual" != "$expected" ]]; then
+      printf 'FAIL %s outcomes actual=%q expected=%q\n' "$race" "$actual" "$expected" >&2
+      exit 1
+    fi
+    {
+      cat "$tmp/qualification-inputs.sql"
+      printf "SELECT set_config('lun.race_published', '%s', false);\n" "$published"
+      cat tests/lunar_hardening_race_verify.sql
+    } > "$tmp/race-verify.sql"
+    qualification_sql "$tmp/race-verify.sql"
+    printf 'PASS %s race (%s=1 %s=1 profiles=%s)\n' "$race" "$first" "$second" "$published"
   done
   exit 0
 fi
@@ -238,14 +301,17 @@ if [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
   stage=lunar_synthetic_bundle
   today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
   PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_profile_fixture.py "$today" > "$tmp/lunar.sql"
-  lunar_steps=("$tmp/lunar.sql" tests/lunar_acceptance.sql)
+  lunar_steps=(database/personal/0015_lunar_members.sql database/personal/0016_qualified_lunar.sql
+               database/personal/0017_lunar_scope_hardening.sql database/personal/0018_lunar_grant_versions.sql
+               "$tmp/lunar.sql" tests/lunar_acceptance.sql)
   gateway_case=tests/lunar_concurrent_gateway.sql
   final_case=tests/lunar_verify.sql
   if [[ "$mode" == lunar-members ]]; then
     stage=lunar_members_synthetic_bundle
     PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_members_fixture.py "$today" > "$tmp/lunar-members.sql"
     lunar_steps=("$tmp/lunar.sql" tests/lunar_members_upgrade.sql database/personal/0015_lunar_members.sql
-                 "$tmp/lunar-members.sql" database/personal/0017_lunar_scope_hardening.sql
+                 database/personal/0016_qualified_lunar.sql database/personal/0017_lunar_scope_hardening.sql
+                 database/personal/0018_lunar_grant_versions.sql "$tmp/lunar-members.sql"
                  tests/lunar_members_acceptance.sql)
     gateway_case=tests/lunar_members_concurrent.sql
     final_case=tests/lunar_members_verify.sql
@@ -254,9 +320,7 @@ if [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
     stage=${item##*/}
     if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
       printf 'PASS %s\n' "$stage"
-      if [[ "$item" == database/personal/0017_lunar_scope_hardening.sql ]]; then
-        sql -c "GRANT personal_lunar_test_authority TO personal_lunar_publisher,personal_gateway,personal_worker" > "$tmp/result" 2> "$tmp/error" || exit $?
-      fi
+      grant_fixture_membership "$item"
     else
       rc=$?
       sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2

@@ -41,7 +41,7 @@ def reviewed_inputs(today, ordinal=11):
     coverage = encoded(dict(version=1, engine_sha256=engine, source_sha256=source, location="delhi",
         timezone="Asia/Kolkata", guard_seconds=300, publisher_seconds=90,
         entries=[dict(rule=dict(bundle["rule"], ordinal=o), first=bundle["first"], end=bundle["end"],
-                      evidence="direct") for o in (11, 26, 12, 13)]))
+                      evidence="direct") for o in (11, 26, 12, 13, 10)]))
     scope["coverage_sha256"] = digest(coverage)
     inventory = dict(version=1, evidence="direct", scope=scope,
                      outcomes=[{k: v for k, v in row.items() if k != "margin_seconds"}
@@ -90,7 +90,7 @@ def prepare(today, ordinal):
 
 if __name__ == "__main__":
     today = date.fromisoformat(sys.argv[1])
-    for label, ordinal in (("left",11),("right",26),("timeout",12),("missing",13)):
+    for label, ordinal in (("left",11),("right",26),("timeout",12),("missing",13),("race",10)):
         profile, qualification = prepare(today, ordinal)
         for field, raw in (("profile",profile),("qualification",qualification)):
             literal = raw.decode("ascii").replace("'", "''")

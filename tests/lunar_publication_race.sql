@@ -5,7 +5,7 @@ DO $$ DECLARE message text; BEGIN
  BEGIN
   PERFORM beta.publish_qualified_lunar(current_setting('lun.race_profile'),
     current_setting('lun.race_profile_sha'),current_setting('lun.race_qualification_sha'),
-    current_setting('lun.race_version')::integer);
+    2);
   RAISE NOTICE 'LUNAR_PUBLICATION_RACE=PUBLISHED';
  EXCEPTION WHEN raise_exception THEN
   GET STACKED DIAGNOSTICS message=MESSAGE_TEXT;

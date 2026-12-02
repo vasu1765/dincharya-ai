@@ -146,8 +146,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE a beta.authority;
 BEGIN
  IF NOT beta.owned('personal_worker') THEN RAISE EXCEPTION 'worker fenced'; END IF;
- SELECT * INTO STRICT a FROM beta.authority WHERE enabled FOR SHARE;
  PERFORM pg_advisory_xact_lock(18890421);
+ SELECT * INTO STRICT a FROM beta.authority WHERE enabled FOR SHARE;
  UPDATE beta.slot SET state='uncertain',lease=NULL,deadline=NULL WHERE state='sending' AND deadline<=clock_timestamp();
  UPDATE beta.slot SET state='cancelled' WHERE state='pending' AND due<now()-a.lookback;
  IF EXISTS(SELECT 1 FROM beta.slot WHERE state='sending') THEN RETURN; END IF;
@@ -160,5 +160,5 @@ BEGIN
  FROM picked WHERE s.id=picked.id RETURNING s.id,s.lease,a.recipient;
 END $$;
 REVOKE ALL ON FUNCTION beta.claim() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION beta.claim() TO personal_worker;
+REVOKE EXECUTE ON FUNCTION beta.claim() FROM personal_worker;
 COMMIT;
