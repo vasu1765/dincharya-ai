@@ -62,3 +62,39 @@ class RecoveryInspectionTests(TestCase):
             r = self.report(**changes)
             self.assertIn(code,r.blockers)
             self.assertEqual(r.final_deliveries,())
+
+    def test_reconciliation_requires_verified_renewal_and_negative_only_binding(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from dincharya.authority_journal import InvalidTransition
+        from dincharya.recovery_inspection import reconcile_withdrawals
+
+        class Attestor:
+            autocommit = True
+            info = SimpleNamespace(transaction_status=0)
+
+            def __init__(self):
+                self.calls = []
+
+            def transaction(self):
+                return nullcontext()
+
+            def execute(self, statement, values):
+                self.calls.append((statement, values))
+                return SimpleNamespace(fetchone=lambda:(True,))
+
+        attestor = Attestor()
+        kwargs = dict(checkpoint_head=self.checkpoint,archive_sha256=self.archive,
+                      database_head_sha256=self.db,trusted_tip=self.tip)
+        with self.assertRaisesRegex(InvalidTransition,"renewed journal"):
+            reconcile_withdrawals(attestor,self.root,self.key,**kwargs)
+        self.assertEqual(attestor.calls,[])
+        epoch = str(uuid4())
+        with AuthorityJournal.open(self.root,self.key,trusted_head=self.tip) as journal:
+            journal.renew_epoch(epoch,self.archive,self.checkpoint["record_digest"])
+            kwargs["trusted_tip"] = journal.head
+        self.assertEqual(reconcile_withdrawals(attestor,self.root,self.key,**kwargs),1)
+        self.assertEqual(len(attestor.calls),1)
+        statement, values = attestor.calls[0]
+        self.assertIn("beta.attest_recovery_withdrawal",statement)
+        self.assertEqual(values[:3],(epoch,self.checkpoint["authority_epoch"],"3"*64))

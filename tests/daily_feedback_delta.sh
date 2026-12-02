@@ -232,7 +232,7 @@ grant_fixture_membership() {
   fi
 }
 if [[ "$mode" == journal ]]; then
-  for item in database/personal/00{15,16,17,18,19,20,21}_*.sql; do
+  for item in database/personal/00{15,16,17,18,19,20,21,22}_*.sql; do
     qualification_sql "$item"
   done
   stage=journal_fixture

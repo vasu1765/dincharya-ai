@@ -1,7 +1,9 @@
 """Read-only inspection for the manual journal recovery barrier."""
 from dataclasses import dataclass
+from hashlib import sha256
 
-from dincharya.authority_journal import AuthorityJournal, JournalError, TrustedHeadError, _verified_head
+from dincharya.authority_journal import AuthorityJournal, InvalidTransition, JournalError, TrustedHeadError, _verified_head, record_bytes
+from dincharya.journal_operations import _idle
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +18,8 @@ class RecoveryReport:
     consumed_approvals: tuple[dict, ...] = ()
     preference_decisions: tuple[dict, ...] = ()
     negative_profiles: tuple[str, ...] = ()
+    withdrawal_evidence: tuple[dict, ...] = ()
+    recovery_archive: str | None = None
     final_deliveries: tuple[dict, ...] = ()
     unresolved_operations: tuple[dict, ...] = ()
     quarantined_reminders: tuple[dict, ...] = ()
@@ -64,13 +68,14 @@ def inspect_recovery(path, key, *, checkpoint_head, archive_sha256, database_hea
 
     operations = {record["operation_id"]:record for record in history.records}
     grants, approvals, preferences, deliveries, unresolved, quarantine = [], [], [], [], [], []
-    negatives = set()
+    negatives = {}
+    renewals = [record for record in history.records if record["event"] == "epoch_renewal"]
     for record in operations.values():
         phase, event = record["phase"], record["event"]
         if phase == "intent":
             unresolved.append(_identity(record))
         if event == "profile_withdrawal" and phase in ("intent","commit"):
-            negatives.add(record["object"]["profile_sha256"])
+            negatives[record["object"]["profile_sha256"]] = record
         if phase == "commit":
             if event == "profile_publication":
                 grants.append(_identity(record))
@@ -94,5 +99,27 @@ def inspect_recovery(path, key, *, checkpoint_head, archive_sha256, database_hea
         stream_identity=history.head["stream_id"], authority_epoch=history.head["authority_epoch"],
         consumed_grants=tuple(grants), consumed_approvals=tuple(approvals),
         preference_decisions=tuple(preferences), negative_profiles=tuple(sorted(negatives)),
+        withdrawal_evidence=tuple(dict(profile=profile, operation=record["operation_id"],
+                                       record_sha256=sha256(record_bytes(record)).hexdigest())
+                                  for profile,record in sorted(negatives.items())),
+        recovery_archive=renewals[-1]["evidence"]["archive_sha256"] if renewals else None,
         final_deliveries=tuple(deliveries), unresolved_operations=tuple(unresolved),
         quarantined_reminders=tuple(quarantine), blockers=tuple(blockers))
+
+
+
+def reconcile_withdrawals(attestor, path, key, *, checkpoint_head, archive_sha256,
+                          database_head_sha256, trusted_tip):
+    """Apply only negative evidence to the exact matching disabled PG epoch."""
+    report = inspect_recovery(path,key,checkpoint_head=checkpoint_head,archive_sha256=archive_sha256,
+                              database_head_sha256=database_head_sha256,trusted_tip=trusted_tip)
+    if (report.history_status != "trusted_tip_match" or not report.archive_matches
+            or not report.database_head_matches or report.recovery_archive != archive_sha256):
+        raise InvalidTransition("Independently verified archive, renewed journal and exact tip required")
+    _idle(attestor)
+    with attestor.transaction():
+        outcomes = [attestor.execute("SELECT beta.attest_recovery_withdrawal(%s,%s,%s,%s,%s)",
+                        (report.authority_epoch,checkpoint_head["authority_epoch"],row["profile"],
+                         row["operation"],row["record_sha256"])).fetchone()[0]
+                    for row in report.withdrawal_evidence]
+    return sum(outcomes)
