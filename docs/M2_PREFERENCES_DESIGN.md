@@ -1,0 +1,41 @@
+# PREF-001 — Shared versioned preference contract
+
+2 December 2026. Design checkpoint only; no runtime, schema, deployment, external processing or new location qualification authorized. Based on current personal beta and DUR-001 draft #20 at d3e1e8fc547f78a353fdc6c788c259083edb0b4b, and COMMERCIAL_MVP_ROADMAP.md.
+
+## Boundaries
+Separate (1) user preferences, (2) immutable approved schedule snapshots, (3) qualified capabilities and security authority. Preference cannot authorize writes, expand calendar coverage, enable providers, grant consent by implication, change owner, bypass approval, relax guards or activate an orchestrator. Existing Delhi/Asia/Kolkata personal scope remains. Existing approved rules/occurrences/reminders/history unchanged on settings update. Routines such as wake-up and prayer remain approved schedule rules, not competing mutable preference records. No real user routines or sensitive data in fixtures.
+
+## Contract
+Define strict immutable typed PreferenceSnapshot(schema_version, revision, owner_scope, settings). Owner scope is injected by authenticated backend, never supplied as authority by message/model. Current single-owner adapter uses beta.ui_owner and trusted epoch binding; do not treat epoch alone as permanent commercial tenant ID. Explicit ownership/recovery mapping reviewed for future migration. Reject unknown keys/versions, wrong types including bool-as-int, invalid ranges, duplicate keys and oversized payloads. No arbitrary JSON config passthrough. Canonical serialization and digest bind reviewed values. Use explicit unset vs set; unknown schema fail closed, no destructive reset. Resolve defaults only for newly proposed actions: explicit request > applicable reviewed preference > documented safe system default; unsupported explicit value yields clarification, not substitution. Existing requests replay exact effective snapshot, not new preference values.
+
+| Field | M2 behavior/default |
+| --- | --- |
+| language | en/hi/hinglish; English default; supported output templates only, disclose unavailable translations. |
+| location/timezone | stable supported location profile ID and IANA timezone; Delhi/Asia/Kolkata only active; alternative requested locations explicitly withheld, never silently treated as Delhi. No precise GPS tracking. |
+| lunar convention | amanta/purnimanta/unset; unset requires explicit selection for new rules where material; no silent religious assumption. |
+| intercalation | ordinary/adhika/both/unset, only evidence-qualified combinations; explicit choice when material. |
+| repeat policy | review/first/last; default review, never weaken 300s guard; skipped/uncertain withheld regardless. |
+| birth basis | instant/sunrise/unset; only for relevant recurrence; explicit choice if unset. |
+| observance tradition | unset or reviewed named profile per observance; no inferred affiliation; never activate unqualified festival. |
+| default duration | unset or integer 1..1440; unset preserves point appointments. Default applies only when explicitly selected by user as preference and displayed in new preview. Explicit point choice overrides default. |
+| default reminder offsets | [] default preserves silent behavior; at most 9 distinct integers 0..10080; distinguish explicit none from unspecified. Explicit offsets override preference, never alter existing slots. |
+| availability | optional bounded weekday/time windows; advisory only, not hard constraints or automatically booked activities; defer persistent UI until scope reviewed. |
+
+Future typed namespaces (not enabled in M2): learning preferences, wellness, accountability, invoice settings, provider/budget/processing consent, module availability, retention/export/deletion. M3 can extend contract with migrations and tests; M4 real provider authorization and M5 tenant/privacy controls remain separate. No health/religious profiling, no passive tracking. Store only necessary explicit settings; avoid raw messages, credentials or freeform personal data in preference audit.
+
+## Telegram and persistence design
+- Exact /settings command: show current effective values, unset fields and supported scope; /settings set <field> <value> or bounded callback menu generates a reviewed preference proposal. No LLM needed. Use existing signed relay, private owner authentication, gateway lock and scoped DB functions; command/callback namespace distinct from scheduling. Show old/new value, effect on NEW proposals only, no schedule modification. Reject/expire/replay/stale behave deterministically. Bind owner, epoch, expected revision, schema, desired digest and received preview origin; separate receipt/decision idempotency. Reuse established UI receipt lifecycle where compatible, otherwise a narrowly reviewed extension, not a second transport.
+- Proposed storage: immutable preference revisions and one current head per authorized owner, pending change records and decision outcome. DB validates complete typed snapshot independently; transaction locks current head, verifies expected revision and proposal/receipt binding, appends revision and advances head atomically. Audit minimal field diff and outcome, no raw chat. Read-only worker access only if needed; gateway cannot directly DML; fixed SECURITY DEFINER search_path, explicit grants/revokes and backup role review. No generic user-supplied actor/tenant authority. No preferences initialized from private data without owner action; synthetic defaults explicit. Reset is a reviewed new revision, never delete history.
+- Changing preferences while an appointment preview is pending: preserve exact approved effective fields in schedule snapshot; if policy requires re-review, expire explicitly rather than silently change. Changing qualification profile availability is independent security gate and must revalidate on confirmation/materialization. No automatic recomputation or relocation of approved events.
+- Integrate read-only resolver into local parser, replacing current preferences placeholder only with strict validated snapshots. Do not bypass non-affirmative/unsupported checks or single mock fallback. Confirm parser explicit duration/offset handling; no defaults injected into requests that are ambiguous or read-only. Keep model context minimal and do not send whole preference snapshot. No new provider network calls.
+- Existing 0011 duration changes and future LUN-001 share proposal/dispatcher paths. Implement pure typed preference resolver and synthetic tests independently first; persistent migration numbering and wiring serialized on reviewed combined integration branch. No parallel edits to shared manifests or same checkout. Do not assume draft #20 merged; use exact candidate lineage.
+
+## Acceptance
+1. Strict schema/version, malformed input, unsupported location/tradition, invalid duration/offsets, unset and explicit none, language bounds and no inferred personal values.
+2. Precedence, deterministic serialization, current/default resolution, explicit override, unsupported request clarification; zero model calls for exact settings.
+3. Owner authentication, forged callback/origin, cross-owner/epoch denial, stale revision, conflicting concurrent changes, identical replay vs changed payload, expiry/rejection; no state before confirmation.
+4. Preference change never alters existing schedule, occurrence, slot, receipt, attempts, cursor or profile qualification; pending scheduling snapshots remain exact; guard remains fail-closed.
+5. Upgrade from synthetic previous schema, permissions/catalog, backup/restore, version mismatch and rollback fencing. No old binary allowed to silently discard or override settings. Native PG17 only under separately scoped authorization; fresh install and integrated recovery remain release gates.
+6. Future multi-user isolation explicitly deferred; contract supports injected owner scope but personal schema is not commercial RLS certification.
+
+PREF-001A: pure Python types/resolver, independent fixtures, offline tests and design of persistence API; no DB/Docker or shared dispatcher edits. PREF-001B: integration and persistence after migration order coordinated with LUN-001, approved design and scoped synthetic native testing. Settings Telegram UI only; no dashboard.
