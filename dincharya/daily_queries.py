@@ -58,13 +58,20 @@ def agenda(rows, now, command):
     last = first + timedelta(days=6 if command == "/upcoming" else 0)
     lines = [f"{first:%d %b %Y}" + (f" – {last:%d %b %Y}" if last != first else "") + " · IST"]
     shown = None
-    for title, starts in rows[:15]:
+    for title, starts, *timing in rows[:15]:
         starts = starts.astimezone(IST)
         if starts.date() != shown:
             shown = starts.date()
             lines.extend(("", f"{shown:%A, %d %b}"))
-        elapsed = " · Time elapsed" if starts <= now else ""
-        lines.append(f"{starts:%H:%M} · {title}{elapsed}")
+        ends, duration = timing if timing else (None, None)
+        elapsed = " · Time elapsed" if (ends or starts) <= now else " · Ongoing" if starts <= now else ""
+        if ends is None:
+            slot = f"{starts:%H:%M} · Duration unspecified"
+        else:
+            ends = ends.astimezone(IST)
+            end_label = ends.strftime("%H:%M" if starts.date() == ends.date() else "%d %b %H:%M")
+            slot = f"{starts:%H:%M}–{end_label} · {duration} min"
+        lines.append(f"{slot} · {title}{elapsed}")
     if len(rows) > 15:
         lines.append("More appointments exist.")
     if not rows:
