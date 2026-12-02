@@ -232,13 +232,13 @@ grant_fixture_membership() {
   fi
 }
 if [[ "$mode" == journal ]]; then
-  for item in database/personal/00{15,16,17,18,19}_*.sql; do
+  for item in database/personal/00{15,16,17,18,19,20}_*.sql; do
     qualification_sql "$item"
   done
   stage=journal_fixture
   today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
   PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/journal-inputs.sql"
-  cat "$tmp/journal-inputs.sql" tests/journal_operations.sql > "$tmp/journal-case.sql"
+  cat "$tmp/journal-inputs.sql" tests/journal_operations.sql tests/journal_restore_fence.sql > "$tmp/journal-case.sql"
   qualification_sql "$tmp/journal-case.sql"
   exit 0
 fi

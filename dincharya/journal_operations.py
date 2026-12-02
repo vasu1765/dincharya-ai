@@ -8,6 +8,7 @@ _SQL = {
     "profile_publication": "SELECT beta.journal_publish_lunar(%s,%s,%s,%s,%s)",
     "profile_withdrawal": "SELECT beta.journal_withdraw_lunar(%s,%s,%s)",
     "approval_consumption": "SELECT * FROM beta.journal_decide(%s,%s,%s,%s,%s,%s)",
+    "preference_change": "SELECT beta.journal_decide_preference(%s,%s,%s,%s,%s,%s)",
 }
 
 

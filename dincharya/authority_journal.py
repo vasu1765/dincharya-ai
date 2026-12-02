@@ -28,6 +28,7 @@ _PHASES = {
     "profile_publication": {"intent", "commit", "abort"},
     "profile_withdrawal": {"intent", "commit", "abort"},
     "approval_consumption": {"intent", "commit", "abort"},
+    "preference_change": {"intent", "commit", "abort"},
     "reminder": {"intent", "outcome"},
     "checkpoint": {"checkpoint"},
     "epoch_renewal": {"epoch"},
@@ -36,7 +37,7 @@ _PHASES = {
 }
 _ROLES = {
     "grant_authorization": "reviewer", "profile_publication": "publisher",
-    "profile_withdrawal": "publisher", "approval_consumption": "gateway",
+    "profile_withdrawal": "publisher", "approval_consumption": "gateway", "preference_change": "gateway",
     "reminder": "worker", "checkpoint": "operator", "epoch_renewal": "recovery",
     "recovery_activation": "recovery", "reconciliation": "recovery",
 }
@@ -208,6 +209,16 @@ def _payload(event, phase, obj, evidence):
         _exact(evidence, {"request_id", "receipt_sha256"}, "approval evidence")
         _integer(evidence["request_id"], "request identity", maximum=2**63-1)
         _digest(evidence["receipt_sha256"], "approval receipt digest")
+    elif event == "preference_change":
+        _exact(obj, {"change_id", "expected_revision", "decision", "settings_sha256"}, "preference object")
+        _uuid(obj["change_id"], "preference change")
+        _integer(obj["expected_revision"], "expected revision", 0, 2**63-1)
+        if obj["decision"] not in ("accept", "reject"):
+            raise EncodingError("Invalid preference decision")
+        _digest(obj["settings_sha256"], "settings digest")
+        _exact(evidence, {"request_id", "receipt_sha256"}, "preference evidence")
+        _integer(evidence["request_id"], "request identity", maximum=2**63-1)
+        _digest(evidence["receipt_sha256"], "preference receipt digest")
     elif event == "reminder":
         _exact(obj, {"rule_id", "occurrence_start", "offset_minutes", "attempt_lease", "attempt_number"},
                "reminder object")
@@ -494,15 +505,18 @@ def _verify_semantics(records):
             last_checkpoint = _digest_record(record)
             checkpoint_digests[last_checkpoint] = evidence["ciphertext_sha256"]
         if event in ("grant_authorization", "profile_publication", "profile_withdrawal",
-                     "approval_consumption"):
+                     "approval_consumption", "preference_change"):
             if event == "grant_authorization":
                 keys = ((grants, (obj["qualification_sha256"], obj["authorization_version"])),)
             elif event == "profile_publication":
                 keys = ((publications, obj["profile_sha256"]),)
             elif event == "profile_withdrawal":
                 keys = ((withdrawn, obj["profile_sha256"]),)
-            else:
+            elif event == "approval_consumption":
                 keys = ((approvals, (obj["proposal_id"], obj["revision"])),
+                        (requests, evidence["request_id"]))
+            else:
+                keys = ((approvals, (obj["change_id"], obj["expected_revision"])),
                         (requests, evidence["request_id"]))
             if phase == "intent":
                 if any(identity in seen for seen, identity in keys):
@@ -838,7 +852,7 @@ class AuthorityJournal:
     def begin(self, event, object_identity, evidence, *, operation_id=None):
         """Append an INTENT for grant/publication/withdrawal/approval/reminder/recovery."""
         if type(event) is not str or event not in ("grant_authorization", "profile_publication", "profile_withdrawal",
-                         "approval_consumption", "reminder", "recovery_activation"):
+                         "approval_consumption", "preference_change", "reminder", "recovery_activation"):
             raise InvalidTransition("Event has no typed begin contract")
         return self._append(event, "intent", str(uuid4()) if operation_id is None else operation_id, self._head["authority_epoch"],
                             _ROLES[event], object_identity, evidence)
