@@ -1,3 +1,4 @@
+SELECT set_config('lun.legacy',digest,false) FROM beta.lunar_profile WHERE ordinal=14;
 DO $$ BEGIN
  IF has_function_privilege('personal_worker','beta.claim()','EXECUTE')
  OR has_function_privilege('personal_worker','beta.claim_notice()','EXECUTE')
@@ -236,6 +237,51 @@ DO $$ BEGIN
 END $$;
 
 GRANT personal_lunar_test_authority TO personal_gateway;
+-- Both profiles must be individually eligible for these negative pair controls.
+SET SESSION AUTHORIZATION personal_lunar_reviewer;
+SELECT beta.authorize_qualified_lunar(current_setting('lun.incompatible_qualification'),
+ current_setting('lun.incompatible_qualification_sha'),now()+interval '1 hour');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION personal_lunar_publisher;
+SELECT beta.publish_qualified_lunar(current_setting('lun.incompatible_profile'),
+ current_setting('lun.incompatible_profile_sha'),current_setting('lun.incompatible_qualification_sha'),1);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION personal_gateway;
+SELECT beta.acquire();
+DO $$ BEGIN
+ IF (SELECT count(*) FROM beta.ui_matching_lunar_profiles(101,102,'monthly',11,
+      NULL,'purnimanta','ordinary','review','explicit_rule','06:00'))<>1
+ OR (SELECT profile_digest FROM beta.ui_matching_lunar_profiles(101,102,'monthly',26,
+      NULL,'purnimanta','ordinary','review','explicit_rule','06:00'))
+      IS DISTINCT FROM current_setting('lun.incompatible_profile_sha')
+ OR EXISTS(SELECT FROM beta.ui_draft_lunar_pair(101,102,1703,'Incompatible provenance pair',
+       'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',false,'06:00',ARRAY[0],60))
+ THEN RAISE EXCEPTION 'incompatible pair fence or eligibility control failed'; END IF;
+END $$;
+SELECT pg_advisory_unlock(943821,1);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION personal_lunar_publisher;
+DO $$ BEGIN
+ IF NOT beta.withdraw_synthetic_lunar(current_setting('lun.incompatible_profile_sha')) THEN
+  RAISE EXCEPTION 'incompatible fixture withdrawal failed';
+ END IF;
+END $$;
+SELECT beta.admit_synthetic_lunar(current_setting('lun.synthetic_partner'),
+ current_setting('lun.synthetic_partner_sha'),current_setting('lun.synthetic_source_sha'));
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION personal_gateway;
+SELECT beta.acquire();
+DO $$ BEGIN
+ IF (SELECT profile_digest FROM beta.ui_matching_lunar_profiles(101,102,'monthly',26,
+      NULL,'purnimanta','ordinary','review','explicit_rule','06:00'))
+      IS DISTINCT FROM current_setting('lun.synthetic_partner_sha')
+ OR EXISTS(SELECT FROM beta.ui_draft_lunar_pair(101,102,1704,'Mixed eligible pair',
+       'monthly',11,NULL,'purnimanta','ordinary','review','explicit_rule',false,'06:00',ARRAY[0],60))
+ THEN RAISE EXCEPTION 'mixed pair fence or eligibility control failed'; END IF;
+END $$;
+SELECT pg_advisory_unlock(943821,1);
+RESET SESSION AUTHORIZATION;
+
 -- Preserve a pending synthetic approval before removing disposable authority.
 SET SESSION AUTHORIZATION personal_gateway;
 SELECT beta.acquire();
@@ -297,7 +343,7 @@ DO $$ DECLARE blocked boolean:=false; BEGIN
            WHERE p.request_id IN (1401,1700) AND o.enabled)
  OR EXISTS(SELECT FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
            JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1401 AND s.state IN ('pending','sending'))
- OR EXISTS(SELECT FROM beta.proposal WHERE request_id IN (1701,1702))
+ OR EXISTS(SELECT FROM beta.proposal WHERE request_id IN (1701,1702,1703,1704))
  OR EXISTS(SELECT FROM beta.lunar_rule_member m JOIN beta.lunar_profile_scope s ON s.profile=m.profile
            GROUP BY m.rule HAVING count(DISTINCT s.scope)>1)
  THEN RAISE EXCEPTION 'synthetic projection/delivery or mixed-pair fence failed'; END IF;

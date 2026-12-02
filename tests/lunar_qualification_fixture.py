@@ -16,13 +16,14 @@ def encoded(value):
     return canonical(value).encode("ascii")
 
 
-def reviewed_inputs(today, ordinal=11):
-    source = digest(SOURCE)
+def reviewed_inputs(today, ordinal=11, source_manifest=SOURCE):
+    source = digest(source_manifest)
     engine = engine_digest(ENGINE)
     metadata = json.loads((ENGINE / "ephemeris.json").read_bytes())
     bundle = artifact(today)
     bundle.update(scope="research", end=(today+timedelta(days=60)).isoformat())
     bundle["rule"]["ordinal"] = ordinal
+    bundle["source_sha256"] = source
     selected, withheld = bundle["forecasts"][:2]
     second = deepcopy(selected)
     second["cycle"] = 3
@@ -80,19 +81,30 @@ def fixture_reproduction(candidate):
         yield dict(kernel="invented fixture kernel", wheels={})
 
 
-def prepare(today, ordinal):
-    candidate, inventory, coverage = reviewed_inputs(today, ordinal)
+def prepare(today, ordinal, source_manifest=SOURCE):
+    candidate, inventory, coverage = reviewed_inputs(today, ordinal, source_manifest)
     a, b = encoded(candidate), encoded(inventory)
     with fixture_reproduction(candidate) as pins:
         return qualify(a,b,candidate_digest=digest(a),inventory_digest=digest(b),coverage=coverage,
-                       coverage_digest=digest(coverage),source_manifest=SOURCE,as_of=today,**pins)
+                       coverage_digest=digest(coverage),source_manifest=source_manifest,as_of=today,**pins)
+
+
+def sql_setting(label, raw):
+    literal = raw.decode("ascii").replace("'", "''")
+    print(f"SELECT set_config('lun.{label}', '{literal}', false);")
+    print(f"SELECT set_config('lun.{label}_sha', '{digest(raw)}', false);")
 
 
 if __name__ == "__main__":
     today = date.fromisoformat(sys.argv[1])
-    for label, ordinal in (("left",11),("right",26),("timeout",12),("missing",13),("race",10)):
+    for label, ordinal in (("left", 11), ("right", 26), ("timeout", 12), ("missing", 13), ("race", 10)):
         profile, qualification = prepare(today, ordinal)
-        for field, raw in (("profile",profile),("qualification",qualification)):
-            literal = raw.decode("ascii").replace("'", "''")
-            print(f"SELECT set_config('lun.{label}_{field}', '{literal}', false);")
-            print(f"SELECT set_config('lun.{label}_{field}_sha', '{digest(raw)}', false);")
+        sql_setting(label+"_profile", profile)
+        sql_setting(label+"_qualification", qualification)
+    profile, qualification = prepare(today, 26, SOURCE+b" Incompatible reviewed provenance.")
+    sql_setting("incompatible_profile", profile)
+    sql_setting("incompatible_qualification", qualification)
+    synthetic = artifact(today)
+    synthetic["rule"]["ordinal"] = 26
+    sql_setting("synthetic_partner", encoded(synthetic))
+    sql_setting("synthetic_source", SOURCE)
