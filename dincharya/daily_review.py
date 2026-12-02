@@ -239,10 +239,14 @@ class Review:
                 return "denied"
         except (ValueError,KeyError,AttributeError):
             return "denied"
-        statement = ("SELECT * FROM beta.ui_decide_v2(%s,%s,%s,%s,%s)" if getattr(self, "daily", False)
-                     else "SELECT * FROM beta.ui_decide(%s,%s,%s,%s,%s)")
-        row=self.conn.execute(statement,
-            (self.owner,self.bot,token,m["message_id"],action=="confirm")).fetchone()
+        args = (self.owner,self.bot,token,m["message_id"],action=="confirm")
+        journal = getattr(self,"journal_application",None)
+        if journal is not None:
+            row = journal.decide(*args)
+        else:
+            statement = ("SELECT * FROM beta.ui_decide_v2(%s,%s,%s,%s,%s)" if getattr(self, "daily", False)
+                         else "SELECT * FROM beta.ui_decide(%s,%s,%s,%s,%s)")
+            row = self.conn.execute(statement,args).fetchone()
         if row is None:
             return "denied"
         status,method,ticket,title,day,clock,*timing=row

@@ -6,4 +6,4 @@ INSERT INTO beta.proposal(id,request_id,epoch,expires,title,frequency,starts,at_
 INSERT INTO beta.occurrence(rule,starts)
  SELECT id,date_trunc('second',now()-interval '1 second') FROM beta.proposal;
 INSERT INTO beta.slot(occurrence,minutes,due) SELECT id,0,starts FROM beta.occurrence;
-GRANT personal_journal_delivery_test TO personal_worker,personal_journal_attestor;
+GRANT personal_journal_delivery_test TO personal_worker,personal_journal_attestor,personal_gateway;

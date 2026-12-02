@@ -94,8 +94,12 @@ def settings_callback(review, request, query):
             return "denied"
     except ValueError:
         return "denied"
-    outcome, = review.conn.execute("SELECT beta.ui_decide_preference(%s,%s,%s,%s,%s)",
-        (review.owner,review.bot,token,message["message_id"],action=="yes")).fetchone()
+    args = (review.owner,review.bot,token,message["message_id"],action=="yes")
+    journal = getattr(review,"journal_application",None)
+    if journal is not None:
+        outcome = journal.decide_preference(*args)
+    else:
+        outcome, = review.conn.execute("SELECT beta.ui_decide_preference(%s,%s,%s,%s,%s)",args).fetchone()
     if outcome is None:
         return "denied"
     return review.reply(request, {

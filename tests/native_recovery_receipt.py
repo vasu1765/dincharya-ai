@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 import sys
 from uuid import uuid4
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg import errors, sql
@@ -19,6 +21,11 @@ from dincharya.authority_journal import AuthorityJournal, InvalidTransition, can
 from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery, SyntheticTransportVerifier, evidence_digest
 from dincharya.journal_delivery_pg import ReviewedPostgresReceipt, SyntheticPostgresDelivery
 from dincharya.recovery_activation import activate, owner_tag, plan_review, stage_activation
+from dincharya.recovery_inspection import reconcile_withdrawals
+from dincharya.daily_live import LiveReview
+from dincharya.journal_runtime import JournalLunarAdministration, configure_recorded_recovery
+from dincharya.personal_recorded import Recorder
+from lunar_qualification_fixture import prepare
 
 SOCKET = Path("/var/run/postgresql")
 STATE = SOCKET/"recovery-receipt-fixture"
@@ -90,15 +97,71 @@ def send(archive):
             return receipt
 
         driver = JournalDelivery(journal,SyntheticPostgresDelivery(attestor,worker),transport,verifier)
-        check(driver.run_once() == "sent", "one signed send")
+        recorder = Recorder(101,102)
+        review = LiveReview(gateway,"synthetic fixture signer for tests only",SimpleNamespace(owner=101,bot=102,profile="daily"),
+                            recorder,lambda *_: None)
+        work = configure_recorded_recovery(review,journal,attestor,driver)
+        check(work() == "sent", "one signed send")
         STAGE = "verify_database_finalization"
         check(admin.execute("SELECT state,attempts,chat,message FROM beta.slot").fetchall() ==
               [("sent",1,101,23001)], "original receipt state")
         check(admin.execute("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent'").fetchone() == (1,),
               "one original journal-bound outcome")
+        exercise_application(stack,db,admin,attestor,gateway,journal,review,recorder)
         persist("pins", canonical(dict(key=key.hex(),transport_key=transport_key.hex(),tip=journal.head,
                                       checkpoint=checkpoint)))
     print("PASS native fake transport calls=1 original_sent=1 original_reservations=1")
+
+
+def exercise_application(stack, db, admin, attestor, gateway, journal, review, recorder):
+    global STAGE
+    STAGE = "journal_aware_application_callbacks"
+    now = datetime.now(timezone.utc)
+    cases = ((23003,"Schedule Class tomorrow from 06:00 to 07:15; 15 minutes before"),
+             (23004,"/settings set default_duration 45"))
+
+    def proposed(request,text):
+        check(review.message({"update_id":request},{"text":text},now)=="preview","deterministic preview")
+        message = recorder.messages[max(recorder.messages)]
+        return dict(id=f"fixture-{request}",message=message,**{"from":{"id":101,"is_bot":False}},
+                    data=message["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
+
+    for request,text in cases:
+        cb = proposed(request,text)
+        before = journal.head["sequence"]
+        if request==23003:
+            legacy = LiveReview(gateway,"synthetic fixture signer for tests only",
+                SimpleNamespace(owner=101,bot=102,profile="daily"),recorder,lambda *_: None)
+            denied(lambda:legacy.callback_update(23100,cb,now))
+        review.callback_update(request+100,cb,now)
+        check(journal.head["sequence"]==before+2,"callback intent and commit")
+        review.callback_update(request+200,cb,now)
+        check(journal.head["sequence"]==before+2,"replay must not append another decision")
+    check(admin.execute("SELECT duration_minutes,offsets,state FROM beta.proposal WHERE request_id=23003").fetchone()
+          == (75,[15],"active"), "duration and offset through real gateway")
+    check(admin.execute("SELECT settings->>'default_duration' FROM beta.preference_revision").fetchall()==[("45",)],
+          "preference binding")
+
+    STAGE = "journal_aware_synthetic_lunar"
+    reviewer = connect(stack,db,"personal_lunar_reviewer")
+    publisher = connect(stack,db,"personal_lunar_publisher")
+    lunar = JournalLunarAdministration(journal,attestor,reviewer,publisher)
+    profiles = []
+    for ordinal in 11,26:
+        raw, qualification = prepare(now.astimezone(ZoneInfo("Asia/Kolkata")).date(),ordinal)
+        pd, qd = sha256(raw).hexdigest(), sha256(qualification).hexdigest()
+        expiry = (now+timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        check(lunar.authorize(qualification.decode(),qd,1,expiry)==1, "invented grant")
+        lunar.publish(raw.decode(),pd,qd,1)
+        profiles.append(pd)
+    cb = proposed(23005,"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta")
+    review.callback_update(23105,cb,now)
+    check(admin.execute("""SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
+                          WHERE p.request_id=23005 AND p.duration_minutes=60 AND o.enabled""").fetchone()==(2,),
+          "both qualified lunar members approved once")
+    check(lunar.withdraw(profiles[0],"9"*64), "withdrawal through journal")
+    check(admin.execute("SELECT count(*) FROM beta.lunar_profile_withdrawal").fetchone()==(1,), "negative authority")
+    print("PASS journal gateway duration=75 offset=15 preference_revision=1 lunar_occurrences=2 legacy_denials=1")
 
 
 def denied(action):
@@ -178,6 +241,9 @@ def recover(archive):
         journal.close()
         review = plan_review(STATE/"journal",bytes.fromhex(pins["key"]),checkpoint_head=pins["checkpoint"],
                              archive_sha256=archive,database_head_sha256=DB_HEAD,trusted_tip=tip)
+        check(reconcile_withdrawals(attestor,STATE/"journal",bytes.fromhex(pins["key"]),
+              checkpoint_head=pins["checkpoint"],archive_sha256=archive,database_head_sha256=DB_HEAD,
+              trusted_tip=tip)==1, "post-checkpoint withdrawal completed")
         activation_fixture(stack, db, admin, attestor, operator, review, tip, pins)
 
 

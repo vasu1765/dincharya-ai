@@ -68,7 +68,7 @@ for _ in {1..45}; do
   sleep 1
 done
 [[ $ready == true ]]
-for item in database/personal/00{01..24}_*.sql tests/native_recovery_receipt_seed.sql; do
+for item in database/personal/00{01..25}_*.sql tests/native_recovery_receipt_seed.sql; do
   stage=${item##*/}
   if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
     printf 'PASS %s\n' "$stage"
