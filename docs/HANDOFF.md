@@ -1,5 +1,10 @@
 # Dincharya AI — handoff
 
+## DUR-001 offline checkpoint
+
+Duration approval, occurrence snapshots and conflict handling are ready for the
+scoped synthetic PG17 run. [Evidence and command](M2_DURATION_ACCEPTANCE.md)
+
 ## CX-001 local intent draft
 
 See [the bounded corpus and remaining scope](CX001_LOCAL_INTENT.md).

@@ -240,10 +240,11 @@ HANDLERS = {kind: Handler(kind, kind in {"create", "modify", "cancel"}) for kind
 
 
 def clarification(result):
-    return CLARIFICATIONS.get(result.reason, "Please clarify the requested action and its details.")
+    return CLARIFICATIONS.get(result.reason, result.reason if result.reason.endswith(".")
+                              else "Please clarify the requested action and its details.")
 
 
-def recognize(text, now, preferences=None):
+def recognize(text, now, preferences=None, *, allow_duration=False):
     if not isinstance(text, str):
         return _legacy_recognize(text, now, preferences)
     # Exact known read phrases retain priority over action keywords.
@@ -253,6 +254,29 @@ def recognize(text, now, preferences=None):
     parameters = extract_parameters(text)
     if action and not action.affirmative:
         return Recognition("clarify", action.kind, parameters, reason=action.reason)
+    if (allow_duration and action and action.kind == "create"
+            and ("duration_minutes" in parameters or re.search(r"\bfrom\b.+\bto\b", text, re.I))
+            and not any(key in parameters for key in ("location", "timezone", "observance"))
+            and not LUNAR.search(text)):
+        from dincharya.recurring_intent import parse_recurring
+        normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
+                            text.translate(DIGITS), count=1, flags=re.I)
+        normalized = civil_relative(normalized, now)
+        # The date normalizer handles relative dates before "at"; apply the
+        # same normalization to an explicit time range.
+        normalized = re.sub(r"\b(today|tomorrow) (?=from )",
+                            lambda match: "on " + (now.astimezone(IST).date() +
+                            timedelta(days=match[1].casefold() == "tomorrow")).isoformat() + " ",
+                            normalized, flags=re.I)
+        local = now.astimezone(IST)
+        try:
+            _, offsets, spec = parse_recurring(normalized, local.date(), local, civil_only=True)
+            desired = spec["desired"]
+            if "duration_minutes" not in desired:
+                raise Clarify("Give one elapsed duration or one start and end time.")
+        except Clarify as exc:
+            return Recognition("clarify", "create", parameters, reason=str(exc))
+        return Recognition("resolved", "create", {**parameters, **desired, "offset_minutes": offsets}, normalized)
     if action:
         return HANDLERS[action.kind].route(text, now, preferences, parameters)
     return _legacy_recognize(text, now, preferences)

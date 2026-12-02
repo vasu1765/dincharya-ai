@@ -9,7 +9,7 @@ Updated 2 December 2026. Task status is reported unless backed by committed evid
 | REVIEW-001 | ChatGPT / Work | Review final OC-001 diff and independent evidence | Blocked on committed/pushed result. Use Codex only for unresolved critical or native issues. |
 | CX-001 / CX-001B | Codex Terra | Local intent parser, typed handlers and adversarial corpus | Draft PR #19 at a51e02309de8dd70eeb8c44c68c1c8b3011177cb; source reviewed, reported 24 focused tests, integrated acceptance pending. |
 | DESIGN-002 | ChatGPT | Duration-aware scheduling and profile-bound generic lunar persistence | Design documents committed; implementation and policy approval pending. See M2_DURATION_DESIGN.md and M2_GENERIC_LUNAR_PERSISTENCE_DESIGN.md. |
-| DUR-001 | Codex Sol or qualified local agent | Duration-aware approval, occurrence materialization and conflicts | Proposed; depends on owner design acceptance and integration of reviewed parser draft. Own shared SQL/dispatcher paths; no concurrent LUN-001 edits. |
+| DUR-001 | Codex Sol or qualified local agent | Duration-aware approval, occurrence materialization and conflicts | Offline implementation and 41 focused tests complete. Scoped synthetic PG17 acceptance pending. See M2_DURATION_ACCEPTANCE.md. |
 | LUN-001 / INTEGRATE-002 | Codex or suitable local agent | Generic profile-bound persistence on existing occurrence/slot ledger | Depends on reviewed OC-001 evidence, accepted design and duration contract integration. Native tests separately scoped. |
 | M2-EXIT | Coordinator | Source disposition, festival gaps, local intent/preferences, operational and owner gates | Open; consolidate remaining scope without repeating accepted evidence. |
 

@@ -43,13 +43,15 @@ class DispatcherTest(TestCase):
         elif "ui_rule_page" in sql:
             result.fetchall.return_value = [
                 (self.target, 8, "Fixture "+str(n), "weekly", date(2026, 11, 29), time(7),
-                 [60, 0], NOW+timedelta(days=1),100) for n in range(3)
+                 [60, 0], NOW+timedelta(days=1),None,100) for n in range(3)
             ]
+        elif "ui_projection_conflicts" in sql:
+            result.fetchone.return_value = (0,)
         elif "ui_status" in sql:
             result.fetchone.return_value = (0, 0, 0)
         elif "ui_change_revision" in sql:
             result.fetchone.return_value = (self.target, uuid4(), "Rule fixture")
-        elif "beta.ui_draft(" in sql:
+        elif "beta.ui_draft(" in sql or "beta.ui_draft_v2(" in sql:
             result.fetchone.return_value = (uuid4(), uuid4())
         elif "ui_draft_monthly_dashami" in sql:
             result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
@@ -86,6 +88,15 @@ class DispatcherTest(TestCase):
         drafts = [params for sql, params in self.calls if "beta.ui_draft(" in sql]
         self.assertEqual(len(drafts), 1)
         self.assertEqual(drafts[0][3:5], ("a meeting", "weekly"))
+        self.assertFalse(any("ui_decide" in sql for sql, _ in self.calls))
+
+    def test_duration_create_reaches_versioned_owner_preview(self):
+        answer = self.route("Schedule Class tomorrow from 06:00 to 07:15; 15 minutes before")
+        self.assertIn("07:15 IST · 75 min", answer)
+        self.assertIn("15 min before", answer)
+        calls = [params for sql, params in self.calls if "beta.ui_draft_v2(" in sql]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][-2:], ([15], 75))
         self.assertFalse(any("ui_decide" in sql for sql, _ in self.calls))
 
     def test_non_affirmative_changes_never_reach_model_or_draft(self):
