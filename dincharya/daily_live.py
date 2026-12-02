@@ -229,6 +229,7 @@ class LiveReview(PersonalReview):
         self.anniversary=anniversary
         self.context=None
         self.pending_intent=None
+        self.pending_lunar_natural=None
         self.rule_actions={}
         self.rule_edit=None
         self.daily=approval.profile=="daily"
@@ -259,6 +260,14 @@ class LiveReview(PersonalReview):
         if not text or text.startswith("/") or text.casefold().startswith("replace with ") or re.search(r";\s*point\s*$",text,re.I):
             return None
         context=self.model_context(now)
+        from dincharya.lunar_natural import parse as parse_lunar
+        if self.pending_lunar_natural and self.pending_lunar_natural[0]>now.timestamp():
+            return None
+        try:
+            if parse_lunar(text) is not None:
+                return None
+        except ValueError:
+            return None
         if context and pending_clock(self.pending_intent,text,now):
             return None
         from dincharya.local_intent import recognize
@@ -332,6 +341,22 @@ class LiveReview(PersonalReview):
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
         text=text.strip()
+        remembered_context = self.model_context(now)
+        legacy_followup = remembered_context and lunar_followup(text,remembered_context)
+        if not text.startswith("/") and getattr(self,"daily",True) and not legacy_followup:
+            from dincharya.lunar_natural import parse as parse_lunar
+            pending = self.pending_lunar_natural
+            if pending and pending[0]<=now.timestamp():
+                self.pending_lunar_natural=None
+                pending=None
+            try:
+                existing_read = (read_command(text) or panchang_question(text,now,remembered_context)) if pending else None
+                parsed = None if existing_read else parse_lunar(text,pending[1] if pending else None)
+            except ValueError as exc:
+                self.pending_lunar_natural=None
+                return reply(str(exc))
+            if parsed is not None:
+                return self.natural_lunar_preview(request,parsed,now)
         if reviewed_observance(text):
             return reply("This observance needs a reviewed tradition and date rule.")
         if not getattr(self,"daily",True):
@@ -608,6 +633,65 @@ class LiveReview(PersonalReview):
             "SELECT * FROM beta.ui_change_revision(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[])",
             (self.owner,self.bot,u["update_id"],target,u["change_revision"],op,title,freq,day,clock,offsets)
         ).fetchone()
+
+    def natural_lunar_preview(self, request, intent, now):
+        from dataclasses import replace
+        from datetime import time as civil_time
+        from dincharya.lunar_natural import missing
+        from dincharya.preference_review import load_preferences
+
+        snapshot=load_preferences(self,request)
+        settings=snapshot.settings
+        if intent.same_date and not intent.tithi:
+            context=self.model_context(now)
+            basis=context and context.get("basis",{}).get(intent.convention or settings.get("lunar_convention") or "purnimanta")
+            if not basis:
+                self.pending_lunar_natural=None
+                return self.reply(request,"First ask for the lunar date of the event, then request this recurrence.")
+            intent=replace(intent,tithi=basis["tithi"],paksha=basis["paksha"],month=basis["month"],
+                           intercalation=intent.intercalation or basis["intercalation"],
+                           birth_basis=basis["birth_basis"])
+        question=missing(intent)
+        if question:
+            self.pending_lunar_natural=(now.timestamp()+900,intent)
+            return self.reply(request,question)
+        self.pending_lunar_natural=None
+        if intent.paksha=="both":
+            return self.reply(request,"Both Pakshas need one atomic combined approval. This recurrence is awaiting that support.")
+        convention=intent.convention or settings.get("lunar_convention")
+        kind=intent.intercalation or settings.get("intercalation")
+        if not convention or not kind:
+            self.pending_lunar_natural=(now.timestamp()+900,intent)
+            return self.reply(request,"Choose Amanta or Purnimanta and ordinary or Adhika.")
+        repeated=intent.repeated or settings.get("repeat_policy") or "review"
+        ordinal=intent.tithi+(15 if intent.paksha=="krishna" else 0)
+        clock=civil_time.fromisoformat(intent.clock)
+        rows=self.conn.execute("SELECT * FROM beta.ui_matching_lunar_profiles(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (self.owner,self.bot,intent.frequency,ordinal,intent.month,convention,kind,repeated,intent.birth_basis,clock)).fetchall()
+        if len(rows)!=1:
+            return self.reply(request, "No unique qualified lunar profile is available for this rule. No schedule was proposed.")
+        duration = None if intent.point else intent.duration if intent.duration is not None else settings.get("default_duration")
+        offsets = list(intent.offsets if intent.offsets is not None else settings.get("reminder_offsets", ()))
+        return self.generic_lunar_draft(request,rows[0][0],intent.approval,clock,intent.title,duration,offsets,snapshot)
+
+    def generic_lunar_draft(self,request,profile,policy,clock,title,duration,offsets,snapshot):
+        from dincharya.daily_queries import reminder_text
+        from dincharya.daily_review import reviewed_time
+        row=self.preference_draft(request,snapshot,
+            "SELECT * FROM beta.ui_draft_generic_lunar(%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
+            (self.owner,self.bot,request,title,profile,policy=="auto",clock,offsets,duration))
+        if row is None:
+            return self.reply(request,"This profile has no eligible reviewed date.")
+        proposal,ticket,first,end,description,withheld=row
+        mode=("Automatic within this exact profile" if policy=="auto" else "First occurrence only. Future dates require review.")
+        body=dict(chat_id=self.owner,text=(f"{title} · lunar recurrence\n{description}\n"
+            f"{reviewed_time(first,clock,duration)}\n{mode}\n"
+            f"Profile ends {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
+            f"Reminders: {reminder_text(offsets)}"),
+            reply_markup={"inline_keyboard":[[{"text":v.title(),"callback_data":f"{v}/{proposal}"}
+                                               for v in ("confirm","cancel")]]})
+        self.emit(ticket,"sendMessage",body)
+        return "preview"
 
     def generic_lunar_preview(self, request, text):
         from dincharya.daily_queries import reminder_text

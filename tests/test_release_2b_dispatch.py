@@ -64,6 +64,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (uuid4(), uuid4())
         elif "ui_draft_monthly_dashami" in sql:
             result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
+        elif "ui_matching_lunar_profiles" in sql:
+            result.fetchall.return_value = getattr(self,"profiles",[])
         elif "ui_draft_generic_lunar" in sql:
             result.fetchone.return_value = (self.target,uuid4(),date(2026,12,2),date(2027,1,2),
                                              "monthly · purnimanta · Tithi ordinal 14",4)
@@ -121,7 +123,7 @@ class DispatcherTest(TestCase):
 
     def test_local_lunar_recognition_preserves_qualification_gate(self):
         answer = self.route("Schedule yoga every Ekadashi at 6 AM")
-        self.assertIn("reviewed", answer.lower())
+        self.assertIn("first occurrence", answer.lower())
         self.assertFalse(any("draft" in sql for sql, _ in self.calls))
 
     def test_generic_lunar_preserves_review_route_and_duration(self):
@@ -151,6 +153,47 @@ class DispatcherTest(TestCase):
         self.assertEqual(self.callback(button,preview,owner=OWNER+1),"denied")
         self.assertIn("Settings approved",self.callback(button,preview))
         self.assertFalse(any("beta.ui_draft(" in sql for sql,_ in self.calls))
+
+    def test_natural_lunar_profile_and_multiturn(self):
+        self.preferences = {"lunar_convention":"amanta","intercalation":"ordinary",
+                            "default_duration":30,"reminder_offsets":[5]}
+        self.profiles=[("a"*64,)]
+        self.assertIn("first occurrence",self.route("Schedule yoga every Krishna Dashami at 7 AM for one hour; 15 minutes before"))
+        self.assertIn("60 min",self.route("automatic"))
+        drafts=[args for sql,args in self.calls if "ui_draft_generic_lunar" in sql]
+        self.assertEqual(drafts[0][-2:],([15],60))
+        self.assertNotIn("a"*64,self.record.messages[max(self.record.messages)]["text"])
+
+    def test_both_pakshas_and_unqualified_never_draft(self):
+        self.assertIn("first occurrence",self.route("Schedule yoga every Ekadashi at 6 AM"))
+        self.assertIn("Both Pakshas",self.route("automatic"))
+        self.preferences = {"lunar_convention":"amanta","intercalation":"ordinary"}
+        self.assertIn("first occurrence",self.route("Schedule puja every Shukla Purnima at 6 AM"))
+        self.assertIn("No unique qualified",self.route("automatic"))
+        self.assertFalse(any("ui_draft_generic_lunar" in sql for sql,_ in self.calls))
+
+    def test_lunar_ambiguity_and_unauthorized_are_withheld(self):
+        self.preferences={"lunar_convention":"purnimanta","intercalation":"ordinary"}
+        self.profiles=[("a"*64,),("b"*64,)]
+        self.assertIn("first occurrence",self.route("Schedule yoga every Krishna Dashami at 6 AM"))
+        self.assertIn("No unique qualified",self.route("automatic"))
+        self.assertFalse(any("ui_draft_generic_lunar" in sql for sql,_ in self.calls))
+        request=self.update("Schedule puja every Shukla Purnima at 6 AM")
+        request["message"]["from"]["id"]=OWNER+10
+        dispatch(self.review,SimpleNamespace(approval=self.approval),request,NOW,Mock(),Mock())
+        self.assertFalse(any("ui_draft_generic_lunar" in sql for sql,_ in self.calls))
+
+    def test_natural_lunar_explicit_policies_override_preferences(self):
+        self.preferences={"lunar_convention":"amanta","intercalation":"adhika",
+                          "repeat_policy":"first","default_duration":30,"reminder_offsets":[5]}
+        self.profiles=[("a"*64,)]
+        self.assertIn("first occurrence",self.route(
+            "Schedule puja every Shukla Purnima at 6 AM purnimanta ordinary review; none; point"))
+        self.route("automatic")
+        lookup=[args for sql,args in self.calls if "ui_matching_lunar_profiles" in sql][-1]
+        self.assertEqual(lookup[5:8],("purnimanta","ordinary","review"))
+        drafts=[args for sql,args in self.calls if "ui_draft_generic_lunar" in sql]
+        self.assertEqual(drafts[0][-2:],([],None))
 
     def test_actual_owner_phrases_and_equivalent_slash_commands(self):
         rows={
@@ -281,7 +324,7 @@ class DispatcherTest(TestCase):
             "day":"2026-12-03","rule":"fixture-key","month_kind":"ordinary",
         }}
         self.assertIn("2026 only",self.route("5AM"))
-        self.assertIn("This observance",self.route("Schedule Ekadashi at 7 AM"))
+        self.assertIn("activity",self.route("Schedule Ekadashi at 7 AM"))
         self.assertIn("Māsa",self.route("6 December 2023 Delhi"))
 
     def test_unresolved_passive_date_routes_once_only_with_interpreter(self):

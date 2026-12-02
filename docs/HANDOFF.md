@@ -1,5 +1,11 @@
 # Dincharya AI — handoff
 
+## INTENT-002
+
+Bounded natural-language lunar requests use exact profile lookup and existing
+owner approval. Both-Paksha requests await an atomic persistence extension.
+[Grammar and acceptance](M2_NATURAL_LUNAR_INTENT.md)
+
 ## PREF-001B
 
 Settings persistence and authenticated review are implemented in migration 0013.
