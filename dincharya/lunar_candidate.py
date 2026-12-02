@@ -7,6 +7,7 @@ from pathlib import Path
 
 from dincharya.lunar_persistence import _date, _object, canonical, digest, engine_digest, validate_bundle
 from dincharya.lunar_intent import FIELDS
+from dincharya.lunar_environment import verify_dependencies
 
 
 def _pins(engine_root, kernel, wheels):
@@ -148,7 +149,8 @@ def _forecasts(candidates, rule, first, end):
     return sorted(rows, key=lambda row: (row["anchor"], row["cycle"]))
 
 
-def prepare_projected(rule, first, end, *, coverage, coverage_digest, source_manifest, kernel, wheels, as_of):
+def _prepare_projected(rule, first, end, *, coverage, coverage_digest, source_manifest,
+                       kernel, wheels, as_of, verify_environment):
     """Produce a research envelope for an exactly evidenced rule and window."""
     _rule(rule)
     _window(first, end)
@@ -161,6 +163,9 @@ def prepare_projected(rule, first, end, *, coverage, coverage_digest, source_man
     if evidence is None:
         raise ValueError("no exact evidence for requested rule and window")
     kernel_sha, dependencies = _pins(_ENGINE_ROOT, kernel, wheels)
+    if verify_environment:
+        metadata = json.loads((_ENGINE_ROOT / "ephemeris.json").read_text())
+        verify_dependencies(metadata["dependencies"], wheels)
     forecasts = _forecasts(_project(rule, first, end, kernel), rule, first, end)
     profile = dict(version=1, scope="research", engine_sha256=engine_sha, source_sha256=source_sha,
                    location="delhi", timezone="Asia/Kolkata", guard_seconds=300, publisher_seconds=90,
@@ -174,6 +179,10 @@ def prepare_projected(rule, first, end, *, coverage, coverage_digest, source_man
     return data, digest(data)
 
 
+def prepare_projected(rule, first, end, **pins):
+    return _prepare_projected(rule, first, end, verify_environment=True, **pins)
+
+
 def prepare_pair(shukla, krishna, first, end, **pins):
     """Prepare complementary profiles from the same pinned evidence and window."""
     _rule(shukla)
@@ -181,12 +190,14 @@ def prepare_pair(shukla, krishna, first, end, **pins):
     if shukla["ordinal"] > 15 or krishna != dict(shukla, ordinal=shukla["ordinal"]+15):
         raise ValueError("incompatible complementary lunar rules")
     left = prepare_projected(shukla, first, end, **pins)
-    right = prepare_projected(krishna, first, end, **pins)
+    right = _prepare_projected(krishna, first, end, verify_environment=False, **pins)
     a, b = (json.loads(item[0]) for item in (left, right))
     provenance = ("engine_sha256", "source_sha256", "kernel_sha256", "dependency_sha256", "coverage_sha256")
     if any(a[key] != b[key] for key in provenance):
         raise ValueError("conflicting complementary profile provenance")
     selected = [{row["day"] for row in env["profile"]["forecasts"] if row["day"]} for env in (a, b)]
+    if not all(any(_date(day) >= pins["as_of"] for day in dates) for dates in selected):
+        raise ValueError("both profiles need remaining usable coverage")
     if selected[0] & selected[1]:
         raise ValueError("complementary selected dates collide")
     return left, right

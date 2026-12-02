@@ -1,5 +1,15 @@
 # Dincharya AI — handoff
 
+## CAL-003A
+
+Migration 0016 adds exact publication grants from a separate lunar reviewer
+role. The offline qualification tool requires a pinned direct outcome
+inventory and the candidate projector checks the installed environment.
+Focused tests use invented evidence. Native acceptance and real profile
+approval are still pending.
+[Contract and scoped command](CAL003A_CONTROLLED_ADMISSION.md)
+
+
 ## LUN-002B
 
 Migration 0015 binds both Pakshas to one owner proposal and preserves the

@@ -26,12 +26,15 @@ class CandidateTest(unittest.TestCase):
         engine = root / "engine"
         shutil.copytree(ENGINE, engine)
         self.engine = engine
+        environment = patch.object(tool, "verify_dependencies")
+        environment.start()
+        self.addCleanup(environment.stop)
         kernel = root / "kernel"
         wheel = root / "fixture.whl"
         kernel.write_bytes(b"synthetic kernel")
         wheel.write_bytes(b"synthetic wheel")
         (engine / "ephemeris.json").write_bytes(encoded({
-            "sha256": digest(kernel.read_bytes()),
+            "sha256": digest(kernel.read_bytes()), "dependencies": {},
             "wheel_artifacts": [{"filename": wheel.name, "sha256": digest(wheel.read_bytes())}],
         }))
         engine_patch = patch.object(tool, "_ENGINE_ROOT", engine)
@@ -123,12 +126,12 @@ class CandidateTest(unittest.TestCase):
                               self.end, **self.options())
         changed = json.loads(second[0])
         changed["source_sha256"] = "0"*64
-        with patch.object(tool, "prepare_projected", side_effect=[first, (encoded(changed), "test")]):
+        with patch.object(tool, "_prepare_projected", side_effect=[first, (encoded(changed), "test")]):
             with self.assertRaisesRegex(ValueError, "conflicting.*provenance"):
                 tool.prepare_pair(self.shukla, self.krishna, self.first, self.end, **self.options())
         changed = json.loads(second[0])
         changed["profile"]["forecasts"][0]["day"] = json.loads(first[0])["profile"]["forecasts"][0]["day"]
-        with patch.object(tool, "prepare_projected", side_effect=[first, (encoded(changed), "test")]):
+        with patch.object(tool, "_prepare_projected", side_effect=[first, (encoded(changed), "test")]):
             with self.assertRaisesRegex(ValueError, "collide"):
                 tool.prepare_pair(self.shukla, self.krishna, self.first, self.end, **self.options())
         self.coverage["entries"].pop()
