@@ -1,0 +1,19 @@
+# Compact agent context
+
+Updated 2 December 2026. Start here with AGENTS.md and ACTIVE_TASKS.md. This is a navigation aid, not a replacement for task-specific acceptance or security policies.
+
+## Product and architecture
+Dincharya AI: Telegram-first configurable productivity and learning assistant. Python typed services, signed n8n relay, PostgreSQL 17, single reminder worker, revision-bound proposals/approval, durable receipts and uncertainty quarantine. Deterministic intent/context before at most one authorized typed model fallback. Development/CI mock-only. Current personal scope Delhi, IST. Generic lunar projector and separate festival evaluator in prototypes/panchang. Never treat a calculation as scheduling authorization.
+
+## Current state
+- Last recorded personal deployment: Release 2A, not proof of current process state. No live inspection authorized.
+- Accepted calendar evidence checkpoint 1601d0a3310f76ca37e6a88ba984dd999a852ea1; tested runtime f65b4f4dd53482fd1dd51e6b2f68d26c81b97cab. Read M2_CALENDAR_COMPLETION.md for authoritative scope.
+- OC-001 on development/opencode-m2 has uncommitted local qualification changes as last reported. Preliminary 2026–27 evidence is NOT accepted. Final independent no-reference qualification and closeout pending. No new scheduling range authorized.
+- M2 remains open: calendar qualification, profile-bound persistence, reviewed festival rules, source adoption, focused migration integrity, operational gates. Preserve 300s sunrise guard and 90s publisher diagnostic. No repeated accepted tests without invalidating changes.
+- Paid/local application model qualification deferred. No commercial or multi-user deployment authorized.
+
+## Roadmap
+M1 accepted personal infrastructure; M2 Dincharya; M3 general-purpose Adhyayan; M4 intelligence; M5 trust/configurability; M6 closed commercial MVP; M7–9 optional Arogya, Atma-Chintan, Vittiya; M10 expansion. See COMMERCIAL_MVP_ROADMAP.md. Finish M2 before M3 implementation.
+
+## Efficient work
+Read only task-relevant sections of HANDOFF.md and detailed reports. Use bounded source inspection and concise test output; avoid broad exploration and subagents unless justified. Record exact branch/commit, commands/results, blockers and next checkpoint. Model selection and quota strategy supplied per assignment. Work/ChatGPT for remote design/review where adequate; local agents for native execution. Work and Codex share OpenAI agentic quota according to owner dashboard. OpenCode Go has shared rolling/weekly/monthly allowances; verify actual account meter, no paid overage. Separate coding inference from application inference. Never access secrets, personal data, live services or shared Docker without scoped authority. No main merges or deployment.
