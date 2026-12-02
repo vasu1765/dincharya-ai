@@ -9,6 +9,15 @@ BEGIN
  OR (SELECT count(*) FROM beta.lunar_forecast WHERE selected_day IS NULL)<>4
  THEN RAISE EXCEPTION 'lunar privilege or disposition failure'; END IF;
 END $$;
+SET SESSION AUTHORIZATION personal_lunar_publisher;
+DO $$ BEGIN
+ BEGIN
+   PERFORM beta.admit_synthetic_lunar('{}',repeat('0',64),repeat('1',64));
+   RAISE EXCEPTION 'invalid digest accepted' USING ERRCODE='P9999';
+ EXCEPTION WHEN raise_exception THEN NULL;
+ END;
+END $$;
+RESET SESSION AUTHORIZATION;
 SELECT digest AS monthly FROM beta.lunar_profile WHERE frequency='monthly' \gset
 SELECT digest AS annual FROM beta.lunar_profile WHERE frequency='annual' \gset
 SELECT set_config('lun.fixture_monthly', :'monthly', false);

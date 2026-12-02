@@ -40,6 +40,10 @@ BEGIN
  THEN RAISE EXCEPTION 'withheld conflict retried'; END IF;
 END $$;
 
+-- Preserve uncertain attempt history as well as a delivered receipt.
+UPDATE beta.slot s SET state='uncertain'
+ WHERE minutes=15 AND s.occurrence=(
+   SELECT min(o.id) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=901);
 -- Preserve a delivered receipt and fence all other work during withdrawal.
 UPDATE beta.slot s SET state='sent',chat=101,message=991
  WHERE minutes=0 AND s.occurrence=(
@@ -61,6 +65,7 @@ DO $$ BEGIN
  OR EXISTS(SELECT FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule
            WHERE p.request_id=906 OR (p.request_id=901 AND o.enabled))
  OR (SELECT count(*) FROM beta.slot WHERE state='sent' AND chat=101 AND message=991)<>1
+ OR (SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=901 AND s.state='uncertain')<>1
  OR EXISTS(SELECT FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
            JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=901 AND s.state='pending')
  THEN RAISE EXCEPTION 'profile withdrawal or receipt preservation failure'; END IF;
