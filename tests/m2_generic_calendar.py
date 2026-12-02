@@ -8,7 +8,8 @@ import statistics
 import sys
 import sysconfig
 
-sys.path[:0]=[sys.argv[1],"/repo"]
+REPO=Path(__file__).resolve().parents[1]
+sys.path[:0]=[sys.argv[1],str(REPO)]
 sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
 
 from prototypes.panchang.astronomy import Astronomy, DELHI, Unsupported
@@ -16,7 +17,7 @@ from prototypes.panchang.guarded import MODELS
 from prototypes.panchang.projection import LunarProjector
 from prototypes.panchang.recurrence import DATE_GUARD_SECONDS, MONTHS, LunarRule, RecurrenceResearch
 
-SOURCE=Path("/repo/prototypes/panchang/published-calendar-grid.json")
+SOURCE=REPO/"prototypes/panchang/published-calendar-grid.json"
 ROUNDING=60
 
 

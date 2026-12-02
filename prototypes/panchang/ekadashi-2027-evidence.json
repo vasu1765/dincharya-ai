@@ -1,0 +1,922 @@
+{
+  "schema": "fest001b-ekadashi-source-evidence-v1",
+  "basis_commit": "766ce945bdb781ae6aea7611b7dc920dfb4d0550",
+  "scope": "Bounded Delhi Ekadashi source qualification for civil year 2027 only; no engine implementation or scheduling activation",
+  "retrieved_utc": "2026-12-02",
+  "location": {
+    "city": "New Delhi",
+    "timezone": "Asia/Kolkata",
+    "source_policy": "Drik primary; PAC secondary; ISKCON Gurugram is an official temple publication, not the canonical GBC GCal edition"
+  },
+  "sources": [
+    {
+      "id": "drik_smarta_2027",
+      "role": "primary_smarta",
+      "publisher": "Drik Panchang",
+      "edition": "2027 Ekadashi Fasting days for New Delhi",
+      "url": "https://www.drikpanchang.com/vrats/ekadashidates.html?geoname-id=1261481&year=2027&time-format=24hour",
+      "sha256": "995884be680588dcf7317304a845742003002676c357b22dd9e5b71f2aa91927",
+      "rows": [
+        {
+          "date": "2027-01-03",
+          "name": "Saphala Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-01-18",
+          "name": "Pausha Putrada Ekadashi",
+          "other_names": [
+            "Gauna Pausha Putrada Ekadashi",
+            "Vaishnava Pausha Putrada Ekadashi",
+            "Trisparsha Mahadwadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": "Trisparsha Mahadwadashi"
+        },
+        {
+          "date": "2027-02-02",
+          "name": "Shattila Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-02-17",
+          "name": "Jaya Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-03-04",
+          "name": "Vijaya Ekadashi",
+          "other_names": [
+            "Unmilini Mahadwadashi",
+            "Shravana Yoga Dwadashi"
+          ],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": "Unmilini Mahadwadashi"
+        },
+        {
+          "date": "2027-03-18",
+          "name": "Amalaki Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-04-02",
+          "name": "Papamochani Ekadashi",
+          "other_names": [
+            "Ekadashi Shravana Yoga Dwadashi"
+          ],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-04-17",
+          "name": "Kamada Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-05-02",
+          "name": "Varuthini Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-05-16",
+          "name": "Mohini Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-06-01",
+          "name": "Apara Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-06-14",
+          "name": "Nirjala Ekadashi",
+          "other_names": [
+            "Pakshavarddhini Mahadwadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": "Pakshavarddhini Mahadwadashi"
+        },
+        {
+          "date": "2027-06-30",
+          "name": "Yogini Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-07-14",
+          "name": "Devshayani Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-07-29",
+          "name": "Kamika Ekadashi",
+          "other_names": [
+            "Gauna Kamika Ekadashi",
+            "Vaishnava Kamika Ekadashi"
+          ],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-08-12",
+          "name": "Shravana Putrada Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-08-28",
+          "name": "Aja Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-09-11",
+          "name": "Parsva Ekadashi",
+          "other_names": [
+            "Vijaya Mahadwadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": "Vijaya Mahadwadashi"
+        },
+        {
+          "date": "2027-09-26",
+          "name": "Indira Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-10-11",
+          "name": "Papankusha Ekadashi",
+          "other_names": [
+            "Ekadashi Shravana Yoga Dwadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-10-25",
+          "name": "Rama Ekadashi",
+          "other_names": [
+            "Vaishnava Rama Ekadashi"
+          ],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-11-10",
+          "name": "Devutthana Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-11-24",
+          "name": "Utpanna Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-12-09",
+          "name": "Mokshada Ekadashi",
+          "other_names": [
+            "Guruvayur Ekadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": null,
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-12-23",
+          "name": "Saphala Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": null,
+          "mahadvadashi_name": null
+        }
+      ]
+    },
+    {
+      "id": "drik_iskcon_2027",
+      "role": "iskcon_specific_supplement_not_gcal",
+      "publisher": "Drik Panchang",
+      "edition": "2027 ISKCON Ekadasi Fasting list for New Delhi",
+      "url": "https://www.drikpanchang.com/iskcon/iskcon-ekadashi-list.html?year=2027&time-format=24hour",
+      "sha256": "66e0fc230312a4f1c0abfa2de300b4432fa17e16f7d54bbc5415d2825bc116c2",
+      "rows": [
+        {
+          "date": "2027-01-03",
+          "name": "Saphala Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "07:15",
+            "10:42"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-01-19",
+          "name": "Putrada Ekadashi",
+          "other_names": [
+            "Trisparsha Mahadvadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "07:14",
+            "10:46"
+          ],
+          "mahadvadashi_name": "Trisparsha Mahadvadashi"
+        },
+        {
+          "date": "2027-02-02",
+          "name": "Shat Tila Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "07:08",
+            "10:46"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-02-17",
+          "name": "Bhaimi Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "06:57",
+            "10:43"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-03-04",
+          "name": "Vijaya Ekadashi",
+          "other_names": [
+            "Unmilani Mahadvadashi"
+          ],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "06:42",
+            "09:53"
+          ],
+          "mahadvadashi_name": "Unmilani Mahadvadashi"
+        },
+        {
+          "date": "2027-03-18",
+          "name": "Amalaki Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "07:12",
+            "10:28"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-04-02",
+          "name": "Papamochani Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "09:15",
+            "10:20"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-04-17",
+          "name": "Kamada Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "05:53",
+            "07:42"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-05-02",
+          "name": "Varuthini Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "05:39",
+            "10:05"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-05-16",
+          "name": "Mohini Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "05:29",
+            "10:02"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-06-01",
+          "name": "Apara Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "05:24",
+            "08:28"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-06-15",
+          "name": "Pandava Nirjala Ekadashi",
+          "other_names": [
+            "Paksha Vardhini Mahadvadashi"
+          ],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "05:23",
+            "10:02"
+          ],
+          "mahadvadashi_name": "Paksha Vardhini Mahadvadashi"
+        },
+        {
+          "date": "2027-06-30",
+          "name": "Yogini Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "05:27",
+            "10:06"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-07-14",
+          "name": "Sayana Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "05:33",
+            "10:09"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-07-30",
+          "name": "Kamika Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "05:42",
+            "10:12"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-08-12",
+          "name": "Pavitropana Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "09:34",
+            "10:14"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-08-28",
+          "name": "Annada Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "05:57",
+            "09:35"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-09-11",
+          "name": "Parshva Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "06:04",
+            "10:13"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-09-26",
+          "name": "Indira Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "06:12",
+            "10:12"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-10-11",
+          "name": "Pashankusha Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "06:20",
+            "10:12"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-10-26",
+          "name": "Rama Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "06:29",
+            "10:13"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-11-10",
+          "name": "Utthana Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "06:40",
+            "10:07"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-11-24",
+          "name": "Utpanna Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "06:51",
+            "10:22"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-12-09",
+          "name": "Mokshada Ekadashi",
+          "other_names": [],
+          "paksha": "shukla",
+          "ordinal": 11,
+          "parana": [
+            "09:13",
+            "10:30"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-12-23",
+          "name": "Saphala Ekadashi",
+          "other_names": [],
+          "paksha": "krishna",
+          "ordinal": 26,
+          "parana": [
+            "07:11",
+            "10:37"
+          ],
+          "mahadvadashi_name": null
+        }
+      ]
+    },
+    {
+      "id": "iskcon_gurugram_2027",
+      "role": "official_iskcon_temple_calendar_not_canonical_gcal",
+      "publisher": "ISKCON Gurugram \u2013 Sri Sri Radha Damodar Mandir",
+      "edition": "ISKCON Vaishnava Calendar 2026 & 2027; Gaurabda 540/541",
+      "url": "https://www.iskcongurugram.com/vaishnava-calendar/",
+      "sha256": "61e3a3de52c2c59b5bde253345a88630eab11819a9419b05716e1d0eaa3a8864",
+      "rows": [
+        {
+          "date": "2027-01-03",
+          "name": "Saphala Ekadashi",
+          "other_names": [],
+          "parana": [
+            "07:15",
+            "10:42"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-01-19",
+          "name": "Putrada Ekadashi",
+          "other_names": [],
+          "parana": [
+            "07:14",
+            "10:46"
+          ],
+          "mahadvadashi_name": "Trisparsha Mahadvadashi"
+        },
+        {
+          "date": "2027-02-02",
+          "name": "Shat Tila Ekadashi",
+          "other_names": [],
+          "parana": [
+            "07:08",
+            "10:46"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-02-17",
+          "name": "Bhaimi Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:57",
+            "10:43"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-03-04",
+          "name": "Vijaya Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:42",
+            "09:53"
+          ],
+          "mahadvadashi_name": "Unmilani Mahadvadashi"
+        },
+        {
+          "date": "2027-03-18",
+          "name": "Amalaki Ekadashi",
+          "other_names": [],
+          "parana": [
+            "07:12",
+            "10:28"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-04-02",
+          "name": "Papamochani Ekadashi",
+          "other_names": [],
+          "parana": [
+            "09:15",
+            "10:20"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-04-17",
+          "name": "Kamada Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:53",
+            "07:42"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-05-02",
+          "name": "Varuthini Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:39",
+            "10:05"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-05-16",
+          "name": "Mohini Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:29",
+            "10:02"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-06-01",
+          "name": "Apara Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:24",
+            "08:28"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-06-15",
+          "name": "Pandava Nirjala Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:23",
+            "10:02"
+          ],
+          "mahadvadashi_name": "Paksha Vardhini Mahadvadashi"
+        },
+        {
+          "date": "2027-06-30",
+          "name": "Yogini Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:27",
+            "10:06"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-07-14",
+          "name": "Sayana Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:33",
+            "10:09"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-07-30",
+          "name": "Kamika Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:42",
+            "10:12"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-08-12",
+          "name": "Pavitropana Ekadashi",
+          "other_names": [],
+          "parana": [
+            "09:34",
+            "10:14"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-08-28",
+          "name": "Annada Ekadashi",
+          "other_names": [],
+          "parana": [
+            "05:57",
+            "09:35"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-09-11",
+          "name": "Parshva Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:04",
+            "10:13"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-09-26",
+          "name": "Indira Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:12",
+            "10:12"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-10-11",
+          "name": "Pashankusha Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:20",
+            "10:12"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-10-26",
+          "name": "Rama Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:29",
+            "10:13"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-11-10",
+          "name": "Utthana Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:40",
+            "10:07"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-11-24",
+          "name": "Utpanna Ekadashi",
+          "other_names": [],
+          "parana": [
+            "06:51",
+            "10:22"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-12-09",
+          "name": "Mokshada Ekadashi",
+          "other_names": [],
+          "parana": [
+            "09:13",
+            "10:30"
+          ],
+          "mahadvadashi_name": null
+        },
+        {
+          "date": "2027-12-23",
+          "name": "Saphala Ekadashi",
+          "other_names": [],
+          "parana": [
+            "07:11",
+            "10:37"
+          ],
+          "mahadvadashi_name": null
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "drik_smarta_2027": {
+      "rows": 25,
+      "first_date": "2027-01-03",
+      "last_date": "2027-12-23"
+    },
+    "drik_iskcon_2027": {
+      "rows": 25,
+      "first_date": "2027-01-03",
+      "last_date": "2027-12-23"
+    },
+    "iskcon_gurugram_2027": {
+      "rows": 25,
+      "first_date": "2027-01-03",
+      "last_date": "2027-12-23"
+    }
+  },
+  "agreements": {
+    "drik_iskcon_2027_vs_iskcon_gurugram_2027": {
+      "date_agreement_count": 25,
+      "parana_agreement_count": 25,
+      "parana_mismatch_dates": []
+    }
+  },
+  "differences": {
+    "drik_smarta_2027_vs_drik_iskcon_2027": {
+      "smarta_only_dates": [
+        "2027-01-18",
+        "2027-06-14",
+        "2027-07-29",
+        "2027-10-25"
+      ],
+      "iskcon_only_dates": [
+        "2027-01-19",
+        "2027-06-15",
+        "2027-07-30",
+        "2027-10-26"
+      ],
+      "interpretation": "Date-set evidence only; no ritual rule inferred."
+    },
+    "mahadvadashi_dates_drik_smarta_2027": [
+      "2027-01-18",
+      "2027-03-04",
+      "2027-06-14",
+      "2027-09-11"
+    ],
+    "mahadvadashi_dates_drik_iskcon_2027": [
+      "2027-01-19",
+      "2027-03-04",
+      "2027-06-15"
+    ],
+    "mahadvadashi_dates_iskcon_gurugram_2027": [
+      "2027-01-19",
+      "2027-03-04",
+      "2027-06-15"
+    ]
+  },
+  "corrected_example": {
+    "name": "Shat Tila Ekadashi",
+    "date": "2027-02-02",
+    "paksha": "krishna",
+    "ordinal": 26,
+    "evidence": "Drik Smarta and Drik ISKCON 2027 lists and ISKCON Gurugram calendar"
+  },
+  "unresolved_requirements": [
+    "Acquire and verify the canonical ISKCON/Gaudiya GCal edition; direct comparison with Drik ISKCON list remains open",
+    "Obtain independent Smarta corroboration beyond Drik",
+    "Do not infer Mahadvadashi or Parana rules from published dates alone",
+    "Source usage restrictions and redistribution permissions remain under review"
+  ],
+  "non_goals": [
+    "No festival engine implementation",
+    "No shared runtime or migration change",
+    "No scheduling activation",
+    "No other festival scope"
+  ]
+}

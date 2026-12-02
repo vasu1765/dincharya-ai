@@ -1,0 +1,221 @@
+{
+  "schema": "fest001a-observance-test-plan-v1",
+  "basis_commit": "5ad627c445f1fe6f1077a5283c4d7d40fe505f6f",
+  "scope": "Synthetic acceptance planning only. No festival engine implementation, scheduling activation, database migration, transport or live delivery is authorized.",
+  "independence": "Expected values come from named published facts or explicitly marked synthetic constructions. No evaluated engine output is used as an expected value.",
+  "calculation_basis": {
+    "retained": "OC-001 Delhi/Purnimanta calculation candidate and existing generic recurrence regressions",
+    "not_activated": "No persistent scheduling, notification, n8n/gateway wiring or live delivery"
+  },
+  "fest001b_source_evidence": {
+    "fixture": "prototypes/panchang/ekadashi-2027-evidence.json",
+    "scope": "Delhi Ekadashi source qualification for 2027 only",
+    "status": "Drik Smarta, Drik ISKCON-specific and ISKCON Gurugram evidence acquired",
+    "shat_tila_correction": "2027-02-02 is Krishna Ekadashi, ordinal 26",
+    "canonical_gcal": "not acquired"
+  },
+  "sources": [
+    {
+      "id": "pac_1948",
+      "publisher": "IMD Positional Astronomy Centre",
+      "edition": "1948 Saka Era English Rashtriya Panchang",
+      "url": "https://packolkata.imd.gov.in/download/EnglishRP2627.zip",
+      "sha256": "fe3cb9fc27647fafc92cedfab3e25d53d19bbfb49e4949a8436312641174a835",
+      "role": "secondary",
+      "established": true,
+      "boundary": "Central Station labels; not a Delhi sunrise profile and not an observance authority"
+    },
+    {
+      "id": "drik_delhi_2027_pdf",
+      "publisher": "Drik Panchang",
+      "edition": "2027 Delhi Purnimanta Hindu Calendar v1.0.4",
+      "url": "https://www.drikpanchang.com/download/hindu-calendar/drikpanchang-pdf-download.html?lang=en",
+      "sha256": "9fca33ec177ca5683828e7e5134485b5521dc318fc30c4e3809566c50767cb09",
+      "role": "primary",
+      "established": true,
+      "boundary": "Daily Delhi sunrise/ordinal labels only; no fasting rule inferred"
+    },
+    {
+      "id": "drik_iskcon_2026",
+      "publisher": "Drik Panchang",
+      "edition": "2026 ISKCON Ekadasi Fasting list for New Delhi",
+      "url": "https://www.drikpanchang.com/iskcon/iskcon-ekadashi-list.html?year=2026&time-format=24hour",
+      "sha256": "fb5c572c1a6b9e19e7b4ac0f2a1aee8381017ac9c23b7f4d47bbe76e789d200b",
+      "role": "iskcon_specific_supplement_not_gcal",
+      "established": true,
+      "boundary": "Named dates, Tithi endpoints and Parana examples; explicitly independent of GCal and not authority for all Vaishnava traditions"
+    },
+    {
+      "id": "drik_smarta_2027_isolated",
+      "publisher": "Drik Panchang",
+      "edition": "Existing 2027 Smarta Ekadashi isolated fixture",
+      "date": "2027-03-18",
+      "role": "partial_primary_smarta",
+      "established": true,
+      "boundary": "Not a complete horizon or independent corroboration by itself"
+    },
+    {
+      "id": "drik_smarta_horizon",
+      "publisher": "Drik Panchang",
+      "role": "primary_smarta",
+      "established": true,
+      "fixture": "prototypes/panchang/ekadashi-2027-evidence.json",
+      "boundary": "Complete named Smarta Ekadashi list for 2027 only; independent corroboration still required"
+    },
+    {
+      "id": "drik_iskcon_horizon",
+      "publisher": "Drik Panchang",
+      "role": "iskcon_specific_supplement",
+      "established": true,
+      "fixture": "prototypes/panchang/ekadashi-2027-evidence.json",
+      "boundary": "Complete ISKCON-specific list for 2027 only; not a GCal substitute"
+    },
+    {
+      "id": "iskcon_gurugram_2027",
+      "publisher": "ISKCON Gurugram – Sri Sri Radha Damodar Mandir",
+      "role": "official_iskcon_temple_calendar_not_canonical_gcal",
+      "established": true,
+      "fixture": "prototypes/panchang/ekadashi-2027-evidence.json",
+      "boundary": "Official temple publication using standard GCal rules; not the canonical GBC GCal edition"
+    },
+    {
+      "id": "gcal_current",
+      "publisher": "ISKCON/Gaudiya Vaishnava calendar authority",
+      "role": "required_gaudiya_primary",
+      "established": false,
+      "requirement": "Current GCal edition with verified publisher, build/location/timezone scope, digest and license; direct comparison with Drik ISKCON list required"
+    },
+    {
+      "id": "independent_observance_corroboration",
+      "role": "required_for_disputed_or_tied_cases",
+      "established": false,
+      "requirement": "At least one additional independent source for contested, tied or near-boundary observance cases"
+    }
+  ],
+  "profile_policies_under_review": {
+    "smarta": {
+      "assignment": "sunrise",
+      "ordinals": [11, 26],
+      "status": "Existing conservative research policy; not a released scheduling profile"
+    },
+    "iskcon_gaudiya": {
+      "assignment": "arunodaya_and_sunrise",
+      "repository_window_minutes_before_sunrise": 96,
+      "required_non_mahadvadashi_evidence": true,
+      "status": "Repository policy and synthetic distinction only; authoritative GCal policy remains unverified"
+    },
+    "mahadvadashi": {
+      "status": "No ordinary-ordinal inference; explicit authoritative named evidence required"
+    },
+    "parana": {
+      "status": "Published windows are evidence only; no Hari Vasara/Dwadashi-end rule is established"
+    }
+  },
+  "test_groups": [
+    {
+      "id": "ordinary_tithi_recurrence",
+      "kind": "synthetic_positive_negative",
+      "authority": ["pac_1948", "drik_delhi_2027_pdf"],
+      "cases": [
+        {"id": "ordinary_shukla_clear", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_state": "ekadashi"}, "expected": {"status": "selected", "day": 0}, "purpose": "Clear positive Shukla case"},
+        {"id": "ordinary_krishna_clear", "input": {"ordinal": 26, "paksha": "krishna", "intercalation": "ordinary", "sunrise_state": "ekadashi"}, "expected": {"status": "selected", "day": 0}, "purpose": "Clear positive Krishna case"},
+        {"id": "repeated_review_default", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_dates": ["day0", "day1"], "policy": "review"}, "expected": {"status": "repeated_requires_policy", "day": null}, "purpose": "Repeated interval is not silently resolved"},
+        {"id": "repeated_explicit_first", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_dates": ["day0", "day1"], "policy": "first"}, "expected": {"status": "explicit_first", "day": "day0"}, "purpose": "Explicit policy is deterministic"},
+        {"id": "repeated_explicit_last", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_dates": ["day0", "day1"], "policy": "last"}, "expected": {"status": "explicit_last", "day": "day1"}, "purpose": "Explicit policy is deterministic"},
+        {"id": "skipped_withheld", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_dates": []}, "expected": {"status": "skipped_at_sunrise", "day": null}, "purpose": "Skipped interval is withheld, never moved"},
+        {"id": "adhika_explicit_only", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "adhika", "profile_policy": "explicit_adhika_allowed"}, "expected": {"status": "selected", "day": 0}, "purpose": "Adhika requires an explicit reviewed policy"},
+        {"id": "adhika_not_implicitly_ordinary", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "adhika", "profile_policy": "ordinary_only"}, "expected": {"status": "no_qualified_observance", "day": null}, "purpose": "No silent intercalation reinterpretation"},
+        {"id": "invalid_interval", "input": {"ordinal": "eleven", "paksha": "shukla", "intercalation": "ordinary"}, "expected": {"status": "rejected"}, "purpose": "Malformed input fails closed"},
+        {"id": "duplicate_identity", "input": {"identities": ["same", "same"]}, "expected": {"status": "duplicate_rejected"}, "purpose": "Stable identity uniqueness is preserved"}
+      ]
+    },
+    {
+      "id": "smarta_ekadashi",
+      "kind": "synthetic_positive_negative_with_published_examples",
+      "authority": ["drik_smarta_2027_isolated", "drik_smarta_horizon"],
+      "cases": [
+        {"id": "smarta_clear_positive", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_state": "ekadashi", "published_date": "2027-03-18"}, "expected": {"status": "selected", "day": "2027-03-18"}, "purpose": "Existing clear Smarta case"},
+        {"id": "smarta_dashami_contamination", "input": {"sunrise_state": "dashami", "next_interval_ordinal": 11}, "expected": {"status": "no_qualified_observance", "day": null}, "purpose": "Residual Dashami at sunrise is negative"},
+        {"id": "smarta_ends_before_sunrise", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "sunrise_state": "none", "interval_end_relative_to_sunrise": "before"}, "expected": {"status": "no_qualified_observance", "day": null}, "purpose": "No invented adjacent-day observance"},
+        {"id": "smarta_partial_overlap", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "overlap": "partial"}, "expected": {"status": "overlap_or_ritual_policy_requires_review", "day": null}, "purpose": "Unclear overlap is withheld"},
+        {"id": "smarta_shared_date_is_not_authority", "input": {"published_iskcon_date": "2026-12-20", "independent_smarta_source": null}, "expected": {"status": "insufficient_smarta_authority"}, "purpose": "Mokshada cross-check alone is not Smarta authority"},
+        {"id": "smarta_model_disagreement", "input": {"sunrise_models": ["upper_limb_50", "pac_47_hypothesis"], "agreement": false}, "expected": {"status": "observance_sun_models_disagree", "day": null}, "purpose": "Guard remains intact"}
+      ]
+    },
+    {
+      "id": "iskcon_gaudiya_ekadashi",
+      "kind": "synthetic_positive_negative_with_published_examples",
+      "authority": ["drik_iskcon_2026", "drik_iskcon_horizon", "iskcon_gurugram_2027", "gcal_current"],
+      "cases": [
+        {"id": "iskcon_clear_arunodaya_positive", "input": {"ordinal": 26, "paksha": "krishna", "intercalation": "ordinary", "window_state": "covers_arunodaya_and_sunrise", "evidence": ["mahadvadashi_excluded"], "published_date": "2027-02-02", "published_source": "drik_iskcon_2027"}, "expected": {"status": "selected", "day": "2027-02-02"}, "purpose": "Corrected source-bound Shat Tila example"},
+        {"id": "iskcon_missing_evidence", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "window_state": "covers_arunodaya_and_sunrise", "evidence": []}, "expected": {"status": "overlap_or_ritual_policy_requires_review", "day": null}, "purpose": "Required reviewed evidence is mandatory"},
+        {"id": "iskcon_wrong_evidence_token", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "window_state": "covers_arunodaya_and_sunrise", "evidence": ["unreviewed_token"]}, "expected": {"status": "overlap_or_ritual_policy_requires_review", "day": null}, "purpose": "Evidence binding is exact"},
+        {"id": "iskcon_dashami_contamination", "input": {"sunrise_state": "dashami", "next_interval_ordinal": 11, "window_state": "covers_arunodaya_and_sunrise"}, "expected": {"status": "no_qualified_observance", "day": null}, "purpose": "Contamination is negative"},
+        {"id": "iskcon_starts_after_arunodaya", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "window_state": "starts_after_arunodaya"}, "expected": {"status": "policy_requires_review", "day": null}, "purpose": "Do not infer a rule beyond reviewed evidence"},
+        {"id": "iskcon_ends_before_sunrise", "input": {"ordinal": 11, "paksha": "shukla", "intercalation": "ordinary", "window_state": "ends_before_sunrise"}, "expected": {"status": "no_qualified_observance", "day": null}, "purpose": "No implicit day shift"},
+        {"id": "gcal_not_assumed_equal", "input": {"drik_iskcon_date": "published", "gcal_date": null, "direct_comparison": false}, "expected": {"status": "insufficient_gcal_authority"}, "purpose": "Drik ISKCON list is not GCal"}
+      ]
+    },
+    {
+      "id": "mahadvadashi",
+      "kind": "synthetic_negative_plus_future_positive",
+      "authority": ["drik_iskcon_2026", "iskcon_gurugram_2027", "gcal_current"],
+      "cases": [
+        {"id": "vyanjuli_ordinary_predicate_negative", "input": {"name": "Vyanjuli Mahadvadashi", "day": "2026-08-24", "evidence": []}, "expected": {"status": "overlap_or_ritual_policy_requires_review", "day": null}, "purpose": "Current evaluator must withhold without explicit evidence"},
+        {"id": "mahadvadashi_ordinal_only_negative", "input": {"ordinal": 12, "paksha": "shukla", "inferred_name": "mahadvadashi"}, "expected": {"status": "rejected"}, "purpose": "No inference from ordinal or month name"},
+        {"id": "one_example_not_general_rule", "input": {"source": "drik_iskcon_2026", "generalization": "all_vaishnava_traditions"}, "expected": {"status": "rejected"}, "purpose": "Tradition variation is not assumed away"},
+        {"id": "future_named_positive", "input": {"name": "authoritative_mahadvadashi_case", "authoritative_rule_reviewed": true, "source_bound": true}, "expected": {"status": "future_implementation_gate"}, "purpose": "Positive selection only after separate review"}
+      ]
+    },
+    {
+      "id": "parana",
+      "kind": "synthetic_positive_negative_with_published_windows",
+      "authority": ["drik_iskcon_2026", "iskcon_gurugram_2027", "gcal_current"],
+      "cases": [
+        {"id": "shat_tila_parana_window", "input": {"observance": "2026-01-14", "parana_day": "2026-01-15", "start": "07:15", "end": "10:45"}, "expected": {"status": "retained_as_published_evidence"}, "purpose": "Clear window bound to the observance"},
+        {"id": "vyanjuli_parana_window", "input": {"observance": "2026-08-24", "parana_day": "2026-08-25", "start": "05:55", "end": "06:20"}, "expected": {"status": "retained_as_published_evidence"}, "purpose": "Mahadvadashi Parana evidence is not an ordinary rule"},
+        {"id": "parana_before_sunrise", "input": {"parana_start_relative_to_sunrise": "before"}, "expected": {"status": "policy_requires_review", "day": null}, "purpose": "No invented before-sunrise rule"},
+        {"id": "parana_missing_window", "input": {"parana_day": "2026-01-15", "start": null, "end": null}, "expected": {"status": "insufficient_evidence"}, "purpose": "Incomplete evidence fails closed"},
+        {"id": "parana_does_not_select_fasting_day", "input": {"parana_window": "published", "fasting_date": null}, "expected": {"status": "insufficient_evidence"}, "purpose": "Parana alone does not select Ekadashi"},
+        {"id": "future_hari_vasara_rule", "input": {"authoritative_rule_reviewed": true, "source_bound": true}, "expected": {"status": "future_implementation_gate"}, "purpose": "Rule derivation only after independent review"}
+      ]
+    },
+    {
+      "id": "cross_profile_comparison",
+      "kind": "synthetic_positive_negative",
+      "authority": ["drik_iskcon_2026", "drik_smarta_horizon", "iskcon_gurugram_2027", "gcal_current"],
+      "cases": [
+        {"id": "same_day_consolidation", "input": {"smarta": {"day": "day0", "status": "selected"}, "iskcon": {"day": "day0", "status": "selected"}}, "expected": {"grouping": "same_day", "labels": ["Smarta", "ISKCON Vaishnava"], "withheld": []}, "purpose": "Neutral labels, no tradition assignment"},
+        {"id": "different_days_remain_distinct", "input": {"smarta": {"day": "day0", "status": "selected"}, "iskcon": {"day": "day1", "status": "selected"}}, "expected": {"grouping": "distinct_days", "withheld": []}, "purpose": "Do not merge differing traditions"},
+        {"id": "one_withheld_does_not_fabricate_other", "input": {"smarta": {"day": null, "status": "withheld"}, "iskcon": {"day": "day0", "status": "selected"}}, "expected": {"grouping": "selected_only", "withheld": ["Smarta"]}, "purpose": "No inference across profiles"},
+        {"id": "both_withheld", "input": {"smarta": {"day": null, "status": "withheld"}, "iskcon": {"day": null, "status": "withheld"}}, "expected": {"grouping": "none", "withheld": ["Smarta", "ISKCON Vaishnava"]}, "purpose": "No fallback date"}
+      ]
+    },
+    {
+      "id": "source_and_integrity",
+      "kind": "synthetic_negative",
+      "authority": ["pac_1948", "drik_delhi_2027_pdf", "drik_iskcon_2026"],
+      "cases": [
+        {"id": "digest_mismatch", "input": {"stored_sha256": "valid", "actual_sha256": "changed"}, "expected": {"status": "rejected"}, "purpose": "Source integrity"},
+        {"id": "symlink_or_unexpected_file", "input": {"path_kind": "symlink"}, "expected": {"status": "rejected"}, "purpose": "Fail closed"},
+        {"id": "wrong_location_or_timezone", "input": {"location": "not_New_Delhi", "timezone": "not_Asia/Kolkata"}, "expected": {"status": "rejected"}, "purpose": "Geographic binding"},
+        {"id": "incomplete_day_grid", "input": {"missing_day": true}, "expected": {"status": "rejected"}, "purpose": "No partial edition substitution"},
+        {"id": "no_engine_output_as_expected_value", "input": {"fixture_expected_source": "evaluator"}, "expected": {"status": "rejected"}, "purpose": "Fixture independence"}
+      ]
+    }
+  ],
+  "future_acceptance_gates": [
+    "Acquire and digest-pin complete Drik Smarta and ISKCON-specific lists for the same reviewed horizon",
+    "Acquire, verify and license-review the current GCal edition; compare directly with the Drik ISKCON list",
+    "Review Arunodaya duration, Dashami contamination, Mahadvadashi and Parana rules with named authority",
+    "Add disputed/tie cases with independent corroboration",
+    "Run synthetic-only implementation tests before any persistent scheduling",
+    "Separately approve notification, gateway and live delivery"
+  ],
+  "explicit_non_goals": [
+    "No festival engine implementation in FEST-001A",
+    "No change to existing evaluator behavior or accepted OC-001/M2 gates",
+    "No assumption that all Vaishnava traditions share one rule set",
+    "No inference of a user's sampradaya or religious preference"
+  ]
+}
