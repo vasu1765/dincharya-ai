@@ -43,12 +43,16 @@ class DispatcherTest(TestCase):
         elif "ui_rule_page" in sql:
             result.fetchall.return_value = [
                 (self.target, 8, "Fixture "+str(n), "weekly", date(2026, 11, 29), time(7),
-                 [60, 0], NOW+timedelta(days=1),100) for n in range(3)
+                 [60, 0], NOW+timedelta(days=1),None,100) for n in range(3)
             ]
+        elif "ui_projection_conflicts" in sql:
+            result.fetchone.return_value = (0,)
         elif "ui_status" in sql:
             result.fetchone.return_value = (0, 0, 0)
         elif "ui_change_revision" in sql:
             result.fetchone.return_value = (self.target, uuid4(), "Rule fixture")
+        elif "beta.ui_draft(" in sql or "beta.ui_draft_v2(" in sql:
+            result.fetchone.return_value = (uuid4(), uuid4())
         elif "ui_draft_monthly_dashami" in sql:
             result.fetchone.return_value = (self.target, uuid4(), date(2027,1,2))
         elif "ui_draft_lunar" in sql:
@@ -76,6 +80,37 @@ class DispatcherTest(TestCase):
         return dispatch_recorded(self.review,{"update_id":self.next,"callback_query":{
             "id":"fixture", "from":{"id":owner,"is_bot":False}, "message":message, "data":data,
         }},now)
+
+    def test_local_create_reaches_existing_owner_review(self):
+        answer = self.route("Book a meeting every Monday at 10 AM")
+        self.assertIn("a meeting", answer)
+        self.assertIn("Every Monday", answer)
+        drafts = [params for sql, params in self.calls if "beta.ui_draft(" in sql]
+        self.assertEqual(len(drafts), 1)
+        self.assertEqual(drafts[0][3:5], ("a meeting", "weekly"))
+        self.assertFalse(any("ui_decide" in sql for sql, _ in self.calls))
+
+    def test_duration_create_reaches_versioned_owner_preview(self):
+        answer = self.route("Schedule Class tomorrow from 06:00 to 07:15; 15 minutes before")
+        self.assertIn("07:15 IST · 75 min", answer)
+        self.assertIn("15 min before", answer)
+        calls = [params for sql, params in self.calls if "beta.ui_draft_v2(" in sql]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][-2:], ([15], 75))
+        self.assertFalse(any("ui_decide" in sql for sql, _ in self.calls))
+
+    def test_non_affirmative_changes_never_reach_model_or_draft(self):
+        for phrase in ("Don't schedule yoga tomorrow", "Can I schedule yoga every Monday?",
+                       "If I cancel the meeting, what happens?", "kal yoga schedule mat karo"):
+            with self.subTest(phrase=phrase):
+                answer = self.route(phrase)
+                self.assertIn("explicitly", answer.lower())
+        self.assertFalse(any("draft" in sql or "ui_change_revision" in sql for sql, _ in self.calls))
+
+    def test_local_lunar_recognition_preserves_qualification_gate(self):
+        answer = self.route("Schedule yoga every Ekadashi at 6 AM")
+        self.assertIn("reviewed", answer.lower())
+        self.assertFalse(any("draft" in sql for sql, _ in self.calls))
 
     def test_actual_owner_phrases_and_equivalent_slash_commands(self):
         rows={
@@ -165,6 +200,18 @@ class DispatcherTest(TestCase):
         self.assertIn("2027 only",self.route("Remind me on this tithi next year at 7 AM",bypass_provider=False))
         self.assertEqual(self.recurrence.call_args.args[1],2027)
         self.assertFalse(any("ui_decide" in sql for sql,_ in self.calls))
+
+    def test_model_result_cannot_turn_nonaffirmative_or_unsupported_into_write(self):
+        for text in ("Can I schedule yoga tomorrow?", "Schedule yoga tomorrow at 6 AM for one hour",
+                     "Schedule yoga tomorrow at 6 AM in Mumbai"):
+            with self.subTest(text=text):
+                original = self.update(text)
+                job = Future()
+                job.set_result(parse(json.dumps(dict.fromkeys(FIELDS, "") | {
+                    "kind": "civil_once", "title": "Yoga", "day": "tomorrow", "clock": "06:00"})))
+                self.review.model_result(original, job, NOW)
+                self.assertIn("couldn’t resolve", self.record.messages[max(self.record.messages)]["text"])
+        self.assertFalse(any("beta.ui_draft(" in sql for sql, _ in self.calls))
 
     def test_model_cannot_convert_lunar_request_to_civil(self):
         original=self.update("Please make an appointment on this tithi")

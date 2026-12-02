@@ -261,6 +261,10 @@ class LiveReview(PersonalReview):
         context=self.model_context(now)
         if context and pending_clock(self.pending_intent,text,now):
             return None
+        from dincharya.local_intent import recognize
+        local = recognize(text, now, allow_duration=True)
+        if local.disposition in ("resolved", "clarify"):
+            return None
         if (read_command(text) or reviewed_observance(text) or INCOMPLETE_LUNAR.fullmatch(text)
                 or lunar_followup(text,context)):
             return None
@@ -291,7 +295,11 @@ class LiveReview(PersonalReview):
                 result=job.result()
                 choice=result.intent if isinstance(result,ModelUsage) else result
                 original=update["message"]["text"]
-                if choice and not (LUNAR.search(original) and choice.kind.startswith("civil_")):
+                from dincharya.local_intent import identify_action, recognize
+                action = identify_action(original)
+                local = recognize(original, now, allow_duration=True)
+                if (choice and not (action and (not action.affirmative or local.disposition != "unresolved"))
+                        and not (LUNAR.search(original) and choice.kind.startswith("civil_"))):
                     interpreted=as_request(choice,self.model_context(now))
             except Exception as exc:
                 model_failure(exc)
@@ -329,6 +337,19 @@ class LiveReview(PersonalReview):
         if not getattr(self,"daily",True):
             return super().message(u,m,now)
         day=now.astimezone(IST).date()
+        from dincharya.local_intent import recognize
+        # Existing structured follow-ups and rule replacement retain priority.
+        local = None
+        if not text.startswith("/") and not text.casefold().startswith("replace with "):
+            remembered = self.model_context(now)
+            if not (remembered and (pending_clock(self.pending_intent,text,now)
+                                    or lunar_followup(text,remembered))):
+                local = recognize(text, now, allow_duration=True)
+        if local and local.disposition == "clarify":
+            from dincharya.local_intent import clarification
+            return reply(clarification(local))
+        if local and local.disposition == "resolved":
+            text = local.request
         text=read_command(text) or text
         lower=text.strip().casefold()
         if lower=="/help":
@@ -340,12 +361,15 @@ class LiveReview(PersonalReview):
             return reply(observance_reply(text))
         if lower=="/status":
             pending,uncertain,unsettled=self.conn.execute("SELECT * FROM beta.ui_status(%s,%s)",(self.owner,self.bot)).fetchone()
-            return reply(f"Reminders due: {pending} · Delivery uncertain: {uncertain} · Replies need review: {unsettled}")
+            conflicts, = self.conn.execute(
+                "SELECT beta.ui_projection_conflicts(%s,%s)", (self.owner,self.bot)).fetchone()
+            return reply(f"Reminders due: {pending} · Delivery uncertain: {uncertain} · Replies need review: {unsettled}"
+                         f" · Occurrences withheld by conflict: {conflicts}")
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
             last=first+timedelta(days=6 if lower=="/upcoming" else 0)
             rows=self.conn.execute(
-                "SELECT * FROM beta.ui_agenda(%s,%s,%s,%s,%s)",
+                "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
                 (self.owner,self.bot,first,last,lower=="/today")).fetchall()
             return reply(agenda(rows,now,lower))
         page=re.fullmatch(r"/rules(?: ([1-9]|1[0-7]))?",lower)
@@ -362,7 +386,11 @@ class LiveReview(PersonalReview):
             try:
                 if not text.casefold().startswith("schedule "):
                     raise Clarify("Use Replace with Schedule followed by the complete replacement.")
-                normalized=civil_relative(text,now)
+                replacement = recognize(text, now, allow_duration=True)
+                if replacement.disposition == "clarify":
+                    from dincharya.local_intent import clarification
+                    return reply(clarification(replacement))
+                normalized = replacement.request or civil_relative(text,now)
             except Clarify as exc:
                 return reply(str(exc))
             updated={**m,"text":normalized}
@@ -433,7 +461,7 @@ class LiveReview(PersonalReview):
         from uuid import uuid4
 
         page_size=6
-        rows=self.conn.execute("SELECT * FROM beta.ui_rule_page(%s,%s,%s)",
+        rows=self.conn.execute("SELECT * FROM beta.ui_rule_page_v2(%s,%s,%s)",
                                (self.owner,self.bot,page)).fetchall()
         if not rows:
             return self.reply(request,"No active rules on this page.")
@@ -442,10 +470,11 @@ class LiveReview(PersonalReview):
         keyboard=[]
         actions={}
         expiry=now.timestamp()+900
-        for n,(rule,revision,title,freq,day,clock,offsets,next_start,_) in enumerate(rows,1):
+        for n,(rule,revision,title,freq,day,clock,offsets,next_start,duration,_) in enumerate(rows,1):
             cadence={"weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}.get(freq,freq.title())
             upcoming=f" · Next {next_start.astimezone(IST):%d %b %Y, %H:%M}" if next_start else ""
-            lines.append(f"{n}. {title} · {cadence} at {clock:%H:%M}{upcoming}\nReminders: {reminder_text(offsets)}")
+            length = f"{duration} min" if duration is not None else "Duration unspecified"
+            lines.append(f"{n}. {title} · {cadence} at {clock:%H:%M} · {length}{upcoming}\nReminders: {reminder_text(offsets)}")
             buttons=[]
             for action in ("modify","cancel"):
                 if action=="modify" and freq.startswith("lunar "):
@@ -492,7 +521,14 @@ class LiveReview(PersonalReview):
 
     def change_draft(self,u,target,op,title,freq,day,clock,offsets):
         if "change_revision" not in u:
+            if "duration_minutes" in u:
+                return None
             return super().change_draft(u,target,op,title,freq,day,clock,offsets)
+        if "duration_minutes" in u:
+            return self.conn.execute(
+                "SELECT * FROM beta.ui_change_revision_v2(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
+                (self.owner,self.bot,u["update_id"],target,u["change_revision"],op,
+                 title,freq,day,clock,offsets,u["duration_minutes"])).fetchone()
         return self.conn.execute(
             "SELECT * FROM beta.ui_change_revision(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[])",
             (self.owner,self.bot,u["update_id"],target,u["change_revision"],op,title,freq,day,clock,offsets)

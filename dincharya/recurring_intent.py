@@ -62,6 +62,30 @@ def clock_text(raw):
         raise Clarify("Give a valid time.") from None
 
 
+
+def civil_duration(raw):
+    """Return the existing start syntax and an optional elapsed duration."""
+    clock = r"[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)|[0-9]{1,2}:[0-9]{2}"
+    bounds = re.fullmatch(rf"(.+?)\s+from\s+({clock})\s+to\s+({clock})", raw, re.I)
+    duration = re.search(r"\s+(?:for|lasting|duration|के लिए|ke liye)\s+"
+                         r"(one|ek|एक|[0-9]{1,4})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)$", raw, re.I)
+    if bounds:
+        def minutes(value):
+            value = re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", value.strip(), flags=re.I)
+            hour, minute = map(int, clock_text(value).split(":"))
+            return hour * 60 + minute
+        start, end = minutes(bounds[2]), minutes(bounds[3])
+        if end <= start:
+            raise Clarify("For an overnight appointment, give a start time and elapsed duration.")
+        return f"{bounds[1]} at {start//60:02}:{start%60:02}", end - start
+    if duration:
+        amount = 1 if duration[1].casefold() in ("one", "ek", "एक") else int(duration[1])
+        amount *= 60 if duration[2].casefold().startswith(("h", "घ", "g")) else 1
+        if not 1 <= amount <= 1440:
+            raise Clarify("Give a duration from one minute to 24 hours.")
+        return raw[:duration.start()], amount
+    return raw, None
+
 def parse_recurring(text, today, now=None, *, civil_only=False):
     if not isinstance(text, str) or len(text) > 1200:
         raise Clarify("Send a short recurring activity.")
@@ -102,6 +126,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
         return mode, offsets, dict(kind="lunar", purpose=intent["purpose"], rule=asdict(rule),
                                   year=intent["annual_year"], title=intent["title"], time=intent["time"])
 
+    raw, duration = civil_duration(raw)
     if mode != "automatic":
         raise Clarify("Manual review is available for lunar annual rules.")
     match = re.fullmatch(
@@ -156,4 +181,8 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
                 break
         civil.update(frequency="yearly", start_date=eligible.isoformat(), months=[month], month_days=[month_day])
     desired = dict(title=title, timezone="Asia/Kolkata", start_time=clock_text(at), recurrence_rule=civil)
+    if duration is not None:
+        if date.fromisoformat(civil["start_date"]) > today + timedelta(days=400):
+            raise Clarify("The first duration block must fall within the 400-day scheduling horizon.")
+        desired["duration_minutes"] = duration
     return mode, offsets, dict(kind="gregorian", desired=desired)
