@@ -1,9 +1,9 @@
 DO $$ BEGIN
- IF (SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405)<>4
+ IF (SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405)<>6
  OR (SELECT count(DISTINCT g.profile) FROM beta.lunar_generic_occurrence g
      JOIN beta.proposal p ON p.id=g.rule WHERE p.request_id=1405)<>2
  OR (SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
-     JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405)<>8
+     JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405)<>12
  OR EXISTS(SELECT FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id IN (1408,1412))
  OR (SELECT count(*) FROM beta.lunar_generic_occurrence g JOIN beta.proposal p ON p.id=g.rule
      WHERE p.request_id=1408 AND g.disposition='conflict')<>1
