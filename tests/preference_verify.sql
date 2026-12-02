@@ -53,5 +53,5 @@ SELECT beta.ui_decide_preference(101,102,:'old_change',801,true) IS NULL AS fenc
 SELECT set_config('pref.cross_epoch_fenced', :'fenced',false);
 RESET SESSION AUTHORIZATION;
 DO $$ BEGIN
- IF current_setting('pref.cross_epoch_fenced')<>'true' THEN RAISE EXCEPTION 'old epoch accepted'; END IF;
+ IF current_setting('pref.cross_epoch_fenced')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'old epoch accepted'; END IF;
 END $$;
