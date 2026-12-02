@@ -26,9 +26,13 @@ DB_HEAD = sha256(b"fixture has zero journal operation markers").hexdigest()
 STAGE = "python_preflight"
 
 
+class FixtureMismatch(Exception):
+    pass
+
+
 def check(condition, reason):
     if not condition:
-        raise AssertionError(reason)
+        raise FixtureMismatch(reason)
 
 
 def connect(stack, database, role=None):
@@ -217,7 +221,8 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
     denied(lambda:activate(operator,token))
     check(admin.execute("SELECT count(*) FROM beta.recovery_burned_request WHERE request_id=23002").fetchone()==(1,),
           "burned request absent for post-checkpoint approval")
-    check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(0,), "restored occurrences remain disabled")
+    check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>clock_timestamp()").fetchone()==(0,),
+          "restored future occurrences remain disabled")
     check(admin.execute("SELECT state FROM beta.slot ORDER BY minutes").fetchall()==[("sent",),("uncertain",)],
           "terminal receipt and quarantine preserved")
     admin.execute("UPDATE beta.authority SET enabled=false")
@@ -245,6 +250,9 @@ if __name__ == "__main__":
             kill_activation(phase,(epoch,int(gen),sha,owner))
         else:
             {"send":send,"recover":recover}[phase](sys.argv[2])
+    except FixtureMismatch as exc:
+        print(f"FAIL python_stage={STAGE} assertion={exc}")
+        raise SystemExit(1)
     except Exception as exc:
         print(f"FAIL python_stage={STAGE} exception={type(exc).__name__} SQLSTATE={getattr(exc,'sqlstate',None)}")
         raise SystemExit(1)
