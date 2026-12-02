@@ -9,7 +9,7 @@ Planning and scoped evidence register, not release authority. Historical evidenc
 | Calendar evidence | 1601d0a accepted offline checkpoint, OC-001 uncommitted as last reported | Finish OC-001 independent no-reference and manifest checks; review exact supported range, direct naming, exceptional cases and source discrepancies; do not promise 2026–2030 |
 | Generic lunar persistence | M2_GENERIC_LUNAR_PERSISTENCE_DESIGN.md | Profile publication approval, stable identity mapping, first/rolling projection and cancellation tests, no generic activation until accepted |
 | Festivals | Existing offline clear/withheld cases | Review exact tradition profiles, ritual windows and exception evidence; withhold unqualified cases |
-| Preferences | M2_PREFERENCES_DESIGN.md | Pure typed contract/resolver, reviewed settings UI and persistence, immutable schedule snapshot and ownership tests |
+| Preferences | M2_PREFERENCES_DESIGN.md; PR #21 a460c38, nine reported offline tests, source-reviewed pure contract | Integration refinements, reviewed settings UI and persistence, immutable schedule snapshot and ownership tests |
 | Source adoption | Historical M2 exit matrix | Owner identifies original 2B manifest or explicitly accepts reviewed disposition; selective corruption and managed workflow integration |
 | Delivery | Prior bounded live and synthetic receipt/recovery evidence | Changed-path concurrency and replay; production reconciliation remains fenced |
 | Operations | Prior scoped Acer and synthetic restore evidence | Current personal off-device backup/independent monitoring/restore remain deferred or unverified; physical power/lid reliability and owner release scope; previous finite beta waiver is not perpetual |
