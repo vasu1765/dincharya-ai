@@ -38,7 +38,7 @@ class Recognition:
     reason: str = ""
 
 
-def recognize(text, now, preferences=None):
+def _legacy_recognize(text, now, preferences=None):
     """Interpret bounded syntax. Unsupported details never disappear from a draft.
 
     Preferences are reserved for a future versioned contract. No preference is
@@ -119,3 +119,140 @@ def recognize(text, now, preferences=None):
     return Recognition("resolved", "create", {"title": title, "when": when.casefold(),
                        "time": clock, "offset_minutes": offsets, "date": day.isoformat()
                        if when.casefold() in ("today", "tomorrow") or when.casefold().startswith("on ") else None}, request)
+
+
+# The contract is deliberately independent of dispatcher and provider APIs.
+# Values which do not yet fit an approved backend remain visible for review.
+@dataclass(frozen=True)
+class Action:
+    kind: str
+    affirmative: bool
+    reason: str = ""
+
+
+ACTIONS = {
+    "create": re.compile(r"(?<!\w)(?:schedul(?:e|ing|ed)|book(?:ing|ed)?|creat(?:e|ing|ed)|add(?:ing|ed)?|remind(?:ing|ed)?|set up|schedule karo|yaad dilao)(?!\w)|शेड्यूल|निर्धारित|याद दिला", re.I),
+    "modify": re.compile(r"(?<!\w)(?:modify|change|reschedule|edit|badlo)(?!\w)|बदल", re.I),
+    "cancel": re.compile(r"(?<!\w)(?:cancel|delete|remove|cancel karo|hatao)(?!\w)|रद्द|हटाओ", re.I),
+}
+NON_AFFIRMATIVE = re.compile(
+    r"(?<!\w)(?:don't|do not|dont|never|not|cannot|can't|avoid|mat|nahin|nahi|"
+    r"what if|if|whether|suppose|hypothetically|can|could|would|should|may|might|"
+    r"how|why|when|what|explain|describe|example|quote|quoted|imagine)(?!\w)|"
+    r"मत|नहीं|क्या|कैसे|क्यों|उदाहरण|यदि|अगर", re.I)
+QUOTED_COMMAND = re.compile(r'''^\s*['"“‘].*(?:schedule|book|cancel|modify|remind|शेड्यूल|रद्द).*['"”’]\s*[.!?]?$''', re.I)
+DURATION = re.compile(r"(?:for|lasting|duration|के लिए|ke liye)\s+(one|ek|एक|[0-9]{1,3})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)", re.I)
+LOCATION = re.compile(r"(?:\bin\s+|\bat\s+|\bfrom\s+|में\s+)(new delhi|delhi|mumbai|bengaluru|kolkata|paris|london|दिल्ली|मुंबई)(?!\w)", re.I)
+TIMEZONE = re.compile(r"(?<!\w)([A-Za-z_]+/[A-Za-z_]+|IST|UTC(?:[+-]\d{1,2}(?::\d{2})?)?|GMT|EST|PST)(?!\w)", re.I)
+OBSERVANCE_WORDS = re.compile(r"ekadashi|janmashtami|diwali|holi|navami|shivaratri|स्मार्त|एकादशी|जन्माष्टमी|दिवाली", re.I)
+
+
+def identify_action(text):
+    actions = [name for name, pattern in ACTIONS.items() if pattern.search(text)]
+    if not actions:
+        return None
+    if len(actions) != 1:
+        return Action(actions[0], False, "conflicting_actions")
+    if NON_AFFIRMATIVE.search(text) or QUOTED_COMMAND.search(text) or text.rstrip().endswith("?"):
+        return Action(actions[0], False, "non_affirmative_write")
+    return Action(actions[0], True)
+
+
+def extract_parameters(text):
+    result = {}
+    civil = PATTERN.fullmatch(text.strip().rstrip(".!"))
+    if civil:
+        result["title"] = civil["title"]
+        result["when"] = civil["when"].casefold()
+        try:
+            result["time"] = clock_text(re.sub(
+                r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", civil["clock"].strip(), flags=re.I))
+        except Clarify:
+            pass
+        options = civil["tail"].strip()
+        if options.startswith(";"):
+            try:
+                result["offset_minutes"] = notification(options[1:].strip())
+            except Clarify:
+                result["notification_text"] = options[1:].strip()
+    duration = DURATION.search(text)
+    if duration:
+        number = 1 if duration[1].casefold() in ("one", "ek", "एक") else int(duration[1])
+        result["duration_minutes"] = number * (60 if duration[2].casefold().startswith(("h", "घ", "g")) else 1)
+    location = LOCATION.search(text)
+    if location:
+        result["location"] = location[1]
+    zone = TIMEZONE.search(text)
+    if zone:
+        result["timezone"] = zone[1]
+    if OBSERVANCE_WORDS.search(text):
+        result["observance"] = OBSERVANCE_WORDS.search(text)[0]
+    return result
+
+
+def validate_parameters(parameters):
+    duration = parameters.get("duration_minutes")
+    if duration is not None and not 1 <= duration <= 1440:
+        return "invalid_duration"
+    if duration is not None:
+        return "duration_not_supported_by_backend"
+    if "location" in parameters or "timezone" in parameters:
+        return "location_timezone_requires_review"
+    return ""
+
+
+CLARIFICATIONS = {
+    "non_affirmative_write": "Please state explicitly if you want to create or change a schedule.",
+    "conflicting_actions": "Please request one action at a time.",
+    "duration_not_supported_by_backend": "Duration cannot yet be saved. Please request a start time without a duration.",
+    "invalid_duration": "Give a duration from one minute to 24 hours.",
+    "location_timezone_requires_review": "This location or timezone needs review. The current supported profile is Delhi, Asia/Kolkata.",
+    "lunar_qualification_required": "That lunar recurrence needs calendar qualification before scheduling.",
+    "ambiguous_kal": "Does kal mean today, tomorrow or yesterday? Please provide a date.",
+    "invalid_date_time_or_offsets": "Please check the date, time and reminder offsets.",
+    "invalid_time": "Please give a valid local time.",
+    "select_owner_bound_rule": "Open /rules and choose the rule to modify or cancel.",
+    "unsupported_parameters": "Please clarify the extra scheduling details.",
+    "unsupported_input_or_preferences": "Please send one short request using the current settings.",
+}
+
+
+@dataclass(frozen=True)
+class Handler:
+    kind: str
+    supports_write: bool
+
+    def route(self, text, now, preferences, parameters):
+        reason = validate_parameters(parameters) if self.supports_write else ""
+        if reason:
+            return Recognition("clarify", self.kind, parameters, reason=reason)
+        normalized = re.sub(r"^(?:please\s+)?(?:create|add)\s+", "Schedule ", text,
+                            count=1, flags=re.I)
+        result = _legacy_recognize(normalized, now, preferences)
+        combined = {**parameters, **result.parameters}
+        reason = validate_parameters(combined) if self.supports_write else ""
+        if reason:
+            return Recognition("clarify", self.kind, combined, reason=reason)
+        return Recognition(result.disposition, result.kind, combined, result.request, result.reason)
+
+
+HANDLERS = {kind: Handler(kind, kind in {"create", "modify", "cancel"}) for kind in REGISTRY}
+
+
+def clarification(result):
+    return CLARIFICATIONS.get(result.reason, "Please clarify the requested action and its details.")
+
+
+def recognize(text, now, preferences=None):
+    if not isinstance(text, str):
+        return _legacy_recognize(text, now, preferences)
+    # Exact known read phrases retain priority over action keywords.
+    if read_command(text):
+        return _legacy_recognize(text, now, preferences)
+    action = identify_action(text)
+    parameters = extract_parameters(text)
+    if action and not action.affirmative:
+        return Recognition("clarify", action.kind, parameters, reason=action.reason)
+    if action:
+        return HANDLERS[action.kind].route(text, now, preferences, parameters)
+    return _legacy_recognize(text, now, preferences)
