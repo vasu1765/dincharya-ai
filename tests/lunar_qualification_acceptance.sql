@@ -10,9 +10,12 @@ DO $$ BEGIN
  OR has_function_privilege('personal_gateway','beta.publish_qualified_lunar(text,text,text,integer)','EXECUTE')
  OR has_function_privilege('personal_lunar_publisher','beta.authorize_qualified_lunar(text,text,timestamptz)','EXECUTE')
  OR has_function_privilege('personal_lunar_reviewer','beta.publish_qualified_lunar(text,text,text,integer)','EXECUTE')
- OR has_function_privilege('PUBLIC','beta.publish_qualified_lunar(text,text,text,integer)','EXECUTE')
- OR has_function_privilege('PUBLIC','beta.ui_draft_generic_lunar(bigint,bigint,bigint,text,text,boolean,time,integer[],integer)','EXECUTE')
- OR has_function_privilege('PUBLIC','beta.ui_draft_lunar_pair(bigint,bigint,bigint,text,text,integer,text,text,text,text,text,boolean,time,integer[],integer)','EXECUTE')
+ OR EXISTS(SELECT FROM pg_proc p
+      CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+      WHERE a.grantee=0 AND a.privilege_type='EXECUTE' AND p.oid IN (
+        'beta.publish_qualified_lunar(text,text,text,integer)'::regprocedure,
+        'beta.ui_draft_generic_lunar(bigint,bigint,bigint,text,text,boolean,time,integer[],integer)'::regprocedure,
+        'beta.ui_draft_lunar_pair(bigint,bigint,bigint,text,text,integer,text,text,text,text,text,boolean,time,integer[],integer)'::regprocedure))
  OR has_table_privilege('personal_lunar_publisher','beta.lunar_qualification_grant','INSERT')
  OR has_table_privilege('personal_lunar_publisher','beta.lunar_profile_scope','INSERT')
  OR NOT has_table_privilege('personal_backup','beta.lunar_profile_scope','SELECT')
