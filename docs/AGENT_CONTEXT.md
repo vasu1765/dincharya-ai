@@ -10,7 +10,8 @@ Dincharya AI: Telegram-first configurable productivity and learning assistant. P
 - Accepted calendar evidence checkpoint 1601d0a3310f76ca37e6a88ba984dd999a852ea1; tested runtime f65b4f4dd53482fd1dd51e6b2f68d26c81b97cab. Read M2_CALENDAR_COMPLETION.md for authoritative scope.
 - OC-001 on development/opencode-m2 has uncommitted local qualification changes as last reported. Preliminary 2026–27 evidence is NOT accepted. Final independent no-reference qualification and closeout pending. No new scheduling range authorized.
 - Parser draft #19 at a51e02309de8dd70eeb8c44c68c1c8b3011177cb is included in duration draft #20 at d3e1e8fc547f78a353fdc6c788c259083edb0b4b. Reported scoped PG17 acceptance exit 0, comment 7342471536; not a deployment or complete release. Avoid duplicate integration of #19.
-- Preference design: M2_PREFERENCES_DESIGN.md; pure typed resolver can proceed independently, shared persistence serialized.
+- Preference design: M2_PREFERENCES_DESIGN.md; draft #21 a460c38aea8a6f81896db465eef5614cf4a60fcf, nine reported offline tests, pure resolver accepted within scope. Persistence pending.
+- Integration and consolidated acceptance: M2_INTEGRATION_PLAN.md. OC-001 bounded closeout on existing Kimi Go session after reset; Flash trial on fresh task.
 - M2 remains open: calendar qualification, profile-bound persistence, reviewed festival rules, source adoption, focused migration integrity, operational gates. Preserve 300s sunrise guard and 90s publisher diagnostic. No repeated accepted tests without invalidating changes.
 - Paid/local application model qualification deferred. No commercial or multi-user deployment authorized.
 
