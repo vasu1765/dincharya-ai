@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 mode=${1:-feedback}
-[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar || "$mode" == observance || "$mode" == duration || "$mode" == lunar || "$mode" == preferences || "$mode" == lunar-members || "$mode" == lunar-qualification ]]
+[[ "$mode" == feedback || "$mode" == completion || "$mode" == release2b || "$mode" == cloud || "$mode" == intelligence || "$mode" == calendar || "$mode" == observance || "$mode" == duration || "$mode" == lunar || "$mode" == preferences || "$mode" == lunar-members || "$mode" == lunar-qualification || "$mode" == journal ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact feedback candidate revision}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 expected=44c1ef83-c50e-4ecc-8f19-4b112bc40f29
@@ -11,9 +11,9 @@ pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
 app=sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca
 [[ $(docker info --format '{{.ID}}') == "$expected" ]]
 images=("$pg")
-if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification ]]; then images+=("$app"); fi
+if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification && "$mode" != journal ]]; then images+=("$app"); fi
 for image in "${images[@]}"; do [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]; done
-if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification ]]; then
+if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification && "$mode" != journal ]]; then
 kernel=${KERNEL:?pinned public DE440s}
 wheel=${CERTIFI_WHEEL:?pinned public certifi wheel}
 [[ "$kernel" == /* && "$wheel" == /* && -f "$kernel" && -f "$wheel" ]]
@@ -50,7 +50,7 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification ]]; then
+if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification && "$mode" != journal ]]; then
 stage=python_fixture
 docker run --rm -i --network none --pull never --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
   --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
@@ -159,10 +159,10 @@ elif [[ "$mode" == preferences ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
           database/personal/0011_duration.sql database/personal/0012_generic_lunar.sql
           tests/duration_upgrade_seed.sql database/personal/0013_preferences.sql tests/preference_acceptance.sql)
-elif [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualification ]]; then
+elif [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualification || "$mode" == journal ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
           database/personal/0011_duration.sql database/personal/0012_generic_lunar.sql)
-  if [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualification ]]; then
+  if [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualification || "$mode" == journal ]]; then
     steps+=(database/personal/0013_preferences.sql database/personal/0014_lunar_lookup.sql)
   fi
 elif [[ "$mode" == duration ]]; then
@@ -231,6 +231,17 @@ grant_fixture_membership() {
     sql -c "GRANT personal_lunar_test_authority TO personal_lunar_publisher,personal_gateway,personal_worker" > "$tmp/result" 2> "$tmp/error"
   fi
 }
+if [[ "$mode" == journal ]]; then
+  for item in database/personal/00{15,16,17,18,19}_*.sql; do
+    qualification_sql "$item"
+  done
+  stage=journal_fixture
+  today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
+  PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/journal-inputs.sql"
+  cat "$tmp/journal-inputs.sql" tests/journal_operations.sql > "$tmp/journal-case.sql"
+  qualification_sql "$tmp/journal-case.sql"
+  exit 0
+fi
 if [[ "$mode" == lunar-qualification ]]; then
   stage=lunar_qualification_fixture
   today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")

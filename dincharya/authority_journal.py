@@ -206,7 +206,7 @@ def _payload(event, phase, obj, evidence):
         if obj["decision"] not in ("accept", "reject"):
             raise EncodingError("Invalid approval decision")
         _exact(evidence, {"request_id", "receipt_sha256"}, "approval evidence")
-        _integer(evidence["request_id"], "request identity")
+        _integer(evidence["request_id"], "request identity", maximum=2**63-1)
         _digest(evidence["receipt_sha256"], "approval receipt digest")
     elif event == "reminder":
         _exact(obj, {"rule_id", "occurrence_start", "offset_minutes", "attempt_lease", "attempt_number"},
@@ -776,6 +776,15 @@ class AuthorityJournal:
     @property
     def head(self):
         return dict(self._head)
+
+    def operation(self, operation_id):
+        """Return detached original and latest records for an exact operation."""
+        if self._closed or self._poisoned:
+            raise AppendIndeterminate("Open verified journal required before inspecting operations")
+        matches = [record for record in self._records if record["operation_id"] == operation_id]
+        if not matches:
+            raise InvalidTransition("Unknown operation")
+        return deepcopy(matches[0]), deepcopy(matches[-1])
 
     def _refresh(self):
         records, head = _read_records(self._root, self._key)
