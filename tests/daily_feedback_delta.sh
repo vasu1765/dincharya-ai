@@ -252,10 +252,14 @@ if [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
     exit "$rc"
   fi
   stage=lunar_final
-  if sql -f - < "$final_case" > "$tmp/result" 2> "$tmp/error"; then
+  rc=0
+  sql -v "fixture_day=$today" -f - < "$final_case" > "$tmp/result" 2> "$tmp/error" || rc=$?
+  if [[ "$mode" == lunar-members ]]; then
+    sed -nE 's/^.*(LUN002D ((fixture_day=[0-9-]+ effective_day=[0-9-]+ horizon_day=[0-9-]+ eligible_offsets=([0-9,]+|none))|([a-z_]+ actual=[0-9]+ expected=[0-9]+)|(failed=[a-z_]+)))$/\1/p' "$tmp/error"
+  fi
+  if [[ $rc == 0 ]]; then
     printf 'PASS %s persistence, concurrency and withdrawal\n' "$mode"
   else
-    rc=$?
     sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2
     exit "$rc"
   fi

@@ -1,13 +1,32 @@
-DO $$ BEGIN
- IF (SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405)<>6
- OR (SELECT count(DISTINCT g.profile) FROM beta.lunar_generic_occurrence g
-     JOIN beta.proposal p ON p.id=g.rule WHERE p.request_id=1405)<>2
- OR (SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
-     JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405)<>12
- OR EXISTS(SELECT FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id IN (1408,1412))
- OR (SELECT count(*) FROM beta.lunar_generic_occurrence g JOIN beta.proposal p ON p.id=g.rule
-     WHERE p.request_id=1408 AND g.disposition='conflict')<>1
- THEN RAISE EXCEPTION 'pair concurrency, deduplication or rolling rollback'; END IF;
+-- Emit every count before checking any individual predicate.
+SELECT set_config('lun.fixture_day', :'fixture_day', false);
+DO $$
+DECLARE fixture_day date:=current_setting('lun.fixture_day');
+ effective_day date:=(clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date;
+ eligible_offsets text;
+ automatic_occurrences bigint:=(SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405);
+ distinct_profiles bigint:=(SELECT count(DISTINCT g.profile) FROM beta.lunar_generic_occurrence g JOIN beta.proposal p ON p.id=g.rule WHERE p.request_id=1405);
+ reminder_slots bigint:=(SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id=1405);
+ unexpected_occurrences bigint:=(SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.request_id IN (1404,1407,1408,1412));
+ sticky_conflicts bigint:=(SELECT count(*) FROM beta.lunar_generic_occurrence g JOIN beta.proposal p ON p.id=g.rule WHERE p.request_id=1408 AND g.disposition='conflict');
+BEGIN
+ SELECT string_agg((f.selected_day-fixture_day)::text,',' ORDER BY f.selected_day)
+ INTO eligible_offsets FROM beta.lunar_forecast f
+ JOIN beta.lunar_rule_member m USING(profile) JOIN beta.proposal p ON p.id=m.rule
+ WHERE p.request_id=1405 AND f.selected_day BETWEEN effective_day AND effective_day+400
+ AND (f.selected_day+p.at_time) AT TIME ZONE 'Asia/Kolkata'>clock_timestamp();
+ RAISE NOTICE 'LUN002D fixture_day=% effective_day=% horizon_day=% eligible_offsets=%',
+   fixture_day,effective_day,effective_day+400,coalesce(eligible_offsets,'none');
+ RAISE NOTICE 'LUN002D automatic_occurrences actual=% expected=6',automatic_occurrences;
+ RAISE NOTICE 'LUN002D distinct_profiles actual=% expected=2',distinct_profiles;
+ RAISE NOTICE 'LUN002D reminder_slots actual=% expected=12',reminder_slots;
+ RAISE NOTICE 'LUN002D unexpected_occurrences actual=% expected=0',unexpected_occurrences;
+ RAISE NOTICE 'LUN002D sticky_conflicts actual=% expected=1',sticky_conflicts;
+ IF automatic_occurrences<>6 THEN RAISE EXCEPTION 'LUN002D failed=automatic_occurrences'; END IF;
+ IF distinct_profiles<>2 THEN RAISE EXCEPTION 'LUN002D failed=distinct_profiles'; END IF;
+ IF reminder_slots<>12 THEN RAISE EXCEPTION 'LUN002D failed=reminder_slots'; END IF;
+ IF unexpected_occurrences<>0 THEN RAISE EXCEPTION 'LUN002D failed=unexpected_occurrences'; END IF;
+ IF sticky_conflicts<>1 THEN RAISE EXCEPTION 'LUN002D failed=sticky_conflicts'; END IF;
 END $$;
 
 SELECT id AS automatic FROM beta.proposal WHERE request_id=1405 \gset
