@@ -261,6 +261,10 @@ class LiveReview(PersonalReview):
         context=self.model_context(now)
         if context and pending_clock(self.pending_intent,text,now):
             return None
+        from dincharya.local_intent import recognize
+        local = recognize(text, now)
+        if local.disposition in ("resolved", "clarify"):
+            return None
         if (read_command(text) or reviewed_observance(text) or INCOMPLETE_LUNAR.fullmatch(text)
                 or lunar_followup(text,context)):
             return None
@@ -291,7 +295,11 @@ class LiveReview(PersonalReview):
                 result=job.result()
                 choice=result.intent if isinstance(result,ModelUsage) else result
                 original=update["message"]["text"]
-                if choice and not (LUNAR.search(original) and choice.kind.startswith("civil_")):
+                from dincharya.local_intent import identify_action, recognize
+                action = identify_action(original)
+                local = recognize(original, now)
+                if (choice and not (action and (not action.affirmative or local.disposition == "clarify"))
+                        and not (LUNAR.search(original) and choice.kind.startswith("civil_"))):
                     interpreted=as_request(choice,self.model_context(now))
             except Exception as exc:
                 model_failure(exc)
@@ -329,6 +337,19 @@ class LiveReview(PersonalReview):
         if not getattr(self,"daily",True):
             return super().message(u,m,now)
         day=now.astimezone(IST).date()
+        from dincharya.local_intent import recognize
+        # Existing structured follow-ups and rule replacement retain priority.
+        local = None
+        if not text.startswith("/") and not text.casefold().startswith("replace with "):
+            remembered = self.model_context(now)
+            if not (remembered and (pending_clock(self.pending_intent,text,now)
+                                    or lunar_followup(text,remembered))):
+                local = recognize(text, now)
+        if local and local.disposition == "clarify":
+            from dincharya.local_intent import clarification
+            return reply(clarification(local))
+        if local and local.disposition == "resolved":
+            text = local.request
         text=read_command(text) or text
         lower=text.strip().casefold()
         if lower=="/help":
