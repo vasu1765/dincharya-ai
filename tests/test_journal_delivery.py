@@ -9,7 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
 
-from dincharya.authority_journal import AuthorityJournal, InvalidTransition
+from dincharya.authority_journal import AuthorityJournal, InvalidTransition, TrustedHeadRequired
 from dincharya.journal_delivery import (Claim, DeliveryEvidence, JournalDelivery, SyntheticTransportVerifier)
 
 
@@ -136,6 +136,7 @@ class JournalDeliveryTests(TestCase):
         witness = self.journal._root.parent / "transport-fixture"
         identity = self.claim
         root = self.journal._root
+        tip = self.journal.head
         self.journal.close()
         child = f"""
 import os, signal
@@ -143,7 +144,7 @@ from pathlib import Path
 from dincharya.authority_journal import AuthorityJournal
 from dincharya.journal_delivery import Claim, JournalDelivery, SyntheticTransportVerifier
 from test_journal_delivery import DeliveryFixture
-journal = AuthorityJournal.open({str(root)!r}, b"j"*32)
+journal = AuthorityJournal.open({str(root)!r}, b"j"*32, trusted_head={tip!r})
 claim = {identity!r}
 def fake_transport(claim, operation):
     with Path({str(witness)!r}).open("xb") as output:
@@ -161,7 +162,7 @@ JournalDelivery(journal, DeliveryFixture(claim), fake_transport, SyntheticTransp
             self.assertEqual(reopened.operation(operation)[-1]["phase"],"intent")
             rollback = DeliveryFixture(replace(identity,lease=str(uuid4())))
             worker = JournalDelivery(reopened,rollback,self.send,self.verifier)
-            with self.assertRaises(InvalidTransition):
+            with self.assertRaises(TrustedHeadRequired):
                 worker.run_once()
-            self.assertEqual(rollback.state,"uncertain")
+            self.assertEqual(rollback.state,"pending")
             self.assertEqual(self.sent,[])

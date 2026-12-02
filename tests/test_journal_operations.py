@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from dincharya.authority_journal import AuthorityJournal, InvalidTransition
+from dincharya.authority_journal import AuthorityJournal, InvalidTransition, TrustedHeadRequired
 from dincharya.journal_operations import JournalOperations
 
 
@@ -104,3 +104,13 @@ class OperationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"idle autocommit"):
             self.run_operation()
         self.assertEqual(self.journal.head["sequence"],0)
+
+
+    def test_local_authenticated_head_does_not_authorize_db_changes(self):
+        path = self.journal._root
+        self.journal.close()
+        with AuthorityJournal.open(path,b"s"*32) as local:
+            self.ops = JournalOperations(local,self.attestor,self.session)
+            with self.assertRaises(TrustedHeadRequired):
+                self.run_operation()
+        self.assertEqual(self.trace,[])

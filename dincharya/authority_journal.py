@@ -600,7 +600,7 @@ def _delivery_key(record):
 class AuthorityJournal:
     """Exclusive-writer journal session. Callers must inspect after any append error."""
 
-    def __init__(self, root, key, lock_fd, records, head):
+    def __init__(self, root, key, lock_fd, records, head, *, independently_pinned):
         self._root, self._key, self._lock_fd = root, key, lock_fd
         self._records = list(records)
         self._head = head
@@ -608,6 +608,7 @@ class AuthorityJournal:
         self._poisoned = False
         self._mutex = Lock()
         self._pid = os.getpid()
+        self._independently_pinned = independently_pinned
 
     @classmethod
     def create(cls, path, key, *, stream_id=None, authority_epoch=None, recovery_generation=1):
@@ -626,7 +627,7 @@ class AuthorityJournal:
             os.close(fd)
             head = _head(key, stream, recovery_generation, 0, ZERO_DIGEST, epoch)
             _atomic_write(root, "head.json", canonical(head))
-            return cls(root, key, lock_fd, [], head)
+            return cls(root, key, lock_fd, [], head, independently_pinned=True)
         except Exception:
             os.close(lock_fd)
             raise
@@ -641,7 +642,7 @@ class AuthorityJournal:
             _verify_with_key(records, head, key)
             if trusted_head is not None:
                 cls._compare_head(root, key, head, trusted_head)
-            return cls(root, key, lock_fd, records, head)
+            return cls(root, key, lock_fd, records, head, independently_pinned=trusted_head is not None)
         except Exception:
             os.close(lock_fd)
             raise
@@ -790,6 +791,13 @@ class AuthorityJournal:
     @property
     def head(self):
         return dict(self._head)
+
+    def require_authority_tip(self):
+        """Require a verified tip on existing history before a side-effect boundary."""
+        if self._closed or self._poisoned or os.getpid() != self._pid:
+            raise AppendIndeterminate("A usable writer is required")
+        if not self._independently_pinned:
+            raise TrustedHeadRequired("A current independent tip is required before side effects")
 
     def operation(self, operation_id):
         """Return detached original and latest records for an exact operation."""

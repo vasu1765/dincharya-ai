@@ -43,6 +43,7 @@ class JournalOperations:
     def execute(self, event, object_identity, evidence, parameters, *, operation_id):
         if event not in _SQL:
             raise ValueError("Unsupported journal-bound database event")
+        self.journal.require_authority_tip()
         _idle(self.attestor)
         _idle(self.operation_connection)
         intent = self.journal.begin(event, object_identity, evidence, operation_id=operation_id)
@@ -69,6 +70,7 @@ class JournalOperations:
 
     def reconcile_committed(self, operation_id):
         """Report or finalize an independently matched current-epoch marker."""
+        self.journal.require_authority_tip()
         original, latest = self.journal.operation(operation_id)
         if original["event"] not in _SQL or original["authority_epoch"] != self.journal.head["authority_epoch"]:
             raise InvalidTransition("Only current-epoch authority operations can be finalized")

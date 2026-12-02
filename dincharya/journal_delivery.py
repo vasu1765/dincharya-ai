@@ -79,6 +79,7 @@ class JournalDelivery:
         self.journal, self.store, self.transport, self.verifier = journal, store, fake_transport, verifier
 
     def run_once(self):
+        self.journal.require_authority_tip()
         claim = self.store.claim()
         if claim is None:
             return None
@@ -114,6 +115,7 @@ class JournalDelivery:
 
     def reconcile_sent(self, operation, evidence: DeliveryEvidence):
         """Reconcile a journaled sent result using separately retained evidence."""
+        self.journal.require_authority_tip()
         intent, outcome = self.journal.operation(operation)
         if intent["event"] != "reminder" or outcome["phase"] != "outcome" \
                 or outcome["evidence"]["outcome"] != "sent":
