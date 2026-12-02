@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import date, timedelta
 import json
 from pathlib import Path
@@ -10,19 +11,21 @@ from zipfile import ZipFile
 from dincharya.lunar_environment import verify_dependencies
 from dincharya.lunar_persistence import digest
 from dincharya.lunar_qualification import qualify
-from lunar_qualification_fixture import SOURCE, encoded, reviewed_inputs
+from lunar_qualification_fixture import SOURCE, encoded, fixture_reproduction, reviewed_inputs
 
 
 class QualificationTest(unittest.TestCase):
     def setUp(self):
         self.today = date(2027, 1, 1)
         self.candidate, self.inventory, self.coverage = reviewed_inputs(self.today)
+        self.reproduction = deepcopy(self.candidate)
 
     def review(self, **overrides):
         a, b = encoded(self.candidate), encoded(self.inventory)
         kwargs = dict(candidate_digest=digest(a), inventory_digest=digest(b), coverage=self.coverage,
                       coverage_digest=digest(self.coverage), source_manifest=SOURCE, as_of=self.today)
-        return qualify(a, b, **(kwargs | overrides))
+        with fixture_reproduction(self.reproduction) as pins:
+            return qualify(a, b, **(kwargs | pins | overrides))
 
     def test_deterministic_publication_inputs_bind_both_digests(self):
         profile, qualification = self.review()
@@ -53,11 +56,18 @@ class QualificationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"direct"):
             self.review()
 
-    def test_omitting_withheld_forecast_fails_even_with_updated_hash(self):
-        self.candidate["profile"]["forecasts"].pop()
-        self.candidate["profile_sha256"] = digest(encoded(self.candidate["profile"]))
-        with self.assertRaisesRegex(ValueError,"complete"):
-            self.review()
+    def test_agreeing_incomplete_candidate_and_inventory_fail_reprojection(self):
+        original_candidate, original_inventory = self.candidate, self.inventory
+        for index, label in ((0, "selected"), (-1, "withheld")):
+            with self.subTest(label=label):
+                candidate = deepcopy(original_candidate)
+                inventory = deepcopy(original_inventory)
+                candidate["profile"]["forecasts"].pop(index)
+                inventory["outcomes"].pop(index)
+                candidate["profile_sha256"] = digest(encoded(candidate["profile"]))
+                self.candidate, self.inventory = candidate, inventory
+                with self.assertRaisesRegex(ValueError, "complete verified ordered reprojection"):
+                    self.review()
 
     def test_conservative_margin_and_stable_identity(self):
         self.candidate["profile"]["forecasts"][0]["margin_seconds"] = 300.9
@@ -74,6 +84,7 @@ class QualificationTest(unittest.TestCase):
     def test_pair_shares_publication_provenance_with_distinct_identities(self):
         left = json.loads(self.review()[0])
         self.candidate, self.inventory, self.coverage = reviewed_inputs(self.today, 26)
+        self.reproduction = deepcopy(self.candidate)
         right = json.loads(self.review()[0])
         self.assertEqual(left["provenance"], right["provenance"])
         self.assertEqual(right["rule"]["ordinal"]-left["rule"]["ordinal"],15)

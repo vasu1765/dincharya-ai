@@ -3,7 +3,8 @@ from datetime import date
 import json
 import math
 
-from dincharya.lunar_candidate import _ENGINE_ROOT, _coverage, _window
+from dincharya.lunar_candidate import _ENGINE_ROOT, _coverage, _forecasts, _pins, _project, _window
+from dincharya.lunar_environment import verify_dependencies
 from dincharya.lunar_persistence import _date, _object, canonical, digest, engine_digest, validate_bundle
 
 MAX_REVIEW_BYTES = 131072
@@ -19,11 +20,13 @@ def _checked_json(raw, expected, label):
 
 
 def qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest,
-            coverage, coverage_digest, source_manifest, as_of, engine_root=_ENGINE_ROOT):
-    """Cross-check a reproduced research candidate against a reviewed independent inventory.
+            coverage, coverage_digest, source_manifest, kernel, wheels, as_of, engine_root=_ENGINE_ROOT):
+    """Reproject and cross-check a candidate against a reviewed inventory.
 
-    The reviewer independently pins both inputs. Inventory scope and every
-    outcome must agree, including withheld entries. No database calls occur.
+    The reviewer independently pins all inputs. Exact kernel, wheel and installed
+    dependency checks precede a complete ordered reprojection, including withheld
+    entries. Matching candidate and inventory bytes alone are insufficient. No
+    database calls occur.
     """
     candidate = _checked_json(candidate_raw, candidate_digest, "candidate")
     inventory = _checked_json(inventory_raw, inventory_digest, "inventory")
@@ -42,10 +45,10 @@ def qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest,
 
     engine, source = engine_digest(engine_root), digest(source_manifest)
     metadata = json.loads((engine_root / "ephemeris.json").read_bytes())
-    wheels = {entry["filename"]: entry["sha256"] for entry in metadata["wheel_artifacts"]}
+    kernel_sha, dependencies = _pins(engine_root, kernel, wheels)
     if ((candidate["engine_sha256"], candidate["source_sha256"], candidate["coverage_sha256"],
          candidate["kernel_sha256"], candidate["dependency_sha256"])
-            != (engine, source, coverage_digest, metadata["sha256"], wheels)):
+            != (engine, source, coverage_digest, kernel_sha, dependencies)):
         raise ValueError("candidate provenance mismatch")
     first, end = _date(research["first"]), _date(research["end"])
     _window(first, end)
@@ -83,8 +86,16 @@ def qualify(candidate_raw, inventory_raw, *, candidate_digest, inventory_digest,
     view = dict(research, scope="synthetic", forecasts=rows)
     raw = canonical(view).encode("ascii")
     validate_bundle(raw, expected_digest=digest(raw), engine_root=engine_root, source_manifest=source_manifest)
+
+    # Dependency verification must precede the first astronomy import. Compare
+    # the complete ordered projector output, not merely the two review inputs.
+    verify_dependencies(metadata["dependencies"], wheels)
+    reproduced = _forecasts(_project(research["rule"], first, end, kernel), research["rule"], first, end)
+    if canonical(reproduced) != canonical(forecasts):
+        raise ValueError("candidate is not the complete verified ordered reprojection")
+
     profile = dict(view, scope="qualified", provenance={
-        "coverage_sha256": coverage_digest, "kernel_sha256": metadata["sha256"], "dependency_sha256": wheels,
+        "coverage_sha256": coverage_digest, "kernel_sha256": kernel_sha, "dependency_sha256": dependencies,
     })
     profile_raw = canonical(profile).encode("ascii")
     if len(profile_raw) > 65536:

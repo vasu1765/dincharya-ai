@@ -218,10 +218,14 @@ if [[ "$mode" == lunar-qualification ]]; then
   PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/qualification-inputs.sql"
   cat "$tmp/qualification-inputs.sql" tests/lunar_qualification_acceptance.sql > "$tmp/qualification-case.sql"
   for item in "$tmp/lunar.sql" tests/lunar_members_upgrade.sql database/personal/0015_lunar_members.sql \
-      database/personal/0016_qualified_lunar.sql "$tmp/qualification-case.sql"; do
+      database/personal/0016_qualified_lunar.sql database/personal/0017_lunar_scope_hardening.sql \
+      database/personal/0018_lunar_grant_versions.sql "$tmp/qualification-case.sql"; do
     stage=${item##*/}
     if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
       printf 'PASS %s\n' "$stage"
+      if [[ "$item" == database/personal/0017_lunar_scope_hardening.sql ]]; then
+        sql -c "GRANT personal_lunar_test_authority TO personal_lunar_publisher,personal_gateway,personal_worker" > "$tmp/result" 2> "$tmp/error" || exit $?
+      fi
     else
       rc=$?
       sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2
@@ -241,7 +245,8 @@ if [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
     stage=lunar_members_synthetic_bundle
     PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_members_fixture.py "$today" > "$tmp/lunar-members.sql"
     lunar_steps=("$tmp/lunar.sql" tests/lunar_members_upgrade.sql database/personal/0015_lunar_members.sql
-                 "$tmp/lunar-members.sql" tests/lunar_members_acceptance.sql)
+                 "$tmp/lunar-members.sql" database/personal/0017_lunar_scope_hardening.sql
+                 tests/lunar_members_acceptance.sql)
     gateway_case=tests/lunar_members_concurrent.sql
     final_case=tests/lunar_members_verify.sql
   fi
@@ -249,6 +254,9 @@ if [[ "$mode" == lunar || "$mode" == lunar-members ]]; then
     stage=${item##*/}
     if sql -f - < "$item" > "$tmp/result" 2> "$tmp/error"; then
       printf 'PASS %s\n' "$stage"
+      if [[ "$item" == database/personal/0017_lunar_scope_hardening.sql ]]; then
+        sql -c "GRANT personal_lunar_test_authority TO personal_lunar_publisher,personal_gateway,personal_worker" > "$tmp/result" 2> "$tmp/error" || exit $?
+      fi
     else
       rc=$?
       sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2
