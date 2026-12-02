@@ -2,12 +2,13 @@
 
 ## Recovery checkpoint
 
-The separate recovery candidate includes the hardened journal and migrations
-0019–0022. Native PG17 at `ed8a141` passed archive fencing, transactional
-marker rollback after backend termination, and worker exclusion. The journal
-and fake transport also have process-kill evidence. Database reactivation,
-native end-to-end receipt reconciliation, and recovery release acceptance
-remain open. See [the recovery checkpoint](REC_OVERNIGHT_CHECKPOINT.md).
+Draft PR #27 now includes migrations 0019–0025. At `8157c2e`, the full native
+synthetic journey used one transport invocation across pre-send restoration
+and receipt reconciliation. Two activation SIGKILL checks and a populated
+upgrade also passed. Earlier worker exclusion and backend termination checks
+carry forward from `ed8a141`. Production custody and integration require
+separate review. See [the completion report](REC_OVERNIGHT_COMPLETION.md) and
+[the prior checkpoint](REC_OVERNIGHT_CHECKPOINT.md).
 
 
 ## SEC-002B and CAL-003B
