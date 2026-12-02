@@ -88,7 +88,7 @@ class PreferenceTests(unittest.TestCase):
             Capabilities(locations=frozenset({"mumbai"}))
 
     def test_lunar_selection_and_observance_profile(self):
-        result = self.resolved(self.snapshot({"observance_preferences": {"ekadashi": "smarta"}}), lunar=True)
+        result = self.resolved(self.snapshot({"observance_preferences": {"ekadashi": "smarta"}}), lunar=True, event_derived=True, observance="ekadashi")
         self.assertEqual({c.reason for c in result.clarifications},
                          {"selection_required", "unqualified_observance:ekadashi"})
         self.assertEqual({c.field for c in result.clarifications if c.reason == "selection_required"},
@@ -103,9 +103,20 @@ class PreferenceTests(unittest.TestCase):
         self.assertIn("unqualified_location", {c.reason for c in result.clarifications})
         self.assertIn("lunar_convention", {c.field for c in result.clarifications})
 
+    def test_wire_round_trip_and_action_specific_clarifications(self):
+        source = self.snapshot({"observance_preferences":{"ekadashi":"smarta"},
+                                "lunar_convention":"amanta","intercalation":"ordinary"})
+        restored = PreferenceSnapshot.from_json(source.wire_bytes(),owner_scope=source.owner_scope)
+        self.assertEqual(restored.digest(),source.digest())
+        self.assertFalse(self.resolved(restored).clarifications)
+        self.assertFalse(self.resolved(restored,lunar=True).clarifications)
+        self.assertEqual([item.field for item in self.resolved(restored,lunar=True,event_derived=True).clarifications],
+                         ["birth_basis"])
+
     def test_qualified_observance_still_does_not_grant_scheduling(self):
         snapshot = self.snapshot({"observance_preferences": {"ekadashi": "smarta"}})
         result = resolve(snapshot, {}, owner_scope="synthetic_owner",
-                         capabilities=Capabilities(observances=frozenset({"ekadashi/smarta"})))
+                         capabilities=Capabilities(observances=frozenset({"ekadashi/smarta@"+"a"*64})),
+                         observance="ekadashi")
         self.assertEqual(result.clarifications, ())
         self.assertFalse(hasattr(result, "authorize"))

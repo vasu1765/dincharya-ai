@@ -186,9 +186,15 @@ class Review:
         offsets=v["offset_minutes"]
         recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
         duration = a.get("duration_minutes")
+        if duration is not None and u.get("explicit_point"):
+            return reply("Choose either a point appointment or an explicit duration.")
+        if getattr(self, "daily", False):
+            u, duration, offsets = self.apply_civil_preferences(u,duration,offsets)
         if duration is not None and not getattr(self, "daily", False):
             return reply("Duration needs the daily scheduling profile.")
         if duration is not None:
+            if day > now.astimezone(IST).date() + timedelta(days=400):
+                return reply("Duration needs a start within the 400-day scheduling horizon.")
             u = {**u, "duration_minutes": duration}
         row=self.reserve_preview(u,title,freq,day,clock,offsets)
         if row is None:
@@ -196,8 +202,13 @@ class Review:
         p,ticket,heading=row
         notes=", ".join("at start" if x==0 else f"{x} min before" for x in offsets) or "none"
         timing = reviewed_time(day, clock, duration)
+        confirm,cancel = ("Confirm","Cancel")
+        if "preference_snapshot" in u:
+            from dincharya.preference_review import LABELS
+            _,_,_,confirm,cancel = LABELS[u["preference_snapshot"].settings.get("language","en")]
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}",
-            reply_markup={"inline_keyboard":[[{"text":x.title(),"callback_data":f"{x}/{p}"} for x in ("confirm","cancel")]]}))
+            reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
+                for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
         return "preview"
 
     def reserve_preview(self,u,title,freq,day,clock,offsets):

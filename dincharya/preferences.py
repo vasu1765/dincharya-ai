@@ -26,7 +26,8 @@ DEFAULTS = MappingProxyType({
     "language": "en", "location": "delhi", "timezone": "Asia/Kolkata",
     "repeat_policy": "review", "reminder_offsets": (),
 })
-REQUIRED_LUNAR = frozenset(("lunar_convention", "intercalation", "birth_basis"))
+REQUIRED_LUNAR = frozenset(("lunar_convention", "intercalation"))
+DELHI_PROFILE = "drik-delhi-pac-corroboration-v1"
 
 
 class InvalidPreference(ValueError):
@@ -39,6 +40,7 @@ class Capabilities:
     locations: frozenset = frozenset(("delhi",))
     timezones: frozenset = frozenset(("Asia/Kolkata",))
     observances: frozenset = frozenset()
+    location_profile: str = DELHI_PROFILE
 
     def __post_init__(self):
         for name in ("locations", "timezones", "observances"):
@@ -46,7 +48,10 @@ class Capabilities:
             if type(value) is not frozenset or any(type(v) is not str for v in value):
                 raise InvalidPreference("invalid capabilities")
         # This implementation has only the Delhi profile.
-        if not self.locations <= {"delhi"} or not self.timezones <= {"Asia/Kolkata"}:
+        if any(not re.fullmatch(r"[a-z][a-z0-9_]{0,47}/[a-z][a-z0-9_]{0,47}@[0-9a-f]{64}", item)
+               for item in self.observances):
+            raise InvalidPreference("observance capability requires a reviewed profile digest")
+        if self.location_profile != DELHI_PROFILE or not self.locations <= {"delhi"} or not self.timezones <= {"Asia/Kolkata"}:
             raise InvalidPreference("unqualified location capability")
 
 
@@ -146,6 +151,14 @@ class PreferenceSnapshot:
             raise InvalidPreference("invalid document fields")
         return cls(owner_scope=owner_scope, **value)
 
+    def settings_json(self):
+        return json.dumps(_plain(self.settings), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+    def wire_bytes(self):
+        document = {"schema_version": self.schema_version, "revision": self.revision,
+                    "settings": _plain(self.settings)}
+        return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
     def canonical_bytes(self):
         document = {"schema_version": self.schema_version, "revision": self.revision,
                     "owner_scope": self.owner_scope, "settings": _plain(self.settings)}
@@ -170,7 +183,7 @@ class Resolution:
     clarifications: tuple[Clarification, ...]
 
 
-def resolve(snapshot, explicit, *, owner_scope, capabilities, lunar=False):
+def resolve(snapshot, explicit, *, owner_scope, capabilities, lunar=False, event_derived=False, observance=None):
     """Resolve new-proposal settings, with no calendar or write authorization.
 
     An absent key is unset. Explicit None overrides a stored value, including
@@ -178,7 +191,7 @@ def resolve(snapshot, explicit, *, owner_scope, capabilities, lunar=False):
     """
     if not isinstance(snapshot, PreferenceSnapshot) or owner_scope != snapshot.owner_scope:
         raise InvalidPreference("owner scope mismatch")
-    if not isinstance(capabilities, Capabilities) or type(lunar) is not bool:
+    if not isinstance(capabilities, Capabilities) or type(lunar) is not bool or type(event_derived) is not bool:
         raise InvalidPreference("invalid resolution context")
     request = _validate(explicit)
     if len(json.dumps(_plain(request), sort_keys=True, separators=(",", ":"),
@@ -186,7 +199,7 @@ def resolve(snapshot, explicit, *, owner_scope, capabilities, lunar=False):
         raise InvalidPreference("request too large")
     effective = {}
     sources = {}
-    for key in FIELDS:
+    for key in sorted(FIELDS):
         if key in request:
             effective[key], sources[key] = request[key], "explicit"
         elif key in snapshot.settings:
@@ -201,12 +214,12 @@ def resolve(snapshot, explicit, *, owner_scope, capabilities, lunar=False):
     if effective["timezone"] not in capabilities.timezones:
         issues.append(Clarification("timezone", "unqualified_timezone"))
     profiles = effective["observance_preferences"]
-    if profiles:
-        for festival, profile in profiles.items():
-            if festival + "/" + profile not in capabilities.observances:
-                issues.append(Clarification("observance_preferences", "unqualified_observance:" + festival))
+    if observance is not None and profiles and observance in profiles:
+        profile_prefix = observance + "/" + profiles[observance] + "@"
+        if not any(item.startswith(profile_prefix) for item in capabilities.observances):
+            issues.append(Clarification("observance_preferences", "unqualified_observance:" + observance))
     if lunar:
-        for key in sorted(REQUIRED_LUNAR):
+        for key in sorted(REQUIRED_LUNAR | ({"birth_basis"} if event_derived else set())):
             if effective[key] is None:
                 issues.append(Clarification(key, "selection_required"))
     return Resolution(owner_scope, snapshot.digest(), MappingProxyType(effective),

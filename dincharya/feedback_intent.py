@@ -96,7 +96,7 @@ def civil_relative(text,now):
     return core+sep+tail
 
 
-def parse_followup(text, context, now):
+def parse_followup(text, context, now, *, defaults=None):
     if not LUNAR_FOLLOW.search(text):
         return None
     if not context or not context.get("basis"):
@@ -113,7 +113,11 @@ def parse_followup(text, context, now):
     if not parsed_clock:
         raise Clarify("Give HH:MM or a time with AM or PM.")
     clock=clock_value(parsed_clock,at)
-    convention, repeated, requested, offsets="purnimanta","review",None,[0]
+    defaults = defaults or {}
+    convention = defaults.get("lunar_convention") or "purnimanta"
+    repeated = defaults.get("repeat_policy","review")
+    requested = defaults.get("intercalation")
+    offsets = list(defaults.get("reminder_offsets",[0]))
     seen=set()
     for option in options:
         option=option.casefold()

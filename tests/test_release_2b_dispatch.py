@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import json
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
 from dincharya.daily_live import LiveReview, dispatch
@@ -17,7 +17,8 @@ OWNER, BOT = 901, 902
 class DispatcherTest(TestCase):
     def setUp(self):
         self.approval = SimpleNamespace(owner=OWNER, bot=BOT, profile="daily", start=0)
-        self.conn = Mock(autocommit=True)
+        self.conn = Mock(autocommit=True,transaction=MagicMock())
+        self.preferences = {}
         self.calls = []
         self.target = uuid4()
         self.next = 0
@@ -32,6 +33,14 @@ class DispatcherTest(TestCase):
         result = Mock()
         if "current_database" in sql:
             result.fetchone.return_value = LiveReview.database_identity
+        elif "ui_preferences" in sql:
+            result.fetchone.return_value = (self.target,0,self.preferences)
+        elif "ui_draft_preference" in sql:
+            result.fetchone.return_value = (self.target,uuid4())
+        elif "ui_decide_preference" in sql:
+            result.fetchone.return_value = ("applied",)
+        elif "ui_bind_preferences" in sql:
+            pass
         elif "ui_reply" in sql:
             result.fetchone.return_value = (uuid4(),)
         elif "ui_finish" in sql:
@@ -125,6 +134,23 @@ class DispatcherTest(TestCase):
                          [(OWNER,BOT,1,"Synthetic",profile,True,time(11),[15],60)])
         self.assertFalse(any("ui_decide" in sql or "beta.ui_draft(" in sql for sql,_ in self.calls))
         self.assertIn("Use /lunar-rule",self.route(f"/lunar-rule {profile} 11:00 Synthetic"))
+
+    def test_approved_defaults_and_explicit_unset(self):
+        self.preferences = {"default_duration":45,"reminder_offsets":[10],"language":"hi"}
+        self.assertIn("45 min",self.route("Schedule Visit tomorrow at 7 AM"))
+        self.assertIn("Reminders: none",self.route("Schedule Visit tomorrow at 8 AM; none; point"))
+        drafts = [args for sql,args in self.calls if "beta.ui_draft" in sql]
+        self.assertEqual(drafts[0][-2:],([10],45))
+        self.assertEqual(drafts[1][-1],[])
+        self.assertEqual(sum("ui_bind_preferences" in sql for sql,_ in self.calls),2)
+
+    def test_settings_preview_and_callback_use_owner_fence(self):
+        self.route("/settings set default_duration 45")
+        preview = self.record.messages[1]
+        button = preview["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        self.assertEqual(self.callback(button,preview,owner=OWNER+1),"denied")
+        self.assertIn("Settings approved",self.callback(button,preview))
+        self.assertFalse(any("beta.ui_draft(" in sql for sql,_ in self.calls))
 
     def test_actual_owner_phrases_and_equivalent_slash_commands(self):
         rows={

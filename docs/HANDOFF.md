@@ -1,5 +1,11 @@
 # Dincharya AI — handoff
 
+## PREF-001B
+
+Settings persistence and authenticated review are implemented in migration 0013.
+50 focused offline tests passed. Scoped PG17 acceptance remains pending.
+[Contract, acceptance command and limits](M2_PREFERENCES_ACCEPTANCE.md)
+
 ## LUN-001
 
 Generic lunar profiles, forecasts and scheduling are implemented for synthetic review.
