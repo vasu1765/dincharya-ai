@@ -14,6 +14,25 @@ BEGIN
  THEN RAISE EXCEPTION 'lookup privilege or legacy upgrade failure'; END IF;
 END $$;
 
+DO $$
+DECLARE target_rule uuid; blocked boolean;
+BEGIN
+ SELECT m.rule INTO STRICT target_rule FROM beta.lunar_rule_member m
+ JOIN beta.proposal p ON p.id=m.rule WHERE p.request_id=1401;
+ blocked:=false;
+ BEGIN
+   UPDATE beta.lunar_rule_member SET position=2 WHERE rule=target_rule;
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'member update was not rejected'; END IF;
+ blocked:=false;
+ BEGIN
+   DELETE FROM beta.lunar_rule_member WHERE rule=target_rule;
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'member deletion was not rejected'; END IF;
+END $$;
+
 SET SESSION AUTHORIZATION personal_gateway;
 SELECT beta.acquire();
 DO $$
