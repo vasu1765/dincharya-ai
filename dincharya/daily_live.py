@@ -436,12 +436,20 @@ class LiveReview(PersonalReview):
             updated={**m,"text":normalized}
             return Review.message(self,{**u,"message":updated,"change_target":edit[1],"change_revision":edit[2]},updated,now)
         if lower.startswith("/modify "):
+            parts=text.split(maxsplit=2)
             try:
-                key=UUID(lower.split()[1])
+                key=UUID(parts[1])
             except (ValueError,IndexError):
                 return reply("Use a rule ID from /rules.")
             if self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)",(self.owner,self.bot,key)).fetchone()==(True,):
                 return reply("Cancel the existing lunar rule with confirmation, then request a reviewed replacement.")
+            if len(parts)==3:
+                try:
+                    normalized=civil_relative(parts[2],now)
+                except Clarify as exc:
+                    return reply(str(exc))
+                updated={**m,"text":f"{parts[0]} {parts[1]} {normalized}"}
+                return super().message({**u,"message":updated},updated,now)
 
         # Structured context stays only in this single owner's process and expires after 15 minutes.
         if self.context and self.context[0]<=now.timestamp():

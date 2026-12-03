@@ -596,7 +596,9 @@ def functional(_):
             return key,recorder.messages[max(recorder.messages)]
 
         def resolve(preview,position,actor=101):
-            buttons=preview["reply_markup"]["inline_keyboard"][0]
+            keyboard=preview["reply_markup"].get("inline_keyboard")
+            check(bool(keyboard) and len(keyboard[0])>position,"expected reviewed action controls")
+            buttons=keyboard[0]
             return deliver(callback_query=dict(id=f"recorded-{start_id}",message=preview,
                                                data=buttons[position]["callback_data"],
                                                **{"from":{"id":actor,"is_bot":False}}))
