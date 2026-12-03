@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import hmac
 from importlib.metadata import version
 import json
 import os
@@ -18,18 +19,24 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg import errors, sql
 
-from dincharya.authority_journal import AuthorityJournal, InvalidTransition, canonical, record_bytes
+from dincharya.authority_journal import AuthorityJournal, InvalidTransition, _atomic_write, _read_json, canonical, record_bytes
 from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery, SyntheticTransportVerifier, evidence_digest
 from dincharya.journal_delivery_pg import ReviewedPostgresReceipt, SyntheticPostgresDelivery
 from dincharya.recovery_activation import activate, owner_tag, plan_review, stage_activation
-from dincharya.recovery_inspection import reconcile_withdrawals
+from dincharya.recovery_inspection import inspect_recovery, reconcile_withdrawals
 from dincharya.daily_live import LiveReview
 from dincharya.journal_runtime import JournalLunarAdministration, RuntimeCustody, bind_runtime, configure_recorded_recovery
 from dincharya.personal_recorded import Recorder, dispatch_recorded
+from dincharya.segmented_journal import migrate_offline
 from lunar_qualification_fixture import prepare
+from lunar_profile_fixture import SOURCE, artifact
+from dincharya.lunar_persistence import canonical as lunar_canonical, digest as lunar_digest
 
 SOCKET = Path("/var/run/postgresql")
-STATE = SOCKET/"recovery-receipt-fixture"
+FRESH = os.environ.get("RECOVERY_FRESH_CLUSTER") == "1"
+STATE = (Path("/fixture-custody") if FRESH else SOCKET)/"recovery-receipt-fixture"
+ROLES = ("personal_gateway","personal_worker","personal_journal_attestor","personal_operator",
+         "personal_lunar_reviewer","personal_lunar_publisher")
 DB_HEAD = sha256(b"fixture has zero journal operation markers").hexdigest()
 STAGE = "python_preflight"
 
@@ -44,11 +51,43 @@ def check(condition, reason):
 
 
 def connect(stack, database, role=None):
-    cn = stack.enter_context(psycopg.connect(host=str(SOCKET), dbname=database,
-                                             user="postgres", autocommit=True, connect_timeout=5))
-    if role:
+    options = dict(host=str(SOCKET),dbname=database,user=role if FRESH and role else "postgres",
+                   autocommit=True,connect_timeout=5)
+    if FRESH:
+        options["password"] = role_proof(role) if role else os.environ["RECOVERY_FIXTURE_ADMIN"]
+    cn = stack.enter_context(psycopg.connect(**options))
+    if role and not FRESH:
         cn.execute(sql.SQL("SET SESSION AUTHORIZATION {}").format(sql.Identifier(role)))
     return cn
+
+
+def role_proof(role):
+    seed = bytes.fromhex(os.environ["RECOVERY_FIXTURE_ROLE_SEED"])
+    return hmac.new(seed,role.encode("ascii"),sha256).hexdigest()
+
+
+def provision(database):
+    global STAGE
+    STAGE = "fresh_login_roles"
+    check(FRESH and database in ("dincharya_personal_candidate","dincharya_recovery_fixture_receipt"),"isolated mode")
+    with ExitStack() as stack:
+        admin = connect(stack,database)
+        rows = admin.execute("SELECT rolname,rolcanlogin,rolsuper,rolcreaterole,rolcreatedb FROM pg_roles "
+                             "WHERE rolname=ANY(%s)",(list(ROLES),)).fetchall()
+        check(set(rows)=={(role,False,False,False,False) for role in ROLES},"fresh unprivileged roles")
+        check(admin.execute("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member "
+                            "WHERE r.rolname=ANY(%s)",(list(ROLES),)).fetchone()==(0,),"no carried memberships")
+        admin.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(sql.Identifier(database)))
+        for role in ROLES:
+            admin.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role),sql.Literal(role_proof(role))))
+            admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(database),sql.Identifier(role)))
+        for role in ROLES:
+            cn = connect(stack,database,role)
+            check(cn.execute("SELECT session_user,current_user").fetchone()==(role,role),"separate authenticated login")
+        for i, role in enumerate(ROLES):
+            cn = connect(stack,database,role)
+            denied(lambda:cn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(ROLES[(i+1)%len(ROLES)]))))
+    print("PASS provisioned_direct_logins=6 cross_role_denied=6 carried_memberships=0")
 
 
 def persist(name, data):
@@ -72,6 +111,24 @@ class FixtureTip:
         return True
 
 
+class DurableFixtureTip:
+    def __init__(self):
+        self.folder = STATE/"independent-tip"
+
+    def initialize(self,head):
+        self.folder.mkdir(mode=0o700)
+        _atomic_write(self.folder,"head.json",canonical(head))
+
+    def read(self):
+        return _read_json(self.folder,"head.json")
+
+    def advance(self,expected,updated):
+        if self.read() != expected:
+            return False
+        _atomic_write(self.folder,"head.json",canonical(updated))
+        return True
+
+
 def send(archive):
     global STAGE
     STAGE = "claim_and_transport"
@@ -82,7 +139,8 @@ def send(archive):
         admin = connect(stack, db)
         epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
         check(admin.execute("SELECT count(*) FROM beta.journal_operation").fetchone() == (0,), "archive operation state")
-        journal = stack.enter_context(AuthorityJournal.create(STATE/"journal", key, authority_epoch=str(epoch)))
+        path = STATE/("legacy-journal" if FRESH else "journal")
+        journal = stack.enter_context(AuthorityJournal.create(path,key,authority_epoch=str(epoch)))
         journal.checkpoint(str(uuid4()),DB_HEAD,archive)
         checkpoint = journal.head
         # This post-checkpoint approval origin is absent from the older dump.
@@ -93,6 +151,14 @@ def send(archive):
         operator = connect(stack, db, "personal_operator")
         gateway = connect(stack, db, "personal_gateway")
         worker = connect(stack, db, "personal_worker")
+        if FRESH:
+            publisher = connect(stack,db,"personal_lunar_publisher")
+            today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+            synthetic = lunar_canonical(artifact(today)).encode("ascii")
+            denied(lambda:publisher.execute("SELECT beta.admit_synthetic_lunar(%s,%s,%s)",
+                        (synthetic.decode("ascii"),lunar_digest(synthetic),lunar_digest(SOURCE))))
+            check(admin.execute("SELECT count(*) FROM beta.lunar_profile").fetchone()==(0,),"no synthetic authority")
+            print("PASS production_like_synthetic_admission_denied=1 profiles_written=0")
         for session in gateway, worker:
             check(session.execute("SELECT beta.acquire()").fetchone() == (True,), "ownership")
         verifier = SyntheticTransportVerifier(transport_key)
@@ -103,7 +169,15 @@ def send(archive):
                 persist("receipt", canonical(dict(outcome=receipt.outcome,tag=receipt.tag,payload=payload.hex())))
                 return receipt
 
-        witness = FixtureTip(journal.head)
+        if FRESH:
+            tip = journal.head
+            journal.close()
+            witness = DurableFixtureTip()
+            witness.initialize(tip)
+            check(migrate_offline(path,STATE/"journal",key,trusted_head=witness.read())==tip,"exact offline journal migration")
+            journal = stack.enter_context(AuthorityJournal.open(STATE/"journal",key,trusted_head=witness.read()))
+        else:
+            witness = FixtureTip(journal.head)
         custody = RuntimeCustody(journal,witness,attestor,operator,Receipts(transport_key))
         try:
             bind_runtime(gateway,worker,None)
@@ -137,7 +211,8 @@ def send(archive):
             record = sha256(record_bytes(intent)).hexdigest()
             check((str(lease),attempt,intent_digest) ==
                   (intent["object"]["attempt_lease"],intent["object"]["attempt_number"],record), "exact reservation")
-            check((STATE/"journal"/"journal.log").read_bytes().endswith(record_bytes(intent)), "durable bytes")
+            files = sorted((STATE/"journal").glob("segment-*.log")) if FRESH else [STATE/"journal"/"journal.log"]
+            check(files[-1].read_bytes().endswith(record_bytes(intent)), "durable bytes")
             check(witness.read()["record_digest"] == record, "independent send-intent pin")
             return reminder(method,body)
 
@@ -230,20 +305,39 @@ def recover(archive):
     with ExitStack() as stack:
         db = "dincharya_recovery_fixture_receipt"
         admin = connect(stack,db)
-        check(admin.execute("SELECT state,attempts FROM beta.slot ORDER BY due").fetchall() ==
-              [("pending",0),("pending",0)],"pre-send restore state")
-        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>now()").fetchone()==(1,),
-              "one restored future occurrence before fence")
+        if FRESH:
+            check(dict(admin.execute("SELECT state,count(*) FROM beta.slot GROUP BY state").fetchall()) ==
+                  {"cancelled":2,"uncertain":1},"restore fenced before scoped connections")
+            for role in ("personal_gateway","personal_worker"):
+                cn = connect(stack,db,role)
+                check(cn.execute("SELECT beta.acquire()").fetchone()==(False,),"disabled epoch excludes startup")
+        else:
+            check(admin.execute("SELECT state,attempts FROM beta.slot ORDER BY due").fetchall() ==
+                  [("pending",0),("pending",0)],"pre-send restore state")
+            check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>now()").fetchone()==(1,),
+                  "one restored future occurrence before fence")
+            admin.execute("""INSERT INTO beta.slot(occurrence,minutes,due,state,attempts,lease,deadline)
+                             SELECT id,5,now(),'sending',1,gen_random_uuid(),now()+interval '1 minute'
+                             FROM beta.occurrence WHERE rule='11111111-1111-4111-8111-111111111111'""")
+            admin.execute("SELECT beta.fence_restore()")
         check(admin.execute("SELECT count(*) FROM beta.journal_delivery_outcome").fetchone() == (0,), "no restored receipt")
-        admin.execute("""INSERT INTO beta.slot(occurrence,minutes,due,state,attempts,lease,deadline)
-                         SELECT id,5,now(),'sending',1,gen_random_uuid(),now()+interval '1 minute'
-                         FROM beta.occurrence WHERE rule='11111111-1111-4111-8111-111111111111'""")
-        admin.execute("SELECT beta.fence_restore()")
         enabled, epoch = admin.execute("SELECT enabled,epoch FROM beta.authority").fetchone()
         check(not enabled,"restore must remain disabled")
         pins = json.loads((STATE/"pins").read_bytes())
-        journal = stack.enter_context(AuthorityJournal.open(STATE/"journal",bytes.fromhex(pins["key"]),
+        key = bytes.fromhex(pins["key"])
+        if FRESH:
+            absent = inspect_recovery(None,key,checkpoint_head=pins["checkpoint"],archive_sha256=archive,
+                                      database_head_sha256=DB_HEAD,trusted_tip=pins["tip"])
+            stale = inspect_recovery(STATE/"journal",key,checkpoint_head=pins["checkpoint"],archive_sha256=archive,
+                                     database_head_sha256=DB_HEAD,trusted_tip=pins["checkpoint"])
+            check(absent.blockers==("missing_history",) and stale.blockers==("trusted_head_mismatch",),
+                  "missing and stale independent history fenced")
+            check(DurableFixtureTip().read()==pins["tip"],"independent source tip after fresh restore")
+            print("PASS missing_history_denied=1 stale_independent_tip_denied=1")
+        journal = stack.enter_context(AuthorityJournal.open(STATE/"journal",key,
                                                             trusted_head=pins["tip"]))
+        if FRESH:
+            journal.bind_tip_custodian(DurableFixtureTip())
         journal.renew_epoch(str(epoch),archive,pins["checkpoint"]["record_digest"])
         receipt = json.loads((STATE/"receipt").read_bytes())
         evidence = DeliveryEvidence(receipt["outcome"],bytes.fromhex(receipt["payload"]),receipt["tag"])
@@ -313,6 +407,8 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
     STAGE = "reviewed_activation"
     journal = stack.enter_context(AuthorityJournal.open(STATE/"journal",bytes.fromhex(pins["key"]),
                                                         trusted_head=tip))
+    if FRESH:
+        journal.bind_tip_custodian(DurableFixtureTip())
     key = os.urandom(32)
     expiry = datetime.now(timezone.utc)+timedelta(minutes=5)
     omitted = dict(review,plan=dict(review["plan"],sent_operations=[]))
@@ -448,7 +544,8 @@ if __name__ == "__main__":
             epoch, gen, sha, owner = sys.argv[2:]
             kill_activation(phase,(epoch,int(gen),sha,owner))
         else:
-            {"send":send,"recover":recover,"upgrade":upgrade}[phase](sys.argv[2] if len(sys.argv)>2 else None)
+            {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision}[phase](
+                sys.argv[2] if len(sys.argv)>2 else None)
     except FixtureMismatch as exc:
         print(f"FAIL python_stage={STAGE} assertion={exc}")
         raise SystemExit(1)

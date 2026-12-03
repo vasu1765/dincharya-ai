@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Two independently initialized, networkless PG17 clusters. Synthetic data only.
+set -euo pipefail
+umask 077
+mode=${1:?journey or upgrade}
+[[ "$mode" == journey || "$mode" == upgrade ]]
+[[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
+sha256sum --quiet -c docs/daily-release.sha256
+pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+app=sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca
+[[ $(docker info --format '{{.ID}}') == 44c1ef83-c50e-4ecc-8f19-4b112bc40f29 ]]
+for image in "$pg" "$app"; do [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]; done
+
+tmp=$(mktemp -d)
+label=org.dincharya.fresh-recovery
+nonce=$(openssl rand -hex 12)
+declare -a containers=() volumes=()
+stage=inventory_before
+inventory() {
+  docker ps -aq --no-trunc | sort
+  docker volume ls -q | sort
+  docker network ls -q --no-trunc | sort
+  docker image ls --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}}' | sort
+}
+inventory > "$tmp/before"
+cleanup() {
+  local rc=$? resource
+  if [[ $rc != 0 ]]; then printf 'FAIL stage=%s exit=%s\n' "$stage" "$rc"; fi
+  for resource in "${containers[@]}"; do
+    if [[ $(docker inspect -f '{{index .Config.Labels "org.dincharya.fresh-recovery"}}' "$resource") == "$nonce" ]]; then
+      docker rm -fv "$resource" >/dev/null || { [[ $rc != 0 ]] || rc=1; }
+    else
+      [[ $rc != 0 ]] || rc=1
+    fi
+  done
+  for resource in "${volumes[@]}"; do
+    if [[ $(docker volume inspect -f '{{index .Labels "org.dincharya.fresh-recovery"}}' "$resource") == "$nonce" ]]; then
+      docker volume rm "$resource" >/dev/null || { [[ $rc != 0 ]] || rc=1; }
+    else
+      [[ $rc != 0 ]] || rc=1
+    fi
+  done
+  if inventory > "$tmp/after" && cmp -s "$tmp/before" "$tmp/after"; then
+    echo 'PASS disposable clusters, custody volumes and unchanged Docker inventory'
+  else
+    echo 'FAIL disposable cleanup or inventory'
+    [[ $rc != 0 ]] || rc=1
+  fi
+  rm -rf -- "$tmp"
+  exit "$rc"
+}
+trap cleanup EXIT
+
+volume() {
+  local chosen="dincharya-fresh-$nonce-$1"
+  docker volume create --label "$label=$nonce" --opt type=tmpfs --opt device=tmpfs \
+    --opt o=size=32m,nosuid,nodev,noexec "$chosen" >/dev/null
+  volumes+=("$chosen")
+  made_volume="$chosen"
+}
+sql() {
+  docker exec -i "$db" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec "$@"' shell \
+    psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U postgres -d "$database" "$@"
+}
+database=dincharya_personal_candidate
+cluster() {
+  stage="cluster_$1"
+  volume "socket-$1"
+  socket_vol=$made_volume
+  RECOVERY_FIXTURE_ADMIN=$(openssl rand -hex 32)
+  RECOVERY_FIXTURE_ROLE_SEED=$(openssl rand -hex 32)
+  export RECOVERY_FIXTURE_ADMIN RECOVERY_FIXTURE_ROLE_SEED
+  POSTGRES_PASSWORD="$RECOVERY_FIXTURE_ADMIN" docker run --network none --pull never -d \
+    --label "$label=$nonce" --tmpfs /var/lib/postgresql/data \
+    --mount "type=volume,src=$socket_vol,dst=/var/run/postgresql" \
+    -e POSTGRES_PASSWORD -e POSTGRES_DB="$database" \
+    -e 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
+    "$pg" -c listen_addresses='' > "$tmp/id" 2> "$tmp/start-error"
+  db=$(<"$tmp/id")
+  containers+=("$db")
+  for _ in {1..45}; do
+    if [[ $(docker exec "$db" cat /proc/1/comm 2>/dev/null) == postgres ]] && sql -c 'SELECT 1' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+sanitized_error() {
+  sed -nE 's/^psql:[^:]*:([0-9]+): ERROR:[[:space:]]+([0-9A-Z]{5}):.*/input_line=\1 SQLSTATE=\2/p' "$tmp/error" >&2
+}
+migration() {
+  local file=$1 rc
+  stage=${file##*/}
+  if sql -f - < "$file" > "$tmp/result" 2> "$tmp/error"; then
+    printf 'PASS %s\n' "$stage"
+  else
+    rc=$?
+    sanitized_error
+    return "$rc"
+  fi
+}
+phase() {
+  stage="python_$1"
+  docker run --rm --network none --pull never --read-only --user 0:0 \
+    --cap-drop ALL --security-opt no-new-privileges --label "$label=$nonce" \
+    --tmpfs /tmp:mode=1777,size=32m,nosuid,nodev,noexec \
+    --mount "type=volume,src=$socket_vol,dst=/var/run/postgresql" \
+    --mount "type=volume,src=$custody_vol,dst=/fixture-custody" \
+    --mount "type=bind,src=$PWD,dst=/repo,readonly" -w /repo -e PYTHONPATH=/repo \
+    -e RECOVERY_FRESH_CLUSTER=1 -e RECOVERY_FIXTURE_ADMIN -e RECOVERY_FIXTURE_ROLE_SEED \
+    --entrypoint python "$app" -B tests/native_recovery_receipt.py "$1" "${2:-}"
+}
+volume custody
+custody_vol=$made_volume
+cluster origin
+origin_system=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+for migration_file in database/personal/00{01..18}_*.sql; do migration "$migration_file"; done
+if [[ "$mode" == upgrade ]]; then
+  stage=populated_baseline
+  today=$(sql -c "SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
+  PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 -B tests/lunar_qualification_fixture.py "$today" > "$tmp/qualification.sql"
+  cat "$tmp/qualification.sql" tests/native_recovery_upgrade_seed.sql > "$tmp/populated-fixture.sql"
+  migration "$tmp/populated-fixture.sql"
+  sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/before-upgrade"
+fi
+for migration_file in database/personal/00{19..26}_*.sql; do migration "$migration_file"; done
+phase provision "$database"
+if [[ "$mode" == upgrade ]]; then
+  stage=compare_populated_history
+  sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/after-upgrade"
+  cmp -s "$tmp/before-upgrade" "$tmp/after-upgrade"
+  phase upgrade
+  exit 0
+fi
+
+migration tests/native_recovery_receipt_seed.sql
+stage=archive_encrypt
+openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya synthetic fresh recovery' \
+  -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1
+docker exec -i "$db" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dump -Fc -U postgres "$1"' shell "$database" \
+  | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out "$tmp/recovery.cms" "$tmp/recipient.crt" 2> "$tmp/openssl"
+archive=$(sha256sum < "$tmp/recovery.cms" | cut -d' ' -f1)
+phase send "$archive"
+
+cluster restoration
+restore_system=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+[[ -n "$origin_system" && -n "$restore_system" && "$origin_system" != "$restore_system" ]]
+# Recreate installation roles with the reviewed migrations in the bootstrap
+# database. The archive never includes global roles, login keys or memberships.
+for migration_file in database/personal/00{01..26}_*.sql; do migration "$migration_file"; done
+stage=restore_isolated_database
+sql -c 'CREATE DATABASE dincharya_recovery_fixture_receipt'
+database=dincharya_recovery_fixture_receipt
+sql -c 'REVOKE ALL ON DATABASE dincharya_recovery_fixture_receipt FROM PUBLIC'
+[[ $(sha256sum < "$tmp/recovery.cms" | cut -d' ' -f1) == "$archive" ]]
+stage=encrypted_restore_and_epoch_barrier
+restore_sql() {
+  printf 'BEGIN;\n' || return "$?"
+  openssl cms -decrypt -binary -inform DER -in "$tmp/recovery.cms" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key" \
+    | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
+  cat tests/native_fresh_recovery_fence.sql || return "$?"
+  printf 'COMMIT;\n'
+}
+# Restore and disable old authority in one transaction, before creating any
+# scoped login. Plaintext only travels through the checked pipe.
+if restore_sql 2> "$tmp/restore-source-error" | sql -f - > "$tmp/result" 2> "$tmp/error"; then
+  echo 'PASS encrypted archive restored on a distinct PG17 cluster and fenced during restore'
+else
+  rc=$?
+  sanitized_error
+  exit "$rc"
+fi
+phase provision "$database"
+phase recover "$archive"
