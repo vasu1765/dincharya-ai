@@ -132,7 +132,7 @@ if [[ "$mode" == upgrade ]]; then
   migration "$tmp/populated-fixture.sql"
   sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/before-upgrade"
 fi
-for migration_file in database/personal/00{19..26}_*.sql; do migration "$migration_file"; done
+for migration_file in database/personal/00{19..27}_*.sql; do migration "$migration_file"; done
 phase provision "$database"
 if [[ "$mode" == functional ]]; then
   stage=synthetic_empty_authority
@@ -163,7 +163,7 @@ restore_system=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
 [[ -n "$origin_system" && -n "$restore_system" && "$origin_system" != "$restore_system" ]]
 # Recreate installation roles with the reviewed migrations in the bootstrap
 # database. The archive never includes global roles, login keys or memberships.
-for migration_file in database/personal/00{01..26}_*.sql; do migration "$migration_file"; done
+for migration_file in database/personal/00{01..27}_*.sql; do migration "$migration_file"; done
 stage=restore_isolated_database
 sql -c 'CREATE DATABASE dincharya_recovery_fixture_receipt'
 database=dincharya_recovery_fixture_receipt
