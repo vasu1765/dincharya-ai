@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import unittest
@@ -78,18 +79,25 @@ class FeedbackTest(unittest.TestCase):
         review.pending_intent=None
         review.emit=Mock()
         review.anniversary=Mock(return_value=None)
+        read=Mock()
+        read.fetchone.return_value=("synthetic-owner",0,{})
+        draft=Mock()
+        draft.fetchone.return_value=("synthetic-rule","synthetic-ticket")
+        review.conn.execute.side_effect=(read,read,draft,Mock())
+        review.conn.transaction.side_effect=nullcontext
         update={"update_id":3}
         msg={"text":'Remind me "Sample" every year at 7 AM; Amanta; ordinary'}
         review.message(update,msg,NOW)
-        review.conn.execute.assert_not_called()
+        review.conn.execute.assert_called_once_with("SELECT * FROM beta.ui_preferences(%s,%s,%s)",(101,102,3))
+        review.emit.assert_not_called()
         review.anniversary.return_value=dict(day="2027-11-23",rule="kartika-amanta-krishna-10",month_kind="ordinary")
-        review.conn.execute.return_value.fetchone.return_value=("synthetic-rule","synthetic-ticket")
         self.assertEqual(review.message(update,msg,NOW),"preview")
         text=review.emit.call_args.args[2]
         self.assertIn("Māsa",text["text"])
         self.assertIn("confirm/",text["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
-        self.assertIn("beta.ui_draft_lunar",review.conn.execute.call_args.args[0])
-        self.assertNotIn("ui_decide",review.conn.execute.call_args.args[0])
+        statements=[call.args[0] for call in review.conn.execute.call_args_list]
+        self.assertEqual([stmt.split("beta.")[1].split("(")[0] for stmt in statements],
+                         ["ui_preferences","ui_preferences","ui_draft_lunar","ui_bind_preferences"])
 
 
 class TransportTest(unittest.TestCase):

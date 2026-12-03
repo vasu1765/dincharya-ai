@@ -4,10 +4,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock
-from uuid import uuid4
 
 from dincharya.authority_journal import AppendIndeterminate, AuthorityJournal, InvalidTransition, TrustedHeadError
 from dincharya.journal_runtime import RuntimeCustody, bind_runtime
+from dincharya.recovery_activation import activate
 
 
 class Tip:
@@ -89,3 +89,18 @@ class RuntimeTests(TestCase):
         gateway = Mock(autocommit=True,info=SimpleNamespace(transaction_status=0))
         gateway.execute.return_value.fetchone.return_value = (False,)
         self.assertIsNone(bind_runtime(gateway,None,None))
+
+    def test_activation_commit_requires_the_exact_independent_tip(self):
+        self.journal.bind_tip_custodian(self.tip)
+        head = self.tip.read()
+        operator = Mock(autocommit=True,info=SimpleNamespace(transaction_status=0))
+        old = (head["authority_epoch"],head["recovery_generation"],head["record_digest"],"a"*64)
+        self.append()
+        with self.assertRaises(TrustedHeadError):
+            activate(self.journal,operator,old)
+        operator.execute.assert_not_called()
+        head = self.tip.read()
+        current = (*old[:2],head["record_digest"],old[3])
+        operator.execute.return_value.fetchone.return_value = (True,)
+        self.assertTrue(activate(self.journal,operator,current))
+        operator.execute.assert_called_once()

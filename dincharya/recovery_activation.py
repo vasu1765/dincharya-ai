@@ -112,6 +112,12 @@ def stage_activation(journal, attestor, review, expires, authorization, ephemera
     return review["epoch"],review["generation"],activation_sha,owner_sha
 
 
-def activate(operator, token):
+def activate(journal, operator, token):
+    """Consume the reviewed token only while its exact independent tip is held."""
     _idle(operator)
-    return operator.execute("SELECT beta.activate_recovered_epoch(%s,%s,%s,%s)",token).fetchone()[0]
+    epoch, generation, tip, owner = token
+    with journal.hold_authority_tip(expected_tip=tip) as pinned:
+        if (pinned["authority_epoch"],pinned["recovery_generation"]) != (epoch,generation):
+            raise InvalidTransition("Activation token does not bind the current recovery epoch")
+        return operator.execute("SELECT beta.activate_recovered_epoch(%s,%s,%s,%s)",
+                                (epoch,generation,tip,owner)).fetchone()[0]

@@ -323,11 +323,12 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
         raise AssertionError("stale generation passed")
     tag = owner_tag(key,review,expiry)
     # No synthetic activation permission is seeded by the migration.
-    denied(lambda:activate(operator,(review["epoch"],review["generation"],"1"*64,"2"*64)))
+    denied(lambda:operator.execute("SELECT beta.activate_recovered_epoch(%s,%s,%s,%s)",
+                                   (review["epoch"],review["generation"],"1"*64,"2"*64)))
     admin.execute("GRANT personal_recovery_activation_test TO personal_journal_attestor,personal_operator")
     token = stage_activation(journal,attestor,review,expiry,tag,key)
     check(stage_activation(journal,attestor,review,expiry,tag,key)==token, "exact attestation replay")
-    denied(lambda:activate(operator,(*token[:3],"0"*64)))
+    denied(lambda:activate(journal,operator,(*token[:3],"0"*64)))
     check(admin.execute("SELECT enabled FROM beta.authority").fetchone()==(False,), "review cannot activate")
     for phase,expected in (("before-commit",False),("after-commit",True)):
         STAGE = "activation_interruption_"+phase
@@ -339,7 +340,7 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
               "exactly one activation marker")
         check(admin.execute("SELECT count(*) FROM beta.recovery_enable_in_progress").fetchone()==(0,),
               "no transient permit retained after commit or interruption")
-    denied(lambda:activate(operator,token))
+    denied(lambda:activate(journal,operator,token))
     check(admin.execute("SELECT count(*) FROM beta.recovery_burned_request WHERE request_id=23002").fetchone()==(1,),
           "burned request absent for post-checkpoint approval")
     check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>clock_timestamp()").fetchone()==(0,),
