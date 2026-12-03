@@ -2,12 +2,13 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, time
+from hashlib import file_digest
 from pathlib import Path
 import os
 import re
 import subprocess
 
-from dincharya.authority_journal import InvalidTransition
+from dincharya.authority_journal import InvalidTransition, _digest
 from dincharya.daily_checkpoint import IST, SnapshotState, _stopped, capture
 from dincharya.journal_operations import _idle
 from dincharya.operational_custody import private_root
@@ -45,6 +46,8 @@ class ParkedPostgres:
             raise InvalidTransition("Checkpoint snapshot already open")
         _stopped(self.state_root)
         _identity(self.connection,"personal_backup")
+        if isinstance(self._dump,PgDump17) and (self.connection.info.host,self.connection.info.port)!=(self._dump.host,self._dump.port):
+            raise InvalidTransition("Snapshot and dump must use the same PostgreSQL endpoint")
         held=[]
         try:
             for key in _LOCKS:
@@ -62,11 +65,14 @@ class ParkedPostgres:
                 yield self
         finally:
             self._snapshot=None
-            for key in reversed(held):
-                predicate="SELECT pg_advisory_unlock("+",".join("%s" for _ in key)+")"
-                if self.connection.execute(predicate,key).fetchone()!=(True,):
-                    self.connection.close()
-                    raise InvalidTransition("Maintenance lock state became indeterminate")
+            try:
+                for key in reversed(held):
+                    predicate="SELECT pg_advisory_unlock("+",".join("%s" for _ in key)+")"
+                    if self.connection.execute(predicate,key).fetchone()!=(True,):
+                        raise InvalidTransition("Maintenance lock state became indeterminate")
+            except BaseException:
+                self.connection.close()
+                raise
 
     def observe(self):
         _stopped(self.state_root)
@@ -91,6 +97,7 @@ class ParkedPostgres:
 class PgDump17:
     """Reviewed local executable and libpq passfile scoped to one backup login."""
     binary: Path
+    binary_sha256: str
     passfile: Path
     host: str
     port: int = 5432
@@ -102,6 +109,12 @@ class PgDump17:
                 or not (self.host.startswith("/") or self.host=="db")
                 or not re.fullmatch(r"[0-9A-Fa-f-]{6,64}",snapshot)):
             raise ValueError("Unreviewed local PostgreSQL dump parameters")
+        _digest(self.binary_sha256,"reviewed dump executable digest")
+        if self.binary.resolve()!=self.binary:
+            raise InvalidTransition("A concrete PostgreSQL dump executable is required")
+        with self.binary.open("rb") as program:
+            if file_digest(program,"sha256").hexdigest()!=self.binary_sha256:
+                raise InvalidTransition("PostgreSQL dump executable pin mismatch")
         private_root(self.passfile.parent)
         info=self.passfile.lstat()
         if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode)!=0o600 or info.st_uid!=os.geteuid() or info.st_nlink!=1:
@@ -137,7 +150,7 @@ def daily(journal, adapter, *, now, clock, spool, certificate, certificate_sha25
 
 def health(connection_factory, *, journal_root, key, tip, now_ns):
     """A bounded aggregate probe. Treat database outage and stale history separately."""
-    from psycopg import OperationalError
+    from psycopg import OperationalError, errors
     from dincharya.authority_journal import JournalError
 
     try:
@@ -146,9 +159,14 @@ def health(connection_factory, *, journal_root, key, tip, now_ns):
             with connection.transaction():
                 connection.execute("SET TRANSACTION READ ONLY")
                 row=connection.execute("SELECT * FROM beta.health()").fetchone()
+                maintenance=connection.execute("""SELECT EXISTS(SELECT FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+                    WHERE a.datname=current_database() AND a.usename='personal_backup' AND l.granted
+                    AND l.locktype='advisory' AND l.classid=943821 AND l.objsubid=2 AND l.objid IN (1,2))""").fetchone()
+    except errors.InsufficientPrivilege:
+        return {"status":"observer_denied"}
     except (OSError,OperationalError,InvalidTransition):
         return {"status":"database_unavailable"}
-    if (row is None or len(row)!=7 or any(type(value) is not bool for value in row[:3])
+    if (maintenance not in ((True,),(False,)) or row is None or len(row)!=7 or any(type(value) is not bool for value in row[:3])
             or any(type(value) is not int or value<0 for value in row[3:])):
         return {"status":"database_probe_invalid"}
     try:
@@ -160,7 +178,7 @@ def health(connection_factory, *, journal_root, key, tip, now_ns):
     except (OSError,JournalError,ValueError):
         return {"status":"journal_unconfirmed"}
     enabled,poller,worker,pending,uncertain,unsettled,age=row
-    return dict(status="available",enabled=enabled,poller=poller,worker=worker,
+    return dict(status="maintenance" if maintenance==(True,) else "available",enabled=enabled,poller=poller,worker=worker,
                 due=pending,uncertain=uncertain,ui_unsettled=unsettled,oldest_due_seconds=age)
 
 

@@ -92,6 +92,8 @@ def checkpoint(_):
         def actual(snapshot):
             nonlocal attempts
             attempts+=1
+            sample=health(lambda:connect_for_health(DB),journal_root=STATE/"journal",key=key,tip=witness,now_ns=wall.time_ns())
+            check(sample["status"]=="maintenance","observer distinguishes the backup locks from active service")
             _atomic_write(STATE,"snapshot",snapshot.encode("ascii"))
             with (STATE/"dump.pipe").open("rb") as stream:
                 yield stream
@@ -119,7 +121,7 @@ def checkpoint(_):
         origin,=admin.execute("SELECT system_identifier::text FROM pg_control_system()").fetchone()
         _atomic_write(STATE,"captured",canonical(dict(epoch=epoch,database_head=dbhead,artifact=artifact,
                       captured_day=now.date().isoformat(),origin_cluster=origin)))
-    print("PASS maintenance_lock_denial=1 interrupted_checkpoints=0 pg_dumps=1 checkpoints=1 health=parked retention_unreviewed=0")
+    print("PASS maintenance_lock_denial=1 interrupted_checkpoints=0 pg_dumps=1 checkpoints=1 health=parked maintenance_classified=1 retention_unreviewed=0")
 
 
 @contextmanager

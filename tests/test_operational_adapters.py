@@ -12,7 +12,7 @@ from unittest.mock import Mock,patch
 from uuid import uuid4
 
 from dincharya.authority_journal import InvalidTransition, JournalError, _atomic_write, canonical, record_bytes
-from dincharya.checkpoint_pg import health
+from dincharya.checkpoint_pg import PgDump17, health
 from dincharya.checkpoint_review import RestoreReviews, verified_retention
 from dincharya.daily_checkpoint import _identity
 from dincharya.daily_launcher import provision
@@ -129,6 +129,8 @@ class OperationalTests(TestCase):
             def execute(self,sql):
                 value=(("dincharya_personal_candidate","personal_observer","personal_observer",170000)
                        if sql.startswith("SELECT current_database") else (True,False,False,0,0,0,0))
+                if "pg_stat_activity" in sql:
+                    value=(False,)
                 return SimpleNamespace(fetchone=lambda:value)
             @contextmanager
             def transaction(self):
@@ -148,6 +150,20 @@ class OperationalTests(TestCase):
                 main(self.launch(self.config(self.layout)))
             connect.assert_not_called()
             runtime.assert_not_called()
+
+    def test_reviewed_dump_fences_wrong_binary_before_spawning(self):
+        root=self.root/"state"
+        binary=root/"pg_dump_fixture"
+        program=b"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'pg_dump (PostgreSQL) 17.0'; else printf 'fixture'; fi\n"
+        _atomic_write(root,binary.name,program)
+        binary.chmod(0o700)
+        passfile=root/".pgpass"
+        _atomic_write(root,passfile.name,b"fixture")
+        with self.assertRaisesRegex(InvalidTransition,"executable pin mismatch"):
+            with PgDump17(binary,"0"*64,passfile,"db")("00000003-00000015-1"):
+                self.fail("unreviewed exporter ran")
+        with PgDump17(binary,sha256(program).hexdigest(),passfile,"db")("00000003-00000015-1") as stream:
+            self.assertEqual(stream.read(),b"fixture")
 
     def test_retention_requires_exact_independent_signed_restore(self):
         day=date(2027,1,2)
