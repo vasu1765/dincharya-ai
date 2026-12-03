@@ -1,22 +1,46 @@
 # Compact agent context
 
-Updated 2 December 2026. Start here with AGENTS.md and ACTIVE_TASKS.md. This is a navigation aid, not a replacement for task-specific acceptance or security policies.
+Start with AGENTS.md and [the active register](ACTIVE_TASKS.md). Use the
+[integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) for the exact
+release source and test dispositions. The [exit matrix](M2_REMAINING_GATES.md)
+records the remaining scientific, operational and owner gates.
 
 ## Product and architecture
-Dincharya AI: Telegram-first configurable productivity and learning assistant. Python typed services, signed n8n relay, PostgreSQL 17, single reminder worker, revision-bound proposals/approval, durable receipts and uncertainty quarantine. Deterministic intent/context before at most one authorized typed model fallback. Development/CI mock-only. Current personal scope Delhi, IST. Generic lunar projector and separate festival evaluator in prototypes/panchang. Never treat a calculation as scheduling authorization.
+
+Dincharya AI is a Telegram-only productivity assistant. Python typed services,
+signed n8n relay, PostgreSQL 17, exclusive worker, revision-bound approvals and
+positive delivery receipts. Uncertain delivery stays quarantined. Deterministic
+commands and structured context precede at most one authorized typed model
+fallback. Development and CI use mocks. No passive tracking or web dashboard.
+Delhi is the qualified location. Keep ordinary astronomical Tithi recurrence
+separate from religious observance. Keep the 300-second sunrise guard and
+90-second publisher diagnostic.
 
 ## Current state
-- Last recorded personal deployment: Release 2A, not proof of current process state. No live inspection authorized.
-- Accepted calendar evidence checkpoint 1601d0a3310f76ca37e6a88ba984dd999a852ea1; tested runtime f65b4f4dd53482fd1dd51e6b2f68d26c81b97cab. Read M2_CALENDAR_COMPLETION.md for authoritative scope.
-- OC-001 on development/opencode-m2 has uncommitted local qualification changes as last reported. Preliminary 2026–27 evidence is NOT accepted. Final independent no-reference qualification and closeout pending. No new scheduling range authorized.
-- Parser draft #19 at a51e02309de8dd70eeb8c44c68c1c8b3011177cb is included in duration draft #20 at d3e1e8fc547f78a353fdc6c788c259083edb0b4b. Reported scoped PG17 acceptance exit 0, comment 7342471536; not a deployment or complete release. Avoid duplicate integration of #19.
-- Preference design: M2_PREFERENCES_DESIGN.md; draft #21 a460c38aea8a6f81896db465eef5614cf4a60fcf, nine reported offline tests, pure resolver accepted within scope. Persistence pending.
-- Integration and consolidated acceptance: M2_INTEGRATION_PLAN.md. OC-001 bounded closeout on existing Kimi Go session after reset; Flash trial on fresh task.
-- M2 remains open: calendar qualification, profile-bound persistence, reviewed festival rules, source adoption, focused migration integrity, operational gates. Preserve 300s sunrise guard and 90s publisher diagnostic. No repeated accepted tests without invalidating changes.
-- Paid/local application model qualification deferred. No commercial or multi-user deployment authorized.
+
+- Integrated draft PR #23 tested at `ca1005801fea0e19949346d24c35fb16f44d95a1`.
+  Release migrations 0001–0027, 204 manifest entries, three passing native PG17
+  modes and 660 offline test cases resolved across discovery and focused reruns.
+- Recovery draft PR #27 is integrated. Authenticated segmented history, exact
+  independent tip, fenced restore, one-use activation and receipt reconciliation
+  passed synthetic tests. Real custody and production adapters are gated.
+- Offline qualification covers 30 monthly ordinary Delhi Purnimanta profiles and
+  eight named annual examples for 1 January through 28 March 2027. No real
+  profile publication. Adhika and wider annual coverage remain research-only or
+  unsupported. Festival draft PR #24 remains a separate evidence line.
+- Last recorded personal deployment is Release 2A. Its current process state and
+  private data are outside this scope. Preserve every earlier acceptance ledger.
+- No real model qualification, paid application calls, off-device transfer,
+  personal upgrade, main merge or deployment follows from the test evidence.
 
 ## Roadmap
-M1 accepted personal infrastructure; M2 Dincharya; M3 general-purpose Adhyayan; M4 intelligence; M5 trust/configurability; M6 closed commercial MVP; M7–9 optional Arogya, Atma-Chintan, Vittiya; M10 expansion. See COMMERCIAL_MVP_ROADMAP.md. Finish M2 before M3 implementation.
+
+Finish the Milestone 2 exit matrix before starting Milestone 3, general-purpose
+Adhyayan. See the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md).
 
 ## Efficient work
-Read only task-relevant sections of HANDOFF.md and detailed reports. Use bounded source inspection and concise test output; avoid broad exploration and subagents unless justified. Record exact branch/commit, commands/results, blockers and next checkpoint. Model selection and quota strategy supplied per assignment. Work/ChatGPT for remote design/review where adequate; local agents for native execution. Work and Codex share OpenAI agentic quota according to owner dashboard. OpenCode Go has shared rolling/weekly/monthly allowances; verify actual account meter, no paid overage. Separate coding inference from application inference. Never access secrets, personal data, live services or shared Docker without scoped authority. No main merges or deployment.
+
+Use only relevant handoff sections, exact source pins and disposable fixtures.
+Run changed-path checks and record exact branch, commit, commands, results and
+blockers. Verify actual quota when shown. Keep coding inference and application
+inference separate. Reuse accepted evidence when its source and scope match.

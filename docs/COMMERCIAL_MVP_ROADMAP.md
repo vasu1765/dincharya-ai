@@ -1,6 +1,9 @@
 # Commercial MVP roadmap — owner direction, 30 November 2026
 
-Status: approved planning direction, not release or spending authority. Historical milestone evidence is retained; this document supersedes older future sequencing only. Immediate priority remains the pending Milestone 2 final calendar qualification and integration task at runtime checkpoint 1601d0a3310f76ca37e6a88ba984dd999a852ea1. No new calendar qualification is asserted.
+This roadmap records product sequencing. The new integrated Milestone 2
+candidate is documented in the [engineering checkpoint](M2_COMPLETION_RESULTS.md).
+Source adoption, broader calendar and observance evidence, and operational
+qualification remain open in the [exit matrix](M2_REMAINING_GATES.md).
 
 ## Product direction
 Dincharya AI is a configurable, culturally rooted productivity and learning assistant. Initial commercial audience: adult students, exam aspirants, professionals and lifelong learners, including spiritual learners and diaspora. Bharatiya calendar and spiritual features are optional, not mandatory. Personal single-user installation and commercial MVP share domain engines but have separate acceptance and deployment authority. Validate demand with peer interviews and a small closed beta; prices and conversion assumptions are hypotheses.
@@ -10,7 +13,7 @@ Dincharya AI is a configurable, culturally rooted productivity and learning assi
 | Milestone | Scope | Exit gate |
 | --- | --- | --- |
 | M1 | Infrastructure | Accepted personal development foundation; not commercial security certification. |
-| M2 | Dincharya | Civil scheduling, reminders, generic lunar recurrence and reviewed festival profiles, reusable local action/parameter parsing, explicit preferences interface; close existing source, calendar, persistence and operational gates in M2_CALENDAR_COMPLETION.md. Qualify only supported locations/ranges; no silent substitution. |
+| M2 | Dincharya | Civil scheduling, reminders, generic lunar recurrence and reviewed festival profiles, reusable local action/parameter parsing, explicit preferences interface; Close the remaining source, calendar, observance and operational gates in [the exit matrix](M2_REMAINING_GATES.md). Qualify only supported locations/ranges; no silent substitution. |
 | M3 | Adhyayan | General-purpose personal learning: goals, topics, deadlines, resource references, calendar-integrated study plans, tutoring and quizzes through typed mocked model contracts, explicit progress and deterministic revision scheduling. Adult student, professional and optional spiritual journeys pass end-to-end fixtures. |
 | M4 | Intelligence | Evaluate lightweight multilingual intent classification only if it improves local parsing; qualify real cloud models on integrated synthetic corpus, measure correctness, abstention, safety, local-resolution rate, latency and cost. Separate approval for paid calls and live personal processing. |
 | M5 | Trust and configurability | Versioned per-user settings, authenticated tenant boundary and database isolation, negative cross-tenant tests, consent/data minimization, retention/export/deletion, per-user quotas, credential safety, independent encrypted restore and threat review. No external users before acceptance. |
@@ -33,4 +36,7 @@ MVP: learning goals with time/deadline and skill level; topics and resource link
 - GitHub is shared source of truth. Codex and future OpenCode Go use same AGENTS.md, separate branches/worktrees, disposable fixtures, focused changed-path tests and independent review. Preserve accepted evidence. No simultaneous edits to same worktree. ChatGPT coordinates; owner approves releases. Additional subscription is a future intention, not a purchase or spend authorization.
 
 ## Next action
-Execute the already prepared M2 final calendar qualification/integration task when development resumes. Preserve the 2026–2030 target as a proposed range only; publish widest defensible independently qualified range and document exceptions. Carry forward generic projector, prior Dashami regressions, festival separation, migration 0010 and mock guards. Consolidate remaining owner gates. Do not start M3 implementation until M2 acceptance. Peer feedback may proceed independently; no commercial deployment or new paid API use authorized.
+
+Close the open Milestone 2 evidence and operational gates. Retain the 2026–2030
+calendar horizon as a research target. Keep real profile publication, personal
+activation and Milestone 3 implementation behind their existing approval gates.

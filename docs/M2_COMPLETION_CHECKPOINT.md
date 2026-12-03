@@ -1,5 +1,8 @@
 # Milestone 2 completion checkpoint
 
+This is the historical INT-006 checkpoint. See the
+[integrated results](M2_COMPLETION_RESULTS.md) for subsequent stages.
+
 ## INT-006 recovery adoption
 
 GitHub draft PR #23 was at `c0c1f5dcdd02a83b8845612623167688fe0167ec`, draft

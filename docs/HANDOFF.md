@@ -1,6 +1,20 @@
 # Dincharya AI — handoff
 
-## Recovery checkpoint
+## Integrated Milestone 2 checkpoint
+
+Draft PR #23 contains recovery integration, segmented authority history, wider
+offline calendar evidence, signed daily functional acceptance and attended
+local checkpoint support. The exact tested release source is
+`ca1005801fea0e19949346d24c35fb16f44d95a1`. All 204 hashes matched and the
+journey, populated upgrade and functional native modes exited 0 with unchanged
+Docker inventory. Offline discovery plus scoped reruns resolved 660 test cases.
+The [integrated report](M2_COMPLETION_RESULTS.md) records exact evidence, the
+finite 2027 calendar bounds and the [remaining gates](M2_REMAINING_GATES.md).
+Milestone 2 remains open. Use the [attended checklist](OPS003_LOCAL_CHECKPOINTS.md)
+only after the applicable scientific and operational gates close. Earlier
+checkpoints below are retained at their original scope.
+
+## Historical recovery checkpoint
 
 INT-005 adds migration 0026 and explicit journal custody for daily and
 recorded startup. The scoped startup and recovery journey passed at
