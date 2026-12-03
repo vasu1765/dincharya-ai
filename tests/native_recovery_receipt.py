@@ -641,11 +641,25 @@ def functional(_):
         check(admin.execute("SELECT count(*) FROM beta.proposal WHERE state='active' AND request_id=%s",(request,)).fetchone()==(0,),
               "overlapping interval cannot become active")
 
-        STAGE = "recorded_modify_cancel_and_settings"
-        _,preview=message(f"/modify {active[0]} Schedule Focus changed tomorrow at 07:10; none")
+        STAGE = "recorded_direct_modify"
+        _,preview=message(f"/modify {active[2]} Schedule Meeting changed tomorrow at 11:10; none")
+        resolve(preview,0)
+        check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(active[2],)).fetchone()==("cancelled",),
+              "direct relative replacement disables original rule")
+
+        STAGE = "recorded_revision_bound_duration_replacement"
+        _,rules=message("/rules")
+        choices=rules["reply_markup"]["inline_keyboard"]
+        row=next(buttons for buttons in choices if review.rule_actions[buttons[0]["callback_data"]][3]==active[0])
+        deliver(callback_query=dict(id="recorded-select-duration",message=rules,data=row[0]["callback_data"],
+                                    **{"from":{"id":101,"is_bot":False}}))
+        request,preview=message("Replace with Schedule Focus changed tomorrow at 07:10 for one hour; none")
+        check(admin.execute("SELECT duration_minutes FROM beta.proposal WHERE request_id=%s",(request,)).fetchone()==(60,),
+              "duration replacement retains explicit duration")
         resolve(preview,0)
         check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE rule=%s AND enabled",(active[0],)).fetchone()==(0,),
               "reviewed replacement disables original occurrence")
+        STAGE = "recorded_reviewed_cancellation"
         _,preview=message(f"/cancel {active[1]}")
         resolve(preview,1)
         check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(active[1],)).fetchone()==("active",),
@@ -654,6 +668,7 @@ def functional(_):
         resolve(preview,0)
         check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(active[1],)).fetchone()==("cancelled",),
               "reviewed cancellation applied")
+        STAGE = "recorded_reviewed_settings"
         _,preview=message("/settings set default_duration 45")
         resolve(preview,0)
         revision,values=admin.execute("SELECT revision,settings FROM beta.preference_revision ORDER BY revision DESC LIMIT 1").fetchone()
@@ -670,7 +685,7 @@ def functional(_):
               "forged relay signature denied")
         check(witness.read()==journal.head,"durable final head")
         print("PASS signed reads=10 civil_recurrences=4 reminder_slots=2 silent_slots=0 overlap_denied=1 "
-              "replacement=1 rejected_cancel=1 approved_cancel=1 preference_revision=1 model_calls=0 unsupported_proposals=0")
+              "replacements=2 rejected_cancel=1 approved_cancel=1 preference_revision=1 model_calls=0 unsupported_proposals=0")
 
 
 if __name__ == "__main__":
