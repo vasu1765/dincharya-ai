@@ -135,7 +135,9 @@ class PublisherInventory:
             self.labels[moon] = next(iter(labels))
         return self.labels[moon]
 
-    def identity(self, ordinal, start, end):
+    def identity(self, ordinal, start, end, convention="purnimanta", *, intercalation="ordinary"):
+        require(convention in ("amanta","purnimanta"), "unsupported independent calendar convention")
+        require(intercalation in ("ordinary","adhika"), "unsupported independent month policy")
         midpoint = start+(end-start)/2
         i = bisect_right(self.new_moons, midpoint)
         require(0 < i < len(self.new_moons), "lunar interval lacks enclosing conjunctions")
@@ -146,10 +148,14 @@ class PublisherInventory:
         require(len(full) == 1 and (ordinal <= 15) == (midpoint < full[0]),
                 "ambiguous full-moon or Paksha boundary")
         _, kind = self.label(current)
-        require(kind == "ordinary", "unsupported intercalary month")
-        month, canonical_kind = self.label(current if ordinal <= 15 else following)
-        require(canonical_kind == "ordinary", "unsupported adjacent intercalary conversion")
-        return month, current_cycle if ordinal <= 15 else following_cycle
+        require(kind==intercalation, "unsupported intercalary month")
+        # The independent source labels the current intercalary lunation.
+        # Adjacent ordinary Purnimanta Krishna conversion remains withheld
+        # when it would need to step across the intercalary month.
+        source_moon = current if convention=="amanta" or ordinal<=15 or kind=="adhika" else following
+        month, canonical_kind = self.label(source_moon)
+        require(canonical_kind==intercalation, "unsupported adjacent intercalary conversion")
+        return month, current_cycle if source_moon==current else following_cycle
 
     def check_month_snapshots(self, first, end):
         checked = []
@@ -178,7 +184,7 @@ class PublisherInventory:
         minutes, ordinal = local
         return stamp(day, minutes), ordinal
 
-    def derive_window(self, first, end):
+    def derive_window(self, first, end, convention="purnimanta"):
         _window(first, end)
         require(self.pac_first < first < end < self.pac_end, "window outside PAC transition horizon")
         require(min(self.pdf) <= first < end <= max(self.pdf)+ONE_DAY,
@@ -214,8 +220,9 @@ class PublisherInventory:
                     (ordinal == n) != (d in matches) for d,_,ordinal in dawns):
                 blocker = "PAC transitions conflict with Delhi sunrise ordinal"
             try:
-                month, cycle = self.identity(n, start, finish)
-                require(month in self.headings[anchor.month-1], "Delhi month heading does not corroborate")
+                month, cycle = self.identity(n,start,finish,convention)
+                displayed = month if convention=="purnimanta" else self.identity(n,start,finish)[0]
+                require(displayed in self.headings[anchor.month-1], "Delhi month heading does not corroborate")
             except ValueError as exc:
                 month, cycle, blocker = None, None, str(exc)
                 status, reason = "unsupported", "unsupported_month_identity"
