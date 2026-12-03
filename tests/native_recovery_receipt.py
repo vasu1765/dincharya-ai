@@ -111,11 +111,19 @@ def send(archive):
             pass
         else:
             raise AssertionError("Unconfigured recovery startup did not fence")
+        gate_sql = "SELECT beta.journal_live_gate(101::bigint,102::bigint,%s,'daily',%s,%s)"
+        admin.execute("""INSERT INTO beta.live_release(epoch,digest,profile,opens,closes)
+                       VALUES (%s,%s,'daily',now()-interval '1 minute',now()+interval '10 minutes')""",
+                      (epoch,"0"*64))
+        denied(lambda:gateway.execute(gate_sql,("0"*64,"start",None)))
         admin.execute("GRANT personal_journal_runtime TO personal_gateway,personal_worker,"
                       "personal_journal_attestor,personal_operator")
         denied(lambda:gateway.execute("SELECT beta.live_gate(101::bigint,102::bigint,%s,'daily','start',NULL)",
                                       ("0"*64,)))
         application = bind_runtime(gateway,worker,custody)
+        check(gateway.execute(gate_sql,("0"*64,"start",None)).fetchone()==(0,),"recovery runtime starts in exact gate")
+        check(gateway.execute(gate_sql,("0"*64,"check",None)).fetchone()==(0,),"authorized polling cursor")
+        print("PASS explicit runtime gate starts=1 legacy_start_denied=1 unscoped_start_denied=1")
         reminder = Recorder(101,102,allocate=lambda:23001)
 
         def transport(method, body):
