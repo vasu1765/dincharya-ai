@@ -136,7 +136,10 @@ recreating the relay service alone. The reviewed environment comes from
 ```bash
 relay=(docker compose --env-file "$ENVFILE" -f ops/daily-compose.yaml
        -f ops/daily-custody.yaml --profile personal)
-! docker volume inspect dincharya_personal_n8n_m2 >/dev/null 2>&1
+if docker volume inspect dincharya_personal_n8n_m2 >/dev/null 2>&1; then
+  printf "%s\n" "Review existing replacement volume before proceeding" >&2
+  exit 1
+fi
 docker volume create dincharya_personal_n8n_m2
 "${relay[@]}" up --no-deps --no-start --force-recreate relay
 ```

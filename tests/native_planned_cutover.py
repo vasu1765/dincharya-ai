@@ -78,7 +78,7 @@ def run(archive_digest):
         admin.execute("GRANT personal_journal_runtime TO personal_gateway,personal_worker,personal_journal_attestor,personal_operator")
         reviewer,executor=(connect(stack,DB,role) for role in roles)
         check(admin.execute("""SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid
-              WHERE r.rolname IN ('personal_recovery_activation_test','personal_journal_delivery_test','personal_lunar_test')""").fetchone()==(0,),
+              WHERE r.rolname IN ('personal_recovery_activation_test','personal_journal_delivery_test','personal_lunar_test_authority')""").fetchone()==(0,),
               "no synthetic memberships")
         assert admin.execute("SELECT count(*) FROM beta.occurrence").fetchone()==(800,)
         assert admin.execute("SELECT count(*) FROM beta.slot WHERE state='pending'").fetchone()==(800,)
@@ -126,16 +126,23 @@ def run(archive_digest):
         now=int(time.time())
         cutover,proof=candidate(journal,reviewer,archive_digest,now+12,now+13)
         denied(lambda:PlannedCutover(journal,root,BASE/"archives",cutover.raw+b" ",cutover.digest,str(cutover.operation),proof))
+        wrong_target=json.loads(cutover.raw)
+        wrong_target["baseline"]["database_oid"]="0"
+        wrong_raw=canonical(wrong_target)
+        denied(lambda:reviewer.execute("SELECT beta.review_cutover(%s,%s,%s,%s)",
+             (uuid4(),wrong_raw.decode(),sha256(wrong_raw).hexdigest(),"f"*64)))
         cutover.prepare(reviewer)
         intent,last=cutover._record()
         check(last["previous_digest"]!="0"*64 and last["evidence"]["archive_sha256"]==archive_digest
               and last["evidence"]["history_sha256"]==baseline["history_sha256"] and tip.read()==journal.head,
               "genesis lineage and exact baseline archive evidence")
-        with connect(ExitStack(),DB,"personal_gateway") as gateway:
+        with ExitStack() as session:
+            gateway=connect(session,DB,"personal_gateway")
             check(gateway.execute("SELECT beta.acquire()").fetchone()==(True,),"competing gateway acquired")
             denied(lambda:cutover.commit(executor))
             denied(lambda:gateway.execute("UPDATE beta.authority SET enabled=false"))
-        with connect(ExitStack(),DB,"personal_worker") as worker:
+        with ExitStack() as session:
+            worker=connect(session,DB,"personal_worker")
             check(worker.execute("SELECT beta.acquire()").fetchone()==(True,),"competing worker acquired")
             denied(lambda:cutover.commit(executor))
         denied(lambda:cutover.commit(reviewer))
@@ -148,13 +155,14 @@ def run(archive_digest):
         check(reviewer.execute("SELECT beta.cutover_committed(%s,%s,%s)",args).fetchone()==(True,),"persistent commit")
         denied(lambda:cutover.commit(executor))
         denied(lambda:cutover.cancel(reviewer))
-        with connect(ExitStack(),DB,"personal_gateway") as gateway:
+        with ExitStack() as session:
+            gateway=connect(session,DB,"personal_gateway")
             denied(lambda:assert_daily_binding(gateway,journal,cutover.plan["approval_sha256"]))
         cutover.finish(reviewer)
         cutover.finish(reviewer)
         check(kept()==initial,"byte-equivalent release, authority, schedules, approvals, and identities")
         print("PASS legacy=0001-0007 schedules=2 expired=1 occurrences=800 slots=800 cursor=4567 "
-              "expiry=denied alteration=denied replay=denied lock_denials=2 SIGKILL_before=rollback SIGKILL_after=reconciled")
+              "expiry=denied alteration=denied wrong_database=denied replay=denied lock_denials=2 SIGKILL_before=rollback SIGKILL_after=reconciled")
 
         def gate(gateway,pin,op,arg=None):
             return gateway.execute("SELECT beta.journal_live_gate(101,102,%s,'daily',%s,%s)",(pin,op,arg)).fetchone()
