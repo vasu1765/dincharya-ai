@@ -53,7 +53,10 @@ def run(archive):
             denied(lambda:gate(gateway,old_pin))
         tip_dir=BASE/"replacement-tip"
         tip_dir.mkdir(mode=0o700)
-        new=stack.enter_context(SegmentedJournal.create(BASE/"replacement-journal",os.urandom(32),
+        key=os.urandom(32)
+        if (BASE/"bundles").is_dir():
+            _atomic_write(BASE/"parked","replacement-test.key",key)
+        new=stack.enter_context(SegmentedJournal.create(BASE/"replacement-journal",key,
                                                        authority_epoch=before_tip["authority_epoch"]))
         _atomic_write(tip_dir,"head.json",canonical(new.head))
         _atomic_write(tip_dir,"custody.lock",b"")

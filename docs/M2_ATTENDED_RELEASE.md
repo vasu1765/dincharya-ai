@@ -11,6 +11,8 @@ or chat.
 
 For a planned legacy upgrade or daily renewal, use the [planned cutover procedure](M2_PLANNED_CUTOVER.md). The corrected release and migration 0030 require exact owner approval before personal changes.
 
+For parked migration 0031 with the failed Purnimanta grant, follow the [calendar publication correction and renewal procedure](M2_CALENDAR_PUBLICATION_FIX.md) after exact corrective-delta approval.
+
 ## Automated preparation and read-only handoff
 
 From the exact clean checkout, with a local reviewed Python and a mode-0600

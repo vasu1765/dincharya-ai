@@ -1,0 +1,18 @@
+# Owner authorization — calendar publication corrective delta
+
+Exact technical release: `101a861f22ff2a9623afc153b929567779efd3ee`.
+253-entry release manifest SHA-256: `6dad3b3577208ff0f9c89d7210199696eed2d5957b72a88e224e6738ded1be22`.
+
+## Explicit owner authorization
+
+> I approve corrective release 101a861f22ff2a9623afc153b929567779efd3ee, including migration 0032 and release manifest SHA-256 6dad3b3577208ff0f9c89d7210199696eed2d5957b72a88e224e6738ded1be22. I authorize the corrective delta to the existing M2-FINAL-CLOSURE Stage 1 scope, subject to exact baseline and recovery-point verification. Prepare the exact failed-grant reconciliation review, preserve all existing grants and historical records, complete the remaining 30 Purnimanta profiles following reviewed reconciliation, qualify actual Acer maintenance, create a fresh verified recovery point and prepare a renewed seven-day activation package. Preserve all three previous encrypted archives. Keep STOP until separate exact live activation approval. All previous restrictions remain in force.
+
+## Execution boundary
+
+Follow the exact technical release and `docs/M2_CALENDAR_PUBLICATION_FIX.md`. This document is a documentation-only successor, not a new technical release pin. Verify all 253 checksums, protected STOP, released locks, exact parked database, current replacement stream and retained tip, and private restore evidence before applying only migration 0032. Preserve all three archives: `a5facc658527e17ace8bfc36a6c86cc8a1494c3db7fdd7a483eb80db777622b7`, `9b553bee129fd88e8feac2dfbc759c2e7c739f19328b67642a309938a3df3a80`, `c6c3ebd1b18c1ed5b3d93109546c5098e4cd81f690aad068c59862381658d7fa`.
+
+Prepare the exact canonical failed-grant review and obtain approval of its digest before executing the reviewed abort/reconciliation helper. Do not infer approval of unknown local review bytes from this candidate authorization. Resolve a matching committed marker if present; otherwise use the reviewed durable denial before journal abort. Do not delete or retry the original intent. Preserve the original 30 Amanta profiles and existing schedule, occurrence, reminder, cursor and approval history. After reviewed reconciliation, publish the remaining 30 Purnimanta profiles for the reviewed finite inventory 4 December 2026 through 15 March 2027 inclusive. Preserve all exceptional dispositions and exact qualification safeguards. No new personal schedules without separate approval.
+
+Qualify actual attended Acer maintenance using the pinned PG17 dump, exported snapshot, local encrypted checkpoint, scrub, isolated fenced restore and retention eligibility. Prepare a fresh verified recovery point and exact renewed seven-day cutover plan; obtain exact plan approval before committing renewal, and separate exact activation manifest/custody approval before live transport or STOP release. Do not reuse the elapsed 3 December proposal or invent a new owner-approved window. No repeated unrelated tests or personal migrations. Preserve the replacement journal and quarantine of old key. Prior approvals cb309887ea3fa36a05254c6132ce7e655c49308f, c0d1ddfaf9e253ade60c135dabc6c51b1c6eb5e8, d7e85467b78d40922b40fd24ca7f240cc2ed9015 and 03ca29db07b6cc102a2992bf3c04ee796d954617 remain historical scoped evidence.
+
+AC powered, lid open, local-only custody limitation accepted, 03:30 IST attended maintenance preference. No external storage, application LLM calls, automatic retention deletion, unattended maintenance installation, Windows power changes, synthetic production memberships, additional paid usage, main merge or M3 implementation. Keep secrets local; use descriptor-based CMS recovery helper. Stop on material discrepancies and checkpoint before quota exhaustion.

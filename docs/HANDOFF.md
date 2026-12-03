@@ -948,3 +948,5 @@ cleared. No complete production workflow/schema baseline has been adopted in Git
 ## Planned personal cutover
 
 The legacy release row occupies its scheduling epoch. The isolated correction adds a journal-bound release history and separate cursor continuity without an epoch reset. Personal deployment is gated on exact review of migration 0030, relay replacement and the post-migration recovery point. [Attended cutover and renewal](M2_PLANNED_CUTOVER.md).
+
+For parked migration 0031 with the failed Purnimanta grant, follow the [calendar publication correction and renewal procedure](M2_CALENDAR_PUBLICATION_FIX.md) after exact corrective-delta approval.

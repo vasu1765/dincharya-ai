@@ -81,3 +81,33 @@ class JournalOperations:
         elif latest["phase"] == "commit" and outcome is None:
             raise InvalidTransition("Journal commit has no matching database marker")
         return outcome
+
+    def resolve_failed_grant(self, operation_id, review_digest, state_root):
+        """Commit an exact existing marker or durably abandon this one grant.
+
+        PostgreSQL serializes cancellation against grant execution. An
+        interrupted call may be resumed with the same reviewed bytes.
+        """
+        from dincharya.authority_journal import _digest as require_digest
+        from dincharya.daily_checkpoint import _stopped
+
+        require_digest(review_digest,"grant-abort review digest")
+        _stopped(state_root)
+        _idle(self.operation_connection)
+        with self.journal.hold_authority_tip() as head:
+            original,latest = self.journal.operation(operation_id)
+            if (original["event"]!="grant_authorization" or original["authority_epoch"]!=head["authority_epoch"]
+                    or latest["phase"] not in ("intent","abort","commit")):
+                raise InvalidTransition("Exact current-epoch grant intent required")
+            if self.reconcile_committed(operation_id) is not None:
+                if latest["phase"]=="abort":
+                    raise InvalidTransition("Aborted grant has a database commit")
+                return "committed"
+            if latest["phase"]=="commit":
+                raise InvalidTransition("Grant commit marker unavailable")
+            identity=(operation_id,original["authority_epoch"],_digest(record_bytes(original)))
+            _stopped(state_root)
+            self.operation_connection.execute("SELECT beta.abandon_lunar_grant(%s,%s,%s,%s)",(*identity,review_digest))
+            if latest["phase"]=="intent":
+                self.journal.finish(operation_id,"abort")
+            return "aborted"

@@ -328,6 +328,13 @@ class SegmentedJournal(AuthorityJournal):
                 raise InvalidTransition("Unknown operation")
             return deepcopy(pair[0]), deepcopy(pair[-1])
 
+    def require_settled_operations(self):
+        """Fail startup before transport when authenticated operations remain pending."""
+        with self._mutex:
+            self.require_authority_tip()
+            if self._index.get("counter", "unresolved", 0):
+                raise InvalidTransition("Unresolved journal operations require inspection")
+
     def cutover_state(self):
         """Return the authenticated pending and committed cutover operation IDs."""
         with self._mutex:

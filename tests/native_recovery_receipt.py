@@ -906,6 +906,14 @@ if __name__ == "__main__":
             import native_daily_relay
             STAGE=phase
             native_daily_relay.run(phase=="relay-first")
+        elif phase.startswith("publication-"):
+            import native_calendar_publication as publication
+            STAGE=phase
+            if phase=="publication-renew":
+                publication.renew(sys.argv[2])
+            else:
+                {"publication-seed":publication.seed,"publication-finish":publication.finish,
+                 "publication-maintenance":publication.maintenance,"publication-restored":publication.restored}[phase]()
         elif phase == "key-replacement":
             import native_journal_replacement
             STAGE=phase
