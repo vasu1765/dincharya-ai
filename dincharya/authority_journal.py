@@ -27,6 +27,7 @@ _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _PHASES = {
     "grant_authorization": {"intent", "commit", "abort"},
     "profile_publication": {"intent", "commit", "abort"},
+    "planned_cutover": {"intent", "commit", "abort"},
     "profile_withdrawal": {"intent", "commit", "abort"},
     "approval_consumption": {"intent", "commit", "abort"},
     "preference_change": {"intent", "commit", "abort"},
@@ -37,6 +38,7 @@ _PHASES = {
     "reconciliation": {"quarantine"},
 }
 _ROLES = {
+    "planned_cutover": "operator",
     "grant_authorization": "reviewer", "profile_publication": "publisher",
     "profile_withdrawal": "publisher", "approval_consumption": "gateway", "preference_change": "gateway",
     "reminder": "worker", "checkpoint": "operator", "epoch_renewal": "recovery",
@@ -185,7 +187,13 @@ def _timestamp(value, label):
 
 
 def _payload(event, phase, obj, evidence):
-    if event in ("grant_authorization", "profile_publication"):
+    if event == "planned_cutover":
+        _exact(obj, {"plan_sha256"}, "cutover object")
+        _digest(obj["plan_sha256"], "cutover plan digest")
+        _exact(evidence, {"archive_sha256", "history_sha256", "approval_sha256"}, "cutover evidence")
+        for value in evidence.values():
+            _digest(value, "cutover evidence digest")
+    elif event in ("grant_authorization", "profile_publication"):
         _exact(obj, {"profile_sha256", "qualification_sha256", "authorization_version"}, "grant object")
         _digest(obj["profile_sha256"], "profile digest")
         _digest(obj["qualification_sha256"], "qualification digest")
@@ -504,6 +512,21 @@ def _apply_semantics(state, record):
             state.remove("lifecycle", "recovery")
     elif recovery is not None and event != "checkpoint":
         raise InvalidTransition("Ordinary operations remain fenced during recovery")
+
+    pending_cutover = state.get("lifecycle", "pending_cutover")
+    if event == "planned_cutover":
+        if phase == "intent":
+            if pending_cutover is not None or unresolved:
+                raise InvalidTransition("Cutover requires settled journal operations")
+            state.put("lifecycle", "pending_cutover", operation)
+        elif pending_cutover != operation:
+            raise InvalidTransition("Cutover intent is not current")
+        else:
+            state.remove("lifecycle", "pending_cutover")
+            if phase == "commit":
+                state.put("lifecycle", "committed_cutover", operation)
+    elif pending_cutover is not None:
+        raise InvalidTransition("Unresolved cutover fences other journal operations")
 
     if (event in ("grant_authorization", "profile_publication") and phase != "abort"
             and state.get("withdrawal", obj["profile_sha256"])):
@@ -941,7 +964,7 @@ class AuthorityJournal:
     def begin(self, event, object_identity, evidence, *, operation_id=None, expected_tip=None):
         """Append an INTENT for grant/publication/withdrawal/approval/reminder/recovery."""
         if type(event) is not str or event not in ("grant_authorization", "profile_publication", "profile_withdrawal",
-                         "approval_consumption", "preference_change", "reminder", "recovery_activation"):
+                         "approval_consumption", "preference_change", "reminder", "recovery_activation", "planned_cutover"):
             raise InvalidTransition("Event has no typed begin contract")
         return self._append(event, "intent", str(uuid4()) if operation_id is None else operation_id, self._head["authority_epoch"],
                             _ROLES[event], object_identity, evidence, expected_tip=expected_tip)

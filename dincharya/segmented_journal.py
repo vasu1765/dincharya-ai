@@ -328,6 +328,13 @@ class SegmentedJournal(AuthorityJournal):
                 raise InvalidTransition("Unknown operation")
             return deepcopy(pair[0]), deepcopy(pair[-1])
 
+    def cutover_state(self):
+        """Return the authenticated pending and committed cutover operation IDs."""
+        with self._mutex:
+            self.require_authority_tip()
+            return (self._index.get("lifecycle", "pending_cutover"),
+                    self._index.get("lifecycle", "committed_cutover"))
+
     def _last_checkpoint(self):
         with self._mutex:
             self._refresh()

@@ -906,6 +906,10 @@ if __name__ == "__main__":
             import native_daily_relay
             STAGE=phase
             native_daily_relay.run(phase=="relay-first")
+        elif phase == "cutover":
+            import native_planned_cutover
+            STAGE=phase
+            native_planned_cutover.run(sys.argv[2])
         elif phase.startswith("ops-"):
             import native_operational_checkpoint as ops
             STAGE=phase
