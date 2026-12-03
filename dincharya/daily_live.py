@@ -976,6 +976,8 @@ def run(root,revision,host,*,recovery=None):
                 recovery.journal.require_authority_tip()
             return gateway.execute(gate_statement,
                         (a.owner,a.bot,pin,a.profile,op,next_id)).fetchone()[0]
+        if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
+            raise RuntimeError("Release requires inspection")
         key=(root/"relay.key").read_text().strip()
         tls,_=telegram_tls()
         verify_wheel(root/WHEEL)
@@ -994,8 +996,6 @@ def run(root,revision,host,*,recovery=None):
         deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot) if journal_application
                  else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
-        if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
-            raise RuntimeError("Release requires inspection")
         gate("start")
         tg.verify()
         interpret,pending=None,None
@@ -1056,16 +1056,32 @@ def run(root,revision,host,*,recovery=None):
                     gate("ack",update["update_id"]+1)
 
 
-if __name__=="__main__":
+def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--authorized-root",type=Path)
     p.add_argument("--revision")
     p.add_argument("--host")
-    args=p.parse_args()
-    if args.authorized_root:
-        try:
-            if not args.authorized_root.is_absolute():
-                raise ValueError("Absolute approval root required")
+    p.add_argument("--custody-root",type=Path)
+    p.add_argument("--custody-sha256")
+    args=p.parse_args(argv)
+    if not args.authorized_root:
+        if args.custody_root or args.custody_sha256:
+            p.error("Custody requires an explicitly authorized release root")
+        return
+    try:
+        if not args.authorized_root.is_absolute():
+            raise ValueError("Absolute approval root required")
+        if (args.custody_root is None)!=(args.custody_sha256 is None):
+            raise ValueError("Both custody root and reviewed digest are required")
+        if args.custody_root is None:
             run(args.authorized_root,args.revision,args.host)
-        except Exception as exc:
-            raise SystemExit("Daily release stopped: "+safe_exception_class(exc)) from None
+        else:
+            from dincharya.daily_launcher import provision
+            with provision(args.authorized_root,args.custody_root,args.custody_sha256,args.revision,args.host) as custody:
+                run(args.authorized_root,args.revision,args.host,recovery=custody)
+    except Exception as exc:
+        raise SystemExit("Daily release stopped: "+safe_exception_class(exc)) from None
+
+
+if __name__=="__main__":
+    main()

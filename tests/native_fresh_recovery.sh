@@ -2,8 +2,8 @@
 # Two independently initialized, networkless PG17 clusters. Synthetic data only.
 set -euo pipefail
 umask 077
-mode=${1:?journey, upgrade, functional or algorithm}
-[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm ]]
+mode=${1:?journey, upgrade, functional, algorithm or checkpoint}
+[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
@@ -101,8 +101,10 @@ migration() {
   fi
 }
 phase() {
+  local lifetime=(--rm)
+  if [[ ${3:-} == detached ]]; then lifetime=(-d); fi
   stage="python_$1"
-  docker run --rm --network none --pull never --read-only --user 0:0 \
+  docker run "${lifetime[@]}" --network none --pull never --read-only --user 0:0 \
     --cap-drop ALL --security-opt no-new-privileges --label "$label=$nonce" \
     --tmpfs /tmp:mode=1777,size=32m,nosuid,nodev,noexec \
     --mount "type=volume,src=$socket_vol,dst=/var/run/postgresql" \
@@ -133,8 +135,11 @@ if [[ "$mode" == upgrade ]]; then
   sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/before-upgrade"
 fi
 for migration_file in database/personal/00{19..27}_*.sql; do migration "$migration_file"; done
-if [[ "$mode" == algorithm ]]; then
+if [[ "$mode" == algorithm || "$mode" == checkpoint ]]; then
   migration database/personal/0028_lunar_algorithm_evidence.sql
+fi
+if [[ "$mode" == checkpoint ]]; then
+  migration database/personal/0029_operational_backup_read_scope.sql
 fi
 phase provision "$database"
 if [[ "$mode" == functional || "$mode" == algorithm ]]; then
@@ -153,6 +158,59 @@ if [[ "$mode" == upgrade ]]; then
 fi
 
 migration tests/native_recovery_receipt_seed.sql
+if [[ "$mode" == checkpoint ]]; then
+  phase ops-provision
+  stage=disposable_export_pipe
+  phase ops-checkpoint '' detached > "$tmp/checkpoint-id"
+  checkpoint_container=$(<"$tmp/checkpoint-id")
+  containers+=("$checkpoint_container")
+  relay=$(<"$tmp/keeper")
+  fixture=/fixture-custody/recovery-receipt-fixture
+  snapshot=''
+  for _ in {1..45}; do
+    snapshot=$(docker exec -u 0:0 "$relay" cat "$fixture/snapshot" 2>/dev/null) && break
+    if [[ $(docker inspect -f '{{.State.Running}}' "$checkpoint_container") != true ]]; then
+      docker logs "$checkpoint_container"
+      exit 1
+    fi
+    sleep 1
+  done
+  [[ "$snapshot" =~ ^[0-9A-Fa-f-]{6,64}$ ]]
+  backup_proof=$(python3 -B -c 'import hashlib,hmac,os; print(hmac.new(bytes.fromhex(os.environ["RECOVERY_FIXTURE_ROLE_SEED"]),b"personal_backup",hashlib.sha256).hexdigest())')
+  stage=consistent_read_only_pg_dump
+  PGPASSWORD="$backup_proof" timeout 60s docker exec -e PGPASSWORD "$db" pg_dump     --no-password --format=custom --schema=beta --lock-wait-timeout=5000 --snapshot="$snapshot"     -h /var/run/postgresql -U personal_backup "$database" 2> "$tmp/export-error"     | timeout 60s docker exec -i "$checkpoint_container" sh -c 'cat > "$1/dump.pipe"' pipe "$fixture"
+  unset backup_proof
+  docker exec "$checkpoint_container" sh -c 'touch "$1/stream-success"' pipe "$fixture"
+  checkpoint_exit=$(timeout 30s docker wait "$checkpoint_container")
+  docker logs "$checkpoint_container"
+  [[ "$checkpoint_exit" == 0 ]]
+  captured=$(docker exec -u 0:0 "$relay" cat "$fixture/captured")
+  archive_name=$(python3 -B -c 'import json,re,sys; name=json.load(sys.stdin)["artifact"]; assert re.fullmatch(r"[0-9a-f]{64}\.cms",name); print(name)' <<< "$captured")
+  docker exec -u 0:0 "$relay" cat "$fixture/spool/$archive_name" > "$tmp/checkpoint.cms"
+  [[ $(sha256sum < "$tmp/checkpoint.cms" | cut -d' ' -f1) == "${archive_name%.cms}" ]]
+  docker exec -u 0:0 "$relay" cat "$fixture/recipient.pem" > "$tmp/recipient.pem"
+  docker exec -u 0:0 "$relay" cat "$fixture/recipient.key" > "$tmp/recipient.key"
+  cluster restoration
+  [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') != "$origin_system" ]]
+  for migration_file in database/personal/00{01..29}_*.sql; do migration "$migration_file"; done
+  sql -c 'CREATE DATABASE dincharya_recovery_fixture_receipt'
+  database=dincharya_recovery_fixture_receipt
+  sql -c 'REVOKE ALL ON DATABASE dincharya_recovery_fixture_receipt FROM PUBLIC'
+  stage=checkpoint_encrypted_restore
+  checkpoint_restore() {
+    printf 'BEGIN;\n' || return "$?"
+    openssl cms -decrypt -binary -inform DER -in "$tmp/checkpoint.cms" -recip "$tmp/recipient.pem" -inkey "$tmp/recipient.key"       | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
+    printf 'SELECT beta.fence_restore();\nCOMMIT;\n'
+  }
+  if checkpoint_restore 2> "$tmp/restore-source-error" | sql -f - > "$tmp/result" 2> "$tmp/error"; then
+    phase ops-restored
+  else
+    rc=$?
+    sanitized_error
+    exit "$rc"
+  fi
+  exit 0
+fi
 phase seed-grant
 stage=archive_encrypt
 openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya synthetic fresh recovery' \

@@ -865,6 +865,10 @@ if __name__ == "__main__":
         if phase in ("before-commit","after-commit"):
             epoch, gen, sha, owner = sys.argv[2:]
             kill_activation(phase,(epoch,int(gen),sha,owner))
+        elif phase.startswith("ops-"):
+            import native_operational_checkpoint as ops
+            STAGE=phase
+            {"ops-provision":ops.provision,"ops-checkpoint":ops.checkpoint,"ops-restored":ops.restored}[phase](None)
         else:
             {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision,"functional":functional,
              "seed-grant":seed_archived_grant,"algorithm":algorithm}[phase](

@@ -32,7 +32,7 @@ def seal(source, directory, certificate, cert_sha256):
         with sealed.open("xb") as output:
             subprocess.run(["openssl", "cms", "-encrypt", "-binary", "-aes-256-gcm",
                             "-outform", "DER", str(recipient)], stdin=source,
-                           stdout=output, stderr=subprocess.DEVNULL, check=True)
+                           stdout=output, stderr=subprocess.DEVNULL, check=True, timeout=600)
             output.flush()
             os.fsync(output.fileno())
         with sealed.open("rb") as handle:
