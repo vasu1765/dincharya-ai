@@ -113,6 +113,14 @@ phase() {
 }
 volume custody
 custody_vol=$made_volume
+stage=keep_tmpfs_custody_mounted
+# Docker unmounts a local tmpfs volume when its last container exits.
+# Hold the mount across phases without exposing custody to either database.
+docker run --network none --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --user 65534:65534 -d --label "$label=$nonce" \
+  --mount "type=volume,src=$custody_vol,dst=/fixture-custody,readonly" \
+  --entrypoint python "$app" -B -c 'import signal; signal.pause()' > "$tmp/keeper"
+containers+=("$(<"$tmp/keeper")")
 cluster origin
 origin_system=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
 for migration_file in database/personal/00{01..18}_*.sql; do migration "$migration_file"; done
