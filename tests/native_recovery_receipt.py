@@ -906,10 +906,17 @@ if __name__ == "__main__":
             import native_daily_relay
             STAGE=phase
             native_daily_relay.run(phase=="relay-first")
-        elif phase in ("cutover","cutover-renew"):
+        elif phase == "key-replacement":
+            import native_journal_replacement
+            STAGE=phase
+            native_journal_replacement.run(sys.argv[2])
+        elif phase in ("cutover","cutover-renew","cutover-park"):
             import native_planned_cutover
             STAGE=phase
-            (native_planned_cutover.run if phase=="cutover" else native_planned_cutover.renew)(sys.argv[2])
+            if phase=="cutover-renew":
+                native_planned_cutover.renew(sys.argv[2])
+            else:
+                native_planned_cutover.run(sys.argv[2],park=phase=="cutover-park")
         elif phase.startswith("ops-"):
             import native_operational_checkpoint as ops
             STAGE=phase

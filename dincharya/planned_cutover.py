@@ -67,9 +67,12 @@ class PlannedCutover:
             if file_digest(fd,"sha256").hexdigest()!=self.evidence["archive_sha256"]:
                 raise InvalidTransition("Cutover archive digest mismatch")
 
-    def prepare(self, reviewer):
+    def prepare(self, reviewer, *, replacement=False):
         _idle(reviewer)
         self._check()
+        if not replacement:
+            from dincharya.journal_replacement import assert_replacement_stream
+            assert_replacement_stream(reviewer,self.journal)
         self._verify_archive()
         if (time.time()>=self.plan["expires"]
                 or reviewer.execute("SELECT beta.cutover_baseline()").fetchone()!=(self.plan["baseline"],)):
@@ -126,6 +129,8 @@ def assert_daily_binding(gateway, journal, approval_digest):
     if gateway.execute("SELECT to_regprocedure('beta.cutover_runtime_binding(text,uuid,text)')"
                        " IS NOT NULL").fetchone()!=(True,):
         return
+    from dincharya.journal_replacement import assert_replacement_stream
+    assert_replacement_stream(gateway,journal)
     pending,committed = journal.cutover_state()
     if pending or not committed:
         raise InvalidTransition("Daily launch requires a resolved planned cutover")
