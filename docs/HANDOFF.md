@@ -1,5 +1,133 @@
 # Dincharya AI — handoff
 
+## Milestone 2 engineering closeout
+
+PR #23 records [engineering complete under the revised owner scope](M2_CLOSEOUT_RESULTS.md).
+The 72-entry source decision and 29 migrations verified. The exact inactive
+relay render, isolated n8n 2.47.3 restart, signed journal journey, replay and
+bounded retention passed. The owner-approved religious observance and Kshaya
+deferrals stay outside M2. Continue only through the [attended personal
+release checklist](M2_ATTENDED_RELEASE.md) after separate authorization.
+
+## Previous Milestone 2 engineering checkpoint
+
+Draft PR #23 has the exact [final engineering results](M2_FINAL_ENGINEERING.md).
+Release source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`, migrations 0001–0029
+and 225 checksums. The restored old grant failed at the exact renewed epoch
+boundary. The native algorithm and local encrypted checkpoint paths passed
+with unchanged Docker inventory. The owner policy qualifies algorithms using
+reviewed historical and structural evidence, with future publisher comparisons
+optional. Keep direct receipts and real publication authority separate.
+The [exit matrix](M2_REMAINING_GATES.md) and [attended checklist](OPS003_LOCAL_CHECKPOINTS.md#attended-provisioning-before-personal-beta)
+identify pending source, exceptional calendar, custody and activation decisions.
+
+## Historical integrated Milestone 2 checkpoint
+
+Draft PR #23 contains recovery integration, segmented authority history, wider
+offline calendar evidence, signed daily functional acceptance and attended
+local checkpoint support. The exact tested release source is
+`ca1005801fea0e19949346d24c35fb16f44d95a1`. All 204 hashes matched and the
+journey, populated upgrade and functional native modes exited 0 with unchanged
+Docker inventory. Offline discovery plus scoped reruns resolved 660 test cases.
+The [integrated report](M2_COMPLETION_RESULTS.md) records exact evidence, the
+finite 2027 calendar bounds and the [remaining gates](M2_REMAINING_GATES.md).
+Milestone 2 remains open. Use the [attended checklist](OPS003_LOCAL_CHECKPOINTS.md)
+only after the applicable scientific and operational gates close. Earlier
+checkpoints below are retained at their original scope.
+
+## Historical recovery checkpoint
+
+INT-005 adds migration 0026 and explicit journal custody for daily and
+recorded startup. The scoped startup and recovery journey passed at
+`40cc2e6` and the populated upgrade passed at `1bbf262`. The recovery journey
+made one fake transport call across both databases. Both runs left Docker
+inventory unchanged. See [the INT-005 review](INT005_RECOVERY_READINESS.md)
+for the exact tests, journal scaling proposal and unresolved production
+custody, fresh-cluster restore and integration gates.
+
+Before INT-005, draft PR #27 included migrations 0019–0025. At `8157c2e`, the full native
+synthetic journey used one transport invocation across pre-send restoration
+and receipt reconciliation. Two activation SIGKILL checks and a populated
+upgrade also passed. Earlier worker exclusion and backend termination checks
+carry forward from `ed8a141`. Production custody and integration require
+separate review. See [the completion report](REC_OVERNIGHT_COMPLETION.md) and
+[the prior checkpoint](REC_OVERNIGHT_CHECKPOINT.md).
+
+
+## SEC-002B and CAL-003B
+
+CAL-003B passed disposable PG17 at `8f120ad88c4152cc87eb1eed685012353d0c705e`.
+The SEC-002A candidate from draft PR #25 (`8a16f1c4f9df8e33d4bc38f64e0a6057e9f359f1`)
+was reviewed and integrated with corrections for worker claim permissions and
+lock order, and for authorization expiry during lock contention.
+
+At `bfac54ad6f8dcc620ba9a53536bd88c708faacd9`, the `lunar`, `lunar-members`
+and `lunar-qualification` PG17 modes all exited 0 through migration 0018.
+Each fixture was removed and its Docker inventory comparison matched. Grant
+UPDATE, DELETE and TRUNCATE were rejected. Two queued authorization sessions
+produced one new grant and one stale result. Two queued publication sessions
+produced one profile and one replay rejection. Post-race SQL independently
+counted grant history, profile and forecast rows, and absence of scheduling
+bindings for the race profile. The existing single-member and paired scheduling
+fixtures passed reminder and history checks. Eighty focused offline tests passed.
+
+The broader legacy offline baseline remains environment dependent. The system
+interpreter lacks HTTPX, NumPy and Telegram SDK dependencies. The available
+venv runs the focused suite, but the six legacy Telegram SDK fixture cases
+require a separate compatible environment. Its 22.5 SDK makes
+`BaseRequest.read_timeout` abstract, and the legacy fixture targets the
+`21.11.1` gateway pin. No dependency installation was needed for this run.
+
+Independent scientific qualification and distinct publication and owner
+approvals remain required. Restoration of qualified authority remains blocked
+pending separately accepted recovery controls and an external ledger.
+See [SEC-002A](SEC002A_CAL003A_HARDENING.md) for the restore barrier and
+[CAL-003A](CAL003A_CONTROLLED_ADMISSION.md) for the admission contract.
+
+## LUN-002B
+
+Migration 0015 binds both Pakshas to one owner proposal and preserves the
+existing occurrence and reminder ledger. Fifty focused offline tests passed.
+Native acceptance remains pending separately scoped execution.
+[Contract and disposable PG17 command](M2_MULTI_PAKSHA_CHECKPOINT.md)
+
+## PREF-001B
+
+Settings persistence and authenticated review are implemented in migration 0013.
+50 focused offline tests passed. Scoped PG17 acceptance remains pending.
+[Contract, acceptance command and limits](M2_PREFERENCES_ACCEPTANCE.md)
+
+## LUN-001
+
+Generic lunar profiles, forecasts and scheduling are implemented for synthetic review.
+43 focused offline tests passed. Scoped native PG17 acceptance remains pending.
+[Contract, verification and release gates](M2_LUNAR_PERSISTENCE_ACCEPTANCE.md)
+
+## INTEGRATE-001
+
+Candidate source revisions and focused test evidence are recorded in
+[M2 integration results](M2_INTEGRATION_RESULTS.md). Calendar evidence is
+partial calculation evidence. No new scheduling profile is authorized.
+
+## DUR-001 offline checkpoint
+
+Duration approval, occurrence snapshots and conflict handling are ready for the
+scoped synthetic PG17 run. [Evidence and command](M2_DURATION_ACCEPTANCE.md)
+
+## CX-001 local intent draft
+
+See [the bounded corpus and remaining scope](CX001_LOCAL_INTENT.md).
+The 113-case safety corpus and focused dispatcher checks pass. Wider multilingual
+grammar, duration persistence and qualified lunar integration remain open.
+## PREF-001A
+
+Pure typed preference snapshots and proposal resolution are ready for review.
+[Contract and focused checks](M2_PREFERENCES_CONTRACT.md)
+## OC-001 independent calendar qualification — 2 December 2026
+
+The isolated `development/opencode-m2` workstream adds a reusable digest-pinned extractor and independent PAC 1947/1948 plus continuous Drik Delhi 2026–2027 fixtures. It preserves the 2023 PAC discrepancy and records a second, 8 December 2026 PAC month-label discrepancy with direct Delhi Amanta/Purnimanta resolution. The result is a calculation-qualification candidate only: 2028–2030, complete direct annual-name coverage, festival exceptions, persistent integration and release approval remain gated. Final evidence: 727 Delhi matches/three guarded/no disagreement; 2026 monthly 682 selected matches with 18 repeated, 34 skipped, four boundary and four sunrise-model withholding; 2027 monthly 680 selected matches with 22 repeated, 34 skipped and four boundary withholding. PAC 1947 passed 362/three guarded; PAC 1948 passed 359/five guarded with the documented source discrepancy. All 32 guarded direct-month comparisons and 60 ordinal/convention selected-coverage pairs passed. Eight extraction/source tests passed (seven plus one declared skip without public inputs), two policy tests and the prior generic/four festival regressions passed. Full result validation also passed under `python -O`, with negative leakage/mismatch/coverage checks. See [the qualification report](OC001_CALENDAR_QUALIFICATION.md) for source hashes, coverage, dispositions and exact offline commands. No database, messaging, Docker, application model or live service was used. Coding-agent execution is `opencode-go/kimi-k3.1-pro`; reasoning effort and remaining allowance are not exposed by this harness, Read-only public-research and independent-review subagents were used; no paid/provider fallback was initiated.
+
+
 ## Current roadmap decision — 30 November 2026
 
 Read [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) before planning new work. The pending M2 final calendar qualification/integration task remains next; no deployment or paid inference authorized. After M2 acceptance specify general-purpose Adhyayan for adult students, professionals and optional spiritual learners. Dincharya + Adhyayan form the proposed first commercial product, gated on intelligence qualification and multi-user security. Later domains do not block the MVP. All existing acceptance evidence and live release boundaries remain unchanged.

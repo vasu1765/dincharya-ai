@@ -16,11 +16,42 @@ compose=(docker compose --env-file "$envfile" -f ops/daily-compose.yaml)
 if [[ "$mode" == bounded ]]; then
   compose+=(-p dincharya-daily-bounded -f ops/daily-bounded.yaml)
 fi
+custody_sha=${4:-}
+custody_args=()
+if [[ -n "$custody_sha" ]]; then
+  [[ "$mode" == daily && "$custody_sha" =~ ^[0-9a-f]{64}$ ]]
+  compose+=(-f ops/daily-custody.yaml)
+  custody_args=(--custody-root /run/daily-custody --custody-sha256 "$custody_sha")
+fi
 compose+=(--profile personal)
 # Inspect resolved paths without sourcing arbitrary shell code or logging configuration.
 config=$("${compose[@]}" config --format json)
 source_dir=$(python3 -c 'import json,sys; print(next(v["source"] for v in json.load(sys.stdin)["services"]["operator"]["volumes"] if v["target"]=="/repo"))' <<< "$config")
 root=$(python3 -c 'import json,sys; print(next(v["source"] for v in json.load(sys.stdin)["services"]["operator"]["volumes"] if v["target"]=="/run/daily"))' <<< "$config")
+if [[ -n "$custody_sha" ]]; then
+  python3 -c '
+import hashlib,json,os,stat,sys
+from pathlib import Path
+mounts={v["target"]:v for v in json.load(sys.stdin)["services"]["operator"]["volumes"]}
+seen=[]
+for target in ("/run/daily","/run/daily-custody","/run/daily-journal","/run/daily-tip","/run/daily-receipts"):
+    v=mounts[target]
+    root=Path(v["source"])
+    info=root.lstat()
+    if (v["type"]!="bind" or v.get("read_only",False)!=(target in ("/run/daily","/run/daily-custody"))
+        or not root.is_absolute() or root.resolve()!=root or not stat.S_ISDIR(info.st_mode)
+        or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o700
+        or any(root.is_relative_to(p) or p.is_relative_to(root) for p in seen)):
+        sys.exit("Custody mount identity or mode mismatch")
+    seen.append(root)
+manifest=seen[1]/"launch.json"
+info=manifest.lstat()
+if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or info.st_nlink!=1
+    or stat.S_IMODE(info.st_mode)!=0o600 or info.st_size>8192
+    or hashlib.sha256(manifest.read_bytes()).hexdigest()!=sys.argv[1]):
+    sys.exit("Custody authorization digest or mode mismatch")
+' "$custody_sha" <<< "$config"
+fi
 [[ -O "$root" && ! -L "$root" && $(stat -c %a "$root") == 700 && ! -e "$root/STOP" ]]
 # Compare the entire mounted export with the approved Git tree. Refuse extra modules,
 # symlinks or substituted scripts before any service receives credentials.
@@ -66,4 +97,4 @@ for service in db relay; do
   id=$("${compose[@]}" ps -q "$service")
   [[ -n "$id" && $(docker inspect -f '{{.State.Running}}' "$id") == true ]]
 done
-"${compose[@]}" run --rm --no-deps --use-aliases --user "$operator_user" -T operator --authorized-root /run/daily --revision "$rev" --host "$host"
+"${compose[@]}" run --rm --no-deps --use-aliases --user "$operator_user" -T operator --authorized-root /run/daily --revision "$rev" --host "$host" "${custody_args[@]}"

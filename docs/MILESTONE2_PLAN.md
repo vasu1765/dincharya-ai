@@ -1,23 +1,13 @@
 # Milestone 2 completion plan
 
-## Calendar checkpoint
+## Integrated exit checkpoint
 
-Use the [calendar completion matrix](M2_CALENDAR_COMPLETION.md) for 2A–2H
-status, evaluation coverage, deployment gates and owner decisions. The
-generic recurrence work replaces further Tithi-specific development. The
-existing scoped approval and delivery paths retain their accepted behavior.
-
-## Current API-efficient completion order
-
-Finish qualified annual and monthly lunar projection, distinct festival
-observance rules and Dincharya operational acceptance before starting another
-orchestrator. Current deterministic routing and model isolation are accepted
-only in the changed-path fixture. Wider calendar writes and source
-provenance are still gated. [Scope and qualification progress](M2_API_EFFICIENT.md)
-
-## Exit checkpoint
-
-Use [the consolidated exit matrix and operating package](M2_EXIT.md) for current release decisions. The accepted attended journey is complete. Persistent source adoption, daily supervisor integration, UI transport approval and calendar observance selection remain open.
+The [engineering closeout](M2_CLOSEOUT_RESULTS.md) and
+[revised exit matrix](M2_REMAINING_GATES.md) are current. This plan retains original
+criteria and historical acceptance. The finite new calendar evidence is described
+in CAL-006 and CAL-007. Reuse exact accepted evidence and keep real publication
+and activation fenced. The prior [daily-use exit package](M2_EXIT.md) remains
+historical evidence for its bounded source and runtime decisions.
 
 Owner decision, 2026-11-13: complete ALL Milestone 2, including Hindu Panchang
 scheduling and operational acceptance, before Adhyayan, Arogya, Atma-Chintan,

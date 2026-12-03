@@ -6,6 +6,8 @@ The [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) is the controlling futur
 
 ## Calendar qualification before Milestone 2 exit
 
+[OC-001 independent qualification](OC001_CALENDAR_QUALIFICATION.md) adds pinned complete 2025–2027 PAC editions and continuous primary Delhi grids for 2026–2027. It supports a calculation-qualification candidate only; 2028–2030, complete direct annual-name coverage, persistent integration and release approval remain open.
+
 The generic Delhi projector and festival-window evaluator are available for
 isolated review. Qualify a finite future horizon against independent Delhi
 and directly labeled convention references, including held-out intercalary

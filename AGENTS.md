@@ -4,9 +4,13 @@
 
 Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md) and [ACTIVE_TASKS](docs/ACTIVE_TASKS.md). Read detailed acceptance reports and historical handoff sections only as needed for the assigned scope. These summaries never supersede security or acceptance gates. Keep them current at meaningful checkpoints.
 
+Use the [Milestone 2 engineering closeout](docs/M2_CLOSEOUT_RESULTS.md) and
+[single attended release procedure](docs/M2_ATTENDED_RELEASE.md) before selecting release work.
+Earlier acceptance is valid within its recorded scope.
+
 ## Multi-agent throughput and quota policy
 
-Owner direction: accelerate delivery and avoid weekly/daily quota bottlenecks using ChatGPT, ChatGPT Work, Codex and OpenCode Go. Coordinator assigns independent work packages by critical path, dependencies, available tools and remaining allowance. Prefer ChatGPT/Work for research, remote repository analysis, design, documentation, review and implementation that does not require Acer; prefer local agents for native execution and environment-dependent fixes. Use separate branches/worktrees, explicit file ownership, and serialize shared Docker/native acceptance on the resource-constrained Acer. Do not duplicate implementations or accepted tests. Independent review is risk-based; use Work first where sufficient, another coding agent for critical findings or native reproduction. Each task specifies agent, model/provider, reasoning if available, economical alternative, estimated relative quota demand, escalation trigger, scope, test evidence and checkpoint. Use cheaper qualified models for routine work; reserve high-cost models and quota for complex blockers. Verify provider labels and actual available allowance; no automatic paid overage. Coding-agent inference is distinct from application LLM calls, which remain mock-only. Keep one consolidated handoff per task, use GitHub as shared truth, minimize owner relay. No automated agent dispatch or background execution is presumed; all existing security and release gates remain. OC-001 already running on its separate checkout: do not interrupt or duplicate it. Future tasks must respect M2 acceptance before M3 implementation.
+Owner direction: accelerate delivery and avoid weekly/daily quota bottlenecks using ChatGPT, ChatGPT Work, Codex and OpenCode Go. Coordinator assigns independent work packages by critical path, dependencies, available tools and remaining allowance. Prefer ChatGPT/Work for research, remote repository analysis, design, documentation, review and implementation that does not require Acer; prefer local agents for native execution and environment-dependent fixes. Use separate branches/worktrees, explicit file ownership, and serialize shared Docker/native acceptance on the resource-constrained Acer. Do not duplicate implementations or accepted tests. Independent review is risk-based; use Work first where sufficient, another coding agent for critical findings or native reproduction. Each task specifies agent, model/provider, reasoning if available, economical alternative, estimated relative quota demand, escalation trigger, scope, test evidence and checkpoint. Use cheaper qualified models for routine work; reserve high-cost models and quota for complex blockers. Verify provider labels and actual available allowance; no automatic paid overage. Coding-agent inference is distinct from application LLM calls, which remain mock-only. Keep one consolidated handoff per task, use GitHub as shared truth, minimize owner relay. No automated agent dispatch or background execution is presumed; all existing security and release gates remain. Keep separate workstreams isolated. Reuse the accepted OC-001 partial evidence. Future tasks must respect M2 acceptance before M3 implementation.
 
 ## Current product roadmap
 
@@ -14,12 +18,12 @@ Follow [commercial MVP roadmap](docs/COMMERCIAL_MVP_ROADMAP.md) for future miles
 
 ## Generic lunar calendar
 
-Use the [calendar completion matrix](docs/M2_CALENDAR_COMPLETION.md) for
-current evidence. Qualify a parameterized profile against independent
-held-out data. Keep the Delhi sunrise guard and exceptional-date review.
-Use the prior Dashami data as regression fixtures. Keep festival observance
-profiles separate from personal lunar recurrence. Research projections carry
-no authority to create appointments.
+Follow the [owner's algorithm qualification policy](docs/M2_CALENDAR_ALGORITHM_POLICY.md).
+Use pinned historic holdouts and structural tests to qualify each algorithm
+family. Preserve earlier direct receipts and distinguish predicted dates in
+previews. Future publisher comparisons are optional diagnostics. Keep the
+Delhi sunrise guard, exceptional-date review, independent grant and owner
+approval. Festival observance remains separate from ordinary lunar recurrence.
 
 ## API-efficient Milestone 2
 

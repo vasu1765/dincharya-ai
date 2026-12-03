@@ -1,5 +1,11 @@
 # Milestone 2B source adoption review
 
+The latest integrated owner adoption is recorded separately in
+[m2-integrated-owner-decisions.json](m2-integrated-owner-decisions.json).
+Verify it with `python3 scripts/review-source-adoption.py --verify-m2-closeout`.
+The legacy `--verify-decisions` package and the historical decisions below retain
+their exact scopes.
+
 ## Post-consolidation recommended disposition — 22 November 2026
 
 The merged development baseline is `development/m2g-telegram-integration`,

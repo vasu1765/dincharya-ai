@@ -1,0 +1,17 @@
+# M2 final closure — Stage 1 owner authorization
+
+Owner decision: 3 December 2026. This supersedes the inspection-only mutation restriction in `M2_PERSONAL_PROVISIONING_APPROVAL.md` solely for the following approved Stage 1 operations. Other restrictions remain intact.
+
+Exact release: `907df3f707581f4b0332ebc62e5db0d5b4ec6a17` (231 release checksums).
+Verified pre-migration encrypted archive SHA-256: `a5facc658527e17ace8bfc36a6c86cc8a1494c3db7fdd7a483eb80db777622b7`.
+Exact inactive repository relay digest: `a8eaa133fcfdafd2bea1c5e567f39fa230a822e5eabc7f6081539972f71600da`.
+
+## Explicit owner authorization
+
+> I authorize M2-FINAL-CLOSURE Stage 1 for release 907df3f707581f4b0332ebc62e5db0d5b4ec6a17 and verified backup SHA-256 a5facc658527e17ace8bfc36a6c86cc8a1494c3db7fdd7a483eb80db777622b7. I approve personal migrations 0008–0029, protected local journal and receipt custody, necessary scoped role and key provisioning, exact repository-owned n8n relay promotion, reviewed algorithm-qualified ordinary Delhi calendar profile publication within bounded coverage, and qualification of 03:30 IST local maintenance. Preserve existing approved schedules and historical records. Accept the bounded local-only custody limitation. Keep STOP in force until I separately approve the exact seven-day activation manifest. No external storage, application LLM calls, automatic retention deletion or main merge. Proceed through operational acceptance and formal milestone closure subject to the required activation approval and actual seven-day observation.
+
+## Execution boundaries
+
+Use the exact accepted release checkout; this approval is a documentation-only successor. Recheck parked state, exact baseline and archive integrity before mutation. If the baseline differs materially from the bound recovery point, stop the mutation path and request review of the changed baseline and recovery point. Keep the operator STOP in force, prevent live Telegram, retire old release authority and preserve existing schedule/history and receipt semantics. Do not invent historical journal entries or deliveries. Never use synthetic-only memberships or bypass runtime authority, publication, recovery, expiry or role boundaries to provision the actual target. If an accepted contract does not support a safe production transition, stop that step and report the blocker. Scope actual profile publication to exact reviewed finite ordinary Delhi algorithm profiles; no new personal schedule without approval. Keep all secrets and private data local. No external storage, Google Drive, application LLM calls, automatic retention deletion, automatic unattended maintenance installation, Windows power changes or main merge. Local custody is not an independent host-loss failure domain. AC-powered, lid open. Daily checkpoint preference 03:30 IST and full scrub within 24 hours; seven daily and four weekly verified recovery points, planning only for deletion.
+
+Follow `M2_ATTENDED_RELEASE.md` and the M2-FINAL-CLOSURE master assignment. Stage 2 prepares an exact seven-day release/epoch/target/custody-bound manifest, with the actual verified post-migration backup, and requests separate approval. Do not release STOP or activate live messaging based on this Stage 1 approval. Stages 3–5 require that fresh activation approval, actual elapsed operational evidence and honest disposition of any failures. No M3 implementation authorized. Do not commit private manifests, key material, personal schedule text, receipt bodies or credentials; sanitized aggregate evidence only.

@@ -168,7 +168,7 @@ def historical_text(text):
     return extract(text)
 
 
-def anniversary_text(text):
+def anniversary_text(text, *, defaults=None):
     if not isinstance(text, str) or len(text) > 1000:
         raise Clarify("Give one historical event and a separate future reminder time.")
     base, *clauses = [part.strip() for part in text.split(";")]
@@ -190,7 +190,11 @@ def anniversary_text(text):
                        "जन्मदिन सालगिरह विवाह तिथि पंचांग हिन्दू हिंदू को बजे सुबह शाम").split())
     if set(re.sub(r"[,\.?!—–।]", " ", remainder).split()) - words:
         raise Clarify("Use explicit annual wording and put the calendar convention or reminder offsets after a semicolon.")
-    mode, convention, repeated, offsets = "automatic", "purnimanta", "review", [0]
+    defaults = defaults or {}
+    mode = "automatic"
+    convention = defaults.get("lunar_convention") or "purnimanta"
+    repeated = defaults.get("repeat_policy","review")
+    offsets = list(defaults.get("reminder_offsets",[0]))
     seen = set()
     for raw in clauses:
         value = raw.casefold().rstrip(".")

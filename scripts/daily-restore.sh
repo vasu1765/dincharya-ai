@@ -30,7 +30,7 @@ cp -- "$archive" "$tmp/ciphertext"
 [[ $(sha256sum < "$tmp/ciphertext" | cut -d' ' -f1) == "$digest" ]]
 openssl cms -decrypt -binary -inform DER -in "$tmp/ciphertext" -recip "$cert" -inkey "$key" -out "$tmp/dump"
 docker exec -i "$id" pg_restore -l < "$tmp/dump" >/dev/null
-sql -c 'BEGIN; CREATE ROLE personal_executor NOLOGIN; CREATE ROLE personal_gateway NOLOGIN; CREATE ROLE personal_worker NOLOGIN; CREATE ROLE personal_operator NOLOGIN; CREATE ROLE personal_observer NOLOGIN; CREATE ROLE personal_backup NOLOGIN; COMMIT'
+sql -c 'BEGIN; CREATE ROLE personal_executor NOLOGIN; CREATE ROLE personal_gateway NOLOGIN; CREATE ROLE personal_worker NOLOGIN; CREATE ROLE personal_operator NOLOGIN; CREATE ROLE personal_observer NOLOGIN; CREATE ROLE personal_backup NOLOGIN; CREATE ROLE personal_lunar_publisher NOLOGIN; CREATE ROLE personal_lunar_reviewer NOLOGIN; COMMIT'
 docker exec -i "$id" pg_restore -e -1 -U postgres -d dincharya_personal_candidate < "$tmp/dump"
 sql -c 'BEGIN; REVOKE ALL ON DATABASE dincharya_personal_candidate FROM PUBLIC; SELECT beta.fence_restore(); COMMIT'
 [[ $(sql -c 'SELECT count(*) FROM beta.authority WHERE enabled') == 0 ]]

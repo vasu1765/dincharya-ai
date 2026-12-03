@@ -1,0 +1,178 @@
+"""Explicit journal-bound application configuration for the recovery schema."""
+from dataclasses import dataclass
+from datetime import datetime
+import json
+from uuid import uuid4
+
+from dincharya.attended_gateway import identity, positive, private
+from dincharya.authority_journal import AuthorityJournal, InvalidTransition, canonical
+from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery
+from dincharya.journal_delivery_pg import PostgresJournalDelivery
+from dincharya.journal_operations import JournalOperations, _idle
+
+
+class JournalGateway:
+    """Bind authenticated Review callbacks without changing intent dispatch."""
+
+    def __init__(self, journal, attestor, gateway, *, runtime=False):
+        journal.require_authority_tip()
+        _idle(gateway)
+        if runtime:
+            _runtime_identity(gateway, "personal_gateway", journal.head["authority_epoch"])
+        elif gateway.execute("SELECT beta.journal_synthetic_runtime()").fetchone() != (True,):
+            raise InvalidTransition("Synthetic journal gateway is unavailable")
+        self.gateway = gateway
+        self.operations = JournalOperations(journal,attestor,gateway)
+
+    def _binding(self, statement, arguments):
+        try:
+            row = self.gateway.execute(statement,arguments).fetchone()
+        except Exception as exc:
+            if getattr(exc,"sqlstate",None)!="P0002":
+                raise
+            return None
+        return row[0] if row else None
+
+    def _decision(self, event, statement, args):
+        binding = self._binding(statement,args)
+        if binding is None:
+            return None
+        return self.operations.execute(event,binding["object"],binding["evidence"],args,
+                                       operation_id=str(uuid4()))
+
+    def decide(self, actor, bot, proposal, origin, accept):
+        args = actor,bot,proposal,origin,accept
+        row = self._decision("approval_consumption",
+                             "SELECT beta.journal_approval_binding(%s,%s,%s,%s,%s)",args)
+        if row is not None:
+            return row
+        return self.gateway.execute("SELECT * FROM beta.journal_replay_decision(%s,%s,%s,%s,%s)",args).fetchone()
+
+    def decide_preference(self, actor, bot, change, origin, accept):
+        args = actor,bot,change,origin,accept
+        row = self._decision("preference_change",
+                             "SELECT beta.journal_preference_binding(%s,%s,%s,%s,%s)",args)
+        if row is not None:
+            return row[0]
+        return self.gateway.execute("SELECT beta.journal_replay_preference(%s,%s,%s,%s)",args[:4]).fetchone()[0]
+
+
+def configure_recorded_recovery(review, journal, attestor, delivery):
+    """Explicit fixture opt-in using a recorded UI and synthetic worker."""
+    from dincharya.daily_sdk import RecordedSDK
+    from dincharya.journal_delivery import JournalDelivery
+    from dincharya.personal_recorded import Recorder
+
+    if type(review.record) not in (RecordedSDK,Recorder) or type(delivery) is not JournalDelivery \
+            or delivery.journal is not journal:
+        raise InvalidTransition("Recovery integration requires recorded UI and synthetic delivery")
+    review.journal_application = JournalGateway(journal,attestor,review.conn)
+    return delivery.run_once
+
+
+def _runtime_identity(connection, role, epoch):
+    _idle(connection)
+    row = connection.execute("SELECT current_database(),session_user,current_user,beta.journal_runtime_epoch(),"
+                             "pg_postmaster_start_time(),inet_server_addr(),inet_server_port()").fetchone()
+    if (row is None or row[:3] != ("dincharya_personal_candidate",role,role) or str(row[3]) != epoch):
+        raise InvalidTransition("Journal runtime role or enabled epoch mismatch")
+    connection.execute("SET synchronous_commit=on")
+    return row[4:]
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeCustody:
+    """Constructed by the reviewed owner launcher with already-open local custody ports."""
+
+    journal: AuthorityJournal
+    tip: object
+    attestor: object
+    operator: object
+    receipts: object
+    approval_sha256: str | None = None
+
+    def bind(self, gateway, worker):
+        if (not isinstance(self.journal,AuthorityJournal)
+                or len({id(gateway),id(worker),id(self.attestor),id(self.operator)}) != 4
+                or any(connection is None for connection in (self.attestor,self.operator))
+                or not callable(getattr(self.receipts,"record",None))
+                or not callable(getattr(self.receipts,"authenticate",None))):
+            raise InvalidTransition("Complete and separate journal runtime custody is required")
+        epoch = self.journal.head["authority_epoch"]
+        server = {_runtime_identity(connection, role, epoch) for role,connection in (
+            ("personal_gateway",gateway),("personal_worker",worker),
+            ("personal_journal_attestor",self.attestor),("personal_operator",self.operator))}
+        if len(server) != 1:
+            raise InvalidTransition("Runtime sessions do not share the same PostgreSQL instance")
+        self.journal.bind_tip_custodian(self.tip)
+        return JournalGateway(self.journal,self.attestor,gateway,runtime=True)
+
+    def worker(self, connection, record, owner, bot):
+        from dincharya.daily_review import IST
+
+        store = PostgresJournalDelivery(self.attestor,connection)
+
+        def transport(claim, operation):
+            body = store.body(claim)
+            if body is None or body[0] != owner:
+                raise InvalidTransition("Journaled reminder destination or lease mismatch")
+            starts = datetime.fromisoformat(claim.occurrence_start)
+            text = f"{body[1]} · {starts.astimezone(IST):%d %b %Y, %I:%M %p} IST"
+            reply = record("sendMessage", {"chat_id":owner,"text":text})
+            result = reply["result"]
+            if not (reply["ok"] is True and identity(result.get("from"),bot,True)
+                    and private(result.get("chat"),owner) and positive(result.get("message_id"))
+                    and result.get("text") == text):
+                raise InvalidTransition("Journaled reminder receipt mismatch")
+            payload = canonical({"chat":owner,"message":result["message_id"]})
+            receipt = self.receipts.record(claim,operation,payload)
+            if not isinstance(receipt,DeliveryEvidence) or receipt.outcome != "sent" or receipt.payload != payload:
+                raise InvalidTransition("Receipt custody did not preserve the exact send result")
+            return receipt
+
+        delivery = JournalDelivery(self.journal,store,transport,self.receipts)
+
+        def run():
+            if delivery.run_once() == "uncertain":
+                raise InvalidTransition("Journaled delivery requires inspection")
+
+        return run
+
+
+def bind_runtime(gateway, worker, custody):
+    """Detect the recovery schema and fail closed before transport setup."""
+    _idle(gateway)
+    row = gateway.execute("SELECT to_regprocedure('beta.journal_operation_outcome(uuid,uuid,text)') IS NOT NULL").fetchone()
+    if row == (False,) and custody is None:
+        return None
+    if row != (True,) or not isinstance(custody,RuntimeCustody):
+        raise InvalidTransition("Recovery schema requires explicitly provisioned runtime custody")
+    return custody.bind(gateway,worker)
+
+
+class JournalLunarAdministration:
+    """Reviewer and publisher use distinct operation-role sessions."""
+
+    def __init__(self, journal, attestor, reviewer, publisher):
+        if len({id(attestor),id(reviewer),id(publisher)})!=3:
+            raise ValueError("Distinct journal, reviewer and publisher database identities required")
+        self.reviews = JournalOperations(journal,attestor,reviewer)
+        self.publications = JournalOperations(journal,attestor,publisher)
+
+    def authorize(self, qualification, digest, version, expires_utc):
+        q = json.loads(qualification)
+        obj = dict(profile_sha256=q["profile_sha256"],qualification_sha256=digest,authorization_version=version)
+        return self.reviews.execute("grant_authorization",obj,
+                                    dict(candidate_sha256=q["candidate_sha256"],expires_at=expires_utc),
+                                    (qualification,digest,version,expires_utc),operation_id=str(uuid4()))[0]
+
+    def publish(self, artifact, profile_digest, qualification_digest, version):
+        obj = dict(profile_sha256=profile_digest,qualification_sha256=qualification_digest,
+                   authorization_version=version)
+        self.publications.execute("profile_publication",obj,{},
+                                  (artifact,profile_digest,qualification_digest,version),operation_id=str(uuid4()))
+
+    def withdraw(self, profile_digest, reason_digest):
+        return self.publications.execute("profile_withdrawal",dict(profile_sha256=profile_digest),
+                                         dict(reason_sha256=reason_digest),(profile_digest,reason_digest),
+                                         operation_id=str(uuid4()))[0]

@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "vasu1765/dincharya-ai"
+ADOPTED_MIGRATIONS_SHA256 = "d1e09f76b2438dd54647d5aee8fff599e93413d9719713298034537f3b15976c"
 MIGRATIONS = (
     "0001_gregorian_occurrences", "0002_occurrence_reminders", "0003_managed_legacy_boundary",
     "0004_telegram_receipts", "0005_synthetic_reconciliation", "0006_synthetic_lunar_approval",
@@ -100,15 +101,68 @@ def validate_decisions(package, body, decisions):
         raise ValueError("Record a decision for each candidate, including any still awaiting review")
 
 
+def verify_closeout():
+    # Preserve and validate the earlier review package separately.
+    proposal_path = ROOT / "docs/evidence/m2-source-disposition.json"
+    decision_path = ROOT / "docs/m2-integrated-owner-decisions.json"
+    checksum_path = ROOT / "docs/daily-release.sha256"
+    for path in (proposal_path, decision_path, checksum_path):
+        if path.resolve() != path:
+            raise ValueError("Closeout review records must be repository files")
+    body = proposal_path.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    if digest != "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f":
+        raise ValueError("Owner-reviewed proposal digest changed")
+    proposal = json.loads(body)
+    artifacts = proposal["artifacts"]
+    package = {"artifacts": [{"path": r["path"], "sha256": r["current_sha256"]} for r in artifacts]}
+    decisions = json.loads(decision_path.read_bytes())
+    validate_decisions(package, body, decisions)
+    expected = {"propose_repository_dependency": "adopted", "retain_development_or_historical_evidence": "archived",
+                "exclude_from_activation_scope": "excluded", "propose_inactive_relay_lineage_review": "awaiting_review"}
+    statuses = {r["path"]: r["status"] for r in decisions["decisions"]}
+    if len(artifacts) != 72 or any(statuses[r["path"]] != expected[r["proposed_disposition"]] for r in artifacts):
+        raise ValueError("Closeout disposition differs from owner scope")
+    for row in artifacts:
+        path = ROOT / row["path"]
+        if not path.is_relative_to(ROOT) or path.resolve() != path or not path.is_file():
+            raise ValueError("Closeout artifact path changed")
+        content = path.read_bytes()
+        if (hashlib.sha256(content).hexdigest(), git_blob(content)) != (row["current_sha256"], row["current_blob"]):
+            raise ValueError("Owner-reviewed artifact bytes changed")
+    # Verify the options-pinned migrations against the adopted release manifest.
+    # The artifact manifest itself is immutable. The new release register adds evidence.
+    pinned = ROOT / "docs/evidence/m2-adopted-migrations.sha256"
+    if pinned.resolve() != pinned:
+        raise ValueError("Migration evidence must be a repository file")
+    migrations = pinned.read_bytes()
+    if hashlib.sha256(migrations).hexdigest() != ADOPTED_MIGRATIONS_SHA256:
+        raise ValueError("Adopted migration register changed")
+    manifest = set(checksum_path.read_text().splitlines())
+    reviewed = migrations.decode("ascii").splitlines()
+    if len(reviewed) != 29 or not set(reviewed) <= manifest:
+        raise ValueError("Release register lacks the adopted migration chain")
+    for number, line in enumerate(reviewed, 1):
+        expected_hash, name = line.split("  ", 1)
+        path = ROOT / name
+        if (not re.fullmatch(rf"database/personal/{number:04d}_[a-z0-9_]+\.sql", name)
+                or path.resolve() != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash):
+            raise ValueError("Ordered adopted migration bytes changed")
+    print(f"PASS M2 owner disposition {digest} artifacts=72 adopted_migrations=29")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--propose-at", metavar="COMMIT")
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--verify-decisions", action="store_true")
+    mode.add_argument("--verify-m2-closeout", action="store_true")
     options = parser.parse_args()
     try:
-        if options.propose_at:
+        if options.verify_m2_closeout:
+            verify_closeout()
+        elif options.propose_at:
             sys.stdout.buffer.write(package_bytes(propose(options.propose_at)))
         else:
             path = ROOT / "docs/m2b-repository-review.json"

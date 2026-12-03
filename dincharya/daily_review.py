@@ -1,5 +1,5 @@
 """Isolated daily UX candidate. Only injected recording transport; no poll or HTTP client."""
-from datetime import datetime
+from datetime import datetime, timedelta
 import hmac
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -77,6 +77,15 @@ def concise(event,value,label,*,devanagari=False):
         at=datetime.fromisoformat(row["at"]).astimezone(IST)
         lines.append(f"{label(row['ordinal'])} begins at {at:%I:%M %p}.")
     return "\n".join(lines)
+
+
+
+def reviewed_time(day, clock, duration):
+    timing = when(day, clock)
+    if duration is None:
+        return timing
+    end = datetime.combine(day, clock) + timedelta(minutes=duration)
+    return f"{timing} to {end:%d %b %Y, %H:%M} IST · {duration} min"
 
 
 class Review:
@@ -176,16 +185,39 @@ class Review:
         clock=datetime.strptime(a["start_time"],"%H:%M").time()
         offsets=v["offset_minutes"]
         recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
+        duration = a.get("duration_minutes")
+        if duration is not None and u.get("explicit_point"):
+            return reply("Choose either a point appointment or an explicit duration.")
+        if getattr(self, "daily", False):
+            u, duration, offsets = self.apply_civil_preferences(u,duration,offsets)
+        if duration is not None and not getattr(self, "daily", False):
+            return reply("Duration needs the daily scheduling profile.")
+        if duration is not None:
+            if day > now.astimezone(IST).date() + timedelta(days=400):
+                return reply("Duration needs a start within the 400-day scheduling horizon.")
+            u = {**u, "duration_minutes": duration}
         row=self.reserve_preview(u,title,freq,day,clock,offsets)
         if row is None:
             return reply("That rule is no longer active. Use /rules for the current list.")
         p,ticket,heading=row
         notes=", ".join("at start" if x==0 else f"{x} min before" for x in offsets) or "none"
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {when(day,clock)}\nReminders: {notes}",
-            reply_markup={"inline_keyboard":[[{"text":x.title(),"callback_data":f"{x}/{p}"} for x in ("confirm","cancel")]]}))
+        timing = reviewed_time(day, clock, duration)
+        confirm,cancel = ("Confirm","Cancel")
+        if "preference_snapshot" in u:
+            from dincharya.preference_review import LABELS
+            _,_,_,confirm,cancel = LABELS[u["preference_snapshot"].settings.get("language","en")]
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}",
+            reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
+                for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
         return "preview"
 
     def reserve_preview(self,u,title,freq,day,clock,offsets):
+        if "duration_minutes" in u:
+            p, ticket = self.conn.execute(
+                "SELECT * FROM beta.ui_draft_v2(%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
+                (self.owner,self.bot,u["update_id"],title,freq,day,clock,offsets,u["duration_minutes"])
+            ).fetchone()
+            return p,ticket,title
         p,t=self.conn.execute("SELECT * FROM beta.ui_draft(%s,%s,%s,%s,%s,%s,%s,%s::integer[])",
             (self.owner,self.bot,u["update_id"],title,freq,day,clock,offsets)).fetchone()
         return p,t,title
@@ -207,13 +239,19 @@ class Review:
                 return "denied"
         except (ValueError,KeyError,AttributeError):
             return "denied"
-        row=self.conn.execute("SELECT * FROM beta.ui_decide(%s,%s,%s,%s,%s)",
-            (self.owner,self.bot,token,m["message_id"],action=="confirm")).fetchone()
+        args = (self.owner,self.bot,token,m["message_id"],action=="confirm")
+        journal = getattr(self,"journal_application",None)
+        if journal is not None:
+            row = journal.decide(*args)
+        else:
+            statement = ("SELECT * FROM beta.ui_decide_v2(%s,%s,%s,%s,%s)" if getattr(self, "daily", False)
+                         else "SELECT * FROM beta.ui_decide(%s,%s,%s,%s,%s)")
+            row = self.conn.execute(statement,args).fetchone()
         if row is None:
             return "denied"
-        status,method,ticket,title,day,clock=row
+        status,method,ticket,title,day,clock,*timing=row
         if method=="editMessageText":
-            body=dict(chat_id=self.owner,message_id=m["message_id"],text=f"{STATUS[status]} · {title}\n{when(day,clock)}",
+            body=dict(chat_id=self.owner,message_id=m["message_id"],text=f"{STATUS[status]} · {title}\n{reviewed_time(day,clock,timing[0] if timing else None)}",
                       reply_markup={"inline_keyboard":[]})
         elif method=="answerCallbackQuery":
             body=dict(callback_query_id=q["id"],text=NOTICE[status])

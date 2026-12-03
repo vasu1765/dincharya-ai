@@ -1,0 +1,83 @@
+"""Offline integration interface for scoped PostgreSQL authority operations."""
+from hashlib import sha256
+
+from dincharya.authority_journal import InvalidTransition, canonical, record_bytes
+
+_SQL = {
+    "grant_authorization": "SELECT beta.journal_authorize_lunar(%s,%s,%s,%s,%s)",
+    "profile_publication": "SELECT beta.journal_publish_lunar(%s,%s,%s,%s,%s)",
+    "profile_withdrawal": "SELECT beta.journal_withdraw_lunar(%s,%s,%s)",
+    "approval_consumption": "SELECT * FROM beta.journal_decide(%s,%s,%s,%s,%s,%s)",
+    "preference_change": "SELECT beta.journal_decide_preference(%s,%s,%s,%s,%s,%s)",
+}
+
+
+def _idle(connection):
+    # An outer transaction could make a savepoint look like a durable commit.
+    if not connection.autocommit or connection.info.transaction_status != 0:
+        raise ValueError("Journal operation requires an idle autocommit connection")
+
+
+def _binding(intent):
+    return canonical({key:intent[key] for key in ("object","evidence")}).decode("ascii")
+
+
+def _digest(data):
+    return sha256(data).hexdigest()
+
+
+class JournalOperations:
+    """Separate attestor and application-role connections. No transport or startup.
+
+    Keep exclusive journal ownership through each call. Incomplete operations
+    are inspected by exact UUID, original epoch and authenticated intent hash.
+    """
+
+    def __init__(self, journal, attestor, operation_connection):
+        if attestor is operation_connection:
+            raise ValueError("Attestor must use a separate connection")
+        self.journal = journal
+        self.attestor = attestor
+        self.operation_connection = operation_connection
+
+    def execute(self, event, object_identity, evidence, parameters, *, operation_id):
+        if event not in _SQL:
+            raise ValueError("Unsupported journal-bound database event")
+        self.journal.require_authority_tip()
+        _idle(self.attestor)
+        _idle(self.operation_connection)
+        intent = self.journal.begin(event, object_identity, evidence, operation_id=operation_id)
+        binding = _binding(intent)
+        intent_sha = _digest(record_bytes(intent))
+        identity = (operation_id, intent["authority_epoch"], intent_sha)
+        # Autocommit makes the attestation durable before the mutation starts.
+        self.attestor.execute("SELECT beta.attest_journal_intent(%s,%s,%s,%s,%s,%s)",
+                              (operation_id,event,intent["authority_epoch"],intent_sha,binding,
+                               _digest(binding.encode("ascii"))))
+        with self.operation_connection.transaction():
+            result = self.operation_connection.execute(_SQL[event], (operation_id,*parameters)).fetchone()
+        # An exception at any boundary leaves the INTENT and any committed
+        # marker for inspection. Nothing here retries, aborts, or repairs it.
+        if self._outcome(identity) is None:
+            raise InvalidTransition("Committed operation marker missing")
+        self.journal.finish(operation_id,"commit")
+        return result
+
+    def _outcome(self, identity):
+        _idle(self.attestor)
+        row = self.attestor.execute("SELECT beta.journal_operation_outcome(%s,%s,%s)",identity).fetchone()
+        return row[0]
+
+    def reconcile_committed(self, operation_id):
+        """Report or finalize an independently matched current-epoch marker."""
+        self.journal.require_authority_tip()
+        original, latest = self.journal.operation(operation_id)
+        if original["event"] not in _SQL or original["authority_epoch"] != self.journal.head["authority_epoch"]:
+            raise InvalidTransition("Only current-epoch authority operations can be finalized")
+        identity = (operation_id, original["authority_epoch"], _digest(record_bytes(original)))
+        outcome = self._outcome(identity)
+        if outcome is not None and latest["phase"] == "intent":
+            self.journal.finish(operation_id,"commit")
+        elif latest["phase"] == "commit" and outcome is None:
+            raise InvalidTransition("Journal commit has no matching database marker")
+        return outcome
