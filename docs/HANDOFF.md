@@ -944,3 +944,7 @@ Historical 2B evidence remains: four
 current workflows, 94 history versions, two structural candidates; current and
 published bodies remain separate; seven Code bodies were neither executed nor
 cleared. No complete production workflow/schema baseline has been adopted in Git.
+
+## Planned personal cutover
+
+The legacy release row occupies its scheduling epoch. The isolated correction adds a journal-bound release history and separate cursor continuity without an epoch reset. Personal deployment is gated on exact review of migration 0030, relay replacement and the post-migration recovery point. [Attended cutover and renewal](M2_PLANNED_CUTOVER.md).

@@ -62,12 +62,15 @@ class PlannedCutover:
             raise InvalidTransition("Journal intent differs from reviewed plan")
         return sha256(record_bytes(first)).hexdigest(), last
 
-    def prepare(self, reviewer):
-        _idle(reviewer)
-        self._check()
+    def _verify_archive(self):
         with os.fdopen(_open_file(self.archive, self.evidence["archive_sha256"]+".cms", os.O_RDONLY), "rb") as fd:
             if file_digest(fd,"sha256").hexdigest()!=self.evidence["archive_sha256"]:
                 raise InvalidTransition("Cutover archive digest mismatch")
+
+    def prepare(self, reviewer):
+        _idle(reviewer)
+        self._check()
+        self._verify_archive()
         if (time.time()>=self.plan["expires"]
                 or reviewer.execute("SELECT beta.cutover_baseline()").fetchone()!=(self.plan["baseline"],)):
             raise InvalidTransition("Cutover plan expired or database baseline drifted")
@@ -87,6 +90,7 @@ class PlannedCutover:
         intent,last = self._record()
         if last["phase"]!="intent":
             raise InvalidTransition("Cutover operation already resolved")
+        self._verify_archive()
         executor.execute("SELECT beta.commit_cutover(%s,%s,%s)",(self.operation,self.digest,intent))
 
     def cancel(self, reviewer):
@@ -108,6 +112,7 @@ class PlannedCutover:
         args = self.operation,self.digest,intent
         if reviewer.execute("SELECT beta.cutover_committed(%s,%s,%s)",args).fetchone()!=(True,):
             raise InvalidTransition("Exact database commit unavailable. Keep STOP and inspect.")
+        self._verify_archive()
         if last["phase"]=="intent":
             last = self.journal.finish(str(self.operation),"commit")
         if last["phase"]!="commit":

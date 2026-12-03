@@ -138,6 +138,7 @@ BEGIN
  THEN RAISE EXCEPTION 'expired or consumed cutover' USING ERRCODE='42501'; END IF;
  baseline:=beta.cutover_baseline();
  IF p->'baseline' IS DISTINCT FROM baseline
+ OR to_timestamp((p->>'expires')::bigint)<=clock_timestamp()
  THEN RAISE EXCEPTION 'stale cutover baseline' USING ERRCODE='42501'; END IF;
  PERFORM set_config('synchronous_commit','on',true);
  INSERT INTO beta.cutover_release(operation,epoch,prior_digest,digest,opens,closes,archive_sha256,initial_cursor)

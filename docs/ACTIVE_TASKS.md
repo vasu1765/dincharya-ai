@@ -25,3 +25,7 @@ Keep worktrees isolated and serialize native runs on Acer. Preserve exact
 historical results. Verify actual allowance when shown and checkpoint coherent
 work before exhaustion. Reuse the current release evidence when its exact
 scope applies.
+
+## Planned personal cutover
+
+The M2 cutover correction uses migration 0030 on the isolated development branch. Personal deployment and seven-day operational acceptance await exact corrective-delta approval and separate activation of the reviewed manifest. [Planned cutover](M2_PLANNED_CUTOVER.md).
