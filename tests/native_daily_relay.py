@@ -218,7 +218,10 @@ def run(first):
             check(list(out.calls)==["sendMessage"],"exactly one fake reminder")
             check(admin.execute("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent' AND message=47002").fetchone()
                   ==(1,),"exact paired fake reminder settlement")
-            check(gateway.execute(gate,(state["approval"],"ack",48003)).fetchone()==(48003,),"cursor committed")
+            # The gate returns its pre-operation row for ack. Read the committed
+            # cursor separately and verify it again in a fresh gateway session.
+            check(gateway.execute(gate,(state["approval"],"ack",48003)).fetchone()==(0,),"prior cursor returned at ack")
+            check(gateway.execute(gate,(state["approval"],"check",None)).fetchone()==(48003,),"cursor committed")
             check(count==2 and journal.head["sequence"]==4,"two signed calls, one decision and one reminder")
             state.update(callback=query,sequence=journal.head["sequence"])
             _atomic_write(STATE,"relay-fixture.json",canonical(state))
