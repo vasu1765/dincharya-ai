@@ -154,7 +154,7 @@ stage=archive_encrypt
 openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya synthetic fresh recovery' \
   -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1
 docker exec -i "$db" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dump -Fc -U postgres "$1"' shell "$database" \
-  | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out "$tmp/recovery.cms" "$tmp/recipient.crt" 2> "$tmp/openssl"
+  | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$tmp/recovery.cms" "$tmp/recipient.crt" 2> "$tmp/openssl"
 archive=$(sha256sum < "$tmp/recovery.cms" | cut -d' ' -f1)
 phase send "$archive"
 

@@ -4,9 +4,6 @@ DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
  THEN RAISE EXCEPTION 'personal PG17 required'; END IF;
 END $$;
-CREATE ROLE personal_lunar_publisher NOLOGIN;
-GRANT CONNECT ON DATABASE dincharya_personal_candidate TO personal_lunar_publisher;
-GRANT USAGE ON SCHEMA beta TO personal_lunar_publisher;
 SET LOCAL ROLE personal_executor;
 
 CREATE OR REPLACE FUNCTION beta.ui_agenda_v2(actor bigint,bot_id bigint,first_day date,last_day date,include_elapsed boolean)
