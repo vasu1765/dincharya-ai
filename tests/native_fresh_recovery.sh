@@ -130,11 +130,13 @@ phase() {
 volume custody
 custody_vol=$made_volume
 stage=keep_tmpfs_custody_mounted
+keeper_mount="type=volume,src=$custody_vol,dst=/fixture-custody"
+if [[ "$mode" != cutover ]]; then keeper_mount+=",readonly"; fi
 # Docker unmounts a local tmpfs volume when its last container exits.
 # Hold the mount across phases without exposing custody to either database.
 docker run --network none --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
   --user 65534:65534 -d --label "$label=$nonce" \
-  --mount "type=volume,src=$custody_vol,dst=/fixture-custody,readonly" \
+  --mount "$keeper_mount" \
   --entrypoint python "$app" -B -c 'import signal; signal.pause()' > "$tmp/keeper"
 containers+=("$(<"$tmp/keeper")")
 cluster origin
