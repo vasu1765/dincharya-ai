@@ -35,6 +35,23 @@ def _identity(connection, role):
         raise InvalidTransition("Unexpected PostgreSQL database, role or major version")
 
 
+def bind_checkpoint_history(connection, digest):
+    if connection.execute("SELECT to_regclass('beta.cutover_release') IS NOT NULL").fetchone()==(True,):
+        ledger, = connection.execute("""
+          SELECT jsonb_build_object(
+            'releases',(SELECT jsonb_agg(to_jsonb(r) ORDER BY generation) FROM beta.cutover_release r),
+            'final',(SELECT jsonb_agg(to_jsonb(f) ORDER BY operation) FROM beta.cutover_final f),
+            'progress',(SELECT jsonb_agg(to_jsonb(p) ORDER BY operation) FROM beta.cutover_progress p))
+        """).fetchone()
+        digest = sha256(canonical({"journal_operations":digest,"release_ledger":ledger})).hexdigest()
+    if connection.execute("SELECT to_regclass('beta.journal_grant_abort') IS NOT NULL").fetchone()==(True,):
+        aborted, = connection.execute("""
+          SELECT jsonb_agg(to_jsonb(a) ORDER BY operation) FROM beta.journal_grant_abort a
+        """).fetchone()
+        digest = sha256(canonical({"prior_database_head":digest,"grant_aborts":aborted})).hexdigest()
+    return digest
+
+
 class ParkedPostgres:
     def __init__(self, connection, state_root, dump):
         self.connection,self.state_root,self._dump=connection,private_root(state_root),dump
@@ -82,15 +99,7 @@ class ParkedPostgres:
         if row is None:
             raise InvalidTransition("Missing snapshot authority identity")
         epoch, digest = row
-        if self.connection.execute("SELECT to_regclass('beta.cutover_release') IS NOT NULL").fetchone()==(True,):
-            ledger, = self.connection.execute("""
-              SELECT jsonb_build_object(
-                'releases',(SELECT jsonb_agg(to_jsonb(r) ORDER BY generation) FROM beta.cutover_release r),
-                'final',(SELECT jsonb_agg(to_jsonb(f) ORDER BY operation) FROM beta.cutover_final f),
-                'progress',(SELECT jsonb_agg(to_jsonb(p) ORDER BY operation) FROM beta.cutover_progress p))
-            """).fetchone()
-            digest = sha256(canonical({"journal_operations":digest,"release_ledger":ledger})).hexdigest()
-        return SnapshotState(epoch,digest,False,False)
+        return SnapshotState(epoch,bind_checkpoint_history(self.connection,digest),False,False)
 
     @contextmanager
     def dump(self, expected):

@@ -2,8 +2,8 @@
 # Two independently initialized, networkless PG17 clusters. Synthetic data only.
 set -euo pipefail
 umask 077
-mode=${1:?journey, upgrade, functional, algorithm, checkpoint, relay, cutover or replacement}
-[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint || "$mode" == relay || "$mode" == cutover || "$mode" == replacement ]]
+mode=${1:?journey, upgrade, functional, algorithm, checkpoint, relay, cutover, replacement or publication}
+[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint || "$mode" == relay || "$mode" == cutover || "$mode" == replacement || "$mode" == publication ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
@@ -131,7 +131,7 @@ volume custody
 custody_vol=$made_volume
 stage=keep_tmpfs_custody_mounted
 keeper_mount="type=volume,src=$custody_vol,dst=/fixture-custody"
-if [[ "$mode" != cutover && "$mode" != replacement ]]; then keeper_mount+=",readonly"; fi
+if [[ "$mode" != cutover && "$mode" != replacement && "$mode" != publication ]]; then keeper_mount+=",readonly"; fi
 # Docker unmounts a local tmpfs volume when its last container exits.
 # Hold the mount across phases without exposing custody to either database.
 docker run --network none --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -141,11 +141,11 @@ docker run --network none --pull never --read-only --cap-drop ALL --security-opt
 containers+=("$(<"$tmp/keeper")")
 cluster origin
 origin_system=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
-if [[ "$mode" == cutover || "$mode" == replacement ]]; then
+if [[ "$mode" == cutover || "$mode" == replacement || "$mode" == publication ]]; then
   for migration_file in database/personal/00{01..07}_*.sql; do migration "$migration_file"; done
   migration tests/native_planned_cutover_seed.sql
   stage=cutover_legacy_archive
-  if [[ "$mode" == replacement ]]; then
+  if [[ "$mode" == replacement || "$mode" == publication ]]; then
     openssl rand -hex 32 > "$tmp/recovery-passfile"
     openssl req -x509 -newkey rsa:3072 -days 1 -subj '/CN=Dincharya cutover fixture' \
       -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" -passout fd:3 \
@@ -155,7 +155,7 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
       -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1
   fi
   decrypt_cutover() {
-    if [[ "$mode" == replacement ]]; then
+    if [[ "$mode" == replacement || "$mode" == publication ]]; then
       PYTHONPATH=. python3 -B scripts/m2-cms-decrypt.py "$1" "$tmp/recipient.crt" "$tmp/recipient.key" \
         < "$tmp/recovery-passfile"
     else
@@ -169,6 +169,12 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
   }
   keeper=$(<"$tmp/keeper")
   docker exec -u 0 "$keeper" mkdir -m 700 /fixture-custody/archives
+  if [[ "$mode" == publication ]]; then
+    stage=algorithm_inventory
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. "${ASTRO_PY:?approved astronomy interpreter}" \
+      tests/calendar_publication_inventory.py "$tmp/bundles" "${KERNEL:?verified public kernel}" "${WHEELS:?verified wheel directory}"
+    tar -C "$tmp" -cf - bundles | docker exec -i -u 0 "$keeper" tar -C /fixture-custody -xf -
+  fi
   verify_and_stage_archive() {
     local file=$1 copy=$2 original_digest copy_digest
     stage="verify_${copy}_archive"
@@ -203,26 +209,68 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
   verify_and_stage_archive "$tmp/legacy.cms" cutover_legacy_copy
   for migration_file in database/personal/{000{8,9},00{10..30}}_*.sql; do migration "$migration_file"; done
   phase provision "$database"
-  if [[ "$mode" == replacement ]]; then
+  if [[ "$mode" == replacement || "$mode" == publication ]]; then
     phase cutover-park "$archive"
     verify_and_stage_archive "$tmp/pre-replacement.cms" cutover_replacement_copy
     migration database/personal/0031_pre_activation_key_replacement.sql
     phase key-replacement "$archive"
+    if [[ "$mode" == publication ]]; then
+      phase publication-seed
+      migration database/personal/0032_lunar_shared_forecast_and_grant_abort.sql
+      phase publication-finish
+      verify_and_stage_archive "$tmp/renewal.cms" publication_renewal_copy
+      phase publication-renew "$archive"
+      phase ops-provision
+      stage=publication_maintenance_snapshot
+      phase publication-maintenance '' detached > "$tmp/maintenance-id"
+      maintenance=$(<"$tmp/maintenance-id")
+      containers+=("$maintenance")
+      pub=/fixture-custody/publication
+      snapshot=''
+      for _ in {1..45}; do
+        snapshot=$(docker exec -u 0 "$keeper" cat "$pub/snapshot" 2>/dev/null) && break
+        if [[ $(docker inspect -f '{{.State.Running}}' "$maintenance") != true ]]; then
+          docker logs "$maintenance"
+          exit 1
+        fi
+        sleep 1
+      done
+      [[ "$snapshot" =~ ^[0-9A-Fa-f-]{6,64}$ ]]
+      backup_proof=$(python3 -B -c 'import hashlib,hmac,os; print(hmac.new(bytes.fromhex(os.environ["RECOVERY_FIXTURE_ROLE_SEED"]),b"personal_backup",hashlib.sha256).hexdigest())')
+      PGPASSWORD="$backup_proof" timeout 60s docker exec -e PGPASSWORD "$db" pg_dump --no-password --format=custom \
+        --schema=beta --lock-wait-timeout=5000 --snapshot="$snapshot" -h /var/run/postgresql -U personal_backup "$database" \
+        2> "$tmp/export-error" | timeout 60s docker exec -i "$maintenance" sh -c 'cat > "$1/dump.pipe"' pipe "$pub"
+      unset backup_proof
+      docker exec "$maintenance" sh -c 'touch "$1/exported"' pipe "$pub"
+      result=$(timeout 45s docker wait "$maintenance")
+      docker logs "$maintenance"
+      [[ "$result" == 0 ]]
+      published_checkpoint=$(docker exec -u 0 "$keeper" cat "$pub/checkpoint")
+      upgraded_name=$(python3 -B -c 'import json,re,sys; n=json.load(sys.stdin)["artifact"]; assert re.fullmatch(r"[0-9a-f]{64}\.cms",n); print(n)' <<< "$published_checkpoint")
+      docker exec -u 0 "$keeper" cat "$pub/spool/$upgraded_name" > "$tmp/upgraded.cms"
+      docker exec -u 0 "$keeper" cat "$pub/recipient.key" > "$tmp/checkpoint.key"
+      docker exec -u 0 "$keeper" cat "$pub/recipient.pem" > "$tmp/checkpoint.pem"
+      [[ $(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1) == "${upgraded_name%.cms}" ]]
+    fi
   else
     phase cutover "$archive"
     verify_and_stage_archive "$tmp/renewal.cms" cutover_renewal_copy
     phase cutover-renew "$archive"
   fi
   stage=cutover_upgraded_archive
-  encrypt_archive "$tmp/upgraded.cms"
+  if [[ "$mode" != publication ]]; then encrypt_archive "$tmp/upgraded.cms"; fi
   upgraded_sha=$(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1)
   cluster restoration
   [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') != "$origin_system" ]]
   for migration_file in database/personal/00{01..30}_*.sql; do migration "$migration_file"; done
   restore_checks=tests/native_planned_cutover_restore.sql
-  if [[ "$mode" == replacement ]]; then
+  if [[ "$mode" == replacement || "$mode" == publication ]]; then
     migration database/personal/0031_pre_activation_key_replacement.sql
     restore_checks=tests/native_journal_replacement_restore.sql
+    if [[ "$mode" == publication ]]; then
+      migration database/personal/0032_lunar_shared_forecast_and_grant_abort.sql
+      restore_checks=tests/native_calendar_publication_restore.sql
+    fi
   fi
   sql -c 'CREATE DATABASE dincharya_recovery_fixture_receipt'
   database=dincharya_recovery_fixture_receipt
@@ -230,13 +278,17 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
   [[ $(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1) == "$upgraded_sha" ]]
   restore_cutover() {
     printf 'BEGIN;\n' &&
-    decrypt_cutover "$tmp/upgraded.cms" \
-      | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
+    if [[ "$mode" == publication ]]; then
+      openssl cms -decrypt -binary -inform DER -in "$tmp/upgraded.cms" -recip "$tmp/checkpoint.pem" -inkey "$tmp/checkpoint.key"
+    else
+      decrypt_cutover "$tmp/upgraded.cms"
+    fi | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
     cat "$restore_checks" || return "$?"
     printf 'COMMIT;\n'
   }
   if restore_cutover 2> "$tmp/restore-source-error" | sql -f - > "$tmp/result" 2> "$tmp/error"; then
     echo 'PASS encrypted upgraded backup restored in distinct cluster with authority fenced'
+    if [[ "$mode" == publication ]]; then phase publication-restored; fi
   else
     rc=$?
     sanitized_error
