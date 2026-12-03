@@ -189,6 +189,24 @@ def run(first):
             check(review.handle(payload,"0"*64,now)=="denied","bad application signature denied")
             response=http.post("http://127.0.0.1:8080/lunar",json=payload,headers={"x-dincharya-signature":sig})
             check(response.status_code==403 and response.json()=={"status":"denied"},"unsolicited signed echo denied")
+            try:
+                submit(payload,"0"*64)
+            except httpx.HTTPStatusError as error:
+                check(error.response.status_code==500,"exact n8n workflow forwards the gateway rejection")
+            else:
+                check(False,"invalid signature reached an active pending echo")
+            original_post=http.post
+            def altered_response(*args,**kwargs):
+                returned=original_post(*args,**kwargs)
+                check(returned.status_code==200,"valid signed echo reached the response check")
+                return httpx.Response(200,json={"status":"tampered"},request=returned.request)
+            with patch.object(http,"post",altered_response):
+                try:
+                    submit(payload,sig)
+                except ValueError:
+                    pass
+                else:
+                    check(False,"altered n8n response acknowledged a real signed echo")
             for mocked in ({"status":"accepted"},{"status":"tampered"}):
                 with httpx.Client(transport=httpx.MockTransport(lambda _request:httpx.Response(200,json=mocked))) as fake:
                     # Same listener lifetime as the production route. A fabricated reply must not replace its callback.
@@ -200,7 +218,7 @@ def run(first):
                     else:
                         check(False,"fabricated response cannot stand in for signed echo")
             check(admin.execute("SELECT count(*) FROM beta.ui_call").fetchone()==(0,),"forgery caused no attempts")
-            print("PASS invalid_signature_denied=1 forged_identity_denied=2 unsolicited_echo_denied=1 false_ack_denied=2",flush=True)
+            print("PASS invalid_signature_denied=1 invalid_pending_echo_denied=1 forged_identity_denied=2 unsolicited_echo_denied=1 false_ack_denied=3",flush=True)
 
             print("STAGE signed_journal_decision_and_fake_worker",flush=True)
             update=_recorded_update(48001,"Schedule Class tomorrow from 06:00 to 07:15; 15 minutes before",now)
