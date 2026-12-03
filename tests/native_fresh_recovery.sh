@@ -145,8 +145,24 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
   for migration_file in database/personal/00{01..07}_*.sql; do migration "$migration_file"; done
   migration tests/native_planned_cutover_seed.sql
   stage=cutover_legacy_archive
-  openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya cutover fixture' \
-    -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1
+  if [[ "$mode" == replacement ]]; then
+    openssl rand -hex 32 > "$tmp/recovery-passfile"
+    openssl req -x509 -newkey rsa:3072 -days 1 -subj '/CN=Dincharya cutover fixture' \
+      -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" -passout fd:3 \
+      3< "$tmp/recovery-passfile" > "$tmp/openssl" 2>&1
+  else
+    openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya cutover fixture' \
+      -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1
+  fi
+  decrypt_cutover() {
+    if [[ "$mode" == replacement ]]; then
+      PYTHONPATH=. python3 -B scripts/m2-cms-decrypt.py "$1" "$tmp/recipient.crt" "$tmp/recipient.key" \
+        < "$tmp/recovery-passfile"
+    else
+      openssl cms -decrypt -binary -inform DER -in "$1" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key"
+    fi
+  }
+  chmod 600 "$tmp/recipient.crt" "$tmp/recipient.key"
   encrypt_archive() {
     docker exec -i "$db" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dump -Fc -U postgres "$1"' shell "$database" \
       | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$1" "$tmp/recipient.crt" 2> "$tmp/openssl"
@@ -169,7 +185,7 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
     archive=$(sha256sum < "$file" | cut -d' ' -f1)
     sql -c "CREATE DATABASE $copy"
     database=$copy
-    if openssl cms -decrypt -binary -inform DER -in "$file" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key" \
+    if decrypt_cutover "$file" \
       | docker exec -i "$db" pg_restore --exit-on-error --file=- \
       | sql -f - > "$tmp/result" 2> "$tmp/error"; then
       copy_digest=$(sql -c "$fingerprints")
@@ -214,7 +230,7 @@ if [[ "$mode" == cutover || "$mode" == replacement ]]; then
   [[ $(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1) == "$upgraded_sha" ]]
   restore_cutover() {
     printf 'BEGIN;\n' &&
-    openssl cms -decrypt -binary -inform DER -in "$tmp/upgraded.cms" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key" \
+    decrypt_cutover "$tmp/upgraded.cms" \
       | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
     cat "$restore_checks" || return "$?"
     printf 'COMMIT;\n'

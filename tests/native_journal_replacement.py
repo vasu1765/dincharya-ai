@@ -37,7 +37,7 @@ def run(archive):
               (SELECT to_jsonb(r) FROM beta.live_release r),
               (SELECT to_jsonb(a) FROM beta.authority a)""").fetchone()
         prior=history()
-        old_pin,old_archive,old_final=admin.execute("""SELECT r.digest,r.archive_sha256,f.final_sha
+        old_pin,old_archive,old_final,old_operation=admin.execute("""SELECT r.digest,r.archive_sha256,f.final_sha,r.operation
                 FROM beta.cutover_release r JOIN beta.cutover_final f USING(operation)""").fetchone()
         old_journal=stack.enter_context(SegmentedJournal.open(old_dir,(BASE/"parked/key").read_bytes(),trusted_head=before_tip))
         old_journal.bind_tip_custodian(old_tip)
@@ -46,6 +46,9 @@ def run(archive):
         with ExitStack() as access:
             gateway=connect(access,DB,"personal_gateway")
             gateway.execute("SELECT beta.acquire()")
+            check(gateway.execute("SELECT beta.cutover_runtime_binding(%s,%s,%s)",
+                                  (old_pin,old_operation,old_final)).fetchone()==(False,),
+                  "old database gate retired independently of window time")
             denied(lambda:assert_daily_binding(gateway,old_journal,old_pin))
             denied(lambda:gate(gateway,old_pin))
         tip_dir=BASE/"replacement-tip"
