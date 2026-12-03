@@ -1,31 +1,17 @@
-# Active task register
+# Active task register — 4 December 2026
 
-The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
-precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active
-release gates. This register grants no execution or activation authority.
+Current authority: documentation organization only. Corrective implementation parked until owner resumes ChatGPT + Claude workflow. No automatic dispatch.
 
-| ID | Scope | Status and evidence |
-| --- | --- | --- |
-| OC-001 / REVIEW-001 | Independent Delhi calculation evidence | Integrated at `5ad627c` from draft #22 as partial evidence. Retain the exact limitations in [the OC-001 report](OC001_CALENDAR_QUALIFICATION.md). |
-| CX-001 / CX-001B / INTENT-002 | Deterministic local intent, typed parameters and lunar routing | Draft #19 lineage included in #20 and #23. Focused adversarial and signed dispatcher evidence accepted within scope. |
-| DESIGN-002 / DUR-001 / DUR-001A | Duration and generic persistence contracts | Duration from draft #20 and later generic persistence integrated. Concurrent approval, conflict rollback and reminder offsets scoped native acceptance carry forward. |
-| PREF-001 | Typed and persistent preferences | Draft #21 resolver integrated. Reviewed settings, persistence and unchanged history covered by prior PG17 and the integrated functional acceptance. |
-| INTEGRATE-001 / INTEGRATE-002 / LUN-001 / LUN-002 | Generic lunar profiles and atomic complementary members | Synthetic persistence and both-Paksha approval accepted in draft #23. No real publication. |
-| CAL-002 to CAL-005 / SEC-002 | Pinned projector, controlled admission and initial independent evidence | Native authority acceptance and hardening integrated. CAL-005A offline scope and historical evidence retained. |
-| REC-OVERNIGHT / INT-005 / INT-006 | Recovery custody, epoch, delivery and integration | Draft #27 accepted at `27920b09d93b77dcd417a403af5a0049da4c3deb` and adopted in draft #23. Real custody and operating configuration require review. |
-| PERF-001 / REC-006 | Segmented journal and fresh-cluster recovery | Integrated at `9c48ba3` and `e798d90`. End-to-end encrypted restore and one fake transport passed. Real independent custody remains open. |
-| CAL-006 / CAL-007 | Wider ordinary and named anniversary qualification | 30 monthly profiles, 15 compatible pairs and eight named annual profiles qualified offline within the exact January–March 2027 Delhi scope. Need wider direct observation and future intercalary evidence. |
-| FEST-003 | Tradition-specific observance and exception evidence | Research from draft #24 reviewed and unqualified routing fenced. Need independently verified tradition-specific rules and complete exception coverage. |
-| Functional / OPS-003 | Signed Telegram journeys and daily local checkpoints | Functional and synthetic operating checks passed through migration 0027. Real parked snapshot, health, custody, storage and physical qualification remain open. |
-| M2-FINAL-ENGINEERING | Exact source handoff, algorithm capability and operational adapters | Engineering source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`. Source proposal, restored unexpired grant denial, algorithm provenance and parked native backup/restore accepted in the tested scope. See M2_FINAL_ENGINEERING.md. |
-| M2-CLOSEOUT | Source adoption, signed n8n lifecycle and revised milestone exit | Engineering complete. Draft #23 includes exact 72-entry adoption, native n8n restart and retention evidence, and owner-approved observance/Kshaya deferrals. See M2_CLOSEOUT_RESULTS.md. |
-| M2-PERSONAL | Attended operational readiness and activation | Pending scope-specific owner authorization and current host, custody, backup, recovery, relay promotion and migration checks. Use M2_ATTENDED_RELEASE.md. |
+| ID | Status | Next action |
+|---|---|---|
+| M2-PERSONAL | Activated at exact release 101a861f; schema 0032 | Preserve authorized runtime; collect actual evidence separately |
+| M2-BETA-FEEDBACK | Recorded | See M2_BETA_FEEDBACK.md; reproduce on resume |
+| M2-DOCS | Documentation cleanup | Use REPOSITORY_INDEX.md; retain immutable history |
+| M2-PR-LINEAGE | Audited, disposition proposed | Review unique divergent commits; no blind merge or deletion |
+| MULTI-AGENT | Parked pending setup | See MULTI_AGENT_HANDOFF.md; verify actual access and quotas |
+| FIX-A–F | Parked | Assign dependency-aware work packages only after resume |
+| OPS-01–07 / SEC-01–04 | Pending live evidence/verification | Actual paired replies, approvals, deliveries, maintenance, availability and expiry; no unsupported acceptance claim |
+| FEST-003 | Deferred | Preserve separate research, no implementation |
+| M3 | Gated | No implementation before M2 acceptance and owner direction |
 
-Keep worktrees isolated and serialize native runs on Acer. Preserve exact
-historical results. Verify actual allowance when shown and checkpoint coherent
-work before exhaustion. Reuse the current release evidence when its exact
-scope applies.
-
-## Planned personal cutover
-
-The M2 cutover correction uses migration 0030 on the isolated development branch. Personal deployment and seven-day operational acceptance await exact corrective-delta approval and separate activation of the reviewed manifest. [Planned cutover](M2_PLANNED_CUTOVER.md).
+Historical task register retained at [exact pre-cleanup revision](https://github.com/vasu1765/dincharya-ai/blob/5076ef6ef8da4a464ab9e69ffefc4329372d7204/docs/ACTIVE_TASKS.md). Detailed acceptance reports remain in place. No change to technical release, operational authorization or qualification gates. Existing live window ends 11 Dec 00:35 IST; no extension.
