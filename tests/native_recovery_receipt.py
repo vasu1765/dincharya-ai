@@ -678,19 +678,22 @@ def algorithm(_):
                           recorder,lambda *_:None)
         review.journal_application=application
         review.algorithm_provenance=True
-        result=dispatch_recorded(review,dict(update_id=41000,message={
-            "text":"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta",
-            "date":int(now.timestamp()),"from":{"id":101,"is_bot":False},
-            "chat":{"id":101,"type":"private"}}),now)
-        check(result=="preview","both-Paksha algorithm preview")
+        def message_update(request,text):
+            return dispatch_recorded(review,dict(update_id=request,message={
+                "text":text,"date":int(now.timestamp()),"from":{"id":101,"is_bot":False},
+                "chat":{"id":101,"type":"private"}}),now)
+
+        message_update(41000,"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta")
+        check(admin.execute("SELECT count(*) FROM beta.proposal").fetchone()==(0,),"approval-mode clarification is read-only")
+        check(message_update(41001,"first")=="preview","both-Paksha algorithm preview")
         message=recorder.messages[max(recorder.messages)]
         check("reviewed astronomical calculation" in message["text"] and "independently corroborated" not in message["text"],
               "owner receives exact algorithm provenance")
         keyboard=message["reply_markup"]["inline_keyboard"]
         callback=dict(id="fixture-algorithm-confirm",message=message,data=keyboard[0][0]["callback_data"],
                       **{"from":{"id":101,"is_bot":False}})
-        review.callback_update(41001,callback,now)
         review.callback_update(41002,callback,now)
+        review.callback_update(41003,callback,now)
         check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(2,),
               "one approval for the two first dates and no duplicate on replay")
         check(lunar.withdraw(profiles[0],"9"*64),"algorithm profile withdrawal")
