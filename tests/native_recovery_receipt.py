@@ -154,8 +154,8 @@ def seed_archived_grant(_):
         lunar = JournalLunarAdministration(journal,attestor,reviewer,publisher)
         check(lunar.authorize(qualification.decode(),receipt,1,expiry)==1, "archived grant created through reviewer")
         head = archived_database_head(admin)
-        persist("archived-grant",canonical(dict(key=key.hex(),tip=journal.head,epoch=str(epoch),database_head=head,
-                                                profile=profile,receipt=receipt,artifact=raw.decode("ascii"))))
+        _atomic_write(STATE,"archived-grant",canonical(dict(key=key.hex(),tip=journal.head,epoch=str(epoch),
+            database_head=head,profile=profile,receipt=receipt,artifact=raw.decode("ascii"))))
     print("PASS archived_old_epoch_unexpired_grants=1 published_profiles=0 bound_markers=1")
 
 
