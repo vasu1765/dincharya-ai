@@ -536,6 +536,141 @@ def upgrade(_):
         print(f"PASS populated upgrade pending_slots={counts['pending']} sent=1 uncertain=1 legacy_grants=2 legacy_denials=4 new_decisions=1")
 
 
+def functional(_):
+    global STAGE
+    from dincharya.daily_live import dispatch
+    from dincharya.daily_review import sign
+    from dincharya.segmented_journal import SegmentedJournal
+
+    STAGE = "recorded_owner_read_routes"
+    with ExitStack() as stack:
+        db = "dincharya_personal_candidate"
+        admin = connect(stack,db)
+        gateway,worker,attestor,operator = (connect(stack,db,role) for role in ROLES[:4])
+        epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
+        for session in (gateway,worker):
+            check(session.execute("SELECT beta.acquire()").fetchone()==(True,),"exclusive gateway and worker")
+        contender = connect(stack,db,"personal_worker")
+        check(contender.execute("SELECT beta.acquire()").fetchone()==(False,),"competing worker denied")
+        admin.execute("GRANT personal_journal_runtime TO personal_gateway,personal_worker,"
+                      "personal_journal_attestor,personal_operator")
+        STATE.mkdir(mode=0o700)
+        journal=stack.enter_context(SegmentedJournal.create(STATE/"journal",os.urandom(32),authority_epoch=str(epoch)))
+        witness=DurableFixtureTip()
+        witness.initialize(journal.head)
+        custody=RuntimeCustody(journal,witness,attestor,operator,
+                              SimpleNamespace(record=lambda *_: None,authenticate=lambda *_:False))
+        recorder=Recorder(101,102)
+        historical=[]
+
+        def lookup(question,details):
+            historical.append(question)
+            return "Pinned historical fixture · Delhi Panchang"
+
+        approval=SimpleNamespace(owner=101,bot=102,profile="daily",start=0)
+        review=LiveReview(gateway,"synthetic signed functional fixture",approval,recorder,lookup)
+        review.journal_application=bind_runtime(gateway,worker,custody)
+        transport=SimpleNamespace(approval=approval,callback_id=None)
+        now=datetime.now(timezone.utc)
+        start_id=32000
+        visited=[]
+
+        def relay(envelope,signature):
+            check(signature==sign(review.key,"command",envelope),"signed relay intake")
+            visited.append(envelope["nonce"])
+
+        def unexpected_model(*args):
+            raise FixtureMismatch("local or withheld request invoked the model")
+
+        interpreter=SimpleNamespace(offer=unexpected_model)
+
+        def deliver(**update):
+            nonlocal start_id
+            start_id+=1
+            dispatch(review,transport,dict(update_id=start_id,**update),now,relay,interpreter)
+            return start_id
+
+        def message(text):
+            key=deliver(message=dict(text=text,date=int(now.timestamp()),**{"from":{"id":101,"is_bot":False}},
+                                     chat={"id":101,"type":"private"}))
+            return key,recorder.messages[max(recorder.messages)]
+
+        def resolve(preview,position,actor=101):
+            buttons=preview["reply_markup"]["inline_keyboard"][0]
+            return deliver(callback_query=dict(id=f"recorded-{start_id}",message=preview,
+                                               data=buttons[position]["callback_data"],
+                                               **{"from":{"id":actor,"is_bot":False}}))
+
+        for command in ("/today","/upcoming","/rules","/help","/settings","/status",
+                        "What's the date today?","Aaj mera schedule kya hai?","आज मेरी दिनचर्या क्या है?"):
+            request,reply=message(command)
+            check(str(request)==visited[-1] and bool(reply["text"]),"read route returns a signed reply")
+            check(not reply["reply_markup"].get("inline_keyboard"),"read route did not create an approval")
+        _,reply=message("/panchang 6 December 2023")
+        check(len(historical)==1 and "Delhi Panchang" in reply["text"],"historical request reached calendar read")
+
+        STAGE = "recorded_civil_recurrence_and_conflict"
+        samples=(("Schedule Focus tomorrow from 06:00 to 07:00; at start and 15 minutes before","once",60,[0,15]),
+                 ("Schedule Reading daily at 08:30; none","daily",None,[]),
+                 ("Book a meeting every Monday at 10 AM","weekly",None,[]),
+                 ("Schedule Checkpoint every year on 12-15 at 18:30; none","yearly",None,[]))
+        active=[]
+        for command,freq,duration,offsets in samples:
+            request,preview=message(command)
+            row=admin.execute("SELECT id,state,frequency,duration_minutes,offsets FROM beta.proposal WHERE request_id=%s",
+                              (request,)).fetchone()
+            check(row is not None and row[1:]==("pending",freq,duration,offsets),"civil preview preserves rule parameters")
+            earlier=len(visited)
+            resolve(preview,0,actor=303)
+            check(len(visited)==earlier,"foreign callback excluded before signed relay")
+            resolve(preview,0)
+            check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(row[0],)).fetchone()==("active",),
+                  "approved recurrence becomes active exactly once")
+            active.append(row[0])
+        check(admin.execute("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON s.occurrence=o.id WHERE o.rule=%s",
+                            (active[0],)).fetchone()==(2,),"two distinct reminder slots")
+        check(admin.execute("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON s.occurrence=o.id WHERE o.rule=%s",
+                            (active[1],)).fetchone()==(0,),"silent recurring activity has zero slots")
+        _,rules=message("/rules")
+        first_actions=rules["reply_markup"]["inline_keyboard"][0]
+        check([button["text"] for button in first_actions]==["Modify 1","Cancel 1"],"revision-bound rule buttons")
+        request,preview=message("Schedule Conflict tomorrow from 06:15 to 06:45; none")
+        resolve(preview,0)
+        check(admin.execute("SELECT count(*) FROM beta.proposal WHERE state='active' AND request_id=%s",(request,)).fetchone()==(0,),
+              "overlapping interval cannot become active")
+
+        STAGE = "recorded_modify_cancel_and_settings"
+        _,preview=message(f"/modify {active[0]} Schedule Focus changed tomorrow at 07:10; none")
+        resolve(preview,0)
+        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE rule=%s AND enabled",(active[0],)).fetchone()==(0,),
+              "reviewed replacement disables original occurrence")
+        _,preview=message(f"/cancel {active[1]}")
+        resolve(preview,1)
+        check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(active[1],)).fetchone()==("active",),
+              "rejected cancellation preserves schedule")
+        _,preview=message(f"/cancel {active[1]}")
+        resolve(preview,0)
+        check(admin.execute("SELECT state FROM beta.proposal WHERE id=%s",(active[1],)).fetchone()==("cancelled",),
+              "reviewed cancellation applied")
+        _,preview=message("/settings set default_duration 45")
+        resolve(preview,0)
+        revision,values=admin.execute("SELECT revision,settings FROM beta.preference_revision ORDER BY revision DESC LIMIT 1").fetchone()
+        check(revision==1 and values["default_duration"]==45,"settings review persisted one revision")
+
+        STAGE = "recorded_clarification_and_lunar_boundaries"
+        starts=admin.execute("SELECT count(*) FROM beta.proposal").fetchone()[0]
+        for phrasing in ("Schedule Study tomorrow", "Schedule a fast every Ekadashi at 6 AM",
+                         "Schedule yoga every Ekadashi at 6 AM", "Don't schedule yoga tomorrow"):
+            _,reply=message(phrasing)
+            check(not reply["reply_markup"].get("inline_keyboard"),"ambiguous or withheld request has no approval")
+        check(admin.execute("SELECT count(*) FROM beta.proposal").fetchone()==(starts,),"zero unsupported proposals")
+        check(review.handle({"command":{},"timestamp":int(now.timestamp()),"nonce":"1"},"0"*64,now)=="denied",
+              "forged relay signature denied")
+        check(witness.read()==journal.head,"durable final head")
+        print("PASS signed reads=10 civil_recurrences=4 reminder_slots=2 silent_slots=0 overlap_denied=1 "
+              "replacement=1 rejected_cancel=1 approved_cancel=1 preference_revision=1 model_calls=0 unsupported_proposals=0")
+
+
 if __name__ == "__main__":
     try:
         check(version("psycopg")=="3.2.13","reviewed psycopg pin")
@@ -544,7 +679,7 @@ if __name__ == "__main__":
             epoch, gen, sha, owner = sys.argv[2:]
             kill_activation(phase,(epoch,int(gen),sha,owner))
         else:
-            {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision}[phase](
+            {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision,"functional":functional}[phase](
                 sys.argv[2] if len(sys.argv)>2 else None)
     except FixtureMismatch as exc:
         print(f"FAIL python_stage={STAGE} assertion={exc}")
