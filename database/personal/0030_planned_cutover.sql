@@ -128,13 +128,14 @@ BEGIN
   RAISE EXCEPTION 'runtime connections or unsettled sends require inspection' USING ERRCODE='42501'; END IF;
  SELECT plan INTO STRICT p FROM beta.cutover_review
  WHERE operation=op AND plan_sha=plan_digest AND intent_sha=intent_digest;
- baseline:=beta.cutover_baseline();
- IF p->'baseline' IS DISTINCT FROM baseline
- OR to_timestamp((p->>'expires')::bigint)<=clock_timestamp()
+ IF to_timestamp((p->>'expires')::bigint)<=clock_timestamp()
  OR EXISTS(SELECT FROM beta.cutover_cancel WHERE operation=op)
  OR EXISTS(SELECT FROM beta.cutover_release WHERE operation=op OR digest=p->>'approval_sha256')
  OR EXISTS(SELECT FROM beta.live_release WHERE digest=p->>'approval_sha256')
- THEN RAISE EXCEPTION 'stale, expired or consumed cutover' USING ERRCODE='42501'; END IF;
+ THEN RAISE EXCEPTION 'expired or consumed cutover' USING ERRCODE='42501'; END IF;
+ baseline:=beta.cutover_baseline();
+ IF p->'baseline' IS DISTINCT FROM baseline
+ THEN RAISE EXCEPTION 'stale cutover baseline' USING ERRCODE='42501'; END IF;
  PERFORM set_config('synchronous_commit','on',true);
  INSERT INTO beta.cutover_release(operation,epoch,prior_digest,digest,opens,closes,initial_cursor)
  VALUES(op,(baseline->>'epoch')::uuid,baseline->>'prior_digest',p->>'approval_sha256',
