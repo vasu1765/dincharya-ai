@@ -32,15 +32,15 @@ def pair_compatible(left, right):
             and not set(left["selected_days"]) & set(right["selected_days"]))
 
 
-def build_inputs(public):
-    source, pins, publisher = evidence(public)
-    independent = publisher.derive_window(FIRST, END)
-    snapshots = publisher.check_month_snapshots(FIRST, END)
+def build_inputs(public, first=FIRST, end=END, publications=evidence):
+    source, pins, publisher = publications(public)
+    independent = publisher.derive_window(first, end)
+    snapshots = publisher.check_month_snapshots(first, end)
     policy = dict(engine_sha256=engine_digest(_ENGINE_ROOT), source_sha256=digest(source),
                   location="delhi", timezone="Asia/Kolkata", guard_seconds=GUARD,
                   publisher_seconds=DIAGNOSTIC)
     rows_by_rule = {n: inventory_for(rule(n), independent) for n in independent}
-    entries = [dict(rule=rule(n), first=FIRST.isoformat(), end=END.isoformat(),
+    entries = [dict(rule=rule(n), first=first.isoformat(), end=end.isoformat(),
                     evidence="partial" if blockers else "direct")
                for n, (_,blockers) in rows_by_rule.items()]
     coverage = dict(version=1, **policy, entries=entries)
@@ -59,9 +59,9 @@ def build_inputs(public):
 
 
 class Timing:
-    def __init__(self, astronomy):
+    def __init__(self, astronomy, first=FIRST, end=END):
         self.astronomy = astronomy
-        roots = astronomy._transitions(stamp(FIRST-3*ONE_DAY), stamp(END+3*ONE_DAY))
+        roots = astronomy._transitions(stamp(first-3*ONE_DAY), stamp(end+3*ONE_DAY))
         self.edges = {n:[] for n in range(1,31)}
         for root in roots:
             self.edges[root["ordinal"]].append(datetime.fromisoformat(root["at"]))
@@ -94,16 +94,9 @@ class Timing:
         return max(abs(a),abs(b))
 
 
-def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("inventory","candidate","qualify"))
-    parser.add_argument("public", type=Path)
-    parser.add_argument("wheels", type=Path)
-    parser.add_argument("output", type=Path)
-    args=parser.parse_args()
-    source, coverage, intervals, inputs = build_inputs(args.public)
-    root = args.output
-    if args.phase == "inventory":
+def run(phase, public, wheels, root, *, first=FIRST, end=END, publications=evidence):
+    source, coverage, intervals, inputs = build_inputs(public, first, end, publications)
+    if phase == "inventory":
         root.mkdir(exist_ok=True)
         write(root/"coverage.json", coverage)
         write(root/"independent.json", inputs)
@@ -113,10 +106,10 @@ def main():
         require((root/name).read_bytes() == encoded(value), "independent inputs changed after derivation")
     meta=json.loads((_ENGINE_ROOT/"ephemeris.json").read_bytes())
     wires = encoded(coverage)
-    pins=dict(kernel=args.public/meta["filename"], wheels={w["filename"]:args.wheels/w["filename"]
+    pins=dict(kernel=public/meta["filename"], wheels={w["filename"]:wheels/w["filename"]
                 for w in meta["wheel_artifacts"]}, coverage=wires, coverage_digest=digest(wires),
               source_manifest=source, as_of=AS_OF)
-    if args.phase == "candidate":
+    if phase == "candidate":
         (root/"candidates").mkdir()
     else:
         (root/"offline").mkdir()
@@ -124,16 +117,16 @@ def main():
     with verified_batch(**pins) as (astronomy, prepare, qualify):
         from prototypes.panchang.astronomy import Unsupported
 
-        if args.phase == "candidate":
+        if phase == "candidate":
             for ordinal in intervals:
                 try:
-                    candidate, _ = prepare(rule(ordinal), FIRST, END)
+                    candidate, _ = prepare(rule(ordinal), first, end)
                 except (ValueError, Unsupported) as exc:
                     write(root/"candidates"/f"{ordinal}.error.json", str(exc))
                 else:
                     (root/"candidates"/f"{ordinal}.json").write_bytes(candidate)
             return
-        timing = Timing(astronomy)
+        timing = Timing(astronomy, first, end)
         for ordinal, occurrences in intervals.items():
             item = inputs["rules"][str(ordinal)]
             inventory = item["inventory"]
@@ -159,21 +152,30 @@ def main():
                     receipt_sha, profile_sha = digest(receipt),digest(profile)
                     (root/"offline"/f"{ordinal}.receipt.json").write_bytes(receipt)
                     (root/"offline"/f"{ordinal}.profile.json").write_bytes(profile)
-            results.append(dict(rule=rule(ordinal), first=FIRST.isoformat(), end=END.isoformat(),
+            results.append(dict(rule=rule(ordinal), first=first.isoformat(), end=end.isoformat(),
                 evidence="direct" if receipt_sha else "partial", independent_inventory_evidence=inventory["evidence"],
                 selected_days=selected, outcomes=counts, rejection_reasons=blockers,
                 max_endpoint_residual_seconds=residual, coverage_sha256=digest(wires),
                 inventory_sha256=digest(inventory_bytes), candidate_sha256=sha,
                 receipt_sha256=receipt_sha, profile_sha256=profile_sha))
     pairs = [[n,n+15] for n in range(1,16) if pair_compatible(results[n-1],results[n+14])]
-    matrix = dict(version=1, source_horizon=inputs["horizon"], first=FIRST.isoformat(),
-                  end=END.isoformat(), independent_input_sha256=digest(encoded(inputs)),
+    matrix = dict(version=1, source_horizon=inputs["horizon"], first=first.isoformat(),
+                  end=end.isoformat(), independent_input_sha256=digest(encoded(inputs)),
                   coverage_sha256=digest(wires), compatible_pairs=pairs,
                   kernel_sha256=meta["sha256"], wheel_sha256={w["filename"]:w["sha256"] for w in meta["wheel_artifacts"]},
                   rules=results)
     write(root/"matrix.json", matrix)
     print("Offline receipts", sum(bool(r["receipt_sha256"]) for r in results), "compatible pairs", pairs)
 
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=("inventory","candidate","qualify"))
+    parser.add_argument("public", type=Path)
+    parser.add_argument("wheels", type=Path)
+    parser.add_argument("output", type=Path)
+    args=parser.parse_args()
+    run(args.phase, args.public, args.wheels, args.output)
 
 if __name__ == "__main__":
     main()

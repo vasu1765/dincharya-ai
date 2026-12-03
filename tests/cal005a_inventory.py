@@ -70,7 +70,7 @@ class Interval:
     blocker: str | None
 
 
-def evidence(public):
+def pinned_publications(public):
     manifest = (_ENGINE_ROOT/"independent-reference-sources.json").read_bytes()
     fixture = (_ENGINE_ROOT/"independent-calendar-references.json").read_bytes()
     accepted = json.loads((_ENGINE_ROOT/"independent-qualification-results.json").read_bytes())
@@ -84,7 +84,12 @@ def evidence(public):
     for item, record in zip(pinned, records, strict=True):
         require(digest((public/item["file"]).read_bytes()) == item["sha256"] == record["sha256"],
                 "publication digest mismatch")
-    pac, *html, pdf = [record["extraction"] for record in records]
+    return manifest, pinned, [record["extraction"] for record in records]
+
+
+def evidence(public):
+    manifest, pinned, extracted = pinned_publications(public)
+    pac, *html, pdf = extracted
     return manifest, pinned, PublisherInventory(pac, html, pdf)
 
 
