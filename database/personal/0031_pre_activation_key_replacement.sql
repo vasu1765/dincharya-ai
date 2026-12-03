@@ -22,6 +22,13 @@ GRANT SELECT ON beta.pre_activation_key_fence,beta.pre_activation_key_review TO 
 
 -- A fresh install has no cutover to fence. A database with actual operation
 -- history needs a different recovery procedure.
+DO $$ BEGIN
+ IF NOT pg_try_advisory_xact_lock(943821,1) OR NOT pg_try_advisory_xact_lock(943821,2)
+ OR NOT pg_try_advisory_xact_lock(18890421)
+ OR EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
+           AND usename IN ('personal_gateway','personal_worker'))
+ THEN RAISE EXCEPTION 'parked database required for replacement migration' USING ERRCODE='42501'; END IF;
+END $$;
 INSERT INTO beta.pre_activation_key_fence
  SELECT r.operation FROM beta.cutover_release r JOIN beta.cutover_progress p USING(operation)
  JOIN beta.authority a ON a.epoch=r.epoch
@@ -31,6 +38,11 @@ INSERT INTO beta.pre_activation_key_fence
  AND NOT EXISTS(SELECT FROM beta.journal_delivery_reservation)
  AND NOT EXISTS(SELECT FROM beta.lunar_profile)
  AND NOT EXISTS(SELECT FROM beta.recovery_epoch_fence);
+
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM beta.cutover_release) AND NOT EXISTS(SELECT FROM beta.pre_activation_key_fence)
+ THEN RAISE EXCEPTION 'existing authority is outside the pre-activation replacement scope' USING ERRCODE='42501'; END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION beta.cutover_baseline() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

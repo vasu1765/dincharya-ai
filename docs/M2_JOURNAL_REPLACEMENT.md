@@ -29,8 +29,8 @@ search private logs for secret values.
    journal, key and local tip outside runtime mounts. Preserve their bytes
    for review. Treat signatures under the original key as historical material.
 2. Apply only migration 0031. It fences the prior release at the database gate
-   for this pre-activation state. A zero-row fence when preparing this
-   incident requires inspection. Verify that schedules, reminder identities,
+   for this pre-activation state. The migration acquires both ownership locks
+   and refuses active connections or an existing cutover outside this scope. Verify that schedules, reminder identities,
    cursor, historic declarations and delivery evidence still match. Use the
    existing scoped cutover reviewer and executor roles.
 3. Provision a fresh journal key, journal directory and separate local tip
