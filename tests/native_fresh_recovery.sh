@@ -150,6 +150,7 @@ if [[ "$mode" == upgrade ]]; then
 fi
 
 migration tests/native_recovery_receipt_seed.sql
+phase seed-grant
 stage=archive_encrypt
 openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya synthetic fresh recovery' \
   -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1

@@ -129,19 +129,70 @@ class DurableFixtureTip:
         return True
 
 
+def seed_archived_grant(_):
+    """Create an unpublished, current-epoch grant before pg_dump."""
+    global STAGE
+    STAGE = "seed_journal_bound_archived_grant"
+    check(FRESH, "isolated mode")
+    STATE.mkdir(mode=0o700)
+    key = os.urandom(32)
+    with ExitStack() as stack:
+        database = "dincharya_personal_candidate"
+        admin = connect(stack, database)
+        epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
+        journal = stack.enter_context(AuthorityJournal.create(STATE/"legacy-journal",key,authority_epoch=str(epoch)))
+        witness = DurableFixtureTip()
+        witness.initialize(journal.head)
+        journal.bind_tip_custodian(witness)
+        attestor = connect(stack,database,"personal_journal_attestor")
+        reviewer = connect(stack,database,"personal_lunar_reviewer")
+        publisher = connect(stack,database,"personal_lunar_publisher")
+        now = datetime.now(timezone.utc)
+        raw, qualification = prepare(now.astimezone(ZoneInfo("Asia/Kolkata")).date(),12)
+        profile, receipt = sha256(raw).hexdigest(), sha256(qualification).hexdigest()
+        expiry = (now+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        lunar = JournalLunarAdministration(journal,attestor,reviewer,publisher)
+        check(lunar.authorize(qualification.decode(),receipt,1,expiry)==1, "archived grant created through reviewer")
+        head = archived_database_head(admin)
+        persist("archived-grant",canonical(dict(key=key.hex(),tip=journal.head,epoch=str(epoch),database_head=head,
+                                                profile=profile,receipt=receipt,artifact=raw.decode("ascii"))))
+    print("PASS archived_old_epoch_unexpired_grants=1 published_profiles=0 bound_markers=1")
+
+
+def archived_database_head(admin):
+    rows = admin.execute("""SELECT i.operation::text,i.event,i.epoch::text,i.intent_sha256,m.outcome
+        FROM beta.journal_intent i JOIN beta.journal_operation m USING(operation) ORDER BY i.operation""").fetchall()
+    check(len(rows)==1 and rows[0][1]=="grant_authorization" and rows[0][-1]=="1",
+          "one durable archived grant marker")
+    return sha256(canonical(rows)).hexdigest()
+
+
 def send(archive):
     global STAGE
     STAGE = "claim_and_transport"
-    STATE.mkdir(mode=0o700)
-    key, transport_key = os.urandom(32), os.urandom(32)
+    seed = _read_json(STATE,"archived-grant") if FRESH else None
+    if not FRESH:
+        STATE.mkdir(mode=0o700)
+    key = bytes.fromhex(seed["key"]) if seed else os.urandom(32)
+    transport_key = os.urandom(32)
     with ExitStack() as stack:
         db = "dincharya_personal_candidate"
         admin = connect(stack, db)
         epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
-        check(admin.execute("SELECT count(*) FROM beta.journal_operation").fetchone() == (0,), "archive operation state")
         path = STATE/("legacy-journal" if FRESH else "journal")
-        journal = stack.enter_context(AuthorityJournal.create(path,key,authority_epoch=str(epoch)))
-        journal.checkpoint(str(uuid4()),DB_HEAD,archive)
+        if seed:
+            check(archived_database_head(admin)==seed["database_head"] and str(epoch)==seed["epoch"],
+                  "archive is bound to exact pre-send operation head")
+            witness = DurableFixtureTip()
+            check(witness.read()==seed["tip"], "pre-archive independent grant tip")
+            journal = stack.enter_context(AuthorityJournal.open(path,key,trusted_head=witness.read()))
+            journal.bind_tip_custodian(witness)
+            database_head = seed["database_head"]
+        else:
+            check(admin.execute("SELECT count(*) FROM beta.journal_operation").fetchone()==(0,), "archive operation state")
+            journal = stack.enter_context(AuthorityJournal.create(path,key,authority_epoch=str(epoch)))
+            database_head = DB_HEAD
+        journal.checkpoint(str(uuid4()),database_head,archive)
         checkpoint = journal.head
         # This post-checkpoint approval origin is absent from the older dump.
         prior = journal.begin("approval_consumption",dict(proposal_id=str(uuid4()),revision=1,decision="accept"),
@@ -172,8 +223,7 @@ def send(archive):
         if FRESH:
             tip = journal.head
             journal.close()
-            witness = DurableFixtureTip()
-            witness.initialize(tip)
+            check(witness.read()==tip,"pre-migration independent journal tip")
             check(migrate_offline(path,STATE/"journal",key,trusted_head=witness.read())==tip,"exact offline journal migration")
             journal = stack.enter_context(AuthorityJournal.open(STATE/"journal",key,trusted_head=witness.read()))
         else:
@@ -230,7 +280,7 @@ def send(archive):
         exercise_application(stack,db,admin,attestor,gateway,journal,review,recorder)
         check(witness.read()==journal.head,"independent completed journal pin")
         persist("pins", canonical(dict(key=key.hex(),transport_key=transport_key.hex(),tip=journal.head,
-                                      checkpoint=checkpoint)))
+                                      checkpoint=checkpoint,database_head=database_head)))
     print("PASS native fake transport calls=1 original_sent=1 original_reservations=1")
 
 
@@ -326,10 +376,11 @@ def recover(archive):
         pins = json.loads((STATE/"pins").read_bytes())
         key = bytes.fromhex(pins["key"])
         if FRESH:
+            check(archived_database_head(admin)==pins["database_head"], "restored pre-send operation head matches checkpoint")
             absent = inspect_recovery(None,key,checkpoint_head=pins["checkpoint"],archive_sha256=archive,
-                                      database_head_sha256=DB_HEAD,trusted_tip=pins["tip"])
+                                      database_head_sha256=pins["database_head"],trusted_tip=pins["tip"])
             stale = inspect_recovery(STATE/"journal",key,checkpoint_head=pins["checkpoint"],archive_sha256=archive,
-                                     database_head_sha256=DB_HEAD,trusted_tip=pins["checkpoint"])
+                                     database_head_sha256=pins["database_head"],trusted_tip=pins["checkpoint"])
             check(absent.blockers==("missing_history",) and stale.blockers==("trusted_head_mismatch",),
                   "missing and stale independent history fenced")
             check(DurableFixtureTip().read()==pins["tip"],"independent source tip after fresh restore")
@@ -395,9 +446,9 @@ def recover(archive):
         tip = journal.head
         journal.close()
         review = plan_review(STATE/"journal",bytes.fromhex(pins["key"]),checkpoint_head=pins["checkpoint"],
-                             archive_sha256=archive,database_head_sha256=DB_HEAD,trusted_tip=tip)
+                             archive_sha256=archive,database_head_sha256=pins["database_head"],trusted_tip=tip)
         check(reconcile_withdrawals(attestor,STATE/"journal",bytes.fromhex(pins["key"]),
-              checkpoint_head=pins["checkpoint"],archive_sha256=archive,database_head_sha256=DB_HEAD,
+              checkpoint_head=pins["checkpoint"],archive_sha256=archive,database_head_sha256=pins["database_head"],
               trusted_tip=tip)==1, "post-checkpoint withdrawal completed")
         activation_fixture(stack, db, admin, attestor, operator, review, tip, pins)
 
@@ -456,9 +507,45 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
     worker.execute("SELECT beta.roll_forward()")
     check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE starts>now() AND enabled").fetchone()==(0,),
           "rolling projection resurrected restored future work")
+    if FRESH:
+        reject_archived_grant(stack,db,admin,attestor,journal)
     admin.execute("UPDATE beta.authority SET enabled=false")
     denied(lambda:admin.execute("UPDATE beta.authority SET enabled=true"))
     print("PASS activation SIGKILLs=2 committed=1 transient_permits=0 replay_denied=1 burned_requests=1 restored_active=0 uncertain=1")
+
+
+def reject_archived_grant(stack, database, admin, attestor, journal):
+    global STAGE
+    STAGE = "restored_unexpired_grant_after_activation"
+    seed = _read_json(STATE,"archived-grant")
+    restored = admin.execute("""SELECT g.authority_epoch::text,a.epoch::text,a.enabled,
+           g.expires_at>clock_timestamp(),g.authorization_version
+        FROM beta.lunar_qualification_grant g CROSS JOIN beta.authority a
+        WHERE g.qualification_digest=%s AND g.profile_digest=%s""",(seed["receipt"],seed["profile"])).fetchall()
+    check(len(restored)==1 and restored[0]==(seed["epoch"],journal.head["authority_epoch"],True,True,1)
+          and restored[0][0]!=restored[0][1], "restored grant is unexpired but bound to the old epoch")
+    publisher = connect(stack,database,"personal_lunar_publisher")
+    reviewer = connect(stack,database,"personal_lunar_reviewer")
+    lunar = JournalLunarAdministration(journal,attestor,reviewer,publisher)
+    before = journal.head["sequence"]
+    try:
+        lunar.publish(seed["artifact"],seed["profile"],seed["receipt"],1)
+    except errors.InsufficientPrivilege as error:
+        check(error.diag.message_primary=="publication grant belongs to a different authority epoch",
+              "publication denied specifically at the renewed epoch boundary")
+    else:
+        raise FixtureMismatch("archived grant published after epoch renewal")
+    check(journal.head["sequence"]==before+1,"rejected attempt reached exact durable journal intent")
+    row = admin.execute("""SELECT i.operation::text,i.epoch::text,i.intent_sha256,m.outcome
+      FROM beta.journal_intent i LEFT JOIN beta.journal_operation m USING(operation)
+      WHERE i.event='profile_publication'""").fetchall()
+    check(len(row)==1 and row[0][1:]==(restored[0][1],journal.head["record_digest"],None),
+          "restored epoch acquired exact intent without any publication marker")
+    check(admin.execute("SELECT count(*) FROM beta.lunar_profile WHERE digest=%s",(seed["profile"],)).fetchone()==(0,),
+          "denied old grant left no profile")
+    journal.finish(row[0][0],"abort")
+    check(DurableFixtureTip().read()==journal.head,"aborted probe did not lose independent custody")
+    print("PASS archived_grant_restored=1 unexpired=1 renewed_epoch_denial=1 publication_markers=0 profiles_written=0")
 
 
 def kill_activation(phase, token):
@@ -698,7 +785,8 @@ if __name__ == "__main__":
             epoch, gen, sha, owner = sys.argv[2:]
             kill_activation(phase,(epoch,int(gen),sha,owner))
         else:
-            {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision,"functional":functional}[phase](
+            {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision,"functional":functional,
+             "seed-grant":seed_archived_grant}[phase](
                 sys.argv[2] if len(sys.argv)>2 else None)
     except FixtureMismatch as exc:
         print(f"FAIL python_stage={STAGE} assertion={exc}")
