@@ -34,7 +34,10 @@ continue to fence unresolved work.
    Provision direct LOGIN credentials for `personal_cutover_reviewer` and
    `personal_cutover_executor` with no added memberships. Use protected password
    entry with the reviewed database administrator and retain the two credential
-   files separately with mode 0600. Only the active step needs its role file.
+   files separately with mode 0600. Supply the active step with its scoped libpq
+   passfile under `/custody`, named `personal_cutover_reviewer.pgpass` or
+   `personal_cutover_executor.pgpass`, with the exact host, port, database and
+   role. The helper leaves credential handling to libpq.
    Grant `personal_journal_runtime` to the reviewed gateway, worker, attestor
    and operator logins only. Synthetic and recovery test memberships stay
    outside the target.
@@ -81,7 +84,7 @@ cutover() {
     --mount "type=bind,src=$PWD,dst=/repo,readonly" \
     --mount "type=bind,src=$OPERATOR_ROOT,dst=/state,readonly" \
     --mount "type=bind,src=$DAILY_CUSTODY_ROOT,dst=/custody,readonly" \
-    --mount "type=bind,src=$DAILY_JOURNAL_ROOT,dst=/journal" \
+    --mount "type=bind,src=$JOURNAL_PARENT,dst=/journal" \
     --mount "type=bind,src=$DAILY_TIP_ROOT,dst=/tip" \
     --mount "type=bind,src=$ARCHIVE_ROOT,dst=/archive,readonly" \
     --workdir /repo -e PYTHONPATH=/repo --entrypoint python "$APP" \
@@ -101,9 +104,8 @@ cutover commit  --plan-sha "$PLAN_SHA" --operation "$OPERATION"
 cutover finish  --plan-sha "$PLAN_SHA" --operation "$OPERATION"
 ```
 
-Bind the host directory `$DAILY_JOURNAL_ROOT` in this ceremony to the
-owner-only parent of `authority`. Set the launcher journal mount to the
-`authority` child for invocation via `scripts/daily-host.sh`. Use
+Set `JOURNAL_PARENT` to the owner-only parent of `authority`. Set the
+launcher variable `DAILY_JOURNAL_ROOT` to the `authority` child for invocation via `scripts/daily-host.sh`. Use
 `/run/daily-journal` in the custody manifest. Keep the original STOP in place
 through post-migration backup, scrub and relay verification. Transfer the
 exact approved next-manifest bytes into the operator root only during the
@@ -134,6 +136,7 @@ recreating the relay service alone. The reviewed environment comes from
 ```bash
 relay=(docker compose --env-file "$ENVFILE" -f ops/daily-compose.yaml
        -f ops/daily-custody.yaml --profile personal)
+! docker volume inspect dincharya_personal_n8n_m2 >/dev/null 2>&1
 docker volume create dincharya_personal_n8n_m2
 "${relay[@]}" up --no-deps --no-start --force-recreate relay
 ```

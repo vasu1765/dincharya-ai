@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import select
@@ -96,6 +97,16 @@ def run(archive_digest):
         _atomic_write(root,"STOP",b"")
         _atomic_write(tip_path,"custody.lock",b"")
         baseline,=reviewer.execute("SELECT beta.cutover_baseline()").fetchone()
+        cli_root=BASE/"cli"
+        cli_root.mkdir(mode=0o700)
+        _atomic_write(cli_root,"personal_cutover_reviewer.pgpass",
+                      f"*:5432:{DB}:personal_cutover_reviewer:{role_proof('personal_cutover_reviewer')}\n".encode())
+        probe=subprocess.run([sys.executable,"-B","scripts/daily-cutover.py","baseline",
+            "--state",str(root),"--custody",str(cli_root),"--journal",str(BASE/"journal"),
+            "--tip",str(tip_path),"--archive",str(BASE/"archives"),"--socket","/var/run/postgresql",
+            "--revision",REV,"--host",HOST],capture_output=True,timeout=10)
+        check(probe.returncode==0 and json.loads(probe.stdout)==baseline,"attended CLI passfile baseline")
+
         key=os.urandom(32)
         _atomic_write(root,"key",key)
         journal=stack.enter_context(SegmentedJournal.create(BASE/"journal",key,authority_epoch=baseline["epoch"]))

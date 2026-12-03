@@ -55,11 +55,12 @@ def main():
         return
     import psycopg
     role="personal_cutover_executor" if args.action=="commit" else "personal_cutover_reviewer"
-    key_file=private_bytes(roots[1],role+".key",1024).decode().strip()
-    if not key_file or any(c.isspace() for c in key_file) or any(k.startswith("PG") for k in os.environ):
+    if any(k.startswith("PG") for k in os.environ):
         raise ValueError("Explicit protected database credentials required")
+    passfile=role+".pgpass"
+    os.close(_open_file(roots[1],passfile,os.O_RDONLY))
     settings=dict(host=args.socket,port=args.port,dbname="dincharya_personal_candidate",
-                  user=role,password=key_file,autocommit=True,connect_timeout=3,
+                  user=role,passfile=str(roots[1]/passfile),autocommit=True,connect_timeout=3,
                   options="-c statement_timeout=30000 -c lock_timeout=3000")
     if args.action=="baseline":
         with psycopg.connect(**settings) as connection:
