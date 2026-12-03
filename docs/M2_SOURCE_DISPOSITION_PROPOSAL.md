@@ -1,6 +1,8 @@
 # Proposed Milestone 2 source disposition
 
-**Owner decision pending.** The proposal compares all 72 entries in the original
+**Owner disposition recorded.** See the [formal record](m2-integrated-owner-decisions.json)
+and [closeout evidence](M2_CLOSEOUT_RESULTS.md). The original comparison
+remains immutable. The proposal compares all 72 entries in the original
 register at `77fe4c729511c21f27389eaf43ae7bffb445a8e6` against the integrated
 engineering tree at `64b4c89e0fada345556ed38774e9f0fa600bdbd4`. All original
 blob IDs and SHA-256 values matched. Sixty-seven paths are byte-identical and
@@ -11,7 +13,7 @@ contains both revisions, every exact fingerprint and the proposed disposition.
 - Proposal SHA-256 `fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f`.
 - The existing 20 approved artifact dispositions still verify for their earlier
   repository package `4f30e69fe7ea74fd128d650aac939bd4159c407d764068b229e989c0aa2552bd`.
-  The new proposal requires a decision for this integrated scope.
+  The newer disposition covers this integrated scope separately.
 
 | Proposed scope | Disposition |
 | --- | --- |
@@ -29,7 +31,7 @@ Nothing in the repository-owned input requires a private historical workflow to
 be reproduced. Keep the requested operational destination and exact currently
 approved data migration scope explicit at promotion review.
 
-The owner decision should reference the manifest digest and named release scope.
+The owner decision references the manifest digest and named release scope.
 Before promotion, pin the final tested revision and release manifest, verify
 native n8n version and image, keep rendered workflow inactive through review, and
 check the exact internal listener, signature enforcement, credential binding,

@@ -2,8 +2,8 @@
 
 ## Integrated exit checkpoint
 
-The [final engineering results](M2_FINAL_ENGINEERING.md) and
-[remaining gates](M2_REMAINING_GATES.md) are current. This plan retains original
+The [engineering closeout](M2_CLOSEOUT_RESULTS.md) and
+[revised exit matrix](M2_REMAINING_GATES.md) are current. This plan retains original
 criteria and historical acceptance. The finite new calendar evidence is described
 in CAL-006 and CAL-007. Reuse exact accepted evidence and keep real publication
 and activation fenced. The prior [daily-use exit package](M2_EXIT.md) remains

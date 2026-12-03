@@ -31,70 +31,24 @@ the new release.
 
 ## Attended provisioning before personal beta
 
-1. Record the exact release SHA and checksum register, Docker daemon, PG17,
-   application and n8n images, approved local network topology and inactive
-   relay digest. Record the final source-disposition decision. Use an isolated
-   target with `STOP` present. Confirm current authority and history through
-   the approved operator process before editing or retiring an older target.
-2. Provision separate direct logins for the gateway, worker, attestor, operator,
-   backup and observer. Keep the publisher and reviewer separately controlled.
-   Grant the runtime role only to the reviewed gateway, worker, attestor and
-   operator. Never copy test memberships. Use owner-only role files, the exact
-   host and revision, and the previously approved signed relay and TLS pins.
-3. Provision owner-only custody mount roots separate from the operator root.
-   The Compose overlay maps the read-only config to `/run/daily-custody` and
-   the writable journal, independent tip and receipt storage to `/run/daily-journal`,
-   `/run/daily-tip` and `/run/daily-receipts`. Configure `DAILY_CUSTODY_ROOT`,
-   `DAILY_JOURNAL_ROOT`, `DAILY_TIP_ROOT` and `DAILY_RECEIPT_ROOT` in the reviewed
-   private Compose environment. Qualify the actual separate media and failure
-   domains. Two directory names on one disk do not provide host-loss custody.
-   Use the reviewed segmented journal, a separately witnessed exact `head.json`
-   and private `custody.lock`. Keep the journal and receipt authentication keys
-   distinct, the independently controlled restore signing key separate from the
-   backup destination, and the backup decryption key outside routine operation.
-4. Before selecting a backup window, qualify the exact local PG17 backup client
-   and separate `personal_backup` passfile. Configure the pinned certificate
-   and private ciphertext spool. The `ParkedPostgres` and `PgDump17` ports use
-   the same endpoint and an exported read-only snapshot. Establish a real
-   attended maintenance cadence and run the required full scrub at least every
-   24 hours while parked. Use `daily` at the reviewed IST time. Use `health`
-   through `personal_observer` and independently observe outages. Verify each
-   archive in a fresh disabled cluster before signing its restore review.
-   Give the retention planner the trusted reviewer public key and authenticated
-   evidence. The planner retains seven approved dates and four ISO-week
-   representatives and performs no deletion. Qualify any later scheduler,
-   deletion or off-device storage separately.
-5. Recheck the selected host's power/lid, storage and physical recovery. Compare
-   all histories and scoped roles on the isolated candidate through migration
-   0029. Verify `STOP`, dropped owner locks, unconfirmed/overdue journal fences
-   and rollback limits. For real algorithm dates, record isolated scientific
-   review and separate publication authorization for the exact scope and
-   provenance. Future publisher inventories are optional diagnostics.
-6. Ask the owner to approve the exact release window, revision, approval digest
-   and custody manifest. `launch.json` is canonical JSON with `version`,
-   `revision`, `host`, `approval_sha256`, `epoch`, `expires_at`, `journal_root`,
-   `tip_root` and `receipt_root`. It is mode 0600 and expires with the daily
-   approval. The operator supplies the SHA-256 of the exact bytes. Place the
-   32-byte `journal.key` and the scoped attestor/operator role files in the
-   read-only config directory. The separate receipt directory contains its
-   independently provisioned `receipt.key`. All three state roots are private.
+Use the [single attended personal release procedure](M2_ATTENDED_RELEASE.md)
+for host, authority, archive, observer, startup, STOP and rollback. The steps
+below describe the custody manifest and mount interface for that procedure.
 
-Only after the scoped owner decision and readiness checks, release STOP for that
-exact attended activation. The existing launcher command takes the additional
-reviewed custody digest. Keeping STOP or an invalid custody input prevents
-activation. Recreate the owner-only STOP file to stop newly initiated transport,
-then verify process exit and released ownership locks. Inspect any uncertain
-lease and retain its ledger. Do not start a replacement from an uncertain state.
+### Launch custody reference
 
-```bash
-bash scripts/daily-host.sh "$REV" "$ENVFILE" daily "$CUSTODY_SHA256"
-install -m 600 /dev/null "$OPERATOR_ROOT/STOP"
-```
+Use the `ops/daily-custody.yaml` overlay with independent protected mount roots.
+The private Compose environment names `DAILY_CUSTODY_ROOT`, `DAILY_JOURNAL_ROOT`,
+`DAILY_TIP_ROOT` and `DAILY_RECEIPT_ROOT`. The reviewed launcher sees these at
+`/run/daily-custody` (read-only), `/run/daily-journal`, `/run/daily-tip` and
+`/run/daily-receipts`. Actual independent custody and storage durability require
+separate target review.
 
-For rollback, preserve the upgraded database and complete authority history.
-Restore a reviewed encrypted checkpoint into a fresh fenced candidate, validate
-the trusted journal, reconcile negative authority and exact receipts, and renew
-the epoch. An old binary against the migrated schema, extra role grants or
-journal truncation would bypass the reviewed recovery boundary. Future restored
-schedules require fresh owner authorization. Actual production custody, host
-qualification and scheduled operation remain distinct approval decisions.
+Mode-0600 canonical `launch.json` contains `version`, `revision`, `host`,
+`approval_sha256`, `epoch`, `expires_at`, `journal_root`, `tip_root` and
+`receipt_root`. It expires with the exact daily approval. Place the 32-byte
+`journal.key` and separate scoped attestor/operator role files in the read-only
+config directory. The receipt directory contains its separately provisioned
+`receipt.key`. Keep the independent `head.json` and `custody.lock` in the tip
+root. All roots are owner-only. Keys and any credential values remain local.
+The activation command and emergency STOP are in the attended procedure.

@@ -18,28 +18,27 @@ separate from religious observance. Keep the 300-second sunrise guard and
 
 ## Current state
 
-- The [final engineering source](M2_FINAL_ENGINEERING.md) is
-  `64b4c89e0fada345556ed38774e9f0fa600bdbd4` in draft PR #23. Migrations
-  0001–0029 and 225 release checksum entries. Earlier 660 offline cases retain
-  their integrated acceptance and original scope.
-- The [owner policy](M2_CALENDAR_ALGORITHM_POLICY.md) qualifies astronomical
-  algorithms by historical holdouts and structural evidence. Future publisher
-  comparisons are diagnostics. Algorithm provenance and direct evidence stay
-  distinct. No real profile published. Actual out-of-scope or exceptional
-  calculations and unimplemented religious rules remain fenced.
-- Segmented custody, one-use activation, old-grant rejection, parked encrypted
-  checkpoint, observer and restore eligibility passed disposable tests. The
-  actual host, local backup client and independently controlled storage and
-  custody still require reviewed provisioning. The [source adoption proposal](M2_SOURCE_DISPOSITION_PROPOSAL.md)
-  awaits the owner's exact disposition decision.
-- Last recorded personal deployment was Release 2A. Its current process and
-  private data are outside this checkpoint. Preserve prior ledgers. Real model
-  evaluation remains deferred. No deployment, external transfer or main merge.
+- Milestone 2 engineering complete under the [owner exit decisions](M2_OWNER_EXIT_DECISIONS.md).
+  Draft PR #23 records [isolated closeout](M2_CLOSEOUT_RESULTS.md) at the exact
+  native source `da999f95829d5cf2ffb4696cf81a938e15e3dfcb`. Read the [single
+  attended runbook](M2_ATTENDED_RELEASE.md) before any authorized personal work.
+- The 72-entry source disposition and 29 ordered migrations are adopted in
+  scope. The exact n8n workflow qualified in isolation with authenticated echo,
+  exclusive ownership, replay protection, persistent activation and bounded
+  execution retention. Target promotion and activation still need owner review.
+- Ordinary Delhi algorithm recurrence, both calendar conventions and qualified
+  Adhika cases retain the existing scope. Future publisher comparisons remain
+  optional. Complete religious observance, festival, Mahadvadashi, Parana/Hari
+  Vasara and unsupported Kshaya were deferred by the owner. Keep unsupported
+  requests withheld and preserve all direct evidence.
+- Last recorded personal deployment was Release 2A. Existing personal state
+  stays outside this engineering checkpoint. Actual custody, host power,
+  backup/recovery, role provisioning and signed activation remain attended.
 
 ## Roadmap
 
-Finish the Milestone 2 exit matrix before starting Milestone 3, general-purpose
-Adhyayan. See the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md).
+Use the revised Milestone 2 exit matrix. Milestone 3, general-purpose Adhyayan,
+requires a separate owner-directed assignment. See the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md).
 
 ## Efficient work
 

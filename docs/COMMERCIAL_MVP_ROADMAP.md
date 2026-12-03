@@ -1,9 +1,9 @@
 # Commercial MVP roadmap — owner direction, 30 November 2026
 
-This roadmap records product sequencing. The new integrated Milestone 2
-candidate is documented in the [engineering checkpoint](M2_FINAL_ENGINEERING.md).
-Source adoption, broader calendar and observance evidence, and operational
-qualification remain open in the [exit matrix](M2_REMAINING_GATES.md).
+Milestone 2 engineering is complete under the revised owner scope. The
+[closeout report](M2_CLOSEOUT_RESULTS.md) records adopted source, isolated
+acceptance and approved deferrals. [Personal operational acceptance and
+activation](M2_ATTENDED_RELEASE.md) are pending separate owner authorization.
 
 ## Product direction
 Dincharya AI is a configurable, culturally rooted productivity and learning assistant. Initial commercial audience: adult students, exam aspirants, professionals and lifelong learners, including spiritual learners and diaspora. Bharatiya calendar and spiritual features are optional, not mandatory. Personal single-user installation and commercial MVP share domain engines but have separate acceptance and deployment authority. Validate demand with peer interviews and a small closed beta; prices and conversion assumptions are hypotheses.
@@ -13,7 +13,7 @@ Dincharya AI is a configurable, culturally rooted productivity and learning assi
 | Milestone | Scope | Exit gate |
 | --- | --- | --- |
 | M1 | Infrastructure | Accepted personal development foundation; not commercial security certification. |
-| M2 | Dincharya | Civil scheduling, reminders, generic lunar recurrence and reviewed festival profiles, reusable local action/parameter parsing, explicit preferences interface; Close the remaining source, calendar, observance and operational gates in [the exit matrix](M2_REMAINING_GATES.md). Qualify only supported locations/ranges; no silent substitution. |
+| M2 | Dincharya | Civil scheduling, reminders, generic ordinary lunar recurrence within qualified profiles, reusable local action/parameter parsing and explicit preferences. Engineering complete in the [revised exit scope](M2_REMAINING_GATES.md). Full festival automation and unsupported Kshaya are owner-deferred. Personal readiness remains separate. |
 | M3 | Adhyayan | General-purpose personal learning: goals, topics, deadlines, resource references, calendar-integrated study plans, tutoring and quizzes through typed mocked model contracts, explicit progress and deterministic revision scheduling. Adult student, professional and optional spiritual journeys pass end-to-end fixtures. |
 | M4 | Intelligence | Evaluate lightweight multilingual intent classification only if it improves local parsing; qualify real cloud models on integrated synthetic corpus, measure correctness, abstention, safety, local-resolution rate, latency and cost. Separate approval for paid calls and live personal processing. |
 | M5 | Trust and configurability | Versioned per-user settings, authenticated tenant boundary and database isolation, negative cross-tenant tests, consent/data minimization, retention/export/deletion, per-user quotas, credential safety, independent encrypted restore and threat review. No external users before acceptance. |
@@ -37,6 +37,6 @@ MVP: learning goals with time/deadline and skill level; topics and resource link
 
 ## Next action
 
-Close the open Milestone 2 evidence and operational gates. Retain the 2026–2030
-calendar horizon as a research target. Keep real profile publication, personal
-activation and Milestone 3 implementation behind their existing approval gates.
+Use the attended personal release checklist when the owner authorizes the
+session. Preserve the revised scientific and observance scope. Milestone 3
+implementation requires a separate assignment.

@@ -1,6 +1,15 @@
 # Dincharya AI — handoff
 
-## Final Milestone 2 engineering checkpoint
+## Milestone 2 engineering closeout
+
+PR #23 records [engineering complete under the revised owner scope](M2_CLOSEOUT_RESULTS.md).
+The 72-entry source decision and 29 migrations verified. The exact inactive
+relay render, isolated n8n 2.47.3 restart, signed journal journey, replay and
+bounded retention passed. The owner-approved religious observance and Kshaya
+deferrals stay outside M2. Continue only through the [attended personal
+release checklist](M2_ATTENDED_RELEASE.md) after separate authorization.
+
+## Previous Milestone 2 engineering checkpoint
 
 Draft PR #23 has the exact [final engineering results](M2_FINAL_ENGINEERING.md).
 Release source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`, migrations 0001–0029

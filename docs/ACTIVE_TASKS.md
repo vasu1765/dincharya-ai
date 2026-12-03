@@ -18,7 +18,8 @@ release gates. This register grants no execution or activation authority.
 | FEST-003 | Tradition-specific observance and exception evidence | Research from draft #24 reviewed and unqualified routing fenced. Need independently verified tradition-specific rules and complete exception coverage. |
 | Functional / OPS-003 | Signed Telegram journeys and daily local checkpoints | Functional and synthetic operating checks passed through migration 0027. Real parked snapshot, health, custody, storage and physical qualification remain open. |
 | M2-FINAL-ENGINEERING | Exact source handoff, algorithm capability and operational adapters | Engineering source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`. Source proposal, restored unexpired grant denial, algorithm provenance and parked native backup/restore accepted in the tested scope. See M2_FINAL_ENGINEERING.md. |
-| M2-EXIT | Consolidated release and owner decision | Owner disposition, review of the real algorithm profile scope, unresolved astronomical/ritual cases and target-specific custody, host and release provisioning remain open. No per-future-window publisher evidence prerequisite. |
+| M2-CLOSEOUT | Source adoption, signed n8n lifecycle and revised milestone exit | Engineering complete. Draft #23 includes exact 72-entry adoption, native n8n restart and retention evidence, and owner-approved observance/Kshaya deferrals. See M2_CLOSEOUT_RESULTS.md. |
+| M2-PERSONAL | Attended operational readiness and activation | Pending scope-specific owner authorization and current host, custody, backup, recovery, relay promotion and migration checks. Use M2_ATTENDED_RELEASE.md. |
 
 Keep worktrees isolated and serialize native runs on Acer. Preserve exact
 historical results. Verify actual allowance when shown and checkpoint coherent

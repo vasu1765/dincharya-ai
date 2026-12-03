@@ -4,8 +4,8 @@
 
 Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md) and [ACTIVE_TASKS](docs/ACTIVE_TASKS.md). Read detailed acceptance reports and historical handoff sections only as needed for the assigned scope. These summaries never supersede security or acceptance gates. Keep them current at meaningful checkpoints.
 
-Use the [Milestone 2 final engineering results](docs/M2_FINAL_ENGINEERING.md) and
-[remaining gates](docs/M2_REMAINING_GATES.md) before selecting release work.
+Use the [Milestone 2 engineering closeout](docs/M2_CLOSEOUT_RESULTS.md) and
+[single attended release procedure](docs/M2_ATTENDED_RELEASE.md) before selecting release work.
 Earlier acceptance is valid within its recorded scope.
 
 ## Multi-agent throughput and quota policy
