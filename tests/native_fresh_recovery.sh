@@ -2,19 +2,24 @@
 # Two independently initialized, networkless PG17 clusters. Synthetic data only.
 set -euo pipefail
 umask 077
-mode=${1:?journey, upgrade, functional, algorithm or checkpoint}
-[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint ]]
+mode=${1:?journey, upgrade, functional, algorithm, checkpoint or relay}
+[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint || "$mode" == relay ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
 app=sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca
 [[ $(docker info --format '{{.ID}}') == 44c1ef83-c50e-4ecc-8f19-4b112bc40f29 ]]
-for image in "$pg" "$app"; do [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]; done
+images=("$pg" "$app")
+if [[ "$mode" == relay ]]; then
+  n8n=sha256:6723b440354bb8e1395a1ecee12685fe03923f897bf6e4d5bb2c6c2bd2051697
+  images+=("$n8n")
+fi
+for image in "${images[@]}"; do [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]; done
 
 tmp=$(mktemp -d)
 label=org.dincharya.fresh-recovery
 nonce=$(openssl rand -hex 12)
-declare -a containers=() volumes=()
+declare -a containers=() volumes=() networks=()
 stage=inventory_before
 inventory() {
   docker ps -aq --no-trunc | sort
@@ -36,6 +41,13 @@ cleanup() {
   for resource in "${volumes[@]}"; do
     if [[ $(docker volume inspect -f '{{index .Labels "org.dincharya.fresh-recovery"}}' "$resource") == "$nonce" ]]; then
       docker volume rm "$resource" >/dev/null || { [[ $rc != 0 ]] || rc=1; }
+    else
+      [[ $rc != 0 ]] || rc=1
+    fi
+  done
+  for resource in "${networks[@]}"; do
+    if [[ $(docker network inspect -f '{{index .Labels "org.dincharya.fresh-recovery"}}' "$resource") == "$nonce" ]]; then
+      docker network rm "$resource" >/dev/null || { [[ $rc != 0 ]] || rc=1; }
     else
       [[ $rc != 0 ]] || rc=1
     fi
@@ -104,7 +116,9 @@ phase() {
   local lifetime=(--rm)
   if [[ ${3:-} == detached ]]; then lifetime=(-d); fi
   stage="python_$1"
-  docker run "${lifetime[@]}" --network none --pull never --read-only --user 0:0 \
+  local network=(--network none)
+  if [[ $1 == relay-* ]]; then network=(--network "$relay_net" --network-alias dincharya-lunar); fi
+  docker run "${lifetime[@]}" "${network[@]}" --pull never --read-only --user 0:0 \
     --cap-drop ALL --security-opt no-new-privileges --label "$label=$nonce" \
     --tmpfs /tmp:mode=1777,size=32m,nosuid,nodev,noexec \
     --mount "type=volume,src=$socket_vol,dst=/var/run/postgresql" \
@@ -152,6 +166,40 @@ if [[ "$mode" == upgrade ]]; then
 fi
 
 migration tests/native_recovery_receipt_seed.sql
+if [[ "$mode" == relay ]]; then
+  stage=disposable_relay_network
+  relay_net=$(docker network create --internal --label "$label=$nonce" "dincharya-relay-$nonce")
+  networks+=("$relay_net")
+  [[ $(docker network inspect -f '{{.Internal}} {{.EnableIPv6}}' "$relay_net") == 'true false' ]]
+  relay_data="dincharya-relay-$nonce"
+  docker volume create --label "$label=$nonce" "$relay_data" >/dev/null
+  volumes+=("$relay_data")
+  stage=isolated_n8n_start
+  relay=$(docker run -d --pull never --label "$label=$nonce" --network "$relay_net" --network-alias relay     --mount "type=volume,src=$relay_data,dst=/home/node/.n8n"     -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_SECURE_COOKIE=false -e N8N_LISTEN_ADDRESS=0.0.0.0     -e N8N_LOG_LEVEL=warn -e N8N_VERSION_NOTIFICATIONS_ENABLED=false -e N8N_TEMPLATES_ENABLED=false     -e EXECUTIONS_DATA_SAVE_ON_SUCCESS=none -e EXECUTIONS_DATA_SAVE_ON_ERROR=none     -e EXECUTIONS_DATA_SAVE_ON_PROGRESS=false -e EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false "$n8n")
+  containers+=("$relay")
+  [[ $(docker exec "$relay" n8n --version 2>"$tmp/n8n-error" | tail -n 1) == 2.47.3 ]]
+  docker inspect "$relay" | python3 -c 'import json,sys
+row,=json.load(sys.stdin)
+host=row["HostConfig"]
+assert not host.get("PortBindings") and not host["PublishAllPorts"]
+assert len(row["NetworkSettings"]["Networks"])==1 and row["Mounts"][0]["Destination"]=="/home/node/.n8n"
+assert len(row["Mounts"])==1 and row["Mounts"][0]["Name"]==sys.argv[1]' "$relay_data"
+  docker exec "$relay" node -e 'const fs=require("fs");const path="/proc/net/route";if (fs.readFileSync(path,"utf8").split("\n").filter(Boolean).slice(1).some(line=>line.trim().split(/\s+/)[1]==="00000000")) process.exit(1)'
+  printf 'PASS n8n_version=2.47.3 internal_network=1 ipv6=off published_ports=0 data_mounts=1\n'
+  phase relay-first
+  stage=restart_same_n8n_container
+  docker restart -t 15 "$relay" >/dev/null
+  phase relay-restart
+  stage=verify_n8n_persisted_logging
+  docker exec "$relay" node --no-warnings -e 'const {DatabaseSync}=require("node:sqlite");
+    const db=new DatabaseSync("/home/node/.n8n/database.sqlite",{readOnly:true});
+    const n=t=>db.prepare(`select count(*) as total from ${t}`).get().total;
+    if(n("execution_entity")!==0 || n("execution_data")!==0 || n("credentials_entity")!==0) process.exit(1);
+    const w=db.prepare("select count(*) as total from workflow_entity where active=1").get().total;
+    if(w!==1) process.exit(1);
+    console.log("PASS persisted_active_workflows=1 stored_executions=0 stored_execution_bodies=0 n8n_credentials=0")'
+  exit 0
+fi
 if [[ "$mode" == checkpoint ]]; then
   phase ops-provision
   stage=disposable_export_pipe

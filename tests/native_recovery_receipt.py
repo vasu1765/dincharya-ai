@@ -902,6 +902,10 @@ if __name__ == "__main__":
         if phase in ("before-commit","after-commit"):
             epoch, gen, sha, owner = sys.argv[2:]
             kill_activation(phase,(epoch,int(gen),sha,owner))
+        elif phase in ("relay-first","relay-restart"):
+            import native_daily_relay
+            STAGE=phase
+            native_daily_relay.run(phase=="relay-first")
         elif phase.startswith("ops-"):
             import native_operational_checkpoint as ops
             STAGE=phase
@@ -916,5 +920,7 @@ if __name__ == "__main__":
     except Exception as exc:
         frames = ":".join(f"{Path(f.filename).name}.{f.name}.{f.lineno}" for f in traceback.extract_tb(exc.__traceback__)
                           if "/repo/" in f.filename)
-        print(f"FAIL python_stage={STAGE} exception={type(exc).__name__} SQLSTATE={getattr(exc,'sqlstate',None)} {frames}")
+        response=getattr(exc,"response",None)
+        status=getattr(response,"status_code",None)
+        print(f"FAIL python_stage={STAGE} exception={type(exc).__name__} SQLSTATE={getattr(exc,'sqlstate',None)} HTTP={status} {frames}")
         raise SystemExit(1)
