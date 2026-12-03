@@ -50,3 +50,19 @@ volume, network and image inventory. The first failure also cleaned up.
 The fixture uses mocked, local custody separation. A real independent
 custodian, operator provisioning, host-loss runbook and production
 authorization remain open.
+
+## Final engineering archived-grant case
+
+The focused `journey` rerun at `0b8f702589854bdc0c5edebc19925ce758a6bc77`
+exited 0. The origin reviewer created an unpublished version-1 grant through
+an independently pinned journal and attestor before the encrypted dump. The
+distinct restored cluster matched its pre-send journal-operation head. After
+reviewed activation, the restored grant was still unexpired and still bound to
+the original epoch. A publisher using an exact journal-bound intent in the
+renewed, enabled epoch received SQLSTATE `42501` at the epoch comparison. The
+probe left zero publication markers and zero profiles, then durably recorded
+its abort. The receipt, withdrawal, burned approval, uncertain quarantine and
+two activation crash boundaries continued to pass. Exactly one fake transport
+call occurred. Disposable cleanup and the full Docker inventory comparison
+passed. The first run stopped on the fixture's file mode, before send. The
+rerun used the existing owner-only durable file writer for the temporary pin.
