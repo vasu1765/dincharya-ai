@@ -2,7 +2,15 @@
 
 ## Recovery checkpoint
 
-Draft PR #27 now includes migrations 0019–0025. At `8157c2e`, the full native
+INT-005 adds migration 0026 and explicit journal custody for daily and
+recorded startup. The scoped startup and recovery journey passed at
+`40cc2e6` and the populated upgrade passed at `1bbf262`. The recovery journey
+made one fake transport call across both databases. Both runs left Docker
+inventory unchanged. See [the INT-005 review](INT005_RECOVERY_READINESS.md)
+for the exact tests, journal scaling proposal and unresolved production
+custody, fresh-cluster restore and integration gates.
+
+Before INT-005, draft PR #27 included migrations 0019–0025. At `8157c2e`, the full native
 synthetic journey used one transport invocation across pre-send restoration
 and receipt reconciliation. Two activation SIGKILL checks and a populated
 upgrade also passed. Earlier worker exclusion and backend termination checks
