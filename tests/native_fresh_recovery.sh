@@ -175,7 +175,11 @@ if [[ "$mode" == relay ]]; then
   docker volume create --label "$label=$nonce" "$relay_data" >/dev/null
   volumes+=("$relay_data")
   stage=isolated_n8n_start
-  relay=$(docker run -d --pull never --label "$label=$nonce" --network "$relay_net" --network-alias relay     --mount "type=volume,src=$relay_data,dst=/home/node/.n8n"     -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_SECURE_COOKIE=false -e N8N_LISTEN_ADDRESS=0.0.0.0     -e N8N_LOG_LEVEL=warn -e N8N_VERSION_NOTIFICATIONS_ENABLED=false -e N8N_TEMPLATES_ENABLED=false     -e EXECUTIONS_DATA_SAVE_ON_SUCCESS=none -e EXECUTIONS_DATA_SAVE_ON_ERROR=none     -e EXECUTIONS_DATA_SAVE_ON_PROGRESS=false -e EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false "$n8n")
+  relay=$(docker run -d --pull never --label "$label=$nonce" --network "$relay_net" --network-alias relay \
+    --mount "type=volume,src=$relay_data,dst=/home/node/.n8n" \
+    -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_SECURE_COOKIE=false -e N8N_LISTEN_ADDRESS=0.0.0.0 \
+    -e N8N_LOG_LEVEL=warn -e N8N_VERSION_NOTIFICATIONS_ENABLED=false -e N8N_TEMPLATES_ENABLED=false \
+    --env-file "$PWD/ops/daily-relay-executions.env" "$n8n")
   containers+=("$relay")
   [[ $(docker exec "$relay" n8n --version 2>"$tmp/n8n-error" | tail -n 1) == 2.47.3 ]]
   docker inspect "$relay" | python3 -c 'import json,sys
@@ -195,18 +199,20 @@ assert len(row["Mounts"])==1 and row["Mounts"][0]["Name"]==sys.argv[1]' "$relay_
     const db=new DatabaseSync("/home/node/.n8n/database.sqlite",{readOnly:true});
     const n=t=>db.prepare(`select count(*) as total from ${t}`).get().total;
     const counts=()=>[n("execution_entity"),n("execution_data"),n("credentials_entity"),
-      db.prepare("select count(*) as total from workflow_entity where active=1").get().total];
-    const expected=[0,0,0,1];
+      db.prepare("select count(*) as total from workflow_entity where active=1").get().total,
+      db.prepare("select count(*) as total from execution_entity where deletedAt is null").get().total];
+    const expected=[0,0,0,1,0];
     const valid=v=>v.every((value,index)=>value===expected[index]);
-    const log=(label,v)=>console.log(`${label} stored_executions=${v[0]} stored_bodies=${v[1]} credentials=${v[2]} active=${v[3]}`);
+    const log=(label,v)=>console.log(`${label} stored_executions=${v[0]} stored_bodies=${v[1]} credentials=${v[2]} active=${v[3]} unmarked=${v[4]}`);
     (async()=>{
       let actual=counts(); log("LOGGING_INITIAL",actual);
-      for(let attempt=0;!valid(actual) && attempt<20;attempt++){
+      // Read-only observation of the pinned one-minute hard-prune cadence.
+      for(let attempt=0;!valid(actual) && attempt<85;attempt++){
         if(actual[2]!==0 || actual[3]!==1) break;
-        await new Promise(resolve=>setTimeout(resolve,250)); actual=counts();
+        await new Promise(resolve=>setTimeout(resolve,1000)); actual=counts();
       }
+      log("LOGGING_FINAL",actual);
       if(!valid(actual)){
-        log("LOGGING_FINAL",actual);
         for(const row of db.prepare("select status,count(*) as total from execution_entity group by status").all())
           if(["success","error","new","running","crashed","waiting","canceled"].includes(row.status))
             console.log(`LOGGING_STATUS status=${row.status} count=${row.total}`);
