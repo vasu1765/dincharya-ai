@@ -2,8 +2,8 @@
 # Two independently initialized, networkless PG17 clusters. Synthetic data only.
 set -euo pipefail
 umask 077
-mode=${1:?journey, upgrade or functional}
-[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional ]]
+mode=${1:?journey, upgrade, functional or algorithm}
+[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
@@ -133,12 +133,15 @@ if [[ "$mode" == upgrade ]]; then
   sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/before-upgrade"
 fi
 for migration_file in database/personal/00{19..27}_*.sql; do migration "$migration_file"; done
+if [[ "$mode" == algorithm ]]; then
+  migration database/personal/0028_lunar_algorithm_evidence.sql
+fi
 phase provision "$database"
-if [[ "$mode" == functional ]]; then
+if [[ "$mode" == functional || "$mode" == algorithm ]]; then
   stage=synthetic_empty_authority
   sql -c "INSERT INTO beta.authority(singleton,recipient,bot,enabled,lookback)
           VALUES(true,101,102,true,interval '5 minutes')"
-  phase functional
+  phase "$mode"
   exit 0
 fi
 if [[ "$mode" == upgrade ]]; then

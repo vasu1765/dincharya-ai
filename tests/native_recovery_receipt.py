@@ -623,6 +623,84 @@ def upgrade(_):
         print(f"PASS populated upgrade pending_slots={counts['pending']} sent=1 uncertain=1 legacy_grants=2 legacy_denials=4 new_decisions=1")
 
 
+def algorithm(_):
+    global STAGE
+    from dincharya.segmented_journal import SegmentedJournal
+    from test_lunar_algorithm import fixture_profile
+
+    STAGE = "algorithm_profile_admission"
+    with ExitStack() as stack:
+        check(FRESH,"isolated fresh algorithm fixture")
+        db = "dincharya_personal_candidate"
+        admin = connect(stack,db)
+        gateway,worker,attestor,operator,reviewer,publisher = (connect(stack,db,role) for role in ROLES)
+        epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
+        admin.execute("GRANT personal_journal_runtime TO personal_gateway,personal_worker,"
+                      "personal_journal_attestor,personal_operator")
+        for connection in (gateway,worker):
+            check(connection.execute("SELECT beta.acquire()").fetchone()==(True,),"scoped journal ownership")
+        STATE.mkdir(mode=0o700)
+        journal = stack.enter_context(SegmentedJournal.create(STATE/"journal",os.urandom(32),authority_epoch=str(epoch)))
+        witness=DurableFixtureTip()
+        witness.initialize(journal.head)
+        custody=RuntimeCustody(journal,witness,attestor,operator,
+                              SimpleNamespace(record=lambda *_:None,authenticate=lambda *_:False))
+        application=bind_runtime(gateway,worker,custody)
+        lunar=JournalLunarAdministration(journal,attestor,reviewer,publisher)
+        now=datetime.now(timezone.utc)
+        today=now.astimezone(ZoneInfo("Asia/Kolkata")).date()
+        expiry=(now+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def publish(raw, qualification):
+            profile, receipt=sha256(raw).hexdigest(),sha256(qualification).hexdigest()
+            denied(lambda:gateway.execute("SELECT beta.journal_authorize_lunar(%s,%s,%s,1,%s)",
+                                           (uuid4(),qualification.decode(),receipt,expiry)))
+            denied(lambda:publisher.execute("SELECT beta.publish_qualified_lunar_unbound(%s,%s,%s,1)",
+                                             (raw.decode(),profile,receipt)))
+            check(lunar.authorize(qualification.decode(),receipt,1,expiry)==1,"admission with exact reviewed pins")
+            lunar.publish(raw.decode(),profile,receipt,1)
+            return profile
+
+        direct=publish(*prepare(today,10))
+        profiles=[]
+        for ordinal in (11,26):
+            engine,spec=fixture_profile(today,ordinal)
+            profiles.append(publish(*engine.prepare(spec,today,today+timedelta(days=90),as_of=today)))
+        check(admin.execute("SELECT count(*) FROM beta.lunar_profile WHERE artifact::jsonb->'provenance'->>'kind'='algorithm'").fetchone()
+              ==(2,),"algorithm provenance preserved")
+        check(admin.execute("SELECT count(*) FROM beta.lunar_profile WHERE digest=%s AND artifact::jsonb->'provenance'->>'kind' IS NULL",
+                            (direct,)).fetchone()==(1,),"original independently reviewed class remains distinct")
+        check(admin.execute("SELECT count(*) FROM beta.occurrence").fetchone()==(0,),"publication cannot schedule")
+
+        STAGE="algorithm_approval_and_withdrawal"
+        recorder=Recorder(101,102)
+        review=LiveReview(gateway,"synthetic signed algorithm fixture",SimpleNamespace(owner=101,bot=102,profile="daily"),
+                          recorder,lambda *_:None)
+        review.journal_application=application
+        review.algorithm_provenance=True
+        result=dispatch_recorded(review,dict(update_id=41000,message={
+            "text":"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta",
+            "date":int(now.timestamp()),"from":{"id":101,"is_bot":False},
+            "chat":{"id":101,"type":"private"}}),now)
+        check(result=="preview","both-Paksha algorithm preview")
+        message=recorder.messages[max(recorder.messages)]
+        check("reviewed astronomical calculation" in message["text"] and "independently corroborated" not in message["text"],
+              "owner receives exact algorithm provenance")
+        keyboard=message["reply_markup"]["inline_keyboard"]
+        callback=dict(id="fixture-algorithm-confirm",message=message,data=keyboard[0][0]["callback_data"],
+                      **{"from":{"id":101,"is_bot":False}})
+        review.callback_update(41001,callback,now)
+        review.callback_update(41002,callback,now)
+        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(2,),
+              "one approval for the two first dates and no duplicate on replay")
+        check(lunar.withdraw(profiles[0],"9"*64),"algorithm profile withdrawal")
+        worker.execute("SELECT beta.roll_forward()")
+        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(0,),
+              "whole reviewed pair remains fenced on withdrawal")
+        check(witness.read()==journal.head,"exact durable algorithm journal tip")
+        print("PASS algorithm_profiles=2 direct_profiles=1 approval_occurrences=2 replay_duplicates=0 withdrawn_enabled=0")
+
+
 def functional(_):
     global STAGE
     from dincharya.daily_live import dispatch
@@ -786,7 +864,7 @@ if __name__ == "__main__":
             kill_activation(phase,(epoch,int(gen),sha,owner))
         else:
             {"send":send,"recover":recover,"upgrade":upgrade,"provision":provision,"functional":functional,
-             "seed-grant":seed_archived_grant}[phase](
+             "seed-grant":seed_archived_grant,"algorithm":algorithm}[phase](
                 sys.argv[2] if len(sys.argv)>2 else None)
     except FixtureMismatch as exc:
         print(f"FAIL python_stage={STAGE} assertion={exc}")

@@ -685,6 +685,15 @@ class LiveReview(PersonalReview):
             return self.reply(request, "No unique qualified lunar profile is available for this rule. No schedule was proposed.")
         return self.generic_lunar_draft(request,rows[0][0],intent.approval,clock,intent.title,duration,offsets,snapshot)
 
+    def lunar_provenance(self, proposal):
+        if not getattr(self,"algorithm_provenance",False):
+            return ""
+        source, = self.conn.execute("SELECT beta.ui_lunar_preview_source(%s,%s,%s)",
+                                    (self.owner,self.bot,proposal)).fetchone()
+        return {"algorithm":"Calendar basis: reviewed astronomical calculation\n",
+                "direct":"Calendar basis: independently corroborated dates\n",
+                "synthetic":"Calendar basis: synthetic test evidence\n"}[source]
+
     def lunar_pair_draft(self,request,intent,snapshot,convention,kind,repeated,clock,duration,offsets):
         from dincharya.daily_queries import reminder_text
         from dincharya.daily_review import reviewed_time
@@ -709,7 +718,7 @@ class LiveReview(PersonalReview):
             f"Shukla: {reviewed_time(shukla,clock,duration)}\n"
             f"Krishna: {reviewed_time(krishna,clock,duration)}\n"
             f"Common coverage {start:%d %b %Y} through {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
-            f"{mode}\nReminders: {reminder_text(offsets)}"),
+            f"{self.lunar_provenance(proposal)}{mode}\nReminders: {reminder_text(offsets)}"),
             reply_markup={"inline_keyboard":[[{"text":v.title(),"callback_data":f"{v}/{proposal}"}
                                                for v in ("confirm","cancel")]]}))
         return "preview"
@@ -725,7 +734,7 @@ class LiveReview(PersonalReview):
         proposal,ticket,first,end,description,withheld=row
         mode=("Automatic within this exact profile" if policy=="auto" else "First occurrence only. Future dates require review.")
         body=dict(chat_id=self.owner,text=(f"{title} · lunar recurrence\n{description}\n"
-            f"{reviewed_time(first,clock,duration)}\n{mode}\n"
+            f"{reviewed_time(first,clock,duration)}\n{self.lunar_provenance(proposal)}{mode}\n"
             f"Profile ends {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
             f"Reminders: {reminder_text(offsets)}"),
             reply_markup={"inline_keyboard":[[{"text":v.title(),"callback_data":f"{v}/{proposal}"}
@@ -767,8 +776,8 @@ class LiveReview(PersonalReview):
         mode = ("Automatic within this exact profile" if policy == "auto"
                 else "First occurrence only. Future dates require review.")
         body = dict(chat_id=self.owner, text=(
-            f"{title} · synthetic lunar profile {profile}\n{description}\n"
-            f"{reviewed_time(first,clock,duration)}\n{mode}\n"
+            f"{title} · lunar profile {profile}\n{description}\n"
+            f"{reviewed_time(first,clock,duration)}\n{self.lunar_provenance(proposal)}{mode}\n"
             f"Profile ends {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
             f"Reminders: {reminder_text(offsets)}"),
             reply_markup={"inline_keyboard":[[{"text":choice.title(),"callback_data":f"{choice}/{proposal}"}
@@ -980,6 +989,8 @@ def run(root,revision,host,*,recovery=None):
             lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily"),
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
         review.journal_application=journal_application
+        review.algorithm_provenance=gateway.execute(
+            "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
         deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot) if journal_application
                  else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
