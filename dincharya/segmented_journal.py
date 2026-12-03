@@ -311,7 +311,8 @@ class SegmentedJournal(AuthorityJournal):
             raise TrustedHeadRequired("Independent durable compare-and-swap required")
         with self._mutex:
             self._refresh()
-            if (not self._independently_pinned or self._tip_custodian is not None
+            if (not self._independently_pinned
+                    or (self._tip_custodian is not None and self._tip_custodian is not custodian)
                     or custodian.read() != self._head):
                 raise TrustedHeadRequired("Exact independent starting tip required")
             elapsed = time_ns() - self._manifest["scrubbed_ns"]

@@ -11,12 +11,12 @@ from unittest import TestCase
 from unittest.mock import Mock,patch
 from uuid import uuid4
 
-from dincharya.authority_journal import InvalidTransition, _atomic_write, canonical, record_bytes
+from dincharya.authority_journal import InvalidTransition, JournalError, _atomic_write, canonical, record_bytes
 from dincharya.checkpoint_pg import health
 from dincharya.checkpoint_review import RestoreReviews, verified_retention
 from dincharya.daily_checkpoint import _identity
 from dincharya.daily_launcher import provision
-from dincharya.daily_live import main
+from dincharya.daily_live import main, run
 from dincharya.journal_delivery import Claim, DeliveryEvidence
 from dincharya.operational_custody import FileHeadCustody, FileReceiptCustody
 from dincharya.segmented_journal import SCRUB_MAX_AGE_NS, SegmentedJournal
@@ -84,6 +84,23 @@ class OperationalTests(TestCase):
                 self.assertIsNot(custody.attestor,custody.operator)
                 self.assertEqual([c.kwargs["user"] for c in connect.call_args_list],
                                  ["personal_journal_attestor","personal_operator"])
+                gateway,worker=Mock(),Mock()
+                for role,connection in (("personal_gateway",gateway),("personal_worker",worker),
+                        ("personal_journal_attestor",custody.attestor),("personal_operator",custody.operator)):
+                    connection.autocommit=True
+                    connection.info.transaction_status=0
+                    connection.execute.return_value.fetchone.return_value=(
+                        "dincharya_personal_candidate",role,role,self.layout["epoch"],"fixture",None,None)
+                self.assertIs(custody.bind(gateway,worker).operations.journal,custody.journal)
+                with self.assertRaises(JournalError):
+                    custody.journal.bind_tip_custodian(FileHeadCustody(self.root/"tip"))
+
+    def test_runtime_rejects_approval_changed_after_custody_is_loaded(self):
+        with patch("psycopg.connect") as connect,patch("dincharya.attended_runtime.telegram_tls") as transport:
+            with self.assertRaisesRegex(ValueError,"changed after custody"):
+                run(self.root/"state",self.revision,self.host,recovery=SimpleNamespace(approval_sha256="0"*64))
+            connect.assert_not_called()
+            transport.assert_not_called()
 
     @staticmethod
     @contextmanager

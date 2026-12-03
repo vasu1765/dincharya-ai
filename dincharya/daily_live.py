@@ -8,6 +8,7 @@ import hashlib
 import httpx
 import json
 from pathlib import Path
+from os.path import lexists
 from zoneinfo import ZoneInfo
 import re
 import signal
@@ -945,6 +946,9 @@ def run(root,revision,host,*,recovery=None):
     raw=(root/"approval.json").read_bytes()
     a=Approval.read(raw,revision,host)
     pin=hashlib.sha256(raw).hexdigest()
+    custody_pin=getattr(recovery,"approval_sha256",None)
+    if custody_pin is not None and custody_pin!=pin:
+        raise ValueError("Approval bytes changed after custody verification")
     stopping=False
     def stop(*_):
         nonlocal stopping
@@ -952,7 +956,7 @@ def run(root,revision,host,*,recovery=None):
     for sig in (signal.SIGINT,signal.SIGTERM):
         signal.signal(sig,stop)
     def stopped():
-        return stopping or (root/"STOP").exists() or not a.start<=time.time()<a.end
+        return stopping or lexists(root/"STOP") or not a.start<=time.time()<a.end
     if stopped():
         raise RuntimeError("Release stopped")
     with ExitStack() as stack:

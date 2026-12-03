@@ -31,7 +31,7 @@ def provision(root, custody_root, config_sha256, revision, host, *, clock=time.t
     approval=private_bytes(root,"approval.json",65536)
     approved=Approval.read(approval,revision,host,clock)
     if (sha256(approval).hexdigest()!=config["approval_sha256"] or type(config["expires_at"]) is not int
-            or config["expires_at"]!=approved.end or not approved.start<=clock()<approved.end
+            or approved.profile!="daily" or config["expires_at"]!=approved.end or not approved.start<=clock()<approved.end
             or os.path.lexists(root/"STOP")):
         raise InvalidTransition("Launch custody authorization is expired, stopped or mismatched")
     epoch=_exact_uuid(config["epoch"])
@@ -66,4 +66,4 @@ def provision(root, custody_root, config_sha256, revision, host, *, clock=time.t
             return stack.enter_context(psycopg.connect(**settings))
 
         yield RuntimeCustody(journal,tip,connect("personal_journal_attestor"),connect("personal_operator"),
-                             FileReceiptCustody(receipt_root,receipt_key))
+                             FileReceiptCustody(receipt_root,receipt_key),config["approval_sha256"])

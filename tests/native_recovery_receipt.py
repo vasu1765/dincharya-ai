@@ -228,6 +228,8 @@ def send(archive):
             journal = stack.enter_context(AuthorityJournal.open(STATE/"journal",key,trusted_head=witness.read()))
         else:
             witness = FixtureTip(journal.head)
+        if FRESH:
+            journal.bind_tip_custodian(witness)
         custody = RuntimeCustody(journal,witness,attestor,operator,Receipts(transport_key))
         try:
             bind_runtime(gateway,worker,None)
@@ -683,7 +685,7 @@ def algorithm(_):
                 "text":text,"date":int(now.timestamp()),"from":{"id":101,"is_bot":False},
                 "chat":{"id":101,"type":"private"}}),now)
 
-        message_update(41000,"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta")
+        message_update(41000,"Schedule yoga every Ekadashi at 6 AM for one hour; ordinary; Purnimanta; at start")
         check(admin.execute("SELECT count(*) FROM beta.proposal").fetchone()==(0,),"approval-mode clarification is read-only")
         check(message_update(41001,"first")=="preview","both-Paksha algorithm preview")
         message=recorder.messages[max(recorder.messages)]
@@ -696,12 +698,47 @@ def algorithm(_):
         review.callback_update(41003,callback,now)
         check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(2,),
               "one approval for the two first dates and no duplicate on replay")
+        def extra(request,title,hour):
+            message_update(request,f"Schedule {title} every Ekadashi at {hour} AM for one hour; ordinary; Purnimanta; at start")
+            check(message_update(request+1,"auto")=="preview","automatic bounded profile preview")
+            preview=recorder.messages[max(recorder.messages)]
+            action=dict(id=f"fixture-algorithm-{request}",message=preview,
+                        data=preview["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+                        **{"from":{"id":101,"is_bot":False}})
+            review.callback_update(request+2,action,now)
+
+        extra(41010,"overlapping activity",6)
+        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(2,),
+              "overlap rolls back the full proposed automatic batch")
+        extra(41020,"separate activity",8)
+        worker.execute("SELECT beta.roll_forward()")
+        worker.execute("SELECT beta.roll_forward()")
+        check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(6,),
+              "two first-only and four automatic occurrences without rolling duplicates")
+        check(admin.execute("SELECT count(*) FROM beta.slot WHERE minutes=0").fetchone()==(6,),
+              "one reminder per approved occurrence")
         check(lunar.withdraw(profiles[0],"9"*64),"algorithm profile withdrawal")
         worker.execute("SELECT beta.roll_forward()")
         check(admin.execute("SELECT count(*) FROM beta.occurrence WHERE enabled").fetchone()==(0,),
               "whole reviewed pair remains fenced on withdrawal")
+        engine,spec=fixture_profile(today,12)
+        _,qualification=engine.prepare(spec,today,today+timedelta(days=90),as_of=today)
+        changed=json.loads(qualification)
+        contract=json.loads(changed["algorithm_contract"])
+        contract["guard_seconds"]=299
+        changed["algorithm_contract"]=lunar_canonical(contract)
+        tampered=canonical(changed)
+        try:
+            lunar.authorize(tampered.decode(),sha256(tampered).hexdigest(),1,expiry)
+        except errors.RaiseException as error:
+            check(error.diag.message_primary=="algorithm contract digest or encoding mismatch","tampered scope denied specifically")
+        else:
+            raise FixtureMismatch("tampered algorithm contract authorized")
+        latest=journal.authority_snapshot().records[-1]
+        check(latest["phase"]=="intent" and latest["event"]=="grant_authorization","exact rejected review is traceable")
+        journal.finish(latest["operation_id"],"abort")
         check(witness.read()==journal.head,"exact durable algorithm journal tip")
-        print("PASS algorithm_profiles=2 direct_profiles=1 approval_occurrences=2 replay_duplicates=0 withdrawn_enabled=0")
+        print("PASS algorithm_profiles=2 direct_profiles=1 first_only=2 automatic=4 at_start_slots=6 overlap_rollback=1 replay_duplicates=0 withdrawn_enabled=0 tampered_scope_denied=1")
 
 
 def functional(_):

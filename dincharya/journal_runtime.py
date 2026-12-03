@@ -89,6 +89,7 @@ class RuntimeCustody:
     attestor: object
     operator: object
     receipts: object
+    approval_sha256: str | None = None
 
     def bind(self, gateway, worker):
         if (not isinstance(self.journal,AuthorityJournal)
