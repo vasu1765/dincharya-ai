@@ -679,6 +679,8 @@ def functional(_):
         for phrasing in ("Schedule Study tomorrow", "Schedule a fast every Ekadashi at 6 AM",
                          "Schedule yoga every Ekadashi at 6 AM", "Don't schedule yoga tomorrow"):
             _,reply=message(phrasing)
+            if phrasing=="Schedule Study tomorrow":
+                check("What time" in reply["text"],"known missing start time gets targeted clarification")
             check(not reply["reply_markup"].get("inline_keyboard"),"ambiguous or withheld request has no approval")
         check(admin.execute("SELECT count(*) FROM beta.proposal").fetchone()==(starts,),"zero unsupported proposals")
         check(review.handle({"command":{},"timestamp":int(now.timestamp()),"nonce":"1"},"0"*64,now)=="denied",

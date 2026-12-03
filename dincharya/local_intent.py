@@ -19,10 +19,14 @@ WRITE = re.compile(r"\b(?:schedule|book|create|add|cancel|delete|remove|modify|c
                    r"(?:शेड्यूल|रद्द|बदल|याद दिला|schedule karo|cancel karo)", re.I)
 WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 CLOCK = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)"
+CIVIL_WHEN = rf"today|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
 PATTERN = re.compile(
     rf"^(?:please\s+)?(?:schedule|book)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
-    rf"(?P<when>today|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY})"
+    rf"(?P<when>{CIVIL_WHEN})"
     rf"\s+at\s+(?P<clock>{CLOCK})(?P<tail>.*)$", re.I)
+MISSING_CLOCK = re.compile(
+    rf"(?:please\s+)?(?:schedule|book|create|add)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
+    rf"(?P<when>{CIVIL_WHEN})", re.I)
 HINGLISH = re.compile(
     r"^(?P<when>aaj|kal)\s+(?P<period>subah|shaam)\s+(?P<hour>\d{1,2})\s+baje\s+"
     r"(?P<title>[\w][\w '\-]{0,59}?)\s+schedule\s+karo[.!]?$", re.I)
@@ -211,6 +215,7 @@ CLARIFICATIONS = {
     "ambiguous_kal": "Does kal mean today, tomorrow or yesterday? Please provide a date.",
     "invalid_date_time_or_offsets": "Please check the date, time and reminder offsets.",
     "invalid_time": "Please give a valid local time.",
+    "missing_time": "What time should it start in IST? Include the activity and date in your reply.",
     "select_owner_bound_rule": "Open /rules and choose the rule to modify or cancel.",
     "unsupported_parameters": "Please clarify the extra scheduling details.",
     "unsupported_input_or_preferences": "Please send one short request using the current settings.",
@@ -254,6 +259,9 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
     parameters = extract_parameters(text)
     if action and not action.affirmative:
         return Recognition("clarify", action.kind, parameters, reason=action.reason)
+    missing = MISSING_CLOCK.fullmatch(text.strip().rstrip(".!")) if action and action.kind=="create" else None
+    if missing:
+        return Recognition("clarify","create",{**parameters,**missing.groupdict()},reason="missing_time")
     if (allow_duration and action and action.kind == "create"
             and ("duration_minutes" in parameters or re.search(r"\bfrom\b.+\bto\b", text, re.I))
             and not any(key in parameters for key in ("location", "timezone", "observance"))
