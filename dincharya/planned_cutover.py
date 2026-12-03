@@ -131,6 +131,8 @@ def assert_daily_binding(gateway, journal, approval_digest):
         return
     from dincharya.journal_replacement import assert_replacement_stream
     assert_replacement_stream(gateway,journal)
+    if gateway.execute("SELECT to_regclass('beta.journal_grant_abort') IS NOT NULL").fetchone()==(True,):
+        journal.require_settled_operations()
     pending,committed = journal.cutover_state()
     if pending or not committed:
         raise InvalidTransition("Daily launch requires a resolved planned cutover")

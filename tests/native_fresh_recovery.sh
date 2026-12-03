@@ -173,7 +173,7 @@ if [[ "$mode" == cutover || "$mode" == replacement || "$mode" == publication ]];
     stage=algorithm_inventory
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. "${ASTRO_PY:?approved astronomy interpreter}" \
       tests/calendar_publication_inventory.py "$tmp/bundles" "${KERNEL:?verified public kernel}" "${WHEELS:?verified wheel directory}"
-    tar -C "$tmp" -cf - bundles | docker exec -i -u 0 "$keeper" tar -C /fixture-custody -xf -
+    tar -C "$tmp" -cf - bundles | docker exec -i -u 0 "$keeper" tar --no-same-owner -C /fixture-custody -xf -
   fi
   verify_and_stage_archive() {
     local file=$1 copy=$2 original_digest copy_digest
