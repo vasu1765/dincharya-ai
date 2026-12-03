@@ -25,6 +25,7 @@ CREATE TABLE beta.cutover_release(
  digest text NOT NULL UNIQUE,
  opens timestamptz NOT NULL,
  closes timestamptz NOT NULL,
+ archive_sha256 text NOT NULL UNIQUE,
  initial_cursor bigint NOT NULL
 );
 CREATE TABLE beta.cutover_cancel(
@@ -93,9 +94,10 @@ BEGIN
  OR plan_digest IS DISTINCT FROM encode(sha256(convert_to(raw,'UTF8')),'hex')
  OR intent_digest IS NULL OR intent_digest !~ '^[0-9a-f]{64}$'
  OR jsonb_typeof(p) IS DISTINCT FROM 'object'
- OR NOT p ?& ARRAY['baseline','archive_sha256','approval_sha256','revision','opens','closes','expires']
- OR p - ARRAY['baseline','archive_sha256','approval_sha256','revision','opens','closes','expires'] <> '{}'::jsonb
+ OR NOT p ?& ARRAY['baseline','archive_sha256','restore_proof_sha256','approval_sha256','revision','opens','closes','expires']
+ OR p - ARRAY['baseline','archive_sha256','restore_proof_sha256','approval_sha256','revision','opens','closes','expires'] <> '{}'::jsonb
  OR coalesce(p->>'archive_sha256','') !~ '^[0-9a-f]{64}$'
+ OR coalesce(p->>'restore_proof_sha256','') !~ '^[0-9a-f]{64}$'
  OR coalesce(p->>'approval_sha256','') !~ '^[0-9a-f]{64}$'
  OR coalesce(p->>'revision','') !~ '^[0-9a-f]{40}$'
  OR coalesce(p->>'opens','') !~ '^[0-9]{10}$'
@@ -130,16 +132,17 @@ BEGIN
  WHERE operation=op AND plan_sha=plan_digest AND intent_sha=intent_digest;
  IF to_timestamp((p->>'expires')::bigint)<=clock_timestamp()
  OR EXISTS(SELECT FROM beta.cutover_cancel WHERE operation=op)
- OR EXISTS(SELECT FROM beta.cutover_release WHERE operation=op OR digest=p->>'approval_sha256')
+ OR EXISTS(SELECT FROM beta.cutover_release WHERE operation=op OR digest=p->>'approval_sha256'
+           OR archive_sha256=p->>'archive_sha256')
  OR EXISTS(SELECT FROM beta.live_release WHERE digest=p->>'approval_sha256')
  THEN RAISE EXCEPTION 'expired or consumed cutover' USING ERRCODE='42501'; END IF;
  baseline:=beta.cutover_baseline();
  IF p->'baseline' IS DISTINCT FROM baseline
  THEN RAISE EXCEPTION 'stale cutover baseline' USING ERRCODE='42501'; END IF;
  PERFORM set_config('synchronous_commit','on',true);
- INSERT INTO beta.cutover_release(operation,epoch,prior_digest,digest,opens,closes,initial_cursor)
+ INSERT INTO beta.cutover_release(operation,epoch,prior_digest,digest,opens,closes,archive_sha256,initial_cursor)
  VALUES(op,(baseline->>'epoch')::uuid,baseline->>'prior_digest',p->>'approval_sha256',
- to_timestamp((p->>'opens')::bigint),to_timestamp((p->>'closes')::bigint),(baseline->>'cursor')::bigint);
+ to_timestamp((p->>'opens')::bigint),to_timestamp((p->>'closes')::bigint),p->>'archive_sha256',(baseline->>'cursor')::bigint);
 END $$;
 
 CREATE FUNCTION beta.cancel_cutover(op uuid, raw text, plan_digest text, intent_digest text)

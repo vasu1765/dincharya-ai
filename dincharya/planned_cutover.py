@@ -12,24 +12,33 @@ from dincharya.operational_custody import private_root
 from dincharya.journal_operations import _idle
 
 
-def plan_bytes(baseline, approval, revision, host, archive_sha256, expires, *, clock=time.time):
+def plan_bytes(baseline, approval, revision, host, archive_sha256, restore_proof, expires, *, clock=time.time):
     a = Approval.read(approval, revision, host, lambda: json.loads(approval)["start"])
     _digest(archive_sha256, "verified archive digest")
     if (a.profile != "daily" or a.end-a.start != 604800
             or type(expires) is not int or not clock() < expires <= a.start
             or (a.owner,a.bot)!=(baseline["owner"],baseline["bot"])):
         raise InvalidTransition("Cutover requires the matching future seven-day daily approval")
+    proof = json.loads(restore_proof)
+    if proof != {"archive_sha256":archive_sha256,"history_sha256":baseline["history_sha256"],"restored":True} \
+            or proof["restored"] is not True or canonical(proof)!=restore_proof:
+        raise InvalidTransition("Reviewed restore evidence does not match the archive and baseline")
     return canonical(dict(baseline=baseline, archive_sha256=archive_sha256,
+                          restore_proof_sha256=sha256(restore_proof).hexdigest(),
                           approval_sha256=sha256(approval).hexdigest(), revision=revision,
                           opens=a.start, closes=a.end, expires=expires))
 
 
 class PlannedCutover:
-    def __init__(self, journal, state_root, archive_root, raw, approved_digest, operation):
+    def __init__(self, journal, state_root, archive_root, raw, approved_digest, operation, restore_proof):
         _digest(approved_digest, "reviewed cutover plan digest")
         self.plan = json.loads(raw)
         if canonical(self.plan)!=raw or sha256(raw).hexdigest()!=approved_digest:
             raise InvalidTransition("Cutover plan bytes differ from reviewed digest")
+        proof = json.loads(restore_proof)
+        if (self.plan["restore_proof_sha256"]!=sha256(restore_proof).hexdigest() or proof!={"archive_sha256":self.plan["archive_sha256"],
+                "history_sha256":self.plan["baseline"]["history_sha256"],"restored":True} or proof["restored"] is not True):
+            raise InvalidTransition("Exact verified restore evidence required")
         self.journal = journal
         self.root, self.archive = private_root(state_root), private_root(archive_root)
         self.raw, self.digest, self.operation = raw, approved_digest, UUID(operation)

@@ -151,14 +151,45 @@ if [[ "$mode" == cutover ]]; then
     docker exec -i "$db" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dump -Fc -U postgres "$1"' shell "$database" \
       | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$1" "$tmp/recipient.crt" 2> "$tmp/openssl"
   }
-  encrypt_archive "$tmp/legacy.cms"
-  archive=$(sha256sum < "$tmp/legacy.cms" | cut -d' ' -f1)
   keeper=$(<"$tmp/keeper")
   docker exec -u 0 "$keeper" mkdir -m 700 /fixture-custody/archives
-  docker exec -i -u 0 "$keeper" sh -c 'umask 077; cat > "$1"' sh "/fixture-custody/archives/$archive.cms" < "$tmp/legacy.cms"
+  verify_and_stage_archive() {
+    local file=$1 copy=$2 original_digest copy_digest
+    stage="verify_${copy}_archive"
+    local fingerprints="SELECT encode(sha256(convert_to(jsonb_build_array(
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.proposal t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.occurrence t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.slot t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY epoch) FROM beta.live_release t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.ui_call t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY token) FROM beta.attempt t)
+      )::text,'UTF8')),'hex')"
+    original_digest=$(sql -c "$fingerprints")
+    encrypt_archive "$file"
+    archive=$(sha256sum < "$file" | cut -d' ' -f1)
+    sql -c "CREATE DATABASE $copy"
+    database=$copy
+    if openssl cms -decrypt -binary -inform DER -in "$file" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key" \
+      | docker exec -i "$db" pg_restore --exit-on-error --file=- \
+      | sql -f - > "$tmp/result" 2> "$tmp/error"; then
+      copy_digest=$(sql -c "$fingerprints")
+      [[ "$original_digest" == "$copy_digest" ]]
+      sql -c 'SELECT beta.fence_restore()'
+    else
+      sanitized_error
+      return 1
+    fi
+    database=dincharya_personal_candidate
+    docker exec -i -u 0 "$keeper" sh -c 'umask 077; cat > "$1"' sh "/fixture-custody/archives/$archive.cms" < "$file"
+    printf 'PASS %s ciphertext round-trip and history fingerprints
+' "$copy"
+  }
+  verify_and_stage_archive "$tmp/legacy.cms" cutover_legacy_copy
   for migration_file in database/personal/{000{8,9},00{10..30}}_*.sql; do migration "$migration_file"; done
   phase provision "$database"
   phase cutover "$archive"
+  verify_and_stage_archive "$tmp/renewal.cms" cutover_renewal_copy
+  phase cutover-renew "$archive"
   stage=cutover_upgraded_archive
   encrypt_archive "$tmp/upgraded.cms"
   upgraded_sha=$(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1)

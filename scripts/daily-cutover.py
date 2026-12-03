@@ -67,19 +67,20 @@ def main():
                           options="-c statement_timeout=30000 -c lock_timeout=3000") as connection):
         journal.bind_tip_custodian(tip)
         approval=private_bytes(roots[1],"next-approval.json",65536)
+        proof=private_bytes(roots[1],"restore-review.json",8192)
         if args.action=="plan":
             baseline,=connection.execute("SELECT beta.cutover_baseline()").fetchone()
             if journal.head["authority_epoch"]!=baseline["epoch"]:
                 raise ValueError("Journal epoch differs from database")
-            sys.stdout.buffer.write(plan_bytes(baseline,approval,args.revision,args.host,args.archive_sha,args.expires))
+            sys.stdout.buffer.write(plan_bytes(baseline,approval,args.revision,args.host,args.archive_sha,proof,args.expires))
             return
         raw=private_bytes(roots[1],"cutover-plan.json",65536)
         plan=json.loads(raw)
         if (plan["approval_sha256"],plan["revision"])!=(sha256(approval).hexdigest(),args.revision):
             raise ValueError("Plan and approval do not match")
-        plan_bytes(plan["baseline"],approval,args.revision,args.host,plan["archive_sha256"],plan["expires"],
+        plan_bytes(plan["baseline"],approval,args.revision,args.host,plan["archive_sha256"],proof,plan["expires"],
                    clock=lambda:plan["expires"]-1)
-        transition=PlannedCutover(journal,*[roots[i] for i in (0,3)],raw,args.plan_sha,args.operation)
+        transition=PlannedCutover(journal,*[roots[i] for i in (0,3)],raw,args.plan_sha,args.operation,proof)
         getattr(transition,args.action)(connection)
 
 

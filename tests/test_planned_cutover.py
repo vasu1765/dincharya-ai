@@ -43,15 +43,16 @@ class PlannedCutoverTests(unittest.TestCase):
 
     def test_manifest_binds_identity_window_and_exact_bytes(self):
         revision="a"*40
-        baseline=dict(owner=101,bot=102)
+        baseline=dict(owner=101,bot=102,history_sha256="c"*64)
+        proof=canonical(dict(archive_sha256="b"*64,history_sha256="c"*64,restored=True))
         values=dict(owner=101,bot=102,revision=revision,host="Acer",bot_username="FixtureBot",
                     profile="daily",start=1796500000,end=1797104800,commands=[])
         raw=canonical(values)
         expires=values["start"]-1
-        plan=plan_bytes(baseline,raw,revision,"Acer","b"*64,expires,clock=lambda:expires-1)
+        plan=plan_bytes(baseline,raw,revision,"Acer","b"*64,proof,expires,clock=lambda:expires-1)
         self.assertIn(sha256(raw).hexdigest().encode(),plan)
         for changed in (dict(owner=103),dict(end=values["end"]+1)):
             with self.subTest(changed=changed),self.assertRaises(InvalidTransition):
-                plan_bytes(baseline,canonical(values|changed),revision,"Acer","b"*64,expires,clock=lambda:expires-1)
+                plan_bytes(baseline,canonical(values|changed),revision,"Acer","b"*64,proof,expires,clock=lambda:expires-1)
         with self.assertRaises(InvalidTransition):
-            plan_bytes(baseline,raw,revision,"Acer","b"*64,expires,clock=lambda:expires)
+            plan_bytes(baseline,raw,revision,"Acer","b"*64,proof,expires,clock=lambda:expires)

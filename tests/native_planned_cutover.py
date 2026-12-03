@@ -59,6 +59,15 @@ def child(position,args):
         time.sleep(30)
 
 
+def candidate(journal, reviewer, archive, expires, opens):
+    prior,=reviewer.execute("SELECT beta.cutover_baseline()").fetchone()
+    approval=canonical(dict(owner=101,bot=102,bot_username="CutoverFixtureBot",revision=REV,host=HOST,
+                            profile="daily",start=opens,end=opens+604800,commands=[]))
+    proof=canonical(dict(archive_sha256=archive,history_sha256=prior["history_sha256"],restored=True))
+    raw=plan_bytes(prior,approval,REV,HOST,archive,proof,expires)
+    return PlannedCutover(journal,BASE/"parked",BASE/"archives",raw,sha256(raw).hexdigest(),str(uuid4()),proof),proof
+
+
 def run(archive_digest):
     with ExitStack() as stack:
         admin=connect(stack,DB)
@@ -87,21 +96,16 @@ def run(archive_digest):
         _atomic_write(root,"STOP",b"")
         _atomic_write(tip_path,"custody.lock",b"")
         baseline,=reviewer.execute("SELECT beta.cutover_baseline()").fetchone()
-        journal=stack.enter_context(SegmentedJournal.create(BASE/"journal",os.urandom(32),authority_epoch=baseline["epoch"]))
+        key=os.urandom(32)
+        _atomic_write(root,"key",key)
+        journal=stack.enter_context(SegmentedJournal.create(BASE/"journal",key,authority_epoch=baseline["epoch"]))
         _atomic_write(tip_path,"head.json",canonical(journal.head))
         tip=FileHeadCustody(tip_path)
         journal.bind_tip_custodian(tip)
         receipt=FileReceiptCustody(receipt_path,os.urandom(32))
 
-        def candidate(expires, opens, archive=archive_digest):
-            prior,=reviewer.execute("SELECT beta.cutover_baseline()").fetchone()
-            approval=canonical(dict(owner=101,bot=102,bot_username="CutoverFixtureBot",revision=REV,host=HOST,
-                                    profile="daily",start=opens,end=opens+604800,commands=[]))
-            raw=plan_bytes(prior,approval,REV,HOST,archive,expires)
-            return PlannedCutover(journal,root,BASE/"archives",raw,sha256(raw).hexdigest(),str(uuid4()))
-
         now=int(time.time())
-        expiring=candidate(now+2,now+3)
+        expiring,_=candidate(journal,reviewer,archive_digest,now+2,now+3)
         expiring.prepare(reviewer)
         time.sleep(max(0,now+2.1-time.time()))
         denied(lambda:expiring.commit(executor))
@@ -109,8 +113,8 @@ def run(archive_digest):
         denied(lambda:expiring.commit(executor))
 
         now=int(time.time())
-        cutover=candidate(now+12,now+13)
-        denied(lambda:PlannedCutover(journal,root,BASE/"archives",cutover.raw+b" ",cutover.digest,str(cutover.operation)))
+        cutover,proof=candidate(journal,reviewer,archive_digest,now+12,now+13)
+        denied(lambda:PlannedCutover(journal,root,BASE/"archives",cutover.raw+b" ",cutover.digest,str(cutover.operation),proof))
         cutover.prepare(reviewer)
         intent,last=cutover._record()
         check(last["previous_digest"]!="0"*64 and last["evidence"]["archive_sha256"]==archive_digest
@@ -177,8 +181,25 @@ def run(archive_digest):
               "old_slots_cancelled=3 cursor=5678")
 
         admin.execute("UPDATE beta.slot SET state='uncertain' WHERE id=(SELECT min(id) FROM beta.slot WHERE state='pending')")
+        check(kept()==initial,"original identities and approval history survived delivery")
+
+
+def renew(archive_digest):
+    with ExitStack() as stack:
+        admin=connect(stack,DB)
+        reviewer=connect(stack,DB,"personal_cutover_reviewer")
+        executor=connect(stack,DB,"personal_cutover_executor")
+        tip=FileHeadCustody(BASE/"tip")
+        journal=stack.enter_context(SegmentedJournal.open(BASE/"journal",(BASE/"parked/key").read_bytes(),
+                                                         trusted_head=tip.read()))
+        journal.bind_tip_custodian(tip)
+        first_pin,first_archive=admin.execute("SELECT digest,archive_sha256 FROM beta.cutover_release").fetchone()
         now=int(time.time())
-        renewal=candidate(now+3,now+4)
+        reused,_=candidate(journal,reviewer,first_archive,now+10,now+15)
+        reused.prepare(reviewer)
+        denied(lambda:reused.commit(executor))
+        reused.cancel(reviewer)
+        renewal,_=candidate(journal,reviewer,archive_digest,now+11,now+16)
         renewal.prepare(reviewer)
         renewal.commit(executor)
         renewal.finish(reviewer)
@@ -186,16 +207,17 @@ def run(archive_digest):
             gateway=connect(runtime,DB,"personal_gateway")
             worker=connect(runtime,DB,"personal_worker")
             assert_daily_binding(gateway,journal,renewal.plan["approval_sha256"])
-            denied(lambda:assert_daily_binding(gateway,journal,pin))
+            denied(lambda:assert_daily_binding(gateway,journal,first_pin))
             for conn in gateway,worker:
                 check(conn.execute("SELECT beta.acquire()").fetchone()==(True,),"exclusive renewal locks")
             check(worker.execute("SELECT beta.recording_ready()").fetchone()==(False,),"uncertain delivery startup fence")
-        check(kept()==initial,"original identities and approval history survived renewal")
+        check(admin.execute("SELECT count(*) FROM beta.occurrence").fetchone()==(800,),
+              "original occurrences survived renewal")
         check(admin.execute("SELECT count(*),max(initial_cursor) FROM beta.cutover_release").fetchone()==(2,5678),
               "second release carried cursor")
         check(admin.execute("SELECT count(*) FROM beta.slot WHERE state='uncertain'").fetchone()==(1,),
               "uncertain reminder retained")
-        print("PASS renewal=1 cursor=5678 uncertain_preserved=1 uncertain_startup=fenced")
+        print("PASS renewal=1 reused_archive=denied cursor=5678 uncertain_preserved=1 uncertain_startup=fenced")
 
 
 if __name__=="__main__":
