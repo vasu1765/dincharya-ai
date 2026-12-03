@@ -1,5 +1,10 @@
 # Dincharya AI — handoff
 
+## Current checkpoint — 4 December 2026
+
+See [current agent context](AGENT_CONTEXT.md), [active tasks](ACTIVE_TASKS.md), [beta feedback](M2_BETA_FEEDBACK.md), [repository index](REPOSITORY_INDEX.md) and [multi-agent handoff](MULTI_AGENT_HANDOFF.md). The personal beta activated at exact technical release 101a861f22ff2a9623afc153b929567779efd3ee under a finite window ending 11 December 00:35 IST. Corrective development is parked pending owner-directed ChatGPT + Claude collaboration. Formal M2 acceptance remains open; M3 is gated. All sections below are historical snapshots, not current status or new authorization.
+
+
 ## Milestone 2 engineering closeout
 
 PR #23 records [engineering complete under the revised owner scope](M2_CLOSEOUT_RESULTS.md).
