@@ -970,6 +970,9 @@ def run(root,revision,host,*,recovery=None):
         for conn in (gateway,worker):
             if conn.execute("SELECT beta.acquire()").fetchone()!=(True,):
                 raise RuntimeError("Release ownership unavailable")
+        if journal_application and a.profile == "daily":
+            from dincharya.planned_cutover import assert_daily_binding
+            assert_daily_binding(gateway,recovery.journal,pin)
         gate_statement=("SELECT beta.journal_live_gate(%s,%s,%s,%s,%s,%s)" if journal_application
                         else "SELECT beta.live_gate(%s,%s,%s,%s,%s,%s)")
 

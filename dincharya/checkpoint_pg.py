@@ -2,13 +2,13 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, time
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 import os
 import re
 import subprocess
 
-from dincharya.authority_journal import InvalidTransition, _digest
+from dincharya.authority_journal import InvalidTransition, _digest, canonical
 from dincharya.daily_checkpoint import IST, SnapshotState, _stopped, capture
 from dincharya.journal_operations import _idle
 from dincharya.operational_custody import private_root
@@ -81,7 +81,16 @@ class ParkedPostgres:
         row=self.connection.execute(PG_HEAD).fetchone()
         if row is None:
             raise InvalidTransition("Missing snapshot authority identity")
-        return SnapshotState(*row,False,False)
+        epoch, digest = row
+        if self.connection.execute("SELECT to_regclass('beta.cutover_release') IS NOT NULL").fetchone()==(True,):
+            ledger, = self.connection.execute("""
+              SELECT jsonb_build_object(
+                'releases',(SELECT jsonb_agg(to_jsonb(r) ORDER BY generation) FROM beta.cutover_release r),
+                'final',(SELECT jsonb_agg(to_jsonb(f) ORDER BY operation) FROM beta.cutover_final f),
+                'progress',(SELECT jsonb_agg(to_jsonb(p) ORDER BY operation) FROM beta.cutover_progress p))
+            """).fetchone()
+            digest = sha256(canonical({"journal_operations":digest,"release_ledger":ledger})).hexdigest()
+        return SnapshotState(epoch,digest,False,False)
 
     @contextmanager
     def dump(self, expected):

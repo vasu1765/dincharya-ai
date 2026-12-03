@@ -18,9 +18,11 @@ if [[ "$mode" == bounded ]]; then
 fi
 custody_sha=${4:-}
 custody_args=()
+relay_volume=dincharya_personal_n8n
 if [[ -n "$custody_sha" ]]; then
   [[ "$mode" == daily && "$custody_sha" =~ ^[0-9a-f]{64}$ ]]
   compose+=(-f ops/daily-custody.yaml)
+  relay_volume=dincharya_personal_n8n_m2
   custody_args=(--custody-root /run/daily-custody --custody-sha256 "$custody_sha")
 fi
 compose+=(--profile personal)
@@ -67,7 +69,7 @@ if (a.get('revision'),a.get('host'),a.get('profile'))!=tuple(sys.argv[2:]):
     raise SystemExit('Host, revision or persistent approval mismatch')
 PY
 # Start only previously provisioned containers, after the revision and host checks.
-for entry in 'db sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f dincharya_personal_pg17 /var/lib/postgresql/data' 'relay sha256:6723b440354bb8e1395a1ecee12685fe03923f897bf6e4d5bb2c6c2bd2051697 dincharya_personal_n8n /home/node/.n8n'; do
+for entry in 'db sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f dincharya_personal_pg17 /var/lib/postgresql/data' "relay sha256:6723b440354bb8e1395a1ecee12685fe03923f897bf6e4d5bb2c6c2bd2051697 $relay_volume /home/node/.n8n"; do
   read -r service image volume target <<< "$entry"
   id=$("${compose[@]}" ps -aq "$service")
   [[ -n "$id" ]]

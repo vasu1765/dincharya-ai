@@ -9,6 +9,8 @@ authorized session on Acer. Keep sensitive values local. No credentials,
 authentication keys, receipt bodies or private workflow exports belong in Git
 or chat.
 
+For a planned legacy upgrade or daily renewal, use the [planned cutover procedure](M2_PLANNED_CUTOVER.md). The corrected release and migration 0030 require exact owner approval before personal changes.
+
 ## Automated preparation and read-only handoff
 
 From the exact clean checkout, with a local reviewed Python and a mode-0600

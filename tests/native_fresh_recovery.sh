@@ -2,8 +2,8 @@
 # Two independently initialized, networkless PG17 clusters. Synthetic data only.
 set -euo pipefail
 umask 077
-mode=${1:?journey, upgrade, functional, algorithm, checkpoint or relay}
-[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint || "$mode" == relay ]]
+mode=${1:?journey, upgrade, functional, algorithm, checkpoint, relay or cutover}
+[[ "$mode" == journey || "$mode" == upgrade || "$mode" == functional || "$mode" == algorithm || "$mode" == checkpoint || "$mode" == relay || "$mode" == cutover ]]
 [[ $(git rev-parse HEAD) == "${REV:?exact revision required}" && -z $(git status --porcelain) ]]
 sha256sum --quiet -c docs/daily-release.sha256
 pg=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
@@ -130,15 +130,92 @@ phase() {
 volume custody
 custody_vol=$made_volume
 stage=keep_tmpfs_custody_mounted
+keeper_mount="type=volume,src=$custody_vol,dst=/fixture-custody"
+if [[ "$mode" != cutover ]]; then keeper_mount+=",readonly"; fi
 # Docker unmounts a local tmpfs volume when its last container exits.
 # Hold the mount across phases without exposing custody to either database.
 docker run --network none --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
   --user 65534:65534 -d --label "$label=$nonce" \
-  --mount "type=volume,src=$custody_vol,dst=/fixture-custody,readonly" \
+  --mount "$keeper_mount" \
   --entrypoint python "$app" -B -c 'import signal; signal.pause()' > "$tmp/keeper"
 containers+=("$(<"$tmp/keeper")")
 cluster origin
 origin_system=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+if [[ "$mode" == cutover ]]; then
+  for migration_file in database/personal/00{01..07}_*.sql; do migration "$migration_file"; done
+  migration tests/native_planned_cutover_seed.sql
+  stage=cutover_legacy_archive
+  openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj '/CN=Dincharya cutover fixture' \
+    -keyout "$tmp/recipient.key" -out "$tmp/recipient.crt" > "$tmp/openssl" 2>&1
+  encrypt_archive() {
+    docker exec -i "$db" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dump -Fc -U postgres "$1"' shell "$database" \
+      | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$1" "$tmp/recipient.crt" 2> "$tmp/openssl"
+  }
+  keeper=$(<"$tmp/keeper")
+  docker exec -u 0 "$keeper" mkdir -m 700 /fixture-custody/archives
+  verify_and_stage_archive() {
+    local file=$1 copy=$2 original_digest copy_digest
+    stage="verify_${copy}_archive"
+    local fingerprints="SELECT encode(sha256(convert_to(jsonb_build_array(
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.proposal t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.occurrence t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.slot t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY epoch) FROM beta.live_release t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM beta.ui_call t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY token) FROM beta.attempt t)
+      )::text,'UTF8')),'hex')"
+    original_digest=$(sql -c "$fingerprints")
+    encrypt_archive "$file"
+    archive=$(sha256sum < "$file" | cut -d' ' -f1)
+    sql -c "CREATE DATABASE $copy"
+    database=$copy
+    if openssl cms -decrypt -binary -inform DER -in "$file" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key" \
+      | docker exec -i "$db" pg_restore --exit-on-error --file=- \
+      | sql -f - > "$tmp/result" 2> "$tmp/error"; then
+      copy_digest=$(sql -c "$fingerprints")
+      [[ "$original_digest" == "$copy_digest" ]]
+      sql -c 'SELECT beta.fence_restore()'
+    else
+      sanitized_error
+      return 1
+    fi
+    database=dincharya_personal_candidate
+    docker exec -i -u 0 "$keeper" sh -c 'umask 077; cat > "$1"' sh "/fixture-custody/archives/$archive.cms" < "$file"
+    printf 'PASS %s ciphertext round-trip and history fingerprints
+' "$copy"
+  }
+  verify_and_stage_archive "$tmp/legacy.cms" cutover_legacy_copy
+  for migration_file in database/personal/{000{8,9},00{10..30}}_*.sql; do migration "$migration_file"; done
+  phase provision "$database"
+  phase cutover "$archive"
+  verify_and_stage_archive "$tmp/renewal.cms" cutover_renewal_copy
+  phase cutover-renew "$archive"
+  stage=cutover_upgraded_archive
+  encrypt_archive "$tmp/upgraded.cms"
+  upgraded_sha=$(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1)
+  cluster restoration
+  [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') != "$origin_system" ]]
+  for migration_file in database/personal/00{01..30}_*.sql; do migration "$migration_file"; done
+  sql -c 'CREATE DATABASE dincharya_recovery_fixture_receipt'
+  database=dincharya_recovery_fixture_receipt
+  stage=cutover_archive_restore
+  [[ $(sha256sum < "$tmp/upgraded.cms" | cut -d' ' -f1) == "$upgraded_sha" ]]
+  restore_cutover() {
+    printf 'BEGIN;\n' &&
+    openssl cms -decrypt -binary -inform DER -in "$tmp/upgraded.cms" -recip "$tmp/recipient.crt" -inkey "$tmp/recipient.key" \
+      | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
+    cat tests/native_planned_cutover_restore.sql || return "$?"
+    printf 'COMMIT;\n'
+  }
+  if restore_cutover 2> "$tmp/restore-source-error" | sql -f - > "$tmp/result" 2> "$tmp/error"; then
+    echo 'PASS encrypted upgraded backup restored in distinct cluster with authority fenced'
+  else
+    rc=$?
+    sanitized_error
+    exit "$rc"
+  fi
+  exit 0
+fi
 for migration_file in database/personal/00{01..18}_*.sql; do migration "$migration_file"; done
 if [[ "$mode" == upgrade ]]; then
   stage=populated_baseline

@@ -46,3 +46,7 @@ Use only relevant handoff sections, exact source pins and disposable fixtures.
 Run changed-path checks and record exact branch, commit, commands, results and
 blockers. Verify actual quota when shown. Keep coding inference and application
 inference separate. Reuse accepted evidence when its source and scope match.
+
+Planned renewal keeps the scheduling epoch. The production cutover candidate
+adds migration 0030 and requires exact corrective-delta approval before personal
+changes. See [planned cutover](M2_PLANNED_CUTOVER.md).
