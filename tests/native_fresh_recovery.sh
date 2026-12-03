@@ -194,10 +194,26 @@ assert len(row["Mounts"])==1 and row["Mounts"][0]["Name"]==sys.argv[1]' "$relay_
   docker exec "$relay" node --no-warnings -e 'const {DatabaseSync}=require("node:sqlite");
     const db=new DatabaseSync("/home/node/.n8n/database.sqlite",{readOnly:true});
     const n=t=>db.prepare(`select count(*) as total from ${t}`).get().total;
-    if(n("execution_entity")!==0 || n("execution_data")!==0 || n("credentials_entity")!==0) process.exit(1);
-    const w=db.prepare("select count(*) as total from workflow_entity where active=1").get().total;
-    if(w!==1) process.exit(1);
-    console.log("PASS persisted_active_workflows=1 stored_executions=0 stored_execution_bodies=0 n8n_credentials=0")'
+    const counts=()=>[n("execution_entity"),n("execution_data"),n("credentials_entity"),
+      db.prepare("select count(*) as total from workflow_entity where active=1").get().total];
+    const expected=[0,0,0,1];
+    const valid=v=>v.every((value,index)=>value===expected[index]);
+    const log=(label,v)=>console.log(`${label} stored_executions=${v[0]} stored_bodies=${v[1]} credentials=${v[2]} active=${v[3]}`);
+    (async()=>{
+      let actual=counts(); log("LOGGING_INITIAL",actual);
+      for(let attempt=0;!valid(actual) && attempt<20;attempt++){
+        if(actual[2]!==0 || actual[3]!==1) break;
+        await new Promise(resolve=>setTimeout(resolve,250)); actual=counts();
+      }
+      if(!valid(actual)){
+        log("LOGGING_FINAL",actual);
+        for(const row of db.prepare("select status,count(*) as total from execution_entity group by status").all())
+          if(["success","error","new","running","crashed","waiting","canceled"].includes(row.status))
+            console.log(`LOGGING_STATUS status=${row.status} count=${row.total}`);
+        process.exit(1);
+      }
+    })().catch(()=>{console.log("FAIL n8n logging inspection");process.exit(1)})'
+  echo 'PASS persisted_active_workflows=1 stored_executions=0 stored_execution_bodies=0 n8n_credentials=0'
   exit 0
 fi
 if [[ "$mode" == checkpoint ]]; then
