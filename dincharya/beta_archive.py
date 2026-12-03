@@ -40,6 +40,11 @@ def seal(source, directory, certificate, cert_sha256):
         destination = Path(directory) / (digest + ".cms")
         os.chmod(sealed, 0o600)
         os.link(sealed, destination)
+        root_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(root_fd)
+        finally:
+            os.close(root_fd)
         return digest
 
 
