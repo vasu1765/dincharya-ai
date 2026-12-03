@@ -134,7 +134,7 @@ def negative_publications(admin):
     """Roll back every negative probe, including its synthetic DB attestation."""
     p,q,pin,qual=load("purnimanta",1)
     other=load("amanta",1)[3]
-    cross=load("purnimanta",2)[2]
+    other_profile,other_qualification,cross,cross_qualification=load("purnimanta",2)
 
     def attest(op,event,obj,evidence):
         binding=canonical(dict(object=obj,evidence=evidence)).decode()
@@ -158,9 +158,9 @@ def negative_publications(admin):
                 if kind=="mismatch": qd=other
                 if kind in ("expired","cross_epoch"):
                     # An exact fixture grant with an unavailable reviewed epoch or expired window.
-                    qd="c"*64
+                    qd=cross_qualification
                     target=cross
-                    body=load("purnimanta",2)[0]
+                    body=other_profile
                     version=2
                     if kind=="cross_epoch":
                         admin.execute("SET LOCAL session_replication_role=replica")
@@ -169,7 +169,7 @@ def negative_publications(admin):
                          authorization_version,authorized_at,authority_epoch)
                         SELECT %s,%s,%s,%s,now()+%s::interval,2,now()-interval '1 hour',
                         CASE WHEN %s THEN gen_random_uuid() ELSE epoch END FROM beta.authority""",
-                        (qd,target,"d"*64,q.decode(),"-1 second" if kind=="expired" else "1 minute",kind=="cross_epoch"))
+                        (qd,target,json.loads(other_qualification)["candidate_sha256"],other_qualification.decode(),"-1 second" if kind=="expired" else "1 minute",kind=="cross_epoch"))
                     if kind=="cross_epoch":
                         admin.execute("SET LOCAL session_replication_role=origin")
                 if kind=="withdrawn":
@@ -184,7 +184,10 @@ def negative_publications(admin):
                 admin.execute("SELECT beta.journal_publish_lunar(%s,%s,%s,%s,%s)",(op,body.decode(),target,qd,version))
                 check(False,"unexpected publication success")
         except psycopg.Error as exc:
-            check(exc.diag.message_primary==reason,"wrong rejection for "+kind+": "+str(exc.sqlstate))
+            if exc.diag.message_primary!=reason:
+                print("FAIL negative subcase",kind,"SQLSTATE",exc.sqlstate,"constraint",
+                      exc.diag.constraint_name or "none",flush=True)
+                check(False,"unexpected rejection")
     print("PASS duplicate, forged, mismatched, expired, withdrawn and cross-epoch publications rejected")
 
 
@@ -197,6 +200,10 @@ def finish():
         api=JournalLunarAdministration(journal,attestor,reviewer,publisher)
         op=case["operation"]
         epoch=journal.head["authority_epoch"]
+        with ExitStack() as runtime:
+            gateway=connect(runtime,DB,"personal_gateway")
+            pin,=admin.execute("SELECT digest FROM beta.cutover_release ORDER BY generation DESC LIMIT 1").fetchone()
+            denied(lambda:assert_daily_binding(gateway,journal,pin))
         args=(op,epoch,case["intent_sha"],HEX)
         denied(lambda:reviewer.execute("SELECT beta.abandon_lunar_grant(%s,%s,%s,%s)",args))
         denied(lambda:operator.execute("SELECT beta.abandon_lunar_grant(%s,%s,%s,%s)",(op,epoch,"f"*64,HEX)))
