@@ -69,7 +69,7 @@ def candidate(journal, reviewer, archive, expires, opens):
     return PlannedCutover(journal,BASE/"parked",BASE/"archives",raw,sha256(raw).hexdigest(),str(uuid4()),proof),proof
 
 
-def run(archive_digest):
+def run(archive_digest, *, park=False):
     with ExitStack() as stack:
         admin=connect(stack,DB)
         roles=("personal_cutover_reviewer","personal_cutover_executor")
@@ -163,6 +163,9 @@ def run(archive_digest):
         check(kept()==initial,"byte-equivalent release, authority, schedules, approvals, and identities")
         print("PASS legacy=0001-0007 schedules=2 expired=1 occurrences=800 slots=800 cursor=4567 "
               "expiry=denied alteration=denied wrong_database=denied replay=denied lock_denials=2 SIGKILL_before=rollback SIGKILL_after=reconciled")
+
+        if park:
+            return
 
         def gate(gateway,pin,op,arg=None):
             return gateway.execute("SELECT beta.journal_live_gate(101,102,%s,'daily',%s,%s)",(pin,op,arg)).fetchone()

@@ -8,6 +8,7 @@ import sys
 from uuid import UUID
 
 from dincharya.authority_journal import _atomic_write, _open_file, canonical
+from dincharya.journal_replacement import PreActivationReplacement
 from dincharya.operational_custody import FileHeadCustody, private_bytes, private_root
 from dincharya.planned_cutover import PlannedCutover, plan_bytes
 from dincharya.daily_checkpoint import _stopped
@@ -16,7 +17,7 @@ from dincharya.segmented_journal import SegmentedJournal
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("baseline","genesis","plan","prepare","commit","finish","cancel"))
+    parser.add_argument("action",choices=("baseline","genesis","plan","prepare","prepare-replacement","commit","finish","cancel"))
     parser.add_argument("--state",type=Path,required=True)
     parser.add_argument("--custody",type=Path,required=True)
     parser.add_argument("--journal",type=Path,required=True)
@@ -31,6 +32,8 @@ def main():
     parser.add_argument("--expires",type=int)
     parser.add_argument("--plan-sha")
     parser.add_argument("--operation")
+    parser.add_argument("--replacement-sha")
+    parser.add_argument("--stream")
     args=parser.parse_args()
     HOST = "44c1ef83-c50e-4ecc-8f19-4b112bc40f29"
     if args.host!=HOST or not (args.socket.startswith("/") or args.socket=="db"):
@@ -49,7 +52,7 @@ def main():
             raise ValueError("Exact database epoch required")
         if args.journal.exists() or args.journal.is_symlink() or any(roots[2].iterdir()):
             raise ValueError("Genesis requires an unused journal and empty tip")
-        with SegmentedJournal.create(args.journal,key,authority_epoch=args.epoch) as journal:
+        with SegmentedJournal.create(args.journal,key,authority_epoch=args.epoch,stream_id=args.stream) as journal:
             os.close(_open_file(roots[2],"custody.lock",os.O_WRONLY|os.O_CREAT|os.O_EXCL))
             _atomic_write(roots[2],"head.json",canonical(journal.head))
         return
@@ -89,7 +92,11 @@ def main():
         plan_bytes(plan["baseline"],approval,args.revision,args.host,plan["archive_sha256"],proof,plan["expires"],
                    clock=lambda:plan["expires"]-1)
         transition=PlannedCutover(journal,roots[0],roots[3],raw,args.plan_sha,args.operation,proof)
-        getattr(transition,args.action)(connection)
+        if args.action=="prepare-replacement":
+            incident=private_bytes(roots[1],"replacement-review.json",8192)
+            PreActivationReplacement(transition,incident,args.replacement_sha).prepare(connection)
+        else:
+            getattr(transition,args.action)(connection)
 
 
 if __name__=="__main__":
