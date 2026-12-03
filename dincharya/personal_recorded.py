@@ -4,6 +4,7 @@ from uuid import UUID
 import re
 
 from dincharya.daily_review import Review
+from dincharya.feedback_intent import CALENDAR_CHANGE, OBSERVANCE_WINDOWS
 from dincharya.lunar_service import envelope
 
 
@@ -47,6 +48,8 @@ class PersonalReview(Review):
 
     def message(self,u,m,now):
         text=m.get("text")
+        if isinstance(text,str) and CALENDAR_CHANGE.match(text) and OBSERVANCE_WINDOWS.search(text):
+            return self.reply(u["update_id"],"This observance needs a reviewed tradition and date rule.")
         if isinstance(text,str) and re.match(r"^(?:/modify\s|schedule\s|मुझे\s|mujhe\s|remind me\s)",text,re.I):
             if re.search(r"ram[a ]*navami|janma?shtami|janmashtami|smarta|vai(?:sh|ṣ)\w*nava|vaishnava|राम\s*नवमी|जन्माष्टमी|स्मार्त|वैष्णव",text,re.I):
                 return self.reply(u["update_id"],"This observance needs a reviewed tradition and date rule.")

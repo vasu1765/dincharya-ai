@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 import re
 
+from dincharya.feedback_intent import OBSERVANCE_WINDOWS
 from dincharya.lunar_intent import DIGITS, FIELDS, TITHIS
 from dincharya.local_intent import extract_parameters, identify_action
 from dincharya.recurring_intent import clock_text, notification
@@ -49,7 +50,7 @@ def parse(text, prior=None):
             or re.search(r"\bin\s+(?![0-9]|both\s+pakshas?\b)(?:[a-z]+|[\u0900-\u097f]+)",raw)):
 
         raise ValueError("This location or timezone needs a separately qualified profile.")
-    if OBSERVANCE.search(raw):
+    if OBSERVANCE.search(raw) or OBSERVANCE_WINDOWS.search(raw):
         raise ValueError("Festival or fasting observance needs a separately reviewed tradition.")
     intent = prior or LunarIntent()
     if len(tithis)>1:

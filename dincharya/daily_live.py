@@ -248,7 +248,7 @@ class LiveReview(PersonalReview):
     def model_candidate(self,update,now):
         from dincharya.beta_preview import preview
         from dincharya.daily_queries import read_command
-        from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, civil_relative, lunar_followup,
+        from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, OBSERVANCE_WINDOWS, civil_relative, lunar_followup,
                                                panchang_question, pending_clock, reviewed_observance)
         from dincharya.lunar_intent import Clarify
 
@@ -257,7 +257,8 @@ class LiveReview(PersonalReview):
         if not self.daily or not isinstance(text,str) or not 1<=len(text)<=1000 or "\n" in text:
             return None
         text=text.strip()
-        if not text or text.startswith("/") or text.casefold().startswith("replace with ") or re.search(r";\s*point\s*$",text,re.I):
+        if (not text or text.startswith("/") or text.casefold().startswith("replace with ")
+                or OBSERVANCE_WINDOWS.search(text) or re.search(r";\s*point\s*$",text,re.I)):
             return None
         context=self.model_context(now)
         from dincharya.lunar_natural import parse as parse_lunar
@@ -294,6 +295,7 @@ class LiveReview(PersonalReview):
         return text,context
 
     def model_result(self,update,job,now):
+        from dincharya.feedback_intent import OBSERVANCE_WINDOWS
         from dincharya.intent_model import ModelUsage, as_request
         from dincharya.lunar_intent import LUNAR
         if now.timestamp()-update["message"]["date"]>60:
@@ -308,6 +310,7 @@ class LiveReview(PersonalReview):
                 action = identify_action(original)
                 local = recognize(original, now, allow_duration=True)
                 if (choice and not (action and (not action.affirmative or local.disposition != "unresolved"))
+                        and not OBSERVANCE_WINDOWS.search(original)
                         and not (LUNAR.search(original) and choice.kind.startswith("civil_"))):
                     interpreted=as_request(choice,self.model_context(now))
             except Exception as exc:

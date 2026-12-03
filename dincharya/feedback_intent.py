@@ -17,14 +17,16 @@ LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|ne
 CLOCK_REPLY = re.compile(r"(?:at )?\d{1,2}(?::\d{2})?(?:\s*[ap]m)?", re.I)
 INCOMPLETE_LUNAR = re.compile(r"remind me (?:when this occurs? )?(this year|next year|every year|every month)[.?!]?", re.I)
 HISTORICAL_START = re.compile(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b", re.I)
-CALENDAR_CHANGE = re.compile(r"^(?:schedule|remind|/modify|/cancel|मुझे|mujhe)\b", re.I)
+CALENDAR_CHANGE = re.compile(r"^(?:please\s+)?(?:schedule|remind|book|create|/modify|/cancel|मुझे|mujhe)\b", re.I)
 OBSERVANCE = re.compile(r"ek[aā]da[sś]h?[iī]|deepa[wv]ali|d[iī]p[aā]val[iī]|rama?\s*navam[iī]|"
                         r"janm[aā]s[hṣ]?[tṭ]am[iī]|vai(?:sh|ṣ)\w*nava|smarta|"
                         r"दीपावली|रामनवमी|जन्माष्टमी|एकादशी|वैष्णव|स्मार्त", re.I)
+OBSERVANCE_WINDOWS = re.compile(r"\b(?:mah[aā]d[vw][aā]da[sś]h?[iī]|p[aā]ra[nṇ]a|"
+                                r"aru[nṇ]odaya|hari\s+v[aā]sara)\b|महाद्वादशी|पारण|अरुणोदय|हरि\s*वासर",re.I)
 
 
 def reviewed_observance(text):
-    return CALENDAR_CHANGE.match(text) and OBSERVANCE.search(text)
+    return CALENDAR_CHANGE.match(text) and (OBSERVANCE.search(text) or OBSERVANCE_WINDOWS.search(text))
 
 
 def lunar_followup(text, remembered):
