@@ -2,13 +2,13 @@
 
 **Owner decision pending.** The proposal compares all 72 entries in the original
 register at `77fe4c729511c21f27389eaf43ae7bffb445a8e6` against the integrated
-engineering tree at `c3ba0a447896ae0ebe1bd9a43b95c44e64ae36c0`. All original
+engineering tree at `64b4c89e0fada345556ed38774e9f0fa600bdbd4`. All original
 blob IDs and SHA-256 values matched. Sixty-seven paths are byte-identical and
 five changed. The [comparison manifest](evidence/m2-source-disposition.json)
 contains both revisions, every exact fingerprint and the proposed disposition.
 
 - Original register SHA-256 `e6726382da971c814b3feae4ff454a83aed19b785598c22a5c1b7011f84740ab`.
-- Proposal SHA-256 `8f7d4d880856d49c264f9d57cc240c9b6cac8edd56bf2cfcd5ed3c23970c6520`.
+- Proposal SHA-256 `fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f`.
 - The existing 20 approved artifact dispositions still verify for their earlier
   repository package `4f30e69fe7ea74fd128d650aac939bd4159c407d764068b229e989c0aa2552bd`.
   The new proposal requires a decision for this integrated scope.

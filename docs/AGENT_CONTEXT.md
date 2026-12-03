@@ -18,20 +18,23 @@ separate from religious observance. Keep the 300-second sunrise guard and
 
 ## Current state
 
-- Integrated draft PR #23 tested at `ca1005801fea0e19949346d24c35fb16f44d95a1`.
-  Release migrations 0001–0027, 204 manifest entries, three passing native PG17
-  modes and 660 offline test cases resolved across discovery and focused reruns.
-- Recovery draft PR #27 is integrated. Authenticated segmented history, exact
-  independent tip, fenced restore, one-use activation and receipt reconciliation
-  passed synthetic tests. Real custody and production adapters are gated.
-- Offline qualification covers 30 monthly ordinary Delhi Purnimanta profiles and
-  eight named annual examples for 1 January through 28 March 2027. No real
-  profile publication. Adhika and wider annual coverage remain research-only or
-  unsupported. Festival draft PR #24 remains a separate evidence line.
-- Last recorded personal deployment is Release 2A. Its current process state and
-  private data are outside this scope. Preserve every earlier acceptance ledger.
-- No real model qualification, paid application calls, off-device transfer,
-  personal upgrade, main merge or deployment follows from the test evidence.
+- The [final engineering source](M2_FINAL_ENGINEERING.md) is
+  `64b4c89e0fada345556ed38774e9f0fa600bdbd4` in draft PR #23. Migrations
+  0001–0029 and 225 release checksum entries. Earlier 660 offline cases retain
+  their integrated acceptance and original scope.
+- The [owner policy](M2_CALENDAR_ALGORITHM_POLICY.md) qualifies astronomical
+  algorithms by historical holdouts and structural evidence. Future publisher
+  comparisons are diagnostics. Algorithm provenance and direct evidence stay
+  distinct. No real profile published. Actual out-of-scope or exceptional
+  calculations and unimplemented religious rules remain fenced.
+- Segmented custody, one-use activation, old-grant rejection, parked encrypted
+  checkpoint, observer and restore eligibility passed disposable tests. The
+  actual host, local backup client and independently controlled storage and
+  custody still require reviewed provisioning. The [source adoption proposal](M2_SOURCE_DISPOSITION_PROPOSAL.md)
+  awaits the owner's exact disposition decision.
+- Last recorded personal deployment was Release 2A. Its current process and
+  private data are outside this checkpoint. Preserve prior ledgers. Real model
+  evaluation remains deferred. No deployment, external transfer or main merge.
 
 ## Roadmap
 

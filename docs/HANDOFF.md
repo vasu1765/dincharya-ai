@@ -1,6 +1,18 @@
 # Dincharya AI — handoff
 
-## Integrated Milestone 2 checkpoint
+## Final Milestone 2 engineering checkpoint
+
+Draft PR #23 has the exact [final engineering results](M2_FINAL_ENGINEERING.md).
+Release source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`, migrations 0001–0029
+and 225 checksums. The restored old grant failed at the exact renewed epoch
+boundary. The native algorithm and local encrypted checkpoint paths passed
+with unchanged Docker inventory. The owner policy qualifies algorithms using
+reviewed historical and structural evidence, with future publisher comparisons
+optional. Keep direct receipts and real publication authority separate.
+The [exit matrix](M2_REMAINING_GATES.md) and [attended checklist](OPS003_LOCAL_CHECKPOINTS.md#attended-provisioning-before-personal-beta)
+identify pending source, exceptional calendar, custody and activation decisions.
+
+## Historical integrated Milestone 2 checkpoint
 
 Draft PR #23 contains recovery integration, segmented authority history, wider
 offline calendar evidence, signed daily functional acceptance and attended

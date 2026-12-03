@@ -2,7 +2,7 @@
 
 ## Integrated exit checkpoint
 
-The [integrated results](M2_COMPLETION_RESULTS.md) and
+The [final engineering results](M2_FINAL_ENGINEERING.md) and
 [remaining gates](M2_REMAINING_GATES.md) are current. This plan retains original
 criteria and historical acceptance. The finite new calendar evidence is described
 in CAL-006 and CAL-007. Reuse exact accepted evidence and keep real publication

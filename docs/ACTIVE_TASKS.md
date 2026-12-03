@@ -17,7 +17,8 @@ release gates. This register grants no execution or activation authority.
 | CAL-006 / CAL-007 | Wider ordinary and named anniversary qualification | 30 monthly profiles, 15 compatible pairs and eight named annual profiles qualified offline within the exact January–March 2027 Delhi scope. Need wider direct observation and future intercalary evidence. |
 | FEST-003 | Tradition-specific observance and exception evidence | Research from draft #24 reviewed and unqualified routing fenced. Need independently verified tradition-specific rules and complete exception coverage. |
 | Functional / OPS-003 | Signed Telegram journeys and daily local checkpoints | Functional and synthetic operating checks passed through migration 0027. Real parked snapshot, health, custody, storage and physical qualification remain open. |
-| INT-007 / M2-EXIT | Consolidated release and owner decision | Exact tested source `ca1005801fea0e19949346d24c35fb16f44d95a1`. The candidate is reviewable. Milestone exit remains open for source adoption, broader calendar science, festival policy and operational qualification. |
+| M2-FINAL-ENGINEERING | Exact source handoff, algorithm capability and operational adapters | Engineering source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`. Source proposal, restored unexpired grant denial, algorithm provenance and parked native backup/restore accepted in the tested scope. See M2_FINAL_ENGINEERING.md. |
+| M2-EXIT | Consolidated release and owner decision | Owner disposition, review of the real algorithm profile scope, unresolved astronomical/ritual cases and target-specific custody, host and release provisioning remain open. No per-future-window publisher evidence prerequisite. |
 
 Keep worktrees isolated and serialize native runs on Acer. Preserve exact
 historical results. Verify actual allowance when shown and checkpoint coherent

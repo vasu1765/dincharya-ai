@@ -1,7 +1,7 @@
 # Commercial MVP roadmap — owner direction, 30 November 2026
 
 This roadmap records product sequencing. The new integrated Milestone 2
-candidate is documented in the [engineering checkpoint](M2_COMPLETION_RESULTS.md).
+candidate is documented in the [engineering checkpoint](M2_FINAL_ENGINEERING.md).
 Source adoption, broader calendar and observance evidence, and operational
 qualification remain open in the [exit matrix](M2_REMAINING_GATES.md).
 

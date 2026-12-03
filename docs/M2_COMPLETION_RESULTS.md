@@ -1,5 +1,9 @@
 # Milestone 2 integrated engineering checkpoint
 
+This is the historical integrated checkpoint through migration 0027. See the
+[final engineering report](M2_FINAL_ENGINEERING.md) for later changed-path
+results and the owner-approved calendar policy.
+
 The tested release source is `ca1005801fea0e19949346d24c35fb16f44d95a1`
 on `development/m2-integrated`, under [draft PR #23](https://github.com/vasu1765/dincharya-ai/pull/23).
 The report and task-register commit follows that source revision. The engineering
