@@ -1,5 +1,10 @@
 # Dincharya AI roadmap
 
+## Current checkpoint — 4 December 2026
+
+See [current agent context](AGENT_CONTEXT.md), [active tasks](ACTIVE_TASKS.md), [beta feedback](M2_BETA_FEEDBACK.md), [repository index](REPOSITORY_INDEX.md) and [multi-agent handoff](MULTI_AGENT_HANDOFF.md). The personal beta activated at exact technical release 101a861f22ff2a9623afc153b929567779efd3ee under a finite window ending 11 December 00:35 IST. Corrective development is parked pending owner-directed ChatGPT + Claude collaboration. Formal M2 acceptance remains open; M3 is gated. All sections below are historical snapshots, not current status or new authorization.
+
+
 ## Current product direction — 30 November 2026
 
 The [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) is the controlling future milestone sequence. M2 remains the immediate gate; M3 is general-purpose Adhyayan, M4 intelligence qualification, M5 trust/configurability, M6 closed beta, M7–M9 optional domain expansion and M10 commercial scaling. Older sequencing below is historical evidence, not current priorities.
