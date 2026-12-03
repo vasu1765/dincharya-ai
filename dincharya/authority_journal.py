@@ -437,145 +437,169 @@ def _read_records(root, key):
     return records, verification_head
 
 
-def _verify_semantics(records):
-    operations = {}
-    grants, publications, approvals, requests = set(), set(), set(), set()
-    deliveries, leases = {}, set()
-    withdrawn, checkpoint_ids = set(), set()
-    checkpoint_digests = {}
-    reconciled = set()
-    last_checkpoint = recovery_checkpoint = activation = None
-    recovering = False
-    for record in records:
-        operation, event, phase = record["operation_id"], record["event"], record["phase"]
-        obj, evidence = record["object"], record["evidence"]
-        previous = operations.get(operation)
-        if phase in ("intent", "checkpoint", "epoch", "quarantine"):
-            if previous is not None:
-                raise DuplicateOperation("Operation identity was reused")
+class _ReplayState:
+    """In-memory reference implementation of the verified replay-state port."""
+
+    def __init__(self):
+        self.entries = {}
+
+    def get(self, namespace, identity, default=None):
+        return self.entries.get((namespace, identity), default)
+
+    def put(self, namespace, identity, value):
+        self.entries[namespace, identity] = value
+
+    def remove(self, namespace, identity):
+        del self.entries[namespace, identity]
+
+
+def _apply_semantics(state, record):
+    operation, event, phase = record["operation_id"], record["event"], record["phase"]
+    obj, evidence = record["object"], record["evidence"]
+    pair = state.get("operation", operation)
+    previous = pair[-1] if pair else None
+    unresolved = state.get("counter", "unresolved", 0)
+    if phase in ("intent", "checkpoint", "epoch", "quarantine"):
+        if previous is not None:
+            raise DuplicateOperation("Operation identity was reused")
+    else:
+        if previous is None or previous["phase"] != "intent":
+            raise InvalidTransition("Final operation has no unresolved intent")
+        for field in ("authority_epoch", "recovery_generation", "writer_role", "event", "object"):
+            if record[field] != previous[field]:
+                raise InvalidTransition("Operation identity changed before completion")
+        if event != "reminder" and evidence != previous["evidence"]:
+            raise InvalidTransition("Final operation evidence changed")
+
+    recovery = state.get("lifecycle", "recovery")
+    if event == "epoch_renewal":
+        checkpoint = evidence["checkpoint_sha256"]
+        if state.get("checkpoint", checkpoint) != evidence["archive_sha256"]:
+            raise InvalidTransition("Epoch renewal requires the archive bound to an authenticated checkpoint")
+        state.put("lifecycle", "recovery", [checkpoint, None])
+    elif event == "reconciliation":
+        target_id = obj["intent_operation_id"]
+        target_pair = state.get("operation", target_id)
+        target = target_pair[-1] if target_pair else None
+        if (recovery is None or target is None or target["phase"] != "intent"
+                or target["authority_epoch"] == record["authority_epoch"]
+                or state.get("reconciled", target_id) or obj["intent_sha256"] != _digest_record(target)):
+            raise InvalidTransition("Reconciliation requires an exact unresolved earlier-epoch intent")
+        state.put("reconciled", target_id, True)
+        unresolved -= 1
+    elif event == "recovery_activation":
+        if recovery is None or evidence["checkpoint_sha256"] != recovery[0]:
+            raise InvalidTransition("Activation requires the current recovery checkpoint")
+        if phase == "intent":
+            if recovery[1] is not None:
+                raise InvalidTransition("An activation review is already pending")
+            state.put("lifecycle", "recovery", [recovery[0], operation])
+        elif recovery[1] != operation:
+            raise InvalidTransition("Activation review is not current")
+        elif phase == "abort":
+            state.put("lifecycle", "recovery", [recovery[0], None])
+        elif unresolved != 1:
+            raise InvalidTransition("Unresolved pre-recovery intents require conservative reconciliation")
         else:
-            if previous is None or previous["phase"] != "intent":
-                raise InvalidTransition("Final operation has no unresolved intent")
-            for field in ("authority_epoch", "recovery_generation", "writer_role", "event", "object"):
-                if record[field] != previous[field]:
-                    raise InvalidTransition("Operation identity changed before completion")
-            if event != "reminder" and evidence != previous["evidence"]:
-                raise InvalidTransition("Final operation evidence changed")
+            state.remove("lifecycle", "recovery")
+    elif recovery is not None and event != "checkpoint":
+        raise InvalidTransition("Ordinary operations remain fenced during recovery")
 
-        if event == "epoch_renewal":
-            recovery_checkpoint = evidence["checkpoint_sha256"]
-            if checkpoint_digests.get(recovery_checkpoint) != evidence["archive_sha256"]:
-                raise InvalidTransition("Epoch renewal requires the archive bound to an authenticated checkpoint")
-            recovering, activation = True, None
-        elif event == "reconciliation":
-            target = operations.get(obj["intent_operation_id"])
-            if (not recovering or target is None or target["phase"] != "intent"
-                    or target["authority_epoch"] == record["authority_epoch"]
-                    or obj["intent_operation_id"] in reconciled
-                    or obj["intent_sha256"] != _digest_record(target)):
-                raise InvalidTransition("Reconciliation requires an exact unresolved earlier-epoch intent")
-            reconciled.add(obj["intent_operation_id"])
-        elif event == "recovery_activation":
-            if not recovering or evidence["checkpoint_sha256"] != recovery_checkpoint:
-                raise InvalidTransition("Activation requires the current recovery checkpoint")
-            if phase == "intent":
-                if activation is not None:
-                    raise InvalidTransition("An activation review is already pending")
-                activation = operation
-            elif activation != operation:
-                raise InvalidTransition("Activation review is not current")
-            elif phase == "abort":
-                activation = None
-            elif any(op != operation and item["phase"] == "intent" and op not in reconciled
-                     for op, item in operations.items()):
-                raise InvalidTransition("Unresolved pre-recovery intents require conservative reconciliation")
-            else:
-                recovering, activation = False, None
-        elif recovering and event != "checkpoint":
-            raise InvalidTransition("Ordinary operations remain fenced during recovery")
+    if (event in ("grant_authorization", "profile_publication") and phase != "abort"
+            and state.get("withdrawal", obj["profile_sha256"])):
+        raise InvalidTransition("A withdrawn profile cannot receive positive authority")
+    if event == "checkpoint":
+        checkpoint_id = obj["checkpoint_id"]
+        if state.get("checkpoint_id", checkpoint_id):
+            raise DuplicateOperation("Checkpoint identity was reused")
+        if obj["previous_checkpoint_sha256"] != state.get("lifecycle", "last_checkpoint"):
+            raise InvalidTransition("Checkpoint chain is missing or reordered")
+        digest = _digest_record(record)
+        state.put("checkpoint_id", checkpoint_id, True)
+        state.put("lifecycle", "last_checkpoint", digest)
+        state.put("checkpoint", digest, evidence["ciphertext_sha256"])
 
-        if (event in ("grant_authorization", "profile_publication") and phase != "abort"
-                and obj["profile_sha256"] in withdrawn):
-            raise InvalidTransition("A withdrawn profile cannot receive positive authority")
-        if event == "checkpoint":
-            if obj["checkpoint_id"] in checkpoint_ids:
-                raise DuplicateOperation("Checkpoint identity was reused")
-            if obj["previous_checkpoint_sha256"] != last_checkpoint:
-                raise InvalidTransition("Checkpoint chain is missing or reordered")
-            checkpoint_ids.add(obj["checkpoint_id"])
-            last_checkpoint = _digest_record(record)
-            checkpoint_digests[last_checkpoint] = evidence["ciphertext_sha256"]
-        if event in ("grant_authorization", "profile_publication", "profile_withdrawal",
-                     "approval_consumption", "preference_change"):
-            if event == "grant_authorization":
-                keys = ((grants, (obj["qualification_sha256"], obj["authorization_version"])),)
-            elif event == "profile_publication":
-                keys = ((publications, obj["profile_sha256"]),)
-            elif event == "profile_withdrawal":
-                keys = ((withdrawn, obj["profile_sha256"]),)
-            elif event == "approval_consumption":
-                keys = ((approvals, (obj["proposal_id"], obj["revision"])),
-                        (requests, evidence["request_id"]))
-            else:
-                keys = ((approvals, (obj["change_id"], obj["expected_revision"])),
-                        (requests, evidence["request_id"]))
-            if phase == "intent":
-                if any(identity in seen for seen, identity in keys):
-                    raise DuplicateOperation("Authority operation identity was reused")
-                for seen, identity in keys:
-                    seen.add(identity)
-            elif phase == "abort":
-                for seen, identity in keys:
-                    seen.remove(identity)
-        if event == "reminder":
-            delivery = _delivery_key(record)
-            attempt, lease = obj["attempt_number"], obj["attempt_lease"]
-            if phase == "intent":
-                epoch = record["authority_epoch"]
-                prior_attempt, prior_outcome, prior_epoch = deliveries.get(delivery, (0, "rejected", epoch))
-                if (prior_outcome != "rejected" or prior_epoch != epoch
-                        or attempt != prior_attempt + 1 or lease in leases):
-                    raise InvalidTransition("Reminder requires a fresh lease and next attempt after definite rejection")
-                leases.add(lease)
-                deliveries[delivery] = (attempt, "unresolved", epoch)
-            else:
-                deliveries[delivery] = (attempt, evidence["outcome"], record["authority_epoch"])
-        operations[operation] = record
+    keys = ()
+    if event == "grant_authorization":
+        keys = (("grant", (obj["qualification_sha256"], obj["authorization_version"])),)
+    elif event == "profile_publication":
+        keys = (("publication", obj["profile_sha256"]),)
+    elif event == "profile_withdrawal":
+        keys = (("withdrawal", obj["profile_sha256"]),)
+    elif event in ("approval_consumption", "preference_change"):
+        approval = ((obj["proposal_id"], obj["revision"]) if event == "approval_consumption"
+                    else (obj["change_id"], obj["expected_revision"]))
+        keys = (("approval", approval), ("request", evidence["request_id"]))
+    for namespace, identity in keys:
+        if phase == "intent":
+            if state.get(namespace, identity):
+                raise DuplicateOperation("Authority operation identity was reused")
+            state.put(namespace, identity, True)
+        elif phase == "abort":
+            state.remove(namespace, identity)
+
+    if event == "reminder":
+        delivery = _delivery_key(record)
+        attempt, lease = obj["attempt_number"], obj["attempt_lease"]
+        epoch = record["authority_epoch"]
+        if phase == "intent":
+            prior_attempt, prior_outcome, prior_epoch = state.get("delivery", delivery, (0, "rejected", epoch))
+            if (prior_outcome != "rejected" or prior_epoch != epoch
+                    or attempt != prior_attempt + 1 or state.get("lease", lease)):
+                raise InvalidTransition("Reminder requires a fresh lease and next attempt after definite rejection")
+            state.put("lease", lease, True)
+            outcome = "unresolved"
+        else:
+            outcome = evidence["outcome"]
+        state.put("delivery", delivery, [attempt, outcome, epoch])
+    if phase == "intent":
+        unresolved += 1
+    elif previous is not None:
+        unresolved -= 1
+    state.put("counter", "unresolved", unresolved)
+    state.put("operation", operation, [pair[0],record] if pair is not None else [record])
+
+
+def _verify_frame(record, state, stream, index, previous, generation, epoch):
+    _exact(record, _RECORD_FIELDS, "record")
+    if record["version"] != FORMAT_VERSION or record["sequence"] != index \
+            or record["previous_digest"] != previous or record["stream_id"] != stream:
+        raise HeadMismatchError("Sequence, stream or hash chain mismatch")
+    event, phase = record["event"], record["phase"]
+    if (type(event) is not str or type(phase) is not str or event not in _PHASES
+            or phase not in _PHASES[event] or record["writer_role"] != _ROLES[event]):
+        raise InvalidTransition("Invalid event, phase or writer role")
+    _integer(record["version"], "record version", FORMAT_VERSION, FORMAT_VERSION)
+    _integer(record["sequence"], "record sequence")
+    _integer(record["recovery_generation"], "recovery generation")
+    _uuid(record["operation_id"], "operation identity")
+    _uuid(record["authority_epoch"], "authority epoch")
+    _payload(event, phase, record["object"], record["evidence"])
+    if generation is None:
+        generation, epoch = record["recovery_generation"], record["authority_epoch"]
+        state.put("epoch", epoch, True)
+    if event == "epoch_renewal":
+        if record["recovery_generation"] != generation + 1 or record["authority_epoch"] != epoch \
+                or record["object"]["previous_epoch"] != epoch:
+            raise InvalidTransition("Recovery generation or previous epoch mismatch")
+        new_epoch = record["object"]["new_epoch"]
+        if state.get("epoch", new_epoch):
+            raise InvalidTransition("Authority epoch was reused")
+        generation, epoch = record["recovery_generation"], new_epoch
+        state.put("epoch", epoch, True)
+    elif record["recovery_generation"] != generation or record["authority_epoch"] != epoch:
+        raise InvalidTransition("Record belongs to another recovery generation or epoch")
+    if event == "recovery_activation" and record["object"]["recovery_epoch"] != epoch:
+        raise InvalidTransition("Recovery activation does not match the current authority epoch")
+    _apply_semantics(state, record)
+    return generation, epoch
+
 
 def _verify(records, head):
     generation, epoch, previous = None, None, ZERO_DIGEST
-    epochs = set()
+    state = _ReplayState()
     for index, record in enumerate(records, 1):
-        _exact(record, _RECORD_FIELDS, "record")
-        if record["version"] != FORMAT_VERSION or record["sequence"] != index \
-                or record["previous_digest"] != previous or record["stream_id"] != head["stream_id"]:
-            raise HeadMismatchError("Sequence, stream or hash chain mismatch")
-        event, phase = record["event"], record["phase"]
-        if (type(event) is not str or type(phase) is not str or event not in _PHASES
-                or phase not in _PHASES[event] or record["writer_role"] != _ROLES[event]):
-            raise InvalidTransition("Invalid event, phase or writer role")
-        _integer(record["version"], "record version", FORMAT_VERSION, FORMAT_VERSION)
-        _integer(record["sequence"], "record sequence")
-        _integer(record["recovery_generation"], "recovery generation")
-        _uuid(record["operation_id"], "operation identity")
-        _uuid(record["authority_epoch"], "authority epoch")
-        _payload(event, phase, record["object"], record["evidence"])
-        if generation is None:
-            generation, epoch = record["recovery_generation"], record["authority_epoch"]
-            epochs.add(epoch)
-        if record["event"] == "epoch_renewal":
-            if record["recovery_generation"] != generation + 1 or record["authority_epoch"] != epoch \
-                    or record["object"]["previous_epoch"] != epoch:
-                raise InvalidTransition("Recovery generation or previous epoch mismatch")
-            if record["object"]["new_epoch"] in epochs:
-                raise InvalidTransition("Authority epoch was reused")
-            generation = record["recovery_generation"]
-            epoch = record["object"]["new_epoch"]
-            epochs.add(epoch)
-        elif record["recovery_generation"] != generation or record["authority_epoch"] != epoch:
-            raise InvalidTransition("Record belongs to another recovery generation or epoch")
-        if record["event"] == "recovery_activation" and record["object"]["recovery_epoch"] != epoch:
-            raise InvalidTransition("Recovery activation does not match the current authority epoch")
+        generation, epoch = _verify_frame(record, state, head["stream_id"], index, previous, generation, epoch)
         previous = _digest_record(record)
     if not records:
         if head["sequence"] != 0 or head["record_digest"] != ZERO_DIGEST:
@@ -583,7 +607,6 @@ def _verify(records, head):
     elif (head["sequence"], head["record_digest"], head["recovery_generation"], head["authority_epoch"]) \
             != (len(records), previous, generation, epoch):
         raise HeadMismatchError("Authenticated head does not match complete history")
-    _verify_semantics(records)
 
 
 def _verify_with_key(records, head, key):
@@ -636,6 +659,9 @@ class AuthorityJournal:
 
     @classmethod
     def open(cls, path, key, *, trusted_head=None):
+        if cls is AuthorityJournal and os.path.lexists(Path(path) / "segments.json"):
+            from dincharya.segmented_journal import SegmentedJournal
+            return SegmentedJournal.open(path, key, trusted_head=trusted_head)
         key = _key(key)
         root = _root(path)
         lock_fd = cls._lock(root, True)
@@ -668,6 +694,9 @@ class AuthorityJournal:
 
     @classmethod
     def read(cls, path, key, *, trusted_head=None, trusted_checkpoint=None):
+        if cls is AuthorityJournal and os.path.lexists(Path(path) / "segments.json"):
+            from dincharya.segmented_journal import SegmentedJournal
+            return SegmentedJournal.read(path, key, trusted_head=trusted_head, trusted_checkpoint=trusted_checkpoint)
         if trusted_head is not None and trusted_checkpoint is not None:
             raise ValueError("Choose an exact trusted tip or a trusted checkpoint")
         key = _key(key)
@@ -693,6 +722,9 @@ class AuthorityJournal:
 
     @classmethod
     def checkpoint_head(cls, path, key):
+        if cls is AuthorityJournal and os.path.lexists(Path(path) / "segments.json"):
+            from dincharya.segmented_journal import SegmentedJournal
+            return SegmentedJournal.checkpoint_head(path,key)
         root = _root(path)
         key = _key(key)
         lock_fd = cls._lock(root, False)
@@ -832,6 +864,10 @@ class AuthorityJournal:
             self._refresh()
             return Verification(tuple(deepcopy(self._records)), dict(self._head), "trusted_tip_match")
 
+    def verify_recovery_history(self):
+        with self.hold_authority_tip():
+            self._refresh()
+
     def operation(self, operation_id):
         """Return detached original and latest records for an exact operation."""
         if self._closed or self._poisoned:
@@ -914,8 +950,8 @@ class AuthorityJournal:
         """Append COMMIT, ABORT or ACTIVATE using the exact original intent payload."""
         if type(phase) is not str or phase not in ("commit", "abort", "activate"):
             raise InvalidTransition("Unsupported final operation phase")
-        initial = next((record for record in self._records if record["operation_id"] == operation_id), None)
-        if initial is None or initial["phase"] != "intent" or initial["event"] == "reminder":
+        initial, _ = self.operation(operation_id)
+        if initial["phase"] != "intent" or initial["event"] == "reminder":
             raise InvalidTransition("No compatible unresolved operation intent")
         if phase not in _PHASES[initial["event"]]:
             raise InvalidTransition("Activation and ordinary operation phases were mixed")
@@ -923,9 +959,8 @@ class AuthorityJournal:
                             initial["writer_role"], initial["object"], initial["evidence"], expected_tip=expected_tip)
 
     def reminder_outcome(self, operation_id, outcome, receipt_sha256):
-        initial = next((record for record in self._records if record["operation_id"] == operation_id
-                        and record["event"] == "reminder"), None)
-        if initial is None or initial["phase"] != "intent":
+        initial, _ = self.operation(operation_id)
+        if initial["event"] != "reminder" or initial["phase"] != "intent":
             raise InvalidTransition("No unresolved reminder intent")
         return self._append("reminder", "outcome", operation_id, initial["authority_epoch"], "worker",
                             initial["object"], {"outcome": outcome, "receipt_sha256": receipt_sha256})
@@ -937,9 +972,12 @@ class AuthorityJournal:
                             {"intent_operation_id":intent_operation_id, "intent_sha256":intent_sha256},
                             {"review_sha256":review_sha256})
 
+    def _last_checkpoint(self):
+        return next((_digest_record(record) for record in reversed(self._records)
+                     if record["event"] == "checkpoint"), None)
+
     def checkpoint(self, checkpoint_id, database_head_sha256, ciphertext_sha256, *, operation_id=None):
-        previous = next((_digest_record(record) for record in reversed(self._records)
-                         if record["event"] == "checkpoint"), None)
+        previous = self._last_checkpoint()
         return self._append("checkpoint", "checkpoint", str(uuid4()) if operation_id is None else operation_id, self._head["authority_epoch"],
                             "operator", {"checkpoint_id": checkpoint_id,
                                          "previous_checkpoint_sha256": previous},

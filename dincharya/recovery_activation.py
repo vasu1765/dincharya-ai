@@ -119,5 +119,6 @@ def activate(journal, operator, token):
     with journal.hold_authority_tip(expected_tip=tip) as pinned:
         if (pinned["authority_epoch"],pinned["recovery_generation"]) != (epoch,generation):
             raise InvalidTransition("Activation token does not bind the current recovery epoch")
+        journal.verify_recovery_history()
         return operator.execute("SELECT beta.activate_recovered_epoch(%s,%s,%s,%s)",
                                 (epoch,generation,tip,owner)).fetchone()[0]
