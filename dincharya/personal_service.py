@@ -38,7 +38,7 @@ def deliver_due(worker,record,owner,bot):
         raise RuntimeError("Delivery fenced for inspection")
 
 
-def main():
+def main(*,recovery=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--recorded",action="store_true")
     p.add_argument("--root",type=Path)
@@ -46,6 +46,7 @@ def main():
     if not args.recorded:
         return
     from dincharya.attended_runtime import WHEEL
+    from dincharya.journal_runtime import bind_runtime
     from dincharya.personal_history import lookup
     import psycopg
     root=args.root
@@ -66,6 +67,7 @@ def main():
                 user=role,password=(root/(role+".key")).read_text().strip(),autocommit=True,connect_timeout=3,
                 options="-c statement_timeout=5000 -c lock_timeout=2000"))
         gateway,worker=connect("personal_gateway"),connect("personal_worker")
+        journal_application=bind_runtime(gateway,worker,recovery)
         from dincharya.daily_sdk import RecordedSDK
         record=RecordedSDK(owner,bot,
             lambda:gateway.execute("SELECT beta.recorded_id()").fetchone()[0],
@@ -74,6 +76,9 @@ def main():
         stack.callback(record.close)
         review=PersonalReview(gateway,key,owner,bot,record,
                               lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL))
+        review.journal_application=journal_application
+        deliver=(recovery.worker(worker,record,owner,bot) if journal_application
+                 else lambda:deliver_due(worker,record,owner,bot))
         if worker.execute("SELECT beta.acquire()").fetchone()!=(True,):
             raise RuntimeError("Worker fenced")
         reader=stack.enter_context(selectors.DefaultSelector())
@@ -86,7 +91,7 @@ def main():
             if time.monotonic()>=projection:
                 worker.execute("SELECT beta.roll_forward()")
                 projection=time.monotonic()+3600
-            deliver_due(worker,record,owner,bot)
+            deliver()
             if b"\n" not in pending:
                 if not reader.select(1):
                     continue

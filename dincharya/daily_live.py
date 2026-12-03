@@ -909,7 +909,7 @@ def dispatch(review,tg,update,now,relay,interpret=None):
         tg.callback_id=None
 
 
-def run(root,revision,host):
+def run(root,revision,host,*,recovery=None):
     import httpx
     import psycopg
     from importlib.metadata import version
@@ -921,6 +921,7 @@ def run(root,revision,host):
     from dincharya.attended_runtime import WHEEL,KERNEL_SHA,telegram_tls,verify_wheel
     from dincharya.personal_history import anniversary, lookup
     from dincharya.intent_model import configured
+    from dincharya.journal_runtime import bind_runtime
     raw=(root/"approval.json").read_bytes()
     a=Approval.read(raw,revision,host)
     pin=hashlib.sha256(raw).hexdigest()
@@ -941,13 +942,19 @@ def run(root,revision,host):
             connection["password"]=(root/(role+".key")).read_text().strip()
             return stack.enter_context(psycopg.connect(**connection))
         gateway,worker=connect("personal_gateway"),connect("personal_worker")
+        journal_application=bind_runtime(gateway,worker,recovery)
         for conn in (gateway,worker):
             if conn.execute("SELECT beta.acquire()").fetchone()!=(True,):
                 raise RuntimeError("Release ownership unavailable")
+        gate_statement=("SELECT beta.journal_live_gate(%s,%s,%s,%s,%s,%s)" if journal_application
+                        else "SELECT beta.live_gate(%s,%s,%s,%s,%s,%s)")
+
         def gate(op,next_id=None):
             if stopped():
                 raise RuntimeError("Release stopped")
-            return gateway.execute("SELECT beta.live_gate(%s,%s,%s,%s,%s,%s)",
+            if journal_application:
+                recovery.journal.require_authority_tip()
+            return gateway.execute(gate_statement,
                         (a.owner,a.bot,pin,a.profile,op,next_id)).fetchone()[0]
         key=(root/"relay.key").read_text().strip()
         tls,_=telegram_tls()
@@ -961,6 +968,9 @@ def run(root,revision,host):
         review=LiveReview(gateway,key,a,tg,
             lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily"),
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
+        review.journal_application=journal_application
+        deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot) if journal_application
+                 else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
         if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
             raise RuntimeError("Release requires inspection")
@@ -996,7 +1006,7 @@ def run(root,revision,host):
             if time.monotonic()>=projection:
                 worker.execute("SELECT beta.roll_forward()")
                 projection=time.monotonic()+3600
-            deliver_due(worker,tg.reminder,a.owner,a.bot)
+            deliver()
             if gate("check")<0:
                 return
             if pending is not None:

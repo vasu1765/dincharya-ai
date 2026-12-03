@@ -1,4 +1,4 @@
-"""Scoped PostgreSQL port for recorded synthetic transports only."""
+"""Scoped PostgreSQL port for journaled claims and reviewed receipts."""
 import json
 from datetime import timezone
 
@@ -7,7 +7,7 @@ from dincharya.journal_delivery import Claim
 from dincharya.journal_operations import _idle
 
 
-class SyntheticPostgresDelivery:
+class PostgresJournalDelivery:
     def __init__(self, attestor, worker):
         if attestor is worker:
             raise ValueError("Delivery attestor must use a separate connection")
@@ -24,7 +24,7 @@ class SyntheticPostgresDelivery:
         ep,rule,start,offset,lease,attempt = row
         instant = start.astimezone(timezone.utc)
         if instant.microsecond:
-            raise InvalidTransition("Synthetic occurrence start must be a whole second")
+            raise InvalidTransition("Journaled occurrence start must be a whole second")
         return Claim(str(ep),str(rule),instant.strftime("%Y-%m-%dT%H:%M:%SZ"),offset,str(lease),attempt)
 
     def reserve_transport(self, claim, operation, intent_sha256):
@@ -32,25 +32,32 @@ class SyntheticPostgresDelivery:
                            operation,claim.epoch,claim.rule_id,claim.occurrence_start,
                            claim.offset_minutes,claim.lease,claim.number,intent_sha256)[0]
 
+    def body(self, claim):
+        return self._query(self.worker,"SELECT * FROM beta.journal_reminder_body(%s,%s,%s,%s,%s)",
+                           claim.epoch,*claim.identity,claim.lease)
+
     def finish(self, claim, operation, outcome, evidence_sha256, evidence):
         chat = message = None
         if outcome == "sent":
-            # The coordinator has verified the synthetic signature before entry.
+            # The coordinator has authenticated the receipt before entry.
             receipt = json.loads(evidence.payload)
             if (type(receipt) is not dict or set(receipt) != {"chat","message"}
                     or any(type(receipt[key]) is not int or receipt[key]<=0 for key in receipt)):
-                raise InvalidTransition("Invalid synthetic paired receipt")
+                raise InvalidTransition("Invalid paired receipt")
             chat,message = receipt["chat"],receipt["message"]
         self._query(self.attestor,"SELECT beta.journal_test_attest_outcome(%s,%s,%s,%s,%s,%s)",
                     operation,claim.epoch,outcome,evidence_sha256,chat,message)
         if self._query(self.worker,"SELECT beta.journal_test_finish(%s)",operation) != (True,):
-            raise InvalidTransition("Synthetic delivery finalization failed")
+            raise InvalidTransition("Journaled delivery finalization failed")
 
     def quarantine(self, claim, operation):
         return self._query(self.worker,"SELECT beta.journal_test_quarantine(%s,%s)",claim.epoch,claim.lease)[0]
 
     def reconcile_sent(self, identity, operation, evidence):
         raise InvalidTransition("Restore reconciliation requires the existing reviewed receipt permit path")
+
+
+SyntheticPostgresDelivery = PostgresJournalDelivery
 
 
 class ReviewedPostgresReceipt:
@@ -74,19 +81,18 @@ class ReviewedPostgresReceipt:
                 or any(type(receipt[k]) is not int or receipt[k]<=0 for k in receipt)):
             raise InvalidTransition("Invalid synthetic paired receipt")
         _idle(self.attestor)
-        head = self.journal.head
-        return self.attestor.execute(
-            "SELECT beta.attest_recovery_receipt(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (operation,head["authority_epoch"],*claim.identity,head["record_digest"],
-             sha256(record_bytes(outcome)).hexdigest(),evidence_digest(evidence),
-             receipt["chat"],receipt["message"])).fetchone()[0]
+        with self.journal.hold_authority_tip() as head:
+            return self.attestor.execute(
+                "SELECT beta.attest_recovery_receipt(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (operation,head["authority_epoch"],*claim.identity,head["record_digest"],
+                 sha256(record_bytes(outcome)).hexdigest(),evidence_digest(evidence),
+                 receipt["chat"],receipt["message"])).fetchone()[0]
 
     def review(self, permit, operation, binding, review_digest, expires):
-        self.journal.require_authority_tip()
         _idle(self.operator)
-        self.operator.execute("SELECT beta.review_recovery_receipt(%s,%s,%s,%s,%s,%s)",
-                              (permit,operation,self.journal.head["authority_epoch"],binding,
-                               review_digest,expires))
+        with self.journal.hold_authority_tip() as head:
+            self.operator.execute("SELECT beta.review_recovery_receipt(%s,%s,%s,%s,%s,%s)",
+                                  (permit,operation,head["authority_epoch"],binding,review_digest,expires))
 
     def consume(self, permit, delivery, operation, evidence):
         from dincharya.journal_delivery import evidence_digest
@@ -95,7 +101,7 @@ class ReviewedPostgresReceipt:
             raise InvalidTransition("Receipt verifier uses a different journal")
         claim, _ = delivery.verified_sent(operation,evidence)
         _idle(self.operator)
-        head = self.journal.head
-        return self.operator.execute("SELECT beta.apply_recovery_receipt(%s,%s,%s,%s,%s,%s,%s,%s)",
-                                     (permit,operation,head["authority_epoch"],*claim.identity,
-                                      head["record_digest"],evidence_digest(evidence))).fetchone()[0]
+        with self.journal.hold_authority_tip() as head:
+            return self.operator.execute("SELECT beta.apply_recovery_receipt(%s,%s,%s,%s,%s,%s,%s,%s)",
+                                         (permit,operation,head["authority_epoch"],*claim.identity,
+                                          head["record_digest"],evidence_digest(evidence))).fetchone()[0]

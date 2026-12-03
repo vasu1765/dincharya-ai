@@ -4,6 +4,7 @@ No database, transport, production key custody or recovery activation is perform
 An independently retained trusted head is required to detect valid-prefix rollback.
 """
 from copy import deepcopy
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import fcntl
@@ -14,7 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
-from threading import Lock
+from threading import RLock
 from uuid import UUID, uuid4
 
 FORMAT_VERSION = 1
@@ -606,9 +607,10 @@ class AuthorityJournal:
         self._head = head
         self._closed = False
         self._poisoned = False
-        self._mutex = Lock()
+        self._mutex = RLock()
         self._pid = os.getpid()
         self._independently_pinned = independently_pinned
+        self._tip_custodian = None
 
     @classmethod
     def create(cls, path, key, *, stream_id=None, authority_epoch=None, recovery_generation=1):
@@ -798,11 +800,35 @@ class AuthorityJournal:
             raise AppendIndeterminate("A usable writer is required")
         if not self._independently_pinned:
             raise TrustedHeadRequired("A current independent tip is required before side effects")
+        with self._mutex:
+            if self._tip_custodian is not None and self._tip_custodian.read() != self._head:
+                raise TrustedHeadError("Independent current tip differs from the writer head")
+
+    @contextmanager
+    def hold_authority_tip(self, *, expected_tip=None):
+        """Hold the verified writer across a tip-bound database side effect."""
+        if os.getpid() != self._pid:
+            raise WriterLocked("A forked process cannot use the inherited writer")
+        with self._mutex:
+            self.require_authority_tip()
+            if expected_tip is not None and expected_tip != self._head["record_digest"]:
+                raise TrustedHeadError("Journal advanced after the operation was reviewed")
+            yield dict(self._head)
+
+    def bind_tip_custodian(self, custodian):
+        """Bind an independently held exact head and durable compare-and-swap port."""
+        self.require_authority_tip()
+        if not callable(getattr(custodian, "read", None)) or not callable(getattr(custodian, "advance", None)):
+            raise TrustedHeadRequired("Independent tip custody is required")
+        with self._mutex:
+            self._refresh()
+            if self._tip_custodian is not None or custodian.read() != self._head:
+                raise TrustedHeadError("Independent current tip differs from the writer head")
+            self._tip_custodian = custodian
 
     def authority_snapshot(self):
         """Return a detached view while holding the verified exclusive writer."""
-        self.require_authority_tip()
-        with self._mutex:
+        with self.hold_authority_tip():
             self._refresh()
             return Verification(tuple(deepcopy(self._records)), dict(self._head), "trusted_tip_match")
 
@@ -822,10 +848,15 @@ class AuthorityJournal:
             raise HeadMismatchError("Journal files changed outside the exclusive writer")
         self._records, self._head = list(records), head
 
-    def _append(self, event, phase, operation, epoch, role, obj, evidence, generation=None, head_epoch=None):
+    def _append(self, event, phase, operation, epoch, role, obj, evidence, generation=None, head_epoch=None,
+                *, expected_tip=None):
         if os.getpid() != self._pid:
             raise WriterLocked("A forked process cannot use the inherited writer")
         with self._mutex:
+            if expected_tip is not None and expected_tip != self._head["record_digest"]:
+                raise TrustedHeadError("Journal advanced after the operation was reviewed")
+            if self._tip_custodian is not None and self._tip_custodian.read() != self._head:
+                raise TrustedHeadError("Independent current tip differs from the writer head")
             return self._append_locked(event, phase, operation, epoch, role, obj, evidence, generation, head_epoch)
 
     def _append_locked(self, event, phase, operation, epoch, role, obj, evidence, generation, head_epoch):
@@ -858,21 +889,28 @@ class AuthorityJournal:
                     _atomic_write(self._root, "checkpoint.json", canonical(new_head))
             except OSError as error:
                 raise AppendIndeterminate("Append may have reached durable storage; verify before proceeding") from error
+            if self._tip_custodian is not None:
+                try:
+                    advanced = self._tip_custodian.advance(dict(self._head), dict(new_head))
+                    if advanced is not True or self._tip_custodian.read() != new_head:
+                        raise TrustedHeadError("Independent tip update was not confirmed")
+                except Exception as error:
+                    raise AppendIndeterminate("Local append completed without a confirmed independent tip") from error
             self._records, self._head = candidate, new_head
             self._poisoned = False
         finally:
             os.close(fd)
         return deepcopy(record)
 
-    def begin(self, event, object_identity, evidence, *, operation_id=None):
+    def begin(self, event, object_identity, evidence, *, operation_id=None, expected_tip=None):
         """Append an INTENT for grant/publication/withdrawal/approval/reminder/recovery."""
         if type(event) is not str or event not in ("grant_authorization", "profile_publication", "profile_withdrawal",
                          "approval_consumption", "preference_change", "reminder", "recovery_activation"):
             raise InvalidTransition("Event has no typed begin contract")
         return self._append(event, "intent", str(uuid4()) if operation_id is None else operation_id, self._head["authority_epoch"],
-                            _ROLES[event], object_identity, evidence)
+                            _ROLES[event], object_identity, evidence, expected_tip=expected_tip)
 
-    def finish(self, operation_id, phase):
+    def finish(self, operation_id, phase, *, expected_tip=None):
         """Append COMMIT, ABORT or ACTIVATE using the exact original intent payload."""
         if type(phase) is not str or phase not in ("commit", "abort", "activate"):
             raise InvalidTransition("Unsupported final operation phase")
@@ -882,7 +920,7 @@ class AuthorityJournal:
         if phase not in _PHASES[initial["event"]]:
             raise InvalidTransition("Activation and ordinary operation phases were mixed")
         return self._append(initial["event"], phase, operation_id, initial["authority_epoch"],
-                            initial["writer_role"], initial["object"], initial["evidence"])
+                            initial["writer_role"], initial["object"], initial["evidence"], expected_tip=expected_tip)
 
     def reminder_outcome(self, operation_id, outcome, receipt_sha256):
         initial = next((record for record in self._records if record["operation_id"] == operation_id

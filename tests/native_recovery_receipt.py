@@ -24,7 +24,7 @@ from dincharya.journal_delivery_pg import ReviewedPostgresReceipt, SyntheticPost
 from dincharya.recovery_activation import activate, owner_tag, plan_review, stage_activation
 from dincharya.recovery_inspection import reconcile_withdrawals
 from dincharya.daily_live import LiveReview
-from dincharya.journal_runtime import JournalLunarAdministration, configure_recorded_recovery
+from dincharya.journal_runtime import JournalLunarAdministration, RuntimeCustody, bind_runtime, configure_recorded_recovery
 from dincharya.personal_recorded import Recorder, dispatch_recorded
 from lunar_qualification_fixture import prepare
 
@@ -58,6 +58,20 @@ def persist(name, data):
         os.fsync(fd.fileno())
 
 
+class FixtureTip:
+    def __init__(self, head):
+        self.head = head
+
+    def read(self):
+        return self.head.copy()
+
+    def advance(self, expected, updated):
+        if self.head != expected:
+            return False
+        self.head = updated.copy()
+        return True
+
+
 def send(archive):
     global STAGE
     STAGE = "claim_and_transport"
@@ -76,39 +90,62 @@ def send(archive):
                               dict(request_id=23002,receipt_sha256="4"*64))
         journal.finish(prior["operation_id"],"commit")
         attestor = connect(stack, db, "personal_journal_attestor")
+        operator = connect(stack, db, "personal_operator")
         gateway = connect(stack, db, "personal_gateway")
         worker = connect(stack, db, "personal_worker")
         for session in gateway, worker:
             check(session.execute("SELECT beta.acquire()").fetchone() == (True,), "ownership")
         verifier = SyntheticTransportVerifier(transport_key)
 
-        def transport(claim, operation):
+        class Receipts(SyntheticTransportVerifier):
+            def record(self, claim, operation, payload):
+                receipt = DeliveryEvidence("sent",payload,self.tag(claim,operation,"sent",payload))
+                persist("receipt", canonical(dict(outcome=receipt.outcome,tag=receipt.tag,payload=payload.hex())))
+                return receipt
+
+        witness = FixtureTip(journal.head)
+        custody = RuntimeCustody(journal,witness,attestor,operator,Receipts(transport_key))
+        try:
+            bind_runtime(gateway,worker,None)
+        except InvalidTransition:
+            pass
+        else:
+            raise AssertionError("Unconfigured recovery startup did not fence")
+        admin.execute("GRANT personal_journal_runtime TO personal_gateway,personal_worker,"
+                      "personal_journal_attestor,personal_operator")
+        denied(lambda:gateway.execute("SELECT beta.live_gate(101::bigint,102::bigint,%s,'daily','start',NULL)",
+                                      ("0"*64,)))
+        application = bind_runtime(gateway,worker,custody)
+        reminder = Recorder(101,102,allocate=lambda:23001)
+
+        def transport(method, body):
+            operation, lease, attempt, intent_digest = admin.execute(
+                "SELECT operation,lease,attempt,intent_sha256 FROM beta.journal_delivery_reservation").fetchone()
+            operation = str(operation)
             # This fsynced exclusive file is the independent invocation counter.
             persist("invocation",operation.encode("ascii"))
             intent, latest = journal.operation(operation)
             check(latest["phase"] == "intent", "send must see durable intent")
             record = sha256(record_bytes(intent)).hexdigest()
-            bound = admin.execute("SELECT lease,attempt,intent_sha256 FROM beta.journal_delivery_reservation WHERE operation=%s",
-                                  (operation,)).fetchone()
-            check((str(bound[0]),bound[1],bound[2]) == (claim.lease,claim.number,record), "exact reservation")
+            check((str(lease),attempt,intent_digest) ==
+                  (intent["object"]["attempt_lease"],intent["object"]["attempt_number"],record), "exact reservation")
             check((STATE/"journal"/"journal.log").read_bytes().endswith(record_bytes(intent)), "durable bytes")
-            payload = canonical(dict(chat=101,message=23001))
-            receipt = DeliveryEvidence("sent",payload,verifier.tag(claim,operation,"sent",payload))
-            persist("receipt", canonical(dict(outcome=receipt.outcome,tag=receipt.tag,payload=payload.hex())))
-            return receipt
+            check(witness.read()["record_digest"] == record, "independent send-intent pin")
+            return reminder(method,body)
 
-        driver = JournalDelivery(journal,SyntheticPostgresDelivery(attestor,worker),transport,verifier)
         recorder = Recorder(101,102)
         review = LiveReview(gateway,"synthetic fixture signer for tests only",SimpleNamespace(owner=101,bot=102,profile="daily"),
                             recorder,lambda *_: None)
-        work = configure_recorded_recovery(review,journal,attestor,driver)
-        check(work() == "sent", "one signed send")
+        review.journal_application = application
+        custody.worker(worker,transport,101,102)()
+        check(list(reminder.calls) == ["sendMessage"], "one recorded send")
         STAGE = "verify_database_finalization"
         check(admin.execute("SELECT state,attempts,chat,message FROM beta.slot ORDER BY due").fetchall() ==
               [("sent",1,101,23001),("pending",0,None,None)], "original receipt and future state")
         check(admin.execute("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent'").fetchone() == (1,),
               "one original journal-bound outcome")
         exercise_application(stack,db,admin,attestor,gateway,journal,review,recorder)
+        check(witness.read()==journal.head,"independent completed journal pin")
         persist("pins", canonical(dict(key=key.hex(),transport_key=transport_key.hex(),tip=journal.head,
                                       checkpoint=checkpoint)))
     print("PASS native fake transport calls=1 original_sent=1 original_reservations=1")
@@ -300,6 +337,8 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
         check(admin.execute("SELECT enabled FROM beta.authority").fetchone()==(expected,), "activation commit boundary")
         check(admin.execute("SELECT count(*) FROM beta.recovery_activation_commit").fetchone()==(int(expected),),
               "exactly one activation marker")
+        check(admin.execute("SELECT count(*) FROM beta.recovery_enable_in_progress").fetchone()==(0,),
+              "no transient permit retained after commit or interruption")
     denied(lambda:activate(operator,token))
     check(admin.execute("SELECT count(*) FROM beta.recovery_burned_request WHERE request_id=23002").fetchone()==(1,),
           "burned request absent for post-checkpoint approval")
@@ -314,7 +353,7 @@ def activation_fixture(stack, db, admin, attestor, operator, review, tip, pins):
           "rolling projection resurrected restored future work")
     admin.execute("UPDATE beta.authority SET enabled=false")
     denied(lambda:admin.execute("UPDATE beta.authority SET enabled=true"))
-    print("PASS activation SIGKILLs=2 committed=1 replay_denied=1 burned_requests=1 restored_active=0 uncertain=1")
+    print("PASS activation SIGKILLs=2 committed=1 transient_permits=0 replay_denied=1 burned_requests=1 restored_active=0 uncertain=1")
 
 
 def kill_activation(phase, token):
@@ -334,6 +373,10 @@ def upgrade(_):
     with ExitStack() as stack:
         db = "dincharya_personal_candidate"
         admin = connect(stack,db)
+        with admin.transaction():
+            admin.execute("SET LOCAL synchronous_commit=off")
+            admin.execute("UPDATE beta.slot SET due=due WHERE false")
+            check(admin.execute("SHOW synchronous_commit").fetchone()==("on",), "slot transaction forced WAL sync")
         counts = dict(admin.execute("SELECT state,count(*) FROM beta.slot GROUP BY state").fetchall())
         check(counts.get("sent")==1 and counts.get("uncertain")==1 and counts.get("pending",0)>1,
               "populated receipt and slot history")

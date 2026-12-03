@@ -100,12 +100,15 @@ def stage_activation(journal, attestor, review, expires, authorization, ephemera
         final = tail[1]
     else:
         begin = tail[0] if tail else journal.begin(
-            "recovery_activation",{"recovery_epoch":review["epoch"]},typed)
-        final = journal.finish(begin["operation_id"],"activate")
+            "recovery_activation",{"recovery_epoch":review["epoch"]},typed,
+            expected_tip=head["record_digest"])
+        final = journal.finish(begin["operation_id"],"activate",
+                               expected_tip=sha256(record_bytes(begin)).hexdigest())
     activation_sha = sha256(record_bytes(final)).hexdigest()
-    attestor.execute("SELECT beta.attest_recovery_activation(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                     (review["epoch"],review["generation"],review["archive_sha256"],review["checkpoint_sha256"],
-                      review["tip_sha256"],activation_sha,plan.decode("ascii"),plan_sha,owner_sha,expires))
+    with journal.hold_authority_tip(expected_tip=activation_sha):
+        attestor.execute("SELECT beta.attest_recovery_activation(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                         (review["epoch"],review["generation"],review["archive_sha256"],review["checkpoint_sha256"],
+                          review["tip_sha256"],activation_sha,plan.decode("ascii"),plan_sha,owner_sha,expires))
     return review["epoch"],review["generation"],activation_sha,owner_sha
 
 

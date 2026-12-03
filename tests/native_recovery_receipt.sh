@@ -99,7 +99,7 @@ if [[ "$mode" == upgrade ]]; then
   migration "$tmp/upgrade-seed.sql"
   sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/before-upgrade"
 fi
-for item in database/personal/00{19..25}_*.sql; do migration "$item"; done
+for item in database/personal/00{19..26}_*.sql; do migration "$item"; done
 if [[ "$mode" == upgrade ]]; then
   stage=compare_populated_upgrade
   sql -f - < tests/native_recovery_upgrade_digest.sql > "$tmp/after-upgrade"

@@ -1,4 +1,4 @@
-"""Journal-first delivery coordinator for isolated, synthetic transport tests."""
+"""Journal-first delivery coordinator with separately bound receipt evidence."""
 from dataclasses import dataclass
 from hashlib import sha256
 import hmac
@@ -28,7 +28,7 @@ class Claim:
 
 @dataclass(frozen=True, slots=True)
 class DeliveryEvidence:
-    """Synthetic signed result. Raw receipt bytes stay with separate evidence custody."""
+    """Authenticated result. Raw receipt bytes stay with separate evidence custody."""
     outcome: str
     payload: bytes
     tag: str
@@ -72,11 +72,10 @@ def evidence_digest(evidence):
 class JournalDelivery:
     """Coordinate one new claim; prior intents never run through the transport."""
 
-    def __init__(self, journal, store: DeliveryStore, fake_transport: Callable,
-                 verifier: SyntheticTransportVerifier):
-        if not isinstance(verifier, SyntheticTransportVerifier):
-            raise ValueError("Only the synthetic receipt verifier is available")
-        self.journal, self.store, self.transport, self.verifier = journal, store, fake_transport, verifier
+    def __init__(self, journal, store: DeliveryStore, transport: Callable, verifier):
+        if not callable(transport) or not callable(getattr(verifier,"authenticate",None)):
+            raise ValueError("Transport and receipt verifier are required")
+        self.journal, self.store, self.transport, self.verifier = journal, store, transport, verifier
 
     def run_once(self):
         self.journal.require_authority_tip()
@@ -98,10 +97,11 @@ class JournalDelivery:
         # A failure at or after this boundary leaves a consumed reservation.
         # Process death must be handled by inspection, never by replaying this method on that lease.
         try:
+            self.journal.require_authority_tip()
             result = self.transport(claim, operation)
+            valid = self.verifier.authenticate(claim, operation, result)
         except Exception:
-            result = None
-        valid = self.verifier.authenticate(claim, operation, result)
+            valid = False
         outcome = result.outcome if valid else "uncertain"
         receipt_sha = evidence_digest(result) if valid else sha256(
             canonical(dict(operation=operation, outcome="uncertain"))).hexdigest()
