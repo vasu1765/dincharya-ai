@@ -1,5 +1,7 @@
 # Dincharya AI — current agent context (4 December 2026)
 
+Current director instructions and the prepared first assignment are in [the M2 director baseline](M2_DIRECTOR_BASELINE.md). ChatGPT Work coordinates. Codex and Claude Code are peer implementers and independent cross-provider reviewers through the owner-reported local orchestrator. Use existing subscriptions only. Corrective execution awaits dispatch. These instructions supersede older role and provider descriptions.
+
 ## Start here
 [Repository index](REPOSITORY_INDEX.md) · [Active tasks](ACTIVE_TASKS.md) · [Beta feedback](M2_BETA_FEEDBACK.md) · [Multi-agent handoff](MULTI_AGENT_HANDOFF.md). This checkpoint supersedes older status summaries only. Historical evidence and security gates stay intact.
 

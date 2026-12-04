@@ -1,5 +1,7 @@
 # Dincharya AI — repository instructions
 
+Current director instructions and the prepared first assignment are in [the M2 director baseline](docs/M2_DIRECTOR_BASELINE.md). ChatGPT Work coordinates. Codex and Claude Code are peer implementers and independent cross-provider reviewers through the owner-reported local orchestrator. Use existing subscriptions only. Corrective execution awaits dispatch. These instructions supersede older role and provider descriptions.
+
 ## Current checkpoint — 4 December 2026
 
 Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md), [ACTIVE_TASKS](docs/ACTIVE_TASKS.md), [repository index](docs/REPOSITORY_INDEX.md) and [ChatGPT + Claude handoff](docs/MULTI_AGENT_HANDOFF.md). Corrective implementation is parked at owner direction. The exact live release is 101a861f22ff2a9623afc153b929567779efd3ee, not this documentation branch. No new implementation or deployment until separately authorized. The following historical instructions and evidence remain binding where applicable; current status and agent coordination are superseded by the new checkpoint, not security gates.

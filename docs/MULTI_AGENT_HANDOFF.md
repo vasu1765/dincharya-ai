@@ -1,5 +1,7 @@
 # ChatGPT + Claude collaboration handoff
 
+Current director instructions and the prepared first assignment are in [the M2 director baseline](M2_DIRECTOR_BASELINE.md). ChatGPT Work coordinates. Codex and Claude Code are peer implementers and independent cross-provider reviewers through the owner-reported local orchestrator. Use existing subscriptions only. Corrective execution awaits dispatch. These instructions supersede older role and provider descriptions.
+
 Status: corrective implementation parked by owner on 4 December 2026. No automatic dispatch or new implementation until owner resumes. Collaboration is a proposed workflow, not an installed integration. Keep existing live beta authorization separate.
 
 ## Roles

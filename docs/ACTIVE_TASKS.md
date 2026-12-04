@@ -1,5 +1,7 @@
 # Active task register — 4 December 2026
 
+Current director instructions and the prepared first assignment are in [the M2 director baseline](M2_DIRECTOR_BASELINE.md). ChatGPT Work coordinates. Codex and Claude Code are peer implementers and independent cross-provider reviewers through the owner-reported local orchestrator. Use existing subscriptions only. Corrective execution awaits dispatch. These instructions supersede older role and provider descriptions.
+
 Current authority: documentation organization only. Corrective implementation parked until owner resumes ChatGPT + Claude workflow. No automatic dispatch.
 
 | ID | Status | Next action |
