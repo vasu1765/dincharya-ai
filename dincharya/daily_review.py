@@ -80,6 +80,8 @@ def concise(event,value,label,*,devanagari=False):
 
 
 
+def reminder_notes(offsets):
+    return ", ".join("at start" if x==0 else f"{x} min before" for x in offsets) or "none"
 def reviewed_time(day, clock, duration):
     timing = when(day, clock)
     if duration is None:
@@ -90,6 +92,7 @@ def reviewed_time(day, clock, duration):
 
 class Review:
     database_identity=("dincharya_beta_rehearsal","daily_gateway","daily_gateway")
+    decision_reminders=False
 
     def __init__(self,conn,key,owner,bot,record,calendar=None):
         if (not conn.autocommit or not positive(owner) or not positive(bot) or owner==bot
@@ -200,7 +203,7 @@ class Review:
         if row is None:
             return reply("That rule is no longer active. Use /rules for the current list.")
         p,ticket,heading=row
-        notes=", ".join("at start" if x==0 else f"{x} min before" for x in offsets) or "none"
+        notes=reminder_notes(offsets)
         timing = reviewed_time(day, clock, duration)
         confirm,cancel = ("Confirm","Cancel")
         if "preference_snapshot" in u:
@@ -251,11 +254,23 @@ class Review:
             return "denied"
         status,method,ticket,title,day,clock,*timing=row
         if method=="editMessageText":
-            body=dict(chat_id=self.owner,message_id=m["message_id"],text=f"{STATUS[status]} · {title}\n{reviewed_time(day,clock,timing[0] if timing else None)}",
-                      reply_markup={"inline_keyboard":[]})
+            text=f"{STATUS[status]} · {title}\n{reviewed_time(day,clock,timing[0] if timing else None)}"
+            if status=="active" and self.decision_reminders:
+                text+=self.committed_reminders(token)
+            body=dict(chat_id=self.owner,message_id=m["message_id"],text=text,reply_markup={"inline_keyboard":[]})
         elif method=="answerCallbackQuery":
             body=dict(callback_query_id=q["id"],text=NOTICE[status])
         else:
             raise RuntimeError("Unexpected UI operation")
         self.emit(ticket,method,body)
         return NOTICE[status]
+
+    def committed_reminders(self,proposal):
+        # One-off rules only: read the slot rows the decision committed, never the preview.
+        rows=self.conn.execute("SELECT * FROM beta.ui_decision_reminders(%s,%s,%s)",
+                               (self.owner,self.bot,proposal)).fetchall()
+        if not rows:
+            return ""
+        text="\nReminders: "+reminder_notes([x for x,saved in rows if saved])
+        missed=[x for x,saved in rows if not saved]
+        return text+("\nAlready passed, not sent: "+reminder_notes(missed) if missed else "")
