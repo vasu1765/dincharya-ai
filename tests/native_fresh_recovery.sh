@@ -217,6 +217,7 @@ if [[ "$mode" == cutover || "$mode" == replacement || "$mode" == publication ]];
     if [[ "$mode" == publication ]]; then
       phase publication-seed
       migration database/personal/0032_lunar_shared_forecast_and_grant_abort.sql
+      migration database/personal/0033_one_off_confirmation_reminders.sql
       phase publication-finish
       verify_and_stage_archive "$tmp/renewal.cms" publication_renewal_copy
       phase publication-renew "$archive"
@@ -269,6 +270,7 @@ if [[ "$mode" == cutover || "$mode" == replacement || "$mode" == publication ]];
     restore_checks=tests/native_journal_replacement_restore.sql
     if [[ "$mode" == publication ]]; then
       migration database/personal/0032_lunar_shared_forecast_and_grant_abort.sql
+      migration database/personal/0033_one_off_confirmation_reminders.sql
       restore_checks=tests/native_calendar_publication_restore.sql
     fi
   fi
@@ -284,6 +286,21 @@ if [[ "$mode" == cutover || "$mode" == replacement || "$mode" == publication ]];
       decrypt_cutover "$tmp/upgraded.cms"
     fi | docker exec -i "$db" pg_restore --exit-on-error --file=- || return "$?"
     cat "$restore_checks" || return "$?"
+    if [[ "$mode" == publication ]]; then
+      cat <<'SQL' || return "$?"
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'beta' AND p.proname = 'ui_decision_reminders'
+  ) THEN
+    RAISE EXCEPTION 'REM-01 reminder function is missing from the restored archive';
+  END IF;
+END
+$$;
+SQL
+    fi
     printf 'COMMIT;\n'
   }
   if restore_cutover 2> "$tmp/restore-source-error" | sql -f - > "$tmp/result" 2> "$tmp/error"; then
