@@ -43,7 +43,9 @@ bash scripts/m2-personal-preflight.sh "$REV" "$OPERATOR_ROOT" "$REVIEWED_PYTHON"
    counts and hashes locally and carry only a sanitized summary to the release
    record. A database without the expected observer role or schema stays parked
    pending review.
-3. Capture a protected encrypted snapshot while parked. Review the actual PG17
+3. Apply the [exact owner authorization checkpoint](#sole-owner-live-rollout-decision)
+   before taking the encrypted backup or performing the independent restore.
+   Capture a protected encrypted snapshot while parked. Review the actual PG17
    backup executable and digest, backup-role passfile, snapshot database
    identity, encryption certificate and local ciphertext permissions. Keep the
    recovery private key separate from the running operator and routine storage.
@@ -138,11 +140,13 @@ signature, use Vasu's single decision and retain every required technical
 attestation. Independent engineering review, independent recovery
 verification, separate technical roles and independent custody remain required
 where specified. The people performing those functions attest to their own
-checks, and Vasu makes the rollout decision.
+checks. AI and automated engineering reviews are engineering evidence only
+and never authorize live rollout.
 
 Keep the release at the parked STOP boundary until the applicable prerequisites
 are met and Vasu gives fresh, explicit authorization for the specific real
-action. Before each real action, match the authorization to the exact source
+action. Applying emergency STOP never waits for fresh authorization. Before
+each other real action, match the authorization to the exact source
 revision, every digest required by that procedure, and the finite window and
 scope approved for that action. Record Vasu's decision at the owner
 authorization checkpoint separately from the technical attestations. If any

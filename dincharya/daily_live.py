@@ -5,20 +5,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import hashlib
-try:
-    import httpx
-except ModuleNotFoundError as missing_dependency:
-    if missing_dependency.name != "httpx":
-        raise
-
-    class _UnavailableHttpTransport:
-        def __getattr__(self, name):
-            raise ModuleNotFoundError(
-                "The daily live HTTP transport requires httpx", name="httpx"
-            )
-
-    # Offline approval and cutover checks do not use the HTTP transport.
-    httpx = _UnavailableHttpTransport()
+import httpx
 import json
 from pathlib import Path
 from os.path import lexists
