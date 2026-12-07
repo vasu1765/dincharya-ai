@@ -1,52 +1,15 @@
-# Compact agent context
+# Dincharya AI — current agent context (4 December 2026)
 
-Start with AGENTS.md and [the active register](ACTIVE_TASKS.md). Use the
-[integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) for the exact
-release source and test dispositions. The [exit matrix](M2_REMAINING_GATES.md)
-records the remaining scientific, operational and owner gates.
+Current director instructions and the prepared first assignment are in [the M2 director baseline](M2_DIRECTOR_BASELINE.md). ChatGPT Work coordinates. Codex and Claude Code are peer implementers and independent cross-provider reviewers through the owner-reported local orchestrator. Use existing subscriptions only. Corrective execution awaits dispatch. These instructions supersede older role and provider descriptions.
 
-## Product and architecture
+## Start here
+[Repository index](REPOSITORY_INDEX.md) · [Active tasks](ACTIVE_TASKS.md) · [Beta feedback](M2_BETA_FEEDBACK.md) · [Multi-agent handoff](MULTI_AGENT_HANDOFF.md). This checkpoint supersedes older status summaries only. Historical evidence and security gates stay intact.
 
-Dincharya AI is a Telegram-only productivity assistant. Python typed services,
-signed n8n relay, PostgreSQL 17, exclusive worker, revision-bound approvals and
-positive delivery receipts. Uncertain delivery stays quarantined. Deterministic
-commands and structured context precede at most one authorized typed model
-fallback. Development and CI use mocks. No passive tracking or web dashboard.
-Delhi is the qualified location. Keep ordinary astronomical Tithi recurrence
-separate from religious observance. Keep the 300-second sunrise guard and
-90-second publisher diagnostic.
-
-## Current state
-
-- Milestone 2 engineering complete under the [owner exit decisions](M2_OWNER_EXIT_DECISIONS.md).
-  Draft PR #23 records [isolated closeout](M2_CLOSEOUT_RESULTS.md) at the exact
-  native source `da999f95829d5cf2ffb4696cf81a938e15e3dfcb`. Read the [single
-  attended runbook](M2_ATTENDED_RELEASE.md) before any authorized personal work.
-- The 72-entry source disposition and 29 ordered migrations are adopted in
-  scope. The exact n8n workflow qualified in isolation with authenticated echo,
-  exclusive ownership, replay protection, persistent activation and bounded
-  execution retention. Target promotion and activation still need owner review.
-- Ordinary Delhi algorithm recurrence, both calendar conventions and qualified
-  Adhika cases retain the existing scope. Future publisher comparisons remain
-  optional. Complete religious observance, festival, Mahadvadashi, Parana/Hari
-  Vasara and unsupported Kshaya were deferred by the owner. Keep unsupported
-  requests withheld and preserve all direct evidence.
-- Last recorded personal deployment was Release 2A. Existing personal state
-  stays outside this engineering checkpoint. Actual custody, host power,
-  backup/recovery, role provisioning and signed activation remain attended.
-
-## Roadmap
-
-Use the revised Milestone 2 exit matrix. Milestone 3, general-purpose Adhyayan,
-requires a separate owner-directed assignment. See the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md).
-
-## Efficient work
-
-Use only relevant handoff sections, exact source pins and disposable fixtures.
-Run changed-path checks and record exact branch, commit, commands, results and
-blockers. Verify actual quota when shown. Keep coding inference and application
-inference separate. Reuse accepted evidence when its source and scope match.
-
-Planned renewal keeps the scheduling epoch. The production cutover candidate
-adds migration 0030 and requires exact corrective-delta approval before personal
-changes. See [planned cutover](M2_PLANNED_CUTOVER.md).
+- Owner parked corrective implementation while establishing ChatGPT + Claude collaboration. No new code work or M3 implementation.
+- Exact live technical release 101a861f22ff2a9623afc153b929567779efd3ee; 253 checksums; schema 0001–0032. Final activation authorization 5076ef6ef8da4a464ab9e69ffefc4329372d7204. Documentation branch is not a deployable release.
+- Reported live startup 4 Dec 00:35:01.6 IST on Acer, one gateway and one worker lock, AC/lid open, dedicated bot, 60 ordinary monthly Delhi profiles through 15 March 2027, four verified encrypted archives, zero unresolved grant operations at cutover. Subsequent owner-confirmed civil and ordinary monthly both-Paksha schedules persisted. Do not infer current health from startup.
+- Existing live authority expires 11 Dec 00:35 IST. Local-only custody, attended maintenance 03:30 IST, no automatic retention deletion, external storage, unattended installation or power changes. Actual operational evidence pending; no automatic extension.
+- Annual anniversary flow, stale clarification context, future lookup and UX gaps recorded. Suspected approval bypass withdrawn after owner confirmed action. Do not certify actual deliveries or durable approval audit from screenshots.
+- No application LLM calls; mock-only development. Prior historic algorithm qualification policy and guarded exceptional dates remain. Festival/Mahadvadashi/Parana and unsupported Kshaya deferred. Telegram only; no passive tracking/dashboard.
+- GitHub shared truth. No main merge, production access/change, major architecture or fresh deployment without explicit approval. Separate worktrees and serialize native Acer runs. Preserve exact pins, history and all private custody; do not share secrets or personal records.
+- [Commercial roadmap](COMMERCIAL_MVP_ROADMAP.md): M2 functional refinement and operational acceptance remain open; M3 Adhyayan later. ChatGPT + Claude is a proposed development collaboration, not application inference or a connected agent yet.
