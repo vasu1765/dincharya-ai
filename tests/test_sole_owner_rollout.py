@@ -52,11 +52,12 @@ class SoleOwnerRolloutProcedureTests(unittest.TestCase):
         _, heading, body = self.runbook.partition("## Single-owner restore verification")
         self.assertTrue(heading)
         procedure = normalize(body)
-        self.assertIn("Use a separate verification run with read-only access", procedure)
-        self.assertIn("Vasu accepts the evidence and signs the exact restore-review record", procedure)
-        self.assertIn("Keep signing custody separate from the backup, restore and runtime processes.", procedure)
-        self.assertIn("their self-issued signatures cannot qualify a restore", procedure)
-        self.assertIn("require it to accept the signed record", procedure)
+        self.assertIn("in a separate process", procedure)
+        self.assertLess(procedure.index("verifier reads"), procedure.index("Apply `beta.fence_restore()`"))
+        self.assertIn("in a separate read-only process", procedure)
+        self.assertIn("Vasu reviews the two observations and signs the exact rollback payload", procedure)
+        self.assertIn("backup and runtime processes never receive that private key", procedure)
+        self.assertIn("historical-key rejection", procedure)
 
     def test_emergency_stop_does_not_wait_for_rollout_approval(self):
         self.assertIn("Applying emergency STOP never waits for fresh authorization.", self.decision)
