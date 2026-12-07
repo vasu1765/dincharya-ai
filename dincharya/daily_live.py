@@ -356,14 +356,15 @@ class LiveReview(PersonalReview):
             return reply("Send one short text request.")
         text=text.strip()
         if getattr(self,"daily",True):
-            from dincharya.local_intent import civil_request, conflicting_cues, identify_action
+            from dincharya.local_intent import (civil_request, conflicting_cues, identify_action,
+                                                parsed_civil_request)
             if text.casefold()=="/abort":
                 cleared=self.drop_clarification(now)
                 return reply(("Cleared the unfinished question." if cleared else "No unfinished question.")
                              + " Saved schedules are unchanged.")
             waiting=getattr(self,"pending_lunar_natural",None)
             title_open=bool(waiting and waiting[0]>now.timestamp() and not waiting[1].title)
-            if title_open and conflicting_cues(text):
+            if title_open and not parsed_civil_request(text,now) and conflicting_cues(text):
                 self.drop_clarification(now)
                 return reply("That mixes a civil date with a lunar repeat. Nothing was drafted. "
                              "Send one request again: a civil date and time, or a lunar rule with its activity.")

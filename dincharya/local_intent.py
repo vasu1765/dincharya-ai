@@ -366,6 +366,22 @@ def complete_civil_request(raw, normalized, now):
         return False
 
 
+def parsed_civil_request(text, now):
+    """A complete civil request, which outranks the mixed-calendar heuristic."""
+    from dincharya.feedback_intent import lunar_followup
+    from dincharya.lunar_natural import parse as parse_lunar
+
+    raw = re.sub(r"^replace with ", "", text.translate(DIGITS).strip(), flags=re.I)
+    normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
+                        raw.partition(";")[0].strip(), count=1, flags=re.I)
+    try:
+        # "every month" and similar wording is claimed by the lunar follow-up route.
+        return (parse_lunar(raw) is None and not lunar_followup(raw, None)
+                and complete_civil_request(raw, normalized, now))
+    except ValueError:
+        return False
+
+
 def civil_request(text, now, *, title_open=False):
     """Would this text take the civil route? Routing only, never authority.
 

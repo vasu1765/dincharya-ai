@@ -567,12 +567,80 @@ class ContextTest(TestCase):
                      "Schedule Dentist tomorrow morning at five every month",
                      "Schedule Dentist on 2026-12-05 from 5 PM to 6 PM annually",
                      "Schedule Dentist in 10 minutes every month",
+                     "Schedule Dentist every month tomorrow at 5 PM",
                      "Schedule Dentist tomorrow at 5 PM on Krishna Dashami every month",
                      "Schedule Dentist tomorrow at 5 PM on Krishna Dashami",
-                     "Schedule Dentist every month tomorrow at 5 PM",
                      "Dentist tomorrow at 5 PM every month"):
             with self.subTest(text=text):
                 self.assert_conflict(text)
+        self.assert_unapproved()
+
+    def assert_same_civil_request(self, text, title, frequency, day):
+        drafts = []
+        for question_open in (False, True):
+            self.calls.clear()
+            self.review.pending_lunar_natural = None
+            if question_open:
+                self.assertIn("What activity", self.send("Remind me every Krishna Dashami at 7 AM")["text"])
+            self.assert_civil_preview(self.send(text, interpret=False), title)
+            drafts.append(self.statements("beta.ui_draft(")[0][3:7])
+            self.assertIsNone(self.review.pending_lunar_natural)
+        self.assertEqual(drafts, [(title, frequency, day, time(17))] * 2)
+        self.send("automatic", interpret=False)
+        self.assertEqual(self.statements("ui_draft_generic_lunar"), [])
+
+    def test_civil_title_with_cadence_word_before_date_is_unaffected_by_question(self):
+        self.assert_same_civil_request("Schedule Read The Monthly tomorrow at 5 PM",
+                                       "Read The Monthly", "once", date(2026, 11, 30))
+        self.assert_unapproved()
+
+    def test_adjacent_civil_titles_with_cadence_words_are_unaffected_by_question(self):
+        for text, title, frequency, day in (
+                ("Schedule Read The Monthly today at 5 PM; none", "Read The Monthly",
+                 "once", date(2026, 11, 29)),
+                ("Schedule Read The Monthly each Friday at 17:00; none", "Read The Monthly",
+                 "weekly", date(2026, 12, 4)),
+                ("Schedule Read The Monthly on 2026-12-05 at 5 PM", "Read The Monthly",
+                 "once", date(2026, 12, 5))):
+            with self.subTest(text=text):
+                self.assert_same_civil_request(text, title, frequency, day)
+        self.assert_unapproved()
+
+    def test_explicit_clock_before_duration_changes_the_start(self):
+        self.send("Remind me every Krishna Dashami at 7 AM")
+        answer = self.send("Schedule Yoga at 8 AM for 1 hour on Krishna Dashami every month; automatic",
+                           interpret=False)["text"]
+        self.assertIn("yoga at 8 am for 1 hour · lunar recurrence", answer)
+        self.assertIn("08:00 AM", answer)
+        self.assertNotIn("07:00 AM", answer)
+        draft = self.statements("ui_draft_generic_lunar")[0]
+        self.assertEqual((draft[6], draft[8]), (time(8), 60))
+        self.assert_unapproved()
+
+    def test_adjacent_clock_and_duration_forms_change_the_start(self):
+        for title, anchor in (("Yoga 8 AM for 1 hour", "on Krishna Dashami every month"),
+                              ("Yoga at 8 AM, for 30 minutes please", "on that day"),
+                              ("Yoga at 8 AM for one hour", "every month"),
+                              ("Yoga at 8:00 AM lasting 90 mins", "on Krishna"),
+                              ("Yoga at 8 AM for 1000 minutes", "on that day")):
+            with self.subTest(title=title, anchor=anchor):
+                self.review.pending_lunar_natural = None
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(f"Schedule {title} {anchor}; automatic", interpret=False)["text"]
+                self.assertIn("lunar recurrence", answer)
+                self.assertIn("08:00 AM", answer)
+                self.assertNotIn("07:00 AM", answer)
+        self.assert_unapproved()
+
+    def test_invalid_clock_before_duration_is_rejected(self):
+        for anchor in ("on Krishna Dashami every month", "on that day", "every month"):
+            with self.subTest(anchor=anchor):
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(f"Schedule Yoga at 25 PM for 1 hour {anchor}; automatic", interpret=False)
+                self.assertEqual(answer["text"], "Give a valid AM/PM time.")
+                self.assertIsNone(self.review.pending_lunar_natural)
+                self.send("automatic", interpret=False)
+                self.assertEqual(self.statements("ui_draft"), [])
         self.assert_unapproved()
 
     def test_conflicting_question_leaves_title_question_open(self):

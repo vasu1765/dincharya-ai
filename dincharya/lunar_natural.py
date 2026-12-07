@@ -13,10 +13,13 @@ MONTH = {word: month for month, aliases in FIELDS["month"].items() for word in a
 PAKSHA = {word: name for name, aliases in FIELDS["paksha"].items() for word in aliases.split()}
 WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद दिला|schedule karo)", re.I)
 CLOCK = re.compile(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)")
-# A time closing the title span is the clock field, unless it ends a range or is
-# only approximate ("replay ... to 6 PM", "replay today at about 5 PM").
+# A time closing the title span, optionally before a duration, is the clock field,
+# unless it ends a range or is only approximate ("replay ... to 6 PM", "at about 5 PM").
+_DURATION_FIELD = (r"(?:for|lasting|duration|ke liye|के लिए)\s+(?:one|ek|एक|\d{1,4})\s*"
+                   r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)")
 CLOSING_CLOCK = re.compile(
-    rf"(?:{CLOCK.pattern})(?:[\s,]*(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b)*[\s,.!]*$")
+    rf"(?:{CLOCK.pattern})(?:[\s,]*(?:(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b|"
+    rf"{_DURATION_FIELD}))*[\s,.!]*$")
 TITLE_TIME_LEAD = re.compile(r"(?:\b(?:to|until|till|and|about|around)|-|–)\s*$")
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
@@ -80,7 +83,7 @@ def parse(text, prior=None):
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
-    title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)",raw)
+    title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on(?!e\b)|yearly|annually)",raw)
     timed = raw
     if (title_match and prior and prior.clock and not prior.title
             and (LUNAR_DATE_REFERENCE.search(raw)
