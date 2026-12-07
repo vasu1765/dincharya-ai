@@ -4,9 +4,10 @@ from datetime import date, timedelta
 import re
 
 from dincharya.daily_queries import read_command
-from dincharya.feedback_intent import IST, civil_relative
+from dincharya.feedback_intent import CIVIL_IN, IST, civil_relative
 from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS
-from dincharya.recurring_intent import clock_text, notification
+from dincharya.recurring_intent import (CIVIL_ELAPSED, CIVIL_RANGE, CIVIL_SELECTOR, CIVIL_SHAPE,
+                                        clock_text, notification)
 
 REGISTRY = frozenset(("create", "modify", "cancel", "agenda", "upcoming",
                       "rules", "date", "panchang", "help", "status"))
@@ -249,6 +250,172 @@ def clarification(result):
                               else "Please clarify the requested action and its details.")
 
 
+_MARKED = r"(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)\b"  # has minutes or AM/PM
+_JOIN = r"(?:\bto\b|\buntil\b|\btill\b|-|–)"
+# A start and an end time, however the words around them are arranged. The lunar
+# parser has no end time, so it must never take one of these as an answer.
+RANGE_ATTEMPT = re.compile(
+    rf"\bfrom\s+{_MARKED}.*?{_JOIN}\s*\d|\d\s*(?:[ap]m\s*)?{_JOIN}\s*{_MARKED}|"
+    rf"\bbetween\s+\d.*?\band\s+{_MARKED}", re.I)
+# An explicit reference to the lunar date being asked about, or to its Paksha,
+# using the lunar parser's spellings. A bare Paksha name must close its clause or
+# be followed by a time or cadence, so "on Krishna Road" is not a reference.
+_PAKSHA = "|".join(" ".join(FIELDS["paksha"].values()).split())
+_POLITE = r"(?:,?\s+(?:please|pls|plz|kindly|thanks|thank you)\b)*"
+LUNAR_DATE_REFERENCE = re.compile(
+    rf"\bon (?:(?:that|this|the same) (?:day|date|tithi)\b|both pakshas?\b|"
+    rf"(?:the )?(?:{_PAKSHA})(?:\s+(?:paksha\b|paksh\b|पक्ष)|"
+    rf"(?={_POLITE}(?:\s*(?:$|[;.!,])|\s+(?:at|every|monthly|yearly|annually)\b))))", re.I)
+# Words that tie the text before them to the lunar rule being asked about.
+LUNAR_ANCHOR = re.compile(rf"{LUNAR_DATE_REFERENCE.pattern}|"
+                          r"\b(?:every (?:month|year)|monthly|yearly|annually)\b", re.I)
+# A lunar cadence closing a reply: everything before it is the activity title.
+TRAILING_CADENCE = re.compile(r"\b(?:every (?:month|year)|monthly|yearly|annually)[.!]?$", re.I)
+# A civil date selector followed by a clock or duration field. The field's
+# content is deliberately not examined; the civil route validates it.
+CIVIL_FIELD = re.compile(
+    rf"schedule\s+(?:.+?\s+)?(?<!\S)(?:today|tomorrow|{CIVIL_SELECTOR})(?!\S).*?"
+    rf"(?:(?<!\S)(?:at|from|between|for|lasting|duration|को|ko|के लिए|ke liye)\s+\S|"
+    rf"(?<![\w:]){_MARKED})", re.I)
+# Stronger evidence: the selector is immediately followed by its field, with only
+# these few words between. "the Today Show recap for Mum" does not qualify.
+SELECTOR_FIELD = re.compile(
+    rf"(?<!\S)(?:today|tomorrow|{CIVIL_SELECTOR})"
+    rf"(?:\s+(?:please|about|around|morning|afternoon|evening|night))*\s+"
+    rf"(?:(?:at|from|between|for|lasting|duration|को|ko|के लिए|ke liye)\s+\S|\d)", re.I)
+RELATIVE_FIELD = re.compile(r"\s+in\s+\d{1,3}\s+(?:minutes?|hours?)\b", re.I)
+# A date word and a time in any order, with any words between them. The civil
+# route may not support the wording, but it is still not a lunar answer.
+DATE_WORD = re.compile(rf"(?<!\S)(?:today|tomorrow|{CIVIL_SELECTOR})(?![^\s.!,])", re.I)
+TIME_WORD = re.compile(rf"(?<![\w:]){_MARKED}|(?<!\S)at\s+\S", re.I)
+
+
+def distinct_civil_field(normalized):
+    """A civil date field of its own: after an activity and any lunar date reference."""
+    head = re.match(r"schedule\s+\S", normalized, re.I)
+    if not head:
+        return False
+    ends = [match.end() for match in LUNAR_DATE_REFERENCE.finditer(normalized)]
+    after = max([head.end(), *ends])
+    return bool(SELECTOR_FIELD.search(normalized, after)
+                or DATE_WORD.search(normalized, after) and TIME_WORD.search(normalized, after)
+                or ends and RELATIVE_FIELD.search(normalized, after))
+
+
+_CADENCE = r"(?:every (?:month|year)|monthly|yearly|annually)"
+_TITHI = "|".join(" ".join(TITHIS).split())
+# A lunar rule closing a clause: a cadence, or a named Tithi.
+LUNAR_TAIL = re.compile(
+    rf"[\s,]*(?<!\S)(?:{_CADENCE}|(?:on|every|each)(?: the)?(?: (?:{_PAKSHA})(?: (?:paksha|paksh|पक्ष))?)?"
+    rf" (?:{_TITHI})(?: tithi)?)$", re.I)
+# Words that may trail a date or time field without being part of an activity.
+FIELD_TRAILER = re.compile(
+    r"(?:[\s,.!]|(?<![^\s,.!])(?:please|pls|plz|kindly|thanks|thank you|sharp|ist|morning|afternoon|evening|night))+$",
+    re.I)
+# The last words of a clause belong to a date or time, not to an activity name.
+CLOSING_FIELD = re.compile(
+    rf"(?:{DATE_WORD.pattern}|\d(?:ish)?|\d\s*(?:am|pm)|(?<!\S)(?:one|two|three|four|five|six|seven|eight|"
+    r"nine|ten|eleven|twelve|noon|midnight|o'clock))$", re.I)
+CLOSING_RELATIVE = re.compile(rf"{RELATIVE_FIELD.pattern}$", re.I)
+CADENCE_THEN_DATE = re.compile(rf"(?<!\S){_CADENCE}\s+(?:{DATE_WORD.pattern})", re.I)
+
+
+def conflicting_cues(text):
+    """A civil date field together with a lunar repeat: neither may be chosen.
+
+    Only for a reply to the open activity question. An explicit lunar date
+    reference ("on that day", a Paksha) keeps the words before it as the title.
+    """
+    action = identify_action(text)
+    if action and not action.affirmative:
+        return False
+    core = text.translate(DIGITS).partition(";")[0].strip()
+    if LUNAR_DATE_REFERENCE.search(core):
+        return False
+    if CADENCE_THEN_DATE.search(core):
+        return True
+    anchored = False
+    while True:
+        core = FIELD_TRAILER.sub("", core)
+        tail = LUNAR_TAIL.search(core)
+        if not tail:
+            break
+        core, anchored = core[:tail.start()], True
+    return anchored and bool(CLOSING_RELATIVE.search(core)
+                             or DATE_WORD.search(core, 1) and CLOSING_FIELD.search(core))
+
+
+def dated_lunar_reply(text):
+    """An affirmative create request that names the pending lunar date."""
+    action = identify_action(text)
+    return bool(action and action.affirmative and action.kind == "create"
+                and LUNAR_DATE_REFERENCE.search(text.partition(";")[0]))
+
+
+def complete_civil_request(raw, normalized, now):
+    """Is the whole text one civil request: activity, date and time, nothing left over?"""
+    try:
+        local = recognize(raw, now, allow_duration=True)
+        if local.disposition == "resolved" and local.kind == "create":
+            return True
+        # Cadence aliases such as "each Friday" are known only to the recurring pattern.
+        bounds = CIVIL_RANGE.fullmatch(normalized.rstrip(".!"))
+        shape = civil_relative(f"{bounds[1]} at 00:00" if bounds else normalized.rstrip(".!"), now)
+        return bool(CIVIL_SHAPE.fullmatch(CIVIL_ELAPSED.sub("", shape)))
+    except ValueError:
+        return False
+
+
+def civil_request(text, now, *, title_open=False):
+    """Would this text take the civil route? Routing only, never authority.
+
+    title_open means the pending lunar question is still waiting for its activity.
+    """
+    from dincharya.lunar_natural import parse as parse_lunar
+
+    raw = re.sub(r"^replace with ", "", text.translate(DIGITS).strip(), flags=re.I)
+    core = raw.partition(";")[0].strip()
+    try:
+        if parse_lunar(raw) is not None:
+            return False
+        normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
+                            core, count=1, flags=re.I)
+        # Strongest evidence first. 1: a complete or typed missing-field civil route
+        # keeps its own title, whatever words that title contains.
+        if (complete_civil_request(raw, normalized, now) or HINGLISH.fullmatch(core)
+                or MISSING_CLOCK.fullmatch(core.rstrip(".!"))):
+            return True
+        # 2: the missing title closed by its cadence. Everything before the
+        # cadence is the activity, including words that look like civil fields.
+        if title_open and TRAILING_CADENCE.search(core):
+            return False
+        # 3: a civil date field of its own, whether or not its time is valid.
+        if distinct_civil_field(normalized):
+            return True
+        # Time-like words before an explicit lunar reference belong to the title.
+        if LUNAR_DATE_REFERENCE.search(core):
+            return False
+        # 4: weaker civil shapes.
+        if PATTERN.fullmatch(normalized.rstrip(".!")) or CIVIL_FIELD.match(normalized):
+            return True
+        if re.match(r"schedule\s", normalized, re.I) and RANGE_ATTEMPT.search(normalized):
+            return True
+        # "in N minutes/hours" is matched before its interval is validated.
+        # Prefix matches: invalid trailing words still make a civil request.
+        # A following lunar anchor means the interval is part of an activity title.
+        timed = CIVIL_ELAPSED.sub("", normalized.rstrip(".!"))
+        relative = CIVIL_IN.match(timed)
+        if relative and not LUNAR_ANCHOR.search(timed, relative.end()):
+            return True
+        # Shape rather than values: an impossible date, range or duration is still
+        # a new civil request.
+        bounds = CIVIL_RANGE.match(normalized.rstrip(".!"))
+        shape = civil_relative(f"{bounds[1]} at 00:00" if bounds else normalized, now)
+        return bool(CIVIL_SHAPE.match(CIVIL_ELAPSED.sub("", shape)))
+    except ValueError:
+        return False
+
+
 def recognize(text, now, preferences=None, *, allow_duration=False):
     if not isinstance(text, str):
         return _legacy_recognize(text, now, preferences)
@@ -269,15 +436,15 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
         from dincharya.recurring_intent import parse_recurring
         normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
                             text.translate(DIGITS), count=1, flags=re.I)
-        normalized = civil_relative(normalized, now)
-        # The date normalizer handles relative dates before "at"; apply the
-        # same normalization to an explicit time range.
-        normalized = re.sub(r"\b(today|tomorrow) (?=from )",
-                            lambda match: "on " + (now.astimezone(IST).date() +
-                            timedelta(days=match[1].casefold() == "tomorrow")).isoformat() + " ",
-                            normalized, flags=re.I)
         local = now.astimezone(IST)
         try:
+            normalized = civil_relative(normalized, now)
+            # The date normalizer handles relative dates before "at"; apply the
+            # same normalization to an explicit time range.
+            normalized = re.sub(r"\b(today|tomorrow) (?=from )",
+                                lambda match: "on " + (local.date() +
+                                timedelta(days=match[1].casefold() == "tomorrow")).isoformat() + " ",
+                                normalized, flags=re.I)
             _, offsets, spec = parse_recurring(normalized, local.date(), local, civil_only=True)
             desired = spec["desired"]
             if "duration_minutes" not in desired:

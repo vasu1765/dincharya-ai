@@ -23,6 +23,7 @@ OBSERVANCE = re.compile(r"ek[aā]da[sś]h?[iī]|deepa[wv]ali|d[iī]p[aā]val[iī
                         r"दीपावली|रामनवमी|जन्माष्टमी|एकादशी|वैष्णव|स्मार्त", re.I)
 OBSERVANCE_WINDOWS = re.compile(r"\b(?:mah[aā]d[vw][aā]da[sś]h?[iī]|p[aā]ra[nṇ]a|"
                                 r"aru[nṇ]odaya|hari\s+v[aā]sara)\b|महाद्वादशी|पारण|अरुणोदय|हरि\s*वासर",re.I)
+CIVIL_IN = re.compile(r"(schedule\s+.+?)\s+in\s+(\d{1,3})\s+(minutes?|hours?)",re.I)  # shape only
 
 
 def reviewed_observance(text):
@@ -84,7 +85,7 @@ def civil_relative(text,now):
         return text
     core, sep, tail=text.partition(";")
     local=now.astimezone(IST)
-    match=re.fullmatch(r"(schedule\s+.+?)\s+in\s+(\d{1,3})\s+(minutes?|hours?)",core,re.I)
+    match=CIVIL_IN.fullmatch(core)
     if match:
         minutes=int(match[2])*(60 if match[3].lower().startswith("h") else 1)
         if not 1<=minutes<=7*1440:

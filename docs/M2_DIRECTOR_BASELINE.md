@@ -23,6 +23,8 @@ After M2, prioritize M3 Adhyayan (reviewed study plans and practice), M4 interpr
 
 ## First autonomous assignment · M2-CONTEXT-01 · prepared, awaiting dispatch
 
+Update: dispatched with renewed owner development authorization. Implementation evidence and limits are in the [acceptance note](M2_CONTEXT_01_ACCEPTANCE.md). The text below is the assignment as prepared.
+
 Objective: a fresh supported civil scheduling request during unfinished lunar clarification reaches its own preview. An answer to the original clarification still follows its valid path. A conversational abort clears pending clarification without cancelling a saved rule. Scope is dispatcher/context lifecycle, focused tests and directly affected help or handoff text. Reuse current routing and authority contracts. Defer calendar changes, broad parser replacement, migrations and wider UX.
 
 Use the local ~/ai-dev-orchestrator-autonomous subscription workflow. Branch from the documentation successor of cf60197 containing this assignment, after confirming its runtime paths match 101a861f. Reproduce the intercept first at that exact technical release with invented data. Use normal Telegram dispatch with fake transport and disposable state. One provider implements, the other independently reviews the actual final diff and test evidence. Either provider may lead. Serialize native PG17 work on Acer only if persistence is affected. Follow repository test entry points.

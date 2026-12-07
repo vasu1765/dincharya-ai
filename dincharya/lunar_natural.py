@@ -4,13 +4,20 @@ import re
 
 from dincharya.feedback_intent import OBSERVANCE_WINDOWS
 from dincharya.lunar_intent import DIGITS, FIELDS, TITHIS
-from dincharya.local_intent import extract_parameters, identify_action
+from dincharya.local_intent import (LUNAR_DATE_REFERENCE, TRAILING_CADENCE, extract_parameters,
+                                    identify_action)
 from dincharya.recurring_intent import clock_text, notification
 
 TITHI = {word: number for number, aliases in enumerate(TITHIS, 1) for word in aliases.split()}
 MONTH = {word: month for month, aliases in FIELDS["month"].items() for word in aliases.split()}
 PAKSHA = {word: name for name, aliases in FIELDS["paksha"].items() for word in aliases.split()}
 WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद दिला|schedule karo)", re.I)
+CLOCK = re.compile(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)")
+# A time closing the title span is the clock field, unless it ends a range or is
+# only approximate ("replay ... to 6 PM", "replay today at about 5 PM").
+CLOSING_CLOCK = re.compile(
+    rf"(?:{CLOCK.pattern})(?:[\s,]*(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b)*[\s,.!]*$")
+TITLE_TIME_LEAD = re.compile(r"(?:\b(?:to|until|till|and|about|around)|-|–)\s*$")
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
 
@@ -73,7 +80,18 @@ def parse(text, prior=None):
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
-    clock = re.search(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)",raw)
+    title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)",raw)
+    timed = raw
+    if (title_match and prior and prior.clock and not prior.title
+            and (LUNAR_DATE_REFERENCE.search(raw)
+                 or TRAILING_CADENCE.search(raw.partition(";")[0].strip()))):
+        # Answering the title question: a time inside the title keeps the start already given.
+        start, end = title_match.span(1)
+        field = CLOSING_CLOCK.search(title_match[1])
+        if field and not TITLE_TIME_LEAD.search(title_match[1][:field.start()]):
+            end = start + field.start()
+        timed = raw[:start] + " " * (end - start) + raw[end:]
+    clock = CLOCK.search(timed)
     clock_value = None
     if clock:
         number, suffix = clock.groups()
@@ -102,12 +120,11 @@ def parse(text, prior=None):
         elif "at start" in raw: offsets=(0,)
     if offsets is None and re.search(r"\bremind\b|याद दिला|yaad dilao",raw):
         offsets = (0,)
-    title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)",raw)
     if not title_match:
         title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
     title = title_match[1].strip() if title_match else None
     if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
-        if not (tithis or pakshas or months or clock or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
+        if not (tithis or pakshas or months or CLOCK.search(raw) or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
             title = raw
     conventions={v for v in ("amanta","purnimanta") if v in words}
     kinds={v for v in ("ordinary","adhika","both") if v in words and not (v == "both" and both_pakshas)}
