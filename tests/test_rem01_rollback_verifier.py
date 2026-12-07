@@ -63,6 +63,28 @@ class RollbackVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "table fingerprints"):
             VERIFY["observe"](scratch, self.cap, "before")
 
+    def test_before_accepts_an_empty_grant_abort_ledger(self):
+        previous = "d" * 64
+        self.cap["database_head"] = sha256(canonical({
+            "prior_database_head": previous, "grant_aborts": None,
+        })).hexdigest()
+        scratch_type = VERIFY["Scratch"]
+        scratch = object.__new__(scratch_type)
+        restored = {**self.cap["baseline"], "system": "200", "database_oid": 2}
+        with patch.object(scratch, "query", side_effect=[
+            "200", "t", "\n".join(self.cap["tables"]), json.dumps(self.cap["tables"]),
+            "t", f"{OLD_EPOCH}|{previous}", json.dumps(restored), "f", "t", "",
+        ]):
+            result = VERIFY["observe"](scratch, self.cap, "before")
+        self.assertEqual(result, self.before["observation"])
+
+    def test_before_rejects_a_sending_slot(self):
+        scratch = Mock()
+        scratch.query.side_effect = ["200", "t", "\n".join(self.cap["tables"]),
+                                     json.dumps(self.cap["tables"]), "f"]
+        with self.assertRaisesRegex(ValueError, "in-flight delivery"):
+            VERIFY["observe"](scratch, self.cap, "before")
+
     def test_after_requires_disabled_renewed_authority_and_no_live_work(self):
         for enabled, unexpected_work in ((False, False), (True, False), (False, True)):
             with self.subTest(enabled=enabled, unexpected_work=unexpected_work):
@@ -142,7 +164,7 @@ class RollbackVerifierTests(unittest.TestCase):
                     return b""
                 restore = RUNNER["isolated_restore"]
                 replacements = {
-                    "command": command, "remaining": Mock(return_value=60), "Scratch": Mock(),
+                    "command": command, "remaining": Mock(return_value=180), "Scratch": Mock(),
                     "_ciphertext": Mock(return_value=archive.name), "protected": Mock(return_value=b"certificate"),
                     "decrypt": Mock(), "TemporaryDirectory": lambda **kwargs: real_tmp(dir=temp),
                 }

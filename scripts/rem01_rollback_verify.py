@@ -75,7 +75,12 @@ class Scratch:
 
     def execute(self, statement):
         raw = self.query(statement)
-        value = raw == "t" if raw in ("t", "f") else json.loads(raw)
+        if not raw:
+            value = None
+        elif raw in ("t", "f"):
+            value = raw == "t"
+        else:
+            value = json.loads(raw)
         self.row = (value,)
         return self
 
@@ -113,6 +118,10 @@ def observe(scratch, cap, phase, before=None):
     actual = json.loads(scratch.query(fingerprint_query(selected)))
     require(actual == {name: cap["tables"][name] for name in selected}, "restored table fingerprints")
     if phase == "before":
+        # A parked rollback archive must have no attempt in flight. Fencing a
+        # sending slot would also append an attempt row via log_closed_attempt.
+        require(scratch.query("SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending')") == "t",
+                "retained capture contains an in-flight delivery")
         epoch, database_head = scratch.query(PG_HEAD).split("|")
         restored = json.loads(scratch.query("SET LOCAL SESSION AUTHORIZATION personal_backup; SELECT beta.cutover_baseline()"))
         excluded = {"system", "database_oid"}

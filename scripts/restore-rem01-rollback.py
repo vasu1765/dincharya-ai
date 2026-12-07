@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -43,6 +44,8 @@ def remaining(plan):
 
 
 def command(*argv, stdin=None, data=None, timeout=120):
+    if stdin is None and data is None:
+        stdin = subprocess.DEVNULL
     return subprocess.run(
         argv, stdin=stdin, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         check=True, timeout=timeout,
@@ -101,7 +104,7 @@ def isolated_restore(plan, capture, output, checkout, passphrase):
         require(sha256(certificate).hexdigest() == plan["recipient_sha256"], "exact CMS recipient")
         exclusive(pinned_cert, certificate)
         dump = tmp / "dump"
-        remaining(plan)
+        require(remaining(plan) > 120, "allow the bounded CMS decrypt within the approved window")
         with dump.open("xb") as sink:
             decrypt(sealed, pinned_cert, key, passphrase, sink)
         bootstrap = tmp / "bootstrap"
@@ -191,7 +194,15 @@ def main():
     print("PASS pre-0033 isolated restore, read-only comparisons, fenced authority and scratch cleanup")
 
 
+def interrupted(signum, _frame):
+    # The guarded finally path still owns scratch cleanup.
+    raise RuntimeError(f"restore interrupted by signal {signum}")
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
     try:
         main()
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:

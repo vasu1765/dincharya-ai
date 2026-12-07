@@ -184,8 +184,9 @@ cutover, publication, recovery activation and live startup.
    pinned capture and ciphertext and queries the scratch in read-only
    transactions. It compares the 0032 catalog markers, full table inventory
    and fingerprints, cluster identity, original epoch, checkpoint head, history
-   and cursor against the retained capture. The capture binds the retained
-   journal head. Neither phase consults the live database. Keep the cluster up
+   and cursor against the retained capture. Reject a capture with an in-flight
+   sending slot so fencing cannot append an attempt row. The capture binds
+   the retained journal head. Neither phase consults the live database. Keep the cluster up
    for both checks within the same isolated run.
 3. Apply `beta.fence_restore()` only on that scratch cluster. Then invoke
    `scripts/rem01_rollback_verify.py after` in a separate read-only process.
