@@ -266,11 +266,18 @@ class Review:
         return NOTICE[status]
 
     def committed_reminders(self,proposal):
-        # One-off rules only: read the slot rows the decision committed, never the preview.
-        rows=self.conn.execute("SELECT * FROM beta.ui_decision_reminders(%s,%s,%s)",
-                               (self.owner,self.bot,proposal)).fetchall()
+        # The decision and edit reservation are already committed. This optional
+        # read can fail on older schemas without interrupting the reserved edit.
+        try:
+            rows=self.conn.execute("SELECT * FROM beta.ui_decision_reminders(%s,%s,%s)",
+                                   (self.owner,self.bot,proposal)).fetchall()
+        except Exception:
+            return ""
         if not rows:
             return ""
-        text="\nReminders: "+reminder_notes([x for x,saved in rows if saved])
-        missed=[x for x,saved in rows if not saved]
+        if rows[0][1]=="beyond_horizon":
+            return "\nReminders not scheduled yet (outside the projection horizon): "+reminder_notes(
+                [minutes for minutes,_ in rows])
+        text="\nReminders: "+reminder_notes([minutes for minutes,state in rows if state=="saved"])
+        missed=[minutes for minutes,state in rows if state=="elapsed"]
         return text+("\nAlready passed, not sent: "+reminder_notes(missed) if missed else "")
