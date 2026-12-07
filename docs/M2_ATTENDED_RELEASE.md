@@ -128,3 +128,34 @@ The isolated activation harness uses test-only authority. A real restored target
 stays parked until a separate reviewed production recovery approval and permit
 are in place. Keep the earlier target available for fenced inspection throughout
 rollback. No automatic failover or removal of authority history is part of M2.
+
+## Sole-owner live rollout decision
+
+Vasu is the sole human authorized to sign off on the live rollout. Apply
+this rule to the attended release and any REM-01 continuation that uses its
+release authority. Where an active step calls for a second human rollout
+signature, use Vasu's single decision and retain every required technical
+attestation. Independent engineering review, independent recovery
+verification, separate technical roles and independent custody remain required
+where specified. The people performing those functions attest to their own
+checks, and Vasu makes the rollout decision.
+
+Keep the release at the parked STOP boundary until the applicable prerequisites
+are met and Vasu gives fresh, explicit authorization for the specific real
+action. Before each real action, match the authorization to the exact source
+revision, every digest required by that procedure, and the finite window and
+scope approved for that action. Record Vasu's decision at the owner
+authorization checkpoint separately from the technical attestations. If any
+binding is missing, mismatched or expired, remain at STOP and obtain fresh exact
+authorization before proceeding.
+Review findings, recovery evidence and prior approvals retain their original
+scope. Preserve their records as written and use the existing digest and
+checksum procedures.
+
+Before rollout, require the actual encrypted backup and the independent restore
+of that backup in an isolated environment with authority disabled. Keep
+independent custody, restore fencing, and the required epoch, watermark and
+receipt checks in force. A missing or failed recovery check keeps the release
+at STOP. Apply the exact owner authorization checkpoint before any real backup
+or restore action as well as before live rollout, using the corresponding
+approved scope and finite window for each action.
