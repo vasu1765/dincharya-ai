@@ -50,8 +50,9 @@ bash scripts/m2-personal-preflight.sh "$REV" "$OPERATOR_ROOT" "$REVIEWED_PYTHON"
    identity, encryption certificate and local ciphertext permissions. Keep the
    recovery private key separate from the running operator and routine storage.
    Record its ciphertext hash and binding to the exact verified journal head.
-   Restore separately with authority disabled, compare histories, and have the
-   independently controlled recovery reviewer sign the exact restore evidence.
+   Restore separately with authority disabled and compare histories. Use the
+   [single-owner restore verification](#single-owner-restore-verification) to
+   verify and sign the exact restore evidence.
    Protect all earlier ledgers and archives. Use the retained history to reconcile
    withdrawn profiles, consumed approvals and verified delivery receipts.
 4. Provision the reviewed journal authentication key, separately witnessed exact
@@ -137,11 +138,10 @@ Vasu is the sole human authorized to sign off on the live rollout. Apply
 this rule to the attended release and any REM-01 continuation that uses its
 release authority. Where an active step calls for a second human rollout
 signature, use Vasu's single decision and retain every required technical
-attestation. Independent engineering review, independent recovery
-verification, separate technical roles and independent custody remain required
-where specified. The people performing those functions attest to their own
-checks. AI and automated engineering reviews are engineering evidence only
-and never authorize live rollout.
+attestation. For personal Acer recovery verification, use the separate
+verification process below. Preserve independent engineering review,
+separate technical roles and custody where specified. AI and automated
+engineering reviews are engineering evidence only and never authorize live rollout.
 
 Keep the release at the parked STOP boundary until the applicable prerequisites
 are met and Vasu gives fresh, explicit authorization for the specific real
@@ -163,3 +163,32 @@ receipt checks in force. A missing or failed recovery check keeps the release
 at STOP. Apply the exact owner authorization checkpoint before any real backup
 or restore action as well as before live rollout, using the corresponding
 approved scope and finite window for each action.
+
+## Single-owner restore verification
+
+For the personal Acer release and its REM-01 continuation, Vasu may accept
+restore evidence after a separate verification run. A second person is not
+required for this technical attestation. This provision applies to the
+restore review only. Use the existing roles and authorization steps for
+cutover, publication, recovery activation and live startup.
+
+1. With STOP in place and the required owner authorization recorded, perform
+   a fresh isolated restore of the exact encrypted rollback archive. Use a
+   distinct target cluster with network and Telegram egress disabled and
+   authority disabled. Preserve the original archive and evidence locally.
+2. Use a separate verification run with read-only access to the source
+   evidence and the fenced restored database. Independently recompute the
+   archive digest and compare the expected schema, history, epoch, watermark,
+   receipts and journal head. Verify both cluster identities, network
+   isolation and disabled authority. Bind the results to the archive,
+   checkpoint and exact revision. Preserve the verification record for Vasu
+   to inspect. A missing or failed check keeps the release at STOP.
+3. After the checks pass, Vasu accepts the evidence and signs the exact
+   restore-review record locally using the existing pinned reviewer-key
+   mechanism. Keep signing custody separate from the backup, restore and
+   runtime processes. Those processes never receive the signing key, and
+   their self-issued signatures cannot qualify a restore. Preserve the
+   existing signature format, public-key pin and fail-closed checks. Where
+   the path requires `RestoreReviews`, require it to accept the signed record.
+   Keep the evidence acceptance distinct from Vasu's authorization for the
+   migration or live startup.
