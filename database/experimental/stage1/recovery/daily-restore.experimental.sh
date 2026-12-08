@@ -2,8 +2,8 @@
 # EXPERIMENTAL / NOT EXECUTED / NON-AUTHORITATIVE copy of scripts/daily-restore.sh (base 8e12b24).
 # Disposable-target restore rehearsal only. Not applied to Acer or the protected environment.
 # Original safety steps keep their original relative order; every change is listed in DIFF_FROM_ORIGINAL.md.
-# Validator functions relied on (database/experimental/stage1/restore/e0034_restore_validator.sql):
-#   e0034_restore.install_fence_precondition(arch), e0034_restore.record_validation(arch,stage),
+# Validator functions relied on (database/experimental/stage1/migration/e0034_00_restore_validator.sql):
+#   e0034_restore.install_fence_precondition(arch), e0034_restore.record_validation(arch,stage,digest,operation,target),
 #   e0034_restore.occurrence_digest(arch), e0034_restore.activation_guard(arch)
 # Consolidated migration (database/experimental/stage1/migration/, supplied by path) is expected to provide, in schema beta:
 #   a replaced beta.check_activation_plan that calls e0034_restore.activation_guard('beta'); the 0034 layout.
@@ -57,24 +57,42 @@ cp -- "$migration" "$tmp/migration.sql"
 [[ $(sha256sum < "$tmp/migration.sql" | cut -d' ' -f1) == "$migration_sha" ]]
 openssl cms -decrypt -binary -inform DER -in "$tmp/ciphertext" -recip "$cert" -inkey "$key" -out "$tmp/dump"
 docker exec -i "$id" pg_restore -l < "$tmp/dump" >/dev/null
-sql -c 'BEGIN; CREATE ROLE personal_executor NOLOGIN; CREATE ROLE personal_gateway NOLOGIN; CREATE ROLE personal_worker NOLOGIN; CREATE ROLE personal_operator NOLOGIN; CREATE ROLE personal_observer NOLOGIN; CREATE ROLE personal_backup NOLOGIN; CREATE ROLE personal_lunar_publisher NOLOGIN; CREATE ROLE personal_lunar_reviewer NOLOGIN; COMMIT'
+# Restore needs the historical owner and every grantee referenced by the archive TOC.
+sql -f - <<'SQL'
+BEGIN;
+CREATE ROLE personal_executor NOLOGIN;
+CREATE ROLE personal_gateway NOLOGIN;
+CREATE ROLE personal_worker NOLOGIN;
+CREATE ROLE personal_operator NOLOGIN;
+CREATE ROLE personal_observer NOLOGIN;
+CREATE ROLE personal_backup NOLOGIN;
+CREATE ROLE personal_lunar_publisher NOLOGIN;
+CREATE ROLE personal_lunar_reviewer NOLOGIN;
+CREATE ROLE personal_lunar_test_authority NOLOGIN;
+CREATE ROLE personal_journal_attestor NOLOGIN;
+CREATE ROLE personal_journal_delivery_test NOLOGIN;
+CREATE ROLE personal_recovery_activation_test NOLOGIN;
+CREATE ROLE personal_journal_runtime NOLOGIN;
+CREATE ROLE personal_cutover_reviewer NOLOGIN;
+CREATE ROLE personal_cutover_executor NOLOGIN;
+COMMIT;
+SQL
 docker exec -i "$id" pg_restore -e -1 -U postgres -d "$tdb" < "$tmp/dump"
 # EXP-6: PRE-FENCE VALIDATION. Install the validator (schema e0034_restore; fails if it already exists), bind evidence to the
 # archive digest, validate the restored archive while future enabled occurrences still exist, and refuse on any violation.
 sql < "$tmp/validator.sql"
-sql -c "CREATE TABLE e0034_restore.archive_binding(validation_run_id bigint PRIMARY KEY REFERENCES e0034_restore.validation_run(id), archive_sha256 text NOT NULL CHECK(archive_sha256 ~ '^[0-9a-f]{64}\$'))"
 sql -c "SELECT e0034_restore.install_fence_precondition('beta')"
-prefence=$(sql -c "SELECT e0034_restore.record_validation('beta','pre_fence')")
+operation=$(sql -c "SELECT gen_random_uuid()")
+[[ $operation =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+prefence=$(sql -c "SELECT e0034_restore.record_validation('beta','pre_fence','$digest','$operation','$tdb')")
 [[ $prefence =~ ^[0-9]+$ ]]
-sql -c "INSERT INTO e0034_restore.archive_binding SELECT id,'$digest' FROM e0034_restore.validation_run WHERE archive='beta' AND stage='pre_fence' ORDER BY id DESC LIMIT 1"
 [[ $prefence == 0 ]] || { echo "Pre-fence validation recorded $prefence violation(s); refusing to fence. Discard this target." >&2; exit 1; }
-# EXP-7: VALIDATED FENCE (replaces the bare fence call). Refuses unless unviolated pre-fence evidence bound to THIS archive digest
-# and to the current occurrence digest exists; the installed fence trigger enforces the same evidence a second time.
-sql -c "BEGIN; REVOKE ALL ON DATABASE \"$tdb\" FROM PUBLIC; DO \$chk\$ BEGIN IF NOT EXISTS (SELECT 1 FROM e0034_restore.archive_binding b JOIN e0034_restore.validation_run r ON r.id=b.validation_run_id WHERE b.archive_sha256='$digest' AND r.stage='pre_fence' AND r.violation_count=0 AND r.occurrence_sha256=e0034_restore.occurrence_digest('beta')) THEN RAISE EXCEPTION 'pre-fence evidence for this archive digest missing' USING ERRCODE='42501'; END IF; END \$chk\$; SELECT beta.fence_restore(); COMMIT"
+# EXP-7: the validated fence and database ACL change are one transaction.
+sql -c "BEGIN; SELECT e0034_restore.fence_with_validation('beta','$digest','$operation','$tdb'); REVOKE ALL ON DATABASE \"$tdb\" FROM PUBLIC; COMMIT"
 [[ $(sql -c 'SELECT count(*) FROM beta.authority WHERE enabled') == 0 ]]
 # EXP-8: apply the consolidated experimental migration under the fence, then record post-fence evidence (must be clean).
 sql < "$tmp/migration.sql"
-postfence=$(sql -c "SELECT e0034_restore.record_validation('beta','post_fence')")
+postfence=$(sql -c "SELECT e0034_restore.record_validation('beta','post_fence','$digest','$operation','$tdb')")
 [[ $postfence == 0 ]] || { echo "Post-fence validation recorded violation(s); refusing activation." >&2; exit 1; }
 # EXP-9: ACTIVATION GUARD. Must pass before authority may be enabled; this script never enables authority itself.
 sql -c "SELECT e0034_restore.activation_guard('beta')" || { echo "Activation guard refused" >&2; exit 1; }

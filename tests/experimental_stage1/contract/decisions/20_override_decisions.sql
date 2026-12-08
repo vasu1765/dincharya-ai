@@ -69,7 +69,7 @@ SELECT t_c.partner(3610002,61,'10:00',60) AS pa2 \gset
 \set np3 :np
 \set op 00000000-0000-4c03-8000-000000000003
 \ir ../_attest.sql
-SELECT t_c.partner(3610003,61,'10:45',NULL) AS pb \gset
+SELECT t_c.partner(3610003,61,'10:30',NULL) AS pb \gset
 SELECT t_c.sched() AS s0 \gset
 :gw
 SELECT status AS st FROM beta.journal_decide(:'op',101,102,:'np3',:msg,true) \gset
@@ -129,3 +129,33 @@ SELECT t_c.eq('OV-23 cancel_offer cancels an open offer',:'cx','t');
 SELECT status AS st FROM beta.journal_decide_override(:'op',101,102,:'o6',:msg) \gset
 :su
 SELECT t_c.eq('OV-24 approving a cancelled offer returns cancelled and writes no schedule',:'st','cancelled');
+
+-- Replacement keeps its own disabled future occurrence out of the disclosed set, but includes
+-- an independently enabled partner. The reviewed replacement and its new slots commit together.
+SELECT t_c.partner(3610901,95,'10:00',30) AS old_rule,
+       t_c.partner(3610902,95,'10:30',30) AS other_rule \gset
+SELECT revision AS expected FROM beta.proposal WHERE id=:'old_rule' \gset
+:gw
+SELECT proposal AS replacement, ticket AS replacement_ticket
+ FROM beta.ui_change_draft_v2(101,102,3610903,:'old_rule','replace','replacement override','once',
+   t_c.day(95),'10:15',ARRAY[0,15],:expected,30) \gset
+SELECT beta.ui_finish(101,102,:'replacement_ticket',true,7810903) AS replacement_finished \gset
+SELECT out_offer AS replacement_offer,out_pairs AS replacement_pairs
+ FROM beta.offer_override(101,102,:'replacement') \gset
+SELECT beta.journal_override_binding(101,102,:'replacement_offer',7810903)::text AS bind \gset
+:su
+SELECT t_c.ok('OV-30 replacement excludes only its own future occurrence',:'replacement_finished'='t' AND :'replacement_pairs'='1'
+ AND EXISTS(SELECT FROM beta.override_pair p WHERE p.offer=:'replacement_offer' AND p.partner_rule=:'other_rule')
+ AND NOT EXISTS(SELECT FROM beta.override_pair p WHERE p.offer=:'replacement_offer' AND p.partner_rule=:'old_rule'));
+\set op 00000000-0000-4c08-8000-000000000030
+\ir ../_attest.sql
+:gw
+SELECT status AS replacement_status FROM beta.journal_decide(:'op',101,102,:'replacement',7810903,true) \gset
+:su
+SELECT t_c.ok('OV-31 replacement, partner, new occurrence and both slots commit atomically',
+ :'replacement_status'='replaced'
+ AND NOT EXISTS(SELECT FROM beta.occurrence WHERE rule=:'old_rule' AND enabled)
+ AND EXISTS(SELECT FROM beta.occurrence WHERE rule=:'other_rule' AND enabled)
+ AND (SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
+      WHERE o.rule=:'replacement' AND o.enabled AND o.override_offer=:'replacement_offer')=2
+ AND (SELECT outcome FROM beta.journal_operation WHERE operation=:'op')='replaced');

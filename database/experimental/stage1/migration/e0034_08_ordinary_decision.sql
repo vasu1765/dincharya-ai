@@ -53,9 +53,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE response record; oid uuid; ep uuid; r beta.proposal; o beta.override_offer; t uuid;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ IF current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'journal decision requires READ COMMITTED' USING ERRCODE='25000'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
  oid:=beta.override_offer_for_intent(op);
  IF oid IS NOT NULL THEN
+   IF NOT EXISTS(SELECT FROM beta.override_offer WHERE id=oid AND proposal=p)
+   THEN RAISE EXCEPTION 'override proposal mismatch' USING ERRCODE='42501'; END IF;
    IF accept IS NOT TRUE THEN RAISE EXCEPTION 'override intent requires accept' USING ERRCODE='42501'; END IF;
    RETURN QUERY SELECT * FROM beta.journal_decide_override(op,actor,bot_id,oid,origin);
    RETURN;
@@ -74,12 +78,46 @@ BEGIN
    UPDATE beta.proposal SET state='expired' WHERE id=p AND state='pending';
    INSERT INTO beta.journal_operation VALUES(op,'withheld');
    INSERT INTO beta.ui_call(epoch,proposal,method) VALUES(ep,p,'editMessageText') ON CONFLICT DO NOTHING RETURNING id INTO t;
-   RETURN QUERY SELECT 'expired'::text,'editMessageText'::text,t,r.title,r.starts,r.at_time,r.duration_minutes;
+   RETURN QUERY SELECT 'expired'::text,CASE WHEN t IS NULL THEN 'answerCallbackQuery' ELSE 'editMessageText' END,
+     t,r.title,r.starts,r.at_time,r.duration_minutes;
    RETURN;
  END IF;
  SELECT * INTO STRICT response FROM beta.ui_decide_v2(actor,bot_id,p,origin,accept);
  IF o.id IS NOT NULL THEN UPDATE beta.override_offer SET state='cancelled' WHERE id=o.id AND state='offered'; END IF;
  INSERT INTO beta.journal_operation VALUES(op,response.status);
  RETURN QUERY SELECT response.status,response.method,response.ticket,response.title,response.day,response.tod,response.duration_minutes;
+END $$;
+
+-- Resolve a stranded approval without invoking any decision or projection function.
+-- A still-actionable approval is left pending for explicit same-operation resume.
+CREATE FUNCTION beta.recover_approval_intent(op uuid,actor bigint,bot_id bigint) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid; j beta.journal_intent; r beta.proposal; proof jsonb; result text; decision text;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ ep:=beta.ui_owner(actor,bot_id);
+ SELECT * INTO j FROM beta.journal_intent WHERE operation=op AND event='approval_consumption' AND epoch=ep;
+ IF NOT FOUND THEN RAISE EXCEPTION 'approval intent unavailable' USING ERRCODE='42501'; END IF;
+ IF beta.override_offer_for_intent(op) IS NOT NULL THEN
+   SELECT out_status INTO STRICT result FROM beta.recover_override_intent(op,actor,bot_id);
+   RETURN result;
+ END IF;
+ proof:=j.binding_text::jsonb;
+ decision:=proof->'object'->>'decision';
+ SELECT * INTO r FROM beta.proposal WHERE id::text=proof->'object'->>'proposal_id' AND epoch=ep FOR UPDATE;
+ IF NOT FOUND OR decision IS NULL OR decision NOT IN ('accept','reject')
+    OR r.request_id::text IS DISTINCT FROM proof->'evidence'->>'request_id'
+    OR NOT EXISTS(SELECT FROM beta.ui_call c WHERE c.proposal=r.id AND c.epoch=ep AND c.chat=actor
+       AND c.method='sendMessage' AND c.state='received'
+       AND proof->'evidence'->>'receipt_sha256'=encode(sha256(
+         convert_to(concat_ws(':','preview-v1',c.id,c.chat,c.message),'UTF8')),'hex'))
+ THEN RAISE EXCEPTION 'approval intent does not bind a received preview' USING ERRCODE='42501'; END IF;
+ SELECT outcome INTO result FROM beta.journal_operation WHERE operation=op;
+ IF FOUND THEN RETURN result; END IF;
+ IF r.state='pending' AND r.expires>clock_timestamp() AND r.revision::text=proof->'object'->>'revision'
+ THEN RAISE EXCEPTION 'approval intent is still actionable' USING ERRCODE='P2111'; END IF;
+ INSERT INTO beta.journal_operation VALUES(op,'orphaned');
+ RETURN 'orphaned';
 END $$;
 COMMIT;

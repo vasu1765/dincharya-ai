@@ -65,8 +65,7 @@ SET LOCAL ROLE personal_executor;
 -- Span rule: a pair belongs to the span when proposed_start >= span_start and (proposed_start < span_end or proposed_start =
 -- span_start), so back-to-back spans never duplicate a pair. Raises P2105 (never returns zero rows) when the proposal is not
 -- offerable, not the owner's, or its revision differs: an empty result always means "no conflict".
--- LOCK ORDER: read-only; authority share lock via ui_owner only (as ui_agenda_v2 0011:299); no advisory lock, no row lock on
--- proposal, occurrence or slot.
+-- LOCK ORDER: advisory lock first, then authority share via ui_owner. No proposal, occurrence or slot row locks.
 CREATE FUNCTION beta.ui_conflicts_v1(actor bigint,bot_id bigint,proposal_arg uuid,revision_arg integer,
  span_start timestamptz,span_end timestamptz)
 RETURNS TABLE(proposed_start timestamptz,proposed_end timestamptz,existing_id text,existing_revision integer,
@@ -75,6 +74,9 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE ep uuid; r beta.proposal; s record;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ IF current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'override disclosure requires READ COMMITTED' USING ERRCODE='25000'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
  ep:=beta.ui_owner(actor,bot_id);
  IF span_start IS NULL OR span_end IS NULL OR span_end<span_start
  THEN RAISE EXCEPTION 'invalid disclosure span' USING ERRCODE='22023'; END IF;
@@ -96,6 +98,30 @@ CREATE FUNCTION beta.ui_conflicts_count_v1(actor bigint,bot_id bigint,proposal_a
 LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
  SELECT count(*)::integer FROM beta.ui_conflicts_v1(actor,bot_id,proposal_arg,revision_arg,span_start,span_end)
 $$;
+
+-- Read every frozen pair and verify the current title against the disclosed title hash.
+-- The gateway can recompute the pair and offer digests before it sends any disclosure.
+CREATE FUNCTION beta.ui_override_disclosure(actor bigint,bot_id bigint,offer_arg uuid)
+RETURNS TABLE(pair_count integer,request_digest text,plan_digest text,offer_digest text,
+ ordinal integer,proposal uuid,new_start timestamptz,new_end timestamptz,new_duration integer,new_offsets integer[],
+ partner_occurrence bigint,partner_generation integer,partner_rule uuid,partner_revision integer,partner_title text,
+ partner_start timestamptz,partner_end timestamptz,partner_duration integer,partner_offsets integer[])
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE o beta.override_offer; ep uuid;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ ep:=beta.ui_owner(actor,bot_id);
+ SELECT * INTO o FROM beta.override_offer x
+ WHERE x.id=offer_arg AND x.epoch=ep AND x.state='offered' AND x.expires>clock_timestamp();
+ IF NOT FOUND THEN RAISE EXCEPTION 'override disclosure unavailable' USING ERRCODE='P2105'; END IF;
+ RETURN QUERY SELECT o.pair_count,o.request_digest,o.plan_digest,o.digest,f.ord,o.proposal,f.new_starts,f.new_ends,
+    f.new_duration_minutes,f.new_offsets,f.partner_occurrence,f.partner_generation,f.partner_rule,f.partner_revision,q.title,
+    f.partner_starts,f.partner_ends,f.partner_duration_minutes,f.partner_offsets
+ FROM beta.override_pair f JOIN beta.proposal q ON q.id=f.partner_rule
+ WHERE f.offer=o.id AND encode(sha256(convert_to(q.title,'UTF8')),'hex')=f.partner_title_sha
+ ORDER BY f.ord;
+ IF NOT FOUND THEN RAISE EXCEPTION 'override disclosure no longer available' USING ERRCODE='P2105'; END IF;
+END $$;
 
 -- Inspection evidence. Idempotent. Raises P2105 unless the offer is the owner's, open and unexpired (so "recorded" is never
 -- claimed for an offer that can no longer be approved). The database stores the evidence; whether an approval requires it is a
@@ -149,10 +175,10 @@ END $$;
 CREATE VIEW beta.override_intent_state AS
  SELECT j.operation,j.epoch,o.proposal,o.id AS offer,o.state AS offer_state,m.outcome AS marker,
   CASE WHEN m.operation IS NOT NULL THEN
-         CASE m.outcome WHEN 'active' THEN 'applied' WHEN 'orphaned' THEN 'recovered' ELSE m.outcome END
+         CASE m.outcome WHEN 'active' THEN 'applied' WHEN 'replaced' THEN 'applied' WHEN 'orphaned' THEN 'recovered' ELSE m.outcome END
        WHEN j.epoch IS DISTINCT FROM (SELECT a.epoch FROM beta.authority a) THEN 'fenced'
-       WHEN o.state='offered' AND o.expires>clock_timestamp() AND r.state='pending' AND r.revision=o.proposal_revision
-            AND r.expires>clock_timestamp() AND (r.starts+r.at_time) AT TIME ZONE 'Asia/Kolkata'>clock_timestamp() THEN 'attested'
+       WHEN o.state='offered' AND o.expires>clock_timestamp() AND r.revision=o.proposal_revision
+            AND beta.override_offerable(r) THEN 'attested'
        ELSE 'orphaned' END AS state
  FROM beta.journal_intent j
  JOIN LATERAL (SELECT beta.override_offer_for_intent(j.operation) AS oid) f ON f.oid IS NOT NULL
@@ -190,8 +216,7 @@ BEGIN
  SELECT * INTO m FROM beta.journal_operation x WHERE x.operation=op;
  IF FOUND THEN RETURN QUERY SELECT m.outcome,o.id,o.proposal; RETURN; END IF;
  IF o.state='offered' THEN
-   IF o.expires>clock_timestamp() AND r.state='pending' AND r.revision=o.proposal_revision
-      AND r.expires>clock_timestamp() AND (r.starts+r.at_time) AT TIME ZONE 'Asia/Kolkata'>clock_timestamp()
+   IF o.expires>clock_timestamp() AND r.revision=o.proposal_revision AND beta.override_offerable(r)
    THEN RAISE EXCEPTION 'override intent is still decidable; replay the approval' USING ERRCODE='P2111'; END IF;
    UPDATE beta.override_offer SET state=CASE WHEN o.expires<=clock_timestamp() THEN 'expired' ELSE 'stale' END,operation=op
     WHERE id=o.id;

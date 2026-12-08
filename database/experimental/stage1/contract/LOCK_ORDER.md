@@ -33,7 +33,7 @@ authority `FOR SHARE` before the advisory lock would also close a cycle with it.
 | `beta.journal_decide(uuid,...)` | owned, advisory (0019:138), then `ui_decide_v2` | owned, advisory, derive offer from intent (read-only), route; ordinary: `require_journal_intent`, `ui_owner`, proposal, offer | e0034_08:50 (:56); was 0019:132 |
 | `beta.journal_decide_override` | (new in e0034_04) | owned, READ COMMITTED check, advisory, `ui_owner`, proposal, offer, `ui_decide_v2` | e0034_04:209 (:219) |
 | `beta.offer_override` / `beta.reoffer_override` | (new) | owned, advisory, `ui_owner`, proposal, offer | e0034_04:92 (:101) / :144 (:150) |
-| `beta.journal_replay_decision` | owned, advisory (0025:19) | owned, advisory, `ui_owner` | e0034_04:303 (:308) |
+| `beta.journal_replay_decision` | advisory then historical acknowledgement writer | stable exact journal lookup | e0034_04 |
 | `beta.cancel_offer` | (new) | owned, advisory, `ui_owner`, proposal, offer, update | e0034_07:125 (:130) |
 | `beta.record_inspection` | (new) | owned, advisory, `ui_owner`, insert | e0034_07:104 (:109) |
 | `beta.recover_override_intent` | (new) | owned, advisory, `ui_owner`, proposal, offer, offer/proposal update, marker | e0034_07:175 (:181) |
@@ -48,11 +48,20 @@ authority `FOR SHARE` before the advisory lock would also close a cycle with it.
 | `beta.attest_journal_intent`, `beta.require_journal_intent` | attestor session check, advisory | unchanged | 0019:31 (:38), 0019:57 (:60) |
 | `beta.check_activation_plan` | authority `FOR UPDATE` in its own text | unchanged; every caller (0024:104, 0024:126, 0026:39) takes the advisory lock first | e0034_05:163 |
 
-## 3. Read-only functions that take a row lock without the advisory lock
+## 3. Disclosure and worker recovery
 
-`beta.ui_conflicts_v1` / `beta.ui_conflicts_count_v1` (e0034_07:70, :94) call `ui_owner` (authority `FOR SHARE`) and then only read;
-they never request 18890421 afterwards, so they do not close a cycle by themselves: they hold a share lock only until they
-return, and wait for nothing further. This is reasoning from the text, not a proof. `ui_agenda_v2` (0011:299) has the same shape.
+`ui_conflicts_v1` takes the scheduling advisory lock before the authority
+share lock and reads its snapshot at READ COMMITTED. Its count wrapper
+delegates to the same query. Frozen disclosure reads the stored immutable pair
+rows and takes the authority share lock. It does not subsequently request the
+advisory lock. The gateway issues its reads as separate autocommit calls.
+
+The installed historical `claim()` from migration 0017 takes 18890421 before
+the authority share lock and slot row claim. The historical `fence_restore()`
+from 0020 takes the same advisory key before it locks authority for update.
+That pair in the pinned lineage does not exhibit the previously reported
+inversion. Native contention and the installed-definition check remain
+required. Direct owner or superuser transactions retain administrative trust.
 
 ## 4. Exempt (no 18890421 anywhere in the call tree)
 

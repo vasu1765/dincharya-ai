@@ -27,8 +27,12 @@ SELECT beta.acquire() AS gwok \gset
 SELECT proposal AS np, ticket AS tk FROM beta.ui_draft_v2(101,102,7710101,'LC real new','once',:'d_real'::date,'10:30'::time,ARRAY[0],60) \gset
 SELECT beta.ui_finish(101,102,:'tk',true,7810001) AS fin \gset
 SELECT out_offer AS o, out_pairs AS pc FROM beta.offer_override(101,102,:'np') \gset
+SELECT count(*) AS frozen_rows, min(partner_title) AS frozen_title, min(pair_count) AS frozen_count
+ FROM beta.ui_override_disclosure(101,102,:'o') \gset
 SELECT b::text AS bind FROM (SELECT beta.journal_override_binding(101,102,:'o',7810001) b) q \gset
 :su
+SELECT pg_temp.lc_ok('LC-87-gateway-reads-the-complete-frozen-disclosure',
+ :'frozen_rows'='1' AND :'frozen_count'='1' AND :'frozen_title'='LC real partner');
 SELECT gen_random_uuid()::text AS op \gset
 :at
 SELECT beta.attest_journal_intent(:'op','approval_consumption',:'ep',encode(sha256(convert_to(:'op','UTF8')),'hex'),
@@ -42,6 +46,24 @@ SELECT pg_temp.lc_ok('LC-10-real-gateway-override-applied-and-stamped-generation
  AND EXISTS(SELECT FROM beta.occurrence q WHERE q.rule=:'pa'::uuid AND q.enabled AND q.override_offer IS NULL AND q.generation=1)
  AND (SELECT state FROM beta.override_offer WHERE id=:'o'::uuid)='consumed'
  AND (SELECT outcome FROM beta.journal_operation WHERE operation=:'op'::uuid)='active');
+
+-- An authenticated intent left unresolved when the archive was taken. Restore must preserve it
+-- and fence it by epoch; the application cannot silently apply or discard it.
+SELECT lc_fix.mk_partner(7710002,32,'10:00',60,'LC pending partner');
+SELECT ((now() AT TIME ZONE 'Asia/Kolkata')::date+32)::text AS d_pending \gset
+:gw
+SELECT proposal AS pn, ticket AS pt FROM beta.ui_draft_v2(101,102,7710102,'LC pending override','once',
+ :'d_pending'::date,'10:30'::time,ARRAY[0],60) \gset
+SELECT beta.ui_finish(101,102,:'pt',true,7810002) AS finished \gset
+SELECT out_offer AS pending_offer FROM beta.offer_override(101,102,:'pn') \gset
+SELECT beta.journal_override_binding(101,102,:'pending_offer',7810002)::text AS pending_binding \gset
+:at
+SELECT beta.attest_journal_intent('00000000-0000-4c08-8000-000000000032','approval_consumption',:'ep',repeat('a',64),
+ :'pending_binding',encode(sha256(convert_to(:'pending_binding','UTF8')),'hex'));
+:su
+SELECT pg_temp.lc_ok('LC-85-authenticated-pending-intent-included-in-archive',
+ :'finished'='t' AND (SELECT state FROM beta.override_intent_state
+  WHERE operation='00000000-0000-4c08-8000-000000000032')='attested');
 
 -- L. Reviewed monthly Dashami lunar schedule (0009 policy, amanta), projected by the unchanged beta.project_lunar. Time of day
 -- 05:07 never coincides with any overlap fixture (10:00..11:30 and 14:00..). It is unrelated to every overlap pair.

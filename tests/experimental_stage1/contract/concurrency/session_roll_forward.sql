@@ -7,7 +7,11 @@
 SELECT pg_backend_pid();
 \o
 SET SESSION AUTHORIZATION personal_worker;
-SELECT beta.acquire();
+SELECT beta.acquire() AS acquired \gset
+\if :acquired
+\else
+DO $$ BEGIN RAISE EXCEPTION 'test could not acquire its owned session'; END $$;
+\endif
 SET lock_timeout='60s';
 \o :outfile
 SELECT beta.roll_forward();

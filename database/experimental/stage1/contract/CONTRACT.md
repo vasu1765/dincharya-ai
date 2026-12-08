@@ -18,10 +18,13 @@ set is recomputed live by the same derivation as the offer's frozen pairs (not r
 makes the approval `stale`. P2105 when the proposal is not offerable, not the owner's
 or its revision differs, so an empty result always means "no conflict". Defined e0034_07:70.
 
-Gateway `count_conflicts(owner, bot, proposal, revision, span_start, span_end)` hook (`conflict_disclosure_receipt.py:43,269`):
-the SQL half IS provided: `beta.ui_conflicts_count_v1(actor bigint, bot_id bigint, proposal_arg uuid, revision_arg integer,
-span_start timestamptz, span_end timestamptz) RETURNS integer` (e0034_07:94). The Python method on `SqlConflictFetcher` is NOT
-provided (no Python was edited).
+The Python `SqlConflictFetcher.count_conflicts` calls the matching six-argument
+`beta.ui_conflicts_count_v1`. For a stored offer, use
+`beta.ui_override_disclosure(actor bigint, bot_id bigint, offer_arg uuid)` to
+retrieve the complete frozen pair set. The Python adapter verifies the reported
+count, ordinal order and database digest before rendering. The SQL offer digest
+covers the request, plan and frozen pairs. The simulation also has a separate
+presentation checksum for rendered pages.
 
 ## 2. Offer, consume, cancel, inspect
 
@@ -65,18 +68,25 @@ See `JOURNAL_RECOVERY.md`. The view has no grantee (owner/superuser only).
 
 ## 3. Restore fence and activation (e0034_00, schema `e0034_restore`)
 
-Fence entry point: `e0034_restore.fence_with_validation(arch name) RETURNS integer` (e0034_00:295). It runs
-`record_validation(arch,'pre_fence')` and then the unchanged `<arch>.fence_restore()` in one transaction; returns the pre-fence violation
-count (fencing is containment and stays possible when violations exist).
-Evidence requirements: `e0034_restore.install_fence_precondition(arch)` (e0034_00:327) installs trigger `e0034_prefence_evidence` on
-`<arch>.recovery_epoch_fence`; a bare `fence_restore()` is refused (42501) unless the latest `pre_fence` row in
-`e0034_restore.validation_run` for the current authority epoch exists and its `occurrence_sha256` equals the current
-`e0034_restore.occurrence_digest(arch)` ("archive changed since pre-fence validation"), and the fence's prior epoch equals the
-authority epoch. `record_validation(arch, stage)` stages: `pre_fence` (refused once fenced, 55000), `post_fence`, `activation`
-(refused unless fenced and disabled).
-**Activation guard name: `e0034_restore.activation_guard(arch name DEFAULT 'beta') RETURNS void`** (e0034_00:340), called as the last
-statement of the replaced `beta.check_activation_plan(uuid,jsonb)` (e0034_05:163), so `activate_recovered_epoch` (0026) and
-`attest_recovery_activation` (0024) both pass through it; every refusal is 42501. Pre-fence violations are never cleared by later fencing.
+The restore driver checks the bytes it restores and supplies their SHA-256,
+a fresh recovery UUID and the exact destination database name to
+`record_validation(arch, stage, archive_digest, operation_id, destination)`.
+The validation row records the destination name and PostgreSQL database OID,
+current authority epoch, application layout, occurrence fingerprint and
+violation results.
+
+`fence_with_validation(arch, archive_digest, operation_id, destination)` holds
+the writer lock and requires enabled pre-fence authority, matching immutable
+validation, matching content and zero violations before inserting its
+operation association. The historical fence trigger requires that association
+in the current transaction. Post-fence validation binds the same operation and
+archive to the new disabled authority epoch.
+
+The independent `activation_guard(arch)` checks the pre-fence association,
+post-fence evidence on the current layout and the live validator. The
+activation-review INSERT trigger binds the signed review archive digest to
+the same evidence. The experimental restore copy can perform the fence.
+The operational restore helper retains its original reviewed bytes.
 
 ## 4. Ordinary versus override
 
@@ -94,7 +104,9 @@ P2105 offer/disclosure unavailable; P2109 intent pending (cancel refused); P2110
 P2001 lunar profile lacks deployment authority (guard); P0001 `generic lunar occurrence requires a new review` (guard/fence);
 42501 fenced/foreign/refused; 22023 invalid argument; 25000 not READ COMMITTED.
 
-## 6. Not provided
+## 6. Stage boundaries
 
-Python gateway/adapter changes, the `count_conflicts` Python method, `occurrence_review`, per-occurrence lunar override, a notice channel,
-any DB-enforced "inspection required before approve", any native execution result.
+Recurring occurrence review, notice delivery and lunar conflict approval belong
+to Stages 2 and 3. Inspection and Telegram page receipt persistence still need
+a real gateway repository and a restarted simulated gateway run against the
+installed Stage 1 schema.

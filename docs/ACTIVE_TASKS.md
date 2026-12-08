@@ -20,6 +20,7 @@ release gates. This register grants no execution or activation authority.
 | M2-FINAL-ENGINEERING | Exact source handoff, algorithm capability and operational adapters | Engineering source `64b4c89e0fada345556ed38774e9f0fa600bdbd4`. Source proposal, restored unexpired grant denial, algorithm provenance and parked native backup/restore accepted in the tested scope. See M2_FINAL_ENGINEERING.md. |
 | M2-CLOSEOUT | Source adoption, signed n8n lifecycle and revised milestone exit | Engineering complete. Draft #23 includes exact 72-entry adoption, native n8n restart and retention evidence, and owner-approved observance/Kshaya deferrals. See M2_CLOSEOUT_RESULTS.md. |
 | M2-PERSONAL | Attended operational readiness and activation | Pending scope-specific owner authorization and current host, custody, backup, recovery, relay promotion and migration checks. Use M2_ATTENDED_RELEASE.md. |
+| M2-STAGE1-REAL-SCHEMA | Experimental civil conflict override, journal and recovery | Codex implementation in draft PR #38. Native execution requires separate exact authorization. See [the engineering record](M2_STAGE1_ENGINEERING_RECORD.md). |
 
 Keep worktrees isolated and serialize native runs on Acer. Preserve exact
 historical results. Verify actual allowance when shown and checkpoint coherent

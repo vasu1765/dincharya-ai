@@ -35,8 +35,14 @@ SELECT pg_temp.lc_ok('LC-62-missing-journal-marker-refused-pre-fence',
 SELECT pg_temp.lc_ok('LC-63-journal-intent-evidence-not-matching-the-offer-refused-pre-fence',
  pg_temp.lc_vcount('LC new bf-intent','unauthorized_overlap','journal_intent_missing')=1
  AND pg_temp.lc_vcount('LC new bf-intent','orphan_stamp','journal_intent_missing')=1);
+SELECT pg_temp.lc_ok('LC-76-missing-grant-refused-pre-fence',
+ pg_temp.lc_vcount('LC new bf-no-grant','unauthorized_overlap','no_grant')=1);
+SELECT pg_temp.lc_ok('LC-77-stamp-mismatch-refused-pre-fence',
+ pg_temp.lc_vcount('LC new bf-bad-stamp','unauthorized_overlap','stamp_mismatch')=1);
+SELECT pg_temp.lc_ok('LC-78-digest-mismatch-refused-pre-fence',
+ pg_temp.lc_vcount('LC new bf-bad-digest','unauthorized_overlap','digest_mismatch')=1);
 SELECT pg_temp.lc_ok('LC-64-violation-set-is-exactly-the-injected-faults-valid-real-elapsed-and-lunar-rows-not-reported',
- (SELECT count(*) FROM e0034_restore.violations('beta'))=7
+ (SELECT count(*) FROM e0034_restore.violations('beta'))=13
  AND (SELECT count(*) FROM e0034_restore.violations('beta') WHERE kind='evidence_missing')=0
  AND pg_temp.lc_vany('LC new ok-elapsed')=0 AND pg_temp.lc_vany('LC partner ok-elapsed')=0
  AND pg_temp.lc_vany('LC new bf-gen')=1 AND pg_temp.lc_vany('LC real new')=0 AND pg_temp.lc_vany('LC real partner')=0

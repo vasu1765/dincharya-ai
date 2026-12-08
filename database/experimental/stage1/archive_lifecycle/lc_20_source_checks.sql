@@ -39,6 +39,6 @@ SELECT pg_temp.lc_expect('LC-20-backup-role-delete-with-otherwise-valid-inputs-r
  format('DELETE FROM beta.proposal WHERE id=%L::uuid',:'probe'),'42501','permission denied%',:'brole');
 SELECT pg_temp.lc_expect('LC-21-backup-role-truncate-refused-42501','TRUNCATE beta.projection_conflict','42501','permission denied%',:'brole');
 SELECT pg_temp.lc_expect('LC-22-backup-role-cannot-call-the-fence-entry-points-42501',
- 'SELECT e0034_restore.fence_with_validation(''beta'')','42501','permission denied%',:'brole');
+ 'SELECT e0034_restore.fence_with_validation(''beta'',NULL,NULL,current_database())','42501','permission denied%',:'brole');
 SELECT pg_temp.lc_expect('LC-22b-backup-role-cannot-call-bare-fence-restore-42501','SELECT beta.fence_restore()','42501','permission denied%',:'brole');
 \o

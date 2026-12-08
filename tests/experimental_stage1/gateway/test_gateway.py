@@ -65,6 +65,25 @@ class Retrieval(unittest.TestCase):
                                                          proposal_revision=3, spans=[SPAN])), 30)
 
 
+    def test_sql_count_is_strict_and_accepts_generator_spans(self):
+        params = (11, 22, UUID_P, 3, *SPAN)
+        seen = []
+
+        def execute(sql, args):
+            seen.append((sql, args))
+            if sql == cd.SQL_CONFLICT_COUNT:
+                return [(1,)]
+            return [tuple(row[key] for key in cd._SQL_COLUMNS) for row in base.newdb(1)["rows"]]
+
+        rows = cd.fetch_complete_conflicts(cd.SqlConflictFetcher(execute), owner_id=11, bot_id=22,
+                                          proposal_id=UUID_P, proposal_revision=3, spans=iter([SPAN]))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(seen, [(cd.SQL_CONFLICT_COUNT, params), (cd.SQL_CONFLICTS, params)])
+        for result in ([], [(1,), (2,)], [(True,)], [(-1,)], [(None,)], [(1, 2)]):
+            with self.subTest(result=result), self.assertRaises(cd.IncompleteRetrieval):
+                cd.SqlConflictFetcher(lambda *_: result).count_conflicts(*params)
+
+
 class LongTitles(unittest.TestCase):
     def setUp(self):
         self.db = base.newdb(25, {9: LONG})          # row 9 lands on page 2 (8 per page)

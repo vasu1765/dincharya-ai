@@ -1,66 +1,88 @@
 #!/usr/bin/env bash
-# EXPERIMENTAL STAGE 1 CONTRACT -- NOT EXECUTED. NATIVE-ONLY two-session lock-order test. Requires explicit authorization,
-# a DISPOSABLE PostgreSQL 17 candidate (migrations 0001..0033 + e0034_00..09), a superuser connection, and nothing else running
-# against that database. It does not touch any protected checkout or evidence directory.
-#
-#   PGDATABASE=dincharya_personal_candidate PGUSER=<superuser> ./run_two_session.sh [ordinary|override|both]
-#
-# Scenario ordinary: ordinary approval_consumption (a REPLACE: locks the ACTIVE target row FOR UPDATE) versus roll_forward.
-# Scenario override: override approval (offer consume, guard, stamp)                                     versus roll_forward.
-# Protocol (per scenario, on a fresh fixture):
-#   1. a holder session takes pg_advisory_xact_lock(18890421) and holds it;
-#   2. the decision session and the worker session start and BOTH queue on the lock;
-#   3. observe.sql records the lock-wait query (wait_event=advisory, queued on 18890421, backend_xid NULL, no row lock) -- the proof
-#      that neither contender took a row lock before the advisory lock;
-#   4. the holder commits; both contenders must finish with exit status 0, no 40P01 and no "deadlock detected" in any output,
-#      and pg_stat_database.deadlocks must be unchanged (statistics can lag ~1 s; the script sleeps before reading).
-# Exit status 0 = every check passed. Output: ./run_two_session.log. This script does not claim deadlock freedom; it records
-# evidence for two interleavings.
-set -u
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCEN="${1:-both}"
-P=(psql -X -q -v ON_ERROR_STOP=1)
-TMP="$(mktemp -d)"; LOG="$HERE/run_two_session.log"; : > "$LOG"
-fail=0
-say(){ echo "$*" | tee -a "$LOG"; }
-chk(){ if [ "$2" = "ok" ]; then say "PASS $1"; else say "FAIL $1: $3"; fail=1; fi; }
-db_deadlocks(){ "${P[@]}" -At -c "SELECT deadlocks FROM pg_stat_database WHERE datname=current_database()"; }
-wait_file(){ for _ in $(seq 1 100); do [ -s "$1" ] || [ -e "$1" ] && return 0; sleep 0.2; done; return 1; }
-
-one_scenario(){   # $1 = ordinary|override
-  local sc="$1" decide="$HERE/session_decide_$1.sql" key; key="$([ "$1" = ordinary ] && echo ord_op || echo ovr_op)"
-  local before; before="$(db_deadlocks)"
-  "${P[@]}" -v hold=20 -v pidfile="$TMP/h.pid" -v readyfile="$TMP/h.ready" -f "$HERE/session_holder.sql" >>"$LOG" 2>&1 & hp=$!
-  wait_file "$TMP/h.ready" || { chk "$sc holder ready" bad "holder never took the lock"; return; }
-  "${P[@]}" -v pidfile="$TMP/d.pid" -v outfile="$TMP/d.out" -f "$decide" >"$TMP/d.err" 2>&1 & dp=$!
-  "${P[@]}" -v pidfile="$TMP/r.pid" -v outfile="$TMP/r.out" -f "$HERE/session_roll_forward.sql" >"$TMP/r.err" 2>&1 & rp=$!
-  wait_file "$TMP/d.pid"; wait_file "$TMP/r.pid"
-  # poll until both contenders are queued on the advisory lock
-  local q=0
-  for _ in $(seq 1 60); do
-    q="$("${P[@]}" -At -c "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid=18890421 AND classid=0 AND objsubid=1")"
-    [ "$q" = "2" ] && break; sleep 0.2
-  done
-  chk "$sc both contenders queued on 18890421" "$([ "$q" = 2 ] && echo ok || echo bad)" "queued=$q"
-  "${P[@]}" -v holder="$(cat "$TMP/h.pid")" -v d="$(cat "$TMP/d.pid")" -v r="$(cat "$TMP/r.pid")" -f "$HERE/observe.sql" >>"$LOG" 2>&1
-  chk "$sc lock-wait query: lock first, no row lock, no xid" "$([ $? = 0 ] && echo ok || echo bad)" "see observe output in $LOG"
-  wait "$hp"; wait "$dp"; ed=$?; wait "$rp"; er=$?
-  chk "$sc decision session exit status" "$([ "$ed" = 0 ] && echo ok || echo bad)" "exit $ed: $(tail -n 3 "$TMP/d.err")"
-  chk "$sc roll_forward session exit status" "$([ "$er" = 0 ] && echo ok || echo bad)" "exit $er: $(tail -n 3 "$TMP/r.err")"
-  cat "$TMP/d.err" "$TMP/r.err" >>"$LOG"
-  chk "$sc no 40P01 / deadlock text in session output" "$(! grep -Eqi '40P01|deadlock detected' "$TMP/d.err" "$TMP/r.err" && echo ok || echo bad)" "deadlock text found"
-  sleep 2
-  local after; after="$(db_deadlocks)"
-  chk "$sc pg_stat_database.deadlocks unchanged" "$([ "$before" = "$after" ] && echo ok || echo bad)" "$before -> $after"
-  local status; status="$(tr -d '[:space:]' < "$TMP/d.out")"
-  say "INFO $sc decision status='$status'"
-  chk "$sc decision committed exactly one journal marker" "$("${P[@]}" -At -c "SELECT (count(*)=1)::text FROM beta.journal_operation WHERE operation=(SELECT v::uuid FROM t_c.fx WHERE k='$key')" | grep -q t && echo ok || echo bad)" "marker count"
-  rm -f "$TMP"/*
+# Native-only synthetic concurrency test. The consolidated runner supplies a dedicated private socket.
+set -euo pipefail
+umask 077
+[[ ${STAGE1_NATIVE_ALLOW:-} == disposable-only && ${PGDATABASE:-} == dincharya_personal_candidate
+   && ${PGHOST:-} == /* && -S $PGHOST/.s.PGSQL.${PGPORT:-} && ${PGUSER:-} == postgres ]] || {
+  echo 'Disposable Stage 1 PostgreSQL socket required.' >&2
+  exit 64
 }
-"${P[@]}" -f "$HERE/../01_setup.sql" >>"$LOG" 2>&1 || { say "FAIL setup"; exit 1; }
-"${P[@]}" -f "$HERE/fixture.sql" >>"$LOG" 2>&1 || { say "FAIL fixture"; exit 1; }
-[ "$SCEN" = both ] || [ "$SCEN" = ordinary ] && one_scenario ordinary
-[ "$SCEN" = both ] || [ "$SCEN" = override ] && one_scenario override
-"${P[@]}" -f "$HERE/../99_teardown.sql" >>"$LOG" 2>&1
-say "$([ $fail = 0 ] && echo 'ALL CHECKS PASSED (evidence for two interleavings only; NOT a deadlock-freedom proof)' || echo 'FAILED')"
-exit $fail
+unset PGSERVICE PGSERVICEFILE PGHOSTADDR PGOPTIONS
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+scenario=${1:-both}
+case "$scenario" in ordinary|override|both) ;; *) exit 64 ;; esac
+psql_cmd=(psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose)
+work=$(mktemp -d "${TMPDIR:-/tmp}/stage1-concurrency.XXXXXXXX")
+children=()
+
+cleanup() {
+  local child
+  for child in "${children[@]}"; do
+    kill "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+  done
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+query() { "${psql_cmd[@]}" -At -c "$1"; }
+fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+await_pid() {
+  local value
+  for ((i=0; i<80; i++)); do
+    if [[ -s $1 ]]; then
+      read -r value < "$1" || continue
+      [[ $value =~ ^[1-9][0-9]*$ ]] || fail 'malformed session PID'
+      echo "$value"
+      return
+    fi
+    sleep .2
+  done
+  fail 'session PID was never recorded'
+}
+
+run_pair() {
+  local name=$1 key=$2 expected=$3 base="$work/$1"
+  local hpid dpid wpid holder decision worker queued=0 before
+  before=$(query 'SELECT deadlocks FROM pg_stat_database WHERE datname=current_database()')
+  "${psql_cmd[@]}" -v "pidfile=$base.h.pid" -f "$here/session_holder.sql" >"$base.h.log" 2>&1 &
+  hpid=$!; children+=("$hpid")
+  holder=$(await_pid "$base.h.pid")
+
+  "${psql_cmd[@]}" -v "pidfile=$base.d.pid" -v "outfile=$base.d.out" -f "$here/session_decide_$name.sql" >"$base.d.log" 2>&1 &
+  dpid=$!; children+=("$dpid")
+  "${psql_cmd[@]}" -v "pidfile=$base.w.pid" -v "outfile=$base.w.out" -f "$here/session_roll_forward.sql" >"$base.w.log" 2>&1 &
+  wpid=$!; children+=("$wpid")
+  decision=$(await_pid "$base.d.pid")
+  worker=$(await_pid "$base.w.pid")
+  for ((i=0; i<60; i++)); do
+    queued=$(query "SELECT count(*) FROM pg_locks WHERE pid IN ($decision,$worker) AND locktype='advisory'
+       AND NOT granted AND objid=18890421 AND classid=0 AND objsubid=1")
+    [[ $queued == 2 ]] && break
+    sleep .2
+  done
+  [[ $queued == 2 ]] || fail "$name: both contenders did not queue"
+  "${psql_cmd[@]}" -v "holder=$holder" -v "d=$decision" -v "r=$worker" -f "$here/observe.sql"
+  [[ $(query "SELECT pg_cancel_backend($holder)") == t ]] || fail 'holder cancellation failed'
+  if wait "$hpid"; then fail 'holder did not report cancellation'; fi
+  grep -q '57014' "$base.h.log" || fail 'holder exited for a reason other than cancellation'
+  wait "$dpid" || { tail -n 10 "$base.d.log" >&2; fail "$name decision failed"; }
+  wait "$wpid" || { tail -n 10 "$base.w.log" >&2; fail "$name projection failed"; }
+  children=()
+  if grep -Eqi '40P01|deadlock detected' "$base.d.log" "$base.w.log"; then fail "$name deadlock"; fi
+  [[ $(<"$base.d.out") == "$expected" ]] || fail "$name unexpected response status"
+  [[ $(query "SELECT outcome FROM beta.journal_operation WHERE operation=(SELECT v::uuid FROM t_c.fx WHERE k='$key')") == "$expected" ]]     || fail "$name missing or unexpected journal marker"
+  sleep 2
+  [[ $(query 'SELECT deadlocks FROM pg_stat_database WHERE datname=current_database()') == "$before" ]] || fail "$name deadlock count"
+  printf 'PASS concurrency-%s\n' "$name"
+}
+
+[[ $(query "SELECT (current_setting('server_version_num')::int/10000=17 AND current_setting('is_superuser')='on'
+ AND inet_server_addr() IS NULL AND to_regprocedure('beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint)') IS NOT NULL)::int") == 1 ]]   || fail 'expected installed experimental schema on a private PG17 socket'
+"${psql_cmd[@]}" -f "$here/../01_setup.sql"
+"${psql_cmd[@]}" -f "$here/fixture.sql"
+if [[ $scenario == both || $scenario == ordinary ]]; then run_pair ordinary ord_op replaced; fi
+if [[ $scenario == both || $scenario == override ]]; then run_pair override ovr_op active; fi
+"${psql_cmd[@]}" -f "$here/../99_teardown.sql"

@@ -47,6 +47,7 @@ END $function$$c$)='OK','positive control: owned() then lock then row lock is ac
 -- only from own-class callers (registered so a new unregistered writer FAILS LC-DEF-30).
 CREATE TEMP TABLE c_writer(sig text PRIMARY KEY,cls text NOT NULL CHECK(cls IN('own','trigger','inherit')),src text NOT NULL);
 INSERT INTO c_writer VALUES
+ ('e0034_restore.fence_with_validation(name,text,uuid,name)','own','e0034_00'),
  ('beta.decide(bigint,uuid,boolean)','own','e0034_06 (was 0001:98: row lock, no lock)'),
  ('beta.review_change(bigint,bigint,uuid,text)','own','e0034_06 (was 0001:119)'),
  ('beta.apply_change(bigint,uuid)','own','0001:134 advisory at :138'),
@@ -59,13 +60,13 @@ INSERT INTO c_writer VALUES
  ('beta.ui_change_revision_v2(bigint,bigint,bigint,uuid,integer,text,text,text,date,time,integer[],integer)','own','e0034_06 (was 0011:318)'),
  ('beta.ui_change_revision(bigint,bigint,bigint,uuid,integer,text,text,text,date,time,integer[])','own','e0034_06 (was 0008:50)'),
  ('beta.journal_decide(uuid,bigint,bigint,uuid,bigint,boolean)','own','e0034_08 (was 0019:132)'),
- ('beta.journal_replay_decision(bigint,bigint,uuid,bigint,boolean)','own','e0034_04 (was 0025:14)'),
  ('beta.offer_override(bigint,bigint,uuid)','own','e0034_04'),
  ('beta.reoffer_override(bigint,bigint,uuid,bigint)','own','e0034_04'),
  ('beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint)','own','e0034_04'),
  ('beta.cancel_offer(bigint,bigint,uuid)','own','e0034_07'),
  ('beta.record_inspection(bigint,bigint,uuid,integer)','own','e0034_07'),
  ('beta.recover_override_intent(uuid,bigint,bigint)','own','e0034_07'),
+ ('beta.recover_approval_intent(uuid,bigint,bigint)','own','e0034_08'),
  ('beta.civil_materialize(beta.proposal,boolean,uuid)','own','e0034_03'),
  ('beta.project_candidates(beta.proposal,boolean)','own','e0034_03 (was 0011:150)'),
  ('beta.ui_decide_preference(bigint,bigint,uuid,bigint,boolean)','own','0013:105 advisory at :110'),
@@ -145,6 +146,12 @@ SELECT pg_temp.lk_label('LC-DEF-32',pg_temp.lk_strip(pg_get_functiondef('beta.ro
   !~* 'perform\s+beta\.project\s*\(\s*p\s*\)' AND pg_temp.lk_lock_pos(pg_get_functiondef('beta.roll_forward()'::regprocedure::oid))>0,
  'installed beta.roll_forward() is not the scripts/daily-feedback-compat.sql definition and carries pg_advisory_xact_lock(18890421). '
  ||'If this FAILS the database is NOT an authoritative target: '||pg_temp.lk_lock_first(pg_get_functiondef('beta.roll_forward()'::regprocedure::oid)));
+
+-- The body of the last historical roll_forward definition (0012_generic_lunar.sql) is a byte pin.
+SELECT pg_temp.lk_label('LC-DEF-33',(
+ SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex')
+ FROM pg_proc WHERE oid='beta.roll_forward()'::regprocedure
+)='a72cc02bddb9b1ad254e3567a11aa0755777f57ab141e535cf55a5c29794dd1d','worker roll_forward matches the pinned historical body exactly');
 
 -- LC-DEF-40: evidence record (INFO): md5 of every inventoried installed definition.
 DO $d$

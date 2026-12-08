@@ -192,4 +192,6 @@ END $$;
 -- A bare fence_restore() on this database now requires matching pre-fence evidence (use e0034_restore.fence_with_validation).
 -- Intentional and fail-closed; scripts/daily-restore.sh is not updated by this migration (open item O-RESTORE-1).
 SELECT e0034_restore.install_fence_precondition('beta');
+CREATE TRIGGER e0034_review_archive BEFORE INSERT ON beta.recovery_activation_review
+ FOR EACH ROW EXECUTE FUNCTION e0034_restore.require_review_archive();
 COMMIT;

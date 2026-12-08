@@ -42,7 +42,7 @@ SET LOCAL ROLE personal_executor;
 -- beta.journal_decide_override (e0034_04) for an applied override.
 -- LOCK ORDER: read-only, no lock.
 CREATE OR REPLACE FUNCTION e0034_restore.accepting_outcomes() RETURNS text[]
-LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$ SELECT ARRAY['active'] $$;
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$ SELECT ARRAY['active','replaced'] $$;
 
 -- Canonical text of one frozen disclosed pair. ONE definition (beta.override_pair_set_digest preimage and the validator
 -- both use it). NULL never collapses into a separator. Epoch microseconds are exact (extract returns numeric).
@@ -113,8 +113,9 @@ CREATE OR REPLACE FUNCTION e0034_restore.occurrence_digest(arch name) RETURNS te
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE d text;
 BEGIN
- EXECUTE format($q$SELECT encode(sha256(convert_to(coalesce(string_agg(concat_ws('|',o.id,
-   (extract(epoch FROM o.starts)*1000000)::bigint,o.enabled,coalesce(to_jsonb(o)->>'generation','-'),
+ EXECUTE format($q$SELECT encode(sha256(convert_to(coalesce(string_agg(concat_ws('|',o.id,o.rule,
+   (extract(epoch FROM o.starts)*1000000)::bigint,coalesce((extract(epoch FROM o.ends)*1000000)::bigint::text,'-'),
+   o.enabled,coalesce(to_jsonb(o)->>'generation','-'),
    coalesce(to_jsonb(o)->>'override_offer','-')),';' ORDER BY o.id),''),'UTF8')),'hex') FROM %I.occurrence o$q$,arch) INTO d;
  RETURN d;
 END $$;
@@ -137,7 +138,7 @@ BEGIN
   RAISE EXCEPTION 'archive schema is absent' USING ERRCODE='3F000'; END IF;
  stamp:=e0034_restore.stamp_layout(arch);
  FOREACH item IN ARRAY ARRAY['authority.epoch','authority.enabled','recovery_epoch_fence.epoch','recovery_epoch_fence.prior_epoch',
-   'recovery_epoch_fence.fenced_at','occurrence.id','occurrence.starts','occurrence.ends','occurrence.enabled',
+   'recovery_epoch_fence.fenced_at','occurrence.id','occurrence.rule','occurrence.starts','occurrence.ends','occurrence.enabled',
    'journal_intent.operation','journal_intent.event','journal_intent.epoch','journal_intent.binding_text',
    'journal_operation.operation','journal_operation.outcome','ui_call.id','ui_call.chat','ui_call.message'] LOOP
   IF NOT e0034_restore.has_col(arch,split_part(item,'.',1),split_part(item,'.',2)) THEN missing:=missing||item; END IF;
@@ -172,7 +173,7 @@ BEGIN
    'NULL::text AS plan_digest,NULL::text AS pair_set_digest WHERE false)';
  END IF;
  q:=$q$
- WITH occ AS (SELECT o.id,o.starts,o.ends,@GEN@ AS gen,@STAMP@ AS stamp FROM @S@.occurrence o WHERE o.enabled),
+ WITH occ AS (SELECT o.id,o.rule,o.starts,o.ends,@GEN@ AS gen,@STAMP@ AS stamp FROM @S@.occurrence o WHERE o.enabled),
  jb AS (SELECT j.operation,j.event,j.epoch,CASE WHEN j.binding_text IS JSON OBJECT THEN j.binding_text::jsonb END AS b
         FROM @S@.journal_intent j),
  pdig AS (SELECT q.offer,e0034_restore.pair_set_digest_of(array_agg(e0034_restore.pair_canon(q.ord,q.new_rule,q.new_starts,
@@ -191,44 +192,52 @@ BEGIN
           AND m.outcome=ANY(e0034_restore.accepting_outcomes())) AS marker_ok
         FROM @OFFER@ f LEFT JOIN pdig p ON p.offer=f.id),
  pe AS (SELECT q.offer,q.ord,q.new_occurrence AS na,q.new_generation AS ng,q.partner_occurrence AS pa,
-        q.partner_generation AS pg,coalesce(oe.consumed,false) AS consumed,coalesce(oe.digest_ok,false) AS digest_ok,
+        q.partner_generation AS pg,
+        (n.rule,n.starts,n.ends) IS NOT DISTINCT FROM (q.new_rule,q.new_starts,q.new_ends) AS new_identity_ok,
+        (partner.rule,partner.starts,partner.ends) IS NOT DISTINCT FROM
+          (q.partner_rule,q.partner_starts,q.partner_ends) AS partner_identity_ok,coalesce(oe.consumed,false) AS consumed,coalesce(oe.digest_ok,false) AS digest_ok,
         coalesce(oe.intent_ok,false) AS intent_ok,coalesce(oe.marker_ok,false) AS marker_ok
-        FROM @PAIR@ q LEFT JOIN oe ON oe.offer=q.offer),
+        FROM @PAIR@ q LEFT JOIN oe ON oe.offer=q.offer
+        LEFT JOIN occ n ON n.id=q.new_occurrence LEFT JOIN @S@.occurrence partner ON partner.id=q.partner_occurrence),
  ov AS (SELECT x.id AS xa,y.id AS ya,x.gen AS xg,y.gen AS yg FROM occ x JOIN occ y ON x.id<y.id
         AND (x.starts=y.starts OR (x.ends IS NOT NULL AND y.ends IS NOT NULL
              AND tstzrange(x.starts,x.ends,'[)') && tstzrange(y.starts,y.ends,'[)')))),
  cand AS (SELECT ov.xa,ov.ya,p.consumed,p.digest_ok,p.intent_ok,p.marker_ok,
+        p.new_identity_ok AND p.partner_identity_ok AS identity_ok,
         ((p.na=ov.xa AND p.ng=ov.xg AND p.pa=ov.ya AND p.pg=ov.yg)
          OR (p.na=ov.ya AND p.ng=ov.yg AND p.pa=ov.xa AND p.pg=ov.xg)) AS gen_ok,
         EXISTS(SELECT 1 FROM occ n WHERE n.id=p.na AND n.stamp=p.offer) AS stamp_ok
         FROM ov JOIN pe p ON (p.na=ov.xa AND p.pa=ov.ya) OR (p.na=ov.ya AND p.pa=ov.xa))
  SELECT 'unauthorized_overlap'::text,
   CASE WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya) THEN 'no_grant'
-   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.gen_ok) THEN 'generation_mismatch'
-   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.gen_ok AND c.stamp_ok) THEN 'stamp_mismatch'
-   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.gen_ok AND c.stamp_ok AND c.consumed)
+   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok) THEN 'occurrence_identity_mismatch'
+   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok AND c.gen_ok) THEN 'generation_mismatch'
+   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok AND c.gen_ok AND c.stamp_ok) THEN 'stamp_mismatch'
+   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok AND c.gen_ok AND c.stamp_ok AND c.consumed)
      THEN 'offer_not_consumed'
-   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.gen_ok AND c.stamp_ok AND c.consumed
+   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok AND c.gen_ok AND c.stamp_ok AND c.consumed
      AND c.digest_ok) THEN 'digest_mismatch'
-   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.gen_ok AND c.stamp_ok AND c.consumed
+   WHEN NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok AND c.gen_ok AND c.stamp_ok AND c.consumed
      AND c.digest_ok AND c.intent_ok) THEN 'journal_intent_missing'
    ELSE 'journal_marker_missing' END,
   ov.xa,ov.ya,NULL::uuid
- FROM ov WHERE NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.gen_ok AND c.stamp_ok AND c.consumed
+ FROM ov WHERE NOT EXISTS(SELECT 1 FROM cand c WHERE c.xa=ov.xa AND c.ya=ov.ya AND c.identity_ok AND c.gen_ok AND c.stamp_ok AND c.consumed
    AND c.digest_ok AND c.intent_ok AND c.marker_ok)
  UNION ALL
  SELECT 'orphan_stamp'::text,
   CASE WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id) THEN 'no_grant'
-   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.ng=o.gen) THEN 'generation_mismatch'
-   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.ng=o.gen AND p.consumed)
+   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id
+      AND p.new_identity_ok AND p.partner_identity_ok) THEN 'occurrence_identity_mismatch'
+   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.new_identity_ok AND p.partner_identity_ok AND p.ng=o.gen) THEN 'generation_mismatch'
+   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.new_identity_ok AND p.partner_identity_ok AND p.ng=o.gen AND p.consumed)
      THEN 'offer_not_consumed'
-   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.ng=o.gen AND p.consumed AND p.digest_ok)
+   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.new_identity_ok AND p.partner_identity_ok AND p.ng=o.gen AND p.consumed AND p.digest_ok)
      THEN 'digest_mismatch'
-   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.ng=o.gen AND p.consumed AND p.digest_ok
+   WHEN NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.new_identity_ok AND p.partner_identity_ok AND p.ng=o.gen AND p.consumed AND p.digest_ok
      AND p.intent_ok) THEN 'journal_intent_missing'
    ELSE 'journal_marker_missing' END,
   o.id,NULL::bigint,o.stamp
- FROM occ o WHERE o.stamp IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.ng=o.gen
+ FROM occ o WHERE o.stamp IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pe p WHERE p.offer=o.stamp AND p.na=o.id AND p.new_identity_ok AND p.partner_identity_ok AND p.ng=o.gen
    AND p.consumed AND p.digest_ok AND p.intent_ok AND p.marker_ok)$q$;
  q:=replace(replace(replace(replace(replace(q,'@S@',quote_ident(arch)),'@PAIR@',pair_src),'@OFFER@',offer_src),
    '@GEN@',CASE WHEN stamp THEN 'o.generation' ELSE '1' END),
@@ -240,6 +249,10 @@ END $$;
 CREATE TABLE IF NOT EXISTS e0034_restore.validation_run (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  archive name NOT NULL,
+ archive_sha256 text NOT NULL CHECK(archive_sha256~'^[0-9a-f]{64}$'),
+ operation_id uuid NOT NULL,
+ target_database name NOT NULL,
+ target_oid oid NOT NULL,
  stage text NOT NULL CHECK(stage IN ('pre_fence','post_fence','activation')),
  layout text NOT NULL CHECK(layout IN ('pre0034','0034')),
  authority_epoch uuid NOT NULL,
@@ -251,6 +264,7 @@ CREATE TABLE IF NOT EXISTS e0034_restore.validation_run (
  recorded_xid xid8 NOT NULL DEFAULT pg_current_xact_id(),
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS pre_fence_operation ON e0034_restore.validation_run(operation_id) WHERE stage='pre_fence';
 -- LOCK ORDER: statement trigger on an immutable evidence table; no lock, no row access.
 CREATE OR REPLACE FUNCTION e0034_restore.evidence_immutable() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -259,68 +273,112 @@ DROP TRIGGER IF EXISTS validation_run_immutable ON e0034_restore.validation_run;
 CREATE TRIGGER validation_run_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON e0034_restore.validation_run
  FOR EACH STATEMENT EXECUTE FUNCTION e0034_restore.evidence_immutable();
 
--- Run the validator and persist the result. Returns the violation count; never raises on violations (the caller decides).
--- pre_fence is refused once the authority epoch is fenced (55000); post_fence and activation require a fenced, disabled target.
--- LOCK ORDER: pg_advisory_xact_lock(18890421) first, before any read of archive rows.
-CREATE OR REPLACE FUNCTION e0034_restore.record_validation(arch name,stage_arg text) RETURNS integer
+-- One durable association between a fence and its exact pre-fence validation.
+-- The wrapper inserts it immediately before invoking the historical fence. Both writes commit together.
+CREATE TABLE IF NOT EXISTS e0034_restore.fence_validation (
+ archive name NOT NULL,
+ prior_epoch uuid NOT NULL,
+ validation_id bigint NOT NULL UNIQUE REFERENCES e0034_restore.validation_run(id),
+ recorded_xid xid8 NOT NULL DEFAULT pg_current_xact_id(),
+ PRIMARY KEY (archive,prior_epoch)
+);
+DROP TRIGGER IF EXISTS fence_validation_immutable ON e0034_restore.fence_validation;
+CREATE TRIGGER fence_validation_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON e0034_restore.fence_validation
+ FOR EACH STATEMENT EXECUTE FUNCTION e0034_restore.evidence_immutable();
+
+-- The archive digest is supplied by the restore driver after verifying the exact bytes it restored.
+-- Every validation row identifies the current database and the caller's fresh recovery operation.
+CREATE OR REPLACE FUNCTION e0034_restore.record_validation(
+ arch name,stage_arg text,archive_digest text,operation_arg uuid,target_arg name
+) RETURNS integer
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE ep uuid; en boolean; n integer; fenced boolean; vd text; en_count bigint; fut_count bigint;
+DECLARE ep uuid; en boolean; n integer; prior uuid; vd text; en_count bigint; fut_count bigint;
+ target oid; binding e0034_restore.validation_run;
 BEGIN
- IF stage_arg NOT IN ('pre_fence','post_fence','activation') THEN
-  RAISE EXCEPTION 'unknown validation stage' USING ERRCODE='22023'; END IF;
+ IF stage_arg IS NULL OR stage_arg NOT IN ('pre_fence','post_fence','activation')
+    OR archive_digest IS NULL OR archive_digest !~ '^[0-9a-f]{64}$'
+    OR operation_arg IS NULL OR target_arg IS DISTINCT FROM current_database()
+ THEN RAISE EXCEPTION 'invalid recovery validation identity or stage' USING ERRCODE='42501'; END IF;
+ IF current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'restore validation requires READ COMMITTED' USING ERRCODE='25000'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
- EXECUTE format('SELECT count(*) FROM %I.authority',arch) INTO n;
- IF n<>1 THEN RAISE EXCEPTION 'exactly one authority row required' USING ERRCODE='22023'; END IF;
- EXECUTE format('SELECT epoch,enabled FROM %I.authority',arch) INTO ep,en;
- EXECUTE format('SELECT EXISTS(SELECT FROM %I.recovery_epoch_fence WHERE epoch=$1)',arch) INTO fenced USING ep;
- IF stage_arg='pre_fence' AND fenced THEN
-  RAISE EXCEPTION 'pre-fence validation must run before fence_restore' USING ERRCODE='55000'; END IF;
- IF stage_arg<>'pre_fence' AND NOT fenced THEN
-  RAISE EXCEPTION 'target is not fenced' USING ERRCODE='55000'; END IF;
- IF stage_arg<>'pre_fence' AND en THEN
-  RAISE EXCEPTION 'fenced authority is already enabled' USING ERRCODE='42501'; END IF;
+ SELECT oid INTO STRICT target FROM pg_database WHERE datname=current_database();
+ EXECUTE format('SELECT epoch,enabled FROM %I.authority',arch) INTO STRICT ep,en;
+ IF stage_arg='pre_fence' THEN
+  IF NOT en THEN RAISE EXCEPTION 'pre-fence authority must be enabled' USING ERRCODE='42501'; END IF;
+  IF EXISTS(SELECT FROM e0034_restore.validation_run WHERE operation_id=operation_arg)
+  THEN RAISE EXCEPTION 'recovery operation has already been validated' USING ERRCODE='42501'; END IF;
+ ELSE
+  EXECUTE format('SELECT prior_epoch FROM %I.recovery_epoch_fence WHERE epoch=$1',arch) INTO prior USING ep;
+  IF en OR prior IS NULL THEN
+   RAISE EXCEPTION 'target must be fenced and disabled' USING ERRCODE='42501'; END IF;
+  SELECT r.* INTO binding FROM e0034_restore.fence_validation f
+   JOIN e0034_restore.validation_run r ON r.id=f.validation_id WHERE f.archive=arch AND f.prior_epoch=prior;
+  IF NOT FOUND OR (binding.archive_sha256,binding.operation_id,binding.target_database,binding.target_oid)
+     IS DISTINCT FROM (archive_digest,operation_arg,target_arg,target)
+  THEN RAISE EXCEPTION 'validation does not match the fenced recovery operation' USING ERRCODE='42501'; END IF;
+ END IF;
  SELECT count(*),encode(sha256(convert_to(coalesce(string_agg(concat_ws('|',v.kind,v.reason,v.occurrence_a,v.occurrence_b,
    v.offer),';' ORDER BY v.kind,v.reason,v.occurrence_a,v.occurrence_b,v.offer),''),'UTF8')),'hex')
   INTO n,vd FROM e0034_restore.violations(arch) v;
  EXECUTE format('SELECT count(*) FILTER (WHERE enabled),count(*) FILTER (WHERE enabled AND starts>clock_timestamp()) FROM %I.occurrence',
    arch) INTO en_count,fut_count;
- INSERT INTO e0034_restore.validation_run(archive,stage,layout,authority_epoch,enabled_occurrences,future_enabled_occurrences,
-   violation_count,violations_sha256,occurrence_sha256)
- VALUES(arch,stage_arg,e0034_restore.layout(arch),ep,en_count,fut_count,n,vd,e0034_restore.occurrence_digest(arch));
+ PERFORM set_config('synchronous_commit','on',true);
+ INSERT INTO e0034_restore.validation_run(archive,archive_sha256,operation_id,target_database,target_oid,
+   stage,layout,authority_epoch,enabled_occurrences,future_enabled_occurrences,violation_count,violations_sha256,occurrence_sha256)
+ VALUES(arch,archive_digest,operation_arg,target_arg,target,stage_arg,e0034_restore.layout(arch),ep,en_count,fut_count,n,vd,
+   e0034_restore.occurrence_digest(arch));
  RETURN n;
 END $$;
 
--- Pre-fence validation, then the unchanged fence in the same transaction. Returns the PRE-fence violation count.
--- LOCK ORDER: takes 18890421 first (explicitly, then again inside record_validation and fence_restore, re-entrant).
-CREATE OR REPLACE FUNCTION e0034_restore.fence_with_validation(arch name) RETURNS integer
+-- The caller must supply the exact previously validated archive, target and recovery operation.
+-- Recheck current occurrence content and all authorization evidence under the writer lock before fencing.
+CREATE OR REPLACE FUNCTION e0034_restore.fence_with_validation(
+ arch name,archive_digest text,operation_arg uuid,target_arg name
+) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE n integer;
+DECLARE ep uuid; en boolean; validation e0034_restore.validation_run; target oid;
 BEGIN
+ IF current_setting('transaction_isolation')<>'read committed'
+ THEN RAISE EXCEPTION 'restore fencing requires READ COMMITTED' USING ERRCODE='25000'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
- n:=e0034_restore.record_validation(arch,'pre_fence');
+ IF target_arg IS DISTINCT FROM current_database() THEN
+  RAISE EXCEPTION 'recovery target database mismatch' USING ERRCODE='42501'; END IF;
+ SELECT oid INTO STRICT target FROM pg_database WHERE datname=current_database();
+ EXECUTE format('SELECT epoch,enabled FROM %I.authority',arch) INTO STRICT ep,en;
+ IF NOT en THEN RAISE EXCEPTION 'pre-fence authority must be enabled' USING ERRCODE='42501'; END IF;
+ SELECT * INTO validation FROM e0034_restore.validation_run
+  WHERE archive=arch AND stage='pre_fence' AND authority_epoch=ep AND operation_id=operation_arg
+    AND target_database=target_arg AND target_oid=target;
+ IF NOT FOUND THEN RAISE EXCEPTION 'matching pre-fence validation required' USING ERRCODE='42501'; END IF;
+ IF validation.archive_sha256 IS DISTINCT FROM archive_digest
+ THEN RAISE EXCEPTION 'pre-fence archive digest mismatch' USING ERRCODE='42501'; END IF;
+ IF EXISTS(SELECT FROM e0034_restore.validation_run r WHERE r.archive=arch AND r.stage='pre_fence'
+    AND r.authority_epoch=ep AND r.target_oid=target AND r.target_database=target_arg
+    AND r.archive_sha256=archive_digest AND r.violation_count>0)
+    OR EXISTS(SELECT FROM e0034_restore.violations(arch))
+ THEN RAISE EXCEPTION 'pre-fence authorization violations' USING ERRCODE='42501'; END IF;
+ IF validation.layout IS DISTINCT FROM e0034_restore.layout(arch)
+    OR validation.occurrence_sha256 IS DISTINCT FROM e0034_restore.occurrence_digest(arch)
+ THEN RAISE EXCEPTION 'archive changed since pre-fence validation' USING ERRCODE='42501'; END IF;
+ INSERT INTO e0034_restore.fence_validation(archive,prior_epoch,validation_id) VALUES(arch,ep,validation.id);
  EXECUTE format('SELECT %I.fence_restore()',arch);
- RETURN n;
 END $$;
 
--- A bare fence_restore() is refused unless the latest pre_fence evidence for the current epoch matches the current occurrence
--- content. The fence row is inserted before any row is disabled (0020:31-32), so the refusal happens before any disabling.
--- The evidence may itself record violations: fencing is the containment step and must stay possible.
--- SECURITY DEFINER (owner personal_executor) so the fencing session, which has no USAGE on this schema, can be checked;
--- search_path pinned; EXECUTE granted to nobody (trigger function; the trigger is invoked by the system).
--- LOCK ORDER: fires inside beta.fence_restore(), which has already taken 18890421 (0020:31) before inserting the fence row.
+-- Bare historical fence calls are refused. The wrapper's association must have been inserted in this transaction.
+-- A row from a previous transaction or a restored snapshot cannot authorize a new fence.
 CREATE OR REPLACE FUNCTION e0034_restore.require_prefence_evidence() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE arch name:=TG_ARGV[0]; ep uuid; r e0034_restore.validation_run;
+DECLARE arch name:=TG_ARGV[0]; ep uuid; en boolean;
 BEGIN
- EXECUTE format('SELECT epoch FROM %I.authority',arch) INTO ep;
- IF NEW.prior_epoch IS DISTINCT FROM ep THEN
-  RAISE EXCEPTION 'fence prior epoch does not match the restored authority' USING ERRCODE='42501'; END IF;
- SELECT * INTO r FROM e0034_restore.validation_run
-  WHERE archive=arch AND stage='pre_fence' AND authority_epoch=ep ORDER BY id DESC LIMIT 1;
- IF NOT FOUND THEN
-  RAISE EXCEPTION 'pre-fence validation required before fence_restore' USING ERRCODE='42501'; END IF;
- IF r.occurrence_sha256 IS DISTINCT FROM e0034_restore.occurrence_digest(arch) THEN
-  RAISE EXCEPTION 'archive changed since pre-fence validation' USING ERRCODE='42501'; END IF;
+ EXECUTE format('SELECT epoch,enabled FROM %I.authority',arch) INTO STRICT ep,en;
+ IF NOT en OR NEW.prior_epoch IS DISTINCT FROM ep OR NOT EXISTS(
+   SELECT FROM e0034_restore.fence_validation f JOIN e0034_restore.validation_run r ON r.id=f.validation_id
+   JOIN pg_database d ON d.datname=current_database()
+   WHERE f.archive=arch AND f.prior_epoch=ep AND f.recorded_xid=pg_current_xact_id_if_assigned()
+     AND r.archive=arch AND r.stage='pre_fence' AND r.authority_epoch=ep AND r.violation_count=0
+     AND r.target_database=d.datname AND r.target_oid=d.oid)
+ THEN RAISE EXCEPTION 'validated recovery operation required before fence_restore' USING ERRCODE='42501'; END IF;
  RETURN NEW;
 END $$;
 -- LOCK ORDER: DDL; takes 18890421 first, before the trigger DDL takes its table lock.
@@ -333,40 +391,60 @@ BEGIN
   'EXECUTE FUNCTION e0034_restore.require_prefence_evidence(%L)',arch,arch);
 END $$;
 
--- THE ONE ACTIVATION GUARD. Called by the replaced beta.check_activation_plan (e0034_05), so that activate_recovered_epoch
--- (0024/0026) and attest_recovery_activation (0024) both pass through it. Every refusal is 42501.
--- Pre-fence violations can never be cleared by later fencing, disabling, or re-validation.
--- LOCK ORDER: pg_advisory_xact_lock(18890421) first, before any read of archive rows.
+-- Independently verify the exact evidence chain before attestation or activation.
 CREATE OR REPLACE FUNCTION e0034_restore.activation_guard(arch name DEFAULT 'beta') RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE ep uuid; en boolean; f_epoch uuid; f_prior uuid; f_at timestamptz; n_pre integer; n_pre_bad integer; n_before integer;
- n_post integer; n_post_bad integer; n_post_0034 integer; bad integer;
+DECLARE ep uuid; en boolean; f_prior uuid; f_at timestamptz; target oid; pre e0034_restore.validation_run;
+ review_digest text;
 BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
- EXECUTE format('SELECT epoch,enabled FROM %I.authority',arch) INTO ep,en;
- EXECUTE format('SELECT epoch,prior_epoch,fenced_at FROM %I.recovery_epoch_fence WHERE epoch=$1',arch)
-  INTO f_epoch,f_prior,f_at USING ep;
- IF en OR f_epoch IS NULL THEN
+ SELECT oid INTO STRICT target FROM pg_database WHERE datname=current_database();
+ EXECUTE format('SELECT epoch,enabled FROM %I.authority',arch) INTO STRICT ep,en;
+ EXECUTE format('SELECT prior_epoch,fenced_at FROM %I.recovery_epoch_fence WHERE epoch=$1',arch)
+  INTO f_prior,f_at USING ep;
+ IF en OR f_prior IS NULL THEN
   RAISE EXCEPTION 'activation target is not fenced and disabled' USING ERRCODE='42501'; END IF;
- SELECT count(*),count(*) FILTER (WHERE violation_count>0),count(*) FILTER (WHERE recorded_at<=f_at)
-  INTO n_pre,n_pre_bad,n_before FROM e0034_restore.validation_run
-  WHERE archive=arch AND stage='pre_fence' AND authority_epoch=f_prior;
- IF n_pre=0 THEN RAISE EXCEPTION 'pre-fence validation evidence missing' USING ERRCODE='42501'; END IF;
- IF n_pre_bad>0 THEN RAISE EXCEPTION 'pre-fence validation recorded authorization violations' USING ERRCODE='42501'; END IF;
- IF n_before<>n_pre THEN RAISE EXCEPTION 'pre-fence validation did not precede the fence' USING ERRCODE='42501'; END IF;
- SELECT count(*),count(*) FILTER (WHERE violation_count>0),count(*) FILTER (WHERE layout='0034')
-  INTO n_post,n_post_bad,n_post_0034 FROM e0034_restore.validation_run
-  WHERE archive=arch AND stage='post_fence' AND authority_epoch=ep AND recorded_at>=f_at;
- IF n_post=0 THEN RAISE EXCEPTION 'post-fence validation evidence missing' USING ERRCODE='42501'; END IF;
- IF n_post_bad>0 THEN RAISE EXCEPTION 'post-fence validation recorded authorization violations' USING ERRCODE='42501'; END IF;
- IF n_post_0034=0 THEN
-  RAISE EXCEPTION 'post-fence validation on the 0034 layout missing' USING ERRCODE='42501'; END IF;
- IF e0034_restore.layout(arch)<>'0034' THEN
-  RAISE EXCEPTION 'activation requires the 0034 schema layout' USING ERRCODE='42501'; END IF;
- SELECT count(*) INTO bad FROM e0034_restore.violations(arch);
- IF bad>0 THEN
-  RAISE EXCEPTION 'authorization violations present at activation: %',bad USING ERRCODE='42501'; END IF;
- PERFORM e0034_restore.record_validation(arch,'activation');
+ SELECT r.* INTO pre FROM e0034_restore.fence_validation f
+ JOIN e0034_restore.validation_run r ON r.id=f.validation_id
+ WHERE f.archive=arch AND f.prior_epoch=f_prior AND r.archive=arch AND r.stage='pre_fence'
+   AND r.authority_epoch=f_prior AND r.target_database=current_database() AND r.target_oid=target
+   AND r.recorded_at<=f_at;
+ IF NOT FOUND THEN RAISE EXCEPTION 'pre-fence validation evidence missing' USING ERRCODE='42501'; END IF;
+ IF pre.violation_count<>0 OR EXISTS(SELECT FROM e0034_restore.validation_run r
+   WHERE r.archive=arch AND r.stage='pre_fence' AND r.authority_epoch=f_prior AND r.target_oid=target
+    AND r.target_database=current_database() AND r.archive_sha256=pre.archive_sha256 AND r.violation_count>0)
+ THEN RAISE EXCEPTION 'pre-fence validation recorded authorization violations' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT FROM e0034_restore.validation_run r
+   WHERE r.archive=arch AND r.stage='post_fence' AND r.authority_epoch=ep AND r.recorded_at>=f_at
+   AND r.target_database=current_database() AND r.target_oid=target AND r.operation_id=pre.operation_id
+   AND r.archive_sha256=pre.archive_sha256 AND r.layout='0034')
+ THEN RAISE EXCEPTION 'post-fence validation evidence missing' USING ERRCODE='42501'; END IF;
+ IF EXISTS(SELECT FROM e0034_restore.validation_run r
+   WHERE r.archive=arch AND r.stage='post_fence' AND r.authority_epoch=ep AND r.recorded_at>=f_at
+   AND r.target_database=current_database() AND r.target_oid=target AND r.operation_id=pre.operation_id
+   AND r.archive_sha256=pre.archive_sha256 AND r.violation_count>0)
+ THEN RAISE EXCEPTION 'post-fence validation recorded authorization violations' USING ERRCODE='42501'; END IF;
+ IF e0034_restore.layout(arch)<>'0034' OR EXISTS(SELECT FROM e0034_restore.violations(arch))
+ THEN RAISE EXCEPTION 'activation layout or authorization validation failed' USING ERRCODE='42501'; END IF;
+ EXECUTE format('SELECT archive_sha256 FROM %I.recovery_activation_review WHERE epoch=$1',arch)
+  INTO review_digest USING ep;
+ IF review_digest IS NOT NULL AND review_digest<>pre.archive_sha256
+ THEN RAISE EXCEPTION 'activation review archive digest mismatch' USING ERRCODE='42501'; END IF;
+ PERFORM e0034_restore.record_validation(arch,'activation',pre.archive_sha256,pre.operation_id,current_database());
+END $$;
+
+-- Attestation checks the plan before inserting the review. Bind that INSERT to the pre-fence archive as well.
+CREATE OR REPLACE FUNCTION e0034_restore.require_review_archive() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF NOT EXISTS(SELECT FROM beta.recovery_epoch_fence e
+    JOIN e0034_restore.fence_validation f ON f.archive='beta' AND f.prior_epoch=e.prior_epoch
+    JOIN e0034_restore.validation_run r ON r.id=f.validation_id
+    JOIN pg_database d ON d.datname=current_database()
+    WHERE e.epoch=NEW.epoch AND r.archive_sha256=NEW.archive_sha256
+      AND r.target_database=d.datname AND r.target_oid=d.oid)
+ THEN RAISE EXCEPTION 'activation review archive digest mismatch' USING ERRCODE='42501'; END IF;
+ RETURN NEW;
 END $$;
 
 -- Backup-role helpers. pg_dump -Fc as the backup role needs USAGE and SELECT on every table and sequence and nothing else.

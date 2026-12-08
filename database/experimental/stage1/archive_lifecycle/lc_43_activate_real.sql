@@ -1,6 +1,6 @@
 -- EXPERIMENTAL / NOT EXECUTED / NON-AUTHORITATIVE. Archive lifecycle harness, step: reviewed activation through the REAL functions.
 -- CLEAN restore target, after lc_42. psql variable: arch_sha = SHA-256 of the archive file actually restored (the contract's
--- field for it is beta.recovery_activation_review.archive_sha256; validation_run has none, see CONTRACT_GAPS.md G1).
+-- SHA-256 is carried by both validation evidence and the reviewed activation).
 --   beta.attest_recovery_activation (session_user personal_journal_attestor, member of personal_recovery_activation_test)
 --   beta.activate_recovered_epoch   (session_user personal_operator,         member of personal_recovery_activation_test)
 -- Both pass through the replaced beta.check_activation_plan -> e0034_restore.activation_guard. The checkpoint, tip, activation and
@@ -22,6 +22,15 @@ SELECT encode(sha256(convert_to('lc-checkpoint:'||:'ep','UTF8')),'hex') AS ckpt,
        encode(sha256(convert_to('lc-owner:'||:'ep','UTF8')),'hex') AS owner,
        '{"burned_requests":[],"sent_operations":[],"withdrawals":[]}' AS plan \gset
 SELECT encode(sha256(convert_to(:'plan','UTF8')),'hex') AS plan_sha \gset
+:at
+\set ON_ERROR_STOP off
+SELECT beta.attest_recovery_activation(:'ep'::uuid,2,repeat('0',64),:'ckpt',:'tip',:'act',:'plan',:'plan_sha',:'owner',
+  now()+interval '30 minutes') \g /dev/null
+\set bad_review_state :SQLSTATE
+\set ON_ERROR_STOP on
+:su
+SELECT pg_temp.lc_ok('LC-75-activation-attestation-rejects-wrong-archive-digest',
+ :'bad_review_state'='42501' AND NOT EXISTS(SELECT FROM beta.recovery_activation_review WHERE epoch=:'ep'::uuid));
 :at
 SELECT beta.attest_recovery_activation(:'ep'::uuid,2,:'arch_sha',:'ckpt',:'tip',:'act',:'plan',:'plan_sha',:'owner',
   now()+interval '30 minutes') \g /dev/null

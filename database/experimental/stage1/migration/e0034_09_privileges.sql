@@ -49,15 +49,16 @@ REVOKE ALL ON FUNCTION
  beta.override_offerable(beta.proposal), beta.override_offer_for_intent(uuid),
  beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
  beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
+ beta.ui_override_disclosure(bigint,bigint,uuid),
  beta.record_inspection(bigint,bigint,uuid,integer), beta.cancel_offer(bigint,bigint,uuid),
- beta.recover_override_intent(uuid,bigint,bigint),
+ beta.recover_override_intent(uuid,bigint,bigint), beta.recover_approval_intent(uuid,bigint,bigint),
  beta.decide(bigint,uuid,boolean), beta.review_change(bigint,bigint,uuid,text),
  beta.ui_change_draft_v2(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[],integer,integer),
  beta.check_activation_plan(uuid,jsonb)
  FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA e0034_restore FROM PUBLIC;
 REVOKE ALL ON TABLE beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection,
- beta.override_intent_state,e0034_restore.validation_run FROM PUBLIC;
+ beta.override_intent_state,e0034_restore.validation_run,e0034_restore.fence_validation FROM PUBLIC;
 REVOKE ALL ON SCHEMA e0034_restore FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION
@@ -69,13 +70,14 @@ GRANT EXECUTE ON FUNCTION
  beta.journal_decide(uuid,bigint,bigint,uuid,bigint,boolean),
  beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
  beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
+ beta.ui_override_disclosure(bigint,bigint,uuid),
  beta.record_inspection(bigint,bigint,uuid,integer), beta.cancel_offer(bigint,bigint,uuid),
- beta.recover_override_intent(uuid,bigint,bigint)
+ beta.recover_override_intent(uuid,bigint,bigint), beta.recover_approval_intent(uuid,bigint,bigint)
  TO personal_gateway;
 
 GRANT SELECT ON beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection TO personal_backup;
 GRANT USAGE ON SCHEMA e0034_restore TO personal_backup;
-GRANT SELECT ON e0034_restore.validation_run TO personal_backup;
+GRANT SELECT ON e0034_restore.validation_run,e0034_restore.fence_validation TO personal_backup;
 GRANT SELECT ON SEQUENCE e0034_restore.validation_run_id_seq TO personal_backup;
 
 -- Self-check (also run natively by tests/experimental_stage1/contract/journal). Fails the migration if any function of this sequence is PUBLIC-executable, has a grantee outside the intended
@@ -105,9 +107,11 @@ BEGIN
   ('beta.override_offerable(beta.proposal)',ARRAY[]::name[]),('beta.override_offer_for_intent(uuid)',ARRAY[]::name[]),
   ('beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz)',ARRAY['personal_gateway']::name[]),
   ('beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz)',ARRAY['personal_gateway']::name[]),
+  ('beta.ui_override_disclosure(bigint,bigint,uuid)',ARRAY['personal_gateway']::name[]),
   ('beta.record_inspection(bigint,bigint,uuid,integer)',ARRAY['personal_gateway']::name[]),
   ('beta.cancel_offer(bigint,bigint,uuid)',ARRAY['personal_gateway']::name[]),
   ('beta.recover_override_intent(uuid,bigint,bigint)',ARRAY['personal_gateway']::name[]),
+  ('beta.recover_approval_intent(uuid,bigint,bigint)',ARRAY['personal_gateway']::name[]),
   -- replaced in e0034_06: the historical ACL must be intact (0001:271-274, 0002:145, 0008:65, 0011:380-381)
   ('beta.decide(bigint,uuid,boolean)',ARRAY[]::name[]),('beta.review_change(bigint,bigint,uuid,text)',ARRAY[]::name[]),
   ('beta.ui_change_draft_v2(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[],integer,integer)',ARRAY[]::name[]),
@@ -123,9 +127,9 @@ BEGIN
   ('e0034_restore.has_rel(name,name)',ARRAY[]::name[]),('e0034_restore.has_col(name,name,name)',ARRAY[]::name[]),
   ('e0034_restore.stamp_layout(name)',ARRAY[]::name[]),('e0034_restore.layout(name)',ARRAY[]::name[]),
   ('e0034_restore.occurrence_digest(name)',ARRAY[]::name[]),('e0034_restore.violations(name)',ARRAY[]::name[]),
-  ('e0034_restore.evidence_immutable()',ARRAY[]::name[]),('e0034_restore.record_validation(name,text)',ARRAY[]::name[]),
-  ('e0034_restore.fence_with_validation(name)',ARRAY[]::name[]),('e0034_restore.require_prefence_evidence()',ARRAY[]::name[]),
-  ('e0034_restore.install_fence_precondition(name)',ARRAY[]::name[]),('e0034_restore.activation_guard(name)',ARRAY[]::name[]),
+  ('e0034_restore.evidence_immutable()',ARRAY[]::name[]),('e0034_restore.record_validation(name,text,text,uuid,name)',ARRAY[]::name[]),
+  ('e0034_restore.fence_with_validation(name,text,uuid,name)',ARRAY[]::name[]),('e0034_restore.require_prefence_evidence()',ARRAY[]::name[]),
+  ('e0034_restore.require_review_archive()',ARRAY[]::name[]),('e0034_restore.install_fence_precondition(name)',ARRAY[]::name[]),('e0034_restore.activation_guard(name)',ARRAY[]::name[]),
   ('e0034_restore.grant_backup_read(name,name[])',ARRAY[]::name[]),('e0034_restore.backup_gaps(name,name)',ARRAY[]::name[])
  ) AS v(sig,expect) LOOP
   IF to_regprocedure(rec.sig) IS NULL THEN problems:=problems||E'\n missing '||rec.sig; CONTINUE; END IF;

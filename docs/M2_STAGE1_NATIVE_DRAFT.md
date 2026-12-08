@@ -1,0 +1,73 @@
+# Stage 1 real-schema native execution draft
+
+This is a rehearsal design. It does not request or grant execution.
+The final packet requires a published candidate revision, a fully checked
+runner and a green offline gate. The gateway database receipt and restart
+journey and claim-versus-recovery contention still need integration into
+the runner.
+
+## Source and environment
+
+Use the exact point on the experimental branch published by draft PR #38.
+The execution packet must give its full commit ID, Git tree ID and SHA-256
+of `tests/experimental_stage1/native/run_stage1.sh`. The runner validates
+all three inputs and stages a read-only Git archive of the commit. The
+runner contract currently uses the local, Linux/amd64 PG17 image
+`sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f`,
+with pull disabled and exact PostgreSQL server and dump tooling version
+17.11.
+
+The ordered migration list is the 43-entry `MIGRATION_PINS.txt`: historical
+`database/personal/0001` through `0033` and experimental `e0034_00`
+through `e0034_09`. Byte hashes are verified before sending each migration
+to PostgreSQL. The runner uses successive disposable containers, private
+Unix sockets, network mode none, read-only source, tmpfs for PGDATA and
+no shared production mounts, published ports or retained volumes. The
+archive source migrations run under the same exact name and bytes before
+the synthetic source database is renamed. A standalone compatibility run
+with identifier substitution is a separate diagnostic.
+
+## Proposed run
+
+Use one attended authorization for exactly one run of the final packet.
+After the owner supplies authorization, supply these values from that packet.
+
+```bash
+STAGE1_NATIVE_ALLOW=disposable-only \
+STAGE1_NATIVE_REV=<approved-full-commit> \
+STAGE1_NATIVE_TREE=<approved-git-tree> \
+STAGE1_NATIVE_RUNNER_SHA256=<approved-runner-sha256> \
+STAGE1_NATIVE_EVIDENCE=/tmp/<new-owner-approved-evidence-directory> \
+bash tests/experimental_stage1/native/run_stage1.sh
+```
+
+Budget one active container at a time, 2 logical CPUs, 2 GiB RAM, up to
+1 GiB tmpfs PGDATA and enough private scratch for archive and sanitized
+logs. Reserve 30–60 minutes for the first complete attended run, including
+review of each group. A failure stops execution and triggers cleanup.
+State-changing retries require a fresh disposable run under the final
+packet's retry terms. No implicit retries are built into the acceptance run.
+
+## Evidence and gates
+
+- Contract SQL checks installed definitions including the exact historical
+  worker body, ordinary and override decisions, modification, journal crash
+  recovery, canonical vectors and effective privileges.
+- The archive lifecycle driver checks its exact 76-label inventory and
+  verifies the clean path, archive digest, defective archives, restored
+  earlier-epoch intent and role/database cleanup.
+- The civil planner checks its 287-label inventory. Lunar regression checks the exact 122-label inventory, plus the generic
+  re-enable guard group. The fixtures cover legacy and paired behavior in
+  PostgreSQL. The offline Panchang run uses the pinned public kernel.
+- Concurrency checks the ordinary replacement and override decision against
+  worker projection and retains the lock-wait observations. Recovery
+  contention still needs an independent assertion in this runner.
+- Retain the candidate, tree, runner and image identifiers and synthetic
+  group logs. Archive contents and scratch files are discarded. Confirm
+  absence of the disposable container before proceeding to the next group.
+
+Stage 1 release integration requires current native evidence, independent
+review, retention of historical evidence and separate owner approval of
+source adoption. Acer stays under STOP during this rehearsal. Stage 2 and
+Stage 3 are required follow-ons. Stage 1 does not authorize production
+migration, deployment, Telegram traffic, recovery signing or M3.

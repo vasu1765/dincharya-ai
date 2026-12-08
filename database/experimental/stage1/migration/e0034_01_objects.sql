@@ -174,7 +174,7 @@ CREATE TRIGGER override_inspection_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
 -- LOCK ORDER: DDL under 18890421 (taken above) before the table locks of CREATE TRIGGER.
 DO $$ DECLARE target text; BEGIN
  FOREACH target IN ARRAY ARRAY['beta.override_offer','beta.override_pair','beta.override_retry','beta.override_inspection',
-   'e0034_restore.validation_run'] LOOP
+   'e0034_restore.validation_run','e0034_restore.fence_validation'] LOOP
   EXECUTE format('CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON %s
                   FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync()',target);
  END LOOP;

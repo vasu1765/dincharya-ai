@@ -9,4 +9,6 @@
 \ir decisions/30_withhold_fresh_review.sql
 \ir journal/10_intent_state_machine.sql
 \ir journal/20_force_sync_coverage.sql
+\ir gateway/10_canonical_digest.sql
+\ir privileges/10_effective.sql
 \ir 99_teardown.sql

@@ -51,7 +51,7 @@ DECLARE ep uuid; pr uuid; nr uuid; po beta.occurrence; new_id bigint; new_gen in
  tsha text; canon text; psd text; rq text; pl text; dg text; rcpt text; bind jsonb; msg bigint:=9000001+req;
  consumed boolean:=fault IS DISTINCT FROM 'unconsumed';
 BEGIN
- IF fault IS NOT NULL AND fault NOT IN ('unconsumed','gen','marker','intent') THEN
+ IF fault IS NOT NULL AND fault NOT IN ('unconsumed','gen','marker','intent','no_grant','stamp_mismatch','digest_mismatch') THEN
   RAISE EXCEPTION 'unknown fixture fault %',fault USING ERRCODE='22023'; END IF;
  IF EXISTS(SELECT FROM pg_trigger t WHERE t.tgrelid='beta.occurrence'::regclass AND t.tgname='zz_override_guard' AND t.tgenabled<>'D') THEN
   RAISE EXCEPTION 'mk_chain requires the override guard to be disabled by the caller' USING ERRCODE='55000'; END IF;
@@ -67,7 +67,7 @@ BEGIN
  psd:=e0034_restore.pair_set_digest_of(ARRAY[canon]);
  rq:=encode(sha256(convert_to('lc-request:'||tag,'UTF8')),'hex');
  pl:=encode(sha256(convert_to('lc-plan:'||tag,'UTF8')),'hex');
- dg:=e0034_restore.offer_digest(rq,pl,psd);
+ dg:=CASE WHEN fault='digest_mismatch' THEN repeat('0',64) ELSE e0034_restore.offer_digest(rq,pl,psd) END;
  rcpt:=e0034_restore.override_receipt(call,101,msg,f,CASE WHEN fault='intent' THEN repeat('0',64) ELSE dg END);
  bind:=jsonb_build_object('object',jsonb_build_object('proposal_id',nr,'revision',1,'decision','accept'),
    'evidence',jsonb_build_object('request_id',req+1,'receipt_sha256',rcpt));
@@ -80,11 +80,15 @@ BEGIN
    digest,pair_count,expires,state,operation,consumed_xid)
  VALUES(f,ep,nr,1,call,rq,pl,psd,dg,1,now()+interval '1 day',CASE WHEN consumed THEN 'consumed' ELSE 'offered' END,
    CASE WHEN consumed THEN op END,CASE WHEN consumed THEN pg_current_xact_id() END);
- INSERT INTO beta.occurrence(rule,starts,override_offer) VALUES(nr,tsn,f) RETURNING id,generation INTO new_id,new_gen;
+ INSERT INTO beta.occurrence(rule,starts,override_offer) VALUES(nr,tsn,CASE WHEN fault='stamp_mismatch' THEN
+   (SELECT g.id FROM beta.override_offer g JOIN beta.proposal p ON p.id=g.proposal WHERE p.title='LC new bf-unconsumed')
+   ELSE f END) RETURNING id,generation INTO new_id,new_gen;
+ IF fault IS DISTINCT FROM 'no_grant' THEN
  INSERT INTO beta.override_pair(offer,ord,new_rule,new_starts,new_ends,new_duration_minutes,new_offsets,partner_occurrence,
    partner_generation,partner_rule,partner_revision,partner_title_sha,partner_starts,partner_ends,partner_duration_minutes,
    partner_offsets,new_occurrence,new_generation)
  VALUES(f,1,nr,tsn,tsne,dur,ARRAY[0],po.id,po.generation,pr,1,tsha,po.starts,po.ends,dur,ARRAY[0],new_id,new_gen);
+ END IF;
  IF consumed AND fault IS DISTINCT FROM 'marker' THEN
   INSERT INTO beta.journal_operation(operation,outcome) VALUES(op,'active');
  END IF;

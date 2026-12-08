@@ -54,6 +54,8 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from dincharya import conflict_sql_digest
+
 IST = timezone(timedelta(hours=5, minutes=30))
 DIGEST_VERSION = "dincharya.conflict-set.v1"
 DEFAULT_PAGE_SIZE = 8
@@ -203,6 +205,8 @@ def render_inspection(group, page, total_pages):
 SQL_CONFLICTS = ("SELECT proposed_start, proposed_end, existing_id, existing_revision, existing_title, "
                  "existing_start, existing_end, existing_offsets, proposed_offsets "
                  "FROM beta.ui_conflicts_v1(%s, %s, %s, %s, %s, %s)")
+SQL_CONFLICT_COUNT = "SELECT beta.ui_conflicts_count_v1(%s, %s, %s, %s, %s, %s)"
+SQL_FROZEN_DISCLOSURE = "SELECT * FROM beta.ui_override_disclosure(%s, %s, %s)"
 _SQL_COLUMNS = ("proposed_start", "proposed_end", "existing_id", "existing_revision", "existing_title",
                 "existing_start", "existing_end", "existing_offsets", "proposed_offsets")
 
@@ -213,6 +217,13 @@ class SqlConflictFetcher:
     def __init__(self, execute):
         self.execute = execute
 
+    def count_conflicts(self, owner_id, bot_id, proposal_id, proposal_revision, span_start, span_end):
+        rows = list(self.execute(SQL_CONFLICT_COUNT, (owner_id, bot_id, proposal_id, proposal_revision,
+                                                        span_start, span_end)))
+        if len(rows) != 1 or len(rows[0]) != 1 or type(rows[0][0]) is not int or rows[0][0] < 0:
+            raise IncompleteRetrieval("unexpected count from ui_conflicts_count_v1")
+        return rows[0][0]
+
     def fetch_conflicts(self, owner_id, bot_id, proposal_id, proposal_revision, span_start, span_end):
         rows = self.execute(SQL_CONFLICTS, (owner_id, bot_id, proposal_id, proposal_revision, span_start, span_end))
         out = []
@@ -221,6 +232,32 @@ class SqlConflictFetcher:
                 raise IncompleteRetrieval("unexpected column count from ui_conflicts_v1")
             out.append(dict(zip(_SQL_COLUMNS, r)))
         return out
+
+    def fetch_frozen(self, owner_id, bot_id, offer_id):
+        """Verify the complete database-bound offer and return its digest and renderable conflicts."""
+        rows = list(self.execute(SQL_FROZEN_DISCLOSURE, (owner_id, bot_id, offer_id)))
+        if not rows or any(len(row) != 19 for row in rows):
+            raise IncompleteRetrieval("unexpected rows from ui_override_disclosure")
+        header = tuple(rows[0][:4])
+        count, request, plan, expected_digest = header
+        if count != len(rows) or any(tuple(row[:4]) != header for row in rows):
+            raise IncompleteRetrieval("frozen disclosure count or identity differs")
+        pairs, entries = [], []
+        for ordinal, row in enumerate(rows, 1):
+            pair = row[4:]
+            (number, _, starts, ends, _, offsets, occurrence, _, _, revision, title,
+             partner_starts, partner_ends, _, partner_offsets) = pair
+            if number != ordinal:
+                raise IncompleteRetrieval("frozen disclosure order differs")
+            pairs.append(conflict_sql_digest.pair_text(*pair))
+            entry = ConflictEntry(starts, ends or starts, str(occurrence), revision, partner_starts,
+                                  partner_ends or partner_starts, tuple(partner_offsets), tuple(offsets), title)
+            _check(entry)
+            entries.append(entry)
+        actual_digest = conflict_sql_digest.offer_digest(request, plan, conflict_sql_digest.pair_set_digest(pairs))
+        if actual_digest != expected_digest:
+            raise IncompleteRetrieval("frozen disclosure digest differs")
+        return actual_digest, entries
 
 
 def paginate(entries, *, max_items=DEFAULT_PAGE_SIZE, max_chars=PAGE_CHAR_BUDGET):
@@ -264,6 +301,7 @@ def fetch_complete_conflicts(repo, *, owner_id, bot_id, proposal_id, proposal_re
     validated; duplicate (proposed_start, existing_id) pairs and spans with unrenderable rows are rejected
     rather than silently dropped, so the disclosed set is complete or the call fails.
     """
+    spans = tuple(spans)
     out, seen = [], set()
     declared = declared_count
     if declared is None and hasattr(repo, "count_conflicts"):
@@ -363,19 +401,31 @@ class Gateway:
     def __init__(self, repo, transport):
         self.repo, self.transport = repo, transport
 
-    def open_offer(self, *, offer_id, owner_id, bot_id, origin, proposal_id, proposal_revision, spans, expires_at,
-                   max_items=DEFAULT_PAGE_SIZE, max_chars=PAGE_CHAR_BUDGET, declared_count=None):
-        epoch = self.repo.current_epoch(owner_id, bot_id)
+    def _disclosure(self, offer_id, *, owner_id, bot_id, proposal_id, proposal_revision, spans, declared_count=None):
+        if hasattr(self.repo, "fetch_frozen"):
+            digest_hex, entries = self.repo.fetch_frozen(owner_id, bot_id, offer_id)
+            if declared_count is not None and declared_count != len(entries):
+                raise IncompleteRetrieval("offer count differs from the retrieved disclosure")
+            return digest_hex, entries
         entries = fetch_complete_conflicts(self.repo, owner_id=owner_id, bot_id=bot_id, proposal_id=proposal_id,
                                            proposal_revision=proposal_revision, spans=spans,
                                            declared_count=declared_count)
+        return digest(entries), entries
+
+    def open_offer(self, *, offer_id, owner_id, bot_id, origin, proposal_id, proposal_revision, spans, expires_at,
+                   max_items=DEFAULT_PAGE_SIZE, max_chars=PAGE_CHAR_BUDGET, declared_count=None):
+        spans = tuple(spans)
+        epoch = self.repo.current_epoch(owner_id, bot_id)
+        digest_hex, entries = self._disclosure(offer_id, owner_id=owner_id, bot_id=bot_id, proposal_id=proposal_id,
+                                               proposal_revision=proposal_revision, spans=spans,
+                                               declared_count=declared_count)
         texts = render_pages(entries, max_items=max_items, max_chars=max_chars)
         groups = paginate(entries, max_items=max_items, max_chars=max_chars)
         for n, g in enumerate(groups, 1):       # every page must be inspectable in full, or no offer
             render_inspection(g, n, len(groups))
         truncated = tuple(n for n, g in enumerate(groups, 1) if any(len(e.existing_title) > MAX_TITLE_CHARS for e in g))
         offer = Offer(offer_id, owner_id, bot_id, origin, proposal_id, proposal_revision, epoch,
-                      digest(entries), len(texts), expires_at, spans=tuple(spans), conflict_count=len(entries),
+                      digest_hex, len(texts), expires_at, spans=spans, conflict_count=len(entries),
                       page_digests={n: page_digest(t) for n, t in enumerate(texts, 1)}, truncated_pages=truncated,
                       max_items=max_items, max_chars=max_chars)
         self.repo.create_offer(offer)
@@ -475,10 +525,10 @@ class Gateway:
             raise ApprovalRefused("mismatch: page digest")
 
     def _current_groups(self, o):
-        current = fetch_complete_conflicts(self.repo, owner_id=o.owner_id, bot_id=o.bot_id,
-                                           proposal_id=o.proposal_id, proposal_revision=o.proposal_revision,
-                                           spans=o.spans)
-        if digest(current) != o.digest:
+        digest_hex, current = self._disclosure(o.offer_id, owner_id=o.owner_id, bot_id=o.bot_id,
+                                                proposal_id=o.proposal_id, proposal_revision=o.proposal_revision,
+                                                spans=o.spans)
+        if digest_hex != o.digest:
             raise StaleSet("conflict set changed since preview; re-preview required")
         return paginate(current, max_items=o.max_items, max_chars=o.max_chars)
 
@@ -520,15 +570,17 @@ class Gateway:
             raise ApprovalRefused(EPOCH_MSG)
         if not self.approval_offered(oid):
             raise ApprovalRefused("not every page was served")
-        if callback_message_id != o.page_message_ids[o.page_count]:
+        if type(callback_message_id) is not int or callback_message_id != o.page_message_ids[o.page_count]:
             raise ApprovalRefused("mismatch: callback message")
         for p in o.truncated_pages:
             if p not in o.inspected_pages:
                 raise ApprovalRefused(f"page {p} has shortened titles and was not inspected")
-        current = fetch_complete_conflicts(self.repo, owner_id=o.owner_id, bot_id=o.bot_id,
-                                           proposal_id=o.proposal_id, proposal_revision=o.proposal_revision,
-                                           spans=spans)
-        if digest(current) != o.digest:
+        if tuple(spans) != o.spans:
+            raise ApprovalRefused("mismatch: disclosed spans")
+        digest_hex, _ = self._disclosure(o.offer_id, owner_id=o.owner_id, bot_id=o.bot_id,
+                                         proposal_id=o.proposal_id, proposal_revision=o.proposal_revision,
+                                         spans=o.spans)
+        if digest_hex != o.digest:
             raise StaleSet("conflict set changed since preview; re-preview required")
         try:
             intent = self.repo.consume_offer(oid, receipt_sha256(o), request_id, now)

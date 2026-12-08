@@ -91,8 +91,8 @@ SELECT t_c.eq('JR-14 recovery closes the orphan with marker orphaned',:'rB','orp
 SELECT t_c.eq('JR-15 recovery wrote no occurrence, slot or stamp',t_c.sched(),:'s0');
 SELECT t_c.eq('JR-16 the intent is now recovered and its marker is final',
  (SELECT state FROM beta.override_intent_state WHERE operation='00000000-0000-4c05-8000-000000000002'),'recovered');
-SELECT t_c.eq('JR-17 the offer of THAT intent is terminal (expired) bound to that operation',
- (SELECT state||':'||(operation='00000000-0000-4c05-8000-000000000002')::text FROM beta.override_offer WHERE id=:'oB'::uuid),'expired:true');
+SELECT t_c.eq('JR-17 the offer with a drifted proposal expiry is stale and bound to that operation',
+ (SELECT state||':'||(operation='00000000-0000-4c05-8000-000000000002')::text FROM beta.override_offer WHERE id=:'oB'::uuid),'stale:true');
 SELECT t_c.eq('JR-18 stale/expired is terminal ONLY for that offer: the unrelated offer is still open and its proposal pending',
  (SELECT state FROM beta.override_offer WHERE id=:'oOther'::uuid)||':'||(SELECT state FROM beta.proposal WHERE id=:'npOther'),'offered:pending');
 :gw
@@ -165,7 +165,8 @@ SELECT t_c.partner(3630006,85,'10:00',60) AS pe \gset
 \set day_off 85
 \set tod '10:30'
 \set msg 7830007
-\ir ../_ord_prepare.sql
+\set acc true
+\ir ../decisions/_ord_prepare.sql
 \set op 00000000-0000-4c05-8000-000000000006
 \ir ../_attest.sql
 :gw
@@ -176,4 +177,19 @@ SELECT t_c.eq('JR-30 an ordinary approval intent is not an override intent: refu
 SELECT t_c.try('SELECT * FROM beta.recover_override_intent(''00000000-0000-4c05-8000-000000000006'',101,102)') AS q3 \gset
 :su
 SELECT t_c.eq('JR-31 the worker role cannot execute recovery (42501)',:'q3','42501');
-SELECT t_c.ok('JR-32 B11 NOT TESTED NATIVELY: an intent of an earlier authority epoch is reported fenced by the view and never closed here (needs a restore fixture; open defect D-04)',true);
+-- B11 is exercised by LC-85/86 on a real archive restore.
+:gw
+SELECT t_c.try(format('SELECT beta.recover_approval_intent(%L,101,102)',:'op')) AS fresh_recovery \gset
+:su
+SELECT t_c.eq('JR-32 recovering a still-actionable ordinary approval refuses P2111',:'fresh_recovery','P2111');
+UPDATE beta.proposal SET expires=clock_timestamp()-interval '1 second' WHERE id=:'np';
+SELECT t_c.sched() AS before_plain_recovery \gset
+:gw
+SELECT beta.recover_approval_intent(:'op',101,102) AS plain_recovery \gset
+SELECT count(*) AS plain_replay_rows, min(status) AS plain_replay_status
+ FROM beta.journal_replay_decision(101,102,:'np',:msg,true) \gset
+:su
+SELECT t_c.ok('JR-33 expired ordinary intent retained and closed without writing any schedule',
+ :'plain_recovery'='orphaned' AND :'plain_replay_rows'='1' AND :'plain_replay_status'='expired'
+ AND t_c.sched()=:'before_plain_recovery'
+ AND EXISTS(SELECT FROM beta.journal_intent WHERE operation=:'op'));

@@ -79,7 +79,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
    encode(sha256(convert_to(prop.title,'UTF8')),'hex'),
    to_char(prop.starts,'YYYY-MM-DD'),to_char(prop.at_time,'HH24:MI:SS'),coalesce(prop.duration_minutes::text,'-'),
    array_to_string(prop.offsets,','),
-   coalesce((SELECT b.revision::text FROM beta.proposal_preference b WHERE b.proposal=prop.id),'-')),'UTF8')),'hex')
+   coalesce((SELECT b.revision::text FROM beta.proposal_preference b WHERE b.proposal=prop.id),'-'),
+   (SELECT concat_ws('|',x.action,x.target,x.revision) FROM beta.ui_change x WHERE x.proposal=prop.id)),'UTF8')),'hex')
 $$;
 
 -- Disclosed pairs derived from ONE plan (the same rows that are digested): every (candidate, live partner) the enumerator
@@ -107,10 +108,11 @@ $$;
 CREATE FUNCTION beta.override_snapshot(prop beta.proposal)
 RETURNS TABLE(request_digest text,plan_digest text,pair_set_digest text,digest text,pairs beta.override_pair_row[])
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE plan beta.civil_plan_row[]; prs beta.override_pair_row[];
+DECLARE plan beta.civil_plan_row[]; prs beta.override_pair_row[]; replaced_rule uuid;
 BEGIN
+ SELECT x.target INTO replaced_rule FROM beta.ui_change x WHERE x.proposal=prop.id AND x.action='replace';
  SELECT coalesce(array_agg(e ORDER BY e.cand_ord),'{}'::beta.civil_plan_row[]) INTO plan
- FROM beta.civil_enumerate(prop,NULL,now()) e;
+ FROM beta.civil_enumerate(prop,replaced_rule,now()) e;
  SELECT coalesce(array_agg(x ORDER BY x.ord),'{}'::beta.override_pair_row[]) INTO prs
  FROM beta.override_pairs_of(prop,plan) x;
  request_digest:=beta.override_request_digest(prop);

@@ -1,5 +1,11 @@
 # M2 conflict override: Stage 1 packet (civil only)
 
+For current experimental implementation and the planned real-schema run, see
+[the engineering checkpoint](M2_STAGE1_ENGINEERING_RECORD.md) and
+[the native execution draft](M2_STAGE1_NATIVE_DRAFT.md). This packet records
+the historical prototype design and authorization request.
+
+
 DESIGN AND UNEXECUTED PROTOTYPE. Base `b077201`. Supersedes nothing; narrows `M2_CONFLICT_OVERRIDE_ARCHITECTURE.md` rev 3 to civil scope after the two binding Codex verdicts. No migration, no execution, no implementation is authorized by this file.
 
 ## A. Bounded Stage 1 architecture

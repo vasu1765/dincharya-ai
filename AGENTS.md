@@ -12,6 +12,16 @@ For the attended release and its REM-01 continuations, follow the
 Vasu alone signs off on live rollout. Independent review, recovery verification,
 technical role separation and custody remain release prerequisites.
 
+## Stage 1 implementation ownership
+
+Codex is the primary implementation engineer for the experimental M2 Stage 1
+candidate in draft PR #38. ChatGPT Chat is the Project Manager. Reserve Claude
+for consolidated independent review of critical changes. See the
+[engineering record](docs/M2_STAGE1_ENGINEERING_RECORD.md) for the current
+checkpoint, contract findings and remaining work. Acer remains under STOP.
+The transfer authorizes experimental source and offline tests. Native
+PostgreSQL and Docker execution require one exact owner authorization.
+
 ## Multi-agent throughput and quota policy
 
 Owner direction: accelerate delivery and avoid weekly/daily quota bottlenecks using ChatGPT, ChatGPT Work, Codex and OpenCode Go. Coordinator assigns independent work packages by critical path, dependencies, available tools and remaining allowance. Prefer ChatGPT/Work for research, remote repository analysis, design, documentation, review and implementation that does not require Acer; prefer local agents for native execution and environment-dependent fixes. Use separate branches/worktrees, explicit file ownership, and serialize shared Docker/native acceptance on the resource-constrained Acer. Do not duplicate implementations or accepted tests. Independent review is risk-based; use Work first where sufficient, another coding agent for critical findings or native reproduction. Each task specifies agent, model/provider, reasoning if available, economical alternative, estimated relative quota demand, escalation trigger, scope, test evidence and checkpoint. Use cheaper qualified models for routine work; reserve high-cost models and quota for complex blockers. Verify provider labels and actual available allowance; no automatic paid overage. Coding-agent inference is distinct from application LLM calls, which remain mock-only. Keep one consolidated handoff per task, use GitHub as shared truth, minimize owner relay. No automated agent dispatch or background execution is presumed; all existing security and release gates remain. Keep separate workstreams isolated. Reuse the accepted OC-001 partial evidence. Future tasks must respect M2 acceptance before M3 implementation.
@@ -107,8 +117,7 @@ reading [HANDOFF](docs/HANDOFF.md), [policy](docs/DEVELOPMENT_POLICY.md),
 
 ## Coordination and approvals
 
-ChatGPT Work is the primary developer and development coordinator under the
-current owner instruction. GitHub is the shared source of truth. Read the active
+The Stage 1 ownership assignment above governs this workstream. GitHub is the shared source of truth. Read the active
 issue, PR and latest evidence before choosing the next task. Preserve existing
 work. If essential verification requires WSL, prepare one executable task and
 return sanitized results to the same PR. Keep AGENTS.md and docs/HANDOFF.md current.

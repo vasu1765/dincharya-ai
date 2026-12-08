@@ -38,10 +38,9 @@ SELECT t_c.eq('WH-05 the offer is stale and the proposal expired',
  (SELECT state FROM beta.override_offer WHERE id=:'o1'::uuid)||':'||(SELECT state FROM beta.proposal WHERE id=:'np1'),'stale:expired');
 SELECT t_c.ok('WH-06 no pair of the offer was consumed or stamped',
  NOT EXISTS(SELECT FROM beta.occurrence WHERE override_offer=:'o1'::uuid));
--- the stale offer cannot be approved afterwards (override intent for it: stale, no schedule)
-:gw
-SELECT b::text AS bind FROM (SELECT beta.journal_override_binding(101,102,:'o1',:msg) b) q \gset
-:su
+-- The binding was captured while the offer was open. A late result can prove its old
+-- identity but cannot consume the retired offer.
+SELECT :'bind_ovr' AS bind \gset
 \set op 00000000-0000-4c04-8000-000000000002
 \ir ../_attest.sql
 :gw

@@ -1,5 +1,5 @@
--- Holder: takes advisory 18890421 and keeps it for :hold seconds so that BOTH contenders queue on it. Run with
---   psql -X -q -v hold=8 -v pidfile=... -v readyfile=... -f session_holder.sql
+-- The observer cancels this holder's sleep after observing lock order. ON_ERROR_STOP then disconnects
+-- the holder, rolls it back and releases the lock. The driver requires SQLSTATE 57014.
 \set ON_ERROR_STOP on
 \pset tuples_only on
 \pset format unaligned
@@ -8,6 +8,5 @@ SELECT pg_advisory_xact_lock(18890421);
 \o :pidfile
 SELECT pg_backend_pid();
 \o
-\! touch :readyfile
-SELECT pg_sleep(:hold);
-COMMIT;
+SELECT pg_sleep(90);
+ROLLBACK;

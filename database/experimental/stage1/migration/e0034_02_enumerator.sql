@@ -31,8 +31,8 @@ SELECT pg_advisory_xact_lock(18890421);
 SET LOCAL ROLE personal_executor;
 
 -- The enumerator. Self-exclusion (replace): with replaced_rule, occurrences of that rule with starts > as_of are ignored as
--- partners, exactly the set beta.apply_change disables (0001:148); a running occurrence stays a conflict. Stage 1 offers never
--- pass a replaced_rule (replace/cancel proposals are refused by offer_override), so cand_self_excluded is empty there.
+-- partners, exactly the set beta.apply_change disables (0001:148); a running occurrence stays a conflict.
+-- Civil replacement offers supply the reviewed target through beta.override_snapshot.
 CREATE FUNCTION beta.civil_enumerate(p beta.proposal, replaced_rule uuid DEFAULT NULL,
   as_of timestamptz DEFAULT now())
 RETURNS SETOF beta.civil_plan_row

@@ -42,11 +42,18 @@ protected_name() { printf '%s' "$1" | grep -Eiq 'personal|dincharya|candidate|pr
 [[ $SRC != "$RST" && $SRC != "$RST"* && $RST != "$SRC"* ]] || die "source and restore names must differ and not be prefixes of each other"
 L32=${SRC}_l32; BF=${SRC}_bf; BE=${SRC}_be
 R32=${RST}_r32; RBF=${RST}_bf; RBE=${RST}_be; RHF=${RST}_rhf; RHE=${RST}_rhe
-derived_ok() { [[ $1 =~ ^rh_disposable_[a-z0-9_]{1,40}$ && ${#1} -le 63 ]] && ! protected_name "$1"; }
+EXACT_DB=dincharya_personal_candidate
+EXACT_SOURCE=${LC_EXACT_SOURCE:-0}
+[[ $EXACT_SOURCE == 0 || $EXACT_SOURCE == 1 ]] || die "LC_EXACT_SOURCE must be 0 or 1"
+derived_ok() {
+  if [[ $EXACT_SOURCE == 1 && $1 == "$EXACT_DB" ]]; then return 0; fi
+  [[ $1 =~ ^rh_disposable_[a-z0-9_]{1,40}$ && ${#1} -le 63 ]] && ! protected_name "$1"
+}
 for n in "$L32" "$BF" "$BE" "$R32" "$RBF" "$RBE" "$RHF" "$RHE"; do derived_ok "$n" || die "derived database name refused: $n"; done
 
 host=${PGHOST:-}
 [[ -n $host ]] || die "PGHOST must be set to a local socket directory or loopback"
+[[ $EXACT_SOURCE == 0 || $host == /var/run/postgresql ]] || die "exact source mode requires the isolated runner socket"
 [[ $host == /* || $host == localhost || $host == 127.0.0.1 || $host == ::1 ]] || die "PGHOST must be local"
 [[ -n ${PGPORT:-} && -n ${PGUSER:-} ]] || die "PGPORT and PGUSER must be set"
 ! printf '%s' "$PGUSER" | grep -Eiq 'personal' || die "PGUSER names a personal role"
@@ -180,18 +187,34 @@ drop_db() {
   ! exists_db "$1" || fail "database $1 still exists after DROP"
 }
 
-# One pinned migration: hash, then the mechanical database-name substitution (verified), then apply. Nothing is written to disk.
+rename_source() { # <existing source> <disposable destination>
+  local before=$1 after=$2 index
+  in_created "$before" && derived_ok "$after" && ! exists_db "$after" || fail "refused source rename"
+  wait_idle "$before"
+  psql_admin -c "ALTER DATABASE \"$before\" RENAME TO \"$after\""
+  for index in "${!CREATED_DBS[@]}"; do
+    if [[ ${CREATED_DBS[$index]} == "$before" ]]; then CREATED_DBS[$index]=$after; return; fi
+  done
+  fail "source database tracking failed"
+}
+
+# The isolated exact mode runs unmodified bytes. Standalone compatibility mode verifies its one name substitution.
 apply_pinned() { # <db> <seq>
   local db=$1 i=$2 p lit n_lit n_diff n_after
   p=$(pin_path "$i")
   [[ $(sha256sum < "$p" | cut -d' ' -f1) == "${PIN_SHA[$i]}" ]] || fail "migration ${PIN_FILE[$i]} changed after preflight"
+  SEQNO=$((SEQNO+1))
+  if [[ $EXACT_SOURCE == 1 && $db == "$EXACT_DB" ]]; then
+    "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f "$p" >"$SCRATCH/mig.$SEQNO.log" 2>&1 \
+      || { tail -n 12 "$SCRATCH/mig.$SEQNO.log" >&2; fail "exact migration ${PIN_FILE[$i]} failed"; }
+    return
+  fi
   lit=dincharya_personal_candidate
   n_lit=$(grep -c "$lit" "$p" || true)
   n_diff=$(diff <(sed "s/$lit/$db/g" "$p") "$p" | grep -c '^<' || true)
   n_after=$(sed "s/$lit/$db/g" "$p" | grep -c "$lit" || true)
   [[ $n_diff == "$n_lit" && $n_after == 0 ]] || fail "database-name transform of ${PIN_FILE[$i]} is not mechanical"
   [[ $(sed "s/$lit/$db/g" "$p" | wc -l) == "$(wc -l < "$p")" ]] || fail "transform changed the line count of ${PIN_FILE[$i]}"
-  SEQNO=$((SEQNO+1))
   if ! sed "s/$lit/$db/g" "$p" | "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f - >"$SCRATCH/mig.$SEQNO.log" 2>&1; then
     tail -n 12 "$SCRATCH/mig.$SEQNO.log" >&2; fail "migration ${PIN_FILE[$i]} failed on $db"
   fi
@@ -202,16 +225,46 @@ apply_range() { local db=$1 i; for ((i=$2; i<=$3; i++)); do apply_pinned "$db" "
 expect_migration_refused() { # <db> <seq> <message fragment>
   local db=$1 i=$2 frag=$3 p lit=dincharya_personal_candidate rc=0
   p=$(pin_path "$i"); SEQNO=$((SEQNO+1))
-  sed "s/$lit/$db/g" "$p" | "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f - >"$SCRATCH/mig.$SEQNO.log" 2>&1 || rc=$?
+  [[ $(sha256sum < "$p" | cut -d' ' -f1) == "${PIN_SHA[$i]}" ]] || fail "refusal-test migration changed"
+  if [[ $EXACT_SOURCE == 1 && $db == "$EXACT_DB" ]]; then
+    "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f "$p" >"$SCRATCH/mig.$SEQNO.log" 2>&1 || rc=$?
+  else
+    sed "s/$lit/$db/g" "$p" | "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f - >"$SCRATCH/mig.$SEQNO.log" 2>&1 || rc=$?
+  fi
   [[ $rc != 0 ]] || fail "migration ${PIN_FILE[$i]} was not refused"
   grep -qF "$frag" "$SCRATCH/mig.$SEQNO.log" || fail "migration ${PIN_FILE[$i]} was refused for another reason"
 }
 
-dump_archive() { # <db> <tag> -> ARCH_FILE ARCH_SHA (backup role, custom format, mode 0400)
+dump_at_snapshot() ( # <db> <tag> <file> [capture full source fingerprints]
+  # Keep the exporting read-only transaction open until both the dump and the fingerprints finish.
+  local db=$1 tag=$2 f=$3 fingerprints=${4:-0} snapshot exporter input output
+  coproc LC_EXPORT { psql_db "$db" -f -; }
+  exporter=$LC_EXPORT_PID input=${LC_EXPORT[1]} output=${LC_EXPORT[0]}
+  trap 'kill "$exporter" 2>/dev/null || true; wait "$exporter" 2>/dev/null || true' EXIT
+  printf '%s\n' 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' 'SELECT pg_export_snapshot();' >&"$input"
+  IFS= read -r -t 15 -u "$output" snapshot || fail "snapshot exporter did not respond"
+  [[ $snapshot =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]] || fail "snapshot exporter returned an invalid identifier"
+  "$PG_DUMP" --format=custom --no-password --role="$BROLE" --snapshot="$snapshot" --lock-wait-timeout=5000     --file="$f" --dbname="$db" 2>"$SCRATCH/dump.$tag.err"     || { tail -n 5 "$SCRATCH/dump.$tag.err" >&2; fail "pg_dump as $BROLE failed for $db"; }
+  if [[ $fingerprints == 1 ]]; then
+    snapshot_fingerprint "$db" "$snapshot" lc_21_fingerprint.sql "$SCRATCH/fp.$tag.txt"
+    snapshot_fingerprint "$db" "$snapshot" lc_22_lunar_fingerprint.sql "$SCRATCH/lunar.$tag.txt"
+  fi
+  printf '%s\n' 'ROLLBACK;' '\q' >&"$input"
+  wait "$exporter"
+  trap - EXIT
+)
+snapshot_fingerprint() { # <db> <snapshot> <pinned SQL filename> <output>
+  {
+    printf "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSET TRANSACTION SNAPSHOT '%s';\n" "$2"
+    cat "$here/$3"
+    printf '\nROLLBACK;\n'
+  } | psql_db "$1" -f - > "$4"
+  [[ -s $4 ]] || fail "empty snapshot fingerprint"
+}
+dump_archive() { # <db> <tag> [capture full source fingerprints] -> ARCH_FILE ARCH_SHA
   local db=$1 tag=$2 f="$SCRATCH/$2.dump"
   [[ ! -e $f ]] || fail "archive file already exists"
-  "$PG_DUMP" --format=custom --no-password --role="$BROLE" --lock-wait-timeout=5000 --file="$f" --dbname="$db" 2>"$SCRATCH/dump.$tag.err" \
-    || { tail -n 5 "$SCRATCH/dump.$tag.err" >&2; fail "pg_dump as $BROLE failed for $db"; }
+  dump_at_snapshot "$db" "$tag" "$f" "${3:-0}"
   [[ -f $f && ! -L $f && -s $f ]] || fail "archive missing or empty"
   chmod 0400 "$f"; [[ $(stat -c %a "$f") == 400 ]] || fail "archive is not mode 0400"
   ARCH_FILE=$f; ARCH_SHA=$(sha256sum < "$f" | cut -d' ' -f1)
@@ -285,7 +338,10 @@ write_success_marker() { # <db> <archive sha>
   chk=$(psql_db "$db" -c "SELECT CASE WHEN (SELECT enabled FROM beta.authority)
       AND (SELECT count(*) FROM beta.recovery_activation_commit)=1
       AND (SELECT archive_sha256 FROM beta.recovery_activation_review)='$sha'
-      AND EXISTS(SELECT FROM e0034_restore.validation_run WHERE stage='pre_fence' AND violation_count=0)
+      AND EXISTS(SELECT FROM e0034_restore.fence_validation f JOIN e0034_restore.validation_run r ON r.id=f.validation_id
+        JOIN beta.recovery_epoch_fence e ON e.prior_epoch=f.prior_epoch JOIN beta.authority a ON a.epoch=e.epoch
+        WHERE r.archive_sha256='$sha' AND r.stage='pre_fence' AND r.violation_count=0
+          AND r.target_database=current_database())
       AND EXISTS(SELECT FROM e0034_restore.validation_run WHERE stage='post_fence' AND violation_count=0)
       AND EXISTS(SELECT FROM e0034_restore.validation_run WHERE stage='activation' AND violation_count=0)
       AND NOT EXISTS(SELECT FROM e0034_restore.validation_run WHERE violation_count>0)
@@ -362,10 +418,13 @@ emit LC-04-cluster-is-a-local-throwaway-17-with-no-personal-database-and-no-pers
 # 5. Source provisioning: 0001..0032 on the first database (the 0032 archive), then a CLONE receives 0033 and e0034_00..09.
 #    The cluster-wide CREATE ROLE statements therefore run exactly once.
 # ---------------------------------------------------------------------------------------------------------------------------
-create_db "$L32"
-apply_range "$L32" 1 32
-[[ $(psql_db "$L32" -c "SELECT count(*) FROM pg_roles WHERE rolname='$BROLE' AND NOT rolsuper AND NOT rolcanlogin") == 1 ]] || fail "backup role missing or privileged after 0005"
-dump_archive "$L32" l32; ARCH32=$ARCH_FILE; SHA32=$ARCH_SHA
+base_source=$L32
+upgrade_source=$SRC
+if [[ $EXACT_SOURCE == 1 ]]; then base_source=$EXACT_DB; upgrade_source=$EXACT_DB; fi
+create_db "$base_source"
+apply_range "$base_source" 1 32
+[[ $(psql_db "$base_source" -c "SELECT count(*) FROM pg_roles WHERE rolname='$BROLE' AND NOT rolsuper AND NOT rolcanlogin") == 1 ]] || fail "backup role missing or privileged after 0005"
+dump_archive "$base_source" l32; ARCH32=$ARCH_FILE; SHA32=$ARCH_SHA
 check_toc "$ARCH32" l32
 create_db "$R32"
 restore_sections "$ARCH32" "$R32" r32
@@ -373,61 +432,61 @@ verify_archive_hash "$ARCH32" "$SHA32"
 run_sql "$R32" lc_60_pre0034_archive_checks.sql          # LC-80
 drop_db "$R32"
 # The upgrade lineage: 0033 and the experimental steps are refused out of order, then applied in order to the clone.
-expect_migration_refused "$L32" 35 "authoritative migrations 0001..0033 and e0034_00 must be applied first"   # e0034_01 on a 0032 database
-[[ $(psql_db "$L32" -c "SELECT (to_regclass('beta.override_offer') IS NULL AND to_regprocedure('beta.ui_decision_reminders(bigint,bigint,uuid)') IS NULL)::text") == true ]] \
+expect_migration_refused "$base_source" 35 "authoritative migrations 0001..0033 and e0034_00 must be applied first"   # e0034_01 on a 0032 database
+[[ $(psql_db "$base_source" -c "SELECT (to_regclass('beta.override_offer') IS NULL AND to_regprocedure('beta.ui_decision_reminders(bigint,bigint,uuid)') IS NULL)::text") == true ]] \
   || fail "the refused e0034_01 changed the 0032 database"
 emit LC-81-experimental-step-01-refused-on-a-0032-database-before-0033-and-changed-nothing
-create_db "$SRC" "$L32"
-apply_pinned "$SRC" 33
-apply_range "$SRC" 34 43
-[[ $(psql_db "$SRC" -c "SELECT (to_regprocedure('beta.ui_decision_reminders(bigint,bigint,uuid)') IS NOT NULL
+if [[ $base_source != "$L32" ]]; then rename_source "$base_source" "$L32"; fi
+create_db "$upgrade_source" "$L32"
+apply_pinned "$upgrade_source" 33
+apply_range "$upgrade_source" 34 43
+[[ $(psql_db "$upgrade_source" -c "SELECT (to_regprocedure('beta.ui_decision_reminders(bigint,bigint,uuid)') IS NOT NULL
    AND to_regprocedure('e0034_restore.activation_guard(name)') IS NOT NULL
    AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid='beta.occurrence'::regclass AND tgname='zz_override_guard')
    AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid='beta.recovery_epoch_fence'::regclass AND tgname='e0034_prefence_evidence'))::text") == true ]] \
   || fail "the upgraded source lacks the 0033 or 0034 objects"
 emit LC-82-0033-then-experimental-00-to-09-applied-in-pinned-order-to-the-clone-of-the-0032-database
-expect_migration_refused "$SRC" 35 "e0034_01 already applied"
+expect_migration_refused "$upgrade_source" 35 "e0034_01 already applied"
 emit LC-83-reapplying-experimental-step-01-is-refused-already-applied
+if [[ $upgrade_source != "$SRC" ]]; then rename_source "$upgrade_source" "$SRC"; fi
+printf 'Archive source migration mode: %s\n' "$([[ $EXACT_SOURCE == 1 ]] && echo exact || echo compatibility)"
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # 6. Seed, check, clone defective sources, fingerprint, dump.
 # ---------------------------------------------------------------------------------------------------------------------------
 run_sql "$SRC" lc_10_seed_base.sql                        # LC-10 .. LC-14
 run_sql "$SRC" lc_20_source_checks.sql -v "brole=$BROLE"  # LC-15 .. LC-22
-fingerprint "$SRC" "$SCRATCH/fp.src.txt"; lunar_fingerprint "$SRC" "$SCRATCH/lunar.src.txt"
-SRC_DIGEST=$(fp_field "$SCRATCH/fp.src.txt" occurrence_digest); [[ $SRC_DIGEST =~ ^[0-9a-f]{64}$ ]] || fail "source occurrence digest malformed"
-[[ $(fp_field "$SCRATCH/lunar.src.txt" lunar_stamped_count) == 0 && $(fp_field "$SCRATCH/lunar.src.txt" lunar_occurrence_count) -ge 1 ]] || fail "lunar fixture shape"
-
-create_db "$BF" "$SRC"; run_sql "$BF" lc_11_seed_bad.sql -v variant=future -v lbl=LC-23-defective-future-source-seeded-four-faults-guard-re-enabled-fixture-dropped
+create_db "$BF" "$SRC"; run_sql "$BF" lc_11_seed_bad.sql -v variant=future -v lbl=LC-23-defective-future-source-seeded-seven-faults-guard-re-enabled-fixture-dropped
 create_db "$BE" "$SRC"; run_sql "$BE" lc_11_seed_bad.sql -v variant=elapsed -v lbl=LC-24-defective-elapsed-source-seeded-one-fault-guard-re-enabled-fixture-dropped
-fingerprint "$BF" "$SCRATCH/fp.bf.txt"; fingerprint "$BE" "$SCRATCH/fp.be.txt"
-
-dump_archive "$SRC" base; ARCH_BASE=$ARCH_FILE; SHA_BASE=$ARCH_SHA
+dump_archive "$SRC" base 1; ARCH_BASE=$ARCH_FILE; SHA_BASE=$ARCH_SHA
+SRC_DIGEST=$(fp_field "$SCRATCH/fp.base.txt" occurrence_digest); [[ $SRC_DIGEST =~ ^[0-9a-f]{64}$ ]] || fail "source occurrence digest malformed"
+[[ $(fp_field "$SCRATCH/lunar.base.txt" lunar_stamped_count) == 0 && $(fp_field "$SCRATCH/lunar.base.txt" lunar_occurrence_count) -ge 1 ]] || fail "lunar fixture shape"
 emit LC-30-pg-dump-custom-format-taken-as-the-backup-role-private-0400-sha256-recorded
 [[ $SHA_BASE != "$SHA32" ]] || fail "upgraded archive equals the 0032 archive"
 emit LC-84-upgraded-archive-digest-differs-from-the-0032-archive-digest
-dump_archive "$BF" bf; ARCH_BF=$ARCH_FILE; SHA_BF=$ARCH_SHA
-dump_archive "$BE" be; ARCH_BE=$ARCH_FILE; SHA_BE=$ARCH_SHA
+dump_archive "$BF" bf 1; ARCH_BF=$ARCH_FILE; SHA_BF=$ARCH_SHA
+dump_archive "$BE" be 1; ARCH_BE=$ARCH_FILE; SHA_BE=$ARCH_SHA
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # 7. Pipeline A: the CLEAN archive. Every step is a precondition of the next; the marker is last.
 # ---------------------------------------------------------------------------------------------------------------------------
-restore_and_verify "$ARCH_BASE" "$SHA_BASE" "$RST" base "$SCRATCH/fp.src.txt" 1
-lunar_fingerprint "$RST" "$SCRATCH/lunar.pre.txt"; diff -q "$SCRATCH/lunar.src.txt" "$SCRATCH/lunar.pre.txt" >/dev/null || fail "lunar rows differ after restore"
+restore_and_verify "$ARCH_BASE" "$SHA_BASE" "$RST" base "$SCRATCH/fp.base.txt" 1
+lunar_fingerprint "$RST" "$SCRATCH/lunar.pre.txt"; diff -q "$SCRATCH/lunar.base.txt" "$SCRATCH/lunar.pre.txt" >/dev/null || fail "lunar rows differ after restore"
 nviol=$(psql_db "$RST" -c "SELECT count(*) FROM e0034_restore.violations('beta')")
 [[ $nviol == 0 ]] || fail "clean archive was refused pre-fence with $nviol violation(s)"
 run_sql "$RST" lc_30_prefence_clean.sql                   # LC-40 .. LC-42
 run_sql "$RST" lc_40_bare_fence_refused.sql               # LC-43
 [[ ! -e $(marker_path "$RST") ]] || fail "marker exists before activation"
-run_sql "$RST" lc_41_fence_validated.sql -v "src_occ_digest=$SRC_DIGEST"   # LC-44 .. LC-46
-run_sql "$RST" lc_42_postfence_and_guard.sql              # LC-47 .. LC-49
+operation=$(psql_db "$RST" -c "SELECT gen_random_uuid()")
+run_sql "$RST" lc_41_fence_validated.sql -v "arch_sha=$SHA_BASE" -v "operation=$operation" -v "src_occ_digest=$SRC_DIGEST"   # LC-44 .. LC-46
+run_sql "$RST" lc_42_postfence_and_guard.sql -v "arch_sha=$SHA_BASE" -v "operation=$operation"              # LC-47 .. LC-49
 [[ ! -e $(marker_path "$RST") ]] || fail "marker exists before activation"
 run_sql "$RST" lc_43_activate_real.sql -v "arch_sha=$SHA_BASE"   # LC-50, LC-51, LC-54
 verify_archive_hash "$ARCH_BASE" "$SHA_BASE"
 write_success_marker "$RST" "$SHA_BASE" || fail "activation evidence chain incomplete: marker refused"
 [[ -f $(marker_path "$RST") ]] || fail "marker was not written"
 emit LC-53-success-marker-written-only-after-activation-accepted-and-bound-to-the-archive-sha256
-lunar_fingerprint "$RST" "$SCRATCH/lunar.post.txt"; diff -q "$SCRATCH/lunar.src.txt" "$SCRATCH/lunar.post.txt" >/dev/null || fail "lunar rows changed through fence and activation"
+lunar_fingerprint "$RST" "$SCRATCH/lunar.post.txt"; diff -q "$SCRATCH/lunar.base.txt" "$SCRATCH/lunar.post.txt" >/dev/null || fail "lunar rows changed through fence and activation"
 [[ $(psql_db "$RST" -c "SELECT count(*) FROM beta.occurrence o JOIN beta.monthly_dashami_rule m ON m.rule=o.rule WHERE o.enabled") == 0 ]] \
   || fail "a future lunar occurrence stayed enabled through the fence"
 [[ $(psql_db "$RST" -c "SELECT state FROM beta.proposal p JOIN beta.monthly_dashami_rule m ON m.rule=p.id") == active ]] || fail "lunar rule changed state"
@@ -457,17 +516,17 @@ emit LC-68-refused-targets-discarded-the-databases-no-longer-exist
 emit LC-69-no-success-marker-exists-for-any-refused-archive
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# 9. Unsafe-path demonstration on SECOND restores of the defective archives (never the pipeline): a fence hides future violations,
-#    the activation guard still refuses, and no marker can result.
+# 9. Exercise strict entry-point and activation refusals on independent defective restores.
+#    No fence row or activation marker can result.
 # ---------------------------------------------------------------------------------------------------------------------------
-unsafe_path() { # <archive> <sha> <target> <tag> <fp> <variant>
+assert_fence_refusal() { # <archive> <sha> <target> <tag> <fp> <variant>
   restore_and_verify "$1" "$2" "$3" "$4" "$5" 0
-  run_sql "$3" lc_50_unsafe_fence_path.sql -v "variant=$6"
-  if write_success_marker "$3" "$2"; then fail "an unsafe fencing path produced a success marker"; fi
-  [[ ! -e $(marker_path "$3") ]] || fail "marker exists after an unsafe path"
+  run_sql "$3" lc_50_unsafe_fence_path.sql -v "variant=$6" -v "arch_sha=$2"
+  if write_success_marker "$3" "$2"; then fail "a rejected recovery produced a success marker"; fi
+  [[ ! -e $(marker_path "$3") ]] || fail "marker exists after a rejected recovery"
 }
-unsafe_path "$ARCH_BF" "$SHA_BF" "$RHF" rhf "$SCRATCH/fp.bf.txt" future      # LC-70, LC-71
-unsafe_path "$ARCH_BE" "$SHA_BE" "$RHE" rhe "$SCRATCH/fp.be.txt" elapsed     # LC-72, LC-73
+assert_fence_refusal "$ARCH_BF" "$SHA_BF" "$RHF" rhf "$SCRATCH/fp.bf.txt" future      # LC-70, LC-71
+assert_fence_refusal "$ARCH_BE" "$SHA_BE" "$RHE" rhe "$SCRATCH/fp.be.txt" elapsed     # LC-72, LC-73
 emit LC-74-no-alternate-fencing-path-can-produce-the-success-marker-evidence-chain-and-activation-required
 drop_db "$RHF"; drop_db "$RHE"
 

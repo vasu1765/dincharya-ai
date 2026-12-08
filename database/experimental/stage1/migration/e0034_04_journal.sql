@@ -64,7 +64,13 @@ CREATE FUNCTION beta.override_offerable(r beta.proposal) RETURNS boolean
 LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
  SELECT r.id IS NOT NULL AND r.state='pending' AND r.expires>clock_timestamp()
   AND (r.starts+r.at_time) AT TIME ZONE 'Asia/Kolkata'>clock_timestamp()
-  AND NOT EXISTS(SELECT FROM beta.ui_change x WHERE x.proposal=r.id)
+  AND NOT EXISTS(SELECT FROM beta.ui_change x WHERE x.proposal=r.id AND (
+      x.action<>'replace' OR NOT EXISTS(SELECT FROM beta.proposal target
+        WHERE target.id=x.target AND target.epoch=r.epoch AND target.state='active' AND target.revision=x.revision)
+      OR EXISTS(SELECT FROM beta.lunar_generic_rule l WHERE l.rule=x.target)
+      OR EXISTS(SELECT FROM beta.lunar_schedule l WHERE l.rule=x.target)
+      OR EXISTS(SELECT FROM beta.monthly_dashami_rule l WHERE l.rule=x.target)
+      OR EXISTS(SELECT FROM beta.lunar_rule_member l WHERE l.rule=x.target)))
   AND NOT EXISTS(SELECT FROM beta.lunar_generic_rule x WHERE x.rule=r.id)
   AND NOT EXISTS(SELECT FROM beta.lunar_schedule x WHERE x.rule=r.id)
   AND NOT EXISTS(SELECT FROM beta.monthly_dashami_rule x WHERE x.rule=r.id)
@@ -144,7 +150,7 @@ END $$;
 CREATE FUNCTION beta.reoffer_override(actor bigint,bot_id bigint,stale_offer uuid,new_req bigint)
 RETURNS TABLE(out_proposal uuid,out_ticket uuid,out_offer uuid,out_pairs integer,out_digest text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE ep uuid; o beta.override_offer; q beta.proposal; np uuid; t uuid;
+DECLARE ep uuid; o beta.override_offer; q beta.proposal; change beta.ui_change; np uuid; t uuid;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
@@ -169,9 +175,16 @@ BEGIN
    IF o.state NOT IN ('stale','expired') THEN
      RAISE EXCEPTION 'offer is not terminal for retry' USING ERRCODE='P2108';
    END IF;
-   SELECT d.proposal,d.ticket INTO STRICT np,t
-   FROM beta.reserve_duration_draft(actor,bot_id,new_req,q.title,q.frequency,q.starts,q.at_time,q.offsets,
-        q.duration_minutes,false) d;
+   SELECT * INTO change FROM beta.ui_change x WHERE x.proposal=q.id;
+   IF FOUND THEN
+     SELECT d.proposal,d.ticket INTO STRICT np,t
+     FROM beta.ui_change_draft_v2(actor,bot_id,new_req,change.target,'replace',q.title,q.frequency,q.starts,
+          q.at_time,q.offsets,change.revision,q.duration_minutes) d;
+   ELSE
+     SELECT d.proposal,d.ticket INTO STRICT np,t
+     FROM beta.reserve_duration_draft(actor,bot_id,new_req,q.title,q.frequency,q.starts,q.at_time,q.offsets,
+          q.duration_minutes,false) d;
+   END IF;
    INSERT INTO beta.override_retry VALUES(stale_offer,np);
  END IF;
  RETURN QUERY SELECT np,t,f.out_offer,f.out_pairs,f.out_digest
@@ -229,8 +242,7 @@ BEGIN
 
  IF o.state<>'offered' THEN
    verdict:=CASE WHEN o.operation IS NOT NULL THEN 'duplicate' ELSE o.state END;
- ELSIF o.expires<=clock_timestamp() OR r.state<>'pending' OR r.revision<>o.proposal_revision
-    OR r.expires<=clock_timestamp() OR (r.starts+r.at_time) AT TIME ZONE 'Asia/Kolkata'<=clock_timestamp() THEN
+ ELSIF o.expires<=clock_timestamp() OR r.revision<>o.proposal_revision OR NOT beta.override_offerable(r) THEN
    verdict:='expired';
  ELSE
    SELECT * INTO snap FROM beta.override_snapshot(r);
@@ -240,7 +252,7 @@ BEGIN
      BEGIN
        UPDATE beta.override_offer SET state='consumed',operation=op,consumed_xid=pg_current_xact_id() WHERE id=o.id;
        SELECT * INTO STRICT response FROM beta.ui_decide_v2(actor,bot_id,r.id,origin,true);
-       IF response.status<>'active' THEN RAISE EXCEPTION 'override not applied' USING ERRCODE='P2103'; END IF;
+       IF response.status NOT IN ('active','replaced') THEN RAISE EXCEPTION 'override not applied' USING ERRCODE='P2103'; END IF;
        IF (SELECT count(*) FROM beta.override_pair f WHERE f.offer=o.id AND f.new_occurrence IS NOT NULL)<>o.pair_count
        OR (SELECT count(*) FROM beta.occurrence occ WHERE occ.rule=r.id AND occ.override_offer=o.id)
           <>(SELECT count(DISTINCT f.new_starts) FROM beta.override_pair f WHERE f.offer=o.id)
@@ -250,7 +262,7 @@ BEGIN
                  WHERE f.offer=o.id AND (occ.rule<>f.new_rule OR occ.starts<>f.new_starts
                    OR occ.generation<>f.new_generation OR occ.override_offer IS DISTINCT FROM o.id))
        THEN RAISE EXCEPTION 'override not realized' USING ERRCODE='P2103'; END IF;
-       verdict:='active';
+       verdict:=response.status;
      EXCEPTION WHEN SQLSTATE 'P2103' THEN
        verdict:='stale';
      END;
@@ -262,7 +274,7 @@ BEGIN
    UPDATE beta.proposal SET state='expired' WHERE id=r.id AND state='pending';
  END IF;
  INSERT INTO beta.journal_operation VALUES(op,verdict);
- IF verdict='active' THEN
+ IF verdict IN ('active','replaced') THEN
    RETURN QUERY SELECT response.status,response.method,response.ticket,response.title,response.day,response.tod,
      response.duration_minutes;
    RETURN;
@@ -296,26 +308,24 @@ BEGIN
  ORDER BY (j.operation IS NOT DISTINCT FROM o.operation) DESC,j.operation LIMIT 1;
 END $$;
 
--- Supersedes database/personal/0025_journal_callback_replay.sql:14-32 (same signature, same result shape): the stored decision
--- must equal the replayed decision. Override-bound intents never match this function (their receipt differs: fails closed).
--- Still writes an acknowledgement ui_call for historical operations (byte-compatible gateway behaviour; open item O-REPLAY-1).
--- LOCK ORDER: pg_advisory_xact_lock(18890421) first (unchanged from 0025:19), then ui_owner, then ui_decide_v2.
+-- Supersedes 0025. Exact ordinary replay reads the immutable journal marker without invoking a writer.
 CREATE OR REPLACE FUNCTION beta.journal_replay_decision(actor bigint,bot_id bigint,p uuid,origin bigint,accept boolean)
 RETURNS TABLE(status text,method text,ticket uuid,title text,day date,tod time,duration_minutes integer)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE ep uuid;
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
- PERFORM pg_advisory_xact_lock(18890421);
- ep:=beta.ui_owner(actor,bot_id);
- IF NOT EXISTS(SELECT FROM beta.proposal r JOIN beta.ui_call c ON c.proposal=r.id AND c.epoch=r.epoch
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ RETURN QUERY SELECT CASE WHEN m.outcome IN ('withheld','orphaned') THEN 'expired' ELSE m.outcome END,
+   'answerCallbackQuery'::text,NULL::uuid,r.title,r.starts,r.at_time,r.duration_minutes
+ FROM beta.authority a JOIN beta.proposal r ON r.epoch=a.epoch
+ JOIN beta.ui_call c ON c.proposal=r.id AND c.epoch=r.epoch
  JOIN beta.journal_intent j ON j.epoch=r.epoch JOIN beta.journal_operation m USING(operation)
- WHERE r.id=p AND r.epoch=ep AND r.state<>'pending' AND accept IS NOT NULL
+ WHERE a.enabled AND a.recipient=actor AND a.bot=bot_id AND r.id=p AND accept IS NOT NULL
  AND j.event='approval_consumption' AND j.binding_text::jsonb->'object'->>'proposal_id'=r.id::text
  AND j.binding_text::jsonb->'object'->>'decision'=CASE WHEN accept THEN 'accept' ELSE 'reject' END
+ AND j.binding_text::jsonb->'evidence'->>'request_id'=r.request_id::text
  AND c.method='sendMessage' AND c.state='received' AND c.chat=actor AND c.message=origin
- AND j.binding_text::jsonb->'evidence'->>'receipt_sha256'=encode(sha256(
-   convert_to(concat_ws(':','preview-v1',c.id,c.chat,c.message),'UTF8')),'hex'))
- THEN RETURN; END IF;
- RETURN QUERY SELECT * FROM beta.ui_decide_v2(actor,bot_id,p,origin,accept);
+ AND j.binding_text::jsonb->'evidence'->>'receipt_sha256'=encode(
+   sha256(convert_to(concat_ws(':','preview-v1',c.id,c.chat,c.message),'UTF8')),'hex')
+ ORDER BY j.operation LIMIT 1;
 END $$;
 COMMIT;

@@ -12,7 +12,7 @@ View `beta.override_intent_state` (e0034_07:149). It covers only `approval_consu
 
 | State | Definition | Next |
 |---|---|---|
-| `attested` | intent, no marker; offer `offered` and unexpired; proposal pending, same revision, unexpired, start in the future | decision (replay) -> `applied`/`stale`/`expired`/`duplicate`/`cancelled` |
+| `attested` | intent, no marker; offer `offered` and unexpired; proposal pending, same revision, unexpired, start in the future | explicit same-operation resume -> `applied`/`stale`/`expired`/`duplicate`/`cancelled` |
 | `orphaned` | intent, no marker; the above no longer holds (time passed, offer cancelled or retired, consumed by another operation) | `recover_override_intent` -> `recovered` or `duplicate` |
 | `fenced` | intent of an earlier authority epoch, no marker | inert; never closed here (the unchanged reader refuses non-current-epoch operations) |
 | `applied` / `stale` / `expired` / `duplicate` / `cancelled` | marker written by `journal_decide_override` | final |
@@ -28,7 +28,7 @@ view state and a recovery verdict cannot disagree except by a clock moving betwe
 `ui_decide`, `project` or `materialize` call). Rules:
 
 * marker exists: return the stored outcome (idempotent, writes nothing);
-* still decidable: P2111, "replay the approval instead";
+* still decidable: P2111. The original intent can be resumed explicitly;
 * offer `offered` but not decidable: offer -> `stale` (or `expired` if its own lifetime ended) with `operation=op`; proposal -> `expired`
   if pending; marker `orphaned`;
 * offer terminal, never bound to an operation: marker `orphaned`, offer untouched;
@@ -45,7 +45,7 @@ offer, proposal or occurrence is not read for update. The fresh-review path afte
 |---|---|---|---|---|
 | B1 | before `journal.begin` | nothing | restart from the beginning | JR-01 (NOT-DB) |
 | B2 | after file `begin`, before attestation | file intent only | no DB intent: no mutating function runs (`require_journal_intent`, 0019:57). The file side must abort or re-attest (external, out of scope) | JR-01 (NOT-DB) |
-| B3 | after attestation, before the DB transaction | DB intent, no marker | state `attested`; replaying the decision applies it exactly once | JR-02, JR-08 |
+| B3 | after attestation, before the DB transaction | DB intent, no marker | state `attested`; an explicit same-operation resume can apply it | JR-02, JR-08 |
 | B4 | inside the DB transaction | rolled back: as B3 | counts identical to before | JR-04, JR-05 |
 | B5 | after DB commit, before the outcome read | marker | `journal_operation_outcome` returns it; `reconcile_committed` finalizes the file | JR-09, JR-10 |
 | B6 | after the outcome read, before `finish` | marker, file at intent | same as B5 | JR-10 |
@@ -53,7 +53,7 @@ offer, proposal or occurrence is not read for update. The fresh-review path afte
 | B8 | attested, then proposal/offer lifetime ends while down | DB intent, no marker, not decidable | `orphaned` -> `recover_override_intent` -> marker `orphaned`, offer `expired`/`stale`, proposal expired | JR-13..JR-21 |
 | B9 | attested, offer taken by another operation | two intents, one marker | second is `orphaned` -> marker `duplicate`; winner untouched | JR-22..JR-26 |
 | B10 | after the recovery marker, before `finish` | recovery marker | `journal_operation_outcome` returns `orphaned`; `reconcile_committed` finalizes | JR-20 |
-| B11 | restore (authority epoch changes) while an intent is open | intent of the old epoch | state `fenced`; the reader refuses it (`original["authority_epoch"] != head`); never closed by this function | JR-32 (NOT TESTED natively, open D-04) |
+| B11 | restore (authority epoch changes) while an intent is open | intent of the old epoch | state `fenced`; the reader refuses it (`original["authority_epoch"] != head`); never closed by this function | LC-85/86 (prepared) |
 
 `cancel_offer` never discards a pending attested intent: with an intent in `attested` state it raises P2109 (JR-27, JR-28); close the
 intent first.
@@ -61,7 +61,7 @@ intent first.
 ## 4. `journal_force_sync` coverage
 
 0026:97-110 attaches the statement trigger `journal_sync` (sets `synchronous_commit=on` for the transaction) to 15 `beta` tables. Added in
-e0034_01: `override_offer`, `override_pair`, `override_retry`, `override_inspection` and `e0034_restore.validation_run`. Not covered, by
+e0034_01: `override_offer`, `override_pair`, `override_retry`, `override_inspection` and `e0034_restore.validation_run` and `e0034_restore.fence_validation`. Not covered, by
 design: `beta.proposal`, `beta.occurrence` (as in 0026): their durability is the decision transaction, whose marker row in
 `journal_operation` IS covered. A database that only has e0034_00 (installable on a pre-0026 archive) has no trigger on
 `validation_run`. Checks: `tests/experimental_stage1/contract/journal/20_force_sync_coverage.sql` (JS-01..JS-05).
@@ -69,4 +69,9 @@ design: `beta.proposal`, `beta.occurrence` (as in 0026): their durability is the
 ## 5. Limits
 
 The state machine is derived from rows read at one instant; a clock-dependent state can change between a view read and a call.
-The external file journal is not modeled. Boundary B11 has no native test. Nothing here has been executed.
+The native archive fixture carries an earlier-epoch authenticated intent
+and asserts that the renewed epoch fences it. The Python recovery test covers
+a rolled-back write and a committed marker with an unresolved file intent.
+`JournalOperations.recover_approval` coordinates exact reattestation, marker
+lookup and file completion. Only an explicit resume invokes the decision
+entry point. PostgreSQL execution remains pending.

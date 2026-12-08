@@ -12,7 +12,7 @@ SELECT pg_temp.lc_expect('LC-47-activation-guard-refuses-42501-while-post-fence-
  'SELECT e0034_restore.activation_guard(''beta'')','42501','%post-fence validation evidence missing%');
 SELECT pg_temp.lc_require((SELECT count(*) FROM e0034_restore.validation_run WHERE stage IN ('post_fence','activation'))=0,
   'the refused guard left no post-fence or activation evidence');
-SELECT e0034_restore.record_validation('beta','post_fence') AS npost \gset
+SELECT e0034_restore.record_validation('beta','post_fence',:'arch_sha',:'operation',current_database()) AS npost \gset
 SELECT pg_temp.lc_ok('LC-48-post-fence-validation-clean-and-recorded-on-the-0034-layout',
  :'npost'='0'
  AND (SELECT count(*) FROM e0034_restore.validation_run WHERE stage='post_fence' AND violation_count=0 AND layout='0034'
