@@ -113,7 +113,11 @@ Not executed:
 
 `dincharya/recurring.py` `draft_spec` issued an approvable `rule_preview` even when no year yielded a safe occurrence. Confirmed by reproduction through `LunarService.handle`. Fix: a lunar rule with no eligible occurrence returns `withheld` with no review handle. Regression: `tests/test_lunar_no_safe_occurrence.py` (3 tests, red before, green after). Full suite: 719 run, OK, skipped=10.
 
-Open: other lunar preview flows in `dincharya/lunar_development.py` (around lines 94, 181, 289, 412) build their own previews and do not go through `draft_spec`. They have not been audited for the same gap. SQL `lunar_api.approve_recurring` does not check for an eligible occurrence; defence-in-depth would need owner approval.
+Audit of the other lunar preview flows (read-only): one-off draft, annual resume, one-off confirm and cancellation are fail-closed. The annual draft (`_annual_rule`, `dincharya/lunar_development.py`) was NOT: it issued an approvable handle without consulting the calendar. Fixed: a read-only calendar probe for the year window is made before any handle is issued, and an `Unsupported` result returns the failure with no handle. Regression: `AnnualNoSafeOccurrenceTests` in `tests/test_lunar_no_safe_occurrence.py` (red before, green after).
+
+Contract change, disclosed for review: `tests/test_lunar_annual.py::test_year_draft_is_read_only_then_approval_has_no_projection` asserted `calendar.assert_not_called()`. That line encoded the defect. It now asserts `calendar.assert_called()`, with the read-only write-side assertions (owner, calculator, proposal) unchanged. Approval coverage is not reduced. Independent review should confirm this change.
+
+SQL `lunar_api.approve_recurring` and the annual approval do not check for an eligible occurrence; defence-in-depth would need owner approval.
 
 ## Trailing-period hint defect (fixed on this branch)
 

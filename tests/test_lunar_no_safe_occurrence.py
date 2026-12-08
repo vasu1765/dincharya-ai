@@ -49,5 +49,32 @@ class NoSafeOccurrenceTests(unittest.TestCase):
         self.assertEqual(self.owner.mock_calls, [])
 
 
+@unittest.skipUnless(AVAILABLE, "optional pinned astronomy dependencies")
+class AnnualNoSafeOccurrenceTests(unittest.TestCase):
+    def setUp(self):
+        test_lunar_development.ReviewTests.setUp(self)
+        self.owner.approve_annual_rule.return_value = {"status": "approved"}
+
+    def test_annual_rule_without_eligible_occurrence_is_withheld(self):
+        self.calendar.side_effect = Unsupported("no_qualified_candidate")
+        result = call(self.service, {"operation": "draft_lunar", "text": ENGLISH + " annually"}, "a1")
+        self.assertNotEqual(result["status"], "rule_preview")
+        self.assertEqual(result["status"], "withheld")
+        self.assertNotIn("review", result)
+        self.assertIn("no_qualified_candidate", result["reply"])
+        self.assertEqual(self.service.development.pending, {})
+        self.assertEqual(confirm(self.service, "anything")["status"], "withheld")
+        self.owner.approve_annual_rule.assert_not_called()
+        self.assertEqual(self.owner.mock_calls, [])
+
+    def test_annual_positive_control_still_issues_rule_preview(self):
+        result = call(self.service, {"operation": "draft_lunar", "text": ENGLISH + " annually"}, "a2")
+        self.assertEqual(result["status"], "rule_preview")
+        self.assertIsInstance(result["review"], str)
+        self.assertEqual(self.owner.mock_calls, [])
+        self.assertEqual(confirm(self.service, result["review"])["status"], "annual_rule_approved")
+        self.owner.approve_annual_rule.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
