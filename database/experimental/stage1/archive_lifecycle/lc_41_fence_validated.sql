@@ -1,0 +1,29 @@
+-- EXPERIMENTAL / NOT EXECUTED / NON-AUTHORITATIVE. Archive lifecycle harness, step: the ONLY permitted fence.
+-- Runs on the CLEAN restore target after lc_30 (clean) and lc_40 (bare fence refused). psql variable: src_occ_digest = the
+-- e0034_restore.occurrence_digest('beta') computed on the SOURCE by the driver. Labels LC-44, LC-45, LC-46.
+-- fence_with_validation records pre_fence evidence and then calls the unchanged beta.fence_restore() in one transaction and returns
+-- the pre-fence violation count. The driver has already refused any archive with violations; a non-zero count here would be a race
+-- or a defect, and the label then fails.
+\set ON_ERROR_STOP on
+\ir lc_00_assert_helpers.sql
+\o /dev/null
+SELECT epoch::text AS ep_before FROM beta.authority \gset
+SELECT e0034_restore.fence_with_validation('beta') AS nviol \gset
+SELECT pg_temp.lc_ok('LC-44-fence-with-validation-recorded-clean-pre-fence-evidence-then-fenced',
+ :'nviol'='0'
+ AND (SELECT count(*) FROM beta.recovery_epoch_fence f WHERE f.prior_epoch=:'ep_before'::uuid AND f.epoch=(SELECT epoch FROM beta.authority))=1
+ AND NOT (SELECT enabled FROM beta.authority)
+ AND (SELECT count(*) FROM e0034_restore.validation_run WHERE stage='pre_fence' AND violation_count=0 AND authority_epoch=:'ep_before'::uuid
+      AND layout='0034' AND archive='beta')=1
+ AND (SELECT count(*) FROM e0034_restore.validation_run)=1);
+SELECT pg_temp.lc_ok('LC-45-fence-disabled-every-future-row-and-left-elapsed-rows-enabled',
+ (SELECT count(*) FROM beta.occurrence WHERE enabled AND starts>clock_timestamp())=0
+ AND NOT EXISTS(SELECT FROM beta.occurrence n JOIN beta.proposal p ON p.id=n.rule AND p.title='LC real new' WHERE n.enabled)
+ AND EXISTS(SELECT FROM beta.occurrence n JOIN beta.proposal p ON p.id=n.rule AND p.title='LC new ok-elapsed' WHERE n.enabled AND n.override_offer IS NOT NULL)
+ AND EXISTS(SELECT FROM beta.occurrence n JOIN beta.proposal p ON p.id=n.rule AND p.title='LC partner ok-elapsed' WHERE n.enabled)
+ AND (SELECT count(*) FROM beta.slot WHERE state IN ('pending','sending'))=0);
+-- Content binding of the pre-fence evidence: the digest the validator stored equals the digest computed on the SOURCE database.
+SELECT pg_temp.lc_ok('LC-46-pre-fence-evidence-occurrence-digest-equals-the-source-digest',
+ (SELECT occurrence_sha256 FROM e0034_restore.validation_run WHERE stage='pre_fence')=:'src_occ_digest'
+ AND :'src_occ_digest'~'^[0-9a-f]{64}$');
+\o
