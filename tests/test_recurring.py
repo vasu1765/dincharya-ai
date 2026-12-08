@@ -49,6 +49,27 @@ class RecurringIntentTests(unittest.TestCase):
         with self.assertRaises(Clarify):
             self.parse("Schedule Walk every day at 06:30, but don't remind me; at start")
 
+    def test_duplicate_and_excess_offsets_report_accurate_reasons(self):
+        nine = ", ".join(f"{n} minutes" for n in range(1, 10))
+        self.assertEqual(notification(nine), list(range(1, 10)))
+        self.assertEqual(notification("at start, " + ", ".join(f"{n} minutes" for n in range(1, 9))),
+                         list(range(0, 9)))
+        for text in ("10 minutes, 10 minutes", "1 hour, 60 minutes", "at start, at start"):
+            with self.subTest(text=text), self.assertRaisesRegex(Clarify, "only once") as caught:
+                notification(text)
+            self.assertNotIn("nine", str(caught.exception))
+        for text in (nine + ", 10 minutes", "at start, " + nine):
+            with self.subTest(text=text), self.assertRaisesRegex(Clarify, "at most nine distinct"):
+                notification(text)
+        base = 'Remind me "Test puja" every year for lunar Chaitra Shukla Navami Purnimanta ordinary first in 2028 at 7 AM'
+        for text in ("Schedule Walk every day at 6:30 AM; 10 minutes before, 10 minutes before",
+                     base + "; 10 minutes before, 10 minutes before"):
+            with self.subTest(text=text), self.assertRaisesRegex(Clarify, "only once"):
+                self.parse(text)
+        for text in ("Schedule Walk every day at 6:30 AM; " + nine + ", 10 minutes", base + "; " + nine + ", 10 minutes"):
+            with self.subTest(text=text), self.assertRaisesRegex(Clarify, "at most nine distinct"):
+                self.parse(text)
+
     def test_lunar_fields_are_explicit(self):
         base = 'Remind me "Family puja" every year for lunar Chaitra Shukla Navami Purnimanta ordinary first in 2028 at 7 AM'
         mode, offsets, rule = self.parse(base + "; approve future years automatically; at start")
