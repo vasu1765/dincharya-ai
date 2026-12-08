@@ -57,12 +57,9 @@ cid=; apid=; bpid=; verdict=FAIL; reasons=(); image_id=; pg_version=; before_tak
 : > "$tmp/seen"; : > "$tmp/states"
 
 inventory() { docker ps -aq --no-trunc | sort; docker volume ls -q | sort; docker network ls -q --no-trunc | sort; }
-# Read-only snapshot of one protected container: id|status|health|restarts|startedAt, or "absent".
-snap_one() {
-  local out rc=0
-  out=$(docker inspect --type container --format '{{.Id}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}nohealth{{end}}|{{.RestartCount}}|{{.State.StartedAt}}' "$1" 2>&1) || rc=$?
-  if (( rc == 0 )); then echo "$out"; elif [[ "$out" == *"No such"* ]]; then echo absent; else echo "ERROR"; fi
-}
+# Read-only protected-container inspection (JSON parsed with python3; no health check => "nohealth"). Real function lives in the lib.
+# shellcheck source=tests_runner/inspect_lib.sh
+source "$here/tests_runner/inspect_lib.sh"
 snap_all() { local c; for c in "${protected[@]}"; do echo "$c $(snap_one "$c")"; done; }
 
 die() { reasons+=("$*"); echo "FAIL: $*" >&2; exit 1; }
@@ -91,6 +88,10 @@ cleanup() {
     if ! diff -q "$tmp/before" "$tmp/after" >/dev/null; then reasons+=("container/volume/network inventory changed"); rc=1; fi
     snap_all > "$tmp/prot_after"
     if ! diff -q "$tmp/prot_before" "$tmp/prot_after" >/dev/null; then reasons+=("protected container state changed"); rc=1; fi
+    local pn pb pa pv
+    while read -r pn pb <&3 && read -r _ pa <&4; do
+      pv=$(snap_verdict "$pb" "$pa") || { reasons+=("protected container $pn: $pv"); rc=1; }
+    done 3< "$tmp/prot_before" 4< "$tmp/prot_after"
   fi
   if [[ $rc -ne 0 ]]; then verdict=FAIL; elif [[ $verdict != PASS ]]; then rc=1; fi
   local ev="$evdir/cdproto-evidence-$nonce.txt"
@@ -122,7 +123,9 @@ trap 'exit 143' TERM
 # ---- 7. Protected containers: record before ---------------------------------------------------------------------------
 docker info >/dev/null 2>&1 || die "docker daemon not reachable (read-only check)"
 snap_all > "$tmp/prot_before"
-! grep -q ' ERROR$' "$tmp/prot_before" || die "could not inspect a protected container (not merely absent)"
+while read -r pname psnap; do
+  pr=$(snap_state_verdict "$psnap") || die "protected container $pname before-state: $pr"
+done < "$tmp/prot_before"
 inventory > "$tmp/before"; before_taken=1
 
 # ---- 9. Exact image (never pulled) -------------------------------------------------------------------------------------
