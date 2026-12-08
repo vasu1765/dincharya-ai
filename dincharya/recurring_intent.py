@@ -38,7 +38,9 @@ def notification(text):
         if not 1 <= offset <= 10080:
             raise Clarify("Advance reminders must be 1 minute to 7 days before the activity.")
         offsets.append(offset)
-    if len(offsets) != len(set(offsets)) or len(offsets) > 9:
+    if len(offsets) != len(set(offsets)):
+        raise Clarify("Each reminder time can be given only once.")
+    if len(offsets) > 9:
         raise Clarify("Use at most nine distinct reminders.")
     return sorted(offsets)
 
