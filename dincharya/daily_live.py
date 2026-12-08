@@ -222,6 +222,11 @@ class Interpretation:
         self.provider.client.close()
 
 
+READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/upcoming","/rules","/panchang",
+                                "/details","/observance","/settings"))
+RESTART = "Nothing was drafted. Send one complete request to start again, or /abort."
+
+
 class LiveReview(PersonalReview):
     def __init__(self,conn,key,approval,transport,lookup,anniversary=None):
         # Connections already hold both ownership locks. Both channels use the same receipt path.
@@ -265,6 +270,8 @@ class LiveReview(PersonalReview):
         from dincharya.lunar_natural import parse as parse_lunar
         if self.pending_lunar_natural and self.pending_lunar_natural[0]>now.timestamp():
             return None
+        if self.pending_intent and self.pending_intent[0]>now.timestamp():
+            return None  # an open clock question is answered or rejected deterministically, never model-merged
         try:
             if parse_lunar(text) is not None:
                 return None
@@ -347,18 +354,52 @@ class LiveReview(PersonalReview):
         text=text.strip()
         remembered_context = self.model_context(now)
         legacy_followup = remembered_context and lunar_followup(text,remembered_context)
+        if getattr(self,"daily",True):
+            from dincharya.local_intent import identify_action
+            if text.casefold()=="/abort":
+                # Unfinished conversation only. Saved schedules, approvals, reminders, replay records and any
+                # confirmation preview already shown are database-owned and are not touched here.
+                self.pending_lunar_natural=None
+                self.pending_intent=None
+                self.rule_edit=None
+                self.context=None
+                return reply("Cancelled the unfinished request. Nothing was changed or drafted. "
+                             "Saved schedules and any confirmation already shown are unchanged.")
+            if getattr(self,"rule_edit",None) and not text.casefold().startswith("replace with "):
+                self.rule_edit=None
+            first=text.split(maxsplit=1)[0].casefold() if text.startswith("/") else None
+            if first is not None and first not in READ_ONLY_COMMANDS:
+                self.pending_lunar_natural=None
+                self.pending_intent=None
+            if legacy_followup:
+                self.pending_lunar_natural=None
+            pending_intent=getattr(self,"pending_intent",None)
+            pending_clock_question=pending_intent and pending_intent[0]>now.timestamp()
+            if (pending_clock_question and not text.startswith("/")
+                    and not (remembered_context and pending_clock(pending_intent,text,now))):
+                # Not a valid clock answer: never merged into the stale question.
+                self.pending_intent=None
+                action=identify_action(text.casefold())
+                if not (action and action.affirmative or read_command(text) or panchang_question(text,now,remembered_context)):
+                    return reply(RESTART)
         if not text.startswith("/") and getattr(self,"daily",True) and not legacy_followup:
-            from dincharya.lunar_natural import parse as parse_lunar
+            from dincharya.lunar_natural import NotAnAnswer, parse as parse_lunar
             pending = self.pending_lunar_natural
             if pending and pending[0]<=now.timestamp():
                 self.pending_lunar_natural=None
                 pending=None
             try:
                 existing_read = (read_command(text) or panchang_question(text,now,remembered_context)) if pending else None
-                parsed = None if existing_read else parse_lunar(text,pending[1] if pending else None)
+                try:
+                    parsed = None if existing_read else parse_lunar(text,pending[1] if pending else None)
+                except NotAnAnswer as exc:
+                    self.pending_lunar_natural=None
+                    if not exc.fresh:
+                        return reply(RESTART)
+                    parsed = parse_lunar(text)  # fresh request: no field is inherited from the stale question
             except ValueError as exc:
                 self.pending_lunar_natural=None
-                return reply(str(exc))
+                return reply(f"{exc} {RESTART}" if pending else str(exc))
             if parsed is not None:
                 return self.natural_lunar_preview(request,parsed,now)
         if reviewed_observance(text):
@@ -588,6 +629,8 @@ class LiveReview(PersonalReview):
         _,_,operation,rule,revision=action
         self.rule_actions.pop(data,None)
         if operation=="modify":
+            self.pending_lunar_natural=None
+            self.pending_intent=None
             result=self.reply(request,"Send the complete replacement starting with Replace with Schedule. I’ll show a new confirmation preview.")
             self.rule_edit=(now.timestamp()+300,rule,revision)
             return result

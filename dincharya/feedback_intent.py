@@ -14,7 +14,7 @@ DAY_WORD = re.compile(r"\b(today|tomorrow|yesterday)(?:['’]s)?\b",re.I)
 LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|next year|every year|every month|when this occur)",re.I)
 
 
-CLOCK_REPLY = re.compile(r"(?:at )?\d{1,2}(?::\d{2})?(?:\s*[ap]m)?", re.I)
+CLOCK_REPLY = re.compile(r"(?:at )?(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)", re.I)
 INCOMPLETE_LUNAR = re.compile(r"remind me (?:when this occurs? )?(this year|next year|every year|every month)[.?!]?", re.I)
 HISTORICAL_START = re.compile(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b", re.I)
 CALENDAR_CHANGE = re.compile(r"^(?:please\s+)?(?:schedule|remind|book|create|/modify|/cancel|मुझे|mujhe)\b", re.I)
