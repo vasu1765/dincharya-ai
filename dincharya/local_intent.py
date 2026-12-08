@@ -364,7 +364,7 @@ def civil_date_before_lunar_reference(text):
         return False
     core = text.translate(DIGITS).partition(";")[0]
     head = FIELD_TRAILER.sub("", core[:LUNAR_DATE_REFERENCE.search(core).start()])
-    return bool(CIVIL_DATE_TIME_CLOSE.search(head))
+    return bool(CIVIL_DATE_TIME_CLOSE.search(head) or CLOSING_RELATIVE.search(head))
 
 
 def complete_civil_request(raw, normalized, now):

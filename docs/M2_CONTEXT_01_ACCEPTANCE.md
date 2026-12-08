@@ -31,7 +31,9 @@ Changed: `dincharya/daily_live.py`, `dincharya/local_intent.py`, `dincharya/luna
 
 Invented updates through the real `dispatch`, with a fake database and recording transport. The interpreter mock was never called.
 
-**Final results.** These apply to the working tree after the review of checkpoint 59ae4e90011d224eb0ab9ea65cbde7d12a25d50e (base a86503ab, 87-test `tests/test_m2_context.py`), which the orchestrator commits. The implementer ran each gate once on this tree; the exit codes are from the actual runs. Counts from earlier candidates below are history, not final.
+**Latest correction (review of 5bbd4800).** Two fixes, two new tests (89 in total): `civil_date_before_lunar_reference` now also treats a relative time (`in 10 minutes`) before an explicit lunar reference as a mixed request, so `Schedule Dentist in 10 minutes on that tithi; automatic` drafts nothing and a later `automatic` cannot revive the question; and the closing-clock suffix matcher accepts `remind me` before an offset, so `Schedule Yoga at 8 AM, remind me 10 minutes before on Krishna Dashami every month; automatic` keeps 08:00 with a 10-minute offset. The implementer ran `focused` (89), `dispatch` (26), `daily` (14), `review` (9), `local` (9) and `historical` (9) after this change; all exited 0. `baseline` was not rerun for the two new tests, so their red status on 101a861f is not recorded. The table below is from the previous 87-test tree.
+
+**Final results (previous tree).** These apply to the working tree after the review of checkpoint 59ae4e90011d224eb0ab9ea65cbde7d12a25d50e (base a86503ab, 87-test `tests/test_m2_context.py`), which the orchestrator commits. The implementer ran each gate once on this tree; the exit codes are from the actual runs. Counts from earlier candidates below are history, not final.
 
 | Command (`gate …`) | Exit | Result |
 |---|---|---|

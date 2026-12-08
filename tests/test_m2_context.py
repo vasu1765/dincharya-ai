@@ -550,6 +550,28 @@ class ContextTest(TestCase):
                                         "yoga at 8 am", "08:00 AM")
         self.assert_unapproved()
 
+    def test_reminder_wording_after_title_clock_keeps_start_and_offset(self):
+        self.send("Remind me every Krishna Dashami at 7 AM")
+        answer = self.send("Schedule Yoga at 8 AM, remind me 10 minutes before on Krishna Dashami "
+                           "every month; automatic", interpret=False)["text"]
+        self.assertIn("lunar recurrence", answer)
+        self.assertIn("08:00 AM", answer)
+        self.assertNotIn("07:00", answer)
+        draft = self.statements("ui_draft_generic_lunar")
+        self.assertEqual(len(draft), 1)
+        self.assertEqual(draft[0][6], time(8))
+        self.assertIn([10], [part for part in draft[0] if isinstance(part, (list, tuple))])
+        self.assert_unapproved()
+
+    def test_relative_civil_time_before_lunar_reference_revives_nothing(self):
+        self.send("Remind me every Krishna Dashami at 7 AM")
+        answer = self.send("Schedule Dentist in 10 minutes on that tithi; automatic", interpret=False)["text"]
+        self.assertIn("Nothing was drafted", answer)
+        self.assertIsNone(self.review.pending_lunar_natural)
+        self.send("automatic", interpret=False)
+        self.assertEqual(self.statements("ui_draft"), [])
+        self.assert_unapproved()
+
     def test_adjacent_clock_fields_closing_the_title_change_the_start(self):
         for title, anchor in (("Yoga 8 AM", "on Krishna Dashami every month"),
                               ("Yoga at 8:00 AM", "on that day"),

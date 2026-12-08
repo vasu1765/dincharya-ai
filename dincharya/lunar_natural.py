@@ -23,7 +23,7 @@ _SILENT_FIELD = r"(?:no reminders?|don't remind(?: me)?|do not remind(?: me)?)(?
 # no repetition is nested; their values are validated later by the usual parsing.
 _SUFFIX_FIELD = re.compile(
     rf"[\s,]*(?:(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b|{_DURATION_FIELD}|"
-    rf"{_REMINDER_UNIT}|at start(?!\w)|{_SILENT_FIELD})")
+    rf"(?:remind me\s+)?{_REMINDER_UNIT}|at start(?!\w)|{_SILENT_FIELD})")
 _CLAUSE_END = re.compile(r"[\s,.!]*")
 
 
