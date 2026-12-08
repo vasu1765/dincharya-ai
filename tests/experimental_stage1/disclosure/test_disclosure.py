@@ -42,16 +42,48 @@ class FakeRepo:
     def get_offer(self, oid):
         return self.db["offers"].get(oid)
 
-    def record_page_ack(self, oid, page, mid):
-        self.db["offers"][oid].page_message_ids.setdefault(page, mid)
+    def record_page_ack(self, oid, page, mid, attempt=None):
+        o = self.db["offers"][oid]
+        if page not in o.page_message_ids:
+            o.page_message_ids[page] = mid
+            if attempt is not None:
+                o.page_ack_attempts[page] = attempt
+        elif attempt is not None and o.page_message_ids[page] == mid:
+            o.page_ack_attempts[page] = attempt
+
+    def record_send_attempt(self, oid, page):
+        o = self.db["offers"][oid]
+        o.page_attempts[page] = o.page_attempts.get(page, 0) + 1
+        return o.page_attempts[page]
+
+    def record_inspection(self, oid, page):
+        self.db["offers"][oid].inspected_pages.add(page)
+
+    def cancel_offer(self, oid, now):
+        self.db["offers"][oid].cancelled = True
 
     def consume_offer(self, oid, receipt, request_id, now):
+        """Atomic: mark consumed + journal in one step; `fault` injects a failure at a step and rolls back."""
         o = self.db["offers"][oid]
-        if o.consumed:
-            return False
-        o.consumed = True
-        self.db["journal"].append((oid, receipt, request_id))
-        return True
+        if o.consumed or o.cancelled:
+            return None
+        fault = self.db.get("fault")
+        snap = (o.consumed, len(self.db["journal"]))
+        try:
+            if fault == "before_mark":
+                raise RuntimeError("fault before mark")
+            o.consumed = True
+            if fault == "after_mark":
+                raise RuntimeError("fault after mark")
+            self.db["journal"].append((oid, receipt, request_id))
+            if fault == "after_journal":
+                raise RuntimeError("fault after journal")
+        except Exception:
+            o.consumed = snap[0]
+            del self.db["journal"][snap[1]:]
+            raise
+        return ({"proposal_id": o.proposal_id, "revision": o.proposal_revision, "decision": "accept"},
+                {"request_id": request_id, "receipt_sha256": receipt})
 
 
 class FakeTransport:
@@ -196,8 +228,9 @@ class Serving(unittest.TestCase):
         gw, o, texts, un = open_and_serve(db, {2: "timeout"})
         self.assertEqual(un, [2])
         # resend only page 2
-        mid = gw.transport.send(11, texts[1])["message_id"]
-        gw.repo.record_page_ack("off-1", 2, mid)
+        self.assertEqual(gw.page_status("off-1", 2), "UNKNOWN")
+        self.assertTrue(gw.send_page(o, texts, 2, 11))
+        self.assertEqual(gw.repo.get_offer("off-1").page_attempts[2], 2)
         self.assertTrue(gw.approval_offered("off-1"))
 
     def test_stored_message_id_not_overwritten(self):
