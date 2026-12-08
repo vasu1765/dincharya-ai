@@ -17,9 +17,11 @@ CLOCK = re.compile(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::
 # unless it ends a range or is only approximate ("replay ... to 6 PM", "at about 5 PM").
 _DURATION_FIELD = (r"(?:for|lasting|duration|ke liye|के लिए)\s+(?:one|ek|एक|\d{1,4})\s*"
                    r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)")
+_REMINDER_UNIT = r"\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\s*before(?!\w)"
+_REMINDER_FIELD = rf"{_REMINDER_UNIT}(?:\s*,\s*(?:{_REMINDER_UNIT}|at start(?!\w)))*"
 CLOSING_CLOCK = re.compile(
     rf"(?:{CLOCK.pattern})(?:[\s,]*(?:(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b|"
-    rf"{_DURATION_FIELD}))*[\s,.!]*$")
+    rf"{_DURATION_FIELD}|{_REMINDER_FIELD}))*[\s,.!]*$")
 TITLE_TIME_LEAD = re.compile(r"(?:\b(?:to|until|till|and|about|around)|-|–)\s*$")
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 

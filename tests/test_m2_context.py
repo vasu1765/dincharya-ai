@@ -833,3 +833,42 @@ class ContextTest(TestCase):
         self.press(preview)
         self.press(preview)  # redelivered click
         self.assertEqual(self.saved, [("Existing walk",), ("Dentist",)])
+
+    def test_reminder_wording_after_title_clock_keeps_the_clock_and_reminder(self):
+        for suffix, offsets in (("10 minutes before", [10]), ("10 minutes before, 1 hour before", [10, 60]),
+                                ("10 minutes before, at start", [0, 10])):
+            with self.subTest(suffix=suffix):
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(f"Schedule Yoga at 8 AM, {suffix} on Krishna Dashami every month; automatic",
+                                   interpret=False)["text"]
+                self.assertIn("lunar recurrence", answer)
+                self.assertIn("08:00 AM", answer)
+                self.assertNotIn("07:00 AM", answer)
+                draft = self.statements("ui_draft_generic_lunar")[-1]
+                self.assertEqual(draft[6], time(8))
+                self.assertIn(offsets, [part for part in draft if isinstance(part, (list, tuple))])
+        self.assert_unapproved()
+
+    def test_invalid_clock_before_reminder_wording_is_rejected(self):
+        self.send("Remind me every Krishna Dashami at 7 AM")
+        answer = self.send("Schedule Yoga at 25 PM, 10 minutes before on Krishna Dashami every month; automatic",
+                           interpret=False)
+        self.assertEqual(answer["text"], "Give a valid AM/PM time.")
+        self.assertIsNone(self.review.pending_lunar_natural)
+        self.send("automatic", interpret=False)
+        self.assertEqual(self.statements("ui_draft"), [])
+        self.assert_unapproved()
+
+    def test_mixed_cues_at_the_occurrence_question_do_not_inherit_recurrence(self):
+        for text in ("Schedule Dentist tomorrow at 5 PM on Krishna Dashami; automatic",
+                     "Schedule Dentist tomorrow at 5 PM on Krishna Dashami every month"):
+            with self.subTest(text=text):
+                self.send(LUNAR_REQUEST)
+                self.assertIn("first occurrence", self.review.pending_lunar_natural and
+                              self.send("Schedule yoga every Krishna Dashami at 7 AM")["text"])
+                answer = self.send(text, interpret=False)["text"]
+                self.assertIn("Nothing was drafted", answer)
+                self.assertIsNone(self.review.pending_lunar_natural)
+                self.send("automatic", interpret=False)
+                self.assertEqual(self.statements("ui_draft"), [])
+        self.assert_unapproved()
