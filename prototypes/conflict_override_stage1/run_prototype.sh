@@ -21,7 +21,7 @@ refuse() { echo "REFUSED: $*" >&2; exit 65; }
 head_rev=$(git -C "$here" rev-parse HEAD)
 toplevel=$(git -C "$here" rev-parse --show-toplevel)
 runner_sha=$(sha256sum "$here/run_prototype.sh" | cut -d' ' -f1)
-tree_list() { ( cd "$here" && printf '%s\n' run_prototype.sh schema.sql tests/*.sql tests/EXPECTED_LABELS.txt | sort ); }
+tree_list() { ( cd "$here" && printf '%s\n' run_prototype.sh tests_runner/inspect_lib.sh schema.sql tests/*.sql tests/EXPECTED_LABELS.txt | sort ); }
 file_sums() { ( cd "$here" && tree_list | xargs -d '\n' sha256sum ); }
 tree_sha=$(file_sums | sha256sum | cut -d' ' -f1)
 echo "REV=$head_rev"
