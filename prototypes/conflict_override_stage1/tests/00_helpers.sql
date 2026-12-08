@@ -4,14 +4,16 @@ SET search_path=cd_proto,pg_catalog;
 CREATE FUNCTION t_assert(label text,ok boolean) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN RAISE NOTICE '% %',CASE WHEN ok IS TRUE THEN 'PASS' ELSE 'FAIL' END,label; END $$;
 CREATE FUNCTION t_expect(label text,stmt text,want text) RETURNS void LANGUAGE plpgsql AS $$
-BEGIN EXECUTE stmt; PERFORM t_assert(label,false);
-EXCEPTION WHEN OTHERS THEN PERFORM t_assert(label,SQLSTATE=want); END $$;
+BEGIN EXECUTE stmt; RAISE NOTICE 'SQLSTATE % none %',label,want; PERFORM t_assert(label,false);
+EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'SQLSTATE % % %',label,SQLSTATE,want; PERFORM t_assert(label,SQLSTATE=want); END $$;
 CREATE FUNCTION t_expect_ok(label text,stmt text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN EXECUTE stmt; PERFORM t_assert(label,true);
 EXCEPTION WHEN OTHERS THEN PERFORM t_assert(label,false); END $$;
 CREATE FUNCTION t_expect_msg(label text,stmt text,want text,msg_like text) RETURNS void LANGUAGE plpgsql AS $$
-BEGIN EXECUTE stmt; PERFORM t_assert(label,false);
-EXCEPTION WHEN OTHERS THEN PERFORM t_assert(label,SQLSTATE=want AND SQLERRM LIKE msg_like); END $$;
+BEGIN EXECUTE stmt; RAISE NOTICE 'SQLSTATE % none %',label,want; PERFORM t_assert(label,false);
+EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'SQLSTATE % % %',label,SQLSTATE,want; PERFORM t_assert(label,SQLSTATE=want AND SQLERRM LIKE msg_like); END $$;
+-- Readiness barrier for T04: session A records that B was seen queued on the scheduling lock BEFORE A commits.
+CREATE TABLE t_barrier(k text PRIMARY KEY, waiter_pid int NOT NULL);
 CREATE FUNCTION t_rid(label text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT md5(label)::uuid $$;
 CREATE FUNCTION t_ts(h int,m int DEFAULT 0) RETURNS timestamptz LANGUAGE sql IMMUTABLE AS
 $$ SELECT timestamptz '2031-03-01 00:00+00'+h*interval '1 hour'+m*interval '1 minute' $$;

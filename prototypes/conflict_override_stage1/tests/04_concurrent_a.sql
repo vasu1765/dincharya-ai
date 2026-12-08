@@ -10,9 +10,16 @@ SELECT t_serve(:'off'::uuid);
 BEGIN;
 SELECT consume('op-t04-a',1,:'off','accept_override','rcpt-t04-a') AS outcome \gset
 SELECT pg_advisory_lock(777);   -- readiness flag for the runner (session level, distinct key)
-DO $$ DECLARE i int:=0; BEGIN   -- hold the scheduling lock until B is queued on it
- WHILE NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=18890421 AND NOT granted) LOOP
-  PERFORM pg_sleep(0.1); i:=i+1; IF i>600 THEN RAISE EXCEPTION 'no queued waiter'; END IF; END LOOP; END $$;
+DO $$ DECLARE i int:=0; w int; BEGIN   -- hold the scheduling lock until B is seen queued on it (SQL-side readiness), bounded 60 s
+ LOOP
+  SELECT l.pid INTO w FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+   WHERE l.locktype='advisory' AND l.objid=18890421 AND NOT l.granted AND a.wait_event_type='Lock' AND l.pid<>pg_backend_pid() LIMIT 1;
+  EXIT WHEN w IS NOT NULL;
+  PERFORM pg_sleep(0.1); i:=i+1; IF i>600 THEN RAISE EXCEPTION 'READINESS NOT REACHED: no queued waiter within bound'; END IF;
+ END LOOP;
+ INSERT INTO t_barrier VALUES('b_queued_before_commit',w);
+END $$;
 COMMIT;
 SELECT pg_advisory_unlock(777);
 SELECT t_assert('T04d-session-a-override-committed',:'outcome'='accepted');
+SELECT t_assert('T04h-writer-b-queued-on-lock-before-a-commit',EXISTS(SELECT 1 FROM t_barrier WHERE k='b_queued_before_commit'));
