@@ -7,6 +7,10 @@ Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md) and [ACTIVE_TASKS](docs/ACTIVE
 Use the [Milestone 2 engineering closeout](docs/M2_CLOSEOUT_RESULTS.md) and
 [single attended release procedure](docs/M2_ATTENDED_RELEASE.md) before selecting release work.
 Earlier acceptance is valid within its recorded scope.
+For the attended release and its REM-01 continuations, follow the
+[sole-owner live rollout decision](docs/M2_ATTENDED_RELEASE.md#sole-owner-live-rollout-decision).
+Vasu alone signs off on live rollout. Independent review, recovery verification,
+technical role separation and custody remain release prerequisites.
 
 ## Multi-agent throughput and quota policy
 
