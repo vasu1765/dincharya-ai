@@ -182,18 +182,26 @@ def page_digest(text):
 INSPECT_CHUNK = 3400
 
 
+def _message_units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
 def render_inspection(group, page, total_pages):
     """Complete (untruncated) details of one page, split into Telegram-sized chunks without losing text."""
     lines = [f"Full details: page {page} of {total_pages}"] + [render_full_entry(e) for e in group]
     pieces = []
     for ln in "\n".join(lines).split("\n"):
-        while len(ln) > INSPECT_CHUNK:
-            pieces.append(ln[:INSPECT_CHUNK])
-            ln = ln[INSPECT_CHUNK:]
-        pieces.append(ln)
+        begin, units = 0, 0
+        for index, character in enumerate(ln):
+            width = 2 if ord(character) > 0xFFFF else 1
+            if units + width > INSPECT_CHUNK:
+                pieces.append(ln[begin:index])
+                begin, units = index, 0
+            units += width
+        pieces.append(ln[begin:])
     chunks, cur = [], ""
     for ln in pieces:
-        if cur and len(cur) + 1 + len(ln) > INSPECT_CHUNK:
+        if cur and _message_units(cur) + 1 + _message_units(ln) > INSPECT_CHUNK:
             chunks.append(cur)
             cur = ln
         else:
@@ -269,7 +277,7 @@ def paginate(entries, *, max_items=DEFAULT_PAGE_SIZE, max_chars=PAGE_CHAR_BUDGET
         _check(e)
     pages, cur, used = [], [], _HEADER_RESERVE
     for e in entries:
-        n = len(render_entry(e)) + 1
+        n = _message_units(render_entry(e)) + 1
         if n + _HEADER_RESERVE > max_chars:
             raise NotRenderable("single entry exceeds page budget")
         if cur and (len(cur) >= max_items or used + n > max_chars):
@@ -286,7 +294,7 @@ def render_pages(entries, **limits):
     total, out = len(entries), []
     for i, grp in enumerate(pages, 1):
         text = "\n".join([f"Conflicts: Page {i} of {len(pages)} ({total} total)"] + [render_entry(e) for e in grp])
-        if len(text) > min(TELEGRAM_TEXT_LIMIT, limits.get("max_chars", PAGE_CHAR_BUDGET)):
+        if _message_units(text) > min(TELEGRAM_TEXT_LIMIT, limits.get("max_chars", PAGE_CHAR_BUDGET)):
             raise NotRenderable("rendered page exceeds budget")
         out.append(text)
     return out
@@ -538,6 +546,12 @@ class Gateway:
         self.check_binding(o, page, message_id)
         groups = self._current_groups(o)
         chunks = render_inspection(groups[page - 1], page, len(groups))
+        if hasattr(self.repo, "fetch_frozen"):
+            for chunk in chunks:
+                reply = self.transport.send(o.owner_id, chunk)
+                message = reply.get("message_id") if isinstance(reply,dict) else None
+                if type(message) is not int or message <= 0:
+                    raise ApprovalRefused("full disclosure acknowledgement unavailable")
         self.repo.record_inspection(offer_id, page)
         return chunks
 
@@ -586,8 +600,8 @@ class Gateway:
             intent = self.repo.consume_offer(oid, receipt_sha256(o), request_id, now)
         except ApprovalRefused:
             raise
-        except Exception as x:       # atomic: the database call failed as a whole; offer stays unconsumed
-            raise ApprovalRefused("consume failed; offer not consumed") from x
+        except Exception as x:
+            raise ApprovalRefused("approval outcome requires journal reconciliation") from x
         if not intent:
             raise ApprovalRefused("offer already consumed")
         return intent

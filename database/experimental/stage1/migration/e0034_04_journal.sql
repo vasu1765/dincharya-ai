@@ -204,6 +204,8 @@ BEGIN
  SELECT * INTO STRICT r FROM beta.proposal x WHERE x.id=o.proposal AND x.epoch=ep AND x.state='pending';
  SELECT * INTO STRICT c FROM beta.ui_call x WHERE x.id=o.preview_call AND x.method='sendMessage'
   AND x.state='received' AND x.chat=actor AND x.message=origin;
+ IF pg_has_role(session_user,'personal_journal_runtime','MEMBER') AND NOT beta.override_delivery_ready(o.id,origin)
+ THEN RAISE EXCEPTION 'override disclosure receipts are incomplete' USING ERRCODE='42501'; END IF;
  RETURN beta.override_binding_for(o,r,c);
 END $$;
 
@@ -238,6 +240,8 @@ BEGIN
  SELECT * INTO c FROM beta.ui_call x WHERE x.id=o.preview_call AND x.method='sendMessage' AND x.state='received'
   AND x.chat=actor AND x.message=origin;
  IF NOT FOUND THEN RAISE EXCEPTION 'override origin mismatch' USING ERRCODE='42501'; END IF;
+ IF pg_has_role(session_user,'personal_journal_runtime','MEMBER') AND NOT beta.override_delivery_ready(o.id,origin)
+ THEN RAISE EXCEPTION 'override disclosure receipts are incomplete' USING ERRCODE='42501'; END IF;
  PERFORM beta.require_journal_intent(op,'approval_consumption',beta.override_binding_for(o,r,c));
 
  IF o.state<>'offered' THEN

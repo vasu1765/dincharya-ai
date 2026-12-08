@@ -39,7 +39,7 @@ def make_callback(action, offer_id, page):
 def parse_callback(data):
     if not isinstance(data, str) or len(data.encode()) > MAX_CALLBACK_BYTES:
         raise BadCallback("bad callback data")
-    m = _RE.match(data)
+    m = _RE.fullmatch(data)
     if not m:
         raise BadCallback("bad callback data")
     return m.group(1), m.group(2), int(m.group(3))

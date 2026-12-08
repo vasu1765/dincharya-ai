@@ -5,9 +5,11 @@
 \set ON_ERROR_STOP on
 \ir lc_00_assert_helpers.sql
 \o /dev/null
-SELECT epoch::text AS ep_before FROM beta.authority \gset
+\if :prepare
 \ir ../../../../tests/experimental_stage1/contract/recovery/10_validated_fence.sql
-SELECT e0034_restore.fence_with_validation('beta',:'arch_sha',:'operation',current_database());
+\else
+SELECT authority_epoch AS ep_before FROM e0034_restore.validation_run
+ WHERE stage='pre_fence' AND operation_id=:'operation'::uuid \gset
 SELECT pg_temp.lc_ok('LC-44-fence-with-validation-recorded-clean-pre-fence-evidence-then-fenced',
  (SELECT count(*) FROM beta.recovery_epoch_fence f WHERE f.prior_epoch=:'ep_before'::uuid AND f.epoch=(SELECT epoch FROM beta.authority))=1
  AND NOT (SELECT enabled FROM beta.authority)
@@ -28,4 +30,5 @@ SELECT pg_temp.lc_ok('LC-86-restore-fences-earlier-epoch-intent-without-changing
 SELECT pg_temp.lc_ok('LC-46-pre-fence-evidence-occurrence-digest-equals-the-source-digest',
  (SELECT occurrence_sha256 FROM e0034_restore.validation_run WHERE stage='pre_fence')=:'src_occ_digest'
  AND :'src_occ_digest'~'^[0-9a-f]{64}$');
+\endif
 \o

@@ -478,7 +478,14 @@ run_sql "$RST" lc_30_prefence_clean.sql                   # LC-40 .. LC-42
 run_sql "$RST" lc_40_bare_fence_refused.sql               # LC-43
 [[ ! -e $(marker_path "$RST") ]] || fail "marker exists before activation"
 operation=$(psql_db "$RST" -c "SELECT gen_random_uuid()")
-run_sql "$RST" lc_41_fence_validated.sql -v "arch_sha=$SHA_BASE" -v "operation=$operation" -v "src_occ_digest=$SRC_DIGEST"   # LC-44 .. LC-46
+run_sql "$RST" lc_41_fence_validated.sql -v prepare=on -v "arch_sha=$SHA_BASE" -v "operation=$operation"
+concurrency="$repo_guess/tests/experimental_stage1/contract/concurrency/run_two_session.sh"
+STAGE1_NATIVE_ALLOW=disposable-only PGDATABASE="$RST" STAGE1_ARCHIVE_SHA="$SHA_BASE" STAGE1_RESTORE_OPERATION="$operation" \
+ TMPDIR="$SCRATCH" bash "$concurrency" claim-fence > "$SCRATCH/claim-fence.log" 2>&1 \
+ || { tail -n 25 "$SCRATCH/claim-fence.log" >&2; fail "claim/fence contention failed"; }
+grep -q '^PASS concurrency-claim-fence$' "$SCRATCH/claim-fence.log" || fail 'claim/fence evidence missing'
+emit LC-88-worker-claim-and-strict-fence-queue-before-authority-row-locks
+run_sql "$RST" lc_41_fence_validated.sql -v prepare=off -v "arch_sha=$SHA_BASE" -v "operation=$operation" -v "src_occ_digest=$SRC_DIGEST"   # LC-44 .. LC-46
 run_sql "$RST" lc_42_postfence_and_guard.sql -v "arch_sha=$SHA_BASE" -v "operation=$operation"              # LC-47 .. LC-49
 [[ ! -e $(marker_path "$RST") ]] || fail "marker exists before activation"
 run_sql "$RST" lc_43_activate_real.sql -v "arch_sha=$SHA_BASE"   # LC-50, LC-51, LC-54

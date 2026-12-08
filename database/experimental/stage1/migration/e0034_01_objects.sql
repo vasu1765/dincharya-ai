@@ -166,6 +166,14 @@ CREATE TABLE beta.override_inspection (
 CREATE TRIGGER override_inspection_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON beta.override_inspection
  FOR EACH STATEMENT EXECUTE FUNCTION beta.lunar_immutable();
 
+-- Exact page bytes are represented by their hashes. The gateway persists sending and
+-- acknowledgement state before a callback can become a journaled approval.
+CREATE TABLE beta.override_disclosure_delivery (
+ offer uuid PRIMARY KEY REFERENCES beta.override_offer,
+ version bigint NOT NULL CHECK(version>0),
+ state jsonb NOT NULL CHECK(jsonb_typeof(state)='object' AND octet_length(state::text)<=65536)
+);
+
 -- journal_force_sync coverage (0026:97-110 attaches beta.journal_force_sync, a statement trigger that forces synchronous_commit for the
 -- transaction, to the tables that carry authority state). EVERY table this sequence adds to beta, and the evidence table of the
 -- restore validator, is covered here, in the same style (the trigger name journal_sync and statement granularity are 0026's).
@@ -173,7 +181,7 @@ CREATE TRIGGER override_inspection_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
 -- archive; a database that only has e0034_00 has no journal_sync on it (recorded in contract/JOURNAL_RECOVERY.md).
 -- LOCK ORDER: DDL under 18890421 (taken above) before the table locks of CREATE TRIGGER.
 DO $$ DECLARE target text; BEGIN
- FOREACH target IN ARRAY ARRAY['beta.override_offer','beta.override_pair','beta.override_retry','beta.override_inspection',
+ FOREACH target IN ARRAY ARRAY['beta.override_offer','beta.override_pair','beta.override_retry','beta.override_inspection','beta.override_disclosure_delivery',
    'e0034_restore.validation_run','e0034_restore.fence_validation'] LOOP
   EXECUTE format('CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON %s
                   FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync()',target);

@@ -4,7 +4,7 @@
 DO $$
 DECLARE t text; n integer:=0;
 BEGIN
- FOREACH t IN ARRAY ARRAY['beta.override_offer','beta.override_pair','beta.override_retry','beta.override_inspection',
+ FOREACH t IN ARRAY ARRAY['beta.override_offer','beta.override_pair','beta.override_retry','beta.override_inspection','beta.override_disclosure_delivery',
    'e0034_restore.validation_run','e0034_restore.fence_validation'] LOOP
   n:=n+1;
   PERFORM t_c.must(EXISTS(SELECT FROM pg_trigger g WHERE g.tgrelid=t::regclass AND g.tgname='journal_sync' AND g.tgenabled='O'

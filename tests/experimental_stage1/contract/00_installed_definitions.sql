@@ -64,6 +64,7 @@ INSERT INTO c_writer VALUES
  ('beta.reoffer_override(bigint,bigint,uuid,bigint)','own','e0034_04'),
  ('beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint)','own','e0034_04'),
  ('beta.cancel_offer(bigint,bigint,uuid)','own','e0034_07'),
+ ('beta.ui_save_override_delivery(bigint,bigint,uuid,bigint,jsonb,bigint)','own','e0034_07'),
  ('beta.record_inspection(bigint,bigint,uuid,integer)','own','e0034_07'),
  ('beta.recover_override_intent(uuid,bigint,bigint)','own','e0034_07'),
  ('beta.recover_approval_intent(uuid,bigint,bigint)','own','e0034_08'),

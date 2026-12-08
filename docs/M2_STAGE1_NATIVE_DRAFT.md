@@ -1,10 +1,10 @@
 # Stage 1 real-schema native execution draft
 
 This is a rehearsal design. It does not request or grant execution.
-The final packet requires a published candidate revision, a fully checked
-runner and a green offline gate. The gateway database receipt and restart
-journey and claim-versus-recovery contention still need integration into
-the runner.
+Use the exact revision and digests supplied in the owner authorization request.
+The managed sandbox blocks existing loopback/TLS tests, so the runner
+requires the full offline gate to pass inside a private loopback namespace
+before it calls Docker.
 
 ## Source and environment
 
@@ -37,31 +37,36 @@ STAGE1_NATIVE_ALLOW=disposable-only \
 STAGE1_NATIVE_REV=<approved-full-commit> \
 STAGE1_NATIVE_TREE=<approved-git-tree> \
 STAGE1_NATIVE_RUNNER_SHA256=<approved-runner-sha256> \
+STAGE1_NATIVE_PYTHON=/absolute/path/to/pinned-python \
+STAGE1_NATIVE_KERNEL=/absolute/path/to/pinned-de440s.bsp \
 STAGE1_NATIVE_EVIDENCE=/tmp/<new-owner-approved-evidence-directory> \
 bash tests/experimental_stage1/native/run_stage1.sh
 ```
 
 Budget one active container at a time, 2 logical CPUs, 2 GiB RAM, up to
 1 GiB tmpfs PGDATA and enough private scratch for archive and sanitized
-logs. Reserve 30–60 minutes for the first complete attended run, including
+logs. Reserve 45–75 minutes for the first complete attended run, including
 review of each group. A failure stops execution and triggers cleanup.
 State-changing retries require a fresh disposable run under the final
 packet's retry terms. No implicit retries are built into the acceptance run.
 
 ## Evidence and gates
 
-- Contract SQL checks installed definitions including the exact historical
-  worker body, ordinary and override decisions, modification, journal crash
-  recovery, canonical vectors and effective privileges.
-- The archive lifecycle driver checks its exact 76-label inventory and
+- Contract SQL checks 106 fixed scenario labels plus installed-definition
+  checks, including the exact historical worker body. The scenarios cover
+  decisions, replacement, journal crash recovery, canonical vectors and privileges.
+- The archive lifecycle driver checks its exact 77-label inventory and
   verifies the clean path, archive digest, defective archives, restored
   earlier-epoch intent and role/database cleanup.
-- The civil planner checks its 287-label inventory. Lunar regression checks the exact 122-label inventory, plus the generic
-  re-enable guard group. The fixtures cover legacy and paired behavior in
-  PostgreSQL. The offline Panchang run uses the pinned public kernel.
+- The civil planner checks its 287-label inventory. Lunar regression checks the exact 122-label inventory, plus 17 generic
+  re-enable guard labels. The fixtures cover legacy and paired behavior in
+  PostgreSQL. The offline Panchang run uses the pinned public DE440s kernel. The gateway test requires Python 3.12 and psycopg 3.2.13.
 - Concurrency checks the ordinary replacement and override decision against
-  worker projection and retains the lock-wait observations. Recovery
-  contention still needs an independent assertion in this runner.
+  worker projection. Archive recovery tests a worker claim against the strict
+  fence on the restored source. Both retain lock-wait evidence.
+- The gateway group uses a fresh private Unix socket and simulated Telegram.
+  Its 11 assertions verify two cross-midnight conflicts, page acknowledgements, restart,
+  incorrect callback rejection, exact approval and one journal commit.
 - Retain the candidate, tree, runner and image identifiers and synthetic
   group logs. Archive contents and scratch files are discarded. Confirm
   absence of the disposable container before proceeding to the next group.

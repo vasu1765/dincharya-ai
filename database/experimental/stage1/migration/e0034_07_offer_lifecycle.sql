@@ -123,6 +123,80 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'override disclosure no longer available' USING ERRCODE='P2105'; END IF;
 END $$;
 
+-- Read versioned disclosure receipts through the existing owned gateway authority.
+CREATE FUNCTION beta.ui_override_delivery(actor bigint,bot_id bigint,offer_arg uuid)
+RETURNS TABLE(version bigint,state jsonb,offer_state text,preview_call uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ ep:=beta.ui_owner(actor,bot_id);
+ RETURN QUERY SELECT d.version,d.state,o.state,o.preview_call FROM beta.override_offer o
+ JOIN beta.override_disclosure_delivery d ON d.offer=o.id
+ WHERE o.id=offer_arg AND o.epoch=ep;
+END $$;
+
+-- CAS and (only for the final page) the existing preview receipt are one transaction.
+-- This wrapper never accepts a receipt on a stale offer, foreign target or different epoch.
+CREATE FUNCTION beta.ui_save_override_delivery(actor bigint,bot_id bigint,offer_arg uuid,
+ expected_version bigint,delivery_state jsonb,final_message bigint DEFAULT NULL) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid; o beta.override_offer; c beta.ui_call; new_version bigint;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ ep:=beta.ui_owner(actor,bot_id);
+ SELECT * INTO o FROM beta.override_offer x WHERE x.id=offer_arg AND x.epoch=ep AND x.state='offered'
+  AND x.expires>clock_timestamp();
+ IF NOT FOUND OR expected_version IS NULL OR expected_version<0
+   OR delivery_state->>'offer_id' IS DISTINCT FROM o.id::text
+   OR delivery_state->>'epoch' IS DISTINCT FROM o.epoch::text
+   OR delivery_state->>'proposal_id' IS DISTINCT FROM o.proposal::text
+   OR delivery_state->>'proposal_revision' IS DISTINCT FROM o.proposal_revision::text
+   OR delivery_state->>'conflict_count' IS DISTINCT FROM o.pair_count::text
+   OR delivery_state->>'digest' IS DISTINCT FROM o.digest
+   OR delivery_state->>'owner_id' IS DISTINCT FROM actor::text
+   OR delivery_state->>'bot_id' IS DISTINCT FROM bot_id::text
+   OR delivery_state->>'origin' IS DISTINCT FROM 'chat:'||actor::text
+   OR (delivery_state->>'expires_at')::timestamptz IS DISTINCT FROM o.expires
+ THEN RAISE EXCEPTION 'override delivery identity mismatch' USING ERRCODE='42501'; END IF;
+ IF expected_version=0 THEN
+   INSERT INTO beta.override_disclosure_delivery(offer,version,state) VALUES(offer_arg,1,delivery_state)
+    ON CONFLICT DO NOTHING RETURNING version INTO new_version;
+ ELSE
+   UPDATE beta.override_disclosure_delivery d SET version=d.version+1,state=delivery_state
+    WHERE d.offer=offer_arg AND d.version=expected_version RETURNING d.version INTO new_version;
+ END IF;
+ IF new_version IS NULL THEN RETURN false; END IF;
+ IF final_message IS NOT NULL THEN
+   IF final_message<=0 OR delivery_state->'page_message_ids'->>(delivery_state->>'page_count')
+       IS DISTINCT FROM final_message::text
+   THEN RAISE EXCEPTION 'invalid final disclosure receipt' USING ERRCODE='42501'; END IF;
+   SELECT * INTO STRICT c FROM beta.ui_call WHERE id=o.preview_call AND proposal=o.proposal AND epoch=ep;
+   IF ((c.state='received' AND c.chat=actor AND c.message=final_message)
+       OR (c.state='reserved' AND beta.ui_finish(actor,bot_id,c.id,true,final_message))) IS NOT TRUE
+   THEN RAISE EXCEPTION 'final disclosure receipt disagrees with the preview' USING ERRCODE='42501'; END IF;
+ END IF;
+ RETURN true;
+END $$;
+
+-- Runtime approvals require acknowledgement of every final send attempt, the exact final
+-- message and persisted inspection for any page whose title was shortened.
+CREATE FUNCTION beta.override_delivery_ready(offer_arg uuid,origin bigint) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT EXISTS(
+   SELECT FROM beta.override_disclosure_delivery d WHERE d.offer=offer_arg
+     AND (d.state->>'page_count')::integer BETWEEN 1 AND 50
+     AND d.state->'page_message_ids'->>(d.state->>'page_count')=origin::text
+     AND NOT EXISTS(SELECT FROM generate_series(1,(d.state->>'page_count')::integer) n(page)
+       WHERE coalesce((d.state->'page_message_ids'->>n.page::text)::bigint,0)<=0
+          OR coalesce((d.state->'page_attempts'->>n.page::text)::integer,0)<=0
+          OR d.state->'page_ack_attempts'->>n.page::text IS DISTINCT FROM d.state->'page_attempts'->>n.page::text)
+     AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(d.state->'truncated_pages') a(page)
+       WHERE NOT EXISTS(SELECT FROM beta.override_inspection i WHERE i.offer=offer_arg AND i.page=a.page::integer))
+ )
+$$;
+
 -- Inspection evidence. Idempotent. Raises P2105 unless the offer is the owner's, open and unexpired (so "recorded" is never
 -- claimed for an offer that can no longer be approved). The database stores the evidence; whether an approval requires it is a
 -- gateway rule (page sizes and truncation are gateway-defined) and is recorded in contract/CONTRACT.md as not DB-enforced.

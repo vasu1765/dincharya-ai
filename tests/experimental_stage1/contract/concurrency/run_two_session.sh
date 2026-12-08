@@ -2,15 +2,21 @@
 # Native-only synthetic concurrency test. The consolidated runner supplies a dedicated private socket.
 set -euo pipefail
 umask 077
-[[ ${STAGE1_NATIVE_ALLOW:-} == disposable-only && ${PGDATABASE:-} == dincharya_personal_candidate
+scenario=${1:-both}
+case "$scenario" in
+  ordinary|override|both) [[ ${PGDATABASE:-} == dincharya_personal_candidate ]] || exit 64 ;;
+  claim-fence)
+    [[ ${PGDATABASE:-} =~ ^rh_disposable_[a-z0-9_]{1,40}$ && ${STAGE1_ARCHIVE_SHA:-} =~ ^[0-9a-f]{64}$
+       && ${STAGE1_RESTORE_OPERATION:-} =~ ^[0-9a-f-]{36}$ ]] || exit 64 ;;
+  *) exit 64 ;;
+esac
+[[ ${STAGE1_NATIVE_ALLOW:-} == disposable-only
    && ${PGHOST:-} == /* && -S $PGHOST/.s.PGSQL.${PGPORT:-} && ${PGUSER:-} == postgres ]] || {
   echo 'Disposable Stage 1 PostgreSQL socket required.' >&2
   exit 64
 }
 unset PGSERVICE PGSERVICEFILE PGHOSTADDR PGOPTIONS
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-scenario=${1:-both}
-case "$scenario" in ordinary|override|both) ;; *) exit 64 ;; esac
 psql_cmd=(psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose)
 work=$(mktemp -d "${TMPDIR:-/tmp}/stage1-concurrency.XXXXXXXX")
 children=()
@@ -46,6 +52,12 @@ await_pid() {
 run_pair() {
   local name=$1 key=$2 expected=$3 base="$work/$1"
   local hpid dpid wpid holder decision worker queued=0 before
+  local second=session_roll_forward.sql
+  local -a extra=()
+  if [[ $name == claim-fence ]]; then
+    second=session_fence.sql
+    extra=(-v "digest=$STAGE1_ARCHIVE_SHA" -v "operation=$STAGE1_RESTORE_OPERATION")
+  fi
   before=$(query 'SELECT deadlocks FROM pg_stat_database WHERE datname=current_database()')
   "${psql_cmd[@]}" -v "pidfile=$base.h.pid" -f "$here/session_holder.sql" >"$base.h.log" 2>&1 &
   hpid=$!; children+=("$hpid")
@@ -53,9 +65,19 @@ run_pair() {
 
   "${psql_cmd[@]}" -v "pidfile=$base.d.pid" -v "outfile=$base.d.out" -f "$here/session_decide_$name.sql" >"$base.d.log" 2>&1 &
   dpid=$!; children+=("$dpid")
-  "${psql_cmd[@]}" -v "pidfile=$base.w.pid" -v "outfile=$base.w.out" -f "$here/session_roll_forward.sql" >"$base.w.log" 2>&1 &
-  wpid=$!; children+=("$wpid")
   decision=$(await_pid "$base.d.pid")
+  if [[ $name == claim-fence ]]; then
+    # Ensure the claim runs before authority is fenced, while observing both waiters.
+    for ((i=0; i<60; i++)); do
+      queued=$(query "SELECT count(*) FROM pg_locks WHERE pid=$decision AND locktype='advisory'
+        AND NOT granted AND objid=18890421 AND classid=0 AND objsubid=1")
+      [[ $queued == 1 ]] && break
+      sleep .2
+    done
+    [[ $queued == 1 ]] || fail 'claim did not queue'
+  fi
+  "${psql_cmd[@]}" -v "pidfile=$base.w.pid" -v "outfile=$base.w.out" "${extra[@]}" -f "$here/$second" >"$base.w.log" 2>&1 &
+  wpid=$!; children+=("$wpid")
   worker=$(await_pid "$base.w.pid")
   for ((i=0; i<60; i++)); do
     queued=$(query "SELECT count(*) FROM pg_locks WHERE pid IN ($decision,$worker) AND locktype='advisory'
@@ -81,6 +103,7 @@ run_pair() {
 
 [[ $(query "SELECT (current_setting('server_version_num')::int/10000=17 AND current_setting('is_superuser')='on'
  AND inet_server_addr() IS NULL AND to_regprocedure('beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint)') IS NOT NULL)::int") == 1 ]]   || fail 'expected installed experimental schema on a private PG17 socket'
+if [[ $scenario == claim-fence ]]; then run_pair claim-fence none 0; exit; fi
 "${psql_cmd[@]}" -f "$here/../01_setup.sql"
 "${psql_cmd[@]}" -f "$here/fixture.sql"
 if [[ $scenario == both || $scenario == ordinary ]]; then run_pair ordinary ord_op replaced; fi

@@ -1,5 +1,7 @@
 # Contract gaps found while building the archive lifecycle harness (EXPERIMENTAL, NOT EXECUTED)
 
+This table records the handoff baseline. See the current engineering record for dispositions. In the candidate, evidence binds the archive and recovery UUID and the validated fence rejects every violation.
+
 Read against `../contract/CONTRACT.md` section 3, `../migration/e0034_00..09`, `database/personal/0020/0024/0026`. The harness uses the
 contract's named functions as they are; it creates no evidence table of its own and edits nothing outside this directory and
 `tests/experimental_stage1/archive_lifecycle/`. Status of every row: OPEN (recorded here, not closed by this directory).

@@ -71,6 +71,7 @@ LC-84-upgraded-archive-digest-differs-from-the-0032-archive-digest
 LC-85-authenticated-pending-intent-included-in-archive
 LC-86-restore-fences-earlier-epoch-intent-without-changing-authenticated-history
 LC-87-gateway-reads-the-complete-frozen-disclosure
+LC-88-worker-claim-and-strict-fence-queue-before-authority-row-locks
 LC-90-every-disposable-database-dropped-and-no-residue-remains
 LC-91-private-scratch-directory-removed-with-every-archive-log-and-marker
 LC-92-roles-created-by-the-migrations-removed-and-no-container-or-protected-database-was-touched

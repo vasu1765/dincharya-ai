@@ -16,9 +16,9 @@ The accepted schema-0032 restore and the `e645f85` synthetic prototype remain hi
 
 - The experimental recovery contract requires immutable evidence for the archive SHA-256, target name and OID, authority epoch and recovery UUID. The strict fence checks for violations and current content before writing. Activation independently verifies the same chain. The archive suite includes wrong archive, target and operation, missing run, defective overlaps, and an administrator bypass control rolled back after the guard refuses. The historical recovery helper and acceptance evidence are preserved.
 - Ordinary decision replay reads the journal marker without executing a decision or reserving a second edit. Explicit recovery reattests the original bytes, reads the exact marker and closes stranded intents. Explicit resume is separate from callback replay. Civil replacement offers exclude the reviewed target's future occurrences and bind its revision. The historical lunar projection code remains in the lineage.
-- Python implements counted conflict retrieval and verifies complete frozen SQL disclosure against the database digest. SQL and Python share golden vectors. The existing Python paging, callback and restart suite still uses its fake repository. Persisting native page receipts and running a simulated Telegram journey through a PostgreSQL-backed repository remain open.
+- Python implements counted conflict retrieval and verifies complete frozen SQL disclosure against the database digest. SQL and Python share golden vectors. The PostgreSQL repository persists page receipts and rebuilds the gateway from a fresh session. The native runner includes a simulated Telegram journey for this path. Offline adapter tests use a fake connection.
 - The native runner pins PostgreSQL 17.11 and applies the original migration files to an isolated authoritative-name candidate. The archive harness also has an exact migration mode and records the mode used. The dump and fingerprints import one exported snapshot. The compatibility name-substitution path remains available for separate diagnostics.
-- Focused offline gates passed 30 disclosure tests, 25 gateway tests, eight journal-operation tests and 52 lunar regression tests. The lunar suite emitted an executor-shutdown warning and took about ten minutes. The full kernel-pinned offline run started and reported errors before completion. The full gate needs diagnosis and a clean result.
+- Focused offline gates passed 30 disclosure tests, 27 gateway tests, eight journal-operation tests and 52 lunar regression tests. The lunar suite emitted an executor-shutdown warning and took about ten minutes. The separate pinned Panchang gate passed 86 tests. The managed sandbox denies the loopback and TLS socket tests required by the full kernel-pinned gate. Three focused reproductions confirmed socket creation or bind errors in unchanged tests. The consolidated runner puts the full gate in a loopback-only namespace before any Docker command.
 - Local Git staging returned a read-only linked-worktree `index.lock` error. The source, manifests and resumable record remain in this worktree.
 
 ## Findings and remaining evidence
@@ -36,12 +36,12 @@ The accepted schema-0032 restore and the `e645f85` synthetic prototype remain hi
 | D-04 | LC-85/86 carries and fences an earlier-epoch authenticated intent | Native restore evidence |
 | D-05 | Legacy, paired, generic and guard regressions included | Native lunar evidence |
 | D-06 | Re-offer preserves civil replacement and fixtures cover fresh review, cancelled offer, expiry and exact replay | Native SQL execution |
-| D-07 | Driver observes both pending sessions before releasing the holder, checks exact outcomes and cleans scratch | Native execution of the two decision/projection interleavings |
+| D-07 | Driver observes both pending sessions before releasing the holder, checks exact outcomes and cleans scratch | Native execution of both decision/projection interleavings and claim versus recovery |
 | D-08 | Withheld ordinary confirmation uses the existing expired response and does not request an edit without a ticket | Native receipt and lost-response regression |
 | D-09 | Native effective-role, direct-write, owner and READ COMMITTED assertions prepared | Compare installed results with the intended grants |
-| D-10 | SQL/Python count adapter, frozen disclosure and golden vectors | Native PostgreSQL-backed simulated Telegram, receipt persistence and restart |
+| D-10 | SQL/Python count adapter, frozen disclosure and golden vectors | The prepared PostgreSQL-backed simulated Telegram journey, receipt persistence and restart need native execution |
 | D-11 | Draft execution design and current experimental contract documented | Final candidate revision, full inventory and exact packet after offline verification |
-| D-12 | Historical 0017 claim and 0020 fence both take the advisory lock before authority and slot locks in the pinned lineage | Native claim-versus-recovery contention and independent review |
+| D-12 | Historical 0017 claim and 0020 fence both take the advisory lock before authority and slot locks in the pinned lineage | The archive harness includes a claim-versus-recovery test. Native evidence and independent review remain pending. |
 
 Use the ten ordered files under `database/experimental/stage1/migration/` as
 the candidate migration source. The separate planner, journal and restore
@@ -49,3 +49,21 @@ streams and prototype folders preserve earlier design and evidence. The
 consolidated native runner uses current contract and archive tests, plus
 the lunar regressions. Older fixture groups should be retired only after
 their mandatory assertions have current equivalents.
+
+## Resume point
+
+Draft PR #38 received an interim checkpoint at
+`41d11c6b21789524516220b1f0c8b108433974e2` through GitHub because Git metadata
+here is read-only. Subsequent source adds PostgreSQL paging and restart,
+an archive claim/fence interleaving, and the isolated offline preflight.
+Compare the PR head to the working files before further edits. The protected
+operational checkout, historical migration files and accepted evidence were
+outside the changed paths.
+
+The candidate snapshot includes the native runner's fail-closed offline
+preflight, 106 fixed contract scenarios plus installed-definition checks,
+287 civil planner labels, 122 lunar labels, 17 lunar guard labels, 11
+simulated gateway assertions and 77 archive labels. The two decision
+contention cases also have mandatory completion markers. All native totals
+are expectations. The native run and a critical independent review remain
+release prerequisites.

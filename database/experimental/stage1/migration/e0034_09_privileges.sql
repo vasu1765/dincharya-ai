@@ -49,7 +49,9 @@ REVOKE ALL ON FUNCTION
  beta.override_offerable(beta.proposal), beta.override_offer_for_intent(uuid),
  beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
  beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
- beta.ui_override_disclosure(bigint,bigint,uuid),
+ beta.override_delivery_ready(uuid,bigint),
+ beta.ui_override_disclosure(bigint,bigint,uuid), beta.ui_override_delivery(bigint,bigint,uuid),
+ beta.ui_save_override_delivery(bigint,bigint,uuid,bigint,jsonb,bigint),
  beta.record_inspection(bigint,bigint,uuid,integer), beta.cancel_offer(bigint,bigint,uuid),
  beta.recover_override_intent(uuid,bigint,bigint), beta.recover_approval_intent(uuid,bigint,bigint),
  beta.decide(bigint,uuid,boolean), beta.review_change(bigint,bigint,uuid,text),
@@ -57,7 +59,7 @@ REVOKE ALL ON FUNCTION
  beta.check_activation_plan(uuid,jsonb)
  FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA e0034_restore FROM PUBLIC;
-REVOKE ALL ON TABLE beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection,
+REVOKE ALL ON TABLE beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection,beta.override_disclosure_delivery,
  beta.override_intent_state,e0034_restore.validation_run,e0034_restore.fence_validation FROM PUBLIC;
 REVOKE ALL ON SCHEMA e0034_restore FROM PUBLIC;
 
@@ -70,12 +72,13 @@ GRANT EXECUTE ON FUNCTION
  beta.journal_decide(uuid,bigint,bigint,uuid,bigint,boolean),
  beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
  beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
- beta.ui_override_disclosure(bigint,bigint,uuid),
+ beta.ui_override_disclosure(bigint,bigint,uuid), beta.ui_override_delivery(bigint,bigint,uuid),
+ beta.ui_save_override_delivery(bigint,bigint,uuid,bigint,jsonb,bigint),
  beta.record_inspection(bigint,bigint,uuid,integer), beta.cancel_offer(bigint,bigint,uuid),
  beta.recover_override_intent(uuid,bigint,bigint), beta.recover_approval_intent(uuid,bigint,bigint)
  TO personal_gateway;
 
-GRANT SELECT ON beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection TO personal_backup;
+GRANT SELECT ON beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection,beta.override_disclosure_delivery TO personal_backup;
 GRANT USAGE ON SCHEMA e0034_restore TO personal_backup;
 GRANT SELECT ON e0034_restore.validation_run,e0034_restore.fence_validation TO personal_backup;
 GRANT SELECT ON SEQUENCE e0034_restore.validation_run_id_seq TO personal_backup;
@@ -108,6 +111,9 @@ BEGIN
   ('beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz)',ARRAY['personal_gateway']::name[]),
   ('beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz)',ARRAY['personal_gateway']::name[]),
   ('beta.ui_override_disclosure(bigint,bigint,uuid)',ARRAY['personal_gateway']::name[]),
+  ('beta.override_delivery_ready(uuid,bigint)',ARRAY[]::name[]),
+  ('beta.ui_override_delivery(bigint,bigint,uuid)',ARRAY['personal_gateway']::name[]),
+  ('beta.ui_save_override_delivery(bigint,bigint,uuid,bigint,jsonb,bigint)',ARRAY['personal_gateway']::name[]),
   ('beta.record_inspection(bigint,bigint,uuid,integer)',ARRAY['personal_gateway']::name[]),
   ('beta.cancel_offer(bigint,bigint,uuid)',ARRAY['personal_gateway']::name[]),
   ('beta.recover_override_intent(uuid,bigint,bigint)',ARRAY['personal_gateway']::name[]),

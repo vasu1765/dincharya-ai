@@ -1,5 +1,7 @@
 # Archive lifecycle harness (EXPERIMENTAL, NOT EXECUTED)
 
+The current candidate runner uses exact migration bytes, one shared dump snapshot, strict pre-fence refusals and a claim/fence contention test. The historical plans and gaps below describe the original harness checkpoint. See the current native execution draft for invocation and label totals.
+
 **NOT EXECUTED. NON-AUTHORITATIVE.** Nothing in this directory was run. No PostgreSQL server, `psql`, `pg_dump`, `pg_restore`, Docker,
 network or Codex was used to write it; the only static checks were `bash -n run_lifecycle.sh` and `python3 -I -c pass`. Every claim
 below about behaviour is therefore a claim about the TEXT, expected to contain typos and wrong assumptions until a disposable PG17 run
