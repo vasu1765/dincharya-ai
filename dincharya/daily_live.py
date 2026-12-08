@@ -324,6 +324,16 @@ class LiveReview(PersonalReview):
                            update={**update,"message":msg}),update["update_id"],now.timestamp)
         self.handle(value,sig,now)
 
+    def drop_clarification(self,now):
+        """Forget unanswered lunar questions. Previews, rules and the Panchang basis remain."""
+        natural=getattr(self,"pending_lunar_natural",None)
+        intent=getattr(self,"pending_intent",None)
+        clock=bool(intent and intent[1][0]=="clock")
+        self.pending_lunar_natural=None
+        if clock:
+            self.pending_intent=None
+        return bool(natural and natural[0]>now.timestamp() or clock and intent[0]>now.timestamp())
+
     def message(self,u,m,now):
         from dincharya.daily_queries import EXAMPLES, agenda, read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
@@ -345,6 +355,30 @@ class LiveReview(PersonalReview):
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
         text=text.strip()
+        if getattr(self,"daily",True):
+            from dincharya.local_intent import LUNAR_DATE_REFERENCE
+            from dincharya.local_intent import (civil_request, conflicting_cues, identify_action,
+                                                parsed_civil_request)
+            if text.casefold()=="/abort":
+                cleared=self.drop_clarification(now)
+                return reply(("Cleared the unfinished question." if cleared else "No unfinished question.")
+                             + " Saved schedules are unchanged.")
+            waiting=getattr(self,"pending_lunar_natural",None)
+            title_open=bool(waiting and waiting[0]>now.timestamp() and not waiting[1].title)
+            open_question=bool(waiting and waiting[0]>now.timestamp())
+            from dincharya.local_intent import civil_date_before_lunar_reference
+            # A complete civil request outranks the mixed-cue heuristics.
+            if open_question and not parsed_civil_request(text,now) and (
+                    civil_date_before_lunar_reference(text) or conflicting_cues(text)):
+                self.drop_clarification(now)
+                return reply("That mixes a civil date with a lunar repeat. Nothing was drafted. "
+                             "Send one request again: a civil date and time, or a lunar rule with its activity.")
+            if civil_request(text,now,title_open=title_open):
+                # A new civil request never inherits an unfinished lunar question.
+                # A question or refusal leaves it open.
+                action=identify_action(text)
+                if not action or action.affirmative:
+                    self.drop_clarification(now)
         remembered_context = self.model_context(now)
         legacy_followup = remembered_context and lunar_followup(text,remembered_context)
         if not text.startswith("/") and getattr(self,"daily",True) and not legacy_followup:
@@ -353,8 +387,11 @@ class LiveReview(PersonalReview):
             if pending and pending[0]<=now.timestamp():
                 self.pending_lunar_natural=None
                 pending=None
+            from dincharya.local_intent import dated_lunar_reply
             try:
-                existing_read = (read_command(text) or panchang_question(text,now,remembered_context)) if pending else None
+                # "on that tithi" in a create reply answers the question; it is not a Panchang read.
+                existing_read = ((read_command(text) or panchang_question(text,now,remembered_context))
+                                 if pending and not dated_lunar_reply(text) else None)
                 parsed = None if existing_read else parse_lunar(text,pending[1] if pending else None)
             except ValueError as exc:
                 self.pending_lunar_natural=None

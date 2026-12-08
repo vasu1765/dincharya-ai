@@ -15,6 +15,24 @@ NOTIFICATION_EDIT = re.compile(
 )
 OFFSET = re.compile(r"([0-9]{1,5})\s*(minutes?|mins?|hours?|hrs?|days?|मिनट|घंटे|दिन|ghante|din)")
 UNIT = {"m": 1, "h": 60, "d": 1440, "म": 1, "घ": 60, "द": 1440, "g": 60}
+# Supported civil date and cadence selectors.
+CIVIL_SELECTOR = (
+    r"every day|daily|रोज़|रोज|roz|हर दिन|har din|"
+    r"(?:(?:each|every|हर|har)\s+)?(?:" + "|".join(DAYS + DAY_ALIASES) + r")|"
+    r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
+    r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# One complete civil request: activity, date or cadence, then start time.
+CIVIL_SHAPE = re.compile(
+    r"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
+    rf"({CIVIL_SELECTOR})"
+    r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?)(?:\s+(?:बजे|baje|IST))?"
+    r"(?:,\s*but\s+don\x27t remind me\.?)?", re.I)
+# Time-range and elapsed-duration syntax. Matching does not validate the values.
+_CLOCK = r"[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)|[0-9]{1,2}:[0-9]{2}"
+CIVIL_RANGE = re.compile(rf"(.+?)\s+from\s+({_CLOCK})\s+to\s+({_CLOCK})", re.I)
+CIVIL_ELAPSED = re.compile(
+    r"\s+(?:for|lasting|duration|के लिए|ke liye)\s+"
+    r"(one|ek|एक|[0-9]{1,4})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)$", re.I)
 
 
 def notification(text):
@@ -65,10 +83,8 @@ def clock_text(raw):
 
 def civil_duration(raw):
     """Return the existing start syntax and an optional elapsed duration."""
-    clock = r"[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)|[0-9]{1,2}:[0-9]{2}"
-    bounds = re.fullmatch(rf"(.+?)\s+from\s+({clock})\s+to\s+({clock})", raw, re.I)
-    duration = re.search(r"\s+(?:for|lasting|duration|के लिए|ke liye)\s+"
-                         r"(one|ek|एक|[0-9]{1,4})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)$", raw, re.I)
+    bounds = CIVIL_RANGE.fullmatch(raw)
+    duration = CIVIL_ELAPSED.search(raw)
     if bounds:
         def minutes(value):
             value = re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", value.strip(), flags=re.I)
@@ -129,14 +145,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     raw, duration = civil_duration(raw)
     if mode != "automatic":
         raise Clarify("Manual review is available for lunar annual rules.")
-    match = re.fullmatch(
-        r"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
-        r"(every day|daily|रोज़|रोज|roz|हर दिन|har din|"
-        r"(?:(?:each|every|हर|har)\s+)?(?:" + "|".join(DAYS + DAY_ALIASES) + r")|"
-        r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
-        r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
-        r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?)(?:\s+(?:बजे|baje|IST))?"
-        r"(?:,\s*but\s+don\x27t remind me\.?)?", raw, re.I)
+    match = CIVIL_SHAPE.fullmatch(raw)
     if not match:
         raise Clarify("Use a daily or weekly rule, every year on MM-DD, on YYYY-MM-DD, or an explicit annual lunar rule.")
     if re.search(r"don't remind me", raw, re.I) and offsets:
