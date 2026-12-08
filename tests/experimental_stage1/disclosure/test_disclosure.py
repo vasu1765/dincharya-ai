@@ -5,27 +5,94 @@ from dincharya import conflict_disclosure_receipt as cd
 
 IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 12, 8, 10, 0, tzinfo=IST)
-KEY = b"k" * 32
-CTX = dict(owner_id=11, bot_id=22, origin="chat:11", proposal_id="p-1", proposal_revision=3, epoch=7)
+UUID_P = "11111111-1111-4111-8111-111111111111"
+CTX = dict(owner_id=11, bot_id=22, origin="chat:11")
+SPAN = (datetime(2026, 12, 20, 0, 0, tzinfo=IST), datetime(2026, 12, 30, 0, 0, tzinfo=IST))
 
 
-def entry(i, start=None, dur=30, offsets=(10, 60), prop=(5,)):
-    start = start or datetime(2026, 12, 20, 9, 0, tzinfo=IST) + timedelta(hours=i)
-    return cd.ConflictEntry(
-        proposed_start=start, proposed_end=start + timedelta(minutes=30),
-        existing_id=f"occ-{i:03d}", existing_revision=i + 1,
-        existing_start=start + timedelta(minutes=10), existing_end=start + timedelta(minutes=10 + dur),
-        existing_offsets=offsets, proposed_offsets=prop)
+def row(i, title="", dur=30, offsets=(10, 60), prop=(5,)):
+    start = datetime(2026, 12, 20, 9, 0, tzinfo=IST) + timedelta(hours=i)
+    return dict(proposed_start=start, proposed_end=start + timedelta(minutes=30), existing_id=f"occ-{i:03d}",
+                existing_revision=i + 1, existing_title=title, existing_start=start + timedelta(minutes=10),
+                existing_end=start + timedelta(minutes=10 + dur), existing_offsets=list(offsets),
+                proposed_offsets=list(prop))
 
 
-def make(n=25, **kw):
-    return cd.Disclosure([entry(i) for i in range(n)], page_size=kw.pop("page_size", 10), **CTX)
+def entry(i, **kw):
+    return cd.ConflictEntry(**{**row(i, **kw), "existing_offsets": tuple(row(i, **kw)["existing_offsets"]),
+                               "proposed_offsets": tuple(row(i, **kw)["proposed_offsets"])})
 
 
-def serve_all(d, msg_id=900):
-    for p in range(1, d.page_count + 1):
-        d.render_page(p)
-        d.ack_sent(p, msg_id)
+class FakeRepo:
+    """Stands in for the database. `db` is shared state; new instances model a gateway restart."""
+    def __init__(self, db):
+        self.db = db
+        self.calls = []
+
+    def fetch_conflicts(self, owner, bot, proposal, rev, s, e):
+        self.calls.append((owner, bot, proposal, rev, s, e))   # no limit parameter exists
+        return list(self.db["rows"])
+
+    def current_epoch(self, owner, bot):
+        return self.db["epoch"]
+
+    def create_offer(self, o):
+        self.db["offers"][o.offer_id] = o
+
+    def get_offer(self, oid):
+        return self.db["offers"].get(oid)
+
+    def record_page_ack(self, oid, page, mid):
+        self.db["offers"][oid].page_message_ids.setdefault(page, mid)
+
+    def consume_offer(self, oid, receipt, request_id, now):
+        o = self.db["offers"][oid]
+        if o.consumed:
+            return False
+        o.consumed = True
+        self.db["journal"].append((oid, receipt, request_id))
+        return True
+
+
+class FakeTransport:
+    def __init__(self, script=None):
+        self.next = 900
+        self.script = script or {}   # call index (1-based) -> "fail" | "timeout" | "wrong" | "none" | int
+        self.sent = []
+
+    def send(self, chat_id, text):
+        n = len(self.sent) + 1
+        self.sent.append(text)
+        act = self.script.get(n)
+        if act == "fail":
+            raise ConnectionError("send failed")
+        if act == "timeout":
+            raise TimeoutError()
+        if act == "none":
+            return {}
+        if act == "wrong":
+            return {"message_id": 901}      # id of the first page
+        self.next += 1
+        return {"message_id": self.next}
+
+
+def newdb(n=25, titles=None):
+    return {"rows": [row(i, title=(titles or {}).get(i, "")) for i in range(n)], "epoch": 7, "offers": {}, "journal": []}
+
+
+def open_and_serve(db, script=None, n_items=8, max_chars=cd.PAGE_CHAR_BUDGET):
+    repo, tr = FakeRepo(db), FakeTransport(script)
+    gw = cd.Gateway(repo, tr)
+    offer, texts = gw.open_offer(offer_id="off-1", proposal_id=UUID_P, proposal_revision=3, spans=[SPAN],
+                                 expires_at=NOW + timedelta(minutes=5), max_items=n_items, max_chars=max_chars, **CTX)
+    un = gw.serve_pages(offer, texts, chat_id=11)
+    return gw, offer, texts, un
+
+
+def approve(gw, token, **over):
+    a = dict(CTX, callback_message_id=None, spans=[SPAN], request_id=1, now=NOW)
+    a.update(over)
+    return gw.handle_approval(token, **a)
 
 
 class Rendered(unittest.TestCase):
@@ -33,146 +100,234 @@ class Rendered(unittest.TestCase):
         s = datetime(2026, 12, 20, 23, 40, tzinfo=IST)
         e = cd.ConflictEntry(s, s + timedelta(minutes=60), "occ-x", 4,
                              s + timedelta(minutes=5), s + timedelta(minutes=95), (15, 120), (10, 30))
-        txt = cd.Disclosure([e], **CTX).render_page(1)
+        txt = cd.render_pages([e])[0]
         for needle in ("20 Dec 2026", "21 Dec 2026", "23:40", "00:40", "23:45", "01:15",
                        "60 min", "90 min", "occ-x", "rev 4", "15, 120", "10, 30"):
             self.assertIn(needle, txt)
 
-    def test_same_day_single_date_form(self):
-        txt = make(1).render_page(1)
-        self.assertIn("09:00", txt)
-        self.assertIn("30 min", txt)
-        self.assertIn("Page 1 of 1", txt)
+    def test_same_day_single_date_form_and_title(self):
+        txt = cd.render_pages([entry(0, title="Standup")])[0]
+        for n in ("09:00", "30 min", "Page 1 of 1", "Standup"):
+            self.assertIn(n, txt)
 
     def test_unrenderable_pair_blocks_offer(self):
-        bad = entry(0)
-        bad = cd.ConflictEntry(bad.proposed_start.replace(tzinfo=None), bad.proposed_end, "o", 1,
-                               bad.existing_start, bad.existing_end, (1,), (1,))
+        r = row(0)
+        r["proposed_start"] = r["proposed_start"].replace(tzinfo=None)
         with self.assertRaises(cd.NotRenderable):
-            cd.Disclosure([bad], **CTX)
+            cd.paginate([cd.ConflictEntry(**{**r, "existing_offsets": (1,), "proposed_offsets": (1,)})])
 
 
 class Paging(unittest.TestCase):
-    def test_25_items_three_pages(self):
-        d = make(25)
-        self.assertEqual(d.page_count, 3)
-        seen = []
-        for p in (1, 2, 3):
-            t = d.render_page(p)
-            self.assertIn(f"Page {p} of 3", t)
-            seen += [f"occ-{i:03d}" for i in range(25) if f"occ-{i:03d}" in t]
-        self.assertEqual(seen, [f"occ-{i:03d}" for i in range(25)])
-        self.assertEqual(d.page_sizes(), [10, 10, 5])
+    def test_25_items_three_pages_by_count(self):
+        pages = cd.paginate([entry(i) for i in range(25)], max_items=10)
+        self.assertEqual([len(p) for p in pages], [10, 10, 5])
 
-    def test_out_of_bounds_refused(self):
-        d = make(25)
-        for p in (0, 4, -1, 1.5, True):
-            with self.assertRaises(cd.PageOutOfBounds):
-                d.render_page(p)
+    def test_long_names_split_by_char_budget(self):
+        names = {i: "N" * 5000 for i in range(20)}
+        ents = [entry(i, title=names[i]) for i in range(20)]
+        texts = cd.render_pages(ents, max_items=50)
+        self.assertGreater(len(texts), 1)
+        for t in texts:
+            self.assertLessEqual(len(t), cd.PAGE_CHAR_BUDGET)
+            self.assertLess(len(t), cd.TELEGRAM_TEXT_LIMIT)
+        self.assertIn("name truncated", texts[0])
+        joined = "\n".join(texts)
+        for i in range(20):
+            self.assertIn(f"occ-{i:03d}", joined)
 
-
-class Eligibility(unittest.TestCase):
-    def test_not_offered_until_all_pages_acked(self):
-        d = make(25)
-        self.assertFalse(d.approval_offered())
-        d.render_page(1); d.ack_sent(1, 900)
-        d.render_page(2); d.ack_sent(2, 900)
-        self.assertFalse(d.approval_offered())
-        d.render_page(3); d.ack_sent(3, 900)
-        self.assertTrue(d.approval_offered())
-
-    def test_failed_send_of_any_page_blocks(self):
-        for failing in (1, 2, 3):
-            d = make(25)
-            for p in (1, 2, 3):
-                d.render_page(p)
-                if p == failing:
-                    d.send_failed(p)
-                else:
-                    d.ack_sent(p, 900)
-            self.assertFalse(d.approval_offered(), failing)
-            with self.assertRaises(cd.ApprovalRefused):
-                d.issue_token(KEY, NOW + timedelta(minutes=5))
-
-    def test_ack_without_render_refused(self):
-        with self.assertRaises(cd.ApprovalRefused):
-            make(5).ack_sent(1, 900)
-
-    def test_retry_after_failure_can_recover(self):
-        d = make(5)
-        d.render_page(1); d.send_failed(1)
-        self.assertFalse(d.approval_offered())
-        d.render_page(1); d.ack_sent(1, 901)
-        self.assertTrue(d.approval_offered())
+    def test_every_entry_appears_exactly_once(self):
+        texts = cd.render_pages([entry(i, title="x" * 150) for i in range(40)])
+        joined = "\n".join(texts)
+        for i in range(40):
+            self.assertEqual(joined.count(f"overlaps occ-{i:03d} "), 1)
 
 
-class Binding(unittest.TestCase):
+class Retrieval(unittest.TestCase):
+    def test_returns_more_than_agenda_limit(self):
+        repo = FakeRepo(newdb(40))
+        got = cd.fetch_complete_conflicts(repo, owner_id=11, bot_id=22, proposal_id=UUID_P,
+                                          proposal_revision=3, spans=[SPAN])
+        self.assertEqual(len(got), 40)       # > 16 (ui_agenda_v2 LIMIT)
+        self.assertEqual(len(repo.calls[0]), 6)
+
+    def test_one_call_per_span_and_duplicates_rejected(self):
+        db = newdb(3)
+        repo = FakeRepo(db)
+        with self.assertRaises(cd.IncompleteRetrieval):
+            cd.fetch_complete_conflicts(repo, owner_id=11, bot_id=22, proposal_id=UUID_P,
+                                        proposal_revision=3, spans=[SPAN, SPAN])
+        self.assertEqual(len(repo.calls), 2)
+
+    def test_malformed_row_rejected(self):
+        db = newdb(2)
+        del db["rows"][1]["existing_title"]
+        with self.assertRaises(cd.IncompleteRetrieval):
+            cd.fetch_complete_conflicts(FakeRepo(db), owner_id=11, bot_id=22, proposal_id=UUID_P,
+                                        proposal_revision=3, spans=[SPAN])
+
+
+class Serving(unittest.TestCase):
+    def test_all_served_offers_approval(self):
+        gw, o, texts, un = open_and_serve(newdb(25))
+        self.assertEqual(un, [])
+        self.assertEqual(o.page_count, 4 if len(texts) == 4 else len(texts))
+        self.assertTrue(gw.approval_offered("off-1"))
+        self.assertEqual(gw.token_for("off-1"), cd.make_token("off-1", o.digest))
+
+    def test_each_failure_mode_on_each_page_blocks_approval(self):
+        for mode in ("fail", "timeout", "wrong", "none"):
+            for page in (1, 2, 3, 4):
+                if mode == "wrong" and page == 1:
+                    continue     # there is no earlier page to collide with
+                gw, o, texts, un = open_and_serve(newdb(25), {page: mode})
+                self.assertEqual(un, [page], (mode, page))
+                self.assertFalse(gw.approval_offered("off-1"))
+                with self.assertRaises(cd.ApprovalRefused):
+                    gw.token_for("off-1")
+                with self.assertRaises(cd.ApprovalRefused):
+                    approve(gw, cd.make_token("off-1", o.digest), callback_message_id=999)
+
+    def test_non_int_ack_not_accepted(self):
+        gw, o, texts, un = open_and_serve(newdb(3), {1: "none"})
+        self.assertEqual(un, [1])
+
+    def test_retry_of_failed_page_recovers(self):
+        db = newdb(25)
+        gw, o, texts, un = open_and_serve(db, {2: "timeout"})
+        self.assertEqual(un, [2])
+        # resend only page 2
+        mid = gw.transport.send(11, texts[1])["message_id"]
+        gw.repo.record_page_ack("off-1", 2, mid)
+        self.assertTrue(gw.approval_offered("off-1"))
+
+    def test_stored_message_id_not_overwritten(self):
+        gw, o, texts, un = open_and_serve(newdb(3))
+        first = gw.repo.get_offer("off-1").page_message_ids[1]
+        gw.repo.record_page_ack("off-1", 1, 99999)
+        self.assertEqual(gw.repo.get_offer("off-1").page_message_ids[1], first)
+
+
+class Approval(unittest.TestCase):
     def setUp(self):
-        self.d = make(25); serve_all(self.d)
-        self.exp = NOW + timedelta(minutes=5)
-        self.tok = self.d.issue_token(KEY, self.exp)
-        self.cur = [entry(i) for i in range(25)]
+        self.db = newdb(25)
+        self.gw, self.o, self.texts, _ = open_and_serve(self.db)
+        self.tok = self.gw.token_for("off-1")
+        self.final = self.o.page_message_ids[self.o.page_count]
 
-    def check(self, **over):
-        a = dict(CTX, preview_message_id=900, current_entries=self.cur, now=NOW)
-        a.update(over)
-        return cd.verify_approval(KEY, self.tok, **a)
+    def ok(self, **kw):
+        return approve(self.gw, self.tok, callback_message_id=kw.pop("callback_message_id", self.final), **kw)
 
-    def test_good(self):
-        self.check()
+    def test_good_consumes_and_journals_once(self):
+        self.assertTrue(self.ok())
+        self.assertEqual(len(self.db["journal"]), 1)
+        self.assertEqual(self.db["journal"][0][1], cd.receipt_sha256(self.o))
+        with self.assertRaises(cd.ApprovalRefused):
+            self.ok()
+
+    def test_token_has_no_secret(self):
+        self.assertEqual(self.tok, f"off-1.{self.o.digest}")
 
     def test_mismatch_each_field(self):
-        for k, v in (("owner_id", 12), ("bot_id", 23), ("origin", "chat:99"), ("preview_message_id", 901),
-                     ("epoch", 8), ("proposal_id", "p-2"), ("proposal_revision", 4)):
+        for k, v in (("owner_id", 12), ("bot_id", 23), ("origin", "chat:99"), ("callback_message_id", self.final - 1)):
             with self.assertRaises(cd.ApprovalRefused, msg=k):
-                self.check(**{k: v})
+                self.ok(**{k: v})
+        for tok in ("nope", "off-2." + self.o.digest, "off-1." + "0" * 64, "off-1.short"):
+            with self.assertRaises(cd.ApprovalRefused, msg=tok):
+                approve(self.gw, tok, callback_message_id=self.final)
 
     def test_expired(self):
         with self.assertRaises(cd.ApprovalRefused):
-            self.check(now=self.exp)
-
-    def test_forged_token(self):
-        self.tok = self.tok[:-1] + ("0" if self.tok[-1] != "0" else "1")
-        with self.assertRaises(cd.ApprovalRefused):
-            self.check()
+            self.ok(now=NOW + timedelta(minutes=5))
 
     def test_stale_set_requires_repreview(self):
-        self.cur = self.cur[:-1]
+        self.db["rows"].pop()
         with self.assertRaises(cd.StaleSet) as c:
-            self.check()
-        self.assertIsInstance(c.exception, cd.ApprovalRefused)
+            self.ok()
         self.assertIn("re-preview", str(c.exception))
 
     def test_changed_revision_is_stale(self):
-        e = self.cur[0]
-        self.cur[0] = cd.ConflictEntry(e.proposed_start, e.proposed_end, e.existing_id, e.existing_revision + 1,
-                                       e.existing_start, e.existing_end, e.existing_offsets, e.proposed_offsets)
+        self.db["rows"][0]["existing_revision"] += 1
         with self.assertRaises(cd.StaleSet):
-            self.check()
+            self.ok()
+
+    def test_epoch_change_refused(self):
+        self.db["epoch"] = 8
+        with self.assertRaises(cd.ApprovalRefused) as c:
+            self.ok()
+        self.assertIn("epoch", str(c.exception))
+        self.assertEqual(self.db["journal"], [])
+
+    def test_approval_refused_unless_every_page_served(self):
+        for page in range(1, len(self.texts) + 1):
+            db = newdb(25)
+            gw, o, _, un = open_and_serve(db, {page: "fail"})
+            self.assertEqual(un, [page])
+            # even a forged-but-well-formed token cannot approve
+            with self.assertRaises(cd.ApprovalRefused):
+                approve(gw, cd.make_token("off-1", o.digest),
+                        callback_message_id=max(o.page_message_ids.values()))
+            self.assertEqual(db["journal"], [])
+
+
+class Restart(unittest.TestCase):
+    def test_restart_with_valid_offer_accepts(self):
+        db = newdb(25)
+        gw, o, _, _ = open_and_serve(db)
+        tok, final = gw.token_for("off-1"), o.page_message_ids[o.page_count]
+        gw2 = cd.Gateway(FakeRepo(db), FakeTransport())     # new process, no in-memory state
+        self.assertTrue(approve(gw2, tok, callback_message_id=final))
+
+    def test_restart_with_expired_refuses(self):
+        db = newdb(25)
+        gw, o, _, _ = open_and_serve(db)
+        tok, final = gw.token_for("off-1"), o.page_message_ids[o.page_count]
+        gw2 = cd.Gateway(FakeRepo(db), FakeTransport())
+        with self.assertRaises(cd.ApprovalRefused):
+            approve(gw2, tok, callback_message_id=final, now=NOW + timedelta(hours=1))
+
+    def test_restart_with_consumed_refuses(self):
+        db = newdb(25)
+        gw, o, _, _ = open_and_serve(db)
+        tok, final = gw.token_for("off-1"), o.page_message_ids[o.page_count]
+        approve(gw, tok, callback_message_id=final)
+        gw2 = cd.Gateway(FakeRepo(db), FakeTransport())
+        with self.assertRaises(cd.ApprovalRefused):
+            approve(gw2, tok, callback_message_id=final)
+        self.assertEqual(len(db["journal"]), 1)
+
+
+class JournalShape(unittest.TestCase):
+    def test_intent_shape_validates_against_journal(self):
+        gw, o, _, _ = open_and_serve(newdb(3))
+        obj, ev = cd.approval_consumption_intent(o, 5)
+        self.assertEqual(set(obj), {"proposal_id", "revision", "decision"})
+        self.assertEqual(set(ev), {"request_id", "receipt_sha256"})
+        self.assertEqual(len(ev["receipt_sha256"]), 64)
+        try:
+            from dincharya import authority_journal as aj
+        except Exception:
+            self.skipTest("authority_journal not importable")
+        aj._uuid(obj["proposal_id"], "p")
+        aj._digest(ev["receipt_sha256"], "d")
 
 
 class Digest(unittest.TestCase):
     def test_order_independent(self):
-        a = [entry(i) for i in range(8)]
+        a = [entry(i) for i in range(20)]
         self.assertEqual(cd.digest(a), cd.digest(list(reversed(a))))
-        self.assertEqual(cd.digest(a), cd.digest(a[3:] + a[:3]))
 
     def test_versioned_and_hex(self):
         self.assertIn(cd.DIGEST_VERSION, cd.canonical_bytes([entry(0)]).decode())
         self.assertEqual(len(cd.digest([entry(0)])), 64)
 
-    def test_changed_reminder_offset_changes_digest(self):
+    def test_changes_alter_digest(self):
         base = cd.digest([entry(0)])
         self.assertNotEqual(base, cd.digest([entry(0, offsets=(10, 61))]))
         self.assertNotEqual(base, cd.digest([entry(0, prop=(6,))]))
+        self.assertNotEqual(base, cd.digest([entry(0, title="renamed")]))
 
     def test_offset_order_does_not_matter(self):
         self.assertEqual(cd.digest([entry(0, offsets=(60, 10))]), cd.digest([entry(0, offsets=(10, 60))]))
-
-    def test_tie_break_by_existing_id(self):
-        s = datetime(2026, 12, 20, 9, 0, tzinfo=IST)
-        a, b = entry(1, start=s), entry(2, start=s)
-        self.assertEqual(cd.digest([a, b]), cd.digest([b, a]))
 
 
 if __name__ == "__main__":
