@@ -27,7 +27,7 @@ ALIASES = {
 }
 EXAMPLES = """Schedule in IST. I’ll show a preview before saving a change.
 
-/today · /tomorrow · /upcoming · /rules · /panchang · /status
+/today · /tomorrow · /upcoming · /rules · /panchang · /status · /date · /settings · /help
 Or ask “What’s my schedule today?” or “What’s the tithi today?”
 
 Once: Schedule Dentist tomorrow at 5 PM; 1 hour before
@@ -37,6 +37,7 @@ Yearly: Schedule Anniversary every year on 07-15 at 7 AM; at start
 Multiple: Schedule Visit tomorrow at 4 PM; 1 day before, 1 hour before
 Lunar: Ask /panchang about a Delhi date, then say Remind me on this tithi every year at 7 AM.
 Modify or cancel: Open /rules and choose an action, then review the preview.
+Use /abort to cancel an unfinished request, and /details before a Panchang question for more detail.
 
 Lunar reminders require validated Delhi dates. /observance janmashtami 2025 shows verified tradition dates.
 Festival scheduling and media processing remain unavailable."""

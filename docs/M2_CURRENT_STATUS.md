@@ -180,3 +180,15 @@ Civil previews look up existing appointments for the same day through `beta.ui_a
 - Unsupported Panchang/date requests get a generic reply; no offline test covers those messages.
 - Stale callbacks are denied silently.
 - Today/tomorrow/upcoming, `/rules`, and rejection-leaves-schedules-unchanged need native PostgreSQL 17.
+
+## Engineering checkpoint: PM packet "Complete remaining M2 engineering"
+
+- Conflict disclosure reviewed: half-open intervals, point events, adjacency, "N more" line for >3 clashes, advisory wording. Modification self-conflict NOT fixed (no source id in preview path). Midnight-crossing rows depend on what the database returns.
+- Agenda fixture matcher replaced by exact SQL text and parameter tuple (tests/test_agenda_fixture_matcher.py).
+- Settings surface tested (tests/test_preferences_settings_surface.py): change_value, en/hi/hinglish screen, four approval outcomes. Hinglish keeps Settings/Confirm/Reject in English (known limitation).
+- Help surface: every routed command listed; dead HELP constant removed (no references); examples parse (tests/test_help_surface.py).
+- Unsupported replies: curated Clarify/allowlisted Unsupported messages pass through; internal messages stay generic (tests/test_unsupported_replies.py).
+- One existing assertion changed: tests/test_daily_review.py test_unsupported_message now asserts the exact curated guidance instead of the generic word "Please". Disclosed for review.
+- Lunar defence-in-depth (SQL): deferred as hardening; conditions for independent review and native acceptance recorded in docs/M2_NATIVE_ACCEPTANCE_PLAN.md.
+- Conflict approval override: decision packet in docs/M2_CONFLICT_APPROVAL_DECISION_PACKET.md; NOT authorized for implementation.
+- Full suite: 766 run, OK, skipped=10.

@@ -20,6 +20,21 @@ def when(day, clock):
     return f"{day:%d %b %Y} · {clock:%I:%M %p} IST"
 
 
+SAFE_UNSUPPORTED={"Historical location or calculation profile requires review",
+    "Event instant falls inside a tithi transition uncertainty interval",
+    "Historical lunar month needs independent review. No rule derived.",
+    "Supported instant range is 1900 through 2100 UTC",
+    "Instant is inside numerical transition uncertainty"}
+
+
+def curated(error,fallback):
+    from dincharya.lunar_intent import Clarify
+    text=str(error)
+    if text and (isinstance(error,Clarify) or text in SAFE_UNSUPPORTED):
+        return text
+    return fallback
+
+
 def historical_reply(question, calendar, *, detailed=False):
     from dincharya.historical_panchang import HistoricalPanchang, historical_text, label
     event = historical_text(question)
@@ -169,13 +184,13 @@ class Review:
             if historical_route(q)=="historical_panchang":
                 try:
                     answer=historical_reply(q,self.calendar,detailed=detailed)
-                except (Clarify,Unsupported):
-                    return reply("Please check the date, time and Delhi location.")
+                except (Clarify,Unsupported) as error:
+                    return reply(curated(error,"Please check the date, time and Delhi location."))
                 return reply(answer)
         try:
             v=preview(u,self.owner,now)
-        except (Clarify,ValueError):
-            return reply("Please give an activity, date and time, or ask a Delhi tithi question.")
+        except (Clarify,ValueError) as error:
+            return reply(curated(error,"Please give an activity, date and time, or ask a Delhi tithi question."))
         a=v["activity"]
         rule=a["recurrence_rule"]
         freq=rule["frequency"]
@@ -215,15 +230,23 @@ class Review:
             _,_,_,confirm,cancel = LABELS[u["preference_snapshot"].settings.get("language","en")]
         conflict="".join(f"\nConflict: overlaps '{t}' at {a:%H:%M} ({f'{d} min' if d is not None else 'duration unspecified'})."
                          for t,a,d in clashes[:3])
+        if len(clashes)>3:
+            more=len(clashes)-3
+            conflict+=f"\nand {more} more overlapping appointment{'s' if more>1 else ''}."
         if conflict:
-            conflict+="\nThis appointment cannot be confirmed as drafted. Change the time or cancel."
+            conflict+=("\nThis appointment cannot be confirmed as drafted. Change the time or cancel."
+                       "\nThis check is advisory; confirmation is final.")
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}{conflict}",
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
         return "preview"
 
     def overlaps(self,day,clock,duration):
-        """Existing active appointments overlapping the first proposed occurrence (read-only agenda query)."""
+        """Existing active appointments overlapping the first proposed occurrence (read-only agenda query).
+
+        Half-open intervals [start, end): touching ends are not clashes. A proposed or existing point
+        appointment (no duration) is zero-length: it clashes only at an identical start or strictly inside
+        the other interval. Filtering uses absolute times in Python, so other-day rows never match."""
         if not getattr(self,"daily",False):
             return []
         proposed=datetime.combine(day,clock,IST)

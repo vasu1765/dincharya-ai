@@ -9,7 +9,6 @@ IST = ZoneInfo("Asia/Kolkata")
 RELATIVE = {"today":0,"tomorrow":1,"yesterday":-1}
 MEDIA = {"voice":"voice messages","photo":"images","video":"videos","document":"documents",
          "video_note":"videos","animation":"videos","audio":"audio files"}
-HELP = "Use /today, /tomorrow, /upcoming, /rules, /panchang or /status. Send a text appointment request for confirmation."
 DAY_WORD = re.compile(r"\b(today|tomorrow|yesterday)(?:['’]s)?\b",re.I)
 LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|next year|every year|every month|when this occur)",re.I)
 

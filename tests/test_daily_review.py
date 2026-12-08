@@ -67,8 +67,10 @@ class DailyTests(unittest.TestCase):
         m={**self.msg,"from":self.owner,"date":int(self.now.timestamp()),"text":"/unknown"}
         self.rows((uuid4(),),(True,),(None,))
         self.call.side_effect=self.receipt
-        self.assertIn("Please",self.submit(message=m))
-        self.assertIn("Please",self.submit(message=m))
+        # Curated bounded reply (was the generic "Please ..." text); asserts the specific guidance.
+        guidance="Use a daily or weekly rule, every year on MM-DD, on YYYY-MM-DD, or an explicit annual lunar rule."
+        self.assertEqual(guidance,self.submit(message=m))
+        self.assertEqual(guidance,self.submit(message=m))
         self.call.assert_called_once()
 
     def test_lost_edit_quarantines(self):
