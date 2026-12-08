@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, Mock
 from uuid import UUID, uuid4
 
 from dincharya.daily_live import LiveReview, dispatch
+from dincharya.lunar_natural import LunarIntent, parse as parse_lunar
 from dincharya.personal_recorded import Recorder
 
 NOW = datetime(2026, 11, 28, 21, 15, tzinfo=timezone.utc)  # 29 Nov, 02:45 IST
@@ -18,6 +19,36 @@ LUNAR_REQUEST = "Schedule yoga every Krishna Dashami at 7 AM"
 CIVIL_REQUEST = "Schedule Dentist tomorrow at 5 PM"
 BASIS = {"amanta": {"month": "kartika", "intercalation": "ordinary", "convention": "amanta",
                     "paksha": "krishna", "tithi": 10, "birth_basis": "instant"}}
+
+
+class ClosingClockParserTest(TestCase):
+    """The title-answer clock field is split into fields, not one nested pattern."""
+
+    PRIOR = LunarIntent(clock="07:00", tithi=10, paksha="krishna", frequency="monthly")
+    TAIL = " on krishna dashami every month; automatic"
+
+    def parse(self, suffix):
+        return parse_lunar(f"Schedule Yoga at 8 AM{suffix}{self.TAIL}", self.PRIOR)
+
+    def test_accepted_suffix_fields_keep_the_clock(self):
+        for suffix, offsets in ((", at start", (0,)), (", no reminder", ()),
+                                (", 10 minutes before", (10,)),
+                                (", 10 minutes before, at start", (0, 10)),
+                                (", at start, please", (0,))):
+            with self.subTest(suffix=suffix):
+                intent = self.parse(suffix)
+                self.assertEqual(intent.clock, "08:00")
+                self.assertEqual(tuple(sorted(intent.offsets)), offsets)
+
+    def test_rejected_reminder_value_raises_the_existing_error(self):
+        for suffix in (", 99 days before", ", 10 minutes before, 10 minutes before"):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                self.parse(suffix)
+
+    def test_unsupported_suffix_leaves_the_clock_inside_the_title(self):
+        intent = self.parse(", whenever")
+        self.assertEqual(intent.clock, "07:00")
+        self.assertIn("whenever", intent.title)
 
 
 class ContextTest(TestCase):
@@ -874,6 +905,51 @@ class ContextTest(TestCase):
                 self.assertIsNone(self.review.pending_lunar_natural)
                 self.send("automatic", interpret=False)
                 self.assertEqual(self.statements("ui_draft"), [])
+        self.assert_unapproved()
+
+    def test_iso_date_and_other_civil_forms_with_that_tithi_are_rejected(self):
+        for text in ("Schedule Dentist on 2026-12-05 at 5 PM on that tithi; automatic",
+                     "Schedule Dentist on 2026-12-05 at 17:00 on that tithi; automatic",
+                     "Schedule Dentist on 2026-12-05 5:30 PM on that day; automatic",
+                     "Schedule Dentist each Friday at 5 PM on that tithi; automatic",
+                     "Schedule Dentist daily at 5 PM, please on that tithi; automatic",
+                     "Schedule Dentist at 5 PM on 2026-12-05 on that tithi; automatic",
+                     "Schedule Dentist on 2026-12-05 at 5 PM on that tithi"):
+            with self.subTest(text=text):
+                self.send(LUNAR_REQUEST)
+                self.assertIn("first occurrence", self.send("Schedule yoga every Krishna Dashami at 7 AM")["text"])
+                answer = self.send(text, interpret=False)["text"]
+                self.assertIn("Nothing was drafted", answer)
+                self.assertIsNone(self.review.pending_lunar_natural)
+                self.send("automatic", interpret=False)  # a later answer cannot revive it
+                self.assertEqual(self.statements("ui_draft"), [])
+                self.assertEqual(self.statements("ui_draft_generic_lunar"), [])
+        self.assert_unapproved()
+
+    def test_dated_lunar_continuations_still_work(self):
+        for text in ("Schedule Yoga at 8 AM on that tithi; automatic",
+                     "Schedule Friday Prayers at 8 AM on that tithi; automatic",
+                     "Schedule Report 2026 at 8 AM on that day; automatic"):
+            with self.subTest(text=text):
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(text, interpret=False)["text"]
+                self.assertIn("lunar recurrence", answer)
+                self.assertIn("08:00 AM", answer)
+        self.assert_unapproved()
+
+    def test_at_start_after_title_clock_keeps_the_clock_and_zero_offset(self):
+        for suffix in ("at start", "at start, please", "10 minutes before, at start"):
+            with self.subTest(suffix=suffix):
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(f"Schedule Yoga at 8 AM, {suffix} on Krishna Dashami every month; automatic",
+                                   interpret=False)["text"]
+                self.assertIn("lunar recurrence", answer)
+                self.assertIn("08:00 AM", answer)
+                self.assertNotIn("07:00 AM", answer)
+                draft = self.statements("ui_draft_generic_lunar")[-1]
+                self.assertEqual(draft[6], time(8))
+                offsets = [part for part in draft if isinstance(part, (list, tuple))]
+                self.assertTrue([0] in offsets or [0, 10] in offsets, offsets)
         self.assert_unapproved()
 
     def test_dated_lunar_continuation_without_civil_date_still_works(self):

@@ -18,11 +18,30 @@ CLOCK = re.compile(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::
 _DURATION_FIELD = (r"(?:for|lasting|duration|ke liye|के लिए)\s+(?:one|ek|एक|\d{1,4})\s*"
                    r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)")
 _REMINDER_UNIT = r"\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\s*before(?!\w)"
-_REMINDER_FIELD = (rf"(?:{_REMINDER_UNIT}(?:\s*,\s*(?:{_REMINDER_UNIT}|at start(?!\w)))*|"
-                   r"(?:no reminders?|don't remind(?: me)?|do not remind(?: me)?)(?!\w))")
-CLOSING_CLOCK = re.compile(
-    rf"(?:{CLOCK.pattern})(?:[\s,]*(?:(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b|"
-    rf"{_DURATION_FIELD}|{_REMINDER_FIELD}))*[\s,.!]*$")
+_SILENT_FIELD = r"(?:no reminders?|don't remind(?: me)?|do not remind(?: me)?)(?!\w)"
+# One suffix field per match. Fields are consumed one after another in code, so
+# no repetition is nested; their values are validated later by the usual parsing.
+_SUFFIX_FIELD = re.compile(
+    rf"[\s,]*(?:(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b|{_DURATION_FIELD}|"
+    rf"{_REMINDER_UNIT}|at start(?!\w)|{_SILENT_FIELD})")
+_CLAUSE_END = re.compile(r"[\s,.!]*")
+
+
+def closing_clock(title):
+    """Start of the clock field closing the title, or None.
+
+    The clock may be followed only by duration, reminder and politeness fields.
+    """
+    for clock in CLOCK.finditer(title):
+        position = clock.end()
+        while True:
+            field = _SUFFIX_FIELD.match(title, position)
+            if not field or field.end() == position:
+                break
+            position = field.end()
+        if _CLAUSE_END.fullmatch(title, position):
+            return clock.start()
+    return None
 TITLE_TIME_LEAD = re.compile(r"(?:\b(?:to|until|till|and|about|around)|-|–)\s*$")
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
@@ -93,9 +112,9 @@ def parse(text, prior=None):
                  or TRAILING_CADENCE.search(raw.partition(";")[0].strip()))):
         # Answering the title question: a time inside the title keeps the start already given.
         start, end = title_match.span(1)
-        field = CLOSING_CLOCK.search(title_match[1])
-        if field and not TITLE_TIME_LEAD.search(title_match[1][:field.start()]):
-            end = start + field.start()
+        field = closing_clock(title_match[1])
+        if field is not None and not TITLE_TIME_LEAD.search(title_match[1][:field]):
+            end = start + field
         timed = raw[:start] + " " * (end - start) + raw[end:]
     clock = CLOCK.search(timed)
     clock_value = None

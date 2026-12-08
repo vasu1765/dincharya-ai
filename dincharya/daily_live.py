@@ -366,15 +366,8 @@ class LiveReview(PersonalReview):
             waiting=getattr(self,"pending_lunar_natural",None)
             title_open=bool(waiting and waiting[0]>now.timestamp() and not waiting[1].title)
             open_question=bool(waiting and waiting[0]>now.timestamp())
-            from dincharya.local_intent import FIELD_TRAILER, dated_lunar_reply
-            core=text.partition(";")[0]
-            civil_dated_lunar=False
-            if dated_lunar_reply(text):
-                # A civil date and time closing the activity, then a lunar reference.
-                head=FIELD_TRAILER.sub("",core[:LUNAR_DATE_REFERENCE.search(core).start()])
-                civil_dated_lunar=bool(re.search(
-                    r"(?<!\S)(?:today|tomorrow)\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)$",head,re.I))
-            if open_question and (civil_dated_lunar
+            from dincharya.local_intent import civil_date_before_lunar_reference
+            if open_question and (civil_date_before_lunar_reference(text)
                                   or not parsed_civil_request(text,now) and conflicting_cues(text)):
                 self.drop_clarification(now)
                 return reply("That mixes a civil date with a lunar repeat. Nothing was drafted. "

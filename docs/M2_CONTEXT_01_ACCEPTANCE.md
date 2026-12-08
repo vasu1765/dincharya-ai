@@ -1,6 +1,6 @@
 # M2-CONTEXT-01 · isolate Telegram clarification context
 
-Feedback NLP-03 / SCH-06. Implementation base a86503ab4fa11f0c4ebd61de2200799918b42822; reproduction runtime 101a861f22ff2a9623afc153b929567779efd3ee. Status: implemented, the six `gate` acceptance checks pass, awaiting independent Codex review.
+Feedback NLP-03 / SCH-06. Implementation base a86503ab4fa11f0c4ebd61de2200799918b42822; reproduction runtime 101a861f22ff2a9623afc153b929567779efd3ee. Status: implemented, the six `gate` acceptance checks pass, awaiting independent Codex review of the revision that follows checkpoint 59ae4e90.
 
 ## Behavior
 
@@ -31,17 +31,27 @@ Changed: `dincharya/daily_live.py`, `dincharya/local_intent.py`, `dincharya/luna
 
 Invented updates through the real `dispatch`, with a fake database and recording transport. The interpreter mock was never called.
 
-**Final results.** These apply to the working tree after the review of candidate 195583718750fbee16fe3264439db9856709b7bd (base a86503ab, 81-test `tests/test_m2_context.py`), which the orchestrator commits. The implementer ran each gate once on this tree and reports the actual exit codes. Counts from earlier candidates below are history, not final.
+**Final results.** These apply to the working tree after the review of checkpoint 59ae4e90011d224eb0ab9ea65cbde7d12a25d50e (base a86503ab, 87-test `tests/test_m2_context.py`), which the orchestrator commits. The implementer ran each gate once on this tree; the exit codes are from the actual runs. Counts from earlier candidates below are history, not final.
 
 | Command (`gate …`) | Exit | Result |
 |---|---|---|
-| `baseline` (exact 101a861f runtime, this 81-test file) | 1, expected | red; visible output shows many failures, truncated before the summary, so no total is recorded |
-| `focused` | 0 | 81 tests OK |
+| `baseline` (exact 101a861f runtime, this 87-test file) | 1, expected | red; output truncated before the summary, so no total is recorded |
+| `focused` | 0 | 87 tests OK |
 | `dispatch` | 0 | 26 tests OK |
 | `daily` | 0 | 14 tests OK |
 | `review` | 0 | 9 tests OK |
 | `local` | 0 | 9 tests OK |
-| `historical` | 0 | 9 tests OK |
+| `historical` | 0 | 9 tests OK (24 s) |
+
+**Predecessor compatibility, kept separate.** The coordinator's earlier independent runs were on the 81-test file and are not new evidence for this tree: `baseline` on exact 101a861f was red with 165 failures counting subtests, and the reviewed PR34 snapshot (eb0f3b98) passed 81 focused and 26 dispatcher tests, for the predecessor only. Those counts were not re-measured here. The 87-test file has not been run against PR34.
+
+Review of checkpoint 59ae4e90011d224eb0ab9ea65cbde7d12a25d50e found three related problems. Each was addressed without a new hand-written calendar or reminder grammar:
+
+- `Schedule Dentist on 2026-12-05 at 5 PM on that tithi; automatic` at the occurrence question was only refused for `today|tomorrow … H AM|PM`. `local_intent.civil_date_before_lunar_reference` now reuses the existing `DATE_WORD` (so `CIVIL_SELECTOR`: ISO `on YYYY-MM-DD`, `each Friday`, `daily`, Hindi aliases) and the recurring parser's `_CLOCK` (`5 PM`, `5:30 PM`, `17:00`, optional `at`, `baje`, `IST`), with the date and clock in either order. Such a reply gets the "Nothing was drafted" reply, drops the question and a later `automatic` drafts nothing. The `daily_live.py` check is now one call to this function. Earlier dated lunar continuations (`Schedule Yoga at 8 AM on that tithi; automatic`, `Friday Prayers`, `Report 2026`) still preview at 08:00.
+- `Schedule Yoga at 8 AM, at start on Krishna Dashami every month; automatic` kept 07:00, because the closing-clock pattern accepted `at start` only after a `N before` field. It now previews 08:00 with a zero-minute offset, alone, with `please`, and after `10 minutes before`.
+- `CLOSING_CLOCK` nested a repetition inside a repetition around comma-separated reminders. It is replaced by `closing_clock` in `lunar_natural.py`: one non-nested suffix-field pattern consumed field by field in a loop, then a check that only punctuation remains. Reminder values are still validated afterwards by `notification`, unchanged. Parser regression `ClosingClockParserTest` (direct `parse`): accepted suffixes keep 08:00 with the right offsets; `99 days before` and a repeated `10 minutes before` raise the existing `ValueError`/`Clarify`; an unsupported suffix (`, whenever`) leaves the clock in the title and keeps 07:00. No stress or exploit payloads were built or run.
+
+New tests: `test_iso_date_and_other_civil_forms_with_that_tithi_are_rejected` (seven forms), `test_dated_lunar_continuations_still_work`, `test_at_start_after_title_clock_keeps_the_clock_and_zero_offset`, and the three `ClosingClockParserTest` tests. No earlier test was changed or removed. On this run's `baseline` the visible output shows `test_unsupported_suffix_leaves_the_clock_inside_the_title` and `test_dated_lunar_continuations_still_work` failing on 101a861f, and the two other parser tests passing there. The three new dispatcher tests were not red before the source change on this tree (that run was not made), and their baseline results were in the truncated output, so none is recorded.
 
 An earlier `baseline` run on the 78-test file (before the three new tests) exited 1 with `FAILED (failures=162)`. On this 81-test file, the visible baseline output includes `test_dated_lunar_continuation_without_civil_date_still_works` failing on 101a861f (cause not investigated). The two other new tests were in the truncated part and are not recorded as baseline results.
 
@@ -123,7 +133,7 @@ Already passing on baseline: `civil_date_word_inside_lunar_title_is_a_continuati
 - A title reply containing a time and ending in a bare `monthly` is not split into a title by the existing lunar parser; the question is asked again. `every month` works. The parser was not changed.
 - An untimed `Schedule … every month` title reply is recorded as the whole sentence, including `Schedule` and the cadence. This is the existing bare-title rule in `lunar_natural.py` (by code reading) and was not changed.
 - Only the clock is protected inside a dated title answer. The existing parser still reads a duration (`for 1 hour`) or reminder wording found there, and the preview shows the result before approval. A clock followed by `N minutes/hours/days before` (optionally `, … before` or `, at start`) is read as the start, with the reminder kept; an invalid clock there (`25 PM`) is refused with no draft. Regressions: `test_reminder_wording_after_title_clock_keeps_the_clock_and_reminder`, `test_invalid_clock_before_reminder_wording_is_rejected`.
-- A civil date mixed with a lunar date or cadence is refused with "Nothing was drafted" at any open lunar question, including the occurrence question, so a later `automatic` cannot revive the earlier draft (`test_mixed_cues_at_the_occurrence_question_do_not_inherit_recurrence`). The `on that tithi` form with a `today|tomorrow … H AM|PM` field is covered; other civil date shapes before a dated lunar reference are read as titles, as listed above. Final gate results are in the table under Evidence.
+- A civil date mixed with a lunar date or cadence is refused with "Nothing was drafted" at any open lunar question, including the occurrence question, so a later `automatic` cannot revive the earlier draft (`test_mixed_cues_at_the_occurrence_question_do_not_inherit_recurrence`). The `on that tithi` form is covered when a supported civil selector (today, tomorrow, ISO date, weekday or daily alias) and a `H AM|PM`, `H:MM` clock close the words before the reference, in either order; other civil date shapes (`5 December`, times without minutes or AM/PM) before a dated lunar reference are read as titles, as listed above. Final gate results are in the table under Evidence.
 - `on this tithi` while a looked-up Panchang basis is remembered still takes the existing follow-up route.
 - `in N minutes/hours` with `book`/`add`/`create`, a trailing `.`/`!`, or a duration after the interval ends the question but keeps the civil route's existing reply, which may not mention the interval.
 - A four-digit elapsed duration ends the question but gets the civil route's generic reply, not a duration-specific one.

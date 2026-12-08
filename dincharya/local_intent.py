@@ -6,7 +6,7 @@ import re
 from dincharya.daily_queries import read_command
 from dincharya.feedback_intent import CIVIL_IN, IST, civil_relative
 from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS
-from dincharya.recurring_intent import (CIVIL_ELAPSED, CIVIL_RANGE, CIVIL_SELECTOR, CIVIL_SHAPE,
+from dincharya.recurring_intent import (_CLOCK, CIVIL_ELAPSED, CIVIL_RANGE, CIVIL_SELECTOR, CIVIL_SHAPE,
                                         clock_text, notification)
 
 REGISTRY = frozenset(("create", "modify", "cancel", "agenda", "upcoming",
@@ -350,6 +350,21 @@ def dated_lunar_reply(text):
     action = identify_action(text)
     return bool(action and action.affirmative and action.kind == "create"
                 and LUNAR_DATE_REFERENCE.search(text.partition(";")[0]))
+
+
+# A supported civil date selector and a clock, in either order, closing a clause.
+_CLOCK_FIELD = rf"(?:(?:at|को|ko)\s+)?(?:{_CLOCK})(?:\s+(?:बजे|baje|IST))?"
+CIVIL_DATE_TIME_CLOSE = re.compile(
+    rf"(?:{DATE_WORD.pattern})\s+{_CLOCK_FIELD}$|{_CLOCK_FIELD}\s+(?:{DATE_WORD.pattern})$", re.I)
+
+
+def civil_date_before_lunar_reference(text):
+    """An affirmative create reply whose civil date and time precede its lunar reference."""
+    if not dated_lunar_reply(text):
+        return False
+    core = text.translate(DIGITS).partition(";")[0]
+    head = FIELD_TRAILER.sub("", core[:LUNAR_DATE_REFERENCE.search(core).start()])
+    return bool(CIVIL_DATE_TIME_CLOSE.search(head))
 
 
 def complete_civil_request(raw, normalized, now):
