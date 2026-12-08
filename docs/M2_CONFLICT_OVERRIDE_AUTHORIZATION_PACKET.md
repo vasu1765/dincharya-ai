@@ -1,64 +1,43 @@
-# M2 conflict override: authorization packet
+# M2 conflict override: authorization packet (revision 3)
 
-**No migration is executed and no implementation is authorized until the owner approves this packet.**
-Base `5bc6e9d`. Design: `M2_CONFLICT_OVERRIDE_ARCHITECTURE.md` (independent review verdict REDESIGN; revised).
+**No migration is executed and no implementation is authorized until final design authorization by the PM and owner.** Base `da4784e`. Design: `M2_CONFLICT_OVERRIDE_ARCHITECTURE.md` rev 3 (Codex REDESIGN verdict, 9 findings, binding).
 
-## Proposed migration contract
+## Migration contract: `database/personal/0034_conflict_override.sql` (next number, 0001..0033 contiguous; final lineage check at start)
 
-`database/personal/0034_conflict_override.sql` (next number; 0001..0033 contiguous).
+- **Tables.** New `beta.override_offer`, `beta.override_pair`, `beta.occurrence_review`. Column `occurrence.override_offer` (server-assigned). Offers/pairs immutable except `offered`->terminal and one `new_occurrence` fill.
+- **Indexes/constraints.** Replaced, same names: `beta_active_start` (`0001:48`), `beta_active_duration` (`0011:15`), both gaining `AND override_offer IS NULL`. Kept: `occurrence_pkey`, `UNIQUE(rule,starts)`, slot constraints. New: `beta_enabled_starts`, `beta_enabled_range`, one-open-offer unique indexes, `UNIQUE(rule,candidate_starts)` on reviews. `journal_intent` event CHECK replaced (`0020:85`) to add `occurrence_review`.
+- **New functions/triggers.** `enumerate_candidates`, `plan_override`, offer creation, `ui_override_details`, journal binding/decide/replay for series and occurrence review, `override_guard` (BEFORE INSERT/UPDATE), id-fill AFTER trigger, immutability triggers, `override_invariant_violations()`.
+- **Replaced only via 0034 (CREATE OR REPLACE, same signature; no historical file is edited):** `materialize_candidate` and `project_candidates` (`0011:130,150`), `project_lunar` (`0011:241`), `project_generic_lunar_scope_base` (from `0015:217`, renamed `0017:126`), `project_lunar_members` (`0015:153`), `journal_replay_decision` (`0025:14`), `check_activation_plan` (`0024:66`). Not replaced: `ui_decide`, `ui_decide_v2`, `decide`, `apply_change`, `roll_forward`, `fence_restore`.
+- **Grants/ownership.** Objects owned by `personal_executor`; SECURITY DEFINER with pinned `search_path`; EXECUTE on offer/details/journal/replay to `personal_gateway` only; no table DML to any application role; `SELECT` on new tables to `personal_backup` (else `pg_dump` fails); internal decision functions granted to nobody.
+- **Journal.** `approval_consumption` gains `accept_override` (offer id, digest, version); new event `occurrence_review` (accept_override|skip). Python and recovery readers, role map and release hash list ship before any offer is issued; old readers reject the new records.
+- **Application.** `dincharya/daily_review.py` (planner-based preview, `ovr/ovd/ovs/ovo` callbacks <=46 bytes, details paging), `dincharya/journal_runtime.py`, `journal_operations.py`, `authority_journal.py`, `daily_live.py` (status list of withheld reviews, notices), `scripts/daily-restore.sh`, `docs/daily-release.sha256`, `tests/native_fresh_recovery.sh`.
+- **Recurring review.** Rolling projection withholds only the conflicting occurrence, upserts one review, one notice keyed `(rule,candidate_starts)`; owner may approve (fresh offer bound to review, rule revision, row ids), skip, or modify (civil); never auto-approved.
+- **Upgrade compatibility.** 0034 runs under advisory `18890421` with writers stopped; existing rows keep NULL stamps and native constraints; plain confirmation unchanged and returns `conflict`. Pre-0034 archives restore, then 0034 is applied under the fence before activation.
+- **Backup/restore.** Invariant over all enabled pairs (elapsed included) called by restore, by `check_activation_plan`, and by bulk loads. It is NOT a substitute for the authenticated recovery chain.
+- **Rollback limits.** Preferred: disable offers, keep schema, guard, invariant, readers. Physical downgrade only with app stopped, target fenced, invariant reviewed, zero enabled stamped rows (elapsed included), journal-preserving plan. Irreversible: committed overlaps, sent reminders, `accept_override` records, burned request/proposal/offer identities. Otherwise restore from backup.
 
-- Tables: `beta.override_offer` (epoch, proposal and revision, target and revision, preview ticket, digest version and
-  sha256, pair count, expiry, state, operation, consumed xid); `beta.override_pair` (canonical pairs). Immutable except one
-  `offered`-to-terminal transition.
-- Column `occurrence.override_offer` (server-assigned, immutable). `beta_active_start` and `beta_active_duration` are
-  recreated with the same names plus `AND override_offer IS NULL`.
-- Functions: read-only VOLATILE planner; offer creation; journaled override decision; replay; binding; pair guard trigger.
-- Guard: for every enabled row, rejects non-READ COMMITTED, locks, and requires exact pair evidence from an offer consumed
-  in the same transaction. Disabling is always allowed; re-enabling a conflict needs a fresh offer.
-- Restore check: `override_invariant_violations()` over all enabled pairs (elapsed included), enforced by a trigger on
-  authority activation and called by restore and bulk-load scripts while fenced.
-- Grants: gateway gets offer and journal functions; backup gets SELECT; nobody gets table writes or the internal decision.
-- Replaces `journal_replay_decision` (adds decision-kind match). Also: release hash list, fresh-recovery script, journal
-  reader extension (`accept_override`), preview and callback routing (`override/<offer uuid>`, 45 bytes).
+## D1-D6 in one line each
 
-## Not changed
+- D1: civil once/daily/weekly/yearly, monthly and annual lunar (generic, paired, legacy) and supported modification (civil replace, cancel); no new lunar editing; lunar limits documented separately.
+- D2: `ovr/<uuid>` 40-byte server-resolved ticket bound to owner, bot, preview message, proposal, revision, epoch, expiry, operation; digest server-side.
+- D3: SQL policy preserved (interior point not a conflict; identical start and duration overlap block); preview, planner, guard use it.
+- D4: later conflict -> withhold that occurrence, one notice, explicit approve/skip/modify, bound to occurrence and disclosed pairs.
+- D5: shared read-only enumerator replaces project internals through 0034; replay distinguishes accept, reject, override.
+- D6: resume or recreation never inherits approval; undisclosed conflict fails closed; fresh offer needed.
 
-`ui_decide`, `ui_decide_v2`, `materialize_candidate`, `apply_change`, `roll_forward`, `fence_restore`, constraint names,
-epoch and ownership model, plain-confirm behaviour, existing activities, slots and reminder policies. Pre-existing rows keep
-a NULL stamp.
+## Unresolved (not claimed complete)
 
-## Compatibility
+- H1 paired lunar granularity (batch-atomic review kept; owner decision).
+- H2 notice delivery channel unverified.
+- H3 resume has no fresh-review path.
+- H4 database default isolation unverifiable offline.
+- H5 pair cap 50 and page size 10 need confirmation.
+- Findings 3, 7, 9 PARTIAL; 6 others RESOLVED-BY-DESIGN, pending native proof.
 
-Plain confirmation has no stamp path, so old callers and tests hold. The journal reader must ship before any offer is
-issued. Preview moves to the database planner.
+## Acceptance (native files under `tests/`)
 
-## Rollback
+`conflict_override_acceptance.sql`, `_guard.sql` (insert/update/disable/re-enable), `_identity.sql` (modify, replace, recreate), `_recurrence.sql`, `_concurrent.sql` + `_verify.sql` (queued worker vs override; RR refused), `_journal.sql`, `_restore.sql`, `_elapsed_pair.sql`, `_lunar_equivalence.sql` (all four paths), `_upgrade.sql`; offline `test_conflict_override.py` plus extensions of the journal, review and disclosure tests. Red before, green after; existing native suites stay green; Codex independent review, max two cycles.
 
-Preferred: disable offers and keep the schema. Physical downgrade needs a fenced integrity check, zero enabled stamped rows
-(elapsed included) and a journal-preserving recovery plan. Cannot be rolled back: committed overlapping occurrences, sent
-reminders, `accept_override` journal records, burned request and proposal identities.
+## Implementation sequence (each step gated by PM)
 
-## Required tests
-
-Native: `conflict_override_acceptance.sql`, `_modify.sql`, `_recurrence.sql`, `_concurrent.sql` (queued worker versus override;
-REPEATABLE READ refused), `_journal.sql`, `_restore.sql`, `_upgrade.sql`, `_verify.sql`; `_lunar.sql` only if D1 admits lunar.
-Offline red/green: `test_conflict_override.py` (digest golden vectors, callback <= 64 bytes, full-recurrence preview),
-`test_authority_journal.py`, `test_journal_operations.py`, `test_daily_review.py`, `test_conflict_disclosure.py`. Red before,
-green after: one-off duration override, stale then fresh preview, forged stamp, resume without fresh offer, restore with an
-elapsed pair.
-
-## Findings status
-
-Of nine review findings: six resolved by design, two partly (3 lunar enumeration, 8 interior-point policy), one not
-resolved (7 recurrence and lunar paths). "By design" is not "proven"; native tests gate acceptance.
-
-## Open PM decisions
-
-- D1 Are lunar and modification in scope? Recommend civil once, daily, weekly, yearly plus civil replace only.
-- D2 Confirm the short-ticket callback (the 114-byte token exceeds the 64-byte Telegram limit).
-- D3 Interior points: keep SQL (not a conflict) or tighten and validate history.
-- D4 Later-rolled conflicts stay withheld with no review flow, or fund one.
-- D5 Permission to extract a shared enumerator from `project_candidates` and replace `journal_replay_decision`.
-- D6 Resume that would recreate a conflict fails closed.
-
-**Owner approval required before any migration, SQL, Python or test work begins.**
+1 Final design authorization. 2 Journal readers and release list. 3 Red tests. 4 Enumerator extraction, behavior-preserving. 5 Schema, guard, invariant (offers disabled). 6 Series and replace override. 7 Recurring review and notice. 8 Restore and activation changes. 9 Application interfaces. 10 Independent review.
