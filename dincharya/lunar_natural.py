@@ -18,7 +18,8 @@ CLOCK = re.compile(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::
 _DURATION_FIELD = (r"(?:for|lasting|duration|ke liye|के लिए)\s+(?:one|ek|एक|\d{1,4})\s*"
                    r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)")
 _REMINDER_UNIT = r"\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\s*before(?!\w)"
-_REMINDER_FIELD = rf"{_REMINDER_UNIT}(?:\s*,\s*(?:{_REMINDER_UNIT}|at start(?!\w)))*"
+_REMINDER_FIELD = (rf"(?:{_REMINDER_UNIT}(?:\s*,\s*(?:{_REMINDER_UNIT}|at start(?!\w)))*|"
+                   r"(?:no reminders?|don't remind(?: me)?|do not remind(?: me)?)(?!\w))")
 CLOSING_CLOCK = re.compile(
     rf"(?:{CLOCK.pattern})(?:[\s,]*(?:(?:please|pls|plz|kindly|thanks|thank you|sharp|ist)\b|"
     rf"{_DURATION_FIELD}|{_REMINDER_FIELD}))*[\s,.!]*$")

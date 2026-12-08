@@ -849,6 +849,40 @@ class ContextTest(TestCase):
                 self.assertIn(offsets, [part for part in draft if isinstance(part, (list, tuple))])
         self.assert_unapproved()
 
+    def test_silent_reminder_wording_after_title_clock_keeps_the_clock_and_no_offsets(self):
+        for suffix in ("no reminder", "no reminders"):
+            with self.subTest(suffix=suffix):
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(f"Schedule Yoga at 8 AM, {suffix} on Krishna Dashami every month; automatic",
+                                   interpret=False)["text"]
+                self.assertIn("lunar recurrence", answer)
+                self.assertIn("08:00 AM", answer)
+                self.assertNotIn("07:00 AM", answer)
+                draft = self.statements("ui_draft_generic_lunar")[-1]
+                self.assertEqual(draft[6], time(8))
+                self.assertIn([], [part for part in draft if isinstance(part, (list, tuple))])
+        self.assert_unapproved()
+
+    def test_civil_date_with_that_tithi_at_the_occurrence_question_is_rejected(self):
+        for text in ("Schedule Dentist tomorrow at 5 PM on that tithi; automatic",
+                     "Schedule Dentist tomorrow at 5 PM on that tithi"):
+            with self.subTest(text=text):
+                self.send(LUNAR_REQUEST)
+                self.assertIn("first occurrence", self.send("Schedule yoga every Krishna Dashami at 7 AM")["text"])
+                answer = self.send(text, interpret=False)["text"]
+                self.assertIn("Nothing was drafted", answer)
+                self.assertIsNone(self.review.pending_lunar_natural)
+                self.send("automatic", interpret=False)
+                self.assertEqual(self.statements("ui_draft"), [])
+        self.assert_unapproved()
+
+    def test_dated_lunar_continuation_without_civil_date_still_works(self):
+        self.send("Remind me every Krishna Dashami at 7 AM")
+        answer = self.send("Schedule Yoga at 8 AM on that tithi; automatic", interpret=False)["text"]
+        self.assertIn("lunar recurrence", answer)
+        self.assertIn("08:00 AM", answer)
+        self.assert_unapproved()
+
     def test_invalid_clock_before_reminder_wording_is_rejected(self):
         self.send("Remind me every Krishna Dashami at 7 AM")
         answer = self.send("Schedule Yoga at 25 PM, 10 minutes before on Krishna Dashami every month; automatic",

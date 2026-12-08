@@ -356,6 +356,7 @@ class LiveReview(PersonalReview):
             return reply("Send one short text request.")
         text=text.strip()
         if getattr(self,"daily",True):
+            from dincharya.local_intent import LUNAR_DATE_REFERENCE
             from dincharya.local_intent import (civil_request, conflicting_cues, identify_action,
                                                 parsed_civil_request)
             if text.casefold()=="/abort":
@@ -365,7 +366,16 @@ class LiveReview(PersonalReview):
             waiting=getattr(self,"pending_lunar_natural",None)
             title_open=bool(waiting and waiting[0]>now.timestamp() and not waiting[1].title)
             open_question=bool(waiting and waiting[0]>now.timestamp())
-            if open_question and not parsed_civil_request(text,now) and conflicting_cues(text):
+            from dincharya.local_intent import FIELD_TRAILER, dated_lunar_reply
+            core=text.partition(";")[0]
+            civil_dated_lunar=False
+            if dated_lunar_reply(text):
+                # A civil date and time closing the activity, then a lunar reference.
+                head=FIELD_TRAILER.sub("",core[:LUNAR_DATE_REFERENCE.search(core).start()])
+                civil_dated_lunar=bool(re.search(
+                    r"(?<!\S)(?:today|tomorrow)\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)$",head,re.I))
+            if open_question and (civil_dated_lunar
+                                  or not parsed_civil_request(text,now) and conflicting_cues(text)):
                 self.drop_clarification(now)
                 return reply("That mixes a civil date with a lunar repeat. Nothing was drafted. "
                              "Send one request again: a civil date and time, or a lunar rule with its activity.")

@@ -31,15 +31,25 @@ Changed: `dincharya/daily_live.py`, `dincharya/local_intent.py`, `dincharya/luna
 
 Invented updates through the real `dispatch`, with a fake database and recording transport. The interpreter mock was never called.
 
+**Final results.** These apply to the working tree after the review of candidate 195583718750fbee16fe3264439db9856709b7bd (base a86503ab, 81-test `tests/test_m2_context.py`), which the orchestrator commits. The implementer ran each gate once on this tree and reports the actual exit codes. Counts from earlier candidates below are history, not final.
+
 | Command (`gate …`) | Exit | Result |
 |---|---|---|
-| `baseline` (101a861f runtime, final test file) | 1, expected | red; output truncated, see below |
-| `focused` | 0 | 75 passed |
-| `dispatch` | 0 | 26 passed |
-| `daily` | 0 | 14 passed |
-| `review` | 0 | 9 passed |
-| `local` | 0 | 9 passed |
-| `historical` | 0 | 9 passed |
+| `baseline` (exact 101a861f runtime, this 81-test file) | 1, expected | red; visible output shows many failures, truncated before the summary, so no total is recorded |
+| `focused` | 0 | 81 tests OK |
+| `dispatch` | 0 | 26 tests OK |
+| `daily` | 0 | 14 tests OK |
+| `review` | 0 | 9 tests OK |
+| `local` | 0 | 9 tests OK |
+| `historical` | 0 | 9 tests OK |
+
+An earlier `baseline` run on the 78-test file (before the three new tests) exited 1 with `FAILED (failures=162)`. On this 81-test file, the visible baseline output includes `test_dated_lunar_continuation_without_civil_date_still_works` failing on 101a861f (cause not investigated). The two other new tests were in the truncated part and are not recorded as baseline results.
+
+Review of candidate 195583718750fbee16fe3264439db9856709b7bd (source inspection) found that `Schedule Dentist tomorrow at 5 PM on that tithi; automatic` at the occurrence question inherited the unfinished Yoga rule, and that `Schedule Yoga at 8 AM, no reminder on Krishna Dashami every month; automatic` kept 07:00. Both were fixed:
+
+- `daily_live.py`: while a lunar question is open, an affirmative create reply that names the pending lunar date (`on that tithi`) and whose words before it close with `today|tomorrow [at] H[:MM] AM|PM` is refused with the "Nothing was drafted" reply and the question is dropped, so a later `automatic` cannot revive it. Dated lunar replies without a civil date (`Schedule Yoga at 8 AM on that tithi; automatic`) still continue.
+- `lunar_natural.py`: `no reminder` / `no reminders` after the closing time is accepted by the clock-field pattern, so 08:00 is kept and the offsets are empty.
+- Tests: `test_civil_date_with_that_tithi_at_the_occurrence_question_is_rejected`, `test_dated_lunar_continuation_without_civil_date_still_works`, `test_silent_reminder_wording_after_title_clock_keeps_the_clock_and_no_offsets`. `don't remind me` / `do not remind me` after the time get the existing non-affirmative reply ("Please state explicitly …") and were not changed.
 
 Review of candidate a6950be13490b96904fa5a1bd1b812de9d235c1b found that its separate civil regex missed `each Friday` and matched `Today` inside a lunar title. Before the correction, `focused` exited 1 with both new regressions failing (`civil_alias_uses_its_own_values_and_ends_the_lunar_question`, `civil_date_word_inside_lunar_title_is_a_continuation`) and the added `from … to` form erroring because the fake lacked `ui_draft_v2`. All results in the table are from after the latest correction.
 
@@ -113,7 +123,7 @@ Already passing on baseline: `civil_date_word_inside_lunar_title_is_a_continuati
 - A title reply containing a time and ending in a bare `monthly` is not split into a title by the existing lunar parser; the question is asked again. `every month` works. The parser was not changed.
 - An untimed `Schedule … every month` title reply is recorded as the whole sentence, including `Schedule` and the cadence. This is the existing bare-title rule in `lunar_natural.py` (by code reading) and was not changed.
 - Only the clock is protected inside a dated title answer. The existing parser still reads a duration (`for 1 hour`) or reminder wording found there, and the preview shows the result before approval. A clock followed by `N minutes/hours/days before` (optionally `, … before` or `, at start`) is read as the start, with the reminder kept; an invalid clock there (`25 PM`) is refused with no draft. Regressions: `test_reminder_wording_after_title_clock_keeps_the_clock_and_reminder`, `test_invalid_clock_before_reminder_wording_is_rejected`.
-- A civil date mixed with a lunar date or cadence is refused with "Nothing was drafted" at any open lunar question, including the occurrence question, so a later `automatic` cannot revive the earlier draft (`test_mixed_cues_at_the_occurrence_question_do_not_inherit_recurrence`). Gates after this revision, all exit 0: focused (78 tests), dispatch, daily, review, local, historical.
+- A civil date mixed with a lunar date or cadence is refused with "Nothing was drafted" at any open lunar question, including the occurrence question, so a later `automatic` cannot revive the earlier draft (`test_mixed_cues_at_the_occurrence_question_do_not_inherit_recurrence`). The `on that tithi` form with a `today|tomorrow … H AM|PM` field is covered; other civil date shapes before a dated lunar reference are read as titles, as listed above. Final gate results are in the table under Evidence.
 - `on this tithi` while a looked-up Panchang basis is remembered still takes the existing follow-up route.
 - `in N minutes/hours` with `book`/`add`/`create`, a trailing `.`/`!`, or a duration after the interval ends the question but keeps the civil route's existing reply, which may not mention the interval.
 - A four-digit elapsed duration ends the question but gets the civil route's generic reply, not a duration-specific one.
