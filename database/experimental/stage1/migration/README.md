@@ -21,7 +21,10 @@ transaction and begins with `pg_advisory_xact_lock(18890421)`; each refuses to r
 | 03 | `e0034_03_materializer_and_planner.sql` | The one materializer `civil_materialize`; replaces `project_candidates` (0011:150-166) with a delegation; pairs and offer digest snapshot (`override_snapshot`) built on the enumerator |
 | 04 | `e0034_04_journal.sql` | Offer, retry (`reoffer_override`), binding, decision with consume-time revalidation, replay; replaces `journal_replay_decision` (0025:14-32) |
 | 05 | `e0034_05_guard_and_activation.sql` | The one guard `override_guard` and trigger `zz_override_guard`; narrows `beta_active_start` / `beta_active_duration` atomically with it; replaces `check_activation_plan` (0024:66-92) to call the activation guard; installs the fence precondition |
-| 06 | `e0034_06_privileges.sql` | The one set of privileges (gateway: five entry points + `journal_replay_decision`; nobody for everything else; backup SELECT) and a self-check that fails the migration on any PUBLIC or unpinned `SECURITY DEFINER` function |
+| 06 | `e0034_06_lock_order.sql` | Replaces `decide`, `review_change`, `ui_change_draft[_v2]`, `ui_change_revision[_v2]` with an advisory-first prologue; refuses a database whose `roll_forward` is the compat definition (see `../contract/LOCK_ORDER.md`) |
+| 07 | `e0034_07_offer_lifecycle.sql` | `ui_conflicts_v1`, `ui_conflicts_count_v1`, `record_inspection`, `cancel_offer`, view `override_intent_state`, `recover_override_intent` |
+| 08 | `e0034_08_ordinary_decision.sql` | Replaces `journal_decide` (0019:132): routes override-bound intents, withholds an ordinary accept when an offer is open, cancels the offer on ordinary reject |
+| 09 | `e0034_09_privileges.sql` | The one set of privileges (gateway: the override entry points, the offer-lifecycle API, `journal_replay_decision`, `journal_decide`; nobody for everything else; backup SELECT) and a self-check that fails the migration on any PUBLIC or unpinned `SECURITY DEFINER` function |
 
 Not part of the sequence: `README.md`, `MIGRATION_DECISIONS.md`, `OBJECT_INVENTORY.md`, `check_overlaps.py`, `MANIFEST.txt`.
 
@@ -44,11 +47,13 @@ then occurrence rows. Each function header carries a `LOCK ORDER:` line; read-on
 ## Open items (not closed by this directory)
 
 1. **No PostgreSQL parser or server has run on any file.** Nothing is claimed to parse or behave.
-2. **Preview/decision drift** is closed by consume-time revalidation only for override approvals (`journal_decide_override`). The plain `journal_decide` path has no digest check; the plan digest also changes when future-only reminder due times elapse (offers fail closed to stale).
+2. **Preview/decision drift** is closed by consume-time revalidation only for override approvals (`journal_decide_override`). An ordinary accept has no frozen digest; with an OPEN offer it is withheld (e0034_08), without one it is unchanged; the plan digest also changes when future-only reminder due times elapse (offers fail closed to stale).
 3. **The real guard test is separate work** (BEFORE INSERT identity, deferred FK, ON CONFLICT, trigger order, rolling handlers, non-RC refusal, concurrency).
 4. Existing tests under `tests/experimental_stage1/` and the lock inventory target the old objects and must be rebased; the occurrence trigger set is now three.
 5. `scripts/daily-restore.sh` and `personal-archive.sh` call a bare `fence_restore()`, which the installed precondition refuses; update them to `fence_with_validation`.
 6. Direct owner DML locks the row before the advisory lock (not enforceable by a trigger); `beta.decide` called directly has the same inversion.
 7. Disclosure paging (10 per page), replace/cancel, lunar and paired offers, later-occurrence review, resume path, notice channel are absent.
 8. Architecture rev 3 C7 and the Stage 1 packet still describe `accept_override` journal keys; the implemented model is the receipt-bound one.
-9. `journal_force_sync` (0026) does not cover the new tables; the pg_restore dump-order assumption is unproven; the gateway digest and the DB digest equivalence is untested.
+9. `journal_force_sync` is attached to the new tables in text (e0034_01), untested natively; the pg_restore dump-order assumption is unproven; the gateway digest and the DB digest equivalence is untested.
+
+Contract, lock order, journal recovery, lunar scope and native tests: `../contract/` (`CONTRACT.md`, `LOCK_ORDER.md`, `JOURNAL_RECOVERY.md`, `STAGE1_VS_STAGE3.md`, `CONTRACT_CHANGES.md`) and `tests/experimental_stage1/contract/`.

@@ -1,5 +1,5 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 01 of 06: tables, columns, composite types, indexes and immutability triggers.
+-- e0034 migration sequence, file 01 of 09: tables, columns, composite types, indexes and immutability triggers.
 -- Apply AFTER database/personal/0001..0033 and e0034_00_restore_validator.sql.
 --
 -- Consolidated from journal/e0034_journal_override_objects.sql (tables, trigger functions, stamp column) and the pair/offer
@@ -16,12 +16,13 @@
 --
 -- LOCK ORDER: this migration takes advisory lock 18890421 before any ALTER TABLE on beta.occurrence (below), so DDL waits
 -- behind any lock-holding writer instead of holding ACCESS EXCLUSIVE while a writer waits for the advisory lock.
--- PRIVILEGES: none here (see e0034_06_privileges.sql). Functions created here are trigger functions, never granted.
+-- PRIVILEGES: none here (see e0034_09_privileges.sql). Functions created here are trigger functions, never granted.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
  THEN RAISE EXCEPTION 'personal PG17 required'; END IF;
  IF to_regprocedure('beta.ui_decision_reminders(bigint,bigint,uuid)') IS NULL
+    OR to_regprocedure('beta.journal_force_sync()') IS NULL
     OR to_regclass('beta.journal_intent') IS NULL OR to_regclass('beta.proposal_preference') IS NULL
     OR to_regclass('e0034_restore.validation_run') IS NULL
  THEN RAISE EXCEPTION 'authoritative migrations 0001..0033 and e0034_00 must be applied first'; END IF;
@@ -59,7 +60,7 @@ CREATE TABLE beta.override_offer (
  pair_count integer NOT NULL CHECK(pair_count BETWEEN 1 AND 50),
  created timestamptz NOT NULL DEFAULT clock_timestamp(),
  expires timestamptz NOT NULL,
- state text NOT NULL DEFAULT 'offered' CHECK(state IN ('offered','consumed','stale','expired')),
+ state text NOT NULL DEFAULT 'offered' CHECK(state IN ('offered','consumed','stale','expired','cancelled')),
  operation uuid UNIQUE REFERENCES beta.journal_intent(operation),
  consumed_xid xid8,
  CHECK(state<>'offered' OR operation IS NULL),
@@ -68,7 +69,9 @@ CREATE TABLE beta.override_offer (
 );
 CREATE UNIQUE INDEX override_offer_one_open ON beta.override_offer(proposal) WHERE state='offered';
 
--- Only offered -> terminal; the frozen columns can never change.
+-- Only offered -> terminal; the frozen columns can never change. 'cancelled' (owner declined this offer, e0034_07 cancel_offer)
+-- is terminal for THIS offer only: the proposal is untouched, so a fresh offer_override on a still-pending proposal is the
+-- fresh-review path. 'stale' and 'expired' lead to reoffer_override (new proposal, new request identity).
 -- LOCK ORDER: row trigger; always fires inside a function that already holds 18890421 (offer_override, reoffer_override,
 -- journal_decide_override). A direct UPDATE by the owner role is unguarded by design (documented open item O-LOCK-1).
 CREATE FUNCTION beta.override_offer_transition() RETURNS trigger
@@ -151,6 +154,31 @@ CREATE TRIGGER override_retry_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON b
 ALTER TABLE beta.occurrence
  ADD COLUMN generation integer NOT NULL DEFAULT 1 CHECK(generation>=0),
  ADD COLUMN override_offer uuid REFERENCES beta.override_offer(id);
+
+-- Inspection evidence: which pages of an offer's disclosure the owner explicitly opened in full (written only by
+-- beta.record_inspection, e0034_07). Insert-only. The page size is gateway-defined; the database bounds the page number only.
+CREATE TABLE beta.override_inspection (
+ offer uuid NOT NULL REFERENCES beta.override_offer,
+ page integer NOT NULL CHECK(page BETWEEN 1 AND 50),
+ inspected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(offer,page)
+);
+CREATE TRIGGER override_inspection_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON beta.override_inspection
+ FOR EACH STATEMENT EXECUTE FUNCTION beta.lunar_immutable();
+
+-- journal_force_sync coverage (0026:97-110 attaches beta.journal_force_sync, a statement trigger that forces synchronous_commit for the
+-- transaction, to the tables that carry authority state). EVERY table this sequence adds to beta, and the evidence table of the
+-- restore validator, is covered here, in the same style (the trigger name journal_sync and statement granularity are 0026's).
+-- e0034_restore.validation_run is attached HERE and not in e0034_00 because e0034_00 must stay installable on a restored pre-0026
+-- archive; a database that only has e0034_00 has no journal_sync on it (recorded in contract/JOURNAL_RECOVERY.md).
+-- LOCK ORDER: DDL under 18890421 (taken above) before the table locks of CREATE TRIGGER.
+DO $$ DECLARE target text; BEGIN
+ FOREACH target IN ARRAY ARRAY['beta.override_offer','beta.override_pair','beta.override_retry','beta.override_inspection',
+   'e0034_restore.validation_run'] LOOP
+  EXECUTE format('CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON %s
+                  FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync()',target);
+ END LOOP;
+END $$;
 
 -- Un-narrowed lookup indexes for the guard, the enumerator and the validator (they must see stamped rows too).
 CREATE INDEX beta_enabled_starts ON beta.occurrence(starts) WHERE enabled;

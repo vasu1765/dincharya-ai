@@ -1,15 +1,20 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 06 of 06: the ONE set of privileges, and a self-check that fails the migration if it is wrong.
--- Apply AFTER e0034_05_guard_and_activation.sql.
+-- e0034 migration sequence, file 09 of 09: the ONE set of privileges, and a self-check that fails the migration if it is wrong.
+-- Apply AFTER e0034_08_ordinary_decision.sql (it was file 06 before the lock-order, offer-lifecycle and ordinary-decision files were inserted;
+-- it stays last so one rule set covers every function of the sequence).
 --
 -- This is the only file in the sequence that contains GRANT or REVOKE statements (files 00-05 rely on personal_executor's
 -- default ACL, 0001:18, and assert it in file 00; they create no grant).
--- SUPERSEDES: no historical privilege. It RE-STATES (idempotent) the 0025:46-47 grant of beta.journal_replay_decision to
--- personal_gateway because that function is replaced in e0034_04. No other historical ACL is touched.
+-- SUPERSEDES: no historical privilege. It RE-STATES (idempotent) the 0025:46-47 grant of beta.journal_replay_decision and the
+-- 0019:150-151 grant of beta.journal_decide to personal_gateway because those functions are replaced (e0034_04, e0034_08). The
+-- functions replaced in e0034_06 keep their historical ACL (CREATE OR REPLACE); this file only ASSERTS it (self-check).
+-- No other historical ACL is touched.
 --
 -- Rules applied:
 --   * every function created or replaced by this sequence: REVOKE ALL FROM PUBLIC first;
---   * EXECUTE only to personal_gateway, only for the five override entry points and journal_replay_decision;
+--   * EXECUTE only to personal_gateway, only for the override entry points (offer, reoffer, binding, decide, replay), the offer
+--     lifecycle API (ui_conflicts_v1, ui_conflicts_count_v1, record_inspection, cancel_offer, recover_override_intent),
+--     journal_replay_decision and journal_decide;
 --   * planner, enumerator, digests, materializer, guard, trigger functions and the whole e0034_restore package: EXECUTE for nobody
 --     (owner personal_executor, superusers and the SECURITY DEFINER wrappers reach them);
 --   * every SECURITY DEFINER function pins search_path (asserted below);
@@ -20,7 +25,9 @@ BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
  THEN RAISE EXCEPTION 'personal PG17 required'; END IF;
- IF to_regprocedure('beta.override_guard()') IS NULL THEN RAISE EXCEPTION 'e0034_05 must be applied first'; END IF;
+ IF to_regprocedure('beta.override_guard()') IS NULL OR to_regprocedure('beta.cancel_offer(bigint,bigint,uuid)') IS NULL
+    OR to_regprocedure('beta.recover_override_intent(uuid,bigint,bigint)') IS NULL
+ THEN RAISE EXCEPTION 'e0034_05, e0034_07 and e0034_08 must be applied first'; END IF;
 END $$;
 SELECT pg_advisory_xact_lock(18890421);
 SET LOCAL ROLE personal_executor;
@@ -38,10 +45,19 @@ REVOKE ALL ON FUNCTION
  beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint),
  beta.journal_replay_override(bigint,bigint,uuid,bigint,boolean),
  beta.journal_replay_decision(bigint,bigint,uuid,bigint,boolean),
+ beta.journal_decide(uuid,bigint,bigint,uuid,bigint,boolean),
+ beta.override_offerable(beta.proposal), beta.override_offer_for_intent(uuid),
+ beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
+ beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
+ beta.record_inspection(bigint,bigint,uuid,integer), beta.cancel_offer(bigint,bigint,uuid),
+ beta.recover_override_intent(uuid,bigint,bigint),
+ beta.decide(bigint,uuid,boolean), beta.review_change(bigint,bigint,uuid,text),
+ beta.ui_change_draft_v2(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[],integer,integer),
  beta.check_activation_plan(uuid,jsonb)
  FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA e0034_restore FROM PUBLIC;
-REVOKE ALL ON TABLE beta.override_offer,beta.override_pair,beta.override_retry,e0034_restore.validation_run FROM PUBLIC;
+REVOKE ALL ON TABLE beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection,
+ beta.override_intent_state,e0034_restore.validation_run FROM PUBLIC;
 REVOKE ALL ON SCHEMA e0034_restore FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION
@@ -49,15 +65,20 @@ GRANT EXECUTE ON FUNCTION
  beta.journal_override_binding(bigint,bigint,uuid,bigint),
  beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint),
  beta.journal_replay_override(bigint,bigint,uuid,bigint,boolean),
- beta.journal_replay_decision(bigint,bigint,uuid,bigint,boolean)
+ beta.journal_replay_decision(bigint,bigint,uuid,bigint,boolean),
+ beta.journal_decide(uuid,bigint,bigint,uuid,bigint,boolean),
+ beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
+ beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz),
+ beta.record_inspection(bigint,bigint,uuid,integer), beta.cancel_offer(bigint,bigint,uuid),
+ beta.recover_override_intent(uuid,bigint,bigint)
  TO personal_gateway;
 
-GRANT SELECT ON beta.override_offer,beta.override_pair,beta.override_retry TO personal_backup;
+GRANT SELECT ON beta.override_offer,beta.override_pair,beta.override_retry,beta.override_inspection TO personal_backup;
 GRANT USAGE ON SCHEMA e0034_restore TO personal_backup;
 GRANT SELECT ON e0034_restore.validation_run TO personal_backup;
 GRANT SELECT ON SEQUENCE e0034_restore.validation_run_id_seq TO personal_backup;
 
--- Self-check. Fails the migration if any function of this sequence is PUBLIC-executable, has a grantee outside the intended
+-- Self-check (also run natively by tests/experimental_stage1/contract/journal). Fails the migration if any function of this sequence is PUBLIC-executable, has a grantee outside the intended
 -- set, is missing, or is SECURITY DEFINER without a pinned search_path.
 DO $$
 DECLARE rec record; p pg_proc; actual name[]; problems text:='';
@@ -80,6 +101,19 @@ BEGIN
   ('beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint)',ARRAY['personal_gateway']::name[]),
   ('beta.journal_replay_override(bigint,bigint,uuid,bigint,boolean)',ARRAY['personal_gateway']::name[]),
   ('beta.journal_replay_decision(bigint,bigint,uuid,bigint,boolean)',ARRAY['personal_gateway']::name[]),
+  ('beta.journal_decide(uuid,bigint,bigint,uuid,bigint,boolean)',ARRAY['personal_gateway']::name[]),
+  ('beta.override_offerable(beta.proposal)',ARRAY[]::name[]),('beta.override_offer_for_intent(uuid)',ARRAY[]::name[]),
+  ('beta.ui_conflicts_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz)',ARRAY['personal_gateway']::name[]),
+  ('beta.ui_conflicts_count_v1(bigint,bigint,uuid,integer,timestamptz,timestamptz)',ARRAY['personal_gateway']::name[]),
+  ('beta.record_inspection(bigint,bigint,uuid,integer)',ARRAY['personal_gateway']::name[]),
+  ('beta.cancel_offer(bigint,bigint,uuid)',ARRAY['personal_gateway']::name[]),
+  ('beta.recover_override_intent(uuid,bigint,bigint)',ARRAY['personal_gateway']::name[]),
+  -- replaced in e0034_06: the historical ACL must be intact (0001:271-274, 0002:145, 0008:65, 0011:380-381)
+  ('beta.decide(bigint,uuid,boolean)',ARRAY[]::name[]),('beta.review_change(bigint,bigint,uuid,text)',ARRAY[]::name[]),
+  ('beta.ui_change_draft_v2(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[],integer,integer)',ARRAY[]::name[]),
+  ('beta.ui_change_draft(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[])',ARRAY['personal_gateway']::name[]),
+  ('beta.ui_change_revision_v2(bigint,bigint,bigint,uuid,integer,text,text,text,date,time,integer[],integer)',ARRAY['personal_gateway']::name[]),
+  ('beta.ui_change_revision(bigint,bigint,bigint,uuid,integer,text,text,text,date,time,integer[])',ARRAY['personal_gateway']::name[]),
   ('beta.check_activation_plan(uuid,jsonb)',ARRAY[]::name[]),
   ('e0034_restore.accepting_outcomes()',ARRAY[]::name[]),
   ('e0034_restore.pair_canon(integer,uuid,timestamptz,timestamptz,integer,integer[],bigint,integer,uuid,integer,text,timestamptz,timestamptz,integer,integer[])',ARRAY[]::name[]),

@@ -1,5 +1,5 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 05 of 06: the ONE authorization guard, the narrowed native constraints, and the ONE activation guard hook.
+-- e0034 migration sequence, file 05 of 09: the ONE authorization guard, the narrowed native constraints, and the ONE activation guard hook.
 -- Apply AFTER e0034_04_journal.sql.
 --
 -- Consolidated from journal/e0034_journal_override_objects.sql (the minimal override_guard and the narrowing; lines 105-111,
@@ -26,7 +26,7 @@
 -- owner role locks the row first (the row lock precedes a BEFORE ROW trigger): open item O-LOCK-1, not claimed closed.
 -- The migration transaction itself takes the lock FIRST, then ACCESS EXCLUSIVE on beta.occurrence (LOCK TABLE below).
 -- PRIVILEGES: override_guard is SECURITY DEFINER (so the pair binding UPDATE needs no caller privilege), search_path pinned,
--- EXECUTE granted to nobody (a trigger function is never called by a role). See e0034_06.
+-- EXECUTE granted to nobody (a trigger function is never called by a role). See e0034_09.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
@@ -54,6 +54,11 @@ SET LOCAL ROLE personal_executor;
 --     invalidated (timing is immutable via snapshot_duration). UPDATE true->false: always allowed; the stamp episode ends.
 --   * Resume (false->true) is a new episode (generation+1, stamp cleared) and needs a fresh consumed offer, else it fails closed.
 --   * Not READ COMMITTED: refused with 25000 on enabling transitions (an advisory lock does not refresh a snapshot).
+--   * LUNAR (minimum Stage 1 mechanism): (a) false->true on a generic/paired lunar rule's occurrence is refused (same text as the 0012
+--     fence), so no enabling generation is ever issued to it; (b) an enabling write of a lunar-member rule that is not
+--     lunar_rule_allowed is refused with P2001 (defence in depth over 0017); (c) a lunar occurrence is never covered by an
+--     override pair (offers exist only for civil series, e0034_04 P2105), so an existing unapproved lunar overlap is neither
+--     enabled nor authorised by this feature. See contract/STAGE1_VS_STAGE3.md.
 -- LOCK ORDER: enabling transitions take pg_advisory_xact_lock(18890421) before the partner scan (see header for the direct-DML caveat).
 CREATE FUNCTION beta.override_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -72,6 +77,13 @@ BEGIN
    NEW.override_offer:=OLD.override_offer;
    IF NEW.enabled=OLD.enabled THEN RETURN NEW; END IF;
    IF NOT NEW.enabled THEN NEW.override_offer:=NULL; RETURN NEW; END IF;
+   -- ENABLING GENERATION (Stage 1, lunar non-regression; contract/STAGE1_VS_STAGE3.md). A generic or paired lunar occurrence can never be
+   -- re-enabled (0012:421-430 fence_generic_enable, same message, same SQLSTATE). It is repeated here so that the refusal does not
+   -- depend on trigger NAME order (fence_generic_enable < snapshot_duration < zz_override_guard): this guard never grants a new
+   -- enabling generation to a lunar occurrence, with or without an override offer.
+   IF EXISTS(SELECT 1 FROM beta.lunar_generic_rule g WHERE g.rule=NEW.rule) THEN
+     RAISE EXCEPTION 'generic lunar occurrence requires a new review';
+   END IF;
    NEW.generation:=OLD.generation+1;
    NEW.override_offer:=NULL;
  END IF;
@@ -80,6 +92,13 @@ BEGIN
    RAISE EXCEPTION 'override guard requires READ COMMITTED' USING ERRCODE='25000';
  END IF;
  PERFORM pg_advisory_xact_lock(18890421);
+ -- QUALIFICATION GATE: an occurrence of a rule bound to lunar profiles that lack deployment authority (0017:39-42 lunar_rule_allowed)
+ -- is never enabled here. Existing paths already refuse it earlier (0017:128-140 wrapper: P2001 strict, rolling disables); this is
+ -- the same refusal at the one place every enabling write passes, so an unqualified lunar occurrence cannot become enabled through
+ -- any writer, including the override path. It does not grant, approve or qualify anything (Stage 3 owns that).
+ IF EXISTS(SELECT 1 FROM beta.lunar_rule_member m WHERE m.rule=NEW.rule) AND NOT beta.lunar_rule_allowed(NEW.rule) THEN
+   RAISE EXCEPTION 'lunar profile lacks deployment authority' USING ERRCODE='P2001';
+ END IF;
  IF TG_OP='INSERT' AND EXISTS(SELECT 1 FROM beta.occurrence x WHERE x.rule=NEW.rule AND x.starts=NEW.starts) THEN
    RETURN NEW;  -- the insert will be discarded by ON CONFLICT DO NOTHING or fail on UNIQUE(rule,starts); never bind a pair to it
  END IF;

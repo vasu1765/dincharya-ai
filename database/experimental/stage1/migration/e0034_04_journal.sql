@@ -1,5 +1,5 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 04 of 06: journal-bound conflict override: offer, retry, binding, decision, replay.
+-- e0034 migration sequence, file 04 of 09: journal-bound conflict override: offer, retry, binding, decision, replay.
 -- Apply AFTER e0034_03_materializer_and_planner.sql.
 --
 -- Consolidated from journal/e0034_journal_override_replay.sql. Changes against that stream (reasons in MIGRATION_DECISIONS.md):
@@ -33,7 +33,7 @@
 -- (only beta.owned() and a READ COMMITTED check may precede it); (2) FOR UPDATE on the proposal (new proposal before target);
 -- (3) the offer row; (4) occurrence rows (written by the unchanged writer chain, never pre-locked).
 -- PRIVILEGES: every SECURITY DEFINER function below pins search_path=pg_catalog,pg_temp. EXECUTE is revoked from PUBLIC and granted
--- ONLY to personal_gateway, and only for the five entry points and journal_replay_decision, in e0034_06.
+-- ONLY to personal_gateway, and only for the override entry points, the offer-lifecycle API (e0034_07), journal_replay_decision and journal_decide, in e0034_09.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
@@ -56,6 +56,36 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     e0034_restore.override_receipt(c.id,c.chat,c.message,o.id,o.digest)))
 $$;
 
+-- Whether a proposal may be offered an override at all (Stage 1 scope: a pending civil series with a reserved preview).
+-- ONE definition shared by offer_override and ui_conflicts_v1 (e0034_07), so the disclosure and the offer can never disagree.
+-- VOLATILE because it reads clock_timestamp() (a STABLE function would be allowed to reuse a stale value inside one statement).
+-- LOCK ORDER: read-only, no lock.
+CREATE FUNCTION beta.override_offerable(r beta.proposal) RETURNS boolean
+LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT r.id IS NOT NULL AND r.state='pending' AND r.expires>clock_timestamp()
+  AND (r.starts+r.at_time) AT TIME ZONE 'Asia/Kolkata'>clock_timestamp()
+  AND NOT EXISTS(SELECT FROM beta.ui_change x WHERE x.proposal=r.id)
+  AND NOT EXISTS(SELECT FROM beta.lunar_generic_rule x WHERE x.rule=r.id)
+  AND NOT EXISTS(SELECT FROM beta.lunar_schedule x WHERE x.rule=r.id)
+  AND NOT EXISTS(SELECT FROM beta.monthly_dashami_rule x WHERE x.rule=r.id)
+  AND NOT EXISTS(SELECT FROM beta.lunar_rule_member x WHERE x.rule=r.id)
+$$;
+
+-- The offer an authenticated approval intent belongs to: the offer whose override receipt equals the intent's evidence receipt and
+-- whose proposal and revision equal the intent's object. NULL for an ordinary or unknown intent. The ONE intent->offer link (the
+-- offer row carries `operation` only once an offer is consumed or retired by a decision, not when recovery closes a terminal offer).
+-- LOCK ORDER: read-only, no lock.
+CREATE FUNCTION beta.override_offer_for_intent(op uuid) RETURNS uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT o.id FROM beta.journal_intent j
+ JOIN beta.override_offer o ON o.epoch=j.epoch AND o.proposal::text=j.binding_text::jsonb->'object'->>'proposal_id'
+   AND o.proposal_revision::text=j.binding_text::jsonb->'object'->>'revision'
+ JOIN beta.ui_call c ON c.id=o.preview_call
+ WHERE j.operation=op AND j.event='approval_consumption'
+   AND j.binding_text::jsonb->'evidence'->>'receipt_sha256'=e0034_restore.override_receipt(c.id,c.chat,c.message,o.id,o.digest)
+ ORDER BY o.created,o.id LIMIT 1
+$$;
+
 -- Offer creation. Returns no row when the series has no conflict (plain confirmation applies). Idempotent while the open offer
 -- still matches the live snapshot; otherwise the open offer is retired and a NEW offer identity is made.
 -- LOCK ORDER: owned() check, READ COMMITTED check, pg_advisory_xact_lock(18890421), then proposal FOR UPDATE, then offer FOR UPDATE.
@@ -71,13 +101,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
  ep:=beta.ui_owner(actor,bot_id);
  SELECT * INTO r FROM beta.proposal x WHERE x.id=p AND x.epoch=ep FOR UPDATE;
- IF NOT FOUND OR r.state<>'pending' OR r.expires<=clock_timestamp()
- OR (r.starts+r.at_time) AT TIME ZONE 'Asia/Kolkata'<=clock_timestamp()
- OR EXISTS(SELECT FROM beta.ui_change x WHERE x.proposal=p)
- OR EXISTS(SELECT FROM beta.lunar_generic_rule x WHERE x.rule=p)
- OR EXISTS(SELECT FROM beta.lunar_schedule x WHERE x.rule=p)
- OR EXISTS(SELECT FROM beta.monthly_dashami_rule x WHERE x.rule=p)
- OR EXISTS(SELECT FROM beta.lunar_rule_member x WHERE x.rule=p)
+ IF NOT FOUND OR NOT beta.override_offerable(r)
  THEN RAISE EXCEPTION 'override offer unavailable' USING ERRCODE='P2105'; END IF;
  SELECT * INTO c FROM beta.ui_call x WHERE x.proposal=p AND x.method='sendMessage' AND x.epoch=ep;
  IF NOT FOUND THEN RAISE EXCEPTION 'override offer requires a reserved preview' USING ERRCODE='P2105'; END IF;
@@ -250,6 +274,8 @@ END $$;
 
 -- Replay of an already committed override outcome. STABLE: it cannot write. It returns the STORED marker outcome and only when
 -- the exact attested operation, epoch, decision, receipt (preview call, chat, message, offer id, digest) and origin all match.
+-- The intent is found by its binding (receipt), not by offer.operation, so an offer closed by recover_override_intent (e0034_07,
+-- which cannot set operation on an already terminal offer) replays its recovery marker too.
 -- It never consults the rule's live state, so a later pause/cancel changes nothing. The ONE replay model for overrides.
 -- LOCK ORDER: read-only, no lock, no xid; it must never block behind or wake a writer.
 CREATE FUNCTION beta.journal_replay_override(actor bigint,bot_id bigint,offer_arg uuid,origin bigint,accept boolean)
@@ -262,11 +288,12 @@ BEGIN
  IF ep IS NULL OR accept IS NOT TRUE THEN RETURN; END IF;
  RETURN QUERY SELECT m.outcome,'answerCallbackQuery'::text,NULL::uuid,r.title,r.starts,r.at_time,r.duration_minutes
  FROM beta.override_offer o JOIN beta.proposal r ON r.id=o.proposal JOIN beta.ui_call c ON c.id=o.preview_call
- JOIN beta.journal_intent j ON j.operation=o.operation JOIN beta.journal_operation m ON m.operation=j.operation
+ JOIN beta.journal_intent j ON j.epoch=o.epoch AND j.event='approval_consumption'
+   AND j.binding_text::jsonb=beta.override_binding_for(o,r,c)
+ JOIN beta.journal_operation m ON m.operation=j.operation
  WHERE o.id=offer_arg AND o.epoch=ep AND o.state<>'offered'
- AND j.event='approval_consumption' AND j.epoch=ep
  AND c.method='sendMessage' AND c.state='received' AND c.chat=actor AND c.message=origin
- AND j.binding_text::jsonb=beta.override_binding_for(o,r,c);
+ ORDER BY (j.operation IS NOT DISTINCT FROM o.operation) DESC,j.operation LIMIT 1;
 END $$;
 
 -- Supersedes database/personal/0025_journal_callback_replay.sql:14-32 (same signature, same result shape): the stored decision

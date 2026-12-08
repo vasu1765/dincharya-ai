@@ -144,3 +144,22 @@ Original findings: 6 RESOLVED-BY-DESIGN, 3 PARTIAL, 0 wholly unresolved. "By des
 - **H4 Isolation default** unverifiable offline; guard enforces, test proves.
 - **H5 Pair cap** (50) and page size (10) are proposals.
 - **H6** Pre-existing `claim()`/`fence_restore` lock-order inversion untouched.
+
+## I. Stage 1 implementation addendum (experimental, NOT EXECUTED): identities and keys as implemented
+
+Where this document and the experimental SQL differ, the SQL below is what is written; each row is recorded in
+`database/experimental/stage1/contract/CONTRACT_CHANGES.md`. Sections A-H above are the design intent and are not rewritten.
+
+| Topic | This document | As implemented in `database/experimental/stage1/migration` |
+|---|---|---|
+| Enumerator | `beta.enumerate_candidates(p, rolling)` for four paths | `beta.civil_enumerate(beta.proposal,uuid,timestamptz)` (e0034_02:36) and `beta.civil_materialize` (e0034_03:44), CIVIL only. Generic, paired and legacy lunar paths are not routed through it and are unchanged. |
+| Approval event | `approval_consumption` with decision `accept_override`, object `{..., offer_id, digest_sha256, digest_version}` | `approval_consumption`, decision `accept`, object unchanged. The offer is bound ONLY through the evidence receipt `receipt_sha256 = e0034_restore.override_receipt(call, chat, message, offer, digest)`. `beta.journal_decide` derives the offer from the attested intent (`beta.override_offer_for_intent`, e0034_04:78) and routes to `journal_decide_override`. No Python change. |
+| `occurrence_review` event, table, `journal_replay_review`, `ovo/ ovs/` notices | specified (C7, D) | NOT implemented in Stage 1. A later conflict is withheld by the existing projection as today; no review row, no notice. (H2 stays open.) |
+| Offer states | offered / consumed / stale / expired | plus `cancelled` (terminal for that offer only; e0034_01:63, `beta.cancel_offer`). |
+| Inspection | "available, not forced" | `beta.override_inspection(offer,page)` insert-only evidence via `beta.record_inspection`; whether Approve requires it is a gateway rule, not enforced in SQL. |
+| Ordinary confirmation | not specified | An ordinary `accept` for a proposal with an OPEN offer is WITHHELD: marker `withheld`, status `expired`, offer `stale`, proposal expired, nothing written (e0034_08). An ordinary `reject` cancels the open offer. |
+| Dedupe key `("approval",(proposal,revision))` | burned by the approval | Burned by a withheld attempt too; that is why the offer is closed (stale) in the same transaction instead of left open. |
+| Disclosure retrieval | paged list | `beta.ui_conflicts_v1` (no LIMIT, full titles, recomputed live by the same derivation as the offer), e0034_07:70; `beta.ui_conflicts_count_v1` for the declared count. |
+| Offerability | per-function predicates | one shared predicate `beta.override_offerable(beta.proposal)` (e0034_04:63). |
+| Generic lunar re-enable | fence of 0012 plus wrapper gate of 0017 | both unchanged; the occurrence guard repeats the refusal and adds an enabling-write qualification gate (e0034_05:80-100). Stage 1 issues no enabling generation to a lunar occurrence. See `contract/STAGE1_VS_STAGE3.md`. |
+| H6 lock-order inversion | "claim()/fence_restore untouched" | Six further inversions (decide, review_change, four `ui_change_*`) were found by reading the live text and fixed in e0034_06; `claim` and `fence_restore` both take the advisory lock first in their text and were not changed. Not proven (`contract/LOCK_ORDER.md`). |

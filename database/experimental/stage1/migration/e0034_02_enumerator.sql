@@ -1,5 +1,5 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 02 of 06: the ONE read-only civil enumerator and the ONE planner digest.
+-- e0034 migration sequence, file 02 of 09: the ONE read-only civil enumerator and the ONE planner digest.
 -- Apply AFTER e0034_01_objects.sql.
 --
 -- Consolidated from planner/e0034_shared_enumerator.sql (sections 1; the enumerator and its digest).
@@ -20,7 +20,7 @@
 -- Callers that mutate (civil_materialize, offer_override, journal_decide_override) take advisory lock 18890421 first.
 -- Volatility: VOLATILE deliberately; a STABLE function would reuse the calling statement's snapshot, but a caller that has
 -- just taken 18890421 under READ COMMITTED needs a fresh snapshot per inner statement (planner README, Decisions).
--- PRIVILEGES: not SECURITY DEFINER; EXECUTE granted to nobody (e0034_06). Gateway reaches it only through definer wrappers.
+-- PRIVILEGES: not SECURITY DEFINER; EXECUTE granted to nobody (e0034_09). Gateway reaches it only through definer wrappers.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17

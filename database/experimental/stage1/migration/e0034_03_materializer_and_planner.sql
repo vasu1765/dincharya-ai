@@ -1,5 +1,5 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 03 of 06: the ONE materializer and the owner-facing planner (pairs and offer digests).
+-- e0034 migration sequence, file 03 of 09: the ONE materializer and the owner-facing planner (pairs and offer digests).
 -- Apply AFTER e0034_02_enumerator.sql.
 --
 -- Consolidated from planner/e0034_shared_enumerator.sql (section 2, materializer, project_candidates replacement) plus the
@@ -19,7 +19,7 @@
 -- LOCK ORDER (every function below): mutating functions take pg_advisory_xact_lock(18890421) as their FIRST statement,
 -- before any occurrence or proposal row lock; this is re-entrant for callers that already hold it (ui_decide 0012:255,
 -- roll_forward 0012:316, apply_change 0001:138). Read-only functions take no lock and rely on the caller.
--- PRIVILEGES: none granted here (e0034_06). None of these is SECURITY DEFINER.
+-- PRIVILEGES: none granted here (e0034_09). None of these is SECURITY DEFINER.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17

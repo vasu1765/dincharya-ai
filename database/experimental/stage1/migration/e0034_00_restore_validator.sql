@@ -1,5 +1,5 @@
 -- EXPERIMENTAL / NON-AUTHORITATIVE / NOT EXECUTED. Never place in database/personal/. No PostgreSQL parser has run on this file.
--- e0034 migration sequence, file 00 of 06: restore validator package (schema e0034_restore).
+-- e0034 migration sequence, file 00 of 09: restore validator package (schema e0034_restore).
 --
 -- Consolidated from database/experimental/stage1/restore/e0034_restore_validator.sql (the only source stream for this file).
 -- SUPERSEDES: no historical definition (the schema and every object in it are new). Re-installation is idempotent
@@ -23,7 +23,7 @@
 --
 -- LOCK ORDER (applies to every mutating function below): advisory lock 18890421 is taken before any occurrence or proposal
 -- row lock. Read-only functions take no lock and rely on the caller.
--- PRIVILEGES: this file contains no GRANT or REVOKE. All privilege statements are in e0034_06_privileges.sql. The DO block
+-- PRIVILEGES: this file contains no GRANT or REVOKE. All privilege statements are in e0034_09_privileges.sql. The DO block
 -- below refuses to continue unless personal_executor's default ACL already withholds EXECUTE from PUBLIC (0001:18), so
 -- functions created here are never PUBLIC-executable even if the sequence stops after this file.
 BEGIN;

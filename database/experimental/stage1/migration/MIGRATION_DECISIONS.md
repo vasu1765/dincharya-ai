@@ -47,15 +47,24 @@ P:125-139 plan digest body; P:59-65 RETURNS TABLE; JR:81 override-v1 receipt; JR
 
 ## Open contradictions (not resolved here)
 
-- O-DOC-1 ARC C7 / PKT A (`accept_override` keys, new journal event) contradict the implemented receipt-bound model (D09).
+- O-DOC-1 (recorded, not closed) ARC C7 / PKT A (`accept_override` keys, new journal event) contradict the implemented receipt-bound model (D09). Architecture doc section I records the implemented identities; the packet is not rewritten.
 - O-TEST-1 tests/experimental_stage1/{planner,journal,restore,locks} and the locks inventory target the pre-consolidation objects (names, columns, `override-v1`, two occurrence triggers); they must be rebased. Nothing was run.
-- O-DRIFT-1 Preview/decision drift is closed by consume-time revalidation only on the override path (`journal_decide_override`); the plain `journal_decide` path (0019:132) has no digest check (planner README R2b). The plan digest includes future-only reminder due times, so an offer can go stale from elapsed time alone (fail-closed, retried via `reoffer_override`).
-- O-LOCK-1 The guard locks after the row lock for direct UPDATEs by the owner role (PKT G3); direct `beta.decide` locks the proposal before the advisory lock (0001:98-103). Not enforceable by trigger.
+- O-DRIFT-1 (updated, e0034_08) Preview/decision drift: the override path revalidates the frozen digest; an ordinary accept with an OPEN offer is withheld (offer stale, proposal expired); an ordinary accept without an offer has no digest to revalidate and a late conflict ends in the existing outcome `conflict`. Original text: the plain `journal_decide` path (0019:132) had no digest check (planner README R2b). The plan digest includes future-only reminder due times, so an offer can go stale from elapsed time alone (fail-closed, retried via `reoffer_override`).
+- O-LOCK-1 (updated, e0034_06) Direct `beta.decide` and five more functions now take the advisory lock first (LOCK_ORDER.md). Still open: direct owner-role DML on `occurrence` locks the row before the guard's advisory request; not enforceable by trigger.
 - O-RESTORE-1 `scripts/daily-restore.sh` and `scripts/personal-archive.sh` still call a bare `fence_restore()`; now refused until updated. The pg_restore dump-section claim (guard absent while rows load, ARC F) is unproven.
 - O-GUARD-1 The real guard test is separate work: `NEW.id` visible in BEFORE INSERT, deferred FK, ON CONFLICT interplay, trigger order, rolling-mode handlers, REPEATABLE READ refusal, concurrent writers.
 - O-DISCLOSURE-1 ARC C6 paging (10 per page, `served` pages) is not implemented; only the cap of 50 and the frozen pair rows exist.
 - O-SCOPE-1 Replace/cancel, lunar, paired lunar (PKT H1), later-occurrence review, notice channel (H2), resume path (H3).
 - O-REPLAY-1 `journal_replay_decision` still writes an acknowledgement `ui_call` for historical operations; `journal_override_binding` now also requires gateway ownership (unlike its stream).
-- O-SYNC-1 `journal_force_sync` (0026) is not attached to the new tables.
+- O-SYNC-1 (closed in text, e0034_01) `journal_force_sync` is attached to the new tables and `validation_run`; a database with only e0034_00 has none on `validation_run`. Untested natively.
 - O-GATEWAY-1 DB digest `override-v2` vs gateway `dincharya.conflict-set.v1` (`dincharya/conflict_disclosure_receipt.py`) equivalence untested; clone proposal needs `ui_bind_preferences` before approval.
 - O-PARSE-1 No PostgreSQL parser has run on any file. Typos are expected.
+
+## Decisions added by the contract assignment (details: `../contract/CONTRACT_CHANGES.md`)
+
+- D-C1 Files 06/07/08 inserted; privileges moved to file 09 so one rule set covers every function.
+- D-C2 `journal_decide` is the single entry the unchanged Python dispatch reaches; routing is by the attested intent's receipt, never by caller arguments.
+- D-C3 An ordinary accept with an open offer is withheld, not decided: the approval key is burned by the attempt, so the offer is closed (stale) in the same transaction and the fresh-review path is `reoffer_override`.
+- D-C4 Recovery never applies a decision; it closes an orphaned intent with a marker. Terminal states apply only to the offer of that intent.
+- D-C5 Lunar: no new column; the existing `occurrence.generation` is never bumped for a lunar occurrence; a qualification gate and the re-enable refusal are repeated in the guard.
+- D-C6 `ui_conflicts_v1` discloses the offer's snapshot pairs (not the gateway docstring's looser agenda filter) so disclosed, offered and enforced sets use one derivation (live recompute, not the stored rows).
