@@ -45,6 +45,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (uuid4(),)
         elif "ui_finish" in sql:
             result.fetchone.return_value = (True,)
+        elif "ui_agenda_v2" in sql and not params[-1] and params[2]==params[3]:  # overlap lookup: no existing appointments
+            result.fetchall.return_value = []
         elif "ui_agenda" in sql:
             result.fetchall.return_value = [
                 ("First fixture", NOW-timedelta(minutes=5)), ("Second fixture", NOW+timedelta(hours=1)),

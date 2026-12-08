@@ -169,3 +169,14 @@ Not yet requested. Claude self-review is not independent acceptance. Codex has n
 - Choice between PR #35 and PR #36 for the restricted conversation-safety candidate: PM selected PR #36.
 - Acceptance of optional items deferred here (SCH-01, SCH-02, REM-06, PREF-04, PREF-05, PAN-08).
 - Operational authorizations (delivery acceptance, restore, STOP status): owner only.
+
+## Conflict disclosure in civil preview (no migration)
+
+Civil previews look up existing appointments for the same day through `beta.ui_agenda_v2` (read only) and name up to three clashes in the preview. If the lookup fails, the preview fails closed: no draft and no Confirm. Plain Confirm is unchanged, and the override remains a decision item (needs migration). Tests: `tests/test_conflict_disclosure.py` (3). Eight existing preview tests needed empty-agenda fixtures because their fake connection returned a bare Mock; assertions unchanged. The dispatcher fake matches the overlap lookup by its single-day parameter shape, which is fragile: a future single-day agenda call in a test would receive no rows. Full suite: 739 run, OK, skipped=10.
+
+## Telegram journey audit (read-only findings, not yet fixed)
+
+- `/help` omits `/abort`, `/details`, `/date`, `/settings` (all work). `feedback_intent.py` `HELP` text is stale and unreferenced.
+- Unsupported Panchang/date requests get a generic reply; no offline test covers those messages.
+- Stale callbacks are denied silently.
+- Today/tomorrow/upcoming, `/rules`, and rejection-leaves-schedules-unchanged need native PostgreSQL 17.

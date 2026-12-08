@@ -199,6 +199,10 @@ class Review:
             if day > now.astimezone(IST).date() + timedelta(days=400):
                 return reply("Duration needs a start within the 400-day scheduling horizon.")
             u = {**u, "duration_minutes": duration}
+        try:
+            clashes=self.overlaps(day,clock,duration)
+        except Exception:
+            return reply("I could not check availability for that time, so I have not prepared a confirmation. Please try again.")
         row=self.reserve_preview(u,title,freq,day,clock,offsets)
         if row is None:
             return reply("That rule is no longer active. Use /rules for the current list.")
@@ -209,10 +213,29 @@ class Review:
         if "preference_snapshot" in u:
             from dincharya.preference_review import LABELS
             _,_,_,confirm,cancel = LABELS[u["preference_snapshot"].settings.get("language","en")]
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}",
+        conflict="".join(f"\nConflict: overlaps '{t}' at {a:%H:%M} ({f'{d} min' if d is not None else 'duration unspecified'})."
+                         for t,a,d in clashes[:3])
+        if conflict:
+            conflict+="\nThis appointment cannot be confirmed as drafted. Change the time or cancel."
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}{conflict}",
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
         return "preview"
+
+    def overlaps(self,day,clock,duration):
+        """Existing active appointments overlapping the first proposed occurrence (read-only agenda query)."""
+        if not getattr(self,"daily",False):
+            return []
+        proposed=datetime.combine(day,clock,IST)
+        proposed_end=proposed+timedelta(minutes=duration or 0)
+        rows=self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
+                               (self.owner,self.bot,day,day,False)).fetchall()
+        found=[]
+        for title,starts,ends,length in rows:
+            starts=starts.astimezone(IST)
+            if starts==proposed or (starts<proposed_end and proposed<(ends or starts).astimezone(IST)):
+                found.append((title,starts,length))
+        return found
 
     def reserve_preview(self,u,title,freq,day,clock,offsets):
         if "duration_minutes" in u:

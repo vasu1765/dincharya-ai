@@ -28,6 +28,7 @@ def make_review(store=None):
     review.rule_edit = None
     review.reply = Mock(side_effect=lambda request, text: text)
     review.conn = Mock()
+    review.conn.execute.return_value.fetchall.return_value = []
     review.store = {} if store is None else store
     review.natural_lunar_preview = Mock(return_value="preview")
     review.reserve_preview = Mock(return_value=("proposal", "ticket", "heading"))
