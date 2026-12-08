@@ -76,5 +76,48 @@ class AnnualNoSafeOccurrenceTests(unittest.TestCase):
         self.owner.approve_annual_rule.assert_called_once()
 
 
+CONTROL = "11111111-1111-4111-8111-111111111111"
+
+
+@unittest.skipUnless(AVAILABLE, "optional pinned astronomy dependencies")
+class ReplaceNoSafeOccurrenceTests(unittest.TestCase):
+    def setUp(self):
+        test_lunar_development.ReviewTests.setUp(self)
+        self.service.development.recurring = Recurring(self.service.development)
+        row = dict(id=CONTROL, title="Lunar", mode="manual", state="active", revision=3, series_id="s")
+
+        def sql(query, params):
+            if "recurring_controls" in query:
+                return dict(controls=[row], withheld=[])
+            if "recurring_fingerprint" in query:
+                return "fp"
+            return {"state": "active", "revision": 4}
+        self.owner._call.side_effect = sql
+        self.owner._json = lambda value: value
+
+    def replace(self, nonce):
+        return call(self.service, {"operation": "review_recurring_change", "control": CONTROL,
+                                   "change": "replace", "policy": TEXT}, nonce)
+
+    def test_replace_without_eligible_occurrence_is_withheld(self):
+        self.calendar.side_effect = Unsupported("no_qualified_candidate")
+        result = self.replace("p1")
+        self.assertNotEqual(result["status"], "rule_preview")
+        self.assertEqual(result["status"], "withheld")
+        self.assertNotIn("review", result)
+        self.assertIn("No safe occurrence in the rolling window.", result["reply"])
+        self.assertEqual(self.service.development.pending, {})
+        self.assertEqual(confirm(self.service, "anything")["status"], "withheld")
+        self.assertFalse([c for c in self.owner._call.call_args_list
+                          if "reviewed_recurring_change" in c.args[0]])
+        self.owner.reviewed_recurring_change.assert_not_called()
+
+    def test_replace_positive_control_issues_rule_preview(self):
+        result = self.replace("p2")
+        self.assertEqual(result["status"], "rule_preview")
+        self.assertIsInstance(result["review"], str)
+        self.assertEqual(confirm(self.service, result["review"])["status"], "approved")
+
+
 if __name__ == "__main__":
     unittest.main()

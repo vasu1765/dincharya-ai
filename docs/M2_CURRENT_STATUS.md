@@ -119,6 +119,20 @@ Contract change, disclosed for review: `tests/test_lunar_annual.py::test_year_dr
 
 SQL `lunar_api.approve_recurring` and the annual approval do not check for an eligible occurrence; defence-in-depth would need owner approval.
 
+## Lunar replacement bypass (fixed on this branch, uncommitted at time of writing)
+
+Read-only audit of lunar approval paths found one reachable application-layer bypass: `review_recurring_change` with `change="replace"` and a lunar spec issued an approvable handle without any eligibility probe. Confirm then reached `reviewed_recurring_change`. Fix: `Recurring.first_eligible` (shared with `draft_spec`) gates `change_preview`; a lunar replacement with no eligible occurrence returns `withheld` with no handle. Regression: `ReplaceNoSafeOccurrenceTests` in `tests/test_lunar_no_safe_occurrence.py`. Full suite: 736 run, OK, skipped=10.
+
+Database-only gaps (defence-in-depth, NOT reachable through the application; any SQL change needs owner approval): `lunar_api.approve_annual_rule`, `approve_recurring`, `reviewed_recurring_change` and `propose_series` do not re-check calendar eligibility. Rule-level eligibility is enforced only in the application layer.
+
+## PR #34 lineage integration
+
+Reviewed PR #34 head `eb0f3b9860f12d342ebb46ea47990bf36739fe5f` merged into the integration branch with `--no-ff` (commit `48b9061`). Ancestry verified: the lineage is linear from `0c43841` through PR #33 head `689263d`, corrected `9cb22bb`, then PR #34 commits. Eight changed files, no migrations, no overlap with integration files. `docs/daily-release.sha256` is taken from the reviewed lineage and NOT regenerated; mismatches are reconciled later. Suite after merge: 734 run, OK, skipped=10.
+
+## Conflict approval design (decision pending)
+
+`docs/M2_CONFLICT_APPROVAL_DESIGN.md`. The full override needs migration-level SQL changes: a conflict lookup, an approval table, a new decision function, and a way for an approved overlap to coexist with the exclusion constraints. Tests depending on the current expire-on-conflict behaviour: `tests/duration_acceptance.sql`, `tests/lunar_verify.sql`. Not implemented. The no-migration first step (show the owner which appointment clashes) is pending.
+
 ## Trailing-period hint defect (fixed on this branch)
 
 `dincharya/feedback_intent.py`: the printed example `... ; review.` is now `... ; review`. Regression: `tests/test_daily_feedback.py::test_printed_hint_example_parses` (red before, green after). The parser is unchanged, so option validation is preserved. Other copy of the example: `docs/DAILY_FEEDBACK_2B_CLOUD.md:128` parses.

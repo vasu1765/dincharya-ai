@@ -44,16 +44,10 @@ class Recurring:
             scheduled_clock = spec["time"]
             self.bind_series(spec)
 
-            for year in self.years(spec["year"], now.date()):
-                try:
-                    plan = self.plan(spec, year)
-                    if plan["row"]["selected_date"] <= (now.date() + timedelta(days=REVIEW_WINDOW_DAYS)).isoformat():
-                        eligible = f'{plan["row"]["selected_date"]} at {spec["time"]}'
-                        found = True
-                        break
-                except Unsupported as error:
-                    if str(error) != "appointment_is_in_the_past":
-                        warnings.append(f"{year}: {error}")
+            eligible_date, warnings = self.first_eligible(spec, now)
+            if eligible_date:
+                eligible = f'{eligible_date} at {spec["time"]}'
+                found = True
             label = f'{spec["title"]} · annual {spec["rule"]["convention"]} {spec["rule"]["month"]}, ' \
                     f'{spec["rule"]["paksha"]} tithi {spec["rule"]["tithi"]}, {spec["rule"]["intercalation"]}, ' \
                     f'repeat {spec["rule"]["repeated"]}'
@@ -82,6 +76,18 @@ class Recurring:
             # Fail closed: a rule with no eligible occurrence is never approvable.
             return dict(status="withheld", reply=reply)
         return self.dev._issue(dict(recurring=(key, mode, offsets, spec)), reply, "rule_preview")
+
+    def first_eligible(self, spec, now):
+        warnings = []
+        for year in self.years(spec["year"], now.date()):
+            try:
+                selected = self.plan(spec, year)["row"]["selected_date"]
+                if selected <= (now.date() + timedelta(days=REVIEW_WINDOW_DAYS)).isoformat():
+                    return selected, warnings
+            except Unsupported as error:
+                if str(error) != "appointment_is_in_the_past":
+                    warnings.append(f"{year}: {error}")
+        return None, warnings
 
     def bind_series(self, spec):
         spec["rule"]["profile"] = self.dev.profile
@@ -158,6 +164,13 @@ class Recurring:
             if spec["kind"] == "lunar":
                 self.bind_series(spec)
                 spec["series"] = str(uuid4())
+                found, warnings = self.first_eligible(spec, now)
+                if not found:
+                    # Fail closed: a replacement with no eligible occurrence is never approvable.
+                    reply = "No safe occurrence in the rolling window."
+                    if warnings:
+                        reply += "\nWithheld: " + "; ".join(warnings)
+                    return dict(status="withheld", reply=reply)
         fingerprint = call(self.owner, "recurring_fingerprint", (key,))
         data = (key, row["revision"], uuid4(), action, offsets, fingerprint, self.owner._json(spec))
         detail = (f" · {policy_name(offsets)} · offsets {offsets}" if action == "notifications" else
