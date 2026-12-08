@@ -14,6 +14,28 @@ WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद द�
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
 
+class NotAnAnswer(ValueError):
+    """Text is not a valid answer to the pending question. `fresh` marks a new affirmative request."""
+    def __init__(self, message, fresh=False):
+        super().__init__(message)
+        self.fresh = fresh
+
+
+# Fields a valid answer may carry for each expected field. Anything else is not a continuation.
+ANSWER_FIELDS = {"title": {"title"}, "frequency": {"frequency"}, "tithi": {"tithi", "paksha"},
+                 "paksha": {"paksha"}, "clock": {"clock"}, "month": {"month"},
+                 "approval": {"mode", "repeats"}, "policy": {"convention", "kinds"}}
+EXPLICIT_DATE = re.compile(r"\b(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d{4}-\d{2}-\d{2}")
+
+
+def expected_field(intent):
+    for field in ("title","frequency","tithi","paksha","clock"):
+        if not getattr(intent,field): return field
+    if intent.frequency=="annual" and not intent.month: return "month"
+    if not intent.approval: return "approval"
+    return "policy"
+
+
 @dataclass(frozen=True)
 class LunarIntent:
     title: str | None = None
@@ -38,6 +60,8 @@ def parse(text, prior=None):
         return None
     raw = text.translate(DIGITS).casefold().strip()
     action = identify_action(raw)
+    if prior and action:
+        raise NotAnAnswer("Please answer the current lunar scheduling question.", action.affirmative)
     if action and not action.affirmative:
         return None
     words = re.findall(r"[\w\u0900-\u097f]+",raw)
@@ -106,9 +130,13 @@ def parse(text, prior=None):
     if not title_match:
         title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
     title = title_match[1].strip() if title_match else None
+    bare_title = False
     if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
-        if not (tithis or pakshas or months or clock or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
+        if not (tithis or pakshas or months or clock or frequency or duration_match or point or offsets is not None
+                or EXPLICIT_DATE.search(raw)
+                or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
             title = raw
+            bare_title = True
     conventions={v for v in ("amanta","purnimanta") if v in words}
     kinds={v for v in ("ordinary","adhika","both") if v in words and not (v == "both" and both_pakshas)}
     repeats={v for v in ("first","last","review") if v in words}
@@ -118,9 +146,16 @@ def parse(text, prior=None):
         raise ValueError("Choose one calendar policy for each field.")
     mode = ("auto" if re.search(r"automatic|automatically|^auto$",raw) else
             "first" if re.search(r"first only|this year only|^first$",raw) else None)
-    if prior and not any((title,frequency,tithis,paksha,months,clock_value,duration,point,
-                          offsets is not None,conventions,kinds,repeats,mode,same)):
-        raise ValueError("Please answer the current lunar scheduling question.")
+    if prior:
+        # Only an explicit answer to the expected field continues the conversation.
+        provided = {name for name, present in (
+            ("title",bare_title),("frequency",frequency),("tithi",tithis),("paksha",paksha),("clock",clock_value),
+            ("month",months),("mode",mode),("repeats",repeats),("convention",conventions),("kinds",kinds),
+            ("duration",duration is not None),("point",point),("offsets",offsets is not None),("same",same),
+            ("date",EXPLICIT_DATE.search(raw))) if present}
+        allowed = ANSWER_FIELDS[expected_field(prior)]
+        if not provided or provided - allowed:
+            raise NotAnAnswer("Please answer the current lunar scheduling question.")
     return replace(intent,title=title or intent.title,frequency=frequency or intent.frequency,
         tithi=next(iter(tithis),None) or intent.tithi,paksha=paksha or intent.paksha,
         month=next(iter(months),None) or intent.month,clock=clock_value or intent.clock,
