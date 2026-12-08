@@ -144,6 +144,32 @@ BEGIN
  END LOOP;
 END $d$;
 
+-- LK-PRE-33: the advisory call appears in the installed roll_forward (0011:266 / 0012:311) and the
+-- planner/materializer functions that exist in 0011_duration.sql and 0012_generic_lunar.sql.
+-- Today only roll_forward carries the call; project_candidates, materialize_candidate and
+-- project_generic_lunar take no lock of their own (inventory class 'inherit') and rely on being
+-- reached from a lock-first caller. So: roll_forward MUST carry it (FAIL otherwise); the others are
+-- reported (INFO) and each MUST be a registered 'inherit' writer, so a consolidated replacement that
+-- is not in the inventory FAILS instead of being silently skipped. Once database/experimental/stage1/
+-- migration/ defines consolidated names, add them to lk_writer and tighten this check.
+SELECT pg_temp.lk_label('LK-PRE-33[roll_forward]',
+ pg_temp.lk_lock_pos(pg_get_functiondef('beta.roll_forward()'::regprocedure::oid)) > 0,
+ 'installed beta.roll_forward() contains pg_advisory_xact_lock(18890421)');
+DO $d$
+DECLARE f text; fn regprocedure;
+BEGIN
+ FOREACH f IN ARRAY ARRAY['beta.project_candidates(beta.proposal,boolean)',
+   'beta.materialize_candidate(beta.proposal,timestamptz,boolean)',
+   'beta.project_generic_lunar(beta.proposal,boolean)'] LOOP
+  fn := to_regprocedure(f);
+  PERFORM pg_temp.lk_label('LK-PRE-33[' || f || ']',
+   fn IS NOT NULL AND EXISTS (SELECT 1 FROM pg_temp.lk_writer w WHERE w.sig = f AND w.cls = 'inherit'),
+   'installed and registered as an inherit-class writer in lk_writer');
+  PERFORM pg_temp.lk_info('LK-PRE-33[' || f || ']',
+   'own advisory call present: ' || (pg_temp.lk_lock_pos(pg_get_functiondef(fn::oid)) > 0)::text);
+ END LOOP;
+END $d$;
+
 -- LK-PRE-40: evidence record. md5 of each installed definition, so a later run can show the same
 -- definitions were checked. INFO only: these are not compared against anything here.
 DO $d$
