@@ -1,0 +1,14 @@
+-- EXPERIMENTAL STAGE 1 -- NOT EXECUTED. Single-session runner. Order matters: the precondition
+-- runs first and, with ON_ERROR_STOP, aborts everything after it on the first FAIL.
+--   cd tests/experimental_stage1/locks
+--   psql -X -v ON_ERROR_STOP=1 -d <database> -f run_all.psql
+-- Use only against a disposable or explicitly approved database, never against a database in which
+-- tests/daily_feedback_delta.sh has reached its compatibility_rollback stage.
+\set ON_ERROR_STOP on
+\ir 00_precondition_installed_definitions.sql
+\ir 10_role_privileges.sql
+\ir 20_direct_dml_rejection.sql
+\ir 30_isolation_defaults.sql
+\ir 40_lock_order_installed_definitions.sql
+\ir 50_admin_maintenance_paths.sql
+\echo 'run_all.psql: all single-session lock checks PASSED. Two-session scenarios (README S1-S6) remain NOT EXECUTED.'
