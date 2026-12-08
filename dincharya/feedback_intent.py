@@ -107,7 +107,7 @@ def parse_followup(text, context, now, *, defaults=None):
     pattern=r'(?:remind me(?: when this occurs?)?|schedule)\s*(?:"([^"\n]{1,60})"\s*)?(?:on this tithi\s+|this tithi\s+)?(this year|next year|every year|every month)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[.?!]?'
     match=re.fullmatch(pattern,raw,re.I)
     if not match:
-        raise Clarify('Use: Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review.')
+        raise Clarify('Use: Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review')
     from dincharya.historical_intent import TIME, clock_value
     from dincharya.recurring_intent import notification
     at=match[3].strip().casefold()
