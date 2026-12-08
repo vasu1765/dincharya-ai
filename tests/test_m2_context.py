@@ -991,6 +991,59 @@ class ContextTest(TestCase):
         self.assertEqual(self.statements("ui_draft"), [])
         self.assert_unapproved()
 
+    def test_quoted_title_with_lunar_words_is_the_same_civil_request_with_or_without_a_question(self):
+        text = 'Schedule "Review Friday 5 PM on that day" each Monday at 6 PM'
+        alone = self.send(text, interpret=False)
+        self.assertTrue(alone["reply_markup"]["inline_keyboard"])
+        self.assertNotIn("lunar", alone["text"].casefold())
+        alone_draft = self.statements("ui_draft")[-1][3:7]
+        self.calls.clear()
+        self.send(LUNAR_REQUEST)
+        self.assertIsNotNone(self.review.pending_lunar_natural)
+        pending = self.send(text, interpret=False)
+        self.assertEqual(pending["text"], alone["text"])
+        self.assertEqual(self.statements("ui_draft")[-1][3:7], alone_draft)
+        self.assertIsNone(self.review.pending_lunar_natural)
+        self.assert_unapproved()
+
+    def test_civil_date_and_range_with_that_tithi_at_the_occurrence_question_is_rejected(self):
+        for text in ("Schedule Dentist tomorrow from 5 PM to 6 PM on that tithi; automatic",
+                     "Schedule Dentist tomorrow from 5 PM to 6 PM on that tithi",
+                     "Schedule Dentist tomorrow 5 PM - 6 PM on that day; automatic"):
+            with self.subTest(text=text):
+                self.send(LUNAR_REQUEST)
+                self.assertIn("first occurrence", self.send("Schedule yoga every Krishna Dashami at 7 AM")["text"])
+                answer = self.send(text, interpret=False)["text"]
+                self.assertNotIn("lunar recurrence", answer)
+                self.assertIsNone(self.review.pending_lunar_natural)
+                self.send("automatic", interpret=False)
+                self.assertEqual(self.statements("ui_draft"), [])
+                self.assertEqual(self.statements("ui_draft_generic_lunar"), [])
+        self.assert_unapproved()
+
+    def test_silent_reminder_hindi_wording_after_title_clock_keeps_the_clock(self):
+        for suffix in ("बिना याद",):
+            with self.subTest(suffix=suffix):
+                self.send("Remind me every Krishna Dashami at 7 AM")
+                answer = self.send(f"Schedule Yoga at 8 AM, {suffix} on Krishna Dashami every month; automatic",
+                                   interpret=False)["text"]
+                self.assertIn("08:00 AM", answer)
+                self.assertNotIn("07:00 AM", answer)
+                draft = self.statements("ui_draft_generic_lunar")[-1]
+                self.assertEqual(draft[6], time(8))
+                self.assertIn([], [part for part in draft if isinstance(part, (list, tuple))])
+        self.assert_unapproved()
+
+    def test_invalid_clock_before_hindi_silent_wording_is_rejected(self):
+        self.send("Remind me every Krishna Dashami at 7 AM")
+        answer = self.send("Schedule Yoga at 25 PM, बिना याद on Krishna Dashami every month; automatic",
+                           interpret=False)
+        self.assertEqual(answer["text"], "Give a valid AM/PM time.")
+        self.assertIsNone(self.review.pending_lunar_natural)
+        self.send("automatic", interpret=False)
+        self.assertEqual(self.statements("ui_draft"), [])
+        self.assert_unapproved()
+
     def test_mixed_cues_at_the_occurrence_question_do_not_inherit_recurrence(self):
         for text in ("Schedule Dentist tomorrow at 5 PM on Krishna Dashami; automatic",
                      "Schedule Dentist tomorrow at 5 PM on Krishna Dashami every month"):

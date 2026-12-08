@@ -358,13 +358,26 @@ CIVIL_DATE_TIME_CLOSE = re.compile(
     rf"(?:{DATE_WORD.pattern})\s+{_CLOCK_FIELD}$|{_CLOCK_FIELD}\s+(?:{DATE_WORD.pattern})$", re.I)
 
 
+_RANGE_JOIN = r"(?:\s+(?:to|until|till|and)\s+|\s*[-–]\s*)"
+# A civil date followed by a start and end time, closing a clause.
+CIVIL_DATE_RANGE_CLOSE = re.compile(
+    rf"(?<!\S)(?:today|tomorrow|\d{{4}}-\d{{2}}-\d{{2}})\s+(?:(?:from|between)\s+)?{_CLOCK_FIELD}{_RANGE_JOIN}{_CLOCK_FIELD}$", re.I)
+
+
 def civil_date_before_lunar_reference(text):
-    """An affirmative create reply whose civil date and time precede its lunar reference."""
+    """An affirmative create reply whose civil date and time precede its lunar reference.
+
+    A quoted title is one unit: references and fields inside the quotes do not count.
+    """
     if not dated_lunar_reply(text):
         return False
-    core = text.translate(DIGITS).partition(";")[0]
-    head = FIELD_TRAILER.sub("", core[:LUNAR_DATE_REFERENCE.search(core).start()])
-    return bool(CIVIL_DATE_TIME_CLOSE.search(head) or CLOSING_RELATIVE.search(head))
+    core = re.sub(r'"[^"]*"|“[^”]*”', lambda quoted: " " * len(quoted[0]), text.translate(DIGITS).partition(";")[0])
+    reference = LUNAR_DATE_REFERENCE.search(core)
+    if not reference:
+        return False
+    head = FIELD_TRAILER.sub("", core[:reference.start()])
+    return bool(CIVIL_DATE_TIME_CLOSE.search(head) or CIVIL_DATE_RANGE_CLOSE.search(head)
+                or CLOSING_RELATIVE.search(head))
 
 
 def complete_civil_request(raw, normalized, now):

@@ -18,7 +18,8 @@ CLOCK = re.compile(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::
 _DURATION_FIELD = (r"(?:for|lasting|duration|ke liye|के लिए)\s+(?:one|ek|एक|\d{1,4})\s*"
                    r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)")
 _REMINDER_UNIT = r"\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\s*before(?!\w)"
-_SILENT_FIELD = r"(?:no reminders?|don't remind(?: me)?|do not remind(?: me)?)(?!\w)"
+_SILENT_FIELD = (r"(?:no reminders?|don't remind(?: me)?|do not remind(?: me)?|बिना याद|yaad mat)"
+                 r"(?!\w)")
 # One suffix field per match. Fields are consumed one after another in code, so
 # no repetition is nested; their values are validated later by the usual parsing.
 _SUFFIX_FIELD = re.compile(

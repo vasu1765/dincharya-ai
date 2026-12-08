@@ -367,8 +367,9 @@ class LiveReview(PersonalReview):
             title_open=bool(waiting and waiting[0]>now.timestamp() and not waiting[1].title)
             open_question=bool(waiting and waiting[0]>now.timestamp())
             from dincharya.local_intent import civil_date_before_lunar_reference
-            if open_question and (civil_date_before_lunar_reference(text)
-                                  or not parsed_civil_request(text,now) and conflicting_cues(text)):
+            # A complete civil request outranks the mixed-cue heuristics.
+            if open_question and not parsed_civil_request(text,now) and (
+                    civil_date_before_lunar_reference(text) or conflicting_cues(text)):
                 self.drop_clarification(now)
                 return reply("That mixes a civil date with a lunar repeat. Nothing was drafted. "
                              "Send one request again: a civil date and time, or a lunar rule with its activity.")
