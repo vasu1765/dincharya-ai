@@ -100,10 +100,20 @@ Unconfirmed candidate defects (not reproduced, do not treat as confirmed):
 
 No concerns and no weakening found. Policy items verified by reading code and running offline tests in the pinned venv: Delhi-only admission (`dincharya/preferences.py`), primary/secondary source policy (`prototypes/panchang/reference_policy.py`), diagnostic and date-guard thresholds (90 s display only; 300 s date gate), sunrise guard, fail-closed qualification, convention and Adhika controls, annual recurrence qualification, duplicate identity suppression.
 
-Not executed, and therefore NOT verified here:
-- The kernel-gated Panchang gates (`tests/panchang/test_guarded_calendar.py`, `test_recurrence.py`, `test_coverage.py`, `test_cycle1_sunrise.py`) and the skipped historical tests need the DE440s kernel (`DINCHARYA_PUBLIC_DE440S`). I searched the host for `de440s.bsp` and did not find it within the time budget. These are the main enforcers of the sunrise guard and the historical lookup evidence.
-- `tests/panchang/` has no `__init__.py`, so it is not reached by `-s tests` discovery. Treat that as a discovery gap (ENG-01 family).
+Kernel-gated gates, executed with the DE440s kernel at `/home/vasu1765/.local/state/dincharya-stage1-complete/de440s.bsp` (SHA-256 `c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2`, matching the harness pin; the same file is also present in the other stage state directories):
+- `tests/panchang/` `test_guarded_calendar` 6 OK, `test_recurrence` 12 OK, `test_coverage` 7 OK, `test_cycle1_sunrise` 4 OK (run with `-s tests/panchang`).
+- `tests/test_historical*.py` 9 OK, 0 skipped.
+- Total kernel-gated: 38 tests, OK.
+
+Not executed:
+- `tests/panchang/` has no `__init__.py`, so it is not reached by `-s tests` discovery. It must be run with `-s tests/panchang`. Treat the omission from the default suite as a discovery gap (ENG-01 family).
 - PostgreSQL-dependent lunar SQL acceptance (`tests/lunar_*.sql`, `test_lunar_postgres.py`, 16 skipped) was not run.
+
+## Lunar no-safe-occurrence defect (fixed on this branch, uncommitted at time of writing)
+
+`dincharya/recurring.py` `draft_spec` issued an approvable `rule_preview` even when no year yielded a safe occurrence. Confirmed by reproduction through `LunarService.handle`. Fix: a lunar rule with no eligible occurrence returns `withheld` with no review handle. Regression: `tests/test_lunar_no_safe_occurrence.py` (3 tests, red before, green after). Full suite: 719 run, OK, skipped=10.
+
+Open: other lunar preview flows in `dincharya/lunar_development.py` (around lines 94, 181, 289, 412) build their own previews and do not go through `draft_spec`. They have not been audited for the same gap. SQL `lunar_api.approve_recurring` does not check for an eligible occurrence; defence-in-depth would need owner approval.
 
 ## Trailing-period hint defect (fixed on this branch)
 

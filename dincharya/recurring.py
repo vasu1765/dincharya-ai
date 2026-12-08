@@ -38,6 +38,7 @@ class Recurring:
 
     def draft_spec(self, mode, offsets, spec, now, *, prefix=""):
         eligible = "No safe occurrence in the rolling window."
+        found = False
         warnings = []
         if spec["kind"] == "lunar":
             scheduled_clock = spec["time"]
@@ -48,6 +49,7 @@ class Recurring:
                     plan = self.plan(spec, year)
                     if plan["row"]["selected_date"] <= (now.date() + timedelta(days=REVIEW_WINDOW_DAYS)).isoformat():
                         eligible = f'{plan["row"]["selected_date"]} at {spec["time"]}'
+                        found = True
                         break
                 except Unsupported as error:
                     if str(error) != "appointment_is_in_the_past":
@@ -76,6 +78,9 @@ class Recurring:
                                                    if k != "start_date" or rule["frequency"] == "once"}}
         key = uuid5(NAMESPACE, "recurring/" + canonical(name))
         reply = f"{prefix}\n\n{details}" if prefix else details
+        if spec["kind"] == "lunar" and not found:
+            # Fail closed: a rule with no eligible occurrence is never approvable.
+            return dict(status="withheld", reply=reply)
         return self.dev._issue(dict(recurring=(key, mode, offsets, spec)), reply, "rule_preview")
 
     def bind_series(self, spec):

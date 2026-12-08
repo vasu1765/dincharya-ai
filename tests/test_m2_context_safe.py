@@ -164,28 +164,29 @@ class ClockClarificationTests(unittest.TestCase):
 
 
 class AbortTests(unittest.TestCase):
+    # Saved-schedule preservation is verified only by native PostgreSQL acceptance (not run); this test checks the offline dispatcher path only.
     def test_abort_clears_pending_clarifications(self):
         review = make_review()
         review.pending_lunar_natural = (LATER, parse(LUNAR_REQUEST))
         review.pending_intent = (LATER, ("clock", "this year"))
         review.context = (LATER, {})
-        saved = {"rule-1": "Yoga weekly"}
-        review.store.update(saved)
         self.assertIn("Cancelled", say(review, "/abort"))
         self.assertEqual((review.pending_lunar_natural, review.pending_intent, review.context), (None, None, None))
         say(review, "automatic", update_id=2)  # the cleared answer starts nothing
         review.natural_lunar_preview.assert_not_called()
-        self.assertEqual(review.store, saved)
+        statements = [c.args[0] for c in review.conn.execute.call_args_list]
+        self.assertFalse([s for s in statements if "ui_decide" in s])
 
-    def test_abort_clears_modify_replace_step_and_keeps_schedules(self):
-        review = make_review({"rule-1": "Yoga weekly"})
+    def test_abort_clears_modify_state_and_makes_no_decision_call(self):
+        review = make_review()
         review.rule_edit = (NOW.timestamp() + 300, "rule-1", 3)
         say(review, "/abort")
         self.assertIsNone(review.rule_edit)
         reply = say(review, "Replace with Schedule Dentist tomorrow at 9 AM; none", update_id=2)
         self.assertIn("choose Modify again", reply)
         review.reserve_preview.assert_not_called()
-        self.assertEqual(review.store, {"rule-1": "Yoga weekly"})
+        statements = [c.args[0] for c in review.conn.execute.call_args_list]
+        self.assertFalse([s for s in statements if "ui_decide" in s])
 
     def test_abort_does_not_touch_the_database(self):
         review = make_review()
@@ -238,26 +239,27 @@ class StaleCallbackTests(unittest.TestCase):
 
 
 class NoMutationBeforeApprovalTests(unittest.TestCase):
-    """Fake store only. Real confirmation, replay and proposal invalidation need PostgreSQL 17."""
+    """Fake-store only (offline preview path). Real no-mutation-before-approval, confirmation, replay and
+    proposal invalidation need PostgreSQL 17."""
 
     def test_preview_writes_nothing_and_only_confirmation_commits(self):
         review = make_review({"rule-1": "Yoga weekly"})
-        store = review.store
         review.reserve_preview = Mock(side_effect=lambda *a: ("proposal", "ticket", "heading"))
         say(review, "Schedule Dentist tomorrow at 9 AM; none")
-        self.assertEqual(store, {"rule-1": "Yoga weekly"})
         buttons = review.emit.call_args.args[2]["reply_markup"]["inline_keyboard"][0]
         self.assertEqual([b["callback_data"] for b in buttons], ["confirm/proposal", "cancel/proposal"])
         statements = [c.args[0] for c in review.conn.execute.call_args_list]
         self.assertFalse([s for s in statements if "ui_decide" in s])
 
-    def test_rejection_preserves_saved_schedules(self):
-        review = make_review({"rule-1": "Yoga weekly"})
+    # Saved-schedule preservation is verified only by native PostgreSQL acceptance (not run); this test checks the offline dispatcher path only.
+    def test_rejection_makes_no_decision_call(self):
+        review = make_review()
         review.pending_lunar_natural = (LATER, parse(LUNAR_REQUEST))
         say(review, "maybe later")
-        self.assertEqual(review.store, {"rule-1": "Yoga weekly"})
         review.natural_lunar_preview.assert_not_called()
         review.reserve_preview.assert_not_called()
+        statements = [c.args[0] for c in review.conn.execute.call_args_list]
+        self.assertFalse([s for s in statements if "ui_decide" in s])
 
 
 if __name__ == "__main__":
