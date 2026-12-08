@@ -129,6 +129,19 @@ Database-only gaps (defence-in-depth, NOT reachable through the application; any
 
 Reviewed PR #34 head `eb0f3b9860f12d342ebb46ea47990bf36739fe5f` merged into the integration branch with `--no-ff` (commit `48b9061`). Ancestry verified: the lineage is linear from `0c43841` through PR #33 head `689263d`, corrected `9cb22bb`, then PR #34 commits. Eight changed files, no migrations, no overlap with integration files. `docs/daily-release.sha256` is taken from the reviewed lineage and NOT regenerated; mismatches are reconciled later. Suite after merge: 734 run, OK, skipped=10.
 
+## Authoritative offline gate (corrected)
+
+Command: `cd <integration worktree> && DINCHARYA_PUBLIC_DE440S=<pinned kernel path> PYTHONPATH=.:tests /home/vasu1765/venvs/m2-context-safe/bin/python -B tests/run_offline_gates.py`
+
+Runs `tests` and `tests/panchang` (which has no `__init__.py` and is otherwise omitted from discovery). Fails on zero tests in any set, on any failure or error, and on an unset kernel for kernel-gated sets.
+
+Verified on `development/m2-integration-01`:
+- Kernel set (`c1c7feea…` pin): `SET tests: Ran 736 (failures=0 errors=0 skipped=1)`; `SET tests/panchang: Ran 86 (failures=0 errors=0 skipped=0)`; `GATES: OK`.
+- Kernel unset: `SET tests: Ran 736 (skipped=10)`; `SET tests/panchang: Ran 21 (errors=9 skipped=6)`; `GATES: FAILED`, exit 1. The gate fails closed rather than passing silently.
+- Zero-test guard: verified against an empty directory.
+
+The bare `unittest discover -s tests` command is no longer the authoritative gate. It omits `tests/panchang`.
+
 ## Conflict approval design (decision pending)
 
 `docs/M2_CONFLICT_APPROVAL_DESIGN.md`. The full override needs migration-level SQL changes: a conflict lookup, an approval table, a new decision function, and a way for an approved overlap to coexist with the exclusion constraints. Tests depending on the current expire-on-conflict behaviour: `tests/duration_acceptance.sql`, `tests/lunar_verify.sql`. Not implemented. The no-migration first step (show the owner which appointment clashes) is pending.
