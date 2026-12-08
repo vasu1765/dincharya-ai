@@ -85,6 +85,13 @@ Provenance: the first version of this work was first produced as candidate 5c108
 
 In earlier attempts `historical` exited 1 before running any test (`ModuleNotFoundError: numpy`). The coordinator then fixed the verification environment, reporting use of the repository-pinned astronomy dependencies and the SHA-256-verified public DE440s file. The implementer ran the gate but did not independently verify those packages or that file. No code or test was changed for this. `historical` was not run on the baseline runtime.
 
+Coordinator follow-up evidence (reported to the implementer, not rerun by them; the implementer changed no source or test in this step):
+
+- `gate baseline` on exact 101a861f exits 1: 75 tests, 160 failures counting subtests, including the named NLP-03 reproduction.
+- Applying only the candidate runtime/test diff to an isolated archive of reviewed PR34 revision eb0f3b9860f12d342ebb46ea47990bf36739fe5f gave 75 focused and 26 dispatch tests passing, both exit 0.
+- The `historical` gate ran all nine tests with pinned packages and a SHA-verified DE440s file.
+- A subscription-limit interruption stopped Codex after the candidate passed all gates, so there is no independent review verdict for checkpoint 07fdffa2779b130d7b9455a1a09fcee5a2e60357. This status stays awaiting independent review.
+
 `git diff --check` was not run by the implementer (only the gate command is permitted); the orchestrator runs it.
 
 Red on baseline (all named `test_…`): `fresh_civil_request_during_lunar_question_reaches_its_own_preview`, `other_supported_civil_forms_are_fresh_requests`, `hinglish_civil_request_is_a_fresh_request`, `incomplete_civil_request_gets_its_own_question`, `stale_lunar_answer_cannot_resume_after_fresh_request`, `stale_clock_question_cannot_resume_after_fresh_request`, `fresh_replacement_is_not_merged_into_lunar_question`, `civil_alias_uses_its_own_values_and_ends_the_lunar_question`, `civil_request_with_unusable_values_is_not_merged`, `invalid_civil_range_gets_its_own_clarification`, `approved_creation_after_lunar_question_mutates_once`, `abort_clears_lunar_question_and_keeps_saved_rules`, `abort_clears_clock_question`, `repeated_abort_is_harmless`, `help_names_the_abort_command`.
