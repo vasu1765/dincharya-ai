@@ -235,7 +235,7 @@ if [[ $mode == --unified ]]; then
       psql_candidate -f "/candidate/$ext/$migration"
       ordinal=$((ordinal+1))
     done < "$work/source/$ext/MANIFEST.sha256"
-    [[ $ordinal == 3 ]]
+    [[ $ordinal == 8 ]]
   }
 
   boot unified
