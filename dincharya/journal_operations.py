@@ -102,6 +102,35 @@ class JournalOperations:
                             (actor, bot, obj["proposal_id"], resume, obj["decision"] == "accept"))
             return self._finish_committed(identity)
 
+    def recover_occurrence_review(self, operation_id, actor, bot, *, resume=None):
+        """Reconcile an authenticated current-epoch occurrence_review intent without discarding it.
+
+        The database closes an undecidable orphan with a marker; `resume` (the received preview message) explicitly
+        replays a still-decidable decision from the ORIGINAL attested bytes. Nothing here retries or aborts.
+        """
+        _idle(self.attestor)
+        _idle(self.operation_connection)
+        with self.journal.hold_authority_tip() as head:
+            original, latest = self.journal.operation(operation_id)
+            if (original["event"] != "occurrence_review" or original["authority_epoch"] != head["authority_epoch"]
+                    or latest["phase"] not in ("intent", "commit")):
+                raise InvalidTransition("Exact current-epoch occurrence review intent required")
+            marker = self.reconcile_committed(operation_id)
+            if marker is not None:
+                return marker
+            if resume is not None and (type(resume) is not int or resume <= 0):
+                raise ValueError("Resume requires the received preview message ID")
+            identity = self._attest(original)
+            if resume is None:
+                with self.operation_connection.transaction():
+                    self.operation_connection.execute("SELECT * FROM beta.recover_occurrence_intent(%s,%s,%s)",
+                                                      (operation_id, actor, bot))
+            else:
+                obj = original["object"]
+                self._apply("occurrence_review", operation_id,
+                            (actor, bot, obj["offer_id"], resume, obj["decision"], original["evidence"]["request_id"]))
+            return self._finish_committed(identity)
+
     def _outcome(self, identity):
         _idle(self.attestor)
         row = self.attestor.execute("SELECT beta.journal_operation_outcome(%s,%s,%s)",identity).fetchone()

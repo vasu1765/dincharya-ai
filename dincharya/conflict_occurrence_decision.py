@@ -171,3 +171,19 @@ class OccurrenceGateway:
                 raise
             return None
         return row[0] if row else None
+
+    def status(self, review_id):
+        """Read-only review state for the inspect action: (state, offer, pair_count) or None. Writes nothing."""
+        _idle(self.gateway)
+        return self.gateway.execute("SELECT * FROM beta.occurrence_review_status(%s,%s,%s)",
+                                    (self.owner, self.bot, review_id)).fetchone()
+
+    def supersede_skip(self, review_id):
+        """Explicit owner supersession of a skip; without it a skipped occurrence is never projected again."""
+        _idle(self.gateway)
+        return self.gateway.execute("SELECT beta.supersede_occurrence_skip(%s,%s,%s)",
+                                    (self.owner, self.bot, review_id)).fetchone() == (True,)
+
+    def recover(self, operation_id, *, resume=None):
+        """Recover an orphaned intent of this owner through the journal layer (never discards the intent)."""
+        return self.operations.recover_occurrence_review(operation_id, self.owner, self.bot, resume=resume)
