@@ -61,7 +61,7 @@ in disposable development only:
 new candidate-equivalence and review-inbox groups on a fresh disposable schema
 that already has the unified migration chain. The Python notice tests run
 through `tests/run_offline_gates.py tests/experimental_unified`. The consolidated
-runner's `--unified` mode gates the 957 original and three focused offline
+runner's `--unified` mode gates the 957 original and 114 focused offline
 tests, runs the accepted Stage 1 groups, then applies the unified migrations
 on fresh candidates. It repeats the Stage 1 planner and lunar groups against
 the overlay, verifies 15 new SQL labels, and runs all seven REM-01 assertions.
