@@ -1,0 +1,25 @@
+#!/bin/bash
+# Run the unified development groups on a freshly migrated disposable candidate.
+set -euo pipefail
+umask 077
+[[ ${STAGE1_NATIVE_ALLOW:-} == disposable-only &&
+   ${PGDATABASE:-} == dincharya_personal_candidate &&
+   ${PGUSER:-} == postgres && ${PGPORT:-} == 5432 &&
+   ${PGHOST:-} == /var/run/postgresql &&
+   -S $PGHOST/.s.PGSQL.$PGPORT ]] || {
+  printf 'A separately authorized disposable Stage 1 runner socket is required.\n' >&2
+  exit 64
+}
+unset PGSERVICE PGSERVICEFILE PGOPTIONS PGHOSTADDR
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+log=$(mktemp)
+trap 'rm -f -- "$log"' EXIT
+for group in run_candidate_equivalence.sql run_review_inbox.sql; do
+  if ! psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$here/$group" >> "$log" 2>&1; then
+    cat "$log" >&2
+    exit 1
+  fi
+done
+cat "$log"
+sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?PASS (U[CR]-[^ ]+)$/\2/p' "$log" |
+  LC_ALL=C sort | diff - <(LC_ALL=C sort "$here/EXPECTED_LABELS.txt")
