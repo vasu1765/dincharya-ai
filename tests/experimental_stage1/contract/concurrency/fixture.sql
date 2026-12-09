@@ -14,8 +14,8 @@ SELECT t_c.partner(3500002,40,'12:00',30) AS tg \gset
 SELECT revision AS target_revision FROM beta.proposal WHERE id=:'tg' \gset
 :gw
 SELECT beta.acquire() AS gwok \gset
-SELECT proposal AS ord_p, ticket AS ord_tk FROM beta.ui_change_draft_v2(101,102,3500010,:'tg','replace','TG moved','once',
-  t_c.day(41),'13:00',ARRAY[0],:target_revision,30) \gset
+SELECT proposal AS ord_p, ticket AS ord_tk FROM beta.ui_change_revision_v2(101,102,3500010,:'tg',:target_revision,'replace','TG moved','once',
+  t_c.day(41),'13:00',ARRAY[0],30) \gset
 SELECT beta.ui_finish(101,102,:'ord_tk',true,7500001) AS fin1 \gset
 SELECT b::text AS ord_bind FROM (SELECT beta.journal_approval_binding(101,102,:'ord_p',7500001,true) b) q \gset
 :su

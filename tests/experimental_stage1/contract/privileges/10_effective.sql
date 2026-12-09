@@ -6,6 +6,8 @@ WITH api(signature,expected) AS (VALUES
  ('beta.ui_override_disclosure(bigint,bigint,uuid)','personal_gateway'),
  ('beta.journal_replay_decision(bigint,bigint,uuid,bigint,boolean)','personal_gateway'),
  ('beta.recover_approval_intent(uuid,bigint,bigint)','personal_gateway'),
+ ('beta.ui_change_revision_v2(bigint,bigint,bigint,uuid,integer,text,text,text,date,time,integer[],integer)','personal_gateway'),
+ ('beta.ui_change_draft_v2(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[],integer,integer)',NULL),
  ('beta.roll_forward()','personal_worker'),
  ('beta.attest_journal_intent(uuid,text,uuid,text,text,text)','personal_journal_attestor'),
  ('beta.activate_recovered_epoch(uuid,integer,text,text)','personal_operator'),

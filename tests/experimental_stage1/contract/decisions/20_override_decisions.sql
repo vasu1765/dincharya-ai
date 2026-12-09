@@ -137,8 +137,8 @@ SELECT t_c.partner(3610901,95,'10:00',30) AS old_rule,
 SELECT revision AS expected FROM beta.proposal WHERE id=:'old_rule' \gset
 :gw
 SELECT proposal AS replacement, ticket AS replacement_ticket
- FROM beta.ui_change_draft_v2(101,102,3610903,:'old_rule','replace','replacement override','once',
-   t_c.day(95),'10:15',ARRAY[0,15],:expected,30) \gset
+ FROM beta.ui_change_revision_v2(101,102,3610903,:'old_rule',:expected,'replace','replacement override','once',
+   t_c.day(95),'10:15',ARRAY[0,15],30) \gset
 SELECT beta.ui_finish(101,102,:'replacement_ticket',true,7810903) AS replacement_finished \gset
 SELECT out_offer AS replacement_offer,out_pairs AS replacement_pairs
  FROM beta.offer_override(101,102,:'replacement') \gset
