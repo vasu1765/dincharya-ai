@@ -60,8 +60,12 @@ in disposable development only:
 `tests/experimental_unified/run_native.sh` checks the exact inventory for the
 new candidate-equivalence and review-inbox groups on a fresh disposable schema
 that already has the unified migration chain. The Python notice tests run
-through `tests/run_offline_gates.py tests/experimental_unified`. These checks are
-development evidence. Native execution and acceptance are still pending.
+through `tests/run_offline_gates.py tests/experimental_unified`. The consolidated
+runner's `--unified` mode gates the 957 original and three focused offline
+tests, runs the accepted Stage 1 groups, then applies the unified migrations
+on fresh candidates. It repeats the Stage 1 planner and lunar groups against
+the overlay, verifies 15 new SQL labels, and runs all seven REM-01 assertions.
+These groups are prepared for development evidence. Native execution and acceptance are still pending.
 
 The next implementation tranche is the receipt-bound occurrence journal event
 and terminal approve/skip decisions. Until those exist, the inbox records
@@ -79,7 +83,9 @@ including approval, skip, stale/expired/replayed callbacks, crash recovery,
 notification duplicates, pause/resume, paired atomicity, and recovery archive
 with new review evidence. Include all seven named assertions in
 `tests/integration/rem01_confirmation_native.py` as a mandatory group with
-exact nonzero discovery and zero skips. Bind its fixtures to the integrated
-lineage and the actual installed reminder API before running. The existing
-standalone baseline harness has version-specific expectations and remains
-historical evidence. Old standalone results cannot satisfy this integrated gate.
+exact nonzero discovery and zero skips. The unified `tests/experimental_unified/rem01_on_runner_socket.py` group uses
+those same assertions, checks the installed reminder API on a fresh unified
+socket, and fails on any skip. Its scope is the original reminder-enabled
+0033 contract carried forward through the experimental lineage. The existing
+standalone harness still runs its historical image topology. Old standalone
+results cannot satisfy this integrated gate.

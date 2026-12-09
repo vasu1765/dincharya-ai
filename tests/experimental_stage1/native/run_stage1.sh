@@ -5,8 +5,8 @@ umask 077
 
 mode=${1:---native}
 case "$mode" in
-  --native|--offline-only|--archive-only) [[ $# -le 1 ]] ;;
-  *) printf 'Usage: %s [--offline-only|--archive-only|--native]\n' "$0" >&2; exit 64 ;;
+  --native|--offline-only|--archive-only|--unified) [[ $# -le 1 ]] ;;
+  *) printf 'Usage: %s [--offline-only|--archive-only|--native|--unified]\n' "$0" >&2; exit 64 ;;
 esac
 
 [[ $mode == --offline-only || ${STAGE1_NATIVE_ALLOW:-} == disposable-only ]] || { echo 'Exact native authorization required.' >&2; exit 64; }
@@ -64,7 +64,7 @@ candidate=dincharya_personal_candidate
 boot() {
   local group=$1
   local -a socket_mount=(--tmpfs /var/run/postgresql:rw,nosuid,nodev,size=16m)
-  if [[ $group == gateway ]]; then
+  if [[ $group == gateway || $group == unified-rem01 ]]; then
     mkdir -m 0777 -- "$work/gateway-socket"
     socket_mount=(--mount "type=bind,source=$work/gateway-socket,target=/var/run/postgresql")
   fi
@@ -145,6 +145,8 @@ if [[ $mode == --archive-only ]]; then
 fi
 
 # The authoritative suite exercises actual synthetic sockets inside a fresh loopback-only namespace.
+offline_sets=()
+if [[ $mode == --unified ]]; then offline_sets=(tests tests/panchang tests/experimental_unified); fi
 timeout --kill-after=30s 35m unshare --user --map-root-user --net -- \
   env -i PATH="${node%/*}:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$work" PYTHONDONTWRITEBYTECODE=1 \
   DINCHARYA_PUBLIC_DE440S="$kernel" DINCHARYA_OC001_PUBLIC_DIR="$public_dir" \
@@ -153,11 +155,14 @@ timeout --kill-after=30s 35m unshare --user --map-root-user --net -- \
     test "$(ip -o link show | cut -d: -f2 | tr -d " ")" = lo
     test -z "$(ip route show)"
     exec "$@"
-  ' stage1-offline "$stage1_python" -Bu "$work/source/tests/run_offline_gates.py" \
+  ' stage1-offline "$stage1_python" -Bu "$work/source/tests/run_offline_gates.py" "${offline_sets[@]}" \
   > "$evidence/offline.log" 2>&1
 grep -Fxq 'GATES: OK' "$evidence/offline.log"
 grep -Fxq 'SET tests: Ran 871 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
 grep -Fxq 'SET tests/panchang: Ran 86 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
+if [[ $mode == --unified ]]; then
+  grep -Fxq 'SET tests/experimental_unified: Ran 3 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
+fi
 if [[ $mode == --offline-only ]]; then
   printf 'PASS offline gate with no skipped tests\n' > "$evidence/summary.txt"
   exit 0
@@ -219,5 +224,52 @@ LC_ALL=C sort "$work/source/tests/experimental_stage1/native/GATEWAY_EXPECTED_LA
 stop_group
 
 run_archive
+
+if [[ $mode == --unified ]]; then
+  install_unified() {
+    install_exact
+    local ext=database/experimental/unified ordinal=0 pin migration
+    while read -r pin migration; do
+      [[ $migration == "e0035_$(printf '%02d' "$ordinal")"_*.sql && $migration =~ ^e0035_[0-9]{2}_[a-z0-9_]+\.sql$ ]]
+      [[ $(sha256sum < "$work/source/$ext/$migration" | cut -d' ' -f1) == "$pin" ]]
+      psql_candidate -f "/candidate/$ext/$migration"
+      ordinal=$((ordinal+1))
+    done < "$work/source/$ext/MANIFEST.sha256"
+    [[ $ordinal == 3 ]]
+  }
+
+  boot unified
+  install_unified > "$evidence/unified-migrations.log" 2>&1
+  psql_candidate -f "$suite/planner/00_run_all.sql" > "$evidence/unified-stage1-planner.log" 2>&1
+  psql_candidate -f "$suite/lunar_regression/run_lunar_regression.sql" > "$evidence/unified-stage1-lunar.log" 2>&1
+  psql_candidate -f "$suite/contract/lunar/run_lunar_contract.sql" > "$evidence/unified-stage1-lunar-guard.log" 2>&1
+  for group in planner lunar lunar-guard; do
+    sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?PASS ([^ ]+).*$/\2/p' "$evidence/unified-stage1-$group.log" |
+      LC_ALL=C sort > "$evidence/unified-stage1-$group-labels.txt"
+    if [[ $group == lunar-guard ]]; then
+      printf '%s\n' "$lu10" > "$evidence/unified-lunar-required-label.txt"
+      cat "$evidence/lunar-guard-labels.txt" "$evidence/unified-lunar-required-label.txt" |
+        LC_ALL=C sort | diff - "$evidence/unified-stage1-$group-labels.txt"
+      grep -Fq "SQLSTATE $lu10 got P2001 want P2001 message [lunar profile lacks deployment authority]" \
+        "$evidence/unified-stage1-$group.log"
+    else
+      diff "$evidence/$group-labels.txt" "$evidence/unified-stage1-$group-labels.txt"
+    fi
+  done
+  docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
+    -e PGDATABASE="$candidate" -e PGUSER=postgres "$cid" \
+    bash /candidate/tests/experimental_unified/run_native.sh > "$evidence/unified-review.log" 2>&1
+  stop_group
+
+  rmdir -- "$work/gateway-socket"
+  boot unified-rem01
+  install_unified > "$evidence/unified-rem01-migrations.log" 2>&1
+  env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
+    PYTHONPATH="$work/source" "$stage1_python" -B \
+    "$work/source/tests/experimental_unified/rem01_on_runner_socket.py" "$work/gateway-socket" \
+    > "$evidence/unified-rem01.log" 2>&1
+  stop_group
+  printf 'PASS unified development groups and seven REM-01 assertions\n' > "$evidence/unified-summary.txt"
+fi
 
 printf 'PASS native groups with all disposable containers removed\n' > "$evidence/summary.txt"

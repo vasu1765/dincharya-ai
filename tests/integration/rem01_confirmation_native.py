@@ -50,7 +50,7 @@ GRANT personal_lunar_test_authority TO personal_gateway;
 
 # ---------------------------------------------------------------- phase (in the app container)
 
-def _phase():
+def _phase(socket_dir="/var/run/postgresql"):
     from types import SimpleNamespace
     from zoneinfo import ZoneInfo
 
@@ -79,7 +79,7 @@ def _phase():
             return True
 
     def connect(stack, role=None):
-        cn = stack.enter_context(psycopg.connect(host="/var/run/postgresql", dbname=DATABASE, user="postgres",
+        cn = stack.enter_context(psycopg.connect(host=socket_dir, dbname=DATABASE, user="postgres",
                                                  autocommit=True, connect_timeout=5))
         if role:
             cn.execute(sql.SQL("SET SESSION AUTHORIZATION {}").format(sql.Identifier(role)))
