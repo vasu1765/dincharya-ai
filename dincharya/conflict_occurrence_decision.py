@@ -22,9 +22,9 @@ _HEX = re.compile(r"[0-9a-f]{64}\Z")
 class OccurrenceRefused(Exception):
     """Nothing was written. `fresh_review` says whether a new offer may be reserved for the same review."""
 
-    def __init__(self, reason, *, fresh_review=False):
+    def __init__(self, reason, *, fresh_review=False, status=None):
         super().__init__(reason)
-        self.reason, self.fresh_review = reason, fresh_review
+        self.reason, self.fresh_review, self.status = reason, fresh_review, status
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,7 @@ class Outcome:
     review: str
     offer: str
     applied: int
+    reason: str | None = None
     replayed: bool = False
 
 
@@ -114,7 +115,11 @@ class OccurrenceGateway:
                                     (self.owner, self.bot, offer_id, origin)).fetchone() == (True,)
 
     def fresh_review(self, review_id):
-        """The refusal path of a stale or expired decision: a NEW offer over the live conflict set, or None."""
+        """The refusal path of a stale or expired decision: a NEW offer over the live conflict set, or None.
+
+        It reserves a new receipt (new offer identity, new digest); the caller must send it and obtain a new
+        origin and request identity. Nothing from the refused offer is reused.
+        """
         return self.reserve(review_id)
 
     def _check_context(self, receipt, origin):
@@ -139,19 +144,22 @@ class OccurrenceGateway:
             raise OccurrenceRefused("database receipt differs", fresh_review=True)
         result = self.operations.execute("occurrence_review", wanted_object, wanted_evidence, args,
                                          operation_id=str(uuid4()))
-        outcome = Outcome(*result[:4])
-        if outcome.status in FRESH_REVIEW:
-            raise OccurrenceRefused(outcome.status, fresh_review=True)
+        outcome = Outcome(*result[:5])
+        self._refuse_if_stale(outcome)
         return outcome
+
+    @staticmethod
+    def _refuse_if_stale(outcome):
+        if outcome.status in FRESH_REVIEW:
+            raise OccurrenceRefused(outcome.reason or outcome.status, fresh_review=True, status=outcome.status)
 
     def _replay(self, args):
         _idle(self.gateway)
         row = self.gateway.execute("SELECT * FROM beta.journal_replay_occurrence(%s,%s,%s,%s,%s,%s)", args).fetchone()
         if row is None:
             return None
-        outcome = Outcome(*row[:4], replayed=True)
-        if outcome.status in FRESH_REVIEW:
-            raise OccurrenceRefused(outcome.status, fresh_review=True)
+        outcome = Outcome(*row[:5], replayed=True)
+        self._refuse_if_stale(outcome)
         return outcome
 
     def _binding(self, args):

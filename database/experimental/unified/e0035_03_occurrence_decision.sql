@@ -119,6 +119,15 @@ CREATE TABLE beta.occurrence_decision_row (
  occurrence bigint NOT NULL UNIQUE REFERENCES beta.occurrence(id),
  PRIMARY KEY(review,occurrence)
 );
+-- Why a decision was refused (stale or expired). Insert-only evidence beside the journal marker; it never authorizes anything.
+CREATE TABLE beta.occurrence_refusal (
+ operation uuid PRIMARY KEY REFERENCES beta.journal_intent(operation),
+ offer uuid NOT NULL REFERENCES beta.occurrence_offer(id),
+ reason text NOT NULL CHECK(reason IN ('offer_expired','revision_changed','rule_inactive','rule_changed','decided',
+   'candidate_unavailable','no_conflict','candidate_changed','conflict_set_changed','plan_changed','path_not_enabled'))
+);
+CREATE TRIGGER occurrence_refusal_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON beta.occurrence_refusal
+ FOR EACH STATEMENT EXECUTE FUNCTION beta.lunar_immutable();
 CREATE TRIGGER occurrence_decision_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON beta.occurrence_decision
  FOR EACH STATEMENT EXECUTE FUNCTION beta.lunar_immutable();
 CREATE TRIGGER occurrence_decision_row_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON beta.occurrence_decision_row
@@ -126,7 +135,7 @@ CREATE TRIGGER occurrence_decision_row_immutable BEFORE UPDATE OR DELETE OR TRUN
 
 DO $$ DECLARE target text; BEGIN
  FOREACH target IN ARRAY ARRAY['beta.occurrence_offer','beta.occurrence_offer_pair','beta.occurrence_decision',
-   'beta.occurrence_decision_row'] LOOP
+   'beta.occurrence_decision_row','beta.occurrence_refusal'] LOOP
   EXECUTE format('CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON %s
                   FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync()',target);
   EXECUTE format('REVOKE ALL ON %s FROM PUBLIC',target);
@@ -180,7 +189,8 @@ BEGIN
  IF NOT FOUND THEN reason:='rule_changed'; RETURN NEXT; RETURN; END IF;
  IF EXISTS(SELECT 1 FROM beta.occurrence_decision d WHERE d.review=rv.id) THEN reason:='decided'; RETURN NEXT; RETURN; END IF;
  cand_arr:=beta.occurrence_review_candidates(rv,p,cutoff);
- IF cand_arr IS NULL OR cardinality(cand_arr)=0 THEN reason:='candidate_unavailable'; RETURN NEXT; RETURN; END IF;
+ IF cand_arr IS NULL THEN reason:='path_not_enabled'; RETURN NEXT; RETURN; END IF;
+ IF cardinality(cand_arr)=0 THEN reason:='candidate_unavailable'; RETURN NEXT; RETURN; END IF;
  SELECT coalesce(array_agg(x ORDER BY x.cand_ord),'{}'::beta.civil_plan_row[]) INTO plan_arr
  FROM beta.plan_occurrence_starts(p,cand_arr,NULL,cutoff) x;
  SELECT coalesce(array_agg(y ORDER BY y.ord),'{}'::beta.override_pair_row[]) INTO prs
@@ -330,10 +340,10 @@ END $$;
 -- Anything unexpected RAISEs and rolls back; the unresolved intent is then recovered by e0035_04 recover_occurrence_intent.
 CREATE FUNCTION beta.journal_decide_occurrence(op uuid,actor bigint,bot_id bigint,offer_arg uuid,origin bigint,
  decision_arg text,request_arg bigint)
-RETURNS TABLE(status text,review uuid,offer uuid,applied integer)
+RETURNS TABLE(status text,review uuid,offer uuid,applied integer,reason text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid; rule_id uuid; o beta.occurrence_offer; r beta.proposal; rv beta.occurrence_review; snap record;
- verdict text; done integer:=0;
+ verdict text; done integer:=0; why text;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' THEN
@@ -354,12 +364,16 @@ BEGIN
    verdict:=CASE WHEN o.operation IS NOT NULL THEN 'duplicate' ELSE o.state END;
  ELSIF EXISTS(SELECT 1 FROM beta.occurrence_decision d WHERE d.review=rv.id) THEN
    verdict:='duplicate';
- ELSIF o.expires<=clock_timestamp() OR r.revision<>o.rule_revision OR r.state<>'active' OR r.epoch<>o.epoch THEN
-   verdict:='expired';
+ ELSIF o.expires<=clock_timestamp() THEN verdict:='expired'; why:='offer_expired';
+ ELSIF r.revision<>o.rule_revision THEN verdict:='expired'; why:='revision_changed';
+ ELSIF r.state<>'active' OR r.epoch<>o.epoch THEN verdict:='expired'; why:='rule_inactive';
  ELSE
+   -- Recompute the COMPLETE candidate and partner set under the writer lock; any difference is a fresh-review refusal.
    SELECT * INTO snap FROM beta.occurrence_review_snapshot(rv);
-   IF NOT snap.qualified OR snap.digest<>o.digest OR snap.candidate_digest<>o.candidate_digest THEN
-     verdict:='stale';
+   IF NOT snap.qualified THEN verdict:='stale'; why:=snap.reason;
+   ELSIF snap.candidate_digest<>o.candidate_digest THEN verdict:='stale'; why:='candidate_changed';
+   ELSIF snap.pair_set_digest<>o.pair_set_digest THEN verdict:='stale'; why:='conflict_set_changed';
+   ELSIF snap.digest<>o.digest THEN verdict:='stale'; why:='plan_changed';
    ELSIF decision_arg='skip' THEN
      INSERT INTO beta.occurrence_decision(review,offer,decision,operation) VALUES(rv.id,o.id,'skipped',op);
      DELETE FROM beta.projection_conflict WHERE rule=r.id AND starts=rv.conflict_start;
@@ -372,7 +386,7 @@ BEGIN
        SELECT rv.id,occ.id FROM beta.occurrence occ WHERE occ.rule=r.id AND occ.override_offer=o.id;
        verdict:='approved';
      EXCEPTION WHEN SQLSTATE 'P2103' OR unique_violation OR exclusion_violation THEN
-       verdict:='stale'; done:=0;
+       verdict:='stale'; why:='conflict_set_changed'; done:=0;
      END;
    END IF;
  END IF;
@@ -382,14 +396,17 @@ BEGIN
      ELSE state END,operation=op WHERE id=o.id;
  END IF;
  INSERT INTO beta.journal_operation VALUES(op,verdict);
- RETURN QUERY SELECT verdict,rv.id,o.id,done;
+ IF verdict IN ('stale','expired') AND why IS NOT NULL THEN
+   INSERT INTO beta.occurrence_refusal(operation,offer,reason) VALUES(op,o.id,why);
+ END IF;
+ RETURN QUERY SELECT verdict,rv.id,o.id,done,why;
 END $$;
 
 -- Exact replay of a committed decision. STABLE: it cannot write. Returns the STORED marker outcome only when the attested
 -- intent equals the exact binding of this offer (receipt, digest, decision, request) and the origin matches. No locks, no xid.
 CREATE FUNCTION beta.journal_replay_occurrence(actor bigint,bot_id bigint,offer_arg uuid,origin bigint,decision_arg text,
  request_arg bigint)
-RETURNS TABLE(status text,review uuid,offer uuid,applied integer)
+RETURNS TABLE(status text,review uuid,offer uuid,applied integer,reason text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid;
 BEGIN
@@ -397,7 +414,8 @@ BEGIN
  SELECT a.epoch INTO ep FROM beta.authority a WHERE a.recipient=actor AND a.bot=bot_id AND a.enabled;
  IF ep IS NULL OR decision_arg IS NULL OR request_arg IS NULL THEN RETURN; END IF;
  RETURN QUERY SELECT m.outcome,o.review,o.id,
-   (SELECT count(*)::integer FROM beta.occurrence_decision_row k WHERE k.review=o.review)
+   (SELECT count(*)::integer FROM beta.occurrence_decision_row k WHERE k.review=o.review),
+   (SELECT f.reason FROM beta.occurrence_refusal f WHERE f.operation=j.operation)
  FROM beta.occurrence_offer o
  JOIN beta.journal_intent j ON j.epoch=o.epoch AND j.event='occurrence_review'
    AND j.binding_text::jsonb=beta.occurrence_binding_for(o,decision_arg,request_arg)
