@@ -329,6 +329,15 @@ BEGIN
  RETURN written;
 END $$;
 
+-- Skip side effects. civil/legacy: the withheld conflict is closed; the durable skip is beta.occurrence_decision itself, which the
+-- projection sources honour (e0035_04). e0035_05 replaces this with the lunar-aware definition (permanent batch markers).
+CREATE FUNCTION beta.apply_occurrence_skip(rv beta.occurrence_review,p beta.proposal) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ PERFORM pg_advisory_xact_lock(18890421);
+ DELETE FROM beta.projection_conflict WHERE rule=p.id AND starts=rv.conflict_start;
+END $$;
+
 -- THE decision. Revalidates the complete candidate and partner set UNDER the writer lock (P2: a changed conflict set, rule
 -- revision, timing, duration or epoch yields stale/expired, never a silent apply). Every non-raising path writes exactly one
 -- journal marker, so an attested intent never strands:
@@ -376,7 +385,7 @@ BEGIN
    ELSIF snap.digest<>o.digest THEN verdict:='stale'; why:='plan_changed';
    ELSIF decision_arg='skip' THEN
      INSERT INTO beta.occurrence_decision(review,offer,decision,operation) VALUES(rv.id,o.id,'skipped',op);
-     DELETE FROM beta.projection_conflict WHERE rule=r.id AND starts=rv.conflict_start;
+     PERFORM beta.apply_occurrence_skip(rv,r);
      verdict:='skipped';
    ELSE
      BEGIN
@@ -385,8 +394,11 @@ BEGIN
        INSERT INTO beta.occurrence_decision_row(review,occurrence)
        SELECT rv.id,occ.id FROM beta.occurrence occ WHERE occ.rule=r.id AND occ.override_offer=o.id;
        verdict:='approved';
-     EXCEPTION WHEN SQLSTATE 'P2103' OR unique_violation OR exclusion_violation THEN
-       verdict:='stale'; why:='conflict_set_changed'; done:=0;
+     EXCEPTION
+       WHEN SQLSTATE 'P2001' THEN
+         verdict:='stale'; why:='candidate_changed'; done:=0;
+       WHEN SQLSTATE 'P2103' OR unique_violation OR exclusion_violation THEN
+         verdict:='stale'; why:='conflict_set_changed'; done:=0;
      END;
    END IF;
  END IF;
@@ -430,6 +442,7 @@ REVOKE ALL ON FUNCTION
  beta.occurrence_review_candidates(beta.occurrence_review,beta.proposal,timestamptz),
  beta.occurrence_review_snapshot(beta.occurrence_review),
  beta.apply_occurrence_approval(beta.occurrence_offer,beta.occurrence_review,beta.proposal,uuid),
+ beta.apply_occurrence_skip(beta.occurrence_review,beta.proposal),
  beta.reserve_occurrence_offer(bigint,bigint,uuid), beta.finish_occurrence_offer(bigint,bigint,uuid,bigint),
  beta.journal_occurrence_binding(bigint,bigint,uuid,bigint,text,bigint),
  beta.journal_decide_occurrence(uuid,bigint,bigint,uuid,bigint,text,bigint),
