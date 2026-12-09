@@ -33,7 +33,6 @@ DO $check$
 DECLARE id_arg uuid; p beta.proposal; before jsonb; day date:=t_lr.ist_today();
  path_arg text; fixture text;
 BEGIN
- PERFORM t_lr.seed();
  UPDATE beta.authority SET enabled=true;
  PERFORM t_lr.mk_profile('unified-month',11,'monthly',NULL,1,420,ARRAY[22,52],'qualified');
  PERFORM t_lr.mk_profile('unified-year',15,'annual','chaitra',1,420,ARRAY[82],'qualified');

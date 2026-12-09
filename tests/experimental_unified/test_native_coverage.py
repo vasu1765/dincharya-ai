@@ -3,8 +3,10 @@ import re
 import unittest
 
 try:
+    from . import native_inventory as inventory
     from . import unified_sql as sql
 except ImportError:  # discovered with tests/experimental_unified as the top-level directory
+    import native_inventory as inventory
     import unified_sql as sql
 
 DOC = sql.ROOT / "docs" / "M2_UNIFIED_NATIVE_COVERAGE.md"
@@ -19,11 +21,17 @@ class LabelCountTests(unittest.TestCase):
             lines = [l for l in (sql.ROOT / path).read_text().splitlines() if l.strip() and not l.startswith("#")]
             self.assertEqual(len(lines), int(count), path)
 
-    def test_stage1_groups_sum_to_620_and_unified_native_labels_are_15(self):
+    def test_stage1_groups_sum_to_620_and_unified_native_inventory_is_complete(self):
         counts = {path: int(count) for count, path in LABEL_ROW.findall(DOC.read_text())}
         stage1 = [v for k, v in counts.items() if "experimental_stage1" in k and "restore" not in k]
         self.assertEqual(sum(stage1), 620)
-        self.assertEqual(counts["tests/experimental_unified/EXPECTED_LABELS.txt"], 15)
+        new_labels = sum(len(inventory.calls(g)) for g in inventory.new_groups())
+        self.assertEqual(counts["tests/experimental_unified/EXPECTED_LABELS.txt"], 15 + new_labels)
+        self.assertGreater(new_labels, 0)
+        # Every new SQL group is run by run_native.sh, every label is expected, every rejection names its SQLSTATE.
+        for problem in inventory.problems():
+            with self.subTest(problem=problem):
+                self.fail(problem)
 
     def test_rem01_has_exactly_seven_assertions(self):
         text = (sql.ROOT / "tests/integration/rem01_confirmation_native.py").read_text()

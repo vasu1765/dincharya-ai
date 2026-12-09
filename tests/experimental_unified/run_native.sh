@@ -14,12 +14,13 @@ unset PGSERVICE PGSERVICEFILE PGOPTIONS PGHOSTADDR
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 log=$(mktemp)
 trap 'rm -f -- "$log"' EXIT
-for group in run_candidate_equivalence.sql run_review_inbox.sql; do
+for group in run_candidate_equivalence.sql run_review_inbox.sql run_occurrence_decisions.sql run_occurrence_recovery.sql \
+  run_rule_transitions.sql run_gateway_boundaries.sql; do
   if ! psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$here/$group" >> "$log" 2>&1; then
     cat "$log" >&2
     exit 1
   fi
 done
 cat "$log"
-sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?PASS (U[CR]-[^ ]+)$/\2/p' "$log" |
+sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?PASS (U[CRDVTG]-[^ ]+)$/\2/p' "$log" |
   LC_ALL=C sort | diff - <(LC_ALL=C sort "$here/EXPECTED_LABELS.txt")

@@ -13,7 +13,6 @@ DO $check$
 DECLARE recurring beta.proposal; partner beta.proposal; pair uuid; day date:=t_lr.ist_today();
  blocked timestamptz; existing uuid;
 BEGIN
- PERFORM t_lr.seed();
  UPDATE beta.authority SET enabled=true;
  PERFORM pg_advisory_xact_lock(18890421);
 

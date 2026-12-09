@@ -1,6 +1,6 @@
 # Unified M2 native execution request (packet)
 
-State: prepared. No PostgreSQL, Docker, psql, pg_dump, Telegram, network or Codex has been executed for this packet. Native execution
+State: prepared. **NOT READY**: this packet must not be finalized or authorized until every family in `docs/M2_UNIFIED_NATIVE_COVERAGE.md` is COVERED-SQL-UNEXECUTED (or an owner-accepted GAP) and the pins, migration hashes, runner hash and label counts below (stale: 15 unified labels; the tree now has 175) are regenerated from the final commit. No PostgreSQL, Docker, psql, pg_dump, Telegram, network or Codex has been executed for this packet. Native execution
 needs a separate bounded owner authorization of the exact values below. Every value was read from the repository or computed by
 command; no pin is invented.
 
