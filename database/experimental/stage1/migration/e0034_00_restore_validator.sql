@@ -469,7 +469,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WHERE c.relnamespace=to_regnamespace(quote_ident(arch)) AND c.relkind IN ('r','p') AND NOT has_table_privilege(role_arg,c.oid,'SELECT')
  UNION ALL
  SELECT c.oid::regclass::text,'missing_sequence_select' FROM pg_class c
-  WHERE c.relnamespace=to_regnamespace(quote_ident(arch)) AND c.relkind='S' AND NOT has_sequence_privilege(role_arg,c.oid,'SELECT')
+  WHERE c.relnamespace=to_regnamespace(quote_ident(arch))
+  -- WHERE terms can be reordered. The privilege function rejects non-sequence OIDs.
+  AND CASE WHEN c.relkind='S' THEN NOT has_sequence_privilege(role_arg,c.oid,'SELECT') ELSE false END
  UNION ALL
  SELECT c.oid::regclass::text,'writable' FROM pg_class c
   WHERE c.relnamespace=to_regnamespace(quote_ident(arch)) AND c.relkind IN ('r','p')

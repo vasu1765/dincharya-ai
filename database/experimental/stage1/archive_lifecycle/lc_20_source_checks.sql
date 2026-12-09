@@ -28,6 +28,14 @@ SELECT pg_temp.lc_require(EXISTS(SELECT FROM pg_roles WHERE rolname=:'brole'
 SELECT pg_temp.lc_ok('LC-17-backup-role-can-select-every-archive-relation-and-write-none',
  (SELECT count(*) FROM e0034_restore.backup_gaps(:'brole','beta'))=0
  AND (SELECT count(*) FROM e0034_restore.backup_gaps(:'brole','e0034_restore'))=0);
+-- A missing sequence grant must still be detected in a schema that also has tables and indexes.
+BEGIN;
+REVOKE SELECT ON SEQUENCE e0034_restore.validation_run_id_seq FROM :"brole";
+SELECT pg_temp.lc_require(EXISTS(
+ SELECT FROM e0034_restore.backup_gaps(:'brole','e0034_restore')
+ WHERE relation='e0034_restore.validation_run_id_seq' AND problem='missing_sequence_select'
+),'backup coverage reports a missing sequence grant');
+ROLLBACK;
 SELECT pg_temp.lc_expect('LC-17b-backup-role-select-succeeds-on-occurrence-and-evidence-tables',
  'SELECT count(*) FROM beta.occurrence o, e0034_restore.validation_run v, beta.override_offer f','none','%',:'brole');
 SELECT pg_temp.lc_expect('LC-18-backup-role-insert-with-otherwise-valid-inputs-refused-42501',
