@@ -17,6 +17,7 @@ class RecoveryReport:
     consumed_grants: tuple[dict, ...] = ()
     consumed_approvals: tuple[dict, ...] = ()
     preference_decisions: tuple[dict, ...] = ()
+    occurrence_decisions: tuple[dict, ...] = ()
     negative_profiles: tuple[str, ...] = ()
     withdrawal_evidence: tuple[dict, ...] = ()
     recovery_archive: str | None = None
@@ -67,7 +68,7 @@ def inspect_recovery(path, key, *, checkpoint_head, archive_sha256, database_hea
         return RecoveryReport(matches_archive,matches_db,history_status=status,blockers=tuple(blockers))
 
     operations = {record["operation_id"]:record for record in history.records}
-    grants, approvals, preferences, deliveries, unresolved, quarantine = [], [], [], [], [], []
+    grants, approvals, preferences, occurrences, deliveries, unresolved, quarantine = [], [], [], [], [], [], []
     negatives = {}
     renewals = [record for record in history.records if record["event"] == "epoch_renewal"]
     for record in operations.values():
@@ -83,6 +84,8 @@ def inspect_recovery(path, key, *, checkpoint_head, archive_sha256, database_hea
                 approvals.append(_identity(record))
             elif event == "preference_change":
                 preferences.append(_identity(record))
+            elif event == "occurrence_review":
+                occurrences.append(_identity(record))
         if event == "reminder":
             if phase == "intent" or record["evidence"]["outcome"] == "uncertain":
                 quarantine.append(_identity(record))
@@ -98,7 +101,7 @@ def inspect_recovery(path, key, *, checkpoint_head, archive_sha256, database_hea
         checkpoint_identity=checkpoint["object"]["checkpoint_id"],
         stream_identity=history.head["stream_id"], authority_epoch=history.head["authority_epoch"],
         consumed_grants=tuple(grants), consumed_approvals=tuple(approvals),
-        preference_decisions=tuple(preferences), negative_profiles=tuple(sorted(negatives)),
+        preference_decisions=tuple(preferences), occurrence_decisions=tuple(occurrences), negative_profiles=tuple(sorted(negatives)),
         withdrawal_evidence=tuple(dict(profile=profile, operation=record["operation_id"],
                                        record_sha256=sha256(record_bytes(record)).hexdigest())
                                   for profile,record in sorted(negatives.items())),
