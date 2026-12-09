@@ -5,8 +5,8 @@ umask 077
 
 mode=${1:---native}
 case "$mode" in
-  --native|--offline-only) [[ $# -le 1 ]] ;;
-  *) printf 'Usage: %s [--offline-only|--native]\n' "$0" >&2; exit 64 ;;
+  --native|--offline-only|--archive-only) [[ $# -le 1 ]] ;;
+  *) printf 'Usage: %s [--offline-only|--archive-only|--native]\n' "$0" >&2; exit 64 ;;
 esac
 
 [[ $mode == --offline-only || ${STAGE1_NATIVE_ALLOW:-} == disposable-only ]] || { echo 'Exact native authorization required.' >&2; exit 64; }
@@ -121,6 +121,29 @@ require_label() { grep -qF "$1" "$2"; }
 printf 'commit %s\ntree %s\nrunner_sha256 %s\npg_image %s\npg_version_num %s\n' \
   "$rev" "$tree" "$runner_sha" "$image" 170011 > "$evidence/source.txt"
 
+run_archive() {
+  boot archive
+  archive=/candidate/database/experimental/stage1/archive_lifecycle
+  manifest=$(sha256sum < "$work/source/database/experimental/stage1/archive_lifecycle/MANIFEST.sha256" | cut -d' ' -f1)
+  docker exec "$cid" mkdir -m 0700 /tmp/stage1-scratch
+  docker exec -e LC_ALLOW=I_UNDERSTAND_DISPOSABLE_TARGETS_ONLY -e LC_RUN_ID=archive01 \
+    -e LC_SOURCE_DB=rh_disposable_s1src -e LC_RESTORE_DB=rh_disposable_s1target \
+    -e PGHOST=/var/run/postgresql -e PGPORT=5432 -e PGUSER=postgres \
+    -e LC_EXACT_SOURCE=1 -e LC_ARCHIVE_FORMAT=custom -e LC_SCRATCH_PARENT=/tmp/stage1-scratch -e LC_REPO_ROOT=/candidate \
+    -e LC_PG_DUMP_VERSION=17.11 -e LC_PG_RESTORE_VERSION=17.11 \
+    -e LC_MIGRATION_DIR=/candidate/database/personal -e LC_EXPERIMENTAL_MIGRATION_DIR=/candidate/database/experimental/stage1/migration \
+    -e "LC_MANIFEST_SHA256=$manifest" "$cid" bash "$archive/run_lifecycle.sh" > "$evidence/archive.log" 2>&1
+  require_label 'Archive source migration mode: exact' "$evidence/archive.log"
+  require_label 'ARCHIVE LIFECYCLE PASS:' "$evidence/archive.log"
+  stop_group
+}
+if [[ $mode == --archive-only ]]; then
+  [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]
+  run_archive
+  printf 'PASS targeted archive group with disposable container removed\n' > "$evidence/summary.txt"
+  exit 0
+fi
+
 # The authoritative suite exercises actual synthetic sockets inside a fresh loopback-only namespace.
 timeout --kill-after=30s 35m unshare --user --map-root-user --net -- \
   env -i PATH="${node%/*}:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$work" PYTHONDONTWRITEBYTECODE=1 \
@@ -195,19 +218,6 @@ LC_ALL=C sort "$work/source/tests/experimental_stage1/native/GATEWAY_EXPECTED_LA
 [[ $(wc -l < "$evidence/gateway-labels.txt") == 11 ]]
 stop_group
 
-boot archive
-archive=/candidate/database/experimental/stage1/archive_lifecycle
-manifest=$(sha256sum < "$work/source/database/experimental/stage1/archive_lifecycle/MANIFEST.sha256" | cut -d' ' -f1)
-docker exec "$cid" mkdir -m 0700 /tmp/stage1-scratch
-docker exec -e LC_ALLOW=I_UNDERSTAND_DISPOSABLE_TARGETS_ONLY -e LC_RUN_ID=archive01 \
-  -e LC_SOURCE_DB=rh_disposable_s1src -e LC_RESTORE_DB=rh_disposable_s1target \
-  -e PGHOST=/var/run/postgresql -e PGPORT=5432 -e PGUSER=postgres \
-  -e LC_EXACT_SOURCE=1 -e LC_ARCHIVE_FORMAT=custom -e LC_SCRATCH_PARENT=/tmp/stage1-scratch -e LC_REPO_ROOT=/candidate \
-  -e LC_PG_DUMP_VERSION=17.11 -e LC_PG_RESTORE_VERSION=17.11 \
-  -e LC_MIGRATION_DIR=/candidate/database/personal -e LC_EXPERIMENTAL_MIGRATION_DIR=/candidate/database/experimental/stage1/migration \
-  -e "LC_MANIFEST_SHA256=$manifest" "$cid" bash "$archive/run_lifecycle.sh" > "$evidence/archive.log" 2>&1
-require_label 'Archive source migration mode: exact' "$evidence/archive.log"
-require_label 'ARCHIVE LIFECYCLE PASS:' "$evidence/archive.log"
-stop_group
+run_archive
 
 printf 'PASS native groups with all disposable containers removed\n' > "$evidence/summary.txt"

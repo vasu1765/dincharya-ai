@@ -482,8 +482,9 @@ run_sql "$RST" lc_41_fence_validated.sql -v prepare=on -v "arch_sha=$SHA_BASE" -
 concurrency="$repo_guess/tests/experimental_stage1/contract/concurrency/run_two_session.sh"
 STAGE1_NATIVE_ALLOW=disposable-only PGDATABASE="$RST" STAGE1_ARCHIVE_SHA="$SHA_BASE" STAGE1_RESTORE_OPERATION="$operation" \
  TMPDIR="$SCRATCH" bash "$concurrency" claim-fence > "$SCRATCH/claim-fence.log" 2>&1 \
- || { tail -n 25 "$SCRATCH/claim-fence.log" >&2; fail "claim/fence contention failed"; }
+ || { cat "$SCRATCH/claim-fence.log" >&2; fail "claim/fence contention failed"; }
 grep -q '^PASS concurrency-claim-fence$' "$SCRATCH/claim-fence.log" || fail 'claim/fence evidence missing'
+cat "$SCRATCH/claim-fence.log"
 emit LC-88-worker-claim-and-strict-fence-queue-before-authority-row-locks
 run_sql "$RST" lc_41_fence_validated.sql -v prepare=off -v "arch_sha=$SHA_BASE" -v "operation=$operation" -v "src_occ_digest=$SRC_DIGEST"   # LC-44 .. LC-46
 run_sql "$RST" lc_42_postfence_and_guard.sql -v "arch_sha=$SHA_BASE" -v "operation=$operation"              # LC-47 .. LC-49

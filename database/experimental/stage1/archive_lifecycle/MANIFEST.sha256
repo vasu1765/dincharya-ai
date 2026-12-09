@@ -18,11 +18,11 @@ a015afe6521dcf64852e4c7d608eb35fc684309bfae6400c0bb4c0673597883d  lc_31_prefence
 1cdadf270028f0031866a9414d0305f0d5604fe44d45036ffb9d52049dfe9af4  lc_43_activate_real.sql
 1366570acec5dd1d6f74d36d7de91c092e081254fbf9dce0134ff7853f90dc57  lc_50_unsafe_fence_path.sql
 504fee4c8bde2169ef2207d521dc00aeb108e49fd3fe0f8c49097ef495335b97  lc_60_pre0034_archive_checks.sql
-569d356c3d63d7958bb83c0441d6f0c38e4cc8ebc1d98e83448b0d116fda6452  run_lifecycle.sh
+34ded4ee07c6b8e8f8973d1b2ee89b359492a68ed9ea294fdc70f41619da4311  run_lifecycle.sh
 0d0a6b7aa23ef3f9dfd1f8724521f94b3c76da357bccf87e838c5802742d09f3  ../../../../tests/experimental_stage1/archive_lifecycle/EXPECTED_LABELS.txt
 0e528e6e3ad2218012c83c3866aac527bf748adfd066f3efc569b4d488ff5368  ../../../../tests/experimental_stage1/contract/recovery/10_validated_fence.sql
-7eee77d3ca0e5db348f2346e08540e050e9be12eeaee548a269b2126478930f2  ../../../../tests/experimental_stage1/contract/concurrency/run_two_session.sh
+cd7a2a691ab063d742816cef5a31da1d413b930361b7b97a0c160d25236432b1  ../../../../tests/experimental_stage1/contract/concurrency/run_two_session.sh
 398263eb578382e1a51cf2f96df3b57785dd79352407b16c46bdec43d4371f83  ../../../../tests/experimental_stage1/contract/concurrency/session_holder.sql
-5c7e53bcf20d5690f7e3ee22a505fec54bef365e716b8d95e91a397826c37891  ../../../../tests/experimental_stage1/contract/concurrency/session_decide_claim-fence.sql
+ce5de677ebcc9339515f29669b9bffc48b25693c5c79ede39b5e51faf5504b0c  ../../../../tests/experimental_stage1/contract/concurrency/session_decide_claim-fence.sql
 0338a4dccee58f4ab3211c6d4f21b75ecace8643b87c23fbdda96b5c6bb69f58  ../../../../tests/experimental_stage1/contract/concurrency/session_fence.sql
 879df0b383fc6f189119434b5d105ed61ec286696229b2f86736362b3386402f  ../../../../tests/experimental_stage1/contract/concurrency/observe.sql
