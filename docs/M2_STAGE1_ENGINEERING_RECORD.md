@@ -67,3 +67,35 @@ simulated gateway assertions and 77 archive labels. The two decision
 contention cases also have mandatory completion markers. All native totals
 are expectations. The native run and a critical independent review remain
 release prerequisites.
+
+## Attended verification on 2026-12-09
+
+The authorized attempt used `998c6149b25dd7d5388b17da9b8b7f2bd9174c76`
+from its clean detached checkout. It began at 03:38:26 UTC and stopped at
+03:42:50 UTC, ahead of the 04:53:26 UTC deadline. The authoritative offline
+gate passed all 871 application and 86 pinned Panchang tests without skips.
+All 43 pinned migrations applied in order on the disposable PostgreSQL
+17.11 contract cluster.
+
+The installed-definition suite passed 36 preliminary checks, including
+the 27 lock-first bodies and the occurrence guard, then halted on
+`LC-DEF-22` with SQLSTATE `P0001` and runner exit 3. Its wildcard selection
+matched eight entries after the addition of `beta.ui_save_override_delivery`,
+but the assertion still expected seven. That function was installed and its
+`LC-DEF-20` lock-first check passed. The correction compares exact signatures
+and lock classes in both directions for all eight entries. It detects missing,
+unexpected, and reclassified writers. The installed-definition suite did not
+reach its later completeness and fingerprint checks.
+
+The labelled Stage 1 scenarios did not run. Effective-role behavior, contention,
+archive and gateway evidence remain open. The runner removed its disposable
+cluster and scratch directory. Read-only afterchecks found no Stage 1 runner
+containers, the protected snapshot matched the before snapshot, and STOP
+remained present. The seven REM-01 database assertions remain under their
+separate native integration gate and were outside this 620-check inventory.
+
+The inventory correction was prepared in a separate worktree and checked
+offline against the unchanged writer registration and 106 contract labels.
+No repeat PostgreSQL execution has been authorized or performed. Obtain fresh
+authorization for a new exact candidate and rerun the complete gate before
+claiming native Stage 1 evidence.

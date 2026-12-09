@@ -107,9 +107,25 @@ BEGIN
    'installed trigger function contains pg_advisory_xact_lock(18890421)');
  END LOOP;
 END $d$;
--- LC-DEF-22: the override functions the gateway and archive harness depend on (explicitly named, so a rename FAILS).
-SELECT pg_temp.lk_label('LC-DEF-22',(SELECT count(*) FROM c_writer WHERE sig LIKE 'beta.%override%' OR sig LIKE 'beta.cancel_offer%'
-  OR sig LIKE 'beta.record_inspection%')=7,'offer_override, reoffer_override, journal_decide_override, cancel_offer, record_inspection, recover_override_intent, override_guard are inventoried');
+-- LC-DEF-22: match the required override writers by signature and lock class.
+-- Keep detecting additions to this writer family so each new writer has an explicit review.
+WITH expected(sig,cls) AS (VALUES
+ ('beta.offer_override(bigint,bigint,uuid)','own'),
+ ('beta.reoffer_override(bigint,bigint,uuid,bigint)','own'),
+ ('beta.journal_decide_override(uuid,bigint,bigint,uuid,bigint)','own'),
+ ('beta.cancel_offer(bigint,bigint,uuid)','own'),
+ ('beta.ui_save_override_delivery(bigint,bigint,uuid,bigint,jsonb,bigint)','own'),
+ ('beta.record_inspection(bigint,bigint,uuid,integer)','own'),
+ ('beta.recover_override_intent(uuid,bigint,bigint)','own'),
+ ('beta.override_guard()','trigger')
+), actual AS (
+ SELECT sig,cls FROM c_writer WHERE sig LIKE 'beta.%override%' OR sig LIKE 'beta.cancel_offer%'
+   OR sig LIKE 'beta.record_inspection%'
+)
+SELECT pg_temp.lk_label('LC-DEF-22',
+ NOT EXISTS(SELECT * FROM expected EXCEPT SELECT * FROM actual)
+ AND NOT EXISTS(SELECT * FROM actual EXCEPT SELECT * FROM expected),
+ 'override writer signatures and lock classes match the explicit inventory');
 
 -- LC-DEF-30: completeness. A beta function with FOR UPDATE/SHARE or DML on the scheduling tables that is neither inventoried nor
 -- explicitly exempt FAILS. Exempt = no 18890421 anywhere in its call tree (reason in contract/LOCK_ORDER.md section 4).
