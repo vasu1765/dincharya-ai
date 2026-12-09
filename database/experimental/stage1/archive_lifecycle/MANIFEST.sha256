@@ -21,7 +21,7 @@ a015afe6521dcf64852e4c7d608eb35fc684309bfae6400c0bb4c0673597883d  lc_31_prefence
 569d356c3d63d7958bb83c0441d6f0c38e4cc8ebc1d98e83448b0d116fda6452  run_lifecycle.sh
 0d0a6b7aa23ef3f9dfd1f8724521f94b3c76da357bccf87e838c5802742d09f3  ../../../../tests/experimental_stage1/archive_lifecycle/EXPECTED_LABELS.txt
 0e528e6e3ad2218012c83c3866aac527bf748adfd066f3efc569b4d488ff5368  ../../../../tests/experimental_stage1/contract/recovery/10_validated_fence.sql
-81132920c9cf5be347ceda363dd20fd8e6d30c32c38faa0c4d0b62cbe384c58f  ../../../../tests/experimental_stage1/contract/concurrency/run_two_session.sh
+7eee77d3ca0e5db348f2346e08540e050e9be12eeaee548a269b2126478930f2  ../../../../tests/experimental_stage1/contract/concurrency/run_two_session.sh
 398263eb578382e1a51cf2f96df3b57785dd79352407b16c46bdec43d4371f83  ../../../../tests/experimental_stage1/contract/concurrency/session_holder.sql
 5c7e53bcf20d5690f7e3ee22a505fec54bef365e716b8d95e91a397826c37891  ../../../../tests/experimental_stage1/contract/concurrency/session_decide_claim-fence.sql
 0338a4dccee58f4ab3211c6d4f21b75ecace8643b87c23fbdda96b5c6bb69f58  ../../../../tests/experimental_stage1/contract/concurrency/session_fence.sql

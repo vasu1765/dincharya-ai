@@ -46,21 +46,22 @@ SELECT t_c.eq('JR-06 recover_override_intent on a decidable intent is refused P2
 SELECT t_c.eq('JR-07 the refusal wrote nothing',t_c.counts(),:'c0');
 -- the replay (the decision, re-run with the same attested intent) now commits
 :gw
-SELECT status AS stA FROM beta.journal_decide(:'op',101,102,:'npA',:msg,true) \gset
+SELECT status AS sta FROM beta.journal_decide(:'op',101,102,:'npA',:msg,true) \gset
 :su
-SELECT t_c.eq('JR-08 B3 recovery by replay: the original intent is decided exactly once',:'stA','active');
+SELECT t_c.eq('JR-08 B3 recovery by replay: the original intent is decided exactly once',:'sta','active');
 -- B5/B6: committed marker, file still at intent: the attestor-visible outcome is what reconcile_committed reads
 SELECT t_c.eq('JR-09 B5/B6 marker visible: state applied',(SELECT state FROM beta.override_intent_state WHERE operation=:'op'),'applied');
 SELECT intent_sha256 AS sha FROM beta.journal_intent WHERE operation=:'op' \gset
 :at
-SELECT beta.journal_operation_outcome(:'op',:'ep',:'sha') AS outA \gset
+SELECT beta.journal_operation_outcome(:'op',:'ep',:'sha') AS outa \gset
 :su
-SELECT t_c.eq('JR-10 B5/B6 journal_operation_outcome returns the committed marker (reconcile_committed finalises from it)',:'outA','active');
-SELECT t_c.ok('JR-11 B7 NOT-DB after finish: nothing further to do; a second recover returns the stored marker and writes nothing',true);
+SELECT t_c.eq('JR-10 B5/B6 journal_operation_outcome returns the committed marker (reconcile_committed finalises from it)',:'outa','active');
+SELECT t_c.counts() AS committed_counts \gset
 :gw
-SELECT out_status AS rA FROM beta.recover_override_intent(:'op',101,102) \gset
+SELECT out_status AS ra FROM beta.recover_override_intent(:'op',101,102) \gset
 :su
-SELECT t_c.eq('JR-12 recover on an applied intent returns the stored outcome (idempotent)',:'rA','active');
+SELECT t_c.eq('JR-11 B7 recovery of a finalized decision preserves database state',t_c.counts(),:'committed_counts');
+SELECT t_c.eq('JR-12 recover on an applied intent returns the stored outcome (idempotent)',:'ra','active');
 
 -- B. B8: attested intent, the proposal then expires while the process is down: orphaned -> recovered
 SELECT t_c.partner(3630002,81,'10:00',60) AS pb \gset
@@ -85,9 +86,9 @@ UPDATE beta.proposal SET expires=clock_timestamp()-interval '1 second' WHERE id=
 SELECT t_c.eq('JR-13 B8 expired while crashed: state orphaned',(SELECT state FROM beta.override_intent_state WHERE operation='00000000-0000-4c05-8000-000000000002'),'orphaned');
 SELECT t_c.sched() AS s0 \gset
 :gw
-SELECT out_status AS rB FROM beta.recover_override_intent('00000000-0000-4c05-8000-000000000002',101,102) \gset
+SELECT out_status AS rb FROM beta.recover_override_intent('00000000-0000-4c05-8000-000000000002',101,102) \gset
 :su
-SELECT t_c.eq('JR-14 recovery closes the orphan with marker orphaned',:'rB','orphaned');
+SELECT t_c.eq('JR-14 recovery closes the orphan with marker orphaned',:'rb','orphaned');
 SELECT t_c.eq('JR-15 recovery wrote no occurrence, slot or stamp',t_c.sched(),:'s0');
 SELECT t_c.eq('JR-16 the intent is now recovered and its marker is final',
  (SELECT state FROM beta.override_intent_state WHERE operation='00000000-0000-4c05-8000-000000000002'),'recovered');
@@ -96,15 +97,15 @@ SELECT t_c.eq('JR-17 the offer with a drifted proposal expiry is stale and bound
 SELECT t_c.eq('JR-18 stale/expired is terminal ONLY for that offer: the unrelated offer is still open and its proposal pending',
  (SELECT state FROM beta.override_offer WHERE id=:'oOther'::uuid)||':'||(SELECT state FROM beta.proposal WHERE id=:'npOther'),'offered:pending');
 :gw
-SELECT out_status AS rB2 FROM beta.recover_override_intent('00000000-0000-4c05-8000-000000000002',101,102) \gset
+SELECT out_status AS rb2 FROM beta.recover_override_intent('00000000-0000-4c05-8000-000000000002',101,102) \gset
 :su
-SELECT t_c.eq('JR-19 second recovery is idempotent (returns the stored marker)',:'rB2','orphaned');
+SELECT t_c.eq('JR-19 second recovery is idempotent (returns the stored marker)',:'rb2','orphaned');
 -- B10: crash after the recovery marker, before the file finish: the marker is what reconcile_committed reads
-SELECT intent_sha256 AS shaB FROM beta.journal_intent WHERE operation='00000000-0000-4c05-8000-000000000002' \gset
+SELECT intent_sha256 AS shab FROM beta.journal_intent WHERE operation='00000000-0000-4c05-8000-000000000002' \gset
 :at
-SELECT beta.journal_operation_outcome('00000000-0000-4c05-8000-000000000002',:'ep',:'shaB') AS outB \gset
+SELECT beta.journal_operation_outcome('00000000-0000-4c05-8000-000000000002',:'ep',:'shab') AS outb \gset
 :su
-SELECT t_c.eq('JR-20 B10 recovery marker is visible to the unchanged reader',:'outB','orphaned');
+SELECT t_c.eq('JR-20 B10 recovery marker is visible to the unchanged reader',:'outb','orphaned');
 -- fresh review after expiry: reoffer for a NEW proposal
 :gw
 SELECT t_c.try(format('SELECT * FROM beta.reoffer_override(101,102,%L,3630104)',:'oB')) AS ro \gset
@@ -126,16 +127,16 @@ SELECT t_c.partner(3630004,83,'10:00',60) AS pc \gset
 \set op 00000000-0000-4c05-8000-000000000004
 \ir ../_attest.sql
 :gw
-SELECT status AS stC FROM beta.journal_decide('00000000-0000-4c05-8000-000000000003',101,102,:'npC',:msg,true) \gset
+SELECT status AS stc FROM beta.journal_decide('00000000-0000-4c05-8000-000000000003',101,102,:'npC',:msg,true) \gset
 :su
-SELECT t_c.eq('JR-22 first operation applies',:'stC','active');
+SELECT t_c.eq('JR-22 first operation applies',:'stc','active');
 SELECT t_c.eq('JR-23 B9 the second attested operation is orphaned (offer consumed by another)',
  (SELECT state FROM beta.override_intent_state WHERE operation='00000000-0000-4c05-8000-000000000004'),'orphaned');
 SELECT t_c.sched() AS s0 \gset
 :gw
-SELECT out_status AS rC FROM beta.recover_override_intent('00000000-0000-4c05-8000-000000000004',101,102) \gset
+SELECT out_status AS rc FROM beta.recover_override_intent('00000000-0000-4c05-8000-000000000004',101,102) \gset
 :su
-SELECT t_c.eq('JR-24 recovery marks it duplicate',:'rC','duplicate');
+SELECT t_c.eq('JR-24 recovery marks it duplicate',:'rc','duplicate');
 SELECT t_c.eq('JR-25 the winner is untouched and nothing was written',t_c.sched(),:'s0');
 SELECT t_c.eq('JR-26 the offer still belongs to the winning operation',
  (SELECT state||':'||(operation='00000000-0000-4c05-8000-000000000003')::text FROM beta.override_offer WHERE id=:'oC'::uuid),'consumed:true');

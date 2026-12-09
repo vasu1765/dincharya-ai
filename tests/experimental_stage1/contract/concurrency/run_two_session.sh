@@ -95,7 +95,17 @@ run_pair() {
   children=()
   if grep -Eqi '40P01|deadlock detected' "$base.d.log" "$base.w.log"; then fail "$name deadlock"; fi
   [[ $(<"$base.d.out") == "$expected" ]] || fail "$name unexpected response status"
-  [[ $(query "SELECT outcome FROM beta.journal_operation WHERE operation=(SELECT v::uuid FROM t_c.fx WHERE k='$key')") == "$expected" ]]     || fail "$name missing or unexpected journal marker"
+  if [[ $name == claim-fence ]]; then
+    [[ $(query "SELECT count(*) FROM beta.authority a
+      JOIN beta.recovery_epoch_fence f ON f.epoch=a.epoch
+      JOIN e0034_restore.fence_validation b ON b.archive='beta' AND b.prior_epoch=f.prior_epoch
+      JOIN e0034_restore.validation_run v ON v.id=b.validation_id
+      WHERE NOT a.enabled AND v.operation_id='$STAGE1_RESTORE_OPERATION' AND v.archive_sha256='$STAGE1_ARCHIVE_SHA'") == 1 ]] \
+      || fail 'claim-fence missing committed archive-bound fence'
+  else
+    [[ $(query "SELECT outcome FROM beta.journal_operation WHERE operation=(SELECT v::uuid FROM t_c.fx WHERE k='$key')") == "$expected" ]] \
+      || fail "$name missing or unexpected journal marker"
+  fi
   sleep 2
   [[ $(query 'SELECT deadlocks FROM pg_stat_database WHERE datname=current_database()') == "$before" ]] || fail "$name deadlock count"
   printf 'PASS concurrency-%s\n' "$name"
