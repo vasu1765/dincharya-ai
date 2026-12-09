@@ -3,12 +3,21 @@
 set -euo pipefail
 umask 077
 
-[[ ${STAGE1_NATIVE_ALLOW:-} == disposable-only ]] || { echo 'Exact native authorization required.' >&2; exit 64; }
+mode=${1:---native}
+case "$mode" in
+  --native|--offline-only) [[ $# -le 1 ]] ;;
+  *) printf 'Usage: %s [--offline-only|--native]\n' "$0" >&2; exit 64 ;;
+esac
+
+[[ $mode == --offline-only || ${STAGE1_NATIVE_ALLOW:-} == disposable-only ]] || { echo 'Exact native authorization required.' >&2; exit 64; }
 rev=${STAGE1_NATIVE_REV:?approved full commit ID}
 tree=${STAGE1_NATIVE_TREE:?approved Git tree ID}
 runner_sha=${STAGE1_NATIVE_RUNNER_SHA256:?approved runner SHA-256}
 stage1_python=${STAGE1_NATIVE_PYTHON:?pinned Python 3.12 with psycopg 3.2.13}
 kernel=${STAGE1_NATIVE_KERNEL:?pinned public DE440s file}
+public_dir=${STAGE1_OFFLINE_PUBLIC_DIR:?directory containing the pinned OC-001 publications}
+pdf_wheel=${STAGE1_OFFLINE_PDF_WHEEL:?pinned pypdf 6.1.1 wheel}
+node=${STAGE1_OFFLINE_NODE:?exact Node executable for the offline VM regression}
 evidence=${STAGE1_NATIVE_EVIDENCE:?new evidence directory outside the repository}
 [[ $rev =~ ^[0-9a-f]{40}$ && $tree =~ ^[0-9a-f]{40}$ && $runner_sha =~ ^[0-9a-f]{64}$ ]]
 root=$(git rev-parse --show-toplevel)
@@ -24,6 +33,13 @@ mkdir -m 0700 -- "$evidence"
 [[ $stage1_python == /* && -x $stage1_python ]]
 "$stage1_python" -B -c 'import sys, psycopg; assert sys.version_info[:2] == (3, 12) and psycopg.__version__ == "3.2.13"'
 [[ $kernel == /* && -f $kernel && $(sha256sum < "$kernel" | cut -d' ' -f1) == c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2 ]]
+[[ $public_dir == /* && -d $public_dir ]]
+[[ $pdf_wheel == /* && -f $pdf_wheel ]]
+[[ $node == /*/node && -f $node && -x $node ]]
+[[ $(sha256sum < "$public_dir/EnglishRP2627.zip" | cut -d' ' -f1) == fe3cb9fc27647fafc92cedfab3e25d53d19bbfb49e4949a8436312641174a835 ]]
+[[ $(sha256sum < "$public_dir/iskcon-2026.html" | cut -d' ' -f1) == fb5c572c1a6b9e19e7b4ac0f2a1aee8381017ac9c23b7f4d47bbe76e789d200b ]]
+[[ $(sha256sum < "$pdf_wheel" | cut -d' ' -f1) == 7781f99493208a37a7d4275601d883e19af24e62a525c25844d22157c2e4cde7 ]]
+[[ $(sha256sum < "$node" | cut -d' ' -f1) == d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9 ]]
 image=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
 work=$(mktemp -d /tmp/dincharya-stage1-native.XXXXXXXX)
 run=${work##*.}
@@ -101,16 +117,24 @@ require_label() { grep -qF "$1" "$2"; }
 printf 'commit %s\ntree %s\nrunner_sha256 %s\npg_image %s\npg_version_num %s\n' \
   "$rev" "$tree" "$runner_sha" "$image" 170011 > "$evidence/source.txt"
 
-# The authoritative offline suite has loopback/TLS tests. Give it only its own loopback interface.
-# The native runner stops here if the namespace or any offline gate fails.
+# The authoritative suite exercises actual synthetic sockets inside a fresh loopback-only namespace.
 timeout --kill-after=30s 35m unshare --user --map-root-user --net -- \
-  env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR="$work" DINCHARYA_PUBLIC_DE440S="$kernel" \
-  PYTHONPATH="$work/source:$work/source/tests" bash -e -c '
+  env -i PATH="${node%/*}:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$work" PYTHONDONTWRITEBYTECODE=1 \
+  DINCHARYA_PUBLIC_DE440S="$kernel" DINCHARYA_OC001_PUBLIC_DIR="$public_dir" \
+  PYTHONPATH="$work/source:$work/source/tests:$pdf_wheel" /bin/bash --noprofile --norc -e -c '
     ip link set dev lo up
+    test "$(ip -o link show | cut -d: -f2 | tr -d " ")" = lo
+    test -z "$(ip route show)"
     exec "$@"
-  ' stage1-offline "$stage1_python" -B "$work/source/tests/run_offline_gates.py" \
+  ' stage1-offline "$stage1_python" -Bu "$work/source/tests/run_offline_gates.py" \
   > "$evidence/offline.log" 2>&1
-require_label 'GATES: OK' "$evidence/offline.log"
+grep -Fxq 'GATES: OK' "$evidence/offline.log"
+grep -Fxq 'SET tests: Ran 871 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
+grep -Fxq 'SET tests/panchang: Ran 86 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
+if [[ $mode == --offline-only ]]; then
+  printf 'PASS offline gate with no skipped tests\n' > "$evidence/summary.txt"
+  exit 0
+fi
 [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]
 
 boot contract

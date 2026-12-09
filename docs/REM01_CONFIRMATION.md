@@ -53,6 +53,16 @@ because the synthetic lunar draft lacked its preference snapshot. Its database
 assertions were **unverified**. The fixture now loads the snapshot through the
 normal read path.
 
+## Current test entry points
+
+The commands above record the historical acceptance source. The offline
+renderer remains discoverable under `tests/test_rem01_confirmation.py`.
+The seven database assertions live in
+`tests/integration/rem01_confirmation_native.py` and require a separate
+authorized native run. Run that file explicitly with Python from the
+repository root for future scoped REM-01 native work. The Stage 1 offline
+gate runs the renderer and the other offline tests.
+
 ## Disposable PostgreSQL results
 
 All three final commands exited 0 on PostgreSQL 17.11

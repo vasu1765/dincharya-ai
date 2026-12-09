@@ -4,7 +4,12 @@ This is a rehearsal design. It does not request or grant execution.
 Use the exact revision and digests supplied in the owner authorization request.
 The managed sandbox blocks existing loopback/TLS tests, so the runner
 requires the full offline gate to pass inside a private loopback namespace
-before it calls Docker.
+before it calls Docker. On Acer the supported path is a command-specific
+approval to run as the ordinary WSL user. The initial sandbox can create
+user and network namespaces but rejects the route-netlink socket even
+when the new namespace grants its local network administration capability.
+The approved command retains a fresh namespace with only loopback and
+no routes. It requires no sudo or host network changes.
 
 ## Source and environment
 
@@ -39,9 +44,20 @@ STAGE1_NATIVE_TREE=<approved-git-tree> \
 STAGE1_NATIVE_RUNNER_SHA256=<approved-runner-sha256> \
 STAGE1_NATIVE_PYTHON=/absolute/path/to/pinned-python \
 STAGE1_NATIVE_KERNEL=/absolute/path/to/pinned-de440s.bsp \
+STAGE1_OFFLINE_PUBLIC_DIR=/absolute/path/to/pinned-oc001-publications \
+STAGE1_OFFLINE_PDF_WHEEL=/absolute/path/to/pypdf-6.1.1-py3-none-any.whl \
+STAGE1_OFFLINE_NODE=/absolute/path/to/node \
 STAGE1_NATIVE_EVIDENCE=/tmp/<new-owner-approved-evidence-directory> \
 bash tests/experimental_stage1/native/run_stage1.sh
 ```
+
+Use `--offline-only` with the same source and input pins and a fresh evidence
+directory to verify the full offline gate without authorizing native
+execution. This mode exits before any Docker client invocation. The runner
+checks the two published OC-001 files, the PDF reader wheel and the Node
+binary before running 871 application tests and 86 Panchang tests. The
+standalone REM-01 PostgreSQL suite is categorized under native integration
+and retains its seven original assertions and prior acceptance.
 
 Budget one active container at a time, 2 logical CPUs, 2 GiB RAM, up to
 1 GiB tmpfs PGDATA and enough private scratch for archive and sanitized
