@@ -43,10 +43,10 @@ BEGIN BEGIN
  RAISE EXCEPTION 'scenario rollback' USING ERRCODE='T9999';
 EXCEPTION WHEN SQLSTATE 'T9999' THEN NULL; END; END $scn$;
 
--- S10 SIMULATED authorized overlap. The real override guard (narrowed constraints plus pair-exact grants) is not part
--- of this deliverable. Authorization is therefore modelled ONLY inside this rolled-back scenario by dropping the two
--- arbiter constraints. This proves the planner/materializer pair does not touch the existing schedule or its
--- reminders and writes real slot ids with the new rule's bound offsets; it does NOT prove the guard.
+-- S10 tests the materializer with 400 overlaps, above the real offer's 50-pair limit.
+-- First require the installed guard to reject the unapproved plan. Then simulate an
+-- authorization only within this rolled-back subtransaction. The contract suite
+-- separately exercises the real pair-exact journal authorization path.
 DO $scn$
 DECLARE tom date:=t_planner.ist_today()+1; t beta.proposal; p beta.proposal; pd text; hwm bigint; shwm bigint; plan_all jsonb;
 BEGIN BEGIN
@@ -62,6 +62,7 @@ BEGIN BEGIN
  plan_all:=t_planner.plan_json(p.id,NULL,true);
  DROP INDEX beta.beta_active_start;
  ALTER TABLE beta.occurrence DROP CONSTRAINT beta_active_duration;
+ ALTER TABLE beta.occurrence DISABLE TRIGGER zz_override_guard;
  hwm:=t_planner.max_occ(); SELECT coalesce(max(s.id),0) INTO shwm FROM beta.slot s;
  PERFORM beta.civil_materialize(t_planner.cur(p.id),false,NULL);
  PERFORM t_planner.chk('S10c-SIM-every-planned-candidate-written-with-planned-slots',
@@ -81,3 +82,14 @@ BEGIN BEGIN
    NOT EXISTS(SELECT 1 FROM beta.slot s WHERE s.id>shwm AND s.due<=now()));
  RAISE EXCEPTION 'scenario rollback' USING ERRCODE='T9999';
 EXCEPTION WHEN SQLSTATE 'T9999' THEN NULL; END; END $scn$;
+
+DO $guard$
+BEGIN
+ IF NOT EXISTS (
+   SELECT FROM pg_trigger
+   WHERE tgrelid='beta.occurrence'::regclass AND tgname='zz_override_guard'
+     AND tgenabled='O' AND tgfoid='beta.override_guard()'::regprocedure
+ ) THEN
+   RAISE EXCEPTION 'planner simulation failed to restore the installed occurrence guard';
+ END IF;
+END $guard$;

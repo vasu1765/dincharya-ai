@@ -99,3 +99,35 @@ offline against the unchanged writer registration and 106 contract labels.
 No repeat PostgreSQL execution has been authorized or performed. Obtain fresh
 authorization for a new exact candidate and rerun the complete gate before
 claiming native Stage 1 evidence.
+
+## Bounded native development on 2026-12-09
+
+The subsequent owner authorization allowed up to five attended disposable
+attempts between 03:48:07 and 05:48:07 UTC, with bounded cleanup. Each
+attempt ran from a clean detached published checkpoint and used the full
+offline gate before disposable PostgreSQL. Each of the first four
+attempts passed 871 application tests and 86 pinned Panchang tests with no
+skips, and applied all 43 pinned migrations on PostgreSQL 17.11. STOP and
+the four protected container records matched the baseline after each run.
+Each run's disposable containers and scratch were removed.
+
+| Attempt | Published revision | UTC interval | Result |
+| --- | --- | --- | --- |
+| 1 | `cf9425d28a04d8f4594f12b96b983fb0e1bf0d40` | 03:48:07 to 03:52:29 | `LC-DEF-22` passed. `LC-DEF-30` found the missing historical `ui_owner` authority-reader inventory entry. Zero labelled scenarios ran. |
+| 2 | `9a60af2ebd20933bbe295d33777d368d5f1255df` | 03:54:31 to 03:59:10 | Definition gates passed through `LC-DEF-99`. The contract passed 40 checks before a replacement fixture hit the intended private-helper EXECUTE denial. |
+| 3 | `e1d6ad556549337448a682f6c92b89166ae3fdfb` | 04:00:22 to 04:05:30 | 64 contract checks passed, including atomic replacement. `JR-08` stopped at an incorrectly cased psql variable. |
+| 4 | `1cb6cd65ab3de98965457a582ec4713d80179cd9` | 04:12:36 to 04:18:57 | All 106 contract checks passed, including effective-role and isolation checks. The planner passed 279 checks through S10b. Its subsequent 400-overlap materialization simulation still had the enforcing trigger installed and was rejected with `23505`. |
+
+The fixture corrections pin the historical authority-reader definition, use the
+granted revision-bound replacement API, normalize psql variable names, and verify
+state preservation on repeated recovery. Archive claim-versus-fence contention
+checks the committed archive-bound fence. The 400-overlap planner component
+test keeps its exact comparisons and verifies the unauthorized write before its
+rolled-back simulation. It also verifies the installed guard is restored when the
+subtransaction ends. Real offer authorization remains covered by the contract
+suite under its 50-pair limit. Neither the production migrations nor the
+experimental migration bytes changed in these corrections.
+
+The seven REM-01 native checks remain under their separate integration gate.
+Keep all 620 Stage 1 labels and the additional native gates for the complete
+run. Release adoption still requires independent review and owner approval.
