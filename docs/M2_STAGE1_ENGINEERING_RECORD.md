@@ -131,3 +131,17 @@ experimental migration bytes changed in these corrections.
 The seven REM-01 native checks remain under their separate integration gate.
 Keep all 620 Stage 1 labels and the additional native gates for the complete
 run. Release adoption still requires independent review and owner approval.
+
+Attempt 5 ran revision `60e3dd420cfb97bd6f53458b01c521771b7eaf3b` from
+04:41:06 to 04:44:26 UTC. All 957 offline tests, 42 installed-definition
+checks, 106 contract checks, 287 planner checks and 139 registered lunar
+checks passed. All 43 migrations applied on both disposable clusters.
+The lunar guard also passed LU-10 with SQLSTATE `P2001`. The exact
+inventory comparison rejected the additional label and stopped the run
+before the contention, gateway and archive groups. Protected state,
+cleanup and STOP checks passed. The five-attempt authorization ended.
+
+The corrected runner requires LU-10 separately while retaining the
+620 registered checks. It also compares the exact gateway label multiset
+against its fixture. No migration, application, or journal code was
+changed in this correction. See the [proposed second cycle](M2_STAGE1_NATIVE_DRAFT.md).

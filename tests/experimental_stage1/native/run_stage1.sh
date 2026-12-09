@@ -159,9 +159,16 @@ sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?PASS ([^ ]+).*$/\2/p' "$evidence/lunar.lo
 LC_ALL=C sort "$work/source/tests/experimental_stage1/lunar_regression/sql/EXPECTED_LABELS.txt" |
   diff - "$evidence/lunar-labels.txt"
 sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?PASS (LU-[^ ]+).*$/\2/p' "$evidence/lunar-guard.log" |
-  LC_ALL=C sort > "$evidence/lunar-guard-labels.txt"
-LC_ALL=C sort "$work/source/tests/experimental_stage1/contract/lunar/EXPECTED_LABELS.txt" |
-  diff - "$evidence/lunar-guard-labels.txt"
+  LC_ALL=C sort > "$evidence/lunar-guard-observed.txt"
+lu10=LU-10-unqualified-lunar-occurrence-enabling-write-refused-P2001-for-a-production-like-session
+{
+  cat "$work/source/tests/experimental_stage1/contract/lunar/EXPECTED_LABELS.txt"
+  printf '%s\n' "$lu10"
+} | LC_ALL=C sort | diff - "$evidence/lunar-guard-observed.txt"
+grep -Fxv "$lu10" "$evidence/lunar-guard-observed.txt" > "$evidence/lunar-guard-labels.txt"
+sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?(SQLSTATE LU-10-.*)$/\2/p' "$evidence/lunar-guard.log" \
+  > "$evidence/lunar-required-gates.txt"
+[[ $(<"$evidence/lunar-required-gates.txt") == "SQLSTATE $lu10 got P2001 want P2001 message [lunar profile lacks deployment authority]" ]]
 stop_group
 
 boot concurrency
@@ -177,8 +184,11 @@ install_exact > "$evidence/gateway-migrations.log" 2>&1
 env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
   PYTHONPATH="$work/source" "$stage1_python" -B \
   "$work/source/tests/experimental_stage1/native/gateway_journey.py" "$work/gateway-socket" > "$evidence/gateway.log" 2>&1
-require_label 'PASS gateway-occurrence-slots-journal-single-commit' "$evidence/gateway.log"
-[[ $(grep -c '^PASS gateway-' "$evidence/gateway.log") == 11 ]]
+sed -n 's/^PASS \(gateway-.*\)$/\1/p' "$evidence/gateway.log" |
+  LC_ALL=C sort > "$evidence/gateway-labels.txt"
+LC_ALL=C sort "$work/source/tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt" |
+  diff - "$evidence/gateway-labels.txt"
+[[ $(wc -l < "$evidence/gateway-labels.txt") == 11 ]]
 stop_group
 
 boot archive

@@ -34,8 +34,15 @@ with identifier substitution is a separate diagnostic.
 
 ## Proposed run
 
-Use one attended authorization for exactly one run of the final packet.
-After the owner supplies authorization, supply these values from that packet.
+Proposed second bounded cycle: up to three fresh disposable attempts in a
+120-minute attended window plus bounded cleanup. Begin with the complete
+runner so its early groups re-establish the carried-forward evidence and
+the run can reach contention, the simulated gateway and genuine archive
+recovery. A targeted run is optional after diagnosis if it isolates a
+specific failure. Pin and explicitly include the targeted wrapper and
+group in the authorization before use. Count it toward the same limit
+and reserve an attempt for the complete runner. After the owner supplies
+authorization, use the verified pins from the execution packet.
 
 ```bash
 STAGE1_NATIVE_ALLOW=disposable-only \
@@ -64,7 +71,12 @@ Budget one active container at a time, 2 logical CPUs, 2 GiB RAM, up to
 logs. Reserve 45–75 minutes for the first complete attended run, including
 review of each group. A failure stops execution and triggers cleanup.
 State-changing retries require a fresh disposable run under the final
-packet's retry terms. No implicit retries are built into the acceptance run.
+packet's retry terms. Verify STOP and protected container metadata before
+and after each attempt. Stop on a protection discrepancy, time or attempt
+limit, tooling or capacity blocker, or a complete pass. Preserve failed
+synthetic evidence and clean only resources from the current attempt.
+Correct failures and publish or pin a clean new revision before repeating
+affected checks. Any final run starts with the full offline gate.
 
 ## Evidence and gates
 
@@ -75,14 +87,26 @@ packet's retry terms. No implicit retries are built into the acceptance run.
   verifies the clean path, archive digest, defective archives, restored
   earlier-epoch intent and role/database cleanup.
 - The civil planner checks its 287-label inventory. Lunar regression checks the exact 122-label inventory, plus 17 generic
-  re-enable guard labels. The fixtures cover legacy and paired behavior in
-  PostgreSQL. The offline Panchang run uses the pinned public DE440s kernel. The gateway test requires Python 3.12 and psycopg 3.2.13.
+  re-enable guard labels. Separately, LU-10 is a mandatory gate for SQLSTATE
+  `P2001` and the deployment-authority refusal message. The output must
+  contain the 17 registered guard labels and exactly one LU-10. The final
+  report accounts for 620 registered labels plus LU-10, installed
+  definitions, decision/projection contention, exact archive lineage and
+  protected-environment and cleanup checks. The fixtures cover legacy
+  and paired behavior in PostgreSQL. The offline Panchang run uses the pinned public DE440s kernel. The gateway test requires Python 3.12 and psycopg 3.2.13.
 - Concurrency checks the ordinary replacement and override decision against
   worker projection. Archive recovery tests a worker claim against the strict
   fence on the restored source. Both retain lock-wait evidence.
 - The gateway group uses a fresh private Unix socket and simulated Telegram.
   Its 11 assertions verify two cross-midnight conflicts, page acknowledgements, restart,
   incorrect callback rejection, exact approval and one journal commit.
+  The exact output multiset includes two distinct session acquisitions
+  under the same label, one before and one after restart. This journey
+  uses simulated transport. The 400-overlap planner component fixture
+  uses rollback-scoped simulated authorization above the real 50-pair
+  limit. The real guard refusal is asserted before that simulation and
+  the guard's restoration is checked afterward. The contract exercises
+  journal-backed approval through installed PostgreSQL entry points.
 - Retain the candidate, tree, runner and image identifiers and synthetic
   group logs. Archive contents and scratch files are discarded. Confirm
   absence of the disposable container before proceeding to the next group.
