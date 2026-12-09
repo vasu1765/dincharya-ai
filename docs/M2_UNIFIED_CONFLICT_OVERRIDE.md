@@ -89,3 +89,22 @@ socket, and fails on any skip. Its scope is the original reminder-enabled
 0033 contract carried forward through the experimental lineage. The existing
 standalone harness still runs its historical image topology. Old standalone
 results cannot satisfy this integrated gate.
+
+## Implementation status
+
+All work below is offline only. The SQL migrations (`database/experimental/unified/e0035_03` to `e0035_07`) were
+never parsed or executed by PostgreSQL; they are checked only by static Python tests. Nothing here is native-accepted.
+
+| Priority | Scope | Commit | State |
+| --- | --- | --- | --- |
+| P1 | Receipt-bound journaled occurrence approve/skip (e0035_03) | 3b1320d | implemented offline |
+| P2 | Fresh revalidation under the writer lock, exact read-only replay | 33ced35 | implemented offline |
+| P3 | Skip enforcement, read-only status, orphan recovery, archive validation (e0035_04) | b96ea65 | implemented offline |
+| P4 | Approval-bound lunar materialization with batch atomicity (e0035_05) | 0a7b75a | implemented offline |
+| P5 | Revision/generation-bound pause and resume, identity-exact civil modification (e0035_06) | d4c2b45 | implemented offline |
+| P6 | Gateway action routing, simulated transport only (e0035_07) | 5780b33 | implemented offline |
+| P7 | Regression inventory (`tests/experimental_unified/REGRESSION_INVENTORY.txt`); REM-01 group listed NATIVE-PENDING | c2038f2 | implemented offline; native pending |
+
+Still open: native execution of every migration and the native label set (`EXPECTED_LABELS.txt` is unchanged and
+does not yet include the new labels), the REM-01 group on a fresh unified socket, and live Telegram. Lunar editing,
+unsafe lunar re-enable and the Stage 3 lunar grant model remain fenced and unimplemented.
