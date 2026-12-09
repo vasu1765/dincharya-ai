@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime, time, timedelta, timezone
 import os
 from pathlib import Path
+from secrets import token_bytes
 import sys
 from tempfile import TemporaryDirectory
 
@@ -69,7 +70,7 @@ def main(socket):
             admin.execute("INSERT INTO beta.occurrence(rule,starts) VALUES(%s,(%s::date+%s::time) AT TIME ZONE 'Asia/Kolkata')",
                           (rule,local_date,at))
         transport = RecordedTransport()
-        key = b"synthetic-stage1-native-gateway-key"
+        key = token_bytes(32)
         path = Path(scratch)/"journal"
         with AuthorityJournal.create(path,key,authority_epoch=str(epoch)) as journal, connect("gateway") as connection:
             repo = PostgresConflictRepository(connection,JournalOperations(journal,attestor,connection),OWNER,BOT)

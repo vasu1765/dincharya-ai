@@ -47,6 +47,7 @@ cid=
 cleanup() {
   local rc=$?
   if [[ $cid =~ ^[0-9a-f]{64}$ ]]; then
+    docker stop --time 20 "$cid" >/dev/null || rc=1
     docker rm -f "$cid" >/dev/null || rc=1
   fi
   rm -rf -- "$work"
@@ -85,6 +86,9 @@ boot() {
   [[ $(docker inspect --format '{{.HostConfig.NetworkMode}} {{.Image}}' "$cid") == "none $image" ]]
 }
 stop_group() {
+  # PostgreSQL removes its socket and lock file during shutdown. Force-removing
+  # the process leaves both files in the gateway's sticky host bind directory.
+  docker stop --time 20 "$cid" >/dev/null
   docker rm -f "$cid" >/dev/null
   if docker inspect "$cid" >/dev/null 2>&1; then echo 'Disposable container remained after cleanup.' >&2; return 1; fi
   cid=
