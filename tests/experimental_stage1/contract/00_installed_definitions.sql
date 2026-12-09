@@ -44,10 +44,12 @@ END $function$$c$)='OK','positive control: owned() then lock then row lock is ac
 
 -- Inventory of MUTATING functions. cls: own = lock-first in its own text; trigger = must contain the call (it runs inside a
 -- row write, so it cannot be first; see contract/LOCK_ORDER.md "guard"); inherit = takes no lock of its own and is reachable
--- only from own-class callers (registered so a new unregistered writer FAILS LC-DEF-30).
-CREATE TEMP TABLE c_writer(sig text PRIMARY KEY,cls text NOT NULL CHECK(cls IN('own','trigger','inherit')),src text NOT NULL);
+-- only from own-class callers. An authority_reader is a pinned shared-lock leaf used by both
+-- lock-first writers and read-only lookups. Unclassified functions still fail LC-DEF-30.
+CREATE TEMP TABLE c_writer(sig text PRIMARY KEY,cls text NOT NULL CHECK(cls IN('own','trigger','inherit','authority_reader')),src text NOT NULL);
 INSERT INTO c_writer VALUES
  ('e0034_restore.fence_with_validation(name,text,uuid,name)','own','e0034_00'),
+ ('beta.ui_owner(bigint,bigint)','authority_reader','0002:23 authority row share only'),
  ('beta.decide(bigint,uuid,boolean)','own','e0034_06 (was 0001:98: row lock, no lock)'),
  ('beta.review_change(bigint,bigint,uuid,text)','own','e0034_06 (was 0001:119)'),
  ('beta.apply_change(bigint,uuid)','own','0001:134 advisory at :138'),
@@ -126,6 +128,14 @@ SELECT pg_temp.lk_label('LC-DEF-22',
  NOT EXISTS(SELECT * FROM expected EXCEPT SELECT * FROM actual)
  AND NOT EXISTS(SELECT * FROM actual EXCEPT SELECT * FROM expected),
  'override writer signatures and lock classes match the explicit inventory');
+
+-- This leaf locks authority FOR SHARE and makes no advisory acquisition or scheduling write.
+-- Pin the installed body instead of exempting arbitrary changes to this signature.
+SELECT pg_temp.lk_label('LC-DEF-23',(
+ SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex')='799ac1f013684f4722b1b94a6e1c8589e53b94696aa0938cbbda6a997e7045df'
+        AND NOT prosecdef
+ FROM pg_proc WHERE oid='beta.ui_owner(bigint,bigint)'::regprocedure
+),'authority reader matches the pinned invoker definition');
 
 -- LC-DEF-30: completeness. A beta function with FOR UPDATE/SHARE or DML on the scheduling tables that is neither inventoried nor
 -- explicitly exempt FAILS. Exempt = no 18890421 anywhere in its call tree (reason in contract/LOCK_ORDER.md section 4).
