@@ -14,6 +14,9 @@ NOTIFICATION_EDIT = re.compile(
     re.I,
 )
 OFFSET = re.compile(r"([0-9]{1,5})\s*(minutes?|mins?|hours?|hrs?|days?|मिनट|घंटे|दिन|ghante|din)")
+# Bounded at-start wording (REM-05); advance wording accepts before, in advance, ahead and early.
+AT_START = frozenset(("at_start", "at start", "at the start", "at start time", "at the start time", "on time",
+                      "when it starts", "शुरू होते ही", "shuru hote hi"))
 UNIT = {"m": 1, "h": 60, "d": 1440, "म": 1, "घ": 60, "द": 1440, "g": 60}
 
 
@@ -23,15 +26,13 @@ def notification(text):
     text = re.sub(r"\b(?:one|ek|एक)\s+", "1 ", text)
     if text in {"none", "no reminder", "don't remind me", "do not remind me", "याद मत दिलाओ", "yaad mat dilao"}:
         return []
-    if text in {"at_start", "at start", "शुरू होते ही", "shuru hote hi"}:
-        return [0]
     parts = re.split(r"\s*(?:,|\band\b|और|\baur\b)\s*", text)
     offsets = []
     for part in parts:
-        if part in {"at start", "at_start", "शुरू होते ही", "shuru hote hi"}:
+        if part in AT_START:
             offsets.append(0)
             continue
-        match = OFFSET.fullmatch(re.sub(r"\s+(?:before|पहले|pehle)$", "", part))
+        match = OFFSET.fullmatch(re.sub(r"\s+(?:before|in advance|ahead|early|पहले|pehle)$", "", part))
         if not match:
             raise Clarify("Specify reminder offsets, at start, or none.")
         offset = int(match[1]) * UNIT[match[2][0]]

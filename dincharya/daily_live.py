@@ -423,8 +423,12 @@ class LiveReview(PersonalReview):
         local = None
         if not text.startswith("/") and not text.casefold().startswith("replace with "):
             remembered = self.model_context(now)
-            if not (remembered and (pending_clock(self.pending_intent,text,now)
-                                    or lunar_followup(text,remembered))):
+            # A historical anniversary request is validated by its own branch below (Delhi-only event,
+            # strict anniversary grammar). The civil recognizer would misread its "in Delhi" as an
+            # unsupported location for a civil appointment (PAN-06).
+            anniversary = HISTORICAL_START.match(text) and LUNAR_FOLLOW.search(text)
+            if not (anniversary or (remembered and (pending_clock(self.pending_intent,text,now)
+                                                    or lunar_followup(text,remembered)))):
                 local = recognize(text, now, allow_duration=True)
         if local and local.disposition == "clarify":
             from dincharya.local_intent import clarification
