@@ -151,11 +151,18 @@ def parse(text, prior=None):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
         raise ValueError("Choose one calendar policy for each field.")
-    if (re.search(r"automatic|automatically|^auto$",raw)
-            and re.search(r"first only|this year only|^first$|\bmanual(?:ly)?\b",raw)):
+    # An approval mode is chosen only by a whole clause that is a supported answer; any other mention of it
+    # ("without automatic", "don't use automatic") is declined wording and is never resolved to a mode.
+    clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
+    auto=any(re.fullmatch(r"auto|automatic|automatically|automatic future occurrences",c) for c in clauses)
+    first_mode=(raw.strip(" .!")=="first"
+                or any(re.fullmatch(r"first only|this year only",c) for c in clauses))
+    if (re.search(r"automatic",raw) and not auto
+            or re.search(r"first only|this year only",raw) and not first_mode):
+        raise ValueError("Reply first only or automatic.")
+    if auto and (first_mode or re.search(r"\bmanual(?:ly)?\b",raw)):
         raise ValueError("Choose one approval mode.")
-    mode = ("auto" if re.search(r"automatic|automatically|^auto$",raw) else
-            "first" if re.search(r"first only|this year only|^first$",raw) else None)
+    mode = "auto" if auto else "first" if first_mode else None
     if prior:
         # Only an explicit answer to the expected field continues the conversation.
         provided = {name for name, present in (

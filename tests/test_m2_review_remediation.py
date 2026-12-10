@@ -97,6 +97,30 @@ def disclosure(rows, *, text="Schedule dentist on 2026-12-10 at 11:30 PM for 120
     return review, result, sent[0]["text"] if sent else None
 
 
+def agenda_disclosure(rows, text):
+    """Like disclosure(), but ui_agenda_v2 applies the 0027 predicate: rows that start on or after first_day's IST
+    midnight, or end after it, and start before last_day+1; ordered by start and capped at 16."""
+    review = make_review()
+    review.conn = Mock()
+
+    def execute(sql, params=()):
+        result = Mock()
+        if "ui_agenda_v2" in sql:
+            first = datetime.combine(params[2], datetime.min.time(), IST)
+            last = datetime.combine(params[3] + timedelta(days=1), datetime.min.time(), IST)
+            chosen = sorted((r for r in rows if (r[1] >= first or (r[2] is not None and r[2] > first)) and r[1] < last),
+                            key=lambda r: r[1])
+            result.fetchall.return_value = chosen[:16]
+        else:
+            result.fetchall.return_value = rows
+        return result
+
+    review.conn.execute.side_effect = execute
+    result = say(review, text)
+    sent = [c.args[2] for c in review.emit.call_args_list]
+    return review, result, sent[0]["text"] if sent else None
+
+
 class ConflictDisclosureRemediation(unittest.TestCase):
     def test_overnight_interval_queries_the_next_day(self):
         rows = [("Early flight", datetime(2026, 12, 11, 0, 30, tzinfo=IST), datetime(2026, 12, 11, 1, 0, tzinfo=IST), 30)]
@@ -166,18 +190,45 @@ class Cycle2Residuals(unittest.TestCase):
         self.assertIn("Conflict: overlaps 'Late call' at 23:30 (120 min).", body)
 
     def test_busy_previous_day_does_not_block_a_free_slot(self):
-        # Codex focused verification: earlier rows from the preceding day must not fill the 16-row result.
-        rows = [(f"Item {n}", datetime(2026, 12, 10, 9, n, tzinfo=IST), None, None) for n in range(3)]
-        _, result, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 12:30 AM")
+        # Codex narrow check: 20 preceding-day daytime rows must not fill the capped result (fails on b40e63a).
+        busy = [(f"Item {n}", datetime(2026, 12, 9, 9, n, tzinfo=IST), None, None) for n in range(20)]
+        _, result, body = agenda_disclosure(busy, "Schedule dentist on 2026-12-10 at 12:30 AM")
         self.assertEqual(result, "preview")
         self.assertNotIn("Conflict", body)
 
+    def test_busy_previous_day_still_discloses_an_overnight_block(self):
+        busy = [(f"Item {n}", datetime(2026, 12, 9, 9, n, tzinfo=IST), None, None) for n in range(20)]
+        late = ("Late call", datetime(2026, 12, 9, 23, 30, tzinfo=IST), datetime(2026, 12, 10, 1, 30, tzinfo=IST), 120)
+        _, result, body = agenda_disclosure(busy + [late], "Schedule dentist on 2026-12-10 at 12:30 AM")
+        self.assertEqual(result, "preview")
+        self.assertIn("Conflict: overlaps 'Late call' at 23:30 (120 min).", body)
+
+    def test_proposed_overnight_interval_discloses_a_next_day_clash(self):
+        early = ("Early flight", datetime(2026, 12, 11, 0, 30, tzinfo=IST), datetime(2026, 12, 11, 1, 0, tzinfo=IST), 30)
+        _, _, body = agenda_disclosure([early], "Schedule dentist on 2026-12-10 at 11:30 PM for 120 minutes")
+        self.assertIn("Conflict: overlaps 'Early flight' at 00:30 (30 min).", body)
+
     def test_declined_approval_mode_is_not_selected(self):
         needs_mode = parse_lunar("Schedule yoga every Krishna Dashami at 7 AM")
-        for answer in ("no automatic", "no auto"):
+        for answer in ("no automatic", "no auto", "not automatic", "never automatic", "don't use automatic",
+                       "without automatic", "dont automatic", "skip automatic", "avoid automatic", "automatic nahi",
+                       "yes automatic"):
             with self.subTest(answer=answer), self.assertRaises(ValueError):
                 parse_lunar(answer, needs_mode)
+        with self.assertRaises(ValueError):
+            parse_lunar("Schedule yoga every Krishna Dashami at 7 AM without automatic")
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; no reminder").offsets, ())
+
+    def test_supported_approval_answers_still_select_their_mode(self):
+        needs_mode = parse_lunar("Schedule yoga every Krishna Dashami at 7 AM")
+        for answer, mode in (("automatic", "auto"), ("auto", "auto"), ("automatically", "auto"),
+                             ("Automatic.", "auto"), ("automatic future occurrences", "auto"),
+                             ("automatic; repeat first", "auto"), ("first", "first"), ("first only", "first"),
+                             ("this year only", "first"), ("first only; review", "first")):
+            with self.subTest(answer=answer):
+                self.assertEqual(parse_lunar(answer, needs_mode).approval, mode)
+        self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; automatic").approval, "auto")
+        self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; first only").approval, "first")
 
     def test_replacement_preview_does_not_claim_confirmation_is_impossible(self):
         rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]
