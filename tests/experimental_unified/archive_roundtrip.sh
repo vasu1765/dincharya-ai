@@ -37,16 +37,35 @@ done
  AND (SELECT count(*) FROM beta.occurrence_offer WHERE state IN ('approved','skipped','stale'))=3
  AND (SELECT count(*) FROM beta.journal_operation)=3") == t ]]
 
+dump_and_fingerprint() (
+  local archive=$1 exporter input output snapshot
+  coproc EXPORTER { query "$source_db" -f -; }
+  exporter=$EXPORTER_PID input=${EXPORTER[1]} output=${EXPORTER[0]}
+  trap 'kill "$exporter" 2>/dev/null || true; wait "$exporter" 2>/dev/null || true' EXIT
+  printf '%s\n' 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' 'SELECT pg_export_snapshot();' >&"$input"
+  IFS= read -r -t 15 -u "$output" snapshot
+  [[ $snapshot =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]]
+  pg_dump --no-password --role=personal_backup --format=custom --snapshot="$snapshot" \
+    --lock-wait-timeout=5000 --file="$archive" "$source_db"
+  {
+    printf "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSET TRANSACTION SNAPSHOT '%s';\n" "$snapshot"
+    cat "$here/archive_fingerprint.sql"
+    printf '\nROLLBACK;\n'
+  } | query "$source_db" -f -
+  printf '%s\n' 'ROLLBACK;' '\q' >&"$input"
+  wait "$exporter"
+  trap - EXIT
+)
+
 roundtrip() {
   local name=$1 clean=$2 target="rh_disposable_unified_${1}" digest fingerprint operation
   local archive="$scratch/$name.dump"
-  # Source is quiescent after the gateway and worker sessions have closed.
-  # Check exactly that scope by comparing the complete state inventory.
-  fingerprint=$(query "$source_db" -f "$here/archive_fingerprint.sql")
-  [[ $fingerprint =~ ^[0-9a-f]{64}$ ]]
-  pg_dump --no-password --role=personal_backup --format=custom --file="$archive" "$source_db"
+  fingerprint=$(dump_and_fingerprint "$archive")
+  [[ $fingerprint =~ ^[0-9a-f]{64}$ && -s $archive ]]
+  chmod 0400 "$archive"
   digest=$(sha256sum < "$archive" | cut -d' ' -f1)
   [[ $digest =~ ^[0-9a-f]{64}$ ]]
+  printf 'ARCHIVE %s sha256=%s state_sha256=%s target=%s\n' "$name" "$digest" "$fingerprint" "$target"
   pg_restore --list "$archive" > "$scratch/$name.toc"
   grep -E ' TABLE DATA beta occurrence_decision ' "$scratch/$name.toc" >/dev/null
   grep -E ' TABLE DATA beta journal_intent ' "$scratch/$name.toc" >/dev/null
