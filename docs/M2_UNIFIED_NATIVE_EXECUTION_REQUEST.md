@@ -7,14 +7,12 @@ list, nine-entry unified migration manifest and attended launcher.
 
 ## Proposed execution
 
-Allow at most five fresh full-suite attempts within 120 attended minutes,
-plus bounded cleanup. Reserve a full attempt for the final candidate. Preserve
-failed synthetic evidence. Before retrying, diagnose and correct the defect
-offline, publish a clean checkpoint, and verify its exact pins under the
-authorized boundary. Stop on a protected-resource discrepancy, missing
-prerequisite or exhausted budget. The launcher invokes `run_stage1.sh
---unified` and the runner requires a complete offline pass before starting
-disposable PostgreSQL.
+The owner authorized the REM-01 acknowledgement correction for three
+disposable attempts within 60 attended minutes plus bounded cleanup.
+Use a fresh private evidence root and compare metadata to the previous
+cycle. Run `--rem01-only` first. Use `--run` for the complete suite
+including its mandatory offline gate. The final attempt is reserved for
+complete verification. Stop on a protected-resource discrepancy.
 
 - Load historical migrations 0001–0033, accepted e0034_00–09, then
   e0035_00–08. Verify file hashes and exact ordering.
@@ -36,8 +34,8 @@ disposable PostgreSQL.
 
 ## Acceptance inventory
 
-Expect 899 inventoried assertions comprising 620 accepted Stage 1 labels,
-240 unified SQL labels, 32 unified gateway and recovery journey labels and
+Expect 911 inventoried assertions comprising 620 accepted Stage 1 labels,
+252 unified SQL and paired contention labels, 32 unified gateway and recovery journey labels and
 all seven original REM-01 assertions. Require LU-10 with its exact SQLSTATE
 and message, installed definitions, effective privileges, contention and
 protection checks. The [coverage matrix](M2_UNIFIED_NATIVE_COVERAGE.md)
@@ -51,15 +49,15 @@ refusal. Results remain scoped to isolated synthetic execution.
 
 ## Pinned candidate for native execution (verified on the published head)
 
-Candidate source revision: `91f27f240384d228108133fcfa0774da8293dc32`, Git tree `cc32f9a5d68d85ede55369540fdf62525e86985e`. This packet commit is documentation-only and is not part of the candidate.
+Candidate source revision: `278bd5759faed71a38a39fca8fdb46a109bc098a`, Git tree `cf1f5c5534a622a2f92c7c8429ef84d2602ac455`. This packet commit is documentation-only and is not part of the candidate.
 
 Offline gates on the earlier candidate 2c71dc1 (recorded 2026-12-10, zero skips, zero errors; the 871, 86 and 144 test counts are unchanged by this candidate, which adds no test method): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
 
 | Artifact | SHA-256 |
 |---|---|
-| tests/experimental_stage1/native/run_stage1.sh | 4c15703d65b20f6c7d7bcc485186926c4d66bc61d8c7342fae6bde60d825ca8a |
+| tests/experimental_stage1/native/run_stage1.sh | 575cc0ecca71d9c6cf6004e65ee04369a64eb56fad46ea0304193f998d375070 |
 | tests/experimental_unified/run_native.sh | b62e8711d9d648e9ebb252e4ae2e74c22c4a18a15e0d4b5488f7bc17e5104808 |
-| tests/experimental_unified/attended_launch.sh | 9130595c5162d4c6ce12cb5f517dd36dc81367d4e58df67dc1c86e9a6af1dc8a |
+| tests/experimental_unified/attended_launch.sh | da6cb178ba8a74fc33fb9c8ed3280d24d5307da8ab4485a4ff577b68e5c656d6 |
 | database/experimental/stage1/archive_lifecycle/run_lifecycle.sh | 34ded4ee07c6b8e8f8973d1b2ee89b359492a68ed9ea294fdc70f41619da4311 |
 | database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt (43 pins) | 75145a3b48f17a8f62237963cc4fee9f82375d75e96eb77b87baf6ba9e0676b2 |
 
@@ -132,6 +130,8 @@ above selects attempt-owned scratch for that journal. The seven original
 assertions and standalone container default are unchanged. STOP, protected
 metadata and cleanup were verified.
 
-Use the original evidence root and launcher `--run` for attempt 5, with
-the candidate pins above. This is the last authorized attempt and the
-complete integrated verification run.
+The prior complete run finished 909 of 911 checks. Both remaining
+REM-01 failures were missing acknowledgements for an authenticated
+read-only replay with no UI ticket. The pinned candidate routes that
+response through the existing callback transport. The correction changes
+no database, journal, migration or REM-01 assertion.
