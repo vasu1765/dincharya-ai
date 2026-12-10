@@ -99,7 +99,7 @@ def parse(text, prior=None):
         paksha = "both"
     # Alternatives and negation are never resolved by picking one value.
     if re.search(r"\bor\b|\beither\b|/|(?<!\w)या(?!\w)",raw) or re.search(
-            r"\b(?:not|never)\b",re.sub(r"\b(?:don't|do not) remind\b","",raw)):
+            r"\b(?:not|never|no)\b",re.sub(r"\b(?:don't|do not) remind\b|\bno reminders?\b","",raw)):
         raise ValueError("Give one answer.")
     clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
     if len(re.findall(clock_pattern,raw)) > 1:

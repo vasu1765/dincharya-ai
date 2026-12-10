@@ -260,9 +260,10 @@ class Review:
             return []
         proposed=datetime.combine(day,clock,IST)
         proposed_end=proposed+timedelta(minutes=duration or 0)
-        # Read the preceding day (an existing overnight block) and the following day (a proposed overnight block).
+        # ui_agenda_v2 already returns intervals that end after the first day's midnight (an existing overnight
+        # block). A proposed overnight interval also reads the following day.
         rows=self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
-                               (self.owner,self.bot,day-timedelta(days=1),max(day,proposed_end.date()),False)).fetchall()
+                               (self.owner,self.bot,day,max(day,proposed_end.date()),False)).fetchall()
         if len(rows)>=AGENDA_LIMIT and rows[-1][1].astimezone(IST)<=proposed_end:
             # The agenda is truncated and an unseen row could still overlap: fail closed.
             raise RuntimeError("agenda truncated before the proposed interval ends")

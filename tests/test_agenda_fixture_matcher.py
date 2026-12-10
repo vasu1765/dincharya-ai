@@ -27,18 +27,18 @@ class AgendaFixtureMatcherTest(TestCase):
     def test_overlap_lookup_receives_no_rows(self):
         day = NOW.date() + timedelta(days=1)
         rows = self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
-                                 (OWNER, BOT, day - timedelta(days=1), day, False)).fetchall()
+                                 (OWNER, BOT, day, day, False)).fetchall()
         self.assertEqual(rows, [])
 
     def test_matcher_is_exact(self):
-        # Overlap window: the preceding day through the proposed day, or the next day for an overnight interval.
+        # Overlap window: the proposed day, through the next day for a proposed overnight interval.
         sql = self.OVERLAP_SQL
         day = date(2026, 12, 1)
         before, after = day - timedelta(days=1), day + timedelta(days=1)
-        self.assertTrue(self.is_overlap_lookup(sql, (OWNER, BOT, before, day, False)))
-        self.assertTrue(self.is_overlap_lookup(sql, (OWNER, BOT, before, after, False)))
-        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, before, day, True)))
-        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, day, day, False)))
-        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, before, after + timedelta(days=1), False)))
-        self.assertFalse(self.is_overlap_lookup(sql, (OWNER + 1, BOT, before, day, False)))
-        self.assertFalse(self.is_overlap_lookup(sql + " ", (OWNER, BOT, before, day, False)))
+        self.assertTrue(self.is_overlap_lookup(sql, (OWNER, BOT, day, day, False)))
+        self.assertTrue(self.is_overlap_lookup(sql, (OWNER, BOT, day, after, False)))
+        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, day, day, True)))
+        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, day, after + timedelta(days=1), False)))
+        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, after, day, False)))
+        self.assertFalse(self.is_overlap_lookup(sql, (OWNER + 1, BOT, day, day, False)))
+        self.assertFalse(self.is_overlap_lookup(sql + " ", (OWNER, BOT, day, day, False)))

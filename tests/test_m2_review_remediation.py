@@ -102,7 +102,7 @@ class ConflictDisclosureRemediation(unittest.TestCase):
         rows = [("Early flight", datetime(2026, 12, 11, 0, 30, tzinfo=IST), datetime(2026, 12, 11, 1, 0, tzinfo=IST), 30)]
         review, _, body = disclosure(rows)
         agenda = [c.args[1] for c in review.conn.execute.call_args_list if "ui_agenda_v2" in c.args[0]]
-        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-09", "2026-12-11")])
+        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-10", "2026-12-11")])
         self.assertIn("Conflict: overlaps 'Early flight' at 00:30 (30 min).", body)
 
     def test_truncated_agenda_that_could_hide_a_clash_withholds_the_preview(self):
@@ -156,12 +156,28 @@ class Cycle2Residuals(unittest.TestCase):
         self.assertEqual(review.natural_lunar_preview.called, fresh.natural_lunar_preview.called)
         self.assertEqual(fresh_out, "preview")
 
-    def test_previous_day_interval_is_disclosed(self):
+    def test_previous_day_overnight_block_comes_from_the_proposal_day_query(self):
+        # ui_agenda_v2 (0027) already returns intervals that end after first_day's midnight, so the lookup starts on
+        # the proposal day. The fake models that predicate.
         rows = [("Late call", datetime(2026, 12, 9, 23, 30, tzinfo=IST), datetime(2026, 12, 10, 1, 30, tzinfo=IST), 120)]
         review, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 12:30 AM")
         agenda = [c.args[1] for c in review.conn.execute.call_args_list if "ui_agenda_v2" in c.args[0]]
-        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-09", "2026-12-10")])
+        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-10", "2026-12-10")])
         self.assertIn("Conflict: overlaps 'Late call' at 23:30 (120 min).", body)
+
+    def test_busy_previous_day_does_not_block_a_free_slot(self):
+        # Codex focused verification: earlier rows from the preceding day must not fill the 16-row result.
+        rows = [(f"Item {n}", datetime(2026, 12, 10, 9, n, tzinfo=IST), None, None) for n in range(3)]
+        _, result, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 12:30 AM")
+        self.assertEqual(result, "preview")
+        self.assertNotIn("Conflict", body)
+
+    def test_declined_approval_mode_is_not_selected(self):
+        needs_mode = parse_lunar("Schedule yoga every Krishna Dashami at 7 AM")
+        for answer in ("no automatic", "no auto"):
+            with self.subTest(answer=answer), self.assertRaises(ValueError):
+                parse_lunar(answer, needs_mode)
+        self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; no reminder").offsets, ())
 
     def test_replacement_preview_does_not_claim_confirmation_is_impossible(self):
         rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]
