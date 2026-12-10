@@ -11,6 +11,16 @@ Integration branch: `development/m2-integration-01` (base `0c438414c09079b2c960d
 
 Offline suite on the integrated tree: `PYTHONPATH=.:tests python -B -m unittest discover -s tests -p 'test_*.py'` → **715 run, OK (skipped=10)** (pinned venv, `telegram-gateway/requirements-m2g.txt` and `prototypes/panchang/requirements.txt`). The 10 skips are pre-existing.
 
+## Unified conflict override integration (2026-12-10)
+
+The PM accepted the unified conflict override at `ae68c7f12a45adb8ab131d7134556c89eabd4ad4` (972/972 native, 1,129
+offline) and it is integrated here by fast-forward with no executable change. See
+[acceptance](M2_UNIFIED_ACCEPTANCE.md) and [integration](M2_RELEASE_INTEGRATION.md).
+
+Explicit conflict approval and disclosure are now implemented: approve, skip, dismiss, pause and resume. This supersedes the
+"Conflict approval design (decision pending)" and "explicit conflict approval is missing" items below. The e0034 and e0035
+migrations stay unpromoted until owner approval. The authoritative offline gate on this branch is now 871 + 86 + 172.
+
 ## Reference pins and reviewed revisions
 
 | Item | Revision | Status |
