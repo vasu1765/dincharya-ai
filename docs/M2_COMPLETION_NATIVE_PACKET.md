@@ -29,8 +29,8 @@ Every command runs from the candidate root, with the interpreter `python3` set t
 | 2 | `REV=<sha> tests/daily_feedback_delta.sh preferences` | 0001–0013 | Same as run 1. |
 | 3 | `REV=<sha> tests/daily_feedback_delta.sh lunar-qualification` | 0001–0014 | Same as run 1. |
 | 4 | `python3 -m unittest tests/integration/rem01_confirmation_native.py` | 0001–0033 | `Ran 7 tests`, `OK` |
-| 5 | `M2C_SHOW=1 python3 -m unittest tests/integration/m2_completion_native.py` | 0001–0033 | `Ran 7 tests`, `OK (skipped=1)`: the upgrade class |
-| 6 | `M2C_RELEASE_CHAIN=1 M2C_SHOW=1 python3 -m unittest tests/integration/m2_completion_native.py` | 0001–0033, then e0034 and e0035 | `Ran 7 tests`, `OK (skipped=1)` |
+| 5 | `M2C_SHOW=1 python3 -m unittest tests/integration/m2_completion_native.py` | 0001–0033 | `Ran 8 tests`, `OK (skipped=1)`: the upgrade class |
+| 6 | `M2C_RELEASE_CHAIN=1 M2C_SHOW=1 python3 -m unittest tests/integration/m2_completion_native.py` | 0001–0033, then e0034 and e0035 | `Ran 8 tests`, `OK (skipped=1)` |
 | 7 | `M2C_UPGRADE=1 python3 -m unittest tests/integration/m2_completion_native.py` | Populated 0033, then e0034 and e0035 | `Ran 3 tests`, `OK (skipped=1)`: the owner-flow class |
 
 Any skip outside the ones listed means the run is UNVERIFIED, not passed.
@@ -43,6 +43,7 @@ Any skip outside the ones listed means the run is UNVERIFIED, not passed.
 - **Preferences.** A saved default applies; an explicit `none` overrides it.
 - **`/abort`.** It changes no saved row, and the shown preview stays approvable.
 - **Stale clarification.** After a lunar clarification, a civil request creates one civil proposal, never a lunar one.
+- **Approval contract.** A contradictory answer to the real approval question clarifies and saves no row.
 
 **Run 6** repeats run 5 on the release chain and confirms the conflict router attaches.
 
@@ -109,9 +110,9 @@ assignment changes no conflict module or release SQL. Runs 6 and 7 only confirm 
 | --- | --- | --- |
 | SCH-01 | Civil disclosure tests, overnight and truncation regressions | Run 1, with conflict override accepted natively |
 | SCH-04 | `test_duration*`, SCH-03 regressions | Runs 1, 5 |
-| SCH-06, NLP-03 | `test_m2_context_safe`, lunar answer regressions | Run 5 (stale clarification) |
+| SCH-06, NLP-03 | `test_m2_context_safe`, `test_lunar_approval_contract` | Runs 5, 6 (stale clarification; contradictory approval answer saves nothing) |
 | SCH-07, PAN-09 | Lunar repeat and skip tests | Run 3, then owner real-profile publication |
-| SCH-08 | Point and block tests | Run 1 covers block overlap only; a native availability (points versus blocks) assertion is still needed |
+| SCH-08 | Point and block tests; static checks of the new step | Run 1 (`PASS duration_availability.sql`) |
 | REM-01 | Offset tests | Runs 4, 5, 6 (recurrence slot sets), 7 (slots preserved) |
 | REM-04 | Silent preview tests | Run 5 (silent annual) |
 | REM-07, PREF-01, PREF-03, PREF-06, PREF-07, PAN-12 | `test_preferences*`, settings surface | Runs 2, 5; preferences preserved in run 7 |
@@ -146,6 +147,21 @@ Not part of this packet's execution. Publication is never into the protected dat
 
 Attempts 2 and 3 followed parser corrections from narrow Codex checks. After each attempt, protected-container
 metadata and the full Docker inventory matched the preflight snapshot, labelled residue was zero and STOP was intact.
+
+## M2 closure targeted packet
+
+Run on the final revision named in the closure report, with the same preflight, limits, isolation and cleanup.
+
+| Run | Why it reruns | Expected |
+| --- | --- | --- |
+| 1 | New SCH-08 step `tests/duration_availability.sql` | Exit 0; `PASS duration_availability.sql`; cleanup `PASS` |
+| 5 | Approval contract replaced the parser rule; new no-write approval scenario | `Ran 8 tests`, `OK (skipped=1)` |
+| 6 | The same on the release chain | `Ran 8 tests`, `OK (skipped=1)`; router attached |
+
+Retained from attempt 3 (`8cdd161`), because no later change reaches what they assert: run 2 (preference SQL), run 3
+(lunar qualification SQL; the runner change only adds a duration step), run 4 (civil confirmation and a directly
+drafted lunar rule, no natural-language approval), run 7 (migration preservation; the added phase scenario writes no
+row). Bound: two attempts within one 45-minute window; a failure is corrected offline before the second.
 
 ## Evidence storage
 
