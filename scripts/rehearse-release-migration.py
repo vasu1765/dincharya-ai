@@ -3,7 +3,9 @@
 ``capture``: with STOP present, fingerprints every beta table of the parked personal database in a read-only
 REPEATABLE READ transaction as ``personal_backup``, seals a fresh archive with the existing ``daily-backup.sh --spool``,
 fingerprints again and requires both to match. It writes ``<archive>.capture.json`` binding the archive digest to the
-live inventory. It changes nothing in the database.
+live inventory. It also writes ``<archive>.rollback-capture.json``, the legacy record that the unchanged
+``restore-rem01-rollback.py`` consumes (baseline, table fingerprints, retained journal tip, epoch, database head), read
+only from the database, the authenticated journal manifest and the retained tip. It changes nothing in the database.
 
 ``rehearse``: restores the owner-approved archive into a networkless tmpfs PG17 scratch with NOLOGIN roles (the same
 isolation as the pre-0033 restore runner), requires the restored inventory to equal the capture, and applies the exact
@@ -11,6 +13,10 @@ pinned bytes of 0033, e0034_00..09 and e0035_00..09 to that unfenced state, exac
 every pre-existing row to be unchanged, the added columns to default, every constraint to validate and the conflict
 router to attach for the gateway. It never connects to the personal database, never reads a signing key and emits no
 signing payload.
+
+``migrate``: the production apply of the same pinned chain to the parked personal database, only for an owner-approved
+plan whose rehearsal passed and whose live database still equals the archive. ``custody``: read-only current-epoch
+custody verification (STOP, container, epoch, journal head against the retained tip, scrub age, passfile modes).
 """
 import argparse
 from hashlib import sha256
@@ -22,16 +28,19 @@ import runpy
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
 
-from dincharya.authority_journal import JournalError, _open_file, canonical
+from dincharya.authority_journal import JournalError, _open_file, _read_json, canonical
+from dincharya.checkpoint_pg import PG_HEAD, _LOCKS, bind_checkpoint_history
 from dincharya.cms_restore import decrypt
 from dincharya.daily_checkpoint import _ciphertext, _stopped
-from dincharya.operational_custody import private_root
-from rem01_rollback_verify import DB, HEX, LABEL, PG, Scratch, require
+from dincharya.operational_custody import private_bytes, private_root
+from dincharya.segmented_journal import SCRUB_MAX_AGE_NS, _read_manifest
+from rem01_rollback_verify import DB, HEX, LABEL, PG, Scratch, fingerprint_query, require
 
 _RESTORE = runpy.run_path(str(Path(__file__).with_name("restore-rem01-rollback.py")))
 ROLES, command, protected, remaining, exclusive = (
@@ -42,6 +51,11 @@ FIELDS = {
     "capture_sha256", "recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256", "output",
 }
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
+MIGRATE_SCOPE = "personal release migration"
+MIGRATE_FIELDS = {
+    "scope", "revision", "host", "opens", "expires", "operator_root", "container", "archive_root", "archive_sha256",
+    "capture_sha256", "rehearsal", "rehearsal_sha256", "output",
+}
 PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = "database/experimental/unified"
 STAGING = Path("/dev/shm")  # daily-backup.sh stages its plaintext dump here
@@ -76,6 +90,21 @@ SEQUENCES = (
 )
 DEFAULTS = "SELECT count(*) FILTER (WHERE generation<>1 OR override_offer IS NOT NULL) FROM beta.occurrence;"
 UNVALIDATED = "SELECT count(*) FROM pg_constraint WHERE connamespace='beta'::regnamespace AND NOT convalidated;"
+SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
+SESSIONS = ("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'"
+            " AND pid<>pg_backend_pid();")
+AUTHORITY = "SELECT jsonb_build_object('epoch',epoch::text,'enabled',enabled) FROM beta.authority WHERE singleton;"
+
+
+def _advisory(key):
+    """pg_locks columns of an advisory lock: (int,int) keys use objsubid 2; a bigint key splits across classid/objid."""
+    if len(key) == 2:
+        return f"(classid={key[0]} AND objid={key[1]} AND objsubid=2)"
+    return f"(classid={key[0] >> 32} AND objid={key[0] & 0xffffffff} AND objsubid=1)"
+
+
+LOCKS = ("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND granted AND ("
+         + " OR ".join(_advisory(key) for key in _LOCKS) + ");")
 
 
 def release_chain(checkout):
@@ -168,11 +197,9 @@ def backup(checkout, container, spool, certificate, certificate_sha256):
 
 # ---------------------------------------------------------------- capture of the parked personal database
 
-def capture(container, spool, certificate, certificate_sha256, operator_root, checkout):
-    require(HEX.fullmatch(container) and HEX.fullmatch(certificate_sha256), "capture identities")
-    _stopped(private_root(operator_root))
-    revision = command("git", "-C", checkout, "rev-parse", "HEAD").decode()
-    require(not command("git", "-C", checkout, "--no-optional-locks", "status", "--porcelain"), "exact clean source")
+def parked_container(container):
+    """The pinned personal database container of the parked compose project, with no application service running."""
+    require(HEX.fullmatch(container), "container identity")
     labels = '{{.Image}} {{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}}'
     require(tuple(command("docker", "inspect", "-f", labels, container).decode().split()) == PERSONAL_DB,
             "pinned parked personal database container")
@@ -180,48 +207,107 @@ def capture(container, spool, certificate, certificate_sha256, operator_root, ch
                        "--filter", "label=com.docker.compose.project=dincharya-personal").decode().split()
     require(set(services) <= {"db", "relay"}, "parked: no application container is running")
 
-    def live(statement):
-        # Read-only snapshot as the backup role; nothing is committed.
-        return command("docker", "exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
-                       "-U", "personal_backup", "-d", DB,
-                       data=("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n" + statement
-                             + "\nROLLBACK;\n").encode(), timeout=120).decode()
 
+def reader(container, role="personal_backup"):
+    def live(statement):
+        # Read-only snapshot; nothing is committed.
+        return command("docker", "exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                       "-U", role, "-d", DB,
+                       data=("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n" + statement.rstrip().rstrip(";")
+                             + ";\nROLLBACK;\n").encode(), timeout=120).decode()
+    return live
+
+
+class Rows:
+    """The ``execute(sql).fetchone()`` surface of bind_checkpoint_history, over a read-only reader."""
+
+    def __init__(self, live):
+        self.live = live
+
+    def execute(self, statement):
+        raw = self.live(statement)
+        self.row = (None if not raw else raw == "t" if raw in ("t", "f") else json.loads(raw),)
+        return self
+
+    def fetchone(self):
+        return self.row
+
+
+def journal_head(journal, tip, custody):
+    """Authenticated manifest and retained tip, read only: nothing is opened for writing, scrubbed or advanced."""
+    key = private_bytes(private_root(custody), "journal.key", 32)
+    require(len(key) == 32, "journal key size")
+    manifest, _ = _read_manifest(private_root(journal), key)
+    retained = _read_json(private_root(tip), "head.json")
+    require(manifest["head"] == retained, "authenticated journal head equals the retained tip")
+    return manifest, retained
+
+
+def legacy_state(live, journal, tip, custody):
+    """Everything the legacy rollback verifier binds, from one reader; compared before and after the archive."""
+    baseline = json.loads(live("SELECT beta.cutover_baseline();"))
+    names = live("SELECT tablename FROM pg_tables WHERE schemaname='beta';").splitlines()
+    tables = json.loads(live(fingerprint_query(set(names))))
+    epoch, raw = live(PG_HEAD).split("|")
+    database_head = bind_checkpoint_history(Rows(live), raw)
+    _, retained = journal_head(journal, tip, custody)
+    require(set(tables) == set(names) and retained["authority_epoch"] == epoch == baseline["epoch"],
+            "journal tip, live epoch and baseline agree")
+    return dict(baseline=baseline, tables=tables, journal_head=retained, epoch=epoch, database_head=database_head)
+
+
+# ---------------------------------------------------------------- capture of the parked personal database
+
+def capture(container, spool, certificate, certificate_sha256, operator_root, checkout, journal, tip, journal_custody):
+    require(HEX.fullmatch(container) and HEX.fullmatch(certificate_sha256), "capture identities")
+    _stopped(private_root(operator_root))
+    revision = command("git", "-C", checkout, "rev-parse", "HEAD").decode()
+    require(not command("git", "-C", checkout, "--no-optional-locks", "status", "--porcelain"), "exact clean source")
+    parked_container(container)
+    live = reader(container)
     require(live(SCHEMA_0032) == "t", "parked database is PG17 schema 0032")
+    require(live(SENDING) == "t", "no delivery attempt is in flight")
     columns, before, sequences = inventory(live)
+    legacy = legacy_state(live, journal, tip, journal_custody)
     sealed = backup(checkout, container, spool, certificate, certificate_sha256)
     digest = json.loads(sealed.decode().strip().splitlines()[-1])["ciphertext_sha256"]
     _ciphertext(private_root(spool), digest)
     require(inventory(live) == (columns, before, sequences), "parked database changed during the archive")
+    require(legacy_state(live, journal, tip, journal_custody) == legacy,
+            "rollback evidence (baseline, head, epoch or journal) changed during the archive")
     _stopped(private_root(operator_root))
     record = canonical(dict(scope="parked schema-0032 capture", revision=revision, container=container,
                             archive_sha256=digest, captured_ns=time.time_ns(), columns=columns, fingerprints=before,
                             sequences=sequences))
+    # Exactly the fields scripts/rem01_rollback_verify.py consumes; restore-rem01-rollback.py reads it unchanged.
+    rollback = canonical(dict(artifact=digest + ".cms", schema=32, **legacy))
+    require(len(rollback) <= 65536, "rollback capture within the verifier bound")
     exclusive(Path(spool) / f"{digest}.capture.json", record)
-    return digest, sha256(record).hexdigest(), sum(count for count, _ in before.values())
+    exclusive(Path(spool) / f"{digest}.rollback-capture.json", rollback)
+    return digest, sha256(record).hexdigest(), sum(count for count, _ in before.values()), sha256(rollback).hexdigest()
 
 
 # ---------------------------------------------------------------- rehearsal on a disposable restore
 
-def read_plan(path, pin, checkout):
+def read_plan(path, pin, checkout, scope=SCOPE, fields=FIELDS, label="rehearsal", tmpfs=True):
     raw = protected(path, 8192)
     plan = json.loads(raw)
     require(
         HEX.fullmatch(pin) and sha256(raw).hexdigest() == pin and canonical(plan) == raw
-        and set(plan) == FIELDS and plan["scope"] == SCOPE
+        and set(plan) == fields and plan["scope"] == scope
         and type(plan["opens"]) is int and type(plan["expires"]) is int
         and 0 < plan["expires"] - plan["opens"] <= 7200,
-        "exact owner-approved rehearsal plan",
+        f"exact owner-approved {label} plan",
     )
     revision = command("git", "-C", checkout, "rev-parse", "HEAD").decode()
     require(
         re.fullmatch("[0-9a-f]{40}", revision) and revision == plan["revision"]
         and not command("git", "-C", checkout, "--no-optional-locks", "status", "--porcelain"),
-        "exact clean rehearsal source",
+        f"exact clean {label} source",
     )
     remaining(plan)
     require(command("docker", "info", "--format", "{{.ID}}").decode() == plan["host"], "exact Acer daemon")
-    require(command("findmnt", "-n", "-M", "/dev/shm", "-o", "FSTYPE") == b"tmpfs", "protected tmpfs")
+    require(not tmpfs or command("findmnt", "-n", "-M", "/dev/shm", "-o", "FSTYPE") == b"tmpfs", "protected tmpfs")
     return plan
 
 
@@ -362,12 +448,125 @@ def rehearse(plan, chain, output, passphrase):
     return result
 
 
+# ---------------------------------------------------------------- production apply to the parked personal database
+
+def read_rehearsal(plan, chain):
+    raw = protected(Path(plan["rehearsal"]), 1 << 20)
+    record = json.loads(raw)
+    require(
+        sha256(raw).hexdigest() == plan["rehearsal_sha256"] and canonical(record) == raw
+        and record["scope"] == SCOPE and record["revision"] == plan["revision"]
+        and record["archive_sha256"] == plan["archive_sha256"] and record["capture_sha256"] == plan["capture_sha256"]
+        and record["changed_tables"] == [] and record["defaults_violations"] == 0
+        and record["unvalidated_constraints"] == 0 and record["router_attaches"] is True
+        and record["applied"] == [[name, sha256(data).hexdigest()] for name, _, data in chain],
+        "passed rehearsal of exactly this archive and release chain",
+    )
+    return record
+
+
+def atomic(path, data):
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def migrate(plan, chain, output):
+    def run(*argv, data=None):
+        return command(*argv, data=data, timeout=min(remaining(plan), 600))
+
+    container = plan["container"]
+    parked_container(container)
+    captured = read_capture(plan)
+    read_rehearsal(plan, chain)
+    live = reader(container)
+
+    def quiet():
+        remaining(plan)  # window and STOP
+        require(live(SESSIONS) == "0", "no other client session on the parked database")
+        require(live(LOCKS) == "0", "no checkpoint or authority advisory lock is held")
+
+    require(live(SCHEMA_0032) == "t", "parked database is PG17 schema 0032")
+    require(inventory(live) == (captured["columns"], captured["fingerprints"], captured["sequences"]),
+            "parked database equals the archived capture, so the archive is an exact rollback point")
+    quiet()
+    applied = []
+    progress = output / "migration-progress.json"
+    atomic(progress, canonical(dict(applied=applied)))
+    name = None
+    try:
+        for name, _, data in chain:
+            quiet()
+            run("docker", "exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                "-U", "postgres", "-d", DB, data=data)
+            applied.append([name, sha256(data).hexdigest()])
+            atomic(progress, canonical(dict(applied=applied)))
+    except Exception as exc:
+        raise RuntimeError(
+            f"release migration {name} failed or was refused ({type(exc).__name__}); {len(applied)} earlier files are "
+            "committed (migration-progress.json); STOP must stay and the Phase A archive is the rollback point"
+        ) from None
+    check = reader(container, "postgres")
+    after = parse_fingerprints(check(SETTINGS + fingerprint_sql(captured["columns"])))
+    before = captured["fingerprints"]
+    changed = sorted(table for table in before if after.get(table) != before[table])
+    result = dict(
+        scope=plan["scope"], revision=plan["revision"], archive_sha256=plan["archive_sha256"],
+        capture_sha256=plan["capture_sha256"], database="personal", tables=len(before),
+        rows=sum(count for count, _ in before.values()), applied=applied, changed_tables=changed,
+        defaults_violations=int(check(DEFAULTS)), unvalidated_constraints=int(check(UNVALIDATED)),
+        router_attaches=check(router_sql()) == "t", fingerprints_after=after,
+    )
+    exclusive(output / "migration.json", canonical(result))
+    require(
+        not result["changed_tables"] and result["defaults_violations"] == 0
+        and result["unvalidated_constraints"] == 0 and result["router_attaches"],
+        "release migrations preserved every row, defaulted, validated and attach the conflict router",
+    )
+    return result
+
+
+# ---------------------------------------------------------------- read-only custody verification
+
+def custody(container, operator_root, journal, tip, journal_custody, passfiles):
+    _stopped(private_root(operator_root))
+    parked_container(container)
+    authority = json.loads(reader(container)(AUTHORITY))
+    manifest, retained = journal_head(journal, tip, journal_custody)
+    scrub_age = time.time_ns() - manifest["scrubbed_ns"]
+    files = {}
+    for path in passfiles:
+        info = os.lstat(path)  # never opened: contents stay unread
+        files[str(path)] = (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+                            and info.st_uid == os.geteuid() and info.st_nlink == 1)
+    checks = {"tip_epoch_is_live_epoch": retained["authority_epoch"] == authority["epoch"],
+              "passfiles_private": all(files.values())}
+    return dict(container=container, epoch=authority["epoch"], enabled=authority["enabled"],
+                journal_head_equals_tip=True, scrub_age_ns=scrub_age,
+                scrub_required=not 0 <= scrub_age <= SCRUB_MAX_AGE_NS, passfiles=files, checks=checks,
+                ok=all(checks.values()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     cap = sub.add_parser("capture")
     for name in ("container", "spool", "certificate", "certificate_sha256", "operator_root"):
         cap.add_argument(name)
+    for name in ("journal", "tip", "journal_custody"):
+        cap.add_argument("--" + name.replace("_", "-"), dest=name, required=True, type=Path)
+    mig = sub.add_parser("migrate")
+    mig.add_argument("plan", type=Path)
+    mig.add_argument("owner_approved_plan_sha256")
+    cus = sub.add_parser("custody")
+    cus.add_argument("--container", required=True)
+    cus.add_argument("--operator-root", required=True, type=Path)
+    for name in ("journal", "tip", "journal_custody"):
+        cus.add_argument("--" + name.replace("_", "-"), dest=name, required=True, type=Path)
+    cus.add_argument("--passfile", action="append", default=[], type=Path)
     reh = sub.add_parser("rehearse")
     reh.add_argument("plan", type=Path)
     reh.add_argument("owner_approved_plan_sha256")
@@ -376,9 +575,28 @@ def main():
     checkout = Path(__file__).resolve().parents[1]
     os.chdir(checkout)
     if args.action == "capture":
-        digest, record, rows = capture(args.container, Path(args.spool), Path(args.certificate),
-                                       args.certificate_sha256, Path(args.operator_root), checkout)
-        print(json.dumps({"archive_sha256": digest, "capture_sha256": record, "rows": rows}))
+        digest, record, rows, rollback = capture(
+            args.container, Path(args.spool), Path(args.certificate), args.certificate_sha256,
+            Path(args.operator_root), checkout, args.journal, args.tip, args.journal_custody)
+        print(json.dumps({"archive_sha256": digest, "capture_sha256": record, "rows": rows,
+                          "rollback_capture_sha256": rollback}))
+        return
+    if args.action == "custody":
+        summary = custody(args.container, args.operator_root, args.journal, args.tip, args.journal_custody,
+                          args.passfile)
+        print(canonical(summary).decode())
+        raise SystemExit(0 if summary["ok"] else 1)
+    if args.action == "migrate":
+        plan = read_plan(args.plan, args.owner_approved_plan_sha256, checkout, MIGRATE_SCOPE, MIGRATE_FIELDS,
+                         "migration", tmpfs=False)
+        chain = release_chain(checkout)
+        output = Path(plan["output"])
+        private_root(output.parent)
+        require(not output.resolve().is_relative_to(checkout), "separate migration output directory")
+        output.mkdir(mode=0o700)
+        result = migrate(plan, chain, output)
+        print(f"PASS personal release migration: {result['tables']} tables and {result['rows']} rows unchanged across "
+              f"{len(result['applied'])} release migrations; conflict router attaches; STOP is untouched")
         return
     plan = read_plan(args.plan, args.owner_approved_plan_sha256, checkout)
     chain = release_chain(checkout)

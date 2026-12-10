@@ -2,11 +2,13 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import os
 import re
 import runpy
 import shutil
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
@@ -16,6 +18,10 @@ from dincharya.authority_journal import canonical
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
     RUNNER = runpy.run_path(str(ROOT / "scripts/rehearse-release-migration.py"))
+    VERIFY = runpy.run_path(str(ROOT / "scripts/rem01_rollback_verify.py"))
+EPOCH = "00000000-0000-0000-0000-000000000001"
+HEAD = {"authority_epoch": EPOCH, "sequence": 7, "stream_id": "s"}
+RAW_HEAD = "9" * 64
 CONTAINER, NONCE, DIGEST = "b" * 64, "c" * 24, "a" * 64
 TABLES = [f"t{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(52)] + ["occurrence"]
 COLUMNS = {table: ["id", "body"] for table in TABLES}
@@ -140,11 +146,19 @@ class ReleaseChainTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
+    def baseline(self):
+        return {"database": VERIFY["DB"], "database_oid": "1", "system": "100", "epoch": EPOCH, "owner": "o",
+                "bot": "b", "prior_digest": "p", "cursor": 3, "history_sha256": "e" * 64}
+
     def run_capture(self, fail=None):
         with TemporaryDirectory() as temp:
             spool = Path(temp)
             spool.chmod(0o700)
             sent = []
+            state = {"tip": dict(HEAD), "epoch": EPOCH}
+
+            def sealed():
+                return any(a[0] == "bash" for a, _ in sent)
 
             def command(*args, **kwargs):
                 data = (kwargs.get("data") or b"").decode()
@@ -156,37 +170,64 @@ class CaptureTests(unittest.TestCase):
                     return f"{image} {project} {'app' if fail == 'identity' else service}".encode()
                 if args[1] == "ps":
                     return b"db relay app" if fail == "running" else b"db relay"
-                if "journal_grant_abort" in data:
+                if "server_version_num" in data:
                     return b"t"
+                if "state='sending'" in data:
+                    return b"f" if fail == "sending" else b"t"
+                if "cutover_baseline" in data:
+                    return json.dumps({**self.baseline(), "epoch": "00000000-0000-0000-0000-0000000000ff"
+                                       if fail == "baseline-epoch" else EPOCH}).encode()
+                if "pg_tables" in data:
+                    return "\n".join(TABLES).encode()
+                if "jsonb_object_agg" in data:
+                    return json.dumps({t: PRINTS[t] for t in TABLES}).encode()
+                if "journal_intent" in data:
+                    return f"{state['epoch']}|{RAW_HEAD}".encode()
+                if "to_regclass('beta.cutover_release')" in data or "to_regclass('beta.journal_grant_abort')" in data:
+                    return b"f"
                 if "pg_sequences" in data:
-                    return (SEQUENCES_TEXT.replace("|3", "|9") if fail == "sequence" and any(a[0] == "bash" for a, _ in sent)
+                    return (SEQUENCES_TEXT.replace("|3", "|9") if fail == "sequence" and sealed()
                             else SEQUENCES_TEXT).encode()
                 if "information_schema.columns" in data:
                     return columns_text().encode()
                 if "UNION ALL" in data:
-                    changed = fail == "moved" and any(a[0] == "bash" for a, _ in sent)
+                    changed = fail == "moved" and sealed()
                     return prints_text({**PRINTS, "occurrence": [4, "e" * 64]} if changed else PRINTS).encode()
                 return b""
 
             def backup(*args):
                 sent.append((("bash",), ""))
                 (spool / (DIGEST + ".cms")).write_bytes(b"x")
+                if fail == "journal":
+                    state["tip"] = {**HEAD, "sequence": 8}
                 return json.dumps({"ciphertext_sha256": DIGEST}).encode()
 
+            def manifest(root, key):
+                self.assertEqual(len(key), 32)
+                return {"head": {**state["tip"], "sequence": 99} if fail == "tip" else state["tip"],
+                        "scrubbed_ns": 1}, None
+
             replacements = {"command": command, "backup": backup, "_stopped": Mock(side_effect=PermissionError if fail == "stop" else None),
-                            "_ciphertext": Mock(), "private_root": lambda path: path}
+                            "_ciphertext": Mock(), "private_root": lambda path: path,
+                            "private_bytes": lambda root, name, limit: b"k" * 32,
+                            "_read_manifest": manifest, "_read_json": lambda root, name: state["tip"]}
             with patch.dict(RUNNER["capture"].__globals__, replacements):
+                if fail == "epoch":
+                    state["epoch"] = "00000000-0000-0000-0000-0000000000aa"
                 try:
-                    outcome = RUNNER["capture"](CONTAINER, spool, spool / "cert", "d" * 64, spool, ROOT)
+                    outcome = RUNNER["capture"](CONTAINER, spool, spool / "cert", "d" * 64, spool, ROOT,
+                                                spool / "journal", spool / "tip", spool / "custody")
                 except (ValueError, PermissionError) as exc:
                     outcome = exc
             record = spool / f"{DIGEST}.capture.json"
             evidence = json.loads(record.read_text()) if record.exists() else None
+            rollback = spool / f"{DIGEST}.rollback-capture.json"
+            legacy = rollback.read_bytes() if rollback.exists() else None
             live = [(args, data) for args, data in sent if args[1:2] == ("exec",)]
-            return outcome, evidence, live
+            return outcome, evidence, live, legacy
 
     def test_capture_binds_the_new_archive_to_unchanged_live_fingerprints_read_only(self):
-        outcome, evidence, live = self.run_capture()
+        outcome, evidence, live, _ = self.run_capture()
         self.assertEqual(outcome[0], DIGEST)
         self.assertEqual((evidence["archive_sha256"], evidence["fingerprints"], evidence["sequences"]),
                          (DIGEST, PRINTS, SEQUENCES))
@@ -195,12 +236,94 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue(data.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"))
             self.assertTrue(data.rstrip().endswith("ROLLBACK;"))
 
+    def test_legacy_rollback_record_has_exactly_the_verifier_fields_and_equalities(self):
+        outcome, _, _, legacy = self.run_capture()
+        self.assertEqual(outcome[3], sha256(legacy).hexdigest())
+        cap = json.loads(legacy)
+        self.assertEqual(canonical(cap), legacy)
+        self.assertEqual(set(cap), {"artifact", "schema", "baseline", "tables", "journal_head", "epoch", "database_head"})
+        self.assertEqual((cap["artifact"], cap["schema"], cap["journal_head"], cap["epoch"], cap["database_head"]),
+                         (DIGEST + ".cms", 32, HEAD, EPOCH, RAW_HEAD))
+        self.assertEqual(cap["baseline"], self.baseline())
+        self.assertEqual(set(cap["tables"]), set(TABLES))
+        self.assertEqual(cap["epoch"], cap["baseline"]["epoch"])
+        self.assertEqual(cap["journal_head"]["authority_epoch"], cap["epoch"])
+
+    def test_the_legacy_record_satisfies_the_unchanged_verifier_for_a_faithful_restore(self):
+        _, _, _, legacy = self.run_capture()
+        cap = json.loads(legacy)
+        restored = {**cap["baseline"], "system": "200", "database_oid": "2"}
+
+        def query(statement):
+            if "pg_control_system" in statement:
+                return "200"
+            if "server_version_num" in statement:
+                return "t"
+            if "SET LOCAL SESSION AUTHORIZATION personal_backup" in statement:
+                return json.dumps(restored)
+            if "jsonb_build_array(count(*)" in statement:
+                return json.dumps(cap["tables"])
+            if "tablename FROM pg_tables" in statement:
+                return "\n".join(cap["tables"])
+            if "journal_intent" in statement:
+                return f"{EPOCH}|{RAW_HEAD}"
+            if "to_regclass('beta.cutover_release')" in statement or "to_regclass('beta.journal_grant_abort')" in statement:
+                return "f"
+            return "t"  # PG17 catalog and NOLOGIN roles, no sending slot
+
+        scratch = object.__new__(VERIFY["Scratch"])
+        with patch.object(scratch, "query", side_effect=query):
+            before = VERIFY["observe"](scratch, cap, "before")
+        self.assertEqual(before, {"cluster": "200", "tables_verified": len(TABLES)})
+        bind = {"archive_sha256": DIGEST, "capture_sha256": sha256(legacy).hexdigest(), "container": CONTAINER,
+                "nonce": NONCE}
+        after = {"cluster": "200", "fenced_epoch": "00000000-0000-0000-0000-0000000000cc",
+                 "unchanged_tables": len(set(cap["tables"]) - VERIFY["FENCE_TABLES"])}
+        payload, _ = VERIFY["unsigned_handoff"](
+            cap, {"binding": bind, "phase": "before", "observation": before},
+            {"binding": dict(bind), "phase": "after", "observation": after}, "1" * 40)
+        self.assertEqual(json.loads(payload)["database_head_sha256"], RAW_HEAD)
+
     def test_capture_refuses_without_stop_on_another_container_while_running_or_if_rows_move(self):
         for fail in ("stop", "identity", "running", "moved", "sequence"):
             with self.subTest(fail=fail):
-                outcome, evidence, _ = self.run_capture(fail)
+                outcome, evidence, _, legacy = self.run_capture(fail)
                 self.assertIsInstance(outcome, (ValueError, PermissionError))
                 self.assertIsNone(evidence)
+                self.assertIsNone(legacy)
+
+    def test_capture_refuses_a_sending_slot_before_any_backup(self):
+        outcome, evidence, live, legacy = self.run_capture("sending")
+        self.assertRegex(str(outcome), "in flight")
+        self.assertFalse(any("daily-backup" in str(a) for a, _ in live))
+        self.assertEqual((evidence, legacy), (None, None))
+
+    def test_capture_refuses_a_tip_epoch_or_journal_that_disagrees(self):
+        for fail, reason in (("tip", "equals the retained tip"), ("epoch", "agree"), ("baseline-epoch", "agree"),
+                             ("journal", "changed during the archive")):
+            with self.subTest(fail=fail):
+                outcome, evidence, _, legacy = self.run_capture(fail)
+                self.assertRegex(str(outcome), reason)
+                self.assertEqual((evidence, legacy), (None, None))
+
+    def test_a_denied_sequence_privilege_is_refused(self):
+        def sql(statement):
+            if "pg_sequences" in statement:
+                return "occurrence_id_seq|denied"
+            return columns_text() if "information_schema.columns" in statement else ""
+        with self.assertRaisesRegex(ValueError, "readable beta sequence positions"):
+            RUNNER["inventory"](sql)
+
+    def test_gateway_execute_set_is_pinned_to_the_migration(self):
+        text = "\n".join(path.read_text() for pattern in ("database/experimental/unified/*.sql",
+                                                         "database/experimental/stage1/migration/*.sql")
+                         for path in sorted(ROOT.glob(pattern)))
+        granted = set()
+        for statement in re.findall(r"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+(.*?)\s+TO\s+personal_gateway\s*;", text, re.S):
+            granted |= set(re.findall(r"beta\.\w+\([^)]*\)", statement))
+        self.assertTrue(set(RUNNER["GATEWAY_ENTRY_POINTS"]) <= granted)
+        self.assertNotIn("beta.initial_lunar_plan(beta.proposal)", granted)
+        self.assertEqual(len(RUNNER["GATEWAY_ENTRY_POINTS"]), 4)
 
 
 class PlanTests(unittest.TestCase):
@@ -335,6 +458,183 @@ class RehearsalTests(unittest.TestCase):
         code = source.split('"""', 2)[2]
         for forbidden in (r"\.sig\b", r"signing", r"--publish|\"-p\"", r"fence_restore\(\)"):
             self.assertIsNone(re.search(forbidden, code), forbidden)
+
+
+CHAIN = [("0033_x.sql", b"-- migration 0033\n"), ("e0034_00_x.sql", b"-- migration e0034 fail\n"),
+         ("e0035_00_x.sql", b"-- migration sentinel\n")]
+
+
+class MigrateTests(unittest.TestCase):
+    def run_migration(self, fail=None):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "output"
+            output.mkdir()
+            chain = [(n, sha256(d).hexdigest(), d) for n, d in CHAIN]
+            capture = canonical(dict(scope="parked schema-0032 capture", archive_sha256=DIGEST,
+                                     columns=COLUMNS, fingerprints=PRINTS, sequences=SEQUENCES))
+            applied = [[n, sha256(d).hexdigest()] for n, d in CHAIN[:2 if fail == "rehearsal-chain" else 3]]
+            rehearsal = canonical(dict(
+                scope=RUNNER["SCOPE"], revision="1" * 40, archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
+                tables=53, rows=55, applied=applied, changed_tables=["occurrence"] if fail == "rehearsal-failed" else [],
+                defaults_violations=0, unvalidated_constraints=0, router_attaches=True, fingerprints_after=PRINTS))
+            plan = dict(scope=RUNNER["MIGRATE_SCOPE"], revision="1" * 40, container=CONTAINER, archive_root=str(root),
+                        archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
+                        rehearsal=str(root / "rehearsal.json"), rehearsal_sha256=sha256(rehearsal).hexdigest(),
+                        operator_root=str(root))
+            sent, users = [], []
+
+            def command(*args, **kwargs):
+                data = (kwargs.get("data") or b"").decode()
+                if args[1] == "inspect":
+                    image, project, service = RUNNER["PERSONAL_DB"]
+                    return f"{image} {project} {service}".encode()
+                if args[1] == "ps":
+                    return b"db relay"
+                users.append(args[args.index("-U") + 1])
+                migrated = sum(m.startswith("-- migration") for m in sent)
+                if not data.startswith("BEGIN"):
+                    sent.append(data)
+                    if "fail" in data and fail == "migration":
+                        raise subprocess.CalledProcessError(3, args)
+                    return b""
+                if "server_version_num" in data:
+                    return b"t"
+                if "pg_stat_activity" in data:
+                    return b"1" if fail == "session" or (fail == "session-mid" and migrated) else b"0"
+                if "pg_locks" in data:
+                    return b"0"
+                if "pg_sequences" in data:
+                    return SEQUENCES_TEXT.encode()
+                if "information_schema.columns" in data:
+                    return columns_text().encode()
+                if "UNION ALL" in data:
+                    moved = fail == "drift" or (fail == "changed" and migrated)
+                    return prints_text({**PRINTS, "occurrence": [4, "e" * 64]} if moved else PRINTS).encode()
+                if "generation<>1" in data or "NOT convalidated" in data:
+                    return b"0"
+                return b"t"  # router probe
+
+            def protected(path, limit):
+                return {"rehearsal.json": rehearsal}.get(Path(path).name, capture)
+
+            replacements = {"command": command, "remaining": Mock(return_value=3000), "protected": protected,
+                            "private_root": lambda path: path}
+            with patch.dict(RUNNER["migrate"].__globals__, replacements):
+                try:
+                    outcome = RUNNER["migrate"](plan, chain, output)
+                except (ValueError, RuntimeError) as exc:
+                    outcome = exc
+            read = lambda name: json.loads((output / name).read_text()) if (output / name).exists() else None
+            return outcome, read("migration.json"), read("migration-progress.json"), sent, users
+
+    def test_success_applies_the_exact_bytes_and_records_the_personal_database(self):
+        outcome, record, progress, sent, users = self.run_migration()
+        self.assertIsInstance(outcome, dict)
+        self.assertEqual([m for m in sent], [d.decode() for _, d in CHAIN])
+        self.assertEqual(record["database"], "personal")
+        self.assertEqual(record["applied"], progress["applied"])
+        self.assertEqual((record["changed_tables"], record["defaults_violations"], record["router_attaches"]), ([], 0, True))
+        self.assertEqual(set(record), {"scope", "revision", "archive_sha256", "capture_sha256", "database", "tables", "rows",
+                                       "applied", "changed_tables", "defaults_violations", "unvalidated_constraints",
+                                       "router_attaches", "fingerprints_after"})
+
+    def test_refusals_before_any_file_is_applied(self):
+        for fail, reason in (("drift", "archive is an exact rollback point"), ("rehearsal-chain", "passed rehearsal"),
+                             ("rehearsal-failed", "passed rehearsal"), ("session", "no other client session")):
+            with self.subTest(fail=fail):
+                outcome, record, progress, sent, _ = self.run_migration(fail)
+                self.assertRegex(str(outcome), reason)
+                self.assertEqual((sent, record), ([], None))
+
+    def test_a_mid_chain_failure_stops_and_records_exactly_the_committed_files(self):
+        outcome, record, progress, sent, _ = self.run_migration("migration")
+        self.assertRegex(str(outcome), "e0034_00_x.sql failed")
+        self.assertRegex(str(outcome), "1 earlier files are committed")
+        self.assertIn("STOP must stay", str(outcome))
+        self.assertNotIn("-- migration sentinel\n", sent)
+        self.assertEqual(progress["applied"], [[CHAIN[0][0], sha256(CHAIN[0][1]).hexdigest()]])
+        self.assertIsNone(record)
+
+    def test_a_client_session_appearing_mid_chain_stops_before_the_next_file(self):
+        outcome, record, progress, sent, _ = self.run_migration("session-mid")
+        self.assertRegex(str(outcome), "e0034_00_x.sql failed or was refused")
+        self.assertEqual(sent, [CHAIN[0][1].decode()])
+        self.assertEqual(len(progress["applied"]), 1)
+
+    def test_a_post_migration_fingerprint_change_fails_after_recording(self):
+        outcome, record, progress, sent, users = self.run_migration("changed")
+        self.assertIsInstance(outcome, ValueError)
+        self.assertEqual(record["changed_tables"], ["occurrence"])
+        self.assertEqual(len(progress["applied"]), 3)
+
+    def test_pre_checks_use_the_backup_role_and_only_the_post_checks_use_postgres(self):
+        _, _, _, sent, users = self.run_migration()
+        self.assertEqual(users[0], "personal_backup")
+        self.assertEqual(users.count("postgres"), 3 + 4)
+
+    def test_migration_plan_is_read_with_its_own_scope_and_fields(self):
+        fields, scope = RUNNER["MIGRATE_FIELDS"], RUNNER["MIGRATE_SCOPE"]
+        values = {k: "x" for k in fields} | {"scope": scope, "revision": "1" * 40, "opens": 1, "expires": 7201}
+        plan = canonical(values)
+        command = Mock(side_effect=[b"1" * 40, b"", b"x"])
+        with patch.dict(RUNNER["read_plan"].__globals__, {"protected": Mock(return_value=plan),
+                                                          "remaining": Mock(return_value=100), "command": command}):
+            read = RUNNER["read_plan"](Path("/p"), sha256(plan).hexdigest(), ROOT, scope, fields, "migration", tmpfs=False)
+            self.assertEqual(read["container"], "x")
+            self.assertEqual(command.call_count, 3)  # no tmpfs probe for the production apply
+            with self.assertRaisesRegex(ValueError, "owner-approved rehearsal plan"):
+                RUNNER["read_plan"](Path("/p"), sha256(plan).hexdigest(), ROOT)  # the rehearsal scope refuses it
+
+
+class CustodyTests(unittest.TestCase):
+    def run_custody(self, tip=None, scrubbed_ns=None, mode=0o600, epoch=EPOCH, stop=True, links=False):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            passfile = root / "pass"
+            passfile.write_text("do-not-read")
+            passfile.chmod(mode)
+            if links:
+                os.link(passfile, root / "second")
+
+            def command(*args, **kwargs):
+                if args[1] == "inspect":
+                    image, project, service = RUNNER["PERSONAL_DB"]
+                    return f"{image} {project} {service}".encode()
+                if args[1] == "ps":
+                    return b"db"
+                return json.dumps({"epoch": epoch, "enabled": False}).encode()
+
+            head = tip or dict(HEAD)
+            manifest = {"head": dict(HEAD), "scrubbed_ns": scrubbed_ns or time.time_ns()}
+            replacements = {"command": command, "private_root": lambda path: path, "_stopped": Mock(
+                side_effect=None if stop else PermissionError), "private_bytes": lambda r, n, m: b"k" * 32,
+                "_read_manifest": lambda r, k: (manifest, None), "_read_json": lambda r, n: head,
+                "open": Mock(side_effect=AssertionError("passfile read"))}
+            with patch.dict(RUNNER["custody"].__globals__, replacements):
+                return RUNNER["custody"](CONTAINER, root, root / "j", root / "t", root / "c", [passfile])
+
+    def test_a_current_epoch_summary_has_no_secret_material(self):
+        summary = self.run_custody()
+        self.assertTrue(summary["ok"])
+        self.assertEqual((summary["epoch"], summary["enabled"], summary["scrub_required"]), (EPOCH, False, False))
+        self.assertNotIn("do-not-read", json.dumps(summary))
+        self.assertNotIn("kkkk", json.dumps(summary))
+        self.assertEqual(list(summary["passfiles"].values()), [True])
+
+    def test_an_overdue_scrub_is_reported_not_failed(self):
+        summary = self.run_custody(scrubbed_ns=time.time_ns() - RUNNER["SCRUB_MAX_AGE_NS"] - 10**9)
+        self.assertTrue(summary["scrub_required"])
+        self.assertTrue(summary["ok"])
+
+    def test_hard_checks_fail_closed(self):
+        self.assertFalse(self.run_custody(epoch="00000000-0000-0000-0000-0000000000aa")["ok"])
+        self.assertFalse(self.run_custody(mode=0o640)["ok"])
+        self.assertFalse(self.run_custody(links=True)["ok"])
+        with self.assertRaises(ValueError):
+            self.run_custody(tip={**HEAD, "sequence": 1})
+        with self.assertRaises(PermissionError):
+            self.run_custody(stop=False)
 
 
 class CorrectionCycleTwoTests(unittest.TestCase):
