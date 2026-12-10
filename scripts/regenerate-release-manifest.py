@@ -38,6 +38,8 @@ EVIDENCE = (
     "scripts/rem01_rollback_verify.py",
     "tests/test_release_rehearsal.py",
     "tests/integration/release_rehearsal_native.py",
+    "scripts/publish-lunar-inventory.py",
+    "tests/test_publish_lunar_inventory.py",
 )
 
 
