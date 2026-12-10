@@ -46,6 +46,10 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(sorted(rest for _, rest in rem), sorted(actual))
         self.assertEqual({kind for kind, _ in rem}, {"NATIVE-PENDING"})
         self.assertNotIn("OFFLINE REM-01", INVENTORY.read_text())
+        # The host runner has an owned scratch directory and no /fixture mount.
+        adapter = (HERE / "rem01_on_runner_socket.py").read_text()
+        self.assertIn('TemporaryDirectory(prefix="rem01-", dir=socket.parent)', adapter)
+        self.assertIn('_phase(socket_arg, journal_dir=Path(scratch) / "journal")', adapter)
 
     def test_manifest_pins_the_contiguous_migration_chain_the_native_runner_expects(self):
         files = sorted(p.name for p in MIGRATIONS.glob("e0035_*.sql"))

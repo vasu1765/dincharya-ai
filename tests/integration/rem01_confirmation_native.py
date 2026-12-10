@@ -50,7 +50,7 @@ GRANT personal_lunar_test_authority TO personal_gateway;
 
 # ---------------------------------------------------------------- phase (in the app container)
 
-def _phase(socket_dir="/var/run/postgresql"):
+def _phase(socket_dir="/var/run/postgresql", *, journal_dir=Path("/fixture/journal")):
     from types import SimpleNamespace
     from zoneinfo import ZoneInfo
 
@@ -93,7 +93,7 @@ def _phase(socket_dir="/var/run/postgresql"):
         # The live runner acquires gateway ownership on connect; LiveReview does not.
         if gateway.execute("SELECT beta.acquire()").fetchone() != (True,):
             raise RuntimeError("gateway ownership")
-        journal =stack.enter_context(AuthorityJournal.create(Path("/fixture/journal"), os.urandom(32),
+        journal =stack.enter_context(AuthorityJournal.create(journal_dir, os.urandom(32),
                                                               authority_epoch=str(epoch)))
         journal.bind_tip_custodian(Tip(journal.head))
         recorder = Recorder(OWNER, BOT)

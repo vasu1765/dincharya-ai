@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 import psycopg
@@ -39,8 +40,8 @@ def main(socket_arg):
                     raise RuntimeError("Fresh unified schema with the 0033 reminder API is required")
                 conn.execute(SEED)
             capture = StringIO()
-            with redirect_stdout(capture):
-                _phase(socket_arg)
+            with TemporaryDirectory(prefix="rem01-", dir=socket.parent) as scratch, redirect_stdout(capture):
+                _phase(socket_arg, journal_dir=Path(scratch) / "journal")
             lines = [line[len(MARKER):] for line in capture.getvalue().splitlines() if line.startswith(MARKER)]
             if len(lines) != 1:
                 raise RuntimeError("Missing or duplicate REM-01 result")
