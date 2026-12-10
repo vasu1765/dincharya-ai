@@ -5,8 +5,8 @@ umask 077
 
 mode=${1:---native}
 case "$mode" in
-  --native|--offline-only|--archive-only|--unified|--unified-diagnostic) [[ $# -le 1 ]] ;;
-  *) printf 'Usage: %s [--offline-only|--archive-only|--native|--unified|--unified-diagnostic]\n' "$0" >&2; exit 64 ;;
+  --native|--offline-only|--archive-only|--unified|--unified-diagnostic|--rem01-only) [[ $# -le 1 ]] ;;
+  *) printf 'Usage: %s [--offline-only|--archive-only|--native|--unified|--unified-diagnostic|--rem01-only]\n' "$0" >&2; exit 64 ;;
 esac
 
 [[ $mode == --offline-only || ${STAGE1_NATIVE_ALLOW:-} == disposable-only ]] || { echo 'Exact native authorization required.' >&2; exit 64; }
@@ -157,6 +157,23 @@ if [[ $mode == --archive-only ]]; then
   [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]
   run_archive
   printf 'PASS targeted archive group with disposable container removed\n' > "$evidence/summary.txt"
+  exit 0
+fi
+
+run_rem01() {
+  boot unified-rem01
+  install_unified > "$evidence/unified-rem01-migrations.log" 2>&1
+  env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
+    PYTHONPATH="$work/source" "$stage1_python" -B \
+    "$work/source/tests/experimental_unified/rem01_on_runner_socket.py" "$work/gateway-socket" \
+    > "$evidence/unified-rem01.log" 2>&1
+  stop_group
+  rmdir -- "$work/gateway-socket"
+}
+if [[ $mode == --rem01-only ]]; then
+  [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]
+  run_rem01
+  printf 'PASS targeted REM-01 group with disposable container removed\n' > "$evidence/summary.txt"
   exit 0
 fi
 
@@ -315,13 +332,7 @@ if [[ $mode == --unified || $mode == --unified-diagnostic ]]; then
   stop_group
 
   rmdir -- "$work/gateway-socket"
-  boot unified-rem01
-  install_unified > "$evidence/unified-rem01-migrations.log" 2>&1
-  env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
-    PYTHONPATH="$work/source" "$stage1_python" -B \
-    "$work/source/tests/experimental_unified/rem01_on_runner_socket.py" "$work/gateway-socket" \
-    > "$evidence/unified-rem01.log" 2>&1
-  stop_group
+  run_rem01
   if [[ $mode == --unified-diagnostic ]]; then
     printf 'DIAGNOSTIC only, incomplete acceptance evidence, result %s\n' "$diagnostic_status" > "$evidence/unified-summary.txt"
     exit "$diagnostic_status"

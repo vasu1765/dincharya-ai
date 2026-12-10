@@ -139,6 +139,11 @@ class Review:
             raise RuntimeError("UI operation requires inspection")
         return message
 
+    def acknowledge_replay(self,body):
+        response=self.record("answerCallbackQuery",body)
+        if response.get("ok") is not True or response.get("result") is not True:
+            raise RuntimeError("Callback acknowledgement unavailable")
+
     def reply(self,request,text):
         if len(text.encode("utf-16-le"))>8000:
             raise ValueError("Use a shorter response page")
@@ -306,6 +311,9 @@ class Review:
             body=dict(chat_id=self.owner,message_id=m["message_id"],text=text,reply_markup={"inline_keyboard":[]})
         elif method=="answerCallbackQuery":
             body=dict(callback_query_id=q["id"],text=NOTICE[status])
+            if ticket is None and journal is not None:
+                self.acknowledge_replay(body)
+                return NOTICE[status]
         else:
             raise RuntimeError("Unexpected UI operation")
         self.emit(ticket,method,body)

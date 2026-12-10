@@ -1,23 +1,24 @@
 #!/bin/bash
 # Attended launcher for ONE disposable native attempt of the unified M2 candidate (owner-authorized, bounded).
+#   attended_launch.sh --rem01-only  verify and run the seven original REM-01 assertions on a fresh unified database
 #   attended_launch.sh --preflight   verify everything, start nothing (no PostgreSQL, no evidence directory)
 #   attended_launch.sh --run         verify, run `run_stage1.sh --unified`, snapshot, clean up
-# Required environment: UNIFIED_ATTEMPT (1..5), UNIFIED_REV, UNIFIED_TREE, UNIFIED_PACKET (path of the execution request that
+# Required environment: UNIFIED_ATTEMPT (1..3), UNIFIED_REV, UNIFIED_TREE, UNIFIED_PACKET (path of the execution request that
 # lists the pinned checksums). Run it from the CLEAN DETACHED checkout of the candidate (git worktree add --detach).
 # It never reads a credential, a protected database or an archive, and it only removes resources the attempt created.
 set -euo pipefail
 umask 077
 
 mode=${1:-}
-[[ $mode == --preflight || $mode == --run || $mode == --diagnostic ]] || { echo 'Usage: attended_launch.sh --preflight|--run|--diagnostic' >&2; exit 64; }
-attempt=${UNIFIED_ATTEMPT:?attempt number 1..5}
+[[ $mode == --preflight || $mode == --run || $mode == --diagnostic || $mode == --rem01-only ]] || { echo 'Usage: attended_launch.sh --preflight|--run|--diagnostic|--rem01-only' >&2; exit 64; }
+attempt=${UNIFIED_ATTEMPT:?attempt number 1..3}
 rev=${UNIFIED_REV:?candidate commit}
 tree=${UNIFIED_TREE:?candidate tree}
 packet=${UNIFIED_PACKET:?path of the execution request with the pinned checksums}
-[[ $attempt =~ ^[1-5]$ && $rev =~ ^[0-9a-f]{40}$ && $tree =~ ^[0-9a-f]{40}$ && $packet == /* && -f $packet ]]
+[[ $attempt =~ ^[1-3]$ && $rev =~ ^[0-9a-f]{40}$ && $tree =~ ^[0-9a-f]{40}$ && $packet == /* && -f $packet ]]
 
 # Pinned constants.
-max_minutes=120
+max_minutes=60
 daemon_id=${UNIFIED_DAEMON_ID:-44c1ef83-c50e-4ecc-8f19-4b112bc40f29}
 image=sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
 stop_file=$HOME/.local/state/dincharya-personal/operator/STOP
@@ -83,6 +84,10 @@ done
 # 3. Inputs, protected resources, competing operations.
 [[ -x $py && -f $kernel && -d $public_dir && -f $wheel && -x $node ]] || fail 'a pinned input is missing'
 before_protected=$(protected_snapshot)
+if [[ -n ${UNIFIED_PROTECTED_BASELINE:-} ]]; then
+  [[ -f $UNIFIED_PROTECTED_BASELINE && $before_protected == "$(<"$UNIFIED_PROTECTED_BASELINE")" ]] ||
+    fail 'protected metadata differs from the prior cycle'
+fi
 if [[ $attempt != 1 ]]; then
   originals=("$evidence_root"/attempt-1-*/protected-before.txt)
   [[ ${#originals[@]} == 1 && -f ${originals[0]} ]] || fail 'attempt 1 protected snapshot missing'
@@ -101,13 +106,15 @@ if [[ $mode != --preflight && ! -e $window ]]; then
 fi
 if [[ -e $window ]]; then
   remaining=$(( max_minutes*60 - ($(date +%s) - $(<"$window")) ))
-  (( remaining > 600 )) || fail 'the 120 minute attended window is exhausted or has under ten minutes left'
+  (( remaining > 600 )) || fail 'the 60 minute attended window is exhausted or has under ten minutes left'
 else
   remaining=$(( max_minutes*60 ))
 fi
 shopt -s nullglob
 used=("$evidence_root"/attempt-*)
-(( ${#used[@]} < 5 )) || fail 'five attempts are already recorded'
+(( ${#used[@]} < 3 )) || fail 'three attempts are already recorded'
+(( attempt == ${#used[@]}+1 )) || fail 'attempt number does not follow the recorded attempts'
+[[ $attempt != 3 || $mode == --run || $mode == --preflight ]] || fail 'attempt 3 is reserved for complete verification'
 for d in "${used[@]}"; do [[ $d != "$evidence_root/attempt-$attempt-"* ]] || fail "attempt $attempt already has an evidence directory"; done
 
 if [[ $mode == --preflight ]]; then
@@ -121,6 +128,7 @@ evidence=$evidence_root/attempt-$attempt-$stamp
 mkdir -m 0700 -- "$evidence"
 {
   say "attempt $attempt start rev=$rev tree=$tree runner_sha256=$runner_sha daemon=$daemon_id image=$image"
+  say "mode=$mode deadline_utc=$(date -u -d "@$((max_minutes*60 + $(<"$window")))" +%Y-%m-%dT%H:%M:%SZ)"
   printf '%s\n' "$before_protected" > "$evidence/protected-before.txt"
   git rev-parse HEAD 'HEAD^{tree}' > "$evidence/candidate.txt"
   sha256sum tests/experimental_stage1/native/run_stage1.sh tests/experimental_unified/run_native.sh \
@@ -144,7 +152,10 @@ cleanup_attempt() {
 
 run_status=0
 run_mode=--unified
-if [[ $mode == --diagnostic ]]; then run_mode=--unified-diagnostic; fi
+case $mode in
+  --diagnostic) run_mode=--unified-diagnostic ;;
+  --rem01-only) run_mode=--rem01-only ;;
+esac
 remaining=$(( max_minutes*60 + $(<"$window") - $(date +%s) ))
 (( remaining > 0 )) || fail 'the attended window expired before execution'
 set +e

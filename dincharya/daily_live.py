@@ -1104,6 +1104,13 @@ class LiveReview(PersonalReview):
         self.pending_intent=(now.timestamp()+900,("approval",proposal))
         return "preview"
 
+    def acknowledge_replay(self,body):
+        try:
+            super().acknowledge_replay(body)
+        except ExpiredCallback:
+            # Replay has no database ticket to settle.
+            return
+
     def emit(self,ticket,method,body):
         if ticket is not None and method=="sendMessage" and getattr(self,"series_conflicts",None) is not None:
             keyboard=body.get("reply_markup",{}).get("inline_keyboard",[])
