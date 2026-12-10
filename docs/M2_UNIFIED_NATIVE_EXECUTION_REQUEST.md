@@ -51,7 +51,7 @@ refusal. Results remain scoped to isolated synthetic execution.
 
 ## Pinned candidate for native execution (verified on the published head)
 
-Candidate source revision: `e5166c8b6c2229027c6ced6c0b8cbaf30c38bae8`, Git tree `b43709fd85621237cd7c76b16e1fec3459bb4745`. This packet commit is documentation-only and is not part of the candidate.
+Candidate source revision: `89f71b9b24a02732771558d28e61bb57436ebfbe`, Git tree `29a990c6368f8acc71b625e5fa97b4f27d104018`. This packet commit is documentation-only and is not part of the candidate.
 
 Offline gates on the earlier candidate 2c71dc1 (recorded 2026-12-10, zero skips, zero errors; the 871, 86 and 144 test counts are unchanged by this candidate, which adds no test method): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
 
@@ -94,11 +94,18 @@ Unified migrations e0035_00 to e0035_08 (manifest verified, nine entries):
 
 Expected native inventory: 620 accepted Stage 1 labels (106 contract, 287 planner, 122 lunar regression, 17 lunar guard, 11 gateway, 77 archive), 252 unified SQL labels (240 earlier labels, 5 production-path labels, 7 two-session paired race labels), 32 unified journey labels, and the seven REM-01 assertions, for 911 in total (plus LU-10). Stage 1 label files are unchanged from the accepted revision.
 
-## Outstanding blockers before native execution may be authorized
+## Native cycle through attempt 2
 
-- Native execution has not been authorized and has not occurred. Docker and PostgreSQL remain unexecuted.
-- No PostgreSQL parser has checked the unified or accepted SQL. The first native step must parse every migration on a disposable cluster before any label runs.
-- The two-session paired mid-batch race (`run_paired_race.sh`) and the production-path group are added, unexecuted. Fixture-only writes that cannot reach a production path are listed with reasons in the coverage matrix.
-- The attended launcher `tests/experimental_unified/attended_launch.sh` is pinned above; its `--preflight` mode verifies the packet without starting PostgreSQL.
-- `tests/experimental_unified/` has no `__init__.py`, so direct `unittest discover` fails. The repository gate runner passes, so this is a consistency defect to repair, not a test failure.
-- The `P2110` attribution in the coverage notes is incomplete: the code is raised on more than one path.
+The attended window opened at 11:01:20 UTC on 10 December 2026 and
+closes at 13:01:20 UTC on the same date. Attempt 1 stopped in the
+offline gate. The transfer confirmed unchanged protected metadata and
+removed the verified orphan scratch. Attempt 2 completed all 1,101
+offline tests and installed the exact 43-file Stage 1 schema. It stopped
+before the installed-definition assertions because their accepted helper
+had been pruned with historical scaffolding. The candidate above
+restores the exact helper bytes and checks native SQL include targets
+offline. Attempt 2 confirmed cleanup, unchanged protected metadata and
+STOP.
+
+The unified native groups remain pending. The remaining attempts use
+the original evidence root, original clock and pinned launcher.
