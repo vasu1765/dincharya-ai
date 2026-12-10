@@ -30,6 +30,7 @@ APPROVAL_ANSWERS = {**dict.fromkeys(("auto","automatic","automatically","automat
                     **dict.fromkeys(("first","first only","this year only","first occurrence only"),"first")}
 APPROVAL_WORDING = re.compile(r"automat|\bauto\b|first only|this year only|first occurrence|\bmanual")
 REPEAT_ANSWER = re.compile(r"review|repeat (?:first|last|review)")
+REPEAT_WORDING = re.compile(r"\b(?:first|last|review|repeat\w*)\b")
 EXPLICIT_DATE = re.compile(r"\b(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d{4}-\d{2}-\d{2}")
 
 
@@ -151,11 +152,12 @@ def parse(text, prior=None):
             bare_title = True
     # Approval-mode contract: a mode is selected only in reply to the approval question, and only when the whole
     # reply is one supported mode answer plus optional repeat-policy clauses. Any other reply there that mentions a
-    # mode clarifies. A request or another answer never selects a mode; the approval question follows.
+    # mode or a repeat policy clarifies before anything is taken from it. A request or another answer never selects a
+    # mode; the approval question follows.
     mode=None
     clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
     if prior and expected_field(prior)=="approval" and (
-            APPROVAL_WORDING.search(raw) or any(c in APPROVAL_ANSWERS for c in clauses)):
+            APPROVAL_WORDING.search(raw) or REPEAT_WORDING.search(raw) or any(c in APPROVAL_ANSWERS for c in clauses)):
         modes=[APPROVAL_ANSWERS[c] for c in clauses if c in APPROVAL_ANSWERS]
         if len(modes)!=1 or not all(c in APPROVAL_ANSWERS or REPEAT_ANSWER.fullmatch(c) for c in clauses):
             raise ValueError("Reply first only or automatic.")

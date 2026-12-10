@@ -79,6 +79,17 @@ class NothingElseSelectsAMode(unittest.TestCase):
                 self.assertNotEqual(outcome(text, prior), "auto")
                 self.assertEqual(outcome(text, prior), "clarify")
 
+    def test_approval_reply_never_changes_repeat_policy_unless_it_is_wholly_supported(self):
+        # Codex closure verification: "skip repeat first" silently replaced the pending repeat policy.
+        prior = parse("Schedule meditation every Krishna Dashami at 7 AM; Purnimanta; ordinary; repeat last")
+        self.assertEqual((prior.repeated, prior.approval), ("last", None))
+        for text in ("skip repeat first", "repeat first", "review", "last", "repeat first please", "not review",
+                     "repeat first; scratch that", "first only; skip repeat first"):
+            with self.subTest(text=text):
+                self.assertEqual(outcome(text, prior), "clarify")
+        self.assertEqual(parse("automatic; repeat first", prior).repeated, "first")
+        self.assertEqual(parse("automatic", prior).repeated, "last")
+
     def test_unrelated_reply_selects_nothing(self):
         prior = approval_question()
         for text in ("review", "repeat first", "maybe later", "What is the weather?"):
@@ -118,6 +129,13 @@ class DispatcherClarifiesWithoutDrafting(unittest.TestCase):
                 self.assertIn("Reply first only or automatic.", reply)
                 review.natural_lunar_preview.assert_not_called()
                 self.assertIsNone(review.pending_lunar_natural)
+
+    def test_repeat_only_answer_drafts_nothing(self):
+        review = make_review()
+        review.pending_lunar_natural = (LATER, parse(LUNAR_REQUEST + "; repeat last"))
+        self.assertIn("Reply first only or automatic.", say(review, "skip repeat first"))
+        review.natural_lunar_preview.assert_not_called()
+        self.assertIsNone(review.pending_lunar_natural)
 
     def test_supported_answer_drafts_the_selected_mode(self):
         review = make_review()
