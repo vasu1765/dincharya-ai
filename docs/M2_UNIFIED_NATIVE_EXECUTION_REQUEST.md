@@ -48,3 +48,56 @@ The unified journeys use simulated Telegram, owned PostgreSQL sessions and a
 genuine exported snapshot dump and restore. They verify archive and target
 identity, recovery fencing, synthetic activation and independent activation
 refusal. Results remain scoped to isolated synthetic execution.
+
+## Pinned candidate for native execution (verified on the published head)
+
+Candidate source revision: `2c71dc1048b56778f78a53d527fa72e5aa053c47`, Git tree `ec03d3d8d8e830eacf2bd6458dfb0dc6cc7b7562`. This packet commit is documentation-only and is not part of the candidate.
+
+Offline gates on the candidate (recorded 2026-12-10, zero skips, zero errors): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
+
+| Artifact | SHA-256 |
+|---|---|
+| tests/experimental_stage1/native/run_stage1.sh | 75375ce085ac41b5cd11cbc3c1dc47941f056f723ace019e74a9d2257fdd1c4b |
+| tests/experimental_unified/run_native.sh | 4c861d81ea42d0178fd318bb171374a20dd37b89ba921b092db9f38f56294ca1 |
+| database/experimental/stage1/archive_lifecycle/run_lifecycle.sh | 34ded4ee07c6b8e8f8973d1b2ee89b359492a68ed9ea294fdc70f41619da4311 |
+| database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt (43 pins) | 75145a3b48f17a8f62237963cc4fee9f82375d75e96eb77b87baf6ba9e0676b2 |
+
+Accepted Stage 1 migrations e0034_00 to e0034_09 (unchanged from `50107669`; manifest verified):
+
+| File | SHA-256 |
+|---|---|
+| e0034_00_restore_validator.sql | 0df96f1ac8c4ecaef41577382b70a654cdee293e981addb0d66977781411116e |
+| e0034_01_objects.sql | a8bbfbbe027c16057fd9e196b87eee60efded32c2b6277c640785dbf0f2eb5d1 |
+| e0034_02_enumerator.sql | 5dac0d4be1ec3c320c45292c88597c89d0744a3a2ac95715b9d18f1271a8b00c |
+| e0034_03_materializer_and_planner.sql | 4700f432175bf2065a1b857d845dcde4cbfd9d5bec80d33d556328f277d300fd |
+| e0034_04_journal.sql | 9e0f69116c1515fb129a8c5e2a9613ac500c2753b60edaf609f611e18b23d937 |
+| e0034_05_guard_and_activation.sql | 59b15889582b0eb1a1b2fa8b83f9ae3ff88722f78b1bb1896f909484d1278b8a |
+| e0034_06_lock_order.sql | 58b9d68e3e10a06f4fdbe1b324f9090ad13e99467e5d69fc5424e33fb70223c3 |
+| e0034_07_offer_lifecycle.sql | bdff8c8a42e51b862d38456e26852a2ef902bd3df6aaf37d13a2538fed5503fd |
+| e0034_08_ordinary_decision.sql | f9103165e6d780b1cdd821da52881151c470fa438b8548467b4de8a483706014 |
+| e0034_09_privileges.sql | 29513dbe53c7f20ffc4de3cf2cb9a7fc7023529968ce4bb2e3fa2b3c22110b4a |
+
+Unified migrations e0035_00 to e0035_08 (manifest verified, nine entries):
+
+| File | SHA-256 |
+|---|---|
+| e0035_00_candidate_enumeration.sql | 22c681df649d8a25689639c6a0589659a6a5f0bf2439730075713ab5fc0a54ae |
+| e0035_01_occurrence_review_inbox.sql | 4d74c63e200dc60e6fd1484d034e3391342a629521c7dbed49a2571d5e82a3a4 |
+| e0035_02_review_notice.sql | cfe5812288897de197354a21ce7b65718a9fbfc46e151cd77ea53565deb39182 |
+| e0035_03_occurrence_decision.sql | 56604a72be5c03290ae430e6fc4d22a4e1b5f22624f2fb105fc79d0e846dd1b2 |
+| e0035_04_skip_recovery_archive.sql | c6109f5de696309bc28e230e34207f3ca8a26686fb827b4bda7dfdd2510468ff |
+| e0035_05_lunar_approval.sql | 804c18c5c8c5790b152a74261807a05baf38bac5b58aa9f0c224a9201bcee32c |
+| e0035_06_pause_resume_modify.sql | 85226ee2ee4ceb4b2537ab04ff86d08b7bdba59cc4c45ad02979df121698a0a2 |
+| e0035_07_gateway_actions.sql | 52339d787262944c0184a88d11cd51b7146b6abaeebc9f8733bfdadef0b7839b |
+| e0035_08_initial_lunar_approval.sql | 34084ff33774a6d1a34574d1719fe93b328a6ff8f7386035b7f78951d2d3b984 |
+
+Expected native inventory: 620 accepted Stage 1 labels (106 contract, 287 planner, 122 lunar regression, 17 lunar guard, 11 gateway, 77 archive), 240 unified SQL labels, 32 unified journey labels, and the seven REM-01 assertions, for 899 in total. Stage 1 label files are unchanged from the accepted revision.
+
+## Outstanding blockers before native execution may be authorized
+
+- Native execution has not been authorized and has not occurred. Docker and PostgreSQL remain unexecuted.
+- No PostgreSQL parser has checked the unified or accepted SQL. The first native step must parse every migration on a disposable cluster before any label runs.
+- The non-injected two-session mid-batch race in paired approval is still open. The coverage matrix self-review lists it, along with fixture-only writes and three unverified assumptions (bridge-pair acceptance, paired row counts, generation bump on re-enable).
+- The packet names an "attended launcher". No dedicated launcher file exists in this candidate. The only execution entry is `tests/experimental_stage1/native/run_stage1.sh --unified`, so the owner must confirm the exact attended procedure.
+- `tests/experimental_unified/` has no `__init__.py`, so direct `unittest discover` fails. The repository gate runner passes, so this is a consistency defect to repair, not a test failure.
+- The `P2110` attribution in the coverage notes is incomplete: the code is raised on more than one path.
