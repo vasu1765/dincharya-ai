@@ -385,7 +385,7 @@ class DismissalMigrationShapeTests(unittest.TestCase):
         body = self.fns["e0035_restore.dismissal_violations"][1]
         for reason in ("evidence_missing", "intent_unresolved", "dismissal_unjournaled", "receipt_mismatch",
                        "dismissed_and_decided", "dismissed_review_not_paired", "dismissal_missing",
-                       "dismissal_incomplete"):
+                       "dismissal_incomplete", "dismissal_intent_invalid"):
             self.assertIn(f"'{reason}'", body)
         grant = re.search(r"GRANT EXECUTE ON FUNCTION(.*?)TO personal_gateway", self.text, re.S).group(1)
         self.assertNotIn("restore", grant)
@@ -394,15 +394,35 @@ class DismissalMigrationShapeTests(unittest.TestCase):
 
 
     def test_every_dismissed_operation_requires_its_matching_complete_row(self):
-        # B2.2: a 'dismissed' marker without the row of the same operation, review and epoch is a violation.
-        body = self.fns["e0035_restore.dismissal_violations"][1]
+        body = squash(self.fns["e0035_restore.dismissal_violations"][1])
+        intents = body[body.index("WITH jb AS"):body.index("mk AS")]
+        self.assertIn("CASE WHEN j.binding_text IS JSON OBJECT THEN j.binding_text::jsonb END AS b", intents)
+        self.assertIn("FROM @S@.journal_intent j WHERE j.event='occurrence_dismissal'", intents)
+        dismissed = body[body.index("dismissed AS"):body.index("dismissals AS")]
+        for needle in ("FROM mk m LEFT JOIN jb ON jb.operation=m.operation",
+                       "LEFT JOIN @S@.occurrence_review r ON r.id::text=jb.b->'object'->>'review_id' AND r.epoch=jb.epoch",
+                       "WHERE m.outcome='dismissed'"):
+            self.assertIn(needle, dismissed)
+        invalid = body[body.index("'dismissal_intent_invalid'"):body.index("'dismissal_missing'")]
+        self.assertIn("FROM dismissed d WHERE d.review IS NULL", invalid)
         missing = body[body.index("'dismissal_missing'"):body.index("'dismissal_incomplete'")]
-        for needle in ("JOIN mk ON mk.operation=jb.operation AND mk.outcome='dismissed'", "x.operation=jb.operation",
-                       "x.review::text=jb.b->'object'->>'review_id'", "r.epoch=jb.epoch"):
-            self.assertIn(needle, missing)
-        incomplete = body[body.index("'dismissal_incomplete'"):]
+        self.assertIn("FROM dismissed d WHERE NOT EXISTS(SELECT 1 FROM dismissals x", missing)
+        self.assertIn("WHERE x.operation=d.operation AND x.review=d.review AND x.complete", missing)
+        complete = body[body.index("dismissals AS"):body.index("'intent_unresolved'")]
         for column in ("x.review", "x.operation", "x.chat", "x.bot", "x.origin", "x.dismissed_at", "x.reason"):
-            self.assertIn(f"{column} IS NULL", incomplete)
+            self.assertIn(f"{column} IS NOT NULL", complete)
+        self.assertIn("x.reason IN ('no_conflict','candidate_unavailable')) AS complete", complete)
+        incomplete = body[body.index("'dismissal_incomplete'"):body.index("'dismissed_and_decided'")]
+        self.assertIn("FROM dismissals x WHERE NOT x.complete", incomplete)
+
+    def test_missing_dismissal_tables_fail_closed_on_either_journal_signal(self):
+        body = squash(self.fns["e0035_restore.dismissal_violations"][1])
+        absent = body[body.index("IF NOT e0034_restore.has_rel"):body.index("WITH jb AS")]
+        self.assertIn("has_rel(arch,'occurrence_dismissal') OR NOT e0034_restore.has_rel(arch,'occurrence_review')",
+                      absent)
+        self.assertIn("'evidence_missing'", absent)
+        self.assertIn("WHERE EXISTS(SELECT 1 FROM @S@.journal_intent j WHERE j.event='occurrence_dismissal') "
+                      "OR EXISTS(SELECT 1 FROM @S@.journal_operation m WHERE m.outcome='dismissed')", absent)
 
     def test_recoverable_prompt_is_owner_bound_locked_and_independent_of_notice_and_conflict_row(self):
         reserve = self.fns["beta.reserve_occurrence_dismissal_prompt"][1]

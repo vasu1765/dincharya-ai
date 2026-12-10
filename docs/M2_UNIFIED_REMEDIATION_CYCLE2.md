@@ -31,9 +31,9 @@ re-verification is pending.
 
 | Inventory | At 278bd57 | This candidate |
 | --- | --- | --- |
-| Offline tests (`tests`, `tests/panchang`, `tests/experimental_unified`) | 871 + 86 + 144 = 1,101 | 871 + 86 + 171 = 1,128 (cycle 2: 1,121) |
-| Unified native SQL labels (`EXPECTED_LABELS.txt`) | 252 | 298 (+46 in `run_remediation.sql`; cycle 2: 282) |
-| Total inventoried native assertions (Stage 1 620 + unified SQL + journeys 32 + REM-01 7) | 911 | 957 (cycle 2: 941) |
+| Offline tests (`tests`, `tests/panchang`, `tests/experimental_unified`) | 871 + 86 + 144 = 1,101 | 871 + 86 + 172 = 1,129 (cycle 2: 1,121; 1458cd8: 1,128) |
+| Unified native SQL labels (`EXPECTED_LABELS.txt`) | 252 | 313 (+61 in `run_remediation.sql`; cycle 2: 282; 1458cd8: 298) |
+| Total inventoried native assertions (Stage 1 620 + unified SQL + journeys 32 + REM-01 7) | 911 | 972 (cycle 2: 941; 1458cd8: 957) |
 | Unified migrations | e0035_00..08 | e0035_00..09 (53 migrations in the integrated install) |
 
 No test was removed or weakened. Two existing assertions now assert the corrected semantics instead of the defect:
@@ -63,12 +63,40 @@ found two remaining B2 defects; both are corrected here without changing the rev
   invalid reason is reported. A mismatched row is reported through `dismissal_unjournaled` and `receipt_mismatch`, as before.
   Native: scenario K (mismatch, missing row, pre-fence violations, fence rejected 42501) and scenario L (activation guard
   rejected 42501).
+  Cycle-3 correction (PM-mandated; implemented by Codex `gpt-6.2-sol` medium, independently reviewed by Claude): the check is
+  driven from every `dismissed` marker regardless of the intent's recorded event. Each marker requires a valid
+  `occurrence_dismissal` intent whose binding names a review of the same epoch (`dismissal_intent_invalid`) and a complete row
+  for that operation and review (`dismissal_missing`). When `occurrence_dismissal` or `occurrence_review` is absent, a
+  dismissal intent or a `dismissed` marker yields `evidence_missing`. Native scenarios M–R cover a wrong-event-type intent,
+  a missing dismissal table and a present but incomplete row, each rejected at pre-fence (fence 42501) and at activation
+  (activation guard 42501).
 - **Renewed-offer regression.** Scenario E now completes the renewed round with a terminal Skip. It checks permanent
   markers for every round-2 identity, the released halt and a clean archive.
+
+## Accepted limitation: duplicate `/held` prompt after Telegram redelivery
+
+The PM accepted this as non-blocking technical debt for the current single-user release (directive of 2026-12-10, after
+the cycle-3 review of 1458cd8). No other delivery architecture is introduced for it.
+
+- **Failure window.** `/held` reaches `ActionRouter.present_held_review()` without the Telegram update id
+  (`dincharya/daily_live.py`, `/held` handler). The poller advances its durable cursor (`gate("ack", update_id + 1)`) only
+  after dispatch returns. If the process stops after Telegram accepts the prompt but before that cursor write (including
+  between the send and `finish_occurrence_dismissal_prompt`), Telegram redelivers the same `/held` update. The restarted
+  process then reserves and sends another prompt.
+- **Residual behaviour.** The owner may receive two prompts for the same held review. If the first prompt was not
+  acknowledged, its message is not a dismissal origin. Pressing Dismiss on it is refused (`mismatch: origin` in the router,
+  42501 in the database), and the owner uses the newer prompt. If both were acknowledged, either is a valid origin. The
+  first dismissal is journaled and returns `dismissed`; any later press returns `duplicate`.
+- **Protections unchanged.** Owner authentication (`beta.ui_owner`), the owner-bound origin check, the eligibility recheck
+  under the writer lock and journal attestation all still apply. Dismissal idempotency (one immutable
+  `occurrence_dismissal` row per review; `duplicate` for a dismissed or decided review) is unchanged. A duplicate prompt
+  cannot approve, skip, materialize or dismiss anything by itself.
+- **If later required.** Bind the prompt reservation to (authority epoch, update id) with a durable unique key, and suppress
+  a resend for the same update.
 
 ## Native verification plan (not executed)
 
 This plan is one bounded packet under a separate authorization.
 
-1. **Targeted remediation verification:** launcher `--diagnostic`. It runs every group without stopping at the first failure and reports `run_remediation.sql` (46 labels), the corrected scenario I and the validator label, plus the gateway, archive and REM-01 phases. This is diagnostic evidence, not acceptance.
-2. **Complete integrated run:** launcher `--run`, fail-fast, on the same pinned revision. The run is accepted only if all 957 inventoried assertions pass, LU-10 passes, and protection and cleanup are verified.
+1. **Targeted remediation verification:** launcher `--diagnostic`. It runs every group without stopping at the first failure and reports `run_remediation.sql` (61 labels), the corrected scenario I and the validator label, plus the gateway, archive and REM-01 phases. This is diagnostic evidence, not acceptance.
+2. **Complete integrated run:** launcher `--run`, fail-fast, on the same pinned revision. The run is accepted only if all 972 inventoried assertions pass, LU-10 passes, and protection and cleanup are verified.

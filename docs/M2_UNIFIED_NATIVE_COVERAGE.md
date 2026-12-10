@@ -19,18 +19,18 @@ for f in <file>; do printf '%s %s\n' "$(grep -cvE '^\s*$|^#' "$f")" "$f"; done
 | 122 | `tests/experimental_stage1/lunar_regression/sql/EXPECTED_LABELS.txt` |
 | 11 | `tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt` |
 | 287 | `tests/experimental_stage1/planner/EXPECTED_LABELS.txt` |
-| 298 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
+| 313 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
 | 32 | `tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt` |
 
 The first six files sum to 620 (77+106+17+122+11+287). LU-10 is a separate required label printed by the lunar guard run and is not in
 the 17. The separate restore rehearsal inventory (62), preserved at the accepted
 Stage 1 revision, is excluded from the 620.
-The unified adds 298 SQL labels (15 candidate/review assertions, 213 decision,
+The unified adds 313 SQL labels (15 candidate/review assertions, 213 decision,
 recovery, transition and gateway boundary assertions, 12 initial lunar
-approval assertions, 5 production-path assertions, 46 remediation
+approval assertions, 5 production-path assertions, 61 remediation
 assertions, 7 two-session paired race assertions) and 32 end-to-end labels (21 gateway and contention, 11
 archive). The integrated run also exercises the seven original REM-01 native
-assertions, giving 957 inventoried assertions (620 + 298 + 32 + 7) plus LU-10
+assertions, giving 972 inventoried assertions (620 + 313 + 32 + 7) plus LU-10
 and the existing Stage 1 mandatory gates.
 
 The runner repeats the 106 behavioral contract labels, both contention
@@ -56,7 +56,7 @@ initial lunar approvals. The run order below follows the two original groups.
 | `tests/experimental_unified/run_gateway_boundaries.sql` | 39 |
 | `tests/experimental_unified/run_initial_lunar_approval.sql` | 12 |
 | `tests/experimental_unified/run_production_paths.sql` | 5 |
-| `tests/experimental_unified/run_remediation.sql` | 46 |
+| `tests/experimental_unified/run_remediation.sql` | 61 |
 
 The paired race (`run_paired_race.sh`, SQL in `race_*.sql`, 7 labels, count command
 `grep -cE "^SELECT t_lr\.chk\('UD-race-" tests/experimental_unified/race_observe.sql tests/experimental_unified/race_verify.sql`)
@@ -64,12 +64,14 @@ is the only group that commits. It runs last in `run_native.sh` against the empt
 
 ## Families
 
-Remediation (`run_remediation.sql`, 46 labels, COVERED-SQL-UNEXECUTED): B1 event-bound accepting outcome
+Remediation (`run_remediation.sql`, 61 labels, COVERED-SQL-UNEXECUTED): B1 event-bound accepting outcome
 (`UV-remediation-*series*`), B3 complete lunar skip markers at pre-fence and activation (`UV-remediation-*skip*`), B2 held-batch
 dismissal for a cleared partner and a passed member with renewed review rounds and a terminal round-2 decision
 (`UD-dismissal-*`, `UD-dismissed-*`, `UD-renewed-*`, `UV-remediation-dismissal-*`), recoverable dismissal access through an
 owner-requested prompt (`UD-held-*`, `UD-owner-*`, `UD-prompted-*`, `UD-after-prompted-*`) and dismissal archive completeness at
-pre-fence and activation (`UV-remediation-*dismissal-row*`), resume of a withheld start and N1 fail-closed resume (`UT-remediation-*`), and N2
+pre-fence and activation for a missing, mismatched or incomplete row, a wrong-event-type intent and a missing dismissal
+table (`UV-remediation-*dismissal-row*`, `UV-remediation-wrong-event-*`, `UV-remediation-missing-dismissal-table-*`,
+`UV-remediation-incomplete-dismissal-row-*`), resume of a withheld start and N1 fail-closed resume (`UT-remediation-*`), and N2
 integrity classification (`UD-remediation-*`). Offline: test_held_batch_dismissal, test_occurrence_recovery,
 test_occurrence_revalidation, test_lunar_approval.
 

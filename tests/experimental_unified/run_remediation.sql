@@ -3,7 +3,7 @@
 -- Requires e0035_00..09. Every scenario rolls back. Fixture damage (DISABLE TRIGGER inside the scenario) is synthetic and is the
 -- only way to produce a damaged archive in place; it is undone by the ROLLBACK.
 -- @@BEGIN-GENERATED-HEADER
--- EXPECTED LABELS (46):
+-- EXPECTED LABELS (61):
 --   UV-remediation-series-approval-is-valid-with-the-stage1-outcome
 --   UV-remediation-approved-outcome-on-a-series-operation-is-journal-marker-missing
 --   UV-remediation-damaged-series-pre-fence-evidence-records-violations
@@ -50,6 +50,21 @@
 --   UT-remediation-override-occurrence-stays-disabled-after-the-refused-resume
 --   UD-remediation-unrelated-integrity-fault-is-rejected-23505
 --   UD-remediation-unrelated-integrity-fault-writes-nothing
+--   UV-remediation-wrong-event-dismissal-intent-is-reported
+--   UV-remediation-wrong-event-dismissal-intent-pre-fence-evidence-records-violations
+--   UV-remediation-wrong-event-dismissal-intent-fence-is-rejected-42501
+--   UV-remediation-wrong-event-dismissal-intent-activation-fixture-fences-cleanly
+--   UV-remediation-wrong-event-dismissal-intent-activation-is-rejected-42501
+--   UV-remediation-missing-dismissal-table-is-reported
+--   UV-remediation-missing-dismissal-table-pre-fence-evidence-records-violations
+--   UV-remediation-missing-dismissal-table-fence-is-rejected-42501
+--   UV-remediation-missing-dismissal-table-activation-fixture-fences-cleanly
+--   UV-remediation-missing-dismissal-table-activation-is-rejected-42501
+--   UV-remediation-incomplete-dismissal-row-is-reported
+--   UV-remediation-incomplete-dismissal-row-pre-fence-evidence-records-violations
+--   UV-remediation-incomplete-dismissal-row-fence-is-rejected-42501
+--   UV-remediation-incomplete-dismissal-row-activation-fixture-fences-cleanly
+--   UV-remediation-incomplete-dismissal-row-activation-is-rejected-42501
 -- EXPECTED REJECTIONS:
 --   UV-remediation-damaged-series-fence-is-rejected-42501 -> 42501
 --   UV-remediation-incomplete-skip-fence-is-rejected-42501 -> 42501
@@ -60,6 +75,12 @@
 --   UV-remediation-missing-dismissal-row-fence-is-rejected-42501 -> 42501
 --   UV-remediation-missing-dismissal-row-activation-is-rejected-42501 -> 42501
 --   UD-remediation-unrelated-integrity-fault-is-rejected-23505 -> 23505
+--   UV-remediation-wrong-event-dismissal-intent-fence-is-rejected-42501 -> 42501
+--   UV-remediation-wrong-event-dismissal-intent-activation-is-rejected-42501 -> 42501
+--   UV-remediation-missing-dismissal-table-fence-is-rejected-42501 -> 42501
+--   UV-remediation-missing-dismissal-table-activation-is-rejected-42501 -> 42501
+--   UV-remediation-incomplete-dismissal-row-fence-is-rejected-42501 -> 42501
+--   UV-remediation-incomplete-dismissal-row-activation-is-rejected-42501 -> 42501
 -- @@END-GENERATED-HEADER
 \set ON_ERROR_STOP on
 
@@ -512,4 +533,205 @@ SELECT t_lr.chk('UD-remediation-unrelated-integrity-fault-writes-nothing',
  AND NOT EXISTS(SELECT FROM beta.occurrence_refusal WHERE offer=:'offer'::uuid)
  AND NOT EXISTS(SELECT FROM beta.journal_operation WHERE operation=:'op'::uuid)
  AND (SELECT state FROM beta.occurrence_offer WHERE id=:'offer'::uuid)='offered');
+ROLLBACK;
+
+-- M. B2.2 Pre-fence. A completed dismissal keeps its marker, but the intent records a different event and the row is lost.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+\set op 00000000-0000-4c37-8000-0000000000a2
+SELECT t_u.mk_paired_review('rdef') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdef',9001,9002,720013);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdef-partner');
+:at
+SELECT t_u.attest_dismissal(:'op'::uuid,:'review'::uuid,720013,870103);
+:gw
+SELECT t_u.dismiss('dm-rdef',:'op'::uuid,9001,9002,:'review'::uuid,720013,870103);
+:su
+ALTER TABLE beta.journal_intent DISABLE TRIGGER USER;
+UPDATE beta.journal_intent SET event='preference_change' WHERE operation=:'op'::uuid;
+ALTER TABLE beta.journal_intent ENABLE TRIGGER USER;
+ALTER TABLE beta.occurrence_dismissal DISABLE TRIGGER USER;
+DELETE FROM beta.occurrence_dismissal WHERE operation=:'op'::uuid;
+ALTER TABLE beta.occurrence_dismissal ENABLE TRIGGER USER;
+SELECT t_lr.chk('UV-remediation-wrong-event-dismissal-intent-is-reported',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdef')='dismissed|no_conflict'
+ AND (SELECT outcome FROM beta.journal_operation WHERE operation=:'op'::uuid)='dismissed'
+ AND EXISTS(SELECT FROM e0034_restore.violations('beta') v
+   WHERE v.kind='occurrence_dismissal' AND v.reason='dismissal_intent_invalid')
+ AND EXISTS(SELECT FROM e0034_restore.violations('beta') v
+   WHERE v.kind='occurrence_dismissal' AND v.reason='dismissal_missing'));
+SELECT t_lr.chk('UV-remediation-wrong-event-dismissal-intent-pre-fence-evidence-records-violations',
+ e0034_restore.record_validation('beta','pre_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c2',current_database())>0);
+SELECT t_lr.chk_sqlstate('UV-remediation-wrong-event-dismissal-intent-fence-is-rejected-42501','42501',
+ 'SELECT e0034_restore.fence_with_validation(''beta'',repeat(''c'',64),''00000000-0000-4c37-8000-0000000000c2'',current_database())',
+ '%pre-fence authorization violations%');
+ROLLBACK;
+
+-- N. B2.2 Activation. A completed dismissal keeps its marker, but the intent records a different event and the row is lost.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+\set op 00000000-0000-4c37-8000-0000000000a3
+SELECT t_u.mk_paired_review('rdea') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdea',9001,9002,720014);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdea-partner');
+:at
+SELECT t_u.attest_dismissal(:'op'::uuid,:'review'::uuid,720014,870104);
+:gw
+SELECT t_u.dismiss('dm-rdea',:'op'::uuid,9001,9002,:'review'::uuid,720014,870104);
+:su
+SELECT e0034_restore.record_validation('beta','pre_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c3',
+ current_database()) AS pre_count \gset
+SELECT e0034_restore.fence_with_validation('beta',repeat('c',64),'00000000-0000-4c37-8000-0000000000c3',current_database());
+SELECT e0034_restore.record_validation('beta','post_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c3',
+ current_database()) AS post_count \gset
+SELECT t_lr.chk('UV-remediation-wrong-event-dismissal-intent-activation-fixture-fences-cleanly',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdea')='dismissed|no_conflict'
+ AND :pre_count=0 AND :post_count=0 AND NOT (SELECT enabled FROM beta.authority));
+ALTER TABLE beta.journal_intent DISABLE TRIGGER USER;
+UPDATE beta.journal_intent SET event='preference_change' WHERE operation=:'op'::uuid;
+ALTER TABLE beta.journal_intent ENABLE TRIGGER USER;
+ALTER TABLE beta.occurrence_dismissal DISABLE TRIGGER USER;
+DELETE FROM beta.occurrence_dismissal WHERE operation=:'op'::uuid;
+ALTER TABLE beta.occurrence_dismissal ENABLE TRIGGER USER;
+SELECT t_lr.chk_sqlstate('UV-remediation-wrong-event-dismissal-intent-activation-is-rejected-42501','42501',
+ 'SELECT e0034_restore.activation_guard(''beta'')','%layout or authorization validation failed%');
+ROLLBACK;
+
+-- O. B2.2 Pre-fence. A completed dismissal is the only dismissal journal evidence and the dismissal table is absent.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+\set op 00000000-0000-4c37-8000-0000000000a4
+SELECT t_u.mk_paired_review('rdtf') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdtf',9001,9002,720015);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdtf-partner');
+:at
+SELECT t_u.attest_dismissal(:'op'::uuid,:'review'::uuid,720015,870105);
+:gw
+SELECT t_u.dismiss('dm-rdtf',:'op'::uuid,9001,9002,:'review'::uuid,720015,870105);
+:su
+ALTER TABLE beta.journal_intent DISABLE TRIGGER USER;
+UPDATE beta.journal_intent SET event='preference_change' WHERE operation=:'op'::uuid;
+ALTER TABLE beta.journal_intent ENABLE TRIGGER USER;
+ALTER TABLE beta.occurrence_dismissal RENAME TO damaged_occurrence_dismissal;
+SELECT t_lr.chk('UV-remediation-missing-dismissal-table-is-reported',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdtf')='dismissed|no_conflict'
+ AND (SELECT outcome FROM beta.journal_operation WHERE operation=:'op'::uuid)='dismissed'
+ AND NOT EXISTS(SELECT FROM beta.journal_intent WHERE event='occurrence_dismissal')
+ AND EXISTS(SELECT FROM e0034_restore.violations('beta') v
+   WHERE v.kind='occurrence_dismissal' AND v.reason='evidence_missing'));
+SELECT t_lr.chk('UV-remediation-missing-dismissal-table-pre-fence-evidence-records-violations',
+ e0034_restore.record_validation('beta','pre_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c4',current_database())>0);
+SELECT t_lr.chk_sqlstate('UV-remediation-missing-dismissal-table-fence-is-rejected-42501','42501',
+ 'SELECT e0034_restore.fence_with_validation(''beta'',repeat(''c'',64),''00000000-0000-4c37-8000-0000000000c4'',current_database())',
+ '%pre-fence authorization violations%');
+ROLLBACK;
+
+-- P. B2.2 Activation. A completed dismissal is the only dismissal journal evidence and the dismissal table is absent.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+\set op 00000000-0000-4c37-8000-0000000000a5
+SELECT t_u.mk_paired_review('rdta') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdta',9001,9002,720016);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdta-partner');
+:at
+SELECT t_u.attest_dismissal(:'op'::uuid,:'review'::uuid,720016,870106);
+:gw
+SELECT t_u.dismiss('dm-rdta',:'op'::uuid,9001,9002,:'review'::uuid,720016,870106);
+:su
+SELECT e0034_restore.record_validation('beta','pre_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c5',
+ current_database()) AS pre_count \gset
+SELECT e0034_restore.fence_with_validation('beta',repeat('c',64),'00000000-0000-4c37-8000-0000000000c5',current_database());
+SELECT e0034_restore.record_validation('beta','post_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c5',
+ current_database()) AS post_count \gset
+SELECT t_lr.chk('UV-remediation-missing-dismissal-table-activation-fixture-fences-cleanly',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdta')='dismissed|no_conflict'
+ AND :pre_count=0 AND :post_count=0 AND NOT (SELECT enabled FROM beta.authority));
+ALTER TABLE beta.journal_intent DISABLE TRIGGER USER;
+UPDATE beta.journal_intent SET event='preference_change' WHERE operation=:'op'::uuid;
+ALTER TABLE beta.journal_intent ENABLE TRIGGER USER;
+ALTER TABLE beta.occurrence_dismissal RENAME TO damaged_occurrence_dismissal;
+SELECT t_lr.chk_sqlstate('UV-remediation-missing-dismissal-table-activation-is-rejected-42501','42501',
+ 'SELECT e0034_restore.activation_guard(''beta'')','%layout or authorization validation failed%');
+ROLLBACK;
+
+-- Q. B2.2 Pre-fence. A dismissal row still matches its marker and review but has incomplete fields.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+\set op 00000000-0000-4c37-8000-0000000000a6
+SELECT t_u.mk_paired_review('rdif') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdif',9001,9002,720017);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdif-partner');
+:at
+SELECT t_u.attest_dismissal(:'op'::uuid,:'review'::uuid,720017,870107);
+:gw
+SELECT t_u.dismiss('dm-rdif',:'op'::uuid,9001,9002,:'review'::uuid,720017,870107);
+:su
+ALTER TABLE beta.occurrence_dismissal ALTER COLUMN dismissed_at DROP NOT NULL;
+ALTER TABLE beta.occurrence_dismissal DISABLE TRIGGER USER;
+UPDATE beta.occurrence_dismissal SET dismissed_at=NULL WHERE operation=:'op'::uuid;
+ALTER TABLE beta.occurrence_dismissal ENABLE TRIGGER USER;
+SELECT t_lr.chk('UV-remediation-incomplete-dismissal-row-is-reported',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdif')='dismissed|no_conflict'
+ AND (SELECT outcome FROM beta.journal_operation WHERE operation=:'op'::uuid)='dismissed'
+ AND EXISTS(SELECT FROM e0034_restore.violations('beta') v
+   WHERE v.kind='occurrence_dismissal' AND v.reason='dismissal_incomplete')
+ AND EXISTS(SELECT FROM e0034_restore.violations('beta') v
+   WHERE v.kind='occurrence_dismissal' AND v.reason='dismissal_missing'));
+SELECT t_lr.chk('UV-remediation-incomplete-dismissal-row-pre-fence-evidence-records-violations',
+ e0034_restore.record_validation('beta','pre_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c6',current_database())>0);
+SELECT t_lr.chk_sqlstate('UV-remediation-incomplete-dismissal-row-fence-is-rejected-42501','42501',
+ 'SELECT e0034_restore.fence_with_validation(''beta'',repeat(''c'',64),''00000000-0000-4c37-8000-0000000000c6'',current_database())',
+ '%pre-fence authorization violations%');
+ROLLBACK;
+
+-- R. B2.2 Activation. A dismissal row still matches its marker and review but has incomplete fields.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+\set op 00000000-0000-4c37-8000-0000000000a7
+SELECT t_u.mk_paired_review('rdia') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdia',9001,9002,720018);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdia-partner');
+:at
+SELECT t_u.attest_dismissal(:'op'::uuid,:'review'::uuid,720018,870108);
+:gw
+SELECT t_u.dismiss('dm-rdia',:'op'::uuid,9001,9002,:'review'::uuid,720018,870108);
+:su
+SELECT e0034_restore.record_validation('beta','pre_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c7',
+ current_database()) AS pre_count \gset
+SELECT e0034_restore.fence_with_validation('beta',repeat('c',64),'00000000-0000-4c37-8000-0000000000c7',current_database());
+SELECT e0034_restore.record_validation('beta','post_fence',repeat('c',64),'00000000-0000-4c37-8000-0000000000c7',
+ current_database()) AS post_count \gset
+SELECT t_lr.chk('UV-remediation-incomplete-dismissal-row-activation-fixture-fences-cleanly',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdia')='dismissed|no_conflict'
+ AND :pre_count=0 AND :post_count=0 AND NOT (SELECT enabled FROM beta.authority));
+ALTER TABLE beta.occurrence_dismissal DROP CONSTRAINT occurrence_dismissal_reason_check;
+ALTER TABLE beta.occurrence_dismissal DISABLE TRIGGER USER;
+UPDATE beta.occurrence_dismissal SET reason='decidable' WHERE operation=:'op'::uuid;
+ALTER TABLE beta.occurrence_dismissal ENABLE TRIGGER USER;
+SELECT t_lr.chk_sqlstate('UV-remediation-incomplete-dismissal-row-activation-is-rejected-42501','42501',
+ 'SELECT e0034_restore.activation_guard(''beta'')','%layout or authorization validation failed%');
 ROLLBACK;

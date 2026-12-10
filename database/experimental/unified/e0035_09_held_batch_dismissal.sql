@@ -511,6 +511,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
    encode(sha256(convert_to(candidates::text,'UTF8')),'hex')),'UTF8')),'hex')
 $$;
 
+-- A completed dismissal marker requires a valid intent and a complete row for its bound review.
 CREATE FUNCTION e0035_restore.dismissal_violations(arch name)
 RETURNS TABLE(kind text,reason text,occurrence_a bigint,occurrence_b bigint,offer uuid)
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
@@ -518,14 +519,24 @@ BEGIN
  IF arch IS NULL OR to_regnamespace(quote_ident(arch)) IS NULL THEN
    RAISE EXCEPTION 'archive schema is absent' USING ERRCODE='3F000'; END IF;
  IF NOT e0034_restore.has_rel(arch,'occurrence_dismissal') OR NOT e0034_restore.has_rel(arch,'occurrence_review') THEN
-   RETURN QUERY EXECUTE format($q$SELECT 'occurrence_dismissal'::text,'evidence_missing'::text,NULL::bigint,NULL::bigint,
-     NULL::uuid FROM %I.journal_intent j WHERE j.event='occurrence_dismissal' LIMIT 1$q$,arch);
+   RETURN QUERY EXECUTE replace($q$
+     SELECT 'occurrence_dismissal'::text,'evidence_missing'::text,NULL::bigint,NULL::bigint,NULL::uuid
+     WHERE EXISTS(SELECT 1 FROM @S@.journal_intent j WHERE j.event='occurrence_dismissal')
+        OR EXISTS(SELECT 1 FROM @S@.journal_operation m WHERE m.outcome='dismissed')$q$,'@S@',quote_ident(arch));
    RETURN;
  END IF;
  RETURN QUERY EXECUTE replace($q$
  WITH jb AS (SELECT j.operation,j.epoch,CASE WHEN j.binding_text IS JSON OBJECT THEN j.binding_text::jsonb END AS b
              FROM @S@.journal_intent j WHERE j.event='occurrence_dismissal'),
- mk AS (SELECT m.operation,m.outcome FROM @S@.journal_operation m)
+ mk AS (SELECT m.operation,m.outcome FROM @S@.journal_operation m),
+ dismissed AS (SELECT m.operation,r.id AS review FROM mk m
+               LEFT JOIN jb ON jb.operation=m.operation
+               LEFT JOIN @S@.occurrence_review r ON r.id::text=jb.b->'object'->>'review_id' AND r.epoch=jb.epoch
+               WHERE m.outcome='dismissed'),
+ dismissals AS (SELECT x.*,(x.review IS NOT NULL AND x.operation IS NOT NULL AND x.chat IS NOT NULL
+                  AND x.bot IS NOT NULL AND x.origin IS NOT NULL AND x.dismissed_at IS NOT NULL
+                  AND x.reason IS NOT NULL AND x.reason IN ('no_conflict','candidate_unavailable')) AS complete
+                FROM @S@.occurrence_dismissal x)
  SELECT 'occurrence_dismissal'::text,'intent_unresolved'::text,NULL::bigint,NULL::bigint,NULL::uuid
    FROM jb WHERE NOT EXISTS(SELECT 1 FROM mk WHERE mk.operation=jb.operation)
  UNION ALL
@@ -542,15 +553,15 @@ BEGIN
    WHERE jb.b->'evidence'->>'receipt_sha256' IS DISTINCT FROM e0035_restore.dismissal_receipt_of(r.id,r.epoch,r.rule,
      r.rule_revision,r.round,r.conflict_start,x.chat,x.bot,x.origin,r.candidates)
  UNION ALL
+ SELECT 'occurrence_dismissal','dismissal_intent_invalid',NULL::bigint,NULL::bigint,NULL::uuid
+   FROM dismissed d WHERE d.review IS NULL
+ UNION ALL
  SELECT 'occurrence_dismissal','dismissal_missing',NULL::bigint,NULL::bigint,NULL::uuid
-   FROM jb JOIN mk ON mk.operation=jb.operation AND mk.outcome='dismissed'
-   WHERE NOT EXISTS(SELECT 1 FROM @S@.occurrence_dismissal x JOIN @S@.occurrence_review r ON r.id=x.review
-     WHERE x.operation=jb.operation AND x.review::text=jb.b->'object'->>'review_id' AND r.epoch=jb.epoch)
+   FROM dismissed d WHERE NOT EXISTS(SELECT 1 FROM dismissals x
+     WHERE x.operation=d.operation AND x.review=d.review AND x.complete)
  UNION ALL
  SELECT 'occurrence_dismissal','dismissal_incomplete',NULL::bigint,NULL::bigint,NULL::uuid
-   FROM @S@.occurrence_dismissal x
-   WHERE x.review IS NULL OR x.operation IS NULL OR x.chat IS NULL OR x.bot IS NULL OR x.origin IS NULL
-      OR x.dismissed_at IS NULL OR x.reason IS NULL OR x.reason NOT IN ('no_conflict','candidate_unavailable')
+   FROM dismissals x WHERE NOT x.complete
  UNION ALL
  SELECT 'occurrence_dismissal','dismissed_and_decided',NULL::bigint,NULL::bigint,NULL::uuid
    FROM @S@.occurrence_dismissal x JOIN @S@.occurrence_decision d ON d.review=x.review
