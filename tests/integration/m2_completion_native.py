@@ -9,6 +9,11 @@ Scenarios: a four-digit duration and natural reminder wording (SCH-03/04, REM-05
 and annual recurrence (REM-01, REM-04), preference precedence (PREF-01/03/06/07, REM-07), /abort and context safety
 (NLP-03, NLP-09, UX-10, SEC-04), and conflict router attachment on the release chain. Skipped as UNVERIFIED when
 Docker or a pinned image is unavailable. Execution needs separate authorization.
+
+``M2C_UPGRADE=1`` is the populated upgrade instead: the same owner flows populate a 0001..0033 database, every beta
+table is fingerprinted over its 0033 columns, the pinned e0034/e0035 chain is installed on top, and the fingerprints
+must be unchanged (rules, occurrences, reminder slots, preferences, journal intents and operations). It does not replace
+the restored schema-0032 release rehearsal.
 """
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
@@ -24,6 +29,11 @@ import rem01_confirmation_native as base  # noqa: E402
 MARKER = "M2C_RESULT "
 OWNER, BOT = base.OWNER, base.BOT
 RELEASE_CHAIN = os.environ.get("M2C_RELEASE_CHAIN") == "1"
+UPGRADE = os.environ.get("M2C_UPGRADE") == "1"
+# Tables the populated phase must have written, so an empty table cannot pass as preserved.
+POPULATED = ("authority", "journal_intent", "journal_operation", "occurrence", "preference_head",
+             "preference_revision", "proposal", "slot")
+IDENTIFIER = __import__("re").compile(r"[a-z_][a-z0-9_]*")
 PINS = base.SOURCE / "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = base.SOURCE / "database/experimental/unified"
 
@@ -188,12 +198,43 @@ def release_chain():
     return [path for path, _ in ordered]
 
 
+def fingerprint_sql(columns):
+    """One query: per table, row count and an order-independent digest over the given columns only."""
+    parts = []
+    for table in sorted(columns):
+        names = columns[table]
+        if not IDENTIFIER.fullmatch(table) or not names or not all(IDENTIFIER.fullmatch(c) for c in names):
+            raise ValueError(f"unexpected identifier in {table}")
+        row = ",".join(f'"{c}"' for c in names)
+        parts.append(f"SELECT '{table}',count(*),md5(coalesce(string_agg(r,E'\\n' ORDER BY r),'')) "
+                     f'FROM (SELECT ROW({row})::text AS r FROM beta."{table}") s')
+    return "\nUNION ALL\n".join(parts) + ";"
+
+
+def check_modes():
+    if RELEASE_CHAIN and UPGRADE:
+        raise RuntimeError("M2C_RELEASE_CHAIN and M2C_UPGRADE are separate runs")
+
+
 class CompletionPG17(base.DisposablePG17):
     def _start(self):
         super()._start()
         if RELEASE_CHAIN:
-            for path in release_chain():
-                self.apply(path)
+            self.install_release_chain()
+
+    def install_release_chain(self):
+        for path in release_chain():
+            self.apply(path)
+
+    def columns(self):
+        out = self.psql("SELECT c.table_name||' '||string_agg(c.column_name,' ' ORDER BY c.ordinal_position) "
+                        "FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema,table_name) "
+                        "WHERE c.table_schema='beta' AND t.table_type='BASE TABLE' GROUP BY c.table_name;").stdout
+        return {name: cols for name, *cols in (line.split() for line in out.splitlines() if line.strip())}
+
+    def fingerprint(self, columns):
+        out = self.psql(fingerprint_sql(columns)).stdout
+        return {name: [int(rows), digest] for name, rows, digest in (line.split("|") for line in out.splitlines() if line)}
 
     def apply(self, path):
         result = self.psql(path.read_text(), check=False)
@@ -203,7 +244,7 @@ class CompletionPG17(base.DisposablePG17):
     def phase(self):
         here = Path(__file__).resolve()
         result = base._docker(
-            "run", "--rm", "--network", "none", "--pull", "never", "--read-only", "--user", "0:0",
+            "run", "--rm", "--network", "none", "--pull", "never", "--read-only", "--user", "0:0", *base.LIMITS,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--label", f"{base.LABEL}={self.mark}",
             "--tmpfs", "/fixture:mode=0700", "--mount", f"type=volume,src={self.volume},dst=/var/run/postgresql",
             "--mount", f"type=bind,src={base.SOURCE},dst=/repo,readonly", "-w", "/repo",
@@ -218,6 +259,9 @@ class CompletionPG17(base.DisposablePG17):
 class CompletionAgainstPostgresTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        check_modes()
+        if UPGRADE:
+            raise unittest.SkipTest("M2C_UPGRADE=1 runs PopulatedUpgradeTest only")
         if RELEASE_CHAIN:
             release_chain()  # verify pins before any container starts
         blocker = base._blocker()
@@ -270,6 +314,50 @@ class CompletionAgainstPostgresTest(unittest.TestCase):
 
     def test_conflict_router_attaches_only_on_release_chain(self):
         self.assertEqual(self.observed["conflict_router"], RELEASE_CHAIN)
+
+
+class PopulatedUpgradeTest(unittest.TestCase):
+    """A populated 0033 database keeps every pre-existing row across the e0034/e0035 installation."""
+
+    @classmethod
+    def setUpClass(cls):
+        check_modes()
+        if not UPGRADE:
+            raise unittest.SkipTest("populated upgrade runs only with M2C_UPGRADE=1")
+        release_chain()  # verify pins before any container starts
+        blocker = base._blocker()
+        if blocker:
+            raise unittest.SkipTest(f"UNVERIFIED: real disposable PG17 path cannot run: {blocker}")
+        with CompletionPG17() as pg:
+            if pg.migrations != 33:
+                raise RuntimeError("the populated upgrade starts from schema 0033")
+            cls.populated = pg.phase()
+            cls.columns = pg.columns()
+            cls.before = pg.fingerprint(cls.columns)
+            pg.install_release_chain()
+            cls.after = pg.fingerprint(cls.columns)
+            cls.new_columns, = pg.psql("SELECT count(*) FILTER (WHERE generation<>1 OR override_offer IS NOT NULL) "
+                                       "FROM beta.occurrence;").stdout.split()
+            cls.invalid_constraints = pg.psql(
+                "SELECT count(*) FROM pg_constraint WHERE connamespace='beta'::regnamespace AND NOT convalidated;"
+            ).stdout.split()
+        print("M2C_UPGRADE " + json.dumps(dict(before=cls.before, after=cls.after), sort_keys=True), file=sys.stderr)
+
+    def test_population_reached_the_tables_under_test(self):
+        self.assertEqual(self.populated["daily"].get("state"), "active", self.populated["daily"])
+        for table in POPULATED:
+            with self.subTest(table=table):
+                self.assertGreater(self.before[table][0], 0)
+
+    def test_every_preexisting_row_is_preserved(self):
+        self.assertEqual(sorted(self.after), sorted(self.before))
+        for table in sorted(self.before):
+            with self.subTest(table=table):
+                self.assertEqual(self.after[table], self.before[table])
+
+    def test_added_columns_default_and_constraints_validate(self):
+        self.assertEqual(self.new_columns, "0")
+        self.assertEqual(self.invalid_constraints, ["0"])
 
 
 if __name__ == "__main__":

@@ -27,6 +27,10 @@ EVIDENCE = (
     "tests/test_forecast_inventory_manifest.py",
     "tests/calendar_publication_inventory.py",
     "docs/evidence/forecast-2027/inventory.json",
+    # Native completion packet runners (docs/M2_COMPLETION_NATIVE_PACKET.md); daily_feedback_delta.sh is already listed.
+    "tests/integration/rem01_confirmation_native.py",
+    "tests/integration/m2_completion_native.py",
+    "tests/test_m2_completion_native_static.py",
 )
 
 

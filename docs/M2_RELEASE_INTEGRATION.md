@@ -69,7 +69,11 @@ Prepared only. Production adoption, migration and deployment are not authorized.
 - **Rollback:** before e0034, the pre-0033 fenced restore. After e0034, restore the archive taken in step 3. The
   application leaves conflict review detached whenever the unified interface is incomplete.
 - **Lunar publication:** the forecast window in [M2_PANCHANG_FORECAST_REFRESH.md](M2_PANCHANG_FORECAST_REFRESH.md)
-  is published separately, with owner publication approval.
+  is published separately, after the schema steps, with owner publication approval. Qualification and publication
+  verification (byte-identical regeneration, native run 3, journal-backed grant then publication, withheld outside the
+  window) are listed in [M2_COMPLETION_NATIVE_PACKET.md](M2_COMPLETION_NATIVE_PACKET.md#forecast-publication-prerequisites-pan-10).
+- **Populated upgrade:** native run 7 checks that a populated 0033 database keeps every row across e0034 and e0035.
+  It does not replace the restored schema-0032 rehearsal (prerequisite 4).
 
 ## Verification
 

@@ -53,7 +53,7 @@ trap cleanup EXIT
 if [[ "$mode" != duration && "$mode" != lunar && "$mode" != preferences && "$mode" != lunar-members && "$mode" != lunar-qualification && "$mode" != journal ]]; then
 stage=python_fixture
 docker run --rm -i --network none --pull never --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
-  --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --cpus 2 --memory 2g --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
   -v "$PWD":/repo:ro -v "$kernel":/fixtures/de440s.bsp:ro \
   -v "$wheel":/fixtures/certifi-2025.10.5-py3-none-any.whl:ro -w /repo \
   -e OPENBLAS_NUM_THREADS=1 -e PYTHONPATH=/repo -e DINCHARYA_PUBLIC_DE440S=/fixtures/de440s.bsp --entrypoint python "$app" -B - "$mode" <<'PY'
@@ -133,8 +133,8 @@ if [[ "$mode" == calendar || "$mode" == observance ]]; then
 fi
 fi
 stage=postgres_start
-POSTGRES_PASSWORD=$(openssl rand -hex 32) docker run --network none --pull never -d \
-  --label "org.dincharya.feedback-fixture=$mark" --tmpfs /var/lib/postgresql/data \
+POSTGRES_PASSWORD=$(openssl rand -hex 32) docker run --network none --pull never -d --cpus 2 --memory 2g --pids-limit 256 \
+  --label "org.dincharya.feedback-fixture=$mark" --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=1g \
   -e POSTGRES_PASSWORD -e POSTGRES_DB=dincharya_personal_candidate "$pg" > "$tmp/id"
 id=$(<"$tmp/id")
 sql() {

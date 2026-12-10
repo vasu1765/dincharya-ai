@@ -20,7 +20,7 @@ No resolved item is reopened.
 
 | ID | Class | Evidence and remaining step |
 | --- | --- | --- |
-| SCH-01 | I | Civil preview discloses clashes and fails closed. Review cycles 1–2 corrected the overnight windows and the truncation guard (`9778a03`, `b40e63a`). Awaits independent verification of `b40e63a` and native run 1. A replacement match is advisory debt (see T). |
+| SCH-01 | I | Civil preview discloses clashes and fails closed. Review cycles 1–2 corrected the overnight windows and the truncation guard (`9778a03`, `b40e63a`). Focused verification found a busy preceding day blocking a free slot; corrected in `670fdb6` (not re-verified). Awaits native run 1. A replacement match is advisory debt (see T). |
 | SCH-02 | D | Cosmetic. |
 | SCH-03 | R | Reproduced at `c3b2dbe`. Every invalid clock and duration already failed closed, but valid 1000–1440 minute durations were rejected by a three-digit cap. Fixed (`5488efe`), with 16 regressions locking the rejections. Independent review (Codex cycle 1) confirmed the 1–1440 bounds. Native run 5 confirms persistence. |
 | SCH-04 | I | Implemented in migration 0011, with 41 offline tests. The PG17 `duration` runner is pending. |
@@ -41,13 +41,13 @@ No resolved item is reopened.
 | PREF-02 | D | Natural preference language (DW-NLP-01). |
 | PREF-04, PREF-05 | D | Onboarding and explanations. |
 | NLP-01, NLP-02, NLP-07 | D | DW-NLP-01. |
-| NLP-03 | I | Fail-closed clarification (`1956bc5`). Review cycles 1–2 required rejecting two clocks, alternatives and negation in answers (`9778a03`, `b40e63a`). Awaits independent verification of `b40e63a` and native run 5. |
+| NLP-03 | I | Fail-closed clarification (`1956bc5`). Review cycles 1–2 required rejecting two clocks, alternatives and negation in answers (`9778a03`, `b40e63a`). Focused verification found that `no automatic` selected the declined mode; corrected in `670fdb6` (not re-verified). Awaits native run 5. |
 | NLP-04, NLP-05 | D | Bounded Hindi and Hinglish in settings and buttons. Scheduling text is English (DW-NLP-01). |
 | NLP-06 | I | This-Tithi context is retained. The historical event basis is accepted (PAN-05). |
 | NLP-08 | R | Every bot-generated syntax is regression-tested for round-trip: help examples, the contextual hint, the anniversary hint, the clock-question example and the development lunar example (`tests/test_m2_feedback_regressions.py`). Independently reviewed. |
 | NLP-09 | I | `/abort` (`1956bc5`). The PG17 receipt path is pending. |
 | NLP-10 | I | Curated field and reason replies (`tests/test_unsupported_replies.py`). Wider field-specific validation is deferred. |
-| PAN-01 | I | Root cause: future-tense and `which` phrasings were outside the bounded vocabulary. The isolated calculation then reported them as "withheld"; the date itself (15 August 2027) computes normally. Fixed (`5488efe`). A signed-clock residual found in review was self-remediated (`b40e63a`) and awaits independent verification. |
+| PAN-01 | I | Root cause: future-tense and `which` phrasings were outside the bounded vocabulary. The isolated calculation then reported them as "withheld"; the date itself (15 August 2027) computes normally. Fixed (`5488efe`). The signed-clock residual fix (`b40e63a`) was verified RESOLVED in the focused verification. |
 | PAN-02, PAN-03, PAN-05, PAN-11 | R | Accepted in bounded algorithm and historical evidence under the owner algorithm policy. Generic lunar conflict handling is native (unified). |
 | PAN-04, PAN-07 | I | Reviewed publication and the Adhika inventory are implemented. Real publication needs exact per-profile scientific and owner approval. |
 | PAN-06 | R | Root cause: the civil recognizer rejected "in Delhi" in a two-sentence anniversary before the anniversary branch, which verifies Delhi itself. Event vocabulary also blocked a historical question. Fixed (`5488efe`). The affirmative-only bypass from cycle 1 (`9778a03`) was verified RESOLVED in cycle 2. |
@@ -66,6 +66,8 @@ No resolved item is reopened.
 Accepted technical debt (T):
 - The duplicate `/held` prompt after redelivery.
 - One-off offset failures collapse to a generic reason.
+- The lunar answer guard rejects any `or`, so a literal title such as "Truth or Dare" needs rewording (focused
+  verification: technical debt).
 - A civil replacement preview may list the rule being replaced as a clash. It says so, and confirmation remains
   available. Exact exclusion needs a new overlap SQL lookup (Codex cycle 2: acceptable advisory debt for M2).
 - Hinglish keeps the Settings, Confirm and Reject labels in English.
@@ -86,12 +88,12 @@ Totals over the 67 register items:
 | --- | --- |
 | Reproduction pack (SCH-03, REM-03, NLP-08, REM-05, PAN-01, PAN-06) | Completed. Red first, fixed confirmed defects only (`5488efe`). |
 | PAN-10 forecast window | Prepared through 31 December 2027 (`4e4c60b`). Owner publication is pending. |
-| Independent review of `1956bc5`, `796d8b3`, `2ef533e`–`5bc6e9d` and the new corrections | Codex gpt-6.2-sol, medium. Cycle 1: CHANGES REQUIRED, 6 product and 3 harness findings, remediated in `9778a03`. Cycle 2: CHANGES REQUIRED, 4 resolved and 4 partial. The minimum corrections were self-remediated in `b40e63a` and are **not independently verified**. Two cycles is the maximum, so a third needs PM reassessment. |
-| Native verification packet | Prepared ([M2_COMPLETION_NATIVE_PACKET.md](M2_COMPLETION_NATIVE_PACKET.md)). Not executed; needs authorization. |
+| Independent review of `1956bc5`, `796d8b3`, `2ef533e`–`5bc6e9d` and the new corrections | Codex gpt-6.2-sol, medium. Cycle 1: CHANGES REQUIRED, remediated in `9778a03`. Cycle 2: 4 resolved, 4 partial, corrected in `b40e63a`. PM-authorized focused verification of `b40e63a`: residuals 2 and 4 RESOLVED; 3 (`no automatic`) and 6 (busy preceding day blocking a free slot) not resolved. The reviewer's minimum corrections are applied in `670fdb6`, test-first, and are not independently re-verified. |
+| Native verification packet | Prepared and statically validated ([M2_COMPLETION_NATIVE_PACKET.md](M2_COMPLETION_NATIVE_PACKET.md)): seven runs, including the owner-approved populated 0033 upgrade. Bounded containers. Not executed; needs authorization. |
 | Release manifest and promotion route | Regenerated on the final candidate; route recorded in [M2_RELEASE_INTEGRATION.md](M2_RELEASE_INTEGRATION.md). |
 
 Most I items close through native runs 1–6. SCH-07, PAN-04, PAN-07, PAN-09 and PAN-10 close with owner real-profile
-publication. SCH-01, NLP-03 and PAN-01 also need independent verification of `b40e63a`.
+publication.
 
 ## Operational acceptance inventory
 
