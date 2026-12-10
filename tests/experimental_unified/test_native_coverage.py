@@ -67,6 +67,23 @@ class LabelCountTests(unittest.TestCase):
         recovery = sql.functions("e0035_04_skip_recovery_archive.sql")["beta.recover_occurrence_intent"][1]
         self.assertRegex(recovery, r"has no offer for this owner' USING ERRCODE='P2110'")
 
+        # The end-to-end native group has a separate exact inventory: the
+        # Python transport/worker fixture and real dump/restore run after the
+        # rollback-only SQL groups, and cannot substitute for those checks.
+        stage1_runner = (sql.ROOT / "tests/experimental_stage1/native/run_stage1.sh").read_text()
+        for path in ("gateway_journey.py", "archive_roundtrip.sh", "JOURNEY_EXPECTED_LABELS.txt"):
+            self.assertIn("/tests/experimental_unified/" + path, stage1_runner)
+        labels = []
+        for path in ("gateway_journey.py", "archive_checks.sql", "archive_activation_checks.sql",
+                     "archive_roundtrip.sh"):
+            content = (inventory.HERE / path).read_text()
+            labels.extend(re.findall(r"""["'](UN-[a-z][a-z0-9-]*)["']""", content))
+        shell = (inventory.HERE / "archive_roundtrip.sh").read_text()
+        for variant in re.findall(r"^roundtrip (clean|damaged) (?:on|off)$", shell, re.M):
+            labels.append(f"UN-archive-{variant}-dump-restore-preserves-exact-fingerprint")
+        self.assertEqual(sorted(labels), (inventory.HERE / "JOURNEY_EXPECTED_LABELS.txt").read_text().splitlines())
+        self.assertEqual(len(set(labels)), 32)
+
     def test_rem01_has_exactly_seven_assertions(self):
         text = (sql.ROOT / "tests/integration/rem01_confirmation_native.py").read_text()
         self.assertEqual(len(re.findall(r"^    def test_\w+", text, re.M)), 7)

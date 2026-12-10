@@ -64,7 +64,7 @@ candidate=dincharya_personal_candidate
 boot() {
   local group=$1
   local -a socket_mount=(--tmpfs /var/run/postgresql:rw,nosuid,nodev,size=16m)
-  if [[ $group == gateway || $group == unified-rem01 ]]; then
+  if [[ $group == gateway || $group == unified-gateway || $group == unified-rem01 ]]; then
     mkdir -m 0777 -- "$work/gateway-socket"
     socket_mount=(--mount "type=bind,source=$work/gateway-socket,target=/var/run/postgresql")
   fi
@@ -229,13 +229,16 @@ if [[ $mode == --unified ]]; then
   install_unified() {
     install_exact
     local ext=database/experimental/unified ordinal=0 pin migration
+    local -a migration_files=("$work/source/$ext/"*.sql)
+    [[ ${#migration_files[@]} -ge 8 ]]
     while read -r pin migration; do
+      [[ $ordinal -lt ${#migration_files[@]} && "$work/source/$ext/$migration" == "${migration_files[ordinal]}" ]]
       [[ $migration == "e0035_$(printf '%02d' "$ordinal")"_*.sql && $migration =~ ^e0035_[0-9]{2}_[a-z0-9_]+\.sql$ ]]
-      [[ $(sha256sum < "$work/source/$ext/$migration" | cut -d' ' -f1) == "$pin" ]]
+      [[ $pin =~ ^[0-9a-f]{64}$ && $(sha256sum < "$work/source/$ext/$migration" | cut -d' ' -f1) == "$pin" ]]
       psql_candidate -f "/candidate/$ext/$migration"
       ordinal=$((ordinal+1))
     done < "$work/source/$ext/MANIFEST.sha256"
-    [[ $ordinal == 8 ]]
+    [[ $ordinal == ${#migration_files[@]} ]]
   }
 
   boot unified
@@ -259,6 +262,22 @@ if [[ $mode == --unified ]]; then
   docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
     -e PGDATABASE="$candidate" -e PGUSER=postgres "$cid" \
     bash /candidate/tests/experimental_unified/run_native.sh > "$evidence/unified-review.log" 2>&1
+  stop_group
+
+  rmdir -- "$work/gateway-socket"
+  boot unified-gateway
+  install_unified > "$evidence/unified-gateway-migrations.log" 2>&1
+  env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
+    PYTHONPATH="$work/source" "$stage1_python" -B \
+    "$work/source/tests/experimental_unified/gateway_journey.py" "$work/gateway-socket" \
+    > "$evidence/unified-gateway.log" 2>&1
+  docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
+    -e PGUSER=postgres "$cid" bash /candidate/tests/experimental_unified/archive_roundtrip.sh \
+    > "$evidence/unified-archive.log" 2>&1
+  sed -nE 's/^(.*NOTICE: +([0-9A-Z]{5}: )?)?PASS (UN-[^ ]+)( |$).*/\3/p' \
+    "$evidence/unified-gateway.log" "$evidence/unified-archive.log" | LC_ALL=C sort > "$evidence/unified-journey-labels.txt"
+  LC_ALL=C sort "$work/source/tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt" |
+    diff - "$evidence/unified-journey-labels.txt"
   stop_group
 
   rmdir -- "$work/gateway-socket"

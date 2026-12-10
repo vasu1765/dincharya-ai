@@ -51,4 +51,5 @@ class InventoryTests(unittest.TestCase):
         pinned = [line.split()[1] for line in (MIGRATIONS / "MANIFEST.sha256").read_text().splitlines()]
         self.assertEqual(pinned, files)
         runner = (HERE.parent / "experimental_stage1" / "native" / "run_stage1.sh").read_text()
-        self.assertIn(f"[[ $ordinal == {len(files)} ]]", runner)
+        self.assertIn('"$work/source/$ext/$migration" == "${migration_files[ordinal]}"', runner)
+        self.assertIn('[[ $ordinal == ${#migration_files[@]} ]]', runner)
