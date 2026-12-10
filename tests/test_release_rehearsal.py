@@ -1,4 +1,4 @@
-"""Offline contract of the schema-0032 release migration rehearsal runner, with invented data only."""
+"""Offline contract of the schema-0032 capture and release migration rehearsal runner, with invented data only."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,55 +17,184 @@ ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
     RUNNER = runpy.run_path(str(ROOT / "scripts/rehearse-release-migration.py"))
 CONTAINER, NONCE, DIGEST = "b" * 64, "c" * 24, "a" * 64
-COLUMNS = "\n".join(f"t{chr(97 + i // 26)}{chr(97 + i % 26)} id body" for i in range(52)) + "\noccurrence id generation"
-BEFORE = "\n".join(f"t{chr(97 + i // 26)}{chr(97 + i % 26)}|1|{'f' * 64}" for i in range(52)) + f"\noccurrence|3|{'e' * 64}"
+TABLES = [f"t{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(52)] + ["occurrence"]
+COLUMNS = {table: ["id", "body"] for table in TABLES}
+PRINTS = {table: [3 if table == "occurrence" else 1, "f" * 64] for table in TABLES}
+
+
+def columns_text(columns=COLUMNS):
+    return "\n".join(f"{t} {' '.join(c)}" for t, c in columns.items())
+
+
+def prints_text(prints):
+    return "\n".join(f"{t}|{n}|{d}" for t, (n, d) in prints.items())
+
+
+class FakeDocker:
+    """Minimal daemon: one scratch container whose removal can fail; psql answers by statement."""
+
+    def __init__(self, fail=None, prints_after=None):
+        self.fail, self.calls, self.live, self.sent = fail, [], set(), []
+        self.prints_after = prints_after or PRINTS
+        self.migrated = False
+        self.rm_failures = 2 if fail == "flaky-rm" else (99 if fail == "cleanup" else 0)
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append(args)
+        data = kwargs.get("data") or b""
+        if args[1] == "run":
+            self.live.add(CONTAINER)
+            return CONTAINER.encode()
+        if args[1] == "ps":
+            return " ".join(sorted(self.live)).encode()
+        if args[1] == "inspect":
+            return NONCE.encode()
+        if args[1] == "rm":
+            if self.rm_failures:
+                self.rm_failures -= 1
+                raise subprocess.CalledProcessError(1, args)
+            self.live.discard(args[-1])
+            return b""
+        if args[1] == "exec" and args[3] == "cat":
+            return b"postgres"
+        if args[1] == "exec" and args[4] == "pg_restore":
+            return b""
+        text = data.decode()
+        self.sent.append(text)
+        if text.startswith("-- migration"):
+            if "fail" in text and self.fail == "migration":
+                raise subprocess.CalledProcessError(3, args)
+            self.migrated = True
+            return b""
+        if text == "SELECT 1;":
+            return b"1"
+        if "journal_grant_abort" in text:
+            return b"f" if self.fail == "schema" else b"t"
+        if "rolcanlogin" in text:
+            return b"t"
+        if "information_schema.columns" in text:
+            return columns_text().encode()
+        if "UNION ALL" in text:
+            return prints_text(self.prints_after if self.migrated else PRINTS).encode()
+        if "generation<>1" in text or "NOT convalidated" in text:
+            return b"0"
+        if "personal_gateway" in text:
+            return b"f" if self.fail == "router" else b"t"
+        return b""
 
 
 class ReleaseChainTests(unittest.TestCase):
-    def test_chain_is_0033_then_e0034_then_e0035_and_every_file_matches_its_pin(self):
+    def test_chain_is_0033_then_e0034_then_e0035_with_the_exact_pinned_bytes(self):
         chain = RUNNER["release_chain"](ROOT)
-        names = [path.name for path, _ in chain]
+        names = [name for name, _, _ in chain]
         self.assertEqual(len(names), 21)
         self.assertTrue(names[0].startswith("0033_"))
         self.assertEqual([n[:8] for n in names[1:]],
                          [f"e0034_{n:02d}" for n in range(10)] + [f"e0035_{n:02d}" for n in range(10)])
         manifest = (ROOT / "docs/daily-release.sha256").read_text()
-        for path, digest in chain:
-            self.assertEqual(sha256(path.read_bytes()).hexdigest(), digest)
-            self.assertIn(f"{digest}  {path.relative_to(ROOT)}", manifest)
+        for name, digest, data in chain:
+            self.assertEqual(sha256(data).hexdigest(), digest)
+            self.assertIn(f"{digest}  ", manifest)
+            self.assertIn(name, manifest)
 
     def test_a_changed_migration_is_refused_before_any_container(self):
         with TemporaryDirectory() as temp:
             copy = Path(temp) / "src"
-            for part in ("database",):
-                shutil.copytree(ROOT / part, copy / part)
+            shutil.copytree(ROOT / "database", copy / "database")
             target = next((copy / "database/experimental/unified").glob("e0035_04_*.sql"))
             target.write_text(target.read_text() + "\n-- changed\n")
             with self.assertRaisesRegex(ValueError, "pinned release migration"):
                 RUNNER["release_chain"](copy)
 
-    def test_router_probe_is_the_exact_live_attachment_predicate_plus_gateway_execute(self):
+    def test_router_probe_is_the_live_attachment_predicate_under_the_gateway(self):
         source = (ROOT / "dincharya/daily_live.py").read_text()
         body = source[source.index("def configure_conflict_router"):source.index("from dincharya.conflict_action_routing")]
         self.assertEqual(tuple(re.findall(r"to_regprocedure\('([^']+)'\)", body)), RUNNER["ROUTER_FUNCTIONS"])
         probe = RUNNER["router_sql"]()
+        self.assertTrue(probe.startswith("SET SESSION AUTHORIZATION personal_gateway;"))
         for function in RUNNER["ROUTER_FUNCTIONS"]:
-            self.assertIn(f"has_function_privilege('personal_gateway','{function}','EXECUTE')", probe)
+            self.assertIn(f"to_regprocedure('{function}') IS NOT NULL", probe)
+        self.assertNotIn("has_function_privilege('beta.initial_lunar_plan", probe)
+        for function in RUNNER["GATEWAY_ENTRY_POINTS"]:
+            self.assertIn(f"has_function_privilege('{function}','EXECUTE')", probe)
+        revoked = (ROOT / "database/experimental/unified").glob("e0035_08_*.sql")
+        self.assertIn("initial_lunar_plan", next(revoked).read_text())
 
-    def test_fingerprint_uses_only_the_pre_migration_columns_and_rejects_identifiers(self):
+    def test_fingerprint_uses_only_the_given_columns_with_fixed_output_settings(self):
         query = RUNNER["fingerprint_sql"]({"occurrence": ["id", "starts"]})
         self.assertIn('ROW("id","starts")', query)
         self.assertNotIn("generation", query)
+        for setting in ("TIME ZONE 'UTC'", "DateStyle", "extra_float_digits", "bytea_output"):
+            self.assertIn(setting, RUNNER["SETTINGS"])
         for bad in ({"occ;drop": ["id"]}, {"occurrence": ['id"x']}, {"occurrence": []}, {}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 RUNNER["fingerprint_sql"](bad)
 
 
+class CaptureTests(unittest.TestCase):
+    def run_capture(self, fail=None):
+        with TemporaryDirectory() as temp:
+            spool = Path(temp)
+            spool.chmod(0o700)
+            sent = []
+
+            def command(*args, **kwargs):
+                data = (kwargs.get("data") or b"").decode()
+                sent.append((args, data))
+                if args[:2] == ("git", "-C"):
+                    return b"1" * 40 if args[3] == "rev-parse" else b""
+                if args[1] == "inspect":
+                    image, project, service = RUNNER["PERSONAL_DB"]
+                    return f"{image} {project} {'app' if fail == 'identity' else service}".encode()
+                if args[1] == "ps":
+                    return b"db relay app" if fail == "running" else b"db relay"
+                if args[0] == "bash":
+                    (spool / (DIGEST + ".cms")).write_bytes(b"x")
+                    return json.dumps({"ciphertext_sha256": DIGEST}).encode()
+                if "journal_grant_abort" in data:
+                    return b"t"
+                if "information_schema.columns" in data:
+                    return columns_text().encode()
+                if "UNION ALL" in data:
+                    changed = fail == "moved" and any(a[0] == "bash" for a, _ in sent)
+                    return prints_text({**PRINTS, "occurrence": [4, "e" * 64]} if changed else PRINTS).encode()
+                return b""
+
+            replacements = {"command": command, "_stopped": Mock(side_effect=PermissionError if fail == "stop" else None),
+                            "_ciphertext": Mock(), "private_root": lambda path: path}
+            with patch.dict(RUNNER["capture"].__globals__, replacements):
+                try:
+                    outcome = RUNNER["capture"](CONTAINER, spool, spool / "cert", "d" * 64, spool, ROOT)
+                except (ValueError, PermissionError) as exc:
+                    outcome = exc
+            record = spool / f"{DIGEST}.capture.json"
+            evidence = json.loads(record.read_text()) if record.exists() else None
+            live = [(args, data) for args, data in sent if args[1:2] == ("exec",)]
+            return outcome, evidence, live
+
+    def test_capture_binds_the_new_archive_to_unchanged_live_fingerprints_read_only(self):
+        outcome, evidence, live = self.run_capture()
+        self.assertEqual(outcome[0], DIGEST)
+        self.assertEqual((evidence["archive_sha256"], evidence["fingerprints"]), (DIGEST, PRINTS))
+        for args, data in live:
+            self.assertIn("personal_backup", args)
+            self.assertTrue(data.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"))
+            self.assertTrue(data.rstrip().endswith("ROLLBACK;"))
+
+    def test_capture_refuses_without_stop_on_another_container_while_running_or_if_rows_move(self):
+        for fail in ("stop", "identity", "running", "moved"):
+            with self.subTest(fail=fail):
+                outcome, evidence, _ = self.run_capture(fail)
+                self.assertIsInstance(outcome, (ValueError, PermissionError))
+                self.assertIsNone(evidence)
+
+
 class PlanTests(unittest.TestCase):
     def plan(self, **changes):
         value = dict(scope="schema-0032 migration rehearsal", revision="1" * 40, host="h", opens=1, expires=7201,
-                     operator_root="/o", archive_root="/a", archive_sha256=DIGEST, recipient_pem="/c",
-                     recipient_sha256=DIGEST, recovery_key="/k", output="/out")
+                     operator_root="/o", archive_root="/a", archive_sha256=DIGEST, capture_sha256=DIGEST,
+                     recipient_pem="/c", recipient_sha256=DIGEST, recovery_key="/k", recovery_key_sha256=DIGEST,
+                     output="/out")
         value.update(changes)
         return canonical({k: v for k, v in value.items() if v is not None})
 
@@ -82,7 +211,8 @@ class PlanTests(unittest.TestCase):
         for raw, pin in (
             (self.plan(scope="pre-0033 rollback restore only"), None),
             (self.plan(capture="/x"), None),
-            (self.plan(output=None), None),
+            (self.plan(recovery_key_sha256=None), None),
+            (self.plan(capture_sha256=None), None),
             (self.plan(expires=7202), None),
             (self.plan(), "0" * 64),
             (json.dumps(json.loads(self.plan()), indent=1).encode(), None),
@@ -92,114 +222,104 @@ class PlanTests(unittest.TestCase):
 
 
 class RehearsalTests(unittest.TestCase):
-    def run_rehearsal(self, fail=None):
+    def run_rehearsal(self, fail=None, prints_after=None, captured=PRINTS):
         real_tmp = TemporaryDirectory
         with real_tmp() as temp:
             root = Path(temp)
             output = root / "output"
             output.mkdir()
-            chain = [(root / "0033_x.sql", "1" * 64), (root / "e0034_00_x.sql", "2" * 64)]
-            for path, _ in chain:
-                path.write_text(f"-- {path.name}\n")
-            plan = dict(archive_root=str(root), archive_sha256=DIGEST, recipient_pem=str(root / "cert"),
-                        recipient_sha256=sha256(b"certificate").hexdigest(), recovery_key=str(root / "key"),
+            chain = [("0033_x.sql", "1" * 64, b"-- migration 0033\n"),
+                     ("e0034_00_x.sql", "2" * 64, b"-- migration e0034 fail\n"),
+                     ("e0035_00_x.sql", "3" * 64, b"-- migration sentinel\n")]
+            capture = canonical(dict(scope="parked schema-0032 capture", archive_sha256=DIGEST,
+                                     columns=COLUMNS, fingerprints=captured))
+            plan = dict(archive_root=str(root), archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
+                        recipient_pem=str(root / "cert"), recipient_sha256=sha256(b"certificate").hexdigest(),
+                        recovery_key=str(root / "key"),
+                        recovery_key_sha256=sha256(b"wrong" if fail == "key" else b"recovery").hexdigest(),
                         revision="1" * 40)
-            calls = []
+            docker = FakeDocker(fail, prints_after)
 
-            def command(*args, **kwargs):
-                calls.append(args)
-                data = (kwargs.get("data") or b"").decode()
-                if args[1] == "run":
-                    return CONTAINER.encode()
-                if args[1] == "ps":
-                    return CONTAINER.encode() if not any(c[1] == "rm" for c in calls) else b""
-                if args[1] == "inspect":
-                    return NONCE.encode()
-                if args[1] == "rm":
-                    if fail == "cleanup":
-                        raise subprocess.CalledProcessError(1, args)
-                    return b""
-                if args[1] == "exec" and args[3] == "cat":
-                    return b"postgres"
-                if args[1] == "exec" and args[4] == "pg_restore":
-                    return b""
-                if data.startswith("-- e0034") and fail == "migration":
-                    raise subprocess.CalledProcessError(3, args)
-                if data == "SELECT 1;":
-                    return b"1"
-                if "to_regclass('beta.journal_grant_abort')" in data:
-                    return b"f" if fail == "schema" else b"t"
-                if data.startswith("SELECT count(*) FILTER (WHERE enabled)"):
-                    return b"0|1"
-                if "information_schema.columns" in data:
-                    return COLUMNS.encode()
-                if "UNION ALL" in data:
-                    if getattr(command, "migrated", False) and fail == "changed":
-                        return BEFORE.replace("occurrence|3|", "occurrence|2|").encode()
-                    return BEFORE.encode()
-                if data.startswith("-- e0034"):
-                    command.migrated = True
-                if "generation<>1" in data or "NOT convalidated" in data:
-                    return b"0"
-                if "has_function_privilege" in data:
-                    return b"f" if fail == "router" else b"t"
-                return b""
+            def protected(path, limit):
+                return {"cert": b"certificate", "key": b"recovery"}.get(Path(path).name, capture)
 
+            decrypt = Mock()
             replacements = {
-                "command": command, "remaining": Mock(return_value=180), "Scratch": Mock(),
+                "command": docker, "remaining": Mock(return_value=180), "Scratch": Mock(),
                 "_ciphertext": Mock(return_value=DIGEST + ".cms"), "_open_file": Mock(),
-                "protected": Mock(return_value=b"certificate"), "decrypt": Mock(),
-                "TemporaryDirectory": lambda **kwargs: real_tmp(dir=temp), "private_root": Mock(),
+                "protected": protected, "decrypt": decrypt, "private_root": lambda path: path,
+                "TemporaryDirectory": lambda **kwargs: real_tmp(dir=temp),
             }
             rehearse = RUNNER["rehearse"]
             with patch.dict(rehearse.__globals__, replacements), patch("secrets.token_hex", return_value=NONCE), \
-                    patch("os.fdopen", side_effect=lambda *a, **k: open(root / "0033_x.sql", "rb")):
-                outcome = None
+                    patch("time.sleep"), patch("os.fdopen", side_effect=lambda *a, **k: open(__file__, "rb")):
                 try:
                     outcome = rehearse(plan, chain, output, b"invented")
                 except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
                     outcome = exc
             record = output / "rehearsal.json"
             evidence = json.loads(record.read_text()) if record.exists() else None
-            removed = any(args[1] == "rm" and args[-1] == CONTAINER for args in calls)
-            psql = [args for args in calls if args[1] == "exec" and args[4:5] == ("psql",)]
-            return outcome, evidence, removed, psql
+            return outcome, evidence, docker, decrypt
 
-    def test_success_records_every_pinned_file_and_unchanged_rows(self):
-        outcome, evidence, removed, _ = self.run_rehearsal()
+    def test_success_applies_the_exact_bytes_unfenced_and_removes_the_scratch(self):
+        outcome, evidence, docker, _ = self.run_rehearsal()
         self.assertIsInstance(outcome, dict)
-        self.assertTrue(removed)
-        self.assertEqual([name for name, _ in evidence["applied"]], ["0033_x.sql", "e0034_00_x.sql"])
+        self.assertEqual(docker.live, set())
+        self.assertEqual([m for m in docker.sent if m.startswith("-- migration")],
+                         ["-- migration 0033\n", "-- migration e0034 fail\n", "-- migration sentinel\n"])
+        self.assertFalse(any("fence_restore" in statement for statement in docker.sent))
         self.assertEqual((evidence["tables"], evidence["rows"], evidence["changed_tables"]), (53, 55, []))
-        self.assertTrue(evidence["router_interface"])
+        self.assertEqual([d for _, d in evidence["applied"]],
+                         [sha256(b"-- migration 0033\n").hexdigest(), sha256(b"-- migration e0034 fail\n").hexdigest(),
+                          sha256(b"-- migration sentinel\n").hexdigest()])
+        self.assertTrue(evidence["router_attaches"])
 
-    def test_every_failure_removes_the_scratch_and_never_passes(self):
-        for fail, error in (("schema", ValueError), ("migration", RuntimeError), ("changed", ValueError),
-                            ("router", ValueError), ("cleanup", subprocess.CalledProcessError)):
-            with self.subTest(fail=fail):
-                outcome, evidence, removed, _ = self.run_rehearsal(fail)
-                self.assertIsInstance(outcome, error)
-                self.assertTrue(removed)
-                if fail == "changed":
-                    self.assertEqual(evidence["changed_tables"], ["occurrence"])
-                if fail in ("schema", "migration", "cleanup"):
-                    self.assertIsNone(evidence)
-
-    def test_migration_failure_names_the_file_and_stops_the_chain(self):
-        outcome, evidence, _, psql = self.run_rehearsal("migration")
-        self.assertIn("e0034_00_x.sql", str(outcome))
+    def test_restored_archive_must_equal_the_capture_before_any_migration(self):
+        outcome, evidence, docker, _ = self.run_rehearsal(captured={**PRINTS, "occurrence": [2, "e" * 64]})
+        self.assertRegex(str(outcome), "equals the captured parked database")
+        self.assertFalse(any(m.startswith("-- migration") for m in docker.sent))
         self.assertIsNone(evidence)
-        self.assertFalse(any("generation<>1" in str(args) for args in psql))
+        self.assertEqual(docker.live, set())
 
-    def test_the_scratch_is_networkless_tmpfs_with_a_readonly_bootstrap(self):
+    def test_a_failed_migration_stops_the_chain_and_never_passes(self):
+        outcome, evidence, docker, _ = self.run_rehearsal("migration")
+        self.assertRegex(str(outcome), "e0034_00_x.sql")
+        self.assertNotIn("-- migration sentinel\n", docker.sent)
+        self.assertIsNone(evidence)
+        self.assertEqual(docker.live, set())
+
+    def test_changed_rows_or_a_detached_router_are_recorded_and_fail(self):
+        for fail, prints in (("changed", {**PRINTS, "occurrence": [2, "e" * 64]}), ("router", None)):
+            with self.subTest(fail=fail):
+                outcome, evidence, docker, _ = self.run_rehearsal(fail if fail == "router" else None, prints)
+                self.assertIsInstance(outcome, ValueError)
+                self.assertEqual(evidence["changed_tables"], ["occurrence"] if fail == "changed" else [])
+                self.assertEqual(docker.live, set())
+
+    def test_wrong_recovery_key_or_schema_refuses_without_decrypting_or_leaving_a_scratch(self):
+        outcome, _, docker, decrypt = self.run_rehearsal("key")
+        self.assertRegex(str(outcome), "approved recovery key")
+        decrypt.assert_not_called()
+        outcome, _, docker, _ = self.run_rehearsal("schema")
+        self.assertRegex(str(outcome), "schema 0032")
+        self.assertEqual(docker.live, set())
+
+    def test_cleanup_retries_until_absent_and_reports_a_residual_container(self):
+        outcome, evidence, docker, _ = self.run_rehearsal("flaky-rm")
+        self.assertIsInstance(outcome, dict)
+        self.assertEqual(docker.live, set())
+        outcome, evidence, docker, _ = self.run_rehearsal("cleanup")
+        self.assertRegex(str(outcome), "scratch cleanup incomplete: " + CONTAINER)
+        self.assertIsNone(evidence)
+
+    def test_the_scratch_is_named_networkless_tmpfs_with_a_readonly_bootstrap(self):
         source = (ROOT / "scripts/rehearse-release-migration.py").read_text()
         run = source[source.index('"docker", "run"'):source.index("Scratch(container, nonce)")]
-        for flag in ('"--network", "none"', '"--pull", "never"', '"/var/lib/postgresql/data"',
+        for flag in ('"--name", name', '"--network", "none"', '"--pull", "never"', '"/var/lib/postgresql/data"',
                      "dst=/run/restore-bootstrap,readonly", "PG,"):
             self.assertIn(flag, run)
-        self.assertNotIn("-p", run.split())
         code = source.split('"""', 2)[2]
-        for forbidden in (r"personal-db", r"dincharya-personal", r"\.sig\b", r"signing", r"--publish|\"-p\""):
+        for forbidden in (r"\.sig\b", r"signing", r"--publish|\"-p\"", r"fence_restore\(\)"):
             self.assertIsNone(re.search(forbidden, code), forbidden)
 
 

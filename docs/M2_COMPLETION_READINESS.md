@@ -102,7 +102,7 @@ Each step needs its own owner authorization. Details: [attended checklist](M2_AT
 [native packet](M2_COMPLETION_NATIVE_PACKET.md). Automatic forecast refresh is not in M2.
 
 1. ~~Targeted native packet~~ completed (runs 1, 5, 6 passed on `1027820`).
-2. **Restored schema-0032 rehearsal** ([approval packet](M2_REHEARSAL_0032_APPROVAL.md)): a fresh restore-verified encrypted archive of the parked database; on a fenced
+2. **Restored schema-0032 rehearsal** ([operational release](M2_OPERATIONAL_RELEASE.md)): a fresh restore-verified encrypted archive of the parked database; on a fenced
    restored copy apply 0033, e0034, e0035; confirm row preservation (run 7 method) and router attachment.
 3. **Recovery custody and signing:** single-owner restore verification and signed rollback payload; journal
    authentication key, witnessed journal tip, receipt vault, separate backup and recovery custody.
