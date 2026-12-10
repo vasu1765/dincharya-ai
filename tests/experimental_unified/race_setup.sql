@@ -1,4 +1,4 @@
--- EXPERIMENTAL / NOT EXECUTED. Committed fixture of the two-session paired mid-batch race (run_paired_race.sh).
+-- EXPERIMENTAL / NOT EXECUTED. Committed fixture of the two-session paired post-write, pre-commit contention (run_paired_race.sh).
 -- Runs LAST in run_native.sh on the disposable candidate: unlike every other group it COMMITS, so two real sessions can see it.
 -- Same fixtures and real entry points as run_occurrence_decisions.sql scenario H: a withheld four-member paired lunar batch,
 -- the offer reserved and acknowledged through the gateway entry points, and the approval intent attested through the attestor.

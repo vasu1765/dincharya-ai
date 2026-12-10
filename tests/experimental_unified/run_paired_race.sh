@@ -1,7 +1,7 @@
 #!/bin/bash
-# Genuine two-session paired mid-batch race on a freshly migrated disposable candidate. Called LAST by run_native.sh.
-# Session A (gateway) runs the real approval beta.journal_decide_occurrence for a four-member paired batch and stays mid-batch
-# in its open transaction. Session B (worker) runs the real beta.roll_forward() and queues on A's advisory lock. A third
+# Two-session paired post-write, pre-commit contention on a freshly migrated disposable candidate. Called LAST by run_native.sh.
+# Session A (gateway) runs the real approval beta.journal_decide_occurrence for a four-member paired batch and, after ALL
+# member writes, stays in its open transaction (post-write, pre-commit). Session B (worker) runs the real beta.roll_forward() and queues on A's advisory lock. A third
 # session observes pg_locks and pg_stat_activity. No failure is injected and no trigger is disabled. Labels are printed by
 # the SQL files as NOTICE lines. Synthetic data only.
 set -euo pipefail
@@ -63,7 +63,7 @@ await_file "$work/h.pid"; holder=$(<"$work/h.pid")
 apid_job=$!; children[$apid_job]=approver
 await_file "$work/a.pid"; apid=$(<"$work/a.pid")
 await_file "$work/a.seen"
-# A is mid-batch: its writes exist, its transaction is open, and it waits on the gate key (not on 18890421).
+# A is post-write, pre-commit: all its writes exist, its transaction is open, and it waits on the gate key (not on 18890421).
 await_count 1 "SELECT count(*) FROM pg_locks WHERE pid=$apid AND NOT granted AND locktype='advisory' AND objid=$gate"
 
 "${psql_cmd[@]}" -v "pidfile=$work/b.pid" -v "outfile=$work/b.out" -f "$here/race_session_worker.sql" > "$work/b.log" 2>&1 &

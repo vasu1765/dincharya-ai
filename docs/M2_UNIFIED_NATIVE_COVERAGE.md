@@ -19,18 +19,18 @@ for f in <file>; do printf '%s %s\n' "$(grep -cvE '^\s*$|^#' "$f")" "$f"; done
 | 122 | `tests/experimental_stage1/lunar_regression/sql/EXPECTED_LABELS.txt` |
 | 11 | `tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt` |
 | 287 | `tests/experimental_stage1/planner/EXPECTED_LABELS.txt` |
-| 252 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
+| 282 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
 | 32 | `tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt` |
 
 The first six files sum to 620 (77+106+17+122+11+287). LU-10 is a separate required label printed by the lunar guard run and is not in
 the 17. The separate restore rehearsal inventory (62), preserved at the accepted
 Stage 1 revision, is excluded from the 620.
-The unified adds 252 SQL labels (15 candidate/review assertions, 213 decision,
+The unified adds 282 SQL labels (15 candidate/review assertions, 213 decision,
 recovery, transition and gateway boundary assertions, 12 initial lunar
-approval assertions, 5 production-path assertions, 7 two-session paired race
-assertions) and 32 end-to-end labels (21 gateway and contention, 11
+approval assertions, 5 production-path assertions, 30 remediation cycle 2
+assertions, 7 two-session paired race assertions) and 32 end-to-end labels (21 gateway and contention, 11
 archive). The integrated run also exercises the seven original REM-01 native
-assertions, giving 911 inventoried assertions (620 + 252 + 32 + 7) plus LU-10
+assertions, giving 941 inventoried assertions (620 + 282 + 32 + 7) plus LU-10
 and the existing Stage 1 mandatory gates.
 
 The runner repeats the 106 behavioral contract labels, both contention
@@ -56,12 +56,20 @@ initial lunar approvals. The run order below follows the two original groups.
 | `tests/experimental_unified/run_gateway_boundaries.sql` | 39 |
 | `tests/experimental_unified/run_initial_lunar_approval.sql` | 12 |
 | `tests/experimental_unified/run_production_paths.sql` | 5 |
+| `tests/experimental_unified/run_remediation.sql` | 30 |
 
 The paired race (`run_paired_race.sh`, SQL in `race_*.sql`, 7 labels, count command
 `grep -cE "^SELECT t_lr\.chk\('UD-race-" tests/experimental_unified/race_observe.sql tests/experimental_unified/race_verify.sql`)
 is the only group that commits. It runs last in `run_native.sh` against the empty database that the rolled-back groups leave.
 
 ## Families
+
+Remediation cycle 2 (`run_remediation.sql`, 30 labels, COVERED-SQL-UNEXECUTED): B1 event-bound accepting outcome
+(`UV-remediation-*series*`), B3 complete lunar skip markers at pre-fence and activation (`UV-remediation-*skip*`), B2 held-batch
+dismissal for a cleared partner and a passed member with renewed review rounds (`UD-dismissal-*`, `UD-dismissed-*`,
+`UD-renewed-*`, `UV-remediation-dismissal-*`), resume of a withheld start and N1 fail-closed resume (`UT-remediation-*`), and N2
+integrity classification (`UD-remediation-*`). Offline: test_held_batch_dismissal, test_occurrence_recovery,
+test_occurrence_revalidation, test_lunar_approval.
 
 | Family | New native SQL labels (count by `grep -cE` on the label prefix) | Offline tests | Native status |
 | --- | --- | --- | --- |
@@ -94,10 +102,10 @@ is the only group that commits. It runs last in `run_native.sh` against the empt
   annual, paired and legacy lunar approvals. It includes injected
   second-member failure and exact SQLSTATE rejection of an unqualified offer.
 
-## Two-session paired mid-batch race and fixture evaluation (added after the prior self-review)
+## Two-session paired post-write, pre-commit contention and fixture evaluation (added after the prior self-review)
 
-`run_paired_race.sh`: the gateway session A runs the real `beta.journal_decide_occurrence` for a four-member paired batch and stays
-in its open transaction (a gate advisory key, not an injected failure, holds it). The worker session B runs the real
+`run_paired_race.sh`: the gateway session A runs the real `beta.journal_decide_occurrence` for a four-member paired batch and, after
+all member writes, stays in its open transaction (a gate advisory key, not an injected failure, holds it). The worker session B runs the real
 `beta.roll_forward()` and queues on advisory 18890421. A third session records `pg_locks`, `pg_stat_activity` wait events,
 `pg_blocking_pids` and the proposal row lock (`FOR UPDATE NOWAIT` refused), then releases A. Two gateway sessions cannot coexist
 (`beta.acquire` takes one singleton advisory lock per role), so the contender of the paired batch is the worker projection.
@@ -107,6 +115,12 @@ Still fixtures, with reasons: conflicting partner occurrences (a conflicting rul
 rolling horizon cannot advance in a test), offer aging (15 real minutes), the injected last-member failure (injection is the
 test), and the corrupted receipt. Bridge-pair acceptance, the paired row counts and the generation bump remain native-run
 assumptions until the run observes them.
+
+Scope of this evidence: it is post-write, pre-commit contention. Session A has completed every member write before it
+waits, so the run shows the writer lock and the proposal row lock held until commit and the worker queued behind them. It is
+not a stress test and it does not interleave another session between member writes (no mid-member contention is claimed).
+The label suffix `mid-batch` of `UD-race-approver-holds-the-writer-lock-and-the-proposal-row-mid-batch` is kept unchanged for
+continuity with the preserved native evidence and means the same post-write, pre-commit state.
 
 The controlled conflict race checks that the stale path leaves the whole batch
 unwritten. The SQL injection fixtures check rollback after a later write

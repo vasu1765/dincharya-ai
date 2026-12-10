@@ -425,5 +425,7 @@ SELECT t_lr.chk('UV-archive-installed-validator-wraps-stage1-and-accepts-approve
  position('occurrence_violations' IN pg_get_functiondef('e0034_restore.violations(name)'::regprocedure))>0
  AND position('violations_stage1' IN pg_get_functiondef('e0034_restore.violations(name)'::regprocedure))>0
  AND position('occurrence_review' IN pg_get_functiondef('e0034_restore.violations_stage1(name)'::regprocedure))>0
- AND 'approved'=ANY(e0034_restore.accepting_outcomes()));
+ AND e0034_restore.accepting_outcomes()=ARRAY['active','replaced']
+ AND position('jb.event=''occurrence_review''' IN pg_get_functiondef('e0034_restore.violations_stage1(name)'::regprocedure))>0
+ AND position('m.outcome=''approved'' AND EXISTS' IN pg_get_functiondef('e0034_restore.violations_stage1(name)'::regprocedure))>0);
 ROLLBACK;

@@ -9,8 +9,9 @@ def send_next_review_notice(connection, transport, owner, bot, *, review_entry=F
     The reservation commits before transport. An uncertain send or a lost
     acknowledgement leaves the durable reservation ineligible for another push.
 
-    `review_entry=True` attaches one "Review" button (callback `ovr|<review id>`) so the owner can open the offer of
-    that review from the notice; the transport then receives the buttons as a third argument. `on_acknowledged(review,
+    `review_entry=True` attaches a "Review" button (callback `ovr|<review id>`) so the owner can open the offer of
+    that review from the notice, and a "Dismiss" button (callback `ovd|<review id>`) that closes a held paired review
+    once it can no longer be decided; the transport then receives the buttons as a third argument. `on_acknowledged(review,
     message_id)` runs only after the database stored the acknowledgement (e.g. ActionRouter.register_notice).
     """
     if not connection.autocommit or connection.info.transaction_status != 0:
@@ -28,7 +29,8 @@ def send_next_review_notice(connection, transport, owner, bot, *, review_entry=F
     args = (owner, text)
     if review_entry:
         from dincharya.conflict_action_routing import make_action_data
-        args += ([("Review", make_action_data("review", str(review)))],)   # raises before send on a bad review id
+        args += ([("Review", make_action_data("review", str(review))),          # raises before send on a bad review id
+                  ("Dismiss", make_action_data("dismiss", str(review)))],)
     try:
         receipt = transport.send(*args)
     except Exception:

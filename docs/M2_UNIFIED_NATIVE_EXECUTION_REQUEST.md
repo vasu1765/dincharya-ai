@@ -135,3 +135,15 @@ REM-01 failures were missing acknowledgements for an authenticated
 read-only replay with no UI ticket. The pinned candidate routes that
 response through the existing callback transport. The correction changes
 no database, journal, migration or REM-01 assertion.
+
+## Acceptance record update (2026-12-10)
+
+The complete integrated native run of `278bd5759faed71a38a39fca8fdb46a109bc098a` passed. It covered 911 of 911 inventoried
+checks: 620 Stage 1, 252 unified SQL and paired-race, 32 gateway and archive, and 7 REM-01. It also passed LU-10, the 42
+installed definitions and 1,101 offline tests with zero skips. Protected metadata, STOP and cleanup were verified. The evidence
+is preserved privately with verified checksums.
+
+The independent cycle-1 review of that candidate returned CHANGES REQUIRED (B1 to B4). The corrections are recorded in
+[M2_UNIFIED_REMEDIATION_CYCLE2.md](M2_UNIFIED_REMEDIATION_CYCLE2.md). They change migrations e0035_03 to e0035_06, add
+e0035_09 and raise the expected inventory to 941. The 278bd57 native result therefore does not cover the corrected candidate.
+Native re-verification of the corrected candidate has not been executed and needs a separate bounded authorization.

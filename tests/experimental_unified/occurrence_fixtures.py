@@ -20,6 +20,13 @@ def receipt(**changes):
     return PreviewReceipt(**values)
 
 
+def stored_offer_row(state="approved", **changes):
+    """beta.occurrence_offer_lookup row of the acknowledged offer behind receipt(**changes)."""
+    r = receipt(**changes)
+    return (r.offer_id, r.review_id, r.epoch, r.rule_id, r.rule_revision, r.conflict_start, r.chat, r.bot, r.origin,
+            r.candidate_digest, r.pair_set_digest, r.digest, 2, state, False)
+
+
 class Result:
     def __init__(self, row):
         self.row = row
@@ -33,9 +40,10 @@ class FakeGateway:
     autocommit = True
     info = SimpleNamespace(transaction_status=0)
 
-    def __init__(self, replay=None, binding=None, reserve=None, binding_error=None):
+    def __init__(self, replay=None, binding=None, reserve=None, binding_error=None, stored=None):
         self.replay, self.binding, self.reserve = replay, binding, reserve
         self.binding_error, self.calls = binding_error, []
+        self.stored = stored if stored is not None else stored_offer_row()
 
     def execute(self, sql, params=()):
         self.calls.append((sql, tuple(params)))
@@ -47,6 +55,8 @@ class FakeGateway:
             return Result((self.binding,))
         if "reserve_occurrence_offer" in sql:
             return Result(self.reserve)
+        if "occurrence_offer_lookup" in sql:
+            return Result(self.stored)
         if "finish_occurrence_offer" in sql:
             return Result((True,))
         raise AssertionError(f"unexpected SQL {sql}")

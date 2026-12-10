@@ -1,4 +1,5 @@
--- Observer (third, superuser session) while A is mid-batch and B is queued. Variables: apid bpid rule gate.
+-- Observer (third, superuser session) while A is post-write, pre-commit and B is queued. (The label suffix 'mid-batch' is
+-- kept unchanged for continuity with preserved native evidence; it means after all writes, before commit.) Variables: apid bpid rule gate.
 \set ON_ERROR_STOP on
 \pset tuples_only on
 \pset format unaligned

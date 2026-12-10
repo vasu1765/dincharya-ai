@@ -368,7 +368,7 @@ SELECT t_lr.chk('UD-paired-approval-lifts-the-sticky-halt',
  NOT beta.lunar_conflict_unresolved(t_lr.fid('pp')));
 ROLLBACK;
 
--- I. paired batch failure at the LAST member (injected 23505 on one start): every member, slot, bridge and marker is rolled back.
+-- I. paired batch failure at the LAST member (injected 23505 on beta_active_start at one start): every member, slot, bridge and marker is rolled back.
 BEGIN;
 \ir _unified_prelude.sql
 SELECT t_u.mk_paired_review('pf') AS review \gset
@@ -384,7 +384,7 @@ SELECT t_u.attest(:'op'::uuid,:'offer'::uuid,:'decision',:req);
 CREATE FUNCTION t_u.fail_member() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF NEW.starts=current_setting('t_u.fail_start',true)::timestamptz THEN
-  RAISE EXCEPTION 'injected member failure' USING ERRCODE='23505';
+  RAISE EXCEPTION 'injected member failure' USING ERRCODE='23505', CONSTRAINT='beta_active_start';
  END IF;
  RETURN NEW;
 END $$;

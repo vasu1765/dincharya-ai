@@ -40,6 +40,13 @@ class SpyOccurrence:
         self.events.append(("status", review))
         return self.status_row
 
+    # Read-only scope of an offer (B4). Not recorded in `events`: it reads and never writes.
+    SCOPE = ("paired", [datetime(2027, 1, 1, 3, 30, tzinfo=timezone.utc), datetime(2027, 1, 16, 3, 30, tzinfo=timezone.utc),
+                        datetime(2027, 1, 31, 3, 30, tzinfo=timezone.utc), datetime(2027, 2, 15, 3, 30, tzinfo=timezone.utc)])
+
+    def scope(self, offer):
+        return self.SCOPE
+
 
 class SpyTransitions:
     def __init__(self, error=None, state="paused"):
@@ -203,7 +210,10 @@ class DecisionRoutingTests(unittest.TestCase):
         router, parts = self.presented(gateway=SpyGateway(rows))
         result = router.route(update(make_action_data("inspect", OFFER)))
         self.assertTrue(result.ok)
-        self.assertIn("Dentist", result.texts[0])
+        # B4: the first page is the complete scope; the frozen conflict disclosure follows.
+        self.assertTrue(result.texts[0].startswith("This decision covers 4 occurrences:"))
+        self.assertIn("Skip permanently suppresses all 4", result.texts[0])
+        self.assertIn("Dentist", result.texts[1])
         self.assertEqual(parts["gateway"].calls, ["SELECT * FROM beta.occurrence_offer_disclosure(%s,%s,%s)"])
         self.assertFalse(any(e[0] == "decide" for e in parts["occurrence"].events))
 

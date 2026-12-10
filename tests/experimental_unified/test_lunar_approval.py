@@ -87,7 +87,16 @@ class BatchAtomicityTests(unittest.TestCase):
         self.assertLess(block.index("INSERT INTO beta.occurrence_decision("), block.index("INSERT INTO beta.occurrence_decision_row"))
         for state in ("P2103", "P2001", "unique_violation", "exclusion_violation"):
             self.assertIn(state, block)
-        self.assertEqual(block.count("verdict:='stale'"), 2)
+        self.assertEqual(block.count("verdict:='stale'"), 3)
+        # N2: only the two scheduling constraints are a stale refusal; any other integrity error is re-raised.
+        integrity = block[block.index("WHEN unique_violation OR exclusion_violation THEN"):]
+        self.assertIn("GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;", integrity)
+        self.assertIn("IF violated IS NULL OR violated NOT IN ('beta_active_start','beta_active_duration') THEN RAISE; END IF;",
+                      integrity)
+        self.assertLess(integrity.index("THEN RAISE;"), integrity.index("verdict:='stale'"))
+        handlers = block[block.index("EXCEPTION\n       WHEN"):]
+        self.assertNotIn("P2117", handlers)       # internal faults (P2117) are raised, never caught as a refusal
+        self.assertNotIn("WHEN OTHERS", handlers)
         self.assertNotIn("verdict:='approved'", block[:block.index("INSERT INTO beta.occurrence_decision_row")])
 
     def test_conflict_marker_stays_immutable_and_other_identities_get_markers(self):

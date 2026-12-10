@@ -6,11 +6,11 @@ from dincharya.conflict_occurrence_decision import OccurrenceGateway, Occurrence
 try:
     from . import unified_sql as sql
     from .occurrence_fixtures import (BOT, FakeGateway, OFFER, ORIGIN, OWNER, RecordingOperations, REVIEW,
-                                      SqlStateError, receipt)
+                                      SqlStateError, receipt, stored_offer_row)
 except ImportError:  # discovered with tests/experimental_unified as the top-level directory
     import unified_sql as sql
     from occurrence_fixtures import (BOT, FakeGateway, OFFER, ORIGIN, OWNER, RecordingOperations, REVIEW,
-                                     SqlStateError, receipt)
+                                     SqlStateError, receipt, stored_offer_row)
 
 MIGRATION = "e0035_03_occurrence_decision.sql"
 
@@ -50,8 +50,28 @@ class ReplayTests(unittest.TestCase):
             outcome = subject.decide(receipt(), ORIGIN, "accept_override" if stored[0] == "approved" else "skip", 11)
             self.assertEqual((outcome.status, outcome.applied, outcome.replayed), (stored[0], stored[3], True))
             self.assertEqual(operations.calls, [])
-            self.assertEqual(len(gateway.calls), 1)
+            # Read-only only: the replay, then the stored offer whose receipt digest must equal the supplied one.
+            self.assertEqual(len(gateway.calls), 2)
             self.assertIn("journal_replay_occurrence", gateway.calls[0][0])   # no binding, no attestation
+            self.assertIn("occurrence_offer_lookup", gateway.calls[1][0])
+            self.assertEqual(gateway.calls[1][1], (OWNER, BOT, OFFER, None))
+
+    def test_replay_is_bound_to_the_receipt_digest_of_the_stored_offer(self):
+        # A committed outcome is never returned for a receipt the owner was not shown: any field that differs from the
+        # stored, acknowledged offer (here the offer, pair-set and candidate digests) changes receipt_sha256 and the replay is refused.
+        for supplied in (receipt(digest="d" * 64), receipt(pair_set_digest="f" * 64), receipt(candidate_digest="e" * 64)):
+            gateway = FakeGateway(replay=("approved", REVIEW, OFFER, 2, None), binding=binding())
+            operations = RecordingOperations()
+            subject = OccurrenceGateway(operations, gateway, OWNER, BOT)
+            with self.assertRaises(OccurrenceRefused) as refused:
+                subject.decide(supplied, ORIGIN, "accept_override", 11)
+            self.assertEqual(refused.exception.reason, "database receipt differs")
+            self.assertEqual(operations.calls, [])
+        for missing in (None, stored_offer_row()[:8] + (None,) + stored_offer_row()[9:]):           # no stored or unacknowledged offer
+            gateway = FakeGateway(replay=("skipped", REVIEW, OFFER, 0, None), binding=binding())
+            gateway.stored = missing
+            with self.assertRaises(OccurrenceRefused):
+                OccurrenceGateway(RecordingOperations(), gateway, OWNER, BOT).decide(receipt(), ORIGIN, "skip", 11)
 
     def test_replay_of_a_stored_refusal_is_still_a_refusal(self):
         gateway = FakeGateway(replay=("stale", REVIEW, OFFER, 0, "conflict_set_changed"))

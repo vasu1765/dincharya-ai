@@ -10,6 +10,7 @@ _SQL = {
     "approval_consumption": "SELECT * FROM beta.journal_decide(%s,%s,%s,%s,%s,%s)",
     "preference_change": "SELECT beta.journal_decide_preference(%s,%s,%s,%s,%s,%s)",
     "occurrence_review": "SELECT * FROM beta.journal_decide_occurrence(%s,%s,%s,%s,%s,%s,%s)",
+    "occurrence_dismissal": "SELECT * FROM beta.journal_dismiss_occurrence(%s,%s,%s,%s,%s,%s)",
 }
 
 
@@ -129,6 +130,28 @@ class JournalOperations:
                 obj = original["object"]
                 self._apply("occurrence_review", operation_id,
                             (actor, bot, obj["offer_id"], resume, obj["decision"], original["evidence"]["request_id"]))
+            return self._finish_committed(identity)
+
+    def recover_occurrence_dismissal(self, operation_id, actor, bot):
+        """Reconcile an authenticated current-epoch occurrence_dismissal intent without discarding it.
+
+        A committed marker is returned; otherwise the database closes the orphan with marker 'orphaned' and never
+        dismisses. The owner may dismiss again with a new request.
+        """
+        _idle(self.attestor)
+        _idle(self.operation_connection)
+        with self.journal.hold_authority_tip() as head:
+            original, latest = self.journal.operation(operation_id)
+            if (original["event"] != "occurrence_dismissal" or original["authority_epoch"] != head["authority_epoch"]
+                    or latest["phase"] not in ("intent", "commit")):
+                raise InvalidTransition("Exact current-epoch occurrence dismissal intent required")
+            marker = self.reconcile_committed(operation_id)
+            if marker is not None:
+                return marker
+            identity = self._attest(original)
+            with self.operation_connection.transaction():
+                self.operation_connection.execute("SELECT * FROM beta.recover_occurrence_dismissal(%s,%s,%s)",
+                                                  (operation_id, actor, bot))
             return self._finish_committed(identity)
 
     def _outcome(self, identity):

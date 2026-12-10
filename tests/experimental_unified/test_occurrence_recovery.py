@@ -133,14 +133,38 @@ class ArchiveValidationShapeTests(unittest.TestCase):
         self.assertIn("violations_stage1(arch)", wrapper)
         self.assertIn("e0035_restore.occurrence_violations(arch)", wrapper)
 
-    def test_approved_is_an_accepting_outcome(self):
-        self.assertIn("ARRAY['active','replaced','approved']", self.text)
+    def test_approved_is_accepted_only_for_an_occurrence_review_operation(self):
+        # B1: the Stage 1 accepting outcomes stay exactly ['active','replaced']; 'approved' is bound to the event.
+        self.assertNotIn("ARRAY['active','replaced','approved']", self.text)
+        self.assertNotRegex(self.text, r"FUNCTION e0034_restore\.accepting_outcomes")
+        self.assertIn("IF e0034_restore.accepting_outcomes() IS DISTINCT FROM ARRAY['active','replaced'] THEN", self.text)
+        self.assertIn("a3 text:='AND m.outcome=ANY(e0034_restore.accepting_outcomes())) AS marker_ok'", self.text)
+        self.assertIn("IF n1<>1 OR n2<>1 OR n3<>1 THEN", self.text)
+        patch = self.text[self.text.index("d:=replace(d,a3,"):]
+        patch = patch[:patch.index("EXECUTE d;")]
+        self.assertIn("m.outcome=''approved'' AND EXISTS(SELECT 1", patch)
+        self.assertIn("jb.operation=f.operation AND jb.epoch=f.epoch AND jb.event=''occurrence_review''", patch)
+        body = sql.functions(MIGRATION)["e0035_restore.occurrence_violations"][1]
+        bridge = body[body.index("'bridge_without_decision'"):]
+        for needle in ("j.event='occurrence_review'", "d.decision='approved'", "o.state='approved'", "o.digest=f.digest",
+                       "d.operation=f.operation"):
+            self.assertIn(needle, bridge)
+
+    def test_skipped_lunar_review_requires_a_conflict_marker_for_every_identity(self):
+        # B3: a skipped generic or paired review with any captured identity lacking its 'conflict' marker is a violation,
+        # and an archive without the marker table reports every lunar skip.
+        body = sql.functions(MIGRATION)["e0035_restore.occurrence_violations"][1]
+        self.assertEqual(body.count("'incomplete_skip_markers'"), 2)
+        marker = body[body.index("IF e0034_restore.has_rel(arch,'lunar_generic_occurrence')"):]
+        for needle in ("d.decision='skipped' AND r.path IN ('generic','paired')", "jsonb_array_elements(r.candidates)",
+                       "m.identity=c.e->'identity' AND m.disposition='conflict'"):
+            self.assertIn(needle, marker)
 
     def test_every_new_event_failure_mode_has_a_named_violation(self):
         body = sql.functions(MIGRATION)["e0035_restore.occurrence_violations"][1]
         for reason in ("intent_unresolved", "decision_unjournaled", "receipt_mismatch",
                        "terminal_offer_without_decision", "approved_without_stamped_rows", "stamp_mismatch",
-                       "evidence_missing"):
+                       "evidence_missing", "bridge_without_decision", "incomplete_skip_markers"):
             self.assertIn(f"'{reason}'", body)
 
     def test_restore_receipt_formula_has_the_same_field_order_as_the_live_receipt(self):

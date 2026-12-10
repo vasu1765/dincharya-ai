@@ -294,7 +294,8 @@ END $$;
 -- Approval materialization for the civil and legacy paths: the SAME guard as the series override. A bridge override_offer
 -- (id = the occurrence offer id, digests copied) is inserted already CONSUMED in this transaction together with its pairs, so
 -- beta.override_guard binds every disclosed pair to the REAL new row id and stamps the row. Lunar paths are refused here
--- (replaced in e0035_05). Raises P2103 when the disclosed set was not exactly realized.
+-- (replaced in e0035_05). Raises P2103 (candidate drift) when the candidate is gone and P2117 (internal fault, never a
+-- refusal) when the disclosed set was not exactly realized.
 -- LOCK ORDER: advisory lock first (re-entrant); the caller already holds the proposal row.
 CREATE FUNCTION beta.apply_occurrence_approval(o beta.occurrence_offer,rv beta.occurrence_review,p beta.proposal,op uuid)
 RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -303,7 +304,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
  IF rv.path NOT IN ('civil','legacy') THEN RAISE EXCEPTION 'occurrence path not enabled' USING ERRCODE='P2110'; END IF;
  SELECT * INTO c FROM beta.ui_call x WHERE x.proposal=p.id AND x.method='sendMessage' AND x.epoch=p.epoch;
- IF NOT FOUND THEN RAISE EXCEPTION 'occurrence rule has no preview call' USING ERRCODE='P2103'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'occurrence rule has no preview call' USING ERRCODE='P2117'; END IF;
  cand_arr:=beta.occurrence_review_candidates(rv,p,clock_timestamp());
  IF cand_arr IS NULL OR cardinality(cand_arr)=0 THEN RAISE EXCEPTION 'candidate unavailable' USING ERRCODE='P2103'; END IF;
  INSERT INTO beta.override_offer(id,epoch,proposal,proposal_revision,preview_call,request_digest,plan_digest,pair_set_digest,
@@ -324,7 +325,7 @@ BEGIN
  IF (SELECT count(*) FROM beta.override_pair f WHERE f.offer=o.id AND f.new_occurrence IS NOT NULL)<>o.pair_count
  OR (SELECT count(*) FROM beta.occurrence occ WHERE occ.rule=p.id AND occ.override_offer=o.id)
     <>(SELECT count(DISTINCT f.new_starts) FROM beta.override_pair f WHERE f.offer=o.id)
- THEN RAISE EXCEPTION 'occurrence approval not realized' USING ERRCODE='P2103'; END IF;
+ THEN RAISE EXCEPTION 'occurrence approval not realized' USING ERRCODE='P2117'; END IF;
  DELETE FROM beta.projection_conflict WHERE rule=p.id AND starts=ANY(cand_arr);
  RETURN written;
 END $$;
@@ -347,12 +348,15 @@ END $$;
 --   expired    offer, rule revision, rule state or epoch no longer current: same no-mutation effect.
 --   duplicate  the offer was already terminal under another operation: marker only.
 -- Anything unexpected RAISEs and rolls back; the unresolved intent is then recovered by e0035_04 recover_occurrence_intent.
+-- Only expected candidate drift is a stale refusal: P2001 (lunar qualification), P2103 (candidate or disclosed pair set changed)
+-- and a violation of the two scheduling constraints beta_active_start/beta_active_duration. Any other integrity error and every
+-- internal consistency fault (P2117) propagates with zero batch writes.
 CREATE FUNCTION beta.journal_decide_occurrence(op uuid,actor bigint,bot_id bigint,offer_arg uuid,origin bigint,
  decision_arg text,request_arg bigint)
 RETURNS TABLE(status text,review uuid,offer uuid,applied integer,reason text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid; rule_id uuid; o beta.occurrence_offer; r beta.proposal; rv beta.occurrence_review; snap record;
- verdict text; done integer:=0; registered integer; why text;
+ verdict text; done integer:=0; registered integer; why text; violated text;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' THEN
@@ -399,12 +403,16 @@ BEGIN
        JOIN jsonb_array_elements(rv.candidates) c(item) ON occ.starts=(c.item->>'start')::timestamptz
        WHERE occ.rule=r.id AND occ.enabled;
        GET DIAGNOSTICS registered=ROW_COUNT;
-       IF registered<>done THEN RAISE EXCEPTION 'incomplete reviewed occurrence result' USING ERRCODE='P2103'; END IF;
+       IF registered<>done THEN RAISE EXCEPTION 'incomplete reviewed occurrence result' USING ERRCODE='P2117'; END IF;
        verdict:='approved';
      EXCEPTION
        WHEN SQLSTATE 'P2001' THEN
          verdict:='stale'; why:='candidate_changed'; done:=0;
-       WHEN SQLSTATE 'P2103' OR unique_violation OR exclusion_violation THEN
+       WHEN SQLSTATE 'P2103' THEN
+         verdict:='stale'; why:='conflict_set_changed'; done:=0;
+       WHEN unique_violation OR exclusion_violation THEN
+         GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+         IF violated IS NULL OR violated NOT IN ('beta_active_start','beta_active_duration') THEN RAISE; END IF;
          verdict:='stale'; why:='conflict_set_changed'; done:=0;
      END;
    END IF;

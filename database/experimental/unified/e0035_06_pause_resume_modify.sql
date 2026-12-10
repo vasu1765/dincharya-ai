@@ -126,7 +126,7 @@ END $$;
 CREATE FUNCTION beta.rule_transition_snapshot(rule_arg uuid,action_arg text)
 RETURNS TABLE(rule_revision integer,rule_state text,generation_digest text,conflict_digest text,conflict_count integer)
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE p beta.proposal; now_ts timestamptz:=clock_timestamp();
+DECLARE p beta.proposal; now_ts timestamptz:=clock_timestamp(); missing_count integer:=0; missing_digest text;
 BEGIN
  SELECT * INTO p FROM beta.proposal x WHERE x.id=rule_arg;
  IF NOT FOUND THEN RETURN; END IF;
@@ -145,6 +145,23 @@ BEGIN
            AND (q.starts=o.starts OR (o.ends IS NOT NULL AND q.ends IS NOT NULL
                 AND tstzrange(q.starts,q.ends,'[)') && tstzrange(o.starts,o.ends,'[)')))
          WHERE o.rule=p.id AND NOT o.enabled AND o.starts>now_ts) x;
+   -- Resume also projects, in strict mode (civil_materialize), every future civil start that has no row yet, including a
+   -- start withheld before the pause. Each such start that would meet an enabled occurrence is a conflict too, so the
+   -- preview refuses instead of the apply raising 23505/23P01. The digest is unchanged when no such start exists.
+   IF p.frequency IN ('once','daily','weekly','yearly') AND p.starts IS NOT NULL AND p.at_time IS NOT NULL THEN
+     SELECT count(*)::integer,encode(sha256(convert_to(coalesce(string_agg(concat_ws('|',
+         (extract(epoch FROM y.starts)*1000000)::bigint,y.partner,y.partner_generation),';' ORDER BY y.starts,y.partner),''),
+         'UTF8')),'hex')
+     INTO missing_count,missing_digest
+     FROM (SELECT e.cand_starts AS starts,q.id AS partner,q.generation AS partner_generation
+           FROM beta.civil_enumerate(p,NULL,now_ts) e
+           CROSS JOIN LATERAL unnest(e.conflict_with) AS w(partner_id)
+           JOIN beta.occurrence q ON q.id=w.partner_id) y;
+     IF missing_count>0 THEN
+       conflict_count:=conflict_count+missing_count;
+       conflict_digest:=encode(sha256(convert_to(conflict_digest||'|missing|'||missing_digest,'UTF8')),'hex');
+     END IF;
+   END IF;
  END IF;
  RETURN NEXT;
 END $$;

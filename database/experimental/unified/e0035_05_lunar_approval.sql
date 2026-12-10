@@ -186,7 +186,7 @@ BEGIN
  IF rv.path NOT IN ('civil','legacy','generic','paired') THEN
    RAISE EXCEPTION 'occurrence path not enabled' USING ERRCODE='P2110'; END IF;
  SELECT * INTO c FROM beta.ui_call x WHERE x.proposal=p.id AND x.method='sendMessage' AND x.epoch=p.epoch;
- IF NOT FOUND THEN RAISE EXCEPTION 'occurrence rule has no preview call' USING ERRCODE='P2103'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'occurrence rule has no preview call' USING ERRCODE='P2117'; END IF;
  cand_arr:=beta.occurrence_review_candidates(rv,p,clock_timestamp());
  IF cand_arr IS NULL OR cardinality(cand_arr)=0 THEN RAISE EXCEPTION 'candidate unavailable' USING ERRCODE='P2103'; END IF;
  INSERT INTO beta.override_offer(id,epoch,proposal,proposal_revision,preview_call,request_digest,plan_digest,pair_set_digest,
@@ -207,7 +207,7 @@ BEGIN
  IF rv.path IN ('generic','paired') THEN
    FOR batch_member IN SELECT value FROM jsonb_array_elements(rv.candidates) LOOP
      SELECT occ.id INTO occ_id FROM beta.occurrence occ WHERE occ.rule=p.id AND occ.starts=(batch_member->>'start')::timestamptz;
-     IF occ_id IS NULL THEN RAISE EXCEPTION 'batch member not materialized' USING ERRCODE='P2103'; END IF;
+     IF occ_id IS NULL THEN RAISE EXCEPTION 'batch member not materialized' USING ERRCODE='P2117'; END IF;
      INSERT INTO beta.lunar_generic_occurrence(rule,profile,identity,occurrence,disposition)
      VALUES(p.id,batch_member->>'profile',batch_member->'identity',occ_id,'materialized') ON CONFLICT(rule,identity) DO NOTHING;
    END LOOP;
@@ -216,7 +216,7 @@ BEGIN
  OR (SELECT count(*) FROM beta.override_pair f WHERE f.offer=o.id AND f.new_occurrence IS NOT NULL)<>o.pair_count
  OR (SELECT count(*) FROM beta.occurrence occ WHERE occ.rule=p.id AND occ.override_offer=o.id)
     <>(SELECT count(DISTINCT f.new_starts) FROM beta.override_pair f WHERE f.offer=o.id)
- THEN RAISE EXCEPTION 'occurrence approval not realized' USING ERRCODE='P2103'; END IF;
+ THEN RAISE EXCEPTION 'occurrence approval not realized' USING ERRCODE='P2117'; END IF;
  DELETE FROM beta.projection_conflict WHERE rule=p.id AND starts=ANY(cand_arr);
  RETURN written;
 END $$;

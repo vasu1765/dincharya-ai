@@ -11,16 +11,35 @@ No live Telegram traffic: the transport is any object with send(owner, text, but
 from dataclasses import dataclass, field
 import re
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 from dincharya import conflict_disclosure_receipt as disclosure
 from dincharya.conflict_occurrence_decision import OccurrenceRefused, PreviewReceipt
 from dincharya.conflict_rule_transition import TransitionRefused
 
 MAX_CALLBACK_BYTES = 64
-CODES = {"ova": "approve", "ovs": "skip", "ovi": "inspect", "rtp": "pause", "rtr": "resume", "ovr": "review"}
-_RE = re.compile(r"(ova|ovs|ovi|rtp|rtr|ovr)\|([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\Z")
+CODES = {"ova": "approve", "ovs": "skip", "ovi": "inspect", "rtp": "pause", "rtr": "resume", "ovr": "review",
+         "ovd": "dismiss"}
+_RE = re.compile(r"(ova|ovs|ovi|rtp|rtr|ovr|ovd)\|([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\Z")
 _DECISION = {"approve": "accept_override", "skip": "skip"}
 SQL_OFFER_DISCLOSURE = "SELECT * FROM beta.occurrence_offer_disclosure(%s,%s,%s)"
+MAX_SCOPE_STARTS = 60
+_IST = ZoneInfo("Asia/Kolkata")
+
+
+def scope_text(path, starts):
+    """The complete scope of one decision: every start it covers and what Approve and Skip do to ALL of them."""
+    n = len(starts)
+    noun = "occurrence" if n == 1 else f"{n} occurrences"
+    lines = [f"This decision covers {noun}:"]
+    lines += [f"• {start.astimezone(_IST):%d %b %Y, %H:%M} IST" for start in starts]
+    every = "it" if n == 1 else f"all {n}"
+    lines.append(f"Approve schedules {every} despite the conflict.")
+    if path in ("generic", "paired"):
+        lines.append(f"Skip permanently suppresses {every}: {'it' if n == 1 else 'they'} will never be scheduled.")
+    else:
+        lines.append(f"Skip permanently suppresses {every} unless you later reinstate {'it' if n == 1 else 'them'}.")
+    return "\n".join(lines)
 
 
 class BadAction(ValueError):
@@ -124,8 +143,15 @@ class ActionRouter:
             return receipt
         if offer in self._attempted:
             return None                              # an uncertain earlier send is never repeated
+        try:
+            scope = self.occurrence.scope(offer)
+        except Exception:
+            return None                              # the complete scope cannot be shown: nothing is sent
+        if scope is None or not scope[1] or len(scope[1]) > MAX_SCOPE_STARTS:
+            return None
         self._attempted.add(offer)
-        text = f"Scheduling conflict: {pairs} overlapping activit{'y' if pairs == 1 else 'ies'} withheld"
+        text = (f"Scheduling conflict: {pairs} overlapping activit{'y' if pairs == 1 else 'ies'} withheld\n"
+                + scope_text(*scope))
         try:
             sent = self.transport.send(self.owner, text, [("Approve", make_action_data("approve", offer)),
                                                            ("Skip", make_action_data("skip", offer)),
@@ -178,6 +204,8 @@ class ActionRouter:
             return self._inspect(item, origin)
         if action == "review":
             return self._review(item, origin)
+        if action == "dismiss":
+            return self._dismiss(item, origin, request)
         return self._transition(action, item, origin, request)
 
     def dispatch(self, update):
@@ -235,6 +263,23 @@ class ActionRouter:
             return ActionResult(False, "review", "no confirmed offer")
         return ActionResult(True, "review", state="offered")
 
+    def _dismiss(self, review, origin, request):
+        """Owner-bound dismissal of an obsolete held paired review from its notice. The database decides eligibility
+        (only while the review can no longer be decided) and re-checks the origin."""
+        expected = self._notices.get(review)
+        if expected is None and self.durable:
+            try:
+                expected = self.occurrence.notice_origin(review)
+            except Exception:
+                return ActionResult(False, "dismiss", "notice unavailable")
+        if (self.durable or expected is not None) and origin != expected:
+            return ActionResult(False, "dismiss", "mismatch: origin")
+        try:
+            status, _, _ = self.occurrence.dismiss(review, origin, request)
+        except OccurrenceRefused as refused:
+            return ActionResult(False, "dismiss", refused.reason)
+        return ActionResult(True, "dismiss", state=status)
+
     def _decide(self, action, offer, origin, request):
         receipt, state = self._receipt_for(offer, origin)
         if receipt is None:
@@ -269,7 +314,13 @@ class ActionRouter:
         expected = self._pairs.get(item)
         if expected is not None and len(entries) != expected:
             return ActionResult(False, "inspect", "incomplete disclosure")   # never page a partial conflict set
-        return ActionResult(True, "inspect", texts=tuple(disclosure.render_pages(entries)))
+        try:
+            scope = self.occurrence.scope(item)
+        except Exception:
+            scope = None
+        if scope is None or not scope[1] or len(scope[1]) > MAX_SCOPE_STARTS:
+            return ActionResult(False, "inspect", "incomplete scope")         # never page a partial batch
+        return ActionResult(True, "inspect", texts=(scope_text(*scope),) + tuple(disclosure.render_pages(entries)))
 
     def _transition(self, action, token, origin, request):
         registered = self._transitions.get(token)

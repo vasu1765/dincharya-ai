@@ -9,7 +9,7 @@ MIGRATIONS = HERE.parents[1] / "database" / "experimental" / "unified"
 PRIORITY_MODULES = (
     "test_occurrence_decision", "test_occurrence_revalidation", "test_occurrence_recovery",
     "test_lunar_approval", "test_initial_lunar_approval", "test_rule_transition",
-    "test_action_routing", "test_action_routing_durable",
+    "test_action_routing", "test_action_routing_durable", "test_held_batch_dismissal",
 )
 
 

@@ -18,7 +18,7 @@ log=$(mktemp)
 trap 'rm -f -- "$log"' EXIT
 for group in run_candidate_equivalence.sql run_review_inbox.sql run_occurrence_decisions.sql run_occurrence_recovery.sql \
   run_legacy_paths.sql run_rule_transitions.sql run_modification_journey.sql run_gateway_boundaries.sql \
-  run_initial_lunar_approval.sql run_production_paths.sql; do
+  run_initial_lunar_approval.sql run_production_paths.sql run_remediation.sql; do
   if ! psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$here/$group" >> "$log" 2>&1; then
     if [[ $# == 0 ]]; then cat "$log" >&2; exit 1; fi
     printf 'DIAGNOSTIC FAILED %s\n' "$group" >> "$log"

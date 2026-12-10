@@ -63,7 +63,7 @@ check_stop
 git symbolic-ref -q HEAD >/dev/null && fail 'checkout is not detached'
 grep -Fq "\`$rev\`, Git tree \`$tree\`" "$packet" || fail 'packet does not pin this revision and tree'
 
-# 2. Every pinned checksum of the packet against the checkout (5 artifacts, 10 e0034 files, 9 e0035 files).
+# 2. Every pinned checksum of the packet against the checkout (5 artifacts, 10 e0034 files, 10 e0035 files).
 verified=0
 while IFS= read -r row; do
   name=${row%%$'\t'*}; want=${row##*$'\t'}
@@ -75,7 +75,7 @@ while IFS= read -r row; do
   [[ -f $file && $(sha256sum < "$file" | cut -d' ' -f1) == "$want" ]] || fail "checksum mismatch: $file"
   verified=$((verified+1))
 done < <(sed -nE 's/^\| (tests\/[^ |]+|database\/[^ |]+|e003[45]_[a-z0-9_]+\.sql)( \([^)]*\))? \| ([0-9a-f]{64}) \|$/\1\t\3/p' "$packet")
-[[ $verified == 24 ]] || fail "expected 24 pinned checksums, verified $verified"
+[[ $verified == 25 ]] || fail "expected 25 pinned checksums, verified $verified"
 runner_sha=$(sha256sum < tests/experimental_stage1/native/run_stage1.sh | cut -d' ' -f1)
 for flag in '--pull never' '--network none' '--cpus 2' '--memory 2g' '--pids-limit 256' 'size=1g' 'readonly'; do
   grep -Fq -e "$flag" tests/experimental_stage1/native/run_stage1.sh || fail "runner no longer enforces $flag"

@@ -194,25 +194,32 @@ BEGIN
  RETURN QUERY SELECT verdict,o.id,o.review;
 END $$;
 
--- ARCHIVE VALIDATION. (1) An approved occurrence's bridge pairs must be accepted by the Stage 1 validator: its intent clause
--- also accepts an occurrence_review intent naming the same offer id, digest, rule and revision with decision accept_override.
--- (2) 'approved' is an accepting outcome. Both are applied by patching the INSTALLED Stage 1 definition with exactly-once anchors;
--- any drift in the installed text aborts this migration (fail closed) instead of silently weakening validation.
-CREATE OR REPLACE FUNCTION e0034_restore.accepting_outcomes() RETURNS text[]
-LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$ SELECT ARRAY['active','replaced','approved'] $$;
-
+-- ARCHIVE VALIDATION. An approved occurrence's bridge pairs must be accepted by the Stage 1 validator, and nothing else may be:
+-- (1) its intent clause also accepts an occurrence_review intent naming the same offer id, digest, rule and revision with
+--     decision accept_override;
+-- (2) its marker clause accepts the outcome 'approved' ONLY for an operation whose intent is an occurrence_review event. The
+--     Stage 1 accepting outcomes stay exactly ['active','replaced'] (e0034_00), so a series approval_consumption marker that
+--     reads 'approved' is still journal_marker_missing.
+-- Both are applied by patching the INSTALLED Stage 1 definition with exactly-once anchors; any drift in the installed text
+-- aborts this migration (fail closed) instead of silently weakening validation. e0035_restore.occurrence_violations below also
+-- requires the matching approved occurrence decision for every bridge offer.
 DO $$ DECLARE d text; a1 text:='jb.event=''approval_consumption'''; a2 text:='f.id,f.digest)) AS intent_ok';
- n1 integer; n2 integer;
+ a3 text:='AND m.outcome=ANY(e0034_restore.accepting_outcomes())) AS marker_ok'; n1 integer; n2 integer; n3 integer;
 BEGIN
+ IF e0034_restore.accepting_outcomes() IS DISTINCT FROM ARRAY['active','replaced'] THEN
+   RAISE EXCEPTION 'installed e0034_restore.accepting_outcomes differs from Stage 1'; END IF;
  d:=pg_get_functiondef('e0034_restore.violations(name)'::regprocedure);
  n1:=(length(d)-length(replace(d,a1,'')))/length(a1);
  n2:=(length(d)-length(replace(d,a2,'')))/length(a2);
- IF n1<>1 OR n2<>1 THEN RAISE EXCEPTION 'installed e0034_restore.violations differs from the pinned Stage 1 text'; END IF;
+ n3:=(length(d)-length(replace(d,a3,'')))/length(a3);
+ IF n1<>1 OR n2<>1 OR n3<>1 THEN RAISE EXCEPTION 'installed e0034_restore.violations differs from the pinned Stage 1 text'; END IF;
  d:=replace(d,a1,'(jb.event=''occurrence_review'' AND jb.b->''object''->>''offer_id''=f.id::text'
    ' AND jb.b->''object''->>''digest_sha256''=f.digest AND jb.b->''object''->>''rule_id''=f.proposal::text'
    ' AND jb.b->''object''->>''rule_revision''=f.proposal_revision::text AND jb.b->''object''->>''decision''=''accept_override'''
    ' OR jb.event=''approval_consumption''');
  d:=replace(d,a2,'f.id,f.digest))) AS intent_ok');
+ d:=replace(d,a3,'AND (m.outcome=ANY(e0034_restore.accepting_outcomes()) OR (m.outcome=''approved'' AND EXISTS(SELECT 1'
+   ' FROM jb WHERE jb.operation=f.operation AND jb.epoch=f.epoch AND jb.event=''occurrence_review'')))) AS marker_ok');
  EXECUTE d;
 END $$;
 ALTER FUNCTION e0034_restore.violations(name) RENAME TO violations_stage1;
@@ -293,6 +300,32 @@ BEGIN
    WHERE occ.enabled AND occ.generation=1 AND occ.override_offer IS DISTINCT FROM d.offer
      AND EXISTS(SELECT 1 FROM @S@.override_pair p WHERE p.offer=d.offer AND p.new_starts=occ.starts)$q$;
  RETURN QUERY EXECUTE replace(q,'@S@',quote_ident(arch));
+ -- A bridge offer consumed under an occurrence_review intent is valid only with the matching approved decision and offer.
+ IF e0034_restore.has_rel(arch,'override_offer') THEN
+   RETURN QUERY EXECUTE replace($q$
+   SELECT 'occurrence_review'::text,'bridge_without_decision'::text,NULL::bigint,NULL::bigint,f.id
+     FROM @S@.override_offer f
+    WHERE EXISTS(SELECT 1 FROM @S@.journal_intent j WHERE j.operation=f.operation AND j.event='occurrence_review')
+      AND NOT EXISTS(SELECT 1 FROM @S@.occurrence_decision d JOIN @S@.occurrence_offer o ON o.id=d.offer
+                     WHERE d.offer=f.id AND d.operation=f.operation AND d.decision='approved'
+                       AND o.state='approved' AND o.digest=f.digest AND o.rule=f.proposal)$q$,'@S@',quote_ident(arch));
+ END IF;
+ -- A skipped lunar review is permanent only through its markers: every captured identity needs its 'conflict' marker.
+ IF e0034_restore.has_rel(arch,'lunar_generic_occurrence') THEN
+   RETURN QUERY EXECUTE replace($q$
+   SELECT 'occurrence_review'::text,'incomplete_skip_markers'::text,NULL::bigint,NULL::bigint,d.offer
+     FROM @S@.occurrence_decision d JOIN @S@.occurrence_review r ON r.id=d.review
+    WHERE d.decision='skipped' AND r.path IN ('generic','paired')
+      AND EXISTS(SELECT 1 FROM jsonb_array_elements(r.candidates) c(e)
+                 WHERE NOT EXISTS(SELECT 1 FROM @S@.lunar_generic_occurrence m
+                                  WHERE m.rule=r.rule AND m.identity=c.e->'identity' AND m.disposition='conflict'))$q$,
+     '@S@',quote_ident(arch));
+ ELSE
+   RETURN QUERY EXECUTE replace($q$
+   SELECT 'occurrence_review'::text,'incomplete_skip_markers'::text,NULL::bigint,NULL::bigint,d.offer
+     FROM @S@.occurrence_decision d JOIN @S@.occurrence_review r ON r.id=d.review
+    WHERE d.decision='skipped' AND r.path IN ('generic','paired')$q$,'@S@',quote_ident(arch));
+ END IF;
 END $$;
 
 -- The single choke point every validation run and the activation guard already call.

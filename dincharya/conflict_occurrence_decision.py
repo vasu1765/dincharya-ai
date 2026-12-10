@@ -202,9 +202,15 @@ class OccurrenceGateway:
         self._check_context(receipt, origin)
         wanted_object, wanted_evidence = occurrence_intent(receipt, decision, request_id)
         args = (self.owner, self.bot, receipt.offer_id, origin, decision, request_id)
-        # Replay first and read-only: a committed decision returns its stored outcome and nothing else runs.
+        # Replay first and read-only: a committed decision returns its stored outcome and nothing else runs. The stored
+        # outcome is returned only for the exact receipt the owner was shown: the supplied receipt digest must equal the
+        # digest of the stored, acknowledged offer.
         row = self._replay(args)
         if row is not None:
+            stored = self.lookup(offer_id=receipt.offer_id)
+            stored_receipt = stored.receipt() if stored is not None else None
+            if stored_receipt is None or receipt_sha256(stored_receipt) != receipt_sha256(receipt):
+                raise OccurrenceRefused("database receipt differs")
             return row
         binding = self._binding(args)
         if binding is None:
@@ -252,6 +258,47 @@ class OccurrenceGateway:
         _idle(self.gateway)
         return self.gateway.execute("SELECT beta.supersede_occurrence_skip(%s,%s,%s)",
                                     (self.owner, self.bot, review_id)).fetchone() == (True,)
+
+    def scope(self, offer_id):
+        """Read-only scope of one offer: (path, [every start the decision covers]) or None. Writes nothing."""
+        _idle(self.gateway)
+        rows = self.gateway.execute("SELECT * FROM beta.occurrence_offer_scope(%s,%s,%s)",
+                                    (self.owner, self.bot, offer_id)).fetchall()
+        if not rows or len({row[0] for row in rows}) != 1:
+            return None
+        return rows[0][0], [row[1] for row in rows]
+
+    def dismiss(self, review_id, origin, request_id):
+        """Owner-bound, journaled dismissal of an obsolete held paired review. Raises OccurrenceRefused with no
+        dismissal written when the database refuses (still decidable, not paired, already terminal)."""
+        if type(origin) is not int or origin <= 0:
+            raise OccurrenceRefused("origin required")
+        if type(request_id) is not int or not 0 < request_id <= 2**63 - 1:
+            raise OccurrenceRefused("invalid request identity")
+        _idle(self.gateway)
+        try:
+            row = self.gateway.execute("SELECT beta.journal_occurrence_dismissal_binding(%s,%s,%s,%s,%s)",
+                                       (self.owner, self.bot, review_id, origin, request_id)).fetchone()
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) in ("P0002", "42501"):
+                raise OccurrenceRefused("review unavailable") from None
+            raise
+        binding = row[0] if row else None
+        if (not isinstance(binding, dict) or binding.get("object", {}).get("review_id") != str(review_id)
+                or binding["object"].get("decision") != "dismiss"
+                or binding.get("evidence", {}).get("request_id") != request_id):
+            raise OccurrenceRefused("database dismissal binding differs")
+        result = self.operations.execute("occurrence_dismissal", binding["object"], binding["evidence"],
+                                         (self.owner, self.bot, review_id, origin, request_id),
+                                         operation_id=str(uuid4()))
+        status, review, reason = result[:3]
+        if status != "dismissed":
+            raise OccurrenceRefused(reason or status, status=status)
+        return status, str(review), reason
+
+    def recover_dismissal(self, operation_id):
+        """Recover an orphaned dismissal intent of this owner (never dismisses)."""
+        return self.operations.recover_occurrence_dismissal(operation_id, self.owner, self.bot)
 
     def recover(self, operation_id, *, resume=None):
         """Recover an orphaned intent of this owner through the journal layer (never discards the intent)."""

@@ -59,6 +59,9 @@ class DurableOccurrence:
         self.events.append(("status", review))
         return None
 
+    def scope(self, offer):
+        return ("civil", [START])
+
 
 def router(occurrence, **kwargs):
     parts = dict(occurrence=occurrence, transitions=SpyTransitions(), transport=SpyTransport(ORIGIN), gateway=SpyGateway())
@@ -235,7 +238,7 @@ class NoticeEntryTests(unittest.TestCase):
         self.assertTrue(send_next_review_notice(connection, transport, OWNER, BOT, review_entry=True,
                                                 on_acknowledged=lambda *a: seen.append(a)))
         owner, text, buttons = transport.send.call_args.args
-        self.assertEqual(buttons, [("Review", f"ovr|{REVIEW}")])
+        self.assertEqual(buttons, [("Review", f"ovr|{REVIEW}"), ("Dismiss", f"ovd|{REVIEW}")])
         self.assertTrue(is_action_data(buttons[0][1]))
         self.assertEqual(seen, [(REVIEW, 321)])
 
