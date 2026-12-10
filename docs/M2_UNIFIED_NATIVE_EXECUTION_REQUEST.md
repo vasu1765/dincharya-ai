@@ -147,3 +147,8 @@ The independent cycle-1 review of that candidate returned CHANGES REQUIRED (B1 t
 [M2_UNIFIED_REMEDIATION_CYCLE2.md](M2_UNIFIED_REMEDIATION_CYCLE2.md). They change migrations e0035_03 to e0035_06, add
 e0035_09 and raise the expected inventory to 972. The 278bd57 native result therefore does not cover the corrected candidate.
 Native re-verification of the corrected candidate has not been executed and needs a separate bounded authorization.
+
+## Final acceptance (2026-12-10)
+
+The complete run of `ae68c7f12a45adb8ab131d7134556c89eabd4ad4` passed 972 of 972 inventoried checks and 1,129 offline
+tests. The PM accepted it. See [M2_UNIFIED_ACCEPTANCE.md](M2_UNIFIED_ACCEPTANCE.md).
