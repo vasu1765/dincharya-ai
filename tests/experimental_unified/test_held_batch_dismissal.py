@@ -9,18 +9,19 @@ import unittest
 from uuid import uuid4
 
 from dincharya.authority_journal import AuthorityJournal, DuplicateOperation, EncodingError
-from dincharya.conflict_action_routing import MAX_SCOPE_STARTS, make_action_data, parse_action_data, scope_text
+from dincharya.conflict_action_routing import (MAX_SCOPE_STARTS, dismissal_prompt_text, make_action_data,
+                                               parse_action_data, scope_text)
 from dincharya.conflict_occurrence_decision import OccurrenceGateway, OccurrenceRefused
 from dincharya.journal_operations import _SQL
 
 try:
     from . import unified_sql as sql
     from .occurrence_fixtures import BOT, OFFER, ORIGIN, OWNER, REVIEW, RULE, RecordingOperations, Result, SqlStateError
-    from .test_action_routing import ROW, SpyGateway, SpyOccurrence, build, update
+    from .test_action_routing import ROW, SpyGateway, SpyOccurrence, SpyTransport, build, update
 except ImportError:  # discovered with tests/experimental_unified as the top-level directory
     import unified_sql as sql
     from occurrence_fixtures import BOT, OFFER, ORIGIN, OWNER, REVIEW, RULE, RecordingOperations, Result, SqlStateError
-    from test_action_routing import ROW, SpyGateway, SpyOccurrence, build, update
+    from test_action_routing import ROW, SpyGateway, SpyOccurrence, SpyTransport, build, update
 
 MIGRATION = "e0035_09_held_batch_dismissal.sql"
 
@@ -123,8 +124,25 @@ class DismissOccurrence(SpyOccurrence):
         super().__init__(reserve=ROW)
         self.result = result
 
+    PROMPT = (REVIEW, "33333333-3333-4333-8333-333333333333", "Paired rule",
+              datetime(2027, 1, 1, 10, 0, tzinfo=timezone.utc), 4, "candidate_unavailable")
+
     def notice_origin(self, review):
         return ORIGIN
+
+    def dismissal_origins(self, review):          # read-only; not recorded in `events`
+        return {ORIGIN} | getattr(self, "prompt_origins", set())
+
+    def reserve_dismissal_prompt(self):
+        self.events.append("reserve_prompt")
+        return getattr(self, "prompt_row", self.PROMPT)
+
+    def finish_dismissal_prompt(self, ticket, message):
+        self.events.append(("finish_prompt", ticket, message))
+        if getattr(self, "prompt_ack", True):
+            self.prompt_origins = getattr(self, "prompt_origins", set()) | {message}
+            return True
+        return False
 
     def dismiss(self, review, origin, request):
         self.events.append(("dismiss", review, origin, request))
@@ -151,6 +169,82 @@ class DismissRoutingTests(unittest.TestCase):
         router, _ = build(occurrence=DismissOccurrence(OccurrenceRefused("decidable", status="refused")), durable=True)
         result = router.route(update(make_action_data("dismiss", REVIEW)))
         self.assertEqual((result.ok, result.reason), (False, "decidable"))
+
+
+class HeldReviewRecoveryTests(unittest.TestCase):
+    """B2.1: the owner can obtain a fresh dismissal confirmation without the original notice or offer acknowledgement."""
+
+    def test_prompt_discloses_the_effect_and_carries_one_dismiss_button(self):
+        occurrence = DismissOccurrence()
+        router, parts = build(occurrence=occurrence, durable=True)
+        self.assertEqual(router.present_held_review(), REVIEW)
+        owner, text, buttons = parts["transport"].sent[0]
+        self.assertEqual(buttons, [("Dismiss", f"ovd|{REVIEW}")])
+        self.assertIn("Held schedule: Paired rule", text)
+        self.assertIn("01 Jan 2027, 15:30 IST (4 occurrences)", text)
+        self.assertIn("It does not approve, skip or schedule any occurrence.", text)
+        self.assertIn("a date has passed", text)
+        self.assertEqual(occurrence.events[:2], ["reserve_prompt", ("finish_prompt", DismissOccurrence.PROMPT[1], ORIGIN)])
+
+    def test_dismissal_from_the_prompt_is_accepted_and_foreign_messages_are_refused(self):
+        occurrence = DismissOccurrence()
+        router, parts = build(occurrence=occurrence, durable=True, transport=SpyTransport(ORIGIN + 7))
+        router.present_held_review()
+        result = router.route(update(make_action_data("dismiss", REVIEW), origin=ORIGIN + 7))
+        self.assertEqual((result.ok, result.state), (True, "dismissed"))
+        refused = router.route(update(make_action_data("dismiss", REVIEW), origin=ORIGIN + 8))
+        self.assertEqual((refused.ok, refused.reason), (False, "mismatch: origin"))
+        self.assertEqual([e for e in occurrence.events if e[0] == "dismiss"], [("dismiss", REVIEW, ORIGIN + 7, 5001)])
+        # Another process (durable restart) accepts the prompt origin through the database, not process memory.
+        restarted, _ = build(occurrence=occurrence, durable=True)
+        self.assertTrue(restarted.route(update(make_action_data("dismiss", REVIEW), origin=ORIGIN + 7)).ok)
+
+    def test_nothing_held_send_failure_or_lost_acknowledgement_never_registers_an_origin(self):
+        occurrence = DismissOccurrence()
+        occurrence.prompt_row = None
+        router, parts = build(occurrence=occurrence)
+        self.assertIsNone(router.present_held_review())
+        self.assertEqual(parts["transport"].sent, [])
+        for transport, ack in ((SpyTransport(ORIGIN, error=RuntimeError("down")), True), (SpyTransport(ORIGIN + 3), False)):
+            occurrence = DismissOccurrence()
+            occurrence.prompt_ack = ack
+            router, _ = build(occurrence=occurrence, transport=transport)
+            self.assertIsNone(router.present_held_review())
+            self.assertEqual(router._dismissal_prompts, {})
+            # The owner may simply ask again: each request reserves a fresh prompt.
+            self.assertEqual(occurrence.events.count("reserve_prompt"), 1)
+
+    def test_prompt_text_names_both_undecidable_reasons(self):
+        start = datetime(2027, 3, 4, 4, 0, tzinfo=timezone.utc)
+        self.assertIn("the conflict has cleared", dismissal_prompt_text("T", start, 1, "no_conflict"))
+        self.assertIn("(1 occurrence)", dismissal_prompt_text("T", start, 1, "no_conflict"))
+
+
+class PromptGatewayTests(unittest.TestCase):
+    def test_prompt_reservation_acknowledgement_and_origins_are_owner_bound_calls(self):
+        calls = []
+
+        class Gateway:
+            autocommit = True
+            from types import SimpleNamespace as _NS
+            info = _NS(transaction_status=0)
+
+            def execute(self, text, params=()):
+                calls.append((text, tuple(params)))
+                if "reserve_occurrence_dismissal_prompt" in text:
+                    return Result((REVIEW, "33333333-3333-4333-8333-333333333333", "T",
+                                   datetime(2027, 1, 1, tzinfo=timezone.utc), 4, "no_conflict"))
+                if "finish_occurrence_dismissal_prompt" in text:
+                    return Result((True,))
+                from types import SimpleNamespace
+                return SimpleNamespace(fetchall=lambda: [(ORIGIN,), (ORIGIN + 1,), (None,)])
+
+        subject = OccurrenceGateway(RecordingOperations(), Gateway(), OWNER, BOT)
+        self.assertEqual(subject.reserve_dismissal_prompt()[:2], (REVIEW, "33333333-3333-4333-8333-333333333333"))
+        self.assertTrue(subject.finish_dismissal_prompt("33333333-3333-4333-8333-333333333333", ORIGIN))
+        self.assertFalse(subject.finish_dismissal_prompt("33333333-3333-4333-8333-333333333333", 0))
+        self.assertEqual(subject.dismissal_origins(REVIEW), {ORIGIN, ORIGIN + 1})
+        self.assertEqual([c[1][:2] for c in calls], [(OWNER, BOT)] * 3)
 
 
 def starts(n):
@@ -290,12 +384,51 @@ class DismissalMigrationShapeTests(unittest.TestCase):
             self.assertIn(source, wrapper)
         body = self.fns["e0035_restore.dismissal_violations"][1]
         for reason in ("evidence_missing", "intent_unresolved", "dismissal_unjournaled", "receipt_mismatch",
-                       "dismissed_and_decided", "dismissed_review_not_paired"):
+                       "dismissed_and_decided", "dismissed_review_not_paired", "dismissal_missing",
+                       "dismissal_incomplete"):
             self.assertIn(f"'{reason}'", body)
         grant = re.search(r"GRANT EXECUTE ON FUNCTION(.*?)TO personal_gateway", self.text, re.S).group(1)
         self.assertNotIn("restore", grant)
         self.assertNotIn("violations", grant)
         self.assertNotIn("lunar_marker_released", grant)
+
+
+    def test_every_dismissed_operation_requires_its_matching_complete_row(self):
+        # B2.2: a 'dismissed' marker without the row of the same operation, review and epoch is a violation.
+        body = self.fns["e0035_restore.dismissal_violations"][1]
+        missing = body[body.index("'dismissal_missing'"):body.index("'dismissal_incomplete'")]
+        for needle in ("JOIN mk ON mk.operation=jb.operation AND mk.outcome='dismissed'", "x.operation=jb.operation",
+                       "x.review::text=jb.b->'object'->>'review_id'", "r.epoch=jb.epoch"):
+            self.assertIn(needle, missing)
+        incomplete = body[body.index("'dismissal_incomplete'"):]
+        for column in ("x.review", "x.operation", "x.chat", "x.bot", "x.origin", "x.dismissed_at", "x.reason"):
+            self.assertIn(f"{column} IS NULL", incomplete)
+
+    def test_recoverable_prompt_is_owner_bound_locked_and_independent_of_notice_and_conflict_row(self):
+        reserve = self.fns["beta.reserve_occurrence_dismissal_prompt"][1]
+        order = [reserve.index(s) for s in ("beta.owned('personal_gateway')", "read committed", sql.LOCK,
+                                            "beta.ui_owner(actor,bot_id)", "FOR UPDATE", "beta.occurrence_review_held(rv)",
+                                            "beta.occurrence_review_snapshot(rv)", "INSERT INTO beta.occurrence_dismissal_prompt")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("CONTINUE WHEN snap.qualified OR snap.reason NOT IN ('no_conflict','candidate_unavailable');", reserve)
+        for absent in ("projection_conflict", "occurrence_review_notice", "clock_timestamp()", "occurrence_offer"):
+            self.assertNotIn(absent, reserve)
+        held = self.fns["beta.occurrence_review_held"][1]
+        for needle in ("rv.path='paired'", "beta.occurrence_decision", "beta.occurrence_dismissal",
+                       "(later.created_at,later.round,later.id)>(rv.created_at,rv.round,rv.id)",
+                       "beta.lunar_conflict_unresolved(rv.rule)"):
+            self.assertIn(needle, held)
+        origin = self.fns["beta.occurrence_dismissal_origin_ok"][1]
+        self.assertIn("beta.occurrence_dismissal_prompt q WHERE q.review=rv.id AND q.chat=actor AND q.message=origin_arg",
+                      origin)
+        finish = self.fns["beta.finish_occurrence_dismissal_prompt"][1]
+        self.assertTrue(sql.lock_precedes_writes(finish))
+        self.assertIn("q.message IS NULL", finish)
+        grant = re.search(r"GRANT EXECUTE ON FUNCTION(.*?)TO personal_gateway", self.text, re.S).group(1)
+        for name in ("reserve_occurrence_dismissal_prompt", "finish_occurrence_dismissal_prompt",
+                     "occurrence_dismissal_origins"):
+            self.assertIn(name, grant)
+        self.assertNotIn("occurrence_review_held", grant)
 
 
 if __name__ == "__main__":

@@ -176,6 +176,33 @@ class OccurrenceGateway:
                                    (self.owner, self.bot, review_id)).fetchone()
         return row[0] if row else None
 
+    def dismissal_origins(self, review_id):
+        """Read-only: every acknowledged message of this owner that is a valid dismissal origin for the review."""
+        _idle(self.gateway)
+        rows = self.gateway.execute("SELECT * FROM beta.occurrence_dismissal_origins(%s,%s,%s)",
+                                    (self.owner, self.bot, review_id)).fetchall()
+        return {row[0] for row in rows if type(row[0]) is int and row[0] > 0}
+
+    def reserve_dismissal_prompt(self):
+        """Reserve a fresh dismissal prompt for the oldest still-held, no-longer-decidable review of this owner, or None.
+
+        Row: (review_id, ticket, title, conflict_start, candidate_count, reason)."""
+        _idle(self.gateway)
+        row = self.gateway.execute("SELECT * FROM beta.reserve_occurrence_dismissal_prompt(%s,%s)",
+                                   (self.owner, self.bot)).fetchone()
+        if row is None:
+            return None
+        review, ticket = str(row[0]), str(row[1])
+        UUID(review), UUID(ticket)
+        return (review, ticket) + tuple(row[2:6])
+
+    def finish_dismissal_prompt(self, ticket, message):
+        _idle(self.gateway)
+        if type(message) is not int or message <= 0:
+            return False
+        return self.gateway.execute("SELECT beta.finish_occurrence_dismissal_prompt(%s,%s,%s,%s)",
+                                    (self.owner, self.bot, ticket, message)).fetchone() == (True,)
+
     def acknowledge(self, offer_id, origin):
         _idle(self.gateway)
         if type(origin) is not int or origin <= 0:

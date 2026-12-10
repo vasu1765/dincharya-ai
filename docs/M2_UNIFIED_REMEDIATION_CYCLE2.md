@@ -31,9 +31,9 @@ re-verification is pending.
 
 | Inventory | At 278bd57 | This candidate |
 | --- | --- | --- |
-| Offline tests (`tests`, `tests/panchang`, `tests/experimental_unified`) | 871 + 86 + 144 = 1,101 | 871 + 86 + 164 = 1,121 |
-| Unified native SQL labels (`EXPECTED_LABELS.txt`) | 252 | 282 (+30 in `run_remediation.sql`) |
-| Total inventoried native assertions (Stage 1 620 + unified SQL + journeys 32 + REM-01 7) | 911 | 941 |
+| Offline tests (`tests`, `tests/panchang`, `tests/experimental_unified`) | 871 + 86 + 144 = 1,101 | 871 + 86 + 171 = 1,128 (cycle 2: 1,121) |
+| Unified native SQL labels (`EXPECTED_LABELS.txt`) | 252 | 298 (+46 in `run_remediation.sql`; cycle 2: 282) |
+| Total inventoried native assertions (Stage 1 620 + unified SQL + journeys 32 + REM-01 7) | 911 | 957 (cycle 2: 941) |
 | Unified migrations | e0035_00..08 | e0035_00..09 (53 migrations in the integrated install) |
 
 No test was removed or weakened. Two existing assertions now assert the corrected semantics instead of the defect:
@@ -42,9 +42,33 @@ No test was removed or weakened. Two existing assertions now assert the correcte
 
 The `stale` count in the exception-block test rose from 2 to 3 because the integrity branch is now classified.
 
+## Final B2 corrections (after the cycle-2 review of ed10921)
+
+The cycle-2 review (Codex `gpt-6.2-sol`, medium) accepted B1, B3, B4 and the related corrections at source-review level. It
+found two remaining B2 defects; both are corrected here without changing the reviewed mechanisms.
+
+- **B2.1 recoverable dismissal access.** The owner command `/held` reaches `ActionRouter.present_held_review()`, which calls
+  `beta.reserve_occurrence_dismissal_prompt`. That function reserves a fresh prompt for the oldest still-held paired review of
+  the owner whose live snapshot is `no_conflict` or `candidate_unavailable`. It takes the writer lock and the proposal row,
+  and does not depend on the notice, its acknowledgement, the offer, the withheld `projection_conflict` row or the conflict
+  start. The prompt discloses that Dismiss neither approves, skips nor schedules anything. It is sent with one Dismiss
+  button and acknowledged (`beta.finish_occurrence_dismissal_prompt`), after which its message is a valid dismissal origin
+  for the existing owner-bound, journaled `beta.journal_dismiss_occurrence`. That function rechecks eligibility under the
+  writer lock. A held review that is still decidable is not prompted; it is decided through its offer.
+  Native: scenario J (no acknowledged notice, deleted conflict row, passed member, foreign owner P0002, unreceived origin
+  42501, successful dismissal, duplicate dismissal and no second prompt, normal projection of the remaining batch).
+  Offline: HeldReviewRecoveryTests, PromptGatewayTests and the prompt shape test.
+- **B2.2 archive completeness.** `dismissal_missing`: every dismissal intent with a `dismissed` marker requires a row with
+  the same operation, the bound review and the same epoch. `dismissal_incomplete`: a row with any missing column or an
+  invalid reason is reported. A mismatched row is reported through `dismissal_unjournaled` and `receipt_mismatch`, as before.
+  Native: scenario K (mismatch, missing row, pre-fence violations, fence rejected 42501) and scenario L (activation guard
+  rejected 42501).
+- **Renewed-offer regression.** Scenario E now completes the renewed round with a terminal Skip. It checks permanent
+  markers for every round-2 identity, the released halt and a clean archive.
+
 ## Native verification plan (not executed)
 
 This plan is one bounded packet under a separate authorization.
 
-1. **Targeted remediation verification:** launcher `--diagnostic`. It runs every group without stopping at the first failure and reports `run_remediation.sql`, the corrected scenario I and the validator label, plus the gateway, archive and REM-01 phases. This is diagnostic evidence, not acceptance.
-2. **Complete integrated run:** launcher `--run`, fail-fast, on the same pinned revision. The run is accepted only if all 941 inventoried assertions pass, LU-10 passes, and protection and cleanup are verified.
+1. **Targeted remediation verification:** launcher `--diagnostic`. It runs every group without stopping at the first failure and reports `run_remediation.sql` (46 labels), the corrected scenario I and the validator label, plus the gateway, archive and REM-01 phases. This is diagnostic evidence, not acceptance.
+2. **Complete integrated run:** launcher `--run`, fail-fast, on the same pinned revision. The run is accepted only if all 957 inventoried assertions pass, LU-10 passes, and protection and cleanup are verified.

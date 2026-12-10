@@ -9,8 +9,11 @@
 --   object   {review_id,rule_id,rule_revision,decision dismiss,candidates_sha256,digest_version=1}
 --   evidence {request_id,receipt_sha256 = beta.occurrence_dismissal_receipt(review,chat,bot,origin)}
 --   * only a paired review, only while the live snapshot is NOT decidable (no_conflict or candidate_unavailable);
---   * owner-bound: current authority epoch of the owner and bot, and the origin is the owner's delivered review notice or an
---     acknowledged offer of that review;
+--   * owner-bound: current authority epoch of the owner and bot, and the origin is a message this owner received for that
+--     review: its delivered notice, an acknowledged offer, or an acknowledged dismissal prompt;
+--   * recoverable access (B2.1): the owner can request a fresh dismissal prompt for a still-held review at any time
+--     (beta.reserve_occurrence_dismissal_prompt), independent of the original notice, its acknowledgement, the withheld
+--     projection_conflict row or the conflict start having passed. Eligibility is rechecked at dismissal under the writer lock;
 --   * writes the terminal dismissal, cancels an open offer, clears the withheld start and one journal marker. It materializes
 --     nothing and writes no lunar marker: the dismissed identities are neither approved nor skipped.
 -- Afterwards the dismissed identities return to normal qualification and conflict checking:
@@ -19,6 +22,7 @@
 --   * the projection keeps the immutable marker row as evidence and never writes a second marker for the same identity;
 --   * a renewed conflict at the same rule revision and start captures a NEW review (round = 1 + dismissed rounds) and gets a
 --     new notice, so the halt is again actionable.
+-- Archive completeness (B2.2): every dismissal intent with a 'dismissed' marker requires its matching, complete dismissal row.
 -- Every other path keeps its earlier semantics. A dismissed review is terminal for offers and decisions (snapshot 'decided').
 -- LOCK ORDER for every mutating function: owned() and READ COMMITTED check, pg_advisory_xact_lock(18890421), proposal FOR UPDATE,
 -- then writes. Read-only functions take no lock.
@@ -78,6 +82,20 @@ CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON beta.occurrence
 REVOKE ALL ON beta.occurrence_dismissal FROM PUBLIC;
 GRANT SELECT ON beta.occurrence_dismissal TO personal_backup;
 
+-- Owner-requested dismissal prompt (B2.1). One row per request; the message is recorded once the send is acknowledged.
+CREATE TABLE beta.occurrence_dismissal_prompt (
+ ticket uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ review uuid NOT NULL REFERENCES beta.occurrence_review(id),
+ chat bigint NOT NULL CHECK(chat>0),
+ message bigint CHECK(message>0),
+ reserved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(chat,message)
+);
+REVOKE ALL ON beta.occurrence_dismissal_prompt FROM PUBLIC;
+GRANT SELECT ON beta.occurrence_dismissal_prompt TO personal_backup;
+CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE ON beta.occurrence_dismissal_prompt
+ FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync();
+
 -- The dismissal receipt. ONE formula; e0035_restore.dismissal_receipt_of repeats it over archive columns (a test pins both).
 CREATE FUNCTION beta.occurrence_dismissal_receipt(rv beta.occurrence_review,chat bigint,bot bigint,origin bigint) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -95,12 +113,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
    'receipt_sha256',beta.occurrence_dismissal_receipt(rv,chat,bot,origin)))
 $$;
 
--- The callback came from a message this owner received for this review: its delivered notice or an acknowledged offer.
+-- The callback came from a message this owner received for this review: its delivered notice, an acknowledged offer or an
+-- acknowledged dismissal prompt.
 CREATE FUNCTION beta.occurrence_dismissal_origin_ok(rv beta.occurrence_review,actor bigint,origin_arg bigint) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
  SELECT origin_arg IS NOT NULL AND origin_arg>0 AND (
    EXISTS(SELECT 1 FROM beta.occurrence_review_notice n WHERE n.review=rv.id AND n.chat=actor AND n.message=origin_arg)
-   OR EXISTS(SELECT 1 FROM beta.occurrence_offer o WHERE o.review=rv.id AND o.chat=actor AND o.origin=origin_arg))
+   OR EXISTS(SELECT 1 FROM beta.occurrence_offer o WHERE o.review=rv.id AND o.chat=actor AND o.origin=origin_arg)
+   OR EXISTS(SELECT 1 FROM beta.occurrence_dismissal_prompt q WHERE q.review=rv.id AND q.chat=actor AND q.message=origin_arg))
 $$;
 
 -- Released: the LATEST paired review that names this identity is dismissed. A later round, a decision or no review at all
@@ -376,6 +396,70 @@ BEGIN
  RETURN QUERY SELECT verdict,rv.id,why;
 END $$;
 
+-- Still held (B2.1): an undecided, undismissed paired review that is the latest review of its rule while the rule is halted.
+CREATE FUNCTION beta.occurrence_review_held(rv beta.occurrence_review) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT rv.path='paired'
+   AND NOT EXISTS(SELECT 1 FROM beta.occurrence_decision d WHERE d.review=rv.id)
+   AND NOT EXISTS(SELECT 1 FROM beta.occurrence_dismissal x WHERE x.review=rv.id)
+   AND NOT EXISTS(SELECT 1 FROM beta.occurrence_review later WHERE later.rule=rv.rule AND later.id<>rv.id
+     AND (later.created_at,later.round,later.id)>(rv.created_at,rv.round,rv.id))
+   AND beta.lunar_conflict_unresolved(rv.rule)
+$$;
+
+-- Owner-requested dismissal prompt (B2.1). Reserves ONE prompt for the oldest still-held review of this owner whose live
+-- snapshot is no longer decidable, independent of notices, offers, the projection_conflict row and the conflict start. A
+-- decidable held review is NOT prompted (it is decided through its offer). Returns no row when nothing is dismissible.
+-- The dismissal itself rechecks every condition under the writer lock.
+CREATE FUNCTION beta.reserve_occurrence_dismissal_prompt(actor bigint,bot_id bigint)
+RETURNS TABLE(review_id uuid,prompt_ticket uuid,title text,conflict_start timestamptz,candidate_count integer,reason text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid; rv beta.occurrence_review; snap record; t uuid; ttl text;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ IF current_setting('transaction_isolation')<>'read committed' THEN
+   RAISE EXCEPTION 'dismissal prompt requires READ COMMITTED' USING ERRCODE='25000'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ ep:=beta.ui_owner(actor,bot_id);
+ FOR rv IN SELECT r.* FROM beta.occurrence_review r JOIN beta.proposal p ON p.id=r.rule
+   WHERE r.epoch=ep AND p.epoch=ep AND r.path='paired' ORDER BY r.created_at,r.round,r.id LOOP
+   SELECT x.title INTO ttl FROM beta.proposal x WHERE x.id=rv.rule FOR UPDATE;
+   CONTINUE WHEN NOT beta.occurrence_review_held(rv);
+   SELECT * INTO snap FROM beta.occurrence_review_snapshot(rv);
+   CONTINUE WHEN snap.qualified OR snap.reason NOT IN ('no_conflict','candidate_unavailable');
+   INSERT INTO beta.occurrence_dismissal_prompt(review,chat) VALUES(rv.id,actor) RETURNING ticket INTO t;
+   RETURN QUERY SELECT rv.id,t,ttl,rv.conflict_start,jsonb_array_length(rv.candidates),snap.reason::text;
+   RETURN;
+ END LOOP;
+END $$;
+
+-- Acknowledge the delivered prompt (the message becomes a valid dismissal origin). False when not this owner's open ticket.
+CREATE FUNCTION beta.finish_occurrence_dismissal_prompt(actor bigint,bot_id bigint,ticket_arg uuid,message_arg bigint)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ ep:=beta.ui_owner(actor,bot_id);
+ IF message_arg IS NULL OR message_arg<=0 THEN RETURN false; END IF;
+ UPDATE beta.occurrence_dismissal_prompt q SET message=message_arg FROM beta.occurrence_review r
+ WHERE q.ticket=ticket_arg AND q.review=r.id AND q.chat=actor AND r.epoch=ep AND q.message IS NULL;
+ RETURN FOUND;
+END $$;
+
+-- Read-only: every message of this owner that is a valid dismissal origin for the review (notice, offer, prompt).
+CREATE FUNCTION beta.occurrence_dismissal_origins(actor bigint,bot_id bigint,review_arg uuid) RETURNS SETOF bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT m FROM beta.occurrence_review r JOIN beta.authority a ON a.epoch=r.epoch AND a.recipient=actor AND a.bot=bot_id
+   AND a.enabled AND beta.owned('personal_gateway')
+ CROSS JOIN LATERAL (
+   SELECT n.message FROM beta.occurrence_review_notice n WHERE n.review=r.id AND n.chat=actor AND n.message IS NOT NULL
+   UNION SELECT o.origin FROM beta.occurrence_offer o WHERE o.review=r.id AND o.chat=actor AND o.origin IS NOT NULL
+   UNION SELECT q.message FROM beta.occurrence_dismissal_prompt q WHERE q.review=r.id AND q.chat=actor AND q.message IS NOT NULL
+ ) s(m)
+ WHERE r.id=review_arg
+$$;
+
 -- RECOVERY of ONE orphaned occurrence_dismissal intent of the CURRENT epoch and this owner. Never dismisses: an existing marker
 -- is returned unchanged; otherwise the intent is closed with marker 'orphaned' and the owner may dismiss again.
 CREATE FUNCTION beta.recover_occurrence_dismissal(op uuid,actor bigint,bot_id bigint)
@@ -458,6 +542,16 @@ BEGIN
    WHERE jb.b->'evidence'->>'receipt_sha256' IS DISTINCT FROM e0035_restore.dismissal_receipt_of(r.id,r.epoch,r.rule,
      r.rule_revision,r.round,r.conflict_start,x.chat,x.bot,x.origin,r.candidates)
  UNION ALL
+ SELECT 'occurrence_dismissal','dismissal_missing',NULL::bigint,NULL::bigint,NULL::uuid
+   FROM jb JOIN mk ON mk.operation=jb.operation AND mk.outcome='dismissed'
+   WHERE NOT EXISTS(SELECT 1 FROM @S@.occurrence_dismissal x JOIN @S@.occurrence_review r ON r.id=x.review
+     WHERE x.operation=jb.operation AND x.review::text=jb.b->'object'->>'review_id' AND r.epoch=jb.epoch)
+ UNION ALL
+ SELECT 'occurrence_dismissal','dismissal_incomplete',NULL::bigint,NULL::bigint,NULL::uuid
+   FROM @S@.occurrence_dismissal x
+   WHERE x.review IS NULL OR x.operation IS NULL OR x.chat IS NULL OR x.bot IS NULL OR x.origin IS NULL
+      OR x.dismissed_at IS NULL OR x.reason IS NULL OR x.reason NOT IN ('no_conflict','candidate_unavailable')
+ UNION ALL
  SELECT 'occurrence_dismissal','dismissed_and_decided',NULL::bigint,NULL::bigint,NULL::uuid
    FROM @S@.occurrence_dismissal x JOIN @S@.occurrence_decision d ON d.review=x.review
  UNION ALL
@@ -485,6 +579,10 @@ REVOKE ALL ON FUNCTION
  beta.journal_dismiss_occurrence(uuid,bigint,bigint,uuid,bigint,bigint),
  beta.recover_occurrence_dismissal(uuid,bigint,bigint),
  beta.occurrence_offer_scope(bigint,bigint,uuid),
+ beta.occurrence_review_held(beta.occurrence_review),
+ beta.reserve_occurrence_dismissal_prompt(bigint,bigint),
+ beta.finish_occurrence_dismissal_prompt(bigint,bigint,uuid,bigint),
+ beta.occurrence_dismissal_origins(bigint,bigint,uuid),
  e0035_restore.dismissal_receipt_of(uuid,uuid,uuid,integer,integer,timestamptz,bigint,bigint,bigint,jsonb),
  e0035_restore.dismissal_violations(name), e0034_restore.violations(name)
  FROM PUBLIC;
@@ -492,5 +590,8 @@ GRANT EXECUTE ON FUNCTION
  beta.journal_occurrence_dismissal_binding(bigint,bigint,uuid,bigint,bigint),
  beta.journal_dismiss_occurrence(uuid,bigint,bigint,uuid,bigint,bigint),
  beta.recover_occurrence_dismissal(uuid,bigint,bigint),
- beta.occurrence_offer_scope(bigint,bigint,uuid) TO personal_gateway;
+ beta.occurrence_offer_scope(bigint,bigint,uuid),
+ beta.reserve_occurrence_dismissal_prompt(bigint,bigint),
+ beta.finish_occurrence_dismissal_prompt(bigint,bigint,uuid,bigint),
+ beta.occurrence_dismissal_origins(bigint,bigint,uuid) TO personal_gateway;
 COMMIT;

@@ -145,5 +145,5 @@ is preserved privately with verified checksums.
 
 The independent cycle-1 review of that candidate returned CHANGES REQUIRED (B1 to B4). The corrections are recorded in
 [M2_UNIFIED_REMEDIATION_CYCLE2.md](M2_UNIFIED_REMEDIATION_CYCLE2.md). They change migrations e0035_03 to e0035_06, add
-e0035_09 and raise the expected inventory to 941. The 278bd57 native result therefore does not cover the corrected candidate.
+e0035_09 and raise the expected inventory to 957. The 278bd57 native result therefore does not cover the corrected candidate.
 Native re-verification of the corrected candidate has not been executed and needs a separate bounded authorization.

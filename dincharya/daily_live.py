@@ -442,6 +442,13 @@ class LiveReview(PersonalReview):
         if lower=="/observance" or lower.startswith("/observance "):
             from dincharya.daily_observance import observance_reply
             return reply(observance_reply(text))
+        if lower=="/held":
+            router=getattr(self,"conflict_router",None)
+            if router is None:
+                return reply("Conflict review is not enabled.")
+            if router.present_held_review() is None:
+                return reply("No held schedule needs dismissal.")
+            return "held"
         if lower=="/status":
             pending,uncertain,unsettled=self.conn.execute("SELECT * FROM beta.ui_status(%s,%s)",(self.owner,self.bot)).fetchone()
             conflicts, = self.conn.execute(

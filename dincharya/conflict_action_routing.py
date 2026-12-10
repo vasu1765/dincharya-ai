@@ -27,6 +27,20 @@ MAX_SCOPE_STARTS = 60
 _IST = ZoneInfo("Asia/Kolkata")
 
 
+_DISMISS_REASON = {"no_conflict": "the conflict has cleared",
+                   "candidate_unavailable": "part of the batch is no longer available (for example, a date has passed)"}
+
+
+def dismissal_prompt_text(title, start, count, reason):
+    """What Dismiss does, disclosed before it can be chosen."""
+    n = f"{count} occurrence{'s' if count != 1 else ''}"
+    return (f"Held schedule: {title}\n"
+            f"The conflict review from {start.astimezone(_IST):%d %b %Y, %H:%M} IST ({n}) can no longer be decided: "
+            f"{_DISMISS_REASON.get(reason, reason)}.\n"
+            "Dismiss closes this review only. It does not approve, skip or schedule any occurrence. Future occurrences are "
+            "checked again for conflicts, and you will be asked again if a conflict remains.")
+
+
 def scope_text(path, starts):
     """The complete scope of one decision: every start it covers and what Approve and Skip do to ALL of them."""
     n = len(starts)
@@ -108,6 +122,7 @@ class ActionRouter:
         self.durable, self.require_inspection = bool(durable), bool(require_inspection)
         self._offers, self._transitions, self._attempted = {}, {}, set()
         self._pairs, self._inspected, self._notices = {}, set(), {}
+        self._dismissal_prompts = {}                  # review id -> acknowledged prompt messages of this process
 
     def register_notice(self, review_id, origin):
         """Remember the acknowledged notice message of a review so its Review button is origin-bound."""
@@ -165,6 +180,26 @@ class ActionRouter:
                                  candidate, pair_set, digest)
         self._offers[offer], self._pairs[offer] = receipt, pairs
         return receipt
+
+    def present_held_review(self):
+        """Owner-requested recovery entry (B2.1): reserve a fresh dismissal prompt for a still-held review that can no longer
+        be decided, send it with one Dismiss button, then acknowledge the message so it becomes a valid dismissal origin.
+        Independent of the original notice, its acknowledgement and the withheld conflict row. Returns the review id or None.
+        """
+        row = self.occurrence.reserve_dismissal_prompt()
+        if row is None:
+            return None
+        review, ticket, title, start, count, reason = row
+        text = dismissal_prompt_text(title, start, count, reason)
+        try:
+            sent = self.transport.send(self.owner, text, [("Dismiss", make_action_data("dismiss", review))])
+        except Exception:
+            return None                              # uncertain: the prompt stays unacknowledged; the owner may ask again
+        origin = sent.get("message_id") if isinstance(sent, dict) else None
+        if not _positive(origin) or not self.occurrence.finish_dismissal_prompt(ticket, origin):
+            return None
+        self._dismissal_prompts.setdefault(review, set()).add(origin)
+        return review
 
     def present_transition(self, rule_id, action, token, *, expected_revision=None):
         """Preview, send once with a single button, remember (preview, origin) under the caller's token."""
@@ -264,15 +299,18 @@ class ActionRouter:
         return ActionResult(True, "review", state="offered")
 
     def _dismiss(self, review, origin, request):
-        """Owner-bound dismissal of an obsolete held paired review from its notice. The database decides eligibility
-        (only while the review can no longer be decided) and re-checks the origin."""
-        expected = self._notices.get(review)
-        if expected is None and self.durable:
+        """Owner-bound dismissal of an obsolete held paired review from its notice, an offer or a dismissal prompt. The
+        database decides eligibility (only while the review can no longer be decided, under the writer lock) and
+        re-checks the origin."""
+        allowed = set(self._dismissal_prompts.get(review, ()))
+        if review in self._notices:
+            allowed.add(self._notices[review])
+        if self.durable:
             try:
-                expected = self.occurrence.notice_origin(review)
+                allowed |= self.occurrence.dismissal_origins(review)
             except Exception:
-                return ActionResult(False, "dismiss", "notice unavailable")
-        if (self.durable or expected is not None) and origin != expected:
+                return ActionResult(False, "dismiss", "origin unavailable")
+        if (self.durable or allowed) and origin not in allowed:
             return ActionResult(False, "dismiss", "mismatch: origin")
         try:
             status, _, _ = self.occurrence.dismiss(review, origin, request)

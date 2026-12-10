@@ -3,7 +3,7 @@
 -- Requires e0035_00..09. Every scenario rolls back. Fixture damage (DISABLE TRIGGER inside the scenario) is synthetic and is the
 -- only way to produce a damaged archive in place; it is undone by the ROLLBACK.
 -- @@BEGIN-GENERATED-HEADER
--- EXPECTED LABELS (30):
+-- EXPECTED LABELS (46):
 --   UV-remediation-series-approval-is-valid-with-the-stage1-outcome
 --   UV-remediation-approved-outcome-on-a-series-operation-is-journal-marker-missing
 --   UV-remediation-damaged-series-pre-fence-evidence-records-violations
@@ -27,6 +27,22 @@
 --   UD-renewed-conflict-captures-a-new-review-round
 --   UD-renewed-conflict-keeps-the-batch-held-without-a-new-marker
 --   UD-renewed-conflict-gets-a-new-notice-and-offer
+--   UD-renewed-round-reaches-a-terminal-skip-decision
+--   UD-held-review-without-an-acknowledged-notice-has-no-notice-entry
+--   UD-dismissal-without-a-received-message-is-rejected-42501
+--   UD-dismissal-prompt-for-a-foreign-owner-is-rejected-P0002
+--   UD-owner-retrieves-a-fresh-dismissal-prompt-for-the-held-review
+--   UD-dismissal-from-the-fresh-prompt-is-dismissed
+--   UD-prompted-dismissal-writes-no-decision-marker-or-occurrence
+--   UD-dismissed-held-review-is-not-prompted-or-dismissed-again
+--   UD-after-prompted-dismissal-the-remaining-batch-projects-normally
+--   UV-remediation-dismissal-archive-is-clean-before-damage
+--   UV-remediation-mismatched-dismissal-row-is-a-receipt-mismatch
+--   UV-remediation-missing-dismissal-row-is-reported
+--   UV-remediation-missing-dismissal-row-pre-fence-evidence-records-violations
+--   UV-remediation-missing-dismissal-row-fence-is-rejected-42501
+--   UV-remediation-clean-dismissal-archive-fences-and-validates-post-fence
+--   UV-remediation-missing-dismissal-row-activation-is-rejected-42501
 --   UT-remediation-resume-preview-counts-the-withheld-start
 --   UT-remediation-resume-with-a-withheld-start-stays-refused
 --   UT-remediation-withheld-resume-refusal-writes-nothing
@@ -39,6 +55,10 @@
 --   UV-remediation-incomplete-skip-fence-is-rejected-42501 -> 42501
 --   UV-remediation-incomplete-skip-activation-is-rejected-42501 -> 42501
 --   UD-dismissal-from-another-message-is-rejected-42501 -> 42501
+--   UD-dismissal-without-a-received-message-is-rejected-42501 -> 42501
+--   UD-dismissal-prompt-for-a-foreign-owner-is-rejected-P0002 -> P0002
+--   UV-remediation-missing-dismissal-row-fence-is-rejected-42501 -> 42501
+--   UV-remediation-missing-dismissal-row-activation-is-rejected-42501 -> 42501
 --   UD-remediation-unrelated-integrity-fault-is-rejected-23505 -> 23505
 -- @@END-GENERATED-HEADER
 \set ON_ERROR_STOP on
@@ -242,6 +262,161 @@ SELECT t_lr.chk('UD-renewed-conflict-gets-a-new-notice-and-offer',
  (SELECT val FROM t_lr.obs WHERE lbl='ntc2-rdp')=:'review2'
  AND (SELECT count(*) FROM beta.occurrence_review_notice WHERE rule=t_lr.fid('rdp'))=2
  AND (SELECT val FROM t_lr.obs WHERE lbl='res2-rdp') ~ '^[0-9a-f-]{36}$');
+SELECT val AS offer2 FROM t_lr.obs WHERE lbl='res2-rdp' \gset
+:gw
+SELECT t_u.finish('fin2-rdp',9001,9002,:'offer2'::uuid,710002);
+:su
+:at
+SELECT t_u.attest('00000000-0000-4c37-8000-000000000052'::uuid,:'offer2'::uuid,'skip',870052);
+:gw
+SELECT t_u.decide('dec2-rdp','00000000-0000-4c37-8000-000000000052'::uuid,9001,9002,:'offer2'::uuid,710002,'skip',870052);
+:su
+SELECT t_lr.chk('UD-renewed-round-reaches-a-terminal-skip-decision',
+ (SELECT val FROM t_lr.obs WHERE lbl='fin2-rdp')='true'
+ AND (SELECT val FROM t_lr.obs WHERE lbl='dec2-rdp') LIKE 'skipped|%'
+ AND (SELECT d.decision FROM beta.occurrence_decision d WHERE d.review=:'review2'::uuid)='skipped'
+ AND NOT EXISTS(SELECT FROM beta.occurrence_decision d WHERE d.review=:'review'::uuid)
+ AND NOT beta.lunar_conflict_unresolved(t_lr.fid('rdp')) AND t_lr.occ_count(t_lr.fid('rdp'))=0
+ AND t_lr.gen_count(t_lr.fid('rdp'),'conflict')=(SELECT jsonb_array_length(candidates) FROM beta.occurrence_review
+                                                 WHERE id=:'review2'::uuid)
+ AND NOT EXISTS(SELECT FROM e0034_restore.violations('beta')));
+ROLLBACK;
+
+-- J. B2.1 recoverable dismissal access: the notice was reserved but never acknowledged, a captured member has passed (synthetic
+--    forecast shift) and the withheld conflict row was removed as the worker does for a lapsed start. No notice or offer
+--    origin exists, so the original entry points are unusable. The owner requests a fresh dismissal prompt; eligibility is
+--    rechecked at dismissal under the writer lock; the remaining batch then qualifies and projects normally.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+SELECT t_u.mk_paired_review('rhp') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT review_id AS unacked FROM beta.reserve_occurrence_review_notice(9001,9002) \gset
+:su
+SELECT c.e->'identity' AS passed_identity FROM beta.occurrence_review r
+ CROSS JOIN LATERAL jsonb_array_elements(r.candidates) c(e) WHERE r.id=:'review'::uuid
+ AND c.e->>'profile'=t_lr.dg('rhp-a') ORDER BY c.e->>'start' LIMIT 1 \gset
+ALTER TABLE beta.lunar_forecast DISABLE TRIGGER USER;
+UPDATE beta.lunar_forecast SET anchor=t_lr.ist_today()-1,selected_day=t_lr.ist_today()-1
+ WHERE profile=t_lr.dg('rhp-a') AND identity=:'passed_identity'::jsonb;
+ALTER TABLE beta.lunar_forecast ENABLE TRIGGER USER;
+DELETE FROM beta.projection_conflict WHERE rule=t_lr.fid('rhp');
+:gw
+SELECT t_u.notice('ntc-rhp',9001,9002,730001);
+SELECT t_u.dismiss('dm0-rhp','00000000-0000-4c37-8000-000000000061',9001,9002,:'review'::uuid,730001,870061);
+SELECT t_u.prompt('pf-rhp',9003,9002,730002);
+:su
+SELECT t_lr.chk('UD-held-review-without-an-acknowledged-notice-has-no-notice-entry',
+ :'unacked'=:'review' AND (SELECT message FROM beta.occurrence_review_notice WHERE review=:'review'::uuid) IS NULL
+ AND (SELECT val FROM t_lr.obs WHERE lbl='ntc-rhp')='norow' AND t_lr.conflict_count(t_lr.fid('rhp'))=0
+ AND beta.lunar_conflict_unresolved(t_lr.fid('rhp')));
+SELECT t_lr.expect('UD-dismissal-without-a-received-message-is-rejected-42501','dm0-rhp','42501','%origin mismatch%');
+SELECT t_lr.expect('UD-dismissal-prompt-for-a-foreign-owner-is-rejected-P0002','pf-rhp','P0002');
+:gw
+SELECT t_u.prompt('pr-rhp',9001,9002,730003);
+:su
+SELECT t_lr.chk('UD-owner-retrieves-a-fresh-dismissal-prompt-for-the-held-review',
+ (SELECT val FROM t_lr.obs WHERE lbl='pr-rhp')=:'review'||'|candidate_unavailable'
+ AND (SELECT count(*) FROM beta.occurrence_dismissal_prompt q WHERE q.review=:'review'::uuid AND q.message=730003)=1
+ AND NOT EXISTS(SELECT FROM beta.occurrence_dismissal_prompt q WHERE q.chat=9003));
+:at
+SELECT t_u.attest_dismissal('00000000-0000-4c37-8000-000000000062',:'review'::uuid,730003,870062);
+:gw
+SELECT t_u.dismiss('dm1-rhp','00000000-0000-4c37-8000-000000000062',9001,9002,:'review'::uuid,730003,870062);
+:su
+SELECT t_lr.expect_val('UD-dismissal-from-the-fresh-prompt-is-dismissed','dm1-rhp','dismissed|candidate_unavailable');
+SELECT t_lr.chk('UD-prompted-dismissal-writes-no-decision-marker-or-occurrence',
+ NOT EXISTS(SELECT FROM beta.occurrence_decision WHERE review=:'review'::uuid)
+ AND t_lr.gen_count(t_lr.fid('rhp'))=1 AND t_lr.occ_count(t_lr.fid('rhp'))=0
+ AND (SELECT x.origin FROM beta.occurrence_dismissal x WHERE x.review=:'review'::uuid)=730003
+ AND NOT beta.lunar_conflict_unresolved(t_lr.fid('rhp')));
+:at
+SELECT t_u.attest_dismissal('00000000-0000-4c37-8000-000000000063',:'review'::uuid,730003,870063);
+:gw
+SELECT t_u.dismiss('dm2-rhp','00000000-0000-4c37-8000-000000000063',9001,9002,:'review'::uuid,730003,870063);
+SELECT t_u.prompt('pr2-rhp',9001,9002,730004);
+:su
+SELECT t_lr.chk('UD-dismissed-held-review-is-not-prompted-or-dismissed-again',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm2-rhp')='duplicate|dismissed'
+ AND (SELECT val FROM t_lr.obs WHERE lbl='pr2-rhp')='norow'
+ AND (SELECT count(*) FROM beta.occurrence_dismissal)=1);
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rhp-partner');
+SELECT beta.project_generic_lunar(t_lr.cur(t_lr.fid('rhp')),true);
+SELECT t_lr.chk('UD-after-prompted-dismissal-the-remaining-batch-projects-normally',
+ t_lr.occ_count(t_lr.fid('rhp'))=3 AND t_lr.gen_count(t_lr.fid('rhp'),'materialized')=2
+ AND t_lr.gen_count(t_lr.fid('rhp'),'conflict')=1
+ AND NOT EXISTS(SELECT FROM beta.lunar_generic_occurrence g WHERE g.rule=t_lr.fid('rhp') AND g.identity=:'passed_identity'::jsonb)
+ AND (SELECT count(*) FROM beta.occurrence_review WHERE rule=t_lr.fid('rhp'))=1
+ AND NOT beta.lunar_conflict_unresolved(t_lr.fid('rhp'))
+ AND NOT EXISTS(SELECT FROM e0034_restore.violations('beta')));
+ROLLBACK;
+
+-- K. B2.2 dismissal archive completeness at pre-fence validation: a mismatched dismissal row is a receipt mismatch; a
+--    'dismissed' operation whose dismissal row is missing is reported and the archive is rejected before fencing.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+SELECT t_u.mk_paired_review('rdm') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rdm',9001,9002,720011);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rdm-partner');
+:at
+SELECT t_u.attest_dismissal('00000000-0000-4c37-8000-000000000091',:'review'::uuid,720011,870091);
+:gw
+SELECT t_u.dismiss('dm-rdm','00000000-0000-4c37-8000-000000000091',9001,9002,:'review'::uuid,720011,870091);
+:su
+SELECT t_lr.chk('UV-remediation-dismissal-archive-is-clean-before-damage',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rdm')='dismissed|no_conflict'
+ AND NOT EXISTS(SELECT FROM e0034_restore.violations('beta')));
+ALTER TABLE beta.occurrence_dismissal DISABLE TRIGGER USER;
+UPDATE beta.occurrence_dismissal SET origin=origin+1 WHERE review=:'review'::uuid;
+SELECT t_lr.chk('UV-remediation-mismatched-dismissal-row-is-a-receipt-mismatch',
+ EXISTS(SELECT FROM e0034_restore.violations('beta') v WHERE v.reason='receipt_mismatch' AND v.kind='occurrence_dismissal'));
+UPDATE beta.occurrence_dismissal SET origin=origin-1 WHERE review=:'review'::uuid;
+DELETE FROM beta.occurrence_dismissal WHERE review=:'review'::uuid;
+ALTER TABLE beta.occurrence_dismissal ENABLE TRIGGER USER;
+SELECT t_lr.chk('UV-remediation-missing-dismissal-row-is-reported',
+ EXISTS(SELECT FROM e0034_restore.violations('beta') v WHERE v.reason='dismissal_missing')
+ AND (SELECT outcome FROM beta.journal_operation WHERE operation='00000000-0000-4c37-8000-000000000091')='dismissed');
+SELECT t_lr.chk('UV-remediation-missing-dismissal-row-pre-fence-evidence-records-violations',
+ e0034_restore.record_validation('beta','pre_fence',repeat('d',64),'00000000-0000-4c37-8000-0000000000d1',current_database())>0);
+SELECT t_lr.chk_sqlstate('UV-remediation-missing-dismissal-row-fence-is-rejected-42501','42501',
+ 'SELECT e0034_restore.fence_with_validation(''beta'',repeat(''d'',64),''00000000-0000-4c37-8000-0000000000d1'',current_database())',
+ '%pre-fence authorization violations%');
+ROLLBACK;
+
+-- L. B2.2 at activation: a clean dismissal archive fences and validates post-fence; a dismissal row lost afterwards is
+--    rejected by the activation guard.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _remediation.sql
+SELECT t_u.mk_paired_review('rda') AS review \gset
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+SELECT t_u.notice('ntc-rda',9001,9002,720012);
+:su
+UPDATE beta.occurrence SET enabled=false WHERE rule=t_lr.fid('rda-partner');
+:at
+SELECT t_u.attest_dismissal('00000000-0000-4c37-8000-000000000092',:'review'::uuid,720012,870092);
+:gw
+SELECT t_u.dismiss('dm-rda','00000000-0000-4c37-8000-000000000092',9001,9002,:'review'::uuid,720012,870092);
+:su
+SELECT e0034_restore.record_validation('beta','pre_fence',repeat('e',64),'00000000-0000-4c37-8000-0000000000e1',
+ current_database()) AS pre_count \gset
+SELECT e0034_restore.fence_with_validation('beta',repeat('e',64),'00000000-0000-4c37-8000-0000000000e1',current_database());
+SELECT e0034_restore.record_validation('beta','post_fence',repeat('e',64),'00000000-0000-4c37-8000-0000000000e1',
+ current_database()) AS post_count \gset
+SELECT t_lr.chk('UV-remediation-clean-dismissal-archive-fences-and-validates-post-fence',
+ (SELECT val FROM t_lr.obs WHERE lbl='dm-rda')='dismissed|no_conflict'
+ AND :pre_count=0 AND :post_count=0 AND NOT (SELECT enabled FROM beta.authority));
+ALTER TABLE beta.occurrence_dismissal DISABLE TRIGGER USER;
+DELETE FROM beta.occurrence_dismissal WHERE review=:'review'::uuid;
+ALTER TABLE beta.occurrence_dismissal ENABLE TRIGGER USER;
+SELECT t_lr.chk_sqlstate('UV-remediation-missing-dismissal-row-activation-is-rejected-42501','42501',
+ 'SELECT e0034_restore.activation_guard(''beta'')','%layout or authorization validation failed%');
 ROLLBACK;
 
 -- F. Resume of a civil rule whose first start was withheld before the pause: the preview counts the withheld start's conflict,
