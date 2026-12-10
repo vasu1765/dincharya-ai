@@ -19,18 +19,19 @@ for f in <file>; do printf '%s %s\n' "$(grep -cvE '^\s*$|^#' "$f")" "$f"; done
 | 122 | `tests/experimental_stage1/lunar_regression/sql/EXPECTED_LABELS.txt` |
 | 11 | `tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt` |
 | 287 | `tests/experimental_stage1/planner/EXPECTED_LABELS.txt` |
-| 240 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
+| 252 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
 | 32 | `tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt` |
 
 The first six files sum to 620 (77+106+17+122+11+287). LU-10 is a separate required label printed by the lunar guard run and is not in
 the 17. The separate restore rehearsal inventory (62), preserved at the accepted
 Stage 1 revision, is excluded from the 620.
-The unified adds 240 SQL labels (15 candidate/review assertions, 213 decision,
+The unified adds 252 SQL labels (15 candidate/review assertions, 213 decision,
 recovery, transition and gateway boundary assertions, 12 initial lunar
-approval assertions) and 32 end-to-end labels (21 gateway and contention, 11
+approval assertions, 5 production-path assertions, 7 two-session paired race
+assertions) and 32 end-to-end labels (21 gateway and contention, 11
 archive). The integrated run also exercises the seven original REM-01 native
-assertions, giving 899 inventoried assertions plus LU-10 and the existing
-Stage 1 mandatory gates.
+assertions, giving 911 inventoried assertions (620 + 252 + 32 + 7) plus LU-10
+and the existing Stage 1 mandatory gates.
 
 The runner repeats the 106 behavioral contract labels, both contention
 scenarios and the 11 existing gateway labels on fresh overlay installations.
@@ -54,6 +55,11 @@ initial lunar approvals. The run order below follows the two original groups.
 | `tests/experimental_unified/run_modification_journey.sql` | 21 |
 | `tests/experimental_unified/run_gateway_boundaries.sql` | 39 |
 | `tests/experimental_unified/run_initial_lunar_approval.sql` | 12 |
+| `tests/experimental_unified/run_production_paths.sql` | 5 |
+
+The paired race (`run_paired_race.sh`, SQL in `race_*.sql`, 7 labels, count command
+`grep -cE "^SELECT t_lr\.chk\('UD-race-" tests/experimental_unified/race_observe.sql tests/experimental_unified/race_verify.sql`)
+is the only group that commits. It runs last in `run_native.sh` against the empty database that the rolled-back groups leave.
 
 ## Families
 
@@ -87,6 +93,20 @@ initial lunar approvals. The run order below follows the two original groups.
 - `run_initial_lunar_approval.sql` covers qualified initial generic monthly and
   annual, paired and legacy lunar approvals. It includes injected
   second-member failure and exact SQLSTATE rejection of an unqualified offer.
+
+## Two-session paired mid-batch race and fixture evaluation (added after the prior self-review)
+
+`run_paired_race.sh`: the gateway session A runs the real `beta.journal_decide_occurrence` for a four-member paired batch and stays
+in its open transaction (a gate advisory key, not an injected failure, holds it). The worker session B runs the real
+`beta.roll_forward()` and queues on advisory 18890421. A third session records `pg_locks`, `pg_stat_activity` wait events,
+`pg_blocking_pids` and the proposal row lock (`FOR UPDATE NOWAIT` refused), then releases A. Two gateway sessions cannot coexist
+(`beta.acquire` takes one singleton advisory lock per role), so the contender of the paired batch is the worker projection.
+`run_production_paths.sql` replaces reachable fixture writes: the preview call and activation (real `ui_draft_v2`, `ui_finish`,
+`journal_decide`), the re-enable (real pause and resume, generation 2) and the projection (real worker `roll_forward`).
+Still fixtures, with reasons: conflicting partner occurrences (a conflicting rule cannot be approved by the ordinary path and the
+rolling horizon cannot advance in a test), offer aging (15 real minutes), the injected last-member failure (injection is the
+test), and the corrupted receipt. Bridge-pair acceptance, the paired row counts and the generation bump remain native-run
+assumptions until the run observes them.
 
 The controlled conflict race checks that the stale path leaves the whole batch
 unwritten. The SQL injection fixtures check rollback after a later write

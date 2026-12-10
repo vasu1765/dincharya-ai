@@ -14,6 +14,17 @@ CALL = re.compile(r"^SELECT t_lr\.(chk|expect|expect_val|chk_sqlstate)\('(U[%s]-
 SQLSTATE = re.compile(r"^[0-9A-Z]{5}$")
 
 
+RACE_FILES = ("race_observe.sql", "race_verify.sql")
+
+
+def race_labels():
+    """Labels of the committing two-session paired race, in the order run_paired_race.sh runs the SQL."""
+    out = []
+    for name in RACE_FILES:
+        out += re.findall(r"^SELECT t_lr\.chk\('(UD-race-[^']+)'", (HERE / name).read_text(), re.M)
+    return out
+
+
 def runner_groups():
     """Group files in the order the runner executes them."""
     text = RUNNER.read_text()
@@ -99,6 +110,17 @@ def problems():
         for name in set(re.findall(r"\bt_u\.(\w+)\(", text)) - local:
             out.append(f"{path.name}: t_u.{name} is not defined by the prelude")
     out += [f"prelude or group calls beta.{n}, which no migration creates" for n in wrapped_entry_points()]
+    race = race_labels()
+    if len(race) != len(set(race)) or not race:
+        out.append("paired race labels are missing or repeated")
+    if "run_paired_race.sh" not in runner or runner.index("run_paired_race.sh") < runner.index("done"):
+        out.append("run_native.sh does not run run_paired_race.sh after the rolled-back groups")
+    race_script = (HERE / "run_paired_race.sh").read_text()
+    for name in ("race_setup.sql", "race_session_holder.sql", "race_session_approve.sql", "race_session_worker.sql",
+                 "race_observe.sql", "race_verify.sql"):
+        if name not in race_script or not (HERE / name).exists():
+            out.append(f"run_paired_race.sh does not run {name}")
+    emitted = emitted + race
     for label in emitted:
         if label not in expected:
             out.append(f"{label} is missing from EXPECTED_LABELS.txt")

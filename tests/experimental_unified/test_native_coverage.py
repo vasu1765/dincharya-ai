@@ -26,7 +26,7 @@ class LabelCountTests(unittest.TestCase):
         stage1 = [v for k, v in counts.items() if "experimental_stage1" in k and "restore" not in k]
         self.assertEqual(sum(stage1), 620)
         new_labels = sum(len(inventory.calls(g)) for g in inventory.new_groups())
-        self.assertEqual(counts["tests/experimental_unified/EXPECTED_LABELS.txt"], 15 + new_labels)
+        self.assertEqual(counts["tests/experimental_unified/EXPECTED_LABELS.txt"], 15 + new_labels + len(inventory.race_labels()))
         self.assertGreater(new_labels, 0)
         # Every new SQL group is run by run_native.sh, every label is expected, every rejection names its SQLSTATE.
         for problem in inventory.problems():
