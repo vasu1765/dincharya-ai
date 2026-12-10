@@ -223,10 +223,11 @@ SELECT t_u.dismiss('dm2-rdc','00000000-0000-4c37-8000-000000000043',9001,9002,:'
 SELECT t_u.reserve('res2-rdc',9001,9002,:'review'::uuid);
 SELECT t_u.status('st-rdc',9001,9002,:'review'::uuid);
 :su
+-- No offer was ever reserved for this review, so status carries no pair count (concat_ws drops the NULL): exactly 'dismissed'.
 SELECT t_lr.chk('UD-dismissed-review-cannot-be-offered-or-dismissed-again',
  (SELECT val FROM t_lr.obs WHERE lbl='dm2-rdc')='duplicate|dismissed'
  AND (SELECT val FROM t_lr.obs WHERE lbl='res2-rdc')='norow'
- AND (SELECT val FROM t_lr.obs WHERE lbl='st-rdc') LIKE 'dismissed|%');
+ AND (SELECT val FROM t_lr.obs WHERE lbl='st-rdc')='dismissed');
 SELECT beta.project_generic_lunar(t_lr.cur(t_lr.fid('rdc')),true);
 SELECT t_lr.chk('UD-dismissal-lets-the-cleared-batch-project-normally',
  t_lr.occ_count(t_lr.fid('rdc'))=4 AND t_lr.gen_count(t_lr.fid('rdc'),'materialized')=3
