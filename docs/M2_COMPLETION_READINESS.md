@@ -20,47 +20,47 @@ No resolved item is reopened.
 
 | ID | Class | Evidence and remaining step |
 | --- | --- | --- |
-| SCH-01 | I | Civil preview discloses clashes and fails closed. Review cycles 1–2 corrected the overnight windows and the truncation guard (`9778a03`, `b40e63a`). Focused verification found a busy preceding day blocking a free slot; corrected in `670fdb6` (not re-verified). Awaits native run 1. A replacement match is advisory debt (see T). |
+| SCH-01 | R | Civil preview discloses clashes and fails closed. The overnight, truncation and preceding-day corrections were confirmed by Codex (B VERIFIED on `3ab3670`). Native attempt 3 (`8cdd161`, 10 Dec 2026): run 1 block overlap and concurrent single-occurrence acceptance passed. A replacement match is advisory debt (see T). |
 | SCH-02 | D | Cosmetic. |
 | SCH-03 | R | Reproduced at `c3b2dbe`. Every invalid clock and duration already failed closed, but valid 1000–1440 minute durations were rejected by a three-digit cap. Fixed (`5488efe`), with 16 regressions locking the rejections. Independent review (Codex cycle 1) confirmed the 1–1440 bounds. Native run 5 confirms persistence. |
-| SCH-04 | I | Implemented in migration 0011, with 41 offline tests. The PG17 `duration` runner is pending. |
+| SCH-04 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): run 1 `duration-aware disposable PG17 acceptance` passed; runs 5 and 6 persisted a 1000-minute block. |
 | SCH-05 | R | Create, cancel, silent and two-offset flows are accepted (P2/2D). Modify, pause, resume and the conflict lifecycle are covered by the unified native suite, 972/972. |
 | SCH-06 | I | Same as NLP-03. |
 | SCH-07 | I | Repeat and skip review is native for invented lunar profiles. Recurrence confirmation on real rules awaits publication. |
-| SCH-08 | I | Clash handling is native (unified). Availability reads returning points separately from blocks await the PG17 `duration` runner. |
+| SCH-08 | I | Block overlap passed natively (run 1). No native runner asserts availability reads returning points separately from blocks; this needs an assertion in `tests/duration_acceptance.sql`. |
 | SCH-09 | D | Optional UX. |
-| REM-01 | I | Two offsets are accepted and the nine-offset cap is enforced. Not a defect at the pin. Cross-recurrence consistency is part of the PG17 run. |
+| REM-01 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): run 4 (7/7) confirmation slots; runs 5 and 6 every clear occurrence carries the requested set (daily 401 × [0, 15], weekly 57 × [60]); run 7 preserved 864 slots across e0034/e0035. |
 | REM-02 | R | Fixed (`796d8b3`) with a regression test. Independently reviewed (Codex cycle 1) with no finding. |
 | REM-03 | R | The bot's anniversary hint, including `; Purnimanta; ordinary; review`, round-trips through the dispatcher. On the development route, `ordinary`/`adhika` is checked against the derived month instead of being misread as an offset (`5488efe`). Independently reviewed. |
-| REM-04 | I | Silent schedules are accepted. The preview wording has not been separately verified. |
+| REM-04 | R | Silent preview wording is tested offline. Native attempt 3 (`8cdd161`, 10 Dec 2026): a silent annual rule persisted with empty slot sets on both schemas. |
 | REM-05 | R | Bounded wording: at the start, on time, when it starts, in advance, ahead, early (`5488efe`). `after` and unbounded wording stay rejected. Independently reviewed. Native run 5 confirms persisted offsets. |
 | REM-06 | D | Conversational modification. |
-| REM-07 | I | Precedence is implemented. The PG17 `preferences` runner is pending. |
+| REM-07 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): run 2 preferences acceptance passed; runs 5 and 6 applied the saved 30-minute default and let an explicit `none` win. |
 | REM-08 | M (operational) | Actual delivery, receipt and duplicate acceptance (OPS-01, OPS-02). |
-| PREF-01, PREF-03, PREF-06, PREF-07 | I | Migration 0013 resolver with offline coverage. The PG17 `preferences` runner is pending. |
+| PREF-01, PREF-03, PREF-06, PREF-07 | R | Same evidence as REM-07; run 7 preserved preference rows across e0034/e0035. |
 | PREF-02 | D | Natural preference language (DW-NLP-01). |
 | PREF-04, PREF-05 | D | Onboarding and explanations. |
 | NLP-01, NLP-02, NLP-07 | D | DW-NLP-01. |
-| NLP-03 | I | Fail-closed clarification (`1956bc5`). Review cycles 1–2 required rejecting two clocks, alternatives and negation in answers (`9778a03`, `b40e63a`). Focused verification found that `no automatic` selected the declined mode; corrected in `670fdb6` (not re-verified). Awaits native run 5. |
+| NLP-03 | I | Native attempt 3 (`8cdd161`, 10 Dec 2026): run 5 stale clarification created one civil proposal and no lunar one. Lunar-answer corrections were checked by Codex three times; the last one-line correction (`auto` alias in a declined clause) was applied as Codex specified and is not independently re-verified. |
 | NLP-04, NLP-05 | D | Bounded Hindi and Hinglish in settings and buttons. Scheduling text is English (DW-NLP-01). |
-| NLP-06 | I | This-Tithi context is retained. The historical event basis is accepted (PAN-05). |
+| NLP-06 | I | This-Tithi context is retained. The historical event basis is accepted (PAN-05). Offline only; no native runner applies. |
 | NLP-08 | R | Every bot-generated syntax is regression-tested for round-trip: help examples, the contextual hint, the anniversary hint, the clock-question example and the development lunar example (`tests/test_m2_feedback_regressions.py`). Independently reviewed. |
-| NLP-09 | I | `/abort` (`1956bc5`). The PG17 receipt path is pending. |
-| NLP-10 | I | Curated field and reason replies (`tests/test_unsupported_replies.py`). Wider field-specific validation is deferred. |
-| PAN-01 | I | Root cause: future-tense and `which` phrasings were outside the bounded vocabulary. The isolated calculation then reported them as "withheld"; the date itself (15 August 2027) computes normally. Fixed (`5488efe`). The signed-clock residual fix (`b40e63a`) was verified RESOLVED in the focused verification. |
+| NLP-09 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): `/abort` replied, changed no saved row, and the shown preview stayed approvable (runs 5, 6). |
+| NLP-10 | I | Curated field and reason replies (`tests/test_unsupported_replies.py`). Offline only; wider field-specific validation is deferred. |
+| PAN-01 | R | Future-tense and `which` phrasings fixed (`5488efe`); the signed-clock residual was verified RESOLVED by Codex. Native attempt 3 (`8cdd161`, 10 Dec 2026): run 3 qualification, withheld and race gates passed. |
 | PAN-02, PAN-03, PAN-05, PAN-11 | R | Accepted in bounded algorithm and historical evidence under the owner algorithm policy. Generic lunar conflict handling is native (unified). |
 | PAN-04, PAN-07 | I | Reviewed publication and the Adhika inventory are implemented. Real publication needs exact per-profile scientific and owner approval. |
 | PAN-06 | R | Root cause: the civil recognizer rejected "in Delhi" in a two-sentence anniversary before the anniversary branch, which verifies Delhi itself. Event vocabulary also blocked a historical question. Fixed (`5488efe`). The affirmative-only bypass from cycle 1 (`9778a03`) was verified RESOLVED in cycle 2. |
 | PAN-08 | D | Terminology. |
 | PAN-09 | I | Same as SCH-07. |
-| PAN-10 | I | Algorithm-qualified Delhi forecast inventory prepared for 16 March to 31 December 2027 (`4e4c60b`; [refresh procedure](M2_PANCHANG_FORECAST_REFRESH.md)). Awaits owner publication approval. |
-| PAN-12 | I | Defaults apply. The PG17 `preferences` runner is pending. |
-| UX-01, UX-02 | I | Help lists every routed command and its examples parse (`tests/test_help_surface.py`). |
+| PAN-10 | I | Delhi forecast 16 March to 31 December 2027 (`4e4c60b`). Regenerated byte-identical on `8cdd161` in the native window (120/120 files; 544 selected, 48 withheld; minimum margin 500 s); run 3 passed. Awaits owner publication approval. |
+| PAN-12 | R | Same evidence as REM-07. |
+| UX-01, UX-02 | I | Help lists every routed command and its examples parse (`tests/test_help_surface.py`). Offline only. |
 | UX-03, UX-04, UX-06, UX-07, UX-08, UX-09 | D | Presentation enhancements. |
-| UX-05 | I | Curated targeted errors. |
-| UX-10 | I | Same as NLP-09. |
+| UX-05 | I | Curated targeted errors. Offline only. |
+| UX-10 | R | Same as NLP-09. |
 | SEC-01, SEC-02, SEC-03 | R | Journal-bound approval, skip and dismissal audit; foreign-owner (P0002) and origin (42501) negatives; stale, replay and archive validation. All native (unified 972/972 and REM-01). |
-| SEC-04 | I | Context isolation is offline (`1956bc5`). Native is pending. |
+| SEC-04 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): a stale lunar clarification never merged into a civil request (runs 5, 6); run 4 foreign-sender check passed. |
 | OPS-01 to OPS-07 | M (operational) | See the operational acceptance section below. |
 
 Accepted technical debt (T):
@@ -68,6 +68,8 @@ Accepted technical debt (T):
 - One-off offset failures collapse to a generic reason.
 - The lunar answer guard rejects any `or`, so a literal title such as "Truth or Dare" needs rewording (focused
   verification: technical debt).
+- Lunar approval answers fail closed on declined wording (for example `stop`, `off`, `skip`) in any clause once a
+  mode is chosen, so a title containing such a word needs rewording.
 - A civil replacement preview may list the rule being replaced as a clash. It says so, and confirmation remains
   available. Exact exclusion needs a new overlap SQL lookup (Codex cycle 2: acceptable advisory debt for M2).
 - Hinglish keeps the Settings, Confirm and Reject labels in English.
@@ -76,11 +78,11 @@ Accepted technical debt (T):
 Owner deferrals that remain outside M2: religious observance automation, Mahadvadashi, Parana/Hari Vasara and Kshaya.
 
 Totals over the 67 register items:
-- R: 14.
-- I: 27.
-- M: 8, all operational: REM-08 and OPS-01 to OPS-07. No mandatory development item remains open.
+- R: 28.
+- I: 13 (SCH-06, SCH-07, SCH-08, NLP-03, NLP-06, NLP-10, PAN-04, PAN-07, PAN-09, PAN-10, UX-01, UX-02, UX-05).
+- M: 8, all operational: REM-08 and OPS-01 to OPS-07.
 - D: 18.
-- T: the `/held` prompt and the replacement clash wording, added on top of the register.
+- T: the `/held` prompt, the replacement clash wording and the lunar `or` guard, added on top of the register.
 
 ## Development completion status
 
@@ -88,12 +90,12 @@ Totals over the 67 register items:
 | --- | --- |
 | Reproduction pack (SCH-03, REM-03, NLP-08, REM-05, PAN-01, PAN-06) | Completed. Red first, fixed confirmed defects only (`5488efe`). |
 | PAN-10 forecast window | Prepared through 31 December 2027 (`4e4c60b`). Owner publication is pending. |
-| Independent review of `1956bc5`, `796d8b3`, `2ef533e`–`5bc6e9d` and the new corrections | Codex gpt-6.2-sol, medium. Cycle 1: CHANGES REQUIRED, remediated in `9778a03`. Cycle 2: 4 resolved, 4 partial, corrected in `b40e63a`. PM-authorized focused verification of `b40e63a`: residuals 2 and 4 RESOLVED; 3 (`no automatic`) and 6 (busy preceding day blocking a free slot) not resolved. The reviewer's minimum corrections are applied in `670fdb6`, test-first, and are not independently re-verified. |
-| Native verification packet | Prepared and statically validated ([M2_COMPLETION_NATIVE_PACKET.md](M2_COMPLETION_NATIVE_PACKET.md)): seven runs, including the owner-approved populated 0033 upgrade. Bounded containers. Not executed; needs authorization. |
+| Independent review of `1956bc5`, `796d8b3`, `2ef533e`–`5bc6e9d` and the new corrections | Codex gpt-6.2-sol, medium, read-only. Cycles 1–2: CHANGES REQUIRED, remediated (`9778a03`, `b40e63a`). Focused verification of `b40e63a`: 2 resolved, 2 corrected (`670fdb6`). Narrow checks in the native assignment: overlap disclosure VERIFIED; declined automatic answers needed three successive minimum corrections (`9f87260`, `3ab3670`, final `auto`-alias guard), the last applied as specified and not re-verified. |
+| Native verification packet | Executed in the authorized window (10 Dec 2026, 18:11Z start): three attempts, all seven runs passed in each; attempt 3 on `8cdd161` is the inventory of record. Protected metadata, Docker inventory and STOP unchanged; no residue. |
 | Release manifest and promotion route | Regenerated on the final candidate; route recorded in [M2_RELEASE_INTEGRATION.md](M2_RELEASE_INTEGRATION.md). |
 
-Most I items close through native runs 1–6. SCH-07, PAN-04, PAN-07, PAN-09 and PAN-10 close with owner real-profile
-publication.
+SCH-07, PAN-04, PAN-07, PAN-09 and PAN-10 close with owner real-profile publication. SCH-08 needs a native
+availability assertion. NLP-06, NLP-10 and UX items are offline-scoped and close on PM acceptance of offline evidence.
 
 ## Operational acceptance inventory
 
