@@ -51,7 +51,7 @@ refusal. Results remain scoped to isolated synthetic execution.
 
 ## Pinned candidate for native execution (verified on the published head)
 
-Candidate source revision: `add86445915467a0830e1c966b03897f41e6274b`, Git tree `7ada90fcd9bfd932a2914ada99ea21da9f43bcec`. This packet commit is documentation-only and is not part of the candidate.
+Candidate source revision: `91f27f240384d228108133fcfa0774da8293dc32`, Git tree `cc32f9a5d68d85ede55369540fdf62525e86985e`. This packet commit is documentation-only and is not part of the candidate.
 
 Offline gates on the earlier candidate 2c71dc1 (recorded 2026-12-10, zero skips, zero errors; the 871, 86 and 144 test counts are unchanged by this candidate, which adds no test method): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
 
@@ -122,3 +122,16 @@ it records failures across independent unified SQL groups and proceeds to
 the separate gateway/archive and REM-01 databases. A diagnostic result is
 incomplete acceptance evidence. Retain attempt 5 for the full fail-fast
 `--run` mode. The original UTC deadline and protected baseline still apply.
+
+Attempt 4 completed the Stage 1 evidence, all 252 unified SQL labels
+(including seven paired contention and five production-path labels),
+and all 32 unified gateway and genuine archive labels. The independent
+REM-01 phase stopped at setup because the historical app-container
+journal directory was unavailable to the host socket runner. The candidate
+above selects attempt-owned scratch for that journal. The seven original
+assertions and standalone container default are unchanged. STOP, protected
+metadata and cleanup were verified.
+
+Use the original evidence root and launcher `--run` for attempt 5, with
+the candidate pins above. This is the last authorized attempt and the
+complete integrated verification run.
