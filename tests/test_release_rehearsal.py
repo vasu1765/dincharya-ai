@@ -20,6 +20,8 @@ CONTAINER, NONCE, DIGEST = "b" * 64, "c" * 24, "a" * 64
 TABLES = [f"t{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(52)] + ["occurrence"]
 COLUMNS = {table: ["id", "body"] for table in TABLES}
 PRINTS = {table: [3 if table == "occurrence" else 1, "f" * 64] for table in TABLES}
+SEQUENCES = {"occurrence_id_seq": "3", "attempt_id_seq": "not called"}
+SEQUENCES_TEXT = "\n".join(f"{k}|{v}" for k, v in SEQUENCES.items())
 
 
 def columns_text(columns=COLUMNS):
@@ -46,6 +48,9 @@ class FakeDocker:
             self.live.add(CONTAINER)
             return CONTAINER.encode()
         if args[1] == "ps":
+            if self.fail == "lookup" and not getattr(self, "lookup_failed", False):
+                self.lookup_failed = True
+                raise subprocess.TimeoutExpired(args, 120)
             return " ".join(sorted(self.live)).encode()
         if args[1] == "inspect":
             return NONCE.encode()
@@ -72,6 +77,8 @@ class FakeDocker:
             return b"f" if self.fail == "schema" else b"t"
         if "rolcanlogin" in text:
             return b"t"
+        if "pg_sequences" in text:
+            return SEQUENCES_TEXT.encode()
         if "information_schema.columns" in text:
             return columns_text().encode()
         if "UNION ALL" in text:
@@ -114,9 +121,10 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertTrue(probe.startswith("SET SESSION AUTHORIZATION personal_gateway;"))
         for function in RUNNER["ROUTER_FUNCTIONS"]:
             self.assertIn(f"to_regprocedure('{function}') IS NOT NULL", probe)
-        self.assertNotIn("has_function_privilege('beta.initial_lunar_plan", probe)
-        for function in RUNNER["GATEWAY_ENTRY_POINTS"]:
-            self.assertIn(f"has_function_privilege('{function}','EXECUTE')", probe)
+        checked = set(re.findall(r"has_function_privilege\(\s*(?:'[^']*'\s*,\s*)?'([^']+)'\s*,\s*'EXECUTE'\s*\)", probe))
+        self.assertEqual(checked, set(RUNNER["GATEWAY_ENTRY_POINTS"]))
+        self.assertEqual(probe.count("has_function_privilege("), len(checked))
+        self.assertNotIn("initial_lunar_plan", " ".join(RUNNER["GATEWAY_ENTRY_POINTS"]))
         revoked = (ROOT / "database/experimental/unified").glob("e0035_08_*.sql")
         self.assertIn("initial_lunar_plan", next(revoked).read_text())
 
@@ -148,11 +156,11 @@ class CaptureTests(unittest.TestCase):
                     return f"{image} {project} {'app' if fail == 'identity' else service}".encode()
                 if args[1] == "ps":
                     return b"db relay app" if fail == "running" else b"db relay"
-                if args[0] == "bash":
-                    (spool / (DIGEST + ".cms")).write_bytes(b"x")
-                    return json.dumps({"ciphertext_sha256": DIGEST}).encode()
                 if "journal_grant_abort" in data:
                     return b"t"
+                if "pg_sequences" in data:
+                    return (SEQUENCES_TEXT.replace("|3", "|9") if fail == "sequence" and any(a[0] == "bash" for a, _ in sent)
+                            else SEQUENCES_TEXT).encode()
                 if "information_schema.columns" in data:
                     return columns_text().encode()
                 if "UNION ALL" in data:
@@ -160,7 +168,12 @@ class CaptureTests(unittest.TestCase):
                     return prints_text({**PRINTS, "occurrence": [4, "e" * 64]} if changed else PRINTS).encode()
                 return b""
 
-            replacements = {"command": command, "_stopped": Mock(side_effect=PermissionError if fail == "stop" else None),
+            def backup(*args):
+                sent.append((("bash",), ""))
+                (spool / (DIGEST + ".cms")).write_bytes(b"x")
+                return json.dumps({"ciphertext_sha256": DIGEST}).encode()
+
+            replacements = {"command": command, "backup": backup, "_stopped": Mock(side_effect=PermissionError if fail == "stop" else None),
                             "_ciphertext": Mock(), "private_root": lambda path: path}
             with patch.dict(RUNNER["capture"].__globals__, replacements):
                 try:
@@ -175,14 +188,15 @@ class CaptureTests(unittest.TestCase):
     def test_capture_binds_the_new_archive_to_unchanged_live_fingerprints_read_only(self):
         outcome, evidence, live = self.run_capture()
         self.assertEqual(outcome[0], DIGEST)
-        self.assertEqual((evidence["archive_sha256"], evidence["fingerprints"]), (DIGEST, PRINTS))
+        self.assertEqual((evidence["archive_sha256"], evidence["fingerprints"], evidence["sequences"]),
+                         (DIGEST, PRINTS, SEQUENCES))
         for args, data in live:
             self.assertIn("personal_backup", args)
             self.assertTrue(data.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"))
             self.assertTrue(data.rstrip().endswith("ROLLBACK;"))
 
     def test_capture_refuses_without_stop_on_another_container_while_running_or_if_rows_move(self):
-        for fail in ("stop", "identity", "running", "moved"):
+        for fail in ("stop", "identity", "running", "moved", "sequence"):
             with self.subTest(fail=fail):
                 outcome, evidence, _ = self.run_capture(fail)
                 self.assertIsInstance(outcome, (ValueError, PermissionError))
@@ -222,7 +236,7 @@ class PlanTests(unittest.TestCase):
 
 
 class RehearsalTests(unittest.TestCase):
-    def run_rehearsal(self, fail=None, prints_after=None, captured=PRINTS):
+    def run_rehearsal(self, fail=None, prints_after=None, captured=PRINTS, sequences=SEQUENCES):
         real_tmp = TemporaryDirectory
         with real_tmp() as temp:
             root = Path(temp)
@@ -232,7 +246,7 @@ class RehearsalTests(unittest.TestCase):
                      ("e0034_00_x.sql", "2" * 64, b"-- migration e0034 fail\n"),
                      ("e0035_00_x.sql", "3" * 64, b"-- migration sentinel\n")]
             capture = canonical(dict(scope="parked schema-0032 capture", archive_sha256=DIGEST,
-                                     columns=COLUMNS, fingerprints=captured))
+                                     columns=COLUMNS, fingerprints=captured, sequences=sequences))
             plan = dict(archive_root=str(root), archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
                         recipient_pem=str(root / "cert"), recipient_sha256=sha256(b"certificate").hexdigest(),
                         recovery_key=str(root / "key"),
@@ -309,7 +323,7 @@ class RehearsalTests(unittest.TestCase):
         self.assertIsInstance(outcome, dict)
         self.assertEqual(docker.live, set())
         outcome, evidence, docker, _ = self.run_rehearsal("cleanup")
-        self.assertRegex(str(outcome), "scratch cleanup incomplete: " + CONTAINER)
+        self.assertRegex(str(outcome), f"scratch cleanup incomplete: m2-rehearsal-{NONCE} {CONTAINER}")
         self.assertIsNone(evidence)
 
     def test_the_scratch_is_named_networkless_tmpfs_with_a_readonly_bootstrap(self):
@@ -321,6 +335,56 @@ class RehearsalTests(unittest.TestCase):
         code = source.split('"""', 2)[2]
         for forbidden in (r"\.sig\b", r"signing", r"--publish|\"-p\"", r"fence_restore\(\)"):
             self.assertIsNone(re.search(forbidden, code), forbidden)
+
+
+class CorrectionCycleTwoTests(unittest.TestCase):
+    def test_restored_sequence_positions_must_equal_the_capture(self):
+        outcome, evidence, docker, _ = RehearsalTests().run_rehearsal(sequences={**SEQUENCES, "occurrence_id_seq": "1"})
+        self.assertRegex(str(outcome), "equals the captured parked database")
+        self.assertFalse(any(m.startswith("-- migration") for m in docker.sent))
+        self.assertEqual(docker.live, set())
+
+    def test_fingerprint_order_is_collation_independent(self):
+        self.assertIn('ORDER BY r COLLATE "C"', RUNNER["fingerprint_sql"]({"occurrence": ["id"]}))
+
+    def test_a_failed_cleanup_lookup_is_retried_until_the_scratch_is_gone(self):
+        outcome, _, docker, _ = RehearsalTests().run_rehearsal("lookup")
+        self.assertIsInstance(outcome, dict)
+        self.assertEqual(docker.live, set())
+
+    def test_a_timed_out_backup_is_stopped_and_its_plaintext_staging_removed(self):
+        with TemporaryDirectory() as temp:
+            staging = Path(temp)
+            (staging / "dincharya-daily.old").mkdir()
+            signals = []
+
+            class Hung:
+                pid = 4242
+
+                def __init__(self, *args, **kwargs):
+                    self.done = False
+                    self.kwargs = kwargs
+                    (staging / "dincharya-daily.new").mkdir()
+                    (staging / "dincharya-daily.new/dump").write_bytes(b"plaintext")
+
+                def communicate(self, timeout):
+                    raise subprocess.TimeoutExpired("daily-backup.sh", timeout)
+
+                def poll(self):
+                    return 0 if self.done else None
+
+                def wait(self, timeout):
+                    if signals and signals[-1] == RUNNER["signal"].SIGTERM:
+                        self.done = True
+                        return 0
+                    raise subprocess.TimeoutExpired("daily-backup.sh", timeout)
+
+            with patch.dict(RUNNER["backup"].__globals__, {"STAGING": staging}), \
+                    patch("subprocess.Popen", Hung), patch("os.killpg", lambda pid, sig: signals.append(sig)):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    RUNNER["backup"](ROOT, CONTAINER, "/spool", "/cert", "d" * 64)
+            self.assertEqual(signals, [RUNNER["signal"].SIGTERM])
+            self.assertEqual(sorted(p.name for p in staging.iterdir()), ["dincharya-daily.old"])
 
 
 if __name__ == "__main__":

@@ -44,6 +44,7 @@ FIELDS = {
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
 PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = "database/experimental/unified"
+STAGING = Path("/dev/shm")  # daily-backup.sh stages its plaintext dump here
 PERSONAL_DB = ("sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f", "dincharya-personal", "db")
 # LiveReview.configure_conflict_router attaches when these exist for the gateway connection (asserted equal offline).
 ROUTER_FUNCTIONS = (
@@ -68,6 +69,10 @@ COLUMNS = (
     "SELECT c.table_name||' '||string_agg(c.column_name,' ' ORDER BY c.ordinal_position)"
     " FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema,table_name)"
     " WHERE c.table_schema='beta' AND t.table_type='BASE TABLE' GROUP BY c.table_name;"
+)
+SEQUENCES = (
+    "SELECT sequencename||'|'||CASE WHEN has_sequence_privilege(format('%I.%I',schemaname,sequencename),'SELECT')"
+    " THEN coalesce(last_value::text,'not called') ELSE 'denied' END FROM pg_sequences WHERE schemaname='beta';"
 )
 DEFAULTS = "SELECT count(*) FILTER (WHERE generation<>1 OR override_offer IS NOT NULL) FROM beta.occurrence;"
 UNVALIDATED = "SELECT count(*) FROM pg_constraint WHERE connamespace='beta'::regnamespace AND NOT convalidated;"
@@ -106,7 +111,7 @@ def fingerprint_sql(columns):
         require(IDENTIFIER.fullmatch(table) and names and all(IDENTIFIER.fullmatch(c) for c in names),
                 "table and column identifiers")
         row = ",".join(f'"{c}"' for c in names)
-        parts.append(f"SELECT '{table}',count(*),encode(sha256(convert_to(coalesce(string_agg(r,E'\\n' ORDER BY r),''),"
+        parts.append(f"SELECT '{table}',count(*),encode(sha256(convert_to(coalesce(string_agg(r,E'\\n' ORDER BY r COLLATE \"C\"),''),"
                      f"'UTF8')),'hex') FROM (SELECT ROW({row})::text AS r FROM beta.\"{table}\") s")
     return "\nUNION ALL\n".join(parts) + ";"
 
@@ -127,10 +132,38 @@ def parse_fingerprints(raw):
 
 
 def inventory(sql):
-    """Columns and fingerprints through one ``sql(statement) -> str`` reader with fixed output settings."""
+    """Columns, row fingerprints and sequence positions through one ``sql(statement) -> str`` reader."""
     columns = parse_columns(sql(COLUMNS))
     require(len(columns) > 50, "beta table inventory")
-    return columns, parse_fingerprints(sql(SETTINGS + fingerprint_sql(columns)))
+    sequences = dict(line.split("|", 1) for line in sql(SEQUENCES).splitlines() if line)
+    require(sequences and "denied" not in sequences.values(), "readable beta sequence positions")
+    return columns, parse_fingerprints(sql(SETTINGS + fingerprint_sql(columns))), sequences
+
+
+def backup(checkout, container, spool, certificate, certificate_sha256):
+    """Run the existing daily-backup.sh; on timeout stop its whole process group and remove its plaintext staging."""
+    staged = set(STAGING.glob("dincharya-daily.*"))
+    process = subprocess.Popen(
+        ["bash", str(checkout / "scripts/daily-backup.sh"), "--spool", container, str(spool), str(certificate),
+         certificate_sha256], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    try:
+        out, _ = process.communicate(timeout=600)
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, "daily-backup.sh")
+        return out
+    finally:
+        if process.poll() is None:
+            for sig, grace in ((signal.SIGTERM, 10), (signal.SIGKILL, 30)):
+                try:
+                    os.killpg(process.pid, sig)
+                    process.wait(timeout=grace)
+                    break
+                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    pass
+        for leftover in set(STAGING.glob("dincharya-daily.*")) - staged:
+            if leftover.is_dir() and not leftover.is_symlink() and leftover.stat().st_uid == os.getuid():
+                shutil.rmtree(leftover, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- capture of the parked personal database
@@ -155,15 +188,15 @@ def capture(container, spool, certificate, certificate_sha256, operator_root, ch
                              + "\nROLLBACK;\n").encode(), timeout=120).decode()
 
     require(live(SCHEMA_0032) == "t", "parked database is PG17 schema 0032")
-    columns, before = inventory(live)
-    sealed = command("bash", str(checkout / "scripts/daily-backup.sh"), "--spool", container, str(spool),
-                     str(certificate), certificate_sha256, timeout=600)
+    columns, before, sequences = inventory(live)
+    sealed = backup(checkout, container, spool, certificate, certificate_sha256)
     digest = json.loads(sealed.decode().strip().splitlines()[-1])["ciphertext_sha256"]
     _ciphertext(private_root(spool), digest)
-    require(inventory(live) == (columns, before), "parked database changed during the archive")
+    require(inventory(live) == (columns, before, sequences), "parked database changed during the archive")
     _stopped(private_root(operator_root))
     record = canonical(dict(scope="parked schema-0032 capture", revision=revision, container=container,
-                            archive_sha256=digest, captured_ns=time.time_ns(), columns=columns, fingerprints=before))
+                            archive_sha256=digest, captured_ns=time.time_ns(), columns=columns, fingerprints=before,
+                            sequences=sequences))
     exclusive(Path(spool) / f"{digest}.capture.json", record)
     return digest, sha256(record).hexdigest(), sum(count for count, _ in before.values())
 
@@ -204,10 +237,14 @@ def read_capture(plan):
 
 def remove_scratch(nonce, name, container):
     """Remove only the labelled scratch; retry until it is confirmed absent or report its exact identity."""
-    residual = []
-    for attempt in range(5):
-        found = set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}").decode().split())
-        found |= set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/{name}$").decode().split())
+    residual = [container or "unknown"]
+    for attempt in range(6):
+        try:
+            found = set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}").decode().split())
+            found |= set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/{name}$").decode().split())
+        except subprocess.SubprocessError:
+            time.sleep(1)
+            continue
         if not found:
             if attempt:
                 return
@@ -224,7 +261,7 @@ def remove_scratch(nonce, name, container):
             except (subprocess.SubprocessError, ValueError):
                 pass
         time.sleep(1)
-    raise RuntimeError("scratch cleanup incomplete: " + " ".join(residual))
+    raise RuntimeError(f"scratch cleanup incomplete: {name} " + " ".join(residual))
 
 
 def rehearse(plan, chain, output, passphrase):
@@ -291,8 +328,8 @@ def rehearse(plan, chain, output, passphrase):
                     "restored archive is PG17 schema 0032 with NOLOGIN roles")
             # No fence: production migrates the parked, unfenced state, so the rehearsal does too. The scratch stays
             # networkless with NOLOGIN roles and is destroyed afterwards.
-            columns, before = inventory(sql)
-            require((columns, before) == (captured["columns"], captured["fingerprints"]),
+            columns, before, sequences = inventory(sql)
+            require((columns, before, sequences) == (captured["columns"], captured["fingerprints"], captured["sequences"]),
                     "restored archive equals the captured parked database")
             applied = []
             for filename_, pin, data in chain:

@@ -60,7 +60,7 @@ class SyntheticRehearsalTest(unittest.TestCase):
                 cls.populated = pg.phase()
                 # The real capture refuses anything but the pinned personal database container, so the dry run
                 # records the same inventory through the runner's own query on the disposable fixture.
-                columns, prints = INVENTORY(lambda statement: pg.psql(statement).stdout.strip())
+                columns, prints, sequences = INVENTORY(lambda statement: pg.psql(statement).stdout.strip())
                 dump = root / "dump"
                 with dump.open("xb") as sink:
                     subprocess.run(["docker", "exec", pg.container, "pg_dump", "-Fc", "-U", "postgres",
@@ -70,7 +70,7 @@ class SyntheticRehearsalTest(unittest.TestCase):
             dump.unlink()
             capture = canonical(dict(scope="parked schema-0032 capture", revision=revision, container="fixture",
                                      archive_sha256=digest, captured_ns=time.time_ns(), columns=columns,
-                                     fingerprints=prints))
+                                     fingerprints=prints, sequences=sequences))
             (root / "archive" / f"{digest}.capture.json").write_bytes(capture)
             os.chmod(root / "archive" / f"{digest}.capture.json", 0o600)
             now = int(time.time())
