@@ -5,8 +5,8 @@ umask 077
 
 mode=${1:---native}
 case "$mode" in
-  --native|--offline-only|--archive-only|--unified) [[ $# -le 1 ]] ;;
-  *) printf 'Usage: %s [--offline-only|--archive-only|--native|--unified]\n' "$0" >&2; exit 64 ;;
+  --native|--offline-only|--archive-only|--unified|--unified-diagnostic) [[ $# -le 1 ]] ;;
+  *) printf 'Usage: %s [--offline-only|--archive-only|--native|--unified|--unified-diagnostic]\n' "$0" >&2; exit 64 ;;
 esac
 
 [[ $mode == --offline-only || ${STAGE1_NATIVE_ALLOW:-} == disposable-only ]] || { echo 'Exact native authorization required.' >&2; exit 64; }
@@ -162,7 +162,7 @@ fi
 
 # The authoritative suite exercises actual synthetic sockets inside a fresh loopback-only namespace.
 offline_sets=()
-if [[ $mode == --unified ]]; then offline_sets=(tests tests/panchang tests/experimental_unified); fi
+if [[ $mode == --unified || $mode == --unified-diagnostic ]]; then offline_sets=(tests tests/panchang tests/experimental_unified); fi
 timeout --kill-after=30s 35m unshare --user --map-root-user --net -- \
   env -i PATH="${node%/*}:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$work" PYTHONDONTWRITEBYTECODE=1 \
   DINCHARYA_PUBLIC_DE440S="$kernel" DINCHARYA_OC001_PUBLIC_DIR="$public_dir" \
@@ -176,7 +176,7 @@ timeout --kill-after=30s 35m unshare --user --map-root-user --net -- \
 grep -Fxq 'GATES: OK' "$evidence/offline.log"
 grep -Fxq 'SET tests: Ran 871 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
 grep -Fxq 'SET tests/panchang: Ran 86 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
-if [[ $mode == --unified ]]; then
+if [[ $mode == --unified || $mode == --unified-diagnostic ]]; then
   grep -Fxq 'SET tests/experimental_unified: Ran 144 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
 fi
 if [[ $mode == --offline-only ]]; then
@@ -255,7 +255,7 @@ run_gateway gateway install_exact
 
 run_archive
 
-if [[ $mode == --unified ]]; then
+if [[ $mode == --unified || $mode == --unified-diagnostic ]]; then
   boot unified-stage1-contract
   install_unified > "$evidence/unified-stage1-contract-migrations.log" 2>&1
   psql_candidate -f /candidate/tests/experimental_unified/stage1_contract_regression.sql \
@@ -283,9 +283,13 @@ if [[ $mode == --unified ]]; then
       diff "$evidence/$group-labels.txt" "$evidence/unified-stage1-$group-labels.txt"
     fi
   done
+  diagnostic=()
+  diagnostic_status=0
+  if [[ $mode == --unified-diagnostic ]]; then diagnostic=(--diagnostic); fi
   docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
     -e PGDATABASE="$candidate" -e PGUSER=postgres "$cid" \
-    bash /candidate/tests/experimental_unified/run_native.sh > "$evidence/unified-review.log" 2>&1
+    bash /candidate/tests/experimental_unified/run_native.sh "${diagnostic[@]}" > "$evidence/unified-review.log" 2>&1 ||
+    { [[ $mode == --unified-diagnostic ]] || exit 1; diagnostic_status=1; }
   stop_group
 
   boot unified-gateway
@@ -293,14 +297,21 @@ if [[ $mode == --unified ]]; then
   env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
     PYTHONPATH="$work/source" "$stage1_python" -B \
     "$work/source/tests/experimental_unified/gateway_journey.py" "$work/gateway-socket" \
-    > "$evidence/unified-gateway.log" 2>&1
-  docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
+    > "$evidence/unified-gateway.log" 2>&1 ||
+    { [[ $mode == --unified-diagnostic ]] || exit 1; gateway_failed=1; diagnostic_status=1; }
+  if [[ ${gateway_failed:-0} == 0 ]]; then
+    docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
     -e PGUSER=postgres "$cid" bash /candidate/tests/experimental_unified/archive_roundtrip.sh \
-    > "$evidence/unified-archive.log" 2>&1
+    > "$evidence/unified-archive.log" 2>&1 ||
+    { [[ $mode == --unified-diagnostic ]] || exit 1; diagnostic_status=1; }
+  else
+    printf 'Archive diagnostic requires the completed gateway journey fixture.\n' > "$evidence/unified-archive.log"
+  fi
   sed -nE 's/^(.*NOTICE: +([0-9A-Z]{5}: )?)?PASS (UN-[^ ]+)( |$).*/\3/p' \
     "$evidence/unified-gateway.log" "$evidence/unified-archive.log" | LC_ALL=C sort > "$evidence/unified-journey-labels.txt"
   LC_ALL=C sort "$work/source/tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt" |
-    diff - "$evidence/unified-journey-labels.txt"
+    diff - "$evidence/unified-journey-labels.txt" ||
+    { [[ $mode == --unified-diagnostic ]] || exit 1; diagnostic_status=1; }
   stop_group
 
   rmdir -- "$work/gateway-socket"
@@ -311,6 +322,10 @@ if [[ $mode == --unified ]]; then
     "$work/source/tests/experimental_unified/rem01_on_runner_socket.py" "$work/gateway-socket" \
     > "$evidence/unified-rem01.log" 2>&1
   stop_group
+  if [[ $mode == --unified-diagnostic ]]; then
+    printf 'DIAGNOSTIC only, incomplete acceptance evidence, result %s\n' "$diagnostic_status" > "$evidence/unified-summary.txt"
+    exit "$diagnostic_status"
+  fi
   printf 'PASS unified development groups and seven REM-01 assertions\n' > "$evidence/unified-summary.txt"
 fi
 

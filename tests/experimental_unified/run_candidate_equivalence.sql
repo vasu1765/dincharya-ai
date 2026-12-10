@@ -70,9 +70,15 @@ BEGIN
  PERFORM t_lr.mk_profile('unified-unqualified',21,'monthly',NULL,1,420,ARRAY[90],'synthetic');
  id_arg:=t_lr.mk_rule('unified-unqualified','unified-unqualified',true,time '05:00',ARRAY[0],NULL);
  UPDATE beta.proposal SET state='active' WHERE id=id_arg;
- PERFORM t_lr.chk('UC-unqualified-withheld',NOT EXISTS(SELECT FROM beta.recurring_occurrence_plan(id_arg)));
  p:=t_lr.civil('unified-paused','daily',day+22,time '06:00',ARRAY[0],NULL);
  UPDATE beta.proposal SET state='paused' WHERE id=p.id;
  PERFORM t_lr.chk('UC-paused-withheld',NOT EXISTS(SELECT FROM beta.recurring_occurrence_plan(p.id)));
 END $check$;
+-- Synthetic scope is allowed to a superuser through PostgreSQL role membership.
+-- Test the deployment boundary from the existing production-like session.
+SET SESSION AUTHORIZATION t_lr_actor;
+SELECT t_lr.chk('UC-unqualified-withheld',
+ NOT beta.lunar_test_authority()
+ AND NOT EXISTS(SELECT FROM beta.recurring_occurrence_plan(t_lr.fid('unified-unqualified'))));
+RESET SESSION AUTHORIZATION;
 ROLLBACK;

@@ -9,7 +9,7 @@ set -euo pipefail
 umask 077
 
 mode=${1:-}
-[[ $mode == --preflight || $mode == --run ]] || { echo 'Usage: attended_launch.sh --preflight|--run' >&2; exit 64; }
+[[ $mode == --preflight || $mode == --run || $mode == --diagnostic ]] || { echo 'Usage: attended_launch.sh --preflight|--run|--diagnostic' >&2; exit 64; }
 attempt=${UNIFIED_ATTEMPT:?attempt number 1..5}
 rev=${UNIFIED_REV:?candidate commit}
 tree=${UNIFIED_TREE:?candidate tree}
@@ -83,6 +83,11 @@ done
 # 3. Inputs, protected resources, competing operations.
 [[ -x $py && -f $kernel && -d $public_dir && -f $wheel && -x $node ]] || fail 'a pinned input is missing'
 before_protected=$(protected_snapshot)
+if [[ $attempt != 1 ]]; then
+  originals=("$evidence_root"/attempt-1-*/protected-before.txt)
+  [[ ${#originals[@]} == 1 && -f ${originals[0]} ]] || fail 'attempt 1 protected snapshot missing'
+  [[ $before_protected == "$(<"${originals[0]}")" ]] || fail 'protected metadata differs from attempt 1'
+fi
 [[ -z $(residue) ]] || fail 'labelled or scratch residue exists before the attempt'
 pgrep -f 'run_stage1\.sh' >/dev/null && fail 'another Stage 1 runner is running'
 docker ps --format '{{.Names}}' | grep -Fvx -f <(printf '%s\n' "${protected[@]}") | grep -q . && fail 'an unprotected container is running'
@@ -90,7 +95,10 @@ docker ps --format '{{.Names}}' | grep -Fvx -f <(printf '%s\n' "${protected[@]}"
 # 4. Window and attempt budget.
 mkdir -p -m 0700 -- "$evidence_root"
 window=$evidence_root/WINDOW_START
-if [[ $mode == --run && ! -e $window ]]; then date +%s > "$window"; fi
+if [[ $mode != --preflight && ! -e $window ]]; then
+  [[ $attempt == 1 ]] || fail 'missing original window for retry'
+  date +%s > "$window"
+fi
 if [[ -e $window ]]; then
   remaining=$(( max_minutes*60 - ($(date +%s) - $(<"$window")) ))
   (( remaining > 600 )) || fail 'the 120 minute attended window is exhausted or has under ten minutes left'
@@ -135,11 +143,15 @@ cleanup_attempt() {
 }
 
 run_status=0
+run_mode=--unified
+if [[ $mode == --diagnostic ]]; then run_mode=--unified-diagnostic; fi
+remaining=$(( max_minutes*60 + $(<"$window") - $(date +%s) ))
+(( remaining > 0 )) || fail 'the attended window expired before execution'
 set +e
 STAGE1_NATIVE_ALLOW=disposable-only STAGE1_NATIVE_REV=$rev STAGE1_NATIVE_TREE=$tree STAGE1_NATIVE_RUNNER_SHA256=$runner_sha \
   STAGE1_NATIVE_PYTHON=$py STAGE1_NATIVE_KERNEL=$kernel STAGE1_OFFLINE_PUBLIC_DIR=$public_dir STAGE1_OFFLINE_PDF_WHEEL=$wheel \
   STAGE1_OFFLINE_NODE=$node STAGE1_NATIVE_EVIDENCE=$evidence/run \
-  timeout --kill-after=60s "${remaining}s" bash tests/experimental_stage1/native/run_stage1.sh --unified \
+  timeout --kill-after=60s "${remaining}s" bash tests/experimental_stage1/native/run_stage1.sh "$run_mode" \
   > "$evidence/runner.out" 2>&1
 run_status=$?
 set -e
