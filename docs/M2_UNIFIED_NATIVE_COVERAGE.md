@@ -32,6 +32,14 @@ archive). The integrated run also exercises the seven original REM-01 native
 assertions, giving 899 inventoried assertions plus LU-10 and the existing
 Stage 1 mandatory gates.
 
+The runner repeats the 106 behavioral contract labels, both contention
+scenarios and the 11 existing gateway labels on fresh overlay installations.
+It also repeats the civil planner and lunar suites on the overlay. These
+repetitions are required regression evidence and are excluded from the unique
+inventories. The Stage 1 installed-definition scan and archive lifecycle run
+on their original pinned schema. The unified SQL privilege tests and genuine
+unified archive tests run with the overlay.
+
 New native SQL groups, listed in native run order (count command: `grep -cE "^SELECT t_lr\.(chk|expect|expect_val|chk_sqlstate)\('U[DVTG]-" <file>`).
 Each scenario is a BEGIN ... ROLLBACK transaction with synthetic fixtures; the shared prelude is `_unified_prelude.sql`; the new groups
 add fixture includes for legacy paths, journeys, foreign offers and

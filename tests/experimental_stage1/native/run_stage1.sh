@@ -64,7 +64,8 @@ candidate=dincharya_personal_candidate
 boot() {
   local group=$1
   local -a socket_mount=(--tmpfs /var/run/postgresql:rw,nosuid,nodev,size=16m)
-  if [[ $group == gateway || $group == unified-gateway || $group == unified-rem01 ]]; then
+  if [[ $group == gateway || $group == unified-stage1-gateway ||
+        $group == unified-gateway || $group == unified-rem01 ]]; then
     mkdir -m 0777 -- "$work/gateway-socket"
     socket_mount=(--mount "type=bind,source=$work/gateway-socket,target=/var/run/postgresql")
   fi
@@ -116,6 +117,21 @@ install_exact() {
   done < "$work/source/database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
   [[ $applied == 43 ]]
 }
+install_unified() {
+  install_exact
+  local ext=database/experimental/unified ordinal=0 pin migration
+  local -a migration_files=("$work/source/$ext/"*.sql)
+  [[ ${#migration_files[@]} -ge 8 ]]
+  while read -r pin migration; do
+    [[ $ordinal -lt ${#migration_files[@]} && "$work/source/$ext/$migration" == "${migration_files[ordinal]}" ]]
+    [[ $migration == "e0035_$(printf '%02d' "$ordinal")"_*.sql && $migration =~ ^e0035_[0-9]{2}_[a-z0-9_]+\.sql$ ]]
+    [[ $pin =~ ^[0-9a-f]{64}$ && $(sha256sum < "$work/source/$ext/$migration" | cut -d' ' -f1) == "$pin" ]]
+    psql_candidate -f "/candidate/$ext/$migration"
+    ordinal=$((ordinal+1))
+  done < "$work/source/$ext/MANIFEST.sha256"
+  [[ $ordinal == ${#migration_files[@]} ]]
+}
+
 require_label() { grep -qF "$1" "$2"; }
 
 printf 'commit %s\ntree %s\nrunner_sha256 %s\npg_image %s\npg_version_num %s\n' \
@@ -169,13 +185,17 @@ if [[ $mode == --offline-only ]]; then
 fi
 [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image" ]]
 
+check_contract_labels() {
+  sed -nE 's/^(.*NOTICE: +([0-9A-Z]{5}: )?)?PASS ((C0|OD|OV|WH|JR|JS|DG|PRV)-[0-9]+[a-z]*)( |$).*/\3/p' \
+    "$1" | LC_ALL=C sort > "$2"
+  LC_ALL=C sort "$work/source/tests/experimental_stage1/contract/EXPECTED_LABEL_IDS.txt" |
+    diff - "$2"
+}
+
 boot contract
 install_exact > "$evidence/contract-migrations.log" 2>&1
 psql_candidate -f "$suite/contract/run_all.psql" > "$evidence/contract.log" 2>&1
-sed -nE 's/^(.*NOTICE: +([0-9A-Z]{5}: )?)?PASS ((C0|OD|OV|WH|JR|JS|DG|PRV)-[0-9]+[a-z]*)( |$).*/\3/p' \
-  "$evidence/contract.log" | LC_ALL=C sort > "$evidence/contract-labels.txt"
-LC_ALL=C sort "$work/source/tests/experimental_stage1/contract/EXPECTED_LABEL_IDS.txt" |
-  diff - "$evidence/contract-labels.txt"
+check_contract_labels "$evidence/contract.log" "$evidence/contract-labels.txt"
 require_label 'PASS LC-DEF-99' "$evidence/contract.log"
 stop_group
 
@@ -203,43 +223,47 @@ sed -nE 's/^.*NOTICE: +([0-9A-Z]{5}: )?(SQLSTATE LU-10-.*)$/\2/p' "$evidence/lun
 [[ $(<"$evidence/lunar-required-gates.txt") == "SQLSTATE $lu10 got P2001 want P2001 message [lunar profile lacks deployment authority]" ]]
 stop_group
 
-boot concurrency
-install_exact > "$evidence/concurrency-migrations.log" 2>&1
-docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
-  -e PGDATABASE="$candidate" -e PGUSER=postgres "$cid" \
-  bash "$suite/contract/concurrency/run_two_session.sh" > "$evidence/concurrency.log" 2>&1
-for label in ordinary override; do require_label "PASS concurrency-$label" "$evidence/concurrency.log"; done
-stop_group
-
-boot gateway
-install_exact > "$evidence/gateway-migrations.log" 2>&1
-env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
-  PYTHONPATH="$work/source" "$stage1_python" -B \
-  "$work/source/tests/experimental_stage1/native/gateway_journey.py" "$work/gateway-socket" > "$evidence/gateway.log" 2>&1
-sed -n 's/^PASS \(gateway-.*\)$/\1/p' "$evidence/gateway.log" |
-  LC_ALL=C sort > "$evidence/gateway-labels.txt"
-LC_ALL=C sort "$work/source/tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt" |
-  diff - "$evidence/gateway-labels.txt"
-[[ $(wc -l < "$evidence/gateway-labels.txt") == 11 ]]
-stop_group
+run_contention() {
+  local group=$1 install=$2
+  boot "$group"
+  "$install" > "$evidence/$group-migrations.log" 2>&1
+  docker exec -e STAGE1_NATIVE_ALLOW=disposable-only -e PGHOST=/var/run/postgresql -e PGPORT=5432 \
+    -e PGDATABASE="$candidate" -e PGUSER=postgres "$cid" \
+    bash "$suite/contract/concurrency/run_two_session.sh" > "$evidence/$group.log" 2>&1
+  sed -n 's/^PASS \(concurrency-.*\)$/\1/p' "$evidence/$group.log" |
+    LC_ALL=C sort > "$evidence/$group-labels.txt"
+  printf '%s\n' concurrency-ordinary concurrency-override | diff - "$evidence/$group-labels.txt"
+  stop_group
+}
+run_gateway() {
+  local group=$1 install=$2
+  boot "$group"
+  "$install" > "$evidence/$group-migrations.log" 2>&1
+  env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \
+    PYTHONPATH="$work/source" "$stage1_python" -B \
+    "$work/source/tests/experimental_stage1/native/gateway_journey.py" "$work/gateway-socket" > "$evidence/$group.log" 2>&1
+  sed -n 's/^PASS \(gateway-.*\)$/\1/p' "$evidence/$group.log" |
+    LC_ALL=C sort > "$evidence/$group-labels.txt"
+  LC_ALL=C sort "$work/source/tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt" |
+    diff - "$evidence/$group-labels.txt"
+  [[ $(wc -l < "$evidence/$group-labels.txt") == 11 ]]
+  stop_group
+  rmdir -- "$work/gateway-socket"
+}
+run_contention concurrency install_exact
+run_gateway gateway install_exact
 
 run_archive
 
 if [[ $mode == --unified ]]; then
-  install_unified() {
-    install_exact
-    local ext=database/experimental/unified ordinal=0 pin migration
-    local -a migration_files=("$work/source/$ext/"*.sql)
-    [[ ${#migration_files[@]} -ge 8 ]]
-    while read -r pin migration; do
-      [[ $ordinal -lt ${#migration_files[@]} && "$work/source/$ext/$migration" == "${migration_files[ordinal]}" ]]
-      [[ $migration == "e0035_$(printf '%02d' "$ordinal")"_*.sql && $migration =~ ^e0035_[0-9]{2}_[a-z0-9_]+\.sql$ ]]
-      [[ $pin =~ ^[0-9a-f]{64}$ && $(sha256sum < "$work/source/$ext/$migration" | cut -d' ' -f1) == "$pin" ]]
-      psql_candidate -f "/candidate/$ext/$migration"
-      ordinal=$((ordinal+1))
-    done < "$work/source/$ext/MANIFEST.sha256"
-    [[ $ordinal == ${#migration_files[@]} ]]
-  }
+  boot unified-stage1-contract
+  install_unified > "$evidence/unified-stage1-contract-migrations.log" 2>&1
+  psql_candidate -f /candidate/tests/experimental_unified/stage1_contract_regression.sql \
+    > "$evidence/unified-stage1-contract.log" 2>&1
+  check_contract_labels "$evidence/unified-stage1-contract.log" "$evidence/unified-stage1-contract-labels.txt"
+  stop_group
+  run_contention unified-stage1-concurrency install_unified
+  run_gateway unified-stage1-gateway install_unified
 
   boot unified
   install_unified > "$evidence/unified-migrations.log" 2>&1
@@ -264,7 +288,6 @@ if [[ $mode == --unified ]]; then
     bash /candidate/tests/experimental_unified/run_native.sh > "$evidence/unified-review.log" 2>&1
   stop_group
 
-  rmdir -- "$work/gateway-socket"
   boot unified-gateway
   install_unified > "$evidence/unified-gateway-migrations.log" 2>&1
   env -i PATH=/usr/bin:/bin TMPDIR="$work" STAGE1_NATIVE_ALLOW=disposable-only \

@@ -85,6 +85,18 @@ class LabelCountTests(unittest.TestCase):
         self.assertEqual(sorted(labels), (inventory.HERE / "JOURNEY_EXPECTED_LABELS.txt").read_text().splitlines())
         self.assertEqual(len(set(labels)), 32)
 
+        # Changed-path repeat uses the frozen behavioral files in the same order.
+        stage1 = sql.ROOT / "tests/experimental_stage1/contract/run_all.psql"
+        includes = re.findall(r"^\\ir (.+)$", stage1.read_text(), re.M)
+        self.assertEqual(includes[0], "00_installed_definitions.sql")
+        repeated = inventory.HERE / "stage1_contract_regression.sql"
+        self.assertEqual(re.findall(r"^\\ir (.+)$", repeated.read_text(), re.M),
+                         ["../experimental_stage1/contract/" + path for path in includes[1:]])
+        self.assertIn('check_contract_labels "$evidence/unified-stage1-contract.log"', stage1_runner)
+        for group in ("contention", "gateway"):
+            self.assertIn(f"run_{group} unified-stage1-{'concurrency' if group == 'contention' else group} install_unified",
+                          stage1_runner)
+
     def test_rem01_has_exactly_seven_assertions(self):
         text = (sql.ROOT / "tests/integration/rem01_confirmation_native.py").read_text()
         self.assertEqual(len(re.findall(r"^    def test_\w+", text, re.M)), 7)
