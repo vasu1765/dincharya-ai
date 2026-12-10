@@ -483,6 +483,9 @@ SELECT r.rule AS rule FROM beta.occurrence_review r WHERE r.id=:'review'::uuid \
 \set req 870071
 \set decision accept_override
 \ir _decide.sql
+SELECT count(*) AS stamped_before FROM beta.occurrence o
+ WHERE o.rule=:'rule'::uuid AND o.enabled AND o.override_offer=:'offer'::uuid
+   AND o.starts=(SELECT r.conflict_start FROM beta.occurrence_review r WHERE r.id=:'review'::uuid) \gset
 :gw
 SELECT out_revision AS pv_rev, out_generation AS pv_gen, out_conflicts AS pv_cf
  FROM beta.preview_rule_transition(9001,9002,:'rule'::uuid,'pause') \gset
@@ -497,9 +500,13 @@ SELECT t_lr.chk('UT-remediation-resume-after-an-approved-override-is-refused',
  AND (SELECT val FROM t_lr.obs WHERE lbl='ro0')='applied|-|paused'
  AND (SELECT val FROM t_lr.obs WHERE lbl='ro1')='refused|conflict|1'
  AND (SELECT val FROM t_lr.obs WHERE lbl='ro2')='refused|conflict|paused');
+-- Pause disables the overridden occurrence and the Stage 1 override guard (e0034_05) clears its stamp on disable: the grant
+-- is revoked, not kept. The same occurrence, stamped and enabled before the pause, stays disabled and unstamped.
 SELECT t_lr.chk('UT-remediation-override-occurrence-stays-disabled-after-the-refused-resume',
- (SELECT state FROM beta.proposal WHERE id=:'rule'::uuid)='paused'
- AND EXISTS(SELECT FROM beta.occurrence o WHERE o.rule=:'rule'::uuid AND o.override_offer IS NOT NULL AND NOT o.enabled)
+ (SELECT state FROM beta.proposal WHERE id=:'rule'::uuid)='paused' AND :stamped_before=1
+ AND EXISTS(SELECT FROM beta.occurrence o WHERE o.rule=:'rule'::uuid AND NOT o.enabled AND o.override_offer IS NULL
+   AND o.starts=(SELECT r.conflict_start FROM beta.occurrence_review r WHERE r.id=:'review'::uuid))
+ AND NOT EXISTS(SELECT FROM beta.occurrence o WHERE o.rule=:'rule'::uuid AND o.override_offer IS NOT NULL)
  AND NOT EXISTS(SELECT FROM beta.occurrence o WHERE o.rule=:'rule'::uuid AND o.starts>now() AND o.enabled));
 ROLLBACK;
 
