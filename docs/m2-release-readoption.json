@@ -1,0 +1,40 @@
+{
+  "accepted_revision": "10278209f6119ef4c1c02c834e89dd1d41a639c3",
+  "base_package_sha256": "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f",
+  "readoptions": [
+    {
+      "blob": "91be4e70026f7ba299d56f2ebc3808c5f8a8135a",
+      "path": "dincharya/historical_panchang.py",
+      "prior_sha256": "6c4b8163f7528931ab86566e7154c8ca5b543c81acac675f77dacb2f41c1c5fd",
+      "reason": "Re-adopt at the accepted M2 feedback revision (PR #40, natively verified at 1027820); last changed in 5488efe.",
+      "sha256": "6dac9573758a3241a0861b01bebb3dda380ae578cb62309f884d67ae183702fa",
+      "status": "adopted"
+    },
+    {
+      "blob": "0df903b29cc02a4a79b6f364883793a22409661b",
+      "path": "dincharya/lunar_development.py",
+      "prior_sha256": "bd0747bcfb8a852d56ad29892000b4ddda5073a549bb5ee458a41e3cb3dc71cb",
+      "reason": "Re-adopt at the accepted M2 feedback revision (PR #40, natively verified at 1027820); last changed in c5e2cbd.",
+      "sha256": "01640d4cc0d96738e738ae73dd9434d2d00fb144518e0809646884e81b21495f",
+      "status": "adopted"
+    },
+    {
+      "blob": "d3f33cb5c0ddcfceb7cb42360a325e962b5e710a",
+      "path": "dincharya/recurring.py",
+      "prior_sha256": "5c3cc575ee6715be866852936c810a23ee34c1b9a55cf94808bd0b7976e775e5",
+      "reason": "Re-adopt at the accepted M2 feedback revision (PR #40, natively verified at 1027820); last changed in 9778a03.",
+      "sha256": "798b32049abbb42d4503a94357a717c3dbf30ef565c4d0c32c4883e6894c9d82",
+      "status": "adopted"
+    },
+    {
+      "blob": "8a5c22c97f2370a4467d050dc542180d6bbbc158",
+      "path": "dincharya/recurring_intent.py",
+      "prior_sha256": "f57ff4d75583d350b9cd3d4918c106f37e3f9c40c88d180dfa711edfe568679d",
+      "reason": "Re-adopt at the accepted M2 feedback revision (PR #40, natively verified at 1027820); last changed in 5488efe.",
+      "sha256": "0877a5be7ea12efdda2d68080ef32882e0455f9acc7ccd39f4a78b0e563e5599",
+      "status": "adopted"
+    }
+  ],
+  "review": "https://github.com/vasu1765/dincharya-ai/pull/40",
+  "version": 1
+}
