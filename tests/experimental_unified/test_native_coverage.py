@@ -32,6 +32,40 @@ class LabelCountTests(unittest.TestCase):
         for problem in inventory.problems():
             with self.subTest(problem=problem):
                 self.fail(problem)
+        # The legacy-path and modification-journey groups are wired in the native sequence, each after the family it extends,
+        # and the gateway group (which now holds the cross-owner scenarios) runs last. Assertions, not new test methods: the
+        # Stage 1 runner pins the number of offline tests.
+        order = inventory.runner_groups()
+        for earlier, later in (("run_occurrence_recovery.sql", "run_legacy_paths.sql"),
+                               ("run_legacy_paths.sql", "run_rule_transitions.sql"),
+                               ("run_rule_transitions.sql", "run_modification_journey.sql"),
+                               ("run_modification_journey.sql", "run_gateway_boundaries.sql")):
+            self.assertLess(order.index(earlier), order.index(later), (earlier, later))
+        runner = inventory.RUNNER.read_text()
+        expected = inventory.EXPECTED.read_text().splitlines()
+        for group in ("run_legacy_paths.sql", "run_modification_journey.sql"):
+            self.assertIn(group, runner)
+            rows = inventory.calls(group)
+            self.assertGreater(len(rows), 0, group)
+            self.assertTrue(all(label in expected for _, label, _ in rows), group)
+            # Every rejection asserts an explicit SQLSTATE equal to its label suffix, and the header declares it.
+            declared = inventory.header(group)[1]
+            for kind, label, state in rows:
+                if kind in ("expect", "chk_sqlstate"):
+                    self.assertRegex(state or "", r"^[0-9A-Z]{5}$", label)
+                    self.assertTrue(label.endswith("-" + state), label)
+                    self.assertEqual(declared.get(label), state, label)
+                else:
+                    self.assertNotIn("rejected", label, label)
+        # The cross-owner scenarios: P2110 is what beta.recover_occurrence_intent raises for an intent that names an offer of
+        # another owner or an unknown offer; the decision and binding entry points raise 42501 and P0002 instead.
+        gateway = {label: state for kind, label, state in inventory.calls("run_gateway_boundaries.sql")}
+        self.assertEqual(gateway["UG-cross-owner-intent-recovery-is-rejected-P2110"], "P2110")
+        self.assertEqual(gateway["UG-unknown-offer-intent-recovery-is-rejected-P2110"], "P2110")
+        self.assertEqual(gateway["UG-cross-owner-offer-decision-is-rejected-42501"], "42501")
+        self.assertEqual(gateway["UG-cross-owner-offer-binding-is-rejected-P0002"], "P0002")
+        recovery = sql.functions("e0035_04_skip_recovery_archive.sql")["beta.recover_occurrence_intent"][1]
+        self.assertRegex(recovery, r"has no offer for this owner' USING ERRCODE='P2110'")
 
     def test_rem01_has_exactly_seven_assertions(self):
         text = (sql.ROOT / "tests/integration/rem01_confirmation_native.py").read_text()

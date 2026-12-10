@@ -5,10 +5,11 @@
 -- Real entry points: beta.reserve_occurrence_offer, beta.finish_occurrence_offer, beta.journal_occurrence_binding,
 -- beta.journal_decide_occurrence, beta.occurrence_offer_disclosure, beta.occurrence_review_status (gateway session).
 -- Every scenario is its own transaction that ends in ROLLBACK. Foreign values: actor 9003, bot 9999, origin 710099 (the single
--- synthetic owner is 9001 with bot 9002).
+-- synthetic owner is 9001 with bot 9002). Scenarios E and F: an attested intent that names another owner's offer (P2110 from
+-- beta.recover_occurrence_intent, the only entry point that raises it for this case) or an unknown offer.
 --
 -- @@BEGIN-GENERATED-HEADER
--- EXPECTED LABELS (32):
+-- EXPECTED LABELS (39):
 --   UG-reserve-by-a-foreign-actor-is-rejected-P0002
 --   UG-reserve-for-a-foreign-bot-is-rejected-P0002
 --   UG-reserve-of-an-unknown-review-is-rejected-P2105
@@ -41,6 +42,13 @@
 --   UG-gateway-executes-every-occurrence-entry-point
 --   UG-internal-occurrence-functions-are-not-executable-by-the-gateway
 --   UG-gateway-cannot-write-the-occurrence-evidence-tables-directly
+--   UG-cross-owner-intent-recovery-is-rejected-P2110
+--   UG-cross-owner-offer-decision-is-rejected-42501
+--   UG-cross-owner-offer-binding-is-rejected-P0002
+--   UG-cross-owner-offer-disclosure-returns-no-row
+--   UG-cross-owner-refusals-wrote-nothing
+--   UG-unknown-offer-intent-recovery-is-rejected-P2110
+--   UG-unknown-offer-intent-wrote-nothing
 -- EXPECTED REJECTIONS (label -> SQLSTATE; refusals returned as a status value are not rejections):
 --   UG-reserve-by-a-foreign-actor-is-rejected-P0002 -> P0002
 --   UG-reserve-for-a-foreign-bot-is-rejected-P0002 -> P0002
@@ -58,6 +66,10 @@
 --   UG-decide-by-a-non-gateway-session-is-rejected-42501 -> 42501
 --   UG-decide-without-an-attested-intent-is-rejected-42501 -> 42501
 --   UG-disclosure-by-a-non-gateway-session-is-rejected-42501 -> 42501
+--   UG-cross-owner-intent-recovery-is-rejected-P2110 -> P2110
+--   UG-cross-owner-offer-decision-is-rejected-42501 -> 42501
+--   UG-cross-owner-offer-binding-is-rejected-P0002 -> P0002
+--   UG-unknown-offer-intent-recovery-is-rejected-P2110 -> P2110
 -- @@END-GENERATED-HEADER
 \set ON_ERROR_STOP on
 
@@ -210,4 +222,63 @@ SELECT t_lr.chk('UG-gateway-cannot-write-the-occurrence-evidence-tables-directly
  NOT EXISTS(SELECT 1 FROM unnest(ARRAY['beta.occurrence_review','beta.occurrence_offer','beta.occurrence_offer_pair',
   'beta.occurrence_decision','beta.occurrence_decision_row','beta.occurrence_refusal','beta.occurrence_supersession']) AS t(rel)
   WHERE has_table_privilege('personal_gateway',t.rel,'INSERT,UPDATE,DELETE,TRUNCATE')));
+ROLLBACK;
+
+-- E. an attested intent names an offer frozen for ANOTHER owner (fixture re-freeze, _foreign_offer.sql): the recovery entry point
+-- refuses it with P2110, the decision and binding entry points refuse it with their own codes, nothing is written.
+BEGIN;
+\ir _unified_prelude.sql
+SELECT t_u.mk_civil_review('xo',15) AS review \gset
+\set tag xo
+\set origin 710001
+\ir _reserve.sql
+\ir _foreign_offer.sql
+\set op '00000000-0000-4c35-8000-000000000041'
+\set req 810041
+:at
+SELECT t_u.attest(:'op'::uuid,:'offer'::uuid,'accept_override',:req);
+:su
+SELECT t_lr.state_digest() AS sd0, (SELECT count(*) FROM beta.journal_operation) AS jo0,
+ (SELECT count(*) FROM beta.journal_intent) AS ji0, (SELECT count(*) FROM beta.occurrence_offer) AS of0,
+ (SELECT count(*) FROM beta.occurrence_refusal) AS rf0 \gset
+:gw
+SELECT t_u.recover('x1',:'op'::uuid,9001,9002);
+SELECT t_u.decide('x2',:'op'::uuid,9001,9002,:'offer'::uuid,710001,'accept_override',:req);
+SELECT t_u.binding('x3',9001,9002,:'offer'::uuid,710001,'accept_override',:req);
+SELECT t_u.disclosure('x5',9001,9002,:'offer'::uuid);
+:su
+SELECT t_lr.expect('UG-cross-owner-intent-recovery-is-rejected-P2110','x1','P2110','%no offer for this owner%');
+SELECT t_lr.expect('UG-cross-owner-offer-decision-is-rejected-42501','x2','42501','%offer unavailable%');
+SELECT t_lr.expect('UG-cross-owner-offer-binding-is-rejected-P0002','x3','P0002');
+SELECT t_lr.expect_val('UG-cross-owner-offer-disclosure-returns-no-row','x5','0|-');
+SELECT t_lr.chk('UG-cross-owner-refusals-wrote-nothing',
+ t_lr.state_digest()=:'sd0' AND (SELECT count(*) FROM beta.journal_operation)=:jo0
+ AND (SELECT count(*) FROM beta.journal_intent)=:ji0 AND (SELECT count(*) FROM beta.occurrence_offer)=:of0
+ AND (SELECT count(*) FROM beta.occurrence_refusal)=:rf0 AND NOT EXISTS(SELECT 1 FROM beta.occurrence_decision)
+ AND (SELECT state FROM beta.occurrence_offer WHERE id=:'offer'::uuid)='offered');
+ROLLBACK;
+
+-- F. an attested intent names an offer that does not exist at all (a crafted binding): recovery refuses it with P2110, writes nothing.
+BEGIN;
+\ir _unified_prelude.sql
+\ir _journey_fixtures.sql
+:gw
+SELECT beta.acquire() AS gw_ok \gset
+:su
+\set op '00000000-0000-4c35-8000-000000000042'
+SELECT jsonb_build_object('object',jsonb_build_object('review_id',gen_random_uuid(),'rule_id',gen_random_uuid(),
+  'rule_revision',1,'decision','accept_override','offer_id',gen_random_uuid(),'digest_sha256',repeat('a',64),'digest_version',1),
+ 'evidence',jsonb_build_object('request_id',810042,'receipt_sha256',repeat('b',64)))::text AS craft \gset
+:at
+SELECT t_u.attest_raw(:'op'::uuid,'occurrence_review',:'craft');
+:su
+SELECT t_lr.state_digest() AS sd0, (SELECT count(*) FROM beta.journal_operation) AS jo0,
+ (SELECT count(*) FROM beta.journal_intent) AS ji0 \gset
+:gw
+SELECT t_u.recover('u1',:'op'::uuid,9001,9002);
+:su
+SELECT t_lr.expect('UG-unknown-offer-intent-recovery-is-rejected-P2110','u1','P2110','%no offer for this owner%');
+SELECT t_lr.chk('UG-unknown-offer-intent-wrote-nothing',
+ t_lr.state_digest()=:'sd0' AND (SELECT count(*) FROM beta.journal_operation)=:jo0
+ AND (SELECT count(*) FROM beta.journal_intent)=:ji0 AND NOT EXISTS(SELECT 1 FROM beta.occurrence_offer));
 ROLLBACK;

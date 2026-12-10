@@ -15,7 +15,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 log=$(mktemp)
 trap 'rm -f -- "$log"' EXIT
 for group in run_candidate_equivalence.sql run_review_inbox.sql run_occurrence_decisions.sql run_occurrence_recovery.sql \
-  run_rule_transitions.sql run_gateway_boundaries.sql; do
+  run_legacy_paths.sql run_rule_transitions.sql run_modification_journey.sql run_gateway_boundaries.sql; do
   if ! psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$here/$group" >> "$log" 2>&1; then
     cat "$log" >&2
     exit 1
