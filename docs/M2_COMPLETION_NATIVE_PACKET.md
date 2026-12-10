@@ -30,13 +30,15 @@ provider before any rerun. Allow at most three attempts.
 | 6 | `M2C_RELEASE_CHAIN=1 python3 -m unittest tests/integration/m2_completion_native.py` | 0001–0033, then e0034 and e0035 | The same scenarios on the release chain, plus conflict router attachment |
 
 Run 5 is new and has never been executed. It drives the real `LiveReview` path through the journal-backed gateway:
-- **Duration and wording.** 1440-minute duration with "at the start"; "1 hour in advance".
+- **Duration and wording.** A 1000-minute duration (the four-digit range), isolated on its own day, with "at the start";
+  "1 hour in advance".
 - **Rejections.** An invalid clock and an out-of-range duration never create a proposal.
-- **Reminder slots.** One consistent slot set per occurrence for daily, weekly and annual rules. A silent annual rule
-  has no slots.
+- **Reminder slots.** Every occurrence that was clear of all offsets at approval carries exactly the requested offsets,
+  for daily, weekly and yearly rules. A silent yearly rule has empty slot sets.
 - **Preferences.** A saved default applies, and an explicit `none` overrides it.
 - **`/abort`.** It changes no saved row, and the preview already shown stays approvable.
-- **Stale clarification.** A stale lunar clarification never merges into a civil request.
+- **Stale clarification.** A lunar clarification opens, and the next civil request still creates exactly one civil
+  proposal, never a lunar one.
 
 The accepted conflict-override native suite (972/972 at `ae68c7f`) is **not** repeated. This assignment changes no
 conflict module or SQL; run 6 confirms only that the router still attaches on the release chain.

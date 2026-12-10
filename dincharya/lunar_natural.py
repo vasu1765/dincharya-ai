@@ -97,7 +97,10 @@ def parse(text, prior=None):
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
-    clock = re.search(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)",raw)
+    clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
+    if len(re.findall(clock_pattern,raw)) > 1:
+        raise ValueError("Give one time.")
+    clock = re.search(clock_pattern,raw)
     clock_value = None
     if clock:
         number, suffix = clock.groups()
@@ -144,6 +147,9 @@ def parse(text, prior=None):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
         raise ValueError("Choose one calendar policy for each field.")
+    if (re.search(r"automatic|automatically|^auto$",raw)
+            and re.search(r"first only|this year only|^first$|\bmanual(?:ly)?\b",raw)):
+        raise ValueError("Choose one approval mode.")
     mode = ("auto" if re.search(r"automatic|automatically|^auto$",raw) else
             "first" if re.search(r"first only|this year only|^first$",raw) else None)
     if prior:

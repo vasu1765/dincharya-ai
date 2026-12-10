@@ -1,6 +1,7 @@
 """PAN-10: the recorded next forecast window is finite, continuous, pinned and complete."""
 from datetime import date
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -18,6 +19,7 @@ class ForecastManifestTests(unittest.TestCase):
         first, end = date.fromisoformat(window["first"]), date.fromisoformat(window["end_exclusive"])
         self.assertEqual(first, INCIDENT_WINDOW[1])
         self.assertEqual(window["previous_end_exclusive"], INCIDENT_WINDOW[1].isoformat())
+        self.assertEqual(end, date(2028, 1, 1))
         self.assertLessEqual((end - first).days, 366)
         self.assertTrue(first <= date.fromisoformat(self.manifest["last_day"]) < end)
 
@@ -28,7 +30,7 @@ class ForecastManifestTests(unittest.TestCase):
         expected = {f"{c}-{o:02d}.{kind}" for c in ("amanta", "purnimanta") for o in range(1, 31)
                     for kind in ("profile", "qualification")}
         self.assertEqual(set(m["files"]), expected)
-        self.assertTrue(all(len(v) == 64 for v in m["files"].values()))
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", v) for v in m["files"].values()))
         self.assertGreater(m["min_margin_seconds"], 300)
         self.assertEqual(sum(m["outcomes"].values()), 592)
 

@@ -5,7 +5,7 @@ Deterministic and offline. Every existing entry keeps its position and its hash 
 order:
 - the runtime import closure of the existing entries plus the daily entry points, which includes the conflict
   override modules;
-- the ordered release migrations e0034 and e0035 with their pins;
+- the 53 ordered release migrations (each verified against its pin) with both pin files;
 - the M2 completion regression and forecast evidence.
 
 Run only on a clean tree at the final commit. Pass --check to verify the recorded file without writing.
@@ -19,29 +19,72 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/daily-release.sha256"
 ENTRY_POINTS = ("dincharya/daily_live.py", "dincharya/daily_launcher.py")
-RELEASE_FILES = (
-    *(f"database/experimental/stage1/migration/{p.name}"
-      for p in sorted((ROOT / "database/experimental/stage1/migration").glob("e0034_*.sql"))),
-    "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt",
-    *(f"database/experimental/unified/{p.name}" for p in sorted((ROOT / "database/experimental/unified").glob("e0035_*.sql"))),
-    "database/experimental/unified/MANIFEST.sha256",
+PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
+UNIFIED = "database/experimental/unified/MANIFEST.sha256"
+EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
+    "tests/test_m2_review_remediation.py",
     "tests/test_forecast_inventory_manifest.py",
     "tests/calendar_publication_inventory.py",
     "docs/evidence/forecast-2027/inventory.json",
 )
 
 
+def sha256(path):
+    return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+
+
+def pinned_migrations():
+    """The ordered release migrations, each present and matching its pinned digest."""
+    ordered = []
+    for line in (ROOT / PINS).read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        _, kind, digest, name = line.split("\t")
+        path = {"personal": "database/personal/", "experimental": "database/experimental/stage1/migration/"}[kind] + name
+        ordered.append((path, digest))
+    for line in (ROOT / UNIFIED).read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        ordered.append(("database/experimental/unified/" + name, digest))
+    names = [Path(path).name for path, _ in ordered]
+    expected = ([f"{n:04d}" for n in range(1, 34)] + [f"e0034_{n:02d}" for n in range(10)]
+                + [f"e0035_{n:02d}" for n in range(10)])
+    if [name[:len(prefix)] for name, prefix in zip(names, expected)] != expected or len(names) != 53:
+        raise SystemExit("release migration pins are not the 53 ordered migrations")
+    for path, digest in ordered:
+        if not (ROOT / path).is_file() or sha256(path) != digest:
+            raise SystemExit(f"pinned migration missing or changed: {path}")
+    return [path for path, _ in ordered]
+
+
+def module_file(name):
+    for candidate in (name.replace(".", "/") + ".py", name.replace(".", "/") + "/__init__.py"):
+        if (ROOT / candidate).is_file():
+            return candidate
+    return None
+
+
 def imports(path):
+    package = Path(path).parent.as_posix().replace("/", ".")
     found = set()
     for node in ast.walk(ast.parse((ROOT / path).read_text())):
-        names = ([node.module] if isinstance(node, ast.ImportFrom) and node.module and node.level == 0
-                 else [a.name for a in node.names] if isinstance(node, ast.Import) else [])
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                parts = package.split(".")
+                base = ".".join(parts[:len(parts) - node.level + 1])
+                module = f"{base}.{node.module}" if node.module else base
+            else:
+                module = node.module or ""
+            names = [module] + [f"{module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        else:
+            continue
         for name in names:
             if name.split(".")[0] in ("dincharya", "prototypes"):
-                for candidate in (name.replace(".", "/") + ".py", name.replace(".", "/") + "/__init__.py"):
-                    if (ROOT / candidate).is_file():
-                        found.add(candidate)
+                target = module_file(name)
+                if target:
+                    found.add(target)
     return found
 
 
@@ -58,7 +101,8 @@ def closure(start):
 def render():
     existing = [line.split("  ", 1)[1] for line in MANIFEST.read_text().splitlines()]
     python = [p for p in existing if p.endswith(".py") and p.split("/")[0] in ("dincharya", "prototypes")]
-    added = (closure([*python, *ENTRY_POINTS]) | set(RELEASE_FILES)) - set(existing)
+    release = [*pinned_migrations(), PINS, UNIFIED, *EVIDENCE]
+    added = (closure([*python, *ENTRY_POINTS]) | set(release)) - set(existing)
     paths = existing + sorted(added)
     for path in paths:
         if not (ROOT / path).is_file():

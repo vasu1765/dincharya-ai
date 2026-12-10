@@ -381,7 +381,11 @@ class LiveReview(PersonalReview):
                 # Not a valid clock answer: never merged into the stale question.
                 self.pending_intent=None
                 action=identify_action(text.casefold())
-                if not (action and action.affirmative or read_command(text) or panchang_question(text,now,remembered_context)):
+                try:
+                    read=read_command(text) or panchang_question(text,now,remembered_context)
+                except Clarify as exc:
+                    return reply(str(exc))
+                if not (action and action.affirmative or read):
                     return reply(RESTART)
         if not text.startswith("/") and getattr(self,"daily",True) and not legacy_followup:
             from dincharya.lunar_natural import NotAnAnswer, parse as parse_lunar
@@ -426,7 +430,10 @@ class LiveReview(PersonalReview):
             # A historical anniversary request is validated by its own branch below (Delhi-only event,
             # strict anniversary grammar). The civil recognizer would misread its "in Delhi" as an
             # unsupported location for a civil appointment (PAN-06).
-            anniversary = HISTORICAL_START.match(text) and LUNAR_FOLLOW.search(text)
+            from dincharya.local_intent import identify_action
+            affirmative = identify_action(text)
+            anniversary = (HISTORICAL_START.match(text) and LUNAR_FOLLOW.search(text)
+                           and affirmative is not None and affirmative.affirmative)
             if not (anniversary or (remembered and (pending_clock(self.pending_intent,text,now)
                                                     or lunar_followup(text,remembered)))):
                 local = recognize(text, now, allow_duration=True)

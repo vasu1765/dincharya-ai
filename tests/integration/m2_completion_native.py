@@ -5,7 +5,7 @@ Reuses the REM-01 disposable orchestration (networkless pinned PG17, pinned appl
 credential, bot or network. ``M2C_RELEASE_CHAIN=1`` also applies the pinned e0034 and e0035 release migrations after
 0001..0033, so the conflict router attaches. Without it, the production 0001..0033 schema is exercised.
 
-Scenarios: duration and natural reminder wording (SCH-03/04, REM-05), reminder slots across one-off, daily, weekly
+Scenarios: a four-digit duration and natural reminder wording (SCH-03/04, REM-05), reminder slots across one-off, daily, weekly
 and annual recurrence (REM-01, REM-04), preference precedence (PREF-01/03/06/07, REM-07), /abort and context safety
 (NLP-03, NLP-09, UX-10, SEC-04), and conflict router attachment on the release chain. Skipped as UNVERIFIED when
 Docker or a pinned image is unavailable. Execution needs separate authorization.
@@ -101,30 +101,34 @@ def _phase(socket_dir="/var/run/postgresql", *, journal_dir=Path("/fixture/journ
             query = dict(id=f"m2c-{request}", message=message, data=data, **{"from": {"id": OWNER, "is_bot": False}})
             return review.callback_update(request, query, datetime.now(timezone.utc)), data.split("/")[-1]
 
-        def proposal(token):
+        def proposal(token, approved_at=None):
             state, offsets, frequency, duration = admin.execute(
                 "SELECT state,offsets,frequency,duration_minutes FROM beta.proposal WHERE id=%s", (token,)).fetchone()
-            slots = admin.execute(
-                """SELECT o.id,s.minutes FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
-                   WHERE o.rule=%s ORDER BY o.id,s.minutes""", (token,)).fetchall()
-            occurrences = admin.execute("SELECT count(*) FROM beta.occurrence WHERE rule=%s", (token,)).fetchone()[0]
-            per_occurrence = {}
-            for occurrence, minutes in slots:
-                per_occurrence.setdefault(str(occurrence), []).append(minutes)
+            rows = admin.execute(
+                """SELECT o.id,o.starts,coalesce(array_agg(s.minutes ORDER BY s.minutes)
+                          FILTER (WHERE s.minutes IS NOT NULL),'{}')
+                   FROM beta.occurrence o LEFT JOIN beta.slot s ON s.occurrence=o.id
+                   WHERE o.rule=%s GROUP BY o.id,o.starts ORDER BY o.starts""", (token,)).fetchall()
+            # Occurrences far enough ahead that no offset had elapsed at approval must carry every offset.
+            lead = timedelta(minutes=max(offsets or [0]) + 2)
+            clear = [list(minutes) for _, starts, minutes in rows if approved_at and starts - lead > approved_at]
             return dict(state=state, offsets=offsets, frequency=frequency, duration=duration,
-                        occurrences=occurrences, slot_sets=sorted({tuple(v) for v in per_occurrence.values()}))
+                        occurrences=len(rows), clear_slot_sets=clear)
 
         def schedule(request, text):
             result, preview = say(request, text)
             if preview is None or not preview.get("reply_markup", {}).get("inline_keyboard"):
                 return dict(result=str(result), preview=preview and preview.get("text"))
+            approved_at = db_now()
             outcome, token = press(request + 100, preview)
-            return dict(result=str(result), outcome=outcome, preview=preview["text"], **proposal(token))
+            return dict(result=str(result), outcome=outcome, preview=preview["text"], **proposal(token, approved_at))
 
         start = (db_now() + timedelta(days=3)).astimezone(ist)
         day = f"{start:%Y-%m-%d}"
-        # SCH-03/SCH-04 and REM-05: full duration range and natural reminder wording persist exactly.
-        results["duration_1440"] = schedule(31001, f"Schedule Study on {day} at 06:10 for 1440 minutes; at the start")
+        # SCH-03/SCH-04 and REM-05: a four-digit duration and natural reminder wording persist exactly. The block sits
+        # alone on its own day, clear of the daily 06:30, weekly and annual fixtures below.
+        isolated = f"{start + timedelta(days=5):%Y-%m-%d}"
+        results["duration_long"] = schedule(31001, f"Schedule Study on {isolated} at 06:40 for 1000 minutes; at the start")
         results["advance"] = schedule(31002, f"Schedule Call on {day} at 18:20; 1 hour in advance")
         results["invalid"] = {text: str(say(31010 + n, text)[0]) for n, text in enumerate((
             f"Schedule Bad on {day} at 25:00", f"Schedule Bad on {day} at 18:20 for 1441 minutes"))}
@@ -151,24 +155,44 @@ def _phase(socket_dir="/var/run/postgresql", *, journal_dir=Path("/fixture/journ
             outcome, token = press(31111, shown)
             results["abort"]["preview_still_approvable"] = dict(outcome=outcome, **proposal(token))
         say(31012, "Schedule yoga every Krishna Dashami")
+        opened = getattr(review, "pending_lunar_natural", None) is not None
         before = count("proposal")
-        merged_reply, _ = say(31013, f"Schedule Dentist on {day} at 17:30")
-        results["context_switch"] = dict(reply=str(merged_reply), new_proposals=count("proposal") - before,
-                                         lunar_titles=admin.execute(
-                                             "SELECT count(*) FROM beta.proposal WHERE title ILIKE '%dentist%' "
+        dentist = schedule(31013, f"Schedule Dentist on {day} at 17:30")
+        results["context_switch"] = dict(lunar_question_opened=opened, new_proposals=count("proposal") - before,
+                                         dentist=dentist, lunar_titles=admin.execute(
+                                             "SELECT count(*) FROM beta.proposal WHERE title ILIKE '%%dentist%%' "
                                              "AND frequency<>'once'").fetchone()[0])
         results["postgres_version"], = admin.execute("SHOW server_version").fetchone()
     print(MARKER + json.dumps(results, sort_keys=True, default=str), flush=True)
+
+
+def release_chain():
+    """The pinned e0034 then e0035 files, in order, each matching its digest (checked before Docker starts)."""
+    import hashlib
+
+    ordered = []
+    for line in PINS.read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            _, kind, digest, name = line.split("\t")
+            if kind == "experimental":
+                ordered.append((base.SOURCE / "database/experimental/stage1/migration" / name, digest))
+    for line in (UNIFIED / "MANIFEST.sha256").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        ordered.append((UNIFIED / name, digest))
+    expected = [f"e0034_{n:02d}" for n in range(10)] + [f"e0035_{n:02d}" for n in range(10)]
+    if [path.name[:8] for path, _ in ordered] != expected:
+        raise RuntimeError("release chain pins are not e0034_00..09 then e0035_00..09")
+    for path, digest in ordered:
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"release migration changed: {path.name}")
+    return [path for path, _ in ordered]
 
 
 class CompletionPG17(base.DisposablePG17):
     def _start(self):
         super()._start()
         if RELEASE_CHAIN:
-            pins = [line.split() for line in PINS.read_text().splitlines() if line.strip()]
-            for _, name in [p for p in pins if p[1].startswith("e0034_")]:
-                self.apply(base.SOURCE / "database/experimental/stage1/migration" / name)
-            for path in sorted(UNIFIED.glob("e0035_*.sql")):
+            for path in release_chain():
                 self.apply(path)
 
     def apply(self, path):
@@ -194,6 +218,8 @@ class CompletionPG17(base.DisposablePG17):
 class CompletionAgainstPostgresTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if RELEASE_CHAIN:
+            release_chain()  # verify pins before any container starts
         blocker = base._blocker()
         if blocker:
             raise unittest.SkipTest(f"UNVERIFIED: real disposable PG17 path cannot run: {blocker}")
@@ -208,8 +234,8 @@ class CompletionAgainstPostgresTest(unittest.TestCase):
         return case
 
     def test_duration_and_natural_wording_persist(self):
-        self.assertEqual((self.active("duration_1440", "once")["duration"], self.observed["duration_1440"]["offsets"]),
-                         (1440, [0]))
+        self.assertEqual((self.active("duration_long", "once")["duration"], self.observed["duration_long"]["offsets"]),
+                         (1000, [0]))
         self.assertEqual(self.active("advance", "once")["offsets"], [60])
 
     def test_invalid_time_and_duration_never_reach_the_database(self):
@@ -218,12 +244,12 @@ class CompletionAgainstPostgresTest(unittest.TestCase):
 
     def test_reminder_slots_consistent_across_recurrence(self):
         for name, frequency, offsets in (("daily", "daily", [0, 15]), ("weekly", "weekly", [60]),
-                                         ("annual", "annual", [])):
+                                         ("annual", "yearly", [])):
             with self.subTest(name=name):
                 case = self.active(name, frequency)
                 self.assertEqual(case["offsets"], offsets)
-                self.assertGreaterEqual(case["occurrences"], 1)
-                self.assertLessEqual(len(case["slot_sets"]), 1 if offsets else 0)
+                self.assertGreaterEqual(len(case["clear_slot_sets"]), 1)
+                self.assertEqual(case["clear_slot_sets"], [offsets] * len(case["clear_slot_sets"]))
 
     def test_preference_default_and_explicit_precedence(self):
         self.assertEqual(self.active("default_applied", "once")["offsets"], [30])
@@ -237,7 +263,10 @@ class CompletionAgainstPostgresTest(unittest.TestCase):
         self.assertEqual(abort["preview_still_approvable"]["state"], "active")
 
     def test_stale_lunar_clarification_never_merges_into_civil_request(self):
-        self.assertEqual(self.observed["context_switch"]["lunar_titles"], 0)
+        switch = self.observed["context_switch"]
+        self.assertTrue(switch["lunar_question_opened"])
+        self.assertEqual((switch["new_proposals"], switch["lunar_titles"]), (1, 0))
+        self.assertEqual((switch["dentist"]["state"], switch["dentist"]["frequency"]), ("active", "once"))
 
     def test_conflict_router_attaches_only_on_release_chain(self):
         self.assertEqual(self.observed["conflict_router"], RELEASE_CHAIN)
