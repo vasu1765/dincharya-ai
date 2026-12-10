@@ -381,12 +381,13 @@ class LiveReview(PersonalReview):
                 # Not a valid clock answer: never merged into the stale question.
                 self.pending_intent=None
                 action=identify_action(text.casefold())
-                try:
-                    read=read_command(text) or panchang_question(text,now,remembered_context)
-                except Clarify as exc:
-                    return reply(str(exc))
-                if not (action and action.affirmative or read):
-                    return reply(RESTART)
+                if not (action and action.affirmative):
+                    try:
+                        read=read_command(text) or panchang_question(text,now,remembered_context)
+                    except Clarify as exc:
+                        return reply(str(exc))
+                    if not read:
+                        return reply(RESTART)
         if not text.startswith("/") and getattr(self,"daily",True) and not legacy_followup:
             from dincharya.lunar_natural import NotAnAnswer, parse as parse_lunar
             pending = self.pending_lunar_natural

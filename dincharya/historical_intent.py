@@ -142,7 +142,7 @@ def extract(text, *, event=False):
     times = list(TIME.finditer(rest))
     if len(times) > 1:
         raise Clarify("Give one historical event time.")
-    if times and re.search(r"[+\-−–]\s*$", rest[:times[0].start()]):
+    if times and re.search(r"[+\-\u2010-\u2015\u2212]\s*$", rest[:times[0].start()]):
         raise Clarify("Give the local time without a sign.")
     clock = clock_value(times[0], rest) if times else None
     if event and clock is None:

@@ -102,7 +102,7 @@ class ConflictDisclosureRemediation(unittest.TestCase):
         rows = [("Early flight", datetime(2026, 12, 11, 0, 30, tzinfo=IST), datetime(2026, 12, 11, 1, 0, tzinfo=IST), 30)]
         review, _, body = disclosure(rows)
         agenda = [c.args[1] for c in review.conn.execute.call_args_list if "ui_agenda_v2" in c.args[0]]
-        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-10", "2026-12-11")])
+        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-09", "2026-12-11")])
         self.assertIn("Conflict: overlaps 'Early flight' at 00:30 (30 min).", body)
 
     def test_truncated_agenda_that_could_hide_a_clash_withholds_the_preview(self):
@@ -123,6 +123,50 @@ class ConflictDisclosureRemediation(unittest.TestCase):
         rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]
         _, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 5 PM", target=True)
         self.assertIn("Conflict: overlaps 'Dentist' at 17:00", body)
+        self.assertIn("may be the rule being replaced", body)
+
+
+
+class Cycle2Residuals(unittest.TestCase):
+    """Independent review cycle 2 residuals (self-remediated; awaiting independent verification)."""
+
+    def test_any_dash_before_the_clock_is_rejected(self):
+        for dash in "-−–—‒―‐":
+            with self.subTest(dash=dash), self.assertRaises(Clarify):
+                historical_text(f"What is the tithi on 15 August 2027 at {dash}7 AM?")
+
+    def test_alternatives_and_negation_are_not_answers(self):
+        needs_clock = parse_lunar("Schedule yoga every Krishna Dashami")
+        needs_mode = parse_lunar("Schedule yoga every Krishna Dashami at 7 AM")
+        for prior, answer in ((needs_clock, "7 AM or 09:00"), (needs_mode, "auto or first only"),
+                              (needs_mode, "not automatic"), (needs_mode, "never automatic"),
+                              (needs_mode, "automatic / first only")):
+            with self.subTest(answer=answer), self.assertRaises(ValueError):
+                parse_lunar(answer, prior)
+        self.assertEqual(parse_lunar("first only", needs_mode).approval, "first")
+
+    def test_affirmative_request_during_open_clock_question_is_not_read_checked(self):
+        text = "Schedule Today and Tomorrow Panchang study every Krishna Dashami at 7 AM"
+        fresh = make_review()
+        fresh_out = say(fresh, text)
+        review = make_review()
+        review.context = (NOW.timestamp() + 900, {"basis": {}, "day": "2026-12-03"})
+        review.pending_intent = (NOW.timestamp() + 900, ("clock", "every year"))
+        self.assertNotEqual(say(review, text), "Give one Delhi date.")
+        self.assertEqual(review.natural_lunar_preview.called, fresh.natural_lunar_preview.called)
+        self.assertEqual(fresh_out, "preview")
+
+    def test_previous_day_interval_is_disclosed(self):
+        rows = [("Late call", datetime(2026, 12, 9, 23, 30, tzinfo=IST), datetime(2026, 12, 10, 1, 30, tzinfo=IST), 120)]
+        review, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 12:30 AM")
+        agenda = [c.args[1] for c in review.conn.execute.call_args_list if "ui_agenda_v2" in c.args[0]]
+        self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-09", "2026-12-10")])
+        self.assertIn("Conflict: overlaps 'Late call' at 23:30 (120 min).", body)
+
+    def test_replacement_preview_does_not_claim_confirmation_is_impossible(self):
+        rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]
+        _, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 5 PM", target=True)
+        self.assertNotIn("cannot be confirmed as drafted", body)
         self.assertIn("may be the rule being replaced", body)
 
 

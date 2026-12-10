@@ -97,6 +97,10 @@ def parse(text, prior=None):
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
+    # Alternatives and negation are never resolved by picking one value.
+    if re.search(r"\bor\b|\beither\b|/|(?<!\w)या(?!\w)",raw) or re.search(
+            r"\b(?:not|never)\b",re.sub(r"\b(?:don't|do not) remind\b","",raw)):
+        raise ValueError("Give one answer.")
     clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
     if len(re.findall(clock_pattern,raw)) > 1:
         raise ValueError("Give one time.")

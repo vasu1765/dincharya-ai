@@ -31,9 +31,9 @@ class DispatcherTest(TestCase):
     OVERLAP_SQL = "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)"  # as issued by Review.overlaps
 
     def is_overlap_lookup(self, sql, params):
-        """Exact overlap-lookup call: Review.overlaps SQL text and (owner, bot, day, day, False)."""
+        """Exact overlap-lookup call: Review.overlaps SQL text and (owner, bot, day-1, day or day+1, False)."""
         return (sql == self.OVERLAP_SQL and isinstance(params, tuple) and len(params) == 5
-                and params[:2] == (OWNER, BOT) and params[2] == params[3] and params[4] is False)
+                and params[:2] == (OWNER, BOT) and (params[3] - params[2]).days in (1, 2) and params[4] is False)
 
     def query(self, sql, params=None):
         self.calls.append((sql, params))
