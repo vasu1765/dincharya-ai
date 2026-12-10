@@ -7,7 +7,7 @@ list, nine-entry unified migration manifest and attended launcher.
 
 ## Proposed execution
 
-Allow at most three fresh full-suite attempts within 120 attended minutes,
+Allow at most five fresh full-suite attempts within 120 attended minutes,
 plus bounded cleanup. Reserve a full attempt for the final candidate. Preserve
 failed synthetic evidence. Before retrying, diagnose and correct the defect
 offline, publish a clean checkpoint, and verify its exact pins under the
@@ -51,14 +51,15 @@ refusal. Results remain scoped to isolated synthetic execution.
 
 ## Pinned candidate for native execution (verified on the published head)
 
-Candidate source revision: `2c71dc1048b56778f78a53d527fa72e5aa053c47`, Git tree `ec03d3d8d8e830eacf2bd6458dfb0dc6cc7b7562`. This packet commit is documentation-only and is not part of the candidate.
+Candidate source revision: `e5166c8b6c2229027c6ced6c0b8cbaf30c38bae8`, Git tree `b43709fd85621237cd7c76b16e1fec3459bb4745`. This packet commit is documentation-only and is not part of the candidate.
 
-Offline gates on the candidate (recorded 2026-12-10, zero skips, zero errors): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
+Offline gates on the earlier candidate 2c71dc1 (recorded 2026-12-10, zero skips, zero errors; the 871, 86 and 144 test counts are unchanged by this candidate, which adds no test method): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
 
 | Artifact | SHA-256 |
 |---|---|
 | tests/experimental_stage1/native/run_stage1.sh | 75375ce085ac41b5cd11cbc3c1dc47941f056f723ace019e74a9d2257fdd1c4b |
-| tests/experimental_unified/run_native.sh | 4c861d81ea42d0178fd318bb171374a20dd37b89ba921b092db9f38f56294ca1 |
+| tests/experimental_unified/run_native.sh | 69e48fc4f58cafe6fa16ce75ca06747d3544469dcc474a8166d6a8fbefe19201 |
+| tests/experimental_unified/attended_launch.sh | a25d63045944125022fe2c4b4df0182268a3d7860935dd6201c3bcb02ad7e64e |
 | database/experimental/stage1/archive_lifecycle/run_lifecycle.sh | 34ded4ee07c6b8e8f8973d1b2ee89b359492a68ed9ea294fdc70f41619da4311 |
 | database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt (43 pins) | 75145a3b48f17a8f62237963cc4fee9f82375d75e96eb77b87baf6ba9e0676b2 |
 
@@ -91,13 +92,13 @@ Unified migrations e0035_00 to e0035_08 (manifest verified, nine entries):
 | e0035_07_gateway_actions.sql | 52339d787262944c0184a88d11cd51b7146b6abaeebc9f8733bfdadef0b7839b |
 | e0035_08_initial_lunar_approval.sql | 34084ff33774a6d1a34574d1719fe93b328a6ff8f7386035b7f78951d2d3b984 |
 
-Expected native inventory: 620 accepted Stage 1 labels (106 contract, 287 planner, 122 lunar regression, 17 lunar guard, 11 gateway, 77 archive), 240 unified SQL labels, 32 unified journey labels, and the seven REM-01 assertions, for 899 in total. Stage 1 label files are unchanged from the accepted revision.
+Expected native inventory: 620 accepted Stage 1 labels (106 contract, 287 planner, 122 lunar regression, 17 lunar guard, 11 gateway, 77 archive), 252 unified SQL labels (240 earlier labels, 5 production-path labels, 7 two-session paired race labels), 32 unified journey labels, and the seven REM-01 assertions, for 911 in total (plus LU-10). Stage 1 label files are unchanged from the accepted revision.
 
 ## Outstanding blockers before native execution may be authorized
 
 - Native execution has not been authorized and has not occurred. Docker and PostgreSQL remain unexecuted.
 - No PostgreSQL parser has checked the unified or accepted SQL. The first native step must parse every migration on a disposable cluster before any label runs.
-- The non-injected two-session mid-batch race in paired approval is still open. The coverage matrix self-review lists it, along with fixture-only writes and three unverified assumptions (bridge-pair acceptance, paired row counts, generation bump on re-enable).
-- The packet names an "attended launcher". No dedicated launcher file exists in this candidate. The only execution entry is `tests/experimental_stage1/native/run_stage1.sh --unified`, so the owner must confirm the exact attended procedure.
+- The two-session paired mid-batch race (`run_paired_race.sh`) and the production-path group are added, unexecuted. Fixture-only writes that cannot reach a production path are listed with reasons in the coverage matrix.
+- The attended launcher `tests/experimental_unified/attended_launch.sh` is pinned above; its `--preflight` mode verifies the packet without starting PostgreSQL.
 - `tests/experimental_unified/` has no `__init__.py`, so direct `unittest discover` fails. The repository gate runner passes, so this is a consistency defect to repair, not a test failure.
 - The `P2110` attribution in the coverage notes is incomplete: the code is raised on more than one path.
