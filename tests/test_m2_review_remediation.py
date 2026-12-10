@@ -219,12 +219,13 @@ class Cycle2Residuals(unittest.TestCase):
                        "automatic; cancel that", "automatic; turn off", "automatic; stop"):
             with self.subTest(answer=answer), self.assertRaises(ValueError):
                 parse_lunar(answer, needs_mode)
+        # A request never selects a mode (contract: tests/test_lunar_approval_contract.py).
         for request in ("Schedule yoga every Krishna Dashami at 7 AM without automatic",
                         "Schedule yoga every Krishna Dashami at 7 AM; without; automatic",
                         "Schedule yoga every Krishna Dashami at 7 AM; automatic; without automatic",
                         "Schedule yoga every Krishna Dashami at 7 AM; automatic; disable auto"):
-            with self.subTest(request=request), self.assertRaises(ValueError):
-                parse_lunar(request)
+            with self.subTest(request=request):
+                self.assertIsNone(parse_lunar(request).approval)
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; no reminder").offsets, ())
 
     def test_supported_approval_answers_still_select_their_mode(self):
@@ -235,9 +236,7 @@ class Cycle2Residuals(unittest.TestCase):
                              ("this year only", "first"), ("first only; review", "first")):
             with self.subTest(answer=answer):
                 self.assertEqual(parse_lunar(answer, needs_mode).approval, mode)
-        self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; automatic").approval, "auto")
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; automatic; no reminder").offsets, ())
-        self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; first only").approval, "first")
 
     def test_replacement_preview_does_not_claim_confirmation_is_impossible(self):
         rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]

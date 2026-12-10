@@ -25,6 +25,11 @@ class NotAnAnswer(ValueError):
 ANSWER_FIELDS = {"title": {"title"}, "frequency": {"frequency"}, "tithi": {"tithi", "paksha"},
                  "paksha": {"paksha"}, "clock": {"clock"}, "month": {"month"},
                  "approval": {"mode", "repeats"}, "policy": {"convention", "kinds"}}
+# The only answers that select an approval mode, and the repeat-policy clauses allowed beside them.
+APPROVAL_ANSWERS = {**dict.fromkeys(("auto","automatic","automatically","automatic future occurrences"),"auto"),
+                    **dict.fromkeys(("first","first only","this year only","first occurrence only"),"first")}
+APPROVAL_WORDING = re.compile(r"automat|\bauto\b|first only|this year only|first occurrence|\bmanual")
+REPEAT_ANSWER = re.compile(r"review|repeat (?:first|last|review)")
 EXPLICIT_DATE = re.compile(r"\b(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d{4}-\d{2}-\d{2}")
 
 
@@ -144,33 +149,25 @@ def parse(text, prior=None):
                 or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
             title = raw
             bare_title = True
+    # Approval-mode contract: a mode is selected only in reply to the approval question, and only when the whole
+    # reply is one supported mode answer plus optional repeat-policy clauses. Any other reply there that mentions a
+    # mode clarifies. A request or another answer never selects a mode; the approval question follows.
+    mode=None
+    clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
+    if prior and expected_field(prior)=="approval" and (
+            APPROVAL_WORDING.search(raw) or any(c in APPROVAL_ANSWERS for c in clauses)):
+        modes=[APPROVAL_ANSWERS[c] for c in clauses if c in APPROVAL_ANSWERS]
+        if len(modes)!=1 or not all(c in APPROVAL_ANSWERS or REPEAT_ANSWER.fullmatch(c) for c in clauses):
+            raise ValueError("Reply first only or automatic.")
+        mode=modes[0]
     conventions={v for v in ("amanta","purnimanta") if v in words}
     kinds={v for v in ("ordinary","adhika","both") if v in words and not (v == "both" and both_pakshas)}
     repeats={v for v in ("first","last","review") if v in words}
-    if re.search(r"first only|this year only|^first$",raw) and not re.search(r"repeat\s+first",raw):
+    if (mode=="first" or re.search(r"first only|this year only|first occurrence",raw)) and not re.search(
+            r"repeat\s+first",raw):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
         raise ValueError("Choose one calendar policy for each field.")
-    # An approval mode is chosen only by a whole clause that is a supported answer; any other mention of it
-    # ("without automatic", "don't use automatic") is declined wording and is never resolved to a mode.
-    clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
-    auto_answer=r"auto|automatic|automatically|automatic future occurrences"
-    first_answer=r"first only|this year only"
-    auto=any(re.fullmatch(auto_answer,c) for c in clauses)
-    first_mode=raw.strip(" .!")=="first" or any(re.fullmatch(first_answer,c) for c in clauses)
-    # Every clause that mentions a mode must itself be a supported answer, and a selected mode may not sit beside
-    # declined wording in any clause (supported reminder negations excepted).
-    declined=(r"\b(?:no|not|never|without|don'?t|do not|skip|avoid|instead|except|rather|disable|cancel|stop|off"
-              r"|nahi|nahin|mat)\b|नहीं|मत")
-    reminder_negation=r"\b(?:don't|do not) remind\b|\bno reminders?\b|\byaad mat\b|बिना याद|याद मत"
-    if (any(re.search(r"automatic|\bauto\b|first only|this year only",c)
-            and not re.fullmatch(auto_answer+"|"+first_answer,c) for c in clauses)
-            or (auto or first_mode)
-            and any(re.search(declined,re.sub(reminder_negation,"",c)) for c in clauses)):
-        raise ValueError("Reply first only or automatic.")
-    if auto and (first_mode or re.search(r"\bmanual(?:ly)?\b",raw)):
-        raise ValueError("Choose one approval mode.")
-    mode = "auto" if auto else "first" if first_mode else None
     if prior:
         # Only an explicit answer to the expected field continues the conversation.
         provided = {name for name, present in (
