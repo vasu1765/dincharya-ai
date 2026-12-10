@@ -1,11 +1,9 @@
 # Unified M2 native coverage matrix
 
-Revision base `a71d76a`. No PostgreSQL or Docker has been executed for this document. "Native" means a label a disposable PostgreSQL
-run would print. LABELS-EXIST = a unified native label exists, pending execution. STAGE1-ONLY = only the accepted Stage 1 civil
-labels cover it, not the new unified SQL. COVERED-SQL-UNEXECUTED = native SQL labels now exist for the family and name the real
-entry points, but no PostgreSQL has parsed or run them (a first run may expose defects in the SQL or in the new scenarios). GAP = no
-unified native label. Every family also has offline coverage (static SQL reads or Python fakes); offline coverage is not native
-evidence.
+The Stage 1 baseline was accepted at `50107669df58f705823d3c666eef80bf37734afd`.
+Unified groups are prepared for the next authorized disposable run. The Python
+gateway fixture uses simulated Telegram transport and real PostgreSQL calls.
+The archive group uses genuine PostgreSQL dump/restore with synthetic records.
 
 ## Label counts (command output)
 
@@ -22,18 +20,22 @@ for f in <file>; do printf '%s %s\n' "$(grep -cvE '^\s*$|^#' "$f")" "$f"; done
 | 11 | `tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt` |
 | 287 | `tests/experimental_stage1/planner/EXPECTED_LABELS.txt` |
 | 62 | `tests/experimental_stage1/restore/EXPECTED_LABELS.txt` |
-| 228 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
+| 240 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
+| 32 | `tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt` |
 
 The first six files sum to 620 (77+106+17+122+11+287). LU-10 is a separate required label printed by the lunar guard run and is not in
-the 17. The restore file (62) belongs to the separate restore rehearsal and is not in the 620. The 228 unified labels are the only
-native labels for `e0035_*`: 15 original (7 `UC-` candidate equivalence and withheld, 8 `UR-` review inbox and notice) plus 213 new
-(`UD-` decisions and legacy paths, `UV-` replay, recovery and archive, `UT-` transitions and modification journey, `UG-` gateway), all UNEXECUTED. REM-01: 7 assertions
-in `tests/integration/rem01_confirmation_native.py` (group pending, NATIVE-PENDING in `REGRESSION_INVENTORY.txt`).
+the 17. The separate restore rehearsal inventory (62) is excluded from the 620.
+The unified adds 240 SQL labels (15 candidate/review assertions, 213 decision,
+recovery, transition and gateway boundary assertions, 12 initial lunar
+approval assertions) and 32 end-to-end labels (21 gateway and contention, 11
+archive). The integrated run also exercises the seven original REM-01 native
+assertions, giving 899 inventoried assertions plus LU-10 and the existing
+Stage 1 mandatory gates.
 
 New native SQL groups, listed in native run order (count command: `grep -cE "^SELECT t_lr\.(chk|expect|expect_val|chk_sqlstate)\('U[DVTG]-" <file>`).
 Each scenario is a BEGIN ... ROLLBACK transaction with synthetic fixtures; the shared prelude is `_unified_prelude.sql`; the new groups
-add the fixture includes `_legacy_fixtures.sql`, `_journey_fixtures.sql` and `_foreign_offer.sql`. The run order of `run_native.sh` is
-decisions, recovery, legacy paths, transitions, modification journey, gateway.
+add fixture includes for legacy paths, journeys, foreign offers and
+initial lunar approvals. The run order below follows the two original groups.
 
 | File | Labels |
 | --- | --- |
@@ -43,6 +45,7 @@ decisions, recovery, legacy paths, transitions, modification journey, gateway.
 | `tests/experimental_unified/run_rule_transitions.sql` | 40 |
 | `tests/experimental_unified/run_modification_journey.sql` | 21 |
 | `tests/experimental_unified/run_gateway_boundaries.sql` | 39 |
+| `tests/experimental_unified/run_initial_lunar_approval.sql` | 12 |
 
 ## Families
 
@@ -60,23 +63,27 @@ decisions, recovery, legacy paths, transitions, modification journey, gateway.
 | Gateway routing and disclosure | `UG-*` (39, `run_gateway_boundaries.sql`: foreign actor, bot, origin, offer; non-gateway fence; disclosure; status; privileges; 7 cross-owner and unknown-offer intent labels `UG-cross-owner-*`, `UG-unknown-offer-*`). Stage 1: gateway-* (11), DG-01..06 | test_action_routing (RoutingRefusalTests, DisclosureSqlShapeTests); test_native_coverage | COVERED-SQL-UNEXECUTED (39) |
 | Recovery of unified authorization state | `UV-archive-*` (10, `run_occurrence_recovery.sql`: validator over archive copies). Stage 1: archive LC-* (77), restore (62) | test_occurrence_recovery ArchiveValidationShapeTests | COVERED-SQL-UNEXECUTED (10) |
 
-## GAP list
+## End-to-end groups pending native execution
 
-COVERED-SQL-UNEXECUTED since this revision (written against the real entry points, never parsed or run):
-- approval of the `legacy` path (annual lunar and monthly Dashami) through `journal_decide_occurrence`: `tests/experimental_unified/run_legacy_paths.sql`,
-  25 labels (`UD-legacy-*`);
-- the gateway modification journey (`ui_change_draft` / `ui_change_revision_v2`, `ui_finish`, `offer_override`, `journal_decide`, stale drafts):
-  `tests/experimental_unified/run_modification_journey.sql`, 21 labels (`UT-journey-*`);
-- crafted intents that name an offer of another owner or an unknown offer: `tests/experimental_unified/run_gateway_boundaries.sql`
-  scenarios E and F, 7 labels (`UG-cross-owner-*`, `UG-unknown-offer-*`). P2110 is the code the migration actually raises, but only
-  from `beta.recover_occurrence_intent` (e0035_04, message "occurrence intent has no offer for this owner"). The same crafted intent
-  against `journal_decide_occurrence` raises 42501 ("occurrence offer unavailable") and against `journal_occurrence_binding` raises
-  P0002; both are asserted as such. `apply_occurrence_approval` also raises P2110 ("occurrence path not enabled") for a path that is not
-  civil, legacy, generic or paired; no scenario can reach it because the review path check admits only those four values.
+- `gateway_journey.py` uses the durable action router, journal operations and
+  actual PostgreSQL connections to test exact restart receipts, notices, skip,
+  and four-member paired approval and replay. A competing transaction inserts
+  an overlap while the receipt-bound approval and the worker wait on the
+  shared advisory lock. The fixture requires lock-wait evidence and checks that
+  stale approval projects no batch member.
+- `archive_roundtrip.sh` dumps the resulting state with the actual backup role
+  and restores into fresh temporary targets. It verifies archive-bound
+  validation and fencing, post-fence validation, synthetic activation,
+  independent activation refusal after a deliberately corrupted receipt and
+  refusal to fence a separate genuine archive containing a corrupt receipt.
+- `run_initial_lunar_approval.sql` covers qualified initial generic monthly and
+  annual, paired and legacy lunar approvals. It includes injected
+  second-member failure and exact SQLSTATE rejection of an unqualified offer.
 
-Still OPEN (no native SQL label): a mid-batch failure of a paired approval that is NOT injected (a real race needs two sessions and is
-native-only). Everything else in the nine requested families is COVERED-SQL-UNEXECUTED: written against the real entry points but never
-parsed or run. The first run may fail on defects in the migrations or in the scenarios; see the self-review below.
+The controlled conflict race checks that the stale path leaves the whole batch
+unwritten. The SQL injection fixtures check rollback after a later write
+fails. A failure induced by real operations after the batch starts writing
+remains outside the proposed test inventory.
 
 ## Self-review: scenarios not fully grounded (all OPEN until a native run)
 
@@ -89,12 +96,13 @@ parsed or run. The first run may fail on defects in the migrations or in the sce
 - OPEN unverified assumptions: bridge pairs of a lunar approval pass `beta.override_guard`; paired approval yields 4 occurrences, 1
   stamped pair row and 3 `materialized` plus 1 preserved `conflict` marker; re-enabling an occurrence bumps its generation; the
   exact `applied` counts and refusal reasons asserted; resume preview counts after a pause.
-- OPEN not covered: see the GAP list (the non-injected mid-batch race). The authority table holds one owner, so a foreign owner is a
-  foreign actor, bot or origin, or (cross-owner scenario E) an offer re-frozen under another chat by a fixture UPDATE.
+- The authority table holds one owner. The gateway fixtures exercise foreign
+  actor, bot and origin, and the SQL fixture re-freezes an offer under a
+  different chat to exercise the cross-owner row check.
 - Fixed in passing: both original native files called `t_lr.seed()` after `00_helpers.sql` had already seeded the singleton
   authority row (duplicate key on the first statement); the redundant call was removed. No label changed.
-- Offline count is unchanged at 114: the inventory checks (`native_inventory.py`) run inside the existing coverage test, so the Stage 1
-  runner pin did not change.
+- The runner requires zero skips in the umbrella application gate, pinned
+  Panchang gate and standalone unified suite.
 - OPEN new scenarios not fully grounded in the real entry point (added with the three gap closures; reasons, not defects):
   - `UD-legacy-*`: the synthetic `lunar_reference` row, the partner occurrences and the `beta.ui_call` row are direct fixture writes; the
     monthly Dashami scenario depends on the run date (the fixed 2027..2028 calendar needs a future day inside the 400 day window; it

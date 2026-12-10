@@ -226,3 +226,15 @@ UG-cross-owner-offer-disclosure-returns-no-row
 UG-cross-owner-refusals-wrote-nothing
 UG-unknown-offer-intent-recovery-is-rejected-P2110
 UG-unknown-offer-intent-wrote-nothing
+UD-initial-lunar-offer-freezes-the-real-partner
+UD-initial-monthly-lunar-materializes-only-selected-forecasts
+UD-initial-lunar-records-the-exact-consumption-in-the-archive-contract
+UD-initial-lunar-replays-its-original-receipt
+UD-initial-annual-lunar-without-auto-projects-first-identity-only
+UD-initial-paired-lunar-activates-every-required-member
+UD-initial-legacy-annual-lunar-materializes-the-reviewed-anchor
+UD-initial-legacy-monthly-lunar-materializes-the-reviewed-anchor
+UD-initial-lunar-withdrawal-refuses-the-whole-batch
+UD-initial-paired-lunar-second-write-failure-rolls-back-the-batch
+UD-initial-paired-lunar-failure-burns-only-the-failed-offer
+UD-initial-unqualified-lunar-offer-rejected-P2105

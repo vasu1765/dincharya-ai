@@ -33,13 +33,14 @@ class LabelCountTests(unittest.TestCase):
             with self.subTest(problem=problem):
                 self.fail(problem)
         # The legacy-path and modification-journey groups are wired in the native sequence, each after the family it extends,
-        # and the gateway group (which now holds the cross-owner scenarios) runs last. Assertions, not new test methods: the
+        # and the initial lunar approval group runs after the gateway boundaries. Assertions, not new test methods: the
         # Stage 1 runner pins the number of offline tests.
         order = inventory.runner_groups()
         for earlier, later in (("run_occurrence_recovery.sql", "run_legacy_paths.sql"),
                                ("run_legacy_paths.sql", "run_rule_transitions.sql"),
                                ("run_rule_transitions.sql", "run_modification_journey.sql"),
-                               ("run_modification_journey.sql", "run_gateway_boundaries.sql")):
+                               ("run_modification_journey.sql", "run_gateway_boundaries.sql"),
+                               ("run_gateway_boundaries.sql", "run_initial_lunar_approval.sql")):
             self.assertLess(order.index(earlier), order.index(later), (earlier, later))
         runner = inventory.RUNNER.read_text()
         expected = inventory.EXPECTED.read_text().splitlines()

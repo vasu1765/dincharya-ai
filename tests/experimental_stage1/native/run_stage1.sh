@@ -161,7 +161,7 @@ grep -Fxq 'GATES: OK' "$evidence/offline.log"
 grep -Fxq 'SET tests: Ran 871 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
 grep -Fxq 'SET tests/panchang: Ran 86 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
 if [[ $mode == --unified ]]; then
-  grep -Fxq 'SET tests/experimental_unified: Ran 114 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
+  grep -Fxq 'SET tests/experimental_unified: Ran 142 tests (failures=0 errors=0 skipped=0)' "$evidence/offline.log"
 fi
 if [[ $mode == --offline-only ]]; then
   printf 'PASS offline gate with no skipped tests\n' > "$evidence/summary.txt"
