@@ -6,9 +6,11 @@ HERE = Path(__file__).resolve().parent
 INVENTORY = HERE / "REGRESSION_INVENTORY.txt"
 REM01 = HERE.parent / "integration" / "rem01_confirmation_native.py"
 MIGRATIONS = HERE.parents[1] / "database" / "experimental" / "unified"
-PRIORITY_MODULES = {"P1": "test_occurrence_decision", "P2": "test_occurrence_revalidation",
-                    "P3": "test_occurrence_recovery", "P4": "test_lunar_approval", "P5": "test_rule_transition",
-                    "P6": "test_action_routing"}
+PRIORITY_MODULES = (
+    "test_occurrence_decision", "test_occurrence_revalidation", "test_occurrence_recovery",
+    "test_lunar_approval", "test_initial_lunar_approval", "test_rule_transition",
+    "test_action_routing", "test_action_routing_durable",
+)
 
 
 def entries():
@@ -34,7 +36,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_inventory_lists_every_test_of_every_priority_module(self):
         listed = {rest for kind, _, rest in entries() if kind == "OFFLINE"}
-        for module in PRIORITY_MODULES.values():
+        for module in PRIORITY_MODULES:
             self.assertLessEqual(defined_tests(module), listed, module)
 
     def test_rem01_group_is_all_seven_assertions_and_pending_native(self):
