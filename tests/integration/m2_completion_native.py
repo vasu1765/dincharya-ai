@@ -1,0 +1,250 @@
+"""M2 completion native verification: one disposable PG17 owner-flow run over the release schema.
+
+Reuses the REM-01 disposable orchestration (networkless pinned PG17, pinned application image, invented identities
+101/102, in-memory Telegram ``Recorder``, journal-backed ``JournalGateway``). Nothing touches a personal database,
+credential, bot or network. ``M2C_RELEASE_CHAIN=1`` also applies the pinned e0034 and e0035 release migrations after
+0001..0033, so the conflict router attaches. Without it, the production 0001..0033 schema is exercised.
+
+Scenarios: duration and natural reminder wording (SCH-03/04, REM-05), reminder slots across one-off, daily, weekly
+and annual recurrence (REM-01, REM-04), preference precedence (PREF-01/03/06/07, REM-07), /abort and context safety
+(NLP-03, NLP-09, UX-10, SEC-04), and conflict router attachment on the release chain. Skipped as UNVERIFIED when
+Docker or a pinned image is unavailable. Execution needs separate authorization.
+"""
+from contextlib import ExitStack
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rem01_confirmation_native as base  # noqa: E402
+
+MARKER = "M2C_RESULT "
+OWNER, BOT = base.OWNER, base.BOT
+RELEASE_CHAIN = os.environ.get("M2C_RELEASE_CHAIN") == "1"
+PINS = base.SOURCE / "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
+UNIFIED = base.SOURCE / "database/experimental/unified"
+
+
+def _phase(socket_dir="/var/run/postgresql", *, journal_dir=Path("/fixture/journal")):
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    import psycopg
+    from psycopg import sql
+
+    from dincharya.authority_journal import AuthorityJournal
+    from dincharya.daily_live import LiveReview
+    from dincharya.journal_runtime import JournalGateway
+    from dincharya.personal_recorded import Recorder, dispatch_recorded
+
+    ist = ZoneInfo("Asia/Kolkata")
+
+    class Tip:
+        def __init__(self, head):
+            self.head = head
+
+        def read(self):
+            return self.head.copy()
+
+        def advance(self, expected, updated):
+            if self.head != expected:
+                return False
+            self.head = updated.copy()
+            return True
+
+    def connect(stack, role=None):
+        cn = stack.enter_context(psycopg.connect(host=socket_dir, dbname=base.DATABASE, user="postgres",
+                                                 autocommit=True, connect_timeout=5))
+        if role:
+            cn.execute(sql.SQL("SET SESSION AUTHORIZATION {}").format(sql.Identifier(role)))
+        return cn
+
+    results = {}
+    with ExitStack() as stack:
+        admin = connect(stack)
+        gateway = connect(stack, "personal_gateway")
+        attestor = connect(stack, "personal_journal_attestor")
+        epoch, = admin.execute("SELECT epoch FROM beta.authority").fetchone()
+        if gateway.execute("SELECT beta.acquire()").fetchone() != (True,):
+            raise RuntimeError("gateway ownership")
+        journal = stack.enter_context(AuthorityJournal.create(journal_dir, os.urandom(32), authority_epoch=str(epoch)))
+        journal.bind_tip_custodian(Tip(journal.head))
+        recorder = Recorder(OWNER, BOT)
+        review = LiveReview(gateway, "synthetic m2 completion fixture signer only",
+                            SimpleNamespace(owner=OWNER, bot=BOT, profile="daily"), recorder, lambda *_: None)
+        review.journal_application = JournalGateway(journal, attestor, gateway)
+        configure = getattr(review, "configure_conflict_router", None)
+        if configure is not None:
+            configure()
+        results["conflict_router"] = getattr(review, "conflict_router", None) is not None
+
+        def db_now():
+            return admin.execute("SELECT clock_timestamp()").fetchone()[0]
+
+        def count(table):
+            return admin.execute(sql.SQL("SELECT count(*) FROM beta.{}").format(sql.Identifier(table))).fetchone()[0]
+
+        def say(request, text):
+            now = datetime.now(timezone.utc)
+            before = max(recorder.messages, default=0)
+            result = dispatch_recorded(review, dict(update_id=request, message={
+                "text": text, "date": int(now.timestamp()), "from": {"id": OWNER, "is_bot": False},
+                "chat": {"id": OWNER, "type": "private"}}), now)
+            latest = max(recorder.messages, default=0)
+            return result, (recorder.messages[latest] if latest > before else None)
+
+        def press(request, message):
+            data = message["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+            query = dict(id=f"m2c-{request}", message=message, data=data, **{"from": {"id": OWNER, "is_bot": False}})
+            return review.callback_update(request, query, datetime.now(timezone.utc)), data.split("/")[-1]
+
+        def proposal(token):
+            state, offsets, frequency, duration = admin.execute(
+                "SELECT state,offsets,frequency,duration_minutes FROM beta.proposal WHERE id=%s", (token,)).fetchone()
+            slots = admin.execute(
+                """SELECT o.id,s.minutes FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence
+                   WHERE o.rule=%s ORDER BY o.id,s.minutes""", (token,)).fetchall()
+            occurrences = admin.execute("SELECT count(*) FROM beta.occurrence WHERE rule=%s", (token,)).fetchone()[0]
+            per_occurrence = {}
+            for occurrence, minutes in slots:
+                per_occurrence.setdefault(str(occurrence), []).append(minutes)
+            return dict(state=state, offsets=offsets, frequency=frequency, duration=duration,
+                        occurrences=occurrences, slot_sets=sorted({tuple(v) for v in per_occurrence.values()}))
+
+        def schedule(request, text):
+            result, preview = say(request, text)
+            if preview is None or not preview.get("reply_markup", {}).get("inline_keyboard"):
+                return dict(result=str(result), preview=preview and preview.get("text"))
+            outcome, token = press(request + 100, preview)
+            return dict(result=str(result), outcome=outcome, preview=preview["text"], **proposal(token))
+
+        start = (db_now() + timedelta(days=3)).astimezone(ist)
+        day = f"{start:%Y-%m-%d}"
+        # SCH-03/SCH-04 and REM-05: full duration range and natural reminder wording persist exactly.
+        results["duration_1440"] = schedule(31001, f"Schedule Study on {day} at 06:10 for 1440 minutes; at the start")
+        results["advance"] = schedule(31002, f"Schedule Call on {day} at 18:20; 1 hour in advance")
+        results["invalid"] = {text: str(say(31010 + n, text)[0]) for n, text in enumerate((
+            f"Schedule Bad on {day} at 25:00", f"Schedule Bad on {day} at 18:20 for 1441 minutes"))}
+        results["invalid_proposals"] = admin.execute(
+            "SELECT count(*) FROM beta.proposal WHERE title ILIKE 'bad%'").fetchone()[0]
+        # REM-01/REM-04: every projected occurrence carries the same reminder set across recurrence types.
+        results["daily"] = schedule(31003, "Schedule Walk every day at 06:30; 15 minutes before and at start")
+        results["weekly"] = schedule(31004, f"Schedule Study every {start:%A} at 16:30; 1 hour before")
+        results["annual"] = schedule(31005, f"Schedule Anniversary every year on {start:%m-%d} at 07:00; none")
+        # PREF/REM-07: a saved default applies only when the request has no explicit reminders.
+        _, pref = say(31006, "/settings set reminder_offsets 30 min before")
+        results["preference_outcome"] = press(31106, pref)[0] if pref and pref.get("reply_markup") else None
+        results["default_applied"] = schedule(31007, f"Schedule Read on {day} at 20:00")
+        results["explicit_wins"] = schedule(31008, f"Schedule Nap on {day} at 14:00; none")
+        # NLP-03/NLP-09/UX-10/SEC-04: /abort and stale clarifications never mutate or merge.
+        snapshot = {table: count(table) for table in ("proposal", "occurrence", "slot")}
+        _, shown = say(31009, f"Schedule Tea on {day} at 17:00; at start")
+        after_preview = count("proposal")
+        abort_reply, _ = say(31011, "/abort")
+        results["abort"] = dict(reply=str(abort_reply), proposals_before=snapshot["proposal"],
+                                after_preview=after_preview, after_abort=count("proposal"),
+                                slots_unchanged=count("slot") == snapshot["slot"])
+        if shown and shown.get("reply_markup"):
+            outcome, token = press(31111, shown)
+            results["abort"]["preview_still_approvable"] = dict(outcome=outcome, **proposal(token))
+        say(31012, "Schedule yoga every Krishna Dashami")
+        before = count("proposal")
+        merged_reply, _ = say(31013, f"Schedule Dentist on {day} at 17:30")
+        results["context_switch"] = dict(reply=str(merged_reply), new_proposals=count("proposal") - before,
+                                         lunar_titles=admin.execute(
+                                             "SELECT count(*) FROM beta.proposal WHERE title ILIKE '%dentist%' "
+                                             "AND frequency<>'once'").fetchone()[0])
+        results["postgres_version"], = admin.execute("SHOW server_version").fetchone()
+    print(MARKER + json.dumps(results, sort_keys=True, default=str), flush=True)
+
+
+class CompletionPG17(base.DisposablePG17):
+    def _start(self):
+        super()._start()
+        if RELEASE_CHAIN:
+            pins = [line.split() for line in PINS.read_text().splitlines() if line.strip()]
+            for _, name in [p for p in pins if p[1].startswith("e0034_")]:
+                self.apply(base.SOURCE / "database/experimental/stage1/migration" / name)
+            for path in sorted(UNIFIED.glob("e0035_*.sql")):
+                self.apply(path)
+
+    def apply(self, path):
+        result = self.psql(path.read_text(), check=False)
+        if result.returncode:
+            raise RuntimeError(f"migration {path.name} failed: {result.stderr[-400:]}")
+
+    def phase(self):
+        here = Path(__file__).resolve()
+        result = base._docker(
+            "run", "--rm", "--network", "none", "--pull", "never", "--read-only", "--user", "0:0",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--label", f"{base.LABEL}={self.mark}",
+            "--tmpfs", "/fixture:mode=0700", "--mount", f"type=volume,src={self.volume},dst=/var/run/postgresql",
+            "--mount", f"type=bind,src={base.SOURCE},dst=/repo,readonly", "-w", "/repo",
+            "-e", "PYTHONPATH=/repo", "-e", "PYTHONDONTWRITEBYTECODE=1", "--entrypoint", "python", base.APP_IMAGE,
+            "-B", f"/repo/{here.relative_to(base.ROOT)}", "--phase", check=False)
+        lines = [line for line in result.stdout.splitlines() if line.startswith(MARKER)]
+        if result.returncode or len(lines) != 1:
+            raise RuntimeError(f"phase failed rc={result.returncode}: {result.stderr[-2000:]}")
+        return json.loads(lines[0][len(MARKER):])
+
+
+class CompletionAgainstPostgresTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        blocker = base._blocker()
+        if blocker:
+            raise unittest.SkipTest(f"UNVERIFIED: real disposable PG17 path cannot run: {blocker}")
+        with CompletionPG17() as pg:
+            cls.observed = pg.phase()
+        if os.environ.get("M2C_SHOW"):
+            print(json.dumps(cls.observed, indent=1, sort_keys=True), file=sys.stderr)
+
+    def active(self, name, frequency):
+        case = self.observed[name]
+        self.assertEqual((case.get("state"), case.get("frequency")), ("active", frequency), case)
+        return case
+
+    def test_duration_and_natural_wording_persist(self):
+        self.assertEqual((self.active("duration_1440", "once")["duration"], self.observed["duration_1440"]["offsets"]),
+                         (1440, [0]))
+        self.assertEqual(self.active("advance", "once")["offsets"], [60])
+
+    def test_invalid_time_and_duration_never_reach_the_database(self):
+        self.assertEqual(self.observed["invalid_proposals"], 0)
+        self.assertIn("Give a duration from one minute to 24 hours.", self.observed["invalid"].values())
+
+    def test_reminder_slots_consistent_across_recurrence(self):
+        for name, frequency, offsets in (("daily", "daily", [0, 15]), ("weekly", "weekly", [60]),
+                                         ("annual", "annual", [])):
+            with self.subTest(name=name):
+                case = self.active(name, frequency)
+                self.assertEqual(case["offsets"], offsets)
+                self.assertGreaterEqual(case["occurrences"], 1)
+                self.assertLessEqual(len(case["slot_sets"]), 1 if offsets else 0)
+
+    def test_preference_default_and_explicit_precedence(self):
+        self.assertEqual(self.active("default_applied", "once")["offsets"], [30])
+        self.assertEqual(self.active("explicit_wins", "once")["offsets"], [])
+
+    def test_abort_changes_nothing_saved_and_keeps_shown_preview(self):
+        abort = self.observed["abort"]
+        self.assertTrue(abort["reply"].startswith("Cancelled the unfinished request."))
+        self.assertEqual(abort["after_abort"], abort["after_preview"])
+        self.assertTrue(abort["slots_unchanged"])
+        self.assertEqual(abort["preview_still_approvable"]["state"], "active")
+
+    def test_stale_lunar_clarification_never_merges_into_civil_request(self):
+        self.assertEqual(self.observed["context_switch"]["lunar_titles"], 0)
+
+    def test_conflict_router_attaches_only_on_release_chain(self):
+        self.assertEqual(self.observed["conflict_router"], RELEASE_CHAIN)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--phase"]:
+        _phase()
+    else:
+        unittest.main()
