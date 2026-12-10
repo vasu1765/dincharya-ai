@@ -22,6 +22,7 @@ with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
 EPOCH = "00000000-0000-0000-0000-000000000001"
 HEAD = {"authority_epoch": EPOCH, "sequence": 7, "stream_id": "s"}
 RAW_HEAD = "9" * 64
+HISTORY = "e" * 64
 CONTAINER, NONCE, DIGEST = "b" * 64, "c" * 24, "a" * 64
 TABLES = [f"t{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(52)] + ["occurrence"]
 COLUMNS = {table: ["id", "body"] for table in TABLES}
@@ -79,7 +80,9 @@ class FakeDocker:
             return b""
         if text == "SELECT 1;":
             return b"1"
-        if "journal_grant_abort" in text:
+        if "cutover_baseline" in text:
+            return json.dumps({"history_sha256": "0" * 64 if self.fail == "history" else HISTORY}).encode()
+        if "journal_grant_abort" in text or "to_regclass('beta.override_offer')" in text:
             return b"f" if self.fail == "schema" else b"t"
         if "rolcanlogin" in text:
             return b"t"
@@ -150,7 +153,7 @@ class CaptureTests(unittest.TestCase):
         return {"database": VERIFY["DB"], "database_oid": "1", "system": "100", "epoch": EPOCH, "owner": "o",
                 "bot": "b", "prior_digest": "p", "cursor": 3, "history_sha256": "e" * 64}
 
-    def run_capture(self, fail=None):
+    def run_capture(self, fail=None, schema="0032"):
         with TemporaryDirectory() as temp:
             spool = Path(temp)
             spool.chmod(0o700)
@@ -216,7 +219,7 @@ class CaptureTests(unittest.TestCase):
                     state["epoch"] = "00000000-0000-0000-0000-0000000000aa"
                 try:
                     outcome = RUNNER["capture"](CONTAINER, spool, spool / "cert", "d" * 64, spool, ROOT,
-                                                spool / "journal", spool / "tip", spool / "custody")
+                                                spool / "journal", spool / "tip", spool / "custody", schema)
                 except (ValueError, PermissionError) as exc:
                     outcome = exc
             record = spool / f"{DIGEST}.capture.json"
@@ -233,7 +236,7 @@ class CaptureTests(unittest.TestCase):
                          (DIGEST, PRINTS, SEQUENCES))
         for args, data in live:
             self.assertIn("personal_backup", args)
-            self.assertTrue(data.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"))
+            self.assertTrue(data.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC';"))
             self.assertTrue(data.rstrip().endswith("ROLLBACK;"))
 
     def test_legacy_rollback_record_has_exactly_the_verifier_fields_and_equalities(self):
@@ -291,6 +294,14 @@ class CaptureTests(unittest.TestCase):
                 self.assertIsInstance(outcome, (ValueError, PermissionError))
                 self.assertIsNone(evidence)
                 self.assertIsNone(legacy)
+
+    def test_release_capture_records_the_baseline_and_writes_no_legacy_record(self):
+        outcome, evidence, _, legacy = self.run_capture(schema="release")
+        self.assertEqual((outcome[3], legacy), (None, None))
+        self.assertEqual(evidence["scope"], "parked release capture")
+        self.assertEqual(evidence["baseline"], self.baseline())
+        _, evidence, _, _ = self.run_capture()
+        self.assertEqual(evidence["baseline"], self.baseline())
 
     def test_capture_refuses_a_sending_slot_before_any_backup(self):
         outcome, evidence, live, legacy = self.run_capture("sending")
@@ -359,7 +370,7 @@ class PlanTests(unittest.TestCase):
 
 
 class RehearsalTests(unittest.TestCase):
-    def run_rehearsal(self, fail=None, prints_after=None, captured=PRINTS, sequences=SEQUENCES):
+    def run_rehearsal(self, fail=None, prints_after=None, captured=PRINTS, sequences=SEQUENCES, verify=False):
         real_tmp = TemporaryDirectory
         with real_tmp() as temp:
             root = Path(temp)
@@ -368,8 +379,9 @@ class RehearsalTests(unittest.TestCase):
             chain = [("0033_x.sql", "1" * 64, b"-- migration 0033\n"),
                      ("e0034_00_x.sql", "2" * 64, b"-- migration e0034 fail\n"),
                      ("e0035_00_x.sql", "3" * 64, b"-- migration sentinel\n")]
-            capture = canonical(dict(scope="parked schema-0032 capture", archive_sha256=DIGEST,
-                                     columns=COLUMNS, fingerprints=captured, sequences=sequences))
+            capture = canonical(dict(scope="parked release capture" if verify else "parked schema-0032 capture",
+                                     archive_sha256=DIGEST, columns=COLUMNS, fingerprints=captured, sequences=sequences,
+                                     baseline={"history_sha256": HISTORY}))
             plan = dict(archive_root=str(root), archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
                         recipient_pem=str(root / "cert"), recipient_sha256=sha256(b"certificate").hexdigest(),
                         recovery_key=str(root / "key"),
@@ -387,8 +399,8 @@ class RehearsalTests(unittest.TestCase):
                 "protected": protected, "decrypt": decrypt, "private_root": lambda path: path,
                 "TemporaryDirectory": lambda **kwargs: real_tmp(dir=temp),
             }
-            rehearse = RUNNER["rehearse"]
-            with patch.dict(rehearse.__globals__, replacements), patch("secrets.token_hex", return_value=NONCE), \
+            rehearse = (lambda p, c, o, k: RUNNER["verify_restore"](p, o, k)) if verify else RUNNER["rehearse"]
+            with patch.dict(RUNNER["rehearse"].__globals__, replacements), patch("secrets.token_hex", return_value=NONCE), \
                     patch("time.sleep"), patch("os.fdopen", side_effect=lambda *a, **k: open(__file__, "rb")):
                 try:
                     outcome = rehearse(plan, chain, output, b"invented")
@@ -635,6 +647,98 @@ class CustodyTests(unittest.TestCase):
             self.run_custody(tip={**HEAD, "sequence": 1})
         with self.assertRaises(PermissionError):
             self.run_custody(stop=False)
+
+
+class VerifyRestoreTests(unittest.TestCase):
+    def run_verify(self, **kwargs):
+        outcome, evidence, docker, decrypt = RehearsalTests().run_rehearsal(verify=True, **kwargs)
+        return outcome, docker
+
+    def test_success_writes_exactly_the_review_the_planned_cutover_requires(self):
+        written = {}
+        real = RUNNER["exclusive"]
+
+        def spy(path, data):
+            written[Path(path).name] = data
+            return real(path, data)
+
+        with patch.dict(RUNNER["verify_restore"].__globals__, {"exclusive": spy}):
+            outcome, docker = self.run_verify()
+        self.assertIsInstance(outcome, dict)
+        review = {"archive_sha256": DIGEST, "history_sha256": HISTORY, "restored": True}
+        self.assertEqual(written["restore-review.json"], canonical(review))
+        # planned_cutover.plan_bytes: proof == {archive_sha256, history_sha256: baseline["history_sha256"], restored}
+        self.assertEqual(json.loads(written["restore-review.json"]),
+                         {"archive_sha256": DIGEST, "history_sha256": HISTORY, "restored": True})
+        verification = json.loads(written["restore-verification.json"])
+        self.assertTrue(verification["inventory_equal"] and verification["history_equal"])
+        self.assertEqual(verification["scope"], "release restore verification")
+        self.assertFalse(any(m.startswith("-- migration") for m in docker.sent))
+        self.assertTrue(any("SET SESSION AUTHORIZATION personal_backup" in m for m in docker.sent))
+        self.assertEqual(docker.live, set())
+
+    def test_inventory_or_history_mismatch_refuses_without_a_review(self):
+        for kwargs, reason in (({"captured": {**PRINTS, "occurrence": [2, "e" * 64]}}, "equals the captured parked database"),
+                               ({"fail": "history"}, "baseline history")):
+            written = {}
+            real = RUNNER["exclusive"]
+            with self.subTest(reason=reason), patch.dict(
+                    RUNNER["verify_restore"].__globals__,
+                    {"exclusive": lambda path, data, w=written, r=real: (w.update({Path(path).name: data}), r(path, data))}):
+                outcome, docker = self.run_verify(**kwargs)
+            self.assertRegex(str(outcome), reason)
+            self.assertNotIn("restore-review.json", written)
+            self.assertFalse(any(m.startswith("-- migration") for m in docker.sent))
+            self.assertEqual(docker.live, set())
+
+    def test_the_release_schema_probe_requires_every_router_function_and_override_offer(self):
+        probe = RUNNER["SCHEMA_RELEASE"]
+        self.assertIn("beta.override_offer", probe)
+        for function in RUNNER["ROUTER_FUNCTIONS"]:
+            self.assertIn(f"to_regprocedure('{function}') IS NOT NULL", probe)
+
+
+class UtcReaderTests(unittest.TestCase):
+    def test_every_live_statement_is_read_only_repeatable_read_under_utc(self):
+        seen = []
+
+        def command(*args, **kwargs):
+            seen.append((kwargs.get("data") or b"").decode())
+            return b""
+
+        with patch.dict(RUNNER["reader"].__globals__, {"command": command}):
+            RUNNER["reader"](CONTAINER)("SELECT 1")
+        data, = seen
+        head = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC';"
+        self.assertTrue(data.startswith(head))
+        self.assertLess(data.index("SET LOCAL TIME ZONE 'UTC'"), data.index("SELECT 1"))
+        self.assertTrue(data.rstrip().endswith("ROLLBACK;"))
+
+    def test_legacy_state_reads_only_through_that_wrapper(self):
+        seen = []
+
+        def command(*args, **kwargs):
+            data = (kwargs.get("data") or b"").decode()
+            seen.append(data)
+            if "cutover_baseline" in data:
+                return json.dumps({"epoch": EPOCH}).encode()
+            if "pg_tables" in data:
+                return "\n".join(TABLES).encode()
+            if "jsonb_object_agg" in data:
+                return json.dumps({t: PRINTS[t] for t in TABLES}).encode()
+            if "journal_intent" in data:
+                return f"{EPOCH}|{RAW_HEAD}".encode()
+            return b"f"
+
+        replacements = {"command": command, "private_root": lambda path: path,
+                        "private_bytes": lambda r, n, m: b"k" * 32,
+                        "_read_manifest": lambda r, k: ({"head": HEAD}, None), "_read_json": lambda r, n: HEAD}
+        with patch.dict(RUNNER["legacy_state"].__globals__, replacements):
+            RUNNER["legacy_state"](RUNNER["reader"](CONTAINER), "/j", "/t", "/c")
+        self.assertGreaterEqual(len(seen), 5)
+        for data in seen:
+            self.assertTrue(data.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC';"))
+            self.assertTrue(data.rstrip().endswith("ROLLBACK;"))
 
 
 class CorrectionCycleTwoTests(unittest.TestCase):
