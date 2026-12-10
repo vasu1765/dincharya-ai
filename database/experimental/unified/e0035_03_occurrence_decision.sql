@@ -277,7 +277,7 @@ BEGIN
 END $$;
 
 -- Binding the gateway attests BEFORE the decision. READ-ONLY. P0002 (no row) for a terminal, unknown or foreign offer.
-CREATE FUNCTION beta.journal_occurrence_binding(actor bigint,bot_id bigint,offer_arg uuid,origin bigint,decision_arg text,
+CREATE FUNCTION beta.journal_occurrence_binding(actor bigint,bot_id bigint,offer_arg uuid,origin_arg bigint,decision_arg text,
  request_arg bigint) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid; o beta.occurrence_offer;
@@ -287,7 +287,7 @@ BEGIN
  THEN RAISE EXCEPTION 'unsupported occurrence decision' USING ERRCODE='P2113'; END IF;
  ep:=beta.ui_owner(actor,bot_id);
  SELECT * INTO STRICT o FROM beta.occurrence_offer x WHERE x.id=offer_arg AND x.epoch=ep AND x.chat=actor AND x.bot=bot_id
-  AND x.origin=origin AND x.state='offered';
+  AND x.origin=origin_arg AND x.state='offered';
  RETURN beta.occurrence_binding_for(o,decision_arg,request_arg);
 END $$;
 
@@ -416,7 +416,7 @@ END $$;
 
 -- Exact replay of a committed decision. STABLE: it cannot write. Returns the STORED marker outcome only when the attested
 -- intent equals the exact binding of this offer (receipt, digest, decision, request) and the origin matches. No locks, no xid.
-CREATE FUNCTION beta.journal_replay_occurrence(actor bigint,bot_id bigint,offer_arg uuid,origin bigint,decision_arg text,
+CREATE FUNCTION beta.journal_replay_occurrence(actor bigint,bot_id bigint,offer_arg uuid,origin_arg bigint,decision_arg text,
  request_arg bigint)
 RETURNS TABLE(status text,review uuid,offer uuid,applied integer,reason text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -432,7 +432,7 @@ BEGIN
  JOIN beta.journal_intent j ON j.epoch=o.epoch AND j.event='occurrence_review'
    AND j.binding_text::jsonb=beta.occurrence_binding_for(o,decision_arg,request_arg)
  JOIN beta.journal_operation m ON m.operation=j.operation
- WHERE o.id=offer_arg AND o.epoch=ep AND o.chat=actor AND o.bot=bot_id AND o.origin=origin AND o.state<>'offered'
+ WHERE o.id=offer_arg AND o.epoch=ep AND o.chat=actor AND o.bot=bot_id AND o.origin=origin_arg AND o.state<>'offered'
  ORDER BY j.operation LIMIT 1;
 END $$;
 
