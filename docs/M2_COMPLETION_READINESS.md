@@ -25,9 +25,9 @@ No resolved item is reopened.
 | SCH-03 | R | Reproduced at `c3b2dbe`. Every invalid clock and duration already failed closed, but valid 1000–1440 minute durations were rejected by a three-digit cap. Fixed (`5488efe`), with 16 regressions locking the rejections. Independent review (Codex cycle 1) confirmed the 1–1440 bounds. Native run 5 confirms persistence. |
 | SCH-04 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): run 1 `duration-aware disposable PG17 acceptance` passed; runs 5 and 6 persisted a 1000-minute block. |
 | SCH-05 | R | Create, cancel, silent and two-offset flows are accepted (P2/2D). Modify, pause, resume and the conflict lifecycle are covered by the unified native suite, 972/972. |
-| SCH-06 | I | Same as NLP-03. Engineering: awaits targeted native runs 5 and 6. |
+| SCH-06 | R | Same as NLP-03. |
 | SCH-07 | I | Repeat and skip review is native for invented lunar profiles. Recurrence confirmation on real rules awaits publication. |
-| SCH-08 | I | Assertion added (`tests/duration_availability.sql`, run 1 step): points are reported with no end and unknown duration, blocks with their end, under the unchanged half-open overlap semantics. Codex: statically correct against 0011 and the fixture. Engineering: awaits targeted native run 1. |
+| SCH-08 | R | Targeted native attempt 1 (`1027820`, 10 Dec 2026, 19:03–19:07Z): run 1 `PASS duration_availability.sql`: `ui_availability_v2` reports a block with its end and known duration and a point with no end and unknown duration; a carried-in block is returned, an earlier point is not; half-open edges hold; overlap semantics unchanged. |
 | SCH-09 | D | Optional UX. |
 | REM-01 | R | Native attempt 3 (`8cdd161`, 10 Dec 2026): run 4 (7/7) confirmation slots; runs 5 and 6 every clear occurrence carries the requested set (daily 401 × [0, 15], weekly 57 × [60]); run 7 preserved 864 slots across e0034/e0035. |
 | REM-02 | R | Fixed (`796d8b3`) with a regression test. Independently reviewed (Codex cycle 1) with no finding. |
@@ -41,7 +41,7 @@ No resolved item is reopened.
 | PREF-02 | D | Natural preference language (DW-NLP-01). |
 | PREF-04, PREF-05 | D | Onboarding and explanations. |
 | NLP-01, NLP-02, NLP-07 | D | DW-NLP-01. |
-| NLP-03 | I | Run 5 stale clarification passed (attempt 3). Approval contract (`59448db`, closed grammar replacing the incremental word patches): Codex closure verification found no path that selects automatic without a supported answer; its one repeat-policy defect is corrected as specified (not re-verified). Engineering: awaits targeted native runs 5 and 6 (contradictory approval answer saves nothing). |
+| NLP-03 | R | Closed approval grammar (`59448db`, `5d91881`; Codex closure verification of the contract). Targeted native attempt 1 (`1027820`, 10 Dec 2026, 19:03–19:07Z): runs 5 and 6 a contradictory answer to the real approval question replied "Reply first only or automatic.", cleared the question and changed no saved row; the stale-clarification scenario passed. The repeat-policy regression fails on `628fda3` and passes on the candidate. |
 | NLP-04, NLP-05 | D | Bounded Hindi and Hinglish in settings and buttons. Scheduling text is English (DW-NLP-01). |
 | NLP-06 | R | This-Tithi context is retained; the historical event basis is accepted (PAN-05). Offline scope: no persistence path to verify natively. |
 | NLP-08 | R | Every bot-generated syntax is regression-tested for round-trip: help examples, the contextual hint, the anniversary hint, the clock-question example and the development lunar example (`tests/test_m2_feedback_regressions.py`). Independently reviewed. |
@@ -78,11 +78,10 @@ Accepted technical debt (T):
 Owner deferrals that remain outside M2: religious observance automation, Mahadvadashi, Parana/Hari Vasara and Kshaya.
 
 Totals over the 67 register items:
-- R: 33.
-- I: 8. Engineering evidence still needed (targeted native packet): SCH-06, SCH-08, NLP-03. Real forecast
-  publication: SCH-07, PAN-04, PAN-07, PAN-09, PAN-10.
-- M: 8, live operation only: REM-08 and OPS-01 to OPS-07.
-- D: 18.
+- R (resolved and verified): 36.
+- I (awaiting real forecast publication): 5. SCH-07, PAN-04, PAN-07, PAN-09, PAN-10.
+- M (awaiting operational acceptance): 8. REM-08 and OPS-01 to OPS-07.
+- D (deferred enhancements): 18.
 - T: the `/held` prompt, the replacement clash wording and the lunar `or` guard, added on top of the register.
 
 ## Development completion status
@@ -92,7 +91,7 @@ Totals over the 67 register items:
 | Reproduction pack (SCH-03, REM-03, NLP-08, REM-05, PAN-01, PAN-06) | Completed. Red first, fixed confirmed defects only (`5488efe`). |
 | PAN-10 forecast window | Prepared through 31 December 2027 (`4e4c60b`). Owner publication is pending. |
 | Independent review | Codex gpt-6.2-sol, medium, read-only. Cycles 1–2 and the focused verification remediated (`9778a03`, `b40e63a`, `670fdb6`). Narrow native-window checks: overlap disclosure VERIFIED. M2 closure verification of `c48e5ad..628fda3`: approval contract holds on every path; SCH-08 and the native scenario statically correct; one repeat-policy defect corrected as specified, not re-verified. |
-| Native verification packet | Executed in the authorized window (10 Dec 2026, 18:11Z start): three attempts, all seven runs passed in each; attempt 3 on `8cdd161` is the inventory of record. Protected metadata, Docker inventory and STOP unchanged; no residue. |
+| Native verification | Seven-run inventory: attempt 3 on `8cdd161` (runs 2, 3, 4, 7 retained). Targeted packet: attempt 1 of 2 on `1027820` passed runs 1, 5, 6 with the offline gate (1,187). Protected metadata, Docker inventory and STOP unchanged; no residue. |
 | Release manifest and promotion route | Regenerated on the final candidate; route recorded in [M2_RELEASE_INTEGRATION.md](M2_RELEASE_INTEGRATION.md). |
 
 
@@ -102,8 +101,8 @@ Each step needs its own owner authorization. Details: [attended checklist](M2_AT
 [promotion route](M2_RELEASE_INTEGRATION.md#release-migration-promotion-route) and
 [native packet](M2_COMPLETION_NATIVE_PACKET.md). Automatic forecast refresh is not in M2.
 
-1. **Targeted native packet** (disposable): runs 1, 5 and 6 on the final revision. Closes SCH-06, SCH-08, NLP-03.
-2. **Restored schema-0032 rehearsal:** a fresh restore-verified encrypted archive of the parked database; on a fenced
+1. ~~Targeted native packet~~ completed (runs 1, 5, 6 passed on `1027820`).
+2. **Restored schema-0032 rehearsal** ([approval packet](M2_REHEARSAL_0032_APPROVAL.md)): a fresh restore-verified encrypted archive of the parked database; on a fenced
    restored copy apply 0033, e0034, e0035; confirm row preservation (run 7 method) and router attachment.
 3. **Recovery custody and signing:** single-owner restore verification and signed rollback payload; journal
    authentication key, witnessed journal tip, receipt vault, separate backup and recovery custody.
