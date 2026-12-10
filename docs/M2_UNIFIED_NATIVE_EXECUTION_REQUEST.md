@@ -51,15 +51,15 @@ refusal. Results remain scoped to isolated synthetic execution.
 
 ## Pinned candidate for native execution (verified on the published head)
 
-Candidate source revision: `89f71b9b24a02732771558d28e61bb57436ebfbe`, Git tree `29a990c6368f8acc71b625e5fa97b4f27d104018`. This packet commit is documentation-only and is not part of the candidate.
+Candidate source revision: `add86445915467a0830e1c966b03897f41e6274b`, Git tree `7ada90fcd9bfd932a2914ada99ea21da9f43bcec`. This packet commit is documentation-only and is not part of the candidate.
 
 Offline gates on the earlier candidate 2c71dc1 (recorded 2026-12-10, zero skips, zero errors; the 871, 86 and 144 test counts are unchanged by this candidate, which adds no test method): authoritative `tests/run_offline_gates.py` reports `Ran 871` and `Ran 86` (Panchang), `GATES: OK`; `tests/experimental_unified` through the gate runner reports `Ran 144`, `OK`.
 
 | Artifact | SHA-256 |
 |---|---|
-| tests/experimental_stage1/native/run_stage1.sh | 75375ce085ac41b5cd11cbc3c1dc47941f056f723ace019e74a9d2257fdd1c4b |
-| tests/experimental_unified/run_native.sh | 69e48fc4f58cafe6fa16ce75ca06747d3544469dcc474a8166d6a8fbefe19201 |
-| tests/experimental_unified/attended_launch.sh | a25d63045944125022fe2c4b4df0182268a3d7860935dd6201c3bcb02ad7e64e |
+| tests/experimental_stage1/native/run_stage1.sh | 4c15703d65b20f6c7d7bcc485186926c4d66bc61d8c7342fae6bde60d825ca8a |
+| tests/experimental_unified/run_native.sh | b62e8711d9d648e9ebb252e4ae2e74c22c4a18a15e0d4b5488f7bc17e5104808 |
+| tests/experimental_unified/attended_launch.sh | 9130595c5162d4c6ce12cb5f517dd36dc81367d4e58df67dc1c86e9a6af1dc8a |
 | database/experimental/stage1/archive_lifecycle/run_lifecycle.sh | 34ded4ee07c6b8e8f8973d1b2ee89b359492a68ed9ea294fdc70f41619da4311 |
 | database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt (43 pins) | 75145a3b48f17a8f62237963cc4fee9f82375d75e96eb77b87baf6ba9e0676b2 |
 
@@ -109,3 +109,16 @@ STOP.
 
 The unified native groups remain pending. The remaining attempts use
 the original evidence root, original clock and pinned launcher.
+
+Attempt 3 passed the original 620 Stage 1 checks, LU-10, the installed
+definition and contention gates, and their affected overlay regressions.
+It stopped at UC-unqualified-withheld because the fixture queried
+qualification as a superuser, which PostgreSQL recognizes as a member of the
+synthetic calendar authority role. The corrected fixture verifies the same
+withholding claim from the existing production-like no-authority role.
+
+Use launcher `--diagnostic` for attempt 4. After normal Stage 1 regression,
+it records failures across independent unified SQL groups and proceeds to
+the separate gateway/archive and REM-01 databases. A diagnostic result is
+incomplete acceptance evidence. Retain attempt 5 for the full fail-fast
+`--run` mode. The original UTC deadline and protected baseline still apply.
