@@ -461,7 +461,7 @@ class Gateway:
             raise ApprovalRefused("acknowledgement not stored")
         return True
 
-    def send_page(self, offer, texts, page, chat_id):
+    def send_page(self, offer, texts, page, chat_id, *, buttons=None):
         """Send (or re-send) one page. The attempt is recorded BEFORE the send; a timeout/failure leaves the
         page UNKNOWN (it may have been delivered). Returns True only for a matching ack of this attempt."""
         o = self.repo.get_offer(offer.offer_id)
@@ -472,7 +472,8 @@ class Gateway:
         text = texts[page - 1]
         attempt = self.repo.record_send_attempt(offer.offer_id, page)
         try:
-            ack = self.transport.send(chat_id, text)
+            args = (chat_id, text) if buttons is None else (chat_id, text, buttons)
+            ack = self.transport.send(*args)
             mid = ack["message_id"] if isinstance(ack, dict) else None
         except Exception:
             return False

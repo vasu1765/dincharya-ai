@@ -69,10 +69,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  ORDER BY p.id LIMIT 6 OFFSET ((greatest(1,least(page_arg,17))-1)*6)
 $$;
 
+CREATE FUNCTION beta.series_override_revision(actor bigint,bot_id bigint,offer_arg uuid)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT o.proposal_revision FROM beta.override_offer o JOIN beta.authority a ON a.epoch=o.epoch
+ WHERE o.id=offer_arg AND a.enabled AND a.recipient=actor AND a.bot=bot_id
+   AND beta.owned('personal_gateway')
+$$;
+
 REVOKE ALL ON FUNCTION beta.occurrence_offer_disclosure(bigint,bigint,uuid),
  beta.occurrence_offer_lookup(bigint,bigint,uuid,uuid),beta.occurrence_notice_origin(bigint,bigint,uuid),
- beta.ui_paused_conflict_rules(bigint,bigint,integer) FROM PUBLIC;
+ beta.ui_paused_conflict_rules(bigint,bigint,integer),
+ beta.series_override_revision(bigint,bigint,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION beta.occurrence_offer_disclosure(bigint,bigint,uuid),
  beta.occurrence_offer_lookup(bigint,bigint,uuid,uuid),beta.occurrence_notice_origin(bigint,bigint,uuid),
- beta.ui_paused_conflict_rules(bigint,bigint,integer) TO personal_gateway;
+ beta.ui_paused_conflict_rules(bigint,bigint,integer),
+ beta.series_override_revision(bigint,bigint,uuid) TO personal_gateway;
 COMMIT;
