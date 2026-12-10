@@ -31,6 +31,8 @@ EVIDENCE = (
     "tests/integration/rem01_confirmation_native.py",
     "tests/integration/m2_completion_native.py",
     "tests/test_m2_completion_native_static.py",
+    "tests/test_lunar_approval_contract.py",
+    "tests/duration_availability.sql",
 )
 
 

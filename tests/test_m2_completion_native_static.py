@@ -54,6 +54,20 @@ class CompletionHarnessStatic(unittest.TestCase):
         self.assertEqual(delta.count("docker run"), delta.count("--cpus 2 --memory 2g --pids-limit 256"))
         self.assertEqual(delta.count("docker run"), delta.count("--network none"))
 
+    def test_sch08_availability_step_runs_in_the_duration_mode(self):
+        root = Path(__file__).resolve().parent
+        delta = (root / "daily_feedback_delta.sh").read_text()
+        steps = delta[delta.index('elif [[ "$mode" == duration ]]'):delta.index('elif [[ "$mode" == intelligence ]]')]
+        self.assertLess(steps.index("tests/duration_acceptance.sql"), steps.index("tests/duration_availability.sql"))
+        sql = (root / "duration_availability.sql").read_text()
+        self.assertIn("SET SESSION AUTHORIZATION personal_gateway;", sql)
+        self.assertEqual(sql.count("BEGIN"), sql.count("END $$;"))
+        for needle in ("beta.ui_availability_v2", "unknown_duration", "ARRAY[0],90)", "ARRAY[0],NULL)",
+                       "::date+1;", "RESET SESSION AUTHORIZATION;"):
+            self.assertIn(needle, sql)
+        self.assertNotIn("UPDATE ", sql)
+        self.assertNotIn("DELETE ", sql)
+
     def tearDown(self):
         os.environ.pop("M2C_UPGRADE", None)
         os.environ.pop("M2C_RELEASE_CHAIN", None)

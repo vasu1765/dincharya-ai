@@ -167,7 +167,8 @@ elif [[ "$mode" == lunar || "$mode" == lunar-members || "$mode" == lunar-qualifi
   fi
 elif [[ "$mode" == duration ]]; then
   steps+=(database/personal/000[7-9]_*.sql database/personal/0010_model_usage.sql
-          tests/duration_upgrade_seed.sql database/personal/0011_duration.sql tests/duration_acceptance.sql)
+          tests/duration_upgrade_seed.sql database/personal/0011_duration.sql tests/duration_acceptance.sql
+          tests/duration_availability.sql)
 elif [[ "$mode" == intelligence ]]; then
   steps+=(database/personal/0007_delhi_lunar_coverage.sql database/personal/0008_agenda_and_rules.sql
           database/personal/0009_monthly_dashami.sql database/personal/0010_model_usage.sql tests/model_usage.sql)

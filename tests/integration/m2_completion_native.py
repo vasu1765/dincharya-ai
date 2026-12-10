@@ -7,7 +7,8 @@ credential, bot or network. ``M2C_RELEASE_CHAIN=1`` also applies the pinned e003
 
 Scenarios: a four-digit duration and natural reminder wording (SCH-03/04, REM-05), reminder slots across one-off, daily, weekly
 and annual recurrence (REM-01, REM-04), preference precedence (PREF-01/03/06/07, REM-07), /abort and context safety
-(NLP-03, NLP-09, UX-10, SEC-04), and conflict router attachment on the release chain. Skipped as UNVERIFIED when
+(NLP-03, NLP-09, UX-10, SEC-04), the lunar approval contract (a contradictory answer saves nothing), and conflict
+router attachment on the release chain. Skipped as UNVERIFIED when
 Docker or a pinned image is unavailable. Execution needs separate authorization.
 
 ``M2C_UPGRADE=1`` is the populated upgrade instead: the same owner flows populate a 0001..0033 database, every beta
@@ -172,6 +173,14 @@ def _phase(socket_dir="/var/run/postgresql", *, journal_dir=Path("/fixture/journ
                                          dentist=dentist, lunar_titles=admin.execute(
                                              "SELECT count(*) FROM beta.proposal WHERE title ILIKE '%%dentist%%' "
                                              "AND frequency<>'once'").fetchone()[0])
+        # Approval contract: a contradictory answer to the real approval question clarifies and saves nothing.
+        say(31014, "Schedule meditation every Krishna Dashami at 7 AM")
+        asked = getattr(review, "pending_lunar_natural", None) is not None
+        saved = {table: count(table) for table in ("proposal", "occurrence", "slot")}
+        contradictory, _ = say(31015, "automatic; scratch that")
+        results["approval_contract"] = dict(
+            question_opened=asked, reply=str(contradictory), question_cleared=review.pending_lunar_natural is None,
+            unchanged=saved == {table: count(table) for table in ("proposal", "occurrence", "slot")})
         results["postgres_version"], = admin.execute("SHOW server_version").fetchone()
     print(MARKER + json.dumps(results, sort_keys=True, default=str), flush=True)
 
@@ -311,6 +320,12 @@ class CompletionAgainstPostgresTest(unittest.TestCase):
         self.assertTrue(switch["lunar_question_opened"])
         self.assertEqual((switch["new_proposals"], switch["lunar_titles"]), (1, 0))
         self.assertEqual((switch["dentist"]["state"], switch["dentist"]["frequency"]), ("active", "once"))
+
+    def test_contradictory_approval_answer_clarifies_without_saving(self):
+        case = self.observed["approval_contract"]
+        self.assertTrue(case["question_opened"], case)
+        self.assertTrue(case["reply"].startswith("Reply first only or automatic."), case)
+        self.assertTrue(case["question_cleared"] and case["unchanged"], case)
 
     def test_conflict_router_attaches_only_on_release_chain(self):
         self.assertEqual(self.observed["conflict_router"], RELEASE_CHAIN)
