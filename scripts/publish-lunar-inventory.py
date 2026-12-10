@@ -143,13 +143,21 @@ def prior_operations(records, units, epoch):
     return {k: v[0] for k, v in by_unit.items()}
 
 
-def settled(step, reconcile):
-    """True when the exact step is committed; an interrupted intent must match a database marker."""
+RECOVERY = "STOP stays; owner-reviewed recovery required"
+
+
+def settled(step, reconcile, rule, label):
+    """True when the exact step is committed in the journal AND the database marker exists (checked every time)."""
     if step is None:
         return False
     operation, phase, _ = step
-    if phase != "commit":
-        require(reconcile(operation) is not None, "interrupted prior operation has no committed marker")
+    outcome = reconcile(operation)
+    if outcome is None:
+        if phase == "commit":
+            raise ValueError(f"{rule}: journal {label} commit has no database marker; {RECOVERY}")
+        if label == "publication":
+            raise ValueError(f"{rule}: pending publication intent has no database marker; {RECOVERY}")
+        raise ValueError(f"{rule}: pending grant intent has no database marker; {RECOVERY}")
     return True
 
 
@@ -174,13 +182,12 @@ def publish(plan, units):
     key = private_bytes(custody, "journal.key", 32)
     require(len(key) == 32, "journal key size")
     journal_path = Path(plan["journal"])
-    prior = SegmentedJournal.read(journal_path, key, trusted_head=tip.read())
     outcomes = []
     with ExitStack() as stack:
         journal = stack.enter_context(SegmentedJournal.open(journal_path, key, trusted_head=tip.read()))
         journal.bind_tip_custodian(tip)
         epoch = journal.head["authority_epoch"]
-        steps = prior_operations(prior.records, units, epoch)
+        steps = prior_operations(journal.authority_snapshot().records, units, epoch)
         attestor, reviewer, publisher = (connect(stack, plan, custody, role) for role in ROLES)
         live = attestor.execute("SELECT beta.journal_runtime_epoch()").fetchone()[0]
         require(live is not None and str(live) == epoch, "journal epoch equals the live authority epoch")
@@ -188,14 +195,17 @@ def publish(plan, units):
         for rule, profile, qualification, pin, qual in units:
             remaining(plan, MARGIN)
             grant, publication = (steps.get(((pin, qual), event)) for event in EVENTS)
-            granted = settled(grant, admin.reviews.reconcile_committed)
-            published = settled(publication, admin.publications.reconcile_committed)
-            require(granted or not published, "publication without a committed grant")
-            require(published or not granted or grant_usable(grant), "prior unpublished grant remains valid")
+            granted = settled(grant, admin.reviews.reconcile_committed, rule, "grant")
+            published = settled(publication, admin.publications.reconcile_committed, rule, "publication")
+            require(granted or not published, f"{rule}: publication without a committed grant; {RECOVERY}")
+            require(published or not granted or grant_usable(grant),
+                    f"{rule}: unpublished grant is expired or too close to expiry; {RECOVERY}")
             if not granted:
+                remaining(plan, MARGIN)
                 require(admin.authorize(qualification.decode(), qual, AUTHORIZATION_VERSION, expiry(plan))
                         == AUTHORIZATION_VERSION, "exact first grant")
             if not published:
+                remaining(plan, MARGIN)
                 admin.publish(profile.decode(), pin, qual, AUTHORIZATION_VERSION)
             outcomes.append(dict(rule=rule, profile_sha256=pin, qualification_sha256=qual,
                                  grant="already-authorized" if granted else "authorized",

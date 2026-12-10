@@ -55,6 +55,9 @@ class FakeJournal:
     def __init__(self, records=()):
         self.records, self.bound = list(records), None
 
+    def authority_snapshot(self):
+        return Mock(records=self.records)
+
     def bind_tip_custodian(self, tip):
         self.bound = tip
 
@@ -69,9 +72,6 @@ class FakeSegmented:
     def __init__(self, records=()):
         self.journal = FakeJournal(records)
         self.opened = []
-
-    def read(self, path, key, trusted_head=None):
-        return Mock(records=self.journal.records)
 
     def open(self, path, key, trusted_head=None):
         self.opened.append((path, key, trusted_head))
@@ -290,16 +290,16 @@ class PublishTests(unittest.TestCase):
         records = [grant("g1", "intent", first), grant("g1", "commit", first),
                    publication("p1", "intent", first), publication("p1", "commit", first),
                    grant("g2", "intent", second), grant("g2", "commit", second)]
-        fix = Fixture(self, records)
+        fix = Fixture(self, records, markers={"g1": "1", "p1": "published", "g2": "1"})
         _, outcomes = fix.run()
-        self.assertEqual(fix.log, [("publish", second[1].decode(), second[3], second[4], 1)])
+        self.assertEqual([c for c in fix.log if c[0] in ("authorize", "publish")], [("publish", second[1].decode(), second[3], second[4], 1)])
         self.assertEqual([(o["grant"], o["outcome"]) for o in outcomes],
                          [("already-authorized", "already-published"), ("already-authorized", "published")])
 
     def test_interrupted_intent_is_reconciled_only_through_the_library(self):
         first = UNITS[0]
         records = [grant("g1", "intent", first), grant("g1", "commit", first), publication("p1", "intent", first)]
-        fix = Fixture(self, records, markers={"p1": "published"})
+        fix = Fixture(self, records, markers={"g1": "1", "p1": "published"})
         _, outcomes = fix.run()
         self.assertIn(("reconcile-publish", "p1"), fix.log)
         self.assertEqual(outcomes[0]["outcome"], "already-published")
@@ -328,7 +328,7 @@ class PublishTests(unittest.TestCase):
         }
         for label, records in cases.items():
             with self.subTest(label):
-                fix = Fixture(self, records, markers={"g1": "1"})
+                fix = Fixture(self, records, markers={"g1": "1", "p1": "published"})
                 with self.assertRaises(ValueError) as caught:
                     fix.run()
                 self.assertNotIn("window", str(caught.exception))
@@ -342,10 +342,60 @@ class PublishTests(unittest.TestCase):
         self.assertEqual([c[0] for c in fix.log], ["authorize", "publish"])
 
     def test_stop_removed_mid_run_stops_before_next_rule(self):
-        fix = Fixture(self, stopped=Mock(side_effect=[None, FileNotFoundError("STOP")]))
+        fix = Fixture(self, stopped=Mock(side_effect=[None, None, None, None, FileNotFoundError("STOP")]))
         with self.assertRaises(FileNotFoundError):
             fix.run()
         self.assertEqual([c[0] for c in fix.log], ["authorize", "publish"])
+
+    def test_stop_between_authorize_and_publish_stops_before_publish(self):
+        fix = Fixture(self, stopped=Mock(side_effect=[None, None, FileNotFoundError("STOP")]))
+        with self.assertRaises(FileNotFoundError):
+            fix.run()
+        self.assertEqual([c[0] for c in fix.log], ["authorize"])
+
+    def test_stop_before_authorize_stops_before_any_operation(self):
+        fix = Fixture(self, stopped=Mock(side_effect=[None, FileNotFoundError("STOP")]))
+        with self.assertRaises(FileNotFoundError):
+            fix.run()
+        self.assertEqual(fix.log, [])
+
+    def test_committed_step_without_database_marker_stops_before_any_operation(self):
+        first = UNITS[0]
+        for records, markers in (([grant("g1", "intent", first), grant("g1", "commit", first)], {}),
+                                 ([grant("g1", "intent", first), grant("g1", "commit", first),
+                                   publication("p1", "intent", first), publication("p1", "commit", first)],
+                                  {"g1": "1"})):
+            fix = Fixture(self, records, markers=markers)
+            with self.assertRaises(ValueError) as caught:
+                fix.run()
+            self.assertIn("no database marker", str(caught.exception))
+            self.assertNotIn("authorize", [c[0] for c in fix.log])
+            self.assertNotIn("publish", [c[0] for c in fix.log])
+
+    def test_pending_publication_without_marker_names_rule_and_recovery(self):
+        first = UNITS[0]
+        fix = Fixture(self, [grant("g1", "intent", first), grant("g1", "commit", first),
+                             publication("p1", "intent", first)], markers={"g1": "1"})
+        with self.assertRaises(ValueError) as caught:
+            fix.run()
+        self.assertEqual(str(caught.exception),
+                         "amanta-01: pending publication intent has no database marker; "
+                         "STOP stays; owner-reviewed recovery required")
+        self.assertEqual([c[0] for c in fix.log], ["reconcile-grant", "reconcile-publish"])
+
+    def test_expired_or_near_expiry_unpublished_grant_names_rule_and_recovery(self):
+        first = UNITS[0]
+        soon = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))
+        for expires in ("2000-01-01T00:00:00Z", soon):
+            fix = Fixture(self, [grant("g1", "intent", first, expires), grant("g1", "commit", first, expires)],
+                          markers={"g1": "1"})
+            with self.assertRaises(ValueError) as caught:
+                fix.run()
+            self.assertEqual(str(caught.exception),
+                             "amanta-01: unpublished grant is expired or too close to expiry; "
+                             "STOP stays; owner-reviewed recovery required")
+            self.assertNotIn("authorize", [c[0] for c in fix.log])
+            self.assertNotIn("publish", [c[0] for c in fix.log])
 
     def test_environment_credentials_are_refused(self):
         fix = Fixture(self)
