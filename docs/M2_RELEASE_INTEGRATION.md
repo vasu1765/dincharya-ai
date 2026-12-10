@@ -44,10 +44,36 @@ The release order is 53 migrations, matching the accepted native install order:
 | Native packet `packet-ae68c7f.md` | 25 pinned artifacts | Verified at execution. |
 | `docs/daily-release.sha256` | The approved daily release (REM-01 lineage `689263d`) | Not regenerated. 15 entries differ. 8 were already stale in the integration lineage: `daily_live.py`, `daily_queries.py`, `daily_review.py`, `feedback_intent.py`, `lunar_natural.py`, `recurring_intent.py`, `tests/test_daily_feedback.py` and `tests/test_release_2b_dispatch.py`. The other 7 changed only through the unified work: `authority_journal.py`, `journal_operations.py`, `recovery_activation.py`, `recovery_inspection.py`, `tests/test_daily_live_release.py`, `tests/test_journal_operations.py` and `tests/test_segmented_journal.py`. The unified work also changed `daily_live.py` and `daily_review.py`, which were already stale. |
 
-Regenerate `docs/daily-release.sha256` once, from the final M2 release source,
-during attended release preparation. At that point, add the 8 `conflict_*`
-modules that `daily_live.py` loads. Regenerating it earlier would publish a
-release manifest for a candidate that still changes.
+The manifest is regenerated once, on the final M2 completion candidate, with
+`scripts/regenerate-release-manifest.py` (`--check` verifies). It keeps every existing entry and adds the runtime
+import closure: the 8 `conflict_*` modules and 18 other daily dependencies that were never pinned.
+
+## Release migration promotion route
+
+Prepared only. Production adoption, migration and deployment are not authorized.
+
+- **Order:** the 53 migrations above, exactly as pinned. `0001..0033` are production history and are never rewritten.
+  The personal database is at schema 0032 and parked under STOP, so 0033 is the first step.
+- **Location:** the release files keep their current paths. `scripts/regenerate-release-manifest.py` adds the 20
+  `e0034`/`e0035` files and both pin files to `docs/daily-release.sha256`. That makes the hash-checking launchers
+  (`daily-host.sh`, `m2-personal-preflight.sh`) verify them.
+- **Prerequisites, in order:**
+  1. Owner authorization for the exact final commit.
+  2. The native completion packet ([M2_COMPLETION_NATIVE_PACKET.md](M2_COMPLETION_NATIVE_PACKET.md)) passed.
+  3. A fresh restore-verified encrypted archive of the parked database. The schema-0032 restore evidence remains the
+     fallback baseline.
+  4. A rehearsal on a restored copy of that archive: apply 0033, then e0034, then e0035, and confirm the conflict router
+     attaches.
+  5. Apply to the personal database only in the attended window of [M2_ATTENDED_RELEASE.md](M2_ATTENDED_RELEASE.md),
+     with STOP in place until the owner releases it.
+- **Rollback:** before e0034, the pre-0033 fenced restore. After e0034, restore the archive taken in step 3. The
+  application leaves conflict review detached whenever the unified interface is incomplete.
+- **Lunar publication:** the forecast window in [M2_PANCHANG_FORECAST_REFRESH.md](M2_PANCHANG_FORECAST_REFRESH.md)
+  is published separately, after the schema steps, with owner publication approval. Qualification and publication
+  verification (byte-identical regeneration, native run 3, journal-backed grant then publication, withheld outside the
+  window) are listed in [M2_COMPLETION_NATIVE_PACKET.md](M2_COMPLETION_NATIVE_PACKET.md#forecast-publication-prerequisites-pan-10).
+- **Populated upgrade:** native run 7 checks that a populated 0033 database keeps every row across e0034 and e0035.
+  It does not replace the restored schema-0032 rehearsal (prerequisite 4).
 
 ## Verification
 

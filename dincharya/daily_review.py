@@ -9,6 +9,7 @@ from dincharya.beta_preview import preview
 from dincharya.lunar_service import sign
 
 IST = ZoneInfo("Asia/Kolkata")
+AGENDA_LIMIT = 16  # beta.ui_agenda_v2 returns at most 16 rows (0027)
 STATUS = {"kept":"Change declined · original kept","removed":"Future schedule cancelled","replaced":"Replacement confirmed", "active":"Confirmed", "cancelled":"Cancelled", "expired":"Preview expired",
           "paused":"Paused", "conflict":"Time already occupied"}
 NOTICE = {"kept":"Original rule kept.","removed":"Future occurrences already cancelled.","replaced":"Replacement already confirmed.", "active":"Already confirmed. To change it, request a new review.",
@@ -238,7 +239,10 @@ class Review:
         if len(clashes)>3:
             more=len(clashes)-3
             conflict+=f"\nand {more} more overlapping appointment{'s' if more>1 else ''}."
-        if conflict:
+        if conflict and "change_target" in u:
+            conflict+=("\nA listed appointment may be the rule being replaced. Check each one before confirming."
+                       "\nThis check is advisory; confirmation is final.")
+        elif conflict:
             conflict+=("\nThis appointment cannot be confirmed as drafted. Change the time or cancel."
                        "\nThis check is advisory; confirmation is final.")
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}{conflict}",
@@ -256,8 +260,13 @@ class Review:
             return []
         proposed=datetime.combine(day,clock,IST)
         proposed_end=proposed+timedelta(minutes=duration or 0)
+        # ui_agenda_v2 already returns intervals that end after the first day's midnight (an existing overnight
+        # block). A proposed overnight interval also reads the following day.
         rows=self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
-                               (self.owner,self.bot,day,day,False)).fetchall()
+                               (self.owner,self.bot,day,max(day,proposed_end.date()),False)).fetchall()
+        if len(rows)>=AGENDA_LIMIT and rows[-1][1].astimezone(IST)<=proposed_end:
+            # The agenda is truncated and an unseen row could still overlap: fail closed.
+            raise RuntimeError("agenda truncated before the proposed interval ends")
         found=[]
         for title,starts,ends,length in rows:
             starts=starts.astimezone(IST)

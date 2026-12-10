@@ -40,6 +40,8 @@ DATABASE = "dincharya_personal_candidate"
 LABEL = "org.dincharya.rem01-fixture"
 OWNER, BOT = 101, 102
 MARKER = "REM01_RESULT "
+# The accepted Stage 1 native limits (run_stage1.sh boot): every disposable container is bounded.
+LIMITS = ("--cpus", "2", "--memory", "2g", "--pids-limit", "256")
 SEED = f"""
 INSERT INTO beta.authority(singleton,recipient,bot,enabled,lookback)
  VALUES(true,{OWNER},{BOT},true,interval '5 minutes');
@@ -268,8 +270,8 @@ class DisposablePG17:
                 "--opt", "o=size=32m,nosuid,nodev,noexec", self.volume)
         self.volume_created = True
         self.container = _docker(
-            "run", "--network", "none", "--pull", "never", "-d", "--label", f"{LABEL}={self.mark}",
-            "--tmpfs", "/var/lib/postgresql/data", "--mount", f"type=volume,src={self.volume},dst=/var/run/postgresql",
+            "run", "--network", "none", "--pull", "never", "-d", *LIMITS, "--label", f"{LABEL}={self.mark}",
+            "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,nodev,size=1g", "--mount", f"type=volume,src={self.volume},dst=/var/run/postgresql",
             "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={DATABASE}", PG_IMAGE, "-c", "listen_addresses=",
             env={**os.environ, "POSTGRES_PASSWORD": secrets.token_hex(32)}).stdout.strip()
         for _ in range(90):
@@ -296,7 +298,7 @@ class DisposablePG17:
 
     def phase(self):
         result = _docker(
-            "run", "--rm", "--network", "none", "--pull", "never", "--read-only", "--user", "0:0",
+            "run", "--rm", "--network", "none", "--pull", "never", "--read-only", "--user", "0:0", *LIMITS,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--label", f"{LABEL}={self.mark}",
             "--tmpfs", "/fixture:mode=0700", "--mount", f"type=volume,src={self.volume},dst=/var/run/postgresql",
             "--mount", f"type=bind,src={SOURCE},dst=/repo,readonly",

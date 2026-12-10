@@ -47,7 +47,8 @@ class ExpectedFieldAnswerTests(unittest.TestCase):
         self.assertEqual(parse("Yoga", parse("Schedule every Krishna Dashami at 7 AM")).title, "yoga")
         self.assertEqual(parse("7 AM", parse("Schedule yoga every Krishna Dashami")).clock, "07:00")
         self.assertEqual(parse("automatic", parse(LUNAR_REQUEST)).approval, "auto")
-        self.assertEqual(parse("Amanta", parse(LUNAR_REQUEST + "; first only")).convention, "amanta")
+        # The approval mode is answered at its own question (tests/test_lunar_approval_contract.py).
+        self.assertEqual(parse("Amanta", parse("first only", parse(LUNAR_REQUEST))).convention, "amanta")
 
     def test_unsupported_or_ambiguous_answers_are_rejected_structurally(self):
         original = parse("Schedule yoga every Krishna Dashami")  # expects the clock

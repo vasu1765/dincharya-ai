@@ -25,6 +25,12 @@ class NotAnAnswer(ValueError):
 ANSWER_FIELDS = {"title": {"title"}, "frequency": {"frequency"}, "tithi": {"tithi", "paksha"},
                  "paksha": {"paksha"}, "clock": {"clock"}, "month": {"month"},
                  "approval": {"mode", "repeats"}, "policy": {"convention", "kinds"}}
+# The only answers that select an approval mode, and the repeat-policy clauses allowed beside them.
+APPROVAL_ANSWERS = {**dict.fromkeys(("auto","automatic","automatically","automatic future occurrences"),"auto"),
+                    **dict.fromkeys(("first","first only","this year only","first occurrence only"),"first")}
+APPROVAL_WORDING = re.compile(r"automat|\bauto\b|first only|this year only|first occurrence|\bmanual")
+REPEAT_ANSWER = re.compile(r"review|repeat (?:first|last|review)")
+REPEAT_WORDING = re.compile(r"\b(?:first|last|review|repeat\w*)\b")
 EXPLICIT_DATE = re.compile(r"\b(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d{4}-\d{2}-\d{2}")
 
 
@@ -97,7 +103,14 @@ def parse(text, prior=None):
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
-    clock = re.search(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)",raw)
+    # Alternatives and negation are never resolved by picking one value.
+    if re.search(r"\bor\b|\beither\b|/|(?<!\w)या(?!\w)",raw) or re.search(
+            r"\b(?:not|never|no)\b",re.sub(r"\b(?:don't|do not) remind\b|\bno reminders?\b","",raw)):
+        raise ValueError("Give one answer.")
+    clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
+    if len(re.findall(clock_pattern,raw)) > 1:
+        raise ValueError("Give one time.")
+    clock = re.search(clock_pattern,raw)
     clock_value = None
     if clock:
         number, suffix = clock.groups()
@@ -137,15 +150,26 @@ def parse(text, prior=None):
                 or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
             title = raw
             bare_title = True
+    # Approval-mode contract: a mode is selected only in reply to the approval question, and only when the whole
+    # reply is one supported mode answer plus optional repeat-policy clauses. Any other reply there that mentions a
+    # mode or a repeat policy clarifies before anything is taken from it. A request or another answer never selects a
+    # mode; the approval question follows.
+    mode=None
+    clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
+    if prior and expected_field(prior)=="approval" and (
+            APPROVAL_WORDING.search(raw) or REPEAT_WORDING.search(raw) or any(c in APPROVAL_ANSWERS for c in clauses)):
+        modes=[APPROVAL_ANSWERS[c] for c in clauses if c in APPROVAL_ANSWERS]
+        if len(modes)!=1 or not all(c in APPROVAL_ANSWERS or REPEAT_ANSWER.fullmatch(c) for c in clauses):
+            raise ValueError("Reply first only or automatic.")
+        mode=modes[0]
     conventions={v for v in ("amanta","purnimanta") if v in words}
     kinds={v for v in ("ordinary","adhika","both") if v in words and not (v == "both" and both_pakshas)}
     repeats={v for v in ("first","last","review") if v in words}
-    if re.search(r"first only|this year only|^first$",raw) and not re.search(r"repeat\s+first",raw):
+    if (mode=="first" or re.search(r"first only|this year only|first occurrence",raw)) and not re.search(
+            r"repeat\s+first",raw):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
         raise ValueError("Choose one calendar policy for each field.")
-    mode = ("auto" if re.search(r"automatic|automatically|^auto$",raw) else
-            "first" if re.search(r"first only|this year only|^first$",raw) else None)
     if prior:
         # Only an explicit answer to the expected field continues the conversation.
         provided = {name for name, present in (

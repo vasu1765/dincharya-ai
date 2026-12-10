@@ -31,7 +31,12 @@ NAMES = ("Pratipada", "Dwitiya", "Tritiya", "Chaturthi", "Panchami", "Shashthi",
          "Ashtami", "Navami", "Dashami", "Ekadashi", "Dwadashi", "Trayodashi", "Chaturdashi")
 BASIS_WORDS = frozenset(("what was were is on at in for of the my tithi lunar details detail panchang lookup "
                         "ka ki ke ko thi tha hui hua mera meri mujhe main mein dilli kaunsi kya tareekh ist "
-                        "क्या थी था है कौन सी को की के में पर तिथि पंचांग बताओ बताएं विवरण मेरा मेरी आईएसटी").split())
+                        "क्या थी था है कौन सी को की के में पर तिथि पंचांग बताओ बताएं विवरण मेरा मेरी आईएसटी "
+                        # Bounded future-tense and question forms (PAN-01).
+                        "will be which fall falls hogi hoga होगी होगा").split())
+# A Panchang question that follows a historical event sentence (PAN-06), e.g. "I was born ... in Delhi.
+# What was the tithi then?", may also use the event vocabulary.
+EVENT_QUESTION_WORDS = frozenset("then it".split())
 EVENT_WORDS = frozenset(("i was born married birth wedding marriage significant event my on at in date "
                         "janam janm shaadi mera meri hua hui ko mein baje ist साल तारीख मेरा मेरी मुझे जन्म "
                         "हुआ हुई शादी विवाह को में पर बजे आईएसटी").split())
@@ -137,6 +142,8 @@ def extract(text, *, event=False):
     times = list(TIME.finditer(rest))
     if len(times) > 1:
         raise Clarify("Give one historical event time.")
+    if times and re.search(r"[+\-\u2010-\u2015\u2212]\s*$", rest[:times[0].start()]):
+        raise Clarify("Give the local time without a sign.")
     clock = clock_value(times[0], rest) if times else None
     if event and clock is None:
         raise Clarify("Give the event's exact local time.")
@@ -144,7 +151,8 @@ def extract(text, *, event=False):
         rest = rest[:times[0].start()] + " " + rest[times[0].end():]
     rest = re.sub(r"(?:सुबह|शाम|subah|shaam)(?=\s|[,.?!—–-]|$)", " ", rest)
     rest = re.sub(r"[,\.?!—–-]", " ", rest)
-    if set(rest.split()) - (EVENT_WORDS if event else BASIS_WORDS):
+    allowed = EVENT_WORDS if event else BASIS_WORDS | (EVENT_WORDS | EVENT_QUESTION_WORDS if EVENT.search(text) else frozenset())
+    if set(rest.split()) - allowed:
         raise Clarify("Use a supported date and Delhi location. Other locations and extra time qualifiers need clarification.")
     if not 1900 <= day.year <= 2100:
         raise Clarify("The pinned ephemeris covers UTC years 1900 through 2100.")
@@ -166,6 +174,16 @@ def historical_text(text):
     if not isinstance(text, str):
         raise Clarify("Send one Panchang question.")
     return extract(text)
+
+
+def split_month_type(text):
+    """Remove an "ordinary"/"adhika" clause; the caller checks it against the derived month (REM-03)."""
+    base, *clauses = text.split(";")
+    requested = [c.strip().casefold().rstrip(".") for c in clauses if c.strip().casefold().rstrip(".") in ("ordinary", "adhika")]
+    if len(requested) > 1:
+        raise Clarify("Give each policy option once.")
+    kept = [c for c in clauses if c.strip().casefold().rstrip(".") not in ("ordinary", "adhika")]
+    return ";".join([base, *kept]), (requested[0] if requested else None)
 
 
 def anniversary_text(text, *, defaults=None):

@@ -31,10 +31,14 @@ class AgendaFixtureMatcherTest(TestCase):
         self.assertEqual(rows, [])
 
     def test_matcher_is_exact(self):
+        # Overlap window: the proposed day, through the next day for a proposed overnight interval.
         sql = self.OVERLAP_SQL
         day = date(2026, 12, 1)
+        before, after = day - timedelta(days=1), day + timedelta(days=1)
         self.assertTrue(self.is_overlap_lookup(sql, (OWNER, BOT, day, day, False)))
+        self.assertTrue(self.is_overlap_lookup(sql, (OWNER, BOT, day, after, False)))
         self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, day, day, True)))
-        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, day, day + timedelta(days=1), False)))
+        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, day, after + timedelta(days=1), False)))
+        self.assertFalse(self.is_overlap_lookup(sql, (OWNER, BOT, after, day, False)))
         self.assertFalse(self.is_overlap_lookup(sql, (OWNER + 1, BOT, day, day, False)))
         self.assertFalse(self.is_overlap_lookup(sql + " ", (OWNER, BOT, day, day, False)))

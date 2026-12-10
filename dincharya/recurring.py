@@ -137,6 +137,13 @@ class Recurring:
             raise Clarify("Use /recurring_change for this managed rule.")
         spec = dict(kind="lunar", series=str(series), purpose=saved["purpose"], rule=saved["rule"],
                     title=annual["title"], time=annual["appointment_time"][:5], year=annual["start_year"])
+        found, warnings = self.first_eligible(spec, datetime.fromtimestamp(self.dev.clock(), DELHI))
+        if not found:
+            # Fail closed: adopting a series with no eligible occurrence is never approvable.
+            reply = "No safe occurrence in the rolling window."
+            if warnings:
+                reply += "\nWithheld: " + "; ".join(warnings)
+            return dict(status="withheld", reply=reply)
         rule = saved["rule"]
         details = (f'{spec["title"]} · annual {rule["convention"]} {rule["month"]}, {rule["paksha"]} '
                    f'tithi {rule["tithi"]}, {rule["intercalation"]}, repeat {rule["repeated"]}\n'

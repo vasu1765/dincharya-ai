@@ -145,7 +145,7 @@ NON_AFFIRMATIVE = re.compile(
     r"how|why|when|what|explain|describe|example|quote|quoted|imagine)(?!\w)|"
     r"मत|नहीं|क्या|कैसे|क्यों|उदाहरण|यदि|अगर", re.I)
 QUOTED_COMMAND = re.compile(r'''^\s*['"“‘].*(?:schedule|book|cancel|modify|remind|शेड्यूल|रद्द).*['"”’]\s*[.!?]?$''', re.I)
-DURATION = re.compile(r"(?:for|lasting|duration|के लिए|ke liye)\s+(one|ek|एक|[0-9]{1,3})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)", re.I)
+DURATION = re.compile(r"(?:for|lasting|duration|के लिए|ke liye)\s+(one|ek|एक|[0-9]{1,4})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)", re.I)
 LOCATION = re.compile(r"(?:\bin\s+|\bat\s+|\bfrom\s+|में\s+)(new delhi|delhi|mumbai|bengaluru|kolkata|paris|london|दिल्ली|मुंबई)(?!\w)", re.I)
 TIMEZONE = re.compile(r"(?<!\w)([A-Za-z_]+/[A-Za-z_]+|IST|UTC(?:[+-]\d{1,2}(?::\d{2})?)?|GMT|EST|PST)(?!\w)", re.I)
 OBSERVANCE_WORDS = re.compile(r"ekadashi|janmashtami|diwali|holi|navami|shivaratri|स्मार्त|एकादशी|जन्माष्टमी|दिवाली", re.I)
