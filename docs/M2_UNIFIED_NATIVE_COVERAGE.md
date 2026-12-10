@@ -19,12 +19,12 @@ for f in <file>; do printf '%s %s\n' "$(grep -cvE '^\s*$|^#' "$f")" "$f"; done
 | 122 | `tests/experimental_stage1/lunar_regression/sql/EXPECTED_LABELS.txt` |
 | 11 | `tests/experimental_stage1/native/GATEWAY_EXPECTED_LABELS.txt` |
 | 287 | `tests/experimental_stage1/planner/EXPECTED_LABELS.txt` |
-| 62 | `tests/experimental_stage1/restore/EXPECTED_LABELS.txt` |
 | 240 | `tests/experimental_unified/EXPECTED_LABELS.txt` |
 | 32 | `tests/experimental_unified/JOURNEY_EXPECTED_LABELS.txt` |
 
 The first six files sum to 620 (77+106+17+122+11+287). LU-10 is a separate required label printed by the lunar guard run and is not in
-the 17. The separate restore rehearsal inventory (62) is excluded from the 620.
+the 17. The separate restore rehearsal inventory (62), preserved at the accepted
+Stage 1 revision, is excluded from the 620.
 The unified adds 240 SQL labels (15 candidate/review assertions, 213 decision,
 recovery, transition and gateway boundary assertions, 12 initial lunar
 approval assertions) and 32 end-to-end labels (21 gateway and contention, 11
