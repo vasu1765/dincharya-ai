@@ -93,6 +93,15 @@ class LabelCountTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^\\ir (.+)$", repeated.read_text(), re.M),
                          ["../experimental_stage1/contract/" + path for path in includes[1:]])
         self.assertIn('check_contract_labels "$evidence/unified-stage1-contract.log"', stage1_runner)
+
+        # Archived prototypes may be removed only after their active includes
+        # have been retained. Check the full native tree from the checkout.
+        for suite in ("experimental_stage1", "experimental_unified"):
+            for source in (sql.ROOT / "tests" / suite).rglob("*"):
+                if source.suffix in (".sql", ".psql"):
+                    includes = re.findall(r"^\\ir ([^ \n]+)$", source.read_text(), re.M)
+                    for include in includes:
+                        self.assertTrue((source.parent / include).is_file(), (source, include))
         for group in ("contention", "gateway"):
             self.assertIn(f"run_{group} unified-stage1-{'concurrency' if group == 'contention' else group} install_unified",
                           stage1_runner)
