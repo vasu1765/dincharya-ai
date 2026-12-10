@@ -93,6 +93,41 @@ class Outcome:
     replayed: bool = False
 
 
+SQL_OFFER_LOOKUP = "SELECT * FROM beta.occurrence_offer_lookup(%s,%s,%s,%s)"
+
+
+@dataclass(frozen=True)
+class OfferRecord:
+    """Durable, owner-bound view of one stored offer from beta.occurrence_offer_lookup.
+
+    Column order of the SQL result: offer, review, epoch, rule, rule_revision, conflict_start, chat, bot, origin,
+    candidate_digest, pair_set_digest, digest, pair_count, state, live. `live` is computed by the database clock
+    (state='offered' AND expires>clock_timestamp()); the gateway never compares against its own clock.
+    """
+    offer: str
+    review: str
+    epoch: str
+    rule: str
+    rule_revision: int
+    conflict_start: datetime
+    chat: int
+    bot: int
+    origin: int | None
+    candidate_digest: str
+    pair_set_digest: str
+    digest: str
+    pair_count: int
+    state: str
+    live: bool
+
+    def receipt(self):
+        """The exact PreviewReceipt, or None while the send has not been acknowledged (no origin yet)."""
+        if self.origin is None:
+            return None
+        return PreviewReceipt(self.offer, self.review, self.epoch, self.rule, self.rule_revision, self.conflict_start,
+                              self.chat, self.bot, self.origin, self.candidate_digest, self.pair_set_digest, self.digest)
+
+
 class OccurrenceGateway:
     """Gateway-side use of the dedicated occurrence journal event. Owner and bot are fixed at construction."""
 
@@ -106,6 +141,40 @@ class OccurrenceGateway:
         _idle(self.gateway)
         return self.gateway.execute("SELECT * FROM beta.reserve_occurrence_offer(%s,%s,%s)",
                                     (self.owner, self.bot, review_id)).fetchone()
+
+    def lookup(self, *, offer_id=None, review_id=None):
+        """Read-only durable lookup of ONE stored offer (by offer id, or the open offer of a review) or None.
+
+        Fails closed: a row that is not exactly this owner's and bot's, or has an invalid shape, is treated as absent.
+        """
+        if (offer_id is None) == (review_id is None):
+            raise ValueError("exactly one of offer_id or review_id")
+        _idle(self.gateway)
+        row = self.gateway.execute(SQL_OFFER_LOOKUP, (self.owner, self.bot, offer_id, review_id)).fetchone()
+        if row is None:
+            return None
+        try:
+            offer, review, epoch, rule = (str(x) for x in row[:4])
+            record = OfferRecord(offer, review, epoch, rule, row[4], row[5], row[6], row[7], row[8], row[9], row[10],
+                                 row[11], row[12], row[13], row[14])
+            for value in (offer, review, epoch, rule):
+                UUID(value)
+            PreviewReceipt(offer, review, epoch, rule, record.rule_revision, record.conflict_start, record.chat,
+                           record.bot, record.origin or 1, record.candidate_digest, record.pair_set_digest, record.digest)
+        except (ValueError, TypeError, IndexError):
+            return None
+        if (record.chat, record.bot) != (self.owner, self.bot) or type(record.live) is not bool:
+            return None
+        if record.origin is not None and (type(record.origin) is not int or record.origin <= 0):
+            return None
+        return record
+
+    def notice_origin(self, review_id):
+        """Read the acknowledged, current-epoch message for this review."""
+        _idle(self.gateway)
+        row = self.gateway.execute("SELECT beta.occurrence_notice_origin(%s,%s,%s)",
+                                   (self.owner, self.bot, review_id)).fetchone()
+        return row[0] if row else None
 
     def acknowledge(self, offer_id, origin):
         _idle(self.gateway)

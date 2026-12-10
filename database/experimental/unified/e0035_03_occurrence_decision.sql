@@ -352,7 +352,7 @@ CREATE FUNCTION beta.journal_decide_occurrence(op uuid,actor bigint,bot_id bigin
 RETURNS TABLE(status text,review uuid,offer uuid,applied integer,reason text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid; rule_id uuid; o beta.occurrence_offer; r beta.proposal; rv beta.occurrence_review; snap record;
- verdict text; done integer:=0; why text;
+ verdict text; done integer:=0; registered integer; why text;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' THEN
@@ -365,7 +365,10 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'occurrence offer unavailable' USING ERRCODE='42501'; END IF;
  SELECT * INTO STRICT r FROM beta.proposal x WHERE x.id=rule_id FOR UPDATE;
  SELECT * INTO STRICT o FROM beta.occurrence_offer x WHERE x.id=offer_arg FOR UPDATE;
- IF o.origin IS DISTINCT FROM origin THEN RAISE EXCEPTION 'occurrence origin mismatch' USING ERRCODE='42501'; END IF;
+ IF origin IS NULL OR origin<=0 OR o.origin IS DISTINCT FROM origin
+ THEN RAISE EXCEPTION 'occurrence origin mismatch' USING ERRCODE='42501'; END IF;
+ IF request_arg IS NULL OR request_arg<=0
+ THEN RAISE EXCEPTION 'unsupported occurrence request' USING ERRCODE='P2113'; END IF;
  PERFORM beta.require_journal_intent(op,'occurrence_review',beta.occurrence_binding_for(o,decision_arg,request_arg));
  SELECT * INTO STRICT rv FROM beta.occurrence_review x WHERE x.id=o.review;
 
@@ -392,7 +395,11 @@ BEGIN
        done:=beta.apply_occurrence_approval(o,rv,r,op);
        INSERT INTO beta.occurrence_decision(review,offer,decision,operation) VALUES(rv.id,o.id,'approved',op);
        INSERT INTO beta.occurrence_decision_row(review,occurrence)
-       SELECT rv.id,occ.id FROM beta.occurrence occ WHERE occ.rule=r.id AND occ.override_offer=o.id;
+       SELECT rv.id,occ.id FROM beta.occurrence occ
+       JOIN jsonb_array_elements(rv.candidates) c(item) ON occ.starts=(c.item->>'start')::timestamptz
+       WHERE occ.rule=r.id AND occ.enabled;
+       GET DIAGNOSTICS registered=ROW_COUNT;
+       IF registered<>done THEN RAISE EXCEPTION 'incomplete reviewed occurrence result' USING ERRCODE='P2103'; END IF;
        verdict:='approved';
      EXCEPTION
        WHEN SQLSTATE 'P2001' THEN
@@ -426,7 +433,8 @@ BEGIN
  SELECT a.epoch INTO ep FROM beta.authority a WHERE a.recipient=actor AND a.bot=bot_id AND a.enabled;
  IF ep IS NULL OR decision_arg IS NULL OR request_arg IS NULL THEN RETURN; END IF;
  RETURN QUERY SELECT m.outcome,o.review,o.id,
-   (SELECT count(*)::integer FROM beta.occurrence_decision_row k WHERE k.review=o.review),
+   (SELECT count(*)::integer FROM beta.occurrence_decision_row k JOIN beta.occurrence_decision d USING(review)
+     WHERE d.operation=j.operation AND d.offer=o.id AND d.decision='approved'),
    (SELECT f.reason FROM beta.occurrence_refusal f WHERE f.operation=j.operation)
  FROM beta.occurrence_offer o
  JOIN beta.journal_intent j ON j.epoch=o.epoch AND j.event='occurrence_review'

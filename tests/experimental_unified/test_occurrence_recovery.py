@@ -107,7 +107,7 @@ class RecoveryShapeTests(unittest.TestCase):
                       "UPDATE beta.journal_intent", "INSERT INTO beta.journal_intent"):
             self.assertNotIn(token, self.recover)
         self.assertIn("INSERT INTO beta.journal_operation VALUES(op,verdict)", self.recover)
-        self.assertIn("beta.occurrence_receipt(o)", self.recover)
+        self.assertIn("IS DISTINCT FROM beta.occurrence_binding_for(o,", self.recover)
         self.assertIn("P2111", self.recover)
 
     def test_status_is_read_only(self):

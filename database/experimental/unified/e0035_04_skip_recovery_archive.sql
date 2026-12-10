@@ -21,6 +21,7 @@ DO $$ BEGIN
  IF to_regclass('beta.occurrence_supersession') IS NOT NULL THEN RAISE EXCEPTION 'e0035_04 already applied'; END IF;
 END $$;
 SELECT pg_advisory_xact_lock(18890421);
+CREATE SCHEMA IF NOT EXISTS e0035_restore AUTHORIZATION personal_executor;
 SET LOCAL ROLE personal_executor;
 
 -- Explicit supersession of a skip. Without a row here a skipped (rule,start) is never enumerated again.
@@ -167,7 +168,12 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'occurrence intent has no offer for this owner' USING ERRCODE='P2110'; END IF;
  SELECT * INTO STRICT r FROM beta.proposal x WHERE x.id=rule_id FOR UPDATE;
  SELECT * INTO STRICT o FROM beta.occurrence_offer x WHERE x.id=oid FOR UPDATE;
- IF j.binding_text::jsonb->'evidence'->>'receipt_sha256' IS DISTINCT FROM beta.occurrence_receipt(o)
+ IF o.origin IS NULL
+    OR jsonb_typeof(j.binding_text::jsonb->'evidence'->'request_id') IS DISTINCT FROM 'number'
+    OR j.binding_text::jsonb->'object'->>'decision' IS NULL
+    OR j.binding_text::jsonb->'object'->>'decision' NOT IN ('accept_override','skip')
+    OR j.binding_text::jsonb IS DISTINCT FROM beta.occurrence_binding_for(o,
+      j.binding_text::jsonb->'object'->>'decision',(j.binding_text::jsonb->'evidence'->>'request_id')::bigint)
  THEN RAISE EXCEPTION 'occurrence intent receipt differs from the offer' USING ERRCODE='P2110'; END IF;
  SELECT * INTO m FROM beta.journal_operation x WHERE x.operation=op;
  IF FOUND THEN RETURN QUERY SELECT m.outcome,o.id,o.review; RETURN; END IF;
@@ -211,7 +217,6 @@ BEGIN
 END $$;
 ALTER FUNCTION e0034_restore.violations(name) RENAME TO violations_stage1;
 
-CREATE SCHEMA IF NOT EXISTS e0035_restore AUTHORIZATION personal_executor;
 REVOKE ALL ON SCHEMA e0035_restore FROM PUBLIC;
 
 -- Receipt formula of beta.occurrence_receipt, over archive columns. A test pins both field lists to the same order.
@@ -230,7 +235,8 @@ DECLARE q text;
 BEGIN
  IF arch IS NULL OR to_regnamespace(quote_ident(arch)) IS NULL THEN
    RAISE EXCEPTION 'archive schema is absent' USING ERRCODE='3F000'; END IF;
- IF NOT e0034_restore.has_rel(arch,'occurrence_offer') OR NOT e0034_restore.has_rel(arch,'occurrence_decision') THEN
+ IF NOT e0034_restore.has_rel(arch,'occurrence_offer') OR NOT e0034_restore.has_rel(arch,'occurrence_decision')
+    OR NOT e0034_restore.has_rel(arch,'occurrence_review') THEN
    RETURN QUERY EXECUTE format($q$SELECT 'occurrence_review'::text,'evidence_missing'::text,NULL::bigint,NULL::bigint,
      NULL::uuid FROM %I.journal_intent j WHERE j.event='occurrence_review' LIMIT 1$q$,arch);
    RETURN;
@@ -245,7 +251,13 @@ BEGIN
  SELECT 'occurrence_review','decision_unjournaled',NULL::bigint,NULL::bigint,d.offer
    FROM @S@.occurrence_decision d WHERE NOT EXISTS(
      SELECT 1 FROM jb JOIN mk ON mk.operation=jb.operation
-     WHERE jb.operation=d.operation AND jb.b->'object'->>'offer_id'=d.offer::text
+     JOIN @S@.occurrence_offer o ON o.id=d.offer
+     JOIN @S@.occurrence_review r ON r.id=d.review
+     WHERE jb.operation=d.operation AND jb.epoch=o.epoch AND o.epoch=r.epoch
+       AND o.review=d.review AND o.rule=r.rule AND o.rule_revision=r.rule_revision AND o.conflict_start=r.conflict_start
+       AND o.operation=d.operation AND o.state=d.decision
+       AND jb.b->'object'->>'offer_id'=d.offer::text
+       AND jb.b->'object'->>'rule_id'=o.rule::text AND jb.b->'object'->>'rule_revision'=o.rule_revision::text
        AND jb.b->'object'->>'review_id'=d.review::text
        AND jb.b->'object'->>'decision'=CASE d.decision WHEN 'approved' THEN 'accept_override' ELSE 'skip' END
        AND mk.outcome=d.decision)
@@ -253,7 +265,7 @@ BEGIN
  SELECT 'occurrence_review','receipt_mismatch',NULL::bigint,NULL::bigint,d.offer
    FROM @S@.occurrence_decision d JOIN @S@.occurrence_offer o ON o.id=d.offer
    JOIN jb ON jb.operation=d.operation
-   WHERE jb.b->'evidence'->>'receipt_sha256' IS DISTINCT FROM e0035_restore.occurrence_receipt_of(o.id,o.review,o.epoch,
+   WHERE o.origin IS NULL OR jb.b->'evidence'->>'receipt_sha256' IS DISTINCT FROM e0035_restore.occurrence_receipt_of(o.id,o.review,o.epoch,
      o.rule,o.rule_revision,o.conflict_start,o.chat,o.bot,o.origin,o.candidate_digest,o.pair_set_digest,o.digest)
      OR jb.b->'object'->>'digest_sha256' IS DISTINCT FROM o.digest
  UNION ALL
@@ -265,11 +277,21 @@ BEGIN
    FROM @S@.occurrence_decision d WHERE d.decision='approved'
      AND NOT EXISTS(SELECT 1 FROM @S@.occurrence_decision_row k WHERE k.review=d.review)
  UNION ALL
+ SELECT 'occurrence_review','incomplete_candidate_batch',NULL::bigint,NULL::bigint,d.offer
+   FROM @S@.occurrence_decision d JOIN @S@.occurrence_review r ON r.id=d.review
+   WHERE d.decision='approved' AND
+     (ARRAY(SELECT (c.item->>'start')::timestamptz FROM jsonb_array_elements(r.candidates)c(item) ORDER BY 1)
+      IS DISTINCT FROM
+      ARRAY(SELECT occ.starts FROM @S@.occurrence_decision_row k JOIN @S@.occurrence occ ON occ.id=k.occurrence
+            WHERE k.review=d.review AND occ.rule=r.rule ORDER BY 1)
+      OR EXISTS(SELECT FROM @S@.occurrence_decision_row k JOIN @S@.occurrence occ ON occ.id=k.occurrence
+                WHERE k.review=d.review AND occ.rule<>r.rule))
+ UNION ALL
  SELECT 'occurrence_review','stamp_mismatch',occ.id,NULL::bigint,d.offer
    FROM @S@.occurrence_decision d JOIN @S@.occurrence_decision_row k ON k.review=d.review
    JOIN @S@.occurrence occ ON occ.id=k.occurrence
-   WHERE occ.enabled AND occ.override_offer IS DISTINCT FROM d.offer
-     AND EXISTS(SELECT 1 FROM @S@.override_pair p WHERE p.offer=d.offer)$q$;
+   WHERE occ.enabled AND occ.generation=1 AND occ.override_offer IS DISTINCT FROM d.offer
+     AND EXISTS(SELECT 1 FROM @S@.override_pair p WHERE p.offer=d.offer AND p.new_starts=occ.starts)$q$;
  RETURN QUERY EXECUTE replace(q,'@S@',quote_ident(arch));
 END $$;
 

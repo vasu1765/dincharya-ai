@@ -355,9 +355,13 @@ SELECT t_lr.chk('UD-paired-approval-writes-every-member-occurrence',
  (SELECT array_agg((o.starts AT TIME ZONE 'Asia/Kolkata')::date ORDER BY o.starts) FROM beta.occurrence o
    WHERE o.rule=t_lr.fid('pp'))
  =ARRAY[t_lr.ist_today()+180,t_lr.ist_today()+181,t_lr.ist_today()+210,t_lr.ist_today()+211]);
+:gw
+SELECT t_u.replay('replay-pp',9001,9002,:'offer'::uuid,:origin,:'decision',:req);
+:su
 SELECT t_lr.chk('UD-paired-approval-stamps-exactly-the-disclosed-pair-row',
- (SELECT count(*) FROM beta.occurrence_decision_row k WHERE k.review=:'review'::uuid)=1
- AND (SELECT count(*) FROM beta.override_pair f WHERE f.offer=:'offer'::uuid AND f.new_occurrence IS NOT NULL)=1);
+ (SELECT count(*) FROM beta.occurrence_decision_row k WHERE k.review=:'review'::uuid)=4
+ AND (SELECT count(*) FROM beta.override_pair f WHERE f.offer=:'offer'::uuid AND f.new_occurrence IS NOT NULL)=1
+ AND (SELECT val FROM t_lr.obs WHERE lbl='replay-pp')='approved|4|-');
 SELECT t_lr.chk('UD-paired-approval-keeps-the-conflict-marker-and-marks-the-rest-materialized',
  t_lr.gen_count(t_lr.fid('pp'),'conflict')=1 AND t_lr.gen_count(t_lr.fid('pp'),'materialized')=3);
 SELECT t_lr.chk('UD-paired-approval-lifts-the-sticky-halt',

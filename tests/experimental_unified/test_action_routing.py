@@ -198,7 +198,8 @@ class DecisionRoutingTests(unittest.TestCase):
 
     def test_inspect_renders_the_frozen_disclosure_without_writing(self):
         start = datetime(2027, 1, 1, 3, 30, tzinfo=timezone.utc)
-        rows = [(start, start, str(uuid4()), 2, "Dentist", start, start, [10], [5])]
+        rows = [(start, start, str(uuid4()), 2, "Dentist", start, start, [10], [5]),
+                (start, start, str(uuid4()), 1, "Review", start, start, [10], [5])]   # ROW declares two pairs
         router, parts = self.presented(gateway=SpyGateway(rows))
         result = router.route(update(make_action_data("inspect", OFFER)))
         self.assertTrue(result.ok)

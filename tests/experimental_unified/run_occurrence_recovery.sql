@@ -130,7 +130,21 @@ SELECT t_u.attest(:'op'::uuid,:'offer'::uuid,:'decision',:req);
 SELECT t_u.add_partner('rt','rt-b',time '09:05');
 :gw
 SELECT t_u.decide('dec-rt',:'op'::uuid,9001,9002,:'offer'::uuid,:origin,:'decision',:req);
-SELECT t_u.replay('rt1',9001,9002,:'offer'::uuid,710001,'accept_override',810017);
+:su
+SELECT :'offer' AS stale_offer \gset
+\set origin 710002
+\set tag rt-fresh
+\ir _reserve.sql
+\set op '00000000-0000-4c35-8000-000000000077'
+\set req 810077
+\ir _decide.sql
+DO $$ BEGIN
+ IF (SELECT val FROM t_lr.obs WHERE lbl='dec-rt-fresh') IS DISTINCT FROM 'approved|1|-' THEN
+   RAISE EXCEPTION 'fresh offer did not approve after the stale refusal';
+ END IF;
+END $$;
+:gw
+SELECT t_u.replay('rt1',9001,9002,:'stale_offer'::uuid,710001,'accept_override',810017);
 :su
 SELECT t_lr.expect_val('UV-replay-of-a-stale-refusal-returns-stale-with-its-reason','rt1','stale|0|conflict_set_changed');
 ROLLBACK;
@@ -356,7 +370,7 @@ DECLARE t text;
 BEGIN
  EXECUTE format('CREATE SCHEMA %I',arch);
  FOREACH t IN ARRAY ARRAY['journal_intent','journal_operation','occurrence_offer','occurrence_decision',
-   'occurrence_decision_row','occurrence','override_pair'] LOOP
+   'occurrence_decision_row','occurrence_review','occurrence','override_pair'] LOOP
   EXECUTE format('CREATE TABLE %I.%I AS TABLE beta.%I',arch,t,t);
  END LOOP;
 END $$;

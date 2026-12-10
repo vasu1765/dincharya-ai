@@ -457,6 +457,9 @@ class LiveReview(PersonalReview):
         page=re.fullmatch(r"/rules(?: ([1-9]|1[0-7]))?",lower)
         if page:
             return self.rule_page(request,int(page[1] or 1),now)
+        paused=re.fullmatch(r"/paused(?: ([1-9]|1[0-7]))?",lower)
+        if paused and getattr(self,"conflict_router",None) is not None:
+            return self.paused_rule_page(request,int(paused[1] or 1),now)
         edit=getattr(self,"rule_edit",None)
         if lower.startswith("replace with "):
             self.rule_edit=None
@@ -595,7 +598,8 @@ class LiveReview(PersonalReview):
             length = f"{duration} min" if duration is not None else "Duration unspecified"
             lines.append(f"{n}. {title} · {cadence} at {clock:%H:%M} · {length}{upcoming}\nReminders: {reminder_text(offsets)}")
             buttons=[]
-            for action in ("modify","cancel"):
+            choices=("modify","cancel","pause") if getattr(self,"conflict_router",None) is not None else ("modify","cancel")
+            for action in choices:
                 if action=="modify" and freq.startswith("lunar "):
                     continue
                 token=f"rule/{uuid4()}"
@@ -612,11 +616,88 @@ class LiveReview(PersonalReview):
             self.rule_actions={token:(message,*action) for token,action in actions.items()}
         return "rules"
 
+    def paused_rule_page(self,request,page,now):
+        from uuid import uuid4
+
+        rows=self.conn.execute("SELECT * FROM beta.ui_paused_conflict_rules(%s,%s,%s)",
+                               (self.owner,self.bot,page)).fetchall()
+        if not rows:
+            return self.reply(request,"No paused civil schedules on this page.")
+        actions={}
+        buttons=[]
+        for rule,revision,title in rows:
+            token=f"rule/{uuid4()}"
+            actions[token]=(now.timestamp()+900,"resume",rule,revision)
+            buttons.append([{"text":f"Resume {title}","callback_data":token}])
+        ticket,=self.conn.execute("SELECT beta.ui_reply(%s,%s,%s)",(self.owner,self.bot,request)).fetchone()
+        more=f"\nNext: /paused {page+1}" if len(rows)==6 and page<17 else ""
+        origin=self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text="Paused civil schedules"+more,
+                                                 reply_markup={"inline_keyboard":buttons}))
+        if origin is not None:
+            self.rule_actions={token:(origin,*action) for token,action in actions.items()}
+        return "rules"
+
+    def configure_conflict_router(self):
+        """Attach only when both the journal and the full unified SQL interface are installed."""
+        if self.journal_application is None:
+            return
+        installed=self.conn.execute("""SELECT
+          to_regprocedure('beta.occurrence_offer_lookup(bigint,bigint,uuid,uuid)') IS NOT NULL
+          AND to_regprocedure('beta.occurrence_notice_origin(bigint,bigint,uuid)') IS NOT NULL
+          AND to_regprocedure('beta.ui_paused_conflict_rules(bigint,bigint,integer)') IS NOT NULL""").fetchone()
+        if installed!=(True,):
+            return
+        from dincharya.conflict_action_routing import ActionRouter
+        from dincharya.conflict_occurrence_decision import OccurrenceGateway
+        from dincharya.conflict_rule_transition import RuleTransitionGateway
+        from types import SimpleNamespace
+
+        def send(chat,text,buttons=None):
+            body=dict(chat_id=chat,text=text)
+            if buttons:
+                body["reply_markup"]={"inline_keyboard":[[
+                    {"text":label,"callback_data":value} for label,value in buttons
+                ]]}
+            reply=self.record("sendMessage",body)
+            return reply.get("result") if reply.get("ok") is True else None
+
+        self.conflict_router=ActionRouter(
+            owner=self.owner,bot=self.bot,
+            occurrence=OccurrenceGateway(self.journal_application.operations,self.conn,self.owner,self.bot),
+            transitions=RuleTransitionGateway(self.conn,self.owner,self.bot),
+            transport=SimpleNamespace(send=send),gateway=self.conn,durable=True,require_inspection=True)
+
+    def send_unified_notice(self):
+        router=getattr(self,"conflict_router",None)
+        if router is not None:
+            from dincharya.conflict_review_notice import send_next_review_notice
+            return send_next_review_notice(self.conn,router.transport,self.owner,self.bot,review_entry=True)
+
+    def conflict_callback(self,router,request,q):
+        """Conflict-review buttons. Identity is verified here exactly as for the other callbacks; the router then binds
+        owner, bot, origin message and update id again, and the database and journal decide. Nothing here is live
+        unless the application attached a router as `conflict_router` (it is absent by default)."""
+        m=q.get("message") if isinstance(q,dict) else None
+        if (not isinstance(m,dict) or not identity(q.get("from"),self.owner,False) or not private(m.get("chat"),self.owner)
+                or not identity(m.get("from"),self.bot,True) or not positive(m.get("message_id"))
+                or not positive(request)):
+            return "denied"
+        result=router.dispatch(dict(data=q["data"],from_id=self.owner,bot_id=self.bot,origin=m["message_id"],
+                                    update_id=request))
+        if not result.ok:
+            return "denied"
+        return result.state or result.action
+
     def callback_update(self,request,q,now):
         data=q.get("data") if isinstance(q,dict) else None
         if isinstance(data,str) and data.startswith("pref/"):
             from dincharya.preference_review import settings_callback
             return settings_callback(self,request,q)
+        router=getattr(self,"conflict_router",None)
+        if router is not None:
+            from dincharya.conflict_action_routing import is_action_data
+            if is_action_data(data):
+                return self.conflict_callback(router,request,q)
         if not isinstance(data,str) or not data.startswith("rule/"):
             return super().callback_update(request,q,now)
         action=self.rule_actions.get(data)
@@ -634,6 +715,16 @@ class LiveReview(PersonalReview):
             result=self.reply(request,"Send the complete replacement starting with Replace with Schedule. I’ll show a new confirmation preview.")
             self.rule_edit=(now.timestamp()+300,rule,revision)
             return result
+        if operation in ("pause","resume") and router is not None:
+            from dincharya.conflict_rule_transition import TransitionRefused
+            from uuid import uuid4
+            try:
+                preview=router.present_transition(str(rule),operation,str(uuid4()),expected_revision=revision)
+            except TransitionRefused:
+                preview=None
+            if preview is None:
+                return self.reply(request,"That change is unavailable. Open the rule list again.")
+            return "preview"
         row=self.change_draft({"update_id":request,"change_revision":revision},rule,"cancel",None,None,None,None,None)
         if row is None:
             return self.reply(request,"That rule changed. Open /rules for the current list.")
@@ -1041,6 +1132,7 @@ def run(root,revision,host,*,recovery=None):
             lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily"),
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
         review.journal_application=journal_application
+        review.configure_conflict_router()
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
         deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot) if journal_application
@@ -1079,6 +1171,7 @@ def run(root,revision,host,*,recovery=None):
                 worker.execute("SELECT beta.roll_forward()")
                 projection=time.monotonic()+3600
             deliver()
+            review.send_unified_notice()
             if gate("check")<0:
                 return
             if pending is not None:
