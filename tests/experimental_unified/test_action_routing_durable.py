@@ -335,5 +335,45 @@ class ApplicationCallbackHookTests(unittest.TestCase):
         routed.dispatch.assert_not_called()
 
 
+    def test_series_callback_replays_only_the_received_final_page(self):
+        from dincharya.conflict_gateway_routing import make_callback
+
+        app = self.app(None)
+        app.series_conflicts = Mock()
+        app.series_conflicts.repo.get_offer.return_value = SimpleNamespace(
+            consumed=True, page_count=2, page_message_ids={1: ORIGIN - 1, 2: ORIGIN})
+        app.conn = Mock()
+        app.conn.execute.return_value.fetchone.return_value = ("active",)
+        now = datetime.now(timezone.utc)
+        app.reply = Mock()
+        callback = self.callback(data=make_callback("approve", OFFER, 2))
+        self.assertEqual(LiveReview.series_conflict_callback(app, 5001, callback, now), "active")
+        self.assertEqual(app.conn.execute.call_args.args[1], (OWNER, BOT, OFFER, ORIGIN))
+        self.assertIn("journal_replay_override", app.conn.execute.call_args.args[0])
+        app.conn.reset_mock()
+        callback["message"]["message_id"] = ORIGIN - 1
+        LiveReview.series_conflict_callback(app, 5001, callback, now)
+        app.conn.execute.assert_not_called()
+
+    def test_series_disclosure_reserves_once_and_binds_approval_to_the_final_page(self):
+        app = self.app(None)
+        app.series_conflicts = Mock()
+        gateway = app.series_conflicts
+        gateway.repo.reserve_offer.return_value = (OFFER, 2, "digest", START)
+        saved = SimpleNamespace(page_count=2, page_message_ids={1: ORIGIN - 1, 2: ORIGIN})
+        gateway.repo.get_offer.side_effect = [None, saved, saved]
+        gateway.open_offer.return_value = SimpleNamespace(digest="digest", page_count=2), ("first", "second")
+        gateway.send_page.return_value = True
+        app.conn = Mock()
+        app.conn.execute.return_value.fetchone.return_value = (3,)
+
+        self.assertEqual(LiveReview.present_series_conflicts(app, RULE), (True, ORIGIN))
+        first, second = gateway.send_page.call_args_list
+        self.assertTrue(all(not value.startswith("approve|") for _, value in first.kwargs["buttons"]))
+        self.assertIn(("Approve conflict override", f"approve|{OFFER}|2"), second.kwargs["buttons"])
+        self.assertEqual(LiveReview.present_series_conflicts(app, RULE), (True, ORIGIN))
+        self.assertEqual(gateway.send_page.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

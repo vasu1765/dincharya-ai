@@ -26,7 +26,7 @@ disposable PostgreSQL.
 - Use the pinned Python 3.12 environment, DE440s, public OC-001 references,
   pypdf wheel and Node in the exact packet. Run offline tests through
   command-specific approval in the loopback-only user and network namespace.
-  Expect 871 application, 86 Panchang and 142 unified tests with zero
+  Expect 871 application, 86 Panchang and 144 unified tests with zero
   failures, errors and skips.
 - Verify STOP, daemon and image identity, protected metadata and competing
   operations before and after. Keep evidence private in a fresh mode-0700

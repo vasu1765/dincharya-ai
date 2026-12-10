@@ -749,12 +749,19 @@ class LiveReview(PersonalReview):
         mid=message["message_id"]
         if action=="approve":
             stored=gateway.repo.get_offer(offer_id)
-            if stored is not None and stored.consumed and page==stored.page_count and stored.page_message_ids.get(page)==mid:
+            if stored is not None and stored.consumed:
+                if page!=stored.page_count or stored.page_message_ids.get(page)!=mid:
+                    return "denied"
                 row=self.conn.execute("SELECT status FROM beta.journal_replay_override(%s,%s,%s,%s,true)",
                                       (self.owner,self.bot,offer_id,mid)).fetchone()
                 return row[0] if row else "denied"
-        result=route_callback(gateway,dict(data=q["data"],from_id=self.owner,bot_id=self.bot,
-            origin=origin,message_id=mid,update_id=request),owner_id=self.owner,bot_id=self.bot,origin=origin,now=now)
+        try:
+            result=route_callback(gateway,dict(data=q["data"],from_id=self.owner,bot_id=self.bot,
+                origin=origin,message_id=mid,update_id=request),owner_id=self.owner,bot_id=self.bot,origin=origin,now=now)
+        except Exception as error:
+            if getattr(error,"sqlstate",None) in ("P2101","P2105","P2109"):
+                return self.reply(request,"That review is unavailable. Request a fresh schedule preview.")
+            raise
         if not result.ok:
             return self.reply(request,"That review is unavailable. Request a fresh schedule preview.")
         if result.intent in ("active","replaced"):
