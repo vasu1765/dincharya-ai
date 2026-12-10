@@ -82,6 +82,7 @@ SCHEMA_0032 = (
 )
 SCHEMA_RELEASE = (
     "SELECT current_setting('server_version_num')::int/10000=17 AND to_regclass('beta.override_offer') IS NOT NULL AND "
+    "to_regclass('beta.occurrence_dismissal') IS NOT NULL AND to_regclass('beta.occurrence_dismissal_prompt') IS NOT NULL AND "
     + " AND ".join(f"to_regprocedure('{f}') IS NOT NULL" for f in ROUTER_FUNCTIONS) + ";"
 )
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
@@ -267,16 +268,27 @@ def legacy_state(live, journal, tip, custody):
 # ---------------------------------------------------------------- capture of the parked personal database
 
 def capture(container, spool, certificate, certificate_sha256, operator_root, checkout, journal=None, tip=None,
-            journal_custody=None, schema="0032"):
+            journal_custody=None, schema="0032", migration=None):
     """Archive the parked database. ``0032`` also writes the legacy rollback capture; ``release`` (after the
     release migrations) records the inventory and baseline only, for the restore verification."""
     require(HEX.fullmatch(container) and HEX.fullmatch(certificate_sha256) and schema in ("0032", "release"),
             "capture identities")
     require(schema == "release" or None not in (journal, tip, journal_custody), "journal locations for schema 0032")
+    require(schema == "0032" or migration is not None, "migration record for the release capture")
     _stopped(private_root(operator_root))
     revision = command("git", "-C", checkout, "rev-parse", "HEAD").decode()
     require(not command("git", "-C", checkout, "--no-optional-locks", "status", "--porcelain"), "exact clean source")
     parked_container(container)
+    migration_sha256 = None
+    if schema == "release":
+        raw = protected(Path(migration), 1 << 20)
+        done = json.loads(raw)
+        pins = [[name, digest] for name, digest, _ in release_chain(checkout)]
+        require(canonical(done) == raw and done["scope"] == MIGRATE_SCOPE and done["changed_tables"] == []
+                and done["defaults_violations"] == 0 and done["unvalidated_constraints"] == 0
+                and done["router_attaches"] is True and done["applied"] == pins,
+                "passed production migration of the full release chain")
+        migration_sha256 = sha256(raw).hexdigest()
     live = reader(container)
     require(live(SCHEMA_0032 if schema == "0032" else SCHEMA_RELEASE) == "t", f"parked database is PG17 schema {schema}")
     require(live(SENDING) == "t", "no delivery attempt is in flight")
@@ -295,7 +307,8 @@ def capture(container, spool, certificate, certificate_sha256, operator_root, ch
     _stopped(private_root(operator_root))
     record = canonical(dict(scope=SCOPE_0032 if schema == "0032" else SCOPE_RELEASE, revision=revision,
                             container=container, archive_sha256=digest, captured_ns=time.time_ns(), columns=columns,
-                            fingerprints=before, sequences=sequences, baseline=baseline))
+                            fingerprints=before, sequences=sequences, baseline=baseline,
+                            **({"migration_sha256": migration_sha256} if migration_sha256 else {})))
     exclusive(Path(spool) / f"{digest}.capture.json", record)
     rollback = None
     if legacy:
@@ -530,31 +543,46 @@ def migrate(plan, chain, output):
     captured = read_capture(plan)
     read_rehearsal(plan, chain)
     live = reader(container)
+    admin = reader(container, "postgres")  # backend_type of other roles' sessions is hidden from personal_backup
 
     def quiet():
         remaining(plan)  # window and STOP
-        require(live(SESSIONS) == "0", "no other client session on the parked database")
+        require(admin(SESSIONS) == "0", "no other client session on the parked database")
         require(live(LOCKS) == "0", "no checkpoint or authority advisory lock is held")
 
     require(live(SCHEMA_0032) == "t", "parked database is PG17 schema 0032")
     require(inventory(live) == (captured["columns"], captured["fingerprints"], captured["sequences"]),
             "parked database equals the archived capture, so the archive is an exact rollback point")
+    _ciphertext(private_root(plan["archive_root"]), plan["archive_sha256"])
+    require(container == captured["container"], "the captured container is the one being migrated")
+    require(json.loads(live("SELECT beta.cutover_baseline();")) == captured["baseline"],
+            "live baseline equals the captured baseline")
     quiet()
-    applied = []
+    applied, in_flight = [], None
     progress = output / "migration-progress.json"
-    atomic(progress, canonical(dict(applied=applied)))
+
+    def record():
+        atomic(progress, canonical(dict(applied=applied, in_flight=in_flight)))
+
+    record()
     name = None
     try:
         for name, _, data in chain:
             quiet()
+            in_flight = [name, sha256(data).hexdigest()]
+            record()
             run("docker", "exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
                 "-U", "postgres", "-d", DB, data=data)
-            applied.append([name, sha256(data).hexdigest()])
-            atomic(progress, canonical(dict(applied=applied)))
+            applied.append(in_flight)
+            in_flight = None
+            record()
+        quiet()  # a session that appeared during the chain
     except Exception as exc:
+        unknown = (f"the outcome of {in_flight[0]} is UNKNOWN (it may have committed); " if in_flight else "")
         raise RuntimeError(
             f"release migration {name} failed or was refused ({type(exc).__name__}); {len(applied)} earlier files are "
-            "committed (migration-progress.json); STOP must stay and the Phase A archive is the rollback point"
+            f"committed (migration-progress.json); {unknown}never retry; STOP must stay and the Phase A archive is the "
+            "rollback point"
         ) from None
     check = reader(container, "postgres")
     after = parse_fingerprints(check(SETTINGS + fingerprint_sql(captured["columns"])))
@@ -578,6 +606,9 @@ def migrate(plan, chain, output):
 
 # ---------------------------------------------------------------- read-only custody verification
 
+PASSFILES = ("personal_journal_attestor.pgpass", "personal_lunar_reviewer.pgpass", "personal_lunar_publisher.pgpass")
+
+
 def custody(container, operator_root, journal, tip, journal_custody, passfiles):
     _stopped(private_root(operator_root))
     parked_container(container)
@@ -589,11 +620,14 @@ def custody(container, operator_root, journal, tip, journal_custody, passfiles):
         info = os.lstat(path)  # never opened: contents stay unread
         files[str(path)] = (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
                             and info.st_uid == os.geteuid() and info.st_nlink == 1)
+    scrub_required = not 0 <= scrub_age <= SCRUB_MAX_AGE_NS
     checks = {"tip_epoch_is_live_epoch": retained["authority_epoch"] == authority["epoch"],
-              "passfiles_private": all(files.values())}
+              "passfiles_private": bool(files) and all(files.values()),
+              "passfiles_complete": set(PASSFILES) <= {Path(path).name for path in files},
+              "scrub_current": not scrub_required}
     return dict(container=container, epoch=authority["epoch"], enabled=authority["enabled"],
                 journal_head_equals_tip=True, scrub_age_ns=scrub_age,
-                scrub_required=not 0 <= scrub_age <= SCRUB_MAX_AGE_NS, passfiles=files, checks=checks,
+                scrub_required=scrub_required, passfiles=files, checks=checks,
                 ok=all(checks.values()))
 
 
@@ -606,6 +640,7 @@ def main():
     for name in ("journal", "tip", "journal_custody"):
         cap.add_argument("--" + name.replace("_", "-"), dest=name, type=Path)  # required for schema 0032
     cap.add_argument("--schema", choices=("0032", "release"), default="0032")
+    cap.add_argument("--migration", type=Path)  # migration.json, required for schema release
     ver = sub.add_parser("verify-restore")
     ver.add_argument("plan", type=Path)
     ver.add_argument("owner_approved_plan_sha256")
@@ -628,7 +663,7 @@ def main():
     if args.action == "capture":
         digest, record, rows, rollback = capture(
             args.container, Path(args.spool), Path(args.certificate), args.certificate_sha256,
-            Path(args.operator_root), checkout, args.journal, args.tip, args.journal_custody, args.schema)
+            Path(args.operator_root), checkout, args.journal, args.tip, args.journal_custody, args.schema, args.migration)
         print(json.dumps({"archive_sha256": digest, "capture_sha256": record, "rows": rows,
                           **({"rollback_capture_sha256": rollback} if rollback else {})}))
         return
