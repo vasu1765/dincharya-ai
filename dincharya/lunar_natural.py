@@ -160,9 +160,10 @@ def parse(text, prior=None):
     first_mode=raw.strip(" .!")=="first" or any(re.fullmatch(first_answer,c) for c in clauses)
     # Every clause that mentions a mode must itself be a supported answer, and a selected mode may not sit beside
     # declined wording in any clause (supported reminder negations excepted).
-    declined=r"\b(?:no|not|never|without|don'?t|do not|skip|avoid|instead|except|rather|nahi|nahin|mat)\b|नहीं|मत"
+    declined=(r"\b(?:no|not|never|without|don'?t|do not|skip|avoid|instead|except|rather|disable|cancel|stop|off"
+              r"|nahi|nahin|mat)\b|नहीं|मत")
     reminder_negation=r"\b(?:don't|do not) remind\b|\bno reminders?\b|\byaad mat\b|बिना याद|याद मत"
-    if (any(re.search(r"automatic|first only|this year only",c)
+    if (any(re.search(r"automatic|\bauto\b|first only|this year only",c)
             and not re.fullmatch(auto_answer+"|"+first_answer,c) for c in clauses)
             or (auto or first_mode)
             and any(re.search(declined,re.sub(reminder_negation,"",c)) for c in clauses)):

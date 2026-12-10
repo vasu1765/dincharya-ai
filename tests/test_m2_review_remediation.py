@@ -214,12 +214,15 @@ class Cycle2Residuals(unittest.TestCase):
         for answer in ("no automatic", "no auto", "not automatic", "never automatic", "don't use automatic",
                        "without automatic", "dont automatic", "skip automatic", "avoid automatic", "automatic nahi",
                        "yes automatic", "without; automatic", "automatic; without automatic", "automatic, not",
-                       "no; automatic", "skip, automatic", "automatic; nahi", "first only; without first only"):
+                       "no; automatic", "skip, automatic", "automatic; nahi", "first only; without first only",
+                       "automatic; disable auto", "automatic; auto off", "automatic; disable it",
+                       "automatic; cancel that", "automatic; turn off", "automatic; stop"):
             with self.subTest(answer=answer), self.assertRaises(ValueError):
                 parse_lunar(answer, needs_mode)
         for request in ("Schedule yoga every Krishna Dashami at 7 AM without automatic",
                         "Schedule yoga every Krishna Dashami at 7 AM; without; automatic",
-                        "Schedule yoga every Krishna Dashami at 7 AM; automatic; without automatic"):
+                        "Schedule yoga every Krishna Dashami at 7 AM; automatic; without automatic",
+                        "Schedule yoga every Krishna Dashami at 7 AM; automatic; disable auto"):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 parse_lunar(request)
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; no reminder").offsets, ())
