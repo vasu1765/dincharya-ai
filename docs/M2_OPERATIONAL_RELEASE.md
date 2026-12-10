@@ -108,9 +108,51 @@ Phase C then starts the seven-day observation (OPS-03 to OPS-07) with defect-onl
 
 | ID | Item | State |
 | --- | --- | --- |
-| B1 | The preflight pins the owner's 3 December source disposition. Four adopted runtime files changed in accepted M2 work (`historical_panchang.py`, `lunar_development.py`, `recurring.py`, `recurring_intent.py`), so the preflight fails on every M2 revision. | Prepared, not adopted: branch `development/m2-release-b1-proposal` adds a supplemental re-adoption record (SHA-256 `94854f48…9eee`) pinned in `scripts/review-source-adoption.py`; the original package stays byte-identical. Needs the owner's approval of that digest. |
-| B2 | Does capture plus rehearsal satisfy the signed rollback verification? | No, not alone: it lacks the journal-tip, baseline, checkpoint-head, fence and sending-slot bindings. Resolved without weakening anything: A1 now also emits the legacy capture and A4 runs the unchanged legacy verifier. |
-| B3 | No repository command applied release migrations. | `migrate` (stage 4) reuses the rehearsed chain, pins and checks; `verify-restore` (stage 5) feeds the existing planned-cutover renewal. |
-| B4 | Current-epoch custody unverified. | `custody` (stage 2), read only. |
+| B1 | The preflight pins the owner's 3 December source disposition. Four adopted runtime files changed in accepted M2 work (`historical_panchang.py`, `lunar_development.py`, `recurring.py`, `recurring_intent.py`), so the preflight fails on every M2 revision. | Prepared, not adopted. Commit `4de592a` on `development/m2-release-b1-proposal` adds a supplemental re-adoption record (SHA-256 `94854f482b6fbbbd39c666f4ab42ae0cb0cf306f7eb60713746a1b5c2e279eee`), pinned in `scripts/review-source-adoption.py`. The original package stays byte-identical. |
+| B2 | Does capture plus rehearsal satisfy the signed rollback verification? | Not alone: it lacks the journal-tip, baseline, checkpoint-head, fence and sending-slot bindings. A1 now also emits the legacy capture, and A4 runs the unchanged legacy verifier. Nothing is weakened. |
+| B3 | Production migration route. | `migrate` (stage 4) reuses the rehearsed chain, pins and checks. `verify-restore` (stage 5) feeds the existing planned-cutover renewal. |
+| B4 | Current-epoch custody. | `custody` (stage 2), read only. |
+| B5 | Forecast publication command. | `scripts/publish-lunar-inventory.py` (stage 6) uses the reviewed journaled library. |
+
+## Owner approval package
+
+The approvals below are collected in as few attended sessions as the custody rules allow. Each one binds its exact
+revision, digests, window and scope. Engineering reviews are evidence only and never authorize an action.
+
+| # | Approval | When | Binds |
+| --- | --- | --- | --- |
+| 1 | **A0 synthetic dry run.** Disposable Docker only: no protected data, keys or database. At most two attempts in one 60-minute window. | Any time; independent of the rest | Tooling revision |
+| 2 | **B1 source re-adoption.** The operator cherry-picks `4de592a` onto the release branch and refreshes the manifest. This produces the release revision R. Source only; nothing protected is touched. | Before Phase A: `migrate` requires the rehearsal revision to equal its own | Record digest `94854f48…9eee` |
+| 3 | **Phase A session on R:** encrypted capture (A1), rehearsal and legacy restore plans (A2), restored-copy migration rehearsal (A3) and legacy rollback verification (A4). The owner supplies the CMS recovery passphrase. | One attended session, at most 120 minutes | R, container ID, recipient certificate pin; each plan SHA-256 approved in the session |
+| 4 | **Phase B session on R:** stages 1–9 in order. Within the session the owner: signs the A4 payload with the Ed25519 rollback key; approves the `migrate`, `verify-restore`, cutover and publication plan digests; reviews `restore-verification.json`; approves the activation `approval.json` and `launch.json` custody digests; removes STOP. | One attended session, after Phase A passes | R plus every digest named by stages 1–9 |
+
+Owner custody needed in Phase B, all of it existing material that is never read by the tooling beyond metadata:
+
+- the CMS recovery key passphrase;
+- the independent Ed25519 rollback signing key, and the location of the parked REM-01 gate that verifies it (not in
+  this repository);
+- one cutover custody directory holding `journal.key` and the reviewer and executor passfiles;
+- one publication custody directory holding `journal.key` and the attestor, lunar reviewer and lunar publisher
+  passfiles (`custody` refuses an incomplete set);
+- the regenerated 2027 bundle, as owner-only files;
+- the relay render and activation custody named in stages 7–8.
+
+### Verification status and technical debt
+
+- Offline gate at the tooling revision: 998 + 86 panchang + 172 unified = 1,256 tests pass. Native evidence for the
+  runtime is the accepted `1027820` verification.
+- Independent review: Claude (Opus) reviewed the Sonnet-authored commands. One focused Codex review (gpt-6.2-sol,
+  medium) returned REJECT with 7 findings. Findings 1–5 and 7 were fixed and re-verified by Claude; finding 6 was
+  partly fixed and its remainder is listed below. Codex was not re-run.
+- Only `rehearse` has run against real PostgreSQL, and only on synthetic data (A0 covers it). `capture`, A4,
+  `migrate`, `verify-restore`, `custody` and publication first meet real PostgreSQL in the attended sessions. Every
+  probe they run before a write is read only and refuses on any mismatch. A defect there costs an attempt, not data.
+  A1 and A4 exercise the capture path on the real database before Phase B.
+- Technical debt, accepted fail-closed:
+  - There is no automated recovery for a pending publication with no database marker, or for an unpublished grant
+    that expired (that would need authorization version 2). Each needs owner-reviewed recovery.
+  - The session check and the dispatch of each file are separate connections. The gap is covered by STOP, the absent
+    application, the check after the last file and the post-migration fingerprint comparison.
+  - The capture's live reads are separate read-only snapshots. They are compared before and after the backup.
 
 Automatic forecast refresh is not part of M2.
