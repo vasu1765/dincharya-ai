@@ -154,11 +154,18 @@ def parse(text, prior=None):
     # An approval mode is chosen only by a whole clause that is a supported answer; any other mention of it
     # ("without automatic", "don't use automatic") is declined wording and is never resolved to a mode.
     clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
-    auto=any(re.fullmatch(r"auto|automatic|automatically|automatic future occurrences",c) for c in clauses)
-    first_mode=(raw.strip(" .!")=="first"
-                or any(re.fullmatch(r"first only|this year only",c) for c in clauses))
-    if (re.search(r"automatic",raw) and not auto
-            or re.search(r"first only|this year only",raw) and not first_mode):
+    auto_answer=r"auto|automatic|automatically|automatic future occurrences"
+    first_answer=r"first only|this year only"
+    auto=any(re.fullmatch(auto_answer,c) for c in clauses)
+    first_mode=raw.strip(" .!")=="first" or any(re.fullmatch(first_answer,c) for c in clauses)
+    # Every clause that mentions a mode must itself be a supported answer, and a selected mode may not sit beside
+    # declined wording in any clause (supported reminder negations excepted).
+    declined=r"\b(?:no|not|never|without|don'?t|do not|skip|avoid|instead|except|rather|nahi|nahin|mat)\b|नहीं|मत"
+    reminder_negation=r"\b(?:don't|do not) remind\b|\bno reminders?\b|\byaad mat\b|बिना याद|याद मत"
+    if (any(re.search(r"automatic|first only|this year only",c)
+            and not re.fullmatch(auto_answer+"|"+first_answer,c) for c in clauses)
+            or (auto or first_mode)
+            and any(re.search(declined,re.sub(reminder_negation,"",c)) for c in clauses)):
         raise ValueError("Reply first only or automatic.")
     if auto and (first_mode or re.search(r"\bmanual(?:ly)?\b",raw)):
         raise ValueError("Choose one approval mode.")

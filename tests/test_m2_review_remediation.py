@@ -98,8 +98,9 @@ def disclosure(rows, *, text="Schedule dentist on 2026-12-10 at 11:30 PM for 120
 
 
 def agenda_disclosure(rows, text):
-    """Like disclosure(), but ui_agenda_v2 applies the 0027 predicate: rows that start on or after first_day's IST
-    midnight, or end after it, and start before last_day+1; ordered by start and capped at 16."""
+    """Like disclosure(), but ui_agenda_v2 applies the 0027 predicate at the test clock NOW: rows that start on or
+    after first_day's IST midnight, or end after it, start before last_day+1, and (unless include_elapsed) have not
+    elapsed; ordered by start, then capped at 16."""
     review = make_review()
     review.conn = Mock()
 
@@ -108,8 +109,8 @@ def agenda_disclosure(rows, text):
         if "ui_agenda_v2" in sql:
             first = datetime.combine(params[2], datetime.min.time(), IST)
             last = datetime.combine(params[3] + timedelta(days=1), datetime.min.time(), IST)
-            chosen = sorted((r for r in rows if (r[1] >= first or (r[2] is not None and r[2] > first)) and r[1] < last),
-                            key=lambda r: r[1])
+            chosen = sorted((r for r in rows if (r[1] >= first or (r[2] is not None and r[2] > first)) and r[1] < last
+                             and (params[4] or (r[2] or r[1]) > NOW)), key=lambda r: r[1])
             result.fetchall.return_value = chosen[:16]
         else:
             result.fetchall.return_value = rows
@@ -212,11 +213,15 @@ class Cycle2Residuals(unittest.TestCase):
         needs_mode = parse_lunar("Schedule yoga every Krishna Dashami at 7 AM")
         for answer in ("no automatic", "no auto", "not automatic", "never automatic", "don't use automatic",
                        "without automatic", "dont automatic", "skip automatic", "avoid automatic", "automatic nahi",
-                       "yes automatic"):
+                       "yes automatic", "without; automatic", "automatic; without automatic", "automatic, not",
+                       "no; automatic", "skip, automatic", "automatic; nahi", "first only; without first only"):
             with self.subTest(answer=answer), self.assertRaises(ValueError):
                 parse_lunar(answer, needs_mode)
-        with self.assertRaises(ValueError):
-            parse_lunar("Schedule yoga every Krishna Dashami at 7 AM without automatic")
+        for request in ("Schedule yoga every Krishna Dashami at 7 AM without automatic",
+                        "Schedule yoga every Krishna Dashami at 7 AM; without; automatic",
+                        "Schedule yoga every Krishna Dashami at 7 AM; automatic; without automatic"):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                parse_lunar(request)
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; no reminder").offsets, ())
 
     def test_supported_approval_answers_still_select_their_mode(self):
@@ -228,6 +233,7 @@ class Cycle2Residuals(unittest.TestCase):
             with self.subTest(answer=answer):
                 self.assertEqual(parse_lunar(answer, needs_mode).approval, mode)
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; automatic").approval, "auto")
+        self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; automatic; no reminder").offsets, ())
         self.assertEqual(parse_lunar("Schedule yoga every Krishna Dashami at 7 AM; first only").approval, "first")
 
     def test_replacement_preview_does_not_claim_confirmation_is_impossible(self):
