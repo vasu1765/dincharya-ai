@@ -13,7 +13,7 @@ As of: 11 December 2026, documentation base `b7bc839`.
 | Area | State | Highest evidence on the release line |
 | --- | --- | --- |
 | Feature engineering (67-item register) | Each item classified R/I/M/T/D. The open mandatory items are operational only (REM-08, OPS-01–07). See [register](M2_FEEDBACK_REGISTER.md). | E3: unified native 972/972 at `ae68c7f`; native attempt 3 at `8cdd161`; targeted native attempt 1 at `1027820` |
-| Offline gate | 998 + 86 (Panchang) + 172 (unified) = 1,256 tests pass at the tooling revision, per the release record | E2 |
+| Offline gate | 998 + 86 (Panchang) + 172 (unified) = 1,256 at the tooling revision, per the release record. The 998 is a static count of test definitions, not an executed total; see [TESTING](../engineering/TESTING.md#2-what-the-test-counts-mean) | E2 |
 | Release tooling (capture, rehearse, migrate, verify-restore, custody, scrub, lunar publication) | Implemented on `development/m2-release-01` (PR #41). Only `rehearse` has met real PostgreSQL, and only on synthetic data. | E3 (`rehearse` only); the rest are E2 |
 | Phase A (actual-data rehearsal) | Prepared. The outcome is recorded outside the repository by the live release session. | Not recorded at the base |
 | Phase B (production release, stages 1–9) | Prepared; needs separate final owner authorization | — |

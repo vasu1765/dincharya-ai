@@ -10,26 +10,26 @@ Sources: the code, migrations and tests at the base commit; [M2_COMPLETION_READI
 
 | ID | Area | Main register items | File |
 | --- | --- | --- | --- |
-| FS-01 | Telegram authentication and interface | SEC-04, UX-01, UX-02 | [FS-01](functional/FS-01-telegram-interface.md) |
-| FS-02 | Conversation context and clarification (`/abort`, stale-context fencing) | NLP-03, NLP-09, SCH-06, SEC-04, UX-10 | [FS-02](functional/FS-02-conversation-context.md) |
-| FS-03 | Intent recognition (local parsing, typed fallback, languages) | NLP-01–10 | [FS-03](functional/FS-03-intent-recognition.md) |
-| FS-04 | Schedule creation and management (one-off, durations, agenda) | SCH-03, SCH-04, SCH-08 | [FS-04](functional/FS-04-schedule-management.md) |
-| FS-05 | Civil recurrence | SCH-05, REM-01 | [FS-05](functional/FS-05-civil-recurrence.md) |
-| FS-06 | Lunar recurrence | SCH-07, PAN-02, PAN-03, PAN-09, REM-03 | [FS-06](functional/FS-06-lunar-recurrence.md) |
-| FS-07 | Historical Panchang queries | PAN-01, PAN-05, PAN-06, NLP-06 | [FS-07](functional/FS-07-historical-panchang.md) |
-| FS-08 | Calendar conventions and astronomical qualification | PAN-04, PAN-07, PAN-11 | [FS-08](functional/FS-08-calendar-qualification.md) |
-| FS-09 | Forecast generation and publication | PAN-10 | [FS-09](functional/FS-09-forecast-publication.md) |
-| FS-10 | Schedule conflicts | SCH-01 | [FS-10](functional/FS-10-schedule-conflicts.md) |
-| FS-11 | Conflict override | SEC-01–03 | [FS-11](functional/FS-11-conflict-override.md) |
-| FS-12 | Held occurrences | — | [FS-12](functional/FS-12-held-occurrences.md) |
-| FS-13 | Reminder preferences and delivery | REM-04, REM-05, REM-07, REM-08, PREF-01/03/06/07, PAN-12 | [FS-13](functional/FS-13-reminders.md) |
-| FS-14 | Duplicate prevention | REM-02, OPS-01, OPS-02 | [FS-14](functional/FS-14-duplicate-prevention.md) |
+| FS-01 | Telegram authentication and interface | UX-01–09, PREF-04, PREF-05 | [FS-01](functional/FS-01-telegram-interface.md) |
+| FS-02 | Conversation context and clarification (`/abort`, stale-context fencing) | NLP-03, NLP-06, NLP-07, NLP-09, SCH-06, UX-10, SEC-04 | [FS-02](functional/FS-02-conversation-context.md) |
+| FS-03 | Intent recognition (local parsing, typed fallback, languages) | NLP-01, 02, 04, 05, 08, 10, REM-03, PREF-02 | [FS-03](functional/FS-03-intent-recognition.md) |
+| FS-04 | Schedule creation and management (one-off, durations, agenda) | SCH-02, 03, 04, 09 | [FS-04](functional/FS-04-schedule-management.md) |
+| FS-05 | Civil recurrence | SCH-05 (create), REM-01 | [FS-05](functional/FS-05-civil-recurrence.md) |
+| FS-06 | Lunar recurrence | PAN-03, 09, 11, 12, SCH-07 | [FS-06](functional/FS-06-lunar-recurrence.md) |
+| FS-07 | Historical Panchang queries | PAN-01, 05, 06, 08 | [FS-07](functional/FS-07-historical-panchang.md) |
+| FS-08 | Calendar conventions and astronomical qualification | PAN-02, PAN-11 | [FS-08](functional/FS-08-calendar-qualification.md) |
+| FS-09 | Forecast generation and publication | PAN-04, 07, 10 | [FS-09](functional/FS-09-forecast-publication.md) |
+| FS-10 | Schedule conflicts | SCH-01, SCH-08 | [FS-10](functional/FS-10-schedule-conflicts.md) |
+| FS-11 | Conflict override | none (M2 scope extension) | [FS-11](functional/FS-11-conflict-override.md) |
+| FS-12 | Held occurrences | none | [FS-12](functional/FS-12-held-occurrences.md) |
+| FS-13 | Reminder preferences and delivery | REM-01–08, OPS-01 | [FS-13](functional/FS-13-reminders.md) |
+| FS-14 | Duplicate prevention | OPS-02 | [FS-14](functional/FS-14-duplicate-prevention.md) |
 | FS-15 | Pause, resume, modification and cancellation | SCH-05 | [FS-15](functional/FS-15-lifecycle-changes.md) |
-| FS-16 | Owner approval | SEC-01–04, NLP-03 | [FS-16](functional/FS-16-owner-approval.md) |
-| FS-17 | Authority lifecycle | OPS-03–07 | [FS-17](functional/FS-17-authority-lifecycle.md) |
-| FS-18 | Journal integrity | OPS | [FS-18](functional/FS-18-journal-integrity.md) |
-| FS-19 | Backup and recovery | OPS | [FS-19](functional/FS-19-backup-recovery.md) |
-| FS-20 | Runtime startup and shutdown | OPS | [FS-20](functional/FS-20-runtime-lifecycle.md) |
+| FS-16 | Owner approval | NLP-03, PREF-01, 03, 06, 07, SEC-03 | [FS-16](functional/FS-16-owner-approval.md) |
+| FS-17 | Authority lifecycle | SEC-02, OPS-06 | [FS-17](functional/FS-17-authority-lifecycle.md) |
+| FS-18 | Journal integrity | SEC-01 | [FS-18](functional/FS-18-journal-integrity.md) |
+| FS-19 | Backup and recovery | OPS-04, OPS-05 | [FS-19](functional/FS-19-backup-recovery.md) |
+| FS-20 | Runtime startup and shutdown | OPS-03, OPS-05, OPS-07 | [FS-20](functional/FS-20-runtime-lifecycle.md) |
 
 The register mapping above is a summary. The authoritative per-item mapping is in [M2_FEEDBACK_REGISTER](../governance/M2_FEEDBACK_REGISTER.md) and [TRACEABILITY](../governance/TRACEABILITY.md).
 
