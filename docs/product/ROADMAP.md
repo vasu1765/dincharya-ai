@@ -6,7 +6,11 @@ Sources (authoritative): [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md),
 
 > **Open owner question.** The director baseline of 4 Dec 2026 (unmerged PR #31) describes M6 commercial pilot and M10 expansion as outside the personal project, and M7–M9 as optional personal modules introduced one at a time. The commercial roadmap and the base `AGENTS.md` keep M6 in sequence. This page follows the commercial roadmap until the owner decides ([SOURCE_PRECEDENCE #2](../governance/SOURCE_PRECEDENCE.md#open-inconsistencies)).
 
-## Sequence
+## Current feature-first planning direction
+
+Owner discussion on 11 Dec prioritizes core domain features over universal language intelligence. Retain Telegram; keep business services transport-independent without speculative refactoring. After M2 exit, plan M3 Adhyayan, then core Arogya, Atma-Chintan and Vittiya functionality before broad multilingual/model qualification. Narrow model-dependent functions may be separately authorized when intrinsically required. Reassess a standalone frontend after Adhyayan and core Arogya. Commercial beta and expansion are conditional, not current commitments; explicit owner scope resolution and formal milestone ordering remain pending. The original approved milestone identifiers and historical order below are preserved, not silently renumbered.
+
+## Historical approved sequence
 
 ```mermaid
 flowchart LR
