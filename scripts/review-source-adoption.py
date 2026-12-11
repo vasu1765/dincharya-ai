@@ -10,6 +10,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "vasu1765/dincharya-ai"
 ADOPTED_MIGRATIONS_SHA256 = "d1e09f76b2438dd54647d5aee8fff599e93413d9719713298034537f3b15976c"
+OWNER_PACKAGE_SHA256 = "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f"
+# The owner approves this exact record digest; see docs/m2-release-readoption.json.
+RELEASE_READOPTION_SHA256 = "94854f482b6fbbbd39c666f4ab42ae0cb0cf306f7eb60713746a1b5c2e279eee"
 MIGRATIONS = (
     "0001_gregorian_occurrences", "0002_occurrence_reminders", "0003_managed_legacy_boundary",
     "0004_telegram_receipts", "0005_synthetic_reconciliation", "0006_synthetic_lunar_approval",
@@ -101,6 +104,30 @@ def validate_decisions(package, body, decisions):
         raise ValueError("Record a decision for each candidate, including any still awaiting review")
 
 
+def release_readoptions(artifacts, statuses):
+    """The owner's M2 release re-adoption: exact new bytes for adopted artifacts, each bound to its reviewed bytes."""
+    path = ROOT / "docs/m2-release-readoption.json"
+    body = path.read_bytes()
+    if path.resolve() != path or hashlib.sha256(body).hexdigest() != RELEASE_READOPTION_SHA256:
+        raise ValueError("Owner-approved release re-adoption changed")
+    record = json.loads(body)
+    reviewed = {row["path"]: row for row in artifacts}
+    if (set(record) != {"version", "base_package_sha256", "review", "accepted_revision", "readoptions"}
+            or record["version"] != 1 or record["base_package_sha256"] != OWNER_PACKAGE_SHA256
+            or not re.fullmatch(r"https://github\.com/vasu1765/dincharya-ai/pull/[1-9]\d*", record["review"])
+            or not re.fullmatch(r"[0-9a-f]{40}", record["accepted_revision"])):
+        raise ValueError("Release re-adoption must extend the owner-reviewed package")
+    readopted = {}
+    for row in record["readoptions"]:
+        prior = reviewed.get(row["path"])
+        if (set(row) != {"path", "prior_sha256", "sha256", "blob", "status", "reason"} or prior is None
+                or row["path"] in readopted or statuses[row["path"]] != "adopted" or row["status"] != "adopted"
+                or row["prior_sha256"] != prior["current_sha256"] or not 1 <= len(row["reason"].strip()) <= 500):
+            raise ValueError("Invalid release re-adoption")
+        readopted[row["path"]] = (row["sha256"], row["blob"])
+    return readopted
+
+
 def verify_closeout():
     # Preserve and validate the earlier review package separately.
     proposal_path = ROOT / "docs/evidence/m2-source-disposition.json"
@@ -111,7 +138,7 @@ def verify_closeout():
             raise ValueError("Closeout review records must be repository files")
     body = proposal_path.read_bytes()
     digest = hashlib.sha256(body).hexdigest()
-    if digest != "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f":
+    if digest != OWNER_PACKAGE_SHA256:
         raise ValueError("Owner-reviewed proposal digest changed")
     proposal = json.loads(body)
     artifacts = proposal["artifacts"]
@@ -123,12 +150,14 @@ def verify_closeout():
     statuses = {r["path"]: r["status"] for r in decisions["decisions"]}
     if len(artifacts) != 72 or any(statuses[r["path"]] != expected[r["proposed_disposition"]] for r in artifacts):
         raise ValueError("Closeout disposition differs from owner scope")
+    readopted = release_readoptions(artifacts, statuses)
     for row in artifacts:
         path = ROOT / row["path"]
         if not path.is_relative_to(ROOT) or path.resolve() != path or not path.is_file():
             raise ValueError("Closeout artifact path changed")
         content = path.read_bytes()
-        if (hashlib.sha256(content).hexdigest(), git_blob(content)) != (row["current_sha256"], row["current_blob"]):
+        expected = readopted.get(row["path"], (row["current_sha256"], row["current_blob"]))
+        if (hashlib.sha256(content).hexdigest(), git_blob(content)) != expected:
             raise ValueError("Owner-reviewed artifact bytes changed")
     # Verify the options-pinned migrations against the adopted release manifest.
     # The artifact manifest itself is immutable. The new release register adds evidence.
