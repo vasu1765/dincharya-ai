@@ -1,5 +1,13 @@
 # Dincharya AI — handoff
 
+## Experimental M2 Stage 1
+
+See the [engineering record](M2_STAGE1_ENGINEERING_RECORD.md) for Codex
+ownership, draft PR #38, the current experimental checkpoint and native
+execution prerequisites. The accepted schema-0032 and prototype results
+remain historical evidence. The owner has authorized offline engineering.
+Stage 1 acceptance and native execution remain separate gates.
+
 ## Milestone 2 engineering closeout
 
 PR #23 records [engineering complete under the revised owner scope](M2_CLOSEOUT_RESULTS.md).

@@ -7,6 +7,20 @@ Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md) and [ACTIVE_TASKS](docs/ACTIVE
 Use the [Milestone 2 engineering closeout](docs/M2_CLOSEOUT_RESULTS.md) and
 [single attended release procedure](docs/M2_ATTENDED_RELEASE.md) before selecting release work.
 Earlier acceptance is valid within its recorded scope.
+For the attended release and its REM-01 continuations, follow the
+[sole-owner live rollout decision](docs/M2_ATTENDED_RELEASE.md#sole-owner-live-rollout-decision).
+Vasu alone signs off on live rollout. Independent review, recovery verification,
+technical role separation and custody remain release prerequisites.
+
+## Stage 1 implementation ownership
+
+Codex is the primary implementation engineer for the experimental M2 Stage 1
+candidate in draft PR #38. ChatGPT Chat is the Project Manager. Reserve Claude
+for consolidated independent review of critical changes. See the
+[engineering record](docs/M2_STAGE1_ENGINEERING_RECORD.md) for the current
+checkpoint, contract findings and remaining work. Acer remains under STOP.
+The transfer authorizes experimental source and offline tests. Native
+PostgreSQL and Docker execution require one exact owner authorization.
 
 ## Multi-agent throughput and quota policy
 
@@ -103,8 +117,7 @@ reading [HANDOFF](docs/HANDOFF.md), [policy](docs/DEVELOPMENT_POLICY.md),
 
 ## Coordination and approvals
 
-ChatGPT Work is the primary developer and development coordinator under the
-current owner instruction. GitHub is the shared source of truth. Read the active
+The Stage 1 ownership assignment above governs this workstream. GitHub is the shared source of truth. Read the active
 issue, PR and latest evidence before choosing the next task. Preserve existing
 work. If essential verification requires WSL, prepare one executable task and
 return sanitized results to the same PR. Keep AGENTS.md and docs/HANDOFF.md current.

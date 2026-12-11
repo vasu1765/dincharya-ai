@@ -46,6 +46,30 @@ class DailyTests(unittest.TestCase):
         self.assertIn("06 May 2027",edit.args[1]["text"])
         self.assertEqual(notice.args[0],"answerCallbackQuery")
 
+        self.db.reset_mock()
+        self.call.reset_mock()
+        self.ui.journal_application=Mock()
+        journal=self.ui.journal_application
+        journal.decide.side_effect=[("active","answerCallbackQuery",None,*row),None]
+        self.assertIn("Already confirmed",self.submit(callback_query=self.callback()))
+        journal.decide.assert_called_once_with(101,902,self.token,9,True)
+        self.call.assert_called_once_with("answerCallbackQuery",{
+            "callback_query_id":"fixture",
+            "text":"Already confirmed. To change it, request a new review.",
+        })
+        self.db.execute.assert_not_called()
+
+        foreign={**self.callback(),"from":{"id":999,"is_bot":False}}
+        malformed={**self.callback(),"id":""}
+        unknown_origin={**self.callback(),"message":{**self.msg,"message_id":10}}
+        for callback in (foreign,malformed,unknown_origin):
+            with self.subTest(callback=callback):
+                self.assertEqual(self.submit(callback_query=callback),"denied")
+        self.assertEqual(journal.decide.call_count,2)
+        journal.decide.assert_called_with(101,902,self.token,10,True)
+        self.call.assert_called_once()
+        self.db.execute.assert_not_called()
+
     def test_unknown_origin_silent(self):
         self.rows(None)
         self.assertEqual(self.submit(callback_query=self.callback()),"denied")
@@ -67,8 +91,10 @@ class DailyTests(unittest.TestCase):
         m={**self.msg,"from":self.owner,"date":int(self.now.timestamp()),"text":"/unknown"}
         self.rows((uuid4(),),(True,),(None,))
         self.call.side_effect=self.receipt
-        self.assertIn("Please",self.submit(message=m))
-        self.assertIn("Please",self.submit(message=m))
+        # Curated bounded reply (was the generic "Please ..." text); asserts the specific guidance.
+        guidance="Use a daily or weekly rule, every year on MM-DD, on YYYY-MM-DD, or an explicit annual lunar rule."
+        self.assertEqual(guidance,self.submit(message=m))
+        self.assertEqual(guidance,self.submit(message=m))
         self.call.assert_called_once()
 
     def test_lost_edit_quarantines(self):

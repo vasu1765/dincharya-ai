@@ -37,6 +37,7 @@ class Recorder:
 
 class PersonalReview(Review):
     database_identity=("dincharya_personal_candidate","personal_gateway","personal_gateway")
+    decision_reminders=True
 
     def __init__(self,conn,key,owner,bot,recorder,lookup):
         if not isinstance(recorder,Recorder):

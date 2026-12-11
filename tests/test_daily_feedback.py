@@ -48,6 +48,13 @@ class FeedbackTest(unittest.TestCase):
         with self.assertRaises(Clarify):
             parse_followup("Remind me every year at 7 AM; Amanta; adhika",{"basis":{"amanta":control}},NOW)
 
+    def test_printed_hint_example_parses(self):
+        context={"basis":{"purnimanta":{k:v for k,v in RULE.items() if k!="repeated"}}}
+        with self.assertRaises(Clarify) as bad:
+            parse_followup("Remind me when this occurs",context,NOW)
+        example=str(bad.exception).split("Use: ",1)[1]
+        self.assertTrue(parse_followup(example,context,NOW)["annual"])
+
     def test_withholds_unvalidated_or_changed_dates(self):
         contradictory=Mock(return_value={"selected_date":"2027-11-22","sunrise_dates":["2027-11-22"]})
         self.assertIsNone(candidate(contradictory,RULE,2027))

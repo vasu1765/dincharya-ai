@@ -31,6 +31,8 @@ _PHASES = {
     "profile_withdrawal": {"intent", "commit", "abort"},
     "approval_consumption": {"intent", "commit", "abort"},
     "preference_change": {"intent", "commit", "abort"},
+    "occurrence_review": {"intent", "commit", "abort"},
+    "occurrence_dismissal": {"intent", "commit", "abort"},
     "reminder": {"intent", "outcome"},
     "checkpoint": {"checkpoint"},
     "epoch_renewal": {"epoch"},
@@ -41,6 +43,7 @@ _ROLES = {
     "planned_cutover": "operator",
     "grant_authorization": "reviewer", "profile_publication": "publisher",
     "profile_withdrawal": "publisher", "approval_consumption": "gateway", "preference_change": "gateway",
+    "occurrence_review": "gateway", "occurrence_dismissal": "gateway",
     "reminder": "worker", "checkpoint": "operator", "epoch_renewal": "recovery",
     "recovery_activation": "recovery", "reconciliation": "recovery",
 }
@@ -218,6 +221,35 @@ def _payload(event, phase, obj, evidence):
         _exact(evidence, {"request_id", "receipt_sha256"}, "approval evidence")
         _integer(evidence["request_id"], "request identity", maximum=2**63-1)
         _digest(evidence["receipt_sha256"], "approval receipt digest")
+    elif event == "occurrence_review":
+        _exact(obj, {"review_id", "rule_id", "rule_revision", "decision", "offer_id", "digest_sha256",
+                     "digest_version"}, "occurrence review object")
+        _uuid(obj["review_id"], "review identity")
+        _uuid(obj["rule_id"], "rule identity")
+        _integer(obj["rule_revision"], "rule revision")
+        if obj["decision"] not in ("accept_override", "skip"):
+            raise EncodingError("Invalid occurrence decision")
+        _uuid(obj["offer_id"], "offer identity")
+        _digest(obj["digest_sha256"], "occurrence conflict-set digest")
+        if obj["digest_version"] != 1 or type(obj["digest_version"]) is not int:
+            raise EncodingError("Invalid occurrence digest version")
+        _exact(evidence, {"request_id", "receipt_sha256"}, "occurrence review evidence")
+        _integer(evidence["request_id"], "request identity", maximum=2**63-1)
+        _digest(evidence["receipt_sha256"], "occurrence receipt digest")
+    elif event == "occurrence_dismissal":
+        _exact(obj, {"review_id", "rule_id", "rule_revision", "decision", "candidates_sha256", "digest_version"},
+               "occurrence dismissal object")
+        _uuid(obj["review_id"], "review identity")
+        _uuid(obj["rule_id"], "rule identity")
+        _integer(obj["rule_revision"], "rule revision")
+        if obj["decision"] != "dismiss":
+            raise EncodingError("Invalid occurrence dismissal decision")
+        _digest(obj["candidates_sha256"], "occurrence dismissal candidates digest")
+        if obj["digest_version"] != 1 or type(obj["digest_version"]) is not int:
+            raise EncodingError("Invalid occurrence dismissal digest version")
+        _exact(evidence, {"request_id", "receipt_sha256"}, "occurrence dismissal evidence")
+        _integer(evidence["request_id"], "request identity", maximum=2**63-1)
+        _digest(evidence["receipt_sha256"], "occurrence dismissal receipt digest")
     elif event == "preference_change":
         _exact(obj, {"change_id", "expected_revision", "decision", "settings_sha256"}, "preference object")
         _uuid(obj["change_id"], "preference change")
@@ -553,6 +585,12 @@ def _apply_semantics(state, record):
         approval = ((obj["proposal_id"], obj["revision"]) if event == "approval_consumption"
                     else (obj["change_id"], obj["expected_revision"]))
         keys = (("approval", approval), ("request", evidence["request_id"]))
+    if event == "occurrence_review":
+        # A stale or expired attempt burns only its own offer and request; the terminal review is a database invariant.
+        keys = (("offer", obj["offer_id"]), ("request", evidence["request_id"]))
+    if event == "occurrence_dismissal":
+        # A refused attempt burns only its request; the terminal dismissal is a database invariant.
+        keys = (("request", evidence["request_id"]),)
     for namespace, identity in keys:
         if phase == "intent":
             if state.get(namespace, identity):
@@ -964,7 +1002,8 @@ class AuthorityJournal:
     def begin(self, event, object_identity, evidence, *, operation_id=None, expected_tip=None):
         """Append an INTENT for grant/publication/withdrawal/approval/reminder/recovery."""
         if type(event) is not str or event not in ("grant_authorization", "profile_publication", "profile_withdrawal",
-                         "approval_consumption", "preference_change", "reminder", "recovery_activation", "planned_cutover"):
+                         "approval_consumption", "preference_change", "occurrence_review", "occurrence_dismissal", "reminder",
+                         "recovery_activation", "planned_cutover"):
             raise InvalidTransition("Event has no typed begin contract")
         return self._append(event, "intent", str(uuid4()) if operation_id is None else operation_id, self._head["authority_epoch"],
                             _ROLES[event], object_identity, evidence, expected_tip=expected_tip)

@@ -87,6 +87,12 @@ class DevelopmentLunar:
         rule = LunarRule(**intent["rule"])
         if rule.intercalation == "both":
             raise Clarify("Choose ordinary or Adhika for an annual rule.")
+        # Fail closed: withhold unless the calendar finds an eligible first occurrence.
+        try:
+            self._selection(dict(intent, start=date(year, 1, 1).isoformat(),
+                                 end=date(year + 1, 1, 1).isoformat()))
+        except Unsupported as exc:
+            return self._fail(str(exc))
         reply = (f'{intent["title"]}\nAnnual Delhi lunar rule from {year}, at {intent["time"]} IST.\n'
                  f'{rule.month} {rule.paksha} tithi {rule.tithi}, {rule.convention}, '
                  f'{rule.intercalation}; repeat: {rule.repeated}.\n'

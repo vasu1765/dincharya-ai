@@ -1,0 +1,14 @@
+-- EXPERIMENTAL STAGE 1 CONTRACT -- NOT EXECUTED. Run ONLY with explicit authorization, as a superuser, on a disposable PG17
+-- candidate (migrations 0001..0033 + e0034_00..09). Not the lunar suite (that needs an EMPTY candidate: run_lunar_contract.sql) and not the
+-- two-session suite (concurrency/run_two_session.sh).
+--   psql -X -v ON_ERROR_STOP=1 -f run_all.psql        (lines "PASS <label>"; a failure raises and stops the run)
+\ir 00_installed_definitions.sql
+\ir 01_setup.sql
+\ir decisions/10_ordinary_decisions.sql
+\ir decisions/20_override_decisions.sql
+\ir decisions/30_withhold_fresh_review.sql
+\ir journal/10_intent_state_machine.sql
+\ir journal/20_force_sync_coverage.sql
+\ir gateway/10_canonical_digest.sql
+\ir privileges/10_effective.sql
+\ir 99_teardown.sql

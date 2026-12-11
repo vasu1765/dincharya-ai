@@ -14,6 +14,34 @@ WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद द�
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
 
+class NotAnAnswer(ValueError):
+    """Text is not a valid answer to the pending question. `fresh` marks a new affirmative request."""
+    def __init__(self, message, fresh=False):
+        super().__init__(message)
+        self.fresh = fresh
+
+
+# Fields a valid answer may carry for each expected field. Anything else is not a continuation.
+ANSWER_FIELDS = {"title": {"title"}, "frequency": {"frequency"}, "tithi": {"tithi", "paksha"},
+                 "paksha": {"paksha"}, "clock": {"clock"}, "month": {"month"},
+                 "approval": {"mode", "repeats"}, "policy": {"convention", "kinds"}}
+# The only answers that select an approval mode, and the repeat-policy clauses allowed beside them.
+APPROVAL_ANSWERS = {**dict.fromkeys(("auto","automatic","automatically","automatic future occurrences"),"auto"),
+                    **dict.fromkeys(("first","first only","this year only","first occurrence only"),"first")}
+APPROVAL_WORDING = re.compile(r"automat|\bauto\b|first only|this year only|first occurrence|\bmanual")
+REPEAT_ANSWER = re.compile(r"review|repeat (?:first|last|review)")
+REPEAT_WORDING = re.compile(r"\b(?:first|last|review|repeat\w*)\b")
+EXPLICIT_DATE = re.compile(r"\b(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d{4}-\d{2}-\d{2}")
+
+
+def expected_field(intent):
+    for field in ("title","frequency","tithi","paksha","clock"):
+        if not getattr(intent,field): return field
+    if intent.frequency=="annual" and not intent.month: return "month"
+    if not intent.approval: return "approval"
+    return "policy"
+
+
 @dataclass(frozen=True)
 class LunarIntent:
     title: str | None = None
@@ -38,6 +66,8 @@ def parse(text, prior=None):
         return None
     raw = text.translate(DIGITS).casefold().strip()
     action = identify_action(raw)
+    if prior and action:
+        raise NotAnAnswer("Please answer the current lunar scheduling question.", action.affirmative)
     if action and not action.affirmative:
         return None
     words = re.findall(r"[\w\u0900-\u097f]+",raw)
@@ -73,7 +103,14 @@ def parse(text, prior=None):
                  "monthly" if re.search(r"every|monthly|har |हर |each|मासिक",raw) else None)
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
-    clock = re.search(r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)",raw)
+    # Alternatives and negation are never resolved by picking one value.
+    if re.search(r"\bor\b|\beither\b|/|(?<!\w)या(?!\w)",raw) or re.search(
+            r"\b(?:not|never|no)\b",re.sub(r"\b(?:don't|do not) remind\b|\bno reminders?\b","",raw)):
+        raise ValueError("Give one answer.")
+    clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
+    if len(re.findall(clock_pattern,raw)) > 1:
+        raise ValueError("Give one time.")
+    clock = re.search(clock_pattern,raw)
     clock_value = None
     if clock:
         number, suffix = clock.groups()
@@ -106,21 +143,43 @@ def parse(text, prior=None):
     if not title_match:
         title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
     title = title_match[1].strip() if title_match else None
+    bare_title = False
     if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
-        if not (tithis or pakshas or months or clock or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
+        if not (tithis or pakshas or months or clock or frequency or duration_match or point or offsets is not None
+                or EXPLICIT_DATE.search(raw)
+                or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
             title = raw
+            bare_title = True
+    # Approval-mode contract: a mode is selected only in reply to the approval question, and only when the whole
+    # reply is one supported mode answer plus optional repeat-policy clauses. Any other reply there that mentions a
+    # mode or a repeat policy clarifies before anything is taken from it. A request or another answer never selects a
+    # mode; the approval question follows.
+    mode=None
+    clauses=[c.strip(" .!") for c in re.split(r"[;,]",raw)]
+    if prior and expected_field(prior)=="approval" and (
+            APPROVAL_WORDING.search(raw) or REPEAT_WORDING.search(raw) or any(c in APPROVAL_ANSWERS for c in clauses)):
+        modes=[APPROVAL_ANSWERS[c] for c in clauses if c in APPROVAL_ANSWERS]
+        if len(modes)!=1 or not all(c in APPROVAL_ANSWERS or REPEAT_ANSWER.fullmatch(c) for c in clauses):
+            raise ValueError("Reply first only or automatic.")
+        mode=modes[0]
     conventions={v for v in ("amanta","purnimanta") if v in words}
     kinds={v for v in ("ordinary","adhika","both") if v in words and not (v == "both" and both_pakshas)}
     repeats={v for v in ("first","last","review") if v in words}
-    if re.search(r"first only|this year only|^first$",raw) and not re.search(r"repeat\s+first",raw):
+    if (mode=="first" or re.search(r"first only|this year only|first occurrence",raw)) and not re.search(
+            r"repeat\s+first",raw):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
         raise ValueError("Choose one calendar policy for each field.")
-    mode = ("auto" if re.search(r"automatic|automatically|^auto$",raw) else
-            "first" if re.search(r"first only|this year only|^first$",raw) else None)
-    if prior and not any((title,frequency,tithis,paksha,months,clock_value,duration,point,
-                          offsets is not None,conventions,kinds,repeats,mode,same)):
-        raise ValueError("Please answer the current lunar scheduling question.")
+    if prior:
+        # Only an explicit answer to the expected field continues the conversation.
+        provided = {name for name, present in (
+            ("title",bare_title),("frequency",frequency),("tithi",tithis),("paksha",paksha),("clock",clock_value),
+            ("month",months),("mode",mode),("repeats",repeats),("convention",conventions),("kinds",kinds),
+            ("duration",duration is not None),("point",point),("offsets",offsets is not None),("same",same),
+            ("date",EXPLICIT_DATE.search(raw))) if present}
+        allowed = ANSWER_FIELDS[expected_field(prior)]
+        if not provided or provided - allowed:
+            raise NotAnAnswer("Please answer the current lunar scheduling question.")
     return replace(intent,title=title or intent.title,frequency=frequency or intent.frequency,
         tithi=next(iter(tithis),None) or intent.tithi,paksha=paksha or intent.paksha,
         month=next(iter(months),None) or intent.month,clock=clock_value or intent.clock,

@@ -1,0 +1,36 @@
+"""The /help text must name every routed command, and its natural examples must parse offline."""
+import unittest
+from unittest.mock import Mock
+
+from dincharya.daily_live import READ_ONLY_COMMANDS
+from dincharya.daily_queries import EXAMPLES
+from test_m2_context_safe import NOW, make_review, say
+
+# /abort has its own handler in LiveReview.message; /modify and /lunar-rule are generated internally by
+# the rule-action buttons and lunar previews, not typed by the user from /help.
+ROUTED_COMMANDS = frozenset(READ_ONLY_COMMANDS) | {"/abort"}
+NATURAL_PREFIXES = ("Once:", "Daily:", "Weekly:", "Yearly:", "Multiple:")
+
+
+class HelpSurfaceTests(unittest.TestCase):
+    def test_help_names_every_routed_command(self):
+        missing = sorted(c for c in ROUTED_COMMANDS if c not in EXAMPLES)
+        self.assertEqual(missing, [])
+
+    def test_help_reply_is_the_examples_text(self):
+        self.assertEqual(say(make_review(), "/help"), EXAMPLES)
+
+    def test_natural_examples_parse_offline(self):
+        lines = [l.split(": ", 1)[1] for l in EXAMPLES.splitlines() if l.startswith(NATURAL_PREFIXES)]
+        self.assertGreaterEqual(len(lines), 5)
+        for number, text in enumerate(lines, 10):
+            with self.subTest(text=text):
+                review = make_review()
+                review.reserve_preview = Mock(return_value=("proposal", "ticket", "heading"))
+                say(review, text, update_id=number)
+                review.reserve_preview.assert_called_once()
+                review.natural_lunar_preview.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -46,7 +46,8 @@ class AnnualApprovalTests(unittest.TestCase):
         preview = draft(self.service, ENGLISH + " annually")
         self.assertEqual(preview["status"], "rule_preview")
         self.assertEqual(self.owner.mock_calls, [])
-        self.calendar.assert_not_called()
+        # Fail-closed: the draft probes the calendar read-only for the year window before issuing a handle.
+        self.calendar.assert_called()
         result = confirm(self.service, preview["review"])
         self.assertEqual(result["status"], "annual_rule_approved")
         self.assertEqual(confirm(self.service, preview["review"], "new-update"), result)
