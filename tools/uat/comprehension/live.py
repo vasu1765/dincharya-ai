@@ -12,7 +12,7 @@ import re
 
 from . import offline
 
-TAG_RUN = re.compile(r"\b[a-f0-9]{12}\b")
+TAG_RUN = re.compile(r"\b[a-f0-9]{12}(?:c\d{2,3})?\b")
 WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 

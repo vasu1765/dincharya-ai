@@ -100,7 +100,7 @@ def record(case_id, classification, scores, evidence="offline-dispatcher", secon
 
 
 class ScoreTreatmentTests(unittest.TestCase):
-    cases = [{"id": f"C{i}", "stage": "C", "area": "datetime", "language": "en", "execution": "live-read", "refs": [], "turns": [{"text": "t", "expect": "read"}],
+    cases = [{"id": f"C{i}", "stage": "C", "area": "datetime", "language": "en", "execution": "live-read", "refs": [], "intent": "read", "turns": [{"text": "t", "expect": "read"}],
               "dimensions": ["intent", "datetime"]} for i in range(5)]
 
     def test_partial_gap_inconclusive_and_not_tested_treatment(self):
@@ -223,3 +223,43 @@ class LiveRescoreTests(unittest.TestCase):
             summary = score.write_report(list(CASES.values()), [record], Path(directory), run_date=self.RUN)
             self.assertEqual(summary["live"]["safety_gate"]["result"], "FAIL")
             self.assertTrue((Path(directory) / "report.md").exists())
+
+
+class CapabilityMatrixTests(unittest.TestCase):
+    def test_rules_are_deterministic_and_generic(self):
+        from tools.uat.comprehension import matrix
+        modify = CASES["MOD-001"]
+        turn = {"classification": "NOT_UNDERSTOOD", "response_class": "unknown", "expect": "replacement"}
+        self.assertEqual(matrix.derive(modify, 0, turn), ("unsupported-in-product", "missing product functionality", matrix.NO_FLOW["modify"]))
+        read = CASES["READ-001"]
+        self.assertEqual(matrix.derive(read, 0, turn)[:2], ("unsupported-in-product", "deterministic-parser limitation"))
+        later = matrix.derive(CASES["CTX-001"], 1, {"classification": "PARTIALLY_UNDERSTOOD", "response_class": "aborted", "expect": "preview"})
+        self.assertEqual(later[:2], ("partially-supported", "context implementation"))
+        self.assertEqual(matrix.derive(read, 0, {"classification": "INCONCLUSIVE"})[:2], ("not-tested", "none"))
+        self.assertEqual(matrix.derive(read, 0, {"classification": "UNDERSTOOD_BUT_UNSUPPORTED", "response_class": "withheld", "expect": "read"})[:2],
+                         ("qualification-withheld", "calendar qualification"))
+
+    def test_matrix_rows_carry_evidence_and_csv_is_written(self):
+        import csv
+        import io
+        import tempfile
+        from pathlib import Path
+
+        records = offline.evaluate_catalogue(list(CASES.values()))
+        with tempfile.TemporaryDirectory() as directory:
+            score.write_report(list(CASES.values()), records, Path(directory))
+            rows = list(csv.DictReader(io.StringIO((Path(directory) / "capability-matrix.csv").read_text(encoding="utf-8"))))
+            report = (Path(directory) / "report.md").read_text(encoding="utf-8")
+        self.assertGreaterEqual(len(rows), len(CASES))
+        self.assertTrue(all(r["evidence"] == "offline-dispatcher" for r in rows))
+        self.assertTrue(any("{tag}" in r["input"] for r in rows))
+        self.assertFalse(any("uatoffline01" in r["observed"] + r["excerpt"] for r in rows))
+        for heading in ("Appendix B", "Appendix C", "Appendix D", "Appendix E"):
+            self.assertIn(heading, report)
+        self.assertIn("| **total** | %d |" % len(CASES), report)
+
+    def test_live_titles_lose_the_case_suffixed_tag(self):
+        from tools.uat.comprehension import live
+        self.assertEqual(live.normalise({"title": "yoga 0123456789abc07"})["title"], "yoga")
+        self.assertEqual(live.normalise({"title": "yoga 0123456789ab"})["title"], "yoga")
+        self.assertEqual(live.normalise({"title": "yoga 0123456789abc123"})["title"], "yoga")

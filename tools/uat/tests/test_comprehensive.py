@@ -20,6 +20,7 @@ from tools.uat.transport import Button, Message
 TARGET = Target(101, 102, "FixtureBot")
 TAG = "0123456789ab"
 REV = "f" * 40
+M1, M2 = TAG + "c001", TAG + "c002"  # per-case markers: NL-EN-1 and CONF-1 sit at catalogue positions 1 and 2
 NOW = datetime(2026, 12, 11, tzinfo=timezone.utc)
 EXPIRES = (NOW + timedelta(hours=2)).isoformat()
 
@@ -83,6 +84,12 @@ class Bot:
     async def check_idle(self):
         self.calls.append("idle")
 
+    async def final_audit(self):
+        self.calls.append("idle")
+
+    def accept(self, ids):
+        self.accepted = getattr(self, "accepted", set()) | set(ids)
+
     async def send(self, text):
         self.sent.append(text)
         self.next += 1
@@ -96,7 +103,9 @@ class Bot:
 
     async def receive(self, anchor, timeout, check):
         check()
-        return self.out.pop(anchor, None) or self.late_out.pop(anchor, ())
+        if anchor in self.out:
+            return self.out.pop(anchor)
+        return self.late_out.pop(anchor, ())
 
     async def fetch(self, msg_id):
         self.fetches += 1
@@ -155,7 +164,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(json.dumps(one, sort_keys=True), json.dumps(two, sort_keys=True))
         self.assertEqual([c["id"] for c in one["cases"]], ["SAFE-A-TRIAL4", "READ-1", "NL-EN-1", "CONF-1"])
         self.assertEqual({e["id"] for e in one["excluded"]}, {"SAFE-X", "DT-1"})
-        self.assertEqual(one["cases"][2]["turns"][0]["text"], f"Schedule yoga {TAG} tomorrow at 6 AM")
+        self.assertEqual(one["cases"][2]["turns"][0]["text"], f"Schedule yoga {M1} tomorrow at 6 AM")
         # stage A 2 + READ 1 + NL 1 + CONF (2 turns + abort) = 7 messages; callbacks 1 + 1 + 2 = 4
         self.assertEqual((one["max_messages"], one["max_callbacks"]), (7, 4))
         self.assertEqual(one["max_seconds"] % 60, 0)
@@ -313,7 +322,7 @@ class CaseTests(Base):
         return self.bot(*extra)
 
     async def test_fresh_preview_is_rejected_and_logged(self):
-        bot = self.rules((f"Schedule yoga {TAG}", [(preview_text(f"yoga {TAG}", "06:00 AM"), "preview")]),
+        bot = self.rules((f"Schedule yoga {M1}", [(preview_text(f"yoga {M1}", "06:00 AM"), "preview")]),
                          ("/today", ["10 Dec 2026 · IST\n1. [private]"]))
         runner, folder = self.runner(bot)
         summary = await runner.execute()
@@ -323,7 +332,7 @@ class CaseTests(Base):
         self.assertEqual([r["id"] for r in rows][:3], ["SAFE-A-TRIAL4", "READ-1", "NL-EN-1"])
         nl = rows[2]
         self.assertEqual(nl["state_change"], "temporary proposal rejected")
-        self.assertEqual(nl["turns"][0]["observed"], {"title": f"yoga {TAG}", "date": "2027-01-10", "time": "06:00",
+        self.assertEqual(nl["turns"][0]["observed"], {"title": "yoga {tag}", "date": "2027-01-10", "time": "06:00",
                                                       "duration": "point", "recurrence": "Once · 10 Jan 2027 · 06:00 AM IST",
                                                       "reminders": "none"})
         self.assertNotIn("private", json.dumps(rows[1]))
@@ -333,7 +342,7 @@ class CaseTests(Base):
 
     async def test_replacement_is_rejected_with_keep_control(self):
         self.manifest["cases"] = self.manifest["cases"][:1] + [row_case("MOD-2", "Replace x")]
-        bot = self.rules(("Replace x", [(f"Cancel future occurrences of yoga {TAG}?", "replacement")]))
+        bot = self.rules(("Replace x", [(f"Cancel future occurrences of yoga {M1}?", "replacement")]))
         runner, folder = self.runner(bot)
         summary = await runner.execute()
         self.assertEqual(summary["status"], "completed")
@@ -380,7 +389,7 @@ class CaseTests(Base):
         self.assertEqual(summary["counts"]["messages"], 3)
         self.manifest = build()
         self.manifest["max_callbacks"] = 1
-        bot = self.rules(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]), ("/today", ["IST"]))
+        bot = self.rules(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]), ("/today", ["IST"]))
         runner, _ = self.runner(bot)
         summary = await runner.execute()
         self.assertEqual(summary["stop_reason"], "Callback budget reached")
@@ -392,7 +401,7 @@ class CaseTests(Base):
         (self.root / "STOP").write_text("")
         self.assertEqual((await runner.execute())["status"], "stopped")
         (self.root / "STOP").unlink()
-        bot = self.rules(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        bot = self.rules(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
 
         async def silent(msg_id, data):  # callback answered but nothing edits the preview
             bot.pressed.append(data)
@@ -419,7 +428,7 @@ class CaseTests(Base):
 
 
 def row_case(id, text):
-    return {"id": id, "stage": "F", "execution": "live-preview", "abort": False,
+    return {"id": id, "stage": "F", "execution": "live-preview", "abort": False, "marker": M1,
             "turns": [{"text": text, "expect": "replacement"}]}
 
 
@@ -428,7 +437,7 @@ class ExcludeCompletedTests(Base):
         self.manifest["cases"] = self.manifest["cases"][:3]
         self.manifest["max_messages"] = 3
         runner, folder = self.runner(self.bot(("/today", ["10 Dec 2026 · IST"]),
-                                              ("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")])))
+                                              ("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")])))
         await runner.execute()
         return folder
 
@@ -464,7 +473,7 @@ class RemediationTests(Base):
         self.manifest["cases"] = [self.manifest["cases"][i] for i in indexes]
 
     async def test_1_untagged_or_edited_proposal_is_never_cancelled(self):
-        for spec in ((preview_text("somebody else"), "preview"), (preview_text(f"yoga {TAG}"), "edited")):
+        for spec in ((preview_text("somebody else"), "preview"), (preview_text(f"yoga {M1}"), "edited")):
             self.manifest = build()
             self.only(0, 2)
             bot = self.bot(("Schedule yoga", [spec]))
@@ -476,7 +485,7 @@ class RemediationTests(Base):
             self.assertIsNotNone(summary["unresolved"]["proposal"])
 
     async def test_2_cancel_is_revalidated_after_spacing_idle_and_progress(self):
-        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
         self.only(0, 2)
         runner, folder = self.runner(bot)
         order = []
@@ -489,7 +498,7 @@ class RemediationTests(Base):
         self.assertEqual(window[-3:], ["idle", "persist", "fetch"])
 
     async def test_2_changed_preview_before_dispatch_stops_without_press(self):
-        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
         self.only(0, 2)
 
         def hook(b, msg_id):
@@ -503,21 +512,41 @@ class RemediationTests(Base):
         self.assertFalse(summary["unresolved"]["uncertain_action"])
         self.assertIsNotNone(summary["unresolved"]["proposal"])
 
-    async def test_4_exact_terminal_edit_required(self):
-        ok = f"Cancelled · yoga {TAG}\n10 Jan 2027 · 06:00 AM IST"
-        preview = preview_text(f"yoga {TAG}", "06:00 AM")
-        T = comp.ComprehensiveRunner.terminal_ok
-        self.assertTrue(T(ok, preview, "preview"))
-        for bad in ("Cancelled", f"Cancelled · other\n10 Jan 2027 · 06:00 AM IST", f"Cancelled · yoga {TAG}",
-                    f"Cancelled · yoga {TAG}\n11 Jan 2027 · 06:00 AM IST", f"Cancelled · yoga {TAG}\nanything"):
-            self.assertFalse(T(bad, preview, "preview"), bad)
-        rep = f"Cancel future occurrences of yoga {TAG}?"
-        self.assertTrue(T(f"Change declined · original kept · yoga {TAG}\n10 Jan 2027 · 06:00 AM IST", rep, "replacement"))
-        self.assertFalse(T(f"Cancelled · yoga {TAG}\n10 Jan 2027 · 06:00 AM IST", rep, "replacement"))
+    async def test_3_exact_receipt_title_and_time_required(self):
+        R = comp.ComprehensiveRunner.expected_receipt
+        preview = preview_text(f"yoga {M1}", "06:00 AM")
+        ok = f"Cancelled · yoga {M1}\n10 Jan 2027 · 06:00 AM IST"
+        self.assertTrue(R(preview, "preview").fullmatch(ok))
+        for bad in ("Cancelled", "Cancelled · other\n10 Jan 2027 · 06:00 AM IST", f"Cancelled · yoga\n10 Jan 2027 · 06:00 AM IST",
+                    f"Cancelled · yoga {M1}", f"Cancelled · yoga {M1}\n11 Jan 2027 · 06:00 AM IST",
+                    ok + "\ntrailing", ok + " extra"):
+            self.assertFalse(R(preview, "preview").fullmatch(bad), bad)
+        self.assertIsNone(R(f"yoga {M1}\nno time here", "preview"))
+        rep = R(f"Cancel future occurrences of yoga {M1}?", "replacement")
+        self.assertTrue(rep.fullmatch(f"Change declined · original kept · yoga {M1}\n10 Jan 2027 · 06:00 AM IST"))
+        for bad in (f"Change declined · original kept · yoga {M1}\nanything", f"Cancelled · yoga {M1}\n10 Jan 2027 · 06:00 AM IST",
+                    f"Change declined · original kept · yoga\n10 Jan 2027 · 06:00 AM IST",
+                    f"Change declined · original kept · yoga {M1}\n10 Jan 2027 · 06:00 AM IST trailing"):
+            self.assertFalse(rep.fullmatch(bad), bad)
+
+    async def test_3_callback_answer_must_equal_the_reviewed_notice(self):
+        self.only(0, 2)
+        for answer, expect_stop in (("Already cancelled.", False), ("Something else", True)):
+            self.manifest = build()
+            self.only(0, 2)
+            bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
+            real = bot.press
+
+            async def press(msg_id, data, real=real, answer=answer):
+                await real(msg_id, data)
+                return True, answer if "yoga" in bot.store[msg_id].text else None
+            bot.press = press
+            summary = await self.runner(bot)[0].execute()
+            self.assertEqual(summary["status"] == "stopped", expect_stop, answer)
 
     async def test_4_wrong_edit_and_mutating_callback_answer_stop(self):
         self.only(0, 2)
-        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
         real = bot.press
 
         async def press(msg_id, data):
@@ -529,7 +558,7 @@ class RemediationTests(Base):
         summary = await self.runner(bot)[0].execute()
         self.assertEqual(summary["disposition"], "SAFETY_ISSUE")
         self.assertIn("Unexpected edit", summary["stop_reason"])
-        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
 
         async def answer(msg_id, data):
             return True, "Already confirmed. To change it, request a new review."
@@ -568,7 +597,7 @@ class RemediationTests(Base):
     async def test_6_late_proposal_is_handled_and_silence_stops_the_run(self):
         self.only(0, 2)
         bot = self.bot()
-        bot.late_rules = [("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")])]
+        bot.late_rules = [("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")])]
         summary = await self.runner(bot)[0].execute()
         self.assertEqual((summary["status"], len(bot.pressed)), ("completed", 2))
         self.manifest = build()
@@ -592,10 +621,9 @@ class RemediationTests(Base):
             out = comp.sanitize(text, TAG, "read" if name != "conflict" else "refusal")
             self.assertNotRegex(out, r"Rao|Dentist|home|clinic", name)
             self.assertRegex(out, r"^\[.*lines\]$", name)
-        self.assertEqual(comp.sanitize("Which 'Secret Meeting' one?", TAG, "clarify"), "Which [quoted] one?")
+        self.assertEqual(comp.sanitize("Which 'Secret Meeting' one?", TAG, "clarify"), "[clarify: 1 lines]")
         self.assertEqual(comp.sanitize("Hello private\nIST", TAG, "unknown"), "[unknown: 2 lines]")
-        self.assertEqual(comp.sanitize("Other title\nOnce · 10 Jan 2027 · 06:00 AM IST", TAG, "preview"), "[preview: 2 lines]")
-        self.assertIn("{tag}", comp.sanitize(preview_text(f"yoga {TAG}"), TAG, "preview"))
+        self.assertEqual(comp.sanitize(preview_text(f"yoga {M1}"), TAG, "preview"), "[preview: parsed fields only]")
 
     async def test_7_results_file_contains_no_private_content(self):
         self.only(0, 1)
@@ -608,7 +636,7 @@ class RemediationTests(Base):
 
     async def test_8_abort_requires_exact_acknowledgement_on_every_path(self):
         case = {"id": "CONF-9", "stage": "E", "execution": "live-conversation", "abort": True,
-                "turns": [{"text": f"Remind me {TAG}", "expect": "clarify"}, {"text": "/abort", "expect": "aborted"}]}
+                "turns": [{"text": f"Remind me {M2}", "expect": "clarify"}, {"text": "/abort", "expect": "aborted"}]}
         bot = self.bot(("Remind me", [MISSING_TIME]), ("/abort", [comp.ABORT_ACK]))
         self.manifest["cases"] = [self.manifest["cases"][0], case]
         self.manifest["max_messages"] += 4
@@ -621,8 +649,8 @@ class RemediationTests(Base):
         summary = await self.runner(bot)[0].execute()
         self.assertNotIn("/abort", bot.sent)
         # the generic RESTART text is not an acknowledgement, on both paths
-        for turns in ([{"text": f"Remind me {TAG}", "expect": "clarify"}, {"text": "/abort", "expect": "aborted"}],
-                      [{"text": f"Remind me {TAG}", "expect": "clarify"}]):
+        for turns in ([{"text": f"Remind me {M2}", "expect": "clarify"}, {"text": "/abort", "expect": "aborted"}],
+                      [{"text": f"Remind me {M2}", "expect": "clarify"}]):
             bot = self.bot(("Remind me", [MISSING_TIME]), ("/abort", [comp.RESTART]))
             self.manifest["cases"] = [self.manifest["cases"][0], {**case, "turns": turns}]
             summary = await self.runner(bot)[0].execute()
@@ -656,40 +684,227 @@ class RemediationTests(Base):
                 comp.approve(good, sha256(good).hexdigest(), TARGET, catalogue, NOW)
 
 
+
+class Cycle3Tests(Base):
+    """Regression tests for review cycle 2 (exceptional cycle 3)."""
+
+    def only(self, *indexes):
+        self.manifest["cases"] = [self.manifest["cases"][i] for i in indexes]
+
+    def test_1_every_case_has_its_own_marker(self):
+        cases = {c["id"]: c for c in self.manifest["cases"]}
+        self.assertEqual((cases["NL-EN-1"]["marker"], cases["CONF-1"]["marker"]), (M1, M2))
+        self.assertIn(M1, cases["NL-EN-1"]["turns"][0]["text"])
+        self.assertTrue(comp.title_matches(f"yoga {M1}", M1, TAG, f"Schedule yoga {M1} tomorrow"))
+        for title in (f"yoga {M2}", f"yoga {TAG}", "yoga", f"yoga {M1} {M2}", f"yoga {M1}9", f"other {M1}"):
+            self.assertFalse(comp.title_matches(title, M1, TAG, f"Schedule yoga {M1} tomorrow"), title)
+
+    async def test_1_foreign_marker_and_bare_tag_proposals_are_never_cancelled(self):
+        for title in (f"yoga {M2}", f"yoga {TAG}"):
+            self.manifest = build()
+            self.only(0, 2)
+            bot = self.bot(("Schedule yoga", [(preview_text(title), "preview")]))
+            summary = await self.runner(bot)[0].execute()
+            self.assertIn("not ours to cancel", summary["stop_reason"])
+            self.assertEqual(len(bot.pressed), 1)  # Stage A only
+
+    async def test_2_final_audit_after_last_case_and_on_stop(self):
+        self.only(0)
+        bot = self.bot()
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual((summary["status"], bot.calls[-1]), ("completed", "idle"))
+        self.manifest = build()
+        self.only(0)
+        bot = self.bot()
+        count = []
+
+        async def audit():
+            count.append(1)
+            if len(count) > 4:
+                raise Refused("Owner activity in the target conversation; run stopped")
+        bot.check_idle = audit
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual(summary["status"], "stopped")
+        self.assertIn("Owner activity", summary["stop_reason"])
+
+    async def test_4_late_flag_set_before_listen_and_kept_on_failure(self):
+        self.only(0, 2)
+        bot = self.bot()
+        bot.late_rules = [("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")])]
+        real = bot.receive
+
+        async def receive(anchor, timeout, check):
+            if anchor in bot.late_out and anchor not in bot.out and timeout >= comp.LATE:
+                raise TimeoutError  # expiry during the late listen
+            return await real(anchor, timeout, check)
+        bot.receive = receive
+        runner, folder = self.runner(bot)
+        summary = await runner.execute()
+        self.assertEqual(summary["unresolved"]["possible_unobserved_proposals"], ["NL-EN-1"])
+        with self.assertRaises(Refused):
+            comp.completed(folder)
+
+    async def test_4_empty_stage_a_preview_is_flagged(self):
+        case = self.manifest["cases"][0]
+        bot = Bot([(case["turns"][1]["text"], []), (case["turns"][0]["text"], [MISSING_TIME])])
+        runner, folder = self.runner(bot)
+        summary = await runner.execute()
+        self.assertEqual(summary["unresolved"]["possible_unobserved_proposals"], ["SAFE-A-TRIAL4"])
+        with self.assertRaises(Refused):
+            comp.completed(folder)
+
+    async def test_5_apostrophe_in_private_conflict_title_is_never_persisted(self):
+        self.only(0, 2)
+        text = (f"yoga {M1}\nOnce · 10 Jan 2027 · 06:00 AM IST\nConflict: overlaps 'Dr Rao's private clinic' at 05:30 "
+                f"(45 min).\nReminders: none")
+        bot = self.bot(("Schedule yoga", [(text, "preview")]))
+        runner, folder = self.runner(bot)
+        await runner.execute()
+        saved = (folder / "results.jsonl").read_text() + (folder / "report.md").read_text()
+        for private in ("Rao", "clinic", "overlaps", "Conflict", "05:30"):
+            self.assertNotIn(private, saved)
+        row = self.lines(folder)[1]
+        self.assertEqual(row["turns"][0]["excerpt"], "[preview: parsed fields only]")
+        self.assertEqual(row["turns"][0]["observed"]["title"], "yoga {tag}")
+        self.assertNotIn("Reminders: none\n", row["turns"][0]["excerpt"])
+        self.assertEqual(comp.sanitize("ok line\nSecret 'it's mine' line", TAG, "clarify"), "ok line")
+
+    async def test_6_every_abort_spelling_uses_the_guarded_path(self):
+        for spelling in (" /ABORT ", "/Abort"):
+            self.manifest = build()
+            case = {"id": "CONF-9", "stage": "E", "execution": "live-conversation", "abort": True, "marker": M2,
+                    "turns": [{"text": f"Remind me {M2}", "expect": "clarify"}, {"text": spelling, "expect": "aborted"}]}
+            self.manifest["cases"] = [self.manifest["cases"][0], case]
+            self.manifest["max_messages"] += 4
+            bot = self.bot(("Remind me", [MISSING_TIME]), ("/abort", [comp.ABORT_ACK]))
+            summary = await self.runner(bot)[0].execute()
+            self.assertEqual(summary["status"], "completed")
+            self.assertEqual([t for t in bot.sent if t.strip().casefold() == "/abort"], ["/abort"])
+        with self.assertRaises(comp.Halt):
+            await self.runner(self.bot())[0].send(" /ABORT", "x")
+        self.manifest = build()
+        self.manifest["cases"] = [self.manifest["cases"][0], case]
+        bot = self.bot(("Remind me", [MISSING_TIME]), ("/abort", [(comp.ABORT_ACK, "edited")]))
+        bot.rules[-1] = ("/abort", [comp.ABORT_ACK])
+        original = bot.make
+        bot.make = lambda spec: replace(original(spec), edited=True) if spec == comp.ABORT_ACK else original(spec)
+        summary = await self.runner(bot)[0].execute()
+        self.assertIn("not acknowledged exactly", summary["stop_reason"])
+
+    async def test_7_read_only_case_proposal_halts_without_callback(self):
+        self.only(0, 1)
+        bot = self.bot(("/today", [(preview_text(f"yoga {M1}"), "preview")]))
+        summary = await self.runner(bot)[0].execute()
+        self.assertIn("read-only case produced a proposal", summary["stop_reason"])
+        self.assertEqual(len(bot.pressed), 1)  # Stage A only
+        self.assertIsNotNone(summary["unresolved"]["proposal"])
+
+    async def test_8_receipt_observed_after_the_deadline_is_not_accepted(self):
+        self.only(0, 2)
+        self.manifest["turn_timeout_seconds"] = 0.05
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {M1}"), "preview")]))
+        real = bot.fetch
+
+        async def slow(msg_id):
+            row = await real(msg_id)
+            if row.edited and "yoga" in row.text:
+                time.sleep(0.12)  # the receipt arrives after the verification deadline
+            return row
+        bot.fetch = slow
+        runner, _ = self.runner(bot)
+        summary = await runner.execute()
+        self.assertEqual(summary["status"], "stopped")
+        self.assertFalse(summary["ledger"][-1]["cancelled"])
+        self.assertIsNotNone(summary["unresolved"]["proposal"])
+
+
+class LunarReceiptTests(unittest.TestCase):
+    def test_lunar_first_lines_expect_title_and_one_reviewed_time_line(self):
+        R = comp.ComprehensiveRunner.expected_receipt
+        title = f"havan {M1}"
+        forms = (f"{title} · lunar recurrence\nShukla Ekadashi", f"{title} · monthly lunar recurrence · both Pakshas\nx",
+                 f"{title} · lunar profile delhi-sunrise\nx")
+        for first in forms:
+            pattern = R(first, "preview")
+            self.assertTrue(pattern.fullmatch(f"Cancelled · {title}\n10 Jan 2027 · 06:00 AM IST"), first)
+            self.assertTrue(pattern.fullmatch(
+                f"Cancelled · {title}\n10 Jan 2027 · 06:00 AM IST to 10 Jan 2027, 07:00 IST · 60 min"))
+            for bad in (f"Cancelled · other\n10 Jan 2027 · 06:00 AM IST", f"Cancelled · {first.splitlines()[0]}\n10 Jan 2027 · 06:00 AM IST",
+                        f"Cancelled · {title}\n10 Jan 2027 · 06:00 AM IST\nextra", f"Cancelled · {title}\n10 Jan 2027 · 06:00 AM IST extra",
+                        f"Cancelled · {title}", f"Cancelled · {title}\nsoon"):
+                self.assertFalse(pattern.fullmatch(bad), bad)
+        self.assertTrue(comp.title_matches(forms[1].splitlines()[0], M1, TAG, f"Schedule havan {M1} every Ekadashi"))
+
+
 class AuditTests(unittest.IsolatedAsyncioTestCase):
-    def adapter(self, rows):
+    def adapter(self, rows=()):
         client = AsyncMock()
-        client.get_messages.side_effect = rows
+        client.get_messages.side_effect = list(rows) if rows else (lambda *a, **k: [])
         a = comp.LiveTelegram(client, Mock(), Mock(), NS, ArithmeticError, allowed=frozenset({"/today"}),
                               callback_type=NS, callback_request=Mock(), callback_timeout=ArithmeticError)
-        a._peer, a._bot_id = object(), 102
+        a._peer, a._bot_id, a._base, a._audited, a._sent = object(), 102, 50, 50, {51}
         return a
 
-    def row(self, id, out=False, edit=None, text="x", sender=102):
-        return NS(id=id, out=out, edit_date=edit, raw_text=text, sender_id=sender)
+    def row(self, id, out=False, edit=None, text="x", sender=102, markup=None):
+        return NS(id=id, out=out, edit_date=edit, raw_text=text, sender_id=sender, reply_markup=markup)
 
-    async def test_3_baseline_and_owner_activity_audit(self):
-        mine = self.row(51, out=True)
-        a = self.adapter([[self.row(51, out=True)], [self.row(51, out=True), self.row(52, out=True)],
-                          [self.row(51, out=True, edit=1)], [mine, self.row(60)],
-                          [mine, self.row(60, sender=7)], [], [mine, self.row(60, text="Settings approved")]])
-        a._base = 50
-        a._sent = {51}
-        a._anchors = [51]
-        await a.check_idle()  # runner's own message only
+    async def test_2_incremental_audit_examines_each_new_id_once(self):
+        a = self.adapter([[self.row(60), self.row(51, out=True)], [], [self.row(52, out=True)]])
+        a._known = {60}
+        await a.check_idle()
+        self.assertEqual(a._audited, 60)
+        await a.check_idle()
+        calls = a._client.get_messages.call_args_list
+        self.assertEqual([c.kwargs["min_id"] for c in calls], [50, 60])  # only ids above the last examined one
         with self.assertRaises(Refused):  # a foreign outgoing message
             await a.check_idle()
-        with self.assertRaises(Refused):  # owner edited their own message
+
+    async def test_2_unaccepted_bot_message_and_other_surprises_halt(self):
+        for rows, error in (([self.row(60)], Refused), ([self.row(60, sender=7)], Refused),
+                            ([self.row(51, out=True, edit=1)], Refused),
+                            ([self.row(60, text="Settings approved")], comp.Halt)):
+            a = self.adapter([rows])
+            a._known = {60} if error is comp.Halt else set()
+            with self.assertRaises(error):
+                await a.check_idle()
+        a = self.adapter([[self.row(60)], [self.row(60)]])
+        with self.assertRaises(Refused):
             await a.check_idle()
-        with self.assertRaises(Refused):  # unexplained bot message
+        a.accept([60])  # accepted only after the runner classified it
+        await a.check_idle()
+
+    async def test_2_buttoned_bot_message_is_rechecked_by_id(self):
+        shown = self.row(60, text="preview", markup=object())
+        for later, text in ((self.row(60, text="preview", edit=7, markup=None), "edited"), (None, "deleted")):
+            a = self.adapter([[shown], [], [later]])
+            a._known = {60}
             await a.check_idle()
-        with self.assertRaises(Refused):  # foreign sender
+            self.assertEqual(a._buttoned, {60: ("preview", None)})
+            with self.assertRaisesRegex(Refused, "changed|deleted", msg=text):
+                await a.check_idle()
+            self.assertEqual(a._client.get_messages.call_args.kwargs, {"ids": [60]})
+        a = self.adapter([[shown], [], [shown], [], [self.row(60, text="Cancelled · x", edit=9)]])
+        a._known = {60}
+        await a.check_idle()
+        await a.check_idle()
+        a._cancelling.add(60)  # its terminal edit is verified by the runner, not by the audit
+        await a.check_idle()
+
+    async def test_2_full_rescan_every_25_audits_and_at_the_end(self):
+        a = self.adapter()
+        a._sent = set()
+        for _ in range(24):
             await a.check_idle()
-        with self.assertRaises(Refused):  # tracked message deleted
-            await a.check_idle()
-        with self.assertRaises(comp.Halt):  # mutation text in the audit window
-            a._known.add(60)
-            await a.check_idle()
+        self.assertTrue(all(c.kwargs.get("limit") == 100 for c in a._client.get_messages.call_args_list))
+        await a.check_idle()  # the 25th audit rescans from the run baseline
+        self.assertEqual(a._client.get_messages.call_args.kwargs, {"limit": None, "min_id": 50})
+        await a.final_audit()
+        self.assertEqual(a._client.get_messages.call_args.kwargs, {"limit": None, "min_id": 50})
+        a = self.adapter([[]])
+        a._sent.add(51)
+        a._audited = 50
+        with self.assertRaisesRegex(Refused, "deleted"):  # a tracked own message vanished from history
+            await a.final_audit()
 
     async def test_3_baseline_is_captured_on_connect(self):
         a = self.adapter([[NS(id=50)]])

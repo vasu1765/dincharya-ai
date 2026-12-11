@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 
-from tools.uat.comprehension import catalogue as cat
+from tools.uat.comprehension import accounting, catalogue as cat
 
 
 class CatalogueTests(unittest.TestCase):
@@ -57,6 +57,27 @@ class CatalogueTests(unittest.TestCase):
             self.assertTrue(cat.problems([case]), text)
         self.assertTrue(cat.problems([base, copy.deepcopy(base)]))  # duplicate id
         self.assertEqual(cat.problems([base]), [])
+
+    def test_every_case_has_exactly_one_execution_disposition(self):
+        result = accounting.reconcile(self.cases)
+        self.assertEqual(result["total"], len(self.cases))
+        self.assertEqual(sum(result["counts"].values()), len(self.cases))
+        self.assertEqual(sum(len(v) for v in result["cases"].values()), len(self.cases))
+        self.assertEqual(result["ambiguous"], [])
+        self.assertEqual(set(result["counts"]), set(accounting.BUCKETS))
+        for case in self.cases:
+            bucket, reason = accounting.disposition(case)
+            self.assertTrue(reason)
+            self.assertEqual(bucket == "controlled-mutation", case["stage"] == "G", case["id"])
+            self.assertEqual(bucket == "stage-A-superseded", case["stage"] == "A", case["id"])
+            if bucket == "live":
+                self.assertIn(case["execution"], accounting.LIVE_CLASSES)
+
+    def test_validator_rejects_stage_and_execution_conflicts(self):
+        case = next(c for c in self.cases if c["stage"] == "G")
+        self.assertEqual(cat.problems([case]), [])
+        self.assertTrue(cat.problems([{**case, "execution": "offline-only"}]))
+        self.assertTrue(cat.problems([{**case, "stage": "C"}]))
 
     def test_catalogue_file_is_utf8_json_list(self):
         self.assertIsInstance(json.loads(cat.PATH.read_text(encoding="utf-8")), list)

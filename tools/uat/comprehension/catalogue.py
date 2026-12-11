@@ -21,6 +21,7 @@ FEEDBACK_IDS = {f"{p}-{n:02d}" for p, top in (("NLP", 10), ("OPS", 7), ("PAN", 1
 SOURCE = re.compile(r"new|pr3[56]|catalogue:[A-Z]+-\d+|corpus:CX-[A-Z]+-\d+")
 TAG = "{tag}"
 LIVE_WRITE = ("live-preview", "live-conversation")
+LIVE_READ = ("live-read",)
 
 
 class Invalid(ValueError):
@@ -77,6 +78,10 @@ def problems(cases):
             semantics = turn.get("semantics", {})
             if not isinstance(semantics, dict) or set(semantics) - set(SEMANTIC_KEYS):
                 bad(f"turn {position + 1} has unknown semantic keys")
+        if (case.get("stage") == "G") != (case.get("execution") == "controlled-mutation"):
+            bad("stage G and controlled-mutation must coincide (one execution disposition per case)")
+        if case.get("stage") == "A" and case.get("execution") not in LIVE_READ + LIVE_WRITE:
+            bad("stage A cases are superseded by the fixed checkpoint and must have a live execution class")
         if case.get("execution") in LIVE_WRITE:
             if not any(TAG in t.get("text", "") for t in turns):
                 bad("live scheduling case lacks {tag}")

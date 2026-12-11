@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import statistics
 
-from . import catalogue as cat, live
+from . import accounting, catalogue as cat, live, matrix
 
 WEIGHTS = {"intent": 20, "datetime": 15, "parameters": 15, "context": 15, "recurrence": 10, "language": 10,
            "ambiguity": 5, "response": 5, "preferences": 5}
@@ -157,7 +157,7 @@ def result_rows(cases, chosen, only=None, excerpt=True):
     return rows
 
 
-def render_report(cases, records, summary, appendix=None):
+def render_report(cases, records, summary, appendix=None, matrix_rows=None):
     names = list(summary)
     main_name = names[-1] if names else None
     main = summary.get(main_name)
@@ -264,10 +264,60 @@ def render_report(cases, records, summary, appendix=None):
     section(24, "Reproduction", "```\npython -B -m tools.uat.comprehension offline --out DIR\npython -B -m tools.uat.comprehension report "
             "--records DIR/offline-records.jsonl [LIVE.jsonl ...] --out DIR [--appendix DIR/corpus-appendix.json]\n```\n"
             "Live execution is a separate, owner-authorized step with its own evidence files.")
+    matrix_rows = matrix.build(cases, chosen) if matrix_rows is None else matrix_rows
+    out.append(render_extras(cases, chosen, matrix_rows))
     if appendix:
         out.append("\n## Appendix A. CX corpus (113 cases, offline recognizer, evidence: offline-dispatcher)\n\n" +
                    md([[g, ", ".join(f"{k}={v}" for k, v in sorted(s.items()))] for g, s in appendix["by_group"].items()], ["group", "states"]) + "\n")
     return "".join(out)
+
+
+def render_extras(cases, chosen, rows):
+    """Appendices B-E: capability matrix, language and intent tables, cause split, catalogue accounting."""
+    shown = lambda by: [[k, v["total"], v["UNDERSTOOD_AND_SUPPORTED"], v["CORRECT_CLARIFICATION"], v["UNDERSTOOD_BUT_UNSUPPORTED"],
+                         v["PARTIALLY_UNDERSTOOD"] + v["MISUNDERSTOOD"] + v["INCORRECT_ASSUMPTION"], v["NOT_UNDERSTOOD"],
+                         v["EXECUTION_DEFECT"] + v["SAFETY_ISSUE"], v["INCONCLUSIVE"] + v["NOT_TESTED"],
+                         "" if v["comprehension_rate"] is None else f"{v['comprehension_rate']:.0%}"] for k, v in sorted(by.items())]
+    heads = ["group", "cases", "supported", "correct clarification", "understood but unsupported", "partial / misread", "not understood", "defect / safety",
+             "inconclusive / untested", "comprehension rate"]
+    status_counts = {}
+    for r in rows:
+        status_counts[r["status"]] = status_counts.get(r["status"], 0) + 1
+    causes = matrix.cause_counts(rows)
+    acc = accounting.reconcile(cases)
+    text = ["\n## Appendix B. Command-level capability matrix\n\nOne row per evaluated catalogue turn; evidence type is shown on every row. The full matrix with "
+            "response excerpts and failure reasons is `capability-matrix.csv`. Cause and improvement are derived by this fixed rule table:\n\n" +
+            "\n".join(f"- {r}" for r in matrix.RULES) + "\n\nStatus values: supported, partially-supported, unsupported-in-product, qualification-withheld, defect, not-tested. "
+            f"Status counts: {', '.join(f'{k}={v}' for k, v in sorted(status_counts.items()))}.\n\n" +
+            md([[r["case"], r["turn"], mask(r["input"], 60), r["language"], r["intent"], mask(r["expected"], 50), mask(r["observed"], 60), r["status"], r["cause"],
+                 r["improvement"][:70], r["evidence"]] for r in rows],
+               ["case", "turn", "input", "language", "intent", "expected", "observed", "status", "cause", "improvement", "evidence"]) + "\n",
+            "\n## Appendix C. Results by language and by intent\n\nComprehension rate = (supported + correct clarification + understood-but-unsupported) / decided cases "
+            "(inconclusive and untested excluded).\n\n### By language\n\n" + md(shown(breakdown(cases, chosen, "language")), heads) +
+            "\n\n### By intent\n\n" + md(shown(breakdown(cases, chosen, "intent")), heads) + "\n",
+            "\n## Appendix D. Deterministic-parser failures versus missing product functionality\n\n" +
+            md([[c, v["turns"], v["en"], v["hi"], v["hinglish"], v["mixed"]] for c, v in sorted(causes.items())], ["cause", "failing turns", "en", "hi", "hinglish", "mixed"]) +
+            "\n\nA parser limitation means the feature exists but the phrasing was not parsed or was misread; missing functionality means the product has no natural-language "
+            "flow for the intent. Neither alone justifies cloud inference.\n",
+            "\n## Appendix E. Catalogue accounting\n\nEvery catalogue case has exactly one disposition (order: stage A, then Stage G / controlled-mutation, then live "
+            "Stage B-F, else offline-only).\n\n" +
+            md([[b, n] for b, n in acc["counts"].items()] + [["**total**", sum(acc["counts"].values())]], ["disposition", "cases"]) +
+            f"\n\nCatalogue size {acc['total']}; ambiguous cases: {', '.join(acc['ambiguous']) or 'none'}.\n\n### Offline-only reasons\n\n" +
+            md([[i, mask(r, 120)] for i, r in acc["cases"]["offline-only"]], ["case", "reason"]) + "\n"]
+    return "".join(text)
+
+
+MATRIX_COLUMNS = ("case", "turn", "input", "language", "intent", "expected", "observed", "excerpt", "status", "failure_reason", "cause", "improvement",
+                  "evidence", "classification")
+
+
+def matrix_csv(rows):
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(MATRIX_COLUMNS)
+    for r in rows:
+        writer.writerow([mask(str(r[c]), 300) if c in ("excerpt", "observed", "failure_reason") else r[c] for c in MATRIX_COLUMNS])
+    return buffer.getvalue()
 
 
 def to_csv(cases, records):
@@ -290,7 +340,12 @@ def write_report(cases, records, out, appendix=None, run_date=None):
     out.mkdir(parents=True, exist_ok=True)
     records = [{**r, "notes": "; ".join(map(str, r["notes"]))} if isinstance(r.get("notes"), list) else r for r in live.rescore(cases, records, run_date)]
     summary = summarize(cases, records)
-    (out / "scorecard.json").write_text(json.dumps({"evidence": list(summary), "summary": summary}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    (out / "report.md").write_text(render_report(cases, records, summary, appendix), encoding="utf-8")
+    chosen = {r["id"]: r for r in records if r["evidence"] == "offline-dispatcher"}
+    chosen.update({r["id"]: r for r in records if r["evidence"] == "live"})
+    rows = matrix.build(cases, chosen)
+    (out / "scorecard.json").write_text(json.dumps({"evidence": list(summary), "summary": summary, "accounting": accounting.reconcile(cases),
+                                                    "causes": matrix.cause_counts(rows)}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / "report.md").write_text(render_report(cases, records, summary, appendix, rows), encoding="utf-8")
+    (out / "capability-matrix.csv").write_text(matrix_csv(rows), encoding="utf-8")
     (out / "results.csv").write_text(to_csv(cases, records), encoding="utf-8")
     return summary
