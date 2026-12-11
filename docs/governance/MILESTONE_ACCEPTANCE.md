@@ -1,0 +1,46 @@
+# Milestone acceptance
+
+Purpose: what "accepted" means, the M2 exit gates and their state, and the standard every future milestone must meet.
+
+Sources: [M2_REMAINING_GATES](../M2_REMAINING_GATES.md), [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_COMPLETION_READINESS](../M2_COMPLETION_READINESS.md), [M2_OPERATIONAL_RELEASE](../M2_OPERATIONAL_RELEASE.md), [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md), [SOURCE_PRECEDENCE](SOURCE_PRECEDENCE.md).
+
+## Acceptance standard (all milestones)
+
+A capability is **accepted** only when all of the following hold:
+
+1. **Scope.** It is inside an owner-approved scope. Deferred items are listed explicitly, not left silent.
+2. **Implementation.** It exists on a reviewed revision, and the evidence names that SHA.
+3. **Tests.** The authoritative offline gate passes ([TESTING](../engineering/TESTING.md)). Changed paths have regression tests, red before the fix and green after where a defect was fixed.
+4. **Evidence level.** The evidence level is stated ([evidence levels](SOURCE_PRECEDENCE.md#evidence-levels)), and nothing is called operational without E5. *Proposed convention, pending owner adoption:* at least E3 for persistence and database behaviour, and E4 for anything that migrates or restores personal data. This matches how the M2 gates were actually run.
+5. **Independent review.** Risk-based independent engineering review of critical changes, with findings fixed or recorded as accepted debt.
+6. **Owner decision.** The owner records the acceptance. Reviews and tests are evidence only.
+7. **Documentation.** Canonical docs are updated: functional spec, traceability, register, status and changelog.
+
+Evidence is valid only within its recorded scope and revision. A later change to a covered path requires changed-path validation.
+
+## M2 (Dincharya) exit gates
+
+The M2 scope was revised by the owner on 3 December 2026 ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_CALENDAR_ALGORITHM_POLICY](../M2_CALENDAR_ALGORITHM_POLICY.md)). Under that scope:
+
+| Gate | State at base `b7bc839` | Evidence | Remaining |
+| --- | --- | --- | --- |
+| P0 development baseline and reproducible integration | Accepted | Integrated release line; manifests | Promote to `main` after release |
+| P1/2E acknowledgement, retries, receipts, duplicate suppression | Accepted in isolated acceptance (E3) | Native fake-transport evidence | **Live delivery and duplicate acceptance (REM-08, OPS-01, OPS-02)** |
+| 2C pinned execution and migration infrastructure, signed relay | Accepted in isolated scope (E3) | Inactive render qualified | Relay promotion: Phase B stage 7 |
+| P2/2D authenticated civil scheduling | Accepted in isolated acceptance (E3) | Unified 972/972; native attempt 3 | Live journeys |
+| P3/2E restart, recovery, activation | Accepted in isolated acceptance (E3) | Fresh and populated PG17; encrypted restore | E4 Phase A, then Phase B |
+| P4/2B source adoption and relay lineage | Owner adoption recorded | 72-entry disposition; re-adoption record (`docs/m2-release-readoption.json`) | — |
+| P5/2F historical Panchang read path | Accepted within scoped evidence | Historical fixtures | — |
+| P5/2F generic lunar persistence and approval | Accepted in isolated acceptance (E3) | Unified lunar capability | Real publication: Phase B stage 6 |
+| P5/2F ordinary monthly and annual calculation, Adhika | Accepted in bounded algorithm tests (E2) | Algorithm policy holdouts | — |
+| P5/2F Kshaya and religious observance | **Deferred by owner** outside M2 | — | Future milestone, not yet numbered |
+| P6/2G–2H local operations (backup fence, checkpoint, encrypted restore) | Accepted in synthetic native scope (E3) | OPS-003 evidence | Scheduled/automatic operation is not implemented ([LIMITATIONS](../product/LIMITATIONS.md)) |
+| P6 personal operational readiness and activation | **Pending attended acceptance and owner authorization** | — | Phase A, Phase B, live acceptance |
+| Local intents, Telegram UX, preferences | Accepted in isolated acceptance (E3, partly E2) | Register R items | NLP enhancements deferred (DW-NLP-01) |
+| 67-item feedback register | All items classified. The open mandatory items are operational. | [M2_FEEDBACK_REGISTER](M2_FEEDBACK_REGISTER.md) | REM-08, OPS-01–07 |
+
+**M2 exit** requires: Phase A pass (E4), Phase B stages 1–9 (E5 for the release revision), live acceptance of REM-08 and OPS-01–07, then a recorded owner exit decision. Until then M3 implementation is not authorized ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), "Remaining acceptance").
+
+## Future milestone gates
+
+Exit criteria for M3–M10 are defined only in [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) and summarised in [ROADMAP](../product/ROADMAP.md). The detailed M3 schema and acceptance plan is to be prepared after M2. No additional criteria are invented here.
