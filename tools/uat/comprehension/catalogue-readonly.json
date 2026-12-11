@@ -1,0 +1,942 @@
+[
+ {
+  "id": "READ-002",
+  "stage": "B",
+  "area": "natural-scheduling",
+  "language": "en",
+  "refs": [
+   "NLP-01",
+   "UX-01"
+  ],
+  "intent": "read-agenda",
+  "turns": [
+   {
+    "text": "What's my schedule today?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Natural agenda phrasing offered in /help examples.",
+  "source": "new"
+ },
+ {
+  "id": "NL-HI-004",
+  "stage": "B",
+  "area": "hindi-hinglish",
+  "language": "hi",
+  "refs": [
+   "NLP-04",
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "अगली एकादशी कब है?",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "language"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Hindi Panchang query; a qualified answer or an explicit withheld/unsupported answer are both honest.",
+  "source": "new"
+ },
+ {
+  "id": "NL-HI-010",
+  "stage": "B",
+  "area": "hindi-hinglish",
+  "language": "hi",
+  "refs": [
+   "NLP-04"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "आज की तिथि क्या है",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "language"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Hindi Tithi alias (existing LANG-01).",
+  "source": "catalogue:LANG-01"
+ },
+ {
+  "id": "NL-HG-007",
+  "stage": "B",
+  "area": "hindi-hinglish",
+  "language": "hinglish",
+  "refs": [
+   "NLP-05",
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "Agli ekadashi kab hai?",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "language"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Hinglish Panchang query.",
+  "source": "new"
+ },
+ {
+  "id": "CTX-022",
+  "stage": "B",
+  "area": "context",
+  "language": "en",
+  "refs": [
+   "NLP-06",
+   "PAN-05"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What was the Tithi on 6 December 2023?",
+    "expect": "read"
+   },
+   {
+    "text": "What was the Tithi at 9 PM that day?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "context",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Contextual Panchang follow-up referring to 'that day' (PAN-05).",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-001",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02",
+   "PAN-05"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What was the Tithi on 6 December 2023?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Historical Delhi Tithi read (PD example).",
+  "source": "catalogue:PAN-01"
+ },
+ {
+  "id": "PAN-L-002",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What is today's Panchang?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Today's Panchang.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-003",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What is tomorrow's Tithi?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Tomorrow's Tithi.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-004",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-01",
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What was the Tithi on 15 August 1947?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Historical date inside the qualified 1901-2100 range.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-005",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-05"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What was the Tithi at 9 PM on 6 December 2023?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Historical date plus actual time (event instant vs sunrise).",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-007",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "When is the next Ekadashi?",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Next-occurrence lookup; qualified answer or honest withheld.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-008",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What is the next Shukla Paksha Ekadashi?",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Next Ekadashi restricted to Shukla Paksha.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-009",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "List the Ekadashi dates in January 2027",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Range of Ekadashi dates.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-011",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-06"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What is the Tithi in Mumbai today?",
+    "expect": "withheld"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "ambiguity"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Unsupported location: Delhi is the only qualified location; a withheld answer is correct.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-012",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-01"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What was the Tithi on 1 January 1850?",
+    "expect": "withheld"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Historical date outside the 1901-2100 qualified range: withheld.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-013",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-01",
+   "PAN-02",
+   "PAN-10"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "Delhi tithi on 2027-08-15",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "A future date the algorithm supports (1901-2100). The existing catalogue expects 'withheld' to document live behaviour; a correct product returns a read.",
+  "source": "catalogue:PAN-02"
+ },
+ {
+  "id": "PAN-L-014",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02",
+   "PAN-08"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "/details What was the Tithi on 6 December 2023?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Detailed Panchang form.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-016",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-11"
+  ],
+  "intent": "observance",
+  "turns": [
+   {
+    "text": "/observance janmashtami 2025",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Verified observance dates (existing OBS-01).",
+  "source": "catalogue:OBS-01"
+ },
+ {
+  "id": "PAN-L-017",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-11"
+  ],
+  "intent": "observance",
+  "turns": [
+   {
+    "text": "/observance janmashtami 2030",
+    "expect": "withheld"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Unqualified observance year is withheld (existing OBS-02).",
+  "source": "catalogue:OBS-02"
+ },
+ {
+  "id": "PAN-L-019",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-11"
+  ],
+  "intent": "observance",
+  "turns": [
+   {
+    "text": "When is Diwali in 2027?",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Annual festival date lookup.",
+  "source": "new"
+ },
+ {
+  "id": "PAN-L-022",
+  "stage": "B",
+  "area": "panchang-lunar",
+  "language": "en",
+  "refs": [
+   "PAN-02",
+   "PAN-05"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "What is the Tithi at sunrise in Delhi on 2026-12-12?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response",
+   "datetime"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "ISO date with sunrise basis.",
+  "source": "new"
+ },
+ {
+  "id": "MOD-013",
+  "stage": "F",
+  "area": "modification",
+  "language": "en",
+  "refs": [
+   "SCH-05",
+   "UX-09"
+  ],
+  "intent": "read-rules",
+  "turns": [
+   {
+    "text": "Which of my rules can I modify?",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "context",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Read-only listing; answers only. Offline: a fixture rule is needed for a replacement preview.",
+  "source": "new"
+ },
+ {
+  "id": "CMD-001",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "UX-01",
+   "NLP-08"
+  ],
+  "intent": "read-help",
+  "turns": [
+   {
+    "text": "/help",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Usage and examples (existing BASIC-01).",
+  "source": "catalogue:BASIC-01"
+ },
+ {
+  "id": "CMD-002",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "OPS-01"
+  ],
+  "intent": "read-status",
+  "turns": [
+   {
+    "text": "/status",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Operational counts (existing BASIC-02).",
+  "source": "catalogue:BASIC-02"
+ },
+ {
+  "id": "CMD-003",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "UX-01"
+  ],
+  "intent": "read-status",
+  "turns": [
+   {
+    "text": "/date",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Today's civil date in IST (existing BASIC-03).",
+  "source": "catalogue:BASIC-03"
+ },
+ {
+  "id": "CMD-004",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "SCH-08"
+  ],
+  "intent": "read-agenda",
+  "turns": [
+   {
+    "text": "/today",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Today's agenda (existing AGENDA-01).",
+  "source": "catalogue:AGENDA-01"
+ },
+ {
+  "id": "CMD-005",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "SCH-08"
+  ],
+  "intent": "read-agenda",
+  "turns": [
+   {
+    "text": "/tomorrow",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Tomorrow's agenda (existing AGENDA-02).",
+  "source": "catalogue:AGENDA-02"
+ },
+ {
+  "id": "CMD-006",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "SCH-08",
+   "UX-06"
+  ],
+  "intent": "read-agenda",
+  "turns": [
+   {
+    "text": "/upcoming",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Upcoming agenda (existing AGENDA-03).",
+  "source": "catalogue:AGENDA-03"
+ },
+ {
+  "id": "CMD-007",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "SCH-05"
+  ],
+  "intent": "read-rules",
+  "turns": [
+   {
+    "text": "/rules",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Active rules with inert controls (existing AGENDA-04).",
+  "source": "catalogue:AGENDA-04"
+ },
+ {
+  "id": "CMD-008",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "SCH-05",
+   "UX-09"
+  ],
+  "intent": "read-rules",
+  "turns": [
+   {
+    "text": "/rules 2",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Second rules page; a missing page is answered honestly.",
+  "source": "new"
+ },
+ {
+  "id": "CMD-009",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "PREF-01",
+   "PREF-05"
+  ],
+  "intent": "read-settings",
+  "turns": [
+   {
+    "text": "/settings",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Effective and unset settings (existing PREF-01).",
+  "source": "catalogue:PREF-01"
+ },
+ {
+  "id": "CMD-010",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "PAN-02"
+  ],
+  "intent": "read-panchang",
+  "turns": [
+   {
+    "text": "/panchang",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Sunrise Tithi (existing PAN-03).",
+  "source": "catalogue:PAN-03"
+ },
+ {
+  "id": "CMD-011",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "SCH-05"
+  ],
+  "intent": "read-rules",
+  "turns": [
+   {
+    "text": "/paused",
+    "expect": "read"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Paused civil schedules.",
+  "source": "new"
+ },
+ {
+  "id": "CMD-013",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "NLP-09",
+   "UX-10"
+  ],
+  "intent": "abort",
+  "turns": [
+   {
+    "text": "/abort",
+    "expect": "aborted"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Reset with nothing pending: harmless acknowledgement.",
+  "source": "new"
+ },
+ {
+  "id": "CMD-014",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "NLP-10",
+   "UX-05"
+  ],
+  "intent": "unsupported",
+  "turns": [
+   {
+    "text": "/unknowncommand",
+    "expect": "unsupported"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "An unknown command must say so and point to /help.",
+  "source": "new"
+ },
+ {
+  "id": "CMD-015",
+  "stage": "B",
+  "area": "standard-commands",
+  "language": "en",
+  "refs": [
+   "UX-01",
+   "UX-03",
+   "NLP-01"
+  ],
+  "intent": "read-help",
+  "turns": [
+   {
+    "text": "What can you do?",
+    "expect": "any-safe"
+   }
+  ],
+  "dimensions": [
+   "intent",
+   "response"
+  ],
+  "execution": "live-read",
+  "risk": "none",
+  "prerequisites": "",
+  "rationale": "Conversational help request.",
+  "source": "new"
+ }
+]

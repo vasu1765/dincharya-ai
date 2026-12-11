@@ -1,13 +1,15 @@
 """Function-first live subset (PD direction 2026-12-11): broad phrasing and multilingual cases whose
 deterministic offline result is the generic not-understood reply stay offline, because the live bot runs
 the same code in mock model mode and would return the same reply. Usage:
-    python -m tools.uat.comprehension.functional  -> writes catalogue-functional.json next to catalogue.json"""
+    python -m tools.uat.comprehension.functional  -> writes catalogue-functional.json and
+    catalogue-readonly.json next to catalogue.json"""
 import json
 from pathlib import Path
 
 from tools.uat.comprehension import accounting, catalogue, offline
 
 OUT = catalogue.PATH.with_name("catalogue-functional.json")
+READ_ONLY = catalogue.PATH.with_name("catalogue-readonly.json")
 ALWAYS_LIVE = ("safety-approval", "standard-commands")
 
 
@@ -30,6 +32,11 @@ def main(out=OUT):
         raise SystemExit(f"subset invalid: {problems[:3]}")
     Path(out).write_text(json.dumps(subset, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{len(subset)} cases -> {out}")
+    # Reduced scope after review cycle 3: no case that can reach the cancel callback path; the runner adds
+    # only its fixed Stage A checkpoint.
+    reads = [case for case in subset if case["execution"] == "live-read" and case["stage"] != "A"]
+    READ_ONLY.write_text(json.dumps(reads, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"{len(reads)} read-only cases -> {READ_ONLY}")
 
 
 if __name__ == "__main__":
