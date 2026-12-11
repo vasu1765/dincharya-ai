@@ -69,3 +69,8 @@ Each future behaviour change adds a line here (see [CONTRIBUTING](CONTRIBUTING.m
 ## Milestone 1 — up to 13 Nov 2026
 
 - Infrastructure and owner-approved Telegram reminders wired to PostgreSQL (PR #1). `main` is at `f3db2ff`.
+
+## Documentation reconciliation — 11 December 2026
+
+- Record reported actual-data rehearsal, migration, router attachment, activation, initial maintenance and UAT evidence; distinguish partial live evidence from M2 exit.
+- Record parked PRs #44–46, feature-first planning direction and pending promotion decisions. No runtime or manifest changes.
