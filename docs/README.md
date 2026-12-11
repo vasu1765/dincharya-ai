@@ -53,6 +53,7 @@ The canonical documentation lives in five folders. Everything else directly unde
 | Document | Contents |
 | --- | --- |
 | [PROJECT_STATUS](governance/PROJECT_STATUS.md) | The single current status page |
+| [M2_OPERATIONAL_EVIDENCE](governance/M2_OPERATIONAL_EVIDENCE.md) | Sanitized release, UAT and maintenance evidence; remaining gates |
 | [MILESTONE_ACCEPTANCE](governance/MILESTONE_ACCEPTANCE.md) | Acceptance standard and M2 exit gates |
 | [M2_FEEDBACK_REGISTER](governance/M2_FEEDBACK_REGISTER.md) | All 67 M2 feedback items with disposition and evidence |
 | [TRACEABILITY](governance/TRACEABILITY.md) | Requirements → implementation → tests → evidence |
