@@ -1,0 +1,11 @@
+# systemd user unit: one maintenance run. Triggered only by dincharya-maintenance.timer.
+# No After=docker.service (not orderable from a user manager); the job waits, bounded, for the pinned daemon and defers
+# without latching a failure. TimeoutStartSec must exceed the worst-case step timeouts plus cleanup (see ops_maintenance.py).
+[Unit]
+Description=Dincharya daily maintenance (scrub, checkpoint, encrypted backup, health)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash %h/dincharya-ops/scripts/daily-maintenance.sh --config %h/.config/dincharya/maintenance.conf
+TimeoutStartSec=3h
+NoNewPrivileges=yes

@@ -1,0 +1,12 @@
+# Hourly trigger with catch-up (Persistent=true). The script decides eligibility: inside the IST daytime window after
+# MIN_INTERVAL_HOURS, or ALWAYS once within LEAD_HOURS of the latest start (scrub + 22 h). It exits 0 quickly when not due.
+[Unit]
+Description=Dincharya maintenance eligibility check
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
