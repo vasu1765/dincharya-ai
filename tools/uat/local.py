@@ -103,6 +103,12 @@ def report(root, data):
     lines = ["# Telegram UAT", "", f"Evidence type: {data['transport']}", "",
              "| Case | Classification | Captured turns |", "| --- | --- | ---: |"]
     lines.extend(f"| {row['id']} | {row['state']} | {len(row['steps'])} |" for row in rows)
+    excerpts = [(row["id"], step) for row in rows for step in row["steps"] if "sanitized_text" in step]
+    if excerpts:
+        lines.extend(["", "## Sanitized response evidence", ""])
+        for case_id, step in excerpts:
+            lines.append(f"- {case_id} · {step['attribution']}")
+            lines.extend(f"  > {line}" for line in step["sanitized_text"].splitlines())
     lines.extend(["", f"Coverage: {counts}", f"Latency: {payload['latency_seconds']}",
                   f"Cleanup: {data['cleanup']}", "", "## Findings", ""])
     lines.extend(f"- {item['case']} · {item['disposition']} · "

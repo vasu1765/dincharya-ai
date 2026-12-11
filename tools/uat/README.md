@@ -158,3 +158,35 @@ keeps that uncertainty and does not compensate or automatically retry.
   It cannot uniquely attribute every unthreaded message or observe edits
   after its bounded polling window. Later live modes require separate
   review and authorization.
+
+## Next separately authorized live trial
+
+The extension targets only two once-only silent civil point previews. The
+first sends a complete synthetic request for 02:10 IST on a reviewed future
+date. The second sends a synthetic dated request without a clock, requires
+the release's exact request for an IST start time, then sends the complete
+request for 02:20 IST. The account must have an idle target chat, no unfinished
+review or rule edit, and the owner should clear both slots beforehand by
+checking the agenda. The trial stops on any conflict disclosure.
+
+Use preview-plan with the verified owner and bot pins, a date 1–14 days
+ahead in IST, a unique 12-hex tag and a timezone-aware expiry within one hour.
+Save that private manifest and approve its exact SHA-256 separately.
+Use preview-live with the same approval and digest flags as live. The
+approved tag is single-use. The profile permits three messages, at most
+two exact rejection callbacks, six seconds minimum between actions, and
+180 seconds total. Its code never sends an approval callback. It accepts
+only a fresh ordinary confirm/cancel pair with the same UUID, the exact
+test title and an exact silent point preview. The same pinned bot message
+must then be edited to Cancelled with its controls removed. An unexpected
+button, change, timeout, or STOP ends the run and reports unresolved state.
+
+The report saves fixed sanitized excerpts, their attribution, and an
+explicit disconnect completion flag. Clarification attribution for a legacy
+unthreaded bot reply remains provisional. Live trial evidence does not
+replace database or operational acceptance.
+
+Run python3 -B -m tools.uat offline-corpus to include all 113 existing
+CX-001B cases in the UAT report through the local recognizer. That inventory
+is offline, and separate from the 34 original structured conversation
+cases and the two live-preview plans.

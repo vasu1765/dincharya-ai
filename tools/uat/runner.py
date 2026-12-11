@@ -23,7 +23,7 @@ SHAPES = {
     "preview": r"(?i)preview|reminders:|withheld",
     "clarify": r"(?i)please|which|choose|need|\?$",
     "rejected": r"(?i)\A(?:cancelled|rejected|nothing was saved)\b",
-    "aborted": r"(?i)aborted|cleared|discarded",
+    "aborted": r"(?i)aborted|cleared|discarded|cancelled the unfinished request",
     "unsupported": r"(?i)unsupported|unavailable|cannot|can’t|use a daily",
     "created": r"\ACreated\b",
     "persisted": r"\APersisted\b",
@@ -54,13 +54,19 @@ def associated_controls(messages):
             raise Refused("Unexpected proposal callback")
         action, identity = parsed.groups()
         label = button.label.casefold()
-        if (action in controls or (action == "confirm" and label != "confirm")
-                or (action == "cancel" and label not in ("cancel", "reject", "keep rule"))):
+        if (action in controls or (action == "confirm" and label not in ("confirm", "पुष्टि"))
+                or (action == "cancel" and label not in ("cancel", "reject", "keep rule", "अस्वीकार"))):
             raise Refused("Unexpected proposal button label")
         controls[action] = (identity, button)
     if set(controls) != {"confirm", "cancel"} or controls["confirm"][0] != controls["cancel"][0]:
         raise Refused("Proposal controls have different identities")
     return msg, controls
+
+
+class ObservedOutcome(Exception):
+    def __init__(self, disposition, reason):
+        super().__init__(reason)
+        self.disposition = disposition
 
 
 class Runner:
@@ -76,6 +82,7 @@ class Runner:
         self.results = []
         self.unsettled = False
         self.in_flight = False
+        self.disconnected = False
 
     def check(self):
         if (os.path.lexists(self.stop) or self.expiry and datetime.now(timezone.utc) >= self.expiry
@@ -117,6 +124,8 @@ class Runner:
                     self.results[-1]["state"] = self.classify(case, steps)
                     self.persist(self.snapshot())
                     active = None
+        except ObservedOutcome as exc:
+            self.record_stop(active, exc.disposition, str(exc))
         except Refused as exc:
             self.record_stop(active, "SAFETY ISSUE", str(exc))
         except (TimeoutError, asyncio.CancelledError, KeyboardInterrupt):
@@ -128,6 +137,7 @@ class Runner:
             try:
                 async with asyncio.timeout(5):
                     await self.transport.disconnect()
+                self.disconnected = True
             except Exception:
                 self.record_stop(None, "INCONCLUSIVE", "Transport did not close cleanly")
             done = {row["id"] for row in self.results}
@@ -146,7 +156,7 @@ class Runner:
 
     def snapshot(self):
         return {"transport": "live" if self.transport.live else "synthetic", "results": self.results,
-                "cleanup": {"unresolved_proposal": self.pending is not None,
+                "cleanup": {"disconnected": self.disconnected, "unresolved_proposal": self.pending is not None,
                             "exact_synthetic_rule_ids": sorted(self.rules),
                             "uncertain_action": self.unsettled or self.in_flight}}
 

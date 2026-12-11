@@ -90,8 +90,13 @@ class RestrictedTelegram:
         self._bot_id = target.bot_id
 
     async def send(self, text):
-        if self._peer is None or text not in READ:
+        if text not in READ:
             raise Refused("Live send outside the read-only transport allowlist")
+        return await self._send_pinned(text)
+
+    async def _send_pinned(self, text):
+        if self._peer is None:
+            raise Refused("Telegram target is unverified")
         posted = await self._call(self._client.send_message(self._peer, text, parse_mode=None, link_preview=False))
         if type(posted.id) is not int or posted.id <= 0:
             raise Refused("Telegram did not return a message identity")
@@ -134,7 +139,7 @@ class RestrictedTelegram:
                         or re.fullmatch(r"[^\n]+ · \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} (?:AM|PM) IST", text)):
                     continue
                 # No button data or arbitrary labels leave the live adapter.
-                buttons = (Button("Controls present", "", "live"),) if row.reply_markup else ()
+                buttons = self.buttons(row)
                 if getattr(row, "media", None):
                     raise Refused("Unexpected media in a test response")
                 item = Message(row.id, text, buttons, row.reply_to_msg_id, bool(row.edit_date))
@@ -144,6 +149,9 @@ class RestrictedTelegram:
                 return tuple(found[key] for key in sorted(found))
             await asyncio.sleep(min(2, max(0, end - time.monotonic())))
         return tuple(found[key] for key in sorted(found))
+
+    def buttons(self, row):
+        return (Button("Controls present", "", "live"),) if row.reply_markup else ()
 
     async def disconnect(self):
         await self._client.disconnect()
@@ -165,7 +173,7 @@ async def request_login_code(client, phone, check_stop):
         return await client.send_code_request(phone)
 
 
-def telethon_client(state):
+def telethon_client(state, *, adapter=RestrictedTelegram, **options):
     from telethon import TelegramClient, errors, functions, types
     from telethon.sessions import StringSession
 
@@ -173,5 +181,5 @@ def telethon_client(state):
                             receive_updates=False, request_retries=0, connection_retries=0,
                             auto_reconnect=False, flood_sleep_threshold=0, raise_last_call_error=True,
                             device_model="Dincharya UAT")
-    return RestrictedTelegram(client, functions.contacts.ResolveUsernameRequest,
-                              types.InputPeerUser, types.User, errors.FloodWaitError)
+    return adapter(client, functions.contacts.ResolveUsernameRequest, types.InputPeerUser,
+                   types.User, errors.FloodWaitError, **options)

@@ -1,7 +1,7 @@
 """Owner-attended CLI. The default command surface makes no network calls."""
 import argparse
 import asyncio
-from datetime import timezone
+from datetime import date, timezone
 from getpass import GetPassWarning, getpass
 import json
 import os
@@ -13,6 +13,7 @@ import warnings
 
 from .local import PRIVATE, directory, fd_private, read_private, report, single_runner, write_private
 from .model import Target, Refused, approve_mock_mutation, authorize_trial, load_cases, scope_digest, trial_manifest
+from .preview import PreviewPlan, PreviewRunner, PreviewTelegram, approve_preview
 from .runner import Runner
 from .transport import Button, Message, MockTelegram, request_login_code, telethon_client
 
@@ -91,16 +92,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
+    sub.add_parser("offline-corpus")
     auth = sub.add_parser("auth")
     target_arg(auth)
     auth.add_argument("--owner-authorized", action="store_true", required=True)
     plan = sub.add_parser("trial-plan")
     target_arg(plan)
     plan.add_argument("--expires", required=True)
-    for name in ("live", "mock"):
+    preview_plan = sub.add_parser("preview-plan")
+    target_arg(preview_plan)
+    preview_plan.add_argument("--expires", required=True)
+    preview_plan.add_argument("--day", type=date.fromisoformat, required=True)
+    preview_plan.add_argument("--tag", default=None)
+    for name in ("live", "preview-live", "mock"):
         command = sub.add_parser(name)
-        command.add_argument("--approval", type=Path, required=name == "live")
-        command.add_argument("--approval-sha256", required=name == "live")
+        command.add_argument("--approval", type=Path, required=name != "mock")
+        command.add_argument("--approval-sha256", required=name != "mock")
         if name == "mock":
             command.add_argument("--fixture", type=Path, required=True)
             command.add_argument("--case", action="append", required=True)
@@ -112,10 +119,14 @@ def main(argv=None):
             for case in cases.values():
                 print(case.id, case.mode, case.description)
             return 0
-        if args.command in ("auth", "trial-plan"):
+        if args.command in ("auth", "trial-plan", "preview-plan"):
             target = Target(args.owner_id, args.bot_id, args.bot_username)
         if args.command == "trial-plan":
             print(json.dumps(trial_manifest(target, cases, args.expires), indent=2))
+            return 0
+        if args.command == "preview-plan":
+            plan = PreviewPlan(args.day, args.tag or secrets.token_hex(6))
+            print(json.dumps(plan.manifest(target, args.expires), indent=2))
             return 0
         os.umask(0o077)
         root = directory(PRIVATE)
@@ -126,21 +137,47 @@ def main(argv=None):
                 asyncio.run(authenticate(root, target))
                 return 0
             run_id = "UAT-" + secrets.token_hex(6)
-            if args.command == "live":
+            if args.command == "offline-corpus":
+                from dincharya.local_intent import recognize
+                from .corpus import evaluate
+
+                result = evaluate(recognize)
+                folder = directory(root / run_id)
+                report(folder, result)
+                print(f"Local report: {folder / 'report.md'}")
+                return int(any(row["state"] in ("DEFECT", "SAFETY ISSUE") for row in result["results"]))
+            runner = Runner
+            if args.command in ("live", "preview-live"):
                 if not sys.stdin.isatty():
                     raise Refused("Live testing requires an attended terminal")
                 raw = read_private(args.approval)
                 state = json.loads(read_private(root / "session.json"))
                 target = Target(**state["target"])
-                selected, expiry = authorize_trial(raw, args.approval_sha256, target, cases)
-                if input("Confirm you are free to leave the target chat idle. Enter RUN: ") != "RUN":
+                if args.command == "preview-live":
+                    plan, expiry = approve_preview(raw, args.approval_sha256, target)
+                    selected = plan.cases()
+                    scope = {"scope": "uat-civil-preview-v1", "target": vars(target), "tag": plan.tag}
+                    confirmation = "Confirm no unfinished review or rule edit and leave the target chat idle. Enter RUN: "
+                    runner = PreviewRunner
+                else:
+                    selected, expiry = authorize_trial(raw, args.approval_sha256, target, cases)
+                    scope = trial_manifest(target, cases, expiry.astimezone(timezone.utc).isoformat())
+                    confirmation = "Confirm you are free to leave the target chat idle. Enter RUN: "
+                if input(confirmation) != "RUN":
                     raise Refused("Owner did not start this run")
-                token = root / ("used-" + scope_digest(trial_manifest(target, cases, expiry.astimezone(timezone.utc).isoformat())))
+                token = root / ("used-" + scope_digest(scope))
                 try:
                     os.close(fd_private(token, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
                 except FileExistsError:
                     raise Refused("This exact approval was already consumed") from None
-                transport = telethon_client(state)
+                if args.command == "preview-live":
+                    from telethon import functions, types
+
+                    transport = telethon_client(state, adapter=PreviewTelegram, plan=plan,
+                                                callback_type=types.InlineButtonTypeCallback,
+                                                callback_request=functions.messages.GetBotCallbackAnswerRequest)
+                else:
+                    transport = telethon_client(state)
                 options = {"expiry": expiry}
             else:
                 selected = tuple(cases[key] for key in dict.fromkeys(args.case))
@@ -155,7 +192,7 @@ def main(argv=None):
                 transport = MockTelegram(target, parse_fixture(args.fixture))
                 options = {"spacing": 0, "run_id": args.run_id, "mutation_approved": mutation}
             folder = directory(root / run_id)
-            result = asyncio.run(Runner(transport, target, root / "STOP",
+            result = asyncio.run(runner(transport, target, root / "STOP",
                                         persist=lambda data: report(folder, data), **options).run(selected))
             print(f"Local report: {folder / 'report.md'}")
             return int(any(row["state"] in ("DEFECT", "SAFETY ISSUE", "INCONCLUSIVE", "NOT TESTED")
