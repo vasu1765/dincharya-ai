@@ -2,6 +2,13 @@
 
 Usage: publish-lunar-inventory.py PLAN OWNER_APPROVED_PLAN_SHA256
 
+Runs inside the pinned application image on the internal Docker network (read-only, checkout mounted read-only at
+/repo, ``--socket db``), like daily-cutover.py. The image has no git, so the command never calls it. Host-side
+precondition: the operator verifies the checkout is clean at plan["revision"] and runs
+``sha256sum --quiet -c docs/daily-release.sha256`` on the host before launching the container. The command then trusts
+only file bytes: sha256 of docs/daily-release.sha256 must equal plan["manifest_sha256"], and every listed file
+(including this script and the forecast inventory) must match that manifest.
+
 For each of the 60 rules (amanta-01..30, then purnimanta-01..30) the reviewer authorizes the exact qualification and the
 publisher then publishes the exact profile, both through ``JournalLunarAdministration``. No authorization, journal or SQL
 logic lives here. A rule whose exact grant or publication is already committed in the authenticated journal (current
@@ -20,7 +27,7 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
+import stat
 import sys
 import time
 
@@ -33,8 +40,11 @@ from dincharya.segmented_journal import SegmentedJournal
 SCOPE = "lunar forecast publication"
 FIELDS = {
     "scope", "revision", "opens", "expires", "operator_root", "inventory", "inventory_sha256", "bundle",
-    "journal", "tip", "custody", "socket", "output",
+    "journal", "tip", "custody", "socket", "output", "manifest_sha256",
 }
+MANIFEST = "docs/daily-release.sha256"
+SELF = "scripts/publish-lunar-inventory.py"
+LINE = re.compile("([0-9a-f]{64})  ([^\\x00-\\x1f\\\\]+)")
 INVENTORY = "docs/evidence/forecast-2027/inventory.json"
 HEX = re.compile("[0-9a-f]{64}")
 AUTHORIZATION_VERSION = 1
@@ -51,9 +61,24 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def command(*argv):
-    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          check=True, timeout=120).stdout.strip()
+def verify_checkout(checkout, manifest_pin):
+    """Trust only checked file bytes: the pinned manifest, and every file it lists, must match (no git in the image)."""
+    raw = (checkout / MANIFEST).read_bytes()
+    require(sha256(raw).hexdigest() == manifest_pin and raw.endswith(b"\n"), "exact release manifest")
+    listed = {}
+    for line in raw.decode().split("\n")[:-1]:
+        match = LINE.fullmatch(line)
+        require(match is not None, "release manifest line")
+        digest, name = match.groups()
+        parts = name.split("/")
+        require(not name.startswith("/") and all(part not in ("", ".", "..") for part in parts) and name not in listed,
+                "release manifest path")
+        listed[name] = digest
+    require(SELF in listed and INVENTORY in listed, "release manifest lists the publisher and the inventory")
+    for name, digest in listed.items():
+        path = checkout / name
+        require(stat.S_ISREG(path.lstat().st_mode) and path.resolve() == path, "regular release file")
+        require(sha256(path.read_bytes()).hexdigest() == digest, "release file matches the manifest")
 
 
 def protected(path, limit):
@@ -83,12 +108,9 @@ def read_plan(path, pin, checkout):
         and HEX.fullmatch(plan["inventory_sha256"]),
         "exact owner-approved publication plan",
     )
-    revision = command("git", "-C", checkout, "rev-parse", "HEAD").decode()
-    require(
-        re.fullmatch("[0-9a-f]{40}", revision) and revision == plan["revision"]
-        and not command("git", "-C", checkout, "--no-optional-locks", "status", "--porcelain"),
-        "exact clean publication source",
-    )
+    require(re.fullmatch("[0-9a-f]{40}", plan["revision"]) and HEX.fullmatch(plan["manifest_sha256"]),
+            "exact bound revision and release manifest")
+    verify_checkout(checkout, plan["manifest_sha256"])
     require(Path(plan["inventory"]) == checkout / INVENTORY, "committed forecast inventory")
     require(plan["socket"].startswith("/") or plan["socket"] == "db", "reviewed database host")
     paths = [Path(plan[k]) for k in ("operator_root", "bundle", "journal", "tip", "custody")]

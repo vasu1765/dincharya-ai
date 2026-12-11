@@ -117,7 +117,8 @@ class Fixture:
         plan = dict(scope="lunar forecast publication", revision=REVISION, opens=now - 10, expires=now + 3600,
                     operator_root=str(self.base / "o"), inventory="/i", inventory_sha256="d" * 64,
                     bundle=str(self.base / "b"), journal=str(self.base / "j"), tip=str(self.base / "t"),
-                    custody=str(self.base / "c"), socket="db", output=str(self.base / "out" / "result.json"))
+                    custody=str(self.base / "c"), socket="db", output=str(self.base / "out" / "result.json"),
+                    manifest_sha256="e" * 64)
         plan.update(changes)
         return plan
 
@@ -135,17 +136,28 @@ class PlanTests(unittest.TestCase):
         self.checkout = self.base / "checkout"
         self.fix = Fixture(self)
         self.fix.base = self.base
+        self.files = {TOOL["SELF"]: b"tool", TOOL["INVENTORY"]: b"{}", "docs/other.txt": b"other"}
+        self.write_manifest()
 
-    def read(self, mutate=None, raw=None, pin=None, revision=REVISION, dirty=b"", stopped=None):
-        plan = self.fix.plan(inventory=str(self.checkout / TOOL["INVENTORY"]))
+    def write_manifest(self, extra=(), files=None):
+        """Write the checkout files and a manifest over them; extra raw lines are appended."""
+        self.files = files or self.files
+        lines = []
+        for name, data in self.files.items():
+            path = self.checkout / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            lines.append(f"{sha256(data).hexdigest()}  {name}")
+        raw = ("\n".join([*lines, *extra]) + "\n").encode()
+        (self.checkout / TOOL["MANIFEST"]).write_bytes(raw)
+        self.manifest_sha256 = sha256(raw).hexdigest()
+
+    def read(self, mutate=None, raw=None, pin=None, stopped=None):
+        plan = self.fix.plan(inventory=str(self.checkout / TOOL["INVENTORY"]), manifest_sha256=self.manifest_sha256)
         if mutate:
             mutate(plan)
         data = raw if raw is not None else canonical(plan)
-
-        def git(*argv):
-            return revision.encode() if "rev-parse" in argv else dirty
-
-        replacements = {"protected": Mock(return_value=data), "command": git, "_stopped": stopped or Mock(),
+        replacements = {"protected": Mock(return_value=data), "_stopped": stopped or Mock(),
                         "private_root": lambda p: Path(p)}
         with patch.dict(TOOL["read_plan"].__globals__, replacements):
             return TOOL["read_plan"](self.base / "plan.json", pin or sha256(data).hexdigest(), self.checkout)
@@ -168,8 +180,12 @@ class PlanTests(unittest.TestCase):
             "float window": dict(mutate=lambda plan: plan.update(expires=float(plan["expires"]))),
             "expired": dict(mutate=lambda plan: plan.update(opens=1, expires=2)),
             "not yet open": dict(mutate=lambda plan: plan.update(opens=plan["opens"] + 600)),
-            "other revision": dict(revision="b" * 40),
-            "dirty tree": dict(dirty=b" M x"),
+            "short revision": dict(mutate=mutate(revision="b" * 39)),
+            "uppercase revision": dict(mutate=mutate(revision="B" * 40)),
+            "wrong manifest pin": dict(mutate=mutate(manifest_sha256="0" * 64)),
+            "short manifest pin": dict(mutate=mutate(manifest_sha256=self.manifest_sha256[:63])),
+            "missing manifest pin": dict(mutate=lambda plan: plan.pop("manifest_sha256")),
+            "extra git field": dict(mutate=mutate(git_status="")),
             "other inventory": dict(mutate=mutate(inventory="/elsewhere/inventory.json")),
             "bad host": dict(mutate=mutate(socket="localhost")),
             "overlapping roots": dict(mutate=lambda plan: plan.update(tip=str(self.base / "c" / "t"))),
@@ -179,6 +195,46 @@ class PlanTests(unittest.TestCase):
         for label, kwargs in cases.items():
             with self.subTest(label), self.assertRaises((ValueError, OSError)):
                 self.read(**kwargs)
+
+    def test_altered_listed_file_refuses(self):
+        (self.checkout / "docs/other.txt").write_bytes(b"altered")
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_unsafe_missing_or_unlisted_manifest_entries_refuse(self):
+        good = sha256(b"x").hexdigest()
+        files = dict(self.files)
+        cases = {
+            "dotdot": dict(extra=[f"{good}  docs/../scripts/x"]),
+            "absolute": dict(extra=[f"{good}  /etc/passwd"]),
+            "single space": dict(extra=[f"{good} docs/other.txt"]),
+            "uppercase digest": dict(extra=[f"{good.upper()}  docs/z"]),
+            "duplicate": dict(extra=[f"{sha256(b'other').hexdigest()}  docs/other.txt"]),
+            "unlisted file": dict(extra=[f"{good}  docs/absent.txt"]),
+            "no publisher": dict(files={k: v for k, v in files.items() if k != TOOL["SELF"]}),
+            "no inventory": dict(files={k: v for k, v in files.items() if k != TOOL["INVENTORY"]}),
+        }
+        for label, kwargs in cases.items():
+            self.write_manifest(**kwargs)
+            with self.subTest(label), self.assertRaises((ValueError, OSError)):
+                self.read()
+            self.write_manifest(files=files)
+
+    def test_symlinked_listed_file_refuses(self):
+        target = self.checkout / "docs/other.txt"
+        link = self.checkout / "docs/link.txt"
+        link.symlink_to(target)
+        self.write_manifest(extra=[f"{sha256(b'other').hexdigest()}  docs/link.txt"])
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_no_git_or_subprocess_is_ever_invoked(self):
+        self.assertNotIn("subprocess", TOOL["read_plan"].__globals__)
+        self.assertNotIn("command", TOOL["read_plan"].__globals__)
+        with patch("subprocess.run", side_effect=AssertionError("git invoked")), \
+                patch("subprocess.Popen", side_effect=AssertionError("process spawned")), \
+                patch("os.system", side_effect=AssertionError("shell spawned")):
+            self.assertEqual(self.read()["revision"], REVISION)
 
     def test_missing_stop_refuses(self):
         with self.assertRaises(FileNotFoundError):
