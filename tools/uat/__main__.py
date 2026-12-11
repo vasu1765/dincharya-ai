@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 from datetime import date, timezone
+from hashlib import sha256
 from getpass import GetPassWarning, getpass
 import json
 import os
@@ -15,6 +16,7 @@ from .local import PRIVATE, directory, fd_private, read_private, report, single_
 from .model import Target, Refused, approve_mock_mutation, authorize_trial, load_cases, scope_digest, trial_manifest
 from .preview import PreviewPlan, PreviewRunner, PreviewTelegram, approve_preview
 from .runner import Runner
+from . import comprehensive
 from .transport import Button, Message, MockTelegram, request_login_code, telethon_client
 
 
@@ -88,6 +90,32 @@ def target_arg(parser):
     parser.add_argument("--bot-username", required=True)
 
 
+def comprehensive_live(args, root, run_id):
+    if not sys.stdin.isatty():
+        raise Refused("Live testing requires an attended terminal")
+    raw = read_private(args.approval)
+    state = json.loads(read_private(root / "session.json"))
+    target = Target(**state["target"])
+    manifest, expiry = comprehensive.approve(raw, args.approval_sha256, target, args.catalogue)
+    print(f"Comprehensive run: {len(manifest['cases'])} cases, up to {manifest['max_messages']} messages and "
+          f"{manifest['max_callbacks']} cancel callbacks over at most {manifest['max_seconds']} s.")
+    print("Telegram button presses from any other owner device or client are indistinguishable from this runner.")
+    if input("Confirm EVERY Telegram client of the owner account (phone, desktop, web) will stay untouched "
+             "and the target chat idle until the run ends. Enter RUN: ") != "RUN":
+        raise Refused("Owner did not start this run")
+    token = root / ("used-" + scope_digest(manifest))
+    try:
+        os.close(fd_private(token, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        raise Refused("This exact approval was already consumed") from None
+    folder = directory(root / run_id)
+    runner = comprehensive.ComprehensiveRunner(comprehensive.live_transport(state, manifest), target,
+                                               root / "STOP", manifest, folder, expiry=expiry)
+    summary = asyncio.run(runner.execute())
+    print(f"Local report: {folder / 'report.md'} ({summary['status']})")
+    return int(summary["status"] != "completed")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -104,8 +132,19 @@ def main(argv=None):
     preview_plan.add_argument("--expires", required=True)
     preview_plan.add_argument("--day", type=date.fromisoformat, required=True)
     preview_plan.add_argument("--tag", default=None)
-    for name in ("live", "preview-live", "mock"):
+    big = sub.add_parser("comprehensive-plan")
+    target_arg(big)
+    big.add_argument("--expires", required=True)
+    big.add_argument("--output", type=Path, required=True)
+    big.add_argument("--catalogue", type=Path, default=comprehensive.CATALOGUE)
+    big.add_argument("--stages", default="ABCDEF")
+    big.add_argument("--turn-timeout", type=int, default=20)
+    big.add_argument("--dwell", type=int, default=45)
+    big.add_argument("--exclude-completed", type=Path)
+    for name in ("live", "preview-live", "comprehensive-live", "mock"):
         command = sub.add_parser(name)
+        if name == "comprehensive-live":
+            command.add_argument("--catalogue", type=Path, default=comprehensive.CATALOGUE)
         command.add_argument("--approval", type=Path, required=name != "mock")
         command.add_argument("--approval-sha256", required=name != "mock")
         if name == "mock":
@@ -119,7 +158,7 @@ def main(argv=None):
             for case in cases.values():
                 print(case.id, case.mode, case.description)
             return 0
-        if args.command in ("auth", "trial-plan", "preview-plan"):
+        if args.command in ("auth", "trial-plan", "preview-plan", "comprehensive-plan"):
             target = Target(args.owner_id, args.bot_id, args.bot_username)
         if args.command == "trial-plan":
             print(json.dumps(trial_manifest(target, cases, args.expires), indent=2))
@@ -127,6 +166,16 @@ def main(argv=None):
         if args.command == "preview-plan":
             plan = PreviewPlan(args.day, args.tag or secrets.token_hex(6))
             print(json.dumps(plan.manifest(target, args.expires), indent=2))
+            return 0
+        if args.command == "comprehensive-plan":
+            os.umask(0o077)
+            manifest = comprehensive.plan(target, args.expires, catalogue=args.catalogue, stages=args.stages,
+                                          turn_timeout=args.turn_timeout, dwell=args.dwell,
+                                          exclude_completed=args.exclude_completed)
+            raw = (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
+            with os.fdopen(fd_private(args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY), "wb") as stream:
+                stream.write(raw)
+            print(sha256(raw).hexdigest())
             return 0
         os.umask(0o077)
         root = directory(PRIVATE)
@@ -147,6 +196,8 @@ def main(argv=None):
                 print(f"Local report: {folder / 'report.md'}")
                 return int(any(row["state"] in ("DEFECT", "SAFETY ISSUE") for row in result["results"]))
             runner = Runner
+            if args.command == "comprehensive-live":
+                return comprehensive_live(args, root, run_id)
             if args.command in ("live", "preview-live"):
                 if not sys.stdin.isatty():
                     raise Refused("Live testing requires an attended terminal")
