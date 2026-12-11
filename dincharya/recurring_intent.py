@@ -90,20 +90,43 @@ def civil_duration(raw):
     return raw, None
 
 EN_DAYS = "|".join(day + "s?" for day in DAYS)
+ALL_DAYS = EN_DAYS + "|" + "|".join(DAY_ALIASES)
 # Date, time or duration words must never survive inside a title (word-bounded: "Nextcloud" is fine).
-_NUM = r"(?:[0-9]{1,4}|an?|one|half(?: an?)?)"
-DURATION_RESIDUE = re.compile(rf"(?<!\w){_NUM}\s*-?\s*(?:minutes?|mins?|hours?|hrs?)(?!\w)", re.I)
+_SMALL = ("one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+          "seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ek|do|teen|paanch|das|pandrah|bees|tees|"
+          "chalis|एक|दो|तीन|पांच|दस|पंद्रह|बीस|तीस|चालीस")
+_NUM = (rf"(?:[0-9]{{1,4}}|an?|half(?:\s+an?)?|(?:twenty|thirty|forty|fifty)[\s-]+(?:one|two|three|four|five|six|"
+        rf"seven|eight|nine)|{_SMALL})")
+DURATION_RESIDUE = re.compile(
+    rf"(?<!\w){_NUM}\s*-?\s*(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)", re.I)
 DATE_RESIDUE = re.compile(
     r"(?<!\w)(?:(?:next|this|अगले|agle)\s+(?:" + EN_DAYS + "|" + "|".join(DAY_ALIASES) + r")|today|tomorrow|"
-    r"(?:the\s+)?day after(?: tomorrow)?|parso|परसों)(?!\w)|(?<!\w)(?:next|this|the day after|day after|अगले|agle)$",
-    re.I)
+    r"(?:the\s+)?day\s+after(?:\s+tomorrow)?|parso|परसों|(?:" + ALL_DAYS + r")|[0-9]{4}-[0-9]{2}-[0-9]{2})(?!\w)"
+    r"|(?<!\w)(?:next|this|the\s+day\s+after|day\s+after|अगले|agle|on)$", re.I)
+QUOTED = re.compile(r'"[^"]*"|“[^”]*”')
+RECURRENCE_MARKER = re.compile(r"(?<!\w)(?:every|each|weekly|daily|हर|har)(?!\w)", re.I)
+
+
+class DefinitiveClarify(Clarify):
+    """A parser clarification for recognised syntax; it must not be reinterpreted by the model fallback."""
 
 
 def check_title_residue(name):
+    """Reject date, weekday or duration words left in an unquoted title. Quoted text is the owner's own."""
+    name = QUOTED.sub(" ", name).strip()
     if DURATION_RESIDUE.search(name):
-        raise Clarify("Give the duration as 'for 15 minutes'.")
+        raise DefinitiveClarify("Give the duration as 'for 15 minutes'.")
     if DATE_RESIDUE.search(name):
-        raise Clarify("Give one activity, one date and one start time; the title still contains date words.")
+        raise DefinitiveClarify("Give one activity, one date and one start time; the title still contains date "
+                                "words. Put a title that contains them in quotes.")
+
+
+def names_singular_weekday(text):
+    """True when text names a weekday without every/each/weekly/daily/plural wording."""
+    folded = text.casefold()
+    if RECURRENCE_MARKER.search(folded) or re.search(r"(?<!\w)(?:" + "|".join(DAYS) + r")s(?!\w)", folded):
+        return False
+    return bool(re.search(r"(?<!\w)(?:" + "|".join(DAYS + DAY_ALIASES) + r")(?!\w)", folded))
 
 
 def weekday_date(weekday, today, now, clock, rule):
@@ -121,7 +144,7 @@ def weekday_date(weekday, today, now, clock, rule):
     if rule == "next":
         return target + timedelta(days=7)
     if target < today or (target == today and passed):
-        raise Clarify("That day or time has already passed this week. Give a future date.")
+        raise DefinitiveClarify("That day or time has already passed this week. Give a future date.")
     return target
 
 
@@ -171,7 +194,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     match = re.fullmatch(
         r"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
         r"(every day|daily|रोज़|रोज|roz|हर दिन|har din|"
-        r"(?:(?:each|every|हर|har|this|next|weekly on)\s+)?(?:" + EN_DAYS + "|" + "|".join(DAY_ALIASES) + r")|"
+        r"(?:on\s+)?(?:(?:each|every|हर|har|this|next|weekly\s+on)\s+)?(?:" + ALL_DAYS + r")|"
         r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
         r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
         r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?)(?:\s+(?:बजे|baje|IST))?"
@@ -186,14 +209,18 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     title = name.strip('"“” ')
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
-    check_title_residue(title)
+    if re.fullmatch(r"(?:each|every|हर|har|this|next|weekly(?:\s+on)?|on)", title, re.I):
+        raise DefinitiveClarify("Give the activity title.")
+    check_title_residue(name)  # quotes still in place: quoted titles are exempt
     prefix = None
     if not re.search(r"\d", day):
-        day = day.casefold()
-        found = re.match(r"(each|every|हर|har|this|next|weekly on)\s+", day)
+        day = re.sub(r"^on\s+", "", day.casefold())
+        found = re.match(r"(each|every|हर|har|this|next|weekly\s+on)\s+", day)
         prefix = found[1] if found else None
         day = day[found.end():] if found else day
         if day not in DAY_ALIASES and day.endswith("s"):
+            if prefix in ("this", "next"):
+                raise DefinitiveClarify("Use 'this/next Friday' for one appointment or 'every Friday' for a weekly rule, not both.")
             day, prefix = day[:-1], prefix or "plural"  # "Fridays" is an explicit weekly rule
     weekday = (DAYS.index(day)+1 if day in DAYS else DAY_ALIASES.index(day)+1 if day in DAY_ALIASES else None)
     start = today

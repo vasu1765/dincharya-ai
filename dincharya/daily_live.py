@@ -258,6 +258,7 @@ class LiveReview(PersonalReview):
         from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, OBSERVANCE_WINDOWS, civil_relative, lunar_followup,
                                                panchang_question, pending_clock, reviewed_observance)
         from dincharya.lunar_intent import Clarify
+        from dincharya.recurring_intent import DefinitiveClarify
 
         msg=update.get("message") or {}
         text=msg.get("text")
@@ -294,6 +295,8 @@ class LiveReview(PersonalReview):
         try:
             preview({**update,"message":{**msg,"text":normalized}},self.owner,now)
             return None
+        except DefinitiveClarify:
+            return None  # recognised syntax with a definitive answer; the model must not reinterpret it
         except ValueError:
             pass
         try:
@@ -318,7 +321,9 @@ class LiveReview(PersonalReview):
                 from dincharya.local_intent import identify_action, recognize
                 action = identify_action(original)
                 local = recognize(original, now, allow_duration=True)
-                if (choice and not (action and (not action.affirmative or local.disposition != "unresolved"))
+                from dincharya.recurring_intent import names_singular_weekday
+                if (choice and not (choice.kind=="civil_weekly" and names_singular_weekday(original))
+                        and not (action and (not action.affirmative or local.disposition != "unresolved"))
                         and not OBSERVANCE_WINDOWS.search(original)
                         and not (LUNAR.search(original) and choice.kind.startswith("civil_"))):
                     interpreted=as_request(choice,self.model_context(now))

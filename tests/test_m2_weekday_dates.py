@@ -5,11 +5,16 @@ date whose start time is still in the future; "this <day>" is that day of the cu
 past); "next <day>" is that day of the following week; "every/each/weekly on/plural" stay weekly rules.
 """
 from datetime import datetime
+from concurrent.futures import Future
+import json
 import unittest
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 from dincharya.beta_preview import preview
 from dincharya.feedback_intent import civil_relative
+from dincharya.daily_live import LiveReview
+from dincharya.intent_model import FIELDS, parse
 from dincharya.local_intent import recognize
 from dincharya.lunar_intent import Clarify
 
@@ -126,6 +131,98 @@ class AcceptedFormsUnchangedTests(unittest.TestCase):
         result = recognize("aaj subah 7 baje yoga schedule karo", WEDNESDAY)
         self.assertEqual((result.disposition, result.parameters["title"]), ("resolved", "yoga"))
         self.assertEqual(recognize("kal subah 7 baje yoga schedule karo", WEDNESDAY).reason, "ambiguous_kal")
+
+
+def model_review():
+    review = object.__new__(LiveReview)
+    review.daily, review.owner, review.bot = True, 101, 102
+    review.context = review.pending_intent = review.pending_lunar_natural = None
+    review.reply = Mock()
+    return review
+
+
+def candidate(text, now=FRIDAY):
+    update = {"message": {"text": text, "chat": {"type": "private", "id": 101}, "from": {"id": 101, "is_bot": False}}}
+    return model_review().model_candidate(update, now)
+
+
+class RemediationCycle1Tests(unittest.TestCase):
+    def test_1_book_weekday_resolves_locally_and_clarifications_skip_the_model(self):
+        self.assertEqual(run("Book yoga Friday at 8 AM"), ("once", "2026-12-18", "yoga", None))
+        self.assertIsNone(candidate("Book yoga Friday at 8 AM"))
+        # A definitive past "this Monday" clarification is not offered to the model fallback.
+        self.assertIsNone(candidate("Schedule yoga this Monday at 8 AM"))
+        # Unrelated unsupported prose still reaches the fallback.
+        self.assertIsNotNone(candidate("Put yoga in my diary for the weekend please"))
+
+    def test_1_model_weekly_candidate_for_a_singular_weekday_is_refused(self):
+        for text, refused in (("Put yoga on my Friday at 8 AM", True), ("Put yoga on every Friday at 8", False),
+                              ("Put yoga on Fridays at 8", False)):
+            with self.subTest(text=text):
+                review = model_review()
+                job = Future()
+                job.set_result(parse(json.dumps(dict.fromkeys(FIELDS, "") | {
+                    "kind": "civil_weekly", "title": "yoga", "day": "friday", "clock": "08:00"})))
+                review.model_context = lambda now: None
+                review.handle = Mock()
+                update = {"update_id": 1, "message": {"text": text, "date": FRIDAY.timestamp()}}
+                try:
+                    review.model_result(update, job, FRIDAY)
+                except Exception:  # signing infrastructure is absent in this fixture
+                    self.assertFalse(refused)
+                else:
+                    self.assertEqual(review.reply.called, refused)
+
+    def test_2_internal_whitespace(self):
+        self.assertEqual(run("Schedule a call day  after tomorrow at 8 AM"), ("once", "2026-12-13", "a call", None))
+        self.assertEqual(run("Schedule a call the  day   after  tomorrow at 8 AM")[1], "2026-12-13")
+
+    def test_3_conflicting_date_clauses_in_title(self):
+        for text in ("Schedule call on 2026-12-20 next Friday at 8 AM", "Schedule a call Monday every Friday at 8 AM",
+                     "Schedule a call Friday on 2026-12-20 at 8 AM"):
+            with self.subTest(text=text), self.assertRaises(Clarify):
+                run(text)
+        self.assertEqual(run("Schedule a call on Friday at 8 AM"), ("once", "2026-12-18", "a call", None))
+        self.assertEqual(run("Schedule a call on next Friday at 8 AM")[2], "a call")
+
+    def test_4_written_and_hindi_duration_residue(self):
+        for text in ("Schedule a fifteen minute call Friday at 8 AM", "Schedule a half an hour call Friday at 8 AM",
+                     "Schedule a forty-five minute call Friday at 8 AM", "मुझे 15 मिनट योग शुक्रवार को 11:00 बजे",
+                     "मुझे एक घंटा योग शुक्रवार को 11:00 बजे", "Schedule 2 ghante yoga Friday at 8 AM"):
+            with self.subTest(text=text), self.assertRaisesRegex(Clarify, "for 15 minutes"):
+                run(text)
+        for text in ("Book a 15 minute call tomorrow at 8 AM", "Book a fifteen minute call tomorrow at 8 AM"):
+            with self.subTest(text=text):
+                self.assertEqual(recognize(text, FRIDAY).disposition, "clarify")
+        self.assertEqual(recognize("Book a call tomorrow at 8 AM", FRIDAY).disposition, "resolved")
+
+    def test_5_relative_days_with_ranges(self):
+        for text in ("Schedule a call the day after tomorrow from 8 AM to 9 AM", "Schedule a call parso from 8 AM to 9 AM",
+                     "Schedule a call tomorrow from 8 AM to 9 AM"):
+            with self.subTest(text=text):
+                result = run(text)
+                self.assertEqual((result[0], result[2], result[3]), ("once", "a call", 60))
+        self.assertEqual(run("Schedule a call parso from 8 AM to 9 AM")[1], "2026-12-13")
+        self.assertEqual(recognize("Schedule a call parso from 8 AM to 9 AM", FRIDAY, allow_duration=True).disposition, "resolved")
+
+    def test_6_book_and_hindi_command_forms(self):
+        self.assertEqual(run("Book yoga parso at 8 AM"), ("once", "2026-12-13", "yoga", None))
+        self.assertEqual(run("मुझे योग परसों को 11:00 बजे"), ("once", "2026-12-13", "योग", None))
+        self.assertEqual(recognize("Book yoga parso at 8 AM", FRIDAY).parameters["date"], "2026-12-13")
+
+    def test_7_quoted_titles_are_preserved(self):
+        self.assertEqual(run('Schedule "Discuss Parso at the film club" daily at 8 AM')[2],
+                         "Discuss Parso at the film club")
+        self.assertEqual(run('Schedule "30 Minute Meals" daily at 8 AM')[2], "30 Minute Meals")
+        self.assertEqual(run('Schedule “Friday prayers” every Friday at 8 AM')[2], "Friday prayers")
+        self.assertEqual(run('Schedule "Call 2026-12-20" tomorrow at 8 AM')[2], "Call 2026-12-20")
+
+    def test_8_conflicting_or_missing_recurrence_pieces(self):
+        for text in ("Schedule yoga next Fridays at 8 AM", "Schedule yoga this Fridays at 8 AM",
+                     "Schedule each Friday at 8 AM", "Schedule every Friday at 8 AM"):
+            with self.subTest(text=text), self.assertRaises(Clarify):
+                run(text)
+        self.assertEqual(run("Schedule yoga on Fridays at 8 AM")[0], "weekly")
 
 
 if __name__ == "__main__":

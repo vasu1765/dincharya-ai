@@ -78,8 +78,14 @@ def panchang_question(text, now, remembered=None):
     return None
 
 
+RELATIVE_DAY = re.compile(r"(?<!\w)(?:on\s+)?((?:the\s+)?day\s+after\s+tomorrow|parso|परसों|today|tomorrow)\s+"
+                          r"(?=(?:at|from|को|ko)\s)", re.I)
+
+
 def civil_relative(text,now):
-    if not re.match(r"schedule\s",text,re.I):
+    """Normalise one civil command to the parser's date syntax. Quoted titles are never rewritten."""
+    text=re.sub(r"^\s*(?:please\s+)?book\s",lambda m:"Schedule ",text,count=1,flags=re.I)
+    if not re.match(r"(?:schedule|मुझे|mujhe)\s",text,re.I):
         return text
     core, sep, tail=text.partition(";")
     local=now.astimezone(IST)
@@ -91,11 +97,16 @@ def civil_relative(text,now):
         at=local.replace(second=0,microsecond=0)+timedelta(minutes=minutes)
         core=f"{match[1]} on {at:%Y-%m-%d} at {at:%H:%M}"
     else:
-        # "day after tomorrow" is today+2 (IST); it must precede "tomorrow" so no residue stays in the title.
+        # "day after tomorrow" is today+2 (IST) and is matched whole, so no residue stays in the title.
         offsets={**RELATIVE,"day after tomorrow":2,"parso":2,"परसों":2}
-        core=re.sub(r"(?<!\w)(?:on )?((?:the\s+)?day after tomorrow|parso|परसों|today|tomorrow)\s+(?=at\s)",lambda m:
-                    "on "+(local.date()+timedelta(days=offsets[re.sub(r"^the\s+","",m[1].lower())])).isoformat()+" ",core,flags=re.I)
-        core=re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b",r"\g<1>\2:00 \3",core,flags=re.I)
+        def relative(m):
+            word=re.sub(r"^the ","",re.sub(r"\s+"," ",m[1].lower()))
+            return "on "+(local.date()+timedelta(days=offsets[word])).isoformat()+" "
+        def plain(part):
+            part=RELATIVE_DAY.sub(relative,part)
+            return re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b",r"\g<1>\2:00 \3",part,flags=re.I)
+        parts=re.split(r'("[^"]*"|“[^”]*”)',core)
+        core="".join(part if index%2 else plain(part) for index,part in enumerate(parts))
     return core+sep+tail
 
 
