@@ -115,3 +115,7 @@ stateDiagram-v2
 1. The coordinator notes `checkpoint_pg.daily` is called only from tests; `docs/OPS003_LOCAL_CHECKPOINTS.md` describes the checkpoint as "attended, local" but readiness lists "03:30 maintenance" as an acceptance item with no scheduler to run it.
 2. `compose.yaml` (restart `unless-stopped`) conflicts with the "all services `restart: no`" statement unless limited to the daily overlay; the root file is a historical development stack and was not checked for current use.
 3. Laptop-era docs (`docs/LAPTOP_*`, `scripts/laptop_beta.sh`) describe earlier staged runtimes; only the daily path above is treated as current.
+
+## Later operational evidence (11 December)
+
+Live activation and first attended maintenance/restart reported passed. Automatic maintenance and persistent runtime candidate PR #46 rejected and not deployed. Signed expiry 18 December 10:05 IST. Full observation and owner acceptance remain pending. See [operational evidence](../../governance/M2_OPERATIONAL_EVIDENCE.md).
