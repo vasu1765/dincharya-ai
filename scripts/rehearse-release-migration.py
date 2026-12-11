@@ -212,7 +212,7 @@ def parked_container(container):
     labels = '{{.Image}} {{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}}'
     require(tuple(command("docker", "inspect", "-f", labels, container).decode().split()) == PERSONAL_DB,
             "pinned parked personal database container")
-    services = command("docker", "ps", "--format", '{{ index .Labels "com.docker.compose.service" }}',
+    services = command("docker", "ps", "--format", '{{.Label "com.docker.compose.service"}}',
                        "--filter", "label=com.docker.compose.project=dincharya-personal").decode().split()
     require(set(services) <= {"db", "relay"}, "parked: no application container is running")
 

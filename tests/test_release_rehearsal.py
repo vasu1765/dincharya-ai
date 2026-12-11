@@ -149,6 +149,23 @@ class ReleaseChainTests(unittest.TestCase):
                 RUNNER["fingerprint_sql"](bad)
 
 
+class ParkedFormatTests(unittest.TestCase):
+    def test_docker_ps_format_uses_label_function(self):
+        image, project, service = RUNNER["PERSONAL_DB"]
+        sent = []
+
+        def command(*args, **kwargs):
+            sent.append(args)
+            return f"{image} {project} {service}".encode() if args[1] == "inspect" else b"db\nrelay"
+
+        with patch.dict(RUNNER, {"command": command}):
+            RUNNER["parked_container"](CONTAINER)
+        ps = [a for a in sent if a[1] == "ps"]
+        self.assertEqual(len(ps), 1)
+        self.assertEqual(ps[0][ps[0].index("--format") + 1], '{{.Label "com.docker.compose.service"}}')
+        self.assertNotIn("index .Labels", (ROOT / "scripts/rehearse-release-migration.py").read_text())
+
+
 class CaptureTests(unittest.TestCase):
     def baseline(self):
         return {"database": VERIFY["DB"], "database_oid": "1", "system": "100", "epoch": EPOCH, "owner": "o",
