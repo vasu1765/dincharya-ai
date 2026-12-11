@@ -24,6 +24,10 @@ Evidence ceiling: **E3 (synthetic native)** for checkpoint, encrypted restore, f
 
 Repository search found no cron, systemd, Task Scheduler or timer definition for any of these (`grep` for `crontab`, `systemd`, `schtasks`, `Register-ScheduledTask` returns documentation only).
 
+## Current attended maintenance status
+
+First owner-attended maintenance reported PASS: park, digest check, encrypted backup, scrub, restart and serving preflight. Use the authorized local helper only with verified digest and preconditions; never clear owner STOP on failure. Start at least two hours before the previous scrub reaches 24 hours. Exact next deadline must come from the local receipt. Signed activation expires 18 December 10:05 IST. PR #46 automation is rejected and not enabled; independent maintenance hold is a proposed design, not a deployed control. Checkpoint and off-device continuity remain separately unverified. See [operational evidence](../governance/M2_OPERATIONAL_EVIDENCE.md).
+
 ## 2. Daily maintenance and local checkpoints
 
 Specified by `docs/OPS003_LOCAL_CHECKPOINTS.md`; implemented in `dincharya/daily_checkpoint.py` and `dincharya/checkpoint_pg.py`.
@@ -68,7 +72,7 @@ The authority journal is a segmented, authenticated log with an independent tip.
 - Fence: a writable journal refuses when the last scrub is older than 24 h (`SCRUB_MAX_AGE_NS`; `dincharya/segmented_journal.py: require_authority_tip`, `bind_tip_custodian`). The running operator calls this on every gate, so **an unscrubbed journal stops the operator within 24 h** of the last scrub. `checkpoint_pg.health` reports `journal_scrub_required`; the release runner `custody` check reports `scrub_age_ns` and fails when it is stale.
 - Command (added in `a950e38`): `python3 -B scripts/rehearse-release-migration.py scrub --container <db id> --operator-root <root> --journal <dir> --tip <dir> --journal-custody <dir>`. It requires `STOP`, the pinned parked container with no application container, no other client session (read as `postgres`), no checkpoint or authority advisory lock (checked before and after), a retained tip for the live epoch, and an unchanged tip afterwards. It scrubs with `rebuild=False` and never advances the tip. Output: epoch, `scrubbed_ns`, head digest. Tests: `tests/test_release_rehearsal.py` (scrub cases).
 - Authorization: the command takes no owner-approved plan digest, but it writes the journal manifest, so run it only in an attended, authorized session (`docs/M2_ATTENDED_RELEASE.md` step 7: "schedule the required full integrity scrub within 24 hours while the service is parked"). Scheduling is not implemented.
-- Practical consequence: a seven-day activation window cannot run unattended past 24 h unless the operator is stopped, scrubbed and restarted. Persistent unattended operation is therefore not possible with the current code. Evidence: code only (E2 offline tests); no real-data run recorded.
+- Practical consequence: a seven-day activation window cannot run unattended past 24 h unless the operator is stopped, scrubbed and restarted. Persistent unattended operation is therefore not possible with the current code. Evidence: code only (E2 offline tests); first attended real-data scrub reported passed; see current status.
 
 ## 5. Manifest regeneration
 
@@ -112,7 +116,7 @@ The release migration is 21 pinned files, each in its own transaction, so a fail
 3. Restore the Phase A archive through the owner-approved production recovery path (separate approval and permit); the partial cluster stays available for fenced inspection.
 4. A fresh attempt needs an offline correction, a new capture/rehearsal cycle and new plans.
 
-A failure after a successful `migrate` leaves a consistent fully migrated database; retry only under a fresh plan. Evidence: unit tests only (`tests/test_release_rehearsal.py`: mid-chain failure and mid-chain session cases); `migrate` has never run on real PostgreSQL at E3 or above in the repository record.
+A failure after a successful `migrate` leaves a consistent fully migrated database; retry only under a fresh plan. Evidence: unit tests only (`tests/test_release_rehearsal.py`: mid-chain failure and mid-chain session cases); later actual-data rehearsal and production migration are reported passed; see operational evidence.
 
 ## 8. What is manual, scheduled, not implemented
 
