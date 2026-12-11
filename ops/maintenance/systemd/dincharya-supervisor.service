@@ -1,0 +1,20 @@
+# systemd user unit: persistent runtime. Install and enable only with owner authorization.
+# Per-user, survives reboot with: loginctl enable-linger <user> (owner action).
+[Unit]
+Description=Dincharya persistent runtime supervisor
+After=docker.service network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash %h/dincharya-ops/scripts/daily-supervisor.sh --config %h/.config/dincharya/maintenance.conf
+# Window end and the restart limit exit 0 or 1 after installing STOP; do not loop on top of that.
+Restart=on-failure
+RestartSec=30
+StartLimitIntervalSec=3600
+StartLimitBurst=3
+TimeoutStopSec=180
+KillMode=mixed
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

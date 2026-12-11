@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Windows Task Scheduler definition. NOT registered. Replace @TOKENS@ then (owner only):
+     schtasks /Create /TN "Dincharya\Maintenance" /XML dincharya-maintenance.task.xml
+     Daily 14:00 local (set the laptop zone to IST or adjust). StartWhenAvailable runs a missed slot once on wake/login. -->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Dincharya daily maintenance (OPS-MAINTENANCE-01)</Description></RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-01-01T14:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Owner"><UserId>@WINDOWS_USER@</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Owner">
+    <Exec>
+      <Command>wsl.exe</Command>
+      <Arguments>-d @DISTRO@ --exec bash @TOOLS@/scripts/daily-maintenance.sh --config @CONFIG@</Arguments>
+    </Exec>
+  </Actions>
+</Task>

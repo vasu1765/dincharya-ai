@@ -1,0 +1,13 @@
+# Daytime slot in IST with catch-up after downtime (Persistent=true). Latest start is scrub + 22 h; the script
+# skips a catch-up run if the last scrub is less than MIN_INTERVAL_HOURS old. Owner may change the slot.
+[Unit]
+Description=Dincharya daily maintenance slot
+
+[Timer]
+OnCalendar=*-*-* 14:00:00 Asia/Kolkata
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

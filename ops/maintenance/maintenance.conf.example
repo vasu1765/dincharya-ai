@@ -1,0 +1,50 @@
+# Host-specific configuration for scripts/daily-maintenance.sh and scripts/daily-supervisor.sh.
+# KEY=VALUE only: no quoting, expansion or shell. Absolute paths. NO secrets belong here (paths and digests only).
+# Copy to a private location, chmod 600, and fill in. Moving to a VPS changes only this file.
+
+# Reviewed release checkout (clean, HEAD == REVISION; the one daily-host.sh requires) and its launch inputs.
+CHECKOUT=/home/OWNER/dincharya-m2-release-01
+REVISION=0000000000000000000000000000000000000000
+COMPOSE_ENV=/home/OWNER/.local/state/dincharya-personal/m2-stage1/replacement-0031/renewal-REV/compose.env
+CUSTODY_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+OPERATOR_ROOT=/home/OWNER/.local/state/dincharya-personal/operator
+# Pinned identities.
+DOCKER_ID=00000000-0000-0000-0000-000000000000
+DB_CONTAINER=0000000000000000000000000000000000000000000000000000000000000000
+# Encrypted backup spool and recipient certificate (public).
+SPOOL_DIR=/home/OWNER/.local/state/dincharya-personal/m2-release/spool-daily
+CERT=/home/OWNER/.local/state/dincharya-personal/release-2a/snapshot/RECIPIENT.crt.pem
+CERT_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+# Journal custody for scrub and checkpoint.
+JOURNAL=/home/OWNER/.local/state/dincharya-personal/m2-stage1/replacement-0031/journal-parent/authority
+TIP=/home/OWNER/.local/state/dincharya-personal/m2-stage1/replacement-0031/tip
+JOURNAL_CUSTODY=/home/OWNER/.local/state/dincharya-personal/m2-stage1/replacement-0031/custody
+PYTHON=/home/OWNER/venvs/m2-context-safe/bin/python3
+# Private directory for locks, status.json, scrub-log.txt, maintenance.log and the ALERT file (created 0700).
+STATE_DIR=/home/OWNER/.local/state/dincharya-ops
+
+# Checkpoint (OPS-03). required = fail closed. skip = reported in the log and status.json (temporary, owner choice).
+CHECKPOINT=required
+CHECKPOINT_CLOCK_IST=03:30
+PGDUMP_BINARY=/usr/lib/postgresql/17/bin/pg_dump
+PGDUMP_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+PGDUMP_PASSFILE=/home/OWNER/.local/state/dincharya-personal/backup/pgpass
+PGDUMP_HOST=/run/dincharya-personal-pg
+PGDUMP_PORT=5432
+
+# Runtime policy.
+MODEL_MODE=mock
+# none: STOP stays after a successful run (start the runtime yourself). supervisor: remove STOP only if this run
+# created it, every step passed and a live supervisor holds its lock.
+RESTART_MODE=none
+MIN_INTERVAL_HOURS=12
+EXIT_WAIT_SECONDS=600
+MAX_RESTARTS=5
+RESTART_WINDOW_SECONDS=3600
+STOP_GRACE_SECONDS=120
+DOCKER_WAIT_SECONDS=300
+POLL_SECONDS=5
+
+# Optional owner Telegram notice on failure: an EXISTING bot token file (0600, owner) whose id matches approval.json.
+# Leave empty for local log + ALERT file only. Enabling adds outbound HTTPS from the host: owner decision.
+TELEGRAM_TOKEN_FILE=

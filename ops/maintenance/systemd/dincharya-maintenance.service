@@ -1,0 +1,10 @@
+# systemd user unit: one maintenance run. Triggered only by dincharya-maintenance.timer.
+[Unit]
+Description=Dincharya daily maintenance (checkpoint, encrypted backup, journal scrub, health)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash %h/dincharya-ops/scripts/daily-maintenance.sh --config %h/.config/dincharya/maintenance.conf
+TimeoutStartSec=2h
+NoNewPrivileges=yes
