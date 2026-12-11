@@ -42,6 +42,14 @@ Functional-area column: FS-NN refers to files under `docs/product/functional/`. 
 
 See [M2 operational evidence](M2_OPERATIONAL_EVIDENCE.md) for later release and UAT reports. The 67-item disposition and level totals below are the engineering baseline, not a current live-evidence count. CP3 installed the unified router; actual-data restore and first attended maintenance are reported passed. Do not close the five publication-related I items or eight operational M items without their individual evidence. New UAT observations are retained separately, not added mechanically to the original 67.
 
+## Post-baseline owner feedback
+
+| ID | Request | Classification | Acceptance criteria |
+| --- | --- | --- | --- |
+| PAN-13 | Include sunrise and sunset times in Panchang/Tithi lookup replies. Owner example: 15 August 2027, New Delhi (IST), Shukla Trayodashi at sunrise, Shravana, Chaturdashi begins 07:54 AM. | Open usability enhancement; not yet implemented; non-blocking unless owner changes scope. | Show both local sunrise and sunset for the requested date and supported location, with timezone and consistent AM/PM formatting. Use the qualified astronomy calculation and explicitly withhold unavailable values rather than guessing. Preserve existing Tithi, month conventions and transition details; add regression coverage for current, historical and future supported dates. No change to scheduling qualification or sunrise guard. |
+
+PAN-13 is an additional owner request, separate from the original 67-item engineering baseline and the reported 188 deferred UAT findings. No implementation or release is authorized by recording it.
+
 ## Register
 
 Original priority marks from the register: H high, C critical (context isolation/testing), M medium, L low.
