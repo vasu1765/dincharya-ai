@@ -1,0 +1,71 @@
+# Architectural and owner decision log
+
+Purpose: one index of the decisions that still shape the system, with links to their authoritative records. The full historical text of D01–D25 stays in [DECISIONS](../DECISIONS.md); this log adds the later owner decisions and marks what is current.
+
+Sources: [DECISIONS](../DECISIONS.md), the owner decision records (`docs/*owner-decisions*.json`, `docs/m2-release-readoption.json`), [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_CALENDAR_ALGORITHM_POLICY](../M2_CALENDAR_ALGORITHM_POLICY.md), [M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md), [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md), [M2_API_EFFICIENT](../M2_API_EFFICIENT.md), base `AGENTS.md`.
+
+Status key: **Current** (in force) · **Superseded** (replaced, see link) · **Historical** (completed scope, kept for rationale).
+
+## Standing decisions (current)
+
+| ID | Date | Decision | Record |
+| --- | --- | --- | --- |
+| OD-01 | 13 Nov 2026 (reconfirmed later) | Finish all of Milestone 2 before expanding to other domains or building another orchestrator. | [D01](../DECISIONS.md), [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md) |
+| OD-02 | Nov 2026 | **API-efficient, mock-first.** Development and CI use the mock model provider. Real provider credentials stay outside development. Model network access needs separate exact authorization. Authenticate first, resolve exact commands and local context, then use at most one typed fallback. | [M2_API_EFFICIENT](../M2_API_EFFICIENT.md), base `AGENTS.md` |
+| OD-03 | Nov 2026 | **Deterministic-first interpretation.** Exact commands, buttons and pending typed context come before local intent and slot extraction. Keyword matching alone never authorizes a write. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) shared constraints |
+| OD-04 | 30 Nov 2026 | **Commercial MVP roadmap** established the original milestone order; sequencing superseded by the feature-first decision below. M6 remains mandatory. Design for tenant awareness and privacy now; do not activate multi-user operation. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) (see the conflict in [SOURCE_PRECEDENCE #2](SOURCE_PRECEDENCE.md#open-inconsistencies)) |
+| OD-05 | 3 Dec 2026 | **Calendar algorithm qualification.** Future lunar dates use historically validated algorithms with pinned holdouts and structural tests. Per-window publisher evidence is not required. Keep the 300 s sunrise guard, exceptional-date review, independent grant and owner approval. Unsupported cases are explicitly withheld. | [M2_CALENDAR_ALGORITHM_POLICY](../M2_CALENDAR_ALGORITHM_POLICY.md) |
+| OD-06 | 3 Dec 2026 | **M2 exit scope.** Adopt the 18 repository-owned runtime dependencies and ordered personal migrations. Keep ordinary monthly and annual Tithi, both Pakshas, Amanta/Purnimanta and supported Adhika. **Defer** religious observance automation, Mahadvadashi, Parana/Hari Vasara, other festivals and unsupported Kshaya. | [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), `docs/m2-exit-owner-decisions.json` |
+| OD-07 | 3 Dec 2026 | **Festival observance is separate** from ordinary lunar recurrence. Ordinary Ekadashi predicates remain review-only. | [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md) |
+| OD-08 | 7 Dec 2026 | **Sole-owner live rollout.** The owner alone signs off on live rollout. Independent engineering review, recovery verification, technical role separation and custody remain prerequisites. AI reviews are evidence only. Emergency STOP never waits for authorization. | [M2_ATTENDED_RELEASE § sole-owner decision](../M2_ATTENDED_RELEASE.md#sole-owner-live-rollout-decision) |
+| OD-09 | Dec 2026 | **Exact authorization binding.** Each real action is bound to an exact revision, the digests its procedure requires, a finite window and a scope. Any mismatch or expiry means staying at STOP. | [M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md), [M2_OPERATIONAL_RELEASE](../M2_OPERATIONAL_RELEASE.md) |
+| OD-10 | 10–11 Dec 2026 | **Release re-adoption.** Four changed runtime files are re-adopted for the M2 release against the accepted revision `1027820`. | `docs/m2-release-readoption.json` (review: PR #40) |
+| OD-11 | 2B release | A cloud benchmark approval is synthetic-only and separate from personal release authority. Monthly projection is confined to the reviewed Delhi profile in migration 0009. | [DAILY_FEEDBACK_2B_CLOUD](../DAILY_FEEDBACK_2B_CLOUD.md) |
+| OD-12 | Nov 2026 | **Personal and commercial authority are separate.** They share domain engines, but acceptance and deployment authority are separate. Real model processing, billing, production, `main` merges and deployments need explicit approvals. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) |
+
+## Owner-confirmed decisions (11 December 2026)
+
+Source: explicit owner confirmation in the project conversation, following the documentation decision form. These are policy decisions, not authorization to execute repository promotion.
+
+| ID | Decision |
+| --- | --- |
+| OD-13 | Final M2 release tag: `v0.2.0`, on the exact executable revision that achieves final acceptance. |
+| OD-14 | Archive and selectively import sanitized historical records. Preserve provenance; review individual imports before execution. |
+| OD-15 | Commercial beta (M6) remains in the mandatory roadmap. Commercial rollout remains separately gated; no present launch authorization. |
+| OD-16 | Flexible, ChatGPT-directed agent allocation; select implementers and reviewers by risk, scope and available quota. |
+| OD-17 | Preserve pinned historical originals; sanitize canonical documentation. |
+| OD-18 | Feature-first development; defer broad intelligence. Preserve deterministic validation and essential privacy/security throughout. |
+
+The owner explicitly states: "These decisions do not authorize immediate repository promotion." No tag creation, imports, merges, closures, deletion or rollout is authorized by this record. Retain Telegram for the current phase. The separate maintenance hold is an architecture proposal, not deployed. See [roadmap](../product/ROADMAP.md) and [operational evidence](M2_OPERATIONAL_EVIDENCE.md).
+
+## Architectural decisions D01–D25
+
+The full text is in [DECISIONS](../DECISIONS.md). D01, D02, D03, D06, D07, D08 and D10 are durable engineering principles and remain current. The research-authorization decisions are historical.
+
+| ID | Decision (short) | Status |
+| --- | --- | --- |
+| D01 | Finish Milestone 2 before expanding domains | Current (see OD-01) |
+| D02 | Keep private preparation (backups, identities, personal data) separate from Git adoption | Current |
+| D03 | Byte-preserve SQL and code bodies; compare JSON structurally | Current |
+| D04 | Keep current, publication-reference and historical bodies distinct | Current |
+| D05 | n8n scheduler fields are significant state (pinned image) | Current for the relay |
+| D06 | Static review does not equal executable safety | Current |
+| D07 | Isolate integration by construction | Current |
+| D08 | Keep application and n8n migrations separate | Current |
+| D09 | Preserve working-tree work and task-specific holds | Current (worktree policy) |
+| D10 | Managed series require v2 mutations | Current |
+| D11 | Lease-checked receipts and read-only reconciliation | Current; implemented |
+| D12 | Synthetic audited confirmed-delivered reconciliation | Historical (implemented in isolated scope) |
+| D13–D18 | Panchang design, astronomy feasibility, lunar research boundaries, pre-integration assessment | Historical (superseded by the implementation and OD-05) |
+| D19–D22 | In-memory recurrence integration; lunar PostgreSQL design, implementation and acceptance | Historical (completed) |
+| D23 | Synthetic end-to-end journey | Historical (completed) |
+| D24 | Fixture-only Telegram integration | Historical (completed) |
+| D25 | Combined personal beta; future WhatsApp design (22 Nov 2026) | Beta part historical; WhatsApp is design-only future work |
+
+## Decision records retained off the release line
+
+The owner approval records on PRs #23 and #28–#31 are not on the release line. They cover provisioning, Stage 1 closure, planned cutover, journal replacement, calendar publication, grant reconciliation, renewed cutover and the seven-day live activation of 4 Dec 2026. Their disposition is in the [consolidation plan](PR_BRANCH_CONSOLIDATION_PLAN.md). They were bound to their own revisions and windows; none of them authorizes any current action.
+
+## Adding a decision
+
+Add a row with the next `OD-NN` ID, its date, a one-sentence decision and a link to the authoritative record (owner message summary, JSON record or PR comment). Never paraphrase an owner decision more strongly than its record.
