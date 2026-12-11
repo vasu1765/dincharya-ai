@@ -85,3 +85,7 @@ Mocked: simulated transport in unit tests. Deterministic: 26 offline dismissal t
 
 1. The original design (`docs/M2_CONFLICT_OVERRIDE_ARCHITECTURE.md`) says the paired sticky halt granularity versus the owner's per-occurrence wording was unresolved (H1); the implemented answer is the dismissal route plus all-or-nothing batch approval. The design doc has no record of that closure.
 2. `docs/M2_COMPLETION_READINESS.md` says the duplicate `/held` prompt is "accepted technical debt"; the code comment in `present_held_review` says an uncertain prompt "may ask again", which is the same behaviour. No separate test names the redelivery duplicate.
+
+## Later operational evidence (11 December)
+
+Unified router installation reported complete at CP3; actual live held and paused journeys remain to be verified. See [operational evidence](../../governance/M2_OPERATIONAL_EVIDENCE.md).
