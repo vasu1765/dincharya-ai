@@ -18,6 +18,10 @@ A capability is **accepted** only when all of the following hold:
 
 Evidence is valid only within its recorded scope and revision. A later change to a covered path requires changed-path validation.
 
+## Current evidence overlay (11 December)
+
+[Operational evidence](M2_OPERATIONAL_EVIDENCE.md) records reported E4 rehearsal/restore and partial E5 live observations, including migration, router attachment, activation and first attended maintenance. The table below preserves the pre-release gate baseline. The remaining items include manual functional UAT, actual delivery/duplicates, exact CP6 publication receipt, parser correctness, reliable maintenance and runtime, full observation and expiry. Final owner acceptance is not recorded. Do not count the rejected UAT runner or automation candidate as accepted functionality.
+
 ## M2 (Dincharya) exit gates
 
 The M2 scope was revised by the owner on 3 December 2026 ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_CALENDAR_ALGORITHM_POLICY](../M2_CALENDAR_ALGORITHM_POLICY.md)). Under that scope:
