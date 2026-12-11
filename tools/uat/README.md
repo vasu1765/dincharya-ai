@@ -1,0 +1,157 @@
+# Telegram UAT development tooling
+
+UAT-FRAMEWORK-01 was based on the owner-approved M2 technical release
+`101a861f22ff2a9623afc153b929567779efd3ee`. All tooling and documentation
+live here so the release and documentation consolidation worktrees can
+continue independently. Catalogue references use the existing M2 beta IDs.
+The expected shapes describe accepted commands where that release exposes
+them. Synthetic cases for future capabilities describe acceptance criteria,
+rather than asserting production support.
+
+## Install and verify offline
+
+From the UAT checkout on Linux or WSL with Python 3.11 or newer:
+
+```sh
+python3 -B -m unittest discover -s tools/uat/tests -v
+python3 -B -m tools.uat list
+umask 077
+fixture=$(mktemp)
+printf '%s\n' '[[{"id":2,"text":"Schedule in IST."}]]' > "$fixture"
+python3 -B -m tools.uat mock --case BASIC-01 --fixture "$fixture"
+rm -- "$fixture"
+```
+
+Offline and mock operation need only the standard library. For authorized
+Telegram work, create a separate environment and install the pinned client:
+
+```sh
+python3 -m venv "$HOME/.local/share/dincharya-uat-venv"
+"$HOME/.local/share/dincharya-uat-venv/bin/python" -m pip install -r tools/uat/requirements.txt
+```
+
+Telethon uses an owner-controlled user authorization held in a local string
+session. Anyone with the session string can act as that user, so keep it
+owner-only. See [Telethon sessions](https://docs.telethon.dev/en/stable/concepts/sessions.html)
+and [Telegram API setup](https://core.telegram.org/api/obtaining_api_id).
+
+## Owner authentication and revocation
+
+Perform these steps personally once the exact checkout has separate
+authentication authorization. Use a trusted local terminal, and keep the bot
+and account identities from your trusted release record. The tool does not
+retrieve operator credentials or inspect your Telegram Desktop session.
+
+1. In your browser, sign in to [Telegram API development tools](https://my.telegram.org)
+   and obtain an API ID and hash for this testing client. Use the Telegram
+   user who is already the approved owner of the bot. The session is dedicated
+   to testing. A different Telegram user does not gain owner access.
+2. Run the exact command below with the independently verified numeric user
+   and bot IDs and the bot username without the leading `@`.
+
+   ```sh
+   "$HOME/.local/share/dincharya-uat-venv/bin/python" -B -m tools.uat auth \
+     --owner-authorized --owner-id OWNER_ID --bot-id BOT_ID --bot-username BOT_USERNAME
+   ```
+
+3. Enter the API ID, API hash, international phone number, Telegram login code
+   and two-step verification password if requested. Inputs are hidden. Keep
+   them out of chat, shell arguments and reports. Successful authentication
+   verifies both pins, stores the session in `~/.dincharya-uat/session.json`
+   and sends no bot message. Authentication alone does not approve a trial.
+4. In Telegram **Settings → Devices**, terminate the session named
+   **Dincharya UAT**. Then remove only the local UAT session file. If the
+   device label is unclear, compare the new session's creation time. Local
+   file deletion alone does not revoke a server authorization.
+
+The state and reports directory is mode 0700. Secret files, reports and lock
+files use mode 0600. Keep the directory outside Git and shared mounts. Do
+not upload session files or auth prompts. An authentication interruption can
+leave a Telegram device record. Check **Devices** before trying again.
+A flood wait ends the execution. Wait at least the server's duration before
+considering a separately approved run.
+
+## Proposed first live trial
+
+Request separate owner approval of the exact revision, current target pin,
+six messages, run window and manifest digest. Confirm nobody will use the
+target chat during the trial. Choose a quiet time and avoid maintenance or
+an expected reminder. The report uses only fixed message shape markers, and no
+bot message text or callback payload is saved.
+
+| ID | Exact message | Expected evidence |
+| --- | --- | --- |
+| BASIC-01 | `/help` | IST preview guidance and usage |
+| BASIC-02 | `/status` | Reminder and uncertainty status fields |
+| AGENDA-01 | `/today` | IST agenda shape, including an empty agenda |
+| PREF-01 | `/settings` | Settings revision and Delhi zone |
+| BASIC-03 | `/date` | Current civil date in IST |
+| OBS-01 | `/observance janmashtami 2025` | Reviewed tradition-specific observance response |
+
+The only trial actions are one send per listed command in that order and
+polling the pinned bot above each outgoing message ID. Six seconds minimum
+between sends, 15 seconds per response, 180 seconds total, with up to five
+additional seconds for disconnect. Telegram callbacks, chat enumeration,
+history exports, retries, deletes, and reminder manipulation are outside
+the trial. Read commands send ordinary Telegram messages and can record application reply receipts. Date-specific Panchang and its pending lunar context are outside the first trial.
+
+Generate the exact manifest locally, with a timezone-aware expiry no more
+than one hour ahead at execution time. The generator makes no network calls.
+
+```sh
+umask 077
+"$HOME/.local/share/dincharya-uat-venv/bin/python" -B -m tools.uat trial-plan \
+  --owner-id OWNER_ID --bot-id BOT_ID --bot-username BOT_USERNAME \
+  --expires YYYY-MM-DDThh:mm:ss+00:00 > "$HOME/.dincharya-uat/trial-private.json"
+sha256sum "$HOME/.dincharya-uat/trial-private.json"
+```
+
+Once separately authorized, supply the approved digest and enter `RUN` in
+the attended terminal. The manifest is one-use. A failed or interrupted run
+requires a fresh exact approval.
+
+```sh
+"$HOME/.local/share/dincharya-uat-venv/bin/python" -B -m tools.uat live \
+  --approval "$HOME/.dincharya-uat/trial-private.json" --approval-sha256 APPROVED_SHA256
+```
+
+To stop, create `~/.dincharya-uat/STOP` or press Ctrl-C, then wait for the
+runner to disconnect before using the chat. The local STOP belongs to this
+tool only. An in-flight send may already have reached Telegram. The runner
+keeps that uncertainty and does not compensate or automatically retry.
+
+## Cases and reports
+
+- `catalogue.json` contains 34 cases covering read-only, preview, conversation,
+  exploratory and synthetic mutation paths. Add a unique ID, existing feedback
+  references, preconditions, exact turns and expected shapes, deterministic
+  allowed and forbidden actions, cleanup, timeout and classification.
+- The mock fixture is an array of response batches, one per turn. Each entry
+  has `id` and `text`. Optional keys include `reply_to`, `edited`,
+  `reminder`, `buttons`, `run_id` and `rule_id`. A button has `label`,
+  `data` and optional `kind`. Preview rejection requires a current-turn
+  confirm/cancel pair bound to one exact proposal, then its associated
+  rejection receipt. Conversation cases explicitly finish or abort. Mock mode
+  never imports Telethon.
+- Synthetic mutation additionally requires `--run-id UAT-012345abcdef`,
+  `--approval` and `--approval-sha256`. Its private JSON manifest is
+  `{"scope":"uat-mock-mutation-v1","run_id":"UAT-012345abcdef","cases":["MUT-01"]}`.
+  Cleanup uses the exact captured synthetic identity. Review unresolved state
+  in the report. There is no live mutation or conflict-override adapter.
+- Exploratory inputs are reviewed catalogue entries executed on mock transport.
+  Use response evidence to propose new entries for review. The runner has
+  no language-model integration, provider credentials, or free-form live input.
+- The local run directory holds Markdown, JSON, CSV and a separate findings
+  register. Results use deterministic shapes with timings and edit/response
+  counts. Subjective cases remain partial or inconclusive. Reviewers may
+  classify evidence as a defect or UX issue after reproducing it. Findings
+  reference existing M2 feedback IDs and collapse identical dispositions and
+  reference sets. Exact redacted shapes support troubleshooting while omitting
+  unrelated owner activities, preference values and arbitrary reply text.
+- Unthreaded legacy bot responses are provisional structural evidence.
+  Unexpected controls, a suspected mutation, apparent owner activity, a
+  timeout, or ambiguous live evidence stops the run. The transport can
+  distinguish known reminder shapes and explicitly threaded responses.
+  It cannot uniquely attribute every unthreaded message or observe edits
+  after its bounded polling window. Later live modes require separate
+  review and authorization.
