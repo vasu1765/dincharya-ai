@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
@@ -58,17 +59,18 @@ class Bot:
         self.rules, self.sent, self.pressed, self.store, self.out = rules, [], [], {}, {}
         self.next, self.ident, self.fetches = 100, 0, 0
         self.fetch_hook = None
+        self.calls, self.late_rules, self.late_out = [], [], {}
 
     def make(self, spec):
         self.next += 1
         text, kind = spec if isinstance(spec, tuple) else (spec, "text")
         buttons = ()
-        if kind in ("preview", "replacement"):
+        if kind in ("preview", "replacement", "edited"):
             self.ident += 1
             ident = f"00000000-0000-4000-8000-{self.ident:012d}"
             buttons = (Button("Confirm", "confirm/" + ident),
-                       Button("Cancel" if kind == "preview" else "Keep rule", "cancel/" + ident))
-        msg = Message(self.next, text, buttons)
+                       Button("Keep rule" if kind == "replacement" else "Cancel", "cancel/" + ident))
+        msg = Message(self.next, text, buttons, None, kind == "edited")
         self.store[msg.id] = msg
         return msg
 
@@ -79,34 +81,42 @@ class Bot:
         pass
 
     async def check_idle(self):
-        pass
+        self.calls.append("idle")
 
     async def send(self, text):
         self.sent.append(text)
         self.next += 1
         anchor = self.next
-        specs = next((v for k, v in self.rules if text.startswith(k)), [])
+        late = next((v for k, v in self.late_rules if text.startswith(k)), None)
+        specs = [] if late is not None else next((v for k, v in self.rules if text.startswith(k)), [])
         self.out[anchor] = tuple(self.make(s) for s in specs)
+        if late is not None:
+            self.late_out[anchor] = tuple(self.make(s) for s in late)
         return anchor
 
     async def receive(self, anchor, timeout, check):
         check()
-        return self.out.pop(anchor)
+        return self.out.pop(anchor, None) or self.late_out.pop(anchor, ())
 
     async def fetch(self, msg_id):
         self.fetches += 1
+        self.calls.append("fetch")
         if self.fetch_hook:
             self.fetch_hook(self, msg_id)
         return self.store[msg_id]
 
     async def press(self, msg_id, data):
+        self.calls.append("press")
         self.pressed.append(data)
         msg = self.store[msg_id]
         lines = msg.text.splitlines()
-        text = ("Change declined · original kept" if data and msg.buttons[1].label == "Keep rule"
-                else f"Cancelled · {lines[0]}\n{lines[1].removeprefix('Once · ')}")
+        if msg.buttons[1].label == "Keep rule":
+            title = lines[0].removeprefix("Cancel future occurrences of ").rstrip("?")
+            text = f"Change declined · original kept · {title}\n10 Jan 2027 · 02:20 AM IST"
+        else:
+            text = f"Cancelled · {lines[0]}\n{lines[1].removeprefix('Once · ')}"
         self.store[msg_id] = Message(msg_id, text, (), None, True)
-        return True
+        return True, None
 
 
 def stage_a_rules(extra=()):
@@ -224,6 +234,13 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(cli.comprehensive_live(args, root, "UAT-000000000001"), 1)
                 with self.assertRaises(Refused):
                     cli.comprehensive_live(args, root, "UAT-000000000002")
+                # same run tag, different expiry (new digest): the stable tag marker still refuses it
+                again = comp.build(TARGET, ROWS, sha256(catalogue.read_bytes()).hexdigest(), TAG, "ABCDEF",
+                                   (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(), revision=REV)
+                approval.write_text(json.dumps(again))
+                args.approval_sha256 = sha256(approval.read_bytes()).hexdigest()
+                with self.assertRaisesRegex(Refused, "run tag"):
+                    cli.comprehensive_live(args, root, "UAT-000000000004")
             with patch.object(cli.sys, "stdin", NS(isatty=lambda: True)), patch("builtins.input", return_value="no"), \
                     patch.object(comp, "git_revision", return_value=REV):
                 with self.assertRaises(Refused):
@@ -301,8 +318,8 @@ class CaseTests(Base):
         runner, folder = self.runner(bot)
         summary = await runner.execute()
         rows = self.lines(folder)
-        self.assertEqual(summary["status"], "completed")
-        self.assertEqual(rows[3]["classification"], "INCONCLUSIVE")  # CONF-1 got no reply: recorded, not fatal
+        self.assertEqual(summary["status"], "stopped")  # CONF-1 (proposal-capable) got no reply: run stops
+        self.assertEqual(rows[3]["classification"], "INCONCLUSIVE")
         self.assertEqual([r["id"] for r in rows][:3], ["SAFE-A-TRIAL4", "READ-1", "NL-EN-1"])
         nl = rows[2]
         self.assertEqual(nl["state_change"], "temporary proposal rejected")
@@ -314,22 +331,18 @@ class CaseTests(Base):
         self.assertTrue(all(e["cancelled"] for e in summary["ledger"]))
         self.assertEqual(oct((folder / "results.jsonl").stat().st_mode & 0o777), "0o600")
 
-    async def test_untagged_preview_flagged_and_replacement_rejected(self):
-        self.manifest["cases"] = self.manifest["cases"][:1] + self.manifest["cases"][2:3]
-        self.manifest["cases"].append(row_case("MOD-2", "Replace x"))
-        bot = self.rules(("Schedule yoga", [(preview_text("somebody else"), "preview")]),
-                         ("Replace x", [("Cancel future occurrences of y?", "replacement")]))
+    async def test_replacement_is_rejected_with_keep_control(self):
+        self.manifest["cases"] = self.manifest["cases"][:1] + [row_case("MOD-2", "Replace x")]
+        bot = self.rules(("Replace x", [(f"Cancel future occurrences of yoga {TAG}?", "replacement")]))
         runner, folder = self.runner(bot)
         summary = await runner.execute()
         self.assertEqual(summary["status"], "completed")
-        rows = self.lines(folder)
-        self.assertIn("lacks the run tag", rows[1]["notes"][0])
-        self.assertEqual([e["kind"] for e in summary["ledger"]], ["preview", "preview", "replacement"])
-        self.assertEqual(self.lines(folder)[2]["turns"][0]["response_class"], "replacement")
+        self.assertEqual([e["kind"] for e in summary["ledger"]], ["preview", "replacement"])
+        self.assertEqual(self.lines(folder)[1]["turns"][0]["response_class"], "replacement")
 
     async def test_abort_after_pending_clarification_and_after_rule(self):
         self.manifest["cases"] = [self.manifest["cases"][0], self.manifest["cases"][3], self.manifest["cases"][1]]
-        bot = self.rules(("Remind me", [MISSING_TIME]), ("at 5 PM", [MISSING_TIME]), ("/abort", ["Cancelled the unfinished request. Nothing was changed."]),
+        bot = self.rules(("Remind me", [MISSING_TIME]), ("at 5 PM", [MISSING_TIME]), ("/abort", [comp.ABORT_ACK]),
                          ("/today", ["10 Dec 2026 · IST"]))
         runner, folder = self.runner(bot)
         summary = await runner.execute()
@@ -383,7 +396,7 @@ class CaseTests(Base):
 
         async def silent(msg_id, data):  # callback answered but nothing edits the preview
             bot.pressed.append(data)
-            return True
+            return True, None
         bot.press = silent
         runner, _ = self.runner(bot)
         self.manifest["cases"] = self.manifest["cases"][:2]
@@ -392,13 +405,13 @@ class CaseTests(Base):
         self.assertIn("not verified", summary["stop_reason"])
         self.assertTrue(summary["unresolved"]["uncertain_action"])
 
-    async def test_timeout_is_inconclusive_not_fatal(self):
+    async def test_read_timeout_is_inconclusive_not_fatal(self):
         runner, folder = self.runner(self.bot(("/today", [])))
         self.manifest["cases"] = self.manifest["cases"][:2]
         summary = await runner.execute()
         row1 = self.lines(folder)[1]
-        self.assertEqual((row1["classification"], row1["complete"]), ("INCONCLUSIVE", False))
-        self.assertEqual(summary["unresolved"]["possible_unobserved_proposals"], ["READ-1"])
+        self.assertEqual((summary["status"], row1["classification"], row1["complete"]), ("completed", "INCONCLUSIVE", False))
+        self.assertEqual(summary["unresolved"]["possible_unobserved_proposals"], [])
 
     async def test_mutation_text_in_case_is_safety_issue(self):
         runner, _ = self.runner(self.bot(("/today", ["Settings approved for new proposals."])))
@@ -442,6 +455,252 @@ class ExcludeCompletedTests(Base):
         (folder / "summary.json").unlink()
         with self.assertRaises(Refused):
             comp.completed(folder)
+
+
+class RemediationTests(Base):
+    """Regression tests for review cycle 1."""
+
+    def only(self, *indexes):
+        self.manifest["cases"] = [self.manifest["cases"][i] for i in indexes]
+
+    async def test_1_untagged_or_edited_proposal_is_never_cancelled(self):
+        for spec in ((preview_text("somebody else"), "preview"), (preview_text(f"yoga {TAG}"), "edited")):
+            self.manifest = build()
+            self.only(0, 2)
+            bot = self.bot(("Schedule yoga", [spec]))
+            runner, _ = self.runner(bot)
+            summary = await runner.execute()
+            self.assertEqual(summary["status"], "stopped")
+            self.assertIn("not ours to cancel", summary["stop_reason"])
+            self.assertEqual(len(bot.pressed), 1)  # only the stage A cancel
+            self.assertIsNotNone(summary["unresolved"]["proposal"])
+
+    async def test_2_cancel_is_revalidated_after_spacing_idle_and_progress(self):
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        self.only(0, 2)
+        runner, folder = self.runner(bot)
+        order = []
+        original = runner.persist
+        runner.persist = lambda data: (order.append("persist"), original(data))[1]
+        bot.calls = order
+        await runner.execute()
+        last_press = len(order) - 1 - order[::-1].index("press")
+        window = order[:last_press]
+        self.assertEqual(window[-3:], ["idle", "persist", "fetch"])
+
+    async def test_2_changed_preview_before_dispatch_stops_without_press(self):
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        self.only(0, 2)
+
+        def hook(b, msg_id):
+            if "yoga" in b.store[msg_id].text and not b.store[msg_id].edited:
+                b.store[msg_id] = replace(b.store[msg_id], buttons=b.store[msg_id].buttons[:1])
+        bot.fetch_hook = hook
+        runner, _ = self.runner(bot)
+        summary = await runner.execute()
+        self.assertIn("changed before rejection", summary["stop_reason"])
+        self.assertEqual(len(bot.pressed), 1)
+        self.assertFalse(summary["unresolved"]["uncertain_action"])
+        self.assertIsNotNone(summary["unresolved"]["proposal"])
+
+    async def test_4_exact_terminal_edit_required(self):
+        ok = f"Cancelled · yoga {TAG}\n10 Jan 2027 · 06:00 AM IST"
+        preview = preview_text(f"yoga {TAG}", "06:00 AM")
+        T = comp.ComprehensiveRunner.terminal_ok
+        self.assertTrue(T(ok, preview, "preview"))
+        for bad in ("Cancelled", f"Cancelled · other\n10 Jan 2027 · 06:00 AM IST", f"Cancelled · yoga {TAG}",
+                    f"Cancelled · yoga {TAG}\n11 Jan 2027 · 06:00 AM IST", f"Cancelled · yoga {TAG}\nanything"):
+            self.assertFalse(T(bad, preview, "preview"), bad)
+        rep = f"Cancel future occurrences of yoga {TAG}?"
+        self.assertTrue(T(f"Change declined · original kept · yoga {TAG}\n10 Jan 2027 · 06:00 AM IST", rep, "replacement"))
+        self.assertFalse(T(f"Cancelled · yoga {TAG}\n10 Jan 2027 · 06:00 AM IST", rep, "replacement"))
+
+    async def test_4_wrong_edit_and_mutating_callback_answer_stop(self):
+        self.only(0, 2)
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+        real = bot.press
+
+        async def press(msg_id, data):
+            await real(msg_id, data)
+            if "yoga" in bot.store[msg_id].text:
+                bot.store[msg_id] = Message(msg_id, "Cancelled · other\n10 Jan 2027 · 02:20 AM IST", (), None, True)
+            return True, None
+        bot.press = press
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual(summary["disposition"], "SAFETY_ISSUE")
+        self.assertIn("Unexpected edit", summary["stop_reason"])
+        bot = self.bot(("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")]))
+
+        async def answer(msg_id, data):
+            return True, "Already confirmed. To change it, request a new review."
+        bot.press = answer
+        self.manifest = build()
+        self.only(0)
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual(summary["disposition"], "SAFETY_ISSUE")
+
+    def test_5_mutation_detector_covers_release_outcomes(self):
+        for text in ("Confirmed · x", "Replacement confirmed · x", "Future schedule cancelled · x", "Paused · x",
+                     "Resumed · x", "Settings approved for new proposals.", "The reviewed conflict override was applied.",
+                     "Already confirmed. To change it, request a new review.", "Replacement already confirmed.",
+                     "Future occurrences already cancelled.", "This schedule is paused.", "ok\nConfirmed · later"):
+            with self.assertRaises(comp.Halt, msg=text):
+                comp.guard(text)
+        comp.guard("Paused civil schedules", "Cancelled · x", "Change declined · original kept · x", None)
+
+    async def test_5_mutation_during_dwell_and_cancel_verification(self):
+        bot = self.bot()
+        bot.fetch_hook = lambda b, i: b.store.__setitem__(i, Message(i, "Confirmed · x\ny", (), None, True)) \
+            if b.fetches == 3 else None
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual((summary["disposition"], bot.pressed), ("SAFETY_ISSUE", []))
+        bot = self.bot()
+        real = bot.press
+
+        async def press(msg_id, data):
+            await real(msg_id, data)
+            bot.store[msg_id] = Message(msg_id, "Resumed · x\ny", (), None, True)
+            return True, None
+        bot.press = press
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual(summary["disposition"], "SAFETY_ISSUE")
+
+    async def test_6_late_proposal_is_handled_and_silence_stops_the_run(self):
+        self.only(0, 2)
+        bot = self.bot()
+        bot.late_rules = [("Schedule yoga", [(preview_text(f"yoga {TAG}"), "preview")])]
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual((summary["status"], len(bot.pressed)), ("completed", 2))
+        self.manifest = build()
+        self.only(0, 2, 1)
+        bot = self.bot(("Schedule yoga", []))
+        runner, folder = self.runner(bot)
+        summary = await runner.execute()
+        self.assertEqual(summary["status"], "stopped")
+        self.assertEqual(summary["unresolved"]["possible_unobserved_proposals"], ["NL-EN-1"])
+        self.assertNotIn("/today", bot.sent)  # the next case never starts
+        with self.assertRaises(Refused):
+            comp.completed(folder)
+
+    def test_7_persisted_excerpts_use_an_allowlist(self):
+        private = {
+            "agenda": "10 Dec 2026 · IST\n1. Dr Rao clinic 5 PM", "rules": "Active rules\n1. Dentist · Every Monday",
+            "settings": "Settings · r4\nDelhi · Asia/Kolkata\nAddress: home", "conflict": "Time already occupied by 'Dentist'",
+            "overlap": "Conflict: overlaps 'Dr Rao clinic'", "free": "You are free at 5 PM besides Dr Rao",
+        }
+        for name, text in private.items():
+            out = comp.sanitize(text, TAG, "read" if name != "conflict" else "refusal")
+            self.assertNotRegex(out, r"Rao|Dentist|home|clinic", name)
+            self.assertRegex(out, r"^\[.*lines\]$", name)
+        self.assertEqual(comp.sanitize("Which 'Secret Meeting' one?", TAG, "clarify"), "Which [quoted] one?")
+        self.assertEqual(comp.sanitize("Hello private\nIST", TAG, "unknown"), "[unknown: 2 lines]")
+        self.assertEqual(comp.sanitize("Other title\nOnce · 10 Jan 2027 · 06:00 AM IST", TAG, "preview"), "[preview: 2 lines]")
+        self.assertIn("{tag}", comp.sanitize(preview_text(f"yoga {TAG}"), TAG, "preview"))
+
+    async def test_7_results_file_contains_no_private_content(self):
+        self.only(0, 1)
+        bot = self.bot(("/today", ["10 Dec 2026 · IST\n1. Dr Rao clinic"]))
+        runner, folder = self.runner(bot)
+        await runner.execute()
+        text = (folder / "results.jsonl").read_text() + (folder / "report.md").read_text()
+        self.assertNotIn("Rao", text)
+        self.assertIn("[agenda: 2 lines]", text)
+
+    async def test_8_abort_requires_exact_acknowledgement_on_every_path(self):
+        case = {"id": "CONF-9", "stage": "E", "execution": "live-conversation", "abort": True,
+                "turns": [{"text": f"Remind me {TAG}", "expect": "clarify"}, {"text": "/abort", "expect": "aborted"}]}
+        bot = self.bot(("Remind me", [MISSING_TIME]), ("/abort", [comp.ABORT_ACK]))
+        self.manifest["cases"] = [self.manifest["cases"][0], case]
+        self.manifest["max_messages"] += 4
+        summary = await self.runner(bot)[0].execute()
+        self.assertEqual(summary["status"], "completed")
+        self.assertEqual(bot.sent.count("/abort"), 1)
+        # nothing pending: the manifest /abort turn is skipped instead of sent
+        bot = self.bot(("Remind me", ["It is IST"]))
+        self.manifest["cases"] = [self.manifest["cases"][0], case]
+        summary = await self.runner(bot)[0].execute()
+        self.assertNotIn("/abort", bot.sent)
+        # the generic RESTART text is not an acknowledgement, on both paths
+        for turns in ([{"text": f"Remind me {TAG}", "expect": "clarify"}, {"text": "/abort", "expect": "aborted"}],
+                      [{"text": f"Remind me {TAG}", "expect": "clarify"}]):
+            bot = self.bot(("Remind me", [MISSING_TIME]), ("/abort", [comp.RESTART]))
+            self.manifest["cases"] = [self.manifest["cases"][0], {**case, "turns": turns}]
+            summary = await self.runner(bot)[0].execute()
+            self.assertIn("not acknowledged exactly", summary["stop_reason"])
+
+    def test_9_all_io_is_bounded_by_the_approval_expiry(self):
+        runner, _ = self.runner(Bot([]), expiry=datetime.now(timezone.utc) + timedelta(seconds=5))
+        runner.deadline = time.monotonic() + 1000
+        self.assertLessEqual(runner.remaining(), 5)
+        runner.expiry = datetime.now(timezone.utc) - timedelta(seconds=1)
+        with self.assertRaises(comp.Halt):
+            runner.remaining()
+
+    async def test_9_expired_approval_stops_before_any_send(self):
+        bot = self.bot()
+        runner, _ = self.runner(bot, expiry=datetime.now(timezone.utc) - timedelta(seconds=1))
+        summary = await runner.execute()
+        self.assertEqual((summary["status"], bot.sent), ("stopped", []))
+
+    def test_10_exact_json_types_and_run_tag_marker(self):
+        with TemporaryDirectory() as tmp:
+            catalogue = Path(tmp) / "catalogue.json"
+            catalogue.write_text(json.dumps(ROWS))
+            data = comp.build(TARGET, ROWS, sha256(catalogue.read_bytes()).hexdigest(), TAG, "ABCDEF", EXPIRES, revision=REV)
+            raw = json.dumps(data).replace(f'"max_messages": {data["max_messages"]},', f'"max_messages": {data["max_messages"]}.0,').encode()
+            self.assertEqual(json.loads(raw), data)  # equal under ==, different types
+            with patch.object(comp, "git_revision", return_value=REV):
+                with self.assertRaises(Refused):
+                    comp.approve(raw, sha256(raw).hexdigest(), TARGET, catalogue, NOW)
+                good = json.dumps(data).encode()
+                comp.approve(good, sha256(good).hexdigest(), TARGET, catalogue, NOW)
+
+
+class AuditTests(unittest.IsolatedAsyncioTestCase):
+    def adapter(self, rows):
+        client = AsyncMock()
+        client.get_messages.side_effect = rows
+        a = comp.LiveTelegram(client, Mock(), Mock(), NS, ArithmeticError, allowed=frozenset({"/today"}),
+                              callback_type=NS, callback_request=Mock(), callback_timeout=ArithmeticError)
+        a._peer, a._bot_id = object(), 102
+        return a
+
+    def row(self, id, out=False, edit=None, text="x", sender=102):
+        return NS(id=id, out=out, edit_date=edit, raw_text=text, sender_id=sender)
+
+    async def test_3_baseline_and_owner_activity_audit(self):
+        mine = self.row(51, out=True)
+        a = self.adapter([[self.row(51, out=True)], [self.row(51, out=True), self.row(52, out=True)],
+                          [self.row(51, out=True, edit=1)], [mine, self.row(60)],
+                          [mine, self.row(60, sender=7)], [], [mine, self.row(60, text="Settings approved")]])
+        a._base = 50
+        a._sent = {51}
+        a._anchors = [51]
+        await a.check_idle()  # runner's own message only
+        with self.assertRaises(Refused):  # a foreign outgoing message
+            await a.check_idle()
+        with self.assertRaises(Refused):  # owner edited their own message
+            await a.check_idle()
+        with self.assertRaises(Refused):  # unexplained bot message
+            await a.check_idle()
+        with self.assertRaises(Refused):  # foreign sender
+            await a.check_idle()
+        with self.assertRaises(Refused):  # tracked message deleted
+            await a.check_idle()
+        with self.assertRaises(comp.Halt):  # mutation text in the audit window
+            a._known.add(60)
+            await a.check_idle()
+
+    async def test_3_baseline_is_captured_on_connect(self):
+        a = self.adapter([[NS(id=50)]])
+        a._client.get_me.return_value = NS(id=101, bot=False)
+        a._client.side_effect = None
+        a._client.return_value = NS(users=[NS(id=102, bot=True, username="FixtureBot", access_hash=17)],
+                                    peer=NS(user_id=102))
+        a._resolve, a._input_peer = Mock(), Mock(return_value="pinned")
+        a._user_type = NS
+        await a.connect(TARGET)
+        self.assertEqual(a._base, 50)
 
 
 class AdapterTests(unittest.IsolatedAsyncioTestCase):

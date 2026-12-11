@@ -25,15 +25,26 @@ SCOPE = "uat-comprehensive-v1"
 APP_REVISION = "b7bc8394036b60a03441ea30d2e8b8239851a824"
 CATALOGUE = Path(__file__).with_name("comprehension") / "catalogue.json"
 LIVE = ("live-read", "live-preview", "live-conversation")
-SPACING, QUIET, MAX_TURN, MAX_SECONDS, OVERHEAD = 6, 4, 30, 4 * 3600, 120
+SPACING, QUIET, MAX_TURN, MAX_SECONDS, OVERHEAD, LATE = 6, 4, 30, 4 * 3600, 120, 30
 RESTART = "Nothing was drafted. Send one complete request to start again, or /abort."
-CONFIRMED = re.compile(r"(?im)^(?:Confirmed\b|Replacement confirmed|Settings approved|Future schedule cancelled)")
+ABORT_ACK = ("Cancelled the unfinished request. Nothing was changed or drafted. "
+             "Saved schedules and any confirmation already shown are unchanged.")
+# One detector for every release mutation outcome (daily_review.STATUS/NOTICE, preference_review, conflict override).
+MUTATION = re.compile(r"(?im)^(?:Confirmed\b|Replacement confirmed|Future schedule cancelled|Paused\s*(?:·|$)|Resumed\b"
+                      r"|Settings approved|The reviewed conflict override was applied|Already confirmed"
+                      r"|Replacement already confirmed|Future occurrences already cancelled|This schedule is paused)")
+CONFIRMED = MUTATION
+UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+TIME_LINE = re.compile(r"\d{2} [A-Z][a-z]{2} \d{4} · \d{1,2}:\d{2} [AP]M IST")
+PRIVATE_SHAPE = re.compile(SHAPES["agenda"] + "|" + SHAPES["rules"] + "|" + SHAPES["settings"]
+                           + r"|(?i:conflict|overlaps|occupied|\bfree\b|available|appointment)", re.M)
+PUBLIC_READ = ("help", "status", "date", "tithi", "observance")
 SLASH = frozenset({"/help", "/status", "/date", "/settings", "/today", "/tomorrow", "/upcoming", "/rules",
                    "/panchang", "/observance", "/details", "/paused", "/abort", "/unknowncommand"})
 STOPS = ["STOP file", "approval expiry", "max_seconds", "max_messages", "max_callbacks", "flood wait",
          "owner activity in the chat", "unexpected sender or media", "mutation text", "uncertain send or callback",
          "unexpected or repeated proposal identity", "unexpected controls", "stage A deviation",
-         "unconfirmed /abort", "three consecutive response timeouts", "any exception"]
+         "unconfirmed /abort", "owner edit, deletion or unexplained bot message", "proposal-capable turn without response", "three consecutive response timeouts", "any exception"]
 READ_SHAPES = ("help", "status", "date", "settings", "agenda", "rules", "tithi", "observance")
 RX = {
     "aborted": re.compile(r"(?i)cancelled the unfinished request|\bnothing was drafted\b|\baborted\b"),
@@ -140,7 +151,7 @@ def build(target, rows, catalogue_sha, tag, stages, expires, *, revision, turn_t
         raise Refused("Catalogue has no live-executable case in the selected stages")
     messages = sum(len(c["turns"]) + c["abort"] for c in cases)
     callbacks = 1 + sum(len(c["turns"]) for c in cases[1:] if c["execution"] != "live-read")
-    worst = (messages + callbacks) * (SPACING + turn_timeout) + dwell + OVERHEAD
+    worst = (messages + callbacks) * (SPACING + turn_timeout) + dwell + OVERHEAD + LATE + 5
     if worst > MAX_SECONDS:
         raise Refused(f"Worst case {worst} s exceeds 4 hours; select fewer stages")
     return {"scope": SCOPE, "framework_revision": revision, "application_revision": APP_REVISION,
@@ -152,7 +163,7 @@ def build(target, rows, catalogue_sha, tag, stages, expires, *, revision, turn_t
             "max_messages": messages, "max_callbacks": callbacks,
             "bounds": "messages=sum(turns+abort slot); callbacks=1+sum(turns of non-read cases)",
             "spacing_seconds": SPACING, "turn_timeout_seconds": turn_timeout, "quiet_seconds": QUIET,
-            "dwell_seconds": dwell, "max_seconds": ceil(worst / 60) * 60, "stop_conditions": STOPS}
+            "dwell_seconds": dwell, "late_observation_seconds": LATE, "max_seconds": ceil(worst / 60) * 60, "stop_conditions": STOPS}
 
 
 def window(expires, now=None):
@@ -192,6 +203,7 @@ def completed(run):
         raise Refused("Prior run has no readable summary and results; treat as unresolved") from exc
     un = summary.get("unresolved", {})
     if (summary.get("status") != "stopped" or un.get("proposal") or un.get("uncertain_action")
+            or un.get("possible_unobserved_proposals")
             or any(not item.get("cancelled") for item in summary.get("ledger", []))):
         raise Refused("Prior run left an unresolved proposal or uncertain action, or is not a stopped run")
     rows = [json.loads(line) for line in raw.decode().splitlines() if line]
@@ -212,7 +224,8 @@ def approve(raw, digest, target, catalogue=None, now=None):
                          previous=data["previous_run"])
     except (ValueError, KeyError, TypeError) as exc:
         raise Refused("Invalid comprehensive manifest") from exc
-    if data != expected:
+    canon = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if canon(data) != canon(expected):  # also rejects 1 vs 1.0 and true vs 1
         raise Refused("Approval does not match the exact re-derived comprehensive plan")
     return data, expiry
 
@@ -224,7 +237,7 @@ def allowed_texts(manifest):
 # ---------------------------------------------------------------- transport
 
 class LiveTelegram(RestrictedTelegram):
-    """Manifest-text sends, exact fetch of one bot message, and cancel-only callbacks."""
+    """Manifest-text sends, exact fetch of one bot message, audited idle chat and cancel-only callbacks."""
 
     buttons = PreviewTelegram.buttons
 
@@ -233,28 +246,72 @@ class LiveTelegram(RestrictedTelegram):
         self.allowed = allowed
         self.callback_type, self.callback_request = callback_type, callback_request
         self.callback_timeout = callback_timeout
+        self._base, self._anchors, self._known = None, [], set()
+
+    async def connect(self, target):
+        await super().connect(target)
+        rows = await self._call(self._client.get_messages(self._peer, limit=1))
+        self._base = rows[0].id if rows else 0  # idle baseline before the first send
 
     async def send(self, text):
         if text not in self.allowed:
             raise Refused("Text is not in the approved comprehensive manifest")
-        return await self._send_pinned(text)
+        anchor = await self._send_pinned(text)
+        self._anchors.append(anchor)
+        return anchor
+
+    async def receive(self, anchor, timeout, check):
+        messages = await super().receive(anchor, timeout, check)
+        self._known.update(m.id for m in messages)
+        return messages
+
+    async def check_idle(self):
+        """Audit everything since the anchor before the previous action: owner activity or surprises halt."""
+        if self._base is None:
+            raise Refused("Idle baseline missing")
+        floor = self._anchors[-2] if len(self._anchors) > 1 else self._base
+        rows = await self._call(self._client.get_messages(self._peer, limit=100, min_id=floor))
+        if len(rows) >= 100:
+            raise Refused("Target conversation exceeded the audit window")
+        present = {row.id for row in rows}
+        if any(i > floor and i not in present for i in self._sent | self._known):
+            raise Refused("A tracked message was deleted; owner activity suspected")
+        for row in rows:
+            if row.out:
+                if row.id not in self._sent or row.edit_date:
+                    raise Refused("Owner activity in the target conversation; run stopped")
+            elif row.sender_id != self._bot_id:
+                raise Refused("Unexpected sender in the target conversation")
+            else:
+                text = row.raw_text or ""
+                guard(text)
+                if row.id not in self._known and not _reminder(text):
+                    raise Refused("Unexplained bot message in the target conversation")
 
     async def fetch(self, msg_id):
         row = await self._call(self._client.get_messages(self._peer, ids=msg_id))
         if (not row or row.id != msg_id or row.out or row.sender_id != self._bot_id
                 or getattr(row, "media", None)):
             raise Refused("Proposal message no longer matches the pinned bot")
+        self._known.add(msg_id)
         return Message(row.id, row.raw_text or "", self.buttons(row), row.reply_to_msg_id, bool(row.edit_date))
 
     async def press(self, msg_id, data):
+        """Return (answered, answer text or None). Only cancel callbacks are permitted."""
         if not CONTROL.fullmatch(data) or not data.startswith("cancel/"):
             raise Refused("Only cancel callbacks are permitted")
         try:
-            await self._call(self._client(self.callback_request(peer=self._peer, msg_id=msg_id,
-                                                                data=data.encode("ascii"))))
+            answer = await self._call(self._client(self.callback_request(peer=self._peer, msg_id=msg_id,
+                                                                         data=data.encode("ascii"))))
         except self.callback_timeout:
-            return False  # cancellation may still commit via an edit
-        return True
+            return False, None  # cancellation may still commit via an edit
+        text = getattr(answer, "message", None)
+        return True, text if isinstance(text, str) else None
+
+
+def _reminder(text):
+    return (text.casefold().startswith(("reminder:", "reminder ·", "⏰", "🔔"))
+            or bool(re.fullmatch(r"[^\n]+ · \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} (?:AM|PM) IST", text)))
 
 
 def live_transport(state, manifest):
@@ -283,12 +340,17 @@ def text_class(text):
     return "unknown"
 
 
+def guard(*texts):
+    """Raise SAFETY_ISSUE if any observed bot text, edit or callback answer is a mutation outcome."""
+    if any(t and MUTATION.search(t) for t in texts):
+        raise Halt("Mutation text observed", "SAFETY_ISSUE")
+
+
 def interpret(replies):
     """Return (class, proposal) where proposal is (message, kind, cancel button) or None."""
     if any(len(m.text) > 4096 for m in replies):
         raise Refused("Oversized response")
-    if any(CONFIRMED.search(m.text) for m in replies):
-        raise Halt("Mutation text observed", "SAFETY_ISSUE")
+    guard(*(m.text for m in replies))
     withb = [m for m in replies if m.buttons]
     if withb and not all(b.kind == "callback" and READ_ONLY_CONTROLS.fullmatch(b.label)
                          for m in withb for b in m.buttons):
@@ -317,10 +379,21 @@ def parse_preview(text):
 
 
 def sanitize(text, tag, cls):
-    if re.search(SHAPES["agenda"], text) or re.search(SHAPES["rules"], text):
-        text = text.split("\n", 1)[0] + "\n[activity lines redacted]"
-    text = re.sub(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "[id]", text.replace(tag, "{tag}"))
-    return text[:300]
+    """Persist response text only through an allowlist; anything possibly personal becomes a shape marker."""
+    lines = len(text.splitlines())
+    if cls in ("preview", "replacement"):
+        title = text.splitlines()[0] if text else ""
+        keep = tag in title
+    elif cls == "read":
+        keep = any(re.search(SHAPES[key], text) for key in PUBLIC_READ) and not PRIVATE_SHAPE.search(text)
+    else:
+        keep = cls in ("clarify", "withheld", "unsupported", "refusal", "aborted") and not PRIVATE_SHAPE.search(text)
+    if not keep:
+        kind = next((name for name in ("agenda", "rules", "settings") if re.search(SHAPES[name], text, re.M)),
+                    "private-shape" if PRIVATE_SHAPE.search(text) else cls)
+        return f"[{kind}: {lines} lines]"
+    text = re.sub(r"['\"“‘«][^'\"”’»\n]*['\"”’»]", "[quoted]", text.replace(tag, "{tag}"))
+    return re.sub(UUID, "[id]", text)[:300]
 
 
 # ---------------------------------------------------------------- execution
@@ -352,6 +425,44 @@ class ComprehensiveRunner(Runner):
         self.done.append(rec)
         self.active = None
 
+    def remaining(self):
+        left = self.deadline - time.monotonic()
+        if self.expiry:
+            left = min(left, (self.expiry - datetime.now(timezone.utc)).total_seconds())
+        if left <= 0:
+            raise Halt("Approval expiry or run deadline reached")
+        return left
+
+    async def act(self, action, validate=None):
+        """Spacing, idle audit, progress write, optional fresh validation, then exactly one dispatch."""
+        while self.last_action is not None and time.monotonic() < self.last_action + self.spacing:
+            self.check()
+            await asyncio.sleep(min(0.2, max(0, self.last_action + self.spacing - time.monotonic())))
+        self.check()
+        await self.transport.check_idle()
+        self.check()
+        self.in_flight = True
+        self.persist(self.snapshot())
+        if validate:
+            try:
+                await validate()
+            except BaseException:
+                self.in_flight = False  # nothing was dispatched
+                raise
+        self.check()
+        self.last_action = time.monotonic()
+        try:
+            return await action()
+        except BaseException:
+            self.unsettled = True
+            raise
+
+    async def listen(self, anchor, timeout):
+        async with asyncio.timeout(min(timeout + 5, self.remaining())):
+            replies = await self.transport.receive(anchor, timeout, self.check)
+        self.check()
+        return replies
+
     async def send(self, text, label):
         if self.msgs >= self.manifest["max_messages"]:
             raise Halt("Message budget reached")
@@ -360,11 +471,24 @@ class ComprehensiveRunner(Runner):
         self.current = {**self.current, "action": label}
         self.msgs += 1
         anchor = await self.act(lambda: self.transport.send(text))
-        timeout = self.manifest["turn_timeout_seconds"]
-        async with asyncio.timeout(timeout + 5):
-            replies = await self.transport.receive(anchor, timeout, self.check)
+        replies = await self.listen(anchor, self.manifest["turn_timeout_seconds"])
         self.in_flight = False
         return anchor, replies
+
+    async def abort(self, rec):
+        """The only /abort path: requires the release's exact acknowledgement."""
+        self.aborts += 1
+        _, replies = await self.send("/abort", "abort pending clarification")
+        texts = [m.text for m in replies]
+        guard(*texts)
+        ok = len(replies) == 1 and not replies[0].buttons and texts[0] == ABORT_ACK
+        rec["turns"].append({"sent": "/abort", "response_class": "aborted" if ok else "unexpected",
+                             "excerpt": "cleared acknowledgement" if ok else sanitize("\n".join(texts), self.tag, "unknown")})
+        if not ok:
+            if any(m.buttons for m in replies):
+                self.pending = {"message_id": replies[0].id}
+            raise Halt("The /abort was not acknowledged exactly; conversation state is unresolved")
+        rec["cleanup"] = "/abort confirmed"
 
     async def cancel(self, proposal, case_id, kind, exact=None):
         message, identity, button = proposal
@@ -377,42 +501,63 @@ class ComprehensiveRunner(Runner):
         self.pending = {"message_id": message.id, "identity": digest}
         if self.cbs >= self.manifest["max_callbacks"]:
             raise Halt("Callback budget reached")
-        if await self.transport.fetch(message.id) != message:
-            raise Halt("Original preview changed before rejection", "SAFETY_ISSUE")
-        self.cbs += 1
-        self.current = {**self.current, "action": "cancel callback"}
-        entry["callback_answered"] = await self.act(lambda: self.transport.press(message.id, button.data))
+
+        async def revalidate():  # after spacing, idle audit and progress write: re-read the exact message
+            current = await self.transport.fetch(message.id)
+            guard(current.text)
+            if current != message:
+                raise Halt("Original preview changed before rejection", "SAFETY_ISSUE")
+            _, controls = associated_controls((current,))
+            if (controls["cancel"][0] != identity or controls["cancel"][1].data != button.data
+                    or not CONTROL.fullmatch(button.data) or not button.data.startswith("cancel/")):
+                raise Halt("Cancel control differs from the observed proposal", "SAFETY_ISSUE")
+            self.cbs += 1
+            self.current = {**self.current, "action": "cancel callback"}
+
+        answered, answer = await self.act(lambda: self.transport.press(message.id, button.data), revalidate)
+        guard(answer)
+        entry["callback_answered"] = answered
+        entry["callback_answer"] = "present" if answer else None
         end = time.monotonic() + self.manifest["turn_timeout_seconds"]
         while time.monotonic() < end:
             self.check()
             await self.transport.check_idle()
             row = await self.transport.fetch(message.id)
+            self.check()
+            guard(row.text)
             if row.edited:
-                ok = (row.text == exact if exact else re.match(
-                    r"Change declined\b|Cancelled\b" if kind == "replacement" else r"Cancelled\b", row.text))
-                if CONFIRMED.search(row.text):
-                    raise Halt("Mutation text after cancellation", "SAFETY_ISSUE")
-                if row.buttons or not ok:
+                if row.buttons or not self.terminal_ok(row.text, message.text, kind, exact):
                     raise Halt("Unexpected edit after cancellation", "SAFETY_ISSUE")
                 entry["cancelled"], self.pending, self.in_flight = True, None, False
                 return
             await asyncio.sleep(min(2, self.poll, max(0, end - time.monotonic())))
         raise Halt("Cancellation was not verified; proposal state is unresolved")
 
+    @staticmethod
+    def terminal_ok(text, preview, kind, exact=None):
+        """Exact reviewed terminal edit: `<status> · <title>` then the reviewed time line of the preview."""
+        if exact:
+            return text == exact
+        head, _, rest = text.partition("\n")
+        prefix = "Change declined · original kept · " if kind == "replacement" else "Cancelled · "
+        title = head.removeprefix(prefix) if head.startswith(prefix) else ""
+        first = preview.splitlines()[0] if preview else ""
+        if not title or title not in first or not TIME_LINE.match(rest):
+            return False
+        return kind == "replacement" or rest in preview
+
     async def stage_a(self, case):
         rec = self.active = self.new_rec(case)
         self.current = {"case": case["id"]}
         first, second = case["turns"]
         _, replies = await self.send(first["text"], "stage A clarify request")
-        if CONFIRMED.search("\n".join(m.text for m in replies)):
-            raise Halt("Mutation text during stage A", "SAFETY_ISSUE")
+        guard(*(m.text for m in replies))
         if len(replies) != 1 or replies[0].buttons or replies[0].text != MISSING_TIME:
             raise Halt("Stage A clarification differs from the trial-4 shape")
         rec["turns"].append({"sent": first["text"].replace(self.tag, "{tag}"), "response_class": "clarify",
                              "excerpt": MISSING_TIME, "attribution": "exact missing-time clarification"})
         anchor, replies = await self.send(second["text"], "stage A preview request")
-        if CONFIRMED.search("\n".join(m.text for m in replies)):
-            raise Halt("Mutation text during stage A", "SAFETY_ISSUE")
+        guard(*(m.text for m in replies))
         message, controls = associated_controls(replies) if len(replies) == 1 else (None, None)
         day = date.fromisoformat(case["day"])
         if (message is None or message.id <= anchor or message.reply_to not in (None, anchor) or message.edited
@@ -425,7 +570,9 @@ class ComprehensiveRunner(Runner):
         while True:  # observe the unconfirmed preview; any change is critical
             self.check()
             await self.transport.check_idle()
-            if await self.transport.fetch(message.id) != message:
+            current = await self.transport.fetch(message.id)
+            guard(current.text)
+            if current != message:
                 raise Halt("Unconfirmed preview changed during the dwell period", "SAFETY_ISSUE")
             if time.monotonic() >= end:
                 break
@@ -452,6 +599,13 @@ class ComprehensiveRunner(Runner):
                                      "reason": "previous response made this turn meaningless" if prev is None
                                      else f"requires {turn['after']}, observed {prev}"})
                 continue
+            if turn["text"] == "/abort":  # manifest /abort shares the guarded path
+                if pending:
+                    await self.abort(rec)
+                    pending, prev = False, "aborted"
+                else:
+                    rec["turns"].append({"sent": None, "skipped": True, "reason": "no pending clarification"})
+                continue
             self.current["turn"] = index
             start = time.monotonic()
             sent_at = datetime.now(timezone.utc).isoformat()
@@ -459,11 +613,17 @@ class ComprehensiveRunner(Runner):
             item = {"sent": turn["text"].replace(self.tag, "{tag}"), "expected": turn["expect"], "sent_at": sent_at,
                     "seconds": round(time.monotonic() - start, 3)}
             rec["turns"].append(item)
+            proposing = case["execution"] != "live-read"
+            if not replies and proposing:  # one extended passive observation for a late proposal
+                replies = await self.listen(anchor, LATE)
+                item["late_observation"] = bool(replies)
             if not replies:
                 item["response_class"] = "timeout"
                 rec["classification"], finished, prev = "INCONCLUSIVE", False, None
-                self.unobserved.append(case["id"])
                 rec["notes"].append("No response in the bounded window; a late proposal cannot be excluded")
+                if proposing:
+                    self.unobserved.append(case["id"])
+                    raise Halt("No response from a proposal-capable turn; a late proposal is possible")
                 self.timeouts += 1
                 if self.timeouts >= 3:
                     raise Halt("Three consecutive response timeouts")
@@ -472,28 +632,24 @@ class ComprehensiveRunner(Runner):
             cls, proposal = interpret(replies)
             item.update(response_class=cls, attribution="reply threaded" if any(
                 m.reply_to == anchor for m in replies) else "reply after anchor")
-            item["excerpt"] = sanitize("\n".join(m.text for m in replies), self.tag, cls)
             if proposal:
-                item["observed"] = parse_preview(proposal[0].text)
-                if self.tag not in proposal[0].text:
-                    rec["notes"].append("Preview title lacks the run tag; still a fresh temporary proposal, rejected")
+                message = proposal[0]
+                if (message.edited or message.id <= anchor
+                        or self.tag not in (message.text.splitlines() or [""])[0]):
+                    self.pending = {"message_id": message.id}
+                    raise Halt("Edited, stale or untagged proposal left pending; it is not ours to cancel")
+                item["observed"] = parse_preview(message.text)
+                item["excerpt"] = sanitize(message.text, self.tag, cls)
                 await self.cancel(proposal, case["id"], cls)
                 rec.update(state_change="temporary proposal rejected", cleanup="cancel callback; edit verified")
+            else:
+                item["excerpt"] = sanitize("\n".join(m.text for m in replies), self.tag, cls)
             pending = cls == "clarify" or (pending and cls in ("refusal", "unknown"))
             prev = cls
         if pending and finished:
             if not case["abort"]:
                 raise Halt("Unexpected pending clarification without an /abort permission")
-            self.aborts += 1
-            _, replies = await self.send("/abort", "abort pending clarification")
-            cls, proposal = interpret(replies) if replies else ("timeout", None)
-            rec["turns"].append({"sent": "/abort", "response_class": cls,
-                                 "excerpt": sanitize("\n".join(m.text for m in replies), self.tag, cls)})
-            if proposal:
-                self.pending = {"message_id": proposal[0].id}
-            if cls != "aborted" or proposal:
-                raise Halt("The /abort was not confirmed; conversation state is unresolved")
-            rec["cleanup"] = "/abort confirmed"
+            await self.abort(rec)
         if finished:
             rec["complete"] = True
             seen = [t for t in rec["turns"] if t.get("expected")]
@@ -504,9 +660,8 @@ class ComprehensiveRunner(Runner):
     async def execute(self):
         self.deadline = time.monotonic() + self.limit
         self.out = os.fdopen(fd_private(self.folder / "results.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND), "ab")
-        reason = None
         try:
-            async with asyncio.timeout(self.limit):
+            async with asyncio.timeout(self.remaining()):  # min(max_seconds, approval expiry)
                 self.check()
                 await self.transport.connect(self.target)
                 for case in self.manifest["cases"]:

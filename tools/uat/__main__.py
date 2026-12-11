@@ -103,11 +103,13 @@ def comprehensive_live(args, root, run_id):
     if input("Confirm EVERY Telegram client of the owner account (phone, desktop, web) will stay untouched "
              "and the target chat idle until the run ends. Enter RUN: ") != "RUN":
         raise Refused("Owner did not start this run")
-    token = root / ("used-" + scope_digest(manifest))
-    try:
-        os.close(fd_private(token, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-    except FileExistsError:
-        raise Refused("This exact approval was already consumed") from None
+    # The digest marker and a stable run-tag marker are both consumed: a re-encoded plan cannot reuse the tag.
+    stable = scope_digest({"scope": manifest["scope"], "target": manifest["target"], "run_tag": manifest["run_tag"]})
+    for token in (root / ("used-" + scope_digest(manifest)), root / ("used-tag-" + stable)):
+        try:
+            os.close(fd_private(token, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            raise Refused("This approval or run tag was already consumed") from None
     folder = directory(root / run_id)
     runner = comprehensive.ComprehensiveRunner(comprehensive.live_transport(state, manifest), target,
                                                root / "STOP", manifest, folder, expiry=expiry)

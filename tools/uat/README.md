@@ -156,9 +156,13 @@ python3 -B -m tools.uat comprehensive-live --approval "$HOME/.dincharya-uat/comp
   `comprehensive-plan ... --exclude-completed ~/.dincharya-uat/UAT-RUNID`; it skips cases completed in that run
   (stage A always reruns) and refuses if the prior run left an unresolved proposal or uncertain action. A new
   approval is still required.
+- The live application revision (`b7bc839...`) in the manifest is a constant. That the bot is actually serving
+  it is established by an operator-side preflight outside the runner; the runner cannot verify it.
 - Results are in the run directory: `results.jsonl` (one fsynced line per case), `progress.json`,
   `summary.json` (counts, unresolved state, cleanup ledger of every proposal and its verified cancellation)
-  and `report.md`. Full scoring runs only if `tools.uat.comprehension.score` provides `write_report`.
+  and `report.md`. Persisted excerpts pass an allowlist: agenda, rules, settings, conflict and availability
+  responses are stored only as shape markers, quoted text is masked, previews are stored only with the run tag.
+  Full scoring runs only if `tools.uat.comprehension.score` provides `write_report`.
 
 ## Cases and reports
 
