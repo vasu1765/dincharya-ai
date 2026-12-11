@@ -77,10 +77,14 @@ class ThisNextTests(unittest.TestCase):
 
 class RelativeDayTests(unittest.TestCase):
     def test_day_after_tomorrow_is_today_plus_two(self):
-        for text in ("Schedule a call the day after tomorrow at 8 AM", "Schedule a call day after tomorrow at 8 AM",
-                     "Schedule a call parso at 8 AM", "Schedule a call परसों at 8 AM"):
+        for text in ("Schedule a call the day after tomorrow at 8 AM", "Schedule a call day after tomorrow at 8 AM"):
             with self.subTest(text=text):
                 self.assertEqual(run(text), ("once", "2026-12-13", "a call", None))
+
+    def test_parso_is_clarified_never_guessed(self):
+        for text in ("Schedule a call parso at 8 AM", "Schedule a call परसों at 8 AM"):
+            with self.subTest(text=text), self.assertRaises(Clarify):
+                run(text)
 
     def test_tomorrow_and_today_unchanged(self):
         self.assertEqual(run("Schedule yoga tomorrow at 9 AM"), ("once", "2026-12-12", "yoga", None))
@@ -90,9 +94,7 @@ class RelativeDayTests(unittest.TestCase):
         result = recognize("Schedule a call X the day after tomorrow at 8 AM", FRIDAY)
         self.assertEqual((result.disposition, result.parameters["title"], result.parameters["date"]),
                          ("resolved", "a call X", "2026-12-13"))
-        result = recognize("parso subah 8 baje yoga schedule karo", FRIDAY)
-        self.assertEqual((result.disposition, result.parameters["title"], result.parameters["date"]),
-                         ("resolved", "yoga", "2026-12-13"))
+        self.assertNotEqual(recognize("parso subah 8 baje yoga schedule karo", FRIDAY).disposition, "resolved")
 
 
 class ResidueTests(unittest.TestCase):
@@ -148,8 +150,9 @@ def candidate(text, now=FRIDAY):
 
 class RemediationCycle1Tests(unittest.TestCase):
     def test_1_book_weekday_resolves_locally_and_clarifications_skip_the_model(self):
-        self.assertEqual(run("Book yoga Friday at 8 AM"), ("once", "2026-12-18", "yoga", None))
-        self.assertIsNone(candidate("Book yoga Friday at 8 AM"))
+        # "Book" is not rewritten: it behaves as at b7bc839 (no deterministic preview, left to the model).
+        with self.assertRaises(Clarify):
+            run("Book yoga Friday at 8 AM")
         # A definitive past "this Monday" clarification is not offered to the model fallback.
         self.assertIsNone(candidate("Schedule yoga this Monday at 8 AM"))
         # Unrelated unsupported prose still reaches the fallback.
@@ -196,19 +199,21 @@ class RemediationCycle1Tests(unittest.TestCase):
                 self.assertEqual(recognize(text, FRIDAY).disposition, "clarify")
         self.assertEqual(recognize("Book a call tomorrow at 8 AM", FRIDAY).disposition, "resolved")
 
-    def test_5_relative_days_with_ranges(self):
-        for text in ("Schedule a call the day after tomorrow from 8 AM to 9 AM", "Schedule a call parso from 8 AM to 9 AM",
-                     "Schedule a call tomorrow from 8 AM to 9 AM"):
+    def test_5_relative_ranges(self):
+        # today/tomorrow ranges keep working through local recognition (as at b7bc839).
+        result = recognize("Schedule a call tomorrow from 8 AM to 9 AM", FRIDAY, allow_duration=True)
+        self.assertEqual((result.disposition, result.parameters["duration_minutes"]), ("resolved", 60))
+        # "day after tomorrow" and "parso" ranges clarify rather than resolve or drop title words.
+        for text in ("Schedule a call the day after tomorrow from 8 AM to 9 AM",
+                     "Schedule a call parso from 8 AM to 9 AM"):
             with self.subTest(text=text):
-                result = run(text)
-                self.assertEqual((result[0], result[2], result[3]), ("once", "a call", 60))
-        self.assertEqual(run("Schedule a call parso from 8 AM to 9 AM")[1], "2026-12-13")
-        self.assertEqual(recognize("Schedule a call parso from 8 AM to 9 AM", FRIDAY, allow_duration=True).disposition, "resolved")
+                self.assertNotEqual(recognize(text, FRIDAY, allow_duration=True).disposition, "resolved")
 
-    def test_6_book_and_hindi_command_forms(self):
-        self.assertEqual(run("Book yoga parso at 8 AM"), ("once", "2026-12-13", "yoga", None))
-        self.assertEqual(run("मुझे योग परसों को 11:00 बजे"), ("once", "2026-12-13", "योग", None))
-        self.assertEqual(recognize("Book yoga parso at 8 AM", FRIDAY).parameters["date"], "2026-12-13")
+    def test_6_book_and_hindi_parso_are_not_new_capabilities(self):
+        for text in ("Book yoga parso at 8 AM", "मुझे योग परसों को 11:00 बजे"):
+            with self.subTest(text=text), self.assertRaises(Clarify):
+                run(text)
+        self.assertNotEqual(recognize("Book yoga parso at 8 AM", FRIDAY).disposition, "resolved")
 
     def test_7_quoted_titles_are_preserved(self):
         self.assertEqual(run('Schedule "Discuss Parso at the film club" daily at 8 AM')[2],
@@ -216,6 +221,43 @@ class RemediationCycle1Tests(unittest.TestCase):
         self.assertEqual(run('Schedule "30 Minute Meals" daily at 8 AM')[2], "30 Minute Meals")
         self.assertEqual(run('Schedule “Friday prayers” every Friday at 8 AM')[2], "Friday prayers")
         self.assertEqual(run('Schedule "Call 2026-12-20" tomorrow at 8 AM')[2], "Call 2026-12-20")
+
+    def test_B_trailing_on_titles_unchanged(self):
+        self.assertEqual(run("Schedule Turn the lights on daily at 8 AM")[:3:2], ("daily", "Turn the lights on"))
+        self.assertEqual(run("Schedule Turn the lights on every Friday at 8 AM")[:3:2], ("weekly", "Turn the lights on"))
+        self.assertEqual(run('Schedule "On" daily at 8 AM')[2], "On")
+        result = recognize("Schedule Turn the lights on tomorrow from 8 AM to 9 AM", FRIDAY, allow_duration=True)
+        self.assertEqual((result.disposition, result.parameters["title"]), ("resolved", "Turn the lights on"))
+        self.assertEqual(run("Schedule a call on Friday at 8 AM")[2], "a call")
+
+    def test_C_clock_residue(self):
+        for text in ("Book a call at 9 AM Friday at 8 AM", "Schedule a call at 9 AM Friday at 8 AM",
+                     "Schedule a call 9:30 pm Friday at 8 AM"):
+            with self.subTest(text=text), self.assertRaises(Clarify):
+                run(text)
+
+    def test_D_recurrence_words_in_once_titles(self):
+        for text in ("Schedule yoga each day tomorrow at 8 AM", "Schedule yoga every day on 2026-12-14 at 8 AM",
+                     "Schedule yoga each day on 2026-12-14 from 8 AM to 9 AM"):
+            with self.subTest(text=text), self.assertRaises(Clarify):
+                run(text)
+        result = recognize("Schedule yoga each day tomorrow from 8 AM to 9 AM", FRIDAY, allow_duration=True)
+        self.assertNotEqual(result.disposition, "resolved")
+        self.assertEqual(run("Schedule yoga daily at 8 AM")[0], "daily")
+
+    def test_E_any_token_before_a_duration_unit(self):
+        for text in ("Schedule a seventy minute call Friday at 8 AM", "मुझे पाँच मिनट योग शुक्रवार को 11:00 बजे",
+                     "Schedule a 30-min call Friday at 8 AM", "Schedule a 15min call Friday at 8 AM"):
+            with self.subTest(text=text), self.assertRaisesRegex(Clarify, "for 15 minutes"):
+                run(text)
+        self.assertEqual(run("Schedule Minutes review Friday at 8 AM")[2], "Minutes review")
+
+    def test_F_model_guard_ignores_quotes_and_accepts_weekly_wording(self):
+        from dincharya.recurring_intent import names_singular_weekday as singular
+        self.assertTrue(singular('Put "Each Breath" on my Friday at 8 AM'))
+        for text in ("Put yoga on Friday at 8 AM, repeating once a week", "Put yoga on Friday at 8 AM, repeating weekly",
+                     "Put yoga on Friday every week at 8 AM"):
+            self.assertFalse(singular(text), text)
 
     def test_8_conflicting_or_missing_recurrence_pieces(self):
         for text in ("Schedule yoga next Fridays at 8 AM", "Schedule yoga this Fridays at 8 AM",

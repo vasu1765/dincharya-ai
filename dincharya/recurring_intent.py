@@ -91,18 +91,18 @@ def civil_duration(raw):
 
 EN_DAYS = "|".join(day + "s?" for day in DAYS)
 ALL_DAYS = EN_DAYS + "|" + "|".join(DAY_ALIASES)
-# Date, time or duration words must never survive inside a title (word-bounded: "Nextcloud" is fine).
-_SMALL = ("one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
-          "seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ek|do|teen|paanch|das|pandrah|bees|tees|"
-          "chalis|एक|दो|तीन|पांच|दस|पंद्रह|बीस|तीस|चालीस")
-_NUM = (rf"(?:[0-9]{{1,4}}|an?|half(?:\s+an?)?|(?:twenty|thirty|forty|fifty)[\s-]+(?:one|two|three|four|five|six|"
-        rf"seven|eight|nine)|{_SMALL})")
-DURATION_RESIDUE = re.compile(
-    rf"(?<!\w){_NUM}\s*-?\s*(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)", re.I)
+# Date, time, duration or recurrence words must never survive inside an unquoted title
+# (word-bounded: "Nextcloud" is fine). Quote a title that really contains them.
+_UNIT = r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)"
+# Any token immediately before a duration unit ("15 minute", "seventy minute", "30-min", "पाँच मिनट").
+DURATION_RESIDUE = re.compile(r"(?:\S[\s-]+|(?<=\d))" + _UNIT, re.I)
+CLOCK_RESIDUE = re.compile(r"(?<!\w)[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)(?!\w)|(?<!\w)[0-9]{1,2}:[0-9]{2}(?!\w)|"
+                           r"(?<!\w)at\s+[0-9]", re.I)
 DATE_RESIDUE = re.compile(
     r"(?<!\w)(?:(?:next|this|अगले|agle)\s+(?:" + EN_DAYS + "|" + "|".join(DAY_ALIASES) + r")|today|tomorrow|"
-    r"(?:the\s+)?day\s+after(?:\s+tomorrow)?|parso|परसों|(?:" + ALL_DAYS + r")|[0-9]{4}-[0-9]{2}-[0-9]{2})(?!\w)"
-    r"|(?<!\w)(?:next|this|the\s+day\s+after|day\s+after|अगले|agle|on)$", re.I)
+    r"(?:the\s+)?day\s+after(?:\s+tomorrow)?|parso|परसों|(?:" + ALL_DAYS + r")|[0-9]{4}-[0-9]{2}-[0-9]{2}|"
+    r"(?:each|every)\s+day|daily)(?!\w)"
+    r"|(?<!\w)(?:next|this|the\s+day\s+after|day\s+after|अगले|agle)$", re.I)
 QUOTED = re.compile(r'"[^"]*"|“[^”]*”')
 RECURRENCE_MARKER = re.compile(r"(?<!\w)(?:every|each|weekly|daily|हर|har)(?!\w)", re.I)
 
@@ -116,15 +116,16 @@ def check_title_residue(name):
     name = QUOTED.sub(" ", name).strip()
     if DURATION_RESIDUE.search(name):
         raise DefinitiveClarify("Give the duration as 'for 15 minutes'.")
-    if DATE_RESIDUE.search(name):
+    if CLOCK_RESIDUE.search(name) or DATE_RESIDUE.search(name):
         raise DefinitiveClarify("Give one activity, one date and one start time; the title still contains date "
                                 "words. Put a title that contains them in quotes.")
 
 
 def names_singular_weekday(text):
-    """True when text names a weekday without every/each/weekly/daily/plural wording."""
-    folded = text.casefold()
-    if RECURRENCE_MARKER.search(folded) or re.search(r"(?<!\w)(?:" + "|".join(DAYS) + r")s(?!\w)", folded):
+    """True when text (outside quotes) names a weekday without every/each/weekly/daily/plural wording."""
+    folded = QUOTED.sub(" ", text).casefold()
+    if (RECURRENCE_MARKER.search(folded) or re.search(r"(?<!\w)once\s+a\s+week(?!\w)", folded)
+            or re.search(r"(?<!\w)(?:" + "|".join(DAYS) + r")s(?!\w)", folded)):
         return False
     return bool(re.search(r"(?<!\w)(?:" + "|".join(DAYS + DAY_ALIASES) + r")(?!\w)", folded))
 
@@ -194,7 +195,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     match = re.fullmatch(
         r"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
         r"(every day|daily|रोज़|रोज|roz|हर दिन|har din|"
-        r"(?:on\s+)?(?:(?:each|every|हर|har|this|next|weekly\s+on)\s+)?(?:" + ALL_DAYS + r")|"
+        r"(?:on\s+)?(?:(?:this|next)\s+)?(?:" + ALL_DAYS + r")|(?:(?:each|every|हर|har|weekly\s+on)\s+)(?:" + ALL_DAYS + r")|"
         r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
         r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
         r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?)(?:\s+(?:बजे|baje|IST))?"
@@ -209,7 +210,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     title = name.strip('"“” ')
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
-    if re.fullmatch(r"(?:each|every|हर|har|this|next|weekly(?:\s+on)?|on)", title, re.I):
+    if re.fullmatch(r"(?:each|every|हर|har|this|next|weekly(?:\s+on)?)", name.strip(), re.I):
         raise DefinitiveClarify("Give the activity title.")
     check_title_residue(name)  # quotes still in place: quoted titles are exempt
     prefix = None

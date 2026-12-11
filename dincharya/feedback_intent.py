@@ -78,17 +78,24 @@ def panchang_question(text, now, remembered=None):
     return None
 
 
-RELATIVE_DAY = re.compile(r"(?<!\w)(?:on\s+)?((?:the\s+)?day\s+after\s+tomorrow|parso|परसों|today|tomorrow)\s+"
-                          r"(?=(?:at|from|को|ko)\s)", re.I)
+RELATIVE_DAY = re.compile(r"(?<!\w)(?:on\s+)?((?:the\s+)?day\s+after\s+tomorrow|today|tomorrow)\s+(?=at\s)", re.I)
+UNSUPPORTED_RELATIVE = re.compile(r"(?<!\w)(?:parso|परसों)(?!\w)", re.I)
 
 
 def civil_relative(text,now):
-    """Normalise one civil command to the parser's date syntax. Quoted titles are never rewritten."""
-    text=re.sub(r"^\s*(?:please\s+)?book\s",lambda m:"Schedule ",text,count=1,flags=re.I)
-    if not re.match(r"(?:schedule|मुझे|mujhe)\s",text,re.I):
+    """Normalise one civil command to the parser's date syntax. Quoted titles are never rewritten.
+
+    "day after tomorrow" (any spacing) is today+2 IST in the "at" form. "parso" is not supported: it
+    clarifies instead of being guessed.
+    """
+    if not re.match(r"schedule\s",text,re.I):
         return text
     core, sep, tail=text.partition(";")
     local=now.astimezone(IST)
+    parts=re.split(r'("[^"]*"|“[^”]*”)',core)
+    if any(UNSUPPORTED_RELATIVE.search(part) for part in parts[::2]):
+        from dincharya.recurring_intent import DefinitiveClarify
+        raise DefinitiveClarify("Say 'the day after tomorrow' or give an explicit date such as on 2026-12-13.")
     match=re.fullmatch(r"(schedule\s+.+?)\s+in\s+(\d{1,3})\s+(minutes?|hours?)",core,re.I)
     if match:
         minutes=int(match[2])*(60 if match[3].lower().startswith("h") else 1)
@@ -97,15 +104,13 @@ def civil_relative(text,now):
         at=local.replace(second=0,microsecond=0)+timedelta(minutes=minutes)
         core=f"{match[1]} on {at:%Y-%m-%d} at {at:%H:%M}"
     else:
-        # "day after tomorrow" is today+2 (IST) and is matched whole, so no residue stays in the title.
-        offsets={**RELATIVE,"day after tomorrow":2,"parso":2,"परसों":2}
+        offsets={**RELATIVE,"day after tomorrow":2}
         def relative(m):
             word=re.sub(r"^the ","",re.sub(r"\s+"," ",m[1].lower()))
             return "on "+(local.date()+timedelta(days=offsets[word])).isoformat()+" "
         def plain(part):
             part=RELATIVE_DAY.sub(relative,part)
             return re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b",r"\g<1>\2:00 \3",part,flags=re.I)
-        parts=re.split(r'("[^"]*"|“[^”]*”)',core)
         core="".join(part if index%2 else plain(part) for index,part in enumerate(parts))
     return core+sep+tail
 

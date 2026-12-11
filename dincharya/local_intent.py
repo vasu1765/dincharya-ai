@@ -19,7 +19,7 @@ WRITE = re.compile(r"\b(?:schedule|book|create|add|cancel|delete|remove|modify|c
                    r"(?:शेड्यूल|रद्द|बदल|याद दिला|schedule karo|cancel karo)", re.I)
 WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 CLOCK = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)"
-CIVIL_WHEN = rf"today|(?:the\s+)?day\s+after\s+tomorrow|parso|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
+CIVIL_WHEN = rf"today|(?:the\s+)?day\s+after\s+tomorrow|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
 PATTERN = re.compile(
     rf"^(?:please\s+)?(?:schedule|book)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
     rf"(?P<when>{CIVIL_WHEN})"
@@ -28,7 +28,7 @@ MISSING_CLOCK = re.compile(
     rf"(?:please\s+)?(?:schedule|book|create|add)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
     rf"(?P<when>{CIVIL_WHEN})", re.I)
 HINGLISH = re.compile(
-    r"^(?P<when>aaj|kal|parso)\s+(?P<period>subah|shaam)\s+(?P<hour>\d{1,2})\s+baje\s+"
+    r"^(?P<when>aaj|kal)\s+(?P<period>subah|shaam)\s+(?P<hour>\d{1,2})\s+baje\s+"
     r"(?P<title>[\w][\w '\-]{0,59}?)\s+schedule\s+karo[.!]?$", re.I)
 LUNAR = re.compile(r"\b(?:tithi|ekadashi|purnima|amavasya|lunar)\b|तिथि|एकादशी|पूर्णिमा|अमावस्या", re.I)
 
@@ -92,7 +92,7 @@ def _legacy_recognize(text, now, preferences=None):
     if hindi:
         if hindi["when"].casefold() == "kal":
             return Recognition("clarify", "create", reason="ambiguous_kal")
-        match_data = (hindi["title"], "the day after tomorrow" if hindi["when"].casefold() == "parso" else "today", hindi["hour"] + (" AM" if hindi["period"].casefold() == "subah" else " PM"), "")
+        match_data = (hindi["title"], "today", hindi["hour"] + (" AM" if hindi["period"].casefold() == "subah" else " PM"), "")
     elif match:
         match_data = (match["title"], match["when"], match["clock"], match["tail"])
     else:
@@ -121,14 +121,14 @@ def _legacy_recognize(text, now, preferences=None):
             offsets = notification(options[1:].strip())
         day = (date.fromisoformat(when[3:]) if when.casefold().startswith("on ") else
                now.astimezone(IST).date() + timedelta(
-                   days=2 if when.casefold().endswith(("day after tomorrow", "parso")) else 1 if when.casefold() == "tomorrow" else 0))
+                   days=2 if when.casefold().endswith("day after tomorrow") else 1 if when.casefold() == "tomorrow" else 0))
         request = civil_relative(f"Schedule {title} {when} at {clock}; " +
                                  ("none" if not offsets else ", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets)), now)
     except (ValueError, Clarify):
         return Recognition("clarify", "create", reason="invalid_date_time_or_offsets")
     return Recognition("resolved", "create", {"title": title, "when": when.casefold(),
                        "time": clock, "offset_minutes": offsets, "date": day.isoformat()
-                       if when.casefold() in ("today", "tomorrow", "day after tomorrow", "the day after tomorrow", "parso") or when.casefold().startswith("on ") else None}, request)
+                       if when.casefold() in ("today", "tomorrow", "day after tomorrow", "the day after tomorrow") or when.casefold().startswith("on ") else None}, request)
 
 
 # The contract is deliberately independent of dispatcher and provider APIs.
@@ -275,7 +275,16 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
         from dincharya.recurring_intent import parse_recurring
         normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
                             text.translate(DIGITS), count=1, flags=re.I)
-        normalized = civil_relative(normalized, now)
+        try:
+            normalized = civil_relative(normalized, now)
+        except Clarify as exc:
+            return Recognition("clarify", "create", parameters, reason=str(exc))
+        # The date normalizer handles relative dates before "at"; apply the
+        # same normalization to an explicit time range.
+        normalized = re.sub(r"\b(today|tomorrow) (?=from )",
+                            lambda match: "on " + (now.astimezone(IST).date() +
+                            timedelta(days=match[1].casefold() == "tomorrow")).isoformat() + " ",
+                            normalized, flags=re.I)
         local = now.astimezone(IST)
         try:
             _, offsets, spec = parse_recurring(normalized, local.date(), local, civil_only=True)
