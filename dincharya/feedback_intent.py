@@ -91,8 +91,10 @@ def civil_relative(text,now):
         at=local.replace(second=0,microsecond=0)+timedelta(minutes=minutes)
         core=f"{match[1]} on {at:%Y-%m-%d} at {at:%H:%M}"
     else:
-        core=re.sub(r"\b(?:on )?(today|tomorrow) (?=at\s)",lambda m:
-                    "on "+(local.date()+timedelta(days=RELATIVE[m[1].lower()])).isoformat()+" ",core,flags=re.I)
+        # "day after tomorrow" is today+2 (IST); it must precede "tomorrow" so no residue stays in the title.
+        offsets={**RELATIVE,"day after tomorrow":2,"parso":2,"परसों":2}
+        core=re.sub(r"(?<!\w)(?:on )?((?:the\s+)?day after tomorrow|parso|परसों|today|tomorrow)\s+(?=at\s)",lambda m:
+                    "on "+(local.date()+timedelta(days=offsets[re.sub(r"^the\s+","",m[1].lower())])).isoformat()+" ",core,flags=re.I)
         core=re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b",r"\g<1>\2:00 \3",core,flags=re.I)
     return core+sep+tail
 
