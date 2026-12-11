@@ -158,7 +158,7 @@ class ParkedFormatTests(unittest.TestCase):
             sent.append(args)
             return f"{image} {project} {service}".encode() if args[1] == "inspect" else b"db\nrelay"
 
-        with patch.dict(RUNNER, {"command": command}):
+        with patch.dict(RUNNER["parked_container"].__globals__, {"command": command}):
             RUNNER["parked_container"](CONTAINER)
         ps = [a for a in sent if a[1] == "ps"]
         self.assertEqual(len(ps), 1)
