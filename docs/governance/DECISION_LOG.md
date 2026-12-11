@@ -13,7 +13,7 @@ Status key: **Current** (in force) · **Superseded** (replaced, see link) · **H
 | OD-01 | 13 Nov 2026 (reconfirmed later) | Finish all of Milestone 2 before expanding to other domains or building another orchestrator. | [D01](../DECISIONS.md), [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md) |
 | OD-02 | Nov 2026 | **API-efficient, mock-first.** Development and CI use the mock model provider. Real provider credentials stay outside development. Model network access needs separate exact authorization. Authenticate first, resolve exact commands and local context, then use at most one typed fallback. | [M2_API_EFFICIENT](../M2_API_EFFICIENT.md), base `AGENTS.md` |
 | OD-03 | Nov 2026 | **Deterministic-first interpretation.** Exact commands, buttons and pending typed context come before local intent and slot extraction. Keyword matching alone never authorizes a write. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) shared constraints |
-| OD-04 | 30 Nov 2026 | **Commercial MVP roadmap** is the controlling milestone order: M3 Adhyayan, M4 Intelligence, M5 Trust, M6 closed beta, optional M7–M9, M10 expansion. Older sequencing is historical. Design for tenant awareness and privacy now; do not activate multi-user operation. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) (see the conflict in [SOURCE_PRECEDENCE #2](SOURCE_PRECEDENCE.md#open-inconsistencies)) |
+| OD-04 | 30 Nov 2026 | **Commercial MVP roadmap** established the original milestone order; sequencing superseded by the feature-first decision below. M6 remains mandatory. Design for tenant awareness and privacy now; do not activate multi-user operation. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) (see the conflict in [SOURCE_PRECEDENCE #2](SOURCE_PRECEDENCE.md#open-inconsistencies)) |
 | OD-05 | 3 Dec 2026 | **Calendar algorithm qualification.** Future lunar dates use historically validated algorithms with pinned holdouts and structural tests. Per-window publisher evidence is not required. Keep the 300 s sunrise guard, exceptional-date review, independent grant and owner approval. Unsupported cases are explicitly withheld. | [M2_CALENDAR_ALGORITHM_POLICY](../M2_CALENDAR_ALGORITHM_POLICY.md) |
 | OD-06 | 3 Dec 2026 | **M2 exit scope.** Adopt the 18 repository-owned runtime dependencies and ordered personal migrations. Keep ordinary monthly and annual Tithi, both Pakshas, Amanta/Purnimanta and supported Adhika. **Defer** religious observance automation, Mahadvadashi, Parana/Hari Vasara, other festivals and unsupported Kshaya. | [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), `docs/m2-exit-owner-decisions.json` |
 | OD-07 | 3 Dec 2026 | **Festival observance is separate** from ordinary lunar recurrence. Ordinary Ekadashi predicates remain review-only. | [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md) |
@@ -23,9 +23,20 @@ Status key: **Current** (in force) · **Superseded** (replaced, see link) · **H
 | OD-11 | 2B release | A cloud benchmark approval is synthetic-only and separate from personal release authority. Monthly projection is confined to the reviewed Delhi profile in migration 0009. | [DAILY_FEEDBACK_2B_CLOUD](../DAILY_FEEDBACK_2B_CLOUD.md) |
 | OD-12 | Nov 2026 | **Personal and commercial authority are separate.** They share domain engines, but acceptance and deployment authority are separate. Real model processing, billing, production, `main` merges and deployments need explicit approvals. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) |
 
-## Later planning direction (11 December 2026)
+## Owner-confirmed decisions (11 December 2026)
 
-Owner discussion favors feature-first development, Telegram retained, broad LLM and GPT API work deferred. ChatGPT Chat leads project management and documentation; agents are assigned by scope, risk and remaining quota. Separate maintenance-owned hold is an architecture proposal only; owner STOP remains inviolate. Formal commercial scope and milestone renumbering, release tag, imports, redaction and repository promotion remain owner decisions. See [roadmap](../product/ROADMAP.md) and [operational evidence](M2_OPERATIONAL_EVIDENCE.md).
+Source: explicit owner confirmation in the project conversation, following the documentation decision form. These are policy decisions, not authorization to execute repository promotion.
+
+| ID | Decision |
+| --- | --- |
+| OD-13 | Final M2 release tag: `v0.2.0`, on the exact executable revision that achieves final acceptance. |
+| OD-14 | Archive and selectively import sanitized historical records. Preserve provenance; review individual imports before execution. |
+| OD-15 | Commercial beta (M6) remains in the mandatory roadmap. Commercial rollout remains separately gated; no present launch authorization. |
+| OD-16 | Flexible, ChatGPT-directed agent allocation; select implementers and reviewers by risk, scope and available quota. |
+| OD-17 | Preserve pinned historical originals; sanitize canonical documentation. |
+| OD-18 | Feature-first development; defer broad intelligence. Preserve deterministic validation and essential privacy/security throughout. |
+
+The owner explicitly states: "These decisions do not authorize immediate repository promotion." No tag creation, imports, merges, closures, deletion or rollout is authorized by this record. Retain Telegram for the current phase. The separate maintenance hold is an architecture proposal, not deployed. See [roadmap](../product/ROADMAP.md) and [operational evidence](M2_OPERATIONAL_EVIDENCE.md).
 
 ## Architectural decisions D01–D25
 
