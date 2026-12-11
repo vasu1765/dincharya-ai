@@ -33,6 +33,13 @@ EVIDENCE = (
     "tests/test_m2_completion_native_static.py",
     "tests/test_lunar_approval_contract.py",
     "tests/duration_availability.sql",
+    "scripts/rehearse-release-migration.py",
+    "scripts/restore-rem01-rollback.py",
+    "scripts/rem01_rollback_verify.py",
+    "tests/test_release_rehearsal.py",
+    "tests/integration/release_rehearsal_native.py",
+    "scripts/publish-lunar-inventory.py",
+    "tests/test_publish_lunar_inventory.py",
 )
 
 
