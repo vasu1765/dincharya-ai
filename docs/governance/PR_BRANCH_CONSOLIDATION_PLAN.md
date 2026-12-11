@@ -50,7 +50,19 @@ Legend for disposition: **Incorporated** = head is an ancestor of the base (or p
 | #40 | open, draft | m2-complete-01 → m2-integration-01 | `2c88261` | none | **Active** until promotion, then close as promoted | Release stack. Cited by `m2-release-readoption.json`. |
 | #41 | open, draft | m2-release-01 → m2-complete-01 | `b7bc839` | none | **Active** until promotion, then close as promoted | Release stack. This is the documentation base. |
 
-Totals: 38 PRs: 8 merged, 11 closed, 19 open. Of the open PRs, 8 need only closing as incorporated, 2 are the active release stack, 3 are archive-and-close, and 6 need an owner decision.
+Historical inventory (before PRs #42–46): 38 PRs: 8 merged, 11 closed, 19 open. Of the open PRs, 8 need only closing as incorporated, 2 are the active release stack, 3 are archive-and-close, and 6 need an owner decision.
+
+## Subsequent draft PRs (verified 11 December)
+
+| PR | Disposition |
+| --- | --- |
+| #42 | Preserve UAT framework and accepted limited evidence |
+| #43 | Documentation candidate; merge only after authorized promotion |
+| #44 | Preserve 289-case catalogue, reports and rejected runner; do not deploy |
+| #45 | Preserve narrowed parser candidate pending acceptance |
+| #46 | Preserve rejected maintenance candidate pending architecture reassessment |
+
+Recommended owner decisions: archive unique content before closure; import sanitized decision summaries and the original feedback register if privacy review passes; preserve FEST research and regression datasets without merging parked executable code. Recommended final release tag `v0.2.0` (only after acceptance; owner approval pending). Protect main against force pushes before or during promotion using an authorized fast-forward path. Verify fresh ancestry and archive tag targets; do not assume the historical inventory still matches. Preserve original pinned bytes and do not refresh manifests just to redact historical paths. If historical content contains actual credentials, handle separately as an incident; redaction alone does not revoke exposure.
 
 ## Branches without a PR
 
