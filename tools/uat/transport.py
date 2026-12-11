@@ -149,6 +149,22 @@ class RestrictedTelegram:
         await self._client.disconnect()
 
 
+async def request_login_code(client, phone, check_stop):
+    from telethon.errors import PhoneMigrateError
+
+    original_dc = client.session.dc_id
+    try:
+        return await client.send_code_request(phone)
+    except PhoneMigrateError as error:
+        # With zero request retries, Telethon switches the unauthenticated
+        # session to the requested DC and then raises the original RPC error.
+        if (original_dc == error.new_dc or client.session.dc_id != error.new_dc
+                or not client.is_connected()):
+            raise
+        check_stop()
+        return await client.send_code_request(phone)
+
+
 def telethon_client(state):
     from telethon import TelegramClient, errors, functions, types
     from telethon.sessions import StringSession

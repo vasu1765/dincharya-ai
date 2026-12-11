@@ -69,7 +69,10 @@ files use mode 0600. Keep the directory outside Git and shared mounts. Do
 not upload session files or auth prompts. An authentication interruption can
 leave a Telegram device record. Check **Devices** before trying again.
 A flood wait ends the execution. Wait at least the server's duration before
-considering a separately approved run.
+considering a separately approved run. During authentication, the code request can
+be submitted once more after Telegram successfully moves the unauthenticated
+client to the requested data center. This exception applies only to the
+login-code request.
 
 ## Proposed first live trial
 

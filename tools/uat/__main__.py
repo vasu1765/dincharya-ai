@@ -14,7 +14,7 @@ import warnings
 from .local import PRIVATE, directory, fd_private, read_private, report, single_runner, write_private
 from .model import Target, Refused, approve_mock_mutation, authorize_trial, load_cases, scope_digest, trial_manifest
 from .runner import Runner
-from .transport import Button, Message, MockTelegram, telethon_client
+from .transport import Button, Message, MockTelegram, request_login_code, telethon_client
 
 
 def prompt(text):
@@ -48,7 +48,7 @@ async def authenticate(root, target):
             check_stop()
             await client.connect()
             check_stop()
-            sent = await client.send_code_request(phone)
+            sent = await request_login_code(client, phone, check_stop)
             code = prompt("Telegram login code: ")
             from telethon.errors import SessionPasswordNeededError
             check_stop()

@@ -7,12 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from tools.uat.local import directory, read_private, report, single_runner, write_private
 from tools.uat.model import Target, Refused, authorize_trial, load_cases, scope_digest, trial_manifest
 from tools.uat.runner import Runner
-from tools.uat.transport import Button, Message, MockTelegram, RestrictedTelegram
+from tools.uat.transport import Button, Message, MockTelegram, RestrictedTelegram, request_login_code
 
 
 TARGET = Target(101, 102, "FixtureBot")
@@ -164,6 +164,58 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Refused):
             await self.transport.receive(99, 1, lambda: None)
         self.client.get_messages.assert_awaited_once()
+
+
+class AuthenticationMigrationTests(unittest.IsolatedAsyncioTestCase):
+    class PhoneMigrateError(Exception):
+        def __init__(self, new_dc):
+            self.new_dc = new_dc
+
+    async def asyncSetUp(self):
+        errors = NS(PhoneMigrateError=self.PhoneMigrateError)
+        self.enterContext(patch.dict("sys.modules", {"telethon.errors": errors}))
+        self.client = NS(session=NS(dc_id=1), is_connected=Mock(return_value=True), send_code_request=AsyncMock())
+        self.stop = Mock()
+        self.phone = "+10000000000"
+
+    def migrate(self):
+        self.client.session.dc_id = 2
+        raise self.PhoneMigrateError(2)
+
+    async def test_retries_code_request_after_phone_migration(self):
+        receipt = object()
+
+        async def send(phone):
+            if self.client.send_code_request.await_count == 1:
+                self.migrate()
+            return receipt
+
+        self.client.send_code_request.side_effect = send
+        self.assertIs(await request_login_code(self.client, self.phone, self.stop), receipt)
+        self.assertEqual(self.client.send_code_request.await_count, 2)
+        self.stop.assert_called_once_with()
+
+    async def test_second_migration_stops(self):
+        self.client.send_code_request.side_effect = lambda _: self.migrate()
+        with self.assertRaises(self.PhoneMigrateError):
+            await request_login_code(self.client, self.phone, self.stop)
+        self.assertEqual(self.client.send_code_request.await_count, 2)
+
+    async def test_missing_migration_and_flood_error_do_not_retry(self):
+        for error in (self.PhoneMigrateError(2), RuntimeError("synthetic flood wait")):
+            self.client.send_code_request.reset_mock(side_effect=True)
+            self.client.send_code_request.side_effect = error
+            with self.assertRaises(type(error)):
+                await request_login_code(self.client, self.phone, self.stop)
+            self.client.send_code_request.assert_awaited_once_with(self.phone)
+        self.stop.assert_not_called()
+
+    async def test_stop_blocks_resubmit_after_migration(self):
+        self.client.send_code_request.side_effect = lambda _: self.migrate()
+        self.stop.side_effect = Refused("STOP is present")
+        with self.assertRaises(Refused):
+            await request_login_code(self.client, self.phone, self.stop)
+        self.client.send_code_request.assert_awaited_once_with(self.phone)
 
 
 class LocalTests(unittest.TestCase):
