@@ -93,3 +93,7 @@ Release-route gates (readiness record "Shortest remaining route"): step 1 target
 4. Test counts differ by revision (1,129 at `ae68c7f`; 1,187 in N1; 1,256 at the tooling revision); each is correct for its revision.
 5. `M2_CURRENT_STATUS.md` header still reads "acceptance pending" and is stale against later records.
 6. `tests/panchang/` is not reached by plain `-s tests` discovery (needs `tests/run_offline_gates.py`); counts excluding it understate the offline gate.
+
+## Later evidence overlay (11 December)
+
+The matrix above preserves the engineering baseline. For scope-specific actual-data and partial live evidence, including FS-11/12/15 router installation, FS-16 owner decision audit, FS-18 scrub, FS-19 backup/restore and FS-20 activation/maintenance, see [M2 operational evidence](M2_OPERATIONAL_EVIDENCE.md). Do not infer all functional journeys are live-accepted.
