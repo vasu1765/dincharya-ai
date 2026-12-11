@@ -16,7 +16,7 @@ signing payload.
 
 ``migrate``: the production apply of the same pinned chain to the parked personal database, only for an owner-approved
 plan whose rehearsal passed and whose live database still equals the archive. ``verify-restore``: after ``migrate`` and a ``capture --schema release``, restores that archive with no migration and
-writes the ``restore-review.json`` the planned cutover requires. ``custody``: read-only current-epoch
+writes the ``restore-review.json`` the planned cutover requires. ``scrub``: host-side full journal integrity scrub of the parked database (never rebuilds). ``custody``: read-only current-epoch
 custody verification (STOP, container, epoch, journal head against the retained tip, scrub age, passfile modes).
 """
 import argparse
@@ -40,8 +40,8 @@ from dincharya.authority_journal import JournalError, _open_file, _read_json, ca
 from dincharya.checkpoint_pg import PG_HEAD, _LOCKS, bind_checkpoint_history
 from dincharya.cms_restore import decrypt
 from dincharya.daily_checkpoint import _ciphertext, _stopped
-from dincharya.operational_custody import private_bytes, private_root
-from dincharya.segmented_journal import SCRUB_MAX_AGE_NS, _read_manifest
+from dincharya.operational_custody import FileHeadCustody, private_bytes, private_root
+from dincharya.segmented_journal import SCRUB_MAX_AGE_NS, SegmentedJournal, _read_manifest
 from rem01_rollback_verify import DB, HEX, LABEL, PG, Scratch, fingerprint_query, require
 
 _RESTORE = runpy.run_path(str(Path(__file__).with_name("restore-rem01-rollback.py")))
@@ -631,6 +631,31 @@ def custody(container, operator_root, journal, tip, journal_custody, passfiles):
                 ok=all(checks.values()))
 
 
+def scrub(container, operator_root, journal, tip, journal_custody):
+    """Host-side full integrity scrub of the parked journal; never rebuilds, never advances the tip."""
+    _stopped(private_root(operator_root))
+    parked_container(container)
+    live, admin = reader(container), reader(container, "postgres")
+
+    def quiet():
+        require(admin(SESSIONS) == "0", "no other client session on the parked database")
+        require(live(LOCKS) == "0", "no checkpoint or authority advisory lock is held")
+
+    quiet()
+    key = private_bytes(private_root(journal_custody), "journal.key", 32)
+    require(len(key) == 32, "journal key size")
+    custodian = FileHeadCustody(private_root(tip))
+    before = custodian.read()
+    epoch = json.loads(live(AUTHORITY))["epoch"]
+    require(epoch == before["authority_epoch"], "retained tip is for the live authority epoch")
+    SegmentedJournal.scrub(private_root(journal), key, trusted_head=before, rebuild=False)
+    require(custodian.read() == before, "Independent tip changed during integrity scrub")
+    quiet()
+    manifest, retained = journal_head(journal, tip, journal_custody)
+    require(retained == before, "authenticated journal head equals the retained tip")
+    return dict(epoch=epoch, scrubbed_ns=manifest["scrubbed_ns"], head_sha256=sha256(canonical(before)).hexdigest())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -653,6 +678,11 @@ def main():
     for name in ("journal", "tip", "journal_custody"):
         cus.add_argument("--" + name.replace("_", "-"), dest=name, required=True, type=Path)
     cus.add_argument("--passfile", action="append", default=[], type=Path)
+    scr = sub.add_parser("scrub")
+    scr.add_argument("--container", required=True)
+    scr.add_argument("--operator-root", required=True, type=Path)
+    for name in ("journal", "tip", "journal_custody"):
+        scr.add_argument("--" + name.replace("_", "-"), dest=name, required=True, type=Path)
     reh = sub.add_parser("rehearse")
     reh.add_argument("plan", type=Path)
     reh.add_argument("owner_approved_plan_sha256")
@@ -672,6 +702,10 @@ def main():
                           args.passfile)
         print(canonical(summary).decode())
         raise SystemExit(0 if summary["ok"] else 1)
+    if args.action == "scrub":
+        print(canonical(scrub(args.container, args.operator_root, args.journal, args.tip,
+                              args.journal_custody)).decode())
+        return
     if args.action == "migrate":
         plan = read_plan(args.plan, args.owner_approved_plan_sha256, checkout, MIGRATE_SCOPE, MIGRATE_FIELDS,
                          "migration", tmpfs=False)

@@ -704,6 +704,64 @@ class CustodyTests(unittest.TestCase):
             self.run_custody(stop=False)
 
 
+class ScrubTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = Mock()
+
+    def run_scrub(self, stop=True, sessions="0", locks="0", epoch=EPOCH, tip_after=None, sessions_after=None):
+        calls, reads, seen = self.calls, [], []
+
+        def command(*args, **kwargs):
+            if args[1] == "inspect":
+                image, project, service = RUNNER["PERSONAL_DB"]
+                return f"{image} {project} {service}".encode()
+            if args[1] == "ps":
+                return b"db"
+            statement = kwargs["data"].decode()
+            if RUNNER["SESSIONS"].rstrip(";") in statement:
+                seen.append("s")
+                return (sessions if len(seen) == 1 or sessions_after is None else sessions_after).encode()
+            if RUNNER["LOCKS"].rstrip(";") in statement:
+                return locks.encode()
+            return json.dumps({"epoch": epoch, "enabled": False}).encode()
+
+        class Tip:
+            def read(self):
+                reads.append(1)
+                return dict(HEAD) if len(reads) == 1 or tip_after is None else tip_after
+
+        manifest = {"head": dict(HEAD), "scrubbed_ns": 123}
+        scrubber = Mock(scrub=calls)
+        replacements = {"command": command, "private_root": lambda path: path, "_stopped": Mock(
+            side_effect=None if stop else PermissionError), "private_bytes": lambda r, n, m: b"k" * 32,
+            "FileHeadCustody": lambda root: Tip(), "SegmentedJournal": scrubber,
+            "_read_manifest": lambda r, k: (manifest, None), "_read_json": lambda r, n: dict(HEAD)}
+        with patch.dict(RUNNER["scrub"].__globals__, replacements):
+            result = RUNNER["scrub"](CONTAINER, Path("/o"), Path("/j"), Path("/t"), Path("/c"))
+        return result, calls
+
+    def test_success_scrubs_once_with_the_tip_and_never_rebuilds(self):
+        result, calls = self.run_scrub()
+        calls.assert_called_once_with(Path("/j"), b"k" * 32, trusted_head=HEAD, rebuild=False)
+        self.assertEqual(result, dict(epoch=EPOCH, scrubbed_ns=123,
+                                      head_sha256=sha256(canonical(HEAD)).hexdigest()))
+
+    def test_every_refusal_before_the_scrub_never_calls_it(self):
+        for label, kwargs, exception in (("stop", dict(stop=False), PermissionError),
+                                         ("session", dict(sessions="1"), ValueError),
+                                         ("lock", dict(locks="1"), ValueError),
+                                         ("epoch", dict(epoch="00000000-0000-0000-0000-0000000000aa"), ValueError)):
+            with self.subTest(label), self.assertRaises(exception):
+                self.run_scrub(**kwargs)
+            self.calls.assert_not_called()
+
+    def test_tip_changed_or_session_appearing_during_the_scrub_refuses(self):
+        with self.assertRaisesRegex(ValueError, "Independent tip changed"):
+            self.run_scrub(tip_after={**HEAD, "sequence": 8})
+        with self.assertRaisesRegex(ValueError, "no other client session"):
+            self.run_scrub(sessions="0", sessions_after="1")
+
+
 class VerifyRestoreTests(unittest.TestCase):
     def run_verify(self, **kwargs):
         outcome, evidence, docker, decrypt = RehearsalTests().run_rehearsal(verify=True, **kwargs)
