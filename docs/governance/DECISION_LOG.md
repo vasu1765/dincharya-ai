@@ -23,6 +23,10 @@ Status key: **Current** (in force) · **Superseded** (replaced, see link) · **H
 | OD-11 | 2B release | A cloud benchmark approval is synthetic-only and separate from personal release authority. Monthly projection is confined to the reviewed Delhi profile in migration 0009. | [DAILY_FEEDBACK_2B_CLOUD](../DAILY_FEEDBACK_2B_CLOUD.md) |
 | OD-12 | Nov 2026 | **Personal and commercial authority are separate.** They share domain engines, but acceptance and deployment authority are separate. Real model processing, billing, production, `main` merges and deployments need explicit approvals. | [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md) |
 
+## Later planning direction (11 December 2026)
+
+Owner discussion favors feature-first development, Telegram retained, broad LLM and GPT API work deferred. ChatGPT Chat leads project management and documentation; agents are assigned by scope, risk and remaining quota. Separate maintenance-owned hold is an architecture proposal only; owner STOP remains inviolate. Formal commercial scope and milestone renumbering, release tag, imports, redaction and repository promotion remain owner decisions. See [roadmap](../product/ROADMAP.md) and [operational evidence](M2_OPERATIONAL_EVIDENCE.md).
+
 ## Architectural decisions D01–D25
 
 The full text is in [DECISIONS](../DECISIONS.md). D01, D02, D03, D06, D07, D08 and D10 are durable engineering principles and remain current. The research-authorization decisions are historical.
