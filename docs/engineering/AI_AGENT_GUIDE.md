@@ -26,9 +26,9 @@ Read historical reports only when your task needs their evidence. Use [ARCHIVE_I
 | Implementer | Assigned per task. Codex was primary for the Stage 1 candidate; Claude Sonnet for routine documentation | Implements within the assigned files on its own branch and worktree, with focused tests |
 | Independent reviewer | A different agent or model from the implementer | Risk-based review of critical changes; reproduces findings natively when needed |
 
-**Allocation used for DOC-CONSOLIDATION-01** (owner to confirm as a standing default): Claude Opus (medium reasoning) for coordination, documentation architecture, source reconciliation, PR disposition and final quality review. Claude Sonnet (medium) for inventory, functional, technical and operational writing, glossary, traceability and validation. Codex is not used for routine documentation.
+**Historical allocation used for DOC-CONSOLIDATION-01**: Claude Opus (medium reasoning) for coordination, documentation architecture, source reconciliation, PR disposition and final quality review. Claude Sonnet (medium) for inventory, functional, technical and operational writing, glossary, traceability and validation. Codex is not used for routine documentation.
 
-Choose models and providers by critical path and remaining quota. Use cheaper qualified models for routine work and reserve high-cost models for complex blockers. Verify actual allowance first. Paid overage is never automatic. Coding-agent inference is separate from application LLM calls, which stay mock-only.
+Current project direction (11 Dec): ChatGPT Chat leads product decisions, source assessment, architecture and documentation; coding agents implement and execute bounded local assignments only when needed. No standing Claude/Codex split. Reserve independent review for critical changes; no automatic repeated cycles or paid overage. Current agent dispatch is paused pending PM reassessment. Choose models and providers by critical path and remaining quota. Use cheaper qualified models for routine work and reserve high-cost models for complex blockers. Verify actual allowance first. Paid overage is never automatic. Coding-agent inference is separate from application LLM calls, which stay mock-only.
 
 ## Work packages
 
