@@ -171,11 +171,12 @@ def main(argv=None):
                 except FileExistsError:
                     raise Refused("This exact approval was already consumed") from None
                 if args.command == "preview-live":
-                    from telethon import functions, types
+                    from telethon import errors, functions, types
 
                     transport = telethon_client(state, adapter=PreviewTelegram, plan=plan,
                                                 callback_type=types.InlineButtonTypeCallback,
-                                                callback_request=functions.messages.GetBotCallbackAnswerRequest)
+                                                callback_request=functions.messages.GetBotCallbackAnswerRequest,
+                                                callback_timeout=errors.BotResponseTimeoutError)
                 else:
                     transport = telethon_client(state)
                 options = {"expiry": expiry}

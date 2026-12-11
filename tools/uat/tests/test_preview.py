@@ -40,6 +40,9 @@ class PreviewApprovalTests(unittest.TestCase):
 
 
 class PreviewTransportTests(unittest.IsolatedAsyncioTestCase):
+    class CallbackTimeout(Exception):
+        pass
+
     async def asyncSetUp(self):
         self.client = AsyncMock()
         self.client.send_message.side_effect = [NS(id=i) for i in (10, 20, 30)]
@@ -49,7 +52,7 @@ class PreviewTransportTests(unittest.IsolatedAsyncioTestCase):
         self.callback_request = Mock(return_value="cancel callback")
         self.adapter = PreviewTelegram(self.client, Mock(), Mock(return_value="pinned"), NS,
                                        ArithmeticError, plan=PLAN, callback_type=NS,
-                                       callback_request=self.callback_request)
+                                       callback_request=self.callback_request, callback_timeout=self.CallbackTimeout)
         self.case = PLAN.cases()[0]
         self.title = PLAN.title(self.case)
 
@@ -75,6 +78,25 @@ class PreviewTransportTests(unittest.IsolatedAsyncioTestCase):
         self.client.get_messages.side_effect = [row, [], [], self.raw(edited=True)]
         await self.adapter.reject(self.case, self.message(row), 10, Mock())
         self.callback_request.assert_called_once_with(peer="pinned",msg_id=11,data=("cancel/"+RULE).encode())
+
+    async def test_callback_timeout_reads_edit_without_repeating_callback(self):
+        await self.adapter.connect(TARGET)
+        await self.adapter.send(self.case.turns[0].text, case=self.case)
+        self.client.side_effect = self.CallbackTimeout
+        row = self.raw()
+        self.client.get_messages.side_effect = [row, [], [], self.raw(edited=True)]
+        self.assertFalse(await self.adapter.reject(self.case, self.message(row), 10, Mock()))
+        self.callback_request.assert_called_once_with(peer="pinned",msg_id=11,data=("cancel/"+RULE).encode())
+
+    async def test_callback_timeout_cannot_turn_an_inexact_edit_into_success(self):
+        await self.adapter.connect(TARGET)
+        await self.adapter.send(self.case.turns[0].text, case=self.case)
+        self.client.side_effect = self.CallbackTimeout
+        row = self.raw()
+        self.client.get_messages.side_effect = [row, [], [], self.raw(edited=True,clock="02:30")]
+        with self.assertRaisesRegex(Refused, "Unexpected edit"):
+            await self.adapter.reject(self.case, self.message(row), 10, Mock())
+        self.callback_request.assert_called_once()
 
     async def test_foreign_title_conflict_and_changed_payload_refused(self):
         row = self.raw(title="Real owner activity")

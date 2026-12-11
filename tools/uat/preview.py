@@ -14,7 +14,6 @@ from .transport import Button, Message, RestrictedTelegram
 
 
 MISSING_TIME = "What time should it start in IST? Include the activity and date in your reply."
-TIMING = r"\d{2} [A-Z][a-z]{2} \d{4} · \d{2}:\d{2} (?:AM|PM) IST"
 IST = ZoneInfo("Asia/Kolkata")
 
 
@@ -78,10 +77,11 @@ def preview_matches(text, title, day, clock):
 class PreviewTelegram(RestrictedTelegram):
     """Expose only exact cancellation on a fresh reviewed, fixed civil preview."""
 
-    def __init__(self, *args, plan, callback_type, callback_request, **kwargs):
+    def __init__(self, *args, plan, callback_type, callback_request, callback_timeout, **kwargs):
         super().__init__(*args, **kwargs)
         self.plan = plan
         self.callback_type, self.callback_request = callback_type, callback_request
+        self.callback_timeout = callback_timeout
         self.actions = iter((case, turn) for case in plan.cases() for turn in case.turns)
 
     def require_action(self, case, action, text=""):
@@ -136,10 +136,16 @@ class PreviewTelegram(RestrictedTelegram):
             raise Refused("Cancellation does not match the observed preview")
         await self.check_idle()
         check()
-        await self._call(self._client(self.callback_request(
-            peer=self._peer, msg_id=message.id, data=reject.data.encode("ascii"))))
+        answered = True
+        try:
+            await self._call(self._client(self.callback_request(
+                peer=self._peer, msg_id=message.id, data=reject.data.encode("ascii"))))
+        except self.callback_timeout:
+            # Cancellation may commit via editMessageText without a callback answer.
+            answered = False
         end = time.monotonic() + case.timeout
-        title = self.plan.title(case)
+        timing = message.text.splitlines()[1].removeprefix("Once · ")
+        expected = f"Cancelled · {self.plan.title(case)}\n{timing}"
         while time.monotonic() < end:
             check()
             await self.check_idle()
@@ -147,10 +153,9 @@ class PreviewTelegram(RestrictedTelegram):
             if (not row or row.id != message.id or row.out or row.sender_id != self._bot_id):
                 raise Refused("Cancellation receipt no longer points to the preview")
             if row.edit_date:
-                if (row.reply_markup or not re.fullmatch(
-                        rf"Cancelled · {re.escape(title)}\n{TIMING}", row.raw_text or "")):
+                if row.reply_markup or row.raw_text != expected:
                     raise Refused("Unexpected edit after cancellation")
-                return
+                return answered
             await asyncio.sleep(min(2, max(0, end-time.monotonic())))
         raise TimeoutError
 
@@ -167,9 +172,11 @@ class PreviewRunner(Runner):
             if turn.action == "reject":
                 if not draft:
                     raise Refused("No exact test preview to reject")
-                await self.act(lambda: self.transport.reject(case, draft, anchor, self.check))
+                answered = await self.act(lambda: self.transport.reject(case, draft, anchor, self.check))
                 self.pending = None
                 observed, excerpt, attribution = "rejected", "Cancelled · [test activity]", "edited original"
+                if not answered:
+                    attribution = "edited original after callback answer timed out"
             else:
                 # A timeout during preview delivery may leave a pending proposal.
                 self.pending = True
