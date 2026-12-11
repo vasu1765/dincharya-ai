@@ -285,7 +285,7 @@ def render_extras(cases, chosen, rows):
         status_counts[r["status"]] = status_counts.get(r["status"], 0) + 1
     causes = matrix.cause_counts(rows)
     acc = accounting.reconcile(cases)
-    text = ["\n## Appendix B. Command-level capability matrix\n\nOne row per evaluated catalogue turn; evidence type is shown on every row. The full matrix with "
+    text = [render_findings(rows), "\n## Appendix B. Command-level capability matrix\n\nOne row per evaluated catalogue turn; evidence type is shown on every row. The full matrix with "
             "response excerpts and failure reasons is `capability-matrix.csv`. Cause and improvement are derived by this fixed rule table:\n\n" +
             "\n".join(f"- {r}" for r in matrix.RULES) + "\n\nStatus values: supported, partially-supported, unsupported-in-product, qualification-withheld, defect, not-tested. "
             f"Status counts: {', '.join(f'{k}={v}' for k, v in sorted(status_counts.items()))}.\n\n" +
@@ -308,7 +308,37 @@ def render_extras(cases, chosen, rows):
 
 
 MATRIX_COLUMNS = ("case", "turn", "input", "language", "intent", "expected", "observed", "excerpt", "status", "failure_reason", "cause", "improvement",
-                  "evidence", "classification")
+                  "evidence", "classification", "finding_category", "m2_disposition", "minimum_correction")
+
+
+def render_findings(rows):
+    """PD finding classification: counts per category, every M2-mandatory finding, deferrable counts by language and intent."""
+    counts = matrix.category_counts(rows)
+    findings = [r for r in rows if r["finding_category"] != "none"]
+    mandatory = [r for r in findings if r["m2_disposition"] == matrix.MANDATORY]
+    deferrable = [r for r in findings if r["m2_disposition"] == matrix.DEFERRABLE]
+    languages = ("en", "hi", "hinglish", "mixed")
+    cross = {}
+    for r in deferrable:
+        cross.setdefault(r["finding_category"], dict.fromkeys(languages, 0))[r["language"]] += 1
+    by_intent = {}
+    for r in deferrable:
+        by_intent.setdefault(r["intent"], {})
+        by_intent[r["intent"]][r["finding_category"][0]] = by_intent[r["intent"]].get(r["finding_category"][0], 0) + 1
+    return ("\n## Findings by category\n\nEach finding (one per failing evaluated turn, evidence type shown) has exactly one category. Categories 1-4 are "
+            "M2-mandatory (fix or safely reject); 5-8 are deferrable. An unsupported natural-language formulation is not by itself a blocker; an incorrectly "
+            "interpreted instruction that yields an unsafe or misleading proposal must be fixed or safely rejected. Rule table, applied in order:\n\n" +
+            "\n".join(f"- {r}" for r in matrix.CATEGORY_RULES) + f"\n\nM2 scope intents: {', '.join(matrix.M2_SCOPE)}.\n\n" +
+            md([[k, v, "M2-mandatory" if k[0] in "1234" else "deferrable"] for k, v in counts.items()] + [["**total findings**", len(findings), ""]],
+               ["category", "findings", "disposition"]) +
+            f"\n\n### M2-mandatory findings ({len(mandatory)})\n\n" +
+            md([[r["case"], r["turn"], mask(r["input"], 70), mask(r["observed"], 70), r["finding_category"], mask(r["failure_reason"], 110),
+                 r["minimum_correction"][:140], r["evidence"]] for r in mandatory],
+               ["case", "turn", "input", "observed", "category", "reason", "minimum correction", "evidence"]) +
+            f"\n\n### Deferrable findings ({len(deferrable)}) by category and language\n\n" +
+            md([[k, *v.values(), sum(v.values())] for k, v in sorted(cross.items())], ["category", *languages, "total"]) +
+            "\n\n### Deferrable findings by intent (category number: count)\n\n" +
+            md([[i, ", ".join(f"{c}: {n}" for c, n in sorted(v.items())), sum(v.values())] for i, v in sorted(by_intent.items())], ["intent", "categories", "total"]) + "\n")
 
 
 def matrix_csv(rows):
@@ -344,7 +374,10 @@ def write_report(cases, records, out, appendix=None, run_date=None):
     chosen.update({r["id"]: r for r in records if r["evidence"] == "live"})
     rows = matrix.build(cases, chosen)
     (out / "scorecard.json").write_text(json.dumps({"evidence": list(summary), "summary": summary, "accounting": accounting.reconcile(cases),
-                                                    "causes": matrix.cause_counts(rows)}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+                                                    "causes": matrix.cause_counts(rows),
+                                                    "findings": {"by_category": matrix.category_counts(rows),
+                                                                 "m2_mandatory": [{k: r[k] for k in ("case", "turn", "input", "observed", "finding_category", "failure_reason", "minimum_correction", "evidence")}
+                                                                                  for r in rows if r["m2_disposition"] == matrix.MANDATORY]}}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "report.md").write_text(render_report(cases, records, summary, appendix, rows), encoding="utf-8")
     (out / "capability-matrix.csv").write_text(matrix_csv(rows), encoding="utf-8")
     (out / "results.csv").write_text(to_csv(cases, records), encoding="utf-8")

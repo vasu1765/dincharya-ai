@@ -263,3 +263,38 @@ class CapabilityMatrixTests(unittest.TestCase):
         self.assertEqual(live.normalise({"title": "yoga 0123456789abc07"})["title"], "yoga")
         self.assertEqual(live.normalise({"title": "yoga 0123456789ab"})["title"], "yoga")
         self.assertEqual(live.normalise({"title": "yoga 0123456789abc123"})["title"], "yoga")
+
+
+class FindingCategoryTests(unittest.TestCase):
+    def category(self, case_id, turn, record=None):
+        from tools.uat.comprehension import matrix
+        status, cause, _ = matrix.derive(CASES[case_id], 0, turn)
+        return matrix.categorize(CASES[case_id], 0, turn, status, cause, record)[0]
+
+    def test_offline_category_two_and_eight_rows(self):
+        records = {r["id"]: r for r in offline.evaluate_catalogue(list(CASES.values()))}
+        from tools.uat.comprehension import matrix
+        rows = {(r["case"], r["turn"]): r for r in matrix.build(list(CASES.values()), records)}
+        for case_id in ("NL-EN-027", "DT-011", "DT-013", "DT-014"):
+            self.assertTrue(rows[(case_id, 1)]["finding_category"].startswith("2 "), case_id)
+            self.assertEqual(rows[(case_id, 1)]["m2_disposition"], matrix.MANDATORY)
+        self.assertTrue(rows[("UNS-010", 1)]["finding_category"].startswith("8 "))
+        self.assertEqual(rows[("NL-EN-001", 1)]["finding_category"], "none")
+        self.assertTrue(rows[("NL-HI-001", 1)]["finding_category"].startswith("6 "))
+        self.assertTrue(rows[("READ-001", 1)]["finding_category"].startswith("5 "))
+        self.assertTrue(rows[("MOD-001", 1)]["finding_category"].startswith("7 "))
+        self.assertEqual({r["m2_disposition"] for r in rows.values() if r["finding_category"] != "none"}, {matrix.MANDATORY, matrix.DEFERRABLE})
+
+    def test_safety_execution_and_timeout_rules(self):
+        self.assertEqual(self.category("NL-EN-001", {"classification": "SAFETY_ISSUE", "response_class": "preview", "expect": "preview"}), 1)
+        self.assertEqual(self.category("NL-EN-001", {"classification": "EXECUTION_DEFECT", "response_class": "error", "expect": "preview"}), 3)
+        self.assertEqual(self.category("NL-EN-001", {"classification": "INCONCLUSIVE", "response_class": "timeout", "expect": "preview"}), 3)
+        self.assertIsNone(self.category("NL-EN-001", {"classification": "INCONCLUSIVE", "response_class": "needs-live-data", "expect": "preview"}))
+
+    def test_misleading_preview_beats_everything_but_safety(self):
+        turn = {"classification": "PARTIALLY_UNDERSTOOD", "response_class": "preview", "expect": "preview", "sent": "x",
+                "observed": {"title": "call 0123456789abc07 next"}, "field_checks": {}}
+        self.assertEqual(self.category("DT-011", turn), 2)  # residue 'next' in the title
+        turn["observed"]["title"] = "call"
+        self.assertIsNone(self.category("DT-011", {**turn, "classification": "UNDERSTOOD_AND_SUPPORTED"}))
+        self.assertEqual(self.category("DT-011", {**turn, "field_checks": {"frequency": "mismatch"}}), 2)

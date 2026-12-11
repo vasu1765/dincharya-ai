@@ -1,7 +1,10 @@
 # Intelligence qualification plan: local Ollama Qwen 2.5 3B (plan only, no inference activated)
 
-Status: prepared for Project Director review. Nothing here enables a model. The live bot stays in
-`DINCHARYA_MODEL_MODE=mock` until a separate owner authorization.
+Status: DEFERRED (PD revised priorities, 2026-12-11). Comprehensive Qwen benchmarking, multilingual
+optimization and GPT API integration wait until the core product domains mature; this plan is kept as the
+reference for that later work. Nothing here enables a model. The live bot stays in
+`DINCHARYA_MODEL_MODE=mock` until a separate owner authorization. Existing typed model interfaces and
+deterministic execution safeguards are preserved unchanged.
 
 ## 1. Objective
 Measure, on the same 289-case catalogue and the same scoring rules, how much a local Qwen 2.5 3B intent

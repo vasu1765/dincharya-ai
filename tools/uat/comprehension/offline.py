@@ -22,12 +22,12 @@ TAG = "uatoffline01"
 EVIDENCE = "offline-dispatcher"
 GENERIC = "Use a daily or weekly rule, every year on MM-DD"
 CLASS_PATTERNS = (  # first match wins; replies of the release dispatcher (daily_live.py, local_intent.py ...)
-    ("read", r"^Schedule in IST\.|^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2} [A-Za-z]+ \d{4} · IST$"),
+    ("read", r"^Schedule in IST\.|reviewed observance dates|^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2} [A-Za-z]+ \d{4} · IST$"),
     ("aborted", r"^Cancelled the unfinished request|^Nothing was drafted\. Send one complete request"),
     ("unknown", r"^Use a daily or weekly rule, every year on MM-DD|^Please give an activity, date and time, or ask"),
     ("unsupported", r"needs a reviewed tradition|I can’t process|withheld in the personal beta|separate review"
                     r"|Cancel the existing lunar rule|^Open /rules and choose the rule to modify or cancel"),
-    ("withheld", r"(?i)withheld|No unique qualified|needs review|awaiting validation|needs calendar qualification"),
+    ("withheld", r"(?i)withheld|No unique qualified|needs review|awaiting validation|needs calendar qualification|need a reviewed Delhi observance source"),
     ("refusal", r"^Please check the date, time and reminder offsets|^Choose either|^Use a rule ID|^Use /cancel|^Open /rules and choose Modify|^Send one short text|^Use /settings set"
                 r"|^Give each lunar policy|^Request this year|^Give one earlier|invalid|must be|cannot be"),
     ("clarify", r"(?i)^(?:what|which|choose|give one|include|please|use |first ask|for monthly lunar|how long)|\?\s*$"
@@ -124,6 +124,8 @@ def run_turn(review, log, text, update_id, now=NOW):
 
 
 def response_class(obs, text_sent):
+    if text_sent.split()[:1] in (["/paused"], ["/held"]) and not obs["exception"]:
+        obs["needs_live"] = "conflict router (configured only in the live process)"  # the fake has no router: its reply says nothing about the product
     if obs["needs_live"]:
         return "needs-live-data"
     if obs["exception"]:
