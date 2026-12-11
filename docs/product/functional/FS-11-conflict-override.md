@@ -120,3 +120,7 @@ stateDiagram-v2
 2. `docs/M2_CONFLICT_OVERRIDE_ARCHITECTURE.md` (design) describes an `ovr`/`ovd` callback scheme and a per-page `ovd` button; the code uses `ova|ovs|ovi|rtp|rtr|ovr|ovd` with `<code>|<uuid>`. The design is context only.
 3. The design's pair cap (50) was marked "PM to confirm"; the enforced value was not verified here.
 4. The brief refers to a Phase A actual-data rehearsal (E4); the repository docs at the base commit still call Phase A "prepared, awaiting owner authorization".
+
+## Later operational evidence (11 December)
+
+The 21-file release migration includes e0034/e0035 and the conflict router reportedly attaches. Earlier unpromoted status is historical. Live owner journeys remain pending; see [operational evidence](../../governance/M2_OPERATIONAL_EVIDENCE.md).
