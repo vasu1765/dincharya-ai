@@ -7,6 +7,8 @@ CHECKOUT=/home/OWNER/dincharya-m2-release-01
 REVISION=0000000000000000000000000000000000000000
 COMPOSE_ENV=/home/OWNER/.local/state/dincharya-personal/m2-stage1/replacement-0031/renewal-REV/compose.env
 CUSTODY_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+# SHA-256 of the exact reviewed approval.json bytes. The supervisor and the Telegram notice refuse any other bytes.
+APPROVAL_SHA256=0000000000000000000000000000000000000000000000000000000000000000
 OPERATOR_ROOT=/home/OWNER/.local/state/dincharya-personal/operator
 # Pinned identities.
 DOCKER_ID=00000000-0000-0000-0000-000000000000
@@ -23,8 +25,9 @@ PYTHON=/home/OWNER/venvs/m2-context-safe/bin/python3
 # Private directory for locks, status.json, scrub-log.txt, maintenance.log and the ALERT file (created 0700).
 STATE_DIR=/home/OWNER/.local/state/dincharya-ops
 
-# Checkpoint (OPS-03). required = fail closed. skip = reported in the log and status.json (temporary, owner choice).
-CHECKPOINT=required
+# Checkpoint (OPS-03). skip = reported in the log and status.json: the only safe default until the owner approves a native
+# run (the connection endpoint is not yet bound to the pinned database container). required = fail closed.
+CHECKPOINT=skip
 CHECKPOINT_CLOCK_IST=03:30
 PGDUMP_BINARY=/usr/lib/postgresql/17/bin/pg_dump
 PGDUMP_SHA256=0000000000000000000000000000000000000000000000000000000000000000
@@ -32,15 +35,17 @@ PGDUMP_PASSFILE=/home/OWNER/.local/state/dincharya-personal/backup/pgpass
 PGDUMP_HOST=/run/dincharya-personal-pg
 PGDUMP_PORT=5432
 
-# Runtime policy.
-MODEL_MODE=mock
-# none: STOP stays after a successful run (start the runtime yourself). supervisor: remove STOP only if this run
-# created it, every step passed and a live supervisor holds its lock.
-RESTART_MODE=none
+# Runtime policy. (The launcher model mode is pinned to mock in code; it is not configurable.)
+# Eligibility (hourly trigger): run inside the IST daytime window after MIN_INTERVAL_HOURS since the authenticated scrub, and
+# ALWAYS once within LEAD_HOURS of the latest start (scrub + 22 h). MIN_INTERVAL never suppresses a run at or past that point.
+DAY_START_IST=10:00
+DAY_END_IST=18:00
 MIN_INTERVAL_HOURS=12
+LEAD_HOURS=4
 EXIT_WAIT_SECONDS=600
+# Restart budget per approval (persisted; a run of HEALTHY_SECONDS resets it). Over budget: STOP, alert, owner clears the latch.
 MAX_RESTARTS=5
-RESTART_WINDOW_SECONDS=3600
+HEALTHY_SECONDS=3600
 STOP_GRACE_SECONDS=120
 DOCKER_WAIT_SECONDS=300
 POLL_SECONDS=5

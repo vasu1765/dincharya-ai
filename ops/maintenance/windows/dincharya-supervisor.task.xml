@@ -23,7 +23,7 @@
   <Actions Context="Owner">
     <Exec>
       <Command>wsl.exe</Command>
-      <Arguments>-d @DISTRO@ --exec bash @TOOLS@/scripts/daily-supervisor.sh --config @CONFIG@</Arguments>
+      <Arguments>-d @DISTRO@ -u @WSL_USER@ --exec bash @TOOLS@/scripts/daily-supervisor.sh --config @CONFIG@</Arguments>
     </Exec>
   </Actions>
 </Task>

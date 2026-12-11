@@ -1,13 +1,12 @@
-# Daytime slot in IST with catch-up after downtime (Persistent=true). Latest start is scrub + 22 h; the script
-# skips a catch-up run if the last scrub is less than MIN_INTERVAL_HOURS old. Owner may change the slot.
+# Hourly trigger with catch-up (Persistent=true). The script decides eligibility: inside the IST daytime window after
+# MIN_INTERVAL_HOURS, or ALWAYS once within LEAD_HOURS of the latest start (scrub + 22 h). It exits 0 quickly when not due.
 [Unit]
-Description=Dincharya daily maintenance slot
+Description=Dincharya maintenance eligibility check
 
 [Timer]
-OnCalendar=*-*-* 14:00:00 Asia/Kolkata
+OnCalendar=hourly
 Persistent=true
 AccuracySec=1min
-RandomizedDelaySec=0
 
 [Install]
 WantedBy=timers.target
