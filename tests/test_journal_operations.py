@@ -114,3 +114,30 @@ class OperationTests(unittest.TestCase):
             with self.assertRaises(TrustedHeadRequired):
                 self.run_operation()
         self.assertEqual(self.trace,[])
+
+    def test_approval_recovery_preserves_original_intent_and_only_closes_it(self):
+        obj = {"proposal_id":str(uuid4()), "revision":2, "decision":"accept"}
+        evidence = {"request_id":12345, "receipt_sha256":"3"*64}
+        original = self.journal.begin("approval_consumption",obj,evidence,operation_id=self.operation)
+        with patch.object(self.session,"execute",wraps=self.session.execute) as execute:
+            self.ops.recover_approval(self.operation,101,102)
+            execute.assert_called_once_with("SELECT beta.recover_approval_intent(%s,%s,%s)",(self.operation,101,102))
+            self.ops.recover_approval(self.operation,101,102,resume=54321)
+            self.assertEqual(execute.call_count,1)
+        stored, latest = self.journal.operation(self.operation)
+        self.assertEqual(stored,original)
+        self.assertEqual(latest["phase"],"commit")
+        self.assertEqual(self.trace.count("attested"),1)
+
+    def test_approval_explicit_resume_reuses_original_operation_after_rollback(self):
+        obj = {"proposal_id":str(uuid4()), "revision":2, "decision":"reject"}
+        evidence = {"request_id":12345, "receipt_sha256":"3"*64}
+        self.session.fail = True
+        with self.assertRaises(OSError):
+            self.ops.execute("approval_consumption",obj,evidence,(101,102,obj["proposal_id"],54321,False),
+                             operation_id=self.operation)
+        self.session.fail = False
+        with patch.object(self.session,"execute",wraps=self.session.execute) as execute:
+            self.ops.recover_approval(self.operation,101,102,resume=54321)
+        self.assertEqual(execute.call_args.args[1],(self.operation,101,102,obj["proposal_id"],54321,False))
+        self.assertEqual(self.journal.operation(self.operation)[-1]["phase"],"commit")

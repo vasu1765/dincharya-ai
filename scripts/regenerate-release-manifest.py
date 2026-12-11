@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Regenerate docs/daily-release.sha256 from the checked-out final release candidate.
+
+Deterministic and offline. Every existing entry keeps its position and its hash is recomputed. Appended in sorted
+order:
+- the runtime import closure of the existing entries plus the daily entry points, which includes the conflict
+  override modules;
+- the 53 ordered release migrations (each verified against its pin) with both pin files;
+- the M2 completion regression and forecast evidence.
+
+Run only on a clean tree at the final commit. Pass --check to verify the recorded file without writing.
+"""
+import ast
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "docs/daily-release.sha256"
+ENTRY_POINTS = ("dincharya/daily_live.py", "dincharya/daily_launcher.py")
+PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
+UNIFIED = "database/experimental/unified/MANIFEST.sha256"
+EVIDENCE = (
+    "tests/test_m2_feedback_regressions.py",
+    "tests/test_m2_review_remediation.py",
+    "tests/test_forecast_inventory_manifest.py",
+    "tests/calendar_publication_inventory.py",
+    "docs/evidence/forecast-2027/inventory.json",
+    # Native completion packet runners (docs/M2_COMPLETION_NATIVE_PACKET.md); daily_feedback_delta.sh is already listed.
+    "tests/integration/rem01_confirmation_native.py",
+    "tests/integration/m2_completion_native.py",
+    "tests/test_m2_completion_native_static.py",
+    "tests/test_lunar_approval_contract.py",
+    "tests/duration_availability.sql",
+    "scripts/rehearse-release-migration.py",
+    "scripts/restore-rem01-rollback.py",
+    "scripts/rem01_rollback_verify.py",
+    "tests/test_release_rehearsal.py",
+    "tests/integration/release_rehearsal_native.py",
+    "scripts/publish-lunar-inventory.py",
+    "tests/test_publish_lunar_inventory.py",
+)
+
+
+def sha256(path):
+    return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+
+
+def pinned_migrations():
+    """The ordered release migrations, each present and matching its pinned digest."""
+    ordered = []
+    for line in (ROOT / PINS).read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        _, kind, digest, name = line.split("\t")
+        path = {"personal": "database/personal/", "experimental": "database/experimental/stage1/migration/"}[kind] + name
+        ordered.append((path, digest))
+    for line in (ROOT / UNIFIED).read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        ordered.append(("database/experimental/unified/" + name, digest))
+    names = [Path(path).name for path, _ in ordered]
+    expected = ([f"{n:04d}" for n in range(1, 34)] + [f"e0034_{n:02d}" for n in range(10)]
+                + [f"e0035_{n:02d}" for n in range(10)])
+    if [name[:len(prefix)] for name, prefix in zip(names, expected)] != expected or len(names) != 53:
+        raise SystemExit("release migration pins are not the 53 ordered migrations")
+    for path, digest in ordered:
+        if not (ROOT / path).is_file() or sha256(path) != digest:
+            raise SystemExit(f"pinned migration missing or changed: {path}")
+    return [path for path, _ in ordered]
+
+
+def module_file(name):
+    for candidate in (name.replace(".", "/") + ".py", name.replace(".", "/") + "/__init__.py"):
+        if (ROOT / candidate).is_file():
+            return candidate
+    return None
+
+
+def imports(path):
+    package = Path(path).parent.as_posix().replace("/", ".")
+    found = set()
+    for node in ast.walk(ast.parse((ROOT / path).read_text())):
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                parts = package.split(".")
+                base = ".".join(parts[:len(parts) - node.level + 1])
+                module = f"{base}.{node.module}" if node.module else base
+            else:
+                module = node.module or ""
+            names = [module] + [f"{module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        else:
+            continue
+        for name in names:
+            if name.split(".")[0] in ("dincharya", "prototypes"):
+                target = module_file(name)
+                if target:
+                    found.add(target)
+    return found
+
+
+def closure(start):
+    seen, stack = set(), list(start)
+    while stack:
+        path = stack.pop()
+        if path not in seen:
+            seen.add(path)
+            stack.extend(imports(path) - seen)
+    return seen
+
+
+def render():
+    existing = [line.split("  ", 1)[1] for line in MANIFEST.read_text().splitlines()]
+    python = [p for p in existing if p.endswith(".py") and p.split("/")[0] in ("dincharya", "prototypes")]
+    release = [*pinned_migrations(), PINS, UNIFIED, *EVIDENCE]
+    added = (closure([*python, *ENTRY_POINTS]) | set(release)) - set(existing)
+    paths = existing + sorted(added)
+    for path in paths:
+        if not (ROOT / path).is_file():
+            raise SystemExit(f"missing release file: {path}")
+    return "".join(f"{hashlib.sha256((ROOT / p).read_bytes()).hexdigest()}  {p}\n" for p in paths), sorted(added)
+
+
+def main():
+    if subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True).stdout:
+        raise SystemExit("working tree is not clean")
+    text, added = render()
+    if "--check" in sys.argv[1:]:
+        raise SystemExit(0 if MANIFEST.read_text() == text else "release manifest differs from the tree")
+    MANIFEST.write_text(text)
+    print(f"{len(text.splitlines())} entries, {len(added)} added")
+
+
+if __name__ == "__main__":
+    main()

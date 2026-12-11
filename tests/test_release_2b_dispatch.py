@@ -28,6 +28,13 @@ class DispatcherTest(TestCase):
         self.conn.execute.side_effect = self.query
         self.review = LiveReview(self.conn, "fixture-"*5, self.approval, self.record, self.lookup, self.recurrence)
 
+    OVERLAP_SQL = "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)"  # as issued by Review.overlaps
+
+    def is_overlap_lookup(self, sql, params):
+        """Exact overlap-lookup call: Review.overlaps SQL text and (owner, bot, day, day or day+1, False)."""
+        return (sql == self.OVERLAP_SQL and isinstance(params, tuple) and len(params) == 5
+                and params[:2] == (OWNER, BOT) and (params[3] - params[2]).days in (0, 1) and params[4] is False)
+
     def query(self, sql, params=None):
         self.calls.append((sql, params))
         result = Mock()
@@ -45,6 +52,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = (uuid4(),)
         elif "ui_finish" in sql:
             result.fetchone.return_value = (True,)
+        elif self.is_overlap_lookup(sql, params):  # overlap lookup: no existing appointments
+            result.fetchall.return_value = []
         elif "ui_agenda" in sql:
             result.fetchall.return_value = [
                 ("First fixture", NOW-timedelta(minutes=5)), ("Second fixture", NOW+timedelta(hours=1)),

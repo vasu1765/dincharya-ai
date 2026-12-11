@@ -13,7 +13,7 @@ from dincharya.authority_journal import (
     TrustedHeadError, TrustedHeadRequired, _atomic_write, _digest_record, _read_json, canonical,
 )
 from dincharya.journal_replay_index import EMPTY_ROOT, ReplayIndex
-from dincharya.segmented_journal import INDEX, SegmentedJournal, migrate_offline
+from dincharya.segmented_journal import INDEX, SCRUB_MAX_AGE_NS, SegmentedJournal, migrate_offline
 
 
 KEY = b"j"*32
@@ -108,7 +108,9 @@ class SegmentedTests(unittest.TestCase):
             self.assertEqual((old_path/"journal.log").read_bytes(),original)
 
     def test_segment_rollover_missing_and_corrupted_history(self):
-        with patch("dincharya.segmented_journal.SEGMENT_RECORDS",2):
+        # Rollover and corruption assertions do not depend on changes to the host clock.
+        with patch("dincharya.segmented_journal.SEGMENT_RECORDS",2), \
+                patch("dincharya.segmented_journal.time_ns",return_value=1_800_000_000_000_000_000):
             with self.create() as writer:
                 for _ in range(5):
                     checkpoint(writer)
@@ -128,6 +130,21 @@ class SegmentedTests(unittest.TestCase):
                 SegmentedJournal.open(self.path,KEY,trusted_head=tip)
             with self.assertRaises(JournalError):
                 SegmentedJournal.scrub(self.path,KEY,trusted_head=tip,rebuild=True)
+
+    def test_rejects_backward_clock_and_expired_scrub(self):
+        scrubbed = 1_800_000_000_000_000_000
+        with patch("dincharya.segmented_journal.time_ns",return_value=scrubbed) as clock:
+            with self.create() as writer:
+                original_head = writer.head
+                for reading in (scrubbed-1,scrubbed+SCRUB_MAX_AGE_NS+1):
+                    with self.subTest(reading=reading):
+                        clock.return_value = reading
+                        with self.assertRaisesRegex(TrustedHeadRequired,"Full authority history scrub is due"):
+                            checkpoint(writer)
+                        self.assertEqual(writer.head,original_head)
+                        self.assertEqual(self.pin.read(),original_head)
+                clock.return_value = scrubbed+SCRUB_MAX_AGE_NS
+                checkpoint(writer)
 
     def test_valid_prefix_without_current_independent_pin_is_rejected(self):
         with self.create() as writer:

@@ -17,8 +17,9 @@ def plan_review(path, key, *, checkpoint_head, archive_sha256, database_head_sha
     if trusted_tip["authority_epoch"] == checkpoint_head["authority_epoch"]:
         raise InvalidTransition("Recovery epoch must have been renewed")
     burned = {r["evidence"]["request_id"] for r in
-              (*report.consumed_approvals,*report.preference_decisions,*report.unresolved_operations)
-              if r["event"] in ("approval_consumption","preference_change")}
+              (*report.consumed_approvals,*report.preference_decisions,*report.occurrence_decisions,
+                *report.unresolved_operations)
+              if r["event"] in ("approval_consumption","preference_change","occurrence_review")}
     plan = dict(withdrawals=list(report.negative_profiles),
                 sent_operations=sorted(r["operation_id"] for r in report.final_deliveries),
                 burned_requests=sorted(burned))
@@ -54,7 +55,7 @@ def _plan_at_review(records, review):
         sent_operations=sorted(r["operation_id"] for r in prior.values() if r["event"]=="reminder"
                                and r["phase"]=="outcome" and r["evidence"]["outcome"]=="sent"),
         burned_requests=sorted({r["evidence"]["request_id"] for r in prior.values()
-                                if r["event"] in ("approval_consumption","preference_change")
+                                if r["event"] in ("approval_consumption","preference_change","occurrence_review")
                                 and r["phase"] in ("intent","commit")}))
 
 

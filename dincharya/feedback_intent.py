@@ -9,12 +9,11 @@ IST = ZoneInfo("Asia/Kolkata")
 RELATIVE = {"today":0,"tomorrow":1,"yesterday":-1}
 MEDIA = {"voice":"voice messages","photo":"images","video":"videos","document":"documents",
          "video_note":"videos","animation":"videos","audio":"audio files"}
-HELP = "Use /today, /tomorrow, /upcoming, /rules, /panchang or /status. Send a text appointment request for confirmation."
 DAY_WORD = re.compile(r"\b(today|tomorrow|yesterday)(?:['’]s)?\b",re.I)
 LUNAR_FOLLOW = re.compile(r"\b(?:remind|schedule)\b.*\b(?:this (?:tithi|year)|next year|every year|every month|when this occur)",re.I)
 
 
-CLOCK_REPLY = re.compile(r"(?:at )?\d{1,2}(?::\d{2})?(?:\s*[ap]m)?", re.I)
+CLOCK_REPLY = re.compile(r"(?:at )?(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)", re.I)
 INCOMPLETE_LUNAR = re.compile(r"remind me (?:when this occurs? )?(this year|next year|every year|every month)[.?!]?", re.I)
 HISTORICAL_START = re.compile(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b", re.I)
 CALENDAR_CHANGE = re.compile(r"^(?:please\s+)?(?:schedule|remind|book|create|/modify|/cancel|मुझे|mujhe)\b", re.I)
@@ -107,7 +106,7 @@ def parse_followup(text, context, now, *, defaults=None):
     pattern=r'(?:remind me(?: when this occurs?)?|schedule)\s*(?:"([^"\n]{1,60})"\s*)?(?:on this tithi\s+|this tithi\s+)?(this year|next year|every year|every month)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[.?!]?'
     match=re.fullmatch(pattern,raw,re.I)
     if not match:
-        raise Clarify('Use: Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review.')
+        raise Clarify('Use: Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review')
     from dincharya.historical_intent import TIME, clock_value
     from dincharya.recurring_intent import notification
     at=match[3].strip().casefold()

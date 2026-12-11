@@ -6,7 +6,7 @@ import json
 
 from dincharya.lunar_intent import Clarify
 from dincharya.historical_intent import (HistoricalInput, PROFILE, anniversary_text, civil_start,
-                                         historical_route, historical_text, label, local_instant, local_text)
+                                         historical_route, split_month_type, historical_text, label, local_instant, local_text)
 from prototypes.panchang.astronomy import Astronomy, DELHI, Unsupported
 from prototypes.panchang.guarded import (MODELS, REFERENCE_PATH, delhi_observations,
                                          development_profile, edge_window, publisher_endpoints)
@@ -106,6 +106,7 @@ class HistoricalPanchang:
         return "\n".join(lines)
 
     def anniversary(self, recurring, text):
+        text, month_type = split_month_type(text)
         event, reminder, mode, convention, repeated, offsets, title, purpose = anniversary_text(text)
         now = datetime.fromtimestamp(recurring.dev.clock(), DELHI)
         if event.instant() >= now:
@@ -114,6 +115,8 @@ class HistoricalPanchang:
         month = value["months"][convention]
         if month is None:
             raise Unsupported("Historical lunar month needs independent review. No rule derived.")
+        if month_type and month_type != month["intercalation"]:
+            raise Clarify("The event does not match the requested month type.")
         interval = value["interval"]
         rule = LunarRule(interval["paksha"], interval["paksha_day"], month["intercalation"],
                          convention, month["month"], repeated, "instant")

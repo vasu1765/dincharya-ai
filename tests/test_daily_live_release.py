@@ -107,6 +107,13 @@ class CallbackOutcomeTests(unittest.TestCase):
         self.assertIn("expire_callback",sql)
         self.assertEqual(params,(903,904,17))
 
+        replay=object.__new__(LiveReview)
+        replay.record=Mock(side_effect=ExpiredCallback())
+        replay.conn=Mock()
+        replay.acknowledge_replay({"callback_query_id":"fixture"})
+        replay.record.assert_called_once_with("answerCallbackQuery",{"callback_query_id":"fixture"})
+        replay.conn.execute.assert_not_called()
+
     def test_unknown_answer_is_quarantined(self):
         from dincharya.daily_live import LiveReview
         review=Mock(owner=903,bot=904)

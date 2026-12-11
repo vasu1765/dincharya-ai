@@ -1,0 +1,17 @@
+LU-01-guard-refuses-generic-lunar-re-enable-itself
+LU-02-guard-carries-the-qualification-gate
+LU-03-guard-alone-refuses-re-enable-of-a-generic-occurrence
+LU-04-no-new-enabling-generation-was-issued
+LU-05-guard-alone-refuses-bulk-re-enable-of-the-rule
+LU-06-guard-alone-refuses-re-enable-of-a-paired-occurrence
+LU-07-fence-trigger-still-refuses-on-its-own
+LU-08-refusal-left-generation-and-flag-unchanged
+LU-09-rolling-projection-does-not-re-enable-the-disabled-identity
+LU-11-same-write-allowed-for-the-explicit-test-authority-session
+LU-12-qualified-lunar-profile-is-not-refused-no-regression
+LU-14-control-civil-re-enable-is-not-refused
+LU-15-control-civil-re-enable-issues-a-new-enabling-generation
+LU-16a-control-civil-proposal-is-offerable
+LU-16b-generic-lunar-proposal-is-never-offerable
+LU-16c-paired-lunar-proposal-is-never-offerable
+LU-99-all-scenarios-completed
