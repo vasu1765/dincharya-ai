@@ -4,13 +4,13 @@ Purpose: the approved future product roadmap, recovered from existing owner-appr
 
 Sources (authoritative): [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md), owner direction of 30 Nov 2026, the controlling sequence. Supporting: the "API-efficient milestones" table in the historical [ROADMAP](../ROADMAP.md#api-efficient-milestones), [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_API_EFFICIENT](../M2_API_EFFICIENT.md), [DECISIONS D25](../DECISIONS.md).
 
-> **Open owner question.** The director baseline of 4 Dec 2026 (unmerged PR #31) describes M6 commercial pilot and M10 expansion as outside the personal project, and M7–M9 as optional personal modules introduced one at a time. The commercial roadmap and the base `AGENTS.md` keep M6 in sequence. This page follows the commercial roadmap until the owner decides ([SOURCE_PRECEDENCE #2](../governance/SOURCE_PRECEDENCE.md#open-inconsistencies)).
+**Scope resolved by owner on 11 December 2026:** M6 commercial beta remains mandatory; the earlier personal-only roadmap does not remove it. Feature-first priority supersedes the old ordering. See [owner decisions](../governance/DECISION_LOG.md#owner-confirmed-decisions-11-december-2026).
 
-## Current feature-first planning direction
+## Approved feature-first direction
 
-Owner discussion on 11 Dec prioritizes core domain features over universal language intelligence. Retain Telegram; keep business services transport-independent without speculative refactoring. After M2 exit, plan M3 Adhyayan, then core Arogya, Atma-Chintan and Vittiya functionality before broad multilingual/model qualification. Narrow model-dependent functions may be separately authorized when intrinsically required. Reassess a standalone frontend after Adhyayan and core Arogya. Commercial beta and expansion are conditional, not current commitments; explicit owner scope resolution and formal milestone ordering remain pending. The original approved milestone identifiers and historical order below are preserved, not silently renumbered.
+Owner decision on 11 Dec prioritizes core domain features over universal language intelligence. Retain Telegram; keep business services transport-independent without speculative refactoring. After M2 exit, plan M3 Adhyayan, then core Arogya, Atma-Chintan and Vittiya functionality before broad multilingual/model qualification. Narrow model-dependent functions may be separately authorized when intrinsically required. Reassess a standalone frontend after Adhyayan and core Arogya. M6 commercial beta is mandatory, after its intelligence and trust prerequisites; M10 remains later demand-driven expansion. Proposed working sequence (no renumbering): M2 exit → M3 → core M7/M8/M9 → broad M4 → M5 commercial readiness → M6 → demand-driven M10. Exact domain scope and sequencing are confirmed in milestone assignments; essential trust controls apply from the outset. No new milestone execution or commercial launch is authorized by this decision.
 
-## Historical approved sequence
+## Historical approved sequence (superseded ordering)
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
   M5 -.-> M9[M9 Vittiya]
 ```
 
-The sequence is planning, subject to evidence and explicit owner changes. M7–M9 are part of the personal vision but do not block M6. Personal release upgrades may happen at separately approved checkpoints without waiting for M6. Tenant-awareness and privacy design start now; actual multi-user rollout remains gated.
+The diagram preserves the historical order, not the current feature-first planning priority. M7–M9 core functionality now takes priority over broad intelligence work. M6 remains mandatory. Personal release upgrades may happen at separately approved checkpoints without waiting for M6. Tenant-awareness and privacy design start now; actual multi-user rollout remains gated.
 
 ## Milestones and exit gates
 
@@ -52,7 +52,7 @@ Carried beyond M2, all explicitly deferred by the owner and not yet given a mile
 
 MVP from the commercial roadmap: learning goals with time, deadline and skill level; topics and resource links; editable study plans; conflict-aware calendar integration with confirmation; concept explanations and practice questions; explicit user-reported completion and quiz results; deterministic spaced revision.
 
-Constraints: AI teaching and quiz generation stay mock-only until M4 qualification. Source material is untrusted data. Sourced facts are kept distinct from generated explanation. No fabricated citations. Academic, career, language and spiritual topics share common learning objects rather than separate engines.
+Constraints: AI teaching and quiz generation stay mock-only unless narrowly scoped real-model qualification is separately authorized; broad M4 qualification remains deferred. Source material is untrusted data. Sourced facts are kept distinct from generated explanation. No fabricated citations. Academic, career, language and spiritual topics share common learning objects rather than separate engines.
 
 Next release candidates: uploaded-document grounding, flashcards, exam preparation, certification paths, language practice. Future: voice and collaboration.
 
