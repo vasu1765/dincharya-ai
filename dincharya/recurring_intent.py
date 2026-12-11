@@ -89,6 +89,66 @@ def civil_duration(raw):
         return raw[:duration.start()], amount
     return raw, None
 
+EN_DAYS = "|".join(day + "s?" for day in DAYS)
+ALL_DAYS = EN_DAYS + "|" + "|".join(DAY_ALIASES)
+# Date, time, duration or recurrence words must never survive inside an unquoted title
+# (word-bounded: "Nextcloud" is fine). Quote a title that really contains them.
+_UNIT = r"(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)"
+# Any token immediately before a duration unit ("15 minute", "seventy minute", "30-min", "पाँच मिनट").
+DURATION_RESIDUE = re.compile(r"(?:\S[\s-]+|(?<=\d))" + _UNIT, re.I)
+CLOCK_RESIDUE = re.compile(r"(?<!\w)[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)(?!\w)|(?<!\w)[0-9]{1,2}:[0-9]{2}(?!\w)|"
+                           r"(?<!\w)at\s+[0-9]", re.I)
+DATE_RESIDUE = re.compile(
+    r"(?<!\w)(?:(?:next|this|अगले|agle)\s+(?:" + EN_DAYS + "|" + "|".join(DAY_ALIASES) + r")|today|tomorrow|"
+    r"(?:the\s+)?day\s+after(?:\s+tomorrow)?|parso|परसों|(?:" + ALL_DAYS + r")|[0-9]{4}-[0-9]{2}-[0-9]{2}|"
+    r"(?:each|every)\s+day|daily)(?!\w)"
+    r"|(?<!\w)(?:next|this|the\s+day\s+after|day\s+after|अगले|agle)$", re.I)
+QUOTED = re.compile(r'"[^"]*"|“[^”]*”')
+RECURRENCE_MARKER = re.compile(r"(?<!\w)(?:every|each|weekly|daily|हर|har)(?!\w)", re.I)
+
+
+class DefinitiveClarify(Clarify):
+    """A parser clarification for recognised syntax; it must not be reinterpreted by the model fallback."""
+
+
+def check_title_residue(name):
+    """Reject date, weekday or duration words left in an unquoted title. Quoted text is the owner's own."""
+    name = QUOTED.sub(" ", name).strip()
+    if DURATION_RESIDUE.search(name):
+        raise DefinitiveClarify("Give the duration as 'for 15 minutes'.")
+    if CLOCK_RESIDUE.search(name) or DATE_RESIDUE.search(name):
+        raise DefinitiveClarify("Give one activity, one date and one start time; the title still contains date "
+                                "words. Put a title that contains them in quotes.")
+
+
+def names_singular_weekday(text):
+    """True when text (outside quotes) names a weekday without every/each/weekly/daily/plural wording."""
+    folded = QUOTED.sub(" ", text).casefold()
+    if (RECURRENCE_MARKER.search(folded) or re.search(r"(?<!\w)once\s+a\s+week(?!\w)", folded)
+            or re.search(r"(?<!\w)(?:" + "|".join(DAYS) + r")s(?!\w)", folded)):
+        return False
+    return bool(re.search(r"(?<!\w)(?:" + "|".join(DAYS + DAY_ALIASES) + r")(?!\w)", folded))
+
+
+def weekday_date(weekday, today, now, clock, rule):
+    """Resolve a weekday word to one date (IST). Weeks are ISO Monday-Sunday.
+
+    rule "soonest" (bare singular weekday): the first date with that weekday whose start time is still in
+    the future; today counts if the time has not passed. rule "this": that weekday of the current ISO week
+    (clarify if already past). rule "next": that weekday of the following ISO week.
+    """
+    passed = now is not None and clock <= now.strftime("%H:%M")
+    if rule == "soonest":
+        base = today + timedelta(days=1 if passed else 0)
+        return base + timedelta(days=(weekday - base.isoweekday()) % 7)
+    target = today - timedelta(days=today.isoweekday() - 1) + timedelta(days=weekday - 1)
+    if rule == "next":
+        return target + timedelta(days=7)
+    if target < today or (target == today and passed):
+        raise DefinitiveClarify("That day or time has already passed this week. Give a future date.")
+    return target
+
+
 def parse_recurring(text, today, now=None, *, civil_only=False):
     if not isinstance(text, str) or len(text) > 1200:
         raise Clarify("Send a short recurring activity.")
@@ -135,7 +195,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     match = re.fullmatch(
         r"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
         r"(every day|daily|रोज़|रोज|roz|हर दिन|har din|"
-        r"(?:(?:each|every|हर|har)\s+)?(?:" + "|".join(DAYS + DAY_ALIASES) + r")|"
+        r"(?:on\s+)?(?:(?:this|next)\s+)?(?:" + ALL_DAYS + r")|(?:(?:each|every|हर|har|weekly\s+on)\s+)(?:" + ALL_DAYS + r")|"
         r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
         r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
         r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?)(?:\s+(?:बजे|baje|IST))?"
@@ -150,16 +210,31 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     title = name.strip('"“” ')
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
-    day = re.sub(r"^(?:each|every|हर|har)\s+", "", day.casefold(), count=1) if not re.search(r"\d", day) else day
+    if re.fullmatch(r"(?:each|every|हर|har|this|next|weekly(?:\s+on)?)", name.strip(), re.I):
+        raise DefinitiveClarify("Give the activity title.")
+    check_title_residue(name)  # quotes still in place: quoted titles are exempt
+    prefix = None
+    if not re.search(r"\d", day):
+        day = re.sub(r"^on\s+", "", day.casefold())
+        found = re.match(r"(each|every|हर|har|this|next|weekly\s+on)\s+", day)
+        prefix = found[1] if found else None
+        day = day[found.end():] if found else day
+        if day not in DAY_ALIASES and day.endswith("s"):
+            if prefix in ("this", "next"):
+                raise DefinitiveClarify("Use 'this/next Friday' for one appointment or 'every Friday' for a weekly rule, not both.")
+            day, prefix = day[:-1], prefix or "plural"  # "Fridays" is an explicit weekly rule
     weekday = (DAYS.index(day)+1 if day in DAYS else DAY_ALIASES.index(day)+1 if day in DAY_ALIASES else None)
     start = today
     if now is not None and clock_text(at) <= now.strftime("%H:%M"):
         start += timedelta(days=1)
-    if weekday:
+    once_weekday = bool(weekday) and prefix in (None, "this", "next")
+    if once_weekday:  # singular weekday: exactly one appointment, never a silent weekly rule
+        start = weekday_date(weekday, today, now, clock_text(at), prefix or "soonest")
+    elif weekday:
         start += timedelta(days=(weekday-start.isoweekday()) % 7)
-    civil = dict(calendar_system="gregorian", frequency="weekly" if weekday else "daily",
+    civil = dict(calendar_system="gregorian", frequency="once" if once_weekday else "weekly" if weekday else "daily",
                  interval_count=1, start_date=start.isoformat())
-    if weekday:
+    if weekday and not once_weekday:
         civil["weekdays"] = [weekday]
     elif day.split()[-1].count("-") == 2:
         try:

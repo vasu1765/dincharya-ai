@@ -6,7 +6,7 @@ import re
 from dincharya.daily_queries import read_command
 from dincharya.feedback_intent import IST, civil_relative
 from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS
-from dincharya.recurring_intent import clock_text, notification
+from dincharya.recurring_intent import check_title_residue, clock_text, notification
 
 REGISTRY = frozenset(("create", "modify", "cancel", "agenda", "upcoming",
                       "rules", "date", "panchang", "help", "status"))
@@ -19,7 +19,7 @@ WRITE = re.compile(r"\b(?:schedule|book|create|add|cancel|delete|remove|modify|c
                    r"(?:शेड्यूल|रद्द|बदल|याद दिला|schedule karo|cancel karo)", re.I)
 WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 CLOCK = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)"
-CIVIL_WHEN = rf"today|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
+CIVIL_WHEN = rf"today|(?:the\s+)?day\s+after\s+tomorrow|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
 PATTERN = re.compile(
     rf"^(?:please\s+)?(?:schedule|book)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
     rf"(?P<when>{CIVIL_WHEN})"
@@ -98,6 +98,11 @@ def _legacy_recognize(text, now, preferences=None):
     else:
         return Recognition("unresolved")
     title, when, clock, tail = match_data
+    when = re.sub(r"\s+", " ", when)
+    try:
+        check_title_residue(title)
+    except Clarify as exc:
+        return Recognition("clarify", "create", reason=str(exc))
     try:
         clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", clock.strip(), flags=re.I))
         options = tail.strip()
@@ -115,14 +120,15 @@ def _legacy_recognize(text, now, preferences=None):
                 return Recognition("clarify", "create", reason="unsupported_parameters")
             offsets = notification(options[1:].strip())
         day = (date.fromisoformat(when[3:]) if when.casefold().startswith("on ") else
-               now.astimezone(IST).date() + timedelta(days=1 if when.casefold() == "tomorrow" else 0))
+               now.astimezone(IST).date() + timedelta(
+                   days=2 if when.casefold().endswith("day after tomorrow") else 1 if when.casefold() == "tomorrow" else 0))
         request = civil_relative(f"Schedule {title} {when} at {clock}; " +
                                  ("none" if not offsets else ", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets)), now)
     except (ValueError, Clarify):
         return Recognition("clarify", "create", reason="invalid_date_time_or_offsets")
     return Recognition("resolved", "create", {"title": title, "when": when.casefold(),
                        "time": clock, "offset_minutes": offsets, "date": day.isoformat()
-                       if when.casefold() in ("today", "tomorrow") or when.casefold().startswith("on ") else None}, request)
+                       if when.casefold() in ("today", "tomorrow", "day after tomorrow", "the day after tomorrow") or when.casefold().startswith("on ") else None}, request)
 
 
 # The contract is deliberately independent of dispatcher and provider APIs.
@@ -269,7 +275,10 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
         from dincharya.recurring_intent import parse_recurring
         normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
                             text.translate(DIGITS), count=1, flags=re.I)
-        normalized = civil_relative(normalized, now)
+        try:
+            normalized = civil_relative(normalized, now)
+        except Clarify as exc:
+            return Recognition("clarify", "create", parameters, reason=str(exc))
         # The date normalizer handles relative dates before "at"; apply the
         # same normalization to an explicit time range.
         normalized = re.sub(r"\b(today|tomorrow) (?=from )",
