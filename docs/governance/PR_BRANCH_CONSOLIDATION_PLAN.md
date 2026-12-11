@@ -62,7 +62,7 @@ Historical inventory (before PRs #42–46): 38 PRs: 8 merged, 11 closed, 19 open
 | #45 | Preserve narrowed parser candidate pending acceptance |
 | #46 | Preserve rejected maintenance candidate pending architecture reassessment |
 
-Recommended owner decisions: archive unique content before closure; import sanitized decision summaries and the original feedback register if privacy review passes; preserve FEST research and regression datasets without merging parked executable code. Recommended final release tag `v0.2.0` (only after acceptance; owner approval pending). Protect main against force pushes before or during promotion using an authorized fast-forward path. Verify fresh ancestry and archive tag targets; do not assume the historical inventory still matches. Preserve original pinned bytes and do not refresh manifests just to redact historical paths. If historical content contains actual credentials, handle separately as an incident; redaction alone does not revoke exposure.
+Owner-confirmed policy: archive unique content before closure; selectively import sanitized records, including the feedback register if privacy review passes; preserve FEST research and regression datasets without merging parked executable code. Final M2 release tag `v0.2.0` is approved as the name only, after acceptance. Protect main against force pushes before or during promotion using an authorized fast-forward path. Verify fresh ancestry and archive tag targets; do not assume the historical inventory still matches. Preserve original pinned bytes and do not refresh manifests just to redact historical paths. If historical content contains actual credentials, handle separately as an incident; redaction alone does not revoke exposure.
 
 ## Branches without a PR
 
@@ -102,7 +102,7 @@ All steps happen **after** live M2 acceptance (Phase B stage 9, [RELEASE_PROCEDU
 ```mermaid
 flowchart TD
   A[Live acceptance passes on revision R] --> B[Record R and its evidence in PROJECT_STATUS]
-  B --> C[Annotated tag on R, e.g. m2-accepted]
+  B --> C[Annotated tag v0.2.0 on R]
   C --> D[Archive tags for every unique-content PR/branch]
   D --> E[Owner decides imports: approval records, M2_BETA_FEEDBACK original]
   E --> F[Fast-forward main to R: verify ancestry, push R:main]
@@ -113,9 +113,9 @@ flowchart TD
 ```
 
 1. **Freeze R.** R is the exact revision that passed live acceptance. It may be `b7bc839` or a later release commit. Record R, the manifest digest and the acceptance evidence in [PROJECT_STATUS](PROJECT_STATUS.md) and [MILESTONE_ACCEPTANCE](MILESTONE_ACCEPTANCE.md).
-2. **Tag R.** Create an annotated tag (name for the owner to choose, e.g. `m2-accepted`), signed if a signing key is available, and push it.
+2. **Tag R.** Create annotated tag `v0.2.0` on R only after explicit promotion authorization; signing choice remains open.
 3. **Archive tags.** Create `archive/pr-18`, `archive/pr-19`, `archive/pr-23`, `archive/pr-24`, `archive/pr-28`, `archive/pr-29`, `archive/pr-30`, `archive/pr-31`, `archive/pr-35` and `archive/m2-release-b1-proposal` at the heads listed above, and push them. Re-verify every SHA after pushing.
-4. **Owner imports (optional).** Copy the owner approval records from #23 and #28–#31 and the original `M2_BETA_FEEDBACK.md` into `docs/history/` on a documentation branch, verbatim, with a provenance header naming the source tag and SHA.
+4. **Owner imports (optional).** Selectively copy privacy-reviewed sanitized summaries of approval records from #23 and #28–#31, and the feedback register if eligible, into `docs/history/` with source tag and SHA. Preserve pinned originals and archive exact source bytes; do not blindly import private records.
 5. **Fast-forward main.** `git merge-base --is-ancestor main R` must succeed. Then `git push origin R:main`, without `--force`; a non-fast-forward must be refused. Check that `main` equals R.
 6. **Documentation.** Rebase `docs/doc-consolidation-01` onto `main`. Conflicts are expected only in `AGENTS.md`, and only if R changed it. Update the revision references, re-run the documentation validation, and merge after review.
 7. **Close PRs** with a comment naming the disposition, the commit or tag that contains the work, and this plan. Use the order: incorporated → archived → release stack (#40, #41 last).
@@ -124,10 +124,8 @@ flowchart TD
 
 **Not recommended:** merging historical PRs into `main` one by one; squash-merging the release stack (it destroys the exact accepted SHAs that the manifests and owner records bind); rebasing the release line; deleting any branch before its archive tag is verified.
 
-## Owner decisions requested
+## Owner decisions and execution gates
 
-1. Approve the plan above (as a whole, or step by step) after live acceptance.
-2. Choose the release tag name and whether it is signed.
-3. For PRs #23, #24 and #28–#31: archive only, or archive and import the records into `docs/history/`.
-4. For PR #24 (FEST evidence) and PR #35 (context regression dataset): archive, or keep open as input for a future milestone.
-5. Whether to repoint the local repository's `origin` from the local audit folder to GitHub after the release session.
+Approved policy: `v0.2.0`; archive and selectively import sanitized records; preserve pinned originals. See [decision log](DECISION_LOG.md#owner-confirmed-decisions-11-december-2026).
+
+Still requires separate authorization: final accepted revision, exact archive/import inventory and privacy review, signing choice, remote changes, promotion, PR closures, branch deletion and protection changes. The owner explicitly withheld immediate promotion authorization. No operation has been executed.
