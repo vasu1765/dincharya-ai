@@ -1,6 +1,6 @@
 # Attended manual Telegram checklist (live functional requirements)
 
-One owner-attended session, about 45 minutes, in the owner's own Telegram client. It replaces the runner's Stage A
+One owner-attended session, about 50 minutes, in the owner's own Telegram client. It replaces the runner's Stage A
 and covers the functions the read-only runner cannot touch. Facts below are quoted from the release source in this
 checkout (paths relative to the repository root); nothing is invented. Where a source string depends on live
 data it is shown with `<...>`.
@@ -62,6 +62,7 @@ text appears (`No active rules on this page.` / `No appointments in this window.
 
 | Step | Pass / Fail / N-A | Observed text (copy exact) | Notes |
 | --- | --- | --- | --- |
+| R1–R10 | | | |
 | 1 | | | |
 | 2 | | | |
 | 3 | | | |
