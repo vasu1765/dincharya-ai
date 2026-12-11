@@ -42,10 +42,8 @@ As of: 11 December 2026, documentation base `b7bc839`.
 
 Additional parked draft PRs: #42 UAT utility; #44 comprehension assessment and rejected runner; #45 parser candidate; #46 maintenance candidate. No promotion is authorized.
 
-## Open questions for the owner
+## Owner decisions and remaining gates
 
-1. Approve the repository promotion and cleanup plan, including the tag name and the import or archive choice for owner approval records and the original feedback register.
-2. Resolve the roadmap scope conflict: is M6 commercial closed beta in scope, or do optional personal modules follow M5? ([SOURCE_PRECEDENCE #2](SOURCE_PRECEDENCE.md#open-inconsistencies))
-3. Confirm the standing AI agent allocation in [AI_AGENT_GUIDE](../engineering/AI_AGENT_GUIDE.md). The base `AGENTS.md` named Codex as primary implementer and ChatGPT as PM; this assignment used Claude Opus and Sonnet.
-4. Decide on redaction of host-specific identifiers in historical documents ([SOURCE_PRECEDENCE #8](SOURCE_PRECEDENCE.md#open-inconsistencies)).
-5. Further items raised by the documentation agents are in each canonical file's "Open inconsistencies" section.
+The owner confirmed the six documentation and roadmap decisions on 11 December: `v0.2.0`, selective sanitized imports with archives, mandatory M6 commercial beta, flexible ChatGPT-directed agents, preserved pinned originals, and feature-first development with broad intelligence deferred. See [decision log](DECISION_LOG.md#owner-confirmed-decisions-11-december-2026).
+
+Still open: exact M2 acceptance revision and evidence, signing choice, privacy-reviewed import inventory, local remote disposition, detailed future milestone scope, and explicit authorization for promotion and cleanup. No promotion is authorized now.
