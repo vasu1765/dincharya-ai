@@ -24,6 +24,25 @@ Dates: use `tomorrow` (valid words: `today|tomorrow|on YYYY-MM-DD|every day|dail
 before the `;` (`recurring_intent.py:69-74`). Do not use the words Daily, Weekly, every or a weekday inside a title:
 the parser rejects them as recurrence words. Every input below was checked on the offline dispatcher of this release.
 
+## Part 0: live reads (about 5 minutes, changes nothing)
+
+These replace the automated read-only run, which was not independently verified as safe and is not used for M2.
+Send each line exactly. Pass: the reply is a factual answer from live data with no Confirm, Cancel or Keep rule
+button (only `Next`/`Previous` paging is allowed), and nothing is drafted.
+
+| # | Send | Expected |
+| --- | --- | --- |
+| R1 | `/help` | Command and syntax help |
+| R2 | `/status` | Operator status, no error |
+| R3 | `/date` | Today's civil date in IST |
+| R4 | `/panchang` | Today's Delhi Panchang/Tithi |
+| R5 | `Delhi tithi on 2027-08-15` | The Tithi for that date |
+| R6 | `/details What was the Tithi on 6 December 2023?` | The Tithi with calculation details |
+| R7 | `/observance janmashtami 2025` | The observance date with its qualification |
+| R8 | `When is the next Ekadashi?` | A date, or an honest "not supported" reply. Never a guess |
+| R9 | `What was the Tithi on 1 January 1850?` | Withheld: outside the supported range. No guessed Tithi |
+| R10 | `/unknowncommand` | Unsupported command, points to /help |
+
 ## Steps
 
 Common expected facts:
