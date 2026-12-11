@@ -38,6 +38,10 @@ Native evidence references used below:
 
 Functional-area column: FS-NN refers to files under `docs/product/functional/`. The register has no preferences area, so PREF items are mapped by the nearest area (see Open inconsistencies).
 
+## Current evidence overlay
+
+See [M2 operational evidence](M2_OPERATIONAL_EVIDENCE.md) for later release and UAT reports. The 67-item disposition and level totals below are the engineering baseline, not a current live-evidence count. CP3 installed the unified router; actual-data restore and first attended maintenance are reported passed. Do not close the five publication-related I items or eight operational M items without their individual evidence. New UAT observations are retained separately, not added mechanically to the original 67.
+
 ## Register
 
 Original priority marks from the register: H high, C critical (context isolation/testing), M medium, L low.
