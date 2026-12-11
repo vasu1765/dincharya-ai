@@ -22,6 +22,7 @@ from .runner import CONTROL, READ_ONLY_CONTROLS, SHAPES, Runner, associated_cont
 from .transport import Message, RestrictedTelegram
 
 SCOPE = "uat-comprehensive-v1"
+SCOPE_READ_ONLY = "uat-comprehensive-readonly-v1"
 APP_REVISION = "b7bc8394036b60a03441ea30d2e8b8239851a824"
 CATALOGUE = Path(__file__).with_name("comprehension") / "catalogue.json"
 LIVE = ("live-read", "live-preview", "live-conversation")
@@ -129,14 +130,21 @@ def stage_a_case(tag, dwell):
 
 
 def build(target, rows, catalogue_sha, tag, stages, expires, *, revision, turn_timeout=20, dwell=45,
-          skip=(), previous=None):
+          skip=(), previous=None, read_only=False):
     if not re.fullmatch(r"[a-f0-9]{12}", tag):
         raise Refused("Run tag must be 12 lowercase hexadecimal digits")
-    if "G" in stages or "A" not in stages or not stages or set(stages) - set("ABCDEF") or list(stages) != sorted(set(stages)):
+    if read_only is not True and read_only is not False:
+        raise Refused("read_only must be a boolean")
+    if read_only:  # no Stage A, no callbacks: Stage A is a separate attended manual check
+        if "A" in stages or not stages or set(stages) - set("BCDEF") or list(stages) != sorted(set(stages)):
+            raise Refused("A read-only run takes an ordered subset of stages B-F without A")
+        dwell = 0
+    elif ("G" in stages or "A" not in stages or not stages or set(stages) - set("ABCDEF")
+            or list(stages) != sorted(set(stages))):
         raise Refused("Stages must be an ordered subset of A-F including A; stage G is refused")
-    if not 5 <= turn_timeout <= MAX_TURN or not 30 <= dwell <= 120:
+    if not 5 <= turn_timeout <= MAX_TURN or (not read_only and not 30 <= dwell <= 120):
         raise Refused("Turn timeout must be 5-30 s and dwell 30-120 s")
-    cases, excluded = [stage_a_case(tag, dwell)], []
+    cases, excluded = ([] if read_only else [stage_a_case(tag, dwell)]), []
     for position, row in enumerate(rows):
         if row["stage"] not in stages:
             continue
@@ -144,6 +152,8 @@ def build(target, rows, catalogue_sha, tag, stages, expires, *, revision, turn_t
             continue
         if row["stage"] == "A":
             excluded.append({"id": row["id"], "reason": "stage A is the fixed checkpoint"})
+        elif read_only and row["execution"] != "live-read":
+            raise Refused(f"Read-only run refuses non-live-read case {row['id']}")
         elif row["execution"] not in LIVE:
             excluded.append({"id": row["id"], "reason": row["execution"]})
         else:
@@ -154,19 +164,20 @@ def build(target, rows, catalogue_sha, tag, stages, expires, *, revision, turn_t
             cases.append({"id": row["id"], "stage": row["stage"], "execution": row["execution"],
                           "marker": marker, "abort": abort, "turns": turns})
     cases.sort(key=lambda c: c["stage"])  # stable: catalogue order within a stage
-    if len(cases) < 2 and not skip:
+    if len(cases) < (1 if read_only else 2) and not skip:
         raise Refused("Catalogue has no live-executable case in the selected stages")
     messages = sum(len(c["turns"]) + c["abort"] for c in cases)
-    callbacks = 1 + sum(len(c["turns"]) for c in cases[1:] if c["execution"] != "live-read")
+    callbacks = 0 if read_only else 1 + sum(len(c["turns"]) for c in cases[1:] if c["execution"] != "live-read")
     worst = (messages + callbacks) * (SPACING + turn_timeout) + dwell + OVERHEAD + LATE + 5
     if worst > MAX_SECONDS:
         raise Refused(f"Worst case {worst} s exceeds 4 hours; select fewer stages")
-    return {"scope": SCOPE, "framework_revision": revision, "application_revision": APP_REVISION,
+    return {"scope": SCOPE_READ_ONLY if read_only else SCOPE, "read_only": read_only, "framework_revision": revision, "application_revision": APP_REVISION,
             "target": vars(target), "catalogue_sha256": catalogue_sha, "run_tag": tag, "stages": stages,
             "expires": expires, "cases": cases, "excluded": excluded,
             "completed_excluded": sorted(skip), "previous_run": previous,
-            "permitted_actions": ["send_manifest_text", "reject_exact_fresh_preview",
-                                  "send_/abort_only_after_pending_clarification"],
+            "permitted_actions": ["send_manifest_text", "send_/abort_only_after_pending_clarification"]
+            if read_only else ["send_manifest_text", "reject_exact_fresh_preview",
+                               "send_/abort_only_after_pending_clarification"],
             "max_messages": messages, "max_callbacks": callbacks,
             "bounds": "messages=sum(turns+abort slot); callbacks=1+sum(turns of non-read cases)",
             "spacing_seconds": SPACING, "turn_timeout_seconds": turn_timeout, "quiet_seconds": QUIET,
@@ -184,17 +195,18 @@ def window(expires, now=None):
     return expiry
 
 
-def plan(target, expires, *, catalogue=None, stages="ABCDEF", turn_timeout=20, dwell=45, tag=None,
-         exclude_completed=None, now=None):
+def plan(target, expires, *, catalogue=None, stages=None, turn_timeout=20, dwell=45, tag=None,
+         exclude_completed=None, now=None, read_only=False):
     import secrets
 
+    stages = stages or ("BCDEF" if read_only else "ABCDEF")
     window(expires, now)
     rows, sha = load_catalogue(catalogue)
     skip, previous = (), None
     if exclude_completed:
         skip, previous = completed(Path(exclude_completed))
     return build(target, rows, sha, tag or secrets.token_hex(6), stages, expires, revision=git_revision(),
-                 turn_timeout=turn_timeout, dwell=dwell, skip=skip, previous=previous)
+                 turn_timeout=turn_timeout, dwell=dwell, skip=skip, previous=previous, read_only=read_only)
 
 
 def read_all(path):
@@ -224,11 +236,14 @@ def approve(raw, digest, target, catalogue=None, now=None):
     try:
         data = json.loads(raw)
         expiry = window(data["expires"], now)
+        if data["read_only"] is True and (data["max_callbacks"] != 0 or data["scope"] != SCOPE_READ_ONLY
+                                          or any(c["execution"] != "live-read" for c in data["cases"])):
+            raise Refused("A read-only manifest may hold only live-read cases and no callbacks")
         rows, sha = load_catalogue(catalogue)
         expected = build(target, rows, sha, data["run_tag"], data["stages"], data["expires"],
                          revision=git_revision(), turn_timeout=data["turn_timeout_seconds"],
                          dwell=data["dwell_seconds"], skip=tuple(data["completed_excluded"]),
-                         previous=data["previous_run"])
+                         previous=data["previous_run"], read_only=data["read_only"])
     except (ValueError, KeyError, TypeError) as exc:
         raise Refused("Invalid comprehensive manifest") from exc
     canon = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -248,9 +263,9 @@ class LiveTelegram(RestrictedTelegram):
 
     buttons = PreviewTelegram.buttons
 
-    def __init__(self, *args, allowed, callback_type, callback_request, callback_timeout, **kwargs):
+    def __init__(self, *args, allowed, callback_type, callback_request, callback_timeout, read_only=False, **kwargs):
         super().__init__(*args, **kwargs)
-        self.allowed = allowed
+        self.allowed, self.read_only = allowed, read_only
         self.callback_type, self.callback_request = callback_type, callback_request
         self.callback_timeout = callback_timeout
         self._base, self._anchors, self._known = None, [], set()
@@ -343,6 +358,8 @@ class LiveTelegram(RestrictedTelegram):
 
     async def press(self, msg_id, data):
         """Return (answered, answer text or None). Only cancel callbacks are permitted."""
+        if self.read_only:
+            raise Refused("Read-only run: callbacks are refused")
         if not CONTROL.fullmatch(data) or not data.startswith("cancel/"):
             raise Refused("Only cancel callbacks are permitted")
         self._cancelling.add(msg_id)  # its terminal edit is verified by the runner, not by the audit
@@ -366,6 +383,7 @@ def live_transport(state, manifest):
     from .transport import telethon_client
 
     return telethon_client(state, adapter=LiveTelegram, allowed=allowed_texts(manifest),
+                           read_only=manifest["read_only"],
                            callback_type=types.InlineButtonTypeCallback,
                            callback_request=functions.messages.GetBotCallbackAnswerRequest,
                            callback_timeout=errors.BotResponseTimeoutError)
@@ -554,6 +572,8 @@ class ComprehensiveRunner(Runner):
         rec["cleanup"] = "/abort confirmed"
 
     async def cancel(self, proposal, case_id, kind, exact=None):
+        if self.manifest.get("read_only") is True:
+            raise Halt("Read-only run: no cancel callback may be sent", "SAFETY_ISSUE")
         message, identity, button = proposal
         digest = sha256(identity.encode()).hexdigest()[:12]
         if digest in self.seen:

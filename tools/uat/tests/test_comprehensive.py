@@ -836,6 +836,76 @@ class LunarReceiptTests(unittest.TestCase):
         self.assertTrue(comp.title_matches(forms[1].splitlines()[0], M1, TAG, f"Schedule havan {M1} every Ekadashi"))
 
 
+class ReadOnlyTests(unittest.IsolatedAsyncioTestCase):
+    def ro(self, rows=None, **kw):
+        return comp.build(TARGET, rows or ROWS[:1], "c" * 64, TAG, kw.pop("stages", "BCDEF"), EXPIRES,
+                          **{"revision": REV, "turn_timeout": 20, "read_only": True, **kw})
+
+    def test_plan_refuses_non_live_read_cases_and_stage_a(self):
+        with self.assertRaises(Refused):
+            self.ro(ROWS[:2])  # NL-EN-1 is live-preview
+        with self.assertRaises(Refused):
+            self.ro(stages="ABCDEF")
+        with self.assertRaises(Refused):
+            self.ro(stages="G")
+
+    def test_repository_readonly_catalogue_plan_has_no_stage_a_and_no_callbacks(self):
+        rows, sha = comp.load_catalogue(comp.CATALOGUE.with_name("catalogue-readonly.json"))
+        manifest = comp.build(TARGET, rows, sha, TAG, "BCDEF", EXPIRES, revision=REV, turn_timeout=20, read_only=True)
+        print(f"read-only bounds: cases={len(manifest['cases'])} max_messages={manifest['max_messages']} "
+              f"max_seconds={manifest['max_seconds']}")
+        self.assertEqual((manifest["scope"], manifest["read_only"], manifest["max_callbacks"]),
+                         ("uat-comprehensive-readonly-v1", True, 0))
+        self.assertNotIn("A", {c["stage"] for c in manifest["cases"]})
+        self.assertFalse(any(c.get("fixed") for c in manifest["cases"]))
+        self.assertTrue(all(c["execution"] == "live-read" for c in manifest["cases"]))
+        self.assertNotIn("reject_exact_fresh_preview", manifest["permitted_actions"])
+        self.assertLessEqual(manifest["max_seconds"], comp.MAX_SECONDS)
+
+    async def test_press_and_cancel_refuse_without_touching_the_transport(self):
+        client = AsyncMock()
+        adapter = comp.LiveTelegram(client, Mock(), Mock(), NS, ArithmeticError, allowed=frozenset(), callback_type=NS,
+                                    callback_request=Mock(), callback_timeout=ArithmeticError, read_only=True)
+        adapter._peer = object()
+        with self.assertRaises(Refused):
+            await adapter.press(5, "cancel/00000000-0000-4000-8000-000000000001")
+        self.assertEqual(client.call_count + client.get_messages.call_count, 0)
+        with TemporaryDirectory() as tmp:
+            bot = Bot([])
+            runner = comp.ComprehensiveRunner(bot, TARGET, Path(tmp) / "STOP", self.ro(), directory(Path(tmp) / "run"),
+                                              spacing=0, poll=0)
+            button = Button("Cancel", "cancel/00000000-0000-4000-8000-000000000001")
+            message = Message(5, "x", (Button("Confirm", "confirm/00000000-0000-4000-8000-000000000001"), button))
+            with self.assertRaises(comp.Halt):
+                await runner.cancel((message, "00000000-0000-4000-8000-000000000001", button), "READ-1", "preview")
+            self.assertEqual(bot.calls, [])
+            self.assertEqual(runner.ledger, [])
+
+    def test_read_only_approval_cannot_swap_scopes(self):
+        with TemporaryDirectory() as tmp:
+            catalogue = Path(tmp) / "c.json"
+            catalogue.write_text(json.dumps(ROWS))
+            sha = sha256(catalogue.read_bytes()).hexdigest()
+            ro = comp.build(TARGET, ROWS[:1], sha, TAG, "BCDEF", EXPIRES, revision=REV, read_only=True)
+            full = comp.build(TARGET, ROWS, sha, TAG, "ABCDEF", EXPIRES, revision=REV)
+            catalogue.write_text(json.dumps(ROWS[:1]))
+            sha_ro = sha256(catalogue.read_bytes()).hexdigest()
+            ro = comp.build(TARGET, ROWS[:1], sha_ro, TAG, "BCDEF", EXPIRES, revision=REV, read_only=True)
+
+            def attempt(data):
+                raw = json.dumps(data).encode()
+                with patch.object(comp, "git_revision", return_value=REV):
+                    return comp.approve(raw, sha256(raw).hexdigest(), TARGET, catalogue, NOW)
+            self.assertEqual(attempt(ro)[0]["scope"], "uat-comprehensive-readonly-v1")
+            for tampered in ({**ro, "scope": comp.SCOPE}, {**ro, "read_only": False}, {**ro, "max_callbacks": 1},
+                             {**ro, "cases": ro["cases"] + [{**ro["cases"][0], "execution": "live-preview"}]},
+                             {**full, "read_only": True}, {**full, "scope": comp.SCOPE_READ_ONLY}):
+                with self.assertRaises(Refused):
+                    attempt(tampered)
+            with self.assertRaises(Refused):
+                attempt({k: v for k, v in ro.items() if k != "read_only"})
+
+
 class AuditTests(unittest.IsolatedAsyncioTestCase):
     def adapter(self, rows=()):
         client = AsyncMock()

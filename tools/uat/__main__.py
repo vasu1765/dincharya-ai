@@ -139,7 +139,8 @@ def main(argv=None):
     big.add_argument("--expires", required=True)
     big.add_argument("--output", type=Path, required=True)
     big.add_argument("--catalogue", type=Path, default=comprehensive.CATALOGUE)
-    big.add_argument("--stages", default="ABCDEF")
+    big.add_argument("--stages", default=None)
+    big.add_argument("--read-only", action="store_true")
     big.add_argument("--turn-timeout", type=int, default=20)
     big.add_argument("--dwell", type=int, default=45)
     big.add_argument("--exclude-completed", type=Path)
@@ -173,7 +174,7 @@ def main(argv=None):
             os.umask(0o077)
             manifest = comprehensive.plan(target, args.expires, catalogue=args.catalogue, stages=args.stages,
                                           turn_timeout=args.turn_timeout, dwell=args.dwell,
-                                          exclude_completed=args.exclude_completed)
+                                          exclude_completed=args.exclude_completed, read_only=args.read_only)
             raw = (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
             with os.fdopen(fd_private(args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY), "wb") as stream:
                 stream.write(raw)

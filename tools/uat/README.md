@@ -164,6 +164,23 @@ python3 -B -m tools.uat comprehensive-live --approval "$HOME/.dincharya-uat/comp
   responses are stored only as shape markers, quoted text is masked, previews are stored only with the run tag.
   Full scoring runs only if `tools.uat.comprehension.score` provides `write_report`.
 
+### Reduced read-only run
+
+`comprehensive-plan --read-only` builds a distinct scope (`uat-comprehensive-readonly-v1`, `read_only: true`) that
+accepts only `live-read` cases, has no Stage A and `max_callbacks` 0, and refuses every callback before any network
+call. Stage A is replaced by the attended manual check in `tools/uat/MANUAL-CHECKLIST.md`. An approval of one scope
+cannot be used for the other. A clarification that unexpectedly appears is cleared only by the guarded `/abort`.
+
+```sh
+umask 077
+python3 -B -m tools.uat comprehensive-plan --owner-id OWNER_ID --bot-id BOT_ID --bot-username BOT_USERNAME \
+  --expires YYYY-MM-DDThh:mm:ss+00:00 --read-only --stages BCDEF \
+  --catalogue tools/uat/comprehension/catalogue-readonly.json --turn-timeout 20 \
+  --output "$HOME/.dincharya-uat/comprehensive-readonly-private.json"   # prints sha256
+python3 -B -m tools.uat comprehensive-live --approval "$HOME/.dincharya-uat/comprehensive-readonly-private.json" \
+  --approval-sha256 APPROVED_SHA256 --catalogue tools/uat/comprehension/catalogue-readonly.json
+```
+
 ## Cases and reports
 
 - `catalogue.json` contains 34 cases covering read-only, preview, conversation,
