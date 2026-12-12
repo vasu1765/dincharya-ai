@@ -2,7 +2,7 @@
 
 ## Draft PR #47 isolated UAT
 
-The attended Gate A run at `defca9cb` verified isolation, all 53 migrations, router availability and owned-resource cleanup. Binding failed with `ValueError` and the one-run authorization was consumed. The [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md) records the offline reproduction, fixture correction and binding diagnostics. Native verification requires fresh attended owner approval. Gate B remains parked.
+The second attended Gate A run at `ec61172` passed the limited civil smoke in 13.883 seconds with 66 host checks, seven child assertions, 53 migrations and verified cleanup. The owner waived the remaining observation period under OD-19 and directed development and testing to continue. The [first functional batch](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) records the exact mandatory scope and a separate worker profile. Native execution requires new exact owner authorization. Gate B remains parked.
 
 ## Experimental M2 Stage 1
 

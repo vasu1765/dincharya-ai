@@ -4,6 +4,8 @@
 
 The [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) is the controlling future milestone sequence. M2 remains the immediate gate; M3 is general-purpose Adhyayan, M4 intelligence qualification, M5 trust/configurability, M6 closed beta, M7–M9 optional domain expansion and M10 commercial scaling. Older sequencing below is historical evidence, not current priorities.
 
+The owner closed the seven-day attended observation under OD-19. The current M2 test work expands the accepted civil smoke in bounded batches. The [first batch](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) covers deterministic civil persistence and prepares an isolated worker scenario. Calendar success still needs both reviewed windows and scoped publication.
+
 ## Calendar qualification before Milestone 2 exit
 
 [OC-001 independent qualification](OC001_CALENDAR_QUALIFICATION.md) adds pinned complete 2025–2027 PAC editions and continuous primary Delhi grids for 2026–2027. It supports a calculation-qualification candidate only; 2028–2030, complete direct annual-name coverage, persistent integration and release approval remain open.

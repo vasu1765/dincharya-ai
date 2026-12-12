@@ -89,7 +89,7 @@ SMOKE_TABLES = {
 }
 
 
-def smoke_snapshot(connection):
+def smoke_snapshot(connection, tables_to_read=SMOKE_TABLES):
     """Full rows for the exercised tables and a stable fingerprint of all other beta tables."""
     from psycopg import sql
 
@@ -101,9 +101,10 @@ def smoke_snapshot(connection):
         """).fetchall()
         for (table,) in tables:
             source = sql.Identifier("beta", table)
-            if table in SMOKE_TABLES:
+            if table in tables_to_read:
                 rows = connection.execute(sql.SQL("SELECT to_jsonb(t) FROM {} t").format(source)).fetchall()
-                snapshot[table] = {r[SMOKE_TABLES[table]]: r for (r,) in rows}
+                key = tables_to_read[table]
+                snapshot[table] = {r[key] if isinstance(key, str) else tuple(r[k] for k in key): r for (r,) in rows}
             else:
                 snapshot[table], = connection.execute(sql.SQL("""
                     SELECT encode(sha256(convert_to(coalesce(string_agg(j, E'\\n' ORDER BY j COLLATE "C"),''),
@@ -112,14 +113,14 @@ def smoke_snapshot(connection):
     return snapshot
 
 
-def smoke_delta(before, after, additions, updates=None):
+def smoke_delta(before, after, additions, updates=None, tables_to_read=SMOKE_TABLES):
     """Require exactly the listed inserts and field changes, with all other rows identical."""
     updates = updates or {}
     assert before.keys() == after.keys(), "SQL table inventory changed"
     inserted = {}
     for table, old in before.items():
         new = after[table]
-        if table not in SMOKE_TABLES:
+        if table not in tables_to_read:
             assert old == new, f"unrelated SQL changes in {table}"
             continue
         expected = {key: row | updates.get(table, {}).get(key, {}) for key, row in old.items()}
