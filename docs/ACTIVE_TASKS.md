@@ -4,6 +4,8 @@
 
 The owner accepted the second Gate A civil smoke at `ec61172`. It exited 0 after 66 host checks, seven child assertions and verified cleanup. The [first functional expansion](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) is a separate draft with native execution pending exact owner authorization. The remaining seven-day observation was waived under OD-19. Gate B remains parked.
 
+Draft PR #48 tracks the targeted remediation. Civil acceptance records the silent conflict approval as a product failure and adds a superseded approval regression. The worker profile is blocked pending a reviewed restore and finalized daily cutover before runtime binding.
+
 The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
 precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active
 release gates. This register grants no execution or activation authority.

@@ -4,6 +4,8 @@
 
 The second attended Gate A run at `ec61172` passed the limited civil smoke in 13.883 seconds with 66 host checks, seven child assertions, 53 migrations and verified cleanup. The owner waived the remaining observation period under OD-19 and directed development and testing to continue. The [first functional batch](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) records the exact mandatory scope and a separate worker profile. Native execution requires new exact owner authorization. Gate B remains parked.
 
+Draft PR #48 records the scoped remediation after independent review. The civil report retains verified SQL and journal evidence for a silent conflict approval while failing the user journey. The worker requires verified restore evidence and a finalized cutover before acquiring runtime sessions. See the [functional runbook](../tools/uat/isolated/NATIVE-FUNCTIONAL.md).
+
 ## Experimental M2 Stage 1
 
 See the [engineering record](M2_STAGE1_ENGINEERING_RECORD.md) for Codex

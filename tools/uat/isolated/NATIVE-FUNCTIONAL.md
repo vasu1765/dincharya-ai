@@ -32,7 +32,8 @@ catalogue still spans 113 live and 12 fixed Stage-A cases.
 | CIV-PAUSE-RESUME | Isolated future point and pending slot. Match prompt origin, exact rule revision and database change-review receipt. Pause disables the occurrence and cancels its slot. Resume re-enables the same occurrence with a new generation and returns its future slot to pending. This path uses the application transition receipt in `change_review`. |
 | CIV-CALLBACKS | Isolated pending draft. Exercise wrong preview origin and foreign actor, approve via the correct origin, replay via a new update, then submit an expired rule-list token. A duplicate may receive a callback acknowledgement; the SQL and journal state must remain byte-equivalent on the negative turns. |
 | CIV-CONFLICT | One synthetic partner interval at 20:00 and a weekly candidate at 20:15. Require the disclosed pair, real partner occurrence ID and generation, proposal and offer IDs, exact page digest, acknowledged page and preview origin, zero projection before explicit approval. |
-| CIV-CONFLICT-APPROVAL | The preceding offer is still live and its one complete page is received. Refuse the wrong page origin, approve from the actual preview origin, verify the consumed offer, newly stamped occurrence, all projected starts and slots, unchanged partner and journal receipt. The release reserves an edit on this path. Record its SQL state separately from the persisted approval. An exact replay must leave SQL and journal state unchanged. |
+| CIV-CONFLICT-APPROVAL | Requires a successful CIV-CONFLICT disclosure. Reject the wrong page origin and verify the journal head and independent tip are unchanged. With the correct origin, verify the committed decision, receipt, exact materialization and unchanged partner. A reserved UI edit makes the journey fail even when SQL and journal checks pass. An exact replay must leave SQL and journal state unchanged. |
+| CIV-STALE-APPROVAL | Create two independently received cancellation previews for revision 1 of a synthetic rule. Approve the newer preview, which cancels the rule at revision 2. Submit the older confirmation at its original origin. Only that preview and change review outcome may expire, with an exact received edit and journal receipt. The cancelled rule, occurrence and slots must retain their verified state. |
 
 The batch uses a fresh disposable cluster and independent synthetic schedules
 with disjoint times except for the intentional conflict. A read-only
@@ -45,20 +46,46 @@ UI receipt correlations. Application model fallback is rejected in the
 supported journeys. Monthly civil uses the deterministic-only route and
 keeps its observed reply.
 
-The host accepts the exact ordered mandatory case IDs and expected statuses,
-matching profile, nonce and cluster ID, real-persistence evidence and closed
-child sessions. An unexpected failure or block stops the batch and leaves
-subsequent cases as `not-run`. The expected monthly unsupported result and
-targeted clarification have distinct outcomes. A fake harness cannot supply
-native evidence.
+The manifest defines the exact mandatory case order and prerequisites.
+Product failures can continue only after the case verifies its allowed SQL
+and journal effects. An unsuccessful conflict disclosure leaves the dependent
+approval as `not-run`. The independent stale-approval case can still run.
+Unexpected SQL changes, failed journal or identity checks, missing authority
+and other unclassified failures stop the batch. Subsequent cases record which
+case stopped execution. Product failure evidence stays attached to its own
+case even if a later case passes or cleanup fails. The host requires matching
+profile, nonce, cluster ID and real-persistence evidence. Any failure, blocked
+case, skipped mandatory case or failed cleanup gives a nonzero outcome.
+
+### Reproduced silent approval
+
+The offline regression
+`test_committed_tuple_from_conflict_route_gets_no_acknowledgement` exercises
+the released callback routing with a simulated committed SQL result.
+`JournalOperations.execute` returns the decision row as a tuple.
+`LiveReview.series_conflict_callback` compares the whole tuple to the status
+strings, so this branch emits neither a reply nor the reserved edit. The
+functional case records a product failure along with the active SQL decision,
+journal commit, UI edit state and recorded response methods. Native persistence
+for this case remains unverified.
 
 ## Separate worker profile
 
-`civil-worker` creates its own fresh disposable cluster. It scopes the
-existing synthetic delivery role to the worker and attestor and opens a
-four-minute synthetic gate through the journal runtime. The actual
-`RuntimeCustody.worker` runs with an in-memory recipient and separate
-synthetic receipt verifier. It schedules a normal application appointment
+`civil-worker` is **blocked on finalized daily cutover authority**. Its
+fresh journal has no reviewed and restored archive, committed cutover or
+finalized database binding. Migration 0030 also requires gateway and worker
+sessions to be closed while the cutover executor commits. The current
+worker harness binds those sessions before the case starts. The reviewed
+[native cutover fixture](../../../tests/native_planned_cutover.py) uses a
+separate parked cutover and restore workflow. Reusing it here would require
+reviewed provisioning before runtime binding and an independently verified
+restore. The profile stops before granting the synthetic delivery role,
+opening the daily gate or claiming a reminder.
+
+The retained worker scenario requires the actual committed cutover journal
+record and verifies it through `assert_daily_binding` before calling the
+existing daily gate. The actual `RuntimeCustody.worker` uses an in-memory
+recipient and separate synthetic receipt verifier. It schedules a normal application appointment
 with offsets 0 and 1, performs an early no-send tick, waits up to 130 seconds
 for PostgreSQL to reach the first intact due time, and runs the actual claim,
 reservation, receipt and finish path. A read-only SQL witness checks the lease,
@@ -75,9 +102,10 @@ Read the [accepted smoke procedure](NATIVE-SMOKE.md) for the launcher pins.
 The new profiles select separate child commands and validators under the same
 source export, image, daemon, isolation and immutable-ID cleanup controls.
 The total deadline is 900 seconds including a 60-second cleanup reserve.
-The child is bounded to 300 seconds within that work window. Start with
-`civil-functional` in one attended run. The worker profile is a separate
-approval and invocation.
+The child is bounded to 300 seconds within that work window. The civil profile
+can be considered for an attended diagnostic run after independent review.
+Its known silent approval result remains a product failure. The separate
+worker invocation stays blocked pending reviewed authority provisioning.
 
 From the repository, set `rev` to the exact reviewed PR commit. Generate the
 plan offline and compare the template, source and approval digests with the
@@ -99,8 +127,9 @@ After PD acceptance and fresh exact owner authorization, use the returned
 approved digest in the same launcher directory. Preserve stdout and the process
 exit status at the approved attended evidence location. Compare the candidate,
 source digest, mandatory cases, journal and SQL evidence, cluster binding,
-positive removal of both owned container IDs and host cleanup. For the worker
-approval use plan mode `civil-worker` and command `native-civil-worker`.
+positive removal of both owned container IDs and host cleanup. Generate the
+`civil-worker` plan offline to record its separate binding. A digest does
+not resolve the worker authority blocker.
 
 ```bash
 UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256='<approved functional digest>' \

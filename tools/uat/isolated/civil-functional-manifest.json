@@ -168,12 +168,27 @@
           "SCH-07"
         ],
         "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-STALE-APPROVAL",
+        "expect": "pass",
+        "catalogue": [],
+        "legacy_catalogue": [],
+        "feedback": [
+          "SEC-01",
+          "SEC-03"
+        ]
       }
     ],
     "deferred": {
       "worker-delivery": "not-run",
       "calendar-qualification-and-publication": "blocked",
       "telegram-adapter": "blocked"
+    },
+    "requires": {
+      "CIV-CONFLICT-APPROVAL": [
+        "CIV-CONFLICT"
+      ]
     }
   },
   "civil-worker": {
@@ -200,7 +215,9 @@
     ],
     "deferred": {
       "telegram-delivery": "blocked",
-      "calendar-qualification-and-publication": "blocked"
-    }
+      "calendar-qualification-and-publication": "blocked",
+      "daily-cutover-authority": "blocked"
+    },
+    "requires": {}
   }
 }

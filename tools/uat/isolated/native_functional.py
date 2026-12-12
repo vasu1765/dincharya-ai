@@ -25,6 +25,22 @@ TABLES = oracle.SMOKE_TABLES | {
 }
 JOURNAL_ROWS = {"journal_intent": 1, "journal_operation": 1}
 OUTCOMES = ("pass", "expected-clarification", "unsupported", "fail", "blocked", "not-run")
+WORKER_AUTHORITY_BLOCKER = (
+    "The fresh worker profile has no reviewed archive restore or finalized daily cutover. "
+    "The current harness already holds the runtime sessions that the cutover executor requires closed."
+)
+
+
+class ProductFailure(Exception):
+    """A product failure observed after the case verified its integrity assertions."""
+
+    def __init__(self, reason, proof):
+        super().__init__(reason)
+        self.proof = proof
+
+
+class WorkerAuthorityBlocked(lifecycle.HarnessBlocked):
+    pass
 
 
 @dataclass(frozen=True)
@@ -67,7 +83,8 @@ def counts(rows):
 def manifest(profile):
     data = json.loads(MANIFEST.read_text())
     selected = data[profile]
-    if [(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile):
+    if ([(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
+            or selected["requires"] != {key: list(REQUIRES[key]) for key, _, _ in PROFILES[profile] if key in REQUIRES}):
         raise ValueError("functional manifest differs from mandatory cases")
     return selected
 
@@ -79,6 +96,13 @@ def expected(profile):
 def complete(report):
     return (report["child_cleanup"] == "closed"
             and [(r["id"], r["outcome"]) for r in report["results"]] == expected(report["profile"]))
+
+
+def skip_reason(case_id, passed, stopped):
+    if stopped:
+        return f"stopped after {stopped}"
+    missing = [key for key in REQUIRES.get(case_id, ()) if key not in passed]
+    return f"prerequisite unsuccessful: {', '.join(missing)}" if missing else None
 
 
 def validate_report(raw, nonce, system_identifier, profile):
@@ -96,26 +120,46 @@ def validate_report(raw, nonce, system_identifier, profile):
                   or [row.get("id") for row in rows] != [key for key, _ in mandatory],
                   "functional mandatory case evidence incomplete")
     target.refuse(report.get("child_cleanup") not in ("closed", "failed", "not-opened"), "functional cleanup missing")
-    stopped = False
-    for (_, expect), row in zip(mandatory, rows):
+    stopped, passed = None, set()
+    for (case_id, expect), row in zip(mandatory, rows):
         outcome = row.get("outcome")
-        allowed = {"not-run"} if stopped else {expect, "fail", "blocked"}
-        target.refuse(not isinstance(outcome, str) or outcome not in allowed or not isinstance(row.get("reason"), str)
-                      or (outcome == expect and (not isinstance(row.get("proof"), dict) or not row["proof"])),
+        reason, kind, proof = row.get("reason"), row.get("failure_kind"), row.get("proof")
+        skipped = skip_reason(case_id, passed, stopped)
+        allowed = {"not-run"} if skipped else {expect, "fail", "blocked"}
+        target.refuse(not isinstance(outcome, str) or outcome not in allowed or not isinstance(reason, str)
+                      or (skipped is not None and reason != skipped)
+                      or (outcome == "not-run" and "proof" in row)
+                      or (outcome in ("fail", "blocked") and not reason)
+                      or (outcome == "fail" and kind not in ("product", "boundary"))
+                      or (outcome != "fail" and "failure_kind" in row)
+                      or (kind == "product" and case_id not in PRODUCT_FAILURE_CASES)
+                      or ((outcome == expect or kind == "product") and (not isinstance(proof, dict) or not proof)),
                       "functional case outcome malformed")
-        stopped |= outcome != expect
+        if case_id == "CIV-CONFLICT-APPROVAL" and (outcome == "pass" or kind == "product"):
+            delivered = outcome == "pass"
+            methods = [["editMessageText"]] if delivered else [[], ["sendMessage"]]
+            target.refuse(proof.get("database_decision") != "active" or proof.get("journal_phase") != "commit"
+                          or proof.get("ui_edit_state") != ("received" if delivered else "reserved")
+                          or proof.get("approval_response") not in methods,
+                          "conflict approval evidence disagrees with the journey outcome")
+        if outcome == expect:
+            passed.add(case_id)
+        elif outcome == "blocked" or kind == "boundary":
+            stopped = case_id
     target.refuse(report.get("counts") != counts(rows), "functional case counts differ")
-    target.refuse(not stopped and report["child_cleanup"] != "closed", "functional child cleanup failed")
+    target.refuse(rows[0]["outcome"] == "pass" and report["child_cleanup"] == "not-opened",
+                  "bound functional sessions lack cleanup evidence")
     return report
 
 
 class CivilFunctional(CivilSmoke):
     tables = TABLES
+    empty_tables = TABLES.keys()
 
     def __init__(self, harness):
         super().__init__(harness)
         self.h.bind_stage = "functional-clock-and-preconditions"
-        assert self.tables.keys() <= self.state.keys() and all(not self.state[table] for table in self.tables)
+        assert self.tables.keys() <= self.state.keys() and all(not self.state[table] for table in self.empty_tables)
         self.now, = self.h.admin.execute("SELECT date_trunc('second', clock_timestamp())").fetchone()
         self.today = self.now.astimezone(IST).date()
         self.day = self.today + timedelta(days=1)
@@ -168,9 +212,15 @@ class CivilFunctional(CivilSmoke):
         dispatch(self.h.review, self.transport, {"update_id": request, **update}, at, relay,
                  None if offline_only else SimpleNamespace(offer=model))
         assert seen == ([str(request)] if sender["id"] == self.h.owner else []), "unexpected signed intake"
-        assert self.h.recorder.calls[before:] == list(methods), "unexpected response method"
-        message = max(self.h.recorder.messages) if methods == ("sendMessage",) else origin
+        actual = tuple(self.h.recorder.calls[before:])
+        assert methods is None or actual == methods, "unexpected response method"
+        message = max(self.h.recorder.messages) if actual == ("sendMessage",) else origin
         return request, message, self.h.recorder.messages.get(message)
+
+    def journal_heads(self):
+        head, tip = self.h.journal.head, self.h.tip.read()
+        assert head == tip, "journal and independent tip disagree"
+        return head, tip
 
     def read_reply(self, text, *, offline_only=False):
         request, origin, reply = self.exchange(("sendMessage",), text=text, offline_only=offline_only)
@@ -275,9 +325,12 @@ class CivilFunctional(CivilSmoke):
         return self.approve(self.draft(f"Schedule UAT Checkpoint every year on {day:%m-%d} at 18:00; none", spec))
 
     def monthly(self):
+        heads = self.journal_heads()
         origin, reply = self.read_reply("Schedule rent review UAT on the 5th of every month at 9 AM", offline_only=True)
         expected = "Ask for one clear Delhi Panchang date or event time before scheduling this tithi."
-        assert not controls(reply) and reply["text"] == expected, "unsupported monthly response differs from baseline"
+        assert not controls(reply) and self.journal_heads() == heads, "unsupported monthly request changed approval state"
+        if reply["text"] != expected:
+            raise ProductFailure("unsupported monthly response differs from baseline", {"reply_message": origin})
         return {"reply_message": origin, "mode": "deterministic-only", "observed_reply": expected}
 
     def range_offsets(self):
@@ -293,8 +346,11 @@ class CivilFunctional(CivilSmoke):
         return {"point": point, "relative": relative}
 
     def clarify(self):
+        heads = self.journal_heads()
         origin, reply = self.read_reply("Schedule UAT Study tomorrow")
-        assert not controls(reply) and "What time" in reply["text"], "missing clock question differs"
+        assert not controls(reply) and self.journal_heads() == heads, "clarification changed approval state"
+        if "What time" not in reply["text"]:
+            raise ProductFailure("missing clock question differs", {"reply_message": origin})
         return {"reply_message": origin}
 
     def rule_control(self, rule, action, *, paused=False):
@@ -385,6 +441,7 @@ class CivilFunctional(CivilSmoke):
         command = f"Schedule UAT Conflict every {self.day:%A} at 20:15 for 30 minutes; at start"
         # Fix the parser time to the end of today, but keep real database
         # time for the subsequent live-offer expiry checks.
+        heads = self.journal_heads()
         request, origin, reply = self.exchange(("sendMessage",), text=command, at=self.local_start(23, 59, self.today))
 
         rows = self.delta({"proposal": 1, "ui_call": 1, "proposal_preference": 1,
@@ -417,23 +474,30 @@ class CivilFunctional(CivilSmoke):
                 conflict_count=1, page_count=1, page_message_ids={"1": origin},
                 page_attempts={"1": 1}, page_ack_attempts={"1": 1},
                 page_digests={"1": sha256(reply["text"].encode()).hexdigest()})
-        assert f'overlaps {partner_occurrence} "{partner.spec.title}" (rev 1)' in reply["text"]
+        assert self.journal_heads() == heads, "conflict disclosure changed journal state"
+        proof = {"offer": offer["id"], "proposal": rule, "partner": prior, "pair": 1,
+                 "disclosure_message": origin, "disclosure_receipt": ticket}
+        if f'overlaps {partner_occurrence} "{partner.spec.title}" (rev 1)' not in reply["text"]:
+            raise ProductFailure("conflict disclosure omitted the verified partner", proof)
         self.conflict = Preview(rule, request, origin, ticket, spec), offer
-        return {"offer": offer["id"], "proposal": rule, "partner": prior, "pair": 1,
-                "disclosure_message": origin, "disclosure_receipt": ticket}
+        return proof
 
     def conflict_approval(self):
         draft, offer = self.conflict
         offer_id = offer["id"]
         callback = f"approve|{offer_id}|1"
         wrong, _ = self.read_reply("/date")
+        heads = self.journal_heads()
         req, message, reply = self.exchange(("sendMessage",), data=callback, origin=wrong)
         self.receipt(self.delta({"ui_call": 1}), message, "sendMessage", request=req)
+        assert self.journal_heads() == heads, "wrong-origin conflict approval changed journal state"
         assert "That review is unavailable" in reply["text"]
-        seq = self.h.journal.head["sequence"]
-        # The current series route does not emit the reserved edit itself.
-        # Check the decision and approval receipt without requiring new UI behavior.
-        req, _, _ = self.exchange((), data=callback, origin=draft.origin)
+        seq = heads[0]["sequence"]
+        before = len(self.h.recorder.calls)
+        req, message, reply = self.exchange(None, data=callback, origin=draft.origin)
+        methods = tuple(self.h.recorder.calls[before:])
+        assert methods in ((), ("editMessageText",), ("sendMessage",)), "unexpected conflict approval response"
+        separate_reply = methods == ("sendMessage",)
         after = self.snapshot()
         intent_ids = after["journal_intent"].keys() - self.state["journal_intent"].keys()
         (operation,) = intent_ids
@@ -441,7 +505,7 @@ class CivilFunctional(CivilSmoke):
         pair_key = (offer_id, 1)
         pair = after["override_pair"][pair_key]
         assert committed_offer["consumed_xid"].isdigit(), "override lacks a consuming transaction"
-        rows = self.delta({"ui_call": 1, **self.projection_size(draft), **JOURNAL_ROWS}, {
+        rows = self.delta({"ui_call": 1 + separate_reply, **self.projection_size(draft), **JOURNAL_ROWS}, {
             "proposal": {draft.rule: {"state": "active"}},
             "override_offer": {offer_id: {"state": "consumed", "operation": operation,
                                           "consumed_xid": committed_offer["consumed_xid"]}},
@@ -450,9 +514,16 @@ class CivilFunctional(CivilSmoke):
         proof = self.check_materialization(rows, draft, offer=offer_id, overlapping=draft.spec.start)
         (overridden,) = [row for row in rows["occurrence"] if row["override_offer"] == offer_id]
         assert pair["new_occurrence"] == overridden["id"]
-        (edit,) = rows["ui_call"]
-        _fields(edit, epoch=self.h.epoch, proposal=draft.rule, method="editMessageText", state="reserved",
-                chat=None, message=None, reply_update=None)
+        (edit,) = [row for row in rows["ui_call"] if row["method"] == "editMessageText"]
+        if methods == ("editMessageText",):
+            self.receipt({"ui_call": [edit]}, draft.origin, "editMessageText", proposal=draft.rule)
+            assert not controls(reply), "finished edit still exposes approval controls"
+        else:
+            _fields(edit, epoch=self.h.epoch, proposal=draft.rule, method="editMessageText", state="reserved",
+                    chat=None, message=None, reply_update=None)
+            if separate_reply:
+                self.receipt({"ui_call": [r for r in rows["ui_call"] if r["id"] != edit["id"]]},
+                             message, "sendMessage", request=req)
         (intent,) = rows["journal_intent"]
         (marker,) = rows["journal_operation"]
         _fields(intent, operation=operation, event="approval_consumption", epoch=self.h.epoch)
@@ -469,8 +540,44 @@ class CivilFunctional(CivilSmoke):
         replay, _, _ = self.exchange((), data=callback, origin=draft.origin)
         self.delta({})
         assert self.h.tip.read() == self.h.journal.head == head
-        return proof | {"offer": offer_id, "journal_operation": operation, "approval_request": req,
-                        "replay_request": replay, "reserved_edit": edit["id"]}
+        proof.update(offer=offer_id, journal_operation=operation, approval_request=req,
+                     replay_request=replay, database_decision="active", journal_phase="commit",
+                     ui_edit=edit["id"], ui_edit_state=edit["state"], approval_response=list(methods))
+        if edit["state"] == "reserved":
+            reason = ("conflict approval left the UI edit reserved" if methods
+                      else "conflict approval was silent and left the UI edit reserved")
+            raise ProductFailure(reason, proof)
+        return proof
+
+    def stale_approval(self):
+        spec = Schedule("UAT Superseded", self.local_start(10, 45), offsets=(0,))
+        original = self.draft("Schedule UAT Superseded tomorrow at 10:45; at start", spec)
+        prior = self.approve(original)
+        command = f"/cancel {original.rule}"
+        stale = self.draft(command, spec, target_rule=original, action="cancel")
+        winner = self.draft(command, spec, target_rule=original, action="cancel")
+        assert (stale.rule != winner.rule and stale.origin != winner.origin
+                and self.state["ui_change"][stale.rule]["revision"] == 1), "approval previews are not distinct"
+        removal = self.approve(winner, previous=original, previous_proof=prior, outcome="removed")
+        _fields(self.state["proposal"][original.rule], state="cancelled", revision=2)
+        pending = self.state["proposal"][stale.rule]
+        _fields(pending, state="pending", revision=1)
+        database_now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
+        assert datetime.fromisoformat(pending["expires"]) > database_now, "stale approval fixture expired by time"
+        head, _ = self.journal_heads()
+        request, _, reply = self.exchange(("editMessageText",), data=f"confirm/{stale.rule}", origin=stale.origin)
+        rows = self.delta({"ui_call": 1, **JOURNAL_ROWS}, {
+            "proposal": {stale.rule: {"state": "expired"}}, "ui_change": {stale.rule: {"outcome": "expired"}},
+        })
+        edit = self.receipt(rows, stale.origin, "editMessageText", proposal=stale.rule)
+        self.journal(rows, stale.rule, stale.origin, stale.ticket, stale.request, "expired", head["sequence"] + 2)
+        assert not controls(reply), "expired edit still exposes approval controls"
+        proof = {"original": prior, "cancellation": removal, "stale_proposal": stale.rule,
+                 "stale_receipt": stale.ticket, "edit_receipt": edit, "callback_request": request,
+                 "journal_operation": rows["journal_operation"][0]["operation"]}
+        if not reply["text"].startswith(f"Preview expired · {spec.title}\n"):
+            raise ProductFailure("stale approval did not display the verified expiry", proof)
+        return proof
 
 
 class WorkerHarness(pgharness.PgHarness):
@@ -485,30 +592,41 @@ class WorkerHarness(pgharness.PgHarness):
 
 class CivilWorker(CivilFunctional):
     tables = TABLES | {"journal_delivery_reservation": "operation", "journal_delivery_outcome": "operation",
-                      "live_release": "epoch"}
+                      "cutover_progress": "operation"}
+    empty_tables = TABLES.keys() | {"journal_delivery_reservation", "journal_delivery_outcome"}
+
+    def finalized_daily_binding(self):
+        pending, operation = self.h.journal.cutover_state()
+        assert not pending, "worker journal contains an unresolved cutover"
+        if operation is None:
+            raise WorkerAuthorityBlocked(WORKER_AUTHORITY_BLOCKER)
+        from dincharya.planned_cutover import assert_daily_binding
+
+        _, final = self.h.journal.operation(operation)
+        _fields(final, event="planned_cutover", phase="commit", authority_epoch=self.h.epoch)
+        pin = final["evidence"]["approval_sha256"]
+        assert_daily_binding(self.h.review.conn, self.h.journal, pin)
+        _fields(self.state["cutover_progress"][operation], operation=operation, started=False, cursor_id=0)
+        return operation, pin
 
     def delivery(self):
         from dincharya.authority_journal import record_bytes
         from dincharya.journal_delivery import DeliveryEvidence, SyntheticTransportVerifier, evidence_digest
         from dincharya.journal_runtime import RuntimeCustody
 
-        starts = (self.now.astimezone(IST).replace(second=0) + timedelta(minutes=3))
+        cutover, pin = self.finalized_daily_binding()
+        starts = self.now.astimezone(IST).replace(second=0) + timedelta(minutes=3)
         due = starts - timedelta(minutes=1)
         if starts.date() != self.today:
             raise lifecycle.HarnessBlocked("delivery fixture needs three minutes before the IST date boundary")
-        pin = sha256(b"UAT-FUNCTIONAL-01 synthetic worker fixture").hexdigest()
         self.h.admin.execute("GRANT personal_journal_delivery_test TO personal_worker,personal_journal_attestor")
-        self.h.admin.execute("""INSERT INTO beta.live_release(epoch,digest,profile,opens,closes)
-            VALUES (%s,%s,'daily',clock_timestamp(),clock_timestamp()+interval '4 minutes')""", (self.h.epoch, pin))
-        (release,) = self.delta({"live_release": 1})["live_release"]
-        _fields(release, epoch=self.h.epoch, digest=pin, profile="daily", started=False, attempts=0, reminders=0, cursor_id=0)
 
         def gate(operation):
             return self.h.review.conn.execute("SELECT beta.journal_live_gate(%s,%s,%s,'daily',%s,NULL)",
                                               (self.h.owner, self.h.bot, pin, operation)).fetchone()
 
         assert gate("start") == (0,), "synthetic worker authority did not open"
-        self.delta({}, {"live_release": {self.h.epoch: {"started": True}}})
+        self.delta({}, {"cutover_progress": {cutover: {"started": True}}})
         spec = Schedule("UAT Delivery", starts, offsets=(0, 1))
         draft = self.draft(f"Schedule UAT Delivery on {starts:%Y-%m-%d} at {starts:%H:%M}; at start and 1 minute before", spec)
         proof = self.approve(draft)
@@ -605,11 +723,14 @@ CASES = (
     ("CIV-CALLBACKS", CivilFunctional.callbacks, "pass"),
     ("CIV-CONFLICT", CivilFunctional.conflict_disclosure, "pass"),
     ("CIV-CONFLICT-APPROVAL", CivilFunctional.conflict_approval, "pass"),
+    ("CIV-STALE-APPROVAL", CivilFunctional.stale_approval, "pass"),
 )
 PROFILES = {
     environment.FUNCTIONAL_MODE: CASES,
     environment.WORKER_MODE: (CASES[0], ("CIV-WORKER", CivilWorker.delivery, "pass")),
 }
+REQUIRES = {"CIV-CONFLICT-APPROVAL": ("CIV-CONFLICT",)}
+PRODUCT_FAILURE_CASES = {"CIV-MONTHLY", "CIV-CLARIFY", "CIV-CONFLICT", "CIV-CONFLICT-APPROVAL", "CIV-STALE-APPROVAL"}
 
 
 def run(args, harness_factory=None):
@@ -631,13 +752,34 @@ def run(args, harness_factory=None):
         harness.bind()
         suite = (CivilWorker if worker else CivilFunctional)(harness)
         row.update(outcome="pass", proof={"epoch": harness.epoch, "ist_date": suite.today.isoformat()})
+        passed = {row["id"]}
         for row, (_, case, expect) in zip(rows[1:], cases[1:]):
+            skipped = skip_reason(row["id"], passed, stopped=None)
+            if skipped:
+                row["reason"] = skipped
+                continue
             suite.same_database_day()
-            row.update(outcome=expect, proof=case(suite))
+            try:
+                proof = case(suite)
+            except ProductFailure as exc:
+                if row["id"] not in PRODUCT_FAILURE_CASES or not isinstance(exc.proof, dict) or not exc.proof:
+                    raise AssertionError("unexpected recoverable functional failure") from exc
+                row.update(outcome="fail", failure_kind="product", reason=str(exc), proof=exc.proof)
+            else:
+                row.update(outcome=expect, proof=proof)
+                passed.add(row["id"])
     except Exception as exc:
         diagnostic = _binding_diagnostic(getattr(harness, "bind_stage", stage) if row is rows[0] else row["id"], exc)
-        row.update(outcome="blocked" if isinstance(exc, lifecycle.HarnessBlocked) else "fail",
-                   reason=diagnostic["exception"], diagnostic=diagnostic)
+        if isinstance(exc, lifecycle.HarnessBlocked):
+            reason = WORKER_AUTHORITY_BLOCKER if isinstance(exc, WorkerAuthorityBlocked) else diagnostic["exception"]
+            row.update(outcome="blocked", reason=reason, diagnostic=diagnostic)
+        else:
+            row.update(outcome="fail", failure_kind="boundary", reason=diagnostic["exception"], diagnostic=diagnostic)
+        stopped = False
+        for result in rows:
+            if stopped:
+                result["reason"] = f"stopped after {row['id']}"
+            stopped |= result is row
     finally:
         if harness is not None:
             try:
@@ -645,8 +787,6 @@ def run(args, harness_factory=None):
                 report["child_cleanup"] = "closed"
             except Exception:
                 report["child_cleanup"] = "failed"
-                if row["outcome"] not in ("fail", "blocked"):
-                    row.update(outcome="fail", reason="child session cleanup failed")
     return report | {"counts": counts(rows)}
 
 
