@@ -2,7 +2,7 @@
 
 ## Current isolated UAT
 
-Gate A source checkpoint is in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native execution requires separate attended owner approval. Gate B remains rejected and parked. The isolated smoke adds no production or calendar acceptance evidence.
+The attended Gate A run verified the disposable PostgreSQL bootstrap, router and cleanup, then failed at application binding. The signing fixture correction and offline reproduction are in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native verification requires fresh attended owner approval. Gate B remains parked.
 
 Start with AGENTS.md and [the active register](ACTIVE_TASKS.md). Use the
 [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) for the exact

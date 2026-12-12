@@ -1,9 +1,13 @@
 """Fixed synthetic civil journey through the real daily dispatcher and PostgreSQL."""
 import argparse
+import builtins
 from datetime import datetime, time, timedelta, timezone
 from hashlib import sha256
 from importlib.metadata import version
 import json
+from pathlib import Path
+import re
+from traceback import walk_tb
 from types import SimpleNamespace
 
 from dincharya.daily_review import IST
@@ -19,6 +23,43 @@ IDS = ("LIFECYCLE-bind", "LIFECYCLE-preview-no-mutation", "LIFECYCLE-confirm-exa
        "LIFECYCLE-read-cancelled")
 BLOCKED = {"reminder-timing": "worker delivery is outside the civil smoke",
            "calendar": "qualification and publication are outside the civil smoke"}
+SOURCE_ROOT = Path(__file__).resolve().parents[3]
+SAFE_BIND_DETAILS = frozenset({
+    "reviewed psycopg version unavailable",
+    "cluster is not fresh",
+    "connected cluster is not the observed disposable cluster",
+    "gateway/worker ownership not acquired",
+    "Journal operation requires an idle autocommit connection",
+    "Journal runtime role or enabled epoch mismatch",
+    "Runtime sessions do not share the same PostgreSQL instance",
+    "Recovery schema requires explicitly provisioned runtime custody",
+    "Scoped rehearsal connection required",
+    "unified conflict router unavailable",
+    "smoke tables were not fresh",
+})
+
+
+def _binding_diagnostic(stage, error):
+    # Keep the blocked outcome and locate the exception that prevented runtime binding.
+    if stage == "bind-journal-runtime" and isinstance(error, lifecycle.HarnessBlocked):
+        error = error.__context__ or error
+    cls = type(error)
+    sqlstate = getattr(error, "sqlstate", None)
+    diagnostic = {"stage": stage, "exception": "Exception"}
+    if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+        diagnostic.update(exception="DatabaseError", sqlstate=sqlstate)
+    if getattr(builtins, cls.__name__, None) is cls or cls in (pgharness.IdentityMismatch, lifecycle.HarnessBlocked):
+        diagnostic["exception"] = cls.__name__
+    # Exception messages, traceback text, frame locals and absolute paths may contain private data.
+    if len(error.args) == 1 and type(error.args[0]) is str and error.args[0] in SAFE_BIND_DETAILS:
+        diagnostic["detail"] = error.args[0]
+    for frame, line in walk_tb(error.__traceback__):
+        filename = Path(frame.f_code.co_filename)
+        if filename.is_relative_to(SOURCE_ROOT):
+            relative = filename.relative_to(SOURCE_ROOT)
+            if relative.parts[:1] == ("dincharya",) or relative.parts[:3] == ("tools", "uat", "isolated"):
+                diagnostic["source"] = {"file": relative.as_posix(), "line": line, "function": frame.f_code.co_name}
+    return diagnostic
 
 
 def validate_report(raw, nonce, system_identifier):
@@ -56,7 +97,9 @@ class CivilSmoke:
         self.start = datetime.combine(self.day, time(9), IST)
         self.transport = SimpleNamespace(approval=SimpleNamespace(owner=harness.owner, bot=harness.bot,
                                                                   profile="daily", start=0), callback_id=None)
+        harness.bind_stage = "snapshot-civil-baseline"
         self.state = self.snapshot()
+        harness.bind_stage = "check-civil-freshness"
         assert all(not self.state[table] for table in oracle.SMOKE_TABLES), "smoke tables were not fresh"
 
     def snapshot(self):
@@ -206,27 +249,39 @@ def run_smoke(args, harness_factory=None):
     report = {"evidence": "real-persistence" if harness_factory is None else "fake-harness", "nonce": args.nonce,
               "system_identifier": args.expect_system_identifier, "results": rows, "blocked_scope": BLOCKED}
     index = 0
+    bind_stage = "check-driver-version"
     report["child_cleanup"] = "not-opened"
     try:
         factory = harness_factory or pgharness.PgHarness
         if harness_factory is None and version("psycopg") != "3.2.13":
             raise lifecycle.HarnessBlocked("reviewed psycopg version unavailable")
+        bind_stage = "construct-harness"
         harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier)
+        bind_stage = "bind-harness"
         harness.bind()
+        harness.bind_stage = "initialize-civil-smoke"
         smoke = CivilSmoke(harness)
         rows[0]["outcome"] = "pass"
         steps = (smoke.preview, smoke.confirm, smoke.read, smoke.cancel_preview, smoke.cancel, smoke.read_cancelled)
         for index, step in enumerate(steps, 1):
             step()
             rows[index]["outcome"] = "pass"
-    except lifecycle.HarnessBlocked:
-        rows[index].update(outcome="blocked", reason="required runtime boundary unavailable")
     except Exception as exc:
-        sqlstate = getattr(exc, "sqlstate", None)
-        reason = type(exc).__name__
-        if isinstance(sqlstate, str) and len(sqlstate) == 5 and sqlstate.isalnum():
-            reason += f" SQLSTATE={sqlstate}"
-        rows[index].update(outcome="fail", reason=reason)
+        row = rows[index]
+        if index == 0:
+            stage = getattr(harness, "bind_stage", bind_stage)
+            diagnostic = _binding_diagnostic(stage, exc)
+            row["diagnostic"] = diagnostic
+            reason = diagnostic["exception"]
+        else:
+            sqlstate = getattr(exc, "sqlstate", None)
+            reason = type(exc).__name__
+            if isinstance(sqlstate, str) and len(sqlstate) == 5 and sqlstate.isalnum():
+                reason += f" SQLSTATE={sqlstate}"
+        if isinstance(exc, lifecycle.HarnessBlocked):
+            row.update(outcome="blocked", reason="required runtime boundary unavailable")
+        else:
+            row.update(outcome="fail", reason=reason)
     finally:
         if harness is not None:
             try:

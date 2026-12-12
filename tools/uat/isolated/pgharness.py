@@ -1,4 +1,4 @@
-"""PgHarness: the concrete real-persistence harness (UNEXECUTED under UAT-ISOLATED-02: no database is available here).
+"""PgHarness: the concrete real-persistence harness for the disposable PostgreSQL smoke.
 
 It drives the ACTUAL dincharya LiveReview (daily_live), daily_review callback path, journal runtime binding and SQL
 functions of the reviewed release over a bound disposable PostgreSQL, with an independent oracle connection (the
@@ -8,13 +8,13 @@ tests/experimental_unified/gateway_journey.py (roles via SET SESSION AUTHORIZATI
 
 Honest limits (not faked): reminder delivery has no injected clock in the worker, so deliver_due raises HarnessBlocked;
 pause/resume need configure_conflict_router and are part of the functional-expansion draft; if the release schema refuses
-the runtime binding, bind() raises HarnessBlocked with the exact error instead of continuing.
+the runtime binding, bind() raises HarnessBlocked and retains the failure context for smoke diagnostics.
 """
 from contextlib import ExitStack
 from datetime import datetime, timezone
 import os
 from pathlib import Path
-from secrets import token_bytes
+from secrets import token_bytes, token_hex
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -88,43 +88,63 @@ class PgHarness:
         return cn
 
     def bind(self):
+        self.bind_stage = "connect-admin"
         self.admin = self._connect()
+        self.bind_stage = "check-database-identity"
         check_identity(self.admin.execute(IDENTITY_SQL).fetchone(), self.expect_database, self.expect_sysid)
+        self.bind_stage = "check-database-freshness"
         if self.admin.execute("SELECT EXISTS(SELECT FROM beta.authority) OR EXISTS(SELECT FROM beta.proposal)").fetchone() != (False,):
             raise IdentityMismatch("cluster is not fresh")
+        self.bind_stage = "import-runtime"
         from dincharya.daily_live import LiveReview
         from dincharya.journal_runtime import RuntimeCustody, bind_runtime
         from dincharya.personal_recorded import Recorder
         from dincharya.segmented_journal import SegmentedJournal
 
+        self.bind_stage = "seed-authority"
         epoch, = self.admin.execute("""INSERT INTO beta.authority(singleton,recipient,bot,enabled,lookback)
             VALUES(true,%s,%s,true,interval '5 minutes') RETURNING epoch""", (self.owner, self.bot)).fetchone()
         self.epoch = str(epoch)
-        gateway, worker, attestor, operator = (self._connect(role) for role in ROLES)
-        for session in (gateway, worker):
+        sessions = []
+        for role in ROLES:
+            self.bind_stage = f"connect-{role}"
+            sessions.append(self._connect(role))
+        gateway, worker, attestor, operator = sessions
+        for role, session in zip(ROLES[:2], (gateway, worker)):
+            self.bind_stage = f"acquire-{role}"
             if session.execute("SELECT beta.acquire()").fetchone() != (True,):
                 raise lifecycle.HarnessBlocked("gateway/worker ownership not acquired")
+        self.bind_stage = "grant-journal-runtime"
         self.admin.execute("GRANT personal_journal_runtime TO personal_gateway,personal_worker,"
                            "personal_journal_attestor,personal_operator")
+        self.bind_stage = "create-journal-scratch"
         self.temp = self.stack.enter_context(TemporaryDirectory())
         state = Path(self.temp)
+        self.bind_stage = "create-segmented-journal"
         journal = self.stack.enter_context(SegmentedJournal.create(state / "journal", token_bytes(32), authority_epoch=str(epoch)))
+        self.bind_stage = "initialize-independent-tip"
         tip = DurableTip(state / "tip")
         tip.initialize(journal.head)
+        self.bind_stage = "construct-custody"
         custody = RuntimeCustody(journal, tip, attestor, operator,
                                  SimpleNamespace(record=lambda *_: None, authenticate=lambda *_: False))
+        self.bind_stage = "construct-recorder"
         self.recorder = Recorder(self.owner, self.bot)
+        self.bind_stage = "bind-journal-runtime"
         try:
             application = bind_runtime(gateway, worker, custody)
         except Exception as exc:  # the release schema refused the runtime binding: report it, do not continue
             raise lifecycle.HarnessBlocked(f"journal runtime not bindable ({type(exc).__name__})") from None
+        self.bind_stage = "construct-live-review"
         approval = SimpleNamespace(owner=self.owner, bot=self.bot, profile="daily", start=0)
-        self.review = LiveReview(gateway, "synthetic uat-isolated signer", approval, self.recorder, lambda *_: None)
+        self.review = LiveReview(gateway, token_hex(32), approval, self.recorder, lambda *_: None)
         self.review.journal_application = application
+        self.bind_stage = "configure-conflict-router"
         self.review.configure_conflict_router()
         if getattr(self.review, "conflict_router", None) is None:
             raise lifecycle.HarnessBlocked("unified conflict router unavailable")
         self.journal, self.tip = journal, tip
+        self.bind_stage = "snapshot-harness-baseline"
         self.baseline = self.oracle()
         return self
 

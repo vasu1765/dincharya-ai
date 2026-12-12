@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest import mock
 from uuid import uuid4
@@ -433,6 +434,99 @@ class Finding6Lifecycle(unittest.TestCase):
         for bad in (dict(base, proposals=[["p", "active"]]), dict(base, slots=[[1]]), dict(base, occurrences=[[1]])):
             with self.assertRaises(AssertionError):
                 oracle.assert_preview_only(base, bad)
+
+
+class NativeSmokeBinding(unittest.TestCase):
+    def setUp(self):
+        self.args = SimpleNamespace(owner_id=tgt.SYNTHETIC_OWNER, bot_id=tgt.SYNTHETIC_BOT,
+                                    expect_database=tgt.DB_NAME, expect_system_identifier=SYSID, nonce="a" * 24)
+        epoch = uuid4()
+        identity = (tgt.DB_NAME, SYSID, True, native_smoke.SOCKET, 170011)
+
+        def result(row):
+            return mock.Mock(fetchone=mock.Mock(return_value=row))
+
+        admin = mock.Mock()
+        bootstrap = [result(row) for row in (identity, (False,), (epoch,), None)]
+        baseline = [mock.Mock(fetchall=mock.Mock(return_value=[])) for _ in oracle.QUERIES]
+        admin.execute.side_effect = bootstrap + baseline
+        sessions = {}
+        for role in pgharness.ROLES:
+            runtime = (tgt.DB_NAME, role, role, epoch, "synthetic-postmaster", None, None)
+            rows = []
+            if role in pgharness.ROLES[:2]:
+                rows.append((True,))  # Acquire the owning session.
+            if role == "personal_gateway":
+                rows.append((True,))  # Detect the runtime schema.
+            rows.extend([runtime, None])  # Verify the session and set synchronous_commit.
+            if role == "personal_gateway":
+                rows.extend([runtime, None, (tgt.DB_NAME, role, role), (True,)])  # Review identity and router.
+            session = mock.Mock(autocommit=True, info=SimpleNamespace(transaction_status=0))
+            session.execute.side_effect = [result(row) for row in rows]
+            sessions[role] = session
+        self.gateway = sessions["personal_gateway"]
+        self.harness = pgharness.PgHarness(
+            native_smoke.SOCKET, self.args.owner_id, self.args.bot_id, tgt.DB_NAME, SYSID,
+            connect=lambda role=None: admin if role is None else sessions[role],
+        )
+        self.addCleanup(self.harness.close)
+        # Importing the dispatcher is inert. Its HTTP dependency is unused by the binding path.
+        if "httpx" not in sys.modules:
+            self.enterContext(mock.patch.dict(sys.modules, {"httpx": ModuleType("httpx")}))
+
+    def run_binding_failure(self):
+        report = native_smoke.run_smoke(self.args, lambda *_: self.harness)
+        self.assertEqual(report["evidence"], "fake-harness")
+        self.assertEqual(report["child_cleanup"], "closed")
+        self.assertTrue(all(row["outcome"] == "not-run" for row in report["results"][1:]))
+        return report["results"][0]
+
+    def test_fixture_signer_reaches_review_identity_and_civil_initialization(self):
+        self.harness.bind()
+        with mock.patch.object(oracle, "smoke_snapshot", return_value={table: {} for table in oracle.SMOKE_TABLES}):
+            native_smoke.CivilSmoke(self.harness)
+        self.gateway.execute.assert_any_call("SELECT current_database(),current_user,session_user")
+        self.assertIs(self.harness.review.conflict_router.gateway, self.gateway)
+        self.assertEqual(self.harness.tip.read(), self.harness.journal.head)
+        self.assertEqual(self.harness.recorder.calls, [])
+
+    def test_original_short_signer_reproduces_value_error_with_source_location(self):
+        with mock.patch.object(pgharness, "token_hex", return_value="synthetic uat-isolated signer"):
+            row = self.run_binding_failure()
+        self.assertEqual(row["outcome"], "fail")
+        diagnostic = row["diagnostic"]
+        self.assertEqual(diagnostic["stage"], "construct-live-review")
+        self.assertEqual(diagnostic["exception"], "ValueError")
+        self.assertEqual(diagnostic["detail"], "Scoped rehearsal connection required")
+        self.assertEqual(diagnostic["source"]["file"], "dincharya/daily_review.py")
+        self.assertEqual(diagnostic["source"]["function"], "__init__")
+        self.assertGreater(diagnostic["source"]["line"], 0)
+        self.assertNotIn(mock.call("SELECT current_database(),current_user,session_user"),
+                         self.gateway.execute.call_args_list)
+
+    def test_runtime_refusal_keeps_blocked_outcome_and_diagnoses_the_cause(self):
+        self.gateway.info.transaction_status = 1
+        row = self.run_binding_failure()
+        self.assertEqual(row["outcome"], "blocked")
+        diagnostic = row["diagnostic"]
+        self.assertEqual(diagnostic["stage"], "bind-journal-runtime")
+        self.assertEqual(diagnostic["exception"], "ValueError")
+        self.assertEqual(diagnostic["detail"], "Journal operation requires an idle autocommit connection")
+        self.assertEqual(diagnostic["source"]["file"], "dincharya/journal_operations.py")
+        self.assertEqual(diagnostic["source"]["function"], "_idle")
+
+    def test_civil_snapshot_failure_omits_unapproved_exception_text(self):
+        marker = "synthetic-private-value /tmp/absolute-path"
+        with mock.patch.object(oracle, "smoke_snapshot", side_effect=ValueError(marker)):
+            row = self.run_binding_failure()
+        self.assertEqual(row["outcome"], "fail")
+        diagnostic = row["diagnostic"]
+        self.assertEqual(diagnostic["stage"], "snapshot-civil-baseline")
+        self.assertEqual(diagnostic["exception"], "ValueError")
+        self.assertEqual(diagnostic["source"]["file"], "tools/uat/isolated/native_smoke.py")
+        self.assertNotIn("detail", diagnostic)
+        self.assertNotIn("synthetic-private-value", json.dumps(row))
+        self.assertNotIn("/tmp/", json.dumps(row))
 
 
 class Finding7TelegramPair(unittest.TestCase):

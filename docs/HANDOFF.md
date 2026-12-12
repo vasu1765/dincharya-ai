@@ -2,7 +2,7 @@
 
 ## Draft PR #47 isolated UAT
 
-Gate A source checkpoint is in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native execution requires separate attended owner approval. Gate B remains rejected and parked. The isolated smoke adds no production or calendar acceptance evidence.
+The attended Gate A run at `defca9cb` verified isolation, all 53 migrations, router availability and owned-resource cleanup. Binding failed with `ValueError` and the one-run authorization was consumed. The [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md) records the offline reproduction, fixture correction and binding diagnostics. Native verification requires fresh attended owner approval. Gate B remains parked.
 
 ## Experimental M2 Stage 1
 

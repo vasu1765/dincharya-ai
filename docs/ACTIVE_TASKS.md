@@ -2,7 +2,7 @@
 
 ## Draft PR #47
 
-Gate A source checkpoint is in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native execution requires separate attended owner approval. Gate B remains rejected and parked. The isolated smoke adds no production or calendar acceptance evidence.
+The attended Gate A run verified the disposable PostgreSQL bootstrap, router and cleanup, then failed at application binding. The [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md) records the offline binding reproduction and fixture correction. Native verification requires fresh attended owner approval. Gate B remains parked.
 
 The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
 precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active
