@@ -33,6 +33,10 @@ def validate(config, home=None, repo=None):
                or not re.fullmatch(r"[0-9a-f]{64}", config.approved_manifest_sha256),
                "exact approved revision and manifest digest are required")
     tgt.refuse(not 1 <= config.window_minutes <= 120, "approved window must be 1..120 minutes")
+    token, deny = (Path(os.path.realpath(p)) for p in (config.token_path, config.deny_pins_path))
+    tgt.refuse(token == deny, "deny-pins path must differ from the token path")
+    tgt.refuse(tgt.TOKEN_LIKE.search(Path(config.deny_pins_path).name) is not None,
+               "deny-pins file name looks like a token or credential")
     for name in ("token_path", "deny_pins_path"):
         path = Path(os.path.abspath(getattr(config, name)))
         tgt.refuse(tgt.inside(path, repo), f"{name} must be outside the git repository")

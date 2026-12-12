@@ -27,37 +27,51 @@ class Turn:
     expect: str
     state: str = "awaiting"        # awaiting | resolved | uncertain | closed
     reply_id: int = None
+    observed_class: str = None
+    matches_expected: bool = None
     edited: bool = False
     deleted: bool = False
 
 
 @dataclass
 class Correlator:
-    """Fresh per-turn correlation: a reply resolves only the single open turn it provably belongs to."""
+    """Fresh per-turn correlation: a reply resolves only the single open turn it provably belongs to.
+
+    Requirements: pinned bot and chat, threaded to this turn's outgoing id, newer message id AND timestamp, within the
+    window, a recognised reply class, and an id never used before. An outgoing id resolves at most one turn."""
     chat_id: int
     bot_id: int
     reply_window_s: float = 30.0
     turns: dict = field(default_factory=dict)
     unresolved: list = field(default_factory=list)
+    used_sent_ids: set = field(default_factory=set)
+    used_reply_ids: set = field(default_factory=set)
 
     def send(self, number, message_id, now, expect):
         if any(t.state == "awaiting" for t in self.turns.values()):
             raise RuntimeError("previous turn still awaiting: fresh correlation requires one open turn")
+        if message_id in self.used_sent_ids or number in self.turns:
+            raise RuntimeError("outgoing message id or turn number already used")
+        self.used_sent_ids.add(message_id)
         self.turns[number] = Turn(number, message_id, now, expect)
         return self.turns[number]
 
     def receive(self, update, now):
         """Return the resolved Turn or None (recorded as unresolved; never guessed)."""
-        mid = update.get("message_id")
+        mid, stamp = update.get("message_id"), update.get("date")
         ok = (update.get("chat_id") == self.chat_id and update.get("from_id") == self.bot_id
-              and update.get("is_bot") is True and type(mid) is int)
+              and update.get("is_bot") is True and type(mid) is int and isinstance(stamp, (int, float)))
         open_turns = [t for t in self.turns.values() if t.state == "awaiting"]
         turn = open_turns[0] if len(open_turns) == 1 else None
+        observed = classify_text(update.get("text", ""), bool(update.get("buttons"))) if ok else "unclassified"
         if (not ok or turn is None or update.get("reply_to") != turn.sent_message_id or mid <= turn.sent_message_id
-                or not 0 <= now - turn.sent_at <= self.reply_window_s):
+                or stamp < turn.sent_at or not 0 <= now - turn.sent_at <= self.reply_window_s
+                or mid in self.used_reply_ids or observed == "unclassified"):
             self.unresolved.append(update)
             return None
-        turn.state, turn.reply_id = "resolved", mid
+        self.used_reply_ids.add(mid)
+        turn.state, turn.reply_id, turn.observed_class = "resolved", mid, observed
+        turn.matches_expected = observed == turn.expect or (turn.expect in ("preview", "replacement") and observed == "preview")
         return turn
 
 
@@ -73,16 +87,28 @@ def callback_matches(callback_data, verb, proposal_uuid):
     return got_verb == verb and str(parsed) == raw and str(parsed) == str(UUID(str(proposal_uuid)))
 
 
+TIME_TOKEN = re.compile(r"(?<![0-9:])([0-9]{1,2}):([0-9]{2})(?!:[0-9])(?:\s*([AaPp])\.?[Mm]\.?)?(?![0-9])")
+
+
+def minutes(hour, minute, period):
+    """Minutes since midnight; 12-hour readings convert exactly (09:00 PM is 21:00, never 09:00)."""
+    if period:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if period.lower() == "p" else 0)
+    return hour * 60 + minute if hour < 24 and minute < 60 else None
+
+
 def check_exact_datetime(text, date_iso, time_24h):
-    """The preview must state the expected date and clock time exactly (ISO or 'D Month YYYY'; 24h or 12h)."""
+    """The preview must state the expected date and clock time exactly (ISO or 'D Month YYYY'; 24h or exact 12h)."""
     from datetime import date, time
     d, t = date.fromisoformat(date_iso), time.fromisoformat(time_24h)
     dates = {d.isoformat(), f"{d.day:02d} {d.strftime('%B')} {d.year}", f"{d.day} {d.strftime('%B')} {d.year}",
              f"{d.day:02d} {d.strftime('%b')} {d.year}"}
-    hour12 = t.hour % 12 or 12
-    times = {t.strftime("%H:%M"), f"{hour12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}",
-             f"{hour12:02d}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"}
-    return any(x in text for x in dates) and any(re.search(rf"(?<![0-9:]){re.escape(x)}(?![0-9])", text) for x in times)
+    date_ok = any(re.search(rf"(?<![0-9A-Za-z]){re.escape(x)}(?![0-9A-Za-z])", text) for x in dates)
+    want = t.hour * 60 + t.minute
+    times = [minutes(int(h), int(m), p) for h, m, p in TIME_TOKEN.findall(text)]
+    return date_ok and want in times
 
 
 @dataclass

@@ -1,5 +1,9 @@
 # Bounded live Telegram test plan (NOT EXECUTED; no token, session, network or bot message under UAT-ISOLATED-01)
 
+## Database identity rule
+The disposable cluster's database is `dincharya_personal_candidate` (required unmodified by the pinned migrations). Isolation is proven by cluster identity:
+nonce label + container ID + PG `system_identifier` captured at creation + socket under the test-owned root, rechecked by `target.verify_observed` at connect time.
+
 ## Preconditions (all owner-supplied; any missing item = refuse)
 - Bot username dincharya_acceptance_test_bot only; the personal bot is refused by config.validate even for read-only smoke.
 - Numeric bot id and user id pins verified independently by the owner (not derived from the token); recorded in AdapterConfig.

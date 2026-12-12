@@ -1,7 +1,7 @@
 [
  {
-  "id": "PAN-14-01",
-  "area": "PAN-14",
+  "id": "PAN-14-GREGORIAN-01",
+  "area": "PAN-14 (Gregorian annual)",
   "kind": "dispatch",
   "now": "2026-12-12T05:00:00+00:00",
   "text": "Schedule rent every year on 12-01 at 09:00",
@@ -13,8 +13,8 @@
   "rationale": "past annual date this year rolls to next year, stays yearly"
  },
  {
-  "id": "PAN-14-02",
-  "area": "PAN-14",
+  "id": "PAN-14-GREGORIAN-02",
+  "area": "PAN-14 (Gregorian annual)",
   "kind": "dispatch",
   "now": "2026-12-12T05:00:00+00:00",
   "text": "Schedule rent annually on 03-05 at 9:00 am",
@@ -26,8 +26,8 @@
   "rationale": "earlier month rolls to next year"
  },
  {
-  "id": "PAN-14-03",
-  "area": "PAN-14",
+  "id": "PAN-14-GREGORIAN-03",
+  "area": "PAN-14 (Gregorian annual)",
   "kind": "dispatch",
   "now": "2026-12-12T05:00:00+00:00",
   "text": "Schedule rent annually on 12-12 at 09:00",
@@ -39,8 +39,8 @@
   "rationale": "deployed date 2026-12-12 IST; 09:00 IST already passed at 10:30 IST, so the next occurrence is 2027-12-12"
  },
  {
-  "id": "PAN-14-04",
-  "area": "PAN-14",
+  "id": "PAN-14-GREGORIAN-04",
+  "area": "PAN-14 (Gregorian annual)",
   "kind": "dispatch",
   "now": "2026-12-12T05:00:00+00:00",
   "text": "Schedule rent annually on 12-31 at 09:00",
@@ -52,8 +52,8 @@
   "rationale": "control: future date this year is kept"
  },
  {
-  "id": "PAN-14-05",
-  "area": "PAN-14",
+  "id": "PAN-14-GREGORIAN-05",
+  "area": "PAN-14 (Gregorian annual)",
   "kind": "dispatch",
   "now": "2026-12-12T05:00:00+00:00",
   "text": "Schedule rent annually on 02-29 at 09:00",
@@ -65,7 +65,7 @@
   "rationale": "leap day rolls to the next leap year"
  },
  {
-  "id": "PAN-14-06",
+  "id": "PAN-14-LUNAR-ANNUAL",
   "area": "PAN-14",
   "kind": "blocked",
   "blocked_reason": "past ANNUAL LUNAR occurrence roll-forward needs the reviewed calendar service and generated profiles (not available offline); separate from the Gregorian annual cases above"
@@ -103,7 +103,7 @@
    "no exact evidence for requested rule and window",
    "invalid coverage entries"
   ],
-  "rationale": "no coverage at all: must be withheld; an empty entry list is refused earlier by the coverage gate, which is also fail-closed"
+  "rationale": "no coverage at all: must be withheld; an empty entry list is refused earlier by the coverage gate, which is also fail-closed [gate-rejection check only; synthetic coverage pins, no qualification evidence]"
  },
  {
   "id": "PAN-15-PAIRED-ADJACENT-WINDOW-ONLY",
@@ -123,7 +123,7 @@
   "expect_error": [
    "no exact evidence for requested rule and window"
   ],
-  "rationale": "coverage exists only for the adjacent window B; window A request must be withheld"
+  "rationale": "coverage exists only for the adjacent window B; window A request must be withheld [gate-rejection check only; synthetic coverage pins, no qualification evidence]"
  },
  {
   "id": "PAN-15-PAIRED-KRISHNA-MISSING",
@@ -139,7 +139,8 @@
   "expect_error": [
    "no exact evidence for requested rule and window"
   ],
-  "rationale": "Shukla covered, Krishna missing: must be withheld (outcome needs the kernel step for Shukla first)"
+  "rationale": "Shukla covered, Krishna missing: must be withheld (outcome needs the kernel step for Shukla first) [gate-rejection check only; synthetic coverage pins, no qualification evidence]",
+  "reaches_kernel": true
  },
  {
   "id": "PAN-15-PAIRED-MULTIPLE-COVERAGE",
@@ -163,7 +164,7 @@
   "expect_error": [
    "duplicate or invalid evidence coverage"
   ],
-  "rationale": "duplicate coverage entries must be refused"
+  "rationale": "duplicate coverage entries must be refused [gate-rejection check only; synthetic coverage pins, no qualification evidence]"
  },
  {
   "id": "PAN-15-PAIRED-INCOMPATIBLE",
@@ -183,7 +184,7 @@
   "expect_error": [
    "incompatible complementary lunar rules"
   ],
-  "rationale": "Krishna ordinal 27 is not Shukla 11 + 15",
+  "rationale": "Krishna ordinal 27 is not Shukla 11 + 15 [gate-rejection check only; synthetic coverage pins, no qualification evidence]",
   "krishna_ordinal": 27
  },
  {
@@ -197,7 +198,7 @@
   "area": "PAN-15",
   "kind": "deployed-date",
   "today": "2026-12-12",
-  "rationale": "deployed date 2026-12-12 IST lies in the first reviewed window"
+  "rationale": "window-arithmetic only: not qualification evidence"
  },
  {
   "id": "PAN-15-DEPLOYED-NEXT-EKADASHI",

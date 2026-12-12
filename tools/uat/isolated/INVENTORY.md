@@ -20,7 +20,11 @@ target.py (fail-closed binding), environment.py (plan + digest + gated execute +
 report.py, __main__.py, telegram/{config,logic}.py, LIVE-PLAN.md; tests/test_uat_isolated.py, tests/test_uat_isolated_telegram.py.
 
 ## Gaps and findings
-1. Pinned release migrations hard-code `current_database()<>'dincharya_personal_candidate'` (41 occurrences incl. every e0034/e0035 file). The spec'd target database
-   `dincharya_uat_isolated_<nonce>` cannot receive the unmodified pinned chain. Recorded as an open decision in the plan; not worked around.
-2. No real-persistence lifecycle driver exists: confirm/cancel/modify/pause/resume/delivery run through beta.ui_* SQL functions and need PostgreSQL.
+1. Pinned release migrations hard-code `current_database()<>'dincharya_personal_candidate'` (41 occurrences incl. every e0034/e0035 file). Operator decision
+   (routine engineering): inside the disposable cluster the database is named exactly `dincharya_personal_candidate`, as tests/native_fresh_recovery.sh does,
+   so the pinned bytes run unmodified (no migration byte is changed). Isolation is proven by CLUSTER IDENTITY, not by name: the Target records the nonce label,
+   the container ID, the PG `system_identifier` captured at creation, and a socket path under the test-owned root; `verify_observed` requires all of them
+   (plus owner/bot ids and compose project) to match, and the target rejects the production compose project, any production socket path, and any cluster whose
+   system_identifier differs from the recorded one.
+2. The real-persistence lifecycle driver (lifecycle.py) exists as control flow tested with fakes only (UNEXECUTED); the concrete PgHarness is missing.
 3. Baseline: `python3 -B -m unittest discover -s tests` = 1056 tests OK, skipped=10 (before this work). tests/experimental_unified needs PG17 and is not discovered.

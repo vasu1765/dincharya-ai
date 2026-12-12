@@ -48,3 +48,16 @@ def assert_clean(snapshot_after, baseline):
     """Cleanup verified by the oracle: the state returns to the pre-test baseline exactly."""
     if snapshot_after != baseline:
         raise AssertionError("cleanup left residue: " + ",".join(sorted(diff(baseline, snapshot_after))))
+
+
+def assert_preview_only(before, after):
+    """A preview may add only 'pending' proposal rows: no occurrence, slot, journal operation or state change."""
+    for name in ("occurrences", "slots", "operations"):
+        if before[name] != after[name]:
+            raise AssertionError(f"mutation before confirm: {name}")
+    old = {tuple(r) for r in before["proposals"]}
+    if not old <= {tuple(r) for r in after["proposals"]}:
+        raise AssertionError("mutation before confirm: existing proposal changed")
+    extra = [r for r in after["proposals"] if tuple(r) not in old]
+    if any(r[1] != "pending" for r in extra):
+        raise AssertionError("mutation before confirm: a new proposal is not pending")

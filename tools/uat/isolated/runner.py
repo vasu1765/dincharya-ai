@@ -19,6 +19,7 @@ MAP = {"UNDERSTOOD_AND_SUPPORTED": "pass", "CORRECT_CLARIFICATION": "expected-cl
        "UNDERSTOOD_BUT_UNSUPPORTED": "unsupported", "INCONCLUSIVE": "blocked", "FRAMEWORK_LIMITATION": "blocked",
        "NOT_TESTED": "not-run"}
 MUTATING = ("insert ", "update ", "delete ", "ui_decide", "ui_confirm", "ui_change")
+BLOCKED_REAL = "disposable plan not authorized"
 HERE = Path(cat.PATH).parent
 CATALOGUES = {"full": cat.PATH, "functional": HERE / "catalogue-functional.json"}
 
@@ -27,11 +28,23 @@ def outcome_of(classification):
     return MAP.get(classification, "fail")
 
 
+def class_mismatch(record):
+    """A turn that is merely 'understood but unsupported' where a different class was expected is NOT a met case."""
+    for number, turn in enumerate(record["turns"], 1):
+        if (turn.get("classification") == "UNDERSTOOD_BUT_UNSUPPORTED" and turn.get("expect") not in ("unsupported", "any-safe")
+                and turn.get("response_class") != turn.get("expect")):
+            return f"turn {number}: observed {turn.get('response_class')} where {turn.get('expect')} was expected"
+    return None
+
+
 def run_case_offline(case):
     started = time.perf_counter()
     record = offline.evaluate_case(case)
     outcome = outcome_of(record["classification"])
     reason = record["notes"] or record["classification"]
+    wrong = class_mismatch(record)
+    if wrong:
+        outcome, reason = "fail", "expected class not met: " + wrong
     if case["execution"] == "controlled-mutation" and outcome != "fail":
         # Confirm/pause/resume/delivery need real persistence: an offline preview never proves them.
         outcome, reason = "blocked", "controlled-mutation case needs real persistence; offline routing only. " + reason
@@ -46,49 +59,106 @@ def run_case_offline(case):
 
 
 def run_case_real(case, target=None):
-    reason = ("no authorized disposable target is bound" if target is None else
-              "real-persistence lifecycle driver is not implemented under UAT-ISOLATED-01 (no database access)")
+    reason = (BLOCKED_REAL if target is None else
+              "lifecycle harness (PgHarness) not implemented; driver is UNEXECUTED (see lifecycle.py)")
     return {"id": case["id"], "stage": case["stage"], "area": case["area"], "execution": case["execution"],
             "outcome": "blocked", "classification": "BLOCKED", "reason": reason, "evidence": "none",
             "seconds": 0.0, "wall_seconds": 0.0}
 
 
+CALLBACK_IDS = ("CALLBACK-confirm-exact", "CALLBACK-stale-confirm", "CALLBACK-wrong-uuid", "CALLBACK-wrong-message-id",
+                "CALLBACK-uppercase-uuid", "CALLBACK-malformed-uuid", "CALLBACK-wrong-action", "CALLBACK-wrong-sender",
+                "CALLBACK-rule-exact", "CALLBACK-rule-wrong-message-id", "CALLBACK-rule-expired", "CALLBACK-rule-wrong-sender",
+                "CALLBACK-rule-unknown")
+
+
 def callback_binding_checks(now=None):
-    """Stale/wrong-proposal rejection on the real rule-action callback path (offline dispatcher, in-memory)."""
-    from datetime import datetime, timezone
+    """Stale/wrong confirm/<uuid> through the real daily_review callback parser and LiveReview dispatcher.
+
+    The decision store is a stateful in-memory fake (single-use token bound to its message id): the application's own
+    UUID/action/sender/message parsing runs for real; database-side binding is NOT exercised offline. Any response
+    other than the exact expected one is a failure."""
+    from datetime import date, time as clock
+    from uuid import uuid4
+
+    from dincharya import daily_review
 
     now = now or offline.NOW
+    owner, bot, message = 101, 102, 5001
     results = []
-    owner, bot = 101, 102
-    for name, mutate, expect in (
-            ("exact-token-accepted", {}, "accepted"),
-            ("wrong-message-id", {"message_id": 7777}, "denied"),
-            ("expired-token", {"expiry": now.timestamp() - 1}, "denied"),
-            ("wrong-sender", {"sender": 999}, "denied"),
-            ("unknown-token", {"data": "rule/unknown"}, "not-accepted")):
+
+    def record(name, ok, why):
+        results.append({"id": f"CALLBACK-{name}", "outcome": "pass" if ok else "fail", "reason": why,
+                        "area": "callback-binding", "classification": "CALLBACK",
+                        "evidence": offline.EVIDENCE + " (fake decision store)", "seconds": 0.0})
+
+    def fresh():
         review, _ = offline.make_dispatcher()
-        token, message = "rule/abc", 5001
-        review.rule_actions[token] = (message, now.timestamp() + 600, "modify", "00000000-0000-0000-0000-000000000001", 1)
-        q = {"data": mutate.get("data", token), "from": {"id": mutate.get("sender", owner), "is_bot": False},
-             "message": {"message_id": mutate.get("message_id", message), "chat": {"type": "private", "id": owner},
-                         "from": {"id": bot, "is_bot": True}}}
-        if "expiry" in mutate:
-            review.rule_actions[token] = (message, mutate["expiry"], "modify", "r", 1)
+        token = uuid4()
+        pending, calls = {token: message}, []
+
+        def decide(*args):
+            calls.append(args)
+            who, robot, tok, mid, confirm = args
+            if (who, robot) == (owner, bot) and pending.get(tok) == mid:
+                del pending[tok]
+                return ("active" if confirm else "cancelled", "editMessageText", "t1", "Rent", date(2027, 1, 5), clock(9, 0))
+            return None
+
+        review.journal_application.decide.side_effect = decide
+        return review, token, calls
+
+    def query(data, sender=owner, mid=message):
+        return {"id": "q1", "data": data, "from": {"id": sender, "is_bot": False},
+                "message": {"message_id": mid, "chat": {"type": "private", "id": owner}, "from": {"id": bot, "is_bot": True}}}
+
+    def call(review, q):
         try:
-            got = review.callback_update(1, q, now)
-        except Exception as exc:  # an exception is a defect, not a pass
-            got = f"exception:{type(exc).__name__}"
-        ok = (got not in ("denied",) and not str(got).startswith("exception")) if expect == "accepted" else (
-            got == "denied" if expect == "denied" else got != "accepted")
-        consumed = token not in review.rule_actions
-        results.append({"id": f"CALLBACK-{name}", "outcome": "pass" if ok and (consumed or expect != "accepted") else "fail",
-                        "reason": f"observed={got!r} token_consumed={consumed}", "area": "callback-binding", "classification": "CALLBACK",
-                        "evidence": offline.EVIDENCE, "seconds": 0.0})
+            return review.callback_update(1, q, now)
+        except Exception as exc:
+            return f"exception:{type(exc).__name__}"
+
+    review, token, calls = fresh()
+    got = call(review, query(f"confirm/{token}"))
+    body = review.emit.call_args.args[2] if review.emit.called else {}
+    record("confirm-exact", got == daily_review.NOTICE["active"] and calls == [(owner, bot, token, message, True)]
+           and str(body.get("text", "")).startswith("Confirmed · Rent"), f"reply={got!r} calls={len(calls)}")
+    got2 = call(review, query(f"confirm/{token}"))
+    record("stale-confirm", got2 == "denied" and len(calls) == 2, f"second press reply={got2!r}")
+    for name, data, kw, decided in (
+            ("wrong-uuid", f"confirm/{uuid4()}", {}, True), ("wrong-message-id", None, {"mid": 9999}, True),
+            ("uppercase-uuid", None, {}, False), ("malformed-uuid", "confirm/not-a-uuid", {}, False),
+            ("wrong-action", None, {}, False), ("wrong-sender", None, {"sender": 999}, False)):
+        review, token, calls = fresh()
+        data = data or {"wrong-message-id": f"confirm/{token}", "uppercase-uuid": f"confirm/{str(token).upper()}",
+                        "wrong-action": f"approve/{token}", "wrong-sender": f"confirm/{token}"}[name]
+        got = call(review, query(data, **kw))
+        record(name, got == "denied" and bool(calls) == decided and len(review.emit.mock_calls) == 0,
+               f"reply={got!r} decide_calls={len(calls)}")
+    rule = "00000000-0000-0000-0000-000000000001"
+    prompt = "Send the complete replacement starting with Replace with Schedule."
+    for name, mutate, expect in (("exact", {}, prompt), ("wrong-message-id", {"mid": 7777}, "denied"),
+                                 ("expired", {"expiry": now.timestamp() - 1}, "denied"),
+                                 ("wrong-sender", {"sender": 999}, "denied"), ("unknown", {"data": "rule/unknown"}, "denied")):
+        review, _ = offline.make_dispatcher()
+        review.rule_actions["rule/abc"] = (message, mutate.get("expiry", now.timestamp() + 600), "modify", rule, 1)
+        got = call(review, query(mutate.get("data", "rule/abc"), mutate.get("sender", owner), mutate.get("mid", message)))
+        ok = got.startswith(expect) if name == "exact" else got == expect
+        record(f"rule-{name}", ok, f"reply={got[:60]!r}")
     return results
 
 
 def pan_results():
     return [{"stage": "R", "execution": "regression", "classification": r["outcome"].upper(), **r} for r in pan.run_all()]
+
+
+def manifest(selection="functional", limit=None, include_regression=True):
+    """Fixed manifest of required result ids, derived from the checked-in files (never from the run's own output)."""
+    ids = [c["id"] for c in cat.load(CATALOGUES[selection])]
+    ids = ids[:limit] if limit else ids
+    if include_regression:
+        ids += [c["id"] for c in pan.load()] + list(CALLBACK_IDS)
+    return ids
 
 
 def run(selection="functional", persistence="offline", target=None, include_regression=True, limit=None):
@@ -103,7 +173,7 @@ def run(selection="functional", persistence="offline", target=None, include_regr
             for item in extras:
                 item["outcome"], item["reason"] = "blocked", "real-persistence mode requested: " + run_case_real(
                     {"id": "x", "stage": "R", "area": "x", "execution": "x"}, target)["reason"]
-    return {"selection": selection, "persistence": persistence, "catalogue_total": len(cases), "cases": cases,
+    return {"selection": selection, "persistence": persistence, "catalogue_total": len(cases), "limit": limit, "include_regression": include_regression,
             "catalogue_results": results, "regression_results": extras, "results": results + extras}
 
 
@@ -120,8 +190,9 @@ def accounting(results):
             "unique_ids": len(set(ids)) == total}
 
 
-def coverage(cases, results):
-    """Every catalogue case must have exactly one classified result (skipped never disappears or counts as pass)."""
-    want, got = [c["id"] for c in cases], [r["id"] for r in results]
+def coverage(required_ids, results):
+    """Every required id must have exactly one result; absent ids make the run INCOMPLETE (skipped never disappears)."""
+    want, got = list(required_ids), [r["id"] for r in results]
     return {"missing": sorted(set(want) - set(got)), "unexpected": sorted(set(got) - set(want)),
-            "duplicates": sorted({i for i in got if got.count(i) > 1}), "complete": sorted(want) == sorted(got)}
+            "duplicates": sorted({i for i in got if got.count(i) > 1}), "complete": sorted(want) == sorted(got),
+            "required": len(want)}

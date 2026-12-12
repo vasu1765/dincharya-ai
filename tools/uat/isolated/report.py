@@ -1,6 +1,7 @@
 """JSON + CSV + concise Markdown reports with digests, expected vs actual, latency, taxonomy and isolation evidence."""
 import csv
 import hashlib
+import re
 import json
 from pathlib import Path
 import subprocess
@@ -11,12 +12,29 @@ REPO = Path(__file__).resolve().parents[3]
 FIELDS = ("id", "stage", "area", "execution", "outcome", "classification", "evidence", "seconds", "reason")
 
 
-def digest_tree(paths):
+CREDENTIAL_LIKE = re.compile(r"token|credential|secret|\.env|\.pem|\.key|password", re.I)
+SUFFIXES = (".py", ".sql", ".sh", ".json", ".sha256", ".txt", ".md")
+
+
+def tracked_files(roots):
+    """Tracked files only (git ls-files); untracked or credential-looking files are never listed or read."""
+    out = subprocess.run(["git", "ls-files", "-z", "--", *roots], cwd=REPO, capture_output=True, timeout=30)
+    names = [n for n in out.stdout.decode().split("\0") if n]
+    return sorted(n for n in names if n.endswith(SUFFIXES) and not CREDENTIAL_LIKE.search(Path(n).name))
+
+
+def read_bytes(path):
+    return Path(path).read_bytes()
+
+
+def digest_tree(roots):
+    try:
+        names = tracked_files(roots)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
     h = hashlib.sha256()
-    for root in paths:
-        for f in sorted(Path(REPO, root).rglob("*")):
-            if f.is_file() and "__pycache__" not in f.parts and f.suffix in (".py", ".sql", ".sh", ".json", ".sha256", ".txt"):
-                h.update(f.relative_to(REPO).as_posix().encode() + b"\0" + hashlib.sha256(f.read_bytes()).digest())
+    for name in names:
+        h.update(name.encode() + b"\0" + hashlib.sha256(read_bytes(REPO / name)).digest())
     return h.hexdigest()
 
 
@@ -64,7 +82,8 @@ def build(run, target=None):
             "accounting": {"catalogue": runner.accounting(run["catalogue_results"]),
                            "regression_and_callback": runner.accounting(run["regression_results"]) if run["regression_results"] else None,
                            "all": runner.accounting(results)},
-            "coverage": runner.coverage(run["cases"], run["catalogue_results"]),
+            "coverage": runner.coverage(runner.manifest(run["selection"], run.get("limit"), run.get("include_regression", True)),
+                                        run["results"]),
             "failure_taxonomy": taxonomy(results),
             "latency_seconds": {"total": round(sum(r["seconds"] for r in results), 4),
                                 "max": max((r["seconds"] for r in results), default=0)},

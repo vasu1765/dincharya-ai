@@ -55,11 +55,12 @@ class ConfigTests(unittest.TestCase):
 
 class LogicTests(unittest.TestCase):
     def update(self, mid, reply_to, **kw):
-        return {"chat_id": 1, "from_id": 9, "is_bot": True, "message_id": mid, "reply_to": reply_to, **kw}
+        return {"chat_id": 1, "from_id": 9, "is_bot": True, "message_id": mid, "reply_to": reply_to, "date": 1.5,
+                "text": "Use a daily or weekly rule, every year on MM-DD", **kw}
 
     def test_fresh_per_turn_correlation_and_no_unknown_reply_resolution(self):
         c = logic.Correlator(chat_id=1, bot_id=9)
-        c.send(1, 100, 0.0, "preview")
+        c.send(1, 100, 0.0, "unknown")
         for bad in (self.update(101, None), self.update(101, 99), self.update(99, 100), self.update(101, 100, chat_id=2),
                     self.update(101, 100, from_id=8), self.update(101, 100, is_bot=False)):
             self.assertIsNone(c.receive(bad, 1.0))

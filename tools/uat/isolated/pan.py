@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import sys
 
+from tools.uat.comprehension import offline
+
 REPO = Path(__file__).resolve().parents[3]
 CATALOGUE = Path(__file__).with_name("catalogue-pan-regression.json")
 PENDING = "OWNER-REPORTED-TEXT-PENDING"
@@ -37,11 +39,11 @@ def result(case, outcome, reason, observed=None):
 
 
 def run_dispatch(case):
-    from tools.uat.comprehension import offline
-
     now = datetime.fromisoformat(case["now"]).astimezone(timezone.utc)
     review, log = offline.make_dispatcher()
     obs = offline.run_turn(review, log, case["text"], 1, now)
+    if obs["exception"]:
+        return result(case, "fail", f"exception in the dispatch/emit path: {obs['exception']}", None)
     preview = obs["preview"]
     want = case["expect"]
     if preview is None:
@@ -51,7 +53,7 @@ def run_dispatch(case):
         return result(case, "fail", f"expected {want}, observed {got}", got)
     if obs["sql"] or obs["decision_attempted"]:
         return result(case, "fail", "state touched before confirm", got)
-    return result(case, "pass", "annual mode preserved and rolled to the next qualified date", got)
+    return result(case, "pass", "Gregorian annual mode preserved and rolled to the next calendar date (not a lunar qualification)", got)
 
 
 def coverage_bytes(entries):
@@ -86,7 +88,7 @@ def run_pair(case):
         message = str(exc)
         if message in case["expect_error"]:
             return result(case, "pass", f"fail-closed as required: {message}", message)
-        if "nonexistent" in message or "No such file" in message:
+        if case.get("reaches_kernel") and isinstance(exc, FileNotFoundError) and "nonexistent-uat-kernel" in message:
             return result(case, "blocked", "reached the astronomy kernel step; reviewed profiles and kernel are not "
                           "available offline, no qualification is fabricated", message)
         return result(case, "fail", f"expected one of {case['expect_error']!r}, observed {message!r}", message)
@@ -101,10 +103,18 @@ def run_window(case):
     if case["kind"] == "deployed-date":
         checks["today_in_incident_window"] = a[0] <= today < a[1]
     ok = all(checks.values())
-    return result(case, "pass" if ok else "fail", "real reviewed windows: " + json.dumps(checks, sort_keys=True), checks)
+    return result(case, "pass" if ok else "fail", "window-arithmetic only (not qualification evidence): "
+                  + json.dumps(checks, sort_keys=True), checks)
 
 
 def run_case(case):
+    try:
+        return _run_case(case)
+    except Exception as exc:  # an unexpected exception is a failure, never blocked
+        return result(case, "fail", f"unexpected {type(exc).__name__}: {str(exc)[:120]}", None)
+
+
+def _run_case(case):
     kind = case["kind"]
     if kind == "dispatch":
         return run_dispatch(case)
