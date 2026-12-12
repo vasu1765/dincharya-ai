@@ -18,9 +18,9 @@ A capability is **accepted** only when all of the following hold:
 
 Evidence is valid only within its recorded scope and revision. A later change to a covered path requires changed-path validation.
 
-## Current evidence overlay (11 December)
+## Current evidence overlay (13 December)
 
-[Operational evidence](M2_OPERATIONAL_EVIDENCE.md) records reported E4 rehearsal/restore and partial E5 live observations, including migration, router attachment, activation and first attended maintenance. The table below preserves the pre-release gate baseline. The remaining items include manual functional UAT, actual delivery/duplicates, exact CP6 publication receipt, parser correctness, reliable maintenance and runtime, full observation and expiry. Final owner acceptance is not recorded. Do not count the rejected UAT runner or automation candidate as accepted functionality.
+[Operational evidence](M2_OPERATIONAL_EVIDENCE.md) records reported E4 rehearsal/restore and partial E5 live observations, including migration, router attachment, activation and first attended maintenance. The table below preserves the pre-release gate baseline. PR #47 civil native smoke passed at ec61172b534e. OD-19 closes the seven-day attended observation by owner waiver; it does not certify unobserved uptime. Remaining items include isolated functional UAT, actual delivery/duplicates, exact CP6 publication receipt, parser correctness, reliable maintenance and runtime, and appropriate deployment evidence including expiry enforcement. Final M2 owner acceptance is not recorded. Do not count rejected Gate B or automation candidates as accepted functionality.
 
 ## M2 (Dincharya) exit gates
 
@@ -43,7 +43,7 @@ The M2 scope was revised by the owner on 3 December 2026 ([M2_OWNER_EXIT_DECISIO
 | Local intents, Telegram UX, preferences | Accepted in isolated acceptance (E3, partly E2) | Register R items | NLP enhancements deferred (DW-NLP-01) |
 | 67-item feedback register | All items classified. The open mandatory items are operational. | [M2_FEEDBACK_REGISTER](M2_FEEDBACK_REGISTER.md) | REM-08, OPS-01–07 |
 
-**M2 exit** requires: Phase A pass (E4), Phase B stages 1–9 (E5 for the release revision), live acceptance of REM-08 and OPS-01–07, then a recorded owner exit decision. Until then M3 implementation is not authorized ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), "Remaining acceptance").
+**M2 exit** requires: Phase A pass (E4), Phase B acceptance evidence (E5 for the release revision, with seven-day elapsed observation explicitly waived by OD-19), remaining REM-08 and OPS-01–07 correctness evidence and functional acceptance, then a recorded owner exit decision. Until then M3 implementation is not authorized ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), "Remaining acceptance").
 
 ## Future milestone gates
 
