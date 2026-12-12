@@ -2,7 +2,11 @@
 
 ## Draft PR #47
 
-The attended Gate A run verified the disposable PostgreSQL bootstrap, router and cleanup, then failed at application binding. The [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md) records the offline binding reproduction and fixture correction. Native verification requires fresh attended owner approval. Gate B remains parked.
+The owner accepted the second Gate A civil smoke at `ec61172`. It exited 0 after 66 host checks, seven child assertions and verified cleanup. The [first functional expansion](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) is a separate draft with native execution pending exact owner authorization. The remaining seven-day observation was waived under OD-19. Gate B remains parked.
+
+Draft PR #48 tracks the targeted remediation. Civil acceptance records the silent conflict approval as a product failure and adds a superseded approval regression. The worker profile is blocked pending a reviewed restore and finalized daily cutover before runtime binding.
+
+Civil Invocation #1 at `96519b4` preserved six passes and two expected outcomes. CIV-MODIFY-CANCEL stopped at a SQL insert-count assertion and five cases remained unrun. Its authorization was consumed. [The targeted diagnosis](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-1-and-targeted-diagnosis) records the source-backed replacement preference expectation and the new count-only failure evidence.
 
 The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
 precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active

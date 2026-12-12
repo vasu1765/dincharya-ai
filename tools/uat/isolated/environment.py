@@ -97,6 +97,10 @@ APP_TMPFS = {"/tmp": "mode=1777,size=64m,nosuid,nodev,noexec"}
 PG_ENV = {"POSTGRES_HOST_AUTH_METHOD": "trust", "POSTGRES_DB": DB}
 APP_ENV = {"PYTHONPATH": "/repo", "PYTHONDONTWRITEBYTECODE": "1"}
 SMOKE_MODULE = "tools.uat.isolated.native_smoke"
+FUNCTIONAL_MODE = "civil-functional"
+WORKER_MODE = "civil-worker"
+NATIVE_MODES = ("smoke", FUNCTIONAL_MODE, WORKER_MODE)
+FUNCTIONAL_MODES = (FUNCTIONAL_MODE, WORKER_MODE)
 
 IDENTITY_SQL = ("SELECT current_database()||'|'||(SELECT system_identifier::text FROM pg_control_system())||'|'||"
                 "current_setting('unix_socket_directories')||'|'||(to_regnamespace('beta') IS NULL)::text||'|'||"
@@ -124,7 +128,8 @@ def _create_argv(role):
 
 
 def _smoke_argv(mode):
-    return ["docker", "exec", APP_CID_T, "python", "-B", "-m", SMOKE_MODULE, mode,
+    module = "tools.uat.isolated.native_functional" if mode in FUNCTIONAL_MODES else SMOKE_MODULE
+    return ["docker", "exec", APP_CID_T, "python", "-B", "-m", module, mode,
             "--nonce", NONCE_T, "--expect-database", DB, "--expect-system-identifier", SYSID_T,
             "--owner-id", str(tgt.SYNTHETIC_OWNER), "--bot-id", str(tgt.SYNTHETIC_BOT)]
 
@@ -151,7 +156,8 @@ def build_plan(repo=REPO, mode="smoke"):
         {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness", "argv": _smoke_argv(mode)},
         {"id": "owned-cleanup", "internal": "cleanup"},
     ])
-    return {"plan_version": 5, "assignment": "UAT-ISOLATED-03", "mode": mode, "network": "none", "pull": "never",
+    assignment = "UAT-FUNCTIONAL-01" if mode in FUNCTIONAL_MODES else "UAT-ISOLATED-03"
+    return {"plan_version": 5, "assignment": assignment, "mode": mode, "network": "none", "pull": "never",
             "ports": "none", "bounds": BOUNDS, "pins": {"pg_image": tgt.PG_IMAGE, "app_image": tgt.APP_IMAGE, "daemon_id": DAEMON_ID},
             "database": DB, "label": LABEL_ARG, "candidate": CAND_T, "open_decisions": [],
             "source": "complete Git tree verified against git archive; export SHA-256 of git ls-tree -r -z; "
@@ -487,13 +493,15 @@ def cleanup(target, run, owned=None, uncertain=False):
 
 def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=time.sleep, lstat=os.lstat, deadline=None):
     reason = gate(env, plan, candidate)
-    if reason or target is None or run is None or plan["mode"] != "smoke":
-        return EXIT_REFUSED, {"refused": reason or "a validated smoke target and runner are required"}
+    mode = plan["mode"]
+    if reason or target is None or run is None or mode not in NATIVE_MODES:
+        return EXIT_REFUSED, {"refused": reason or "a validated native target and runner are required"}
     deadline = deadline or Deadline()
     work = deadline.runner(run, deadline.work)
     source = target.root / "source"
     owned, environments = {}, {}
-    summary = {"log": [], "harness": None, "scope": "native civil smoke only",
+    scope = "native civil smoke only" if mode == "smoke" else f"native {mode} batch 1"
+    summary = {"log": [], "harness": None, "scope": scope,
                "execution": "attended" if type(run) is SubprocessRunner else "offline command fixture"}
     uncertain = False
     code = 1
@@ -518,7 +526,7 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
             tgt.refuse(bool(os.listdir(fd)), "socket directory is not fresh")
             os.fchmod(fd, 0o777)  # reviewed Stage 1 socket pattern, inside the private run root
         summary["source_sha256"] = export_source(repo, candidate, source, work, lambda: deadline.remaining(deadline.work))
-        tgt.refuse(build_plan(source) != plan, "launcher plan differs from the verified export")
+        tgt.refuse(build_plan(source, mode) != plan, "launcher plan differs from the verified export")
         rendered = render(plan, target, source, candidate)
         summary["rendered_digest"] = plan_digest(rendered)
         summary["log"].append({"step": step_id, "ok": True})
@@ -569,10 +577,15 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                     tgt.refuse(sha256(data) != step["stdin_sha256"], "migration bytes differ from verified pin")
                 rc, out = work(argv, timeout=step.get("timeout_s", 30), stdin=data)
                 if step.get("capture") == "harness":
-                    from .native_smoke import validate_report
-                    summary["harness"] = validate_report(out, target.nonce, pg_identity)
-                    tgt.refuse(not all(row["outcome"] == "pass" for row in summary["harness"]["results"]),
-                               "smoke child reported unsuccessful steps")
+                    if mode == "smoke":
+                        from .native_smoke import validate_report
+                        summary["harness"] = validate_report(out, target.nonce, pg_identity)
+                        complete = all(row["outcome"] == "pass" for row in summary["harness"]["results"])
+                    else:
+                        from . import native_functional
+                        summary["harness"] = native_functional.validate_report(out, target.nonce, pg_identity, mode)
+                        complete = native_functional.complete(summary["harness"])
+                    tgt.refuse(not complete, "native child reported unsuccessful steps")
                 tgt.refuse(rc != 0, f"command failed rc={rc}")
                 if "expect_stdout" in step:
                     tgt.refuse(out.strip() != step["expect_stdout"], "command output differs from pin")

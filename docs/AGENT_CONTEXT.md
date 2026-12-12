@@ -2,7 +2,7 @@
 
 ## Current isolated UAT
 
-The attended Gate A run verified the disposable PostgreSQL bootstrap, router and cleanup, then failed at application binding. The signing fixture correction and offline reproduction are in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native verification requires fresh attended owner approval. Gate B remains parked.
+The owner accepted the limited civil smoke at `ec61172` in draft PR #47 and waived the remaining seven-day observation under OD-19. The [civil functional batch](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) adds a separate native profile and worker scenario. Fresh exact owner authorization is required for each execution. Gate B remains parked.
 
 Start with AGENTS.md and [the active register](ACTIVE_TASKS.md). Use the
 [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) for the exact

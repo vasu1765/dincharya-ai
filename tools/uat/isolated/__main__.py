@@ -25,16 +25,16 @@ def _scratch():
     return Path(tempfile.mkdtemp(prefix="uat-iso-", dir="/tmp"))
 
 
-def native_smoke(candidate, plan_mode="smoke", repo=environment.REPO):
+def native_run(candidate, plan_mode, repo=environment.REPO):
     deadline = environment.Deadline()
     env = os.environ
-    if (plan_mode != "smoke" or env.get(environment.ALLOW_ENV) != environment.ALLOW_VALUE
+    if (plan_mode not in environment.NATIVE_MODES or env.get(environment.ALLOW_ENV) != environment.ALLOW_VALUE
             or not environment.COMMIT.fullmatch(str(candidate))
             or not environment.re.fullmatch(r"[0-9a-f]{64}", env.get(environment.GATE_ENV, ""))):
-        print("refused: native smoke requires exact revision and approved plan digest", file=sys.stderr)
+        print("refused: native execution requires exact revision and approved plan digest", file=sys.stderr)
         return environment.EXIT_REFUSED
     # A missing or mismatched digest is refused before touching Docker.
-    plan = environment.build_plan()
+    plan = environment.build_plan(mode=plan_mode)
     reason = environment.gate(env, plan, candidate)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
@@ -82,19 +82,27 @@ def native_smoke(candidate, plan_mode="smoke", repo=environment.REPO):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m tools.uat.isolated")
-    p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone", "native-smoke"))
+    p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone",
+                                    "native-smoke", "native-civil-functional", "native-civil-worker"))
     p.add_argument("--out", default=None, help="report directory (default: none, summary to stdout)")
     p.add_argument("--persistence", choices=("offline", "real"), default="offline")
     p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
-    p.add_argument("--plan-mode", choices=("smoke", "functional"), default="smoke")
+    p.add_argument("--plan-mode", choices=("smoke", "functional", *environment.FUNCTIONAL_MODES))
     p.add_argument("--repo", type=Path, default=environment.REPO, help="local Git object source")
     a = p.parse_args(argv)
     if a.mode in NOT_AVAILABLE:
         print(NOT_AVAILABLE[a.mode], file=sys.stderr)
         return 2
     if a.mode == "native-smoke":
-        return native_smoke(a.candidate, a.plan_mode, a.repo)
+        if a.plan_mode in environment.FUNCTIONAL_MODES:
+            p.error("native-smoke requires the smoke profile")
+        return native_run(a.candidate, a.plan_mode or "smoke", a.repo)
+    if a.mode in ("native-civil-functional", "native-civil-worker"):
+        if a.plan_mode is not None:
+            p.error("native execution command selects its own plan mode")
+        return native_run(a.candidate, a.mode.removeprefix("native-"), a.repo)
     if a.mode == "plan":
+        plan_mode = a.plan_mode or "smoke"
         source_sha = None
         if a.candidate and environment.COMMIT.fullmatch(a.candidate):
             deadline = environment.Deadline()
@@ -104,9 +112,9 @@ def main(argv=None):
                 source_sha = environment.export_source(a.repo, a.candidate, source,
                     deadline.runner(environment.SubprocessRunner(root), deadline.work),
                     lambda: deadline.remaining(deadline.work))
-                plan = environment.build_plan(source, mode=a.plan_mode)
+                plan = environment.build_plan(source, mode=plan_mode)
         else:
-            plan = environment.build_plan(mode=a.plan_mode)
+            plan = environment.build_plan(mode=plan_mode)
         out = {"template_digest": environment.plan_digest(plan), "plan": plan,
                "approval_digest_rule": "sha256(canonical({template: template_digest, candidate: <40-hex sha>}))"}
         if a.candidate:
