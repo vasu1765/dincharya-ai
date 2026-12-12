@@ -8,13 +8,30 @@ from tools.uat.comprehension import offline
 REPLY_CLASSES = tuple(name for name, _ in offline.CLASS_PATTERNS) + ("preview", "unclassified")
 
 
-def classify_text(text, has_confirm_button=False):
-    """Expected reply class of a bot message; anything unmatched is 'unclassified' and never resolves a turn."""
-    if has_confirm_button:
-        return "preview"
-    import re as _re
+def exact_pair(buttons):
+    """Exactly one Confirm and one Cancel callback bound to the SAME proposal uuid; returns that uuid or None."""
+    if not isinstance(buttons, (list, tuple)) or len(buttons) != 2 or not all(isinstance(b, str) and b.count("/") == 1 for b in buttons):
+        return None
+    parsed = {}
+    for data in buttons:
+        verb, raw = data.split("/")
+        try:
+            ok = str(UUID(raw)) == raw
+        except ValueError:
+            ok = False
+        if not ok or verb in parsed:
+            return None
+        parsed[verb] = raw
+    return parsed["confirm"] if set(parsed) == {"confirm", "cancel"} and parsed["confirm"] == parsed["cancel"] else None
+
+
+def classify_text(text, buttons=()):
+    """Expected reply class of a bot message. Controls make it a preview only as an exact fresh Confirm/Cancel pair;
+    any other control set is 'malformed-controls'; unmatched text is 'unclassified'. Neither ever resolves a turn."""
+    if buttons:
+        return "preview" if exact_pair(buttons) else "malformed-controls"
     for name, pattern in offline.CLASS_PATTERNS:
-        if _re.search(pattern, text or "", _re.I | _re.M):
+        if re.search(pattern, text or "", re.I | re.M):
             return name
     return "unclassified"
 
@@ -29,6 +46,9 @@ class Turn:
     reply_id: int = None
     observed_class: str = None
     matches_expected: bool = None
+    expect_date: str = None
+    expect_time: str = None
+    proposal: str = None
     edited: bool = False
     deleted: bool = False
 
@@ -47,13 +67,13 @@ class Correlator:
     used_sent_ids: set = field(default_factory=set)
     used_reply_ids: set = field(default_factory=set)
 
-    def send(self, number, message_id, now, expect):
+    def send(self, number, message_id, now, expect, expect_date=None, expect_time=None):
         if any(t.state == "awaiting" for t in self.turns.values()):
             raise RuntimeError("previous turn still awaiting: fresh correlation requires one open turn")
         if message_id in self.used_sent_ids or number in self.turns:
             raise RuntimeError("outgoing message id or turn number already used")
         self.used_sent_ids.add(message_id)
-        self.turns[number] = Turn(number, message_id, now, expect)
+        self.turns[number] = Turn(number, message_id, now, expect, expect_date=expect_date, expect_time=expect_time)
         return self.turns[number]
 
     def receive(self, update, now):
@@ -63,15 +83,20 @@ class Correlator:
               and update.get("is_bot") is True and type(mid) is int and isinstance(stamp, (int, float)))
         open_turns = [t for t in self.turns.values() if t.state == "awaiting"]
         turn = open_turns[0] if len(open_turns) == 1 else None
-        observed = classify_text(update.get("text", ""), bool(update.get("buttons"))) if ok else "unclassified"
+        observed = classify_text(update.get("text", ""), update.get("buttons") or ()) if ok else "unclassified"
         if (not ok or turn is None or update.get("reply_to") != turn.sent_message_id or mid <= turn.sent_message_id
-                or stamp < turn.sent_at or not 0 <= now - turn.sent_at <= self.reply_window_s
-                or mid in self.used_reply_ids or observed == "unclassified"):
+                or stamp < turn.sent_at or stamp > now or not 0 <= now - turn.sent_at <= self.reply_window_s
+                or mid in self.used_reply_ids or observed in ("unclassified", "malformed-controls")):
             self.unresolved.append(update)
             return None
         self.used_reply_ids.add(mid)
         turn.state, turn.reply_id, turn.observed_class = "resolved", mid, observed
         turn.matches_expected = observed == turn.expect or (turn.expect in ("preview", "replacement") and observed == "preview")
+        if observed == "preview":
+            turn.proposal = exact_pair(update.get("buttons"))
+            if turn.expect_date and turn.expect_time:  # the preview must state the turn's own exact date and time
+                turn.matches_expected = turn.matches_expected and check_exact_datetime(
+                    update.get("text", ""), turn.expect_date, turn.expect_time)
         return turn
 
 

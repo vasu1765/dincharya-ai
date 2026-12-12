@@ -56,6 +56,27 @@ def run_dispatch(case):
     return result(case, "pass", "Gregorian annual mode preserved and rolled to the next calendar date (not a lunar qualification)", got)
 
 
+def run_conversation(case):
+    """Real LiveReview dispatcher, deterministic clock (Dec 2026 IST). Passes only when the parsed intent reaches the
+    lunar preview request with every expected field; the calendar-dependent profile selection is a separate blocked case."""
+    now = datetime.fromisoformat(case["now"]).astimezone(timezone.utc)
+    review, log = offline.make_dispatcher()
+    last = None
+    for number, text in enumerate(case["turns"], 1):
+        last = offline.run_turn(review, log, text, number, now)
+        if last["exception"]:
+            return result(case, "fail", f"turn {number} exception: {last['exception']}", None)
+        if last["needs_live"]:
+            return result(case, "blocked", f"turn {number} needs live data: {last['needs_live']}", None)
+    intent = last["lunar"]
+    if intent is None:
+        return result(case, "fail", f"no lunar preview request reached; last reply {str(last['reply'])[:100]!r}", None)
+    wrong = {k: (v, intent.get(k)) for k, v in case["expect"].items() if intent.get(k) != v}
+    if wrong:
+        return result(case, "fail", f"intent mismatch (expected, observed): {wrong}", intent)
+    return result(case, "pass", "dispatcher parsed the exact intent (offline, intent-parse only; no profile selection or preview)", intent)
+
+
 def coverage_bytes(entries):
     from dincharya.lunar_candidate import _ENGINE_ROOT
     from dincharya.lunar_persistence import canonical, digest, engine_digest
@@ -118,6 +139,8 @@ def _run_case(case):
     kind = case["kind"]
     if kind == "dispatch":
         return run_dispatch(case)
+    if kind == "conversation":
+        return run_conversation(case)
     if kind == "pair":
         return run_pair(case)
     if kind in ("window", "deployed-date"):

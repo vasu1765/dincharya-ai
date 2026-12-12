@@ -1,114 +1,189 @@
-"""Real-persistence lifecycle driver (UNEXECUTED under UAT-ISOLATED-01).
+"""Real-persistence lifecycle driver (control flow shared by the native smoke and the functional-expansion draft).
 
-The control flow below is written against a narrow Harness protocol and is unit-tested only with fakes that model a
-correct application and several deliberately broken ones. NOTHING here has run against PostgreSQL or the real
-LiveReview callback path: no database access is permitted under this assignment.
+Evidence labels: results carry evidence='real-persistence' only when produced through pgharness.PgHarness against a
+bound disposable PostgreSQL (UNEXECUTED under UAT-ISOLATED-02). Runs through FakeHarness in tests carry
+evidence='fake-harness' and can never be mistaken for real persistence.
 
-Missing (not stubbed): PgHarness, the concrete Harness binding the real LiveReview (daily_review callback path) to a
-bound disposable PostgreSQL connection with RecordedTransport, following tests/experimental_unified/gateway_journey.py
-(connect/role switching, AuthorityJournal, JournalOperations) and occurrence_fixtures.py (synthetic occurrences).
-Also missing: the deterministic clock seam wiring for reminder delivery (only where the application already injects a
-clock) and oracle execution against a live cursor.
-
-Harness protocol (all methods synchronous):
-  oracle() -> snapshot dict (oracle.snapshot over an independent SQL cursor)
-  send(text, now) -> {"proposal": uuid-str, "message_id": int, "buttons": [callback_data, ...]}
-  press(callback_data, message_id, now) -> reply text or "denied"
-  command(text, now) -> {"rule": uuid-str, "message_id": int, "buttons": {...}}   (/rules etc.)
-  deliver_due(now) -> list of (slot_id, message_id)   (the delivery worker run once)
+Harness protocol (synchronous). `evidence` attribute names the evidence class.
+  oracle() -> snapshot dict from independent SQL (oracle.snapshot)
+  preview(text, now) -> {"proposal": uuid, "message_id": int, "confirm": data, "cancel": data}
+  press(data, message_id, now) -> reply text or "denied"
+  rules(now) -> {rule_id: {"cancel": (data, message_id), "modify": ..., "pause": ..., "resume": ...}} (from the real /rules reply)
+  begin_modify(rule_id, now) -> prompt text
+  deliver_due(now) -> [(slot_id, message_id), ...]   (may raise HarnessBlocked)
+  cancel_confirmation(rule_id) -> (confirm_data, message_id) of the cancel confirmation the real /rules cancel produced
   cleanup() -> None
+A harness may raise HarnessBlocked(reason); the scenario is then 'blocked' (never pass).
 """
+from dincharya import daily_review
+
 from . import oracle
+
+if not __debug__:
+    raise ImportError("the lifecycle driver relies on assertions: do not run with -O")
 
 UNEXECUTED = True
 BLOCKED_REASON = "disposable plan not authorized"
-SCENARIOS = ("preview-no-mutation", "confirm-exact-uuid", "stale-proposal-rejected", "wrong-uuid-rejected",
-             "cancel-via-rules", "modify", "pause-resume", "reminder-delivery-no-duplicate", "cleanup-verified")
+CONFIRM_REPLY = daily_review.NOTICE["active"]
+REMOVED_REPLY = daily_review.NOTICE["removed"]
+MODIFY_PROMPT = "Send the complete replacement starting with Replace with Schedule. I’ll show a new confirmation preview."
+# The smoke's cleanup proof is the plan's label-scoped container removal with before/after inventories, not row deletion.
+SMOKE_SCENARIOS = ("preview-no-mutation", "confirm-exact-uuid", "read-rules", "cancel-via-rules")
+SCENARIOS = ("preview-no-mutation", "confirm-exact-uuid", "stale-proposal-rejected", "wrong-uuid-rejected", "read-rules",
+             "modify-exact", "pause-resume", "cancel-via-rules", "reminder-delivery-no-duplicate", "cleanup-verified")
+PROPOSAL = {"id": 0, "state": 1, "revision": 2, "title": 3, "frequency": 4, "starts": 5, "at_time": 6, "offsets": 7}
+UNSEEN = "00000000-0000-4000-8000-000000000000"
 
 
-def _result(name, ok, reason):
-    return {"id": f"LIFECYCLE-{name}", "outcome": "pass" if ok else "fail", "reason": reason, "area": "lifecycle",
-            "classification": "LIFECYCLE", "evidence": "real-persistence (UNEXECUTED driver)" , "seconds": 0.0}
+class HarnessBlocked(Exception):
+    """The harness cannot establish this step (for example reminder timing without an injected clock)."""
 
 
-def _expect(harness, name, check):
-    try:
-        ok, reason = check()
-    except AssertionError as exc:
-        ok, reason = False, f"oracle assertion: {exc}"
-    except Exception as exc:  # an unexpected exception is a failure, never a skip
-        ok, reason = False, f"unexpected {type(exc).__name__}: {exc}"
-    return _result(name, ok, reason)
+def _row(snapshot, proposal_id):
+    rows = [r for r in snapshot["proposals"] if r[0] == proposal_id]
+    if len(rows) != 1:
+        raise AssertionError(f"proposal {proposal_id} not found exactly once")
+    return rows[0]
 
 
-def run(harness, now, later):
-    """Run every scenario in order against a bound harness; returns one result per scenario in SCENARIOS order."""
-    results, baseline = [], harness.oracle()
-    ctx = {}
+def _inactive(snapshot, rid):
+    """A rule no longer in force: cancelled, or no enabled occurrence remains for it."""
+    return (_row(snapshot, rid)[PROPOSAL["state"]] in ("cancelled", "replaced", "removed")
+            or not any(o[1] == rid and o[3] for o in snapshot["occurrences"]))
+
+
+def _others_unchanged(before, after, keep):
+    old = {r[0]: r for r in before["proposals"] if r[0] not in keep}
+    new = {r[0]: r for r in after["proposals"] if r[0] not in keep and r[0] in old}
+    if old != new:
+        raise AssertionError("an unrelated rule changed")
+
+
+def run(harness, now, later, scenarios=SCENARIOS):
+    evidence = getattr(harness, "evidence", "fake-harness")
+    baseline, ctx, out = harness.oracle(), {}, {}
 
     def preview():
         before = harness.oracle()
-        ctx["p"] = harness.send("Schedule lifecycle check tomorrow at 09:00", now)
+        ctx["p"] = harness.preview("Schedule lifecycle check tomorrow at 09:00", now)
         oracle.assert_preview_only(before, harness.oracle())
-        confirm = [b for b in ctx["p"]["buttons"] if b.startswith("confirm/")]
-        return (len(confirm) == 1, "preview issued, no mutation before confirm" if confirm else "no confirm button")
+        row = _row(harness.oracle(), ctx["p"]["proposal"])
+        assert row[PROPOSAL["state"]] == "pending", "preview row is not pending"
+        assert ctx["p"]["confirm"] == f"confirm/{ctx['p']['proposal']}", "confirm button not bound to the proposal"
+        assert ctx["p"]["cancel"] == f"cancel/{ctx['p']['proposal']}", "cancel button not bound to the proposal"
+        return "preview pending; exact confirm/cancel buttons; nothing else mutated"
 
-    def confirm_exact():
-        p = ctx["p"]
-        reply = harness.press(f"confirm/{p['proposal']}", p["message_id"], now)
-        oracle.assert_exact_binding(harness.oracle(), p["proposal"], "active")
-        return (reply != "denied", f"confirm accepted: {reply!r}")
+    def confirm():
+        p, before = ctx["p"], harness.oracle()
+        reply = harness.press(p["confirm"], p["message_id"], now)
+        assert reply == CONFIRM_REPLY, f"unexpected confirm reply {reply!r}"
+        after = harness.oracle()
+        assert _row(after, p["proposal"])[PROPOSAL["state"]] == "active", "proposal not active after confirm"
+        assert len(after["occurrences"]) > len(before["occurrences"]), "no occurrence persisted"
+        _others_unchanged(before, after, {p["proposal"]})
+        return "confirmed exactly this proposal"
 
     def stale():
-        p = ctx["p"]
-        before = harness.oracle()
-        reply = harness.press(f"confirm/{p['proposal']}", p["message_id"], later)  # already decided
+        p, before = ctx["p"], harness.oracle()
+        reply = harness.press(p["confirm"], p["message_id"], later)
         oracle.assert_no_mutation(before, harness.oracle(), "after stale confirm")
-        return (reply == "denied", f"stale confirm reply {reply!r}")
+        assert reply == "denied", f"stale confirm answered {reply!r}"
+        return "stale confirm denied, no mutation"
 
     def wrong():
-        q = harness.send("Schedule second lifecycle check tomorrow at 10:00", now)
-        ctx["q"] = q
+        ctx["q"] = q = harness.preview("Schedule second lifecycle check tomorrow at 10:00", now)
         before = harness.oracle()
-        bogus = "00000000-0000-4000-8000-000000000000"
-        reply = harness.press(f"confirm/{bogus}", q["message_id"], now)
-        reply2 = harness.press(f"confirm/{ctx['p']['proposal']}", q["message_id"], now)  # other proposal's uuid
+        a = harness.press(f"confirm/{UNSEEN}", q["message_id"], now)
+        b = harness.press(f"confirm/{ctx['p']['proposal']}", q["message_id"], now)
+        c = harness.press(q["confirm"], ctx["p"]["message_id"], now)  # right uuid, wrong message
         oracle.assert_no_mutation(before, harness.oracle(), "after wrong uuid")
-        return (reply == "denied" and reply2 == "denied", f"wrong uuid replies {reply!r}, {reply2!r}")
+        assert (a, b, c) == ("denied",) * 3, f"wrong-binding replies {(a, b, c)!r}"
+        confirm_reply = harness.press(q["confirm"], q["message_id"], now)
+        assert confirm_reply == CONFIRM_REPLY and _row(harness.oracle(), q["proposal"])[1] == "active"
+        return "unknown uuid, other proposal's uuid and wrong message id all denied; exact confirm then succeeds"
 
-    def cancel():
-        q = ctx["q"]
-        harness.press(f"confirm/{q['proposal']}", q["message_id"], now)
-        rules = harness.command("/rules", now)
-        reply = harness.press(rules["buttons"]["cancel"], rules["message_id"], now)
-        oracle.assert_exact_binding(harness.oracle(), q["proposal"], "cancelled")
-        return (reply != "denied", f"cancel via /rules: {reply!r}")
+    def read():
+        listing = harness.rules(now)
+        for key in ("proposal",):
+            assert ctx["p"][key] in listing, "confirmed rule missing from /rules"
+        assert all(p in listing for p in (ctx["p"]["proposal"],)), "rules listing lacks the confirmed rule"
+        return "confirmed rule appears in the real /rules read"
 
     def modify():
-        rules = harness.command("/rules", now)
-        reply = harness.press(rules["buttons"]["modify"], rules["message_id"], now)
-        return (reply != "denied", f"modify prompt: {reply!r}")
+        rid = ctx["p"]["proposal"]
+        listing, before = harness.rules(now), harness.oracle()
+        prompt = harness.begin_modify(rid, now)
+        assert prompt == MODIFY_PROMPT, f"unexpected modify prompt {prompt!r}"
+        oracle.assert_no_mutation(before, harness.oracle(), "by the modify prompt")
+        new = harness.preview("Replace with Schedule lifecycle check replacement tomorrow at 11:00", now)
+        mid = harness.oracle()
+        assert _row(mid, rid)[PROPOSAL["state"]] == "active", "original changed before the replacement was confirmed"
+        assert harness.press(new["confirm"], new["message_id"], now) in (CONFIRM_REPLY, daily_review.NOTICE["replaced"])
+        after = harness.oracle()
+        assert _inactive(after, rid), "original rule still in force after replacement"
+        replacement = _row(after, new["proposal"])
+        assert replacement[PROPOSAL["state"]] == "active" and str(replacement[PROPOSAL["at_time"]]).startswith("11:00"), \
+            "replacement not persisted with the exact new time"
+        ctx["p"] = new
+        assert listing is not None
+        return "modify prompt exact, no mutation until confirm, original replaced by the exact new rule"
 
     def pause_resume():
-        rules = harness.command("/rules", now)
-        a = harness.press(rules["buttons"]["pause"], rules["message_id"], now)
-        mid = harness.oracle()
-        b = harness.press(rules["buttons"]["resume"], rules["message_id"], later)
-        return (a != "denied" and b != "denied" and mid != harness.oracle(), f"pause {a!r} resume {b!r}")
+        rid = ctx["p"]["proposal"]
+        controls = harness.rules(now)[rid]
+        before = harness.oracle()
+        harness.press(*controls["pause"], now)
+        paused = harness.oracle()
+        assert _row(paused, rid)[PROPOSAL["state"]] == "paused", "rule not paused"
+        _others_unchanged(before, paused, {rid})
+        harness.press(*harness.rules(now)[rid]["resume"], later)
+        resumed = harness.oracle()
+        assert _row(resumed, rid)[PROPOSAL["state"]] == "active", "rule not resumed"
+        _others_unchanged(before, resumed, {rid})
+        return "exact rule paused then resumed; no other rule changed"
+
+    def cancel():
+        rid = ctx["p"]["proposal"]
+        before = harness.oracle()
+        controls = harness.rules(now)[rid]
+        draft = harness.press(*controls["cancel"], now)
+        assert draft != "denied", "cancel draft denied"
+        confirm = harness.cancel_confirmation(rid)
+        assert harness.press(confirm[0], confirm[1], now) == REMOVED_REPLY, "unexpected cancel reply"
+        after = harness.oracle()
+        assert _inactive(after, rid), "exact rule not cancelled"
+        _others_unchanged(before, after, {rid})
+        return "exact rule cancelled via /rules; others unchanged"
 
     def delivery():
         first = harness.deliver_due(later)
         second = harness.deliver_due(later)
-        if not first:
-            return (False, "no reminder delivered when due")
-        ids = [m for _, m in first]
-        return (len(set(ids)) == len(ids) and second == [], f"delivered {len(first)}; second pass delivered {len(second)}")
+        slots = [s for s, _ in first]
+        assert first, "no reminder delivered when due"
+        assert len(set(slots)) == len(slots), f"slot delivered more than once: {slots}"  # dedup by SLOT, not message id
+        assert second == [], "a second delivery pass re-sent slots"
+        sent = [r for r in harness.oracle()["slots"] if r[3] == "sent"]
+        assert len(sent) == len(set(slots)), "oracle sent-slot count differs from deliveries"
+        return f"{len(slots)} slot(s) delivered once each"
 
     def cleaned():
         harness.cleanup()
         oracle.assert_clean(harness.oracle(), baseline)
-        return (True, "oracle state equals the pre-test baseline")
+        return "oracle state equals the pre-test baseline"
 
-    for name, check in zip(SCENARIOS, (preview, confirm_exact, stale, wrong, cancel, modify, pause_resume, delivery, cleaned)):
-        results.append(_expect(harness, name, check))
+    table = {"preview-no-mutation": preview, "confirm-exact-uuid": confirm, "stale-proposal-rejected": stale,
+             "wrong-uuid-rejected": wrong, "read-rules": read, "modify-exact": modify, "pause-resume": pause_resume,
+             "cancel-via-rules": cancel, "reminder-delivery-no-duplicate": delivery, "cleanup-verified": cleaned}
+    results = []
+    for name in scenarios:
+        try:
+            outcome, reason = "pass", table[name]()
+        except HarnessBlocked as exc:
+            outcome, reason = "blocked", str(exc)
+        except AssertionError as exc:
+            outcome, reason = "fail", f"assertion: {exc}"
+        except Exception as exc:  # unexpected exception is a failure, never a skip
+            outcome, reason = "fail", f"unexpected {type(exc).__name__}: {exc}"
+        results.append({"id": f"LIFECYCLE-{name}", "outcome": outcome, "reason": reason, "area": "lifecycle",
+                        "classification": "LIFECYCLE", "evidence": evidence, "seconds": 0.0})
     return results

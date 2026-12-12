@@ -76,14 +76,20 @@ def isolation_evidence(run, target=None):
             "production_status": "UNVERIFIED: this report proves nothing about the production deployment"}
 
 
-def build(run, target=None):
+def coverage_for(run, mode):
+    cov = runner.coverage(runner.manifest(mode), run["results"])
+    if (run.get("selection"), run.get("limit")) != runner.MODES[mode] or run.get("include_regression") is not True:
+        cov["complete"], cov["mode_mismatch"] = False, True  # a run object cannot redefine its own required scope
+    return cov
+
+
+def build(run, mode, target=None):
     results = run["results"]
     return {"report": "UAT-ISOLATED-01", "provenance": provenance(run["selection"]),
             "accounting": {"catalogue": runner.accounting(run["catalogue_results"]),
                            "regression_and_callback": runner.accounting(run["regression_results"]) if run["regression_results"] else None,
                            "all": runner.accounting(results)},
-            "coverage": runner.coverage(runner.manifest(run["selection"], run.get("limit"), run.get("include_regression", True)),
-                                        run["results"]),
+            "coverage": coverage_for(run, mode),
             "failure_taxonomy": taxonomy(results),
             "latency_seconds": {"total": round(sum(r["seconds"] for r in results), 4),
                                 "max": max((r["seconds"] for r in results), default=0)},

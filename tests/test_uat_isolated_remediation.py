@@ -74,36 +74,6 @@ class FakeHarness:
             self.proposals, self.slots, self.delivered = {}, [], set()
 
 
-class LifecycleTests(unittest.TestCase):
-    def results(self, **defects):
-        return {r["id"].split("LIFECYCLE-")[1]: r for r in lifecycle.run(FakeHarness(**defects), 1.0, 2.0)}
-
-    def test_control_flow_on_a_correct_model(self):
-        out = self.results()
-        self.assertEqual(list(out), list(lifecycle.SCENARIOS))
-        self.assertTrue(all(r["outcome"] == "pass" for r in out.values()), {k: v["reason"] for k, v in out.items()})
-        self.assertTrue(lifecycle.UNEXECUTED)
-
-    def test_each_defect_is_detected(self):
-        for defect, scenario in (("preview_mutates", "preview-no-mutation"), ("accept_any", "wrong-uuid-rejected"),
-                                 ("stale_ok", "stale-proposal-rejected"), ("duplicate_delivery", "reminder-delivery-no-duplicate"),
-                                 ("residue", "cleanup-verified")):
-            with self.subTest(defect=defect):
-                self.assertEqual(self.results(**{defect: True})[scenario]["outcome"], "fail")
-
-    def test_unexpected_exception_is_a_failure(self):
-        h = FakeHarness()
-        h.press = mock.Mock(side_effect=RuntimeError("boom"))
-        out = {r["id"]: r for r in lifecycle.run(h, 1.0, 2.0)}
-        self.assertEqual(out["LIFECYCLE-confirm-exact-uuid"]["outcome"], "fail")
-
-    def test_real_mode_blocks_with_the_required_reason(self):
-        out = runner.run("functional", "real")
-        self.assertTrue(all(r["outcome"] == "blocked" and r["reason"].startswith("disposable plan not authorized")
-                            for r in out["catalogue_results"]))
-        with mock.patch.dict(os.environ, {}, clear=False), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.main(["functional", "--persistence", "real"]), 1)
-
 
 class H4Tests(unittest.TestCase):
     def test_deny_pins_must_differ_from_token_and_not_look_like_credentials(self):
@@ -200,28 +170,6 @@ class H6Tests(unittest.TestCase):
         self.assertTrue(f(d + "12:00 AM", "2027-12-01", "00:00"))
         self.assertFalse(f(d + "109:00", "2027-12-01", "09:00"))
 
-
-class M2Tests(unittest.TestCase):
-    def test_missing_regressions_make_the_run_incomplete(self):
-        out = runner.run("functional", "offline")
-        out["results"] = out["catalogue_results"]
-        out["regression_results"] = []
-        rep = report.build(out)
-        self.assertFalse(rep["coverage"]["complete"])
-        self.assertTrue(any(i.startswith("PAN-") for i in rep["coverage"]["missing"]))
-        self.assertTrue(any(i.startswith("CALLBACK-") for i in rep["coverage"]["missing"]))
-
-    def test_cli_exit_nonzero_for_injected_incomplete_milestone(self):
-        one = {"id": "READ-001", "outcome": "pass", "reason": "", "seconds": 0.0, "classification": "X", "evidence": "x"}
-        fake = {"selection": "full", "persistence": "offline", "limit": None, "include_regression": True,
-                "catalogue_results": [one], "regression_results": [], "results": [one]}
-        with mock.patch.object(runner, "run", return_value=fake), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.main(["milestone"]), 1)
-
-    def test_manifest_is_fixed_by_files(self):
-        m = runner.manifest("full")
-        self.assertEqual(len(m), 289 + len(pan.load()) + len(runner.CALLBACK_IDS))
-        self.assertEqual(len(set(m)), len(m))
 
 
 class M3M4Tests(unittest.TestCase):

@@ -71,11 +71,6 @@
   "blocked_reason": "past ANNUAL LUNAR occurrence roll-forward needs the reviewed calendar service and generated profiles (not available offline); separate from the Gregorian annual cases above"
  },
  {
-  "id": "PAN-14-OWNER",
-  "area": "PAN-14",
-  "kind": "pending"
- },
- {
   "id": "PAN-15-SHUKLA-SINGLE",
   "area": "PAN-15",
   "kind": "blocked",
@@ -207,8 +202,233 @@
   "blocked_reason": "the next Ekadashi after 2026-12-12 IST needs reviewed calendar data; not derivable offline"
  },
  {
-  "id": "PAN-15-OWNER",
+  "id": "PAN-14-OWNER-TURN1",
+  "area": "PAN-14",
+  "kind": "blocked",
+  "blocked_reason": "owner turn 1 'What was the Tithi on 7 December 2023 at 4:30 AM in Delhi?' needs the calendar service (offline dispatcher: NeedsLiveData 'calendar service'); the remembered Panchang context cannot be established offline"
+ },
+ {
+  "id": "PAN-14-OWNER-TURN2-ALONE",
+  "area": "PAN-14",
+  "kind": "blocked",
+  "blocked_reason": "owner turn 2 text without the remembered context makes the offline dispatcher ask for reminder offsets ('Specify reminder offsets, at start, or none.'); the actual event instant, annual preservation and next qualified occurrence after elapsed time need calendar profiles (not available offline)"
+ },
+ {
+  "id": "PAN-14-NEXT-QUALIFIED",
+  "area": "PAN-14",
+  "kind": "blocked",
+  "blocked_reason": "next qualified lunar occurrence after the elapsed 7 AM time needs reviewed calendar windows and the astronomy kernel; the reported workaround 'one year' is not annual persistence and is not accepted as evidence"
+ },
+ {
+  "id": "PAN-15-OWNER-EKADASHI-FOLLOWUP",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Ekadashi at 6 AM for 1 hour",
+   "automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "both"
+  },
+  "rationale": "owner form 1: both Pakshas, then automatic future occurrences"
+ },
+ {
+  "id": "PAN-15-SHUKLA-PURNIMANTA-FOLLOWUP",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review",
+   "automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "shukla",
+   "convention": "purnimanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "Shukla Purnimanta request with explicit convention/intercalation/repeat policy, then the automatic answer"
+ },
+ {
+  "id": "PAN-15-SHUKLA-PURNIMANTA-COMBINED",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "shukla",
+   "convention": "purnimanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "single combined-clause message (Shukla, Purnimanta); counts as met only if the dispatcher honours the trailing automatic clause"
+ },
+ {
+  "id": "PAN-15-KRISHNA-PURNIMANTA-FOLLOWUP",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Krishna Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review",
+   "automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "krishna",
+   "convention": "purnimanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "Krishna Purnimanta request with explicit convention/intercalation/repeat policy, then the automatic answer"
+ },
+ {
+  "id": "PAN-15-KRISHNA-PURNIMANTA-COMBINED",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Krishna Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "krishna",
+   "convention": "purnimanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "single combined-clause message (Krishna, Purnimanta); counts as met only if the dispatcher honours the trailing automatic clause"
+ },
+ {
+  "id": "PAN-15-SHUKLA-AMANTA-FOLLOWUP",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Shukla Ekadashi at 6 AM for 1 hour; Amanta; ordinary; review",
+   "automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "shukla",
+   "convention": "amanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "Shukla Amanta request with explicit convention/intercalation/repeat policy, then the automatic answer"
+ },
+ {
+  "id": "PAN-15-SHUKLA-AMANTA-COMBINED",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Shukla Ekadashi at 6 AM for 1 hour; Amanta; ordinary; review; automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "shukla",
+   "convention": "amanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "single combined-clause message (Shukla, Amanta); counts as met only if the dispatcher honours the trailing automatic clause"
+ },
+ {
+  "id": "PAN-15-KRISHNA-AMANTA-FOLLOWUP",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Krishna Ekadashi at 6 AM for 1 hour; Amanta; ordinary; review",
+   "automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "krishna",
+   "convention": "amanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "Krishna Amanta request with explicit convention/intercalation/repeat policy, then the automatic answer"
+ },
+ {
+  "id": "PAN-15-KRISHNA-AMANTA-COMBINED",
+  "area": "PAN-15 (dispatcher intent parse only)",
+  "kind": "conversation",
+  "now": "2026-12-12T05:00:00+00:00",
+  "turns": [
+   "Schedule UAT-M Yoga every Krishna Ekadashi at 6 AM for 1 hour; Amanta; ordinary; review; automatic future occurrences"
+  ],
+  "expect": {
+   "title": "uat-m yoga",
+   "frequency": "monthly",
+   "tithi": 11,
+   "clock": "06:00",
+   "duration": 60,
+   "approval": "auto",
+   "paksha": "krishna",
+   "convention": "amanta",
+   "intercalation": "ordinary",
+   "repeated": "review"
+  },
+  "rationale": "single combined-clause message (Krishna, Amanta); counts as met only if the dispatcher honours the trailing automatic clause"
+ },
+ {
+  "id": "PAN-15-PROFILE-SELECTION-PURNIMANTA",
   "area": "PAN-15",
-  "kind": "pending"
+  "kind": "blocked",
+  "blocked_reason": "actual profile selection and paired preview for Purnimanta/ordinary/review in Dec 2026 need generated reviewed profiles for both windows (kernel and wheels absent); see CALENDAR-READINESS.md"
+ },
+ {
+  "id": "PAN-15-PROFILE-SELECTION-AMANTA",
+  "area": "PAN-15",
+  "kind": "blocked",
+  "blocked_reason": "actual profile selection and paired preview for Amanta/ordinary/review in Dec 2026 need generated reviewed profiles for both windows (kernel and wheels absent); see CALENDAR-READINESS.md"
  }
 ]

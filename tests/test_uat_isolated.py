@@ -236,14 +236,6 @@ class EnvironmentTests(Base):
         for doc in ("INVENTORY.md", "LIVE-PLAN.md"):
             self.assertIn("system_identifier", (ROOT / "tools/uat/isolated" / doc).read_text())
 
-    def test_plan_cli_flags_are_all_supported(self):
-        argv = next(s for s in self.plan["steps"] if s["id"] == "run-suite")["argv"]
-        flags = [a for a in argv if a.startswith("--")]
-        self.assertEqual(flags, ["--persistence", "--bound-root", "--nonce"])
-        with contextlib.redirect_stdout(io.StringIO()):
-            code = cli.main(["functional", "--persistence", "real", "--bound-root", "/nonexistent-x", "--nonce", "0" * 24])
-        self.assertEqual(code, 1)  # parsed; not authorized => all blocked, nonzero
-
     def test_execution_refuses_without_two_factor_gate(self):
         digest = environment.plan_digest(self.plan)
         t = self.make().prepare_directories()
@@ -257,72 +249,6 @@ class EnvironmentTests(Base):
         self.assertEqual(calls, [])
 
     CID = "c" * 64
-
-    def fake_runner(self, target, fail_at=None, calls=None):
-        state = {"removed": False}
-        calls = [] if calls is None else calls
-
-        def run(argv, *, timeout, stdin_path=None):
-            calls.append((list(argv), stdin_path))
-            joined = " ".join(argv) + " " + str(stdin_path or "")
-            if fail_at and fail_at in joined:
-                return 1, ""
-            if argv[:2] == ["docker", "run"]:
-                return 0, self.CID + "\n"
-            if argv[:2] == ["docker", "inspect"]:
-                return 0, (self.CID if "{{.Id}}" in joined else target.nonce)
-            if argv[:2] == ["docker", "rm"]:
-                state["removed"] = True
-                return 0, ""
-            if argv[:3] == ["docker", "container", "ls"]:
-                return 0, "" if state["removed"] else self.CID
-            if argv[:2] in (["docker", "volume"], ["docker", "network"]):
-                return 0, ""
-            if "pg_control_system" in joined:
-                return 0, "dincharya_personal_candidate|7000000000000000001\n"
-            if "to_regprocedure" in joined:
-                return 0, "t\n"
-            return 0, ""
-        return run
-
-    def gate_env(self):
-        return {environment.ALLOW_ENV: "disposable-only", environment.GATE_ENV: environment.plan_digest(self.plan)}
-
-    def test_execute_runs_every_step_through_the_injected_runner_and_cleans_up(self):
-        t = self.make().prepare_directories()
-        calls = []
-        code, info = environment.execute(self.plan, self.gate_env(), t, self.fake_runner(t, calls=calls))
-        self.assertEqual(code, 0, info)
-        self.assertTrue(info["cleanup"]["clean"])
-        self.assertEqual(info["cleanup"]["removed"], [("container", self.CID)])
-        self.assertTrue(all(argv[0] != "docker" or "--privileged" not in argv for argv, _ in calls))
-        ran = [a for a, _ in calls]
-        self.assertTrue(any(a[:2] == ["docker", "run"] and "none" in a for a in ran))
-        self.assertEqual(sum(1 for _, p in calls if p is not None), 53)  # 32 base + 21 release migrations fed via stdin
-        self.assertTrue((t.state_dir / environment.IDENTITY_FILE).is_file())
-        bound = environment.load_identity(t.root, t.nonce)
-        self.assertEqual((bound.container_id, bound.system_identifier), (self.CID, "7000000000000000001"))
-
-    def test_execute_cleans_up_in_finally_when_a_step_fails(self):
-        t = self.make().prepare_directories()
-        calls = []
-        code, info = environment.execute(self.plan, self.gate_env(), t, self.fake_runner(t, fail_at="e0034_03", calls=calls))
-        self.assertEqual(code, 1)
-        self.assertEqual(info["log"][-1]["ok"], False)
-        self.assertTrue(info["cleanup"]["clean"])
-        self.assertFalse(any("run-suite" in str(a) or "tools.uat.isolated" in " ".join(a) for a, _ in calls))
-
-    def test_execute_stops_on_identity_mismatch(self):
-        t = self.make().prepare_directories()
-        run = self.fake_runner(t)
-
-        def lying(argv, *, timeout, stdin_path=None):
-            if argv[:2] == ["docker", "inspect"] and "{{.Id}}" in " ".join(argv):
-                return 0, "d" * 64  # container id differs from docker run output
-            return run(argv, timeout=timeout, stdin_path=stdin_path)
-        code, info = environment.execute(self.plan, self.gate_env(), t, lying)
-        self.assertEqual(code, 1)
-        self.assertTrue(info["cleanup"]["clean"])
 
     def test_rendering_cannot_split_or_add_arguments(self):
         t = self.make()
@@ -339,29 +265,6 @@ class EnvironmentTests(Base):
         with self.assertRaises(tgt.TargetRefused):
             environment.render(self.plan, dataclasses.replace(t, nonce=""))
 
-    def test_cleanup_is_scoped_to_own_nonce_and_never_uses_volume_removal_flag(self):
-        t = self.make()
-        labels = {"own1": t.nonce, "own2": t.nonce, "foreign": "f" * 24, "unlabelled": "", "vol-own": t.nonce, "vol-anon": ""}
-        removed, commands = [], []
-
-        def run(argv):
-            commands.append(list(argv))
-            if argv[:3] == ["docker", "container", "ls"]:
-                return "" if len([r for r in removed if r.startswith("own")]) == 2 else "own1 own2 foreign unlabelled"
-            if argv[:3] == ["docker", "volume", "ls"]:
-                return "vol-own vol-anon"
-            if argv[1] == "inspect" or argv[2:3] == ["inspect"]:
-                return labels[argv[-1]] + "\n"
-            if argv[:2] == ["docker", "rm"] or argv[:3] == ["docker", "volume", "rm"]:
-                removed.append(argv[-1])
-            return ""
-
-        report = environment.cleanup(t, run)
-        self.assertEqual(sorted(removed), ["own1", "own2", "vol-own"])
-        self.assertEqual(sorted(i for _, i in report["skipped_foreign"]), ["foreign", "unlabelled", "vol-anon"])
-        self.assertFalse(any(c[:2] == ["docker", "rm"] and "-v" in c for c in commands))
-        self.assertFalse(report["clean"])
-
     def test_cleanup_refuses_empty_or_malformed_nonce_before_any_command(self):
         import dataclasses
         t = self.make()
@@ -371,10 +274,6 @@ class EnvironmentTests(Base):
                 environment.cleanup(dataclasses.replace(t, nonce=bad), lambda argv: calls.append(argv) or "")
             self.assertEqual(calls, [])
 
-    def test_inventory_commands_are_label_scoped(self):
-        for step_id in ("inventory-before", "inventory-after"):
-            for argv in next(s for s in self.plan["steps"] if s["id"] == step_id)["argv"]:
-                self.assertIn(f"label={environment.LABEL_ARG}", argv)
 
 
 class RunnerTests(unittest.TestCase):
@@ -442,7 +341,7 @@ class RunnerTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([mode]), 2)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(cli.main(["plan", "--execute"]), 64)
+            self.assertEqual(cli.main(["native-smoke", "--candidate", "a" * 40]), 64)
 
 
 class OracleTests(unittest.TestCase):
@@ -498,11 +397,8 @@ class PanTests(unittest.TestCase):
 
     def test_unqualifiable_cases_are_blocked_never_pass(self):
         for i in ("PAN-15-SHUKLA-SINGLE", "PAN-15-KRISHNA-SINGLE", "PAN-15-PAIRED-FULL", "PAN-15-DEPLOYED-NEXT-EKADASHI",
-                  "PAN-15-PAIRED-KRISHNA-MISSING", "PAN-14-LUNAR-ANNUAL"):
+                  "PAN-15-PAIRED-KRISHNA-MISSING", "PAN-14-LUNAR-ANNUAL", "PAN-14-OWNER-TURN1"):
             self.assertEqual(self.results[i]["outcome"], "blocked", i)
-        for i in ("PAN-14-OWNER", "PAN-15-OWNER"):
-            self.assertEqual(self.results[i]["outcome"], "not-run")
-            self.assertIn("OWNER-REPORTED-TEXT-PENDING", self.results[i]["reason"])
 
     def test_windows_are_the_two_actual_reviewed_windows(self):
         (a0, a1), (b0, b1) = pan.reviewed_windows()

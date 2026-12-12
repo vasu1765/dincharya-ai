@@ -5,6 +5,7 @@ Outcome classes: pass, expected-clarification, unsupported, fail, blocked, not-r
 blocked and not-run are never counted as met. Offline mode reuses the real LiveReview dispatcher with in-memory
 fakes (evidence=offline-dispatcher); real-persistence mode without an authorized, bound target blocks every case.
 """
+import hashlib
 import json
 from pathlib import Path
 import time
@@ -60,7 +61,7 @@ def run_case_offline(case):
 
 def run_case_real(case, target=None):
     reason = (BLOCKED_REAL if target is None else
-              "lifecycle harness (PgHarness) not implemented; driver is UNEXECUTED (see lifecycle.py)")
+              "catalogue cases over real persistence are the functional expansion (draft, not authorized)")
     return {"id": case["id"], "stage": case["stage"], "area": case["area"], "execution": case["execution"],
             "outcome": "blocked", "classification": "BLOCKED", "reason": reason, "evidence": "none",
             "seconds": 0.0, "wall_seconds": 0.0}
@@ -152,13 +153,32 @@ def pan_results():
     return [{"stage": "R", "execution": "regression", "classification": r["outcome"].upper(), **r} for r in pan.run_all()]
 
 
-def manifest(selection="functional", limit=None, include_regression=True):
-    """Fixed manifest of required result ids, derived from the checked-in files (never from the run's own output)."""
-    ids = [c["id"] for c in cat.load(CATALOGUES[selection])]
-    ids = ids[:limit] if limit else ids
-    if include_regression:
-        ids += [c["id"] for c in pan.load()] + list(CALLBACK_IDS)
-    return ids
+INVENTORY_PATH = Path(__file__).with_name("inventory.json")
+INVENTORY_SHA256 = "6853c261a2b957805bec28297b659fd76dd26dcdac14df057b49169c1ebb97ea"
+MODES = {"smoke": ("functional", 12), "functional": ("functional", None), "milestone": ("full", None)}
+
+
+def build_inventory():
+    """Regenerates the inventory content from the checked-in catalogues (used by the offline test and when re-pinning)."""
+    return {"full": [c["id"] for c in cat.load(CATALOGUES["full"])],
+            "functional": [c["id"] for c in cat.load(CATALOGUES["functional"])],
+            "pan": [c["id"] for c in pan.load()], "callback": list(CALLBACK_IDS)}
+
+
+def inventory():
+    """The fixed mandatory inventory of required case ids, pinned by digest and independent of the run and catalogues."""
+    raw = INVENTORY_PATH.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != INVENTORY_SHA256:
+        raise ValueError("mandatory inventory digest mismatch")
+    return json.loads(raw)
+
+
+def manifest(mode):
+    """Required result ids for a CLI mode (smoke/functional/milestone): inventory only, never the run's own fields."""
+    selection, limit = MODES[mode]
+    inv = inventory()
+    ids = inv[selection][:limit] if limit else list(inv[selection])
+    return ids + inv["pan"] + inv["callback"]
 
 
 def run(selection="functional", persistence="offline", target=None, include_regression=True, limit=None):

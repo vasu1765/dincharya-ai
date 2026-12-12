@@ -35,3 +35,8 @@ fetch; a send is never retried after an uncertain outcome; no automatic /abort o
 | Read-only: re-fetch zip truncation | Ledger.reconcile compares id sets | ledger test |
 | Read-only: rescan limit after unlimited fetch | RetrievalPlan.request_limit | retrieval test |
 Status: pure logic is tested; the live driver that uses it is not built or authorized. No claim of live coverage.
+
+## Gate B finding 7 (UAT-ISOLATED-02)
+Preview correlation requires an exact fresh Confirm/Cancel pair: exactly two callbacks, `confirm/<uuid>` and `cancel/<uuid>` with the SAME canonical
+uuid, plus the turn's own exact date and time; any other control set is `malformed-controls` and never resolves a turn. A reply dated after its
+receipt is rejected. Tests: tests/test_uat_isolated_02.py::Finding7TelegramPair. telegram-e2e and deploy-verify remain unavailable.

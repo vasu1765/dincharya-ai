@@ -89,7 +89,9 @@ class LogicTests(unittest.TestCase):
         self.assertFalse(logic.check_exact_datetime("Rent 2027-12-01 at 09:00:30x 109:00", "2027-12-01", "10:00"))
 
     def test_reply_classes(self):
-        self.assertEqual(logic.classify_text("anything", has_confirm_button=True), "preview")
+        u = str(uuid4())
+        self.assertEqual(logic.classify_text("anything", [f"confirm/{u}", f"cancel/{u}"]), "preview")
+        self.assertEqual(logic.classify_text("anything", [f"cancel/{u}"]), "malformed-controls")
         self.assertEqual(logic.classify_text("Use a daily or weekly rule, every year on MM-DD"), "unknown")
         self.assertEqual(logic.classify_text("zzz nothing recognisable"), "unclassified")
 

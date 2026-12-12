@@ -4,6 +4,8 @@
 recorded snapshots; execution of these queries against PostgreSQL is NOT verified under UAT-ISOLATED-01
 (no database access is permitted), so real-persistence cases stay blocked.
 """
+import json
+
 QUERIES = {
     "proposals": "SELECT id::text, state, revision, title, frequency, starts::text, at_time::text, offsets "
                  "FROM beta.proposal ORDER BY id",
@@ -55,9 +57,26 @@ def assert_preview_only(before, after):
     for name in ("occurrences", "slots", "operations"):
         if before[name] != after[name]:
             raise AssertionError(f"mutation before confirm: {name}")
-    old = {tuple(r) for r in before["proposals"]}
-    if not old <= {tuple(r) for r in after["proposals"]}:
+    key = lambda r: json.dumps(r, sort_keys=True, default=str)  # rows contain lists (offsets): not hashable as tuples
+    old = {key(r) for r in before["proposals"]}
+    if not old <= {key(r) for r in after["proposals"]}:
         raise AssertionError("mutation before confirm: existing proposal changed")
-    extra = [r for r in after["proposals"] if tuple(r) not in old]
+    extra = [r for r in after["proposals"] if key(r) not in old]
     if any(r[1] != "pending" for r in extra):
         raise AssertionError("mutation before confirm: a new proposal is not pending")
+
+
+class _Adapter:
+    def __init__(self, connection):
+        self.connection, self.rows = connection, []
+
+    def execute(self, statement):
+        self.rows = self.connection.execute(statement).fetchall()
+
+    def fetchall(self):
+        return self.rows
+
+
+def snapshot_connection(connection):
+    """Snapshot through a psycopg connection that is NOT the application's gateway session (independent SQL)."""
+    return snapshot(_Adapter(connection))

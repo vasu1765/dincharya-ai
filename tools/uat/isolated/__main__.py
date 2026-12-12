@@ -1,14 +1,23 @@
-"""python3 -m tools.uat.isolated {plan,smoke,functional,telegram-e2e,deploy-verify,milestone}
+"""python3 -B -m tools.uat.isolated {plan,smoke,functional,telegram-e2e,deploy-verify,milestone,native-smoke}
 
-Implemented: plan, smoke, functional, milestone (offline-dispatcher evidence or blocked real-persistence).
-Not implemented / not authorized here: telegram-e2e, deploy-verify (exit 2 with an explicit message).
+Implemented: plan, smoke, functional, milestone (offline-dispatcher evidence; real persistence reports blocked) and
+native-smoke (refuses without the approved digest; UNEXECUTED under UAT-ISOLATED-02).
+Not implemented / not authorized: telegram-e2e, deploy-verify (exit 2 with an explicit message).
+
+Owner command for the attended native smoke (the digest comes from `plan --candidate <sha>`):
+  UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256=<approval digest> \\
+      python3 -B -m tools.uat.isolated native-smoke --candidate <40-hex HEAD sha>
 """
 import argparse
 import json
 import os
+from pathlib import Path
+import shutil
 import sys
+import tempfile
 
 from . import environment, report, runner
+from . import target as tgt
 
 NOT_AVAILABLE = {
     "telegram-e2e": "telegram-e2e is not implemented for execution: it needs a separately approved live window, a test bot "
@@ -17,40 +26,57 @@ NOT_AVAILABLE = {
 }
 
 
+def native_smoke(candidate, plan_mode="smoke"):
+    plan = environment.build_plan(mode=plan_mode)
+    if plan_mode != "smoke":
+        print("only the smoke plan is executable; the functional plan is a DRAFT and is not authorized", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    reason = environment.gate(os.environ, plan, candidate)
+    if reason:
+        print(f"refused: {reason}", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    base = Path(tempfile.mkdtemp(prefix="uat-iso-"))
+    try:
+        nonce = tgt.Target.new_nonce()
+        root = base / f"uat-isolated-{nonce}"
+        root.mkdir(mode=0o700)
+        target = tgt.Target.create(root, nonce, env=os.environ, allowed_base=base).prepare_directories()
+        code, info = environment.execute(plan, os.environ, target, environment.SubprocessRunner(), candidate=candidate)
+        print(json.dumps({"exit": code, "nonce": nonce, "rendered_digest": info.get("rendered_digest"),
+                          "log": info.get("log"), "cleanup": info.get("cleanup"), "harness": info.get("harness"),
+                          "production": "UNVERIFIED"}, indent=1, default=str))
+        return code
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m tools.uat.isolated")
-    p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone"))
+    p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone", "native-smoke"))
     p.add_argument("--out", default=None, help="report directory (default: none, summary to stdout)")
     p.add_argument("--persistence", choices=("offline", "real"), default="offline")
-    p.add_argument("--bound-root", default=None, help="real persistence: test-owned root of an authorized disposable target")
-    p.add_argument("--nonce", default=None, help="real persistence: nonce of the bound target")
-    p.add_argument("--execute", action="store_true", help="plan only: attempt gated execution (refuses without the gate)")
+    p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
+    p.add_argument("--plan-mode", choices=("smoke", "functional"), default="smoke")
     a = p.parse_args(argv)
     if a.mode in NOT_AVAILABLE:
         print(NOT_AVAILABLE[a.mode], file=sys.stderr)
         return 2
+    if a.mode == "native-smoke":
+        return native_smoke(a.candidate, a.plan_mode)
     if a.mode == "plan":
-        plan = environment.build_plan()
-        if a.execute:
-            code, why = environment.execute(plan, os.environ)
-            print(why, file=sys.stderr)
-            return code
-        print(json.dumps({"plan_digest": environment.plan_digest(plan), "plan": plan}, indent=1))
+        plan = environment.build_plan(mode=a.plan_mode)
+        out = {"template_digest": environment.plan_digest(plan), "plan": plan,
+               "approval_digest_rule": "sha256(canonical({template: template_digest, candidate: <40-hex sha>}))"}
+        if a.candidate:
+            out["candidate"] = a.candidate
+            out["approval_digest"] = environment.approval_digest(plan, a.candidate)
+        if a.plan_mode == "functional":
+            out["status"] = "DRAFT: same harness, not authorized, native-smoke refuses it"
+        print(json.dumps(out, indent=1))
         return 0
-    selection, limit = ("full", None) if a.mode == "milestone" else (("functional", None) if a.mode == "functional" else ("functional", 12))
-    target = None
-    if a.persistence == "real":
-        reason = environment.gate(os.environ, environment.build_plan())
-        if reason or not (a.bound_root and a.nonce):
-            target = None  # not authorized: every case is blocked with 'disposable plan not authorized'
-        else:
-            try:
-                target = environment.load_identity(a.bound_root, a.nonce)
-            except (OSError, ValueError, KeyError, environment.tgt.TargetRefused) as exc:
-                print(f"bound target refused: {exc}", file=sys.stderr)
-                return 64
-    run = runner.run(selection, a.persistence, target=target, limit=limit)
-    rep = report.build(run)
+    selection, limit = runner.MODES[a.mode]
+    run = runner.run(selection, a.persistence, target=None, limit=limit)
+    rep = report.build(run, a.mode)
     if a.out:
         report.write(rep, a.out)
     print(json.dumps({"mode": a.mode, "evidence": rep["isolation"]["mode"], "accounting": rep["accounting"]["all"],
