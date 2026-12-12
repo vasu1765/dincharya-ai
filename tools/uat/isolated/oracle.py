@@ -80,3 +80,51 @@ class _Adapter:
 def snapshot_connection(connection):
     """Snapshot through a psycopg connection that is NOT the application's gateway session (independent SQL)."""
     return snapshot(_Adapter(connection))
+
+
+SMOKE_TABLES = {
+    "proposal": "id", "occurrence": "id", "slot": "id", "ui_call": "id", "ui_change": "proposal",
+    "change_review": "id", "proposal_preference": "proposal", "journal_intent": "operation",
+    "journal_operation": "operation",
+}
+
+
+def smoke_snapshot(connection):
+    """Full rows for the exercised tables and a stable fingerprint of all other beta tables."""
+    from psycopg import sql
+
+    snapshot = {}
+    with connection.transaction():
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        tables = connection.execute("""
+            SELECT tablename FROM pg_tables WHERE schemaname='beta' ORDER BY tablename
+        """).fetchall()
+        for (table,) in tables:
+            source = sql.Identifier("beta", table)
+            if table in SMOKE_TABLES:
+                rows = connection.execute(sql.SQL("SELECT to_jsonb(t) FROM {} t").format(source)).fetchall()
+                snapshot[table] = {r[SMOKE_TABLES[table]]: r for (r,) in rows}
+            else:
+                snapshot[table], = connection.execute(sql.SQL("""
+                    SELECT encode(sha256(convert_to(coalesce(string_agg(j, E'\\n' ORDER BY j COLLATE "C"),''),
+                        'UTF8')),'hex') FROM (SELECT to_jsonb(t)::text AS j FROM {} t) rows
+                """).format(source)).fetchone()
+    return snapshot
+
+
+def smoke_delta(before, after, additions, updates=None):
+    """Require exactly the listed inserts and field changes, with all other rows identical."""
+    updates = updates or {}
+    assert before.keys() == after.keys(), "SQL table inventory changed"
+    inserted = {}
+    for table, old in before.items():
+        new = after[table]
+        if table not in SMOKE_TABLES:
+            assert old == new, f"unrelated SQL changes in {table}"
+            continue
+        expected = {key: row | updates.get(table, {}).get(key, {}) for key, row in old.items()}
+        extras = new.keys() - old.keys()
+        assert len(extras) == additions.get(table, 0), f"unexpected new rows in {table}"
+        assert {key: row for key, row in new.items() if key not in extras} == expected, f"unexpected changes in {table}"
+        inserted[table] = [new[key] for key in extras]
+    return inserted

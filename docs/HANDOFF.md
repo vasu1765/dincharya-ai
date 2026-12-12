@@ -1,5 +1,9 @@
 # Dincharya AI — handoff
 
+## Draft PR #47 isolated UAT
+
+Gate A source checkpoint is in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native execution requires separate attended owner approval. Gate B remains rejected and parked. The isolated smoke adds no production or calendar acceptance evidence.
+
 ## Experimental M2 Stage 1
 
 See the [engineering record](M2_STAGE1_ENGINEERING_RECORD.md) for Codex

@@ -5,8 +5,10 @@ import dataclasses
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,9 +22,9 @@ from tools.uat.isolated import calendar_assets, environment, lifecycle, native_s
 from tools.uat.isolated import target as tgt  # noqa: E402
 from tools.uat.isolated import __main__ as cli  # noqa: E402
 from tools.uat.isolated.telegram import logic  # noqa: E402
-from uat_isolated_fakes import CID, SYSID, FakeDocker, FakeHarness, Stat, socket_lstat  # noqa: E402
+from uat_isolated_fakes import APP_CID, CID, SYSID, FakeDocker, FakeHarness, Stat, socket_lstat  # noqa: E402
 
-CAND = "a" * 40
+CAND = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
 
 class Env(unittest.TestCase):
@@ -38,8 +40,13 @@ class Env(unittest.TestCase):
         self.env = {environment.ALLOW_ENV: "disposable-only", environment.GATE_ENV: environment.approval_digest(self.plan, CAND)}
 
     def go(self, **flags):
+        shutil.rmtree(self.root)
+        self.root.mkdir(mode=0o700)
+        self.t.prepare_directories()
         fake = FakeDocker(self.t, CAND, **flags)
-        code, info = environment.execute(self.plan, self.env, self.t, fake, candidate=CAND, lstat=flags.pop("lstat", socket_lstat))
+        code, info = environment.execute(self.plan, self.env, self.t, fake, candidate=CAND, repo=ROOT,
+                                         lstat=flags.get("lstat", socket_lstat), sleep=lambda _: None,
+                                         deadline=flags.get("deadline"))
         return code, info, fake
 
 
@@ -48,16 +55,15 @@ class Finding1FailOpenBinding(Env):
         code, info, fake = self.go()
         self.assertEqual(code, 0, info)
         name = f"dincharya-uat-isolated-{self.nonce}"
-        started = next(i for i, (a, _) in enumerate(fake.calls) if a[:2] == ["docker", "run"] and "-d" in a)
+        started = next(i for i, (a, _) in enumerate(fake.calls) if a[:2] == ["docker", "create"])
         after = [a for a, _ in fake.calls[started + 2:] if a[0] == "docker" and a[1] in ("exec",)]
-        self.assertTrue(after and all(CID in a and name not in a for a in after))
+        self.assertTrue(after and all((CID in a or APP_CID in a) and name not in a for a in after))
         self.assertEqual(sum(1 for _, s in fake.calls if s is not None), 53)
 
     def refuse_with(self, **flags):
         code, info, fake = self.go(**flags)
         self.assertEqual(code, 1)
         self.assertFalse(any(s is not None for _, s in fake.calls), "migration bytes were sent after a failed observation")
-        self.assertTrue(info["cleanup"]["clean"])
         return info
 
     def test_socket_mapping_must_be_the_test_root(self):
@@ -65,7 +71,8 @@ class Finding1FailOpenBinding(Env):
 
     def test_network_ports_mounts_privilege_label_and_compose_are_observed(self):
         for flags in (dict(network="host"), dict(ports={"5432/tcp": [{"HostPort": "5432"}]}), dict(privileged=True),
-                      dict(label="f" * 24), dict(extra_labels={"com.docker.compose.project": "dincharya-personal"}),
+                      dict(attached={"none": {}, "bridge": {}}), dict(extra_env=["PGHOST=foreign"]),
+                      dict(missing_tmpfs="/tmp"), dict(label="f" * 24), dict(extra_labels={"com.docker.compose.project": "dincharya-personal"}),
                       dict(extra_mounts=[{"Type": "bind", "Source": "/", "Destination": "/host", "RW": True}]),
                       dict(inspect_json_id="d" * 64)):
             with self.subTest(flags=flags):
@@ -109,6 +116,7 @@ class Finding2IdentityFile(Env):
         path = environment.write_identity(self.t.bind_cluster(CID, SYSID))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual([p.name for p in self.t.state_dir.iterdir() if p.name.endswith(".tmp")], [])
+        path.unlink()
         temp = self.t.state_dir / f".{environment.IDENTITY_FILE}.{os.getpid()}.tmp"
         temp.write_text("pre-existing")  # O_EXCL: an existing temp file is refused, not overwritten
         with self.assertRaises(FileExistsError):
@@ -126,9 +134,6 @@ class Finding2IdentityFile(Env):
 
 class Finding3CleanupFalseSuccess(Env):
     def test_failed_final_inventory_is_a_failure(self):
-        report = environment.cleanup(self.t, lambda argv, *, timeout, stdin=None: (1, ""))
-        self.assertFalse(report["clean"])
-        self.assertTrue(report["errors"])
         code, info, _ = self.go(inventory_rc=True)
         self.assertEqual(code, 1)
         self.assertFalse(info["cleanup"]["clean"])
@@ -138,23 +143,30 @@ class Finding3CleanupFalseSuccess(Env):
         self.assertEqual(code, 1)
         self.assertFalse(info["cleanup"]["clean"])
 
-    def test_unowned_or_uninspectable_resources_are_never_removed(self):
-        removed, calls = [], []
+    def test_precheck_collision_does_not_authorize_any_deletion(self):
+        code, info, fake = self.go(collision_ids=[CID], volume_ids="labelled")
+        self.assertEqual(code, 1)
+        self.assertEqual(info["cleanup"]["ledger"], {})
+        self.assertFalse(any(call[1] in ("create", "rm", "stop") for call, _ in fake.calls))
 
-        def run(argv, *, timeout, stdin=None):
-            calls.append(argv)
-            if argv[:3] == ["docker", "container", "ls"]:
-                return 0, "own foreign broken"
-            if argv[:2] == ["docker", "inspect"]:
-                return {"own": (0, self.nonce), "foreign": (0, "f" * 24), "broken": (1, "")}[argv[-1]]
-            if argv[:2] == ["docker", "rm"]:
-                removed.append(argv[-1])
-            return 0, ""
-        rep = environment.cleanup(self.t, run)
-        self.assertEqual(removed, ["own"])
-        self.assertIn(("container", "foreign"), rep["skipped_foreign"])
-        self.assertIn(("container", "broken"), rep["skipped_foreign"])
-        self.assertTrue(rep["errors"])
+    def test_ambiguous_create_never_authorizes_deletion(self):
+        code, info, fake = self.go(ambiguous_create=CID)
+        self.assertEqual(code, 1)
+        self.assertTrue(info["cleanup"]["uncertain_creation"])
+        self.assertEqual(fake.removed, [])
+
+    def test_unowned_or_uninspectable_resources_are_never_removed(self):
+        code, info, fake = self.go(label="f" * 24)
+        self.assertEqual(code, 1)
+        self.assertEqual(info["cleanup"]["ledger"], {"pg": CID})
+        self.assertFalse(info["cleanup"]["clean"])
+        self.assertEqual(fake.removed, [])
+
+    def test_success_removes_only_the_two_created_ids_in_reverse_order(self):
+        code, info, fake = self.go()
+        self.assertEqual(code, 0, info)
+        self.assertEqual(fake.removed, [APP_CID, CID])
+        self.assertEqual(info["execution"], "offline command fixture")
 
 
 class Finding4DigestBypass(Env):
@@ -164,17 +176,13 @@ class Finding4DigestBypass(Env):
         pins = {d for steps in self.plan["steps"] for d in [steps.get("stdin_sha256")] if d}
         self.assertEqual({environment.sha256(s) for s in sent}, pins)
 
-    def test_each_migration_file_is_read_exactly_once(self):
-        reads = []
-        real = Path.read_bytes
-
-        def counting(self_):
-            reads.append(self_.name)
-            return real(self_)
-        with mock.patch.object(Path, "read_bytes", counting):
-            self.go()
-        sql = [n for n in reads if n.endswith(".sql") and n[0] in "0e"]
-        self.assertEqual(len(sql), len(set(sql)))
+    def test_export_ignores_dirty_and_untracked_files(self):
+        code, info, _ = self.go()
+        self.assertEqual(code, 0, info)
+        self.assertEqual(len(info["source_sha256"]), 64)
+        tree = subprocess.check_output(["git", "ls-tree", "-r", "-z", CAND], cwd=ROOT)
+        self.assertEqual(environment.sha256(tree), info["source_sha256"])
+        self.assertFalse((self.root / "source" / ".git").exists())
 
     def test_bytes_that_differ_from_the_pin_are_not_executed(self):
         real = Path.read_bytes
@@ -182,6 +190,100 @@ class Finding4DigestBypass(Env):
             code, info, fake = self.go()
         self.assertEqual(code, 1)
         self.assertNotIn(b"tampered", [s for _, s in fake.calls])
+
+
+class NativeBoundary(Env):
+    def test_malformed_or_incomplete_child_cannot_pass(self):
+        cases = (dict(child_ids=native_smoke.IDS[:-1]), dict(child_ids=native_smoke.IDS[:-1] + (native_smoke.IDS[0],)),
+                 dict(child_nonce="f" * 24), dict(child_rc=1), dict(child_cleanup="failed"))
+        for flags in cases:
+            with self.subTest(flags=flags):
+                code, info, _ = self.go(**flags)
+                self.assertEqual(code, 1)
+                self.assertTrue(info["cleanup"]["clean"])
+
+    def test_nonzero_child_preserves_structured_blocked_and_not_run(self):
+        code, info, _ = self.go(child_rc=1, harness_outcome="blocked")
+        self.assertEqual(code, 1)
+        self.assertEqual(info["harness"]["results"][0]["outcome"], "blocked")
+        self.assertEqual(len(info["harness"]["results"]), len(native_smoke.IDS))
+        self.assertTrue(all(row["outcome"] == "not-run" for row in info["harness"]["results"][1:]))
+
+    def test_overall_deadline_reserves_time_for_ledger_cleanup(self):
+        ticks = [0.0]
+        clock = lambda: ticks[0]
+        fake = FakeDocker(self.t, CAND)
+        deadline = environment.Deadline(clock)
+
+        def run(argv, *, timeout, stdin=None):
+            if stdin is not None:
+                ticks[0] += min(20, timeout)
+            return fake(argv, timeout=timeout, stdin=stdin)
+
+        code, info = environment.execute(self.plan, self.env, self.t, run, repo=ROOT, candidate=CAND,
+                                         deadline=deadline, lstat=socket_lstat)
+        self.assertEqual(code, 1)
+        self.assertTrue(info["cleanup"]["clean"])
+        self.assertEqual(fake.removed, [CID])
+        self.assertEqual(ticks[0], deadline.work)
+        self.assertLess(sum(data is not None for _, data in fake.calls), 53)
+
+    def test_worker_wait_does_not_accept_temporary_postmaster(self):
+        ticks = [0.0]
+        clock = lambda: ticks[0]
+        fake = FakeDocker(self.t, CAND, pid_one="docker-entrypoint.sh")
+        code, info = environment.execute(self.plan, self.env, self.t, fake, repo=ROOT, candidate=CAND,
+                                         deadline=environment.Deadline(clock), lstat=socket_lstat,
+                                         sleep=lambda seconds: ticks.__setitem__(0, ticks[0] + seconds))
+        self.assertEqual(code, 1)
+        self.assertEqual(ticks[0], 60)
+        self.assertFalse(any(data is not None for _, data in fake.calls))
+
+    def test_rejects_symlink_above_identity_root(self):
+        environment.write_identity(self.t.bind_cluster(CID, SYSID))
+        inside = self.base / "real"
+        inside.mkdir()
+        alias = inside / "alias"
+        alias.symlink_to(self.base, target_is_directory=True)
+        with self.assertRaises(OSError):
+            environment.read_identity_hint(alias / self.root.name, self.nonce)
+        with self.assertRaises(tgt.TargetRefused):
+            tgt.Target.create(alias / self.root.name, self.nonce, env={}, allowed_base=self.base)
+
+    def test_archive_that_omits_candidate_entries_stops_before_docker(self):
+        fake = FakeDocker(self.t, CAND)
+        def run(argv, *, timeout, stdin=None):
+            if argv[0] == "git" and "archive" in argv:
+                archive = subprocess.check_output(["git", "archive", CAND, "tools/uat/isolated/target.py"], cwd=ROOT)
+                return 0, archive
+            return fake(argv, timeout=timeout, stdin=stdin)
+        code, info = environment.execute(self.plan, self.env, self.t, run, repo=ROOT, candidate=CAND)
+        self.assertEqual(code, 1)
+        self.assertIn("incomplete", info["log"][0]["detail"])
+        self.assertTrue(all(argv[0] == "git" for argv, _ in fake.calls))
+
+
+class ExactCivilOracle(unittest.TestCase):
+    def test_cancellation_rejects_replacement_slot_unrelated_rule_and_enabled_occurrence(self):
+        from copy import deepcopy
+        before = {"proposal": {"victim": {"state": "active"}, "other": {"state": "active"}},
+                  "occurrence": {1: {"rule": "victim", "enabled": True}},
+                  "slot": {2: {"occurrence": 1, "state": "pending"}}, "authority": "hash"}
+        updates = {"proposal": {"victim": {"state": "cancelled"}}, "occurrence": {1: {"enabled": False}},
+                   "slot": {2: {"state": "cancelled"}}}
+        expected = deepcopy(before)
+        for table, rows in updates.items():
+            for key, fields in rows.items():
+                expected[table][key].update(fields)
+        oracle.smoke_delta(before, expected, {}, updates)
+        for table, key, fields in (("proposal", "other", {"state": "cancelled"}),
+                                   ("occurrence", 1, {"enabled": True}),
+                                   ("slot", 2, {"occurrence": 3}), ("slot", 2, {"state": "pending"})):
+            with self.subTest(fields=fields), self.assertRaises(AssertionError):
+                changed = deepcopy(expected)
+                changed[table][key].update(fields)
+                oracle.smoke_delta(before, changed, {}, updates)
+
 
 
 class Finding5Coverage(unittest.TestCase):
@@ -345,7 +447,7 @@ class OwnerCommandsAndPlan(Env):
         steps = {s["id"]: s for s in self.plan["steps"]}
         self.assertEqual(steps["daemon-check"]["expect_stdout"], "44c1ef83-c50e-4ecc-8f19-4b112bc40f29")
         self.assertIn("44c1ef83-c50e-4ecc-8f19-4b112bc40f29", (ROOT / "tests/native_fresh_recovery.sh").read_text())
-        harness = steps["harness-smoke"]["argv"]
+        harness = steps["start-app"]["argv"]
         for needle in ("--network", "--pull", "--read-only", "--cap-drop", "no-new-privileges", "--memory", "--pids-limit", "--label"):
             self.assertIn(needle, harness)
         self.assertIn("type=bind,src={REPO},dst=/repo,readonly", harness)
@@ -358,7 +460,7 @@ class OwnerCommandsAndPlan(Env):
         draft = environment.build_plan(mode="functional")
         self.assertNotEqual(environment.plan_digest(draft), environment.plan_digest(self.plan))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            cli.main(["plan", "--plan-mode", "functional", "--candidate", CAND])
+            cli.main(["plan", "--plan-mode", "functional", "--candidate", CAND, "--repo", str(ROOT)])
         self.assertIn("DRAFT", out.getvalue())
 
     def test_rendered_digest_is_target_bound(self):

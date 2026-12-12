@@ -163,6 +163,8 @@ class Target:
         return self.socket_dir / ".s.PGSQL.5432"
 
     def validate_paths(self, home=None):
+        for path in (self.root, self.socket_dir, self.state_dir, self.stop_file, self.journal_dir, self.keys_dir):
+            refuse(path != Path(os.path.realpath(path)), "symlink in owned path")
         refuse(str(self.socket_dir) in PRODUCTION_SOCKET_DIRS, "production socket directory refused")
         for path in (self.socket_dir, self.state_dir, self.stop_file, self.journal_dir, self.keys_dir):
             refuse(".." in path.parts or not inside(path, self.root), f"{path.name} escapes the test root")

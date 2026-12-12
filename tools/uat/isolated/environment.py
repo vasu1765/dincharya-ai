@@ -1,20 +1,17 @@
-"""The exact disposable-environment plan (argv lists + digest) and its refuse-by-default execution path.
-
-The plan is a reviewable TEMPLATE: the nonce and temporary root are placeholders substituted from a validated
-Target at execution time per argv element (never by text replacement), so the template digest is reproducible and
-the rendered plan has its own digest. execute() runs the plan through an INJECTED command runner only when the
-two-factor gate passes (UAT_ISOLATED_PLAN_SHA256 equals the template digest AND UAT_ISOLATED_ALLOW=disposable-only),
-with label-scoped cleanup in `finally`. It is UNEXECUTED under UAT-ISOLATED-01: tests use a fake runner only.
-"""
+"""Digest-bound launcher for the isolated PostgreSQL smoke."""
+from contextlib import contextmanager
 import hashlib
+import io
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import sys
 import stat
 import subprocess
-import tempfile
+import tarfile
+import time
 
 from . import target as tgt
 
@@ -24,20 +21,13 @@ EXIT_REFUSED, EXIT_BLOCKED = 64, 65
 NONCE_T, ROOT_T, REPO_T, CID_T, SYSID_T, CAND_T = "{NONCE}", "{ROOT}", "{REPO}", "{CID}", "{SYSID}", "{CANDIDATE}"
 DAEMON_ID = "44c1ef83-c50e-4ecc-8f19-4b112bc40f29"  # docker daemon pin copied from tests/native_fresh_recovery.sh
 CONTAINER = f"dincharya-uat-isolated-{NONCE_T}"
+APP_CID_T = "{APP_CID}"
 SMOKE_CONTAINER = f"dincharya-uat-isolated-{NONCE_T}-smoke"
 LABEL_ARG = f"{tgt.LABEL}={NONCE_T}"
 DB = tgt.DB_NAME
-BOUNDS = {"memory": "512m", "cpus": "1", "pids_limit": 128, "tmpfs_data": "/var/lib/postgresql/data:rw,size=384m",
+BOUNDS = {"memory": "512m", "cpus": "1", "pids_limit": 128,
           "workers": 1, "start_timeout_s": 60, "migration_step_timeout_s": 120, "suite_timeout_s": 300,
           "cleanup_timeout_s": 60, "total_runtime_s": 900}
-UNVERIFIED_ASSUMPTIONS = (
-    "SOCKET-OWNERSHIP: container user/permissions for the bind-mounted test-owned socket directory are unverified "
-    "(no docker execution is permitted); the first authorized execution must confirm them.",
-    "RELEASE-BOOTSTRAP: the base 0001..0032 + release chain is applied exactly as pinned; whether the chain needs "
-    "additional attended state (authority fences, runtime custody) is unverified until the first native run.",
-    "RUNTIME-CUSTODY: the journal runtime custody binding of tests/native_recovery_receipt.py is not wired into PgHarness; "
-    "if the release schema requires it the smoke reports blocked, never pass.",
-)
 IDENTITY_FILE = "identity.json"
 
 
@@ -55,12 +45,24 @@ def rehearsal(repo=REPO):
 
 
 def base_migrations(repo=REPO):
-    """Pre-release chain 0001..0032 in file order (existing database/personal files, bytes pinned by digest)."""
-    files = sorted(Path(repo, "database/personal").glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    wanted = [f for f in files if int(f.name[:4]) <= 32]
-    if [int(f.name[:4]) for f in wanted] != list(range(1, 33)):
-        raise ValueError("database/personal 0001..0032 is not contiguous")
-    return [(f"database/personal/{f.name}", sha256(f.read_bytes())) for f in wanted]
+    """Use the reviewed Stage 1 bootstrap manifest, including all 32 base files."""
+    pin_path = Path(repo, rehearsal(repo)["PINS"])
+    files = []
+    for line in pin_path.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        number, kind, digest, name = line.split("\t")
+        if len(files) == 32:
+            break
+        position = len(files) + 1
+        tgt.refuse(number != f"{position:02d}" or kind != "personal"
+                   or not re.fullmatch(fr"{position:04d}_[a-z0-9_]+\.sql", name)
+                   or not re.fullmatch(r"[0-9a-f]{64}", digest), "base migration pin invalid")
+        path = f"database/personal/{name}"
+        tgt.refuse(sha256(Path(repo, path).read_bytes()) != digest, "base migration differs from reviewed pin")
+        files.append((path, digest))
+    tgt.refuse(len(files) != 32, "incomplete base migration chain")
+    return files
 
 
 def release_chain(repo=REPO):
@@ -71,10 +73,6 @@ def release_chain(repo=REPO):
                   if name.startswith("e0034_") else "database/experimental/unified")
         out.append((f"{folder}/{name}", digest))
     return out
-
-
-def router_functions(repo=REPO):
-    return tuple(rehearsal(repo)["ROUTER_FUNCTIONS"])
 
 
 def docker_resource_listings():
@@ -91,76 +89,74 @@ def psql(*extra):
 
 
 
-IDENTITY_SQL = ("SELECT current_database()||'|'||(SELECT system_identifier::text FROM pg_control_system())||'|'||"
-                "current_setting('unix_socket_directories')||'|'||(to_regnamespace('beta') IS NULL)::text||'|'||"
-                "(SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres','template0','template1','" + DB + "'))::text")
+SOCKET = "/var/run/postgresql"
+DATA = "/var/lib/postgresql/data"
+PG_TMPFS = {DATA: "rw,size=384m,nosuid,nodev", "/tmp": "mode=1777,size=32m,nosuid,nodev,noexec"}
+APP_TMPFS = {"/tmp": "mode=1777,size=64m,nosuid,nodev,noexec"}
+PG_ENV = {"POSTGRES_HOST_AUTH_METHOD": "trust", "POSTGRES_DB": DB}
+APP_ENV = {"PYTHONPATH": "/repo", "PYTHONDONTWRITEBYTECODE": "1"}
 SMOKE_MODULE = "tools.uat.isolated.native_smoke"
 
+IDENTITY_SQL = ("SELECT current_database()||'|'||(SELECT system_identifier::text FROM pg_control_system())||'|'||"
+                "current_setting('unix_socket_directories')||'|'||(to_regnamespace('beta') IS NULL)::text||'|'||"
+                "(SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres','template0','template1','" + DB + "'))"
+                "||'|'||(inet_server_addr() IS NULL AND current_setting('listen_addresses')='')::text||'|'||current_setting('server_version_num')")
 
-def _pg_run_argv():
-    return ["docker", "run", "-d", "--pull", "never", "--network", "none", "--name", CONTAINER,
-            "--label", LABEL_ARG, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--memory", BOUNDS["memory"], "--cpus", BOUNDS["cpus"], "--pids-limit", str(BOUNDS["pids_limit"]),
-            "--tmpfs", BOUNDS["tmpfs_data"], "--tmpfs", "/tmp:mode=1777,size=32m,nosuid,nodev,noexec",
-            "--mount", f"type=bind,src={ROOT_T}/sock,dst=/var/run/postgresql",
-            "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", f"POSTGRES_DB={DB}",
-            tgt.PG_IMAGE, "-c", "listen_addresses="]
+
+def _create_argv(role):
+    pg = role == "pg"
+    tmpfs, env = (PG_TMPFS, PG_ENV) if pg else (APP_TMPFS, APP_ENV)
+    argv = ["docker", "create", "--pull", "never", "--network", "none",
+            "--name", CONTAINER if pg else SMOKE_CONTAINER, "--label", LABEL_ARG,
+            "--read-only", "--security-opt", "no-new-privileges", "--memory", BOUNDS["memory"],
+            "--cpus", BOUNDS["cpus"], "--pids-limit", str(BOUNDS["pids_limit"])]
+    for path, options in tmpfs.items():
+        argv.extend(("--tmpfs", f"{path}:{options}"))
+    argv.extend(("--mount", f"type=bind,src={ROOT_T}/sock,dst={SOCKET}" + ("" if pg else ",readonly")))
+    for name, value in env.items():
+        argv.extend(("-e", f"{name}={value}"))
+    if pg:
+        # The pinned PG entrypoint sets the socket owner and drops to postgres.
+        return argv + [tgt.PG_IMAGE, "-c", "listen_addresses=", "-c", f"unix_socket_directories={SOCKET}"]
+    return argv + ["--mount", f"type=bind,src={REPO_T},dst=/repo,readonly", "-w", "/repo",
+                   "--user", "0:0", "--cap-drop", "ALL", "--entrypoint", "sleep", tgt.APP_IMAGE, "infinity"]
 
 
 def _smoke_argv(mode):
-    """Harness inside the pinned app image, repository mounted read-only (pattern of tests/native_fresh_recovery.sh)."""
-    return ["docker", "run", "--rm", "--name", SMOKE_CONTAINER, "--network", "none", "--pull", "never", "--read-only",
-            "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--label", LABEL_ARG,
-            "--memory", BOUNDS["memory"], "--cpus", BOUNDS["cpus"], "--pids-limit", str(BOUNDS["pids_limit"]),
-            "--tmpfs", "/tmp:mode=1777,size=64m,nosuid,nodev,noexec",
-            "--mount", f"type=bind,src={ROOT_T}/sock,dst=/var/run/postgresql",
-            "--mount", f"type=bind,src={REPO_T},dst=/repo,readonly", "-w", "/repo",
-            "-e", "PYTHONPATH=/repo", "-e", "PYTHONDONTWRITEBYTECODE=1",
-            "--entrypoint", "python", tgt.APP_IMAGE, "-B", "-m", SMOKE_MODULE, mode,
+    return ["docker", "exec", APP_CID_T, "python", "-B", "-m", SMOKE_MODULE, mode,
             "--nonce", NONCE_T, "--expect-database", DB, "--expect-system-identifier", SYSID_T,
             "--owner-id", str(tgt.SYNTHETIC_OWNER), "--bot-id", str(tgt.SYNTHETIC_BOT)]
 
 
 def build_plan(repo=REPO, mode="smoke"):
-    """mode 'smoke' is the minimal executable journey; 'functional' is a DRAFT (same harness, not authorized)."""
-    base, chain, routers = base_migrations(repo), release_chain(repo), router_functions(repo)
+    base, chain = base_migrations(repo), release_chain(repo)
     steps = [
-        {"id": "daemon-check", "argv": ["docker", "info", "--format", "{{.ID}}"], "timeout_s": 30, "expect_stdout": DAEMON_ID},
-        {"id": "image-check-pg", "argv": ["docker", "image", "inspect", "-f", "{{.Id}}", tgt.PG_IMAGE], "timeout_s": 30,
-         "expect_stdout": tgt.PG_IMAGE},
-        {"id": "image-check-app", "argv": ["docker", "image", "inspect", "-f", "{{.Id}}", tgt.APP_IMAGE], "timeout_s": 30,
-         "expect_stdout": tgt.APP_IMAGE},
-        {"id": "candidate-revision", "argv": ["git", "-C", REPO_T, "rev-parse", "HEAD"], "timeout_s": 30, "expect_stdout": CAND_T},
-        {"id": "candidate-clean", "argv": ["git", "-C", REPO_T, "status", "--porcelain", "--untracked-files=no"],
-         "timeout_s": 30, "expect_stdout": ""},
-        {"id": "inventory-before", "argv": docker_resource_listings(), "timeout_s": 30, "expect_empty": True},
-        {"id": "start-postgres", "timeout_s": BOUNDS["start_timeout_s"], "capture": "container_id", "argv": _pg_run_argv()},
-        {"id": "inspect-id", "timeout_s": 30, "capture": "inspect_id", "argv": [
-            "docker", "inspect", "-f", "{{.Id}}", CONTAINER]},
-        {"id": "inspect-container", "timeout_s": 30, "capture": "inspect_json", "argv": ["docker", "inspect", CID_T]},
+        {"id": "daemon-check", "argv": ["docker", "info", "--format", "{{.ID}}"], "expect_stdout": DAEMON_ID},
+        *[{"id": f"image-check-{role}", "argv": ["docker", "image", "inspect", image], "image": image, "role": role}
+          for role, image in (("pg", tgt.PG_IMAGE), ("app", tgt.APP_IMAGE))],
+        {"id": "inventory-before", "internal": "inventory"},
+        {"id": "start-postgres", "argv": _create_argv("pg"), "create": "pg"},
+        {"id": "wait-ready", "internal": "ready"},
         {"id": "socket-check", "internal": "socket"},
-        {"id": "wait-ready", "timeout_s": BOUNDS["start_timeout_s"], "retries": 30,
-         "argv": ["docker", "exec", CID_T, "pg_isready", "-h", "/var/run/postgresql", "-d", DB]},
-        {"id": "identity-check", "timeout_s": 30, "capture": "identity", "argv": psql("-At", "-c", IDENTITY_SQL)},
+        {"id": "identity-check", "argv": psql("-At", "-c", IDENTITY_SQL), "capture": "identity"},
     ]
     for kind, items in (("base", base), ("release", chain)):
         for name, digest in items:
             steps.append({"id": f"migrate-{kind}-{Path(name).name}", "timeout_s": BOUNDS["migration_step_timeout_s"],
                           "argv": psql("-f", "-"), "stdin_file": name, "stdin_sha256": digest})
-    steps.append({"id": "router-function-check", "timeout_s": 30, "argv": psql(
-        "-At", "-c", "SELECT bool_and(to_regprocedure(f) IS NOT NULL) FROM unnest(ARRAY[" +
-        ",".join("'" + r + "'" for r in routers) + "]::text[]) f"), "expect_stdout": "t"})
-    steps += [
-        {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness", "argv": _smoke_argv(mode),
-         "workers": 1},
-        {"id": "label-scoped-cleanup", "internal": "cleanup", "timeout_s": BOUNDS["cleanup_timeout_s"], "procedure":
-         "always runs in finally: before/after label inventories; inventory or inspect failure is a failure; container "
-         "`docker rm -f` (never -v); volume/network only after inspecting each one's own label"},
-    ]
-    return {"plan_version": 3, "assignment": "UAT-ISOLATED-02", "mode": mode, "network": "none", "pull": "never",
+    steps.extend([
+        {"id": "router-function-check", "argv": psql("-At", "-c", rehearsal(repo)["router_sql"]()), "expect_stdout": "t"},
+        {"id": "start-app", "argv": _create_argv("app"), "create": "app"},
+        {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness", "argv": _smoke_argv(mode)},
+        {"id": "owned-cleanup", "internal": "cleanup"},
+    ])
+    return {"plan_version": 4, "assignment": "UAT-ISOLATED-03", "mode": mode, "network": "none", "pull": "never",
             "ports": "none", "bounds": BOUNDS, "pins": {"pg_image": tgt.PG_IMAGE, "app_image": tgt.APP_IMAGE, "daemon_id": DAEMON_ID},
             "database": DB, "label": LABEL_ARG, "candidate": CAND_T, "open_decisions": [],
-            "unverified_assumptions": list(UNVERIFIED_ASSUMPTIONS), "steps": steps}
+            "source": "complete Git tree verified against git archive; export SHA-256 of git ls-tree -r -z",
+            "readiness": "final postgres PID 1 and socket-local SELECT, monotonic 60 seconds",
+            "cleanup": "positive ID ledger only; graceful postgres stop; label inventory and immutable ID absence",
+            "steps": steps}
 
 
 def canonical(plan):
@@ -172,7 +168,7 @@ def plan_digest(plan):
     return sha256(canonical(plan).encode("ascii"))
 
 
-COMMIT = __import__("re").compile(r"[0-9a-f]{40}")
+COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def approval_digest(plan, candidate):
@@ -225,235 +221,396 @@ def gate(env, plan, candidate=None):
     return None
 
 
-def observe_container(doc, target, cid):
-    """Independent observation of the container: refuses anything but the planned isolation. Returns the observed socket dir."""
-    tgt.refuse(not isinstance(doc, list) or len(doc) != 1 or not isinstance(doc[0], dict), "docker inspect output malformed")
-    d = doc[0]
-    host, conf, state = d.get("HostConfig") or {}, d.get("Config") or {}, d.get("State") or {}
-    labels = conf.get("Labels") or {}
-    tgt.refuse(d.get("Id") != cid, "container id differs from the recorded id")
-    tgt.refuse(labels.get(tgt.LABEL) != target.nonce, "container label nonce mismatch")
-    tgt.refuse(any(k.startswith("com.docker.compose") for k in labels), "container is compose-managed")
-    tgt.refuse(host.get("NetworkMode") != "none", "container network is not none")
-    ports = (d.get("NetworkSettings") or {}).get("Ports") or {}
-    tgt.refuse(any(ports.values()) or host.get("PortBindings"), "container publishes ports")
-    tgt.refuse(host.get("Privileged") or host.get("ReadonlyRootfs") is not True, "container not read-only/unprivileged")
-    tgt.refuse(d.get("Image") != tgt.PG_IMAGE, "container image is not the pinned digest")
-    tgt.refuse(state.get("Running") is not True, "container is not running")
-    binds = [m for m in d.get("Mounts") or [] if m.get("Type") == "bind"]
-    tgt.refuse(len(binds) != 1 or len(d.get("Mounts") or []) != 1, "unexpected mounts")
-    mount = binds[0]
-    tgt.refuse(mount.get("Destination") != "/var/run/postgresql" or mount.get("RW") is not True, "socket mount mismatch")
-    tgt.refuse(Path(os.path.realpath(mount.get("Source", ""))) != Path(os.path.realpath(target.socket_dir)),
-               "socket mount source is not the test-owned socket directory")
-    return str(target.socket_dir)
-
-
-def check_socket(target, lstat=os.lstat):
-    st = lstat(target.socket_path())
-    tgt.refuse(stat.S_ISLNK(st.st_mode) or not stat.S_ISSOCK(st.st_mode), "PostgreSQL socket is missing, a symlink or not a socket")
-
-
-def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=lambda s: None, lstat=os.lstat):
-    """Run the plan through the injected `run(argv, *, timeout, stdin=None) -> (rc, stdout)`.
-
-    Refuses (64) without the gate, a target and a runner. Every post-start operation is bound to the OBSERVED immutable
-    container id (never the name). Migration bytes are read once, hashed and the same bytes are piped. Cleanup always
-    runs in `finally`; failed inventory is a failure."""
-    reason = gate(env, plan, candidate)
-    if reason:
-        return EXIT_REFUSED, {"refused": reason}
-    if target is None or run is None:
-        return EXIT_REFUSED, {"refused": "a validated target and a command runner are required"}
+@contextmanager
+def directory(path):
+    """Walk every component through no-follow directory handles."""
+    path = Path(path)
+    tgt.refuse(not path.is_absolute() or ".." in path.parts, "expected an absolute directory")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open("/", flags)
     try:
-        rendered = render(plan, target, repo, candidate)
-    except tgt.TargetRefused as exc:
-        return EXIT_REFUSED, {"refused": str(exc)}
-    log, state, code = [], {"target": target, "lstat": lstat}, 0
-    try:
-        for step in rendered["steps"]:
-            if step.get("internal") == "cleanup":
-                continue
-            ok, detail = _run_step(step, state, run, repo, sleep)
-            log.append({"step": step["id"], "ok": ok, "detail": detail})
-            if not ok:
-                code = 1
-                break
-    except (tgt.TargetRefused, OSError, ValueError, KeyError) as exc:
-        log.append({"step": "exception", "ok": False, "detail": f"{type(exc).__name__}: {exc}"})
-        code = 1
+        for name in path.parts[1:]:
+            child = os.open(name, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
     finally:
-        cleanup_report = cleanup(target, run)
-    if not cleanup_report["clean"]:
-        code = 1
-    return code, {"log": log, "cleanup": cleanup_report, "rendered_digest": plan_digest(rendered),
-                  "harness": state.get("harness")}
-
-
-def _bound(argv, state):
-    """After the container id is observed, no command may address the container by name; placeholders are filled."""
-    cid, sysid = state.get("cid"), state.get("sysid")
-    mapping = {}
-    if cid:
-        mapping[CID_T] = cid
-    if sysid:
-        mapping[SYSID_T] = sysid
-    out = [_sub(a, mapping) for a in argv]
-    tgt.refuse(any(CID_T in a or SYSID_T in a for a in out), "operation issued before the cluster identity was observed")
-    if cid:
-        name = f"dincharya-uat-isolated-{state['target'].nonce}"
-        tgt.refuse(any(a == name for a in out), "operation addresses the container by name, not the observed id")
-    return out
-
-
-def _run_step(step, state, run, repo, sleep):
-    internal = step.get("internal")
-    if internal == "socket":
-        check_socket(state["target"], state["lstat"])
-        return True, "socket is a real socket under the test root"
-    argv, tries = step["argv"], 1 + step.get("retries", 0)
-    if argv and isinstance(argv[0], list):  # independent listing commands
-        for one in argv:
-            rc, out = run(one, timeout=step["timeout_s"], stdin=None)
-            if rc != 0:
-                return False, f"rc={rc}"
-            if step.get("expect_empty") and out.strip():
-                return False, "pre-existing labelled resources present"
-        return True, "ok"
-    argv = _bound(argv, state)
-    stdin = None
-    if step.get("stdin_file"):
-        data = (Path(repo) / step["stdin_file"]).read_bytes()  # read ONCE: these exact bytes are verified and executed
-        if sha256(data) != step["stdin_sha256"]:
-            return False, "migration bytes differ from the pinned digest"
-        stdin = data
-    for _ in range(tries):
-        rc, out = run(argv, timeout=step["timeout_s"], stdin=stdin)
-        if rc == 0:
-            break
-        sleep(1)
-    else:
-        return False, f"rc={rc}"
-    if "expect_stdout" in step and out.strip() != step["expect_stdout"]:
-        return False, f"unexpected output {out.strip()[:40]!r}"
-    capture, target = step.get("capture"), state["target"]
-    if capture == "container_id":
-        tgt.refuse(not tgt.CONTAINER_ID.fullmatch(out.strip()), "docker run did not return a full container id")
-        state["run_id"] = out.strip()
-    elif capture == "inspect_id":
-        if out.strip() != state.get("run_id"):
-            return False, "container id differs from docker run output"
-        state["cid"] = out.strip()
-    elif capture == "inspect_json":
-        state["observed_socket_dir"] = observe_container(json.loads(out), target, state["cid"])
-    elif capture == "identity":
-        parts = out.strip().split("|")
-        tgt.refuse(len(parts) != 5, "identity output malformed")
-        db, sysid, sockdirs, beta_absent, others = parts
-        tgt.refuse(db != DB or sockdirs != "/var/run/postgresql" or beta_absent != "true" or others != "0",
-                   "cluster is not fresh/expected (database, socket dirs, beta schema or extra databases)")
-        bound = target.bind_cluster(state["cid"], sysid)
-        tgt.verify_observed(bound, {"database": db, "socket_dir": state["observed_socket_dir"], "owner_id": bound.owner_id,
-                                    "bot_id": bound.bot_id, "label_nonce": target.nonce, "container_id": state["cid"],
-                                    "system_identifier": sysid, "compose_project": bound.compose_project})
-        state["target"], state["sysid"] = bound, sysid
-        write_identity(bound)
-    elif capture == "harness":
-        lines = [x for x in out.strip().splitlines() if x.startswith("{")]
-        tgt.refuse(not lines, "harness produced no JSON result")
-        result = json.loads(lines[-1])
-        state["harness"] = result
-        bad = [r["id"] for r in result.get("results", []) if r.get("outcome") != "pass"]
-        if bad or not result.get("results"):
-            return False, f"harness outcomes not all pass: {bad[:5]}"
-    return True, "ok"
+        os.close(fd)
 
 
 def write_identity(target):
-    """Evidence only (never trusted as observation): atomic, exclusive, owner-only; symlinks refused."""
-    state_dir = target.state_dir
-    tgt.refuse(state_dir.is_symlink() or not state_dir.is_dir(), "state directory missing or a symlink")
-    final = state_dir / IDENTITY_FILE
-    tgt.refuse(final.is_symlink(), "identity file is a symlink")
-    temp = state_dir / f".{IDENTITY_FILE}.{os.getpid()}.tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    """Publish evidence exclusively through the checked state-directory handle."""
+    temp = f".{IDENTITY_FILE}.{os.getpid()}.tmp"
     try:
-        with os.fdopen(fd, "w") as handle:
-            json.dump({"container_id": target.container_id, "system_identifier": target.system_identifier,
-                       "nonce": target.nonce}, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp, final)
-    except BaseException:
-        if temp.exists():
-            temp.unlink()
-        raise
-    return final
+        with directory(target.state_dir) as fd:
+            _private(fd)
+            if os.path.lexists(f"/proc/self/fd/{fd}/{IDENTITY_FILE}"):
+                raise tgt.TargetRefused("identity file already exists")
+            file = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+            try:
+                with os.fdopen(file, "w") as handle:
+                    json.dump({"container_id": target.container_id, "system_identifier": target.system_identifier,
+                               "nonce": target.nonce}, handle)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.link(temp, IDENTITY_FILE, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            finally:
+                os.unlink(temp, dir_fd=fd)
+    except NotADirectoryError as exc:
+        raise tgt.TargetRefused("identity directory contains a symlink or non-directory") from exc
+    return target.state_dir / IDENTITY_FILE
+
+
+def _private(fd):
+    info = os.fstat(fd)
+    tgt.refuse(info.st_uid != os.getuid() or info.st_mode & 0o077, "expected a private owner directory")
 
 
 def read_identity_hint(root, nonce):
-    """A HINT only: never sufficient to bind a target (a fresh observation is required). Symlinks are refused."""
-    path = Path(root) / "state" / IDENTITY_FILE
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)  # raises on a symlink: never opened
-    with os.fdopen(fd) as handle:
-        info = os.fstat(handle.fileno())
-        tgt.refuse(not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
-                   or info.st_size > 4096, "identity file is not a private regular file")
-        data = json.load(handle)
+    """Evidence only. A file can never supply the observation used for binding."""
+    with directory(Path(root) / "state") as fd:
+        _private(fd)
+        file = os.open(IDENTITY_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(file) as handle:
+            info = os.fstat(handle.fileno())
+            tgt.refuse(not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+                       or info.st_size > 4096, "identity file is not a private regular file")
+            data = json.load(handle)
     tgt.refuse(data.get("nonce") != nonce, "identity file belongs to another nonce")
     return data
 
 
-def cleanup(target, run):
-    """Label-scoped cleanup with before/after inventory. `run(argv, *, timeout, stdin=None) -> (rc, stdout)`.
+def export_source(repo, candidate, destination, run, checkpoint):
+    """Extract only regular files whose names, modes and blob IDs match the exact commit tree."""
+    def git(*args):
+        rc, out = run(["git", "--no-replace-objects", "-C", str(repo), *args], timeout=30)
+        tgt.refuse(rc != 0, "candidate source Git command failed")
+        return out if isinstance(out, bytes) else out.encode()
 
-    Nonce validated before any command. Containers: `docker rm -f` (never -v). Volumes/networks only after inspecting
-    each one's OWN label. Any listing, inspect or removal failure marks the cleanup as failed (clean=False)."""
-    tgt.refuse(not isinstance(target.nonce, str) or not tgt.NONCE.fullmatch(target.nonce), "cleanup refused: bad nonce")
-    flt = ["--filter", f"label={tgt.LABEL}={target.nonce}", "-q"]
-    kinds = (("container", ["docker", "container", "ls", "-a", "--no-trunc", *flt],
-              ["docker", "inspect", "-f", "{{index .Config.Labels \"" + tgt.LABEL + "\"}}"], ["docker", "rm", "-f"]),
-             ("volume", ["docker", "volume", "ls", *flt],
-              ["docker", "volume", "inspect", "-f", "{{index .Labels \"" + tgt.LABEL + "\"}}"], ["docker", "volume", "rm"]),
-             ("network", ["docker", "network", "ls", *flt],
-              ["docker", "network", "inspect", "-f", "{{index .Labels \"" + tgt.LABEL + "\"}}"], ["docker", "network", "rm"]))
-    before, removed, skipped, errors = {}, [], [], []
-    timeout = BOUNDS["cleanup_timeout_s"]
+    tgt.refuse(not COMMIT.fullmatch(str(candidate)), "candidate must be a full commit")
+    tgt.refuse(git("cat-file", "-t", candidate).strip() != b"commit", "candidate is not a commit")
+    tree = git("ls-tree", "-r", "-z", candidate)
+    entries = {}
+    for record in tree.split(b"\0")[:-1]:
+        meta, raw_path = record.split(b"\t", 1)
+        mode, kind, blob = meta.decode("ascii").split()
+        name = raw_path.decode("utf-8")
+        tgt.refuse(kind != "blob" or mode not in ("100644", "100755") or name in entries
+                   or any(part in ("", ".", "..", ".git") for part in name.split("/")),
+                   "candidate contains a non-regular or unsafe tracked path")
+        entries[name] = (mode, blob)
+    archive = git("archive", "--format=tar", candidate)
+    destination.mkdir(mode=0o755)
+    seen = set()
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as source:
+        for member in source:
+            checkpoint()
+            if member.isdir():
+                continue
+            expected = entries.get(member.name)
+            tgt.refuse(not member.isfile() or expected is None or member.name in seen, "unexpected archive member")
+            data = source.extractfile(member).read()
+            blob = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+            mode = "100755" if member.mode & 0o111 else "100644"
+            tgt.refuse((mode, blob) != expected, "archive bytes or file mode differ from the commit tree")
+            path = destination / member.name
+            path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            with path.open("xb") as handle:
+                handle.write(data)
+            path.chmod(0o555 if mode == "100755" else 0o444)
+            seen.add(member.name)
+    tgt.refuse(not entries or seen != entries.keys(), "candidate archive is incomplete")
+    return sha256(tree)
 
-    def call(argv, what):
-        rc, out = run(argv, timeout=timeout, stdin=None)
-        if rc != 0:
-            errors.append(f"{what} failed rc={rc}")
-        return rc, out
 
-    for kind, listing, inspect, remove in kinds:
-        rc, out = call(listing, f"{kind} listing")
-        ids = out.split() if rc == 0 else []
-        before[kind] = list(ids)
-        for resource in ids:
-            rc, label = call(inspect + [resource], f"{kind} inspect")
-            if rc == 0 and label.strip() == target.nonce:
-                if call(remove + [resource], f"{kind} removal")[0] == 0:
-                    removed.append((kind, resource))
+class Deadline:
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.end = clock() + BOUNDS["total_runtime_s"]
+        self.work = self.end - BOUNDS["cleanup_timeout_s"]
+
+    def remaining(self, end):
+        remaining = end - self.clock()
+        if remaining <= 0:
+            raise tgt.TargetRefused("monotonic deadline exhausted")
+        return remaining
+
+    def runner(self, run, end):
+        def call(argv, *, timeout=30, stdin=None):
+            return run(argv, timeout=min(timeout, self.remaining(end)), stdin=stdin)
+        return call
+
+
+def _json_object(raw):
+    data = json.loads(raw)
+    tgt.refuse(not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict), "invalid inspect output")
+    return data[0]
+
+
+def _env(items):
+    pairs = [item.split("=", 1) for item in (items or [])]
+    env = dict(pairs)
+    tgt.refuse(len(env) != len(pairs), "duplicate container environment names")
+    return env
+
+
+def _ownership(doc, target, cid, role):
+    name = f"/dincharya-uat-isolated-{target.nonce}" + ("" if role == "pg" else "-smoke")
+    image = tgt.PG_IMAGE if role == "pg" else tgt.APP_IMAGE
+    config = doc["Config"]
+    tgt.refuse(doc.get("Id") != cid or doc.get("Name") != name or doc.get("Image") != image
+               or (config.get("Labels") or {}).get(tgt.LABEL) != target.nonce,
+               "immutable ID, name, image or ownership nonce mismatch")
+
+
+def observe_container(raw, target, cid, role, source, image_env, running):
+    doc = _json_object(raw)
+    _ownership(doc, target, cid, role)
+    host, config, state = doc["HostConfig"], doc["Config"], doc["State"]
+    network = doc["NetworkSettings"]
+    pg = role == "pg"
+    labels = config.get("Labels") or {}
+    tgt.refuse(any(key.startswith("com.docker.compose") for key in labels), "compose labels refused")
+    tgt.refuse(host.get("NetworkMode") != "none" or not isinstance(network.get("Networks"), dict),
+               "configured or observed network is missing or not none")
+    attached = network["Networks"]
+    tgt.refuse(set(attached) - {"none"} or (running and set(attached) != {"none"}), "unexpected network attachments")
+    for endpoint in [network, *attached.values()]:
+        tgt.refuse(not isinstance(endpoint, dict) or any(endpoint.get(k) for k in
+                   ("IPAddress", "GlobalIPv6Address", "Gateway", "IPv6Gateway", "MacAddress", "Links")),
+                   "networked address or link present")
+    tgt.refuse(host.get("VolumesFrom") or host.get("Links"), "inherited mounts or links refused")
+    tgt.refuse(any((network.get("Ports") or {}).values()) or host.get("PortBindings") or host.get("PublishAllPorts"),
+               "container publishes ports")
+    tgt.refuse(host.get("Privileged") is not False or host.get("ReadonlyRootfs") is not True
+               or "no-new-privileges" not in (host.get("SecurityOpt") or [])
+               or (not pg and host.get("CapDrop") != ["ALL"]) or state.get("Running") is not running,
+               "container privilege or running state mismatch")
+    tgt.refuse(_env(config.get("Env")) != (image_env | (PG_ENV if pg else APP_ENV)), "container environment mismatch")
+    tmpfs = PG_TMPFS if pg else APP_TMPFS
+    tgt.refuse(host.get("Tmpfs") != tmpfs, "configured tmpfs mismatch")
+    expected = {SOCKET: (str(target.socket_dir), pg)}
+    if not pg:
+        expected["/repo"] = (str(source), False)
+    mounts = doc["Mounts"]
+    actual, observed_tmpfs = {}, set()
+    for mount in mounts:
+        where = mount["Destination"]
+        tgt.refuse(where in actual or where in observed_tmpfs, "duplicate mount")
+        if mount["Type"] == "tmpfs" and where in tmpfs and mount.get("Source", "") == "":
+            observed_tmpfs.add(where)
+        else:
+            tgt.refuse(mount["Type"] != "bind" or mount.get("Propagation") != "rprivate", "unexpected mount type")
+            actual[where] = (mount["Source"], mount["RW"])
+    tgt.refuse(actual != expected, "actual bind mounts differ from plan")
+
+
+def observe_live_mounts(raw, role):
+    """Confirm mounts that the daemon reports in configuration only, from the running namespace."""
+    expected = dict.fromkeys(PG_TMPFS if role == "pg" else APP_TMPFS, ("rw", "tmpfs"))
+    expected[SOCKET] = ("rw" if role == "pg" else "ro", None)
+    if role == "app":
+        expected["/repo"] = ("ro", None)
+    seen = set()
+    for line in raw.splitlines():
+        local, filesystem = line.split(" - ", 1)
+        fields = local.split()
+        path, options = fields[4:6]
+        if path in expected:
+            mode, kind = expected[path]
+            tgt.refuse(path in seen or mode not in options.split(",") or (kind and filesystem.split()[0] != kind),
+                       "actual mount mode or filesystem differs from plan")
+            seen.add(path)
+        else:
+            tgt.refuse(any(path.startswith(parent + "/") for parent in expected), "unexpected nested mount")
+    tgt.refuse(seen != expected.keys(), "actual required mount missing")
+
+
+def _read_inventory(target, run):
+    commands = _sub(docker_resource_listings(), {NONCE_T: target.nonce})
+    found = {}
+    for kind, command in zip(("container", "volume", "network"), commands):
+        rc, data = run(command)
+        tgt.refuse(rc != 0, f"{kind} inventory failed")
+        found[kind] = data.split()
+    return found
+
+
+def cleanup(target, run, owned=None, uncertain=False):
+    """Only successful creates can populate the ledger. Inventory never grants deletion authority."""
+    tgt.refuse(not tgt.NONCE.fullmatch(str(target.nonce)), "cleanup refused: bad nonce")
+    owned = owned or {}
+    result = {"ledger": dict(owned), "removed": [], "errors": [], "after": None, "uncertain_creation": uncertain}
+    errors = result["errors"]
+    if not owned and not uncertain:
+        return result | {"clean": True}
+    try:
+        rc, out = run(["docker", "info", "--format", "{{.ID}}"])
+        tgt.refuse(rc != 0 or out.strip() != DAEMON_ID, "cleanup daemon identity mismatch")
+        for role, cid in reversed(list(owned.items())):
+            try:
+                tgt.refuse(not tgt.CONTAINER_ID.fullmatch(cid), "invalid owned container ID")
+                rc, data = run(["docker", "inspect", cid])
+                tgt.refuse(rc != 0, "owned container inspection failed")
+                doc = _json_object(data)
+                _ownership(doc, target, cid, role)
+                if role == "pg" and doc["State"]["Running"]:
+                    rc, _ = run(["docker", "stop", "--time", "15", cid], timeout=20)
+                    tgt.refuse(rc != 0, "graceful PostgreSQL stop failed")
+                rc, _ = run(["docker", "rm", "-f", cid])
+                tgt.refuse(rc != 0, "owned container removal failed")
+                result["removed"].append(cid)
+            except (tgt.TargetRefused, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+                errors.append(str(exc))
+        result["after"] = _read_inventory(target, run)
+        rc, data = run(["docker", "container", "ls", "-a", "--no-trunc", "-q"])
+        tgt.refuse(rc != 0 or bool(set(data.split()) & set(owned.values())), "owned ID absence not established")
+    except (tgt.TargetRefused, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        errors.append(str(exc))
+    return result | {"clean": not uncertain and not errors and not any((result["after"] or {}).values())}
+
+
+def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=time.sleep, lstat=os.lstat, deadline=None):
+    reason = gate(env, plan, candidate)
+    if reason or target is None or run is None or plan["mode"] != "smoke":
+        return EXIT_REFUSED, {"refused": reason or "a validated smoke target and runner are required"}
+    deadline = deadline or Deadline()
+    work = deadline.runner(run, deadline.work)
+    source = target.root / "source"
+    owned, environments = {}, {}
+    summary = {"log": [], "harness": None, "scope": "native civil smoke only",
+               "execution": "attended" if type(run) is SubprocessRunner else "offline command fixture"}
+    uncertain = False
+    code = 1
+    step_id = "source-export"
+
+    def command(argv, **kwargs):
+        rc, out = work(argv, **kwargs)
+        tgt.refuse(rc != 0, f"command failed rc={rc}")
+        return out
+
+    def observe(role, running):
+        data = command(["docker", "inspect", owned[role]])
+        observe_container(data, target, owned[role], role, source, environments[role], running)
+
+    try:
+        tgt.check_environment(env)
+        target.validate_paths()
+        with directory(target.root) as fd:
+            _private(fd)
+        with directory(target.socket_dir) as fd:
+            _private(fd)
+            tgt.refuse(bool(os.listdir(fd)), "socket directory is not fresh")
+            os.fchmod(fd, 0o777)  # reviewed Stage 1 socket pattern, inside the private run root
+        summary["source_sha256"] = export_source(repo, candidate, source, work, lambda: deadline.remaining(deadline.work))
+        tgt.refuse(build_plan(source) != plan, "launcher plan differs from the verified export")
+        rendered = render(plan, target, source, candidate)
+        summary["rendered_digest"] = plan_digest(rendered)
+        summary["log"].append({"step": step_id, "ok": True})
+        mapping = {}
+        pg_identity = None
+        for step in rendered["steps"]:
+            step_id = step["id"]
+            deadline.remaining(deadline.work)
+            if step_id == "owned-cleanup":
+                break
+            if step_id == "inventory-before":
+                summary["inventory_before"] = _read_inventory(target, work)
+                tgt.refuse(any(summary["inventory_before"].values()), "pre-existing nonce resources")
+            elif role := step.get("create"):
+                if role == "app":
+                    observe("pg", True)
+                    parts = command(_sub(psql("-At", "-c", IDENTITY_SQL), mapping)).strip().split("|")
+                    tgt.refuse(parts != [DB, pg_identity, SOCKET, "false", "0", "true", "170011"],
+                               "bound cluster identity changed after bootstrap")
+                uncertain = True
+                cid = command(step["argv"], timeout=BOUNDS["start_timeout_s"]).strip()
+                tgt.refuse(not tgt.CONTAINER_ID.fullmatch(cid) or cid in owned.values(), "ambiguous container creation")
+                owned[role] = cid
+                uncertain = False
+                observe(role, False)
+                command(["docker", "start", cid])
+                observe(role, True)
+                observe_live_mounts(command(["docker", "exec", cid, "cat", "/proc/self/mountinfo"]), role)
+                mapping[CID_T if role == "pg" else APP_CID_T] = cid
+            elif step_id == "wait-ready":
+                ready_end = min(deadline.work, deadline.clock() + BOUNDS["start_timeout_s"])
+                probe = deadline.runner(run, ready_end)
+                while True:
+                    rc, out = probe(["docker", "exec", owned["pg"], "cat", "/proc/1/comm"], timeout=3)
+                    if rc == 0 and out.strip() == "postgres":
+                        rc, out = probe(_sub(psql("-At", "-c", "SELECT 1"), mapping), timeout=3)
+                        if rc == 0 and out.strip() == "1":
+                            break
+                    sleep(min(1, deadline.remaining(ready_end)))
+            elif step_id == "socket-check":
+                with directory(target.socket_dir):
+                    tgt.refuse(not stat.S_ISSOCK(lstat(target.socket_path()).st_mode), "socket is missing or not a socket")
             else:
-                skipped.append((kind, resource))
-    after = {}
-    for kind, listing, _, _ in kinds:
-        rc, out = call(listing, f"{kind} final inventory")
-        after[kind] = out.split() if rc == 0 else ["<inventory-failed>"]
-    return {"nonce": target.nonce, "before": before, "after": after, "removed": removed, "skipped_foreign": skipped,
-            "errors": errors, "clean": not errors and not any(after.values())}
+                argv = _sub(step["argv"], mapping)
+                data = None
+                if "stdin_file" in step:
+                    data = (source / step["stdin_file"]).read_bytes()
+                    tgt.refuse(sha256(data) != step["stdin_sha256"], "migration bytes differ from verified pin")
+                rc, out = work(argv, timeout=step.get("timeout_s", 30), stdin=data)
+                if step.get("capture") == "harness":
+                    from .native_smoke import validate_report
+                    summary["harness"] = validate_report(out, target.nonce, pg_identity)
+                    tgt.refuse(not all(row["outcome"] == "pass" for row in summary["harness"]["results"]),
+                               "smoke child reported unsuccessful steps")
+                tgt.refuse(rc != 0, f"command failed rc={rc}")
+                if "expect_stdout" in step:
+                    tgt.refuse(out.strip() != step["expect_stdout"], "command output differs from pin")
+                if "image" in step:
+                    image = _json_object(out)
+                    tgt.refuse(image.get("Id") != step["image"], "image ID differs from pin")
+                    role = step["role"]
+                    config = image["Config"]
+                    covered = set(PG_TMPFS if role == "pg" else APP_TMPFS) | {SOCKET}
+                    if role == "app":
+                        covered.add("/repo")
+                    tgt.refuse(set(config.get("Volumes") or {}) - covered, "image would create an unowned volume")
+                    environments[role] = _env(config["Env"])
+                if step.get("capture") == "identity":
+                    parts = out.strip().split("|")
+                    tgt.refuse(len(parts) != 7 or parts[0] != DB or parts[2:] != [SOCKET, "true", "0", "true", "170011"],
+                               "cluster is not fresh pinned PG17 over the expected Unix socket")
+                    pg_identity = parts[1]
+                    bound = target.bind_cluster(owned["pg"], pg_identity)
+                    write_identity(bound)
+                    mapping[SYSID_T] = pg_identity
+                    summary["system_identifier"] = pg_identity
+            summary["log"].append({"step": step_id, "ok": True})
+        tgt.refuse([row["step"] for row in summary["log"]] !=
+                   ["source-export", *(s["id"] for s in rendered["steps"] if s["id"] != "owned-cleanup")],
+                   "mandatory host steps missing")
+        code = 0
+    except (tgt.TargetRefused, OSError, ValueError, KeyError, TypeError, IndexError, KeyboardInterrupt) as exc:
+        detail = str(exc) if isinstance(exc, tgt.TargetRefused) else type(exc).__name__
+        summary["log"].append({"step": step_id, "ok": False, "detail": detail})
+    finally:
+        summary["cleanup"] = cleanup(target, deadline.runner(run, deadline.end), owned, uncertain)
+    completed = {row["step"] for row in summary["log"]}
+    for step in plan["steps"]:
+        if step["id"] not in completed and step["id"] != "owned-cleanup":
+            summary["log"].append({"step": step["id"], "ok": False, "detail": "not-run"})
+    summary["log"].append({"step": "owned-cleanup", "ok": summary["cleanup"]["clean"]})
+    return (code if summary["cleanup"]["clean"] else 1), summary
 
 
 class SubprocessRunner:
-    """The production command runner: argv lists only, no shell, minimal environment, hard timeouts."""
+    """Run only owned CLI processes with clean environments and bounded waits."""
 
-    def __init__(self, env=None):
-        self.env = env or {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "DOCKER_CONFIG")}
+    def __init__(self, root=None):
+        self.env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "LC_ALL": "C"}
+        if root is not None:
+            self.env.update(HOME=str(root), DOCKER_CONFIG=str(root / "docker-config"),
+                            DOCKER_HOST="unix:///var/run/docker.sock", GIT_CONFIG_NOSYSTEM="1")
 
     def __call__(self, argv, *, timeout, stdin=None):
         try:
-            done = subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout, env=self.env, shell=False)
+            done = subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout, env=self.env)
         except subprocess.TimeoutExpired:
-            return 124, ""
-        return done.returncode, done.stdout.decode("utf-8", "replace")
+            return 124, b"" if argv[0] == "git" else ""
+        output = done.stdout if argv[0] == "git" else done.stdout.decode("utf-8", "strict")
+        return done.returncode, output

@@ -20,67 +20,112 @@ def socket_lstat(_):
     return Stat(stat.S_IFSOCK | 0o600)
 
 
+APP_CID = "a" * 64
+
+
 class FakeDocker:
-    """Models the docker/git/psql commands the plan issues. Flags break one property each."""
+    """Offline command model. Git operations read the actual committed tree."""
 
     def __init__(self, target, candidate="a" * 40, **flags):
         self.t, self.candidate, self.f = target, candidate, flags
-        self.calls, self.removed, self.started = [], False, False
+        self.calls, self.timeouts, self.removed, self.containers = [], [], [], {}
+        self.git = environment.SubprocessRunner()
 
-    def doc(self):
-        t = self.t
-        mount_src = self.f.get("socket_source", str(t.socket_dir))
-        mounts = [{"Type": "bind", "Source": mount_src, "Destination": "/var/run/postgresql", "RW": True}]
-        mounts += self.f.get("extra_mounts", [])
-        return [{"Id": self.f.get("inspect_json_id", CID), "Image": tgt.PG_IMAGE, "State": {"Running": True},
-                 "Config": {"Labels": {tgt.LABEL: self.f.get("label", t.nonce), **self.f.get("extra_labels", {})}},
-                 "HostConfig": {"NetworkMode": self.f.get("network", "none"), "Privileged": self.f.get("privileged", False),
-                                "ReadonlyRootfs": True, "PortBindings": self.f.get("port_bindings", {})},
-                 "NetworkSettings": {"Ports": self.f.get("ports", {})}, "Mounts": mounts}]
+    def doc(self, cid):
+        t, f = self.t, self.f
+        pg = cid == CID
+        mount_src = f.get("socket_source", str(t.socket_dir))
+        mounts = [{"Type": "bind", "Source": mount_src, "Destination": environment.SOCKET, "RW": pg,
+                   "Propagation": "rprivate"}]
+        if not pg:
+            mounts.append({"Type": "bind", "Source": str(t.root / "source"), "Destination": "/repo",
+                           "RW": f.get("writable_source", False), "Propagation": "rprivate"})
+        mounts += f.get("extra_mounts", [])
+        env = environment.PG_ENV if pg else environment.APP_ENV
+        return [{"Id": f.get("inspect_json_id", cid),
+                 "Name": "/dincharya-uat-isolated-" + t.nonce + ("" if pg else "-smoke"),
+                 "Image": tgt.PG_IMAGE if pg else tgt.APP_IMAGE, "State": {"Running": self.containers[cid]},
+                 "Config": {"Labels": {tgt.LABEL: f.get("label", t.nonce), **f.get("extra_labels", {})},
+                            "Env": [f"{k}={v}" for k, v in env.items()] + f.get("extra_env", [])},
+                 "HostConfig": {"NetworkMode": f.get("network", "none"), "Privileged": f.get("privileged", False),
+                                "ReadonlyRootfs": True, "PortBindings": f.get("port_bindings", {}),
+                                "SecurityOpt": ["no-new-privileges"], "CapDrop": [] if pg else ["ALL"],
+                                "Tmpfs": environment.PG_TMPFS if pg else environment.APP_TMPFS},
+                 "NetworkSettings": {"Ports": f.get("ports", {}),
+                                     "Networks": f.get("attached", {"none": {}}) if self.containers[cid] else {}},
+                 "Mounts": mounts}]
 
     def __call__(self, argv, *, timeout, stdin=None):
+        from tools.uat.isolated import native_smoke
+
         self.calls.append((list(argv), stdin))
-        j = " ".join(argv)
-        fail = self.f.get("fail_at")
+        self.timeouts.append(timeout)
+        j, f = " ".join(argv), self.f
+        fail = f.get("fail_at")
         if fail and fail in j + " " + (hashlib_hex(stdin) if stdin else ""):
             return 1, ""
         if argv[:2] == ["docker", "info"]:
             return 0, environment.DAEMON_ID
         if argv[:3] == ["docker", "image", "inspect"]:
-            return 0, argv[-1]
-        if argv[0] == "git" and "rev-parse" in argv:
-            return 0, self.candidate
+            return 0, json.dumps([{"Id": argv[-1], "Config": {"Env": []}}])
         if argv[0] == "git":
-            return 0, ""
+            return self.git(argv, timeout=timeout, stdin=stdin)
         if argv[:3] == ["docker", "container", "ls"]:
-            if self.f.get("inventory_rc") and "--no-trunc" in argv and self.removed:
+            if f.get("inventory_rc") and self.removed:
                 return 1, ""
-            return 0, "" if (self.removed or not self.started) else CID
+            return 0, " ".join([*self.containers, *f.get("collision_ids", [])])
         if argv[:3] in (["docker", "volume", "ls"], ["docker", "network", "ls"]):
-            return 0, (self.f.get("volume_ids", "") if argv[1] == "volume" else "")
-        if argv[:2] == ["docker", "run"] and "-d" in argv:
-            self.started = True
-            return 0, CID + "\n"
-        if argv[:2] == ["docker", "run"]:  # the harness
-            ok = [{"id": f"LIFECYCLE-{n}", "outcome": self.f.get("harness_outcome", "pass")} for n in ("a", "b")]
-            return 0, "log\n" + json.dumps({"evidence": "real-persistence", "results": ok}) + "\n"
+            return 0, f.get("volume_ids", "") if argv[1] == "volume" else ""
+        if argv[:2] == ["docker", "create"]:
+            if f.get("ambiguous_create"):
+                return 124, f["ambiguous_create"]
+            cid = CID if tgt.PG_IMAGE in argv else APP_CID
+            self.containers[cid] = False
+            return 0, cid + "\n"
+        if argv[:2] == ["docker", "start"]:
+            self.containers[argv[-1]] = True
+            return 0, argv[-1]
+        if argv[:2] == ["docker", "stop"]:
+            self.containers[argv[-1]] = False
+            return 0, argv[-1]
         if argv[:2] == ["docker", "inspect"]:
-            if "{{.Id}}" in j:
-                return 0, self.f.get("inspect_id", CID)
-            if "Labels" in j:
-                return 0, self.f.get("cleanup_label", self.t.nonce)
-            return 0, json.dumps(self.doc())
+            return 0, json.dumps(self.doc(argv[-1]))
         if argv[:2] == ["docker", "rm"]:
-            if self.f.get("rm_rc"):
+            if f.get("rm_rc"):
                 return 1, ""
-            self.removed = True
-            return 0, ""
-        if argv[:2] == ["docker", "volume"] and argv[2] == "inspect":
-            return 0, self.f.get("volume_label", "")
+            self.removed.append(argv[-1])
+            del self.containers[argv[-1]]
+            return 0, argv[-1]
         if "pg_control_system" in j:
-            return 0, self.f.get("identity", f"dincharya_personal_candidate|{SYSID}|/var/run/postgresql|true|0")
+            applied = any(data is not None for _, data in self.calls)
+            beta_absent = "false" if applied else "true"
+            base = f"dincharya_personal_candidate|{SYSID}|/var/run/postgresql|{beta_absent}|0"
+            return 0, f.get("identity", base) + "|true|170011"
         if "to_regprocedure" in j:
             return 0, "t"
+        if " /proc/1/comm" in j:
+            return 0, f.get("pid_one", "postgres")
+        if " /proc/self/mountinfo" in j:
+            cid = argv[2]
+            entries = [(environment.SOCKET, "rw" if cid == CID else "ro", "ext4")]
+            entries += [(path, "rw", "tmpfs") for path in
+                        (environment.PG_TMPFS if cid == CID else environment.APP_TMPFS)
+                        if path != f.get("missing_tmpfs")]
+            if cid == APP_CID:
+                entries.append(("/repo", "ro", "ext4"))
+            return 0, "\n".join(f"1 2 0:1 / {p} {rw} - {fs} none rw" for p, rw, fs in entries)
+        if "SELECT 1" in argv:
+            return 0, "1"
+        if environment.SMOKE_MODULE in argv:
+            ids = f.get("child_ids", native_smoke.IDS)
+            rows = [{"id": step, "outcome": "pass", "reason": ""} for step in ids]
+            if f.get("harness_outcome"):
+                for row in rows:
+                    row.update(outcome="not-run")
+                rows[0].update(outcome=f["harness_outcome"], reason="synthetic failure")
+            return f.get("child_rc", 0), json.dumps({"nonce": f.get("child_nonce", self.t.nonce),
+                "system_identifier": SYSID, "evidence": "real-persistence",
+                "blocked_scope": native_smoke.BLOCKED, "results": rows, "child_cleanup": f.get("child_cleanup", "closed")})
         return 0, ""
 
 

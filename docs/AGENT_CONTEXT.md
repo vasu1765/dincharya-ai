@@ -1,5 +1,9 @@
 # Compact agent context
 
+## Current isolated UAT
+
+Gate A source checkpoint is in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native execution requires separate attended owner approval. Gate B remains rejected and parked. The isolated smoke adds no production or calendar acceptance evidence.
+
 Start with AGENTS.md and [the active register](ACTIVE_TASKS.md). Use the
 [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) for the exact
 release source and test dispositions. The [exit matrix](M2_REMAINING_GATES.md)

@@ -32,7 +32,7 @@ class IdentityMismatch(Exception):
 def check_identity(row, expect_database, expect_sysid):
     """The in-container, connect-time identity proof: the host-observed system identifier must match."""
     database, sysid, no_tcp, sockdirs, version = row
-    if (database, sysid, no_tcp, sockdirs) != (expect_database, expect_sysid, True, "/var/run/postgresql") or version // 10000 != 17:
+    if (database, sysid, no_tcp, sockdirs) != (expect_database, expect_sysid, True, "/var/run/postgresql") or version != 170011:
         raise IdentityMismatch("connected cluster is not the observed disposable cluster")
     return True
 
@@ -81,22 +81,25 @@ class PgHarness:
         from psycopg import sql
         cn = self.stack.enter_context(psycopg.connect(host=self.socket, dbname=self.expect_database, user="postgres",
                                                       autocommit=True, connect_timeout=5))
+        cn.execute("SET lock_timeout = '12s'")
+        cn.execute("SET statement_timeout = '25s'")
         if role:
             cn.execute(sql.SQL("SET SESSION AUTHORIZATION {}").format(sql.Identifier(role)))
         return cn
 
     def bind(self):
+        self.admin = self._connect()
+        check_identity(self.admin.execute(IDENTITY_SQL).fetchone(), self.expect_database, self.expect_sysid)
+        if self.admin.execute("SELECT EXISTS(SELECT FROM beta.authority) OR EXISTS(SELECT FROM beta.proposal)").fetchone() != (False,):
+            raise IdentityMismatch("cluster is not fresh")
         from dincharya.daily_live import LiveReview
         from dincharya.journal_runtime import RuntimeCustody, bind_runtime
         from dincharya.personal_recorded import Recorder
         from dincharya.segmented_journal import SegmentedJournal
 
-        self.admin = self._connect()
-        check_identity(self.admin.execute(IDENTITY_SQL).fetchone(), self.expect_database, self.expect_sysid)
-        if self.admin.execute("SELECT EXISTS(SELECT FROM beta.authority) OR EXISTS(SELECT FROM beta.proposal)").fetchone() != (False,):
-            raise IdentityMismatch("cluster is not fresh")
         epoch, = self.admin.execute("""INSERT INTO beta.authority(singleton,recipient,bot,enabled,lookback)
             VALUES(true,%s,%s,true,interval '5 minutes') RETURNING epoch""", (self.owner, self.bot)).fetchone()
+        self.epoch = str(epoch)
         gateway, worker, attestor, operator = (self._connect(role) for role in ROLES)
         for session in (gateway, worker):
             if session.execute("SELECT beta.acquire()").fetchone() != (True,):
@@ -114,10 +117,14 @@ class PgHarness:
         try:
             application = bind_runtime(gateway, worker, custody)
         except Exception as exc:  # the release schema refused the runtime binding: report it, do not continue
-            raise lifecycle.HarnessBlocked(f"journal runtime not bindable: {type(exc).__name__}: {exc}") from None
+            raise lifecycle.HarnessBlocked(f"journal runtime not bindable ({type(exc).__name__})") from None
         approval = SimpleNamespace(owner=self.owner, bot=self.bot, profile="daily", start=0)
         self.review = LiveReview(gateway, "synthetic uat-isolated signer", approval, self.recorder, lambda *_: None)
         self.review.journal_application = application
+        self.review.configure_conflict_router()
+        if getattr(self.review, "conflict_router", None) is None:
+            raise lifecycle.HarnessBlocked("unified conflict router unavailable")
+        self.journal, self.tip = journal, tip
         self.baseline = self.oracle()
         return self
 
@@ -179,6 +186,4 @@ class PgHarness:
                                        "(not simulated by editing slot due times)")
 
     def cleanup(self):
-        """Remove every row this harness created through the application schema's own owner (administrator session)."""
-        for table in ("beta.slot", "beta.occurrence", "beta.proposal"):
-            self.admin.execute(f"DELETE FROM {table}")  # the whole cluster is the disposable target and was verified fresh
+        raise lifecycle.HarnessBlocked("native cleanup belongs to the owned cluster launcher")
