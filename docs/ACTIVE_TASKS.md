@@ -6,6 +6,8 @@ The owner accepted the second Gate A civil smoke at `ec61172`. It exited 0 after
 
 Draft PR #48 tracks the targeted remediation. Civil acceptance records the silent conflict approval as a product failure and adds a superseded approval regression. The worker profile is blocked pending a reviewed restore and finalized daily cutover before runtime binding.
 
+Civil Invocation #1 at `96519b4` preserved six passes and two expected outcomes. CIV-MODIFY-CANCEL stopped at a SQL insert-count assertion and five cases remained unrun. Its authorization was consumed. [The targeted diagnosis](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-1-and-targeted-diagnosis) records the source-backed replacement preference expectation and the new count-only failure evidence.
+
 The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
 precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active
 release gates. This register grants no execution or activation authority.

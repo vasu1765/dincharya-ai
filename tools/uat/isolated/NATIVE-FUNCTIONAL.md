@@ -18,6 +18,55 @@ verifies their rule-list control equivalents. SAFE-012 supplies the
 missing-clock requirement and this batch stops at the clarification. The
 catalogue still spans 113 live and 12 fixed Stage-A cases.
 
+## Invocation #1 and targeted diagnosis
+
+Invocation #1 used `96519b438822e294a0d6269388cf4cea95a9004b` and
+returned exit 1 in 17.767 seconds. It applied all 53 pinned migrations.
+Isolation, child-session close, owned-resource cleanup and host-root removal
+passed. The authorization for this invocation was consumed.
+
+| Observed result | Cases |
+| --- | --- |
+| Six passes | CIV-BIND, CIV-DAILY, CIV-WEEKLY, CIV-YEARLY, CIV-RANGE-OFFSETS, CIV-RELATIVE-POINT |
+| Two expected outcomes | CIV-MONTHLY was unsupported and CIV-CLARIFY returned the targeted clarification |
+| Boundary failure | CIV-MODIFY-CANCEL at the exact insert-count assertion in [the invocation source](https://github.com/vasu1765/dincharya-ai/blob/96519b438822e294a0d6269388cf4cea95a9004b/tools/uat/isolated/oracle.py#L128) |
+| Five not run | CIV-PAUSE-RESUME, CIV-CALLBACKS, CIV-CONFLICT, CIV-CONFLICT-APPROVAL, CIV-STALE-APPROVAL |
+
+The sanitized result file has SHA-256
+`008cdd0d6a19ac2bf1826c1e7c08fd1ad9d76110b942ddea7a10fe99ea1a04d3`.
+It identifies the failed count assertion but contains no table or substep.
+The pinned source independently establishes an expectation error. A valid
+`Replace with Schedule` turn calls `Review.message`, carrying the original
+rule ID and revision. The revision-aware draft function
+[`beta.ui_change_draft_v2`](../../../database/experimental/stage1/migration/e0034_06_lock_order.sql#L92)
+creates the pending replacement, the UI send reservation and the change
+binding. [`LiveReview.reserve_preview`](../../../dincharya/daily_live.py#L872)
+then binds the resolved preference snapshot in the same transaction, and
+[migration 0013](../../../database/personal/0013_preferences.sql#L129)
+requires a new `proposal_preference` row for that proposal, request and
+epoch. Invocation #1's oracle required zero preference rows for every change
+preview. The corrected replacement expectation requires exactly one, tied
+to the new proposal, the synthetic epoch and preference revision zero.
+Direct `/cancel` calls the change-draft path without entering
+`reserve_preview` and still requires zero preference-row inserts.
+[Migration 0012](../../../database/personal/0012_generic_lunar.sql#L261)
+locks the approval target and checks its reviewed revision before cancelling
+it. An approved replacement materializes the new rule and records
+`replaced`. An approved exact cancellation records `removed` and projects
+no new occurrence or slot. The decision still requires its exact journal
+binding and edit receipt. Those expectations are unchanged.
+
+This explains the recorded kind of mismatch without relying on observed row
+values. Invocation #1 itself does not establish which table or substep
+failed. The next exact-authorized run would verify the corrected expectation
+and, if a mismatch remains, report the mandatory case, named substep and
+expected and observed insert, update and delete counts. Counts measure net
+row changes between independent SQL snapshots. Full-record and identity
+comparisons still apply when counts match. Unlisted tables are checked by
+fingerprint, with no name or invented observed counts in the diagnostic.
+
+## Mandatory native cases
+
 | Mandatory case | Synthetic precondition and contract |
 | --- | --- |
 | CIV-BIND | Fresh pinned PG17 socket, matching database/cluster ID, scoped owner/bot and four existing role paths, empty case tables, bound journal and independent durable tip. |
@@ -57,7 +106,15 @@ case even if a later case passes or cleanup fails. The host requires matching
 profile, nonce, cluster ID and real-persistence evidence. Any failure, blocked
 case, skipped mandatory case or failed cleanup gives a nonzero outcome.
 
-### Reproduced silent approval
+### Product findings
+
+Gregorian monthly recurrence is unsupported in the pinned release.
+Invocation #1 confirmed that the synthetic civil request for the 5th of
+every month produced no scheduling mutation and received the misleading
+prompt “Ask for one clear Delhi Panchang date or event time before scheduling
+this tithi.” The catalogue case remains an expected unsupported result. A
+civil monthly request should receive a clear limitation rather than a prompt
+for unrelated lunar context.
 
 The offline regression
 `test_committed_tuple_from_conflict_route_gets_no_acknowledgement` exercises

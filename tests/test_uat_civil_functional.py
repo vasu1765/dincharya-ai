@@ -1,4 +1,5 @@
 """Offline checks for the civil batch. SQL snapshots and transport are fixtures."""
+from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -160,6 +161,24 @@ class FunctionalReportTests(unittest.TestCase):
         self.assertEqual(rows["CIV-STALE-APPROVAL"]["outcome"], "pass")
         self.assertEqual(called[-1], "CIV-STALE-APPROVAL")
 
+    def test_sql_mismatch_is_a_boundary_failure_with_a_sanitized_case_and_substep(self):
+        before = {"proposal_preference": {}}
+        after = {"proposal_preference": {"private-key-marker": {"epoch": "private-value-marker"}}}
+        with self.assertRaises(oracle.SqlDeltaMismatch) as failure:
+            oracle.smoke_delta(before, after, {}, substep="replacement-preview")
+        rows, called = self.run_fixture("CIV-MODIFY-CANCEL", failure.exception)
+        row = rows["CIV-MODIFY-CANCEL"]
+        self.assertEqual(row["failure_kind"], "boundary")
+        self.assertEqual(row["diagnostic"]["sql_delta"], {
+            "case": "CIV-MODIFY-CANCEL", "substep": "replacement-preview", "kind": "insert-count",
+            "table": "proposal_preference",
+            "expected": {"insert": 0, "update": 0, "delete": 0},
+            "observed": {"insert": 1, "update": 0, "delete": 0},
+        })
+        self.assertNotIn("private-", json.dumps(row))
+        self.assertEqual(called[-1], "CIV-MODIFY-CANCEL")
+        self.assertEqual(rows["CIV-PAUSE-RESUME"]["outcome"], "not-run")
+
 
 class FunctionalOracleTests(unittest.TestCase):
     def test_occurrence_cadence_uses_inclusive_ist_horizon(self):
@@ -182,6 +201,42 @@ class FunctionalOracleTests(unittest.TestCase):
             with self.subTest(table=table), self.assertRaises(AssertionError):
                 oracle.smoke_delta(before, after | {table: mutation}, {}, updates, functional.TABLES)
 
+    def test_sql_diagnostic_counts_deletions_and_updates_by_identity(self):
+        before = {"proposal": {"first": {"state": "pending"}, "second": {"state": "active"}}}
+        after = {"proposal": {"first": {"state": "cancelled"}, "third": {"state": "pending"}}}
+        updates = {"proposal": {"first": {"state": "active"}}}
+        with self.assertRaises(oracle.SqlDeltaMismatch) as failure:
+            oracle.smoke_delta(before, after, {"proposal": 1}, updates, substep="replacement-confirm")
+        self.assertEqual(failure.exception.evidence, {
+            "substep": "replacement-confirm", "kind": "existing-rows", "table": "proposal",
+            "expected": {"insert": 1, "update": 1, "delete": 0},
+            "observed": {"insert": 1, "update": 1, "delete": 1},
+        })
+        with self.assertRaises(oracle.SqlDeltaMismatch) as equal_counts:
+            oracle.smoke_delta(before, {"proposal": before["proposal"] | {"first": {"state": "cancelled"}}},
+                               {}, updates, substep="replacement-confirm")
+        report = equal_counts.exception.evidence
+        self.assertEqual(report["expected"], report["observed"])
+        self.assertEqual(report["kind"], "existing-rows")
+
+    def test_sql_diagnostic_redacts_unlisted_names_and_fingerprint_values(self):
+        before = {"unlisted-marker": "before-marker"}
+        for after, kind in (({"unlisted-marker": "after-marker"}, "unlisted-fingerprint"), ({}, "table-inventory")):
+            with self.subTest(kind=kind), self.assertRaises(oracle.SqlDeltaMismatch) as failure:
+                oracle.smoke_delta(before, after, {}, substep="select-modify")
+            evidence = failure.exception.evidence
+            self.assertEqual(evidence["kind"], kind)
+            self.assertIsNone(evidence["table"])
+            self.assertIsNone(evidence["observed"])
+            self.assertNotIn("marker", json.dumps(evidence))
+            self.assertEqual(str(failure.exception), "SQL delta mismatch")
+
+    def test_smoke_default_retains_its_assertion_type_and_message(self):
+        with self.assertRaises(AssertionError) as failure:
+            oracle.smoke_delta({"proposal": {}}, {"proposal": {"new": {}}}, {})
+        self.assertIs(type(failure.exception), AssertionError)
+        self.assertEqual(str(failure.exception), "unexpected new rows in proposal")
+
     def test_slot_model_rejects_wrong_due_time_and_occurrence(self):
         suite = object.__new__(functional.CivilFunctional)
         start = datetime(2026, 12, 12, 13, tzinfo=IST)
@@ -203,6 +258,39 @@ class FunctionalOracleTests(unittest.TestCase):
 
 
 class ApprovalCaseTests(unittest.TestCase):
+    def test_replacement_requires_exactly_its_own_preference_binding(self):
+        starts = datetime(2026, 12, 13, 7, 45, tzinfo=IST)
+        spec = functional.Schedule("UAT Changed", starts, duration=45, offsets=(0,))
+        old_rule, new_rule = str(uuid4()), str(uuid4())
+        target_rule = functional.Preview(old_rule, 41000, 5, "prior-ticket", spec)
+        keys = ("proposal", "proposal_preference", "ui_change", "ui_call")
+        before = {key: {} for key in keys}
+        preference = {"proposal": new_rule, "epoch": "epoch", "revision": 0}
+        after = {"proposal": {new_rule: {"id": new_rule, "request_id": 41001, "epoch": "epoch",
+                    "state": "pending", "revision": 1, "title": spec.title, "frequency": "once",
+                    "starts": starts.date().isoformat(), "at_time": "07:45:00", "duration_minutes": 45, "offsets": [0]}},
+                 "proposal_preference": {new_rule: preference},
+                 "ui_change": {new_rule: {"proposal": new_rule, "target": old_rule, "revision": 1,
+                                          "action": "replace", "outcome": None}},
+                 "ui_call": {"ticket": {"id": "ticket", "epoch": "epoch", "chat": 101, "message": 6,
+                            "state": "received", "method": "sendMessage", "proposal": new_rule, "reply_update": None}}}
+        suite = object.__new__(functional.CivilFunctional)
+        suite.h = SimpleNamespace(epoch="epoch", owner=101)
+        suite.exchange = Mock(return_value=(41001, 6, {"text": "Replace with UAT Changed",
+            "reply_markup": {"inline_keyboard": [[{"callback_data": f"confirm/{new_rule}"},
+                                                   {"callback_data": f"cancel/{new_rule}"}]]}}))
+        suite.same_database_day = Mock()
+        suite.snapshot = Mock(return_value=after)
+        suite.state = before
+        draft = suite.draft("fixture", spec, target_rule=target_rule, action="replace")
+        self.assertEqual(draft.rule, new_rule)
+        for rows in ({}, {old_rule: preference | {"proposal": old_rule}},
+                     {new_rule: preference | {"revision": 1}}):
+            suite.state = before
+            suite.snapshot.return_value = after | {"proposal_preference": rows}
+            with self.subTest(rows=rows), self.assertRaises(AssertionError):
+                suite.draft("fixture", spec, target_rule=target_rule, action="replace")
+
     def test_wrong_origin_cannot_advance_either_journal_witness(self):
         for changed in (({"sequence": 3}, {"sequence": 2}), ({"sequence": 2}, {"sequence": 3}),
                         ({"sequence": 3}, {"sequence": 3})):
@@ -269,7 +357,7 @@ class ApprovalCaseTests(unittest.TestCase):
                          ("active", "commit", "reserved"))
         self.assertEqual((proof["approval_response"], proof["occurrences"], proof["journal_operation"]),
                          ([], [9], "approval"))
-        suite.delta.assert_called_with({})
+        suite.delta.assert_called_with({}, substep="conflict-replay")
 
     def test_stale_approval_expires_only_the_older_preview(self):
         suite = object.__new__(functional.CivilFunctional)
@@ -299,7 +387,8 @@ class ApprovalCaseTests(unittest.TestCase):
         suite.exchange.assert_called_once_with(("editMessageText",), data="confirm/stale", origin=2)
         suite.delta.assert_called_once_with({"ui_call": 1, "journal_intent": 1, "journal_operation": 1},
                                            {"proposal": {"stale": {"state": "expired"}},
-                                            "ui_change": {"stale": {"outcome": "expired"}}})
+                                            "ui_change": {"stale": {"outcome": "expired"}}},
+                                           substep="stale-cancel-confirm")
         suite.journal.assert_called_once_with(rows, "stale", 2, "stale-ticket", 41002, "expired", 6)
         self.assertEqual(proof["journal_operation"], "expired-operation")
 
@@ -333,6 +422,35 @@ class WorkerAuthorityTests(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("httpx"), "pinned httpx is required for the released dispatcher fixture")
 class ReleasedDispatcherTests(unittest.TestCase):
+    def test_real_replacement_route_binds_preferences_but_direct_cancel_does_not(self):
+        from test_m2_context_safe import make_review, say
+
+        at = datetime(2026, 12, 12, 19, tzinfo=IST)
+        original, proposal, ticket = uuid4(), uuid4(), uuid4()
+        review = make_review()
+        del review.reserve_preview
+        del review.apply_civil_preferences
+        review.rule_edit = (at.timestamp() + 300, original, 1)
+        preview_row = Mock()
+        preview_row.fetchone.return_value = (proposal, ticket, "UAT Original")
+        preview_row.fetchall.return_value = []
+        review.conn.execute.return_value = preview_row
+        review.conn.transaction.side_effect = nullcontext
+        snap = PreferenceSnapshot(owner_scope="101", revision=0, settings={})
+        with patch("dincharya.preference_review.load_preferences", return_value=snap):
+            self.assertEqual(say(review, "Replace with Schedule UAT Changed tomorrow at 07:45 for 45 minutes; at start",
+                                 update_id=41001, now=at), "preview")
+        statements = [call.args for call in review.conn.execute.call_args_list]
+        change = next(args for sql, args in statements if "beta.ui_change_revision_v2(" in sql)
+        self.assertEqual(change[:6], (101, 102, 41001, original, 1, "replace"))
+        self.assertIn(("SELECT beta.ui_bind_preferences(%s,%s,%s,%s,%s)", (101, 102, 41001, proposal, 0)), statements)
+        review.conn.execute.reset_mock()
+        self.assertEqual(say(review, f"/cancel {original}", update_id=41002, now=at), "preview")
+        statements = [call.args for call in review.conn.execute.call_args_list]
+        self.assertEqual(len(statements), 1)
+        self.assertIn("beta.ui_change_draft(", statements[0][0])
+        self.assertEqual(statements[0][1][:5], (101, 102, 41002, original, "cancel"))
+
     def test_selected_syntax_reaches_the_actual_dispatcher(self):
         from test_m2_context_safe import make_review, say
 

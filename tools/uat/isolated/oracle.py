@@ -113,19 +113,53 @@ def smoke_snapshot(connection, tables_to_read=SMOKE_TABLES):
     return snapshot
 
 
-def smoke_delta(before, after, additions, updates=None, tables_to_read=SMOKE_TABLES):
+class SqlDeltaMismatch(AssertionError):
+    """Functional evidence contains counts and fixed identifiers only."""
+
+    def __init__(self, substep, kind, *, table=None, expected=None, observed=None):
+        super().__init__("SQL delta mismatch")
+        self.evidence = {"substep": substep, "kind": kind, "table": table,
+                         "expected": expected, "observed": observed}
+
+
+def _delta_counts(old, new):
+    return {"insert": len(new.keys() - old.keys()),
+            "update": sum(old[key] != new[key] for key in old.keys() & new.keys()),
+            "delete": len(old.keys() - new.keys())}
+
+
+def smoke_delta(before, after, additions, updates=None, tables_to_read=SMOKE_TABLES, *, substep=None):
     """Require exactly the listed inserts and field changes, with all other rows identical."""
     updates = updates or {}
-    assert before.keys() == after.keys(), "SQL table inventory changed"
+    if before.keys() != after.keys():
+        if substep is not None:
+            raise SqlDeltaMismatch(substep, "table-inventory")
+        raise AssertionError("SQL table inventory changed")
     inserted = {}
     for table, old in before.items():
         new = after[table]
         if table not in tables_to_read:
-            assert old == new, f"unrelated SQL changes in {table}"
+            if old != new:
+                if substep is not None:
+                    # The fallback oracle stores fingerprints only. It cannot
+                    # report reliable row counts or disclose an unlisted name.
+                    raise SqlDeltaMismatch(substep, "unlisted-fingerprint",
+                                           expected={"insert": 0, "update": 0, "delete": 0})
+                raise AssertionError(f"unrelated SQL changes in {table}")
             continue
         expected = {key: row | updates.get(table, {}).get(key, {}) for key, row in old.items()}
         extras = new.keys() - old.keys()
-        assert len(extras) == additions.get(table, 0), f"unexpected new rows in {table}"
-        assert {key: row for key, row in new.items() if key not in extras} == expected, f"unexpected changes in {table}"
-        inserted[table] = [new[key] for key in extras]
+        expected_inserts = additions.get(table, 0)
+        if len(extras) != expected_inserts:
+            kind, message = "insert-count", f"unexpected new rows in {table}"
+        elif {key: row for key, row in new.items() if key not in extras} != expected:
+            kind, message = "existing-rows", f"unexpected changes in {table}"
+        else:
+            inserted[table] = [new[key] for key in extras]
+            continue
+        if substep is not None:
+            expected_counts = _delta_counts(old, expected) | {"insert": expected_inserts}
+            raise SqlDeltaMismatch(substep, kind, table=table, expected=expected_counts,
+                                   observed=_delta_counts(old, new))
+        raise AssertionError(message)
     return inserted

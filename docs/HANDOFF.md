@@ -6,6 +6,8 @@ The second attended Gate A run at `ec61172` passed the limited civil smoke in 13
 
 Draft PR #48 records the scoped remediation after independent review. The civil report retains verified SQL and journal evidence for a silent conflict approval while failing the user journey. The worker requires verified restore evidence and a finalized cutover before acquiring runtime sessions. See the [functional runbook](../tools/uat/isolated/NATIVE-FUNCTIONAL.md).
 
+The first attended civil functional invocation at `96519b4` exited 1 in 17.767 seconds. Six cases passed, two met their expected outcomes and five remained unrun after the CIV-MODIFY-CANCEL count assertion. Isolation and cleanup passed. UAT-FUNCTIONAL-02 corrects the replacement-preview preference expectation based on the application and migration contract and adds count-only diagnostics. [Invocation evidence and diagnosis](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-1-and-targeted-diagnosis)
+
 ## Experimental M2 Stage 1
 
 See the [engineering record](M2_STAGE1_ENGINEERING_RECORD.md) for Codex

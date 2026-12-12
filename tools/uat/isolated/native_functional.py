@@ -174,14 +174,14 @@ class CivilFunctional(CivilSmoke):
     def snapshot(self):
         return oracle.smoke_snapshot(self.h.admin, self.tables)
 
-    def delta(self, additions, updates=None):
+    def delta(self, additions, updates=None, *, substep):
         self.same_database_day()
         after = self.snapshot()
         for table, count in additions.items():
             assert table in self.tables and type(count) is int and count >= 0, "invalid SQL insert expectation"
         for table, changes in (updates or {}).items():
             assert table in self.tables and changes.keys() <= self.state[table].keys(), "invalid SQL update identity"
-        inserted = oracle.smoke_delta(self.state, after, additions, updates, self.tables)
+        inserted = oracle.smoke_delta(self.state, after, additions, updates, self.tables, substep=substep)
         self.state = after
         return inserted
 
@@ -222,9 +222,9 @@ class CivilFunctional(CivilSmoke):
         assert head == tip, "journal and independent tip disagree"
         return head, tip
 
-    def read_reply(self, text, *, offline_only=False):
+    def read_reply(self, text, *, offline_only=False, substep="read-reply"):
         request, origin, reply = self.exchange(("sendMessage",), text=text, offline_only=offline_only)
-        self.receipt(self.delta({"ui_call": 1}), origin, "sendMessage", request=request)
+        self.receipt(self.delta({"ui_call": 1}, substep=substep), origin, "sendMessage", request=request)
         return origin, reply
 
     def local_start(self, hour, minute=0, day=None):
@@ -235,17 +235,26 @@ class CivilFunctional(CivilSmoke):
                 frequency=spec.frequency, starts=spec.start.date().isoformat(), at_time=spec.start.strftime("%H:%M:%S"),
                 duration_minutes=spec.duration, offsets=list(spec.offsets))
 
-    def draft(self, text, spec, *, target_rule=None, action=None, at=None):
+    def draft(self, text, spec, *, target_rule=None, action=None, at=None, substep=None):
         req, origin, reply = self.exchange(("sendMessage",), text=text, at=at)
-        extra = {"proposal_preference": 1} if target_rule is None else {"ui_change": 1}
-        rows = self.delta({"proposal": 1, "ui_call": 1, **extra})
+        additions = {"proposal": 1, "ui_call": 1}
+        if target_rule is not None:
+            additions["ui_change"] = 1
+        # Replacement goes through LiveReview.reserve_preview and binds the
+        # resolved preference snapshot. Direct cancellation skips that route.
+        binds_preferences = target_rule is None or action == "replace"
+        if binds_preferences:
+            additions["proposal_preference"] = 1
+        step = substep or {None: "create-preview", "replace": "replacement-preview", "cancel": "cancel-preview"}[action]
+        rows = self.delta(additions, substep=step)
         (row,) = rows["proposal"]
         self.check_draft(row, req, spec)
         assert exact_pair(controls(reply)) == row["id"], "callback does not name the pending proposal"
         assert spec.title in reply["text"], "preview title differs"
-        if target_rule is None:
+        if binds_preferences:
             (pref,) = rows["proposal_preference"]
             _fields(pref, proposal=row["id"], epoch=self.h.epoch, revision=0)
+        if target_rule is None:
             assert spec.start.strftime("%d %b %Y") in reply["text"], "preview date differs"
         else:
             (change,) = rows["ui_change"]
@@ -281,7 +290,7 @@ class CivilFunctional(CivilSmoke):
                 "occurrence": {ident: {"enabled": False} for ident in proof["occurrences"]},
                 "slot": {ident: {"state": "cancelled"} for ident in proof["slots"]}}
 
-    def approve(self, draft, *, previous=None, previous_proof=None, outcome="active"):
+    def approve(self, draft, *, previous=None, previous_proof=None, outcome="active", substep=None):
         seq = self.h.journal.head["sequence"]
         _, _, reply = self.exchange(("editMessageText",), data=f"confirm/{draft.rule}", origin=draft.origin)
         additions = {"ui_call": 1, **JOURNAL_ROWS}
@@ -293,7 +302,8 @@ class CivilFunctional(CivilSmoke):
             prior = self.deactivate(previous, previous_proof, "cancelled", 2)
             updates["proposal"].update(prior.pop("proposal"))
             updates.update(prior, ui_change={draft.rule: {"outcome": outcome}})
-        rows = self.delta(additions, updates)
+        step = substep or {"active": "create-confirm", "replaced": "replacement-confirm", "removed": "cancel-confirm"}[outcome]
+        rows = self.delta(additions, updates, substep=step)
         if previous is not None:
             (change,) = rows["change_review"]
             _fields(change, request_id=draft.request, rule=previous.rule, epoch=self.h.epoch,
@@ -342,7 +352,8 @@ class CivilFunctional(CivilSmoke):
         point = self.approve(self.draft("Schedule UAT Point tomorrow at 4 PM; none; point", first))
         second = Schedule("UAT Relative", self.local_start(0, 30))
         relative = self.approve(self.draft("Schedule UAT Relative in 90 minutes; none", second,
-                                           at=self.local_start(23, day=self.today)))
+                                           at=self.local_start(23, day=self.today), substep="relative-preview"),
+                                substep="relative-confirm")
         return {"point": point, "relative": relative}
 
     def clarify(self):
@@ -356,7 +367,8 @@ class CivilFunctional(CivilSmoke):
     def rule_control(self, rule, action, *, paused=False):
         command = "/paused" if paused else "/rules"
         for page in (1, 2):  # This batch creates at most eight active rules before selecting any control.
-            origin, reply = self.read_reply(command if page == 1 else f"{command} {page}")
+            step = f"{'paused' if paused else 'rules'}-page-{page}"
+            origin, reply = self.read_reply(command if page == 1 else f"{command} {page}", substep=step)
             for token in controls(reply):
                 bound_origin, _, operation, rule_id, revision = self.h.review.rule_actions[token]
                 assert bound_origin == origin, "rule page origin differs"
@@ -371,7 +383,7 @@ class CivilFunctional(CivilSmoke):
         prior = self.approve(original)
         origin, button = self.rule_control(original.rule, "modify")
         req, message, reply = self.exchange(("sendMessage",), data=button, origin=origin)
-        self.receipt(self.delta({"ui_call": 1}), message, "sendMessage", request=req)
+        self.receipt(self.delta({"ui_call": 1}, substep="select-modify"), message, "sendMessage", request=req)
         assert "Replace with Schedule" in reply["text"] and not controls(reply)
         spec = Schedule("UAT Changed", self.local_start(7, 45), duration=45, offsets=(0,))
         changed = self.draft("Replace with Schedule UAT Changed tomorrow at 07:45 for 45 minutes; at start",
@@ -384,7 +396,7 @@ class CivilFunctional(CivilSmoke):
     def transition(self, draft, proof, action, revision):
         origin, token = self.rule_control(draft.rule, action, paused=action == "resume")
         _, origin, reply = self.exchange(("sendMessage",), data=token, origin=origin)
-        self.delta({})
+        self.delta({}, substep=f"{action}-preview")
         (button,) = controls(reply)
         assert reply["text"] == f"Confirm {action} of this schedule" and button.startswith(
             {"pause": "rtp|", "resume": "rtr|"}[action])
@@ -397,7 +409,7 @@ class CivilFunctional(CivilSmoke):
             updates = {"proposal": {draft.rule: {"state": state, "revision": revision + 1}},
                        "occurrence": {key: {"enabled": True, "generation": 2} for key in proof["occurrences"]},
                        "slot": {key: {"state": "pending"} for key in proof["slots"]}}
-        (change,) = self.delta({"change_review": 1}, updates)["change_review"]
+        (change,) = self.delta({"change_review": 1}, updates, substep=f"{action}-confirm")["change_review"]
         _fields(change, request_id=req, rule=draft.rule, epoch=self.h.epoch, action=action, revision=revision, result=state)
         assert self.h.tip.read() == self.h.journal.head
         return {"review": change["id"], "request": req, "message": origin}
@@ -412,21 +424,21 @@ class CivilFunctional(CivilSmoke):
     def callbacks(self):
         draft = self.draft("Schedule UAT Callback tomorrow at 08:00; at start",
                            Schedule("UAT Callback", self.local_start(8), offsets=(0,)))
-        wrong_origin, _ = self.read_reply("/date")
+        wrong_origin, _ = self.read_reply("/date", substep="wrong-origin-message")
         button = f"confirm/{draft.rule}"
         journal_head = self.h.journal.head
         wrong_id, _, _ = self.exchange((), data=button, origin=wrong_origin)
-        self.delta({})
+        self.delta({}, substep="wrong-origin-confirm")
         foreign_id, _, _ = self.exchange((), data=button, origin=draft.origin, actor=self.h.owner + 1)
-        self.delta({})
+        self.delta({}, substep="foreign-actor-confirm")
         assert self.h.journal.head == journal_head and self.h.tip.read() == journal_head
         proof = self.approve(draft)
         head = self.h.journal.head
         duplicate_id, _, _ = self.exchange(("answerCallbackQuery",), data=button, origin=draft.origin)
-        self.delta({})
+        self.delta({}, substep="duplicate-confirm")
         origin, token = self.rule_control(draft.rule, "modify")
         stale_id, _, _ = self.exchange((), data=token, origin=origin, at=self.now + timedelta(seconds=901))
-        self.delta({})
+        self.delta({}, substep="expired-modify-control")
         assert self.h.journal.head == head and self.h.tip.read() == head and self.h.review.rule_edit is None
         return proof | {"wrong_origin_request": wrong_id, "foreign_request": foreign_id,
                         "duplicate_request": duplicate_id, "stale_request": stale_id}
@@ -445,7 +457,8 @@ class CivilFunctional(CivilSmoke):
         request, origin, reply = self.exchange(("sendMessage",), text=command, at=self.local_start(23, 59, self.today))
 
         rows = self.delta({"proposal": 1, "ui_call": 1, "proposal_preference": 1,
-                           "override_offer": 1, "override_pair": 1, "override_disclosure_delivery": 1})
+                           "override_offer": 1, "override_pair": 1, "override_disclosure_delivery": 1},
+                          substep="conflict-disclosure")
         (proposal,) = rows["proposal"]
         self.check_draft(proposal, request, spec)
         rule = proposal["id"]
@@ -486,10 +499,10 @@ class CivilFunctional(CivilSmoke):
         draft, offer = self.conflict
         offer_id = offer["id"]
         callback = f"approve|{offer_id}|1"
-        wrong, _ = self.read_reply("/date")
+        wrong, _ = self.read_reply("/date", substep="wrong-origin-message")
         heads = self.journal_heads()
         req, message, reply = self.exchange(("sendMessage",), data=callback, origin=wrong)
-        self.receipt(self.delta({"ui_call": 1}), message, "sendMessage", request=req)
+        self.receipt(self.delta({"ui_call": 1}, substep="wrong-origin-override"), message, "sendMessage", request=req)
         assert self.journal_heads() == heads, "wrong-origin conflict approval changed journal state"
         assert "That review is unavailable" in reply["text"]
         seq = heads[0]["sequence"]
@@ -510,7 +523,7 @@ class CivilFunctional(CivilSmoke):
             "override_offer": {offer_id: {"state": "consumed", "operation": operation,
                                           "consumed_xid": committed_offer["consumed_xid"]}},
             "override_pair": {pair_key: {"new_occurrence": pair["new_occurrence"], "new_generation": 1}},
-        })
+        }, substep="conflict-confirm")
         proof = self.check_materialization(rows, draft, offer=offer_id, overlapping=draft.spec.start)
         (overridden,) = [row for row in rows["occurrence"] if row["override_offer"] == offer_id]
         assert pair["new_occurrence"] == overridden["id"]
@@ -538,7 +551,7 @@ class CivilFunctional(CivilSmoke):
         head = self.h.journal.head
         assert self.h.tip.read() == head and head["sequence"] == seq + 2
         replay, _, _ = self.exchange((), data=callback, origin=draft.origin)
-        self.delta({})
+        self.delta({}, substep="conflict-replay")
         assert self.h.tip.read() == self.h.journal.head == head
         proof.update(offer=offer_id, journal_operation=operation, approval_request=req,
                      replay_request=replay, database_decision="active", journal_phase="commit",
@@ -554,8 +567,8 @@ class CivilFunctional(CivilSmoke):
         original = self.draft("Schedule UAT Superseded tomorrow at 10:45; at start", spec)
         prior = self.approve(original)
         command = f"/cancel {original.rule}"
-        stale = self.draft(command, spec, target_rule=original, action="cancel")
-        winner = self.draft(command, spec, target_rule=original, action="cancel")
+        stale = self.draft(command, spec, target_rule=original, action="cancel", substep="older-cancel-preview")
+        winner = self.draft(command, spec, target_rule=original, action="cancel", substep="newer-cancel-preview")
         assert (stale.rule != winner.rule and stale.origin != winner.origin
                 and self.state["ui_change"][stale.rule]["revision"] == 1), "approval previews are not distinct"
         removal = self.approve(winner, previous=original, previous_proof=prior, outcome="removed")
@@ -568,7 +581,7 @@ class CivilFunctional(CivilSmoke):
         request, _, reply = self.exchange(("editMessageText",), data=f"confirm/{stale.rule}", origin=stale.origin)
         rows = self.delta({"ui_call": 1, **JOURNAL_ROWS}, {
             "proposal": {stale.rule: {"state": "expired"}}, "ui_change": {stale.rule: {"outcome": "expired"}},
-        })
+        }, substep="stale-cancel-confirm")
         edit = self.receipt(rows, stale.origin, "editMessageText", proposal=stale.rule)
         self.journal(rows, stale.rule, stale.origin, stale.ticket, stale.request, "expired", head["sequence"] + 2)
         assert not controls(reply), "expired edit still exposes approval controls"
@@ -626,7 +639,7 @@ class CivilWorker(CivilFunctional):
                                               (self.h.owner, self.h.bot, pin, operation)).fetchone()
 
         assert gate("start") == (0,), "synthetic worker authority did not open"
-        self.delta({}, {"cutover_progress": {cutover: {"started": True}}})
+        self.delta({}, {"cutover_progress": {cutover: {"started": True}}}, substep="daily-gate-start")
         spec = Schedule("UAT Delivery", starts, offsets=(0, 1))
         draft = self.draft(f"Schedule UAT Delivery on {starts:%Y-%m-%d} at {starts:%H:%M}; at start and 1 minute before", spec)
         proof = self.approve(draft)
@@ -675,7 +688,7 @@ class CivilWorker(CivilFunctional):
             raise lifecycle.HarnessBlocked("not enough lead time for the independently verified early worker tick")
         head = self.h.journal.head
         tick()
-        self.delta({})
+        self.delta({}, substep="worker-before-due")
         assert not observed and not receipts and self.h.tip.read() == self.h.journal.head == head
         deadline = monotonic() + 130
         while now < due:
@@ -690,7 +703,8 @@ class CivilWorker(CivilFunctional):
         (receipt,) = receipts
         operation, message = observed["operation"], observed["message"]
         rows = self.delta({"journal_delivery_reservation": 1, "journal_delivery_outcome": 1},
-                          {"slot": {slots[1]: {"state": "sent", "attempts": 1, "chat": self.h.owner, "message": message}}})
+                          {"slot": {slots[1]: {"state": "sent", "attempts": 1, "chat": self.h.owner, "message": message}}},
+                          substep="worker-delivery")
         (outcome,) = rows["journal_delivery_outcome"]
         _fields(outcome, operation=operation, outcome="sent", chat=self.h.owner, message=message,
                 receipt_sha256=evidence_digest(receipt))
@@ -702,7 +716,7 @@ class CivilWorker(CivilFunctional):
         if (starts - now).total_seconds() < 10:
             raise lifecycle.HarnessBlocked("too little time remains for the no-repeat tick")
         tick()
-        self.delta({})
+        self.delta({}, substep="worker-repeat")
         assert len(receipts) == 1 and self.h.tip.read() == self.h.journal.head == committed
         return proof | {"sent_slot": slots[1], "future_slot": slots[0], "operation": operation,
                         "recorded_message": message, "early_tick": "no-send", "repeat_tick": "no-send",
@@ -774,6 +788,8 @@ def run(args, harness_factory=None):
             reason = WORKER_AUTHORITY_BLOCKER if isinstance(exc, WorkerAuthorityBlocked) else diagnostic["exception"]
             row.update(outcome="blocked", reason=reason, diagnostic=diagnostic)
         else:
+            if isinstance(exc, oracle.SqlDeltaMismatch):
+                diagnostic.update(exception="SqlDeltaMismatch", sql_delta={"case": row["id"], **exc.evidence})
             row.update(outcome="fail", failure_kind="boundary", reason=diagnostic["exception"], diagnostic=diagnostic)
         stopped = False
         for result in rows:
