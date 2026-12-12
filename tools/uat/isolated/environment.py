@@ -90,6 +90,7 @@ def psql(*extra):
 
 
 SOCKET = "/var/run/postgresql"
+SOCKET_MOUNTINFO_ALIAS = "/run/postgresql"
 DATA = "/var/lib/postgresql/data"
 PG_TMPFS = {DATA: "rw,size=384m,nosuid,nodev", "/tmp": "mode=1777,size=32m,nosuid,nodev,noexec"}
 APP_TMPFS = {"/tmp": "mode=1777,size=64m,nosuid,nodev,noexec"}
@@ -150,10 +151,12 @@ def build_plan(repo=REPO, mode="smoke"):
         {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness", "argv": _smoke_argv(mode)},
         {"id": "owned-cleanup", "internal": "cleanup"},
     ])
-    return {"plan_version": 4, "assignment": "UAT-ISOLATED-03", "mode": mode, "network": "none", "pull": "never",
+    return {"plan_version": 5, "assignment": "UAT-ISOLATED-03", "mode": mode, "network": "none", "pull": "never",
             "ports": "none", "bounds": BOUNDS, "pins": {"pg_image": tgt.PG_IMAGE, "app_image": tgt.APP_IMAGE, "daemon_id": DAEMON_ID},
             "database": DB, "label": LABEL_ARG, "candidate": CAND_T, "open_decisions": [],
-            "source": "complete Git tree verified against git archive; export SHA-256 of git ls-tree -r -z",
+            "source": "complete Git tree verified against git archive; export SHA-256 of git ls-tree -r -z; "
+                      "0755 export directories inside the private run root; read-only source bind",
+            "live_mounts": "exact socket destination with /var/run/postgresql and /run/postgresql equivalent in mountinfo",
             "readiness": "final postgres PID 1 and socket-local SELECT, monotonic 60 seconds",
             "cleanup": "positive ID ledger only; graceful postgres stop; label inventory and immutable ID absence",
             "steps": steps}
@@ -300,7 +303,8 @@ def export_source(repo, candidate, destination, run, checkpoint):
                    "candidate contains a non-regular or unsafe tracked path")
         entries[name] = (mode, blob)
     archive = git("archive", "--format=tar", candidate)
-    destination.mkdir(mode=0o755)
+    destination.mkdir(mode=0o700)
+    directories = {destination}
     seen = set()
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as source:
         for member in source:
@@ -314,12 +318,21 @@ def export_source(repo, candidate, destination, run, checkpoint):
             mode = "100755" if member.mode & 0o111 else "100644"
             tgt.refuse((mode, blob) != expected, "archive bytes or file mode differ from the commit tree")
             path = destination / member.name
-            path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            parent = path.parent
+            if parent not in directories:
+                parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                while parent not in directories:
+                    directories.add(parent)
+                    parent = parent.parent
             with path.open("xb") as handle:
                 handle.write(data)
             path.chmod(0o555 if mode == "100755" else 0o444)
             seen.add(member.name)
     tgt.refuse(not entries or seen != entries.keys(), "candidate archive is incomplete")
+    # The app runs under a different UID with no DAC capabilities.
+    for folder in directories:
+        checkpoint()
+        folder.chmod(0o755)
     return sha256(tree)
 
 
@@ -416,6 +429,8 @@ def observe_live_mounts(raw, role):
         local, filesystem = line.split(" - ", 1)
         fields = local.split()
         path, options = fields[4:6]
+        if path == SOCKET_MOUNTINFO_ALIAS or path.startswith(SOCKET_MOUNTINFO_ALIAS + "/"):
+            path = SOCKET + path[len(SOCKET_MOUNTINFO_ALIAS):]
         if path in expected:
             mode, kind = expected[path]
             tgt.refuse(path in seen or mode not in options.split(",") or (kind and filesystem.split()[0] != kind),

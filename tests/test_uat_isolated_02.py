@@ -192,6 +192,54 @@ class Finding4DigestBypass(Env):
         self.assertNotIn(b"tampered", [s for _, s in fake.calls])
 
 
+class NativeLaunchCorrections(Env):
+    @staticmethod
+    def mountinfo(role, socket_paths):
+        pg = role == "pg"
+        entries = [(path, "rw" if pg else "ro", "ext4") for path in socket_paths]
+        entries.extend((path, "rw", "tmpfs") for path in (environment.PG_TMPFS if pg else environment.APP_TMPFS))
+        if not pg:
+            entries.append(("/repo", "ro", "ext4"))
+        return "\n".join(f"1 2 0:1 / {path} {mode} - {kind} none rw" for path, mode, kind in entries)
+
+    def test_mountinfo_accepts_either_exact_socket_path_for_both_containers(self):
+        for role in ("pg", "app"):
+            for path in ("/var/run/postgresql", "/run/postgresql"):
+                with self.subTest(role=role, path=path):
+                    environment.observe_live_mounts(self.mountinfo(role, [path]), role)
+
+    def test_mountinfo_rejects_alias_duplicates_nested_mounts_and_unplanned_paths(self):
+        for paths in (["/var/run/postgresql", "/run/postgresql"],
+                      ["/var/run/postgresql", "/run/postgresql/extra"],
+                      ["/run/postgresql", "/var/run/postgresql/extra"],
+                      ["/run/postgresql-other"],
+                      ["/run/postgresql/../postgresql"]):
+            with self.subTest(paths=paths), self.assertRaises(tgt.TargetRefused):
+                environment.observe_live_mounts(self.mountinfo("pg", paths), "pg")
+        app = self.mountinfo("app", ["/run/postgresql"])
+        for path in ("/run/postgresql", "/repo"):
+            with self.subTest(writable=path), self.assertRaises(tgt.TargetRefused):
+                environment.observe_live_mounts(app.replace(f" {path} ro ", f" {path} rw "), "app")
+
+    def test_verified_export_is_traversable_under_private_umask(self):
+        source = self.root / "source"
+        old_umask = os.umask(0o077)
+        try:
+            observed = environment.export_source(ROOT, CAND, source, environment.SubprocessRunner(), lambda: None)
+        finally:
+            os.umask(old_umask)
+        tree = subprocess.check_output(["git", "ls-tree", "-r", "-z", CAND], cwd=ROOT)
+        self.assertEqual(observed, environment.sha256(tree))
+        self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(source.stat().st_mode), 0o755)
+        for path in source.rglob("*"):
+            mode = stat.S_IMODE(path.stat().st_mode)
+            if path.is_dir():
+                self.assertEqual(mode, 0o755, str(path.relative_to(source)))
+            else:
+                self.assertIn(mode, (0o444, 0o555))
+
+
 class NativeBoundary(Env):
     def test_malformed_or_incomplete_child_cannot_pass(self):
         cases = (dict(child_ids=native_smoke.IDS[:-1]), dict(child_ids=native_smoke.IDS[:-1] + (native_smoke.IDS[0],)),
