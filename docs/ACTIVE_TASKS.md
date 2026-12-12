@@ -1,5 +1,9 @@
 # Active task register
 
+## Draft PR #47
+
+The attended Gate A run verified the disposable PostgreSQL bootstrap, router and cleanup, then failed at application binding. The [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md) records the offline binding reproduction and fixture correction. Native verification requires fresh attended owner approval. Gate B remains parked.
+
 The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
 precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active
 release gates. This register grants no execution or activation authority.

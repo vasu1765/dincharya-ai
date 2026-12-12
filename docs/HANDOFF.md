@@ -1,5 +1,9 @@
 # Dincharya AI — handoff
 
+## Draft PR #47 isolated UAT
+
+The attended Gate A run at `defca9cb` verified isolation, all 53 migrations, router availability and owned-resource cleanup. Binding failed with `ValueError` and the one-run authorization was consumed. The [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md) records the offline reproduction, fixture correction and binding diagnostics. Native verification requires fresh attended owner approval. Gate B remains parked.
+
 ## Experimental M2 Stage 1
 
 See the [engineering record](M2_STAGE1_ENGINEERING_RECORD.md) for Codex

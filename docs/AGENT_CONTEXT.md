@@ -1,5 +1,9 @@
 # Compact agent context
 
+## Current isolated UAT
+
+The attended Gate A run verified the disposable PostgreSQL bootstrap, router and cleanup, then failed at application binding. The signing fixture correction and offline reproduction are in the [PostgreSQL smoke runbook](../tools/uat/isolated/NATIVE-SMOKE.md). Native verification requires fresh attended owner approval. Gate B remains parked.
+
 Start with AGENTS.md and [the active register](ACTIVE_TASKS.md). Use the
 [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) for the exact
 release source and test dispositions. The [exit matrix](M2_REMAINING_GATES.md)

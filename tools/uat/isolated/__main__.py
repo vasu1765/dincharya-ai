@@ -1,0 +1,132 @@
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import stat
+import sys
+import tempfile
+
+from . import environment, report, runner
+from . import target as tgt
+
+NOT_AVAILABLE = {
+    "telegram-e2e": "telegram-e2e is not implemented for execution: it needs a separately approved live window, a test bot "
+                    "token, independently verified numeric pins and a deny-pins file (see tools/uat/isolated/LIVE-PLAN.md).",
+    "deploy-verify": "deploy-verify is a read-only specification only and needs separate approval; no mode is implemented.",
+}
+
+
+def _scratch():
+    with environment.directory(Path("/tmp")) as fd:
+        info = os.fstat(fd)
+        tgt.refuse(info.st_uid != 0 or not info.st_mode & stat.S_ISVTX, "/tmp is not a protected sticky directory")
+    return Path(tempfile.mkdtemp(prefix="uat-iso-", dir="/tmp"))
+
+
+def native_smoke(candidate, plan_mode="smoke", repo=environment.REPO):
+    deadline = environment.Deadline()
+    env = os.environ
+    if (plan_mode != "smoke" or env.get(environment.ALLOW_ENV) != environment.ALLOW_VALUE
+            or not environment.COMMIT.fullmatch(str(candidate))
+            or not environment.re.fullmatch(r"[0-9a-f]{64}", env.get(environment.GATE_ENV, ""))):
+        print("refused: native smoke requires exact revision and approved plan digest", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    # A missing or mismatched digest is refused before touching Docker.
+    plan = environment.build_plan()
+    reason = environment.gate(env, plan, candidate)
+    if reason:
+        print(f"refused: {reason}", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    base = None
+    code, info = 1, {}
+    nonce = tgt.Target.new_nonce()
+
+    def interrupted(_signal, _frame):
+        raise KeyboardInterrupt
+
+    try:
+        tgt.check_environment(env)
+        base = _scratch()
+        root = base / f"uat-isolated-{nonce}"
+        root.mkdir(mode=0o700)
+        target = tgt.Target.create(root, nonce, env=env, allowed_base=base)
+        for path in (target.socket_dir, target.state_dir):
+            path.mkdir(mode=0o700)
+        previous = signal.signal(signal.SIGTERM, interrupted)
+        try:
+            code, info = environment.execute(plan, env, target, environment.SubprocessRunner(root), repo=repo,
+                                             candidate=candidate, deadline=deadline)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+    except (tgt.TargetRefused, OSError, KeyboardInterrupt) as exc:
+        info["failure"] = type(exc).__name__
+    if base is not None:
+        if info.get("cleanup", {}).get("clean"):
+            try:
+                deadline.remaining(deadline.end)
+                shutil.rmtree(base)
+                deadline.remaining(deadline.end)
+                info["host_cleanup"] = "removed"
+            except (OSError, tgt.TargetRefused):
+                info["host_cleanup"] = "failed"
+                info["retained_root"] = str(base)
+                code = 1
+        else:
+            info["host_cleanup"] = "retained for inspection"
+            info["retained_root"] = str(base)
+    print(json.dumps(info | {"exit": code, "candidate": candidate, "nonce": nonce, "production": "UNVERIFIED"}, indent=1))
+    return code
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="python3 -m tools.uat.isolated")
+    p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone", "native-smoke"))
+    p.add_argument("--out", default=None, help="report directory (default: none, summary to stdout)")
+    p.add_argument("--persistence", choices=("offline", "real"), default="offline")
+    p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
+    p.add_argument("--plan-mode", choices=("smoke", "functional"), default="smoke")
+    p.add_argument("--repo", type=Path, default=environment.REPO, help="local Git object source")
+    a = p.parse_args(argv)
+    if a.mode in NOT_AVAILABLE:
+        print(NOT_AVAILABLE[a.mode], file=sys.stderr)
+        return 2
+    if a.mode == "native-smoke":
+        return native_smoke(a.candidate, a.plan_mode, a.repo)
+    if a.mode == "plan":
+        source_sha = None
+        if a.candidate and environment.COMMIT.fullmatch(a.candidate):
+            deadline = environment.Deadline()
+            with tempfile.TemporaryDirectory(prefix="uat-plan-", dir="/tmp") as temporary:
+                root = Path(temporary)
+                source = root / "source"
+                source_sha = environment.export_source(a.repo, a.candidate, source,
+                    deadline.runner(environment.SubprocessRunner(root), deadline.work),
+                    lambda: deadline.remaining(deadline.work))
+                plan = environment.build_plan(source, mode=a.plan_mode)
+        else:
+            plan = environment.build_plan(mode=a.plan_mode)
+        out = {"template_digest": environment.plan_digest(plan), "plan": plan,
+               "approval_digest_rule": "sha256(canonical({template: template_digest, candidate: <40-hex sha>}))"}
+        if a.candidate:
+            out["candidate"] = a.candidate
+            out["source_sha256"] = source_sha
+            out["approval_digest"] = environment.approval_digest(plan, a.candidate)
+        if a.plan_mode == "functional":
+            out["status"] = "DRAFT: same harness, not authorized, native-smoke refuses it"
+        print(json.dumps(out, indent=1))
+        return 0
+    selection, limit = runner.MODES[a.mode]
+    run = runner.run(selection, a.persistence, target=None, limit=limit)
+    rep = report.build(run, a.mode)
+    if a.out:
+        report.write(rep, a.out)
+    print(json.dumps({"mode": a.mode, "evidence": rep["isolation"]["mode"], "accounting": rep["accounting"]["all"],
+                      "coverage_complete": rep["coverage"]["complete"], "production": "UNVERIFIED"}))
+    # Exit 0 only when every case met its expectation: blocked / not-run / fail all give a nonzero status.
+    return 0 if rep["accounting"]["all"]["not_met"] == 0 and rep["coverage"]["complete"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
