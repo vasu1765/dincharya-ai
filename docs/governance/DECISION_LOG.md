@@ -38,6 +38,10 @@ Source: explicit owner confirmation in the project conversation, following the d
 
 The owner explicitly states: "These decisions do not authorize immediate repository promotion." No tag creation, imports, merges, closures, deletion or rollout is authorized by this record. Retain Telegram for the current phase. The separate maintenance hold is an architecture proposal, not deployed. See [roadmap](../product/ROADMAP.md) and [operational evidence](M2_OPERATIONAL_EVIDENCE.md).
 
+## Owner decision OD-19 — close attended observation (13 December 2026)
+
+Owner explicitly requests discontinuing the seven-day exercise and continuing development and testing. The observation checkpoint is owner-accepted with the unobserved remainder waived, not a claim of seven days of uninterrupted operation. Preserve the observed activation, attended maintenance, restart and fail-closed STOP evidence. The operator exited on 12 Dec at 22:47:54 IST (rc=1); owner reports closing the lid on battery as the trigger, exact exception unconfirmed. This waiver removes elapsed observation duration as an M2 exit requirement, not the remaining functional or operational correctness requirements, signed authority expiry, maintenance or STOP guards. No restart, live execution, promotion or final M2 exit is authorized by this decision. Continue isolated automated functional UAT and persistent-runtime engineering. See [operational evidence](M2_OPERATIONAL_EVIDENCE.md).
+
 ## Architectural decisions D01–D25
 
 The full text is in [DECISIONS](../DECISIONS.md). D01, D02, D03, D06, D07, D08 and D10 are durable engineering principles and remain current. The research-authorization decisions are historical.
