@@ -65,6 +65,41 @@ row changes between independent SQL snapshots. Full-record and identity
 comparisons still apply when counts match. Unlisted tables are checked by
 fingerprint, with no name or invented observed counts in the diagnostic.
 
+## Invocation #2 and acknowledgement fix
+
+The Project Director accepted the diagnostic at
+`f7e74b4be5606d19160fc9bc0ea5f73243cc78ea`. It exited 1 in 18.147 seconds
+after applying all 53 migrations and executing all 14 cases. Eleven passed
+and two met their expected outcomes. The corrected CIV-MODIFY-CANCEL
+replacement preference binding passed. There were no integrity, authority
+or isolation violations. Sessions closed and both owned containers and the
+host scratch roots were removed. The preserved native report has SHA-256
+`8752e468333b03c1ca498e9efc49880af293fb44285577546007f7e22df7e6d9`.
+The invocation consumed its exact authorization.
+
+CIV-CONFLICT-APPROVAL verified the journal commit, active SQL decision,
+58 occurrences and 58 reminder slots, and unchanged partner. The application
+made zero response calls and left the reserved edit unsettled. Wrong-origin
+and replay checks passed. CIV-STALE-APPROVAL ran afterward and passed.
+
+M2-CONFLICT-ACK-01 reads the status, method and ticket from the committed
+decision row. The dispatcher edits the received final disclosure, clears its
+controls and settles the returned ticket through `Review.emit` and
+`beta.ui_finish`. Invalid or missing transport evidence follows the existing
+inspection path. Consumed-offer callbacks continue to read the stored journal
+outcome without issuing another transport call or receipt write. The fresh
+civil oracle requires the acknowledgement text, an exact received edit and
+the original SQL delta, pair, journal and replay checks.
+
+The proposed release register change updates only the `dincharya/daily_live.py`
+entry in `docs/daily-release.sha256`. The historical source-disposition package
+retains the hashes of its original source and register. The launcher, images,
+53 migration pins and 14-case manifest retain their existing bindings. Generate
+the candidate-bound civil plan below and require fresh exact owner authorization
+before a native run. Acceptance requires 12 passes, the two expected outcomes,
+a received conflict edit on the original disclosure, a read-only replay, and
+complete cleanup.
+
 ## Mandatory native cases
 
 | Mandatory case | Synthetic precondition and contract |
@@ -116,15 +151,10 @@ this tithi.” The catalogue case remains an expected unsupported result. A
 civil monthly request should receive a clear limitation rather than a prompt
 for unrelated lunar context.
 
-The offline regression
-`test_committed_tuple_from_conflict_route_gets_no_acknowledgement` exercises
-the released callback routing with a simulated committed SQL result.
-`JournalOperations.execute` returns the decision row as a tuple.
-`LiveReview.series_conflict_callback` compares the whole tuple to the status
-strings, so this branch emits neither a reply nor the reserved edit. The
-functional case records a product failure along with the active SQL decision,
-journal commit, UI edit state and recorded response methods. Native persistence
-for this case remains unverified.
+The released callback compared the entire SQL decision tuple returned by
+`JournalOperations.execute` to status strings. Invocation #2 verified the
+resulting silent approval with real persistence. The candidate fix requires
+fresh native verification of the acknowledgement.
 
 ## Separate worker profile
 
@@ -160,8 +190,7 @@ The new profiles select separate child commands and validators under the same
 source export, image, daemon, isolation and immutable-ID cleanup controls.
 The total deadline is 900 seconds including a 60-second cleanup reserve.
 The child is bounded to 300 seconds within that work window. The civil profile
-can be considered for an attended diagnostic run after independent review.
-Its known silent approval result remains a product failure. The separate
+requires independent review and fresh exact owner authorization. The separate
 worker invocation stays blocked pending reviewed authority provisioning.
 
 From the repository, set `rev` to the exact reviewed PR commit. Generate the

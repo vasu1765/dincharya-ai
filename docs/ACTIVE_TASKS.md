@@ -8,6 +8,8 @@ Draft PR #48 tracks the targeted remediation. Civil acceptance records the silen
 
 Civil Invocation #1 at `96519b4` preserved six passes and two expected outcomes. CIV-MODIFY-CANCEL stopped at a SQL insert-count assertion and five cases remained unrun. Its authorization was consumed. [The targeted diagnosis](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-1-and-targeted-diagnosis) records the source-backed replacement preference expectation and the new count-only failure evidence.
 
+The Project Director accepted Invocation #2 at `f7e74b4`. All 14 cases ran. Eleven passed, two met expected outcomes and CIV-CONFLICT-APPROVAL committed with a silent, reserved edit. Cleanup passed. M2-CONFLICT-ACK-01 repairs the acknowledgement in a separate draft and requires fresh owner authorization for native verification. [Invocation #2 and candidate scope](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-2-and-acknowledgement-fix)
+
 The [integrated engineering checkpoint](M2_COMPLETION_RESULTS.md) records
 precise evidence. The [exit matrix](M2_REMAINING_GATES.md) tracks the active
 release gates. This register grants no execution or activation authority.
