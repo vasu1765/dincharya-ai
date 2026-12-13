@@ -8,14 +8,14 @@ As of: 13 December 2026, documentation base `b7bc839`.
 
 ## Headline
 
-**M2 engineering baseline accepted; native civil smoke passed; seven-day observation owner-accepted with remainder waived. Personal operator last reported stopped; final M2 acceptance pending.** See [operational evidence](M2_OPERATIONAL_EVIDENCE.md) for the current reported results and provenance limits.
+**Existing civil scope passed native acceptance at PR #49 dbea057; owner approved extended Gregorian recurrence and bounded autonomous engineering. Seven-day observation waived; personal operator last reported stopped; final M2 acceptance pending.** See [operational evidence](M2_OPERATIONAL_EVIDENCE.md) for the current reported results and provenance limits.
 
 | Area | Current state |
 | --- | --- |
 | Release | b7bc839; 21 migrations applied, router attaches; live activation 11 Dec 10:25 IST |
 | Recovery | Actual-data rehearsal and fenced restore passed; 68 post-migration tables, 2,978 rows reported |
 | Offline tests | Final release reported 1,268 passes; earlier counts are revision-specific |
-| UAT | 289 offline cases, 35.5/100; PR #47 civil native smoke passed 66 host checks and seven lifecycle assertions; expand isolated functional UAT |
+| UAT | PR #49 invocation 3: 14/14 executed, 12 passes and two expected outcomes; conflict acknowledgement fixed; monthly Gregorian unsupported and now mandatory extension; worker and lunar acceptance pending |
 | Operations | First attended maintenance and restart passed; operator exited rc=1 and STOP reinstated on 12 Dec 22:47:54 IST; owner reports battery lid closure; current maintenance and serving state not verified; automatic maintenance not accepted |
 | Forecast | CP6 final publication evidence not yet reconciled |
 | Approval | Signed expiry 18 Dec 10:05 IST; no extension |
@@ -34,16 +34,16 @@ As of: 13 December 2026, documentation base `b7bc839`.
 
 ## What is next
 
-1. Expand automated isolated functional UAT on accepted PR #47 infrastructure, reconcile CP6 publication evidence, assess PR #45/#46; keep personal runtime parked unless separately authorized and maintenance/serving gates pass.
+1. Execute M2 Gregorian recurrence engineering package under OD-20/21 with three bounded remediation cycles and risk-based review. Design separately reviewed batch native authorization; existing exact approvals remain mandatory. Reconcile CP6 and assess PR #45/#46; personal runtime stays parked unless separately authorized.
 2. Demonstrate remaining delivery and operational correctness (REM-08, OPS-01–07) and conflict paths using appropriate isolated/native and narrowly scoped deployment evidence. No further seven-day attended exercise required.
 3. M2 exit decision by the owner ([MILESTONE_ACCEPTANCE](MILESTONE_ACCEPTANCE.md)).
 4. Repository promotion ([plan](PR_BRANCH_CONSOLIDATION_PLAN.md#recommended-promotion-sequence)).
 5. Plan M3 Adhyayan, with detailed schema and acceptance plan prepared after M2 ([ROADMAP](../product/ROADMAP.md)).
 
-Active UAT development: #47 at ec61172b534e (accepted civil smoke only). Additional parked draft PRs: #42 UAT utility; #44 comprehension assessment and rejected runner; #45 parser candidate; #46 maintenance candidate. No promotion is authorized.
+Accepted scoped UAT lineage: #47 civil smoke, #48 diagnostic, #49 conflict acknowledgement regression. Next branch: development/m2-recurrence-extension-01. Additional parked draft PRs: #42 UAT utility; #44 comprehension assessment and rejected runner; #45 parser candidate; #46 maintenance candidate. No promotion is authorized.
 
 ## Owner decisions and remaining gates
 
 The owner confirmed the six documentation and roadmap decisions on 11 December: `v0.2.0`, selective sanitized imports with archives, mandatory M6 commercial beta, flexible ChatGPT-directed agents, preserved pinned originals, and feature-first development with broad intelligence deferred. See [decision log](DECISION_LOG.md#owner-confirmed-decisions-11-december-2026).
 
-Still open: exact M2 acceptance revision and evidence, signing choice, privacy-reviewed import inventory, local remote disposition, detailed future milestone scope, and explicit authorization for promotion and cleanup. No promotion is authorized now.
+OD-20/21: autonomous engineering and Gregorian extension approved 13 December; see decision log. Still open: exact M2 acceptance revision and evidence, signing choice, privacy-reviewed import inventory, local remote disposition, detailed future milestone scope, and explicit authorization for promotion and cleanup. No promotion is authorized now.
