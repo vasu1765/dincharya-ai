@@ -5,7 +5,8 @@ Deterministic and offline. Every existing entry keeps its position and its hash 
 order:
 - the runtime import closure of the existing entries plus the daily entry points, which includes the conflict
   override modules;
-- the 53 ordered release migrations (each verified against its pin) with both pin files;
+- the 53 ordered release migrations and the separate Gregorian candidate suffix (each verified
+  against its pin), with the associated pin files;
 - the M2 completion regression and forecast evidence.
 
 Run only on a clean tree at the final commit. Pass --check to verify the recorded file without writing.
@@ -21,6 +22,7 @@ MANIFEST = ROOT / "docs/daily-release.sha256"
 ENTRY_POINTS = ("dincharya/daily_live.py", "dincharya/daily_launcher.py")
 PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = "database/experimental/unified/MANIFEST.sha256"
+GREGORIAN = "database/experimental/gregorian/MANIFEST.sha256"
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",
@@ -70,6 +72,21 @@ def pinned_migrations():
     return [path for path, _ in ordered]
 
 
+def candidate_migrations():
+    directory = Path(GREGORIAN).parent
+    lines = [line.split("  ",1) for line in (ROOT/GREGORIAN).read_text().splitlines()]
+    expected = ["e0036_00_gregorian_recurrence.sql","e0036_01_occurrence_exceptions.sql"]
+    if len(lines)!=len(expected) or [pair[1] for pair in lines if len(pair)==2]!=expected:
+        raise SystemExit("Gregorian candidate migration ordering differs")
+    paths = []
+    for digest,name in lines:
+        path = (directory/name).as_posix()
+        if not (ROOT/path).is_file() or sha256(path)!=digest:
+            raise SystemExit(f"candidate migration missing or changed: {path}")
+        paths.append(path)
+    return paths
+
+
 def module_file(name):
     for candidate in (name.replace(".", "/") + ".py", name.replace(".", "/") + "/__init__.py"):
         if (ROOT / candidate).is_file():
@@ -114,7 +131,7 @@ def closure(start):
 def render():
     existing = [line.split("  ", 1)[1] for line in MANIFEST.read_text().splitlines()]
     python = [p for p in existing if p.endswith(".py") and p.split("/")[0] in ("dincharya", "prototypes")]
-    release = [*pinned_migrations(), PINS, UNIFIED, *EVIDENCE]
+    release = [*pinned_migrations(), *candidate_migrations(), PINS, UNIFIED, GREGORIAN, *EVIDENCE]
     added = (closure([*python, *ENTRY_POINTS]) | set(release)) - set(existing)
     paths = existing + sorted(added)
     for path in paths:

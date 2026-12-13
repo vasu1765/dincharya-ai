@@ -1,6 +1,7 @@
 """Bounded real civil journeys using the accepted isolated smoke harness."""
 
 import argparse
+from calendar import monthrange
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
@@ -20,9 +21,10 @@ from .native_smoke import CivilSmoke, SOCKET, _binding_diagnostic, _fields
 from .telegram.logic import exact_pair
 
 MANIFEST = Path(__file__).with_name("civil-functional-manifest.json")
-TABLES = oracle.SMOKE_TABLES | {
+LEGACY_TABLES = oracle.SMOKE_TABLES | {
     "override_offer": "id", "override_pair": ("offer", "ord"), "override_disclosure_delivery": "offer",
 }
+TABLES = LEGACY_TABLES | {"gregorian_occurrence_edit": "proposal"}
 JOURNAL_ROWS = {"journal_intent": 1, "journal_operation": 1}
 OUTCOMES = ("pass", "expected-clarification", "unsupported", "fail", "blocked", "not-run")
 WORKER_AUTHORITY_BLOCKER = (
@@ -50,8 +52,11 @@ class Schedule:
     frequency: str = "once"
     duration: int | None = None
     offsets: tuple = ()
+    expected_dates: tuple | None = None
 
     def starts(self, last_day):
+        if self.expected_dates is not None:
+            return {datetime.combine(day,self.start.timetz()) for day in self.expected_dates if day<=last_day}
         if self.frequency == "once":
             return {self.start}
         if self.frequency == "yearly":
@@ -135,7 +140,7 @@ def validate_report(raw, nonce, system_identifier, profile):
                       or (kind == "product" and case_id not in PRODUCT_FAILURE_CASES)
                       or ((outcome == expect or kind == "product") and (not isinstance(proof, dict) or not proof)),
                       "functional case outcome malformed")
-        if case_id == "CIV-CONFLICT-APPROVAL" and (outcome == "pass" or kind == "product"):
+        if case_id in ("CIV-CONFLICT-APPROVAL","CIV-GREGORIAN-CONFLICT") and (outcome == "pass" or kind == "product"):
             received = proof.get("ui_edit_state") == "received"
             methods = [["editMessageText"]] if received else [[], ["sendMessage"]]
             target.refuse(proof.get("database_decision") != "active" or proof.get("journal_phase") != "commit"
@@ -340,13 +345,229 @@ class CivilFunctional(CivilSmoke):
         return self.approve(self.draft(f"Schedule UAT Checkpoint every year on {day:%m-%d} at 18:00; none", spec))
 
     def monthly(self):
-        heads = self.journal_heads()
-        origin, reply = self.read_reply("Schedule rent review UAT on the 5th of every month at 9 AM", offline_only=True)
-        expected = "Ask for one clear Delhi Panchang date or event time before scheduling this tithi."
-        assert not controls(reply) and self.journal_heads() == heads, "unsupported monthly request changed approval state"
-        if reply["text"] != expected:
-            raise ProductFailure("unsupported monthly response differs from baseline", {"reply_message": origin})
-        return {"reply_message": origin, "mode": "deterministic-only", "observed_reply": expected}
+        first_day = self.today if self.now.astimezone(IST).time()<time(9) else self.day
+        days = tuple(first_day+timedelta(days=n) for n in range((self.last_day-first_day).days+1)
+                     if (first_day+timedelta(days=n)).day==5)
+        spec = Schedule("rent review UAT",self.local_start(9,day=days[0]),"gregorian",expected_dates=days)
+        draft = self.draft("Schedule rent review UAT on the 5th of every month at 9 AM",spec)
+        rule=self.state["proposal"][draft.rule]["gregorian"]
+        assert rule["anchor"]==first_day.isoformat() and rule["unit"]=="month" and rule["month_days"]==[5]
+        return self.approve(draft)
+
+    def gregorian_interval(self):
+        anchor=self.day
+        monday=anchor-timedelta(days=anchor.weekday())
+        days=tuple(anchor+timedelta(days=n) for n in range((self.last_day-anchor).days+1)
+                   if (anchor+timedelta(days=n)).weekday() in (0,4) and ((anchor-monday).days+n)//7%3==0)
+        spec=Schedule("UAT Interval",self.local_start(22,day=days[0]),"gregorian",offsets=(0,20),expected_dates=days)
+        draft=self.draft(f"Schedule UAT Interval every 3 weeks on Monday and Friday at 22:00; starting {anchor}; at start and 20 minutes before",spec)
+        stored=self.state["proposal"][draft.rule]["gregorian"]
+        assert stored["anchor"]==anchor.isoformat() and stored["weekdays"]==[0,4] and stored["interval"]==3
+        return self.approve(draft)
+
+    def gregorian_policy(self):
+        anchor=next(self.day+timedelta(days=n) for n in range(62) if (self.day+timedelta(days=n)).day==31)
+        months=[divmod(anchor.year*12+anchor.month-1+n,12) for n in range(4)]
+        days=tuple(anchor.replace(year=y,month=m+1,day=monthrange(y,m+1)[1]) for y,m in months)
+        spec=Schedule("UAT Clamp",self.local_start(22,40,day=anchor),"gregorian",expected_dates=days)
+        draft=self.draft(f"Schedule UAT Clamp monthly on day 31 and last calendar day at 22:40; starting {anchor}; "
+                         "clamp to month end; for 4 occurrences; none",spec)
+        stored=self.state["proposal"][draft.rule]["gregorian"]
+        assert stored["count"]==4 and stored["invalid_date"]=="clamp" and stored["last_day"] is True
+        return self.approve(draft)
+
+    def gregorian_upgrade(self):
+        rows=self.h.admin.execute("SELECT label,digest,verified FROM uat_recurrence_upgrade.witness ORDER BY label").fetchall()
+        assert [label for label,_,_ in rows]==["lunar_schedule","occurrence","proposal","slot"]
+        assert all(verified and len(digest)==64 for _,digest,verified in rows)
+        assert self.h.admin.execute("SELECT count(*) FROM beta.proposal WHERE request_id IN (987001,987002)").fetchone()==(0,)
+        assert self.h.admin.execute("""SELECT
+          has_function_privilege('personal_gateway','beta.ui_decide(bigint,bigint,uuid,bigint,boolean)','EXECUTE'),
+          has_function_privilege('personal_gateway','beta.ui_decide_v2(bigint,bigint,uuid,bigint,boolean)','EXECUTE'),
+          has_table_privilege('personal_gateway','beta.gregorian_occurrence_edit','INSERT'),
+          has_table_privilege('personal_backup','beta.gregorian_occurrence_edit','SELECT')""").fetchone()==(
+            False,False,False,True)
+        return {"legacy_fingerprints":{label:digest for label,digest,_ in rows}}
+
+    def gregorian_exceptions(self):
+        days=tuple(self.day+timedelta(days=n) for n in (0,2,4,6))
+        spec=Schedule("UAT Occurrence Edit",self.local_start(23,20),"gregorian",offsets=(0,),expected_dates=days)
+        draft=self.draft(f"Schedule UAT Occurrence Edit every 2 days at 23:20; starting {self.day}; "
+                         "for 4 occurrences; at start",spec)
+        granted=self.approve(draft)
+        old={datetime.fromisoformat(row["starts"]).astimezone(IST).date():row["id"]
+             for row in self.state["occurrence"].values() if row["rule"]==draft.rule}
+        old_slots={s["occurrence"]:s["id"] for s in self.state["slot"].values() if s["occurrence"] in old.values()}
+        destination=self.day+timedelta(days=3)
+        partner_day=self.day+timedelta(days=5)
+        partner=self.draft(f"Schedule UAT Move Partner on {partner_day} at 23:50; none",
+                           Schedule("UAT Move Partner",self.local_start(23,50,day=partner_day)))
+        self.approve(partner)
+        heads=self.journal_heads()
+        _,reply=self.read_reply(f"/move-occurrence {draft.rule} {days[1]} 23:20 {days[2]} 23:20",
+                               substep="same-series-collision")
+        assert "already belongs to another identity" in reply["text"] and self.journal_heads()==heads
+        _,reply=self.read_reply(f"/move-occurrence {draft.rule} {days[1]} 23:20 {partner_day} 23:50",
+                               substep="other-series-collision")
+        assert "conflicts with an active occurrence" in reply["text"] and self.journal_heads()==heads
+
+        def prepare(text,source,revision,action,generation=1):
+            request,origin,reply=self.exchange(("sendMessage",),text=text)
+            rows=self.delta({"proposal":1,"ui_call":1,"ui_change":1,"gregorian_occurrence_edit":1},
+                            substep="occurrence-edit-preview")
+            (change,)=rows["ui_change"]
+            (edit,)=rows["gregorian_occurrence_edit"]
+            token=exact_pair(controls(reply))
+            _fields(change,proposal=token,target=draft.rule,revision=revision,action=action,outcome=None)
+            _fields(edit,proposal=token,original=source,source=source,source_generation=generation,
+                    operation=None,replacement=None)
+            ticket=self.receipt(rows,origin,"sendMessage",proposal=token)
+            assert f"Rule revision {revision} · occurrence generation {generation}" in reply["text"]
+            return request,origin,ticket,token
+
+        def apply(preview,state,source,revision,extra=None,*,confirm=True):
+            request,origin,ticket,token=preview
+            sequence=self.h.journal.head["sequence"]
+            action="confirm" if confirm else "cancel"
+            _,_,reply=self.exchange(("editMessageText",),data=f"{action}/{token}",origin=origin)
+            after=self.snapshot()
+            (operation,)=set(after["journal_operation"])-set(self.state["journal_operation"])
+            updates={"ui_change":{token:{"outcome":state}},"proposal":{token:{"state":"expired"}}}
+            additions={"ui_call":1,**JOURNAL_ROWS}
+            new_id=None
+            if source is not None:
+                edits={"operation":operation}
+                if extra is not None:
+                    (new_id,)=set(after["occurrence"])-set(self.state["occurrence"])
+                    edits["replacement"]=new_id
+                    additions.update(occurrence=1,slot=1)
+                updates["proposal"]={token:{"state":"cancelled"},draft.rule:{"revision":revision+1}}
+                updates.update(occurrence={source:{"enabled":False}},slot={old_slots[source]:{"state":"cancelled"}},
+                               gregorian_occurrence_edit={token:edits})
+            rows=self.delta(additions,updates,substep="occurrence-edit-confirm")
+            self.receipt(rows,origin,"editMessageText",proposal=token)
+            if confirm:
+                self.journal(rows,token,origin,ticket,request,state,sequence+2)
+            else:
+                (intent,)=rows["journal_intent"]
+                (marker,)=rows["journal_operation"]
+                _fields(intent,event="approval_consumption",epoch=self.h.epoch,operation=operation)
+                _fields(marker,operation=operation,outcome=state)
+                expected={"object":{"proposal_id":token,"revision":1,"decision":"reject"},
+                          "evidence":{"request_id":request,"receipt_sha256":sha256(
+                              f"preview-v1:{ticket}:{self.h.owner}:{origin}".encode()).hexdigest()}}
+                assert json.loads(intent["binding_text"])==expected
+                initial,final=self.h.journal.operation(operation)
+                _fields(initial,**expected)
+                _fields(final,phase="commit")
+                assert self.journal_heads()[0]["sequence"]==sequence+2
+            assert not controls(reply)
+            label={"expired":"Preview expired","occurrence_skipped":"Occurrence skipped","occurrence_moved":"Occurrence moved",
+                   "kept":"Change declined · original kept"}[state]
+            assert reply["text"].startswith(f"{label} · {spec.title}\n")
+            if extra is not None:
+                self.check_materialization(rows,Preview(draft.rule,request,origin,ticket,
+                    Schedule(spec.title,extra,offsets=(0,))))
+            return {"operation":operation,"source":source,"replacement":new_id}
+
+        refused=prepare(f"/skip-occurrence {draft.rule} {days[0]} 23:20",old[days[0]],1,"skip_occurrence")
+        kept=apply(refused,"kept",None,1,confirm=False)
+        stale=prepare(f"/skip-occurrence {draft.rule} {days[3]} 23:20",old[days[3]],1,"skip_occurrence")
+        move=prepare(f"/move-occurrence {draft.rule} {days[1]} 23:20 {destination} 23:50",old[days[1]],1,"move_occurrence")
+        heads=self.journal_heads()
+        for actor,origin in ((self.h.owner,stale[1]),(self.h.owner+1,move[1])):
+            self.exchange((),data=f"confirm/{move[3]}",origin=origin,actor=actor)
+            self.delta({},substep="occurrence-edit-foreign-or-wrong-origin")
+        assert self.journal_heads()==heads
+        moved=apply(move,"occurrence_moved",old[days[1]],1,self.local_start(23,50,day=destination))
+        heads=self.journal_heads()
+        self.exchange(("answerCallbackQuery",),data=f"confirm/{move[3]}",origin=move[1])
+        self.delta({},substep="occurrence-edit-replay")
+        assert self.journal_heads()==heads
+        refused=apply(stale,"expired",None,2)
+        skip=prepare(f"/skip-occurrence {draft.rule} {days[2]} 23:20",old[days[2]],2,"skip_occurrence")
+        skipped=apply(skip,"occurrence_skipped",old[days[2]],2)
+        surviving=set(granted["occurrences"])-{moved["source"],skipped["source"]}|{moved["replacement"]}
+        slots={s["id"] for s in self.state["slot"].values() if s["occurrence"] in surviving}
+        proof={"occurrences":sorted(surviving),"slots":sorted(slots)}
+        pause=self.transition(draft,proof,"pause",3)
+        resume=self.transition(draft,proof,"resume",4)
+        for source in (moved["source"],skipped["source"]):
+            assert self.state["occurrence"][source]["enabled"] is False
+            assert self.state["slot"][old_slots[source]]["state"]=="cancelled"
+        assert self.h.admin.execute("SELECT * FROM e0035_restore.gregorian_exception_violations('beta')").fetchall()==[]
+        origin,button=self.rule_control(draft.rule,"modify")
+        request,message,_=self.exchange(("sendMessage",),data=button,origin=origin)
+        self.receipt(self.delta({"ui_call":1},substep="select-exception-series-modify"),message,"sendMessage",request=request)
+        heads=self.journal_heads()
+        _,reply=self.read_reply(f"Replace with Schedule UAT Incompatible every 8 days at 23:20; starting {self.day}; none",
+                               substep="exception-series-replacement-refused")
+        assert "needs cancellation" in reply["text"] and self.journal_heads()==heads
+
+        # Model an already claimed synthetic reminder. The civil suite does not invoke actual delivery.
+        claimed=prepare(f"/skip-occurrence {draft.rule} {days[0]} 23:20",old[days[0]],5,"skip_occurrence",2)
+        slot_id=old_slots[old[days[0]]]
+        lease, deadline=self.h.admin.execute("""UPDATE beta.slot SET state='sending',attempts=1,
+          lease=gen_random_uuid(),deadline=clock_timestamp()+interval '2 minutes' WHERE id=%s AND state='pending'
+          RETURNING lease::text,to_jsonb(deadline)#>>'{}'""",(slot_id,)).fetchone()
+        self.delta({},{"slot":{slot_id:{"state":"sending","attempts":1,"lease":lease,"deadline":deadline}}},
+                   substep="synthetic-lease-fixture")
+        rejected_claim=apply(claimed,"expired",None,5)
+        heads=self.journal_heads()
+        _,reply=self.read_reply(f"/skip-occurrence {draft.rule} {days[0]} 23:20",substep="claimed-occurrence-refused")
+        assert "reminder attempt already exists" in reply["text"] and self.journal_heads()==heads
+        return {"schedule":granted,"move":moved,"skip":skipped,"stale":refused,"pause":pause,"resume":resume,
+                "declined":kept,"reserved_slot_preserved":slot_id,"claimed_decision":rejected_claim}
+
+    def gregorian_reprojection(self):
+        anchor=self.last_day+timedelta(days=1)
+        spec=Schedule("UAT Future Window",self.local_start(23,55,day=anchor),"gregorian",offsets=(0,),
+                      expected_dates=(anchor,anchor+timedelta(days=5)))
+        draft=self.draft(f"Schedule UAT Future Window every 5 days at 23:55; starting {anchor}; "
+                         f"through {anchor+timedelta(days=5)}; at start",spec)
+        scheduled=self.approve(draft)
+        assert scheduled["occurrences"]==[] and scheduled["slots"]==[]
+        dates=self.h.admin.execute("""SELECT e.cand_day FROM beta.proposal p
+          CROSS JOIN LATERAL beta.civil_enumerate(p,NULL,%s) e WHERE p.id=%s""",
+          (self.now+timedelta(days=6),draft.rule)).fetchall()
+        assert dates==[(anchor,),(anchor+timedelta(days=5),)]
+        # A deliberately unprojected, synthetic legacy-in-time fixture exercises real rolling materialization.
+        # Its first nominal identity is already elapsed and still consumes the first count.
+        start=self.today-timedelta(days=3)
+        payload={"version":1,"anchor":start.isoformat(),"unit":"day","interval":5,"weekdays":[],"month_days":[],
+                 "ordinal_weekdays":[],"last_day":False,"invalid_date":None,"until":None,"count":2}
+        rule,=self.h.admin.execute("""INSERT INTO beta.proposal(request_id,epoch,expires,title,frequency,
+          starts,at_time,offsets,duration_minutes,state,gregorian) VALUES
+          (987003,%s,clock_timestamp()+interval '15 minutes','UAT Rolling Fixture','gregorian',
+          %s,'23:59',ARRAY[0],30,'active',%s::jsonb) RETURNING id::text""",
+          (self.h.epoch,start,json.dumps(payload))).fetchone()
+        self.delta({"proposal":1},substep="synthetic-rolling-fixture")
+        heads=self.journal_heads()
+        self.h.projector.execute("SELECT beta.roll_forward()")
+        rows=self.delta({"occurrence":1,"slot":1},substep="gregorian-positive-reprojection")
+        fixture=Preview(rule,987003,0,"",Schedule("UAT Rolling Fixture",
+                        self.local_start(23,59,day=start+timedelta(days=5)),duration=30,offsets=(0,)))
+        rolled=self.check_materialization(rows,fixture)
+        for _ in range(2):
+            self.h.projector.execute("SELECT beta.roll_forward()")
+            self.delta({},substep="gregorian-idempotent-reprojection")
+        assert self.journal_heads()==heads
+        cancel=self.draft(f"/cancel {rule}",Schedule(fixture.spec.title,self.local_start(23,59,day=start),offsets=(0,)),
+                          target_rule=fixture,action="cancel",substep="started-gregorian-cancel-preview")
+        removed=self.approve(cancel,previous=fixture,previous_proof=rolled,outcome="removed",substep="started-gregorian-cancel")
+        origin,button=self.rule_control(draft.rule,"modify")
+        request,message,_=self.exchange(("sendMessage",),data=button,origin=origin)
+        self.receipt(self.delta({"ui_call":1},substep="select-gregorian-series-modify"),message,"sendMessage",request=request)
+        first=next(self.day+timedelta(days=i) for i in range(32) if (self.day+timedelta(days=i)).day==16)
+        year,month=divmod(first.year*12+first.month+1,12)
+        replacement_spec=Schedule("UAT Updated Interval",self.local_start(23,58,day=first),"gregorian",
+                                  expected_dates=(first,first.replace(year=year,month=month+1)))
+        replacement=self.draft(f"Replace with Schedule UAT Updated Interval every 2 months at 23:58; starting {first}; "
+                               "for 2 occurrences; none",replacement_spec,target_rule=draft,action="replace")
+        changed=self.approve(replacement,previous=draft,previous_proof=scheduled,outcome="replaced")
+        return {"schedule":scheduled,"shifted_projection_days":[day.isoformat() for day, in dates],
+                "rolled_occurrences":rolled["occurrences"],"rolled_slots":rolled["slots"],"cancelled":removed,
+                "replacement":changed}
 
     def range_offsets(self):
         spec = Schedule("UAT Range", self.local_start(13), duration=60, offsets=(0, 15))
@@ -448,24 +669,35 @@ class CivilFunctional(CivilSmoke):
         return proof | {"wrong_origin_request": wrong_id, "foreign_request": foreign_id,
                         "duplicate_request": duplicate_id, "stale_request": stale_id}
 
-    def conflict_disclosure(self):
+    def conflict_disclosure(self, *, gregorian=False):
         from dincharya.conflict_gateway_routing import parse_callback
 
-        partner = self.draft("Schedule UAT Partner tomorrow at 20:00 for 30 minutes; none",
-                             Schedule("UAT Partner", self.local_start(20), duration=30))
+        hour=21 if gregorian else 20
+        partner_title="UAT Gregorian Partner" if gregorian else "UAT Partner"
+        partner = self.draft(f"Schedule {partner_title} tomorrow at {hour}:00 for 30 minutes; none",
+                             Schedule(partner_title, self.local_start(hour), duration=30))
         prior = self.approve(partner)
         spec = Schedule("UAT Conflict", self.local_start(20, 15), "weekly", 30, (0,))
         command = f"Schedule UAT Conflict every {self.day:%A} at 20:15 for 30 minutes; at start"
+        if gregorian:
+            expected=tuple(self.day+timedelta(days=n) for n in (0,9,18))
+            spec=Schedule("UAT Gregorian Conflict",self.local_start(hour,15),"gregorian",30,(0,),expected)
+            command=(f"Schedule UAT Gregorian Conflict every 9 days at {hour}:15 for 30 minutes; "
+                     f"starting {self.day}; for 3 occurrences; at start")
         # Fix the parser time to the end of today, but keep real database
         # time for the subsequent live-offer expiry checks.
         heads = self.journal_heads()
-        request, origin, reply = self.exchange(("sendMessage",), text=command, at=self.local_start(23, 59, self.today))
+        request, origin, reply = self.exchange(("sendMessage",), text=command,
+                                               at=None if gregorian else self.local_start(23, 59, self.today))
 
         rows = self.delta({"proposal": 1, "ui_call": 1, "proposal_preference": 1,
                            "override_offer": 1, "override_pair": 1, "override_disclosure_delivery": 1},
                           substep="conflict-disclosure")
         (proposal,) = rows["proposal"]
         self.check_draft(proposal, request, spec)
+        if gregorian:
+            assert proposal["gregorian"]["interval"]==9 and proposal["gregorian"]["count"]==3
+            assert f"Every 9 days, anchored {self.day}, for 3 scheduled occurrences" in reply["text"]
         rule = proposal["id"]
         (pref,) = rows["proposal_preference"]
         _fields(pref, proposal=rule, epoch=self.h.epoch, revision=0)
@@ -499,6 +731,10 @@ class CivilFunctional(CivilSmoke):
             raise ProductFailure("conflict disclosure omitted the verified partner", proof)
         self.conflict = Preview(rule, request, origin, ticket, spec), offer
         return proof
+
+    def gregorian_conflict(self):
+        self.conflict_disclosure(gregorian=True)
+        return self.conflict_approval()
 
     def conflict_approval(self):
         from dincharya.daily_review import reviewed_time
@@ -619,9 +855,9 @@ class WorkerHarness(pgharness.PgHarness):
 
 
 class CivilWorker(CivilFunctional):
-    tables = TABLES | {"journal_delivery_reservation": "operation", "journal_delivery_outcome": "operation",
+    tables = LEGACY_TABLES | {"journal_delivery_reservation": "operation", "journal_delivery_outcome": "operation",
                       "cutover_progress": "operation"}
-    empty_tables = TABLES.keys() | {"journal_delivery_reservation", "journal_delivery_outcome"}
+    empty_tables = LEGACY_TABLES.keys() | {"journal_delivery_reservation", "journal_delivery_outcome"}
 
     def finalized_daily_binding(self):
         pending, operation = self.h.journal.cutover_state()
@@ -743,7 +979,13 @@ CASES = (
     ("CIV-DAILY", CivilFunctional.daily, "pass"),
     ("CIV-WEEKLY", CivilFunctional.weekly, "pass"),
     ("CIV-YEARLY", CivilFunctional.yearly, "pass"),
-    ("CIV-MONTHLY", CivilFunctional.monthly, "unsupported"),
+    ("CIV-MONTHLY", CivilFunctional.monthly, "pass"),
+    ("CIV-GREGORIAN-INTERVAL", CivilFunctional.gregorian_interval, "pass"),
+    ("CIV-GREGORIAN-POLICY", CivilFunctional.gregorian_policy, "pass"),
+    ("CIV-GREGORIAN-UPGRADE", CivilFunctional.gregorian_upgrade, "pass"),
+    ("CIV-GREGORIAN-EXCEPTIONS", CivilFunctional.gregorian_exceptions, "pass"),
+    ("CIV-GREGORIAN-REPROJECTION", CivilFunctional.gregorian_reprojection, "pass"),
+    ("CIV-GREGORIAN-CONFLICT", CivilFunctional.gregorian_conflict, "pass"),
     ("CIV-RANGE-OFFSETS", CivilFunctional.range_offsets, "pass"),
     ("CIV-RELATIVE-POINT", CivilFunctional.relative_point, "pass"),
     ("CIV-CLARIFY", CivilFunctional.clarify, "expected-clarification"),
@@ -759,7 +1001,8 @@ PROFILES = {
     environment.WORKER_MODE: (CASES[0], ("CIV-WORKER", CivilWorker.delivery, "pass")),
 }
 REQUIRES = {"CIV-CONFLICT-APPROVAL": ("CIV-CONFLICT",)}
-PRODUCT_FAILURE_CASES = {"CIV-MONTHLY", "CIV-CLARIFY", "CIV-CONFLICT", "CIV-CONFLICT-APPROVAL", "CIV-STALE-APPROVAL"}
+PRODUCT_FAILURE_CASES = {"CIV-MONTHLY", "CIV-CLARIFY", "CIV-CONFLICT", "CIV-CONFLICT-APPROVAL", "CIV-STALE-APPROVAL",
+                         "CIV-GREGORIAN-CONFLICT"}
 
 
 def run(args, harness_factory=None):

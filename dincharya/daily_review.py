@@ -15,6 +15,8 @@ STATUS = {"kept":"Change declined · original kept","removed":"Future schedule c
 NOTICE = {"kept":"Original rule kept.","removed":"Future occurrences already cancelled.","replaced":"Replacement already confirmed.", "active":"Already confirmed. To change it, request a new review.",
           "cancelled":"Already cancelled.", "expired":"This preview expired. Request a fresh one.",
           "paused":"This schedule is paused.", "conflict":"Please choose another time."}
+STATUS.update(occurrence_skipped="Occurrence skipped", occurrence_moved="Occurrence moved")
+NOTICE.update(occurrence_skipped="This occurrence is skipped.", occurrence_moved="This occurrence has moved.")
 
 
 def when(day, clock):
@@ -194,13 +196,20 @@ class Review:
                     return reply(curated(error,"Please check the date, time and Delhi location."))
                 return reply(answer)
         try:
-            v=preview(u,self.owner,now)
+            v=None
+            if getattr(self,"gregorian_recurrence",False):
+                from dincharya.gregorian_intent import gregorian_request, preview_gregorian
+                if gregorian_request(text):
+                    v=preview_gregorian(u,self.owner,now)
+            if v is None:
+                v=preview(u,self.owner,now)
         except (Clarify,ValueError) as error:
             return reply(curated(error,"Please give an activity, date and time, or ask a Delhi tithi question."))
         a=v["activity"]
         rule=a["recurrence_rule"]
         freq=rule["frequency"]
-        if freq not in ("once","daily","weekly","yearly") or rule.get("interval_count")!=1:
+        extended = freq == "gregorian" and getattr(self,"gregorian_recurrence",False)
+        if not extended and (freq not in ("once","daily","weekly","yearly") or rule.get("interval_count")!=1):
             return reply("This recurrence needs a separate review.")
         title=a["title"]
         if not isinstance(title,str) or not title.isprintable() or not 1<=len(title)<=80:
@@ -208,7 +217,12 @@ class Review:
         day=datetime.fromisoformat(rule["start_date"]).date()
         clock=datetime.strptime(a["start_time"],"%H:%M").time()
         offsets=v["offset_minutes"]
-        recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
+        if extended:
+            recurrence = rule["summary"]
+            u = {**u, "gregorian": rule["gregorian"], "explicit_offsets": a["explicit_offsets"],
+                 "explicit_point": a["explicit_point"] or u.get("explicit_point",False)}
+        else:
+            recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
         duration = a.get("duration_minutes")
         if duration is not None and u.get("explicit_point"):
             return reply("Choose either a point appointment or an explicit duration.")
@@ -217,18 +231,29 @@ class Review:
         if duration is not None and not getattr(self, "daily", False):
             return reply("Duration needs the daily scheduling profile.")
         if duration is not None:
-            if day > now.astimezone(IST).date() + timedelta(days=400):
+            if not extended and day > now.astimezone(IST).date() + timedelta(days=400):
                 return reply("Duration needs a start within the 400-day scheduling horizon.")
             u = {**u, "duration_minutes": duration}
         try:
-            clashes=self.overlaps(day,clock,duration)
+            outside_projection = extended and day > now.astimezone(IST).date()+timedelta(days=400)
+            clashes=[] if outside_projection else self.overlaps(day,clock,duration)
         except Exception:
             return reply("I could not check availability for that time, so I have not prepared a confirmation. Please try again.")
-        row=self.reserve_preview(u,title,freq,day,clock,offsets)
+        try:
+            row=self.reserve_preview(u,title,freq,day,clock,offsets)
+        except Exception as error:
+            if not extended or getattr(error,"sqlstate",None)!="P2001":
+                raise
+            return reply("The first occurrence changed before the preview could be saved. Send the schedule again.")
         if row is None:
+            if "change_target" in u and getattr(self,"gregorian_recurrence",False):
+                return reply("Review the current rule in /rules. A rule with occurrence changes needs cancellation "
+                             "before you can create a replacement series.")
             return reply("That rule is no longer active. Use /rules for the current list.")
         p,ticket,heading=row
         notes=reminder_notes(offsets)
+        if outside_projection:
+            notes += " · Slots will be projected when the first occurrence enters the 400-day window."
         timing = reviewed_time(day, clock, duration)
         confirm,cancel = ("Confirm","Cancel")
         if "preference_snapshot" in u:

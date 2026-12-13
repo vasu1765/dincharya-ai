@@ -1,5 +1,14 @@
 # Dincharya AI — handoff
 
+## Gregorian recurrence extension
+
+OD-20 and OD-21 define the [Gregorian recurrence package](M2_RECURRENCE_EXTENSION_01.md).
+The [engineering record](M2_RECURRENCE_EXTENSION_ENGINEERING.md) tracks the
+feature, candidate migrations, independent review and native manifest. Existing
+civil and lunar evidence retains its original source binding. The
+[native batch authorization proposal](M2_NATIVE_BATCH_AUTHORIZATION_DESIGN.md)
+is a separate design for future review. Acer remains gated by exact owner authorization.
+
 ## Draft PR #47 isolated UAT
 
 The second attended Gate A run at `ec61172` passed the limited civil smoke in 13.883 seconds with 66 host checks, seven child assertions, 53 migrations and verified cleanup. The owner waived the remaining observation period under OD-19 and directed development and testing to continue. The [first functional batch](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) records the exact mandatory scope and a separate worker profile. Native execution requires new exact owner authorization. Gate B remains parked.
