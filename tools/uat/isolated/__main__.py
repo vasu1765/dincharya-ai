@@ -39,6 +39,14 @@ def native_run(candidate, plan_mode, repo=environment.REPO):
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
         return environment.EXIT_REFUSED
+    if plan_mode == environment.LUNAR_MODE:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from .lunar_fixture import allow_clock
+
+        if not allow_clock(datetime.now(ZoneInfo("Asia/Kolkata"))):
+            print("refused: outside exact lunar fixture clock window", file=sys.stderr)
+            return environment.EXIT_REFUSED
     base = None
     code, info = 1, {}
     nonce = tgt.Target.new_nonce()
@@ -83,21 +91,21 @@ def native_run(candidate, plan_mode, repo=environment.REPO):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m tools.uat.isolated")
     p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone",
-                                    "native-smoke", "native-civil-functional", "native-civil-worker"))
+                                    "native-smoke", "native-civil-functional", "native-civil-worker", "native-lunar-functional"))
     p.add_argument("--out", default=None, help="report directory (default: none, summary to stdout)")
     p.add_argument("--persistence", choices=("offline", "real"), default="offline")
     p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
-    p.add_argument("--plan-mode", choices=("smoke", "functional", *environment.FUNCTIONAL_MODES))
+    p.add_argument("--plan-mode", choices=("functional", *environment.NATIVE_MODES))
     p.add_argument("--repo", type=Path, default=environment.REPO, help="local Git object source")
     a = p.parse_args(argv)
     if a.mode in NOT_AVAILABLE:
         print(NOT_AVAILABLE[a.mode], file=sys.stderr)
         return 2
     if a.mode == "native-smoke":
-        if a.plan_mode in environment.FUNCTIONAL_MODES:
+        if a.plan_mode in (*environment.FUNCTIONAL_MODES, environment.LUNAR_MODE):
             p.error("native-smoke requires the smoke profile")
         return native_run(a.candidate, a.plan_mode or "smoke", a.repo)
-    if a.mode in ("native-civil-functional", "native-civil-worker"):
+    if a.mode in ("native-civil-functional", "native-civil-worker", "native-lunar-functional"):
         if a.plan_mode is not None:
             p.error("native execution command selects its own plan mode")
         return native_run(a.candidate, a.mode.removeprefix("native-"), a.repo)
@@ -120,9 +128,12 @@ def main(argv=None):
         if a.candidate:
             out["candidate"] = a.candidate
             out["source_sha256"] = source_sha
-            out["approval_digest"] = environment.approval_digest(plan, a.candidate)
+            if not plan.get("fixture_blocker"):
+                out["approval_digest"] = environment.approval_digest(plan, a.candidate)
         if a.plan_mode == "functional":
             out["status"] = "DRAFT: same harness, not authorized, native-smoke refuses it"
+        if plan.get("fixture_blocker"):
+            out["status"] = f"BLOCKED: {plan['fixture_blocker']}"
         print(json.dumps(out, indent=1))
         return 0
     selection, limit = runner.MODES[a.mode]

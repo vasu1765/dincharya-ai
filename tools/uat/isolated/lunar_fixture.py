@@ -1,0 +1,179 @@
+"""Immutable, precomputed public calendar inputs for disposable functional testing."""
+from datetime import date
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+
+from .target import refuse
+
+MANIFEST = "tools/uat/isolated/lunar-functional-manifest.json"
+FORECAST = "docs/evidence/forecast-2027/inventory.json"
+REHEARSAL = "docs/evidence/algorithm/rehearsal.json"
+ADHIKA = "docs/evidence/algorithm/adhika.json"
+KERNEL = "prototypes/panchang/ephemeris.json"
+SCOPE = "docs/evidence/algorithm/scope.json"
+HISTORICAL = "prototypes/panchang/historical-references.json"
+HISTORICAL_ANNUAL = "prototypes/panchang/personal-annual-references.json"
+INDEPENDENT = "prototypes/panchang/independent-calendar-references.json"
+CAL006 = "docs/evidence/cal006/matrix.json"
+CAL007 = "docs/evidence/cal007/matrix.json"
+MONTHS = "prototypes/panchang/month-references.json"
+REVIEW_PINS = "docs/evidence/lunar-functional/review-pins.json"
+HISTORICAL_EXPECTATIONS = "tools/uat/isolated/lunar-historical-expectations.json"
+SOURCE_PINS = (FORECAST, REHEARSAL, ADHIKA, KERNEL, SCOPE, HISTORICAL, HISTORICAL_ANNUAL, INDEPENDENT,
+               CAL006, CAL007, MONTHS, HISTORICAL_EXPECTATIONS)
+HEX = re.compile(r"[0-9a-f]{64}")
+
+INCIDENT = ("2026-12-04", "2027-03-16")
+NEXT = ("2027-03-16", "2028-01-01")
+INCIDENT_SHUKLA = ("2026-12-20", "2027-01-19", "2027-02-17")
+INCIDENT_KRISHNA = ("2027-01-03", "2027-02-02")
+# Delhi civil sunrise expectations from the repository-pinned Drik grids and CAL-006.
+INCIDENT_REPEAT = "2027-03-03"
+FIXTURE_CLOCK = (date(2026, 12, 12), date(2026, 12, 20))
+
+
+def digest(raw):
+    return sha256(raw).hexdigest()
+
+
+def read(repo, relative):
+    relative = Path(relative)
+    refuse(relative.is_absolute() or ".." in relative.parts, "invalid lunar fixture path")
+    path = repo / relative
+    refuse(any(p.is_symlink() for p in (path, *path.parents) if p != repo and repo in p.parents),
+           "lunar fixture path must be regular candidate source")
+    return path.read_bytes()
+
+
+def load_manifest(repo):
+    return json.loads(read(repo, MANIFEST))
+
+
+def plan_inputs(repo):
+    manifest = load_manifest(repo)
+    inputs = {"case_manifest_sha256": digest(read(repo, MANIFEST)), "mandatory_cases": manifest["cases"],
+              "calendar_source_pins": {p: digest(read(repo, p)) for p in SOURCE_PINS},
+              "fixture_clock_ist_half_open": [day.isoformat() for day in FIXTURE_CLOCK]}
+    try:
+        review_raw = read(repo, REVIEW_PINS)
+        raw, _, _ = load(repo, manifest, review_raw=review_raw)
+    except FileNotFoundError:
+        return inputs | {"fixture_index_sha256": None,
+                         "fixture_blocker": "Independent lunar review pins, fixture index or a pinned input is unavailable"}
+    return inputs | {"fixture_index_sha256": digest(raw), "calendar_review_pins_sha256": digest(review_raw)}
+
+
+def review_pins(raw):
+    record = json.loads(raw)
+    fields = {"version", "incident_inventory_sha256", "guard_expectation_sha256", "overlap_qualification_sha256",
+              "incident_review", "guard_review", "overlap_review"}
+    refuse(set(record) != fields or record["version"] != 1
+           or any(not isinstance(record[name], str) or not HEX.fullmatch(record[name])
+                  for name in fields if name.endswith("_sha256"))
+           or any(not isinstance(record[name], str) or not record[name].strip()
+                  for name in ("incident_review", "guard_review", "overlap_review")),
+           "independent lunar review source invalid")
+    return record
+
+
+def check_historical(repo, historical):
+    expected = json.loads(read(repo, HISTORICAL_EXPECTATIONS))
+    lookup, annual = historical["lookup"], historical["annual"]
+    refuse(set(lookup) != set(expected["lookups"]) or set(annual) != set(expected["annual_status"]),
+           "historical fixture cases differ from independent expectations")
+    for question, anchors in expected["lookups"].items():
+        context = lookup[question]["context"]
+        refuse(any(context[key] != anchors[key] for key in ("day", "clock"))
+               or any(context["basis"][name] != basis for name, basis in anchors["basis"].items()),
+               "historical basis differs from the pinned observations")
+    for name, want in expected["annual_status"].items():
+        refuse(annual[name]["status"] != want["status"]
+               or ("selected" in want and annual[name]["candidate"]["day"] != want["selected"]),
+               "historical assessment differs from the pinned observations")
+
+
+def load(repo, manifest=None, *, review_raw=None):
+    manifest = manifest or load_manifest(repo)
+    review = review_pins(review_raw if review_raw is not None else read(repo, REVIEW_PINS))
+    index_path = Path(manifest["fixture_index"])
+    raw = read(repo, index_path)
+    index = json.loads(raw)
+    refuse(set(index) != {"version", "incident_inventory_sha256", "files"} or index["version"] != 1,
+           "unexpected lunar fixture index")
+    base = index_path.parent
+    profiles = manifest["fixture_profiles"]
+    required = {f"{name}.{suffix}" for name in profiles for suffix in ("profile", "qualification")}
+    required |= {"historical.json", "incident-inventory.json", "guard-expectation.json"}
+    refuse(set(index["files"]) != required or not all(isinstance(value, str) and HEX.fullmatch(value)
+           for value in index["files"].values()), "incomplete lunar fixture pins")
+    files = {name: read(repo, base / name) for name in sorted(required)}
+    refuse(any(digest(content) != index["files"][name] for name, content in files.items()),
+           "lunar fixture bytes differ from review pins")
+    incident = json.loads(files["incident-inventory.json"])
+    refuse(digest(files["incident-inventory.json"]) != index["incident_inventory_sha256"]
+           or index["incident_inventory_sha256"] != review["incident_inventory_sha256"]
+           or set(incident) != {f"{convention}-{ordinal:02d}.{suffix}"
+                              for convention in ("amanta", "purnimanta") for ordinal in range(1,31)
+                              for suffix in ("profile", "qualification")}
+           or not all(isinstance(value, str) and HEX.fullmatch(value) for value in incident.values()),
+           "incident inventory must pin all 120 artifacts")
+    forecast = json.loads(read(repo, FORECAST))["files"]
+    refuse(index["files"]["guard-expectation.json"] != review["guard_expectation_sha256"]
+           or index["files"]["negative/overlap.qualification"] != review["overlap_qualification_sha256"],
+           "calendar negatives differ from independent review pins")
+    check_historical(repo, json.loads(files["historical.json"]))
+    guarded = json.loads(files["guard-expectation.json"])
+    refuse(not re.fullmatch(r"(?:amanta|purnimanta)-(?:0[1-9]|[12][0-9]|30)", guarded["basename"])
+           or f"forecast/{guarded['basename']}" in profiles,
+           "guarded fixture requires a distinct reviewed forecast profile")
+    for suffix in ("profile", "qualification"):
+        refuse(index["files"][f"negative/guarded.{suffix}"] != forecast[f"{guarded['basename']}.{suffix}"],
+               "guarded fixture differs from reviewed forecast inventory")
+    evidence = {"incident": incident, "forecast": forecast}
+    for name in profiles:
+        group, basename = name.split("/")
+        if group in evidence:
+            for suffix in ("profile", "qualification"):
+                filename = f"{basename}.{suffix}"
+                refuse(index["files"][f"{group}/{filename}"] != evidence[group][filename],
+                       "lunar fixture differs from window inventory")
+        artifact, qualification = (json.loads(files[f"{name}.{suffix}"]) for suffix in ("profile", "qualification"))
+        refuse(artifact["scope"] != "qualified" or artifact["provenance"]["kind"] != "algorithm"
+               or qualification["evidence"] != "algorithm"
+               or qualification["profile_sha256"] != index["files"][f"{name}.profile"],
+               "fixture lacks bound algorithm qualification")
+        if group in evidence:
+            convention, ordinal = basename.split("-")
+            refuse((artifact["first"], artifact["end"]) != (INCIDENT if group == "incident" else NEXT)
+                   or artifact["rule"] != {"frequency":"monthly", "ordinal":int(ordinal), "month":None,
+                       "convention":convention, "intercalation":"ordinary", "repeated":"review", "birth_basis":"explicit_rule"},
+                   "fixture differs from the exact monthly rule and half-open window")
+    reviewed = json.loads(read(repo, REHEARSAL))
+    for basis in ("instant", "sunrise"):
+        pin, = [row for row in reviewed if row["case"] == "CAL-007 held-out mapping"
+                and row["rule"]["birth_basis"] == basis and row["rule"]["convention"] == "purnimanta"]
+        for suffix in ("profile", "qualification"):
+            refuse(index["files"][f"annual/{basis}.{suffix}"] != pin[f"{suffix}_sha256"],
+                   "historical annual fixture differs from qualification rehearsal")
+    adhika, = [row for row in json.loads(read(repo, ADHIKA)) if row["kind"] == "future_algorithm_only"
+               and row["rule"]["convention"] == "amanta" and row["rule"]["ordinal"] == 7]
+    refuse(index["files"]["annual/adhika.profile"] != adhika["profile_sha256"]
+           or index["files"]["annual/adhika.qualification"] != adhika["receipt_sha256"],
+           "Adhika fixture differs from qualification rehearsal")
+    return raw, index, files
+
+
+def incident_expectations():
+    return {
+        "incident/amanta-11": (INCIDENT_SHUKLA, {}),
+        "incident/amanta-26": (("2026-12-04", *INCIDENT_KRISHNA), {INCIDENT_REPEAT: "repeated"}),
+        "incident/purnimanta-11": (INCIDENT_SHUKLA, {}),
+        "incident/purnimanta-26": (("2026-12-04", *INCIDENT_KRISHNA), {INCIDENT_REPEAT: "repeated"}),
+    }
+
+
+def allow_clock(now):
+    """Window in which all fixed positive dates are future at their test start times."""
+    return FIXTURE_CLOCK[0] <= now.date() < FIXTURE_CLOCK[1]

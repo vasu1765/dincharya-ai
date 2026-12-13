@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "mode": "lunar-functional",
+  "civil_baseline": "846004b279266f873a731547eaae60397803e1f8",
+  "fixture_index": "tools/uat/isolated/fixtures/lunar/index.json",
+  "cases": [
+    {"id":"LUN-BIND","expect":"pass","checks":"Fresh PG17 identity, signed dispatcher, exact fixture index, role and clock bindings."},
+    {"id":"LUN-NO-PUBLICATION","expect":"pass","checks":"Exact PAN-15 single and paired inputs refused with zero draft, even when a grant exists without publication."},
+    {"id":"LUN-HISTORICAL-ANNUAL","expect":"pass","checks":"Historical December 2023 exact instant, direct 2026 elapsed date, next direct date, retained annual basis and explicit next-year-only control."},
+    {"id":"LUN-COVERAGE-GAP","expect":"pass","checks":"Real grants and journal publication. Individually eligible profiles in disjoint half-open windows cannot be paired."},
+    {"id":"LUN-PAN15-SINGLE","expect":"pass","checks":"Exact Shukla and Krishna Purnimanta input; Amanta and explicit preference mismatch. Both adjacent windows published. SQL pair cutoffs assert staggered member exhaustion."},
+    {"id":"LUN-PAN15-PAIR","expect":"pass","checks":"First-only and automatic paired approval, common horizon, pinned selected and withheld rows, duration, offsets, wrong-origin, foreign actor and replay."},
+    {"id":"LUN-ANNUAL-BASIS","expect":"pass","checks":"Independent held-out January 2026 instant and sunrise produce different admitted annual profiles and January 2027 dates."},
+    {"id":"LUN-ADHIKA-BOUND","expect":"pass","checks":"Publish and verify the reviewed 2031 Adhika fixture and prove its selected day cannot be scheduled outside the current 400-day bound."},
+    {"id":"LUN-WITHHELD","expect":"pass","checks":"Exact pinned skipped, repeated and guarded rows plus a future selected control. No withheld identity is materialized."},
+    {"id":"LUN-CONFLICT-OVERRIDE","expect":"pass","checks":"Pair conflict disclosure at one selected start, journal approval, exact single override, durable receipt and read-only replay."},
+    {"id":"LUN-LIFECYCLE","expect":"pass","checks":"Pause, resume, stale rule action, refuse in-place lunar replacement, cancel with confirmation and create a fresh reviewed replacement."},
+    {"id":"LUN-AMBIGUOUS","expect":"pass","checks":"Admit second overlapping qualified profile and withhold single and paired scheduling."},
+    {"id":"LUN-WITHDRAWN-PAIR","expect":"pass","checks":"Withdraw one admitted Amanta member after pair preview. Approval expires with no occurrences, slots or new member bindings and with the exact receipt and journal marker."}
+  ],
+  "fixture_profiles": [
+    "incident/amanta-11", "incident/amanta-26", "incident/purnimanta-11", "incident/purnimanta-26",
+    "forecast/purnimanta-11", "forecast/purnimanta-26",
+    "annual/instant", "annual/sunrise", "annual/adhika", "negative/overlap", "negative/guarded", "forecast/purnimanta-13"
+  ],
+  "deferred": ["worker delivery and activation", "Level 2 dedicated Telegram", "Level 3 personal operations", "religious observance"]
+}
