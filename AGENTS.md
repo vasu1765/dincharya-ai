@@ -1,188 +1,29 @@
-# Dincharya AI — repository instructions
+# Dincharya AI — instructions for AI agents
 
-## Compact onboarding
+This file applies to the whole repository unless more specific instructions apply. The user's and owner's instructions take precedence. The previous, longer version of this file is preserved in Git at `b7bc8394036b60a03441ea30d2e8b8239851a824:AGENTS.md`. It is historical: where it differs from this file, this file and the canonical docs win.
 
-Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md) and [ACTIVE_TASKS](docs/ACTIVE_TASKS.md). Read detailed acceptance reports and historical handoff sections only as needed for the assigned scope. These summaries never supersede security or acceptance gates. Keep them current at meaningful checkpoints.
+## Read first (in order)
 
-Use the [Milestone 2 engineering closeout](docs/M2_CLOSEOUT_RESULTS.md) and
-[single attended release procedure](docs/M2_ATTENDED_RELEASE.md) before selecting release work.
-Earlier acceptance is valid within its recorded scope.
-For the attended release and its REM-01 continuations, follow the
-[sole-owner live rollout decision](docs/M2_ATTENDED_RELEASE.md#sole-owner-live-rollout-decision).
-Vasu alone signs off on live rollout. Independent review, recovery verification,
-technical role separation and custody remain release prerequisites.
+1. [Project status](docs/governance/PROJECT_STATUS.md): current milestone, release state, what is next
+2. [AI agent guide](docs/engineering/AI_AGENT_GUIDE.md): roles, work packages, review, documentation duties
+3. [Architecture](docs/engineering/ARCHITECTURE.md), [Development](docs/engineering/DEVELOPMENT.md), [Testing](docs/engineering/TESTING.md)
+4. The [functional spec](docs/product/FUNCTIONAL_SPECIFICATION.md) files for your scope, and [Traceability](docs/governance/TRACEABILITY.md)
 
-## Stage 1 implementation ownership
+Then run `git status --short` in your own worktree. Read historical reports only as your task needs them ([Archive index](docs/history/ARCHIVE_INDEX.md)). They keep their original scope and never override these rules.
 
-Codex is the primary implementation engineer for the experimental M2 Stage 1
-candidate in draft PR #38. ChatGPT Chat is the Project Manager. Reserve Claude
-for consolidated independent review of critical changes. See the
-[engineering record](docs/M2_STAGE1_ENGINEERING_RECORD.md) for the current
-checkpoint, contract findings and remaining work. Acer remains under STOP.
-The transfer authorizes experimental source and offline tests. Native
-PostgreSQL and Docker execution require one exact owner authorization.
+## Hard rules
 
-## Multi-agent throughput and quota policy
+1. **Owner authority.** Only the owner authorizes: native runs on protected resources, real model calls, live Telegram, publication, migration, activation, deployment, merges into `main`, PR closure, branch deletion and history rewrites. The owner alone signs off on live rollout. Reviews, tests and AI verdicts are evidence, never authorization. Authorization is exact: revision, digests, finite window, scope. On any mismatch, stop.
+2. **Protected environment.** Never touch the release worktree, the active runtime, the personal database, personal Docker resources, the authority journal, custody directories, approval files or local recovery evidence. Creating STOP for an emergency needs no authorization; removing STOP does.
+3. **Mock-only models.** Development and CI use the mock provider. No provider credentials in development and no network model calls. Deterministic-first: authenticate, exact commands and context, local parsing, then at most one typed fallback.
+4. **Isolation.** One branch and one worktree per workstream, with exclusive file ownership. Native PostgreSQL and Docker work uses disposable, explicitly named resources, never the production `compose.yaml` or volumes, and runs serialized on the shared laptop.
+5. **Byte preservation.** Never edit an existing migration, a pinned file or a manifest by hand. Files pinned by `docs/daily-release.sha256` and the other manifests change only in an approved release change, followed by manifest regeneration.
+6. **No secrets or personal data.** Never print or commit tokens, keys, passfiles, Telegram IDs, bot names, hostnames, personal names, personal schedules, raw backups or records. Use placeholders. Check explicit files with `scripts/check-safe-source.py`; never run a recursive scan of private data.
+7. **Honest evidence.** Never claim untested runtime behaviour. State the evidence level (E0–E5, [definitions](docs/governance/SOURCE_PRECEDENCE.md#evidence-levels)). Passing tests do not mean operational. Never weaken a check to make a test pass.
+8. **Calendar policy.** Follow the [algorithm qualification policy](docs/M2_CALENDAR_ALGORITHM_POLICY.md). Keep the 300-second sunrise guard and the 90-second publisher diagnostic separate. Unsupported cases are withheld. Festival observance is separate from ordinary lunar recurrence and is deferred.
+9. **Scope.** Finish M2 acceptance before M3. Follow the [roadmap](docs/product/ROADMAP.md); M3 is general-purpose Adhyayan. Ask the owner before architecture changes or scope changes.
+10. **Documentation.** Behaviour changes update the canonical docs in the same PR ([AI agent guide § documentation](docs/engineering/AI_AGENT_GUIDE.md#documentation-update-requirements)). Keep [Project status](docs/governance/PROJECT_STATUS.md) current at meaningful checkpoints.
 
-Owner direction: accelerate delivery and avoid weekly/daily quota bottlenecks using ChatGPT, ChatGPT Work, Codex and OpenCode Go. Coordinator assigns independent work packages by critical path, dependencies, available tools and remaining allowance. Prefer ChatGPT/Work for research, remote repository analysis, design, documentation, review and implementation that does not require Acer; prefer local agents for native execution and environment-dependent fixes. Use separate branches/worktrees, explicit file ownership, and serialize shared Docker/native acceptance on the resource-constrained Acer. Do not duplicate implementations or accepted tests. Independent review is risk-based; use Work first where sufficient, another coding agent for critical findings or native reproduction. Each task specifies agent, model/provider, reasoning if available, economical alternative, estimated relative quota demand, escalation trigger, scope, test evidence and checkpoint. Use cheaper qualified models for routine work; reserve high-cost models and quota for complex blockers. Verify provider labels and actual available allowance; no automatic paid overage. Coding-agent inference is distinct from application LLM calls, which remain mock-only. Keep one consolidated handoff per task, use GitHub as shared truth, minimize owner relay. No automated agent dispatch or background execution is presumed; all existing security and release gates remain. Keep separate workstreams isolated. Reuse the accepted OC-001 partial evidence. Future tasks must respect M2 acceptance before M3 implementation.
+## Default workflow
 
-## Current product roadmap
-
-Follow [commercial MVP roadmap](docs/COMMERCIAL_MVP_ROADMAP.md) for future milestone order and scope. Finish existing M2 acceptance first; M3 is general-purpose Adhyayan, not spiritual-only. Design reusable local parsing, versioned preferences and tenant-aware/privacy-preserving interfaces now; do not activate multi-user operation or change live data without approval. M4 intelligence, M5 trust and M6 closed beta precede optional M7–M9 domains. Codex and other coding agents follow the same isolation, mock-only, review and approval rules. Older roadmap sequencing is historical.
-
-## Generic lunar calendar
-
-Follow the [owner's algorithm qualification policy](docs/M2_CALENDAR_ALGORITHM_POLICY.md).
-Use pinned historic holdouts and structural tests to qualify each algorithm
-family. Preserve earlier direct receipts and distinguish predicted dates in
-previews. Future publisher comparisons are optional diagnostics. Keep the
-Delhi sunrise guard, exceptional-date review, independent grant and owner
-approval. Festival observance remains separate from ordinary lunar recurrence.
-
-## API-efficient Milestone 2
-
-Default model development and CI to mock mode. Keep real provider credentials
-outside development and require separate exact authorization before model
-network access. Authenticate first, resolve exact commands and local context,
-then use at most one typed fallback. Complete and accept Milestone 2 before
-building another orchestrator. [Current scope](docs/M2_API_EFFICIENT.md)
-
-## Release 2B cloud and scoped monthly recurrence
-
-Use the [cloud qualification and monthly gate](docs/DAILY_FEEDBACK_2B_CLOUD.md).
-A benchmark approval is synthetic-only and separate from personal release
-authority. Keep provider requests isolated, explicit and budgeted.
-Monthly projection is confined to the reviewed Delhi profile in migration 0009.
-
-## Feedback Release 2B
-
-Use the [2B changed-path evidence and upgrade notes](docs/DAILY_FEEDBACK_2B.md).
-Keep civil date, agenda and guarded Panchang as distinct typed read routes.
-Rule-list actions must be owner-, origin- and revision-bound before the
-existing confirmation. Keep model and broader lunar activation gated on
-qualification and exact owner approval.
-
-## Feedback Release 2
-
-The owner-approved provider boundary and Acer benchmark are documented in
-[Feedback Release 2](docs/DAILY_FEEDBACK_RELEASE_2.md). Natural-language
-interpretation uses the typed provider route. Keep exact commands and
-execution deterministic, local inference preferred when qualified, and
-cloud use explicitly approved. Reuse the existing application, calendar,
-approval and delivery controls. Keep the active release untouched.
-
-## Daily Telegram release candidate
-
-Acer accepted the supervised run at `624327f` (exit 0, 28 checksums, four SDK tests and the supervised journey). The real transport, separate bounded/daily policies, observer-only role and inert operations package require changed-path validation and owner review. See [the release package](docs/DAILY_RELEASE.md). Keep the attended runtime, all three ledgers and calendar release gates intact.
-
-## Supervised daily candidate
-
-The personal PostgreSQL 17 and encrypted restore result at `2f9502f` is accepted. Run only the new recorded SDK and supervised process paths. See the [single Acer task and release decision table](docs/SUPERVISED_DAILY.md). Daily activation and calendar release remain open.
-
-## Daily development authorization
-
-Use the [personal candidate review](docs/PERSONAL_CANDIDATE.md) for the approved register scope and fresh-schema work. Preserve the accepted attended implementation and all three ledgers. Test only new personal paths.
-
-## Milestone 2 exit work
-
-The attended test at `77fe4c729511c21f27389eaf43ae7bffb445a8e6` passed. Preserve all three ledgers and the six-attempt runtime. Use [the daily-use exit checklist](docs/M2_EXIT.md) for the isolated UX, sanitized operational tools, source decisions and persistent-release gates. Keep the next orchestrator gated on issue #2.
-
-## Laptop beta profile
-
-Owner authorization 7164321931 scopes standard Docker outbound to the Acer laptop-beta manifest and launcher. Use the [parked Docker Desktop procedure](docs/ATTENDED_CANDIDATE.md#acer-docker-desktop-laptop-beta). The hardened profile keeps its CONNECT gateway, upstream pin and namespace rules. Live execution requires fresh exact-session approval.
-
-## Attended network boundary
-
-Use the [restricted gateway procedure](docs/ATTENDED_CANDIDATE.md#restricted-gateway-candidate). Require a manifest-bound bot username, numeric bot/owner IDs, destination IPv4 and readback of the four disposable namespace policies. Preserve the accepted runtime and receipt evidence. Never give the operator an uplink.
-
-## Attended runtime
-
-Use the [isolated runtime and single Acer command](docs/ATTENDED_CANDIDATE.md#final-attended-runtime-candidate). Keep the astronomy wheel confined to its child interpreter. Pin the operator CA through the accepted application image and verified RECORD. Live authorization requires the filled session manifest after native acceptance.
-
-## Attended operator
-
-Preserve Acer’s six accepted adapter scenarios at `86d4a69b77c6c429a9408658243ff9de3d28209c`. Use the [single operator-path task](docs/ATTENDED_CANDIDATE.md#operator-acceptance) for the new code. A consumed manifest fences restart. Keep the poller, worker and historical reply under one disposable session budget.
-
-## Attended gateway and worker
-
-Use only the disposable PG17 adapter and scoped Acer task in [the candidate runbook](docs/ATTENDED_CANDIDATE.md#disposable-adapter-acceptance). Reserve every outbound attempt before transport. Preserve uncertain attempts and stop both roles on an unexpected result. Historical migrations and synthetic identity 101 belong to their original environments.
-
-For integrated beta work, follow [the current attended candidate](docs/ATTENDED_CANDIDATE.md). Preserve the accepted synthetic evidence at `5bcda101`; native reruns require a changed boundary. Personal storage adoption, live messaging and unattended operation each require explicit authorization.
-
-This root AGENTS.md applies to the entire repository unless more-specific
-instructions apply. User instructions take precedence. Start a new session by
-reading [HANDOFF](docs/HANDOFF.md), [policy](docs/DEVELOPMENT_POLICY.md),
-[roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md) and
-[decisions](docs/DECISIONS.md), then inspect `git status --short`.
-
-## Coordination and approvals
-
-The Stage 1 ownership assignment above governs this workstream. GitHub is the shared source of truth. Read the active
-issue, PR and latest evidence before choosing the next task. Preserve existing
-work. If essential verification requires WSL, prepare one executable task and
-return sanitized results to the same PR. Keep AGENTS.md and docs/HANDOFF.md current.
-
-PR #1 is merged with the first owner-approved reminder accepted. Complete ALL
-Milestone 2, including Hindu Panchang scheduling and operational acceptance, before
-Adhyayan, Arogya, Atma-Chintan, Vittiya or other orchestrators. Follow
-[Milestone 2 plan](docs/MILESTONE2_PLAN.md). Make routine decisions, fixes
-and development-branch commits autonomously. Ask the owner before major
-architecture changes, production access, deployments or merging to main.
-Use only exact authorized private inputs and dedicated test credentials.
-Never read production credentials or modify production services without
-explicit approval. Preserve existing acceptance checks and security boundaries.
-
-Migration 0005/operator reconciliation is approved only in fresh isolated
-synthetic PostgreSQL with invented evidence. Production reconciliation and all
-resend/reset operations remain disabled; see docs/RECONCILIATION_DESIGN.md.
-
-## Source, state and validation rules
-
-Never print secrets, commit credentials/raw backups/private records/personal data,
-use the production Telegram bot in tests, weaken checks to pass tests, assume a
-raw n8n snapshot importable, or claim untested runtime behavior. Preserve schema
-bytes, original Code bodies and state. Code has not been executed or cleared.
-
-Known scheduler fields are native class B for the exact reviewed image (n8n
-2.47.3, packaged nodes-base 2.47.2). This does not authorize resetting state or
-prove historical-runtime/import/persistence behavior. Keep current and published
-versions separate; do not substitute absent historical settings/state.
-
-2C must use only the standalone tests/integration/compose.json, explicit project
-`dincharya-m2c-synthetic`, `--env-file /dev/null`, local verified image IDs and
-synthetic session-only credentials. Never combine with production compose.yaml,
-copy production volumes/data, or execute Code nodes. See the integration runbook.
-
-For each development task: inspect source/tests; implement; test/fix; review security
-and correctness; update docs/roadmap; scan explicit safe files and review diff.
-Stage and commit explicit safe paths on the development branch.
-Do not relocate .git, change Docker permissions or escalate to bypass sandbox
-restrictions. Preserve pre-existing working-tree changes.
-
-For Panchang validation, keep numerical cross-checks, publisher display
-precision, and sunrise-date evidence separate. The Cycle 1 precision study
-uses public coordinates and offline tests. Drik New Delhi is primary for
-civil dates, IMD PAC is secondary, and the 90-second display diagnostic is
-independent of the 300-second guard. See docs/M2H_CYCLE1_ACCURACY.md.
-Use the isolated Cycle 2 harness documented in docs/M2H_CYCLE2_TELEGRAM.md
-for astronomical approvals, including the Cycle 3 annual checks in
-docs/M2H_CYCLE3_ANNUAL.md. See docs/M2H_CYCLE4_OPERATIONS.md for relay/recovery
-evidence and the exact-baseline handoff. Real Telegram use requires fresh approval.
-
-Offline suite (no services/packages needed):
-`PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v`.
-Use scripts/check-safe-source.py on explicit non-secret source files, never a
-recursive private-data scan. See HANDOFF.md for the latest validation checkpoint.
-
-Review the explicit [2B adoption package](docs/M2B_SOURCE_ADOPTION.md) before
-proposing a source promotion. Historical Panchang and the newest scoped
-exact-schema acceptance command are documented in
-[Cycle 6](docs/M2H_CYCLE6_HISTORICAL.md).
-
-For Cycle 7 use the [release checklist and focused WSL task](docs/M2H_CYCLE7_RELEASE.md).
-The original Cycle 6 exact-schema evidence remains accepted. Keep review of
-source artifacts, private acceptance and production promotion separately scoped.
-
-Cycle 7 exact-schema acceptance is complete. Use the
-[bounded private acceptance runbook](docs/M2H_CYCLE7_PRIVATE_ACCEPTANCE.md)
-only after fresh authorization of the exact wrapper revision and test window.
+Inspect the source and tests → write a failing test for a defect → implement → run the offline gate ([Testing](docs/engineering/TESTING.md)) → review security and correctness → update the docs → stage explicit safe paths only → commit on your development branch → open a **draft** PR with base and head SHAs, commands and exit codes, evidence level, risks and needed authorizations. One consolidated handoff per task.
