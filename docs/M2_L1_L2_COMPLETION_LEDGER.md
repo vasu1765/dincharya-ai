@@ -24,9 +24,9 @@ It grants no native, Docker, PostgreSQL or Telegram execution authority.
 | ID | Scope | Implementer | Independent reviewer | Worktree / branch | Status | Cycles used (max 3) |
 | --- | --- | --- | --- | --- | --- | --- |
 | A | Worker authority, delivery, duplicate suppression, recovery | Codex | Claude | `dincharya-l1l2-a` / `development/m2-l1l2-a-worker` | Claude review at `c34f336`: offline PASS-WITH-FINDINGS, native CHANGES-REQUIRED (2 High); cycle 1 at `8409523` (1,262 tests OK; worker-source step, split pre-send/unknown profiles); Claude changed-path review running; native needs reviewed synthetic archive pins and exact grant | 1 |
-| B | Time-shifted positive in-horizon Adhika boundary | Claude (coordinator design) | Codex | integration | Offline boundary, plan and guest cases done; review pending; native blocked on QEMU/KVM/guest image provisioning | 0 |
+| B | Time-shifted positive in-horizon Adhika boundary | Claude (coordinator design) | Codex | integration | Offline boundary, plan and guest cases done; Codex review running; native blocked on QEMU/KVM/guest image provisioning | 0 |
 | C | Mandatory M2 corrections and integrated L1 regression | Codex | Claude | `dincharya-l1l2-c` / `development/m2-l1l2-c-corrections` | Implemented at `dbaa2af` (1,266 tests OK, 10 skips); Claude review running | 0 |
-| D | Dedicated Telegram L2 automation | Claude subagent | Codex | `dincharya-l1l2-d` / `development/m2-l1l2-d-telegram` | Codex review CHANGES-REQUIRED (4 Blocker, 8 High) at `6a60fdd`; remediation cycle 1 running (Claude implementer); L2 blocked on dedicated test-user identity | 1 |
+| D | Dedicated Telegram L2 automation | Claude subagent | Codex | `dincharya-l1l2-d` / `development/m2-l1l2-d-telegram` | Codex review CHANGES-REQUIRED (4 Blocker, 8 High) at `6a60fdd`; cycle 1 at `fcac9ac` (1,314 tests OK, live path fenced exit 65); Codex changed-path review running; L2 blocked on dedicated test-user identity | 1 |
 | E | Authorization consolidation and bounded broker assessment | Claude (coordinator) | Codex | integration | Queued | 0 |
 
 ## Checkpoints
@@ -41,3 +41,4 @@ It grants no native, Docker, PostgreSQL or Telegram execution authority.
 | 2026-12-13 | Claude review of A ([record](evidence/l1l2/A-review-claude-cycle0.md)). D remediation cycle 1 dispatched to its Claude implementer. |
 | 2026-12-13 | C implemented by Codex at `dbaa2af`: civil manifest v2 (22 cases, `0ea17d26…2e27`), requirements matrix. Coordinator finding: `tests/test_release_readoption.py` rewritten to check the accepted Git snapshot; the original guard fails on the changed owner-reviewed dispatcher bytes, so this weakens a check. Required: restore the guard and accept only an exact pinned candidate re-adoption delta. A remediation cycle 1 dispatched to Codex. |
 | 2026-12-13 | A cycle 1 committed at `8409523`. Claude reviewer resumed for A cycle-1 delta and C initial review. |
+| 2026-12-13 | D cycle 1 committed at `fcac9ac` (template `261c00ea…0073`, manifest v2 `cd0eb697…76eb`). Codex dispatched for D cycle-1 delta and B initial review. |
