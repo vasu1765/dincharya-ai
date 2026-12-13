@@ -1,6 +1,6 @@
 # Roadmap and future milestones
 
-Purpose: the approved future product roadmap, recovered from existing owner-approved sources. Nothing here adds milestone numbers, features or acceptance criteria beyond those sources.
+Purpose: the approved future product roadmap, recovered from existing owner-approved sources. Owner decisions in the canonical decision log supplement historical sources; no new milestone numbers are introduced.
 
 Sources (authoritative): [COMMERCIAL_MVP_ROADMAP](../COMMERCIAL_MVP_ROADMAP.md), owner direction of 30 Nov 2026, the controlling sequence. Supporting: the "API-efficient milestones" table in the historical [ROADMAP](../ROADMAP.md#api-efficient-milestones), [M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_API_EFFICIENT](../M2_API_EFFICIENT.md), [DECISIONS D25](../DECISIONS.md).
 
@@ -32,7 +32,7 @@ The diagram preserves the historical order, not the current feature-first planni
 | Milestone | Scope | Exit gate (verbatim intent of the approved source) |
 | --- | --- | --- |
 | **M1** Infrastructure | Personal development foundation | Accepted. Not a commercial security certification. |
-| **M2** Dincharya | Civil scheduling, reminders, generic ordinary lunar recurrence in qualified profiles, reusable local action and parameter parsing, explicit preferences | Engineering complete under the revised exit scope; personal readiness is separate. See [MILESTONE_ACCEPTANCE](../governance/MILESTONE_ACCEPTANCE.md). |
+| **M2** Dincharya | Civil scheduling, reminders, generic ordinary lunar recurrence in qualified profiles, reusable local action and parameter parsing, explicit preferences | Existing civil scope accepted in isolated native verification; OD-21 Gregorian extension, lunar/worker acceptance and personal readiness remain open. See [MILESTONE_ACCEPTANCE](../governance/MILESTONE_ACCEPTANCE.md). |
 | **M3** Adhyayan | General-purpose personal learning: goals, topics, deadlines, resource references, calendar-integrated study plans, tutoring and quizzes through typed **mocked** model contracts, explicit progress, deterministic revision scheduling | Adult student, professional and optional spiritual journeys pass end-to-end fixtures. |
 | **M4** Intelligence | Evaluate lightweight multilingual intent classification only if it improves local parsing. Qualify real cloud models on an integrated synthetic corpus. | Measured correctness, abstention, safety, local-resolution rate, latency and cost. Separate approval for paid calls and live personal processing. |
 | **M5** Trust and configurability | Versioned per-user settings, authenticated tenant boundary and database isolation, consent and data minimisation, retention/export/deletion, per-user quotas, credential safety, independent encrypted restore, threat review | Negative cross-tenant tests pass. No external users before acceptance. |
@@ -45,6 +45,8 @@ The diagram preserves the historical order, not the current feature-first planni
 ## Domain detail from approved sources
 
 ### Dincharya (M2 and beyond)
+
+Owner-approved OD-21 (13 December): generic interval-based Gregorian recurrence, multiple weekday/month-day selections, ordinal weekdays, month-end/leap-year policies, end-date/count limits and individual occurrence exceptions are mandatory M2 features, integrated with conflict, approval, reminder and lifecycle paths. See [decision log](../governance/DECISION_LOG.md). OD-20 approves bounded autonomous engineering, not unrestricted execution.
 
 Carried beyond M2, all explicitly deferred by the owner and not yet given a milestone number: religious observance automation, Mahadvadashi, Parana/Hari Vasara, other festival automation and unsupported Kshaya cases ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md)); broader natural-language understanding (DW-NLP-01, partly in M4 scope); locations beyond Delhi, which need expanded evidence; automatic forecast refresh, which is not part of M2 ([M2_OPERATIONAL_RELEASE](../M2_OPERATIONAL_RELEASE.md)). D25 records a future WhatsApp interface as design-only.
 
