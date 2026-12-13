@@ -15,3 +15,5 @@ The reviewer's output files are byte-identical copies, except for local scratch,
 | compare_annual.py | `357584806849c21297a39ca26f3345d3d27c526504c3a253e89200ca5624d7dc` | paths only |
 
 `incident-inventory.json` is the reviewed map of all 120 incident artifacts to their SHA-256 values. `review-pins.json` is the version-one fixture authority record. Generation never writes it.
+
+`adoption-review.json` and `adoption-review.md` record the reviewer's confirmation of the adopted pack at `c9c4da1f3b0350d05ab0083381afa8d0e598a224`. One documentation correction to the migration count was requested and is applied in the following commit. Paths are substituted the same way.
