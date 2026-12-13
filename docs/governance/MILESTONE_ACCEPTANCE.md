@@ -22,6 +22,18 @@ Evidence is valid only within its recorded scope and revision. A later change to
 
 [Operational evidence](M2_OPERATIONAL_EVIDENCE.md) records reported E4 rehearsal/restore and partial E5 live observations, including migration, router attachment, activation and first attended maintenance. The table below preserves the pre-release gate baseline. PR #47 civil smoke passed; PR #49 dbea057 native civil invocation 3 met all 14 expectations (12 pass, expected unsupported Gregorian monthly, expected clarification). OD-21 makes extended Gregorian recurrence mandatory; unsupported monthly is historical evidence, not final M2 acceptance. OD-20 allows three automatic engineering remediation cycles and risk-based review; existing exact native approvals remain mandatory until separately adopted replacement. OD-19 closes the seven-day attended observation by owner waiver; it does not certify unobserved uptime. Remaining items include isolated functional UAT, actual delivery/duplicates, exact CP6 publication receipt, parser correctness, reliable maintenance and runtime, and appropriate deployment evidence including expiry enforcement. Final M2 owner acceptance is not recorded. Do not count rejected Gate B or automation candidates as accepted functionality.
 
+## Mandatory M2 testing gates (OD-22)
+
+All three levels in the [canonical testing strategy](../engineering/THREE_LEVEL_TESTING.md) are required on the integrated release lineage, with appropriate changed-path revalidation.
+
+| Testing level | Mandatory acceptance | Current disposition |
+| --- | --- | --- |
+| Level 1 | Complete isolated approved functional scope: Gregorian extension, lunar qualification, worker delivery, safety and regression cases | Partial: PR #49 existing civil scope accepted; PR #50 authorized but result pending; worker/lunar pending |
+| Level 2 | Dedicated test-only Telegram identity and database; automated real transport journeys, actual reminder delivery, receipt correlation, failure handling and cleanup | Pending; Gate B rejected/parked |
+| Level 3 | Actual authorized personal deployment verification, backup/restore, maintenance, persistent startup/recovery, delivery, authority/STOP and CP6 evidence | Partial; automatic reliability pending |
+
+No mandatory case may be silently deferred. OD-19 waives elapsed seven-day observation only; it does not waive Level 3. Testing levels are not evidence levels. All real executions remain separately authorized. 
+
 ## M2 (Dincharya) exit gates
 
 The M2 scope was revised by the owner on 3 December 2026 ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), [M2_CALENDAR_ALGORITHM_POLICY](../M2_CALENDAR_ALGORITHM_POLICY.md)). Under that scope:
@@ -43,7 +55,7 @@ The M2 scope was revised by the owner on 3 December 2026 ([M2_OWNER_EXIT_DECISIO
 | Local intents, Telegram UX, preferences | Accepted in isolated acceptance (E3, partly E2) | Register R items | NLP enhancements deferred (DW-NLP-01) |
 | 67-item feedback register | All items classified. The open mandatory items are operational. | [M2_FEEDBACK_REGISTER](M2_FEEDBACK_REGISTER.md) | REM-08, OPS-01–07 |
 
-**M2 exit** requires: Phase A pass (E4), Phase B acceptance evidence (E5 for the release revision, with seven-day elapsed observation explicitly waived by OD-19), remaining REM-08 and OPS-01–07 correctness evidence and functional acceptance including OD-21 generic Gregorian recurrence, then a recorded owner exit decision. Until then M3 implementation is not authorized ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), "Remaining acceptance").
+**M2 exit** requires: Phase A pass (E4), Phase B acceptance evidence (E5 for the release revision, with seven-day elapsed observation explicitly waived by OD-19), remaining REM-08 and OPS-01–07 correctness evidence and functional acceptance including OD-21 generic Gregorian recurrence, completion of all three OD-22 testing levels, then a recorded owner exit decision. Until then M3 implementation is not authorized ([M2_OWNER_EXIT_DECISIONS](../M2_OWNER_EXIT_DECISIONS.md), "Remaining acceptance").
 
 ## Future milestone gates
 
