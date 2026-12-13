@@ -8,6 +8,8 @@ Draft PR #48 records the scoped remediation after independent review. The civil 
 
 The first attended civil functional invocation at `96519b4` exited 1 in 17.767 seconds. Six cases passed, two met their expected outcomes and five remained unrun after the CIV-MODIFY-CANCEL count assertion. Isolation and cleanup passed. UAT-FUNCTIONAL-02 corrects the replacement-preview preference expectation based on the application and migration contract and adds count-only diagnostics. [Invocation evidence and diagnosis](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-1-and-targeted-diagnosis)
 
+The Project Director accepted the second diagnostic at `f7e74b4`. All 14 cases ran in 18.147 seconds, with 11 passes, two expected outcomes, and one verified product failure. CIV-MODIFY-CANCEL passed and CIV-CONFLICT-APPROVAL left its edit reserved after a committed decision. Cleanup passed. M2-CONFLICT-ACK-01 repairs the callback result handling and adds receipt and replay coverage in a separate draft. [Invocation #2 and fresh verification scope](../tools/uat/isolated/NATIVE-FUNCTIONAL.md#invocation-2-and-acknowledgement-fix)
+
 ## Experimental M2 Stage 1
 
 See the [engineering record](M2_STAGE1_ENGINEERING_RECORD.md) for Codex

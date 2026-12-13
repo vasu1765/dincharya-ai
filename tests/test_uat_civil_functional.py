@@ -50,6 +50,8 @@ class FunctionalReportTests(unittest.TestCase):
     def conflict_proof(*, delivered=True):
         return {"database_decision": "active", "journal_phase": "commit",
                 "ui_edit_state": "received" if delivered else "reserved",
+                "ui_edit": "edit-ticket", "preview_message": 7,
+                "ui_edit_message": 7 if delivered else None, "acknowledgement_matches": delivered,
                 "approval_response": ["editMessageText"] if delivered else []}
 
     def report(self, profile=environment.FUNCTIONAL_MODE):
@@ -105,6 +107,14 @@ class FunctionalReportTests(unittest.TestCase):
         report["counts"] = functional.counts(report["results"])
         self.assertFalse(functional.complete(self.validate(report)))
         self.assertEqual(report["results"][-1]["outcome"], "pass")
+
+    def test_conflict_pass_requires_acknowledgement_bound_to_the_preview_receipt(self):
+        for mismatch in ({"ui_edit": None}, {"ui_edit_message": 9}, {"acknowledgement_matches": False}):
+            with self.subTest(mismatch=mismatch):
+                report = self.report()
+                report["results"][-2]["proof"].update(mismatch)
+                with self.assertRaises(target.TargetRefused):
+                    self.validate(report)
 
     def test_failed_cleanup_never_completes_even_when_all_cases_matched(self):
         report = self.report()
@@ -311,7 +321,7 @@ class ApprovalCaseTests(unittest.TestCase):
                 suite.conflict_approval()
             suite.exchange.assert_called_once_with(("sendMessage",), data="approve|offer|1", origin=7)
 
-    def test_conflict_case_keeps_committed_evidence_when_no_edit_is_delivered(self):
+    def conflict_approval_fixture(self, *, text=None, receipt_origin=7):
         suite = object.__new__(functional.CivilFunctional)
         starts = datetime(2026, 12, 13, 20, tzinfo=IST)
         suite.last_day = starts.date()
@@ -326,6 +336,8 @@ class ApprovalCaseTests(unittest.TestCase):
                   "binding_text": json.dumps(binding)}
         edit = {"id": "edit-ticket", "epoch": "epoch", "proposal": "proposal", "method": "editMessageText",
                 "state": "reserved", "chat": None, "message": None, "reply_update": None}
+        if text is not None:
+            edit.update(state="received", chat=101, message=receipt_origin)
         rows = {"ui_call": [edit], "occurrence": [{"id": 9, "starts": starts.isoformat(),
                  "ends": (starts + timedelta(minutes=30)).isoformat(), "rule": "proposal", "enabled": True,
                  "generation": 1, "override_offer": "offer", "duration_minutes": 30}], "slot": [],
@@ -346,10 +358,17 @@ class ApprovalCaseTests(unittest.TestCase):
                 return 41002, 9, {"text": "That review is unavailable"}
             if methods is None:
                 journal.head = {"sequence": 4}
+                if text is not None:
+                    suite.h.recorder.calls.append("editMessageText")
+                    return 41003, 7, {"text": text, "reply_markup": {"inline_keyboard": []}}
                 return 41003, 7, {}
             return 41004, 7, {}
 
         suite.exchange = Mock(side_effect=exchange)
+        return suite
+
+    def test_conflict_case_keeps_committed_evidence_when_no_edit_is_delivered(self):
+        suite = self.conflict_approval_fixture()
         with self.assertRaisesRegex(functional.ProductFailure, "was silent") as failure:
             suite.conflict_approval()
         proof = failure.exception.proof
@@ -358,6 +377,25 @@ class ApprovalCaseTests(unittest.TestCase):
         self.assertEqual((proof["approval_response"], proof["occurrences"], proof["journal_operation"]),
                          ([], [9], "approval"))
         suite.delta.assert_called_with({}, substep="conflict-replay")
+
+    def test_conflict_case_requires_acknowledgement_text_and_received_edit_on_the_final_page(self):
+        text = ("Confirmed · UAT Conflict\n13 Dec 2026 · 08:00 PM IST to 13 Dec 2026, 20:30 IST · 30 min\n"
+                "The reviewed conflict override was applied.")
+        suite = self.conflict_approval_fixture(text=text)
+        proof = suite.conflict_approval()
+        self.assertEqual((proof["ui_edit"], proof["ui_edit_state"], proof["ui_edit_message"],
+                          proof["acknowledgement_matches"]), ("edit-ticket", "received", 7, True))
+        suite.delta.assert_called_with({}, substep="conflict-replay")
+
+        suite = self.conflict_approval_fixture(text="Unrelated edit")
+        with self.assertRaisesRegex(functional.ProductFailure, "did not acknowledge") as failure:
+            suite.conflict_approval()
+        self.assertFalse(failure.exception.proof["acknowledgement_matches"])
+        suite.delta.assert_called_with({}, substep="conflict-replay")
+
+        suite = self.conflict_approval_fixture(text=text, receipt_origin=9)
+        with self.assertRaises(AssertionError):
+            suite.conflict_approval()
 
     def test_stale_approval_expires_only_the_older_preview(self):
         suite = object.__new__(functional.CivilFunctional)
@@ -504,24 +542,136 @@ class ReleasedDispatcherTests(unittest.TestCase):
         self.assertEqual(review.record.calls, ["sendMessage"])
         review.conn.execute.assert_not_called()
 
-    def test_committed_tuple_from_conflict_route_gets_no_acknowledgement(self):
+    def conflict_callback_fixture(self, status="active", method="editMessageText", *, has_ticket=True):
+        from dincharya.personal_recorded import dispatch_recorded
         from test_m2_context_safe import make_review
 
         review = make_review()
+        review.key = "s" * 32
+        del review.emit
+        recorder = Recorder(review.owner, review.bot)
+        page = recorder("sendMessage", {"chat_id": review.owner, "text": "Disclosed conflict"})["result"]
+        review.record = Mock(side_effect=recorder)
         offer_id = str(uuid4())
-        gateway = Mock()
-        gateway.repo.get_offer.return_value = SimpleNamespace(consumed=False, page_count=1, spans=())
-        gateway.handle_approval.return_value = ("active", "editMessageText", uuid4(), "UAT Conflict",
-                                              datetime(2026, 12, 13).date(), datetime(2026, 12, 13, 20).time(), 30)
-        review.series_conflicts = gateway
-        query = {"data": f"approve|{offer_id}|1", "from": {"id": review.owner, "is_bot": False},
-                 "message": {"message_id": 7, "from": {"id": review.bot, "is_bot": True},
-                             "chat": {"id": review.owner, "type": "private"}}}
-        result = review.series_conflict_callback(41001, query, datetime(2026, 12, 12, 19, tzinfo=IST))
-        self.assertEqual(result, "approve")
-        gateway.handle_approval.assert_called_once()
+        ticket = uuid4() if has_ticket else None
+        start = datetime(2026, 12, 13, 20, tzinfo=IST)
+        offer = SimpleNamespace(consumed=False, page_count=1, spans=(), page_message_ids={1: page["message_id"]})
+        gateway = review.series_conflicts = Mock()
+        gateway.repo.get_offer.return_value = offer
+
+        def commit(*args, **kwargs):
+            offer.consumed = True
+            return status, method, ticket, "UAT Conflict", start.date(), start.time(), 30
+
+        gateway.handle_approval.side_effect = commit
+        settlement = Mock()
+        settlement.fetchone.return_value = (True,)
+        replay = Mock()
+        replay.fetchone.return_value = (status,)
+
+        def execute(sql, params):
+            if sql == "SELECT beta.ui_finish(%s,%s,%s,%s,%s)":
+                return settlement
+            if sql == "SELECT status FROM beta.journal_replay_override(%s,%s,%s,%s,true)":
+                return replay
+            self.fail(f"Unexpected SQL: {sql}")
+
+        review.conn.execute.side_effect = execute
+        query = {"id": "synthetic-callback", "data": f"approve|{offer_id}|1",
+                 "from": {"id": review.owner, "is_bot": False}, "message": page}
+
+        def invoke(update_id=41001, *, message=page):
+            now = datetime(2026, 12, 12, 19, tzinfo=IST)
+            update = {"update_id": update_id, "callback_query": {**query, "message": message}}
+            return dispatch_recorded(review, update, now)
+
+        return SimpleNamespace(review=review, offer=offer, offer_id=offer_id, page=page, ticket=ticket,
+                               settlement=settlement, invoke=invoke)
+
+    def assert_conflict_replay_is_read_only(self, fixture, status="active"):
+        review, page = fixture.review, fixture.page
+        review.conn.execute.reset_mock()
+        review.record.reset_mock()
+        self.assertEqual(fixture.invoke(41002, message={**page, "message_id": 9}), "denied")
+        review.conn.execute.assert_not_called()
+        self.assertEqual(fixture.invoke(), status)  # Exact update replay, then a fresh callback on the same page.
+        self.assertEqual(fixture.invoke(41003), status)
+        self.assertEqual([call.args for call in review.conn.execute.call_args_list], [
+            ("SELECT status FROM beta.journal_replay_override(%s,%s,%s,%s,true)",
+             (101, 102, fixture.offer_id, page["message_id"]))] * 2)
+        review.series_conflicts.handle_approval.assert_called_once()
+        review.record.assert_not_called()
         review.reply.assert_not_called()
-        review.emit.assert_not_called()
+
+    def test_committed_conflict_tuple_edits_final_page_and_settles_its_ticket(self):
+        for status, heading in (("active", "Confirmed"), ("replaced", "Replacement confirmed")):
+            with self.subTest(status=status):
+                f = self.conflict_callback_fixture(status)
+                self.assertEqual(f.invoke(), status)
+                f.review.series_conflicts.handle_approval.assert_called_once_with(
+                    f.review.series_conflicts.token_for.return_value, callback_message_id=f.page["message_id"],
+                    spans=(), request_id=41001, now=datetime(2026, 12, 12, 19, tzinfo=IST),
+                    owner_id=101, bot_id=102, origin="chat:101")
+                f.review.record.assert_called_once_with("editMessageText", {
+                    "chat_id": 101, "message_id": f.page["message_id"], "reply_markup": {"inline_keyboard": []},
+                    "text": f"{heading} · UAT Conflict\n13 Dec 2026 · 08:00 PM IST to 13 Dec 2026, 20:30 IST · 30 min"
+                            "\nThe reviewed conflict override was applied.",
+                })
+                f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
+                                                              (101, 102, f.ticket, True, f.page["message_id"]))
+                self.assert_conflict_replay_is_read_only(f, status)
+
+    def test_conflict_edit_transport_failure_keeps_commit_and_fences_replay(self):
+        f = self.conflict_callback_fixture()
+        f.review.record.side_effect = TimeoutError("edit outcome unknown")
+        f.settlement.fetchone.return_value = (False,)
+        with self.assertRaisesRegex(TimeoutError, "outcome unknown"):
+            f.invoke()
+        f.review.record.assert_called_once()
+        f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
+                                                      (101, 102, f.ticket, False, None))
+        self.assertTrue(f.offer.consumed)
+        self.assert_conflict_replay_is_read_only(f)
+
+    def test_conflict_edit_ambiguous_receipt_is_not_accepted_or_replayed(self):
+        for mismatch in ({"message_id": 9}, {"from": {"id": 999, "is_bot": True}}, {"text": "unrelated"},
+                         {"reply_markup": {"inline_keyboard": [[{"text": "Approve"}]]}}):
+            with self.subTest(mismatch=mismatch):
+                f = self.conflict_callback_fixture()
+                record = f.review.record.side_effect
+
+                def ambiguous(method, body):
+                    result = record(method, body)["result"]
+                    return {"ok": True, "result": {**result, **mismatch}}
+
+                f.review.record.side_effect = ambiguous
+                f.settlement.fetchone.return_value = (False,)
+                with self.assertRaisesRegex(RuntimeError, "UI operation requires inspection"):
+                    f.invoke()
+                f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
+                                                              (101, 102, f.ticket, False, None))
+                f.review.record.assert_called_once()
+                self.assert_conflict_replay_is_read_only(f)
+
+    def test_conflict_edit_positive_transport_with_unknown_database_settlement_is_not_replayed(self):
+        f = self.conflict_callback_fixture()
+        f.settlement.fetchone.side_effect = ConnectionError("settlement outcome unknown")
+        with self.assertRaisesRegex(ConnectionError, "settlement outcome unknown"):
+            f.invoke()
+        f.review.record.assert_called_once()
+        f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
+                                                      (101, 102, f.ticket, True, f.page["message_id"]))
+        self.assert_conflict_replay_is_read_only(f)
+
+    def test_committed_conflict_without_the_expected_edit_reservation_fails_closed(self):
+        for method, has_ticket in (("answerCallbackQuery", True), ("editMessageText", False)):
+            with self.subTest(method=method, has_ticket=has_ticket):
+                f = self.conflict_callback_fixture(method=method, has_ticket=has_ticket)
+                with self.assertRaisesRegex(RuntimeError, "Conflict approval edit requires inspection"):
+                    f.invoke()
+                f.review.record.assert_not_called()
+                f.review.conn.execute.assert_not_called()
+                self.assert_conflict_replay_is_read_only(f)
 
 
 

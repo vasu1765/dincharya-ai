@@ -136,11 +136,16 @@ def validate_report(raw, nonce, system_identifier, profile):
                       or ((outcome == expect or kind == "product") and (not isinstance(proof, dict) or not proof)),
                       "functional case outcome malformed")
         if case_id == "CIV-CONFLICT-APPROVAL" and (outcome == "pass" or kind == "product"):
-            delivered = outcome == "pass"
-            methods = [["editMessageText"]] if delivered else [[], ["sendMessage"]]
+            received = proof.get("ui_edit_state") == "received"
+            methods = [["editMessageText"]] if received else [[], ["sendMessage"]]
             target.refuse(proof.get("database_decision") != "active" or proof.get("journal_phase") != "commit"
-                          or proof.get("ui_edit_state") != ("received" if delivered else "reserved")
-                          or proof.get("approval_response") not in methods,
+                          or proof.get("ui_edit_state") not in ("received", "reserved")
+                          or proof.get("approval_response") not in methods
+                          or (received and (not isinstance(proof.get("ui_edit"), str) or not proof["ui_edit"]
+                              or type(proof.get("ui_edit_message")) is not int or proof["ui_edit_message"] <= 0
+                              or proof["ui_edit_message"] != proof.get("preview_message")
+                              or proof.get("acknowledgement_matches") is not (outcome == "pass")))
+                          or (outcome == "pass" and not received),
                           "conflict approval evidence disagrees with the journey outcome")
         if outcome == expect:
             passed.add(case_id)
@@ -496,6 +501,8 @@ class CivilFunctional(CivilSmoke):
         return proof
 
     def conflict_approval(self):
+        from dincharya.daily_review import reviewed_time
+
         draft, offer = self.conflict
         offer_id = offer["id"]
         callback = f"approve|{offer_id}|1"
@@ -528,9 +535,14 @@ class CivilFunctional(CivilSmoke):
         (overridden,) = [row for row in rows["occurrence"] if row["override_offer"] == offer_id]
         assert pair["new_occurrence"] == overridden["id"]
         (edit,) = [row for row in rows["ui_call"] if row["method"] == "editMessageText"]
+        acknowledged = False
         if methods == ("editMessageText",):
             self.receipt({"ui_call": [edit]}, draft.origin, "editMessageText", proposal=draft.rule)
+            assert message == draft.origin, "conflict approval edited a different message"
             assert not controls(reply), "finished edit still exposes approval controls"
+            timing = reviewed_time(draft.spec.start.date(), draft.spec.start.time(), draft.spec.duration)
+            acknowledged = reply["text"] == (f"Confirmed · {draft.spec.title}\n{timing}\n"
+                                              "The reviewed conflict override was applied.")
         else:
             _fields(edit, epoch=self.h.epoch, proposal=draft.rule, method="editMessageText", state="reserved",
                     chat=None, message=None, reply_update=None)
@@ -555,11 +567,14 @@ class CivilFunctional(CivilSmoke):
         assert self.h.tip.read() == self.h.journal.head == head
         proof.update(offer=offer_id, journal_operation=operation, approval_request=req,
                      replay_request=replay, database_decision="active", journal_phase="commit",
-                     ui_edit=edit["id"], ui_edit_state=edit["state"], approval_response=list(methods))
+                     ui_edit=edit["id"], ui_edit_state=edit["state"], ui_edit_message=edit["message"],
+                     acknowledgement_matches=acknowledged, approval_response=list(methods))
         if edit["state"] == "reserved":
             reason = ("conflict approval left the UI edit reserved" if methods
                       else "conflict approval was silent and left the UI edit reserved")
             raise ProductFailure(reason, proof)
+        if not acknowledged:
+            raise ProductFailure("conflict approval edit did not acknowledge the committed override", proof)
         return proof
 
     def stale_approval(self):

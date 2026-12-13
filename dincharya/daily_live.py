@@ -783,8 +783,18 @@ class LiveReview(PersonalReview):
             raise
         if not result.ok:
             return self.reply(request,"That review is unavailable. Request a fresh schedule preview.")
-        if result.intent in ("active","replaced"):
-            return self.reply(request,"The reviewed conflict override was applied.")
+        if result.action=="approve" and result.intent:
+            status,method,ticket,title,day,clock,duration=result.intent
+            if status in ("active","replaced"):
+                from dincharya.daily_review import STATUS, reviewed_time
+
+                if method!="editMessageText" or ticket is None:
+                    raise RuntimeError("Conflict approval edit requires inspection")
+                text=(f"{STATUS[status]} · {title}\n{reviewed_time(day,clock,duration)}\n"
+                      "The reviewed conflict override was applied.")
+                self.emit(ticket,method,dict(chat_id=self.owner,message_id=mid,text=text,
+                                             reply_markup={"inline_keyboard":[]}))
+                return status
         return result.action
 
     def conflict_callback(self,router,request,q):
