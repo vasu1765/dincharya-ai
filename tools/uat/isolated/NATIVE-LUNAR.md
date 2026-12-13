@@ -4,6 +4,10 @@ The [mandatory manifest](lunar-functional-manifest.json) and the [engineering re
 
 The fixed PAN incident clocks and independent day expectations belong to this exact fixture pack. The disposable database clock must fall on an IST date from 12 through 19 December 2026. The launcher and case oracle require that this window be refreshed and reviewed if it passes before authorization. The indexed forecast and annual profiles retain their own fixed half-open bounds. A complete plan requires the approved fixture index and exact OD-09 authorization before execution. The preserved civil-functional plan uses its existing 20-case manifest and 55 migration bytes.
 
+## Adopted fixture status
+
+The independently reviewed fixture pack is adopted at `tools/uat/isolated/fixtures/lunar/` with index `4626fefc80bb54136dd4f5c08ea29f3b68268e1b47f20029f636c9a5ad63f3a7`. The authority record is [review-pins.json](../../../docs/evidence/lunar-functional/review-pins.json). The lunar plan renders unblocked. Execution still requires exact OD-09 authorization and must begin before 20 Dec 2026 00:00 IST.
+
 ## Provisioning request
 
 Supply one new, dedicated absolute mode-0700 directory containing only the public DE440s file and a `wheels` subdirectory containing these six exact wheels. Send the test-only directory path. If already available, supply the approved incident inventory SHA-256 and its sanitized 120-entry hash list, and the existing sanitized CP6 final outcome with counts, effective coverage and receipt digest. Each of these receipts can be supplied independently. Personal paths, records and credentials are outside this request. [Canonical pins and JPL source](../../../prototypes/panchang/ephemeris.json)

@@ -1,0 +1,9 @@
+{
+ "guard_expectation_sha256": "ca1a153a66ddfcf3143d0fad38d14f175fc9ac9ac0f63fb2db5b4b0c31d7713b",
+ "guard_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #guard PASS (reviewer-authored purnimanta-19 anchor 2027-04-24)",
+ "incident_inventory_sha256": "3244f114a20280884eb69522ac8f5947345ae6256549519cb05de092705a2d0f",
+ "incident_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #incident_inventory QUALIFIED (Codex GPT-6, independent regeneration and Drik/PAC comparison, base 22d4905)",
+ "overlap_qualification_sha256": "07344d0d3ab71f832acbf271ffa3d9e3e63eb21d6d2e5000539a94ee15be86de",
+ "overlap_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #overlap PASS",
+ "version": 1
+}

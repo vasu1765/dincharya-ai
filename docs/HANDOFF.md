@@ -4,8 +4,9 @@
 
 Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).
 It records the elapsed annual Tithi correction, typed joint coverage selection,
-independent review, and a distinct 13-case native lunar manifest. Use the one
-consolidated [public-assets request](../tools/uat/isolated/NATIVE-LUNAR.md#provisioning-request).
+independent review, and a distinct 13-case native lunar manifest. The public assets were
+provisioned and the fixture pack is independently reviewed and adopted.
+Exact authorization and the PAN-07 owner decision remain.
 Keep the exact Gregorian native result and preserve OD-09 and OD-22 gates.
 
 ## Gregorian recurrence extension

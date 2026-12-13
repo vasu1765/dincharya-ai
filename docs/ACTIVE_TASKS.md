@@ -4,8 +4,9 @@
 
 The [engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md) binds the lunar
 candidate, independent review, and acceptance manifest to the accepted
-20-case Gregorian baseline. Lunar native acceptance requires reviewed public
-calendar fixtures and exact authorization. Production CP6 and OD-22 Levels 2
+20-case Gregorian baseline. The reviewed public calendar fixture pack is adopted.
+Lunar native acceptance requires exact authorization before 20 Dec 2026 IST
+and an owner decision on in-horizon Adhika evidence. Production CP6 and OD-22 Levels 2
 and 3 retain their separate pending evidence.
 
 ## M2-RECURRENCE-EXTENSION-01

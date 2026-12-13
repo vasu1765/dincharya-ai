@@ -1,0 +1,3722 @@
+{
+  "assets": {
+    "hashes": {
+      "certifi-2025.10.5-py3-none-any.whl": "0f212c2744a9bb6de0c56639a6f68afe01ecd92d91f14ae897c4fe7bbeeef0de",
+      "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+      "jplephem-2.23-py3-none-any.whl": "66110814810b0b30213bdd058a85a41bedbc030bb8a365c85088674fe02546cf",
+      "numpy-2.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "4121c5beb58a7f9e6dfdee612cb24f4df5cd4db6e8261d7f4d7450a997a65d6a",
+      "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "0e43c7194e3242083f2350b46c09fd4bf8ba1bcc0ebd1460b98fc47fe2389906",
+      "sgp4-2.25-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "911460477f1c52dcda2b3eb20538435b89b0a43668bcb5edd1e7700b7a1a0225",
+      "skyfield-1.55-py3-none-any.whl": "9f98964855067460c94aa81a337194136f4a97a62ba8bbbfac1b8556f2b66ad4"
+    },
+    "modes": {
+      "$ASSETS": "0o700",
+      "$ASSETS/wheels": "0o700"
+    }
+  },
+  "digests": {
+    "forecast": {
+      "differences": [],
+      "matches": 120
+    },
+    "incident": {
+      "differences": [],
+      "matches": 120
+    }
+  },
+  "expected_incident_rows": {
+    "amanta-01": [
+      {
+        "anchor": "2026-12-09",
+        "bounds_ist": [
+          "2026-12-09T06:21:51.149585+05:30",
+          "2026-12-10T08:46:32.051684+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 2415.238,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2026-12-09",
+          "2026-12-10"
+        ]
+      },
+      {
+        "anchor": "2027-01-08",
+        "bounds_ist": [
+          "2027-01-08T01:54:23.255297+05:30",
+          "2027-01-09T04:34:02.495715+05:30"
+        ],
+        "day": "2027-01-08",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 9666.149,
+        "selected_margin_seconds": 19240.921,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-08"
+        ]
+      },
+      {
+        "anchor": "2027-02-07",
+        "bounds_ist": [
+          "2027-02-06T21:26:07.282092+05:30",
+          "2027-02-07T23:27:49.262683+05:30"
+        ],
+        "day": "2027-02-07",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 34785.487,
+        "selected_margin_seconds": 34785.487,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-07"
+        ]
+      },
+      {
+        "anchor": "2027-03-09",
+        "bounds_ist": [
+          "2027-03-08T14:59:29.018542+05:30",
+          "2027-03-09T15:41:15.631701+05:30"
+        ],
+        "day": "2027-03-09",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 29996.34,
+        "selected_margin_seconds": 32568.888,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-09"
+        ]
+      }
+    ],
+    "amanta-02": [
+      {
+        "anchor": "2026-12-11",
+        "bounds_ist": [
+          "2026-12-10T08:46:32.051684+05:30",
+          "2026-12-11T11:23:26.826770+05:30"
+        ],
+        "day": "2026-12-11",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 6208.689,
+        "selected_margin_seconds": 15582.407,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-11"
+        ]
+      },
+      {
+        "anchor": "2027-01-09",
+        "bounds_ist": [
+          "2027-01-09T04:34:02.495715+05:30",
+          "2027-01-10T07:07:45.820300+05:30"
+        ],
+        "day": "2027-01-09",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 445.69,
+        "selected_margin_seconds": 9666.149,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-09"
+        ]
+      },
+      {
+        "anchor": "2027-02-08",
+        "bounds_ist": [
+          "2027-02-07T23:27:49.262683+05:30",
+          "2027-02-09T01:06:57.658984+05:30"
+        ],
+        "day": "2027-02-08",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 21452.216,
+        "selected_margin_seconds": 27442.685,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-08"
+        ]
+      },
+      {
+        "anchor": "2027-03-10",
+        "bounds_ist": [
+          "2027-03-09T15:41:15.631701+05:30",
+          "2027-03-10T15:53:20.399768+05:30"
+        ],
+        "day": "2027-03-10",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 32568.888,
+        "selected_margin_seconds": 33360.032,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-10"
+        ]
+      }
+    ],
+    "amanta-03": [
+      {
+        "anchor": "2026-12-12",
+        "bounds_ist": [
+          "2026-12-11T11:23:26.826770+05:30",
+          "2026-12-12T14:06:47.221972+05:30"
+        ],
+        "day": "2026-12-12",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 15582.407,
+        "selected_margin_seconds": 25342.529,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-12"
+        ]
+      },
+      {
+        "anchor": "2027-01-10",
+        "bounds_ist": [
+          "2027-01-10T07:07:45.820300+05:30",
+          "2027-01-11T09:28:51.459033+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 445.69,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2027-01-10",
+          "2027-01-11"
+        ]
+      },
+      {
+        "anchor": "2027-02-09",
+        "bounds_ist": [
+          "2027-02-09T01:06:57.658984+05:30",
+          "2027-02-10T02:20:18.012988+05:30"
+        ],
+        "day": "2027-02-09",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 17008.562,
+        "selected_margin_seconds": 21452.216,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-09"
+        ]
+      },
+      {
+        "anchor": "2027-03-11",
+        "bounds_ist": [
+          "2027-03-10T15:53:20.399768+05:30",
+          "2027-03-11T15:37:56.065051+05:30"
+        ],
+        "day": "2027-03-11",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 32502.488,
+        "selected_margin_seconds": 32502.488,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-11"
+        ]
+      }
+    ],
+    "amanta-04": [
+      {
+        "anchor": "2026-12-13",
+        "bounds_ist": [
+          "2026-12-12T14:06:47.221972+05:30",
+          "2026-12-13T16:48:06.698901+05:30"
+        ],
+        "day": "2026-12-13",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 25342.529,
+        "selected_margin_seconds": 34982.564,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-13"
+        ]
+      },
+      {
+        "anchor": "2027-01-12",
+        "bounds_ist": [
+          "2027-01-11T09:28:51.459033+05:30",
+          "2027-01-12T11:29:43.424365+05:30"
+        ],
+        "day": "2027-01-12",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 8003.661,
+        "selected_margin_seconds": 15256.018,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-12"
+        ]
+      },
+      {
+        "anchor": "2027-02-10",
+        "bounds_ist": [
+          "2027-02-10T02:20:18.012988+05:30",
+          "2027-02-11T03:05:02.233874+05:30"
+        ],
+        "day": "2027-02-10",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 14279.835,
+        "selected_margin_seconds": 17008.562,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-10"
+        ]
+      },
+      {
+        "anchor": "2027-03-12",
+        "bounds_ist": [
+          "2027-03-11T15:37:56.065051+05:30",
+          "2027-03-12T14:57:39.059130+05:30"
+        ],
+        "day": "2027-03-12",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 30152.663,
+        "selected_margin_seconds": 30152.663,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-12"
+        ]
+      }
+    ],
+    "amanta-05": [
+      {
+        "anchor": "2026-12-14",
+        "bounds_ist": [
+          "2026-12-13T16:48:06.698901+05:30",
+          "2026-12-14T19:16:33.246447+05:30"
+        ],
+        "day": "2026-12-14",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 34982.564,
+        "selected_margin_seconds": 43850.543,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-14"
+        ]
+      },
+      {
+        "anchor": "2027-01-13",
+        "bounds_ist": [
+          "2027-01-12T11:29:43.424365+05:30",
+          "2027-01-13T13:02:19.361560+05:30"
+        ],
+        "day": "2027-01-13",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 15256.018,
+        "selected_margin_seconds": 20813.975,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-13"
+        ]
+      },
+      {
+        "anchor": "2027-02-11",
+        "bounds_ist": [
+          "2027-02-11T03:05:02.233874+05:30",
+          "2027-02-12T03:18:47.732837+05:30"
+        ],
+        "day": "2027-02-11",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 13408.649,
+        "selected_margin_seconds": 14279.835,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-11"
+        ]
+      },
+      {
+        "anchor": "2027-03-13",
+        "bounds_ist": [
+          "2027-03-12T14:57:39.059130+05:30",
+          "2027-03-13T13:55:02.476489+05:30"
+        ],
+        "day": "2027-03-13",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 26463.624,
+        "selected_margin_seconds": 26463.624,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-13"
+        ]
+      }
+    ],
+    "amanta-06": [
+      {
+        "anchor": "2026-12-15",
+        "bounds_ist": [
+          "2026-12-14T19:16:33.246447+05:30",
+          "2026-12-15T21:19:54.021594+05:30"
+        ],
+        "day": "2026-12-15",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 42571.859,
+        "selected_margin_seconds": 42571.859,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-15"
+        ]
+      },
+      {
+        "anchor": "2027-01-14",
+        "bounds_ist": [
+          "2027-01-13T13:02:19.361560+05:30",
+          "2027-01-14T13:59:04.848620+05:30"
+        ],
+        "day": "2027-01-14",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 20813.975,
+        "selected_margin_seconds": 24223.113,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-14"
+        ]
+      },
+      {
+        "anchor": "2027-02-12",
+        "bounds_ist": [
+          "2027-02-12T03:18:47.732837+05:30",
+          "2027-02-13T02:59:49.041125+05:30"
+        ],
+        "day": "2027-02-12",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 13408.649,
+        "selected_margin_seconds": 13408.649,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-12"
+        ]
+      },
+      {
+        "anchor": "2027-03-14",
+        "bounds_ist": [
+          "2027-03-13T13:55:02.476489+05:30",
+          "2027-03-14T12:32:23.385302+05:30"
+        ],
+        "day": "2027-03-14",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 21572.414,
+        "selected_margin_seconds": 21572.414,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-14"
+        ]
+      }
+    ],
+    "amanta-07": [
+      {
+        "anchor": "2026-12-16",
+        "bounds_ist": [
+          "2026-12-15T21:19:54.021594+05:30",
+          "2026-12-16T22:46:21.518542+05:30"
+        ],
+        "day": "2026-12-16",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 35207.763,
+        "selected_margin_seconds": 35207.763,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-16"
+        ]
+      },
+      {
+        "anchor": "2027-01-15",
+        "bounds_ist": [
+          "2027-01-14T13:59:04.848620+05:30",
+          "2027-01-15T14:13:58.737475+05:30"
+        ],
+        "day": "2027-01-15",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 24223.113,
+        "selected_margin_seconds": 25122.287,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-15"
+        ]
+      },
+      {
+        "anchor": "2027-02-13",
+        "bounds_ist": [
+          "2027-02-13T02:59:49.041125+05:30",
+          "2027-02-14T02:07:16.431872+05:30"
+        ],
+        "day": "2027-02-13",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 14500.497,
+        "selected_margin_seconds": 14500.497,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-13"
+        ]
+      },
+      {
+        "anchor": "2027-03-15",
+        "bounds_ist": [
+          "2027-03-14T12:32:23.385302+05:30",
+          "2027-03-15T10:51:42.621447+05:30"
+        ],
+        "day": "2027-03-15",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 15599.841,
+        "selected_margin_seconds": 15599.841,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-15"
+        ]
+      }
+    ],
+    "amanta-08": [
+      {
+        "anchor": "2026-12-17",
+        "bounds_ist": [
+          "2026-12-16T22:46:21.518542+05:30",
+          "2026-12-17T23:26:29.666735+05:30"
+        ],
+        "day": "2026-12-17",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 30055.943,
+        "selected_margin_seconds": 30055.943,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-17"
+        ]
+      },
+      {
+        "anchor": "2027-01-16",
+        "bounds_ist": [
+          "2027-01-15T14:13:58.737475+05:30",
+          "2027-01-16T13:43:30.008227+05:30"
+        ],
+        "day": "2027-01-16",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 23300.476,
+        "selected_margin_seconds": 23300.476,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-16"
+        ]
+      },
+      {
+        "anchor": "2027-02-14",
+        "bounds_ist": [
+          "2027-02-14T02:07:16.431872+05:30",
+          "2027-02-15T00:41:35.201098+05:30"
+        ],
+        "day": "2027-02-14",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 17605.131,
+        "selected_margin_seconds": 17605.131,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-14"
+        ]
+      }
+    ],
+    "amanta-09": [
+      {
+        "anchor": "2026-12-18",
+        "bounds_ist": [
+          "2026-12-17T23:26:29.666735+05:30",
+          "2026-12-18T23:14:42.655322+05:30"
+        ],
+        "day": "2026-12-18",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 27682.428,
+        "selected_margin_seconds": 27682.428,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-18"
+        ]
+      },
+      {
+        "anchor": "2027-01-17",
+        "bounds_ist": [
+          "2027-01-16T13:43:30.008227+05:30",
+          "2027-01-17T12:27:09.821765+05:30"
+        ],
+        "day": "2027-01-17",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 18728.839,
+        "selected_margin_seconds": 18728.839,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-17"
+        ]
+      },
+      {
+        "anchor": "2027-02-15",
+        "bounds_ist": [
+          "2027-02-15T00:41:35.201098+05:30",
+          "2027-02-15T22:44:39.304492+05:30"
+        ],
+        "day": "2027-02-15",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 22697.281,
+        "selected_margin_seconds": 22697.281,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-15"
+        ]
+      }
+    ],
+    "amanta-10": [
+      {
+        "anchor": "2026-12-19",
+        "bounds_ist": [
+          "2026-12-18T23:14:42.655322+05:30",
+          "2026-12-19T22:09:52.423999+05:30"
+        ],
+        "day": "2026-12-19",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 28422.991,
+        "selected_margin_seconds": 28422.991,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-19"
+        ]
+      },
+      {
+        "anchor": "2027-01-18",
+        "bounds_ist": [
+          "2027-01-17T12:27:09.821765+05:30",
+          "2027-01-18T10:27:33.703295+05:30"
+        ],
+        "day": "2027-01-18",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 11562.895,
+        "selected_margin_seconds": 11562.895,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-18"
+        ]
+      },
+      {
+        "anchor": "2027-02-16",
+        "bounds_ist": [
+          "2027-02-15T22:44:39.304492+05:30",
+          "2027-02-16T20:19:55.889270+05:30"
+        ],
+        "day": "2027-02-16",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 29663.02,
+        "selected_margin_seconds": 29663.02,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-16"
+        ]
+      }
+    ],
+    "amanta-11": [
+      {
+        "anchor": "2026-12-20",
+        "bounds_ist": [
+          "2026-12-19T22:09:52.423999+05:30",
+          "2026-12-20T20:15:04.902636+05:30"
+        ],
+        "day": "2026-12-20",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 32345.655,
+        "selected_margin_seconds": 32345.655,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-20"
+        ]
+      },
+      {
+        "anchor": "2027-01-19",
+        "bounds_ist": [
+          "2027-01-18T10:27:33.703295+05:30",
+          "2027-01-19T07:49:59.583422+05:30"
+        ],
+        "day": "2027-01-19",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 2120.569,
+        "selected_margin_seconds": 2120.569,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-19"
+        ]
+      },
+      {
+        "anchor": "2027-02-17",
+        "bounds_ist": [
+          "2027-02-16T20:19:55.889270+05:30",
+          "2027-02-17T17:32:21.503894+05:30"
+        ],
+        "day": "2027-02-17",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 38036.344,
+        "selected_margin_seconds": 38036.344,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-17"
+        ]
+      }
+    ],
+    "amanta-12": [
+      {
+        "anchor": "2026-12-21",
+        "bounds_ist": [
+          "2026-12-20T20:15:04.902636+05:30",
+          "2026-12-21T17:36:52.138354+05:30"
+        ],
+        "day": "2026-12-21",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 37627.507,
+        "selected_margin_seconds": 37627.507,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-21"
+        ]
+      },
+      {
+        "anchor": "2027-01-19",
+        "bounds_ist": [
+          "2027-01-19T07:49:59.583422+05:30",
+          "2027-01-20T04:41:52.243640+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 2120.569,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      },
+      {
+        "anchor": "2027-02-18",
+        "bounds_ist": [
+          "2027-02-17T17:32:21.503894+05:30",
+          "2027-02-18T14:28:11.921984+05:30"
+        ],
+        "day": "2027-02-18",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 27039.012,
+        "selected_margin_seconds": 27039.012,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-18"
+        ]
+      }
+    ],
+    "amanta-13": [
+      {
+        "anchor": "2026-12-22",
+        "bounds_ist": [
+          "2026-12-21T17:36:52.138354+05:30",
+          "2026-12-22T14:24:12.804553+05:30"
+        ],
+        "day": "2026-12-22",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 26038.079,
+        "selected_margin_seconds": 26038.079,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-22"
+        ]
+      },
+      {
+        "anchor": "2027-01-20",
+        "bounds_ist": [
+          "2027-01-20T04:41:52.243640+05:30",
+          "2027-01-21T01:12:05.907885+05:30"
+        ],
+        "day": "2027-01-20",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 9138.556,
+        "selected_margin_seconds": 9138.556,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-20"
+        ]
+      },
+      {
+        "anchor": "2027-02-19",
+        "bounds_ist": [
+          "2027-02-18T14:28:11.921984+05:30",
+          "2027-02-19T11:14:48.217150+05:30"
+        ],
+        "day": "2027-02-19",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 15488.546,
+        "selected_margin_seconds": 15488.546,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-19"
+        ]
+      }
+    ],
+    "amanta-14": [
+      {
+        "anchor": "2026-12-23",
+        "bounds_ist": [
+          "2026-12-22T14:24:12.804553+05:30",
+          "2026-12-23T10:47:35.717456+05:30"
+        ],
+        "day": "2026-12-23",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 13012.114,
+        "selected_margin_seconds": 13012.114,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-23"
+        ]
+      },
+      {
+        "anchor": "2027-01-21",
+        "bounds_ist": [
+          "2027-01-21T01:12:05.907885+05:30",
+          "2027-01-21T21:30:30.335986+05:30"
+        ],
+        "day": "2027-01-21",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 21709.922,
+        "selected_margin_seconds": 21709.922,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-21"
+        ]
+      },
+      {
+        "anchor": "2027-02-20",
+        "bounds_ist": [
+          "2027-02-19T11:14:48.217150+05:30",
+          "2027-02-20T08:00:21.890246+05:30"
+        ],
+        "day": "2027-02-20",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 3876.417,
+        "selected_margin_seconds": 3876.417,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-20"
+        ]
+      }
+    ],
+    "amanta-15": [
+      {
+        "anchor": "2026-12-23",
+        "bounds_ist": [
+          "2026-12-23T10:47:35.717456+05:30",
+          "2026-12-24T06:58:14.146716+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 761.82,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      },
+      {
+        "anchor": "2027-01-22",
+        "bounds_ist": [
+          "2027-01-21T21:30:30.335986+05:30",
+          "2027-01-22T17:47:23.096911+05:30"
+        ],
+        "day": "2027-01-22",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 34988.941,
+        "selected_margin_seconds": 34988.941,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-22"
+        ]
+      },
+      {
+        "anchor": "2027-02-20",
+        "bounds_ist": [
+          "2027-02-20T08:00:21.890246+05:30",
+          "2027-02-21T04:53:39.131457+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 3876.417,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      }
+    ],
+    "amanta-16": [
+      {
+        "anchor": "2026-12-24",
+        "bounds_ist": [
+          "2026-12-24T06:58:14.146716+05:30",
+          "2026-12-25T03:07:30.755297+05:30"
+        ],
+        "day": "2026-12-24",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 761.82,
+        "selected_margin_seconds": 761.82,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-24"
+        ]
+      },
+      {
+        "anchor": "2027-01-23",
+        "bounds_ist": [
+          "2027-01-22T17:47:23.096911+05:30",
+          "2027-01-23T14:13:06.785876+05:30"
+        ],
+        "day": "2027-01-23",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 25170.898,
+        "selected_margin_seconds": 25170.898,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-23"
+        ]
+      },
+      {
+        "anchor": "2027-02-21",
+        "bounds_ist": [
+          "2027-02-21T04:53:39.131457+05:30",
+          "2027-02-22T02:03:43.063647+05:30"
+        ],
+        "day": "2027-02-21",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 7257.263,
+        "selected_margin_seconds": 7257.263,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-21"
+        ]
+      }
+    ],
+    "amanta-17": [
+      {
+        "anchor": "2026-12-25",
+        "bounds_ist": [
+          "2026-12-25T03:07:30.755297+05:30",
+          "2026-12-25T23:26:29.543139+05:30"
+        ],
+        "day": "2026-12-25",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 14631.576,
+        "selected_margin_seconds": 14631.576,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-25"
+        ]
+      },
+      {
+        "anchor": "2027-01-24",
+        "bounds_ist": [
+          "2027-01-23T14:13:06.785876+05:30",
+          "2027-01-24T10:57:47.806994+05:30"
+        ],
+        "day": "2027-01-24",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 13471.62,
+        "selected_margin_seconds": 13471.62,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-24"
+        ]
+      },
+      {
+        "anchor": "2027-02-22",
+        "bounds_ist": [
+          "2027-02-22T02:03:43.063647+05:30",
+          "2027-02-22T23:39:31.495044+05:30"
+        ],
+        "day": "2027-02-22",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 17397.33,
+        "selected_margin_seconds": 17397.33,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-22"
+        ]
+      }
+    ],
+    "amanta-18": [
+      {
+        "anchor": "2026-12-26",
+        "bounds_ist": [
+          "2026-12-25T23:26:29.543139+05:30",
+          "2026-12-26T20:05:30.303942+05:30"
+        ],
+        "day": "2026-12-26",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 27917.857,
+        "selected_margin_seconds": 27917.857,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-26"
+        ]
+      },
+      {
+        "anchor": "2027-01-25",
+        "bounds_ist": [
+          "2027-01-24T10:57:47.806994+05:30",
+          "2027-01-25T08:10:52.807605+05:30"
+        ],
+        "day": "2027-01-25",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 3477.857,
+        "selected_margin_seconds": 3477.857,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-25"
+        ]
+      },
+      {
+        "anchor": "2027-02-23",
+        "bounds_ist": [
+          "2027-02-22T23:39:31.495044+05:30",
+          "2027-02-23T21:49:27.132556+05:30"
+        ],
+        "day": "2027-02-23",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 25992.032,
+        "selected_margin_seconds": 25992.032,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-23"
+        ]
+      }
+    ],
+    "amanta-19": [
+      {
+        "anchor": "2026-12-27",
+        "bounds_ist": [
+          "2026-12-26T20:05:30.303942+05:30",
+          "2026-12-27T17:13:42.257983+05:30"
+        ],
+        "day": "2026-12-27",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 36075.856,
+        "selected_margin_seconds": 36075.856,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-27"
+        ]
+      },
+      {
+        "anchor": "2027-01-25",
+        "bounds_ist": [
+          "2027-01-25T08:10:52.807605+05:30",
+          "2027-01-26T06:00:40.292346+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 3477.857,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      },
+      {
+        "anchor": "2027-02-24",
+        "bounds_ist": [
+          "2027-02-23T21:49:27.132556+05:30",
+          "2027-02-24T20:40:36.918628+05:30"
+        ],
+        "day": "2027-02-24",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 32538.692,
+        "selected_margin_seconds": 32538.692,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-24"
+        ]
+      }
+    ],
+    "amanta-20": [
+      {
+        "anchor": "2026-12-28",
+        "bounds_ist": [
+          "2026-12-27T17:13:42.257983+05:30",
+          "2026-12-28T14:58:34.389025+05:30"
+        ],
+        "day": "2026-12-28",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 27945.596,
+        "selected_margin_seconds": 27945.596,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-28"
+        ]
+      },
+      {
+        "anchor": "2027-01-26",
+        "bounds_ist": [
+          "2027-01-26T06:00:40.292346+05:30",
+          "2027-01-27T04:33:44.574267+05:30"
+        ],
+        "day": "2027-01-26",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 4297.256,
+        "selected_margin_seconds": 4297.256,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-26"
+        ]
+      },
+      {
+        "anchor": "2027-02-25",
+        "bounds_ist": [
+          "2027-02-24T20:40:36.918628+05:30",
+          "2027-02-25T20:18:00.368029+05:30"
+        ],
+        "day": "2027-02-25",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 36610.399,
+        "selected_margin_seconds": 36610.399,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-25"
+        ]
+      }
+    ],
+    "amanta-21": [
+      {
+        "anchor": "2026-12-29",
+        "bounds_ist": [
+          "2026-12-28T14:58:34.389025+05:30",
+          "2026-12-29T13:25:25.204455+05:30"
+        ],
+        "day": "2026-12-29",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 22335.396,
+        "selected_margin_seconds": 22335.396,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-29"
+        ]
+      },
+      {
+        "anchor": "2027-01-27",
+        "bounds_ist": [
+          "2027-01-27T04:33:44.574267+05:30",
+          "2027-01-28T03:54:15.482470+05:30"
+        ],
+        "day": "2027-01-27",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 9488.744,
+        "selected_margin_seconds": 9488.744,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-27"
+        ]
+      },
+      {
+        "anchor": "2027-02-26",
+        "bounds_ist": [
+          "2027-02-25T20:18:00.368029+05:30",
+          "2027-02-26T20:43:32.301623+05:30"
+        ],
+        "day": "2027-02-26",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 37907.669,
+        "selected_margin_seconds": 37907.669,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-26"
+        ]
+      }
+    ],
+    "amanta-22": [
+      {
+        "anchor": "2026-12-30",
+        "bounds_ist": [
+          "2026-12-29T13:25:25.204455+05:30",
+          "2026-12-30T12:36:55.832507+05:30"
+        ],
+        "day": "2026-12-30",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 19406.408,
+        "selected_margin_seconds": 19406.408,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-30"
+        ]
+      },
+      {
+        "anchor": "2027-01-28",
+        "bounds_ist": [
+          "2027-01-28T03:54:15.482470+05:30",
+          "2027-01-29T04:03:19.470507+05:30"
+        ],
+        "day": "2027-01-28",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 11260.948,
+        "selected_margin_seconds": 11832.12,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-28"
+        ]
+      },
+      {
+        "anchor": "2027-02-27",
+        "bounds_ist": [
+          "2027-02-26T20:43:32.301623+05:30",
+          "2027-02-27T21:55:11.718737+05:30"
+        ],
+        "day": "2027-02-27",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 36315.709,
+        "selected_margin_seconds": 36315.709,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-27"
+        ]
+      }
+    ],
+    "amanta-23": [
+      {
+        "anchor": "2026-12-31",
+        "bounds_ist": [
+          "2026-12-30T12:36:55.832507+05:30",
+          "2026-12-31T12:32:56.426684+05:30"
+        ],
+        "day": "2026-12-31",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 19148.811,
+        "selected_margin_seconds": 19148.811,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-31"
+        ]
+      },
+      {
+        "anchor": "2027-01-29",
+        "bounds_ist": [
+          "2027-01-29T04:03:19.470507+05:30",
+          "2027-01-30T04:58:35.226733+05:30"
+        ],
+        "day": "2027-01-29",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 7916.558,
+        "selected_margin_seconds": 11260.948,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-29"
+        ]
+      },
+      {
+        "anchor": "2027-02-28",
+        "bounds_ist": [
+          "2027-02-27T21:55:11.718737+05:30",
+          "2027-02-28T23:46:37.695910+05:30"
+        ],
+        "day": "2027-02-28",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 31955.55,
+        "selected_margin_seconds": 31955.55,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-28"
+        ]
+      }
+    ],
+    "amanta-24": [
+      {
+        "anchor": "2027-01-01",
+        "bounds_ist": [
+          "2026-12-31T12:32:56.426684+05:30",
+          "2027-01-01T13:10:33.293139+05:30"
+        ],
+        "day": "2027-01-01",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 19148.811,
+        "selected_margin_seconds": 21388.933,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-01"
+        ]
+      },
+      {
+        "anchor": "2027-01-30",
+        "bounds_ist": [
+          "2027-01-30T04:58:35.226733+05:30",
+          "2027-01-31T06:34:15.610644+05:30"
+        ],
+        "day": "2027-01-30",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 2146.108,
+        "selected_margin_seconds": 7916.558,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-30"
+        ]
+      },
+      {
+        "anchor": "2027-03-01",
+        "bounds_ist": [
+          "2027-02-28T23:46:37.695910+05:30",
+          "2027-03-02T02:07:31.016223+05:30"
+        ],
+        "day": "2027-03-01",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 16692.738,
+        "selected_margin_seconds": 25208.145,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-01"
+        ]
+      }
+    ],
+    "amanta-25": [
+      {
+        "anchor": "2027-01-02",
+        "bounds_ist": [
+          "2027-01-01T13:10:33.293139+05:30",
+          "2027-01-02T14:24:40.366503+05:30"
+        ],
+        "day": "2027-01-02",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 21388.933,
+        "selected_margin_seconds": 25820.733,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-02"
+        ]
+      },
+      {
+        "anchor": "2027-01-31",
+        "bounds_ist": [
+          "2027-01-31T06:34:15.610644+05:30",
+          "2027-02-01T08:41:44.978930+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 2146.108,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2027-01-31",
+          "2027-02-01"
+        ]
+      },
+      {
+        "anchor": "2027-03-02",
+        "bounds_ist": [
+          "2027-03-02T02:07:31.016223+05:30",
+          "2027-03-03T04:44:49.439379+05:30"
+        ],
+        "day": "2027-03-02",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 7191.597,
+        "selected_margin_seconds": 16692.738,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-02"
+        ]
+      }
+    ],
+    "amanta-26": [
+      {
+        "anchor": "2026-12-04",
+        "bounds_ist": [
+          "2026-12-03T23:04:01.397082+05:30",
+          "2026-12-04T23:45:13.897692+05:30"
+        ],
+        "day": "2026-12-04",
+        "intercalation": "ordinary",
+        "month": "kartika",
+        "nearest_seconds": 28466.654,
+        "selected_margin_seconds": 28466.654,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-04"
+        ]
+      },
+      {
+        "anchor": "2027-01-03",
+        "bounds_ist": [
+          "2027-01-02T14:24:40.366503+05:30",
+          "2027-01-03T16:08:50.172717+05:30"
+        ],
+        "day": "2027-01-03",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 25820.733,
+        "selected_margin_seconds": 32056.758,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-03"
+        ]
+      },
+      {
+        "anchor": "2027-02-02",
+        "bounds_ist": [
+          "2027-02-01T08:41:44.978930+05:30",
+          "2027-02-02T11:10:46.792590+05:30"
+        ],
+        "day": "2027-02-02",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 5520.267,
+        "selected_margin_seconds": 14494.984,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-02"
+        ]
+      },
+      {
+        "anchor": "2027-03-03",
+        "bounds_ist": [
+          "2027-03-03T04:44:49.439379+05:30",
+          "2027-03-04T07:24:41.533801+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 2450.053,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2027-03-03",
+          "2027-03-04"
+        ]
+      }
+    ],
+    "amanta-27": [
+      {
+        "anchor": "2026-12-05",
+        "bounds_ist": [
+          "2026-12-04T23:45:13.897692+05:30",
+          "2026-12-06T00:52:28.242175+05:30"
+        ],
+        "day": "2026-12-05",
+        "intercalation": "ordinary",
+        "month": "kartika",
+        "nearest_seconds": 22048.844,
+        "selected_margin_seconds": 26038.924,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-05"
+        ]
+      },
+      {
+        "anchor": "2027-01-04",
+        "bounds_ist": [
+          "2027-01-03T16:08:50.172717+05:30",
+          "2027-01-04T18:16:09.653308+05:30"
+        ],
+        "day": "2027-01-04",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 32056.758,
+        "selected_margin_seconds": 39683.97,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-04"
+        ]
+      },
+      {
+        "anchor": "2027-02-03",
+        "bounds_ist": [
+          "2027-02-02T11:10:46.792590+05:30",
+          "2027-02-03T13:50:43.872058+05:30"
+        ],
+        "day": "2027-02-03",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 14494.984,
+        "selected_margin_seconds": 24126.341,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-03"
+        ]
+      },
+      {
+        "anchor": "2027-03-05",
+        "bounds_ist": [
+          "2027-03-04T07:24:41.533801+05:30",
+          "2027-03-05T09:54:26.111743+05:30"
+        ],
+        "day": "2027-03-05",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 2450.053,
+        "selected_margin_seconds": 11498.538,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-05"
+        ]
+      }
+    ],
+    "amanta-28": [
+      {
+        "anchor": "2026-12-06",
+        "bounds_ist": [
+          "2026-12-06T00:52:28.242175+05:30",
+          "2026-12-07T02:22:34.380786+05:30"
+        ],
+        "day": "2026-12-06",
+        "intercalation": "ordinary",
+        "month": "kartika",
+        "nearest_seconds": 16686.419,
+        "selected_margin_seconds": 22048.844,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-06"
+        ]
+      },
+      {
+        "anchor": "2027-01-05",
+        "bounds_ist": [
+          "2027-01-04T18:16:09.653308+05:30",
+          "2027-01-05T20:40:04.042041+05:30"
+        ],
+        "day": "2027-01-05",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 39683.97,
+        "selected_margin_seconds": 46711.616,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-05"
+        ]
+      },
+      {
+        "anchor": "2027-02-04",
+        "bounds_ist": [
+          "2027-02-03T13:50:43.872058+05:30",
+          "2027-02-04T16:31:48.888232+05:30"
+        ],
+        "day": "2027-02-04",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 24126.341,
+        "selected_margin_seconds": 33826.99,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-04"
+        ]
+      },
+      {
+        "anchor": "2027-03-06",
+        "bounds_ist": [
+          "2027-03-05T09:54:26.111743+05:30",
+          "2027-03-06T12:04:02.207324+05:30"
+        ],
+        "day": "2027-03-06",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 11498.538,
+        "selected_margin_seconds": 19339.087,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-06"
+        ]
+      }
+    ],
+    "amanta-29": [
+      {
+        "anchor": "2026-12-07",
+        "bounds_ist": [
+          "2026-12-07T02:22:34.380786+05:30",
+          "2026-12-08T04:13:03.750903+05:30"
+        ],
+        "day": "2026-12-07",
+        "intercalation": "ordinary",
+        "month": "kartika",
+        "nearest_seconds": 10100.165,
+        "selected_margin_seconds": 16686.419,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-07"
+        ]
+      },
+      {
+        "anchor": "2027-01-06",
+        "bounds_ist": [
+          "2027-01-05T20:40:04.042041+05:30",
+          "2027-01-06T23:14:36.969897+05:30"
+        ],
+        "day": "2027-01-06",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 38086.432,
+        "selected_margin_seconds": 38086.432,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-06"
+        ]
+      },
+      {
+        "anchor": "2027-02-05",
+        "bounds_ist": [
+          "2027-02-04T16:31:48.888232+05:30",
+          "2027-02-05T19:05:46.961962+05:30"
+        ],
+        "day": "2027-02-05",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 33826.99,
+        "selected_margin_seconds": 43102.032,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-05"
+        ]
+      },
+      {
+        "anchor": "2027-03-07",
+        "bounds_ist": [
+          "2027-03-06T12:04:02.207324+05:30",
+          "2027-03-07T13:46:50.646045+05:30"
+        ],
+        "day": "2027-03-07",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 19339.087,
+        "selected_margin_seconds": 25572.5,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-07"
+        ]
+      }
+    ],
+    "amanta-30": [
+      {
+        "anchor": "2026-12-08",
+        "bounds_ist": [
+          "2026-12-08T04:13:03.750903+05:30",
+          "2026-12-09T06:21:51.149585+05:30"
+        ],
+        "day": "2026-12-08",
+        "intercalation": "ordinary",
+        "month": "kartika",
+        "nearest_seconds": 2415.238,
+        "selected_margin_seconds": 10100.165,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-08"
+        ]
+      },
+      {
+        "anchor": "2027-01-07",
+        "bounds_ist": [
+          "2027-01-06T23:14:36.969897+05:30",
+          "2027-01-08T01:54:23.255297+05:30"
+        ],
+        "day": "2027-01-07",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 19240.921,
+        "selected_margin_seconds": 28821.145,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-07"
+        ]
+      },
+      {
+        "anchor": "2027-02-06",
+        "bounds_ist": [
+          "2027-02-05T19:05:46.961962+05:30",
+          "2027-02-06T21:26:07.282092+05:30"
+        ],
+        "day": "2027-02-06",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 43102.032,
+        "selected_margin_seconds": 43245.356,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-06"
+        ]
+      },
+      {
+        "anchor": "2027-03-08",
+        "bounds_ist": [
+          "2027-03-07T13:46:50.646045+05:30",
+          "2027-03-08T14:59:29.018542+05:30"
+        ],
+        "day": "2027-03-08",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 25572.5,
+        "selected_margin_seconds": 29996.34,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-08"
+        ]
+      }
+    ],
+    "purnimanta-01": [
+      {
+        "anchor": "2026-12-09",
+        "bounds_ist": [
+          "2026-12-09T06:21:51.149585+05:30",
+          "2026-12-10T08:46:32.051684+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 2415.238,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2026-12-09",
+          "2026-12-10"
+        ]
+      },
+      {
+        "anchor": "2027-01-08",
+        "bounds_ist": [
+          "2027-01-08T01:54:23.255297+05:30",
+          "2027-01-09T04:34:02.495715+05:30"
+        ],
+        "day": "2027-01-08",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 9666.149,
+        "selected_margin_seconds": 19240.921,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-08"
+        ]
+      },
+      {
+        "anchor": "2027-02-07",
+        "bounds_ist": [
+          "2027-02-06T21:26:07.282092+05:30",
+          "2027-02-07T23:27:49.262683+05:30"
+        ],
+        "day": "2027-02-07",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 34785.487,
+        "selected_margin_seconds": 34785.487,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-07"
+        ]
+      },
+      {
+        "anchor": "2027-03-09",
+        "bounds_ist": [
+          "2027-03-08T14:59:29.018542+05:30",
+          "2027-03-09T15:41:15.631701+05:30"
+        ],
+        "day": "2027-03-09",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 29996.34,
+        "selected_margin_seconds": 32568.888,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-09"
+        ]
+      }
+    ],
+    "purnimanta-02": [
+      {
+        "anchor": "2026-12-11",
+        "bounds_ist": [
+          "2026-12-10T08:46:32.051684+05:30",
+          "2026-12-11T11:23:26.826770+05:30"
+        ],
+        "day": "2026-12-11",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 6208.689,
+        "selected_margin_seconds": 15582.407,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-11"
+        ]
+      },
+      {
+        "anchor": "2027-01-09",
+        "bounds_ist": [
+          "2027-01-09T04:34:02.495715+05:30",
+          "2027-01-10T07:07:45.820300+05:30"
+        ],
+        "day": "2027-01-09",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 445.69,
+        "selected_margin_seconds": 9666.149,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-09"
+        ]
+      },
+      {
+        "anchor": "2027-02-08",
+        "bounds_ist": [
+          "2027-02-07T23:27:49.262683+05:30",
+          "2027-02-09T01:06:57.658984+05:30"
+        ],
+        "day": "2027-02-08",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 21452.216,
+        "selected_margin_seconds": 27442.685,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-08"
+        ]
+      },
+      {
+        "anchor": "2027-03-10",
+        "bounds_ist": [
+          "2027-03-09T15:41:15.631701+05:30",
+          "2027-03-10T15:53:20.399768+05:30"
+        ],
+        "day": "2027-03-10",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 32568.888,
+        "selected_margin_seconds": 33360.032,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-10"
+        ]
+      }
+    ],
+    "purnimanta-03": [
+      {
+        "anchor": "2026-12-12",
+        "bounds_ist": [
+          "2026-12-11T11:23:26.826770+05:30",
+          "2026-12-12T14:06:47.221972+05:30"
+        ],
+        "day": "2026-12-12",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 15582.407,
+        "selected_margin_seconds": 25342.529,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-12"
+        ]
+      },
+      {
+        "anchor": "2027-01-10",
+        "bounds_ist": [
+          "2027-01-10T07:07:45.820300+05:30",
+          "2027-01-11T09:28:51.459033+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 445.69,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2027-01-10",
+          "2027-01-11"
+        ]
+      },
+      {
+        "anchor": "2027-02-09",
+        "bounds_ist": [
+          "2027-02-09T01:06:57.658984+05:30",
+          "2027-02-10T02:20:18.012988+05:30"
+        ],
+        "day": "2027-02-09",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 17008.562,
+        "selected_margin_seconds": 21452.216,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-09"
+        ]
+      },
+      {
+        "anchor": "2027-03-11",
+        "bounds_ist": [
+          "2027-03-10T15:53:20.399768+05:30",
+          "2027-03-11T15:37:56.065051+05:30"
+        ],
+        "day": "2027-03-11",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 32502.488,
+        "selected_margin_seconds": 32502.488,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-11"
+        ]
+      }
+    ],
+    "purnimanta-04": [
+      {
+        "anchor": "2026-12-13",
+        "bounds_ist": [
+          "2026-12-12T14:06:47.221972+05:30",
+          "2026-12-13T16:48:06.698901+05:30"
+        ],
+        "day": "2026-12-13",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 25342.529,
+        "selected_margin_seconds": 34982.564,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-13"
+        ]
+      },
+      {
+        "anchor": "2027-01-12",
+        "bounds_ist": [
+          "2027-01-11T09:28:51.459033+05:30",
+          "2027-01-12T11:29:43.424365+05:30"
+        ],
+        "day": "2027-01-12",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 8003.661,
+        "selected_margin_seconds": 15256.018,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-12"
+        ]
+      },
+      {
+        "anchor": "2027-02-10",
+        "bounds_ist": [
+          "2027-02-10T02:20:18.012988+05:30",
+          "2027-02-11T03:05:02.233874+05:30"
+        ],
+        "day": "2027-02-10",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 14279.835,
+        "selected_margin_seconds": 17008.562,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-10"
+        ]
+      },
+      {
+        "anchor": "2027-03-12",
+        "bounds_ist": [
+          "2027-03-11T15:37:56.065051+05:30",
+          "2027-03-12T14:57:39.059130+05:30"
+        ],
+        "day": "2027-03-12",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 30152.663,
+        "selected_margin_seconds": 30152.663,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-12"
+        ]
+      }
+    ],
+    "purnimanta-05": [
+      {
+        "anchor": "2026-12-14",
+        "bounds_ist": [
+          "2026-12-13T16:48:06.698901+05:30",
+          "2026-12-14T19:16:33.246447+05:30"
+        ],
+        "day": "2026-12-14",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 34982.564,
+        "selected_margin_seconds": 43850.543,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-14"
+        ]
+      },
+      {
+        "anchor": "2027-01-13",
+        "bounds_ist": [
+          "2027-01-12T11:29:43.424365+05:30",
+          "2027-01-13T13:02:19.361560+05:30"
+        ],
+        "day": "2027-01-13",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 15256.018,
+        "selected_margin_seconds": 20813.975,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-13"
+        ]
+      },
+      {
+        "anchor": "2027-02-11",
+        "bounds_ist": [
+          "2027-02-11T03:05:02.233874+05:30",
+          "2027-02-12T03:18:47.732837+05:30"
+        ],
+        "day": "2027-02-11",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 13408.649,
+        "selected_margin_seconds": 14279.835,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-11"
+        ]
+      },
+      {
+        "anchor": "2027-03-13",
+        "bounds_ist": [
+          "2027-03-12T14:57:39.059130+05:30",
+          "2027-03-13T13:55:02.476489+05:30"
+        ],
+        "day": "2027-03-13",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 26463.624,
+        "selected_margin_seconds": 26463.624,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-13"
+        ]
+      }
+    ],
+    "purnimanta-06": [
+      {
+        "anchor": "2026-12-15",
+        "bounds_ist": [
+          "2026-12-14T19:16:33.246447+05:30",
+          "2026-12-15T21:19:54.021594+05:30"
+        ],
+        "day": "2026-12-15",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 42571.859,
+        "selected_margin_seconds": 42571.859,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-15"
+        ]
+      },
+      {
+        "anchor": "2027-01-14",
+        "bounds_ist": [
+          "2027-01-13T13:02:19.361560+05:30",
+          "2027-01-14T13:59:04.848620+05:30"
+        ],
+        "day": "2027-01-14",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 20813.975,
+        "selected_margin_seconds": 24223.113,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-14"
+        ]
+      },
+      {
+        "anchor": "2027-02-12",
+        "bounds_ist": [
+          "2027-02-12T03:18:47.732837+05:30",
+          "2027-02-13T02:59:49.041125+05:30"
+        ],
+        "day": "2027-02-12",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 13408.649,
+        "selected_margin_seconds": 13408.649,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-12"
+        ]
+      },
+      {
+        "anchor": "2027-03-14",
+        "bounds_ist": [
+          "2027-03-13T13:55:02.476489+05:30",
+          "2027-03-14T12:32:23.385302+05:30"
+        ],
+        "day": "2027-03-14",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 21572.414,
+        "selected_margin_seconds": 21572.414,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-14"
+        ]
+      }
+    ],
+    "purnimanta-07": [
+      {
+        "anchor": "2026-12-16",
+        "bounds_ist": [
+          "2026-12-15T21:19:54.021594+05:30",
+          "2026-12-16T22:46:21.518542+05:30"
+        ],
+        "day": "2026-12-16",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 35207.763,
+        "selected_margin_seconds": 35207.763,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-16"
+        ]
+      },
+      {
+        "anchor": "2027-01-15",
+        "bounds_ist": [
+          "2027-01-14T13:59:04.848620+05:30",
+          "2027-01-15T14:13:58.737475+05:30"
+        ],
+        "day": "2027-01-15",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 24223.113,
+        "selected_margin_seconds": 25122.287,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-15"
+        ]
+      },
+      {
+        "anchor": "2027-02-13",
+        "bounds_ist": [
+          "2027-02-13T02:59:49.041125+05:30",
+          "2027-02-14T02:07:16.431872+05:30"
+        ],
+        "day": "2027-02-13",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 14500.497,
+        "selected_margin_seconds": 14500.497,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-13"
+        ]
+      },
+      {
+        "anchor": "2027-03-15",
+        "bounds_ist": [
+          "2027-03-14T12:32:23.385302+05:30",
+          "2027-03-15T10:51:42.621447+05:30"
+        ],
+        "day": "2027-03-15",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 15599.841,
+        "selected_margin_seconds": 15599.841,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-15"
+        ]
+      }
+    ],
+    "purnimanta-08": [
+      {
+        "anchor": "2026-12-17",
+        "bounds_ist": [
+          "2026-12-16T22:46:21.518542+05:30",
+          "2026-12-17T23:26:29.666735+05:30"
+        ],
+        "day": "2026-12-17",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 30055.943,
+        "selected_margin_seconds": 30055.943,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-17"
+        ]
+      },
+      {
+        "anchor": "2027-01-16",
+        "bounds_ist": [
+          "2027-01-15T14:13:58.737475+05:30",
+          "2027-01-16T13:43:30.008227+05:30"
+        ],
+        "day": "2027-01-16",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 23300.476,
+        "selected_margin_seconds": 23300.476,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-16"
+        ]
+      },
+      {
+        "anchor": "2027-02-14",
+        "bounds_ist": [
+          "2027-02-14T02:07:16.431872+05:30",
+          "2027-02-15T00:41:35.201098+05:30"
+        ],
+        "day": "2027-02-14",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 17605.131,
+        "selected_margin_seconds": 17605.131,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-14"
+        ]
+      }
+    ],
+    "purnimanta-09": [
+      {
+        "anchor": "2026-12-18",
+        "bounds_ist": [
+          "2026-12-17T23:26:29.666735+05:30",
+          "2026-12-18T23:14:42.655322+05:30"
+        ],
+        "day": "2026-12-18",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 27682.428,
+        "selected_margin_seconds": 27682.428,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-18"
+        ]
+      },
+      {
+        "anchor": "2027-01-17",
+        "bounds_ist": [
+          "2027-01-16T13:43:30.008227+05:30",
+          "2027-01-17T12:27:09.821765+05:30"
+        ],
+        "day": "2027-01-17",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 18728.839,
+        "selected_margin_seconds": 18728.839,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-17"
+        ]
+      },
+      {
+        "anchor": "2027-02-15",
+        "bounds_ist": [
+          "2027-02-15T00:41:35.201098+05:30",
+          "2027-02-15T22:44:39.304492+05:30"
+        ],
+        "day": "2027-02-15",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 22697.281,
+        "selected_margin_seconds": 22697.281,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-15"
+        ]
+      }
+    ],
+    "purnimanta-10": [
+      {
+        "anchor": "2026-12-19",
+        "bounds_ist": [
+          "2026-12-18T23:14:42.655322+05:30",
+          "2026-12-19T22:09:52.423999+05:30"
+        ],
+        "day": "2026-12-19",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 28422.991,
+        "selected_margin_seconds": 28422.991,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-19"
+        ]
+      },
+      {
+        "anchor": "2027-01-18",
+        "bounds_ist": [
+          "2027-01-17T12:27:09.821765+05:30",
+          "2027-01-18T10:27:33.703295+05:30"
+        ],
+        "day": "2027-01-18",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 11562.895,
+        "selected_margin_seconds": 11562.895,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-18"
+        ]
+      },
+      {
+        "anchor": "2027-02-16",
+        "bounds_ist": [
+          "2027-02-15T22:44:39.304492+05:30",
+          "2027-02-16T20:19:55.889270+05:30"
+        ],
+        "day": "2027-02-16",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 29663.02,
+        "selected_margin_seconds": 29663.02,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-16"
+        ]
+      }
+    ],
+    "purnimanta-11": [
+      {
+        "anchor": "2026-12-20",
+        "bounds_ist": [
+          "2026-12-19T22:09:52.423999+05:30",
+          "2026-12-20T20:15:04.902636+05:30"
+        ],
+        "day": "2026-12-20",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 32345.655,
+        "selected_margin_seconds": 32345.655,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-20"
+        ]
+      },
+      {
+        "anchor": "2027-01-19",
+        "bounds_ist": [
+          "2027-01-18T10:27:33.703295+05:30",
+          "2027-01-19T07:49:59.583422+05:30"
+        ],
+        "day": "2027-01-19",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 2120.569,
+        "selected_margin_seconds": 2120.569,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-19"
+        ]
+      },
+      {
+        "anchor": "2027-02-17",
+        "bounds_ist": [
+          "2027-02-16T20:19:55.889270+05:30",
+          "2027-02-17T17:32:21.503894+05:30"
+        ],
+        "day": "2027-02-17",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 38036.344,
+        "selected_margin_seconds": 38036.344,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-17"
+        ]
+      }
+    ],
+    "purnimanta-12": [
+      {
+        "anchor": "2026-12-21",
+        "bounds_ist": [
+          "2026-12-20T20:15:04.902636+05:30",
+          "2026-12-21T17:36:52.138354+05:30"
+        ],
+        "day": "2026-12-21",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 37627.507,
+        "selected_margin_seconds": 37627.507,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-21"
+        ]
+      },
+      {
+        "anchor": "2027-01-19",
+        "bounds_ist": [
+          "2027-01-19T07:49:59.583422+05:30",
+          "2027-01-20T04:41:52.243640+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 2120.569,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      },
+      {
+        "anchor": "2027-02-18",
+        "bounds_ist": [
+          "2027-02-17T17:32:21.503894+05:30",
+          "2027-02-18T14:28:11.921984+05:30"
+        ],
+        "day": "2027-02-18",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 27039.012,
+        "selected_margin_seconds": 27039.012,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-18"
+        ]
+      }
+    ],
+    "purnimanta-13": [
+      {
+        "anchor": "2026-12-22",
+        "bounds_ist": [
+          "2026-12-21T17:36:52.138354+05:30",
+          "2026-12-22T14:24:12.804553+05:30"
+        ],
+        "day": "2026-12-22",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 26038.079,
+        "selected_margin_seconds": 26038.079,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-22"
+        ]
+      },
+      {
+        "anchor": "2027-01-20",
+        "bounds_ist": [
+          "2027-01-20T04:41:52.243640+05:30",
+          "2027-01-21T01:12:05.907885+05:30"
+        ],
+        "day": "2027-01-20",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 9138.556,
+        "selected_margin_seconds": 9138.556,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-20"
+        ]
+      },
+      {
+        "anchor": "2027-02-19",
+        "bounds_ist": [
+          "2027-02-18T14:28:11.921984+05:30",
+          "2027-02-19T11:14:48.217150+05:30"
+        ],
+        "day": "2027-02-19",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 15488.546,
+        "selected_margin_seconds": 15488.546,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-19"
+        ]
+      }
+    ],
+    "purnimanta-14": [
+      {
+        "anchor": "2026-12-23",
+        "bounds_ist": [
+          "2026-12-22T14:24:12.804553+05:30",
+          "2026-12-23T10:47:35.717456+05:30"
+        ],
+        "day": "2026-12-23",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 13012.114,
+        "selected_margin_seconds": 13012.114,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-23"
+        ]
+      },
+      {
+        "anchor": "2027-01-21",
+        "bounds_ist": [
+          "2027-01-21T01:12:05.907885+05:30",
+          "2027-01-21T21:30:30.335986+05:30"
+        ],
+        "day": "2027-01-21",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 21709.922,
+        "selected_margin_seconds": 21709.922,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-21"
+        ]
+      },
+      {
+        "anchor": "2027-02-20",
+        "bounds_ist": [
+          "2027-02-19T11:14:48.217150+05:30",
+          "2027-02-20T08:00:21.890246+05:30"
+        ],
+        "day": "2027-02-20",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 3876.417,
+        "selected_margin_seconds": 3876.417,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-20"
+        ]
+      }
+    ],
+    "purnimanta-15": [
+      {
+        "anchor": "2026-12-23",
+        "bounds_ist": [
+          "2026-12-23T10:47:35.717456+05:30",
+          "2026-12-24T06:58:14.146716+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 761.82,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      },
+      {
+        "anchor": "2027-01-22",
+        "bounds_ist": [
+          "2027-01-21T21:30:30.335986+05:30",
+          "2027-01-22T17:47:23.096911+05:30"
+        ],
+        "day": "2027-01-22",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 34988.941,
+        "selected_margin_seconds": 34988.941,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-22"
+        ]
+      },
+      {
+        "anchor": "2027-02-20",
+        "bounds_ist": [
+          "2027-02-20T08:00:21.890246+05:30",
+          "2027-02-21T04:53:39.131457+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 3876.417,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      }
+    ],
+    "purnimanta-16": [
+      {
+        "anchor": "2026-12-24",
+        "bounds_ist": [
+          "2026-12-24T06:58:14.146716+05:30",
+          "2026-12-25T03:07:30.755297+05:30"
+        ],
+        "day": "2026-12-24",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 761.82,
+        "selected_margin_seconds": 761.82,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-24"
+        ]
+      },
+      {
+        "anchor": "2027-01-23",
+        "bounds_ist": [
+          "2027-01-22T17:47:23.096911+05:30",
+          "2027-01-23T14:13:06.785876+05:30"
+        ],
+        "day": "2027-01-23",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 25170.898,
+        "selected_margin_seconds": 25170.898,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-23"
+        ]
+      },
+      {
+        "anchor": "2027-02-21",
+        "bounds_ist": [
+          "2027-02-21T04:53:39.131457+05:30",
+          "2027-02-22T02:03:43.063647+05:30"
+        ],
+        "day": "2027-02-21",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 7257.263,
+        "selected_margin_seconds": 7257.263,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-21"
+        ]
+      }
+    ],
+    "purnimanta-17": [
+      {
+        "anchor": "2026-12-25",
+        "bounds_ist": [
+          "2026-12-25T03:07:30.755297+05:30",
+          "2026-12-25T23:26:29.543139+05:30"
+        ],
+        "day": "2026-12-25",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 14631.576,
+        "selected_margin_seconds": 14631.576,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-25"
+        ]
+      },
+      {
+        "anchor": "2027-01-24",
+        "bounds_ist": [
+          "2027-01-23T14:13:06.785876+05:30",
+          "2027-01-24T10:57:47.806994+05:30"
+        ],
+        "day": "2027-01-24",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 13471.62,
+        "selected_margin_seconds": 13471.62,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-24"
+        ]
+      },
+      {
+        "anchor": "2027-02-22",
+        "bounds_ist": [
+          "2027-02-22T02:03:43.063647+05:30",
+          "2027-02-22T23:39:31.495044+05:30"
+        ],
+        "day": "2027-02-22",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 17397.33,
+        "selected_margin_seconds": 17397.33,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-22"
+        ]
+      }
+    ],
+    "purnimanta-18": [
+      {
+        "anchor": "2026-12-26",
+        "bounds_ist": [
+          "2026-12-25T23:26:29.543139+05:30",
+          "2026-12-26T20:05:30.303942+05:30"
+        ],
+        "day": "2026-12-26",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 27917.857,
+        "selected_margin_seconds": 27917.857,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-26"
+        ]
+      },
+      {
+        "anchor": "2027-01-25",
+        "bounds_ist": [
+          "2027-01-24T10:57:47.806994+05:30",
+          "2027-01-25T08:10:52.807605+05:30"
+        ],
+        "day": "2027-01-25",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 3477.857,
+        "selected_margin_seconds": 3477.857,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-25"
+        ]
+      },
+      {
+        "anchor": "2027-02-23",
+        "bounds_ist": [
+          "2027-02-22T23:39:31.495044+05:30",
+          "2027-02-23T21:49:27.132556+05:30"
+        ],
+        "day": "2027-02-23",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 25992.032,
+        "selected_margin_seconds": 25992.032,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-23"
+        ]
+      }
+    ],
+    "purnimanta-19": [
+      {
+        "anchor": "2026-12-27",
+        "bounds_ist": [
+          "2026-12-26T20:05:30.303942+05:30",
+          "2026-12-27T17:13:42.257983+05:30"
+        ],
+        "day": "2026-12-27",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 36075.856,
+        "selected_margin_seconds": 36075.856,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-27"
+        ]
+      },
+      {
+        "anchor": "2027-01-25",
+        "bounds_ist": [
+          "2027-01-25T08:10:52.807605+05:30",
+          "2027-01-26T06:00:40.292346+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 3477.857,
+        "selected_margin_seconds": null,
+        "status": "skipped",
+        "sunrise_days": []
+      },
+      {
+        "anchor": "2027-02-24",
+        "bounds_ist": [
+          "2027-02-23T21:49:27.132556+05:30",
+          "2027-02-24T20:40:36.918628+05:30"
+        ],
+        "day": "2027-02-24",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 32538.692,
+        "selected_margin_seconds": 32538.692,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-24"
+        ]
+      }
+    ],
+    "purnimanta-20": [
+      {
+        "anchor": "2026-12-28",
+        "bounds_ist": [
+          "2026-12-27T17:13:42.257983+05:30",
+          "2026-12-28T14:58:34.389025+05:30"
+        ],
+        "day": "2026-12-28",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 27945.596,
+        "selected_margin_seconds": 27945.596,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-28"
+        ]
+      },
+      {
+        "anchor": "2027-01-26",
+        "bounds_ist": [
+          "2027-01-26T06:00:40.292346+05:30",
+          "2027-01-27T04:33:44.574267+05:30"
+        ],
+        "day": "2027-01-26",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 4297.256,
+        "selected_margin_seconds": 4297.256,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-26"
+        ]
+      },
+      {
+        "anchor": "2027-02-25",
+        "bounds_ist": [
+          "2027-02-24T20:40:36.918628+05:30",
+          "2027-02-25T20:18:00.368029+05:30"
+        ],
+        "day": "2027-02-25",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 36610.399,
+        "selected_margin_seconds": 36610.399,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-25"
+        ]
+      }
+    ],
+    "purnimanta-21": [
+      {
+        "anchor": "2026-12-29",
+        "bounds_ist": [
+          "2026-12-28T14:58:34.389025+05:30",
+          "2026-12-29T13:25:25.204455+05:30"
+        ],
+        "day": "2026-12-29",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 22335.396,
+        "selected_margin_seconds": 22335.396,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-29"
+        ]
+      },
+      {
+        "anchor": "2027-01-27",
+        "bounds_ist": [
+          "2027-01-27T04:33:44.574267+05:30",
+          "2027-01-28T03:54:15.482470+05:30"
+        ],
+        "day": "2027-01-27",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 9488.744,
+        "selected_margin_seconds": 9488.744,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-27"
+        ]
+      },
+      {
+        "anchor": "2027-02-26",
+        "bounds_ist": [
+          "2027-02-25T20:18:00.368029+05:30",
+          "2027-02-26T20:43:32.301623+05:30"
+        ],
+        "day": "2027-02-26",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 37907.669,
+        "selected_margin_seconds": 37907.669,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-26"
+        ]
+      }
+    ],
+    "purnimanta-22": [
+      {
+        "anchor": "2026-12-30",
+        "bounds_ist": [
+          "2026-12-29T13:25:25.204455+05:30",
+          "2026-12-30T12:36:55.832507+05:30"
+        ],
+        "day": "2026-12-30",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 19406.408,
+        "selected_margin_seconds": 19406.408,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-30"
+        ]
+      },
+      {
+        "anchor": "2027-01-28",
+        "bounds_ist": [
+          "2027-01-28T03:54:15.482470+05:30",
+          "2027-01-29T04:03:19.470507+05:30"
+        ],
+        "day": "2027-01-28",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 11260.948,
+        "selected_margin_seconds": 11832.12,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-28"
+        ]
+      },
+      {
+        "anchor": "2027-02-27",
+        "bounds_ist": [
+          "2027-02-26T20:43:32.301623+05:30",
+          "2027-02-27T21:55:11.718737+05:30"
+        ],
+        "day": "2027-02-27",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 36315.709,
+        "selected_margin_seconds": 36315.709,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-27"
+        ]
+      }
+    ],
+    "purnimanta-23": [
+      {
+        "anchor": "2026-12-31",
+        "bounds_ist": [
+          "2026-12-30T12:36:55.832507+05:30",
+          "2026-12-31T12:32:56.426684+05:30"
+        ],
+        "day": "2026-12-31",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 19148.811,
+        "selected_margin_seconds": 19148.811,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-31"
+        ]
+      },
+      {
+        "anchor": "2027-01-29",
+        "bounds_ist": [
+          "2027-01-29T04:03:19.470507+05:30",
+          "2027-01-30T04:58:35.226733+05:30"
+        ],
+        "day": "2027-01-29",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 7916.558,
+        "selected_margin_seconds": 11260.948,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-29"
+        ]
+      },
+      {
+        "anchor": "2027-02-28",
+        "bounds_ist": [
+          "2027-02-27T21:55:11.718737+05:30",
+          "2027-02-28T23:46:37.695910+05:30"
+        ],
+        "day": "2027-02-28",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 31955.55,
+        "selected_margin_seconds": 31955.55,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-28"
+        ]
+      }
+    ],
+    "purnimanta-24": [
+      {
+        "anchor": "2027-01-01",
+        "bounds_ist": [
+          "2026-12-31T12:32:56.426684+05:30",
+          "2027-01-01T13:10:33.293139+05:30"
+        ],
+        "day": "2027-01-01",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 19148.811,
+        "selected_margin_seconds": 21388.933,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-01"
+        ]
+      },
+      {
+        "anchor": "2027-01-30",
+        "bounds_ist": [
+          "2027-01-30T04:58:35.226733+05:30",
+          "2027-01-31T06:34:15.610644+05:30"
+        ],
+        "day": "2027-01-30",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 2146.108,
+        "selected_margin_seconds": 7916.558,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-30"
+        ]
+      },
+      {
+        "anchor": "2027-03-01",
+        "bounds_ist": [
+          "2027-02-28T23:46:37.695910+05:30",
+          "2027-03-02T02:07:31.016223+05:30"
+        ],
+        "day": "2027-03-01",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 16692.738,
+        "selected_margin_seconds": 25208.145,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-01"
+        ]
+      }
+    ],
+    "purnimanta-25": [
+      {
+        "anchor": "2027-01-02",
+        "bounds_ist": [
+          "2027-01-01T13:10:33.293139+05:30",
+          "2027-01-02T14:24:40.366503+05:30"
+        ],
+        "day": "2027-01-02",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 21388.933,
+        "selected_margin_seconds": 25820.733,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-02"
+        ]
+      },
+      {
+        "anchor": "2027-01-31",
+        "bounds_ist": [
+          "2027-01-31T06:34:15.610644+05:30",
+          "2027-02-01T08:41:44.978930+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 2146.108,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2027-01-31",
+          "2027-02-01"
+        ]
+      },
+      {
+        "anchor": "2027-03-02",
+        "bounds_ist": [
+          "2027-03-02T02:07:31.016223+05:30",
+          "2027-03-03T04:44:49.439379+05:30"
+        ],
+        "day": "2027-03-02",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 7191.597,
+        "selected_margin_seconds": 16692.738,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-02"
+        ]
+      }
+    ],
+    "purnimanta-26": [
+      {
+        "anchor": "2026-12-04",
+        "bounds_ist": [
+          "2026-12-03T23:04:01.397082+05:30",
+          "2026-12-04T23:45:13.897692+05:30"
+        ],
+        "day": "2026-12-04",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 28466.654,
+        "selected_margin_seconds": 28466.654,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-04"
+        ]
+      },
+      {
+        "anchor": "2027-01-03",
+        "bounds_ist": [
+          "2027-01-02T14:24:40.366503+05:30",
+          "2027-01-03T16:08:50.172717+05:30"
+        ],
+        "day": "2027-01-03",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 25820.733,
+        "selected_margin_seconds": 32056.758,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-03"
+        ]
+      },
+      {
+        "anchor": "2027-02-02",
+        "bounds_ist": [
+          "2027-02-01T08:41:44.978930+05:30",
+          "2027-02-02T11:10:46.792590+05:30"
+        ],
+        "day": "2027-02-02",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 5520.267,
+        "selected_margin_seconds": 14494.984,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-02"
+        ]
+      },
+      {
+        "anchor": "2027-03-03",
+        "bounds_ist": [
+          "2027-03-03T04:44:49.439379+05:30",
+          "2027-03-04T07:24:41.533801+05:30"
+        ],
+        "day": null,
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 2450.053,
+        "selected_margin_seconds": null,
+        "status": "repeated",
+        "sunrise_days": [
+          "2027-03-03",
+          "2027-03-04"
+        ]
+      }
+    ],
+    "purnimanta-27": [
+      {
+        "anchor": "2026-12-05",
+        "bounds_ist": [
+          "2026-12-04T23:45:13.897692+05:30",
+          "2026-12-06T00:52:28.242175+05:30"
+        ],
+        "day": "2026-12-05",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 22048.844,
+        "selected_margin_seconds": 26038.924,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-05"
+        ]
+      },
+      {
+        "anchor": "2027-01-04",
+        "bounds_ist": [
+          "2027-01-03T16:08:50.172717+05:30",
+          "2027-01-04T18:16:09.653308+05:30"
+        ],
+        "day": "2027-01-04",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 32056.758,
+        "selected_margin_seconds": 39683.97,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-04"
+        ]
+      },
+      {
+        "anchor": "2027-02-03",
+        "bounds_ist": [
+          "2027-02-02T11:10:46.792590+05:30",
+          "2027-02-03T13:50:43.872058+05:30"
+        ],
+        "day": "2027-02-03",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 14494.984,
+        "selected_margin_seconds": 24126.341,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-03"
+        ]
+      },
+      {
+        "anchor": "2027-03-05",
+        "bounds_ist": [
+          "2027-03-04T07:24:41.533801+05:30",
+          "2027-03-05T09:54:26.111743+05:30"
+        ],
+        "day": "2027-03-05",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 2450.053,
+        "selected_margin_seconds": 11498.538,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-05"
+        ]
+      }
+    ],
+    "purnimanta-28": [
+      {
+        "anchor": "2026-12-06",
+        "bounds_ist": [
+          "2026-12-06T00:52:28.242175+05:30",
+          "2026-12-07T02:22:34.380786+05:30"
+        ],
+        "day": "2026-12-06",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 16686.419,
+        "selected_margin_seconds": 22048.844,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-06"
+        ]
+      },
+      {
+        "anchor": "2027-01-05",
+        "bounds_ist": [
+          "2027-01-04T18:16:09.653308+05:30",
+          "2027-01-05T20:40:04.042041+05:30"
+        ],
+        "day": "2027-01-05",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 39683.97,
+        "selected_margin_seconds": 46711.616,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-05"
+        ]
+      },
+      {
+        "anchor": "2027-02-04",
+        "bounds_ist": [
+          "2027-02-03T13:50:43.872058+05:30",
+          "2027-02-04T16:31:48.888232+05:30"
+        ],
+        "day": "2027-02-04",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 24126.341,
+        "selected_margin_seconds": 33826.99,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-04"
+        ]
+      },
+      {
+        "anchor": "2027-03-06",
+        "bounds_ist": [
+          "2027-03-05T09:54:26.111743+05:30",
+          "2027-03-06T12:04:02.207324+05:30"
+        ],
+        "day": "2027-03-06",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 11498.538,
+        "selected_margin_seconds": 19339.087,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-06"
+        ]
+      }
+    ],
+    "purnimanta-29": [
+      {
+        "anchor": "2026-12-07",
+        "bounds_ist": [
+          "2026-12-07T02:22:34.380786+05:30",
+          "2026-12-08T04:13:03.750903+05:30"
+        ],
+        "day": "2026-12-07",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 10100.165,
+        "selected_margin_seconds": 16686.419,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-07"
+        ]
+      },
+      {
+        "anchor": "2027-01-06",
+        "bounds_ist": [
+          "2027-01-05T20:40:04.042041+05:30",
+          "2027-01-06T23:14:36.969897+05:30"
+        ],
+        "day": "2027-01-06",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 38086.432,
+        "selected_margin_seconds": 38086.432,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-06"
+        ]
+      },
+      {
+        "anchor": "2027-02-05",
+        "bounds_ist": [
+          "2027-02-04T16:31:48.888232+05:30",
+          "2027-02-05T19:05:46.961962+05:30"
+        ],
+        "day": "2027-02-05",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 33826.99,
+        "selected_margin_seconds": 43102.032,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-05"
+        ]
+      },
+      {
+        "anchor": "2027-03-07",
+        "bounds_ist": [
+          "2027-03-06T12:04:02.207324+05:30",
+          "2027-03-07T13:46:50.646045+05:30"
+        ],
+        "day": "2027-03-07",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 19339.087,
+        "selected_margin_seconds": 25572.5,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-07"
+        ]
+      }
+    ],
+    "purnimanta-30": [
+      {
+        "anchor": "2026-12-08",
+        "bounds_ist": [
+          "2026-12-08T04:13:03.750903+05:30",
+          "2026-12-09T06:21:51.149585+05:30"
+        ],
+        "day": "2026-12-08",
+        "intercalation": "ordinary",
+        "month": "margashirsha",
+        "nearest_seconds": 2415.238,
+        "selected_margin_seconds": 10100.165,
+        "status": "selected",
+        "sunrise_days": [
+          "2026-12-08"
+        ]
+      },
+      {
+        "anchor": "2027-01-07",
+        "bounds_ist": [
+          "2027-01-06T23:14:36.969897+05:30",
+          "2027-01-08T01:54:23.255297+05:30"
+        ],
+        "day": "2027-01-07",
+        "intercalation": "ordinary",
+        "month": "pausha",
+        "nearest_seconds": 19240.921,
+        "selected_margin_seconds": 28821.145,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-01-07"
+        ]
+      },
+      {
+        "anchor": "2027-02-06",
+        "bounds_ist": [
+          "2027-02-05T19:05:46.961962+05:30",
+          "2027-02-06T21:26:07.282092+05:30"
+        ],
+        "day": "2027-02-06",
+        "intercalation": "ordinary",
+        "month": "magha",
+        "nearest_seconds": 43102.032,
+        "selected_margin_seconds": 43245.356,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-02-06"
+        ]
+      },
+      {
+        "anchor": "2027-03-08",
+        "bounds_ist": [
+          "2027-03-07T13:46:50.646045+05:30",
+          "2027-03-08T14:59:29.018542+05:30"
+        ],
+        "day": "2027-03-08",
+        "intercalation": "ordinary",
+        "month": "phalguna",
+        "nearest_seconds": 25572.5,
+        "selected_margin_seconds": 29996.34,
+        "status": "selected",
+        "sunrise_days": [
+          "2027-03-08"
+        ]
+      }
+    ]
+  },
+  "forecast": {
+    "counts": {
+      "guarded": 4,
+      "repeated": 16,
+      "selected": 544,
+      "skipped": 28
+    },
+    "differences": [],
+    "minimum_selected_margin_seconds": 500,
+    "profiles": 60
+  },
+  "forecast_withheld_controls": [
+    {
+      "Drik_sunrise_days": [],
+      "bounds_ist": [
+        "2027-07-29T07:34:37.061450+05:30",
+        "2027-07-30T05:13:30.186755+05:30"
+      ],
+      "profile": "purnimanta-26",
+      "row": {
+        "anchor": "2027-07-29",
+        "cycle": 341,
+        "day": null,
+        "intercalation": "ordinary",
+        "margin_seconds": null,
+        "month": "shravana",
+        "status": "skipped"
+      }
+    },
+    {
+      "Drik_sunrise_days": [
+        "2027-08-14",
+        "2027-08-15"
+      ],
+      "bounds_ist": [
+        "2027-08-14T05:21:37.402941+05:30",
+        "2027-08-15T07:54:17.034289+05:30"
+      ],
+      "profile": "purnimanta-13",
+      "row": {
+        "anchor": "2027-08-14",
+        "cycle": 341,
+        "day": null,
+        "intercalation": "ordinary",
+        "margin_seconds": null,
+        "month": "shravana",
+        "status": "repeated"
+      }
+    }
+  ],
+  "guard": {
+    "bounds_ist": [
+      "2027-04-24T04:21:11.049487+05:30",
+      "2027-04-25T05:42:15.177600+05:30"
+    ],
+    "daily_diagnostics": [
+      {
+        "Drik_PDF_ordinal": 18,
+        "dawn_ordinals": [
+          18,
+          18
+        ],
+        "dawns_ist": [
+          "2027-04-23T05:48:10.847771+05:30",
+          "2027-04-23T05:48:24.964003+05:30"
+        ],
+        "day": "2027-04-23"
+      },
+      {
+        "Drik_PDF_ordinal": 19,
+        "dawn_ordinals": [
+          19,
+          19
+        ],
+        "dawns_ist": [
+          "2027-04-24T05:47:13.135692+05:30",
+          "2027-04-24T05:47:27.276946+05:30"
+        ],
+        "day": "2027-04-24"
+      },
+      {
+        "Drik_PDF_ordinal": 20,
+        "dawn_ordinals": [
+          20,
+          20
+        ],
+        "dawns_ist": [
+          "2027-04-25T05:46:16.232318+05:30",
+          "2027-04-25T05:46:30.399062+05:30"
+        ],
+        "day": "2027-04-25"
+      },
+      {
+        "Drik_PDF_ordinal": 20,
+        "dawn_ordinals": [
+          20,
+          20
+        ],
+        "dawns_ist": [
+          "2027-04-26T05:45:20.164302+05:30",
+          "2027-04-26T05:45:34.356979+05:30"
+        ],
+        "day": "2027-04-26"
+      }
+    ],
+    "following_dawn_offsets_from_exit_seconds": [
+      241.054718,
+      255.221462
+    ],
+    "forecast_pdf_days": [
+      "2027-03-26",
+      "2027-04-24",
+      "2027-05-24",
+      "2027-06-23",
+      "2027-07-22",
+      "2027-07-23",
+      "2027-08-21",
+      "2027-09-20",
+      "2027-10-19",
+      "2027-11-17",
+      "2027-12-17"
+    ],
+    "sha256": "ca1a153a66ddfcf3143d0fad38d14f175fc9ac9ac0f63fb2db5b4b0c31d7713b"
+  },
+  "incident": {
+    "counts": {
+      "repeated": 8,
+      "selected": 188,
+      "skipped": 8
+    },
+    "differences": [],
+    "minimum_selected_margin_seconds": 761,
+    "profiles": 60
+  },
+  "incident_diagnostics": {
+    "delhi_days": 102,
+    "direct_month_label_days": [
+      "2026-12-02",
+      "2026-12-08",
+      "2027-01-02",
+      "2027-02-02",
+      "2027-03-02"
+    ],
+    "max_drik_sunrise_residual_seconds": 37.299,
+    "minimum_raw_selected_margin_seconds": 761.82,
+    "pac_central_days": 102,
+    "pac_disagreements": [
+      [
+        "Central printed vs solved Amanta label",
+        "2026-12-08",
+        "margashirsha",
+        "ordinary",
+        "kartika",
+        "ordinary"
+      ],
+      [
+        "Delhi vs Central sunrise ordinal",
+        "2026-12-24",
+        16,
+        15,
+        "2026-12-24T07:10:55.966498+05:30",
+        "2026-12-24T06:38:00+05:30",
+        [
+          "2026-12-23T10:47:35.717456+05:30",
+          "2026-12-24T06:58:14.146716+05:30"
+        ]
+      ],
+      [
+        "Delhi vs Central sunrise ordinal",
+        "2027-01-10",
+        3,
+        2,
+        "2027-01-10T07:15:11.510270+05:30",
+        "2027-01-10T06:43:00+05:30",
+        [
+          "2027-01-09T04:34:02.495715+05:30",
+          "2027-01-10T07:07:45.820300+05:30"
+        ]
+      ]
+    ],
+    "pac_disposition_differences": [
+      {
+        "delhi": [
+          "skipped",
+          []
+        ],
+        "months": {
+          "amanta": "margashirsha",
+          "purnimanta": "margashirsha"
+        },
+        "ordinal": 15,
+        "pac_central": [
+          "selected",
+          [
+            "2026-12-24"
+          ]
+        ]
+      },
+      {
+        "delhi": [
+          "selected",
+          [
+            "2026-12-24"
+          ]
+        ],
+        "months": {
+          "amanta": "margashirsha",
+          "purnimanta": "pausha"
+        },
+        "ordinal": 16,
+        "pac_central": [
+          "skipped",
+          []
+        ]
+      },
+      {
+        "delhi": [
+          "selected",
+          [
+            "2027-01-09"
+          ]
+        ],
+        "months": {
+          "amanta": "pausha",
+          "purnimanta": "pausha"
+        },
+        "ordinal": 2,
+        "pac_central": [
+          "repeated",
+          [
+            "2027-01-09",
+            "2027-01-10"
+          ]
+        ]
+      },
+      {
+        "delhi": [
+          "repeated",
+          [
+            "2027-01-10",
+            "2027-01-11"
+          ]
+        ],
+        "months": {
+          "amanta": "pausha",
+          "purnimanta": "pausha"
+        },
+        "ordinal": 3,
+        "pac_central": [
+          "selected",
+          [
+            "2027-01-11"
+          ]
+        ]
+      }
+    ],
+    "pac_endpoints": 102,
+    "pac_endpoints_over_90_seconds": [],
+    "pac_near_sunrise": [],
+    "pac_worst_endpoint": [
+      33.173,
+      "2026-12-11",
+      3,
+      "2026-12-11T11:23:26.826770+05:30"
+    ],
+    "pdf_overlap_days": 74
+  },
+  "incident_fixture_dates": {
+    "incident/amanta-11": [
+      [
+        "2026-12-20",
+        "2027-01-19",
+        "2027-02-17"
+      ],
+      {}
+    ],
+    "incident/amanta-26": [
+      [
+        "2026-12-04",
+        "2027-01-03",
+        "2027-02-02"
+      ],
+      {
+        "2027-03-03": "repeated"
+      }
+    ],
+    "incident/purnimanta-11": [
+      [
+        "2026-12-20",
+        "2027-01-19",
+        "2027-02-17"
+      ],
+      {}
+    ],
+    "incident/purnimanta-26": [
+      [
+        "2026-12-04",
+        "2027-01-03",
+        "2027-02-02"
+      ],
+      {
+        "2027-03-03": "repeated"
+      }
+    ]
+  },
+  "incident_inventory_sha256": "3244f114a20280884eb69522ac8f5947345ae6256549519cb05de092705a2d0f",
+  "overlap": {
+    "incident_krishna_in_overlap": [
+      "2027-01-03"
+    ],
+    "profile_sha256": "01968b334c483b32e6940c9a03b91d347b9261536c335a866fc92aa89e146212",
+    "qualification_sha256": "07344d0d3ab71f832acbf271ffa3d9e3e63eb21d6d2e5000539a94ee15be86de",
+    "selected": [
+      "2026-12-20",
+      "2027-01-19"
+    ]
+  }
+}
