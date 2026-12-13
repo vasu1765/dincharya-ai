@@ -26,7 +26,7 @@ It grants no native, Docker, PostgreSQL or Telegram execution authority.
 | A | Worker authority, delivery, duplicate suppression, recovery | Codex | Claude | `dincharya-l1l2-a` / `development/m2-l1l2-a-worker` | In progress | 0 |
 | B | Time-shifted positive in-horizon Adhika boundary | Claude (coordinator design) | Codex | integration | Offline boundary, plan and guest cases done; review pending; native blocked on QEMU/KVM/guest image provisioning | 0 |
 | C | Mandatory M2 corrections and integrated L1 regression | Codex (after A) | Claude | pending | Queued | 0 |
-| D | Dedicated Telegram L2 automation | Claude subagent | Codex | `dincharya-l1l2-d` / `development/m2-l1l2-d-telegram` | In progress | 0 |
+| D | Dedicated Telegram L2 automation | Claude subagent | Codex | `dincharya-l1l2-d` / `development/m2-l1l2-d-telegram` | Implemented at `6a60fdd` (1,278 tests, 10 skips); Codex review running; L2 blocked on dedicated test-user identity | 0 |
 | E | Authorization consolidation and bounded broker assessment | Claude (coordinator) | Codex | integration | Queued | 0 |
 
 ## Checkpoints
@@ -35,3 +35,4 @@ It grants no native, Docker, PostgreSQL or Telegram execution authority.
 | --- | --- |
 | 2026-12-13 | Ledger opened. Baseline with system Python: 68 import errors (httpx, numpy, telegram) are environmental. Pinned-venv baseline recorded below. |
 | 2026-12-13 | Pinned-venv baseline at `004fd0a`: `~/venvs/m2-context-safe/bin/python -B -m unittest discover -s tests` ran 1,244 tests, OK, 10 skipped (27.6 s), identical to the recorded checkpoint. |
+| 2026-12-13 | D implemented by Claude subagent at `6a60fdd`: 24-case manifest, template digest `2d09597c…f3b1`, manifest `5bec3afb…34f0`. Codex independent review dispatched (read-only). |
