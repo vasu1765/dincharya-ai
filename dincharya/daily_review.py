@@ -184,7 +184,9 @@ class Review:
         if not isinstance(text,str) or len(text)>1000:
             return reply("Please send one scheduling request or Panchang question.")
         from dincharya.lunar_intent import Clarify
-        if self.calendar is not None:
+        from dincharya.recurring_intent import calendar_word_in_civil_title
+        daily = getattr(self, "daily", False)
+        if self.calendar is not None and not (daily and calendar_word_in_civil_title(text)):
             from dincharya.historical_panchang import historical_route
             from prototypes.panchang.astronomy import Unsupported
             detailed=text.startswith("/details ")
@@ -202,7 +204,7 @@ class Review:
                 if gregorian_request(text):
                     v=preview_gregorian(u,self.owner,now)
             if v is None:
-                v=preview(u,self.owner,now)
+                v=preview(u,self.owner,now,allow_calendar_title=daily)
         except (Clarify,ValueError) as error:
             return reply(curated(error,"Please give an activity, date and time, or ask a Delhi tithi question."))
         a=v["activity"]

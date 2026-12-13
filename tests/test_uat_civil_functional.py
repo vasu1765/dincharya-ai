@@ -56,6 +56,18 @@ class FunctionalPlanTests(unittest.TestCase):
                 self.assertLessEqual(set(case["catalogue"]), full)
                 self.assertLessEqual(set(case["legacy_catalogue"]), legacy)
 
+    def test_manifest_v2_appends_cases_after_the_accepted_twenty(self):
+        old = json.loads(functional.MANIFEST.with_name("civil-functional-manifest.json").read_text())
+        new = json.loads(functional.MANIFEST.read_text())
+        self.assertEqual(new["version"], 2)
+        before = old[environment.FUNCTIONAL_MODE]
+        after = new[environment.FUNCTIONAL_MODE]
+        self.assertEqual(len(before["cases"]), 20)
+        self.assertEqual({**after, "cases": after["cases"][:20]}, before)
+        self.assertEqual(new[environment.WORKER_MODE], old[environment.WORKER_MODE])
+        self.assertEqual([case["id"] for case in after["cases"][20:]],
+                         ["CIV-GREGORIAN-SKIP-INVALID", "CIV-GREGORIAN-ORDINAL-WEEKDAY"])
+
 
 class FunctionalReportTests(unittest.TestCase):
     @staticmethod
@@ -99,9 +111,11 @@ class FunctionalReportTests(unittest.TestCase):
 
     def test_failure_is_retained_with_following_case_not_run(self):
         report = self.report()
-        report["results"][-2].update(outcome="fail", failure_kind="boundary", reason="unverified state")
-        report["results"][-1].update(outcome="not-run", reason="stopped after CIV-CONFLICT-APPROVAL")
-        report["results"][-1].pop("proof")
+        failed = next(i for i, row in enumerate(report["results"]) if row["id"] == "CIV-CONFLICT-APPROVAL")
+        report["results"][failed].update(outcome="fail", failure_kind="boundary", reason="unverified state")
+        for row in report["results"][failed + 1:]:
+            row.update(outcome="not-run", reason="stopped after CIV-CONFLICT-APPROVAL")
+            row.pop("proof")
         report["counts"] = functional.counts(report["results"])
         self.assertFalse(functional.complete(self.validate(report)))
         report["results"][-1].update(outcome="pass")
@@ -111,7 +125,7 @@ class FunctionalReportTests(unittest.TestCase):
 
     def test_silent_approval_cannot_pass_even_with_database_and_journal_evidence(self):
         report = self.report()
-        row = report["results"][-2]
+        row = next(row for row in report["results"] if row["id"] == "CIV-CONFLICT-APPROVAL")
         row.update(proof=self.conflict_proof(delivered=False))
         with self.assertRaises(target.TargetRefused):
             self.validate(report)
@@ -124,7 +138,8 @@ class FunctionalReportTests(unittest.TestCase):
         for mismatch in ({"ui_edit": None}, {"ui_edit_message": 9}, {"acknowledgement_matches": False}):
             with self.subTest(mismatch=mismatch):
                 report = self.report()
-                report["results"][-2]["proof"].update(mismatch)
+                row = next(row for row in report["results"] if row["id"] == "CIV-CONFLICT-APPROVAL")
+                row["proof"].update(mismatch)
                 with self.assertRaises(target.TargetRefused):
                     self.validate(report)
 
@@ -169,7 +184,7 @@ class FunctionalReportTests(unittest.TestCase):
         self.assertEqual(rows["CIV-CONFLICT-APPROVAL"]["reason"], "prerequisite unsuccessful: CIV-CONFLICT")
         self.assertNotIn("CIV-CONFLICT-APPROVAL", called)
         self.assertEqual(rows["CIV-STALE-APPROVAL"]["outcome"], "pass")
-        self.assertEqual(called[-1], "CIV-STALE-APPROVAL")
+        self.assertEqual(called[-3:], ["CIV-STALE-APPROVAL", "CIV-GREGORIAN-SKIP-INVALID", "CIV-GREGORIAN-ORDINAL-WEEKDAY"])
 
     def test_integrity_failure_does_not_run_later_independent_cases(self):
         rows, called = self.run_fixture("CIV-CONFLICT", AssertionError("unverified state"))
@@ -182,7 +197,7 @@ class FunctionalReportTests(unittest.TestCase):
         rows, called = self.run_fixture("CIV-CONFLICT-APPROVAL", functional.ProductFailure("silent approval", proof))
         self.assertEqual(rows["CIV-CONFLICT-APPROVAL"]["proof"], proof)
         self.assertEqual(rows["CIV-STALE-APPROVAL"]["outcome"], "pass")
-        self.assertEqual(called[-1], "CIV-STALE-APPROVAL")
+        self.assertIn("CIV-STALE-APPROVAL", called)
 
     def test_sql_mismatch_is_a_boundary_failure_with_a_sanitized_case_and_substep(self):
         before = {"proposal_preference": {}}

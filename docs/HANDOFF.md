@@ -1,5 +1,12 @@
 # Dincharya AI — handoff
 
+## Integrated Level 1 and Level 2 Package C
+
+Start with the [Package C handoff](evidence/l1l2/C-handoff.md) and the
+[requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md). They bind the signed
+civil parser corrections, appended civil acceptance cases and lunar lifecycle
+limits to the historical OD-23 scopes and pending integrated evidence.
+
 ## Panchang functional closure
 
 Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).

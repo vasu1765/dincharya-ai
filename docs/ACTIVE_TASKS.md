@@ -1,5 +1,12 @@
 # Active task register
 
+## M2-L1-L2 Package C
+
+The [Package C handoff](evidence/l1l2/C-handoff.md) records the offline parser
+evidence and renderable 22-case civil and 13-case lunar plans. Claude review,
+the full offline run in a loopback-capable environment and exact integrated
+native acceptance remain open. See the [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md).
+
 ## M2-PANCHANG-CLOSURE-01
 
 The [engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md) binds the lunar

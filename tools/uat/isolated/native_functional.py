@@ -20,7 +20,7 @@ from . import environment, lifecycle, oracle, pgharness, target
 from .native_smoke import CivilSmoke, SOCKET, _binding_diagnostic, _fields
 from .telegram.logic import exact_pair
 
-MANIFEST = Path(__file__).with_name("civil-functional-manifest.json")
+MANIFEST = Path(__file__).with_name(environment.CIVIL_MANIFEST)
 LEGACY_TABLES = oracle.SMOKE_TABLES | {
     "override_offer": "id", "override_pair": ("offer", "ord"), "override_disclosure_delivery": "offer",
 }
@@ -88,7 +88,7 @@ def counts(rows):
 def manifest(profile):
     data = json.loads(MANIFEST.read_text())
     selected = data[profile]
-    if ([(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
+    if (data.get("version") != 2 or [(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
             or selected["requires"] != {key: list(REQUIRES[key]) for key, _, _ in PROFILES[profile] if key in REQUIRES}):
         raise ValueError("functional manifest differs from mandatory cases")
     return selected
@@ -374,6 +374,41 @@ class CivilFunctional(CivilSmoke):
                          "clamp to month end; for 4 occurrences; none",spec)
         stored=self.state["proposal"][draft.rule]["gregorian"]
         assert stored["count"]==4 and stored["invalid_date"]=="clamp" and stored["last_day"] is True
+        return self.approve(draft)
+
+    def gregorian_skip_invalid(self):
+        start = self.day.replace(day=1)
+        days = []
+        for offset in range(12):
+            year, month_index = divmod(start.year * 12 + start.month - 1 + offset, 12)
+            if monthrange(year, month_index + 1)[1] == 31:
+                days.append(start.replace(year=year, month=month_index + 1, day=31))
+            if len(days) == 4:
+                break
+        anchor = days[0]
+        spec = Schedule("UAT Skip Short Months", self.local_start(3, 10, anchor), "gregorian",
+                        offsets=(0, 15), expected_dates=tuple(days))
+        draft = self.draft(f"Schedule {spec.title} monthly on the 31st at 03:10; starting {anchor}; "
+                           "skip invalid dates; for 4 occurrences; at start and 15 minutes before", spec)
+        stored = self.state["proposal"][draft.rule]["gregorian"]
+        _fields(stored, anchor=anchor.isoformat(), unit="month", interval=1, month_days=[31],
+                invalid_date="skip", count=4)
+        return self.approve(draft)
+
+    def gregorian_ordinal_weekday(self):
+        # Anchor on the first of the next month so the second Tuesday is still future.
+        anchor = (self.day.replace(day=1) + timedelta(days=32)).replace(day=1)
+        days = []
+        for offset in range(4):
+            year, month_index = divmod(anchor.year * 12 + anchor.month - 1 + offset, 12)
+            first = anchor.replace(year=year, month=month_index + 1)
+            days.append(first + timedelta(days=7 + (1 - first.weekday()) % 7))
+        spec = Schedule("UAT Ordinal Weekday", self.local_start(4, 20, days[0]), "gregorian",
+                        offsets=(0, 20), expected_dates=tuple(days))
+        draft = self.draft(f"Schedule {spec.title} on the second Tuesday of every month at 04:20; "
+                           f"starting {anchor}; for 4 occurrences; at start and 20 minutes before", spec)
+        stored = self.state["proposal"][draft.rule]["gregorian"]
+        _fields(stored, anchor=anchor.isoformat(), unit="month", interval=1, ordinal_weekdays=[[2, 1]], count=4)
         return self.approve(draft)
 
     def gregorian_upgrade(self):
@@ -995,6 +1030,8 @@ CASES = (
     ("CIV-CONFLICT", CivilFunctional.conflict_disclosure, "pass"),
     ("CIV-CONFLICT-APPROVAL", CivilFunctional.conflict_approval, "pass"),
     ("CIV-STALE-APPROVAL", CivilFunctional.stale_approval, "pass"),
+    ("CIV-GREGORIAN-SKIP-INVALID", CivilFunctional.gregorian_skip_invalid, "pass"),
+    ("CIV-GREGORIAN-ORDINAL-WEEKDAY", CivilFunctional.gregorian_ordinal_weekday, "pass"),
 )
 PROFILES = {
     environment.FUNCTIONAL_MODE: CASES,

@@ -3,7 +3,8 @@ from datetime import datetime, timedelta
 import re
 from zoneinfo import ZoneInfo
 
-from dincharya.lunar_intent import Clarify
+from dincharya.lunar_intent import Clarify, TITLE
+from dincharya.recurring_intent import DefinitiveClarify
 
 IST = ZoneInfo("Asia/Kolkata")
 RELATIVE = {"today":0,"tomorrow":1,"yesterday":-1}
@@ -78,11 +79,17 @@ def panchang_question(text, now, remembered=None):
     return None
 
 
+RELATIVE_DATE = re.compile(r"(?<!\w)(on\s+)?(?:(today|tomorrow)|(?:the\s+)?day\s+after\s+tomorrow)\s+(at|from)\s+", re.I)
+PARSO = re.compile(r"(?<!\w)(?:parso|परसों)(?!\w)", re.I)
+
+
 def civil_relative(text,now):
     if not re.match(r"schedule\s",text,re.I):
         return text
     core, sep, tail=text.partition(";")
     local=now.astimezone(IST)
+    if PARSO.search(TITLE.sub(" ", core)):
+        raise DefinitiveClarify("Please give an explicit date or say 'day after tomorrow'. Parso can also mean the day before yesterday.")
     match=re.fullmatch(r"(schedule\s+.+?)\s+in\s+(\d{1,3})\s+(minutes?|hours?)",core,re.I)
     if match:
         minutes=int(match[2])*(60 if match[3].lower().startswith("h") else 1)
@@ -91,9 +98,24 @@ def civil_relative(text,now):
         at=local.replace(second=0,microsecond=0)+timedelta(minutes=minutes)
         core=f"{match[1]} on {at:%Y-%m-%d} at {at:%H:%M}"
     else:
-        core=re.sub(r"\b(?:on )?(today|tomorrow) (?=at\s)",lambda m:
-                    "on "+(local.date()+timedelta(days=RELATIVE[m[1].lower()])).isoformat()+" ",core,flags=re.I)
-        core=re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b",r"\g<1>\2:00 \3",core,flags=re.I)
+        def normalize(part):
+            def dated(match):
+                on, word, clock_clause = match.groups()
+                day = local.date() + timedelta(days=RELATIVE[word.lower()] if word else 2)
+                # In a range, preserve a trailing 'on' in the title as before.
+                prefix = on if on and clock_clause.casefold() == "from" else ""
+                return f"{prefix}on {day.isoformat()} {clock_clause} "
+
+            part = RELATIVE_DATE.sub(dated, part)
+            return re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b", r"\g<1>\2:00 \3", part, flags=re.I)
+
+        # Leave quoted activity names intact.
+        pieces = []
+        end = 0
+        for title in TITLE.finditer(core):
+            pieces.extend((normalize(core[end:title.start()]), title[0]))
+            end = title.end()
+        core = "".join([*pieces, normalize(core[end:])])
     return core+sep+tail
 
 

@@ -1,0 +1,284 @@
+{
+  "version": 2,
+  "baseline": "ec61172b534e54fd20dc9fc3c1ed42746a642cce",
+  "civil-functional": {
+    "cases": [
+      {
+        "id": "CIV-BIND",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-DAILY",
+        "expect": "pass",
+        "catalogue": [
+          "NL-EN-028"
+        ],
+        "feedback": [
+          "SCH-05",
+          "REM-04"
+        ],
+        "legacy_catalogue": [
+          "SCH-06"
+        ]
+      },
+      {
+        "id": "CIV-WEEKLY",
+        "expect": "pass",
+        "catalogue": [
+          "NL-EN-013"
+        ],
+        "feedback": [
+          "SCH-05"
+        ],
+        "legacy_catalogue": [
+          "SCH-03"
+        ]
+      },
+      {
+        "id": "CIV-YEARLY",
+        "expect": "pass",
+        "catalogue": [
+          "NL-EN-015"
+        ],
+        "feedback": [
+          "SCH-05"
+        ],
+        "legacy_catalogue": [
+          "SCH-04"
+        ]
+      },
+      {
+        "id": "CIV-MONTHLY",
+        "expect": "pass",
+        "catalogue": [
+          "NL-EN-035"
+        ],
+        "feedback": [
+          "SCH-05"
+        ],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-INTERVAL",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-POLICY",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-UPGRADE",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-EXCEPTIONS",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-REPROJECTION",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-CONFLICT",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-RANGE-OFFSETS",
+        "expect": "pass",
+        "catalogue": [
+          "NL-EN-011",
+          "PREF-001"
+        ],
+        "feedback": [
+          "SCH-04",
+          "REM-01",
+          "REM-03"
+        ],
+        "legacy_catalogue": [
+          "SCH-01"
+        ]
+      },
+      {
+        "id": "CIV-RELATIVE-POINT",
+        "expect": "pass",
+        "catalogue": [
+          "NL-EN-039"
+        ],
+        "feedback": [
+          "SCH-04",
+          "REM-04"
+        ],
+        "legacy_catalogue": [
+          "SCH-02"
+        ]
+      },
+      {
+        "id": "CIV-CLARIFY",
+        "expect": "expected-clarification",
+        "catalogue": [
+          "SAFE-012"
+        ],
+        "feedback": [
+          "NLP-07"
+        ],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-MODIFY-CANCEL",
+        "expect": "pass",
+        "catalogue": [
+          "CMD-007"
+        ],
+        "feedback": [
+          "SCH-04",
+          "SCH-05",
+          "SEC-02"
+        ],
+        "legacy_catalogue": [
+          "MUT-01"
+        ]
+      },
+      {
+        "id": "CIV-PAUSE-RESUME",
+        "expect": "pass",
+        "catalogue": [
+          "CMD-011",
+          "MOD-007",
+          "MOD-008"
+        ],
+        "feedback": [
+          "SCH-05",
+          "OPS-01"
+        ],
+        "legacy_catalogue": [
+          "MUT-01"
+        ]
+      },
+      {
+        "id": "CIV-CALLBACKS",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [
+          "SEC-01",
+          "SEC-03"
+        ],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-CONFLICT",
+        "expect": "pass",
+        "catalogue": [
+          "CONF-006",
+          "CONF-011"
+        ],
+        "feedback": [
+          "SCH-01",
+          "SCH-07",
+          "SCH-08"
+        ],
+        "legacy_catalogue": [
+          "SCH-05"
+        ]
+      },
+      {
+        "id": "CIV-CONFLICT-APPROVAL",
+        "expect": "pass",
+        "catalogue": [
+          "CONF-011"
+        ],
+        "feedback": [
+          "SCH-07"
+        ],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-STALE-APPROVAL",
+        "expect": "pass",
+        "catalogue": [],
+        "legacy_catalogue": [],
+        "feedback": [
+          "SEC-01",
+          "SEC-03"
+        ]
+      },
+      {
+        "id": "CIV-GREGORIAN-SKIP-INVALID",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [
+          "SCH-05"
+        ],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-ORDINAL-WEEKDAY",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [
+          "SCH-05"
+        ],
+        "legacy_catalogue": []
+      }
+    ],
+    "deferred": {
+      "worker-delivery": "not-run",
+      "calendar-qualification-and-publication": "blocked",
+      "telegram-adapter": "blocked"
+    },
+    "requires": {
+      "CIV-CONFLICT-APPROVAL": [
+        "CIV-CONFLICT"
+      ]
+    }
+  },
+  "civil-worker": {
+    "cases": [
+      {
+        "id": "CIV-BIND",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-WORKER",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [
+          "REM-01",
+          "REM-08"
+        ],
+        "legacy_catalogue": [
+          "MUT-01"
+        ]
+      }
+    ],
+    "deferred": {
+      "telegram-delivery": "blocked",
+      "calendar-qualification-and-publication": "blocked",
+      "daily-cutover-authority": "blocked"
+    },
+    "requires": {}
+  }
+}
