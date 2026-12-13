@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from dincharya.authority_journal import InvalidTransition, _atomic_write, canonical, record_bytes
 from dincharya.daily_review import IST
-from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery, SyntheticTransportVerifier, evidence_digest
+from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery, evidence_digest
 from dincharya.journal_delivery_pg import PostgresJournalDelivery, ReviewedPostgresReceipt
 from dincharya.journal_runtime import RuntimeCustody, bind_runtime
 from dincharya.operational_custody import FileHeadCustody, FileReceiptCustody, private_bytes
@@ -36,6 +36,9 @@ OUTCOME = "journal_delivery_outcome"
 LOCK_SQL = """SELECT pid FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
               AND locktype='advisory' AND classid=943821 AND objid=2 AND objsubid=2 AND granted"""
 ARCHIVED_TITLE = "UAT Archived Missed"
+TICK_MARGIN = 15
+FINISH_BUDGET = 30
+CHILD_STARTUP_MARGIN = 5
 FAULTS = {
     "WORKER-PRE-SEND": "fault-injected-before-request",
     "WORKER-INTERRUPTED": "fault-injected-before-sql-finish",
@@ -44,10 +47,16 @@ FAULTS = {
 
 
 class WorkerHarness(pgharness.PgHarness):
-    def __init__(self, *args, archive, history_sha256, candidate, connect=None):
+    def __init__(self, *args, archive, raw_archive_sha256, history_sha256, candidate, connect=None):
         super().__init__(*args)
         self.archive, self.history_sha256, self.candidate = archive, history_sha256, candidate
+        self.raw_archive_sha256 = raw_archive_sha256
+        self.child_deadline = monotonic() + environment.BOUNDS["suite_timeout_s"] - CHILD_STARTUP_MARGIN
         self.connect = connect or self.direct_session
+
+    def require_budget(self, seconds):
+        if self.child_deadline - monotonic() < seconds:
+            raise lifecycle.HarnessBlocked("insufficient worker child budget")
 
     @contextmanager
     def direct_session(self, role="postgres"):
@@ -165,7 +174,8 @@ class WorkerHarness(pgharness.PgHarness):
         assert self.tip.read() == self.journal.head and self.journal.cutover_state() == (None, self.operation)
         self.approval = Approval.read(approval, self.candidate, environment.DAEMON_ID, lambda: opens)
         return {"epoch": self.epoch, "operation": self.operation, "approval_sha256": self.pin,
-                "archive_sha256": self.archive_sha256, "history_sha256": self.history_sha256,
+                "archive_sha256": self.archive_sha256, "raw_archive_sha256": self.raw_archive_sha256,
+                "history_sha256": self.history_sha256,
                 "plan_sha256": cutover.digest, "runtime_sessions_closed_at_commit": True}
 
     def bind(self):
@@ -275,8 +285,9 @@ class InterruptBeforeFinish:
 class CivilWorker(CivilFunctional):
     tables = TABLES
 
-    def __init__(self, harness):
+    def __init__(self, harness, profile=environment.WORKER_MODE):
         self.h = harness
+        self.profile = profile
         self.state = self.snapshot()
         self.now = harness.database_now()
         self.today = self.now.astimezone(IST).date()
@@ -297,7 +308,7 @@ class CivilWorker(CivilFunctional):
         self.message += 1
         return self.message
 
-    def no_send(self, step):
+    def no_send(self, step, **window):
         head, _ = self.journal_heads()
         before = list(self.reminders.calls)
         calls = []
@@ -306,7 +317,7 @@ class CivilWorker(CivilFunctional):
             calls.append(args)
             raise AssertionError("unexpected worker transport")
 
-        self.tick(forbidden)
+        self.tick(forbidden, **window)
         self.delta({}, substep=step)
         assert not calls and list(self.reminders.calls) == before and self.journal_heads()[0] == head
         self.check_receipt_inventory()
@@ -332,10 +343,20 @@ class CivilWorker(CivilFunctional):
         return draft, proof, {self.state["slot"][ident]["minutes"]: ident for ident in proof["slots"]}
 
     def prepare(self):
+        self.now = self.h.database_now()
         due = self.now.astimezone(IST).replace(second=0, microsecond=0) + timedelta(minutes=2)
-        self.due, self.fault_due = due, due + timedelta(minutes=1)
-        if (due + timedelta(minutes=10)).date() != self.today:
+        self.due = due
+        self.interrupt_due = due + timedelta(minutes=1)
+        last_due = self.interrupt_due if self.profile == environment.WORKER_MODE else due
+        self.h.require_budget((last_due - self.now).total_seconds() + FINISH_BUDGET)
+        if due.date() != self.today or (due + timedelta(minutes=10)).date() != self.today:
             raise lifecycle.HarnessBlocked("worker fixture needs time before the IST date boundary")
+        if self.profile != environment.WORKER_MODE:
+            title = ("UAT Worker Pre Send" if self.profile == environment.WORKER_PRE_SEND_MODE
+                     else "UAT Worker Unknown")
+            _, _, slots = self.appointment(title, due, (0,))
+            self.fenced = slots[0]
+            return
         _, _, slots = self.appointment("UAT Worker Delivery", due + timedelta(minutes=6), (0, 6))
         self.sent, self.future = slots[6], slots[0]
         cancel, prior, slots = self.appointment("UAT Worker Cancelled", due, (0,))
@@ -355,12 +376,19 @@ class CivilWorker(CivilFunctional):
         self.stale = stale.rule, slots[2]
         self.replacement = changed.rule
 
-        ids = []
-        for title, offset in (("UAT Worker Rejection", 0), ("UAT Worker Interrupt", 2), ("UAT Worker Unknown", 3)):
-            _, _, slots = self.appointment(title, self.fault_due + timedelta(minutes=offset), (offset,))
-            ids.append(slots[offset])
-        self.rejected, self.interrupted, self.unknown = ids
-        assert ids == sorted(ids)
+        _, _, slots = self.appointment("UAT Worker Interrupt", self.interrupt_due + timedelta(minutes=2), (2,))
+        self.interrupted = slots[2]
+
+    def wait_for_due(self, due, limit):
+        self.h.require_budget(max(0, (due - self.h.database_now()).total_seconds()) + FINISH_BUDGET)
+        self.h.wait_until(due, limit)
+
+    def require_tick_window(self, *, due=None, before=None):
+        now = self.h.database_now()
+        if due is not None and not due <= now < due + timedelta(seconds=FINISH_BUDGET):
+            raise lifecycle.HarnessBlocked("worker tick is outside its due window")
+        if before is not None and (before - now).total_seconds() < TICK_MARGIN:
+            raise lifecycle.HarnessBlocked("insufficient margin before the next worker due boundary")
 
     def leased(self, slot_id, substep):
         after = self.snapshot()
@@ -387,7 +415,7 @@ class CivilWorker(CivilFunctional):
         self.state = after
         return reservation, start, after["proposal"][rule]["title"]
 
-    def transport_for(self, slot, seen, fault=None, compete=False):
+    def transport_for(self, slot, seen, fault=None, compete=False, *, before_request=False):
         def record(method, body):
             assert not seen and self.h.gate("reminder") == (0,)
             try:
@@ -403,21 +431,27 @@ class CivilWorker(CivilFunctional):
                     assert other.execute("SELECT beta.acquire()").fetchone() == (False,)
                     assert self.h.admin.execute(LOCK_SQL).fetchall() == [active]
                 seen["exclusive"] = True
+            seen["reservation"] = reservation
+            if before_request:
+                raise fault
             reply = self.reminders(method, body)
-            seen.update(reservation=reservation, message=reply["result"]["message_id"])
+            seen["message"] = reply["result"]["message_id"]
             if fault:
                 raise fault
             return reply
         return record
 
-    def tick(self, record, connection=None):
+    def tick(self, record, connection=None, *, due=None, before=None):
+        self.h.require_budget(TICK_MARGIN)
         assert self.h.gate("check") == (0,)
+        self.require_tick_window(due=due, before=before)
+        self.h.require_budget(TICK_MARGIN)
         worker = self.h.worker if connection is None else connection
         self.h.custody.worker(worker, record, self.h.owner, self.h.bot)()
 
-    def recorded_tick(self, slot, seen, *, fault=None, compete=False, connection=None):
+    def recorded_tick(self, slot, seen, *, fault=None, compete=False, connection=None, before_request=False, **window):
         try:
-            self.tick(self.transport_for(slot, seen, fault, compete), connection)
+            self.tick(self.transport_for(slot, seen, fault, compete, before_request=before_request), connection, **window)
         finally:
             # The delivery coordinator conservatively absorbs transport exceptions.
             # Preserve an independent SQL mismatch for the sanitized case report.
@@ -445,15 +479,15 @@ class CivilWorker(CivilFunctional):
         assert {path.name for path in self.h.receipts.root.iterdir()} == {
             f"{operation}.json" for operation in self.saved_receipts}
 
-    def finish(self, slot_id, reservation, outcome, receipt_sha, *, message=None, retry=None, attested=False):
-        state = {"sent": "sent", "rejected": "pending", "uncertain": "uncertain"}[outcome]
+    def finish(self, slot_id, reservation, outcome, receipt_sha, *, message=None, attested=False):
+        state = outcome
         chat = self.h.owner if message is not None else None
         expected = self.outcome(reservation, outcome, receipt_sha, chat, message)
         additions = {"attempt": 1}
         if not attested:
             additions[OUTCOME] = 1
         rows = self.delta(additions, {"slot": {slot_id: {"state": state, "lease": None, "deadline": None,
-                           "chat": chat, "message": message, "retry_after": retry}}}, substep=f"worker-finish-{outcome}")
+                           "chat": chat, "message": message, "retry_after": None}}}, substep=f"worker-finish-{outcome}")
         _fields(self.state[OUTCOME][reservation["operation"]], **expected)
         (closed,) = rows["attempt"]
         _fields(closed, token=reservation["lease"], slot_id=slot_id, outcome=state, chat=chat, message=message)
@@ -473,15 +507,11 @@ class CivilWorker(CivilFunctional):
 
     def delivery(self):
         self.prepare()
-        if (self.due - self.h.database_now()).total_seconds() < 15:
-            raise lifecycle.HarnessBlocked("insufficient margin for independently timed early worker tick")
-        self.no_send("worker-early")
-        self.h.wait_until(self.due, 130)
-        if (self.fault_due - self.h.database_now()).total_seconds() < 15:
-            raise lifecycle.HarnessBlocked("insufficient margin before second due window")
+        self.no_send("worker-early", before=self.due)
+        self.wait_for_due(self.due, 130)
         seen = {}
         future = self.state["slot"][self.future].copy()
-        self.recorded_tick(self.sent, seen, compete=True)
+        self.recorded_tick(self.sent, seen, compete=True, due=self.due, before=self.interrupt_due)
         self.sent_reservation = seen["reservation"]
         _, evidence = self.authenticate_sent(self.sent_reservation, seen["message"])
         proof = self.finish(self.sent, self.sent_reservation, "sent", evidence_digest(evidence), message=seen["message"])
@@ -492,17 +522,17 @@ class CivilWorker(CivilFunctional):
                         "receipt_sha256": evidence_digest(evidence), "future_slot": self.future}
 
     def duplicate(self):
-        assert self.exclusive and self.h.database_now() < self.fault_due
-        self.no_send("worker-repeat")
+        assert self.exclusive
+        self.no_send("worker-repeat", due=self.due, before=self.interrupt_due)
         return {"slot": self.sent, "operation": self.sent_reservation["operation"], "transport_calls": 0,
                 "competing_worker_lease_denied": True}
 
     def cancelled_stale(self):
-        self.no_send("worker-cancelled-stale")
+        self.no_send("worker-cancelled-stale", due=self.due, before=self.interrupt_due)
         now = self.h.database_now()
         for rule, ident in (self.cancelled, self.stale):
             slot = self.state["slot"][ident]
-            assert datetime.fromisoformat(slot["due"]) <= now < self.fault_due
+            assert datetime.fromisoformat(slot["due"]) <= now < self.interrupt_due
             _fields(slot, state="cancelled", attempts=0, chat=None, message=None)
             _fields(self.state["occurrence"][slot["occurrence"]], rule=rule, enabled=False)
             _fields(self.state["proposal"][rule], revision=2, state="cancelled")
@@ -510,52 +540,12 @@ class CivilWorker(CivilFunctional):
         return {"cancelled_rule": self.cancelled[0], "cancelled_slot": self.cancelled[1], "stale_rule": self.stale[0],
                 "stale_slot": self.stale[1], "replacement_rule": self.replacement, "transport_calls": 0}
 
-    def pre_send(self):
-        self.h.wait_until(self.fault_due, 65)
-        before = (self.message, list(self.reminders.calls))
-        seen = {}
-        verifier = SyntheticTransportVerifier(token_bytes(32))
-
-        def reject_before_request():
-            raise NotAccepted("synthetic failure before the send boundary")
-
-        def transport(claim, operation):
-            try:
-                reservation, _, _ = self.leased(self.rejected, "worker-before-request-reservation")
-            except oracle.SqlDeltaMismatch as exc:
-                seen["oracle_failure"] = exc
-                raise
-            assert reservation["operation"] == operation and reservation["lease"] == claim.lease
-            seen["reservation"] = reservation
-            try:
-                reject_before_request()
-            except NotAccepted:
-                payload = canonical({"fault": FAULTS["WORKER-PRE-SEND"]})
-                evidence = DeliveryEvidence("rejected", payload, verifier.tag(claim, operation, "rejected", payload))
-                seen["evidence"] = evidence
-                return evidence
-
-        started = self.h.database_now()
-        assert self.h.gate("check") == (0,)
-        store = PostgresJournalDelivery(self.h.attestor, self.h.worker)
-        outcome = JournalDelivery(self.h.journal, store, transport, verifier).run_once()
-        if failure := seen.get("oracle_failure"):
-            raise failure
-        assert outcome == "rejected"
-        reservation = seen["reservation"]
-        retry = self.snapshot()["slot"][self.rejected]["retry_after"]
-        assert started + timedelta(seconds=30) <= datetime.fromisoformat(retry) <= self.h.database_now() + timedelta(seconds=30)
-        self.retry_due = datetime.fromisoformat(retry)
-        proof = self.finish(self.rejected, reservation, "rejected", evidence_digest(seen["evidence"]), retry=retry)
-        assert before == (self.message, list(self.reminders.calls))
-        return proof | {"fault": FAULTS["WORKER-PRE-SEND"], "retry_delay_seconds": 30, "transport_calls": 0}
-
     def interruption(self):
-        assert self.h.database_now() < self.retry_due
+        self.wait_for_due(self.interrupt_due, 65)
         seen = {}
         worker = InterruptBeforeFinish(self.h.worker)
         try:
-            self.recorded_tick(self.interrupted, seen, connection=worker)
+            self.recorded_tick(self.interrupted, seen, connection=worker, due=self.interrupt_due)
         except FinishInterrupted:
             pass
         else:
@@ -570,36 +560,49 @@ class CivilWorker(CivilFunctional):
         _fields(attested, **expected)
         self.h.restart_worker()
         assert self.h.ready()
-        self.no_send("worker-interrupted-lease-no-resend")
+        deadline = datetime.fromisoformat(self.state["slot"][self.interrupted]["deadline"])
+        self.no_send("worker-interrupted-lease-no-resend", before=deadline)
 
-        # This is the normal exact finish for the existing live lease. The
-        # no-send test above checks startup cannot create a second claim.
+        # The harness explicitly finishes the authenticated, still-live lease.
+        self.h.require_budget(TICK_MARGIN)
+        assert deadline > self.h.database_now(), "interrupted lease expired before harness finish"
         PostgresJournalDelivery(self.h.attestor, self.h.worker).finish(claim, worker.operation, "sent", digest, evidence)
         proof = self.finish(self.interrupted, reservation, "sent", digest, message=message, attested=True)
         return proof | {"fault": FAULTS["WORKER-INTERRUPTED"], "restart_transport_calls": 0,
-                        "message": message, "receipt_sha256": digest, "reconciliation": "exact-live-lease-finish"}
+                        "message": message, "receipt_sha256": digest, "reconciliation": "harness-exact-live-lease-finish", "lease_still_live": True}
+
+    def pre_send(self):
+        return self.fencing_case("WORKER-PRE-SEND", NotAccepted, before_request=True)
 
     def unknown_outcome(self):
-        assert self.h.database_now() < self.retry_due
+        return self.fencing_case("WORKER-UNKNOWN", TimeoutError)
+
+    def fencing_case(self, case, fault, *, before_request=False):
+        self.prepare()
+        self.wait_for_due(self.due, 130)
         seen = {}
+        request_count = len(self.reminders.calls)
         try:
-            self.recorded_tick(self.unknown, seen, fault=TimeoutError)
+            self.recorded_tick(self.fenced, seen, fault=fault, before_request=before_request, due=self.due)
         except InvalidTransition as exc:
             assert str(exc) == "Journaled delivery requires inspection"
         else:
-            raise AssertionError("unknown transport result did not fence delivery")
-        assert "reservation" in seen, "unknown result occurred without an independently observed send"
+            raise AssertionError("transport exception did not fence delivery")
         reservation = seen["reservation"]
+        transport_calls = len(self.reminders.calls) - request_count
+        assert transport_calls == (0 if before_request else 1)
+        assert ("message" in seen) is not before_request
         operation = reservation["operation"]
         digest = sha256(canonical(dict(operation=operation, outcome="uncertain"))).hexdigest()
-        proof = self.finish(self.unknown, reservation, "uncertain", digest)
+        proof = self.finish(self.fenced, reservation, "uncertain", digest)
+        assert not self.h.ready()
         before, _ = self.journal_heads()
         previous = (self.message, list(self.reminders.calls))
         self.h.restart_worker()
         assert not self.h.ready()
         calls = []
         try:
-            self.tick(lambda *args: calls.append(args))
+            self.tick(lambda *args: calls.append(args), due=self.due)
         except Exception as exc:
             assert getattr(exc, "sqlstate", None) == "P0001", "restart did not hit recording inspection"
         else:
@@ -615,42 +618,51 @@ class CivilWorker(CivilFunctional):
         self.delta({}, substep="worker-uncertain-restart-and-reconcile")
         self.check_receipt_inventory()
         assert not calls and previous == (self.message, list(self.reminders.calls)) and self.journal_heads()[0] == before
-        return proof | {"fault": FAULTS["WORKER-UNKNOWN"], "attempted_message": seen["message"],
-                        "restart_transport_calls": 0, "reconciliation": "held-without-positive-receipt"}
+        proof.update(fault=FAULTS[case], transport_calls=transport_calls, recording_ready=False,
+                     positive_receipt=False, restart_transport_calls=0,
+                     reconciliation="held-without-positive-receipt")
+        if not before_request:
+            proof["attempted_message"] = seen["message"]
+        return proof
 
 
-CASES = (
+BIND_AND_MISSED = (
     ("WORKER-BIND", None, "pass"),
     ("WORKER-MISSED", CivilWorker.missed, "pass"),
-    ("WORKER-DUE", CivilWorker.delivery, "pass"),
-    ("WORKER-DUPLICATE", CivilWorker.duplicate, "pass"),
-    ("WORKER-CANCELLED-STALE", CivilWorker.cancelled_stale, "pass"),
-    ("WORKER-PRE-SEND", CivilWorker.pre_send, "pass"),
-    ("WORKER-INTERRUPTED", CivilWorker.interruption, "pass"),
-    ("WORKER-UNKNOWN", CivilWorker.unknown_outcome, "pass"),
 )
+PROFILES = {
+    environment.WORKER_MODE: BIND_AND_MISSED + (
+        ("WORKER-DUE", CivilWorker.delivery, "pass"),
+        ("WORKER-DUPLICATE", CivilWorker.duplicate, "pass"),
+        ("WORKER-CANCELLED-STALE", CivilWorker.cancelled_stale, "pass"),
+        ("WORKER-INTERRUPTED", CivilWorker.interruption, "pass"),
+    ),
+    environment.WORKER_PRE_SEND_MODE: BIND_AND_MISSED + (("WORKER-PRE-SEND", CivilWorker.pre_send, "pass"),),
+    environment.WORKER_UNKNOWN_MODE: BIND_AND_MISSED + (("WORKER-UNKNOWN", CivilWorker.unknown_outcome, "pass"),),
+}
 
 
-def validate_proof(case, proof, archive_pin, history_pin):
+def validate_proof(case, proof, archive_pin, raw_pin, history_pin):
+    fenced = {"state": "uncertain", "attempt": 1, "recording_ready": False, "positive_receipt": False,
+              "restart_transport_calls": 0, "reconciliation": "held-without-positive-receipt"}
     commitments = {
-        "WORKER-BIND": {"archive_sha256": archive_pin, "history_sha256": history_pin,
+        "WORKER-BIND": {"archive_sha256": archive_pin, "raw_archive_sha256": raw_pin, "history_sha256": history_pin,
                         "runtime_sessions_closed_at_commit": True},
         "WORKER-MISSED": {"state": "cancelled", "lookback_seconds": 300, "transport_calls": 0},
         "WORKER-DUE": {"state": "sent", "attempt": 1, "early_no_send": True, "transport": "synthetic-in-memory"},
         "WORKER-DUPLICATE": {"transport_calls": 0, "competing_worker_lease_denied": True},
         "WORKER-CANCELLED-STALE": {"transport_calls": 0},
-        "WORKER-PRE-SEND": {"state": "pending", "attempt": 1, "retry_delay_seconds": 30, "transport_calls": 0},
+        "WORKER-PRE-SEND": fenced | {"transport_calls": 0},
         "WORKER-INTERRUPTED": {"state": "sent", "attempt": 1, "restart_transport_calls": 0,
-                               "reconciliation": "exact-live-lease-finish"},
-        "WORKER-UNKNOWN": {"state": "uncertain", "attempt": 1, "restart_transport_calls": 0,
-                           "reconciliation": "held-without-positive-receipt"},
+                               "reconciliation": "harness-exact-live-lease-finish", "lease_still_live": True},
+        "WORKER-UNKNOWN": fenced | {"transport_calls": 1},
     }[case]
     if case in FAULTS:
         commitments["fault"] = FAULTS[case]
     target.refuse(any(type(proof.get(key)) is not type(value) or value is None or proof[key] != value
                       for key, value in commitments.items()), "worker proof commitments differ")
     fields = {
-        "WORKER-BIND": ("epoch operation", "approval_sha256 archive_sha256 history_sha256 plan_sha256", ""),
+        "WORKER-BIND": ("epoch operation", "approval_sha256 archive_sha256 raw_archive_sha256 history_sha256 plan_sha256", ""),
         "WORKER-MISSED": ("rule", "", "slot occurrence"),
         "WORKER-DUE": ("rule operation lease", "receipt_sha256", "slot future_slot message"),
         "WORKER-DUPLICATE": ("operation", "", "slot"),

@@ -8,8 +8,8 @@ nine lunar cases. After the final fixture correction, Level 1 still requires
 authorized lunar and worker verification. Level 2 dedicated
 automated Telegram and Level 3 targeted personal operations remain mandatory
 before M2 exit. M3 follows owner acceptance of all three levels.
-The [Package A handoff](evidence/l1l2/A-handoff.md) records the offline
-worker candidate and its archive, review and native execution gates.
+The [Package A Cycle 1 handoff](evidence/l1l2/A-handoff.md#cycle-1) records
+the offline worker candidate and separate source and restore grants.
 
 ## Gregorian recurrence before Milestone 2 exit
 

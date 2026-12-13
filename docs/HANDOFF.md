@@ -2,9 +2,10 @@
 
 ## Level 1 worker candidate
 
-Package A adds the separate `civil-worker` archive restore, parked cutover
-and seven delivery and recovery cases. Its [handoff](evidence/l1l2/A-handoff.md)
-records offline evidence and the remaining archive, review and execution gates.
+Package A Cycle 1 adds a separately granted synthetic archive source and
+bounds the pre-send and unknown outcomes in distinct worker runs. Its
+[handoff](evidence/l1l2/A-handoff.md#cycle-1) records the offline results and
+the remaining independent review, archive adoption and native grants.
 
 ## Panchang functional closure
 

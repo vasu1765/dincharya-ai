@@ -1,6 +1,6 @@
 # Package A handoff
 
-Branch `development/m2-l1l2-a-worker` starts at `004fd0aecbf6b2540479518d5c564c0ba29f0d9e`. Codex implemented the offline candidate. Claude's independent review, the reviewed archive and exact native authorization remain open. The worktree changes are uncommitted.
+Branch `development/m2-l1l2-a-worker` starts at `004fd0aecbf6b2540479518d5c564c0ba29f0d9e`. Codex implemented the initial offline candidate at `c34f336`. Claude completed the initial [independent review](A-review-claude-cycle0.md). The Cycle 1 section below records the corrections and remaining review and native execution gates.
 
 ## Changed files
 
@@ -16,7 +16,7 @@ Branch `development/m2-l1l2-a-worker` starts at `004fd0aecbf6b2540479518d5c564c0
 
 The worker plan uses the existing 53-migration smoke chain. All database migration bytes and the accepted civil and lunar manifests match the base. Package C owns the final integrated-schema regression.
 
-## Design and cases
+## Initial design and cases at `c34f336`
 
 The exact native plan binds the independently reviewed custom dump and source-history hashes. The launcher restores verified bytes in the owned cluster and supplies the matching CMS artifact to the cutover. A direct backup connection verifies the restored history and a separate administrator checks database identity, parked sessions and committed and finalized rows. The reviewed `PlannedCutover` path prepares, commits and finalizes while both runtime sessions are closed. The gateway checks `assert_daily_binding` and the harness binds real runtime custody before opening the daily gate.
 
@@ -27,11 +27,11 @@ The exact native plan binds the independently reviewed custom dump and source-hi
 | `WORKER-DUE` | Real early and due ticks, lease and reservation, synthetic send, journal outcome, exact positive receipt, SQL finish, and an unchanged future slot. |
 | `WORKER-DUPLICATE` | Repeat makes no request and a concurrent session cannot obtain the worker lease. |
 | `WORKER-CANCELLED-STALE` | No request for canceled and superseded rules after both original slots become due. |
-| `WORKER-PRE-SEND` | Bounded fault before the recorder, authenticated rejection in the isolation adapter, no positive receipt, and the existing 30-second SQL retry state. The immutable reservation is retained. |
-| `WORKER-INTERRUPTED` | Bounded interruption after the durable sent outcome and before SQL finish. A new worker backend makes no send and finishes the exact still-live lease with verified receipt custody. |
+| `WORKER-PRE-SEND` | The initial harness synthesized an authenticated rejection and asserted a 30-second SQL retry. Claude found this bypassed the released runtime. See Cycle 1 for the corrected result. |
+| `WORKER-INTERRUPTED` | Bounded interruption after the durable sent outcome and before SQL finish. A new worker backend makes no send. The harness invokes the exact finish with verified receipt custody. |
 | `WORKER-UNKNOWN` | Bounded timeout after the synthetic request, uncertain quarantine, readiness and claim fencing after restart, and refusal by the reviewed receipt entry point without positive evidence. |
 
-The slots share two adjacent real due minutes under the existing 300-second child deadline. The launcher retains the 900-second overall deadline and 60-second cleanup reserve. Each case checks actual row identities and unrelated state through the independent oracle. The pre-send adapter uses the existing authenticated rejection contract. The interrupted case uses the existing exact finish for a still-live lease. The prior disabled-epoch receipt permit rehearsal retains its existing scope.
+The slots share two adjacent real due minutes under the existing 300-second child deadline. The launcher retains the 900-second overall deadline and 60-second cleanup reserve. Each case checks actual row identities and unrelated state through the independent oracle. The initial pre-send result was rejected in review. The interrupted case exercised an explicit harness finish. The prior disabled-epoch receipt permit rehearsal retains its existing scope.
 
 ## Offline evidence
 
@@ -49,8 +49,68 @@ The slots share two adjacent real due minutes under the existing 300-second chil
 
 The illustrative values use 64 `a` characters for the raw dump pin, 64 `b` characters for the history pin, and a 40-zero candidate. An executable approval digest requires the actual reviewed archive pins and immutable candidate. See the exact commands in the [worker runbook](../../../tools/uat/isolated/NATIVE-WORKER.md).
 
-## Open validation and risks
+## Open validation at initial handoff
 
 - No reviewed archive satisfying the synthetic source contract was available in the worktree. A raw backup stays outside Git. The final candidate requires independent review of the archive contract, dump contents and source history before exact owner authorization.
 - Docker, PostgreSQL, network, credentials and production paths were outside execution scope. The CMS and PostgreSQL restore path, native role and trigger behavior, real-clock bounds and cleanup remain unverified on Acer.
 - The completed worker path is Level 1 synthetic transport. The pre-send and interruption results require native execution of their bounded fault injections. The ambiguous attempt stays quarantined under the existing policy.
+
+## Cycle 1
+
+Applied one offline correction batch against `c34f336` for all seven
+[Claude findings](A-review-claude-cycle0.md). The batch is uncommitted.
+Product source under `dincharya/`, all migration bytes and the accepted
+civil and lunar manifests are unchanged. The smoke, civil-functional and
+lunar-functional plan template digests match `c34f336`.
+
+| Finding | Correction | Offline evidence |
+| --- | --- | --- |
+| F1 | `WORKER-PRE-SEND` runs through `RuntimeCustody.worker` with an exception before the synthetic request. It observes `uncertain`, `recording_ready=false` and no positive receipt. PRE-SEND and UNKNOWN have separate manifests, plans and grants. The released runtime lacks authenticated pre-send rejection for recorder exceptions. | The persistence fake drives the released custody and journal worker in both profiles, proves zero versus one synthetic request, checks the reservation and receipt inventory, and verifies restart fencing. Cross-profile grants are refused. |
+| F2 | `worker-source` pins the checked-in seed with a fixed 1 January 2026 missed slot and the same 53 migrations. It parks the disposable source, captures the direct-backup baseline and publishes a data-only beta archive and TOC after clean removal. The runbook covers TOC, row values, sequences, baseline, digests and mode-0700 storage outside Git. | The exclusion test derives all five migration insert targets, including conditional backfills. The launcher fixture covers source identity, seed bytes, binary archive and baseline/TOC evidence, private output and publication refusal on bad evidence or cleanup failure. |
+| F3 | `WORKER-INTERRUPTED` identifies the exact finish as harness-performed and checks that the original lease deadline is still in the future. The lease expiry, uncertain transition and reviewed receipt permit path is outside this profile. | The expiry regression refuses finish at the lease deadline. Hosts reject proof that omits the live-lease result or reports a restart send. |
+| F4 | Due time comes from PostgreSQL at `prepare()` entry. Tick windows and child-budget checks guard the early, due, adjacent and fencing paths. | The prepare fixture shifts the clock after suite construction and verifies the due anchor. Timing tests refuse an early due tick, thin margin and insufficient child budget. |
+| F5 | `WORKER-BIND` carries the raw archive pin and CMS digest. The launcher checks `/usr/bin/openssl` for OpenSSL 3.0 or later and removes the ephemeral key after decryption. | The launcher tests reject an unsupported version and altered roundtrip bytes. The host rejects either digest mismatch. |
+| F6 | The offline fixture calls the real `prepare()` through signed dispatch to a fake review endpoint. | The ordinary profile checks exact due slots, cancellation, revision replacement and confirmations. Each fencing profile checks one prepared fault slot and refusal before dispatch on insufficient budget. |
+| F7 | The runbooks and handoff identify the initial commit, corrected pre-send outcome, harness finish, source review and separately authorized profiles. | Manifest and CLI plan rendering passed and the documented plan SHA-256 values were reproduced offline. |
+
+### Validation
+
+- All 188 UAT tests passed, including 20 worker tests. The explicit safe-source
+  scan and `git diff --check` passed.
+- The exact full-suite command
+  `~/venvs/m2-context-safe/bin/python -B -m unittest discover -s tests` stalled
+  after 58 tests and hit the 45-second diagnostic timeout. A process-local
+  20 ms selector wakeup completed all 1,262 tests with 10 existing skips and
+  seven errors from denied local TCP socket creation or binding in the
+  unchanged attended and laptop tests. On the first run excluding those
+  seven cases, the unchanged supervised-bootstrap STOP timing test
+  returned 143. All five supervised-bootstrap tests passed in isolation.
+  A second run excluding the same seven TCP cases completed 1,255 tests
+  with 10 skips and no failures. The diagnostic used no changes to
+  repository tests or runtime checks.
+
+### Offline SHA-256 pins
+
+| Profile | Manifest or seed | Template without archive pins | Illustrative pinned template |
+| --- | --- | --- | --- |
+| `worker-source` | `af8a5a8a9db6a17a36974238c82a513385ac5f7e131913b0a891f443211fed82` | `ad98b9cfea7aec7ce348213c29eda4f245d8dbd939f063d4b734a486cbc49159` | Same source template |
+| `civil-worker` | `a407fa379280b46ea14f6a912c0751ae8e87a4970c62f82df7fec9debd9d47b1` | `8946d025ad3ad5ee481fd20bf92d806880d5cc3a4100e8b849456a367dd68b73` | `5dfc273ab665325296dd37ebea7f75e0f793fa6f956e6f93980df24ac2df7dfe` |
+| `civil-worker-pre-send` | `1e443b5f4835cb494eb8546b4bda05b1817d9594c327877c3fd952e79007a3af` | `a32781f00d7100ba134a1c4c7502e0d83c5c7a21e45d7c3d49a531865ee550f8` | `1dc20352ea170fb36e0edf77822214dfbe3122adcf076225af33bb07fcd6729e` |
+| `civil-worker-unknown` | `ae0c46d83dfde98457dc544f32e712d4fe1edb7c876ab28ba5361c706338f6f3` | `d3e201357bb5cb9cfc3397f172bf80f4efa2925c636741ab748aa53323791b07` | `345be1f80336917d11cca6c50ef4433bc296e85a6b27544a5f54b337796e5be0` |
+
+The illustrative templates use 64 `a` characters for the raw dump pin and 64
+`b` characters for the history pin. The table binds those templates to a
+40-zero placeholder candidate.
+
+| Profile | Illustrative approval digest |
+| --- | --- |
+| `worker-source` | `eb90de9e689395259b52508b146e59b9b334ea54aea7f53cf967123d8958a09e` |
+| `civil-worker` | `a02add8033a5a4fd044efb1f0bd7650acdd8d3a3ff81a5d5a7d5f55f4f2f5b7c` |
+| `civil-worker-pre-send` | `34602172faba92fa565261a79a41b25b220f78f90f421be5ae1aa70cd7a8d4ea` |
+| `civil-worker-unknown` | `727555ef7a3be270677f1e07fb7c7f6bec2c96c90dbb08fd43f936a4a53bf017` |
+
+The restore templates without archive pins refuse execution. Exact grants
+require an immutable reviewed candidate and, for each restore, the reviewed
+archive and history pins. Validation stayed offline. Archive production,
+independent review and owner adoption, and all native results remain pending.
+[Worker runbook](../../../tools/uat/isolated/NATIVE-WORKER.md)

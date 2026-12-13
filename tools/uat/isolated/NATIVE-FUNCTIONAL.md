@@ -165,9 +165,9 @@ fresh native verification of the acknowledgement.
 ## Separate worker profile
 
 The [worker runbook](NATIVE-WORKER.md) specifies the independent archive and
-cutover witness, the eight mandatory results, and the separate approval
-digest. The `civil-worker` profile uses the actual journaled daily worker with
-synthetic transport.
+cutover witness and exact grants for source production, the base worker run
+and the two fencing runs. The profiles use the released journaled worker
+with synthetic transport.
 
 ## Plan and attended command
 

@@ -1,48 +1,149 @@
 # Civil worker Level 1 acceptance
 
-The [worker manifest](worker-functional-manifest.json) is the mandatory result set for Package A. The profile uses the same networkless PG17 and application images, source export, 53 migration pins, resource limits and immutable-ID cleanup as the civil smoke. The launcher's overall deadline is 900 seconds, including 60 seconds reserved for cleanup. The application child has 300 seconds. [Native smoke launcher](NATIVE-SMOKE.md)
+Package A uses the networkless PG17 and application images, verified source
+export, 53 pinned migrations and owned cleanup from the
+[native smoke launcher](NATIVE-SMOKE.md). Each invocation has a 900-second
+deadline with 60 seconds reserved for cleanup. A worker child has 300 seconds.
 
-## Reviewed archive inputs
+## Produce the synthetic archive
 
-Provision one inventoried synthetic custom-format, data-only PostgreSQL dump named `civil-worker.pgcustom` under a dedicated absolute mode-0700 directory outside Git. The file must be owner-only, regular, at most 1 MiB, and must pass the reviewed SHA-256 pin. Use an actual `pg_dump -Fc --data-only` from a parked disposable source. Review the dump's table-data and sequence entries and the independently observed source history. Keep the dump out of Git. Package A supplies the restore path and archive contract. The worktree contains no reviewed dump that meets this contract.
+The separately granted `worker-source` plan starts only the owned PostgreSQL
+container and applies the same 53-migration chain as the worker restore plans.
+It verifies the migrated cluster identity, applies the plan-pinned
+[synthetic seed](fixtures/worker-source.sql), and leaves the gateway and worker
+roles parked with no login or session. It captures `beta.cutover_baseline()`
+through a direct `personal_backup` login, then uses `pg_dump` to write a custom
+data-only archive of the `beta` schema. The dump excludes table data for
+`beta.lunar_reference`, `beta.monthly_dashami_calendar`, `beta.lunar_rule_member`,
+`beta.lunar_profile_scope` and `beta.pre_activation_key_fence`. The last three
+are conditional migration backfills. The target migrations supply those rows.
+The launcher captures the TOC from the same raw bytes using `pg_restore --list`.
+It publishes the archive, source baseline JSON and TOC after verified cleanup.
 
-The source must carry the ordinary enabled synthetic authority for owner `900000000101` and bot `900000000102`, five-minute lookback, and one legacy daily release with cursor zero. Include one active, revision-one, at-start one-off titled `UAT Archived Missed` with one enabled occurrence and its original pending, unattempted slot. Capture it after the due time has naturally passed by more than five minutes. Preserve the IDs and sequence positions. Use an archived approval request ID below 40,000 and a source whose cutover sequence has never been used. The archive contract excludes other scenarios, UI receipts, journal operations, cutover and recovery artifacts, and personal data. Independently capture `beta.cutover_baseline()` as `personal_backup` on the source with the matching ordered schema. Bind its `history_sha256` and the dump hash in the same archive review. Use the prior baseline and exact-archive review procedure as the authority reference. [Planned cutover runbook](../../../docs/M2_PLANNED_CUTOVER.md)
+Use the [civil launcher bootstrap](NATIVE-FUNCTIONAL.md#plan-and-attended-command)
+to set `rev`, `repo` and `launcher` from the independently reviewed candidate.
+Render the source plan offline, compare the seed and template pins, and obtain
+its own exact owner grant. Set `review_dir` to an empty absolute mode-0700
+directory outside every Git checkout and all personal state.
 
-The launcher uses host OpenSSL to create an ephemeral synthetic CMS recipient in its private run directory, encrypts with AES-256-GCM, decrypts, checks the reviewed dump hash again, and feeds those verified bytes to a single-transaction `pg_restore` in the owned container. The same CMS bytes reach the application child for the cutover archive check. A direct backup session on the restored cluster verifies the history and synthetic identities. A separate administrator connection checks the exact archived rows, absence of gateway and worker connections at cutover, and the commit and finalization rows independently of the reviewer and executor. The child then opens runtime sessions, checks `assert_daily_binding`, calls `bind_runtime`, and starts the approved daily gate. The archive, restore, cutover and runtime stay in the disposable boundary.
+```bash
+python3 -I -B -c "$launcher" plan --plan-mode worker-source --candidate "$rev" --repo "$repo"
+```
 
-## Mandatory results
+```bash
+UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$source_approved_sha" \
+  python3 -I -B -c "$launcher" native-worker-source --candidate "$rev" --repo "$repo" \
+  --worker-source-out "$review_dir"
+```
+
+## Independent archive review
+
+Require source exit 0, the owned PostgreSQL ID removed, empty scoped inventory
+and successful removal of the private run root. Review and record the following
+before asking the owner to adopt the SQL-seeded fixture.
+
+- **TOC** — Compare `archive-toc.txt` with `pg_restore --list` from the same
+  archive. Require only `beta` table-data and sequence-set entries. Check the
+  five exclusions above, including the conditional backfills.
+- **Rows** — Use the pinned PG17 `pg_restore` client in the authorized
+  disposable boundary to render the archive as SQL for inspection without
+  replaying it. Require exactly one ordinary enabled synthetic authority
+  with owner `900000000101`, bot `900000000102` and a five-minute lookback.
+  Require its one legacy daily release with cursor zero, and the single active
+  revision-one at-start rule `UAT Archived Missed` at 09:00 IST on 1 January
+  2026. Confirm request ID 1, one enabled generation-one occurrence, and one
+  pending slot due at the occurrence with zero attempts and empty lease,
+  retry and receipt fields. Compare every seeded value to the seed SQL.
+  All other table-data entries should be empty.
+- **Sequences** — Match the occurrence and slot IDs and sequence values to
+  the fresh seed. Each has value 1 with `is_called=true`. Check the untouched
+  sequences, including cutover generation at 1 with `is_called=false`.
+- **Baseline** — Inspect `cutover-baseline.json` from the direct backup login.
+  Match the disposable database and source system identifier, synthetic
+  epoch, owner, bot, cursor and prior daily digest to the source evidence.
+  Record its `history_sha256` for the restore plans. The target has its own
+  system identifier and independently recomputes the beta history hash.
+- **Digests and storage** — Record the immutable source candidate, ordered
+  migrations, seed, source plan, raw dump, TOC, baseline-file and history
+  SHA-256 values. Keep `civil-worker.pgcustom` (at most 1 MiB), the TOC, the
+  baseline and any inspection output in the owned mode-0700 directory
+  outside Git with mode-0600 files. The owner adopts the reviewed raw archive
+  and history pair before granting any restore profile.
+
+## Restore and worker cases
+
+The launcher requires `/usr/bin/openssl` with OpenSSL 3.0 or newer. It checks
+the version, creates a temporary CMS recipient, encrypts with AES-256-GCM,
+and decrypts and compares the result against the approved raw dump pin. It
+removes the ephemeral private key after decryption and feeds the verified
+bytes to a single-transaction `pg_restore`. The child receives the matching
+CMS artifact. `WORKER-BIND` reports the reviewed raw dump pin separately from
+the CMS digest used by the actual cutover.
+
+The target backup session checks the restored history and synthetic identities.
+A separate administrator observes the archived rows, closed runtime sessions,
+parked commit and final SQL rows. The harness runs `PlannedCutover` before
+opening runtime sessions, then checks `assert_daily_binding`, binds the real
+runtime and starts the approved daily gate.
 
 | ID | Evidence required |
 | --- | --- |
-| `WORKER-BIND` | Reviewed archive metadata and actual restore, parked commit through `PlannedCutover`, matching journal final record and exact epoch, release and progress rows. Runtime binds after finalization. |
-| `WORKER-MISSED` | Real PostgreSQL time exceeds the archived slot's five-minute lookback. The existing claim policy cancels it without a lease, send or receipt. |
-| `WORKER-DUE` | Actual early no-send tick, then claim, two-minute lease and reservation before the synthetic request. Exact positive receipt, journal outcome and SQL finish. The later slot stays pending. |
-| `WORKER-DUPLICATE` | The repeated tick changes no rows and makes no request. During the original lease, a second direct worker session fails to acquire the advisory lock. |
-| `WORKER-CANCELLED-STALE` | Confirmed cancellation and replacement leave their original, now-due slots cancelled at the exact old occurrence and revision. The signed dispatcher performs both decisions. |
-| `WORKER-PRE-SEND` | A synthetic transport raises `NotAccepted` before the recorder. The fixture adapter authenticates this bounded rejection using the existing `JournalDelivery` outcome. SQL clears the lease and makes the slot retryable after 30 seconds. The immutable reservation remains and the positive receipt vault is unchanged. |
-| `WORKER-INTERRUPTED` | A bounded interruption stops at the final worker SQL call, after a positive receipt and durable journal and SQL outcome. Close and reopen the worker backend. The replacement worker makes no request and the existing exact finish settles the still-live lease from the authenticated receipt. |
-| `WORKER-UNKNOWN` | The recorder sees one synthetic request and the injected timeout hides its response. SQL and journal quarantine the outcome. A reopened backend fails recording readiness and its claim is denied. The reviewed receipt API refuses this outcome and the slot remains uncertain. |
+| `WORKER-BIND` | Verified raw and CMS digests, restored history, parked cutover, final journal record and matching epoch, release and progress rows. |
+| `WORKER-MISSED` | The archived slot is beyond the real five-minute lookback. The claim policy cancels it without a lease, send or receipt. |
+| `WORKER-DUE` | Early no-send, then a due claim, two-minute lease and durable reservation before the synthetic request. The positive receipt, journal outcome and SQL finish bind to the same attempt. The later slot stays pending. |
+| `WORKER-DUPLICATE` | Repeat sends nothing and changes no rows. During the original lease a competing worker cannot acquire the advisory lock. |
+| `WORKER-CANCELLED-STALE` | Signed dispatcher cancellation and replacement leave the original, now-due slots canceled at the exact old occurrence and revision. |
+| `WORKER-INTERRUPTED` | A bounded interruption stops before SQL finish after durable sent evidence. After reopening the worker, a tick sends nothing. The harness verifies the exact lease deadline is still in the future and explicitly finishes that lease with the authenticated receipt. |
+| `WORKER-PRE-SEND` | A recorder passed to the real `RuntimeCustody.worker` raises before issuing a request. SQL and journal record `uncertain` with the reservation retained, `recording_ready=false` and no positive receipt. The reopened worker is fenced. |
+| `WORKER-UNKNOWN` | The recorder issues one synthetic request and raises before returning a response. SQL and journal record `uncertain` with the reservation retained, `recording_ready=false` and no positive receipt. The reopened worker is fenced. |
 
-The fault cases are labeled in the report. The interruption covers a worker session restart while the exact lease remains live. The earlier disabled-epoch receipt rehearsal retains its separate evidence for the restored historical case. [Native recovery receipt rehearsal](../../../tests/native_recovery_receipt.py)
+The reviewed receipt path refuses the two fenced outcomes because neither
+has authenticated positive evidence. The released runtime has no
+authenticated pre-send rejection for a recorder exception. That is a
+product limitation. Lease expiry, transition to uncertain, and reviewed
+receipt-permit reconciliation with authenticated sent evidence are outside
+the still-live lease finish case. See the
+[separate recovery receipt rehearsal](../../../tests/native_recovery_receipt.py).
 
-After the missed slot is checked, the live cases use two adjacent real due minutes. The first combines the early, due, duplicate, canceled and superseded checks. The second combines the three faults. The first wait is bounded to 130 seconds, the adjacent wait to 65 seconds, and the just-committed gate wait to 25 seconds. The actively delivered rule's second slot lies beyond both windows. Schedule setup and early ticks require at least 15 seconds before their relevant boundary. The later fault checks must begin while the rejection's 30-second backoff is still active. Insufficient time or a crossed IST date boundary fails the profile. Each case uses independent read-only SQL with exact row deltas or unrelated-table fingerprints, authenticated journal and tip checks, and positive-receipt inventory checks.
+The [civil-worker manifest](worker-functional-manifest.json) covers the normal
+worker and interrupted finish. The two fencing cases each need a fresh
+cluster because an uncertain result fences further claims. Their manifests
+are [civil-worker-pre-send](civil-worker-pre-send-manifest.json) and
+[civil-worker-unknown](civil-worker-unknown-manifest.json). Every invocation
+repeats the independently observed bind and missed-slot cases.
 
-## Exact plan and attended command
+The fixture anchors its due minute to PostgreSQL time at the start of
+`prepare()`. The normal profile puts early, due, duplicate, canceled and stale
+checks around the first due minute and interruption in the next minute.
+Each fencing profile needs just one due minute. The first wait is bounded to
+130 seconds, the adjacent wait to 65 seconds and the committed gate wait to
+25 seconds. Admission reserves 30 seconds beyond the last due boundary and
+keeps five seconds inside the outer child limit for startup. Before a tick,
+the harness checks the remaining budget, the applicable due window and a
+15-second margin before any upcoming slot or lease boundary. It fails closed
+on expired margins or a crossed IST date. The oracles check exact SQL row
+deltas, unrelated rows, journal and tip authentication, and receipt inventory.
 
-Set `rev` to the reviewed immutable candidate. Set `raw_sha` and `history_sha` to the two reviewed fixture pins. Render from the reviewed bootstrap using the [civil launcher procedure](NATIVE-FUNCTIONAL.md#plan-and-attended-command), where `repo` is the local Git source and `launcher` selects the reviewed module.
+## Exact restore plans and attended commands
+
+Set `raw_sha` and `history_sha` to the separately reviewed pins. In the same
+reviewed bootstrap, set `profile` to each of `civil-worker`,
+`civil-worker-pre-send` and `civil-worker-unknown` in turn. Render and review
+each plan and obtain a separate exact owner grant for each digest.
 
 ```bash
-python3 -I -B -c "$launcher" plan --plan-mode civil-worker --candidate "$rev" --repo "$repo" \
+python3 -I -B -c "$launcher" plan --plan-mode "$profile" --candidate "$rev" --repo "$repo" \
   --worker-archive-sha256 "$raw_sha" --worker-history-sha256 "$history_sha"
 ```
 
-After independent Package A review and fresh exact owner authorization, use the returned approval digest and the exact reviewed archive. The plan command reads only the pins and the immutable Git source.
-
 ```bash
 UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$approved_sha" \
-  python3 -I -B -c "$launcher" native-civil-worker --candidate "$rev" --repo "$repo" \
+  python3 -I -B -c "$launcher" "native-$profile" --candidate "$rev" --repo "$repo" \
   --worker-archive-sha256 "$raw_sha" --worker-history-sha256 "$history_sha" \
-  --worker-archive "$archive_path"
+  --worker-archive "$review_dir/civil-worker.pgcustom"
 ```
 
-Accept only when all eight results pass and both owned container IDs and the private run root are verified removed. The result covers real database and worker behavior with synthetic in-memory transport. Telegram acceptance requires its dedicated profile.
+Require every result in each manifest to pass, both owned container IDs to
+be removed and the private run root to be removed. The evidence covers
+PostgreSQL and the released worker with synthetic transport. Telegram
+acceptance has its own profile.

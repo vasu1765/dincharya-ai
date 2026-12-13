@@ -42,21 +42,7 @@
         "feedback": []
       },
       {
-        "id": "WORKER-PRE-SEND",
-        "expect": "pass",
-        "catalogue": [],
-        "legacy_catalogue": [],
-        "feedback": []
-      },
-      {
         "id": "WORKER-INTERRUPTED",
-        "expect": "pass",
-        "catalogue": [],
-        "legacy_catalogue": [],
-        "feedback": []
-      },
-      {
-        "id": "WORKER-UNKNOWN",
         "expect": "pass",
         "catalogue": [],
         "legacy_catalogue": [],

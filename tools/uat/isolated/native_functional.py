@@ -76,17 +76,17 @@ def counts(rows):
 
 
 def profile_cases(profile):
-    if profile == environment.WORKER_MODE:
-        from .native_worker import CASES as worker_cases
+    if profile in environment.WORKER_MODES:
+        from .native_worker import PROFILES as worker_profiles
 
-        return worker_cases
+        return worker_profiles[profile]
     return PROFILES[profile]
 
 
 def manifest(profile):
     path = MANIFEST
-    if profile == environment.WORKER_MODE:
-        path = path.with_name("worker-functional-manifest.json")
+    if profile in environment.WORKER_MODES:
+        path = path.with_name(environment.worker_manifest_name(profile))
     data = json.loads(path.read_text())
     selected = data[profile]
     if ([(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
@@ -112,7 +112,7 @@ def skip_reason(case_id, passed, stopped):
 
 
 def validate_report(raw, nonce, system_identifier, profile, *, worker_archive_sha256=None,
-                    worker_history_sha256=None):
+                    worker_raw_archive_sha256=None, worker_history_sha256=None):
     try:
         report = json.loads(raw)
     except (TypeError, ValueError) as exc:
@@ -154,10 +154,10 @@ def validate_report(raw, nonce, system_identifier, profile, *, worker_archive_sh
                               or proof.get("acknowledgement_matches") is not (outcome == "pass")))
                           or (outcome == "pass" and not received),
                           "conflict approval evidence disagrees with the journey outcome")
-        if profile == environment.WORKER_MODE and outcome == "pass":
+        if profile in environment.WORKER_MODES and outcome == "pass":
             from .native_worker import validate_proof
 
-            validate_proof(case_id, proof, worker_archive_sha256, worker_history_sha256)
+            validate_proof(case_id, proof, worker_archive_sha256, worker_raw_archive_sha256, worker_history_sha256)
         if outcome == expect:
             passed.add(case_id)
         elif outcome == "blocked" or kind == "boundary":
@@ -165,7 +165,7 @@ def validate_report(raw, nonce, system_identifier, profile, *, worker_archive_sh
     target.refuse(report.get("counts") != counts(rows), "functional case counts differ")
     target.refuse(rows[0]["outcome"] == "pass" and report["child_cleanup"] == "not-opened",
                   "bound functional sessions lack cleanup evidence")
-    if profile == environment.WORKER_MODE:
+    if profile in environment.WORKER_MODES:
         from .native_worker import validate_relationships
 
         validate_relationships(rows)
@@ -887,7 +887,7 @@ PRODUCT_FAILURE_CASES = {"CIV-MONTHLY", "CIV-CLARIFY", "CIV-CONFLICT", "CIV-CONF
 def run(args, harness_factory=None, *, archive=None):
     profile = args.mode
     data, cases = manifest(profile), profile_cases(profile)
-    worker = profile == environment.WORKER_MODE
+    worker = profile in environment.WORKER_MODES
     rows = [{"id": key, "outcome": "not-run", "reason": ""} for key, _, _ in cases]
     report = {"profile": profile, "evidence": "fake-harness" if harness_factory is not None else "real-persistence",
               "nonce": args.nonce, "system_identifier": args.expect_system_identifier,
@@ -903,9 +903,10 @@ def run(args, harness_factory=None, *, archive=None):
 
             factory = harness_factory or WorkerHarness
             harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier,
-                              archive=archive, history_sha256=args.history_sha256, candidate=args.candidate)
+                              archive=archive, raw_archive_sha256=args.raw_archive_sha256,
+                              history_sha256=args.history_sha256, candidate=args.candidate)
             proof = harness.bind()
-            suite = CivilWorker(harness)
+            suite = CivilWorker(harness, profile)
         else:
             factory = harness_factory or pgharness.PgHarness
             harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier)
@@ -961,17 +962,19 @@ def main(argv=None):
     parser.add_argument("--owner-id", type=int, choices=(target.SYNTHETIC_OWNER,), required=True)
     parser.add_argument("--bot-id", type=int, choices=(target.SYNTHETIC_BOT,), required=True)
     parser.add_argument("--history-sha256")
+    parser.add_argument("--raw-archive-sha256")
     parser.add_argument("--candidate")
     args = parser.parse_args(argv)
     archive = None
-    if args.mode == environment.WORKER_MODE:
+    if args.mode in environment.WORKER_MODES:
         import sys
 
-        if not environment.COMMIT.fullmatch(args.candidate or "") or not environment.re.fullmatch(
-                r"[0-9a-f]{64}", args.history_sha256 or ""):
-            parser.error("worker requires exact history and candidate pins")
+        if not environment.COMMIT.fullmatch(args.candidate or "") or not all(
+                environment.re.fullmatch(r"[0-9a-f]{64}", pin or "")
+                for pin in (args.raw_archive_sha256, args.history_sha256)):
+            parser.error("worker requires exact raw archive, history and candidate pins")
         archive = sys.stdin.buffer.read(environment.WORKER_ARCHIVE_LIMIT + 4097)
-    elif args.history_sha256 or args.candidate:
+    elif args.history_sha256 or args.raw_archive_sha256 or args.candidate:
         parser.error("worker input pins require the worker profile")
     if not target.NONCE.fullmatch(args.nonce) or not target.SYSTEM_ID.fullmatch(args.expect_system_identifier):
         parser.error("invalid synthetic cluster binding")

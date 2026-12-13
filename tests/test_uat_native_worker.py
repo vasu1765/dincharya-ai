@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from importlib.util import find_spec
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -16,13 +17,15 @@ from dincharya.authority_journal import InvalidTransition
 from dincharya.beta_preview import preview
 from dincharya.daily_review import IST
 from dincharya.journal_runtime import RuntimeCustody
+from dincharya.personal_recorded import Recorder
 from tools.uat.isolated import environment as env, lifecycle, native_functional as functional
-from tools.uat.isolated import native_worker as worker, oracle, pgharness, target
-from uat_isolated_fakes import FakeDocker, socket_lstat
+from tools.uat.isolated import native_worker as worker, oracle, pgharness, target, worker_source
+from uat_isolated_fakes import FakeDocker, SYSID as LAUNCHER_SYSID, socket_lstat
 
 HISTORY, REV, SYSID = "b" * 64, "c" * 40, "1234567890123"
 ARCHIVE = b"\x30synthetic DER fixture"
 ARCHIVE_DIGEST = sha256(ARCHIVE).hexdigest()
+RAW_PIN = "a" * 64
 NOW = datetime(2026, 12, 13, 6, tzinfo=timezone.utc)
 
 
@@ -32,7 +35,8 @@ def cursor(*rows):
 
 def new_harness(connect=None, archive=ARCHIVE):
     h = worker.WorkerHarness(env.SOCKET, target.SYNTHETIC_OWNER, target.SYNTHETIC_BOT, env.DB, SYSID,
-                             archive=archive, history_sha256=HISTORY, candidate=REV, connect=connect)
+                             archive=archive, raw_archive_sha256=RAW_PIN, history_sha256=HISTORY,
+                             candidate=REV, connect=connect)
     return h
 
 
@@ -94,8 +98,10 @@ class FixturePlanTests(unittest.TestCase):
         raw = b"PGDMP synthetic launcher input"
         plan = self.plan(worker_archive_sha256=sha256(raw).hexdigest(), worker_history_sha256=HISTORY)
         flags = {env.ALLOW_ENV: env.ALLOW_VALUE, env.GATE_ENV: env.approval_digest(plan, REV)}
-        for tamper in (False, True):
-            with self.subTest(tamper=tamper), TemporaryDirectory() as temporary:
+        for tamper, version in ((False, "OpenSSL 3.0.0"), (True, "OpenSSL 3.0.0"),
+                                (False, "OpenSSL 1.1.1"), (False, "LibreSSL 3.8.2")):
+            supported = version.startswith("OpenSSL 3.")
+            with self.subTest(tamper=tamper, version=version), TemporaryDirectory() as temporary:
                 base = Path(temporary)
                 archive = base / env.WORKER_ARCHIVE_NAME
                 archive.write_bytes(raw)
@@ -110,13 +116,16 @@ class FixturePlanTests(unittest.TestCase):
                 restore_and_child = []
 
                 def run(argv, *, timeout, stdin=None):
-                    if argv[:3] == ["openssl", "cms", "-encrypt"]:
+                    if argv == [env.OPENSSL, "version"]:
+                        return 0, version
+                    if argv[:3] == [env.OPENSSL, "cms", "-encrypt"]:
                         self.assertEqual(Path(argv[argv.index("-in") + 1]).read_bytes(), raw)
                         Path(argv[argv.index("-out") + 1]).write_bytes(ARCHIVE)
-                    elif argv[:3] == ["openssl", "cms", "-decrypt"]:
+                    elif argv[:3] == [env.OPENSSL, "cms", "-decrypt"]:
                         self.assertEqual(Path(argv[argv.index("-in") + 1]).read_bytes(), ARCHIVE)
                         Path(argv[argv.index("-out") + 1]).write_bytes(raw + (b"x" if tamper else b""))
                     elif "pg_restore" in argv or env.WORKER_MODE in argv:
+                        self.assertFalse((bound.state_dir / "fixture.key").exists())
                         restore_and_child.append(stdin)
                     return docker(argv, timeout=timeout, stdin=stdin)
 
@@ -138,11 +147,149 @@ class FixturePlanTests(unittest.TestCase):
                         patch.object(functional, "complete", return_value=True):
                     code, summary = env.execute(plan, flags, bound, run, candidate=REV,
                                                 lstat=socket_lstat, worker_archive=archive)
-                self.assertEqual(code, 1 if tamper else 0, summary)
+                self.assertEqual(code, 0 if supported and not tamper else 1, summary)
                 self.assertTrue(summary["cleanup"]["clean"])
-                self.assertEqual(restore_and_child, [] if tamper else [raw, ARCHIVE])
-                if not tamper:
+                self.assertEqual(restore_and_child, [raw, ARCHIVE] if supported and not tamper else [])
+                self.assertFalse((bound.state_dir / "fixture.key").exists())
+                if not supported:
+                    self.assertFalse(any(argv[:2] == ["docker", "create"] for argv, _ in docker.calls))
+                if supported and not tamper:
                     self.assertEqual(validate.call_args.kwargs["worker_archive_sha256"], ARCHIVE_DIGEST)
+                    self.assertEqual(validate.call_args.kwargs["worker_raw_archive_sha256"], sha256(raw).hexdigest())
+
+
+class WorkerSourceTests(unittest.TestCase):
+    def test_dump_excludes_every_migration_insert_target_and_reuses_chain(self):
+        plan = env.build_plan(mode=env.WORKER_SOURCE_MODE)
+        migrations = [step for step in plan["steps"] if step["id"].startswith("migrate-")]
+        self.assertEqual(migrations, [step for step in env.build_plan()["steps"] if step["id"].startswith("migrate-")])
+        self.assertEqual(len(migrations), 53)
+        # Ignore quoted function definitions, but inspect DO blocks that actually run.
+        # The pinned chain uses INSERT (including INSERT ... SELECT backfills), with
+        # no COPY, MERGE, or CTAS seed statements.
+        sql_token = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"
+                               r"(?P<do>\bDO\s+)?(?P<tag>\$\w*\$)(?P<body>.*?)(?P=tag)", re.S | re.I)
+
+        def executable_sql(sql):
+            return sql_token.sub(lambda token: executable_sql(token["body"]) if token["do"] else " ", sql)
+
+        inserted = set()
+        for step in migrations:
+            sql = executable_sql((env.REPO / step["stdin_file"]).read_text())
+            self.assertNotRegex(sql, re.compile(r"\b(?:COPY|MERGE\s+INTO)\b|CREATE\s+TABLE[^;]+\bAS\s+SELECT", re.I))
+            inserted.update(re.findall(r"\bINSERT\s+INTO\s+([\w.]+)", sql, re.I))
+        dump = next(step["argv"] for step in plan["steps"] if step["id"] == "worker-source-dump")
+        excluded = {arg.split("=", 1)[1] for arg in dump if arg.startswith("--exclude-table-data=")}
+        self.assertEqual(excluded, inserted)
+        self.assertEqual(excluded, set(plan["excluded_table_data"]))
+        self.assertIn("--data-only", dump)
+        self.assertIn("--schema=beta", dump)
+        self.assertNotIn("start-app", [step["id"] for step in plan["steps"]])
+
+    def test_each_worker_grant_binds_its_manifest_and_one_fencing_case_at_most(self):
+        source = env.build_plan(mode=env.WORKER_SOURCE_MODE)
+        plans = [source]
+        for mode in env.WORKER_MODES:
+            plan = env.build_plan(mode=mode, worker_archive_sha256=RAW_PIN, worker_history_sha256=HISTORY)
+            cases = functional.manifest(mode)["cases"]
+            self.assertEqual(plan["mandatory_cases"], cases)
+            self.assertLessEqual(sum(row["id"] in ("WORKER-PRE-SEND", "WORKER-UNKNOWN") for row in cases), 1)
+            plans.append(plan)
+        for granted in plans:
+            flags = {env.ALLOW_ENV: env.ALLOW_VALUE, env.GATE_ENV: env.approval_digest(granted, REV)}
+            for plan in plans:
+                self.assertEqual(env.gate(flags, plan, REV) is None, granted is plan)
+
+    def test_source_publishes_pinned_seed_dump_baseline_and_toc_only_after_cleanup(self):
+        plan = env.build_plan(mode=env.WORKER_SOURCE_MODE)
+        flags = {env.ALLOW_ENV: env.ALLOW_VALUE, env.GATE_ENV: env.approval_digest(plan, REV)}
+        archive = b"PGDMP\x00\xff synthetic source dump"
+        toc = "; TOC\n" + "\n".join(
+            f"{i}; 0 {i} TABLE DATA beta {name} personal_executor"
+            for i, name in enumerate(("authority", "live_release", "proposal", "occurrence", "slot"), 1)
+        ) + "\n6; 0 0 SEQUENCE SET beta occurrence_id_seq personal_executor\n" \
+          "7; 0 0 SEQUENCE SET beta slot_id_seq personal_executor\n"
+        for defect in (None, "toc", "baseline", "cleanup"):
+            with self.subTest(defect=defect), TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                out = base / "review"
+                out.mkdir(mode=0o700)
+                nonce = "d" * 16
+                root = base / f"uat-isolated-{nonce}"
+                root.mkdir(mode=0o700)
+                bound = target.Target.create(root, nonce, env=flags)
+                bound.socket_dir.mkdir(mode=0o700)
+                bound.state_dir.mkdir(mode=0o700)
+                docker = FakeDocker(bound, REV, rm_rc=defect == "cleanup")
+                baseline = {"database": env.DB, "database_oid": "16384", "system": LAUNCHER_SYSID,
+                            "epoch": "8aac5f5b-b9e1-4bdd-af63-95d80e3656cf", "owner": target.SYNTHETIC_OWNER,
+                            "bot": target.SYNTHETIC_BOT, "cursor": 0, "history_sha256": HISTORY,
+                            "prior_digest": sha256(b"UAT worker source legacy daily release").hexdigest()}
+
+                def run(argv, *, timeout, stdin=None, binary=False):
+                    self.assertFalse(list(out.iterdir()))
+                    if "rolcanlogin" in argv[-1]:
+                        return 0, "t"
+                    if "SELECT beta.cutover_baseline()" in argv:
+                        self.assertIn("personal_backup", argv)
+                        return 0, json.dumps(baseline | ({"system": "0"} if defect == "baseline" else {}))
+                    if "pg_dump" in argv:
+                        self.assertTrue(binary)
+                        return 0, archive
+                    if "pg_restore" in argv:
+                        self.assertEqual(stdin, archive)
+                        extra = "8; 0 8 TABLE DATA beta lunar_reference personal_executor\n"
+                        return 0, toc + (extra if defect == "toc" else "")
+                    return docker(argv, timeout=timeout, stdin=stdin)
+
+                def export(_repo, _rev, destination, *_args):
+                    for step in plan["steps"]:
+                        if name := step.get("stdin_file"):
+                            path = destination / name
+                            path.parent.mkdir(exist_ok=True, parents=True)
+                            path.write_bytes((env.REPO / name).read_bytes())
+                    return "d" * 64
+
+                with patch.object(env, "export_source", export), patch.object(env, "build_plan", return_value=plan):
+                    code, summary = env.execute(plan, flags, bound, run, candidate=REV, lstat=socket_lstat,
+                                                worker_source_out=out)
+                self.assertEqual(code, 1 if defect else 0, summary)
+                self.assertEqual(summary["cleanup"]["clean"], defect != "cleanup")
+                if defect:
+                    self.assertFalse(list(out.iterdir()))
+                else:
+                    seed = (env.REPO / worker_source.SEED).read_bytes()
+                    self.assertTrue(any(data == seed for _, data in docker.calls))
+                    self.assertEqual((out / env.WORKER_ARCHIVE_NAME).read_bytes(), archive)
+                    self.assertEqual(json.loads((out / worker_source.BASELINE_NAME).read_text()), baseline)
+                    self.assertEqual((out / worker_source.TOC_NAME).read_text(), toc)
+                    self.assertEqual(summary["worker_source"]["history_sha256"], HISTORY)
+                    for file in out.iterdir():
+                        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+                        self.assertEqual(summary["worker_source"]["files_sha256"][file.name],
+                                         sha256(file.read_bytes()).hexdigest())
+
+    def test_output_refuses_git_unsafe_nonempty_and_symlink_paths(self):
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            output = base / "output"
+            output.mkdir(mode=0o700)
+            worker_source.check_output(output, env.REPO)
+            output.chmod(0o755)
+            with self.assertRaises(target.TargetRefused):
+                worker_source.check_output(output, env.REPO)
+            output.chmod(0o700)
+            (output / "existing").touch()
+            with self.assertRaises(target.TargetRefused):
+                worker_source.check_output(output, env.REPO)
+            link = base / "link"
+            link.symlink_to(output)
+            with self.assertRaises(OSError):
+                worker_source.check_output(link, env.REPO)
+            (base / ".git").mkdir()
+            (base / ".git" / "HEAD").touch()
+            with self.assertRaises(target.TargetRefused):
+                worker_source.check_output(output, env.REPO)
 
 
 class CutoverSql:
@@ -248,6 +395,7 @@ class WorkerOrderingTests(unittest.TestCase):
         proof = fixture.h.bind()
         self.assertTrue(proof["runtime_sessions_closed_at_commit"])
         self.assertEqual(proof["archive_sha256"], ARCHIVE_DIGEST)
+        self.assertEqual(proof["raw_archive_sha256"], RAW_PIN)
         self.assertEqual([event for event in fixture.events if event[0] == "baseline"],
                          [("baseline", "personal_backup"), ("baseline", "personal_cutover_reviewer")])
         commit, = [event for event in fixture.events if event[0] == "commit"]
@@ -302,7 +450,7 @@ class FakeSqlError(Exception):
 class WorkerPersistence:
     """Model only the reviewed SQL contract. No database or network is opened."""
 
-    def __init__(self):
+    def __init__(self, profile):
         h = self.h = new_harness()
         h.epoch = str(uuid4())
         h.archive_sha256 = ARCHIVE_DIGEST
@@ -326,22 +474,26 @@ class WorkerPersistence:
         h.connect = self.connect
         self.first, self.second = self.now + timedelta(minutes=1), self.now + timedelta(minutes=2)
         self.add(1, self.now - timedelta(minutes=6), "Missed", 0)
-        self.add(2, self.first + timedelta(minutes=6), "Delivery", 6)
-        self.add(3, self.first + timedelta(minutes=6), "Delivery", 0, same_occurrence=2)
-        self.add(4, self.first, "Cancelled", 0, state="cancelled")
-        self.add(5, self.first, "Stale", 0, state="cancelled")
-        self.add(6, self.first + timedelta(minutes=10), "Replacement", 0)
-        self.add(7, self.second, "Rejected", 0)
-        self.add(8, self.second + timedelta(minutes=2), "Interrupted", 2)
-        self.add(9, self.second + timedelta(minutes=3), "Unknown", 3)
+        if profile == env.WORKER_MODE:
+            self.add(2, self.first + timedelta(minutes=6), "Delivery", 6)
+            self.add(3, self.first + timedelta(minutes=6), "Delivery", 0, same_occurrence=2)
+            self.add(4, self.first, "Cancelled", 0, state="cancelled")
+            self.add(5, self.first, "Stale", 0, state="cancelled")
+            self.add(6, self.first + timedelta(minutes=10), "Replacement", 0)
+            self.add(8, self.second + timedelta(minutes=2), "Interrupted", 2)
+        else:
+            self.add(9, self.second, "Fenced", 0)
         self.restarts = 0
-        self.suite = worker.CivilWorker(h)
+        self.suite = worker.CivilWorker(h, profile)
         self.suite.prepare = self.prepare
 
     def prepare(self):
         s = self.suite
-        s.due, s.fault_due = self.first, self.second
-        s.sent, s.future, s.rejected, s.interrupted, s.unknown = 2, 3, 7, 8, 9
+        s.due, s.interrupt_due = self.first, self.second
+        if s.profile != env.WORKER_MODE:
+            s.due, s.fenced = self.second, 9
+            return
+        s.sent, s.future, s.interrupted = 2, 3, 8
         s.cancelled, s.stale = (self.rule(4), 4), (self.rule(5), 5)
         s.replacement = self.rule(6)
 
@@ -441,18 +593,186 @@ class WorkerPersistence:
             reservation, evidence = self.rows[worker.RESERVATION][operation], self.rows[worker.OUTCOME][operation]
             slot = self.find(reservation["rule"], reservation["starts"], reservation["minutes"])
             assert slot["lease"] == reservation["lease"]
-            state = evidence["outcome"] if evidence["outcome"] != "rejected" else "pending"
-            retry = (self.now + timedelta(seconds=30)).isoformat() if state == "pending" else None
+            state = evidence["outcome"]
             token, chat, message = slot["lease"], evidence["chat"], evidence["message"]
-            slot.update(state=state, retry_after=retry, lease=None, deadline=None, chat=chat, message=message)
+            slot.update(state=state, retry_after=None, lease=None, deadline=None, chat=chat, message=message)
             self.rows["attempt"][token] = dict(token=token, slot_id=slot["id"], outcome=state, chat=chat, message=message)
             return cursor((True,))
         raise AssertionError(f"unexpected worker fake SQL: {sql}")
 
 
+class PrepareDispatch:
+    """Fake signed-review endpoint behind the real dispatch and prepare paths."""
+
+    def __init__(self, model):
+        self.model, self.h, self.rows = model, model.h, model.rows
+        self.h.recorder = Recorder(self.h.owner, self.h.bot)
+        self.h.review = self
+        self.key = "s" * 32
+        self.rule_actions = {}
+        self.previews = {}
+        self.replacement = None
+        self.inputs = []
+
+    def emit(self, method, text, *, request=None, proposal=None, origin=None, buttons=()):
+        ticket = str(uuid4())
+        body = {"chat_id": self.h.owner, "text": text,
+                "reply_markup": {"inline_keyboard": [[{"callback_data": button} for button in buttons]]}}
+        if origin is not None:
+            body["message_id"] = origin
+        message = self.h.recorder(method, body)["result"]["message_id"]
+        self.rows["ui_call"][ticket] = dict(id=ticket, epoch=self.h.epoch, chat=self.h.owner, message=message,
+                                           state="received", method=method, proposal=proposal, reply_update=request)
+        return message, ticket
+
+    def draft(self, update, now, target_rule=None, action=None):
+        request = update["update_id"]
+        ident = str(uuid4())
+        if action == "cancel":
+            old = self.rows["proposal"][target_rule]
+            title, day, clock, offsets = (old[key] for key in ("title", "starts", "at_time", "offsets"))
+        else:
+            parsed = preview(update, self.h.owner, now)
+            activity = parsed["activity"]
+            title, day, clock, offsets = (activity["title"], activity["recurrence_rule"]["start_date"],
+                                          activity["start_time"] + ":00", parsed["offset_minutes"])
+            self.rows["proposal_preference"][ident] = dict(proposal=ident, epoch=self.h.epoch, revision=0)
+        self.rows["proposal"][ident] = dict(id=ident, request_id=request, epoch=self.h.epoch, state="pending",
+                                           revision=1, title=title, frequency="once", starts=day, at_time=clock,
+                                           duration_minutes=None, offsets=offsets)
+        if action:
+            self.rows["ui_change"][ident] = dict(proposal=ident, target=target_rule, revision=1,
+                                                action=action, outcome=None)
+        label = datetime.fromisoformat(day).strftime("%d %b %Y")
+        self.previews[ident] = self.emit("sendMessage", f"{title} · {label}", proposal=ident,
+                                         buttons=(f"confirm/{ident}", f"cancel/{ident}"))
+
+    def confirm(self, ident, origin):
+        proposal = self.rows["proposal"][ident]
+        preview_origin, ticket = self.previews.pop(ident)
+        assert preview_origin == origin
+        change = self.rows["ui_change"].get(ident)
+        outcome, label = "active", "Confirmed"
+        if change:
+            old = change["target"]
+            outcome, label = (("removed", "Future schedule cancelled") if change["action"] == "cancel"
+                              else ("replaced", "Replacement confirmed"))
+            change["outcome"] = outcome
+            self.rows["proposal"][old].update(revision=2, state="cancelled")
+            for occurrence in self.rows["occurrence"].values():
+                if occurrence["rule"] == old:
+                    occurrence["enabled"] = False
+                    for slot in self.rows["slot"].values():
+                        if slot["occurrence"] == occurrence["id"]:
+                            slot["state"] = "cancelled"
+            request = proposal["request_id"]
+            self.rows["change_review"][request] = dict(request_id=request, rule=old, epoch=self.h.epoch,
+                                                       revision=1, action="cancel", result="cancelled")
+        proposal["state"] = "cancelled" if outcome == "removed" else "active"
+        if outcome != "removed":
+            start = datetime.fromisoformat(proposal["starts"] + "T" + proposal["at_time"]).replace(tzinfo=IST)
+            occurrence_id = len(self.rows["occurrence"]) + 1
+            self.rows["occurrence"][occurrence_id] = dict(id=occurrence_id, rule=ident, starts=start.isoformat(),
+                enabled=True, generation=1, override_offer=None, ends=None, duration_minutes=None)
+            for offset in proposal["offsets"]:
+                slot_id = len(self.rows["slot"]) + 1
+                self.rows["slot"][slot_id] = dict(id=slot_id, occurrence=occurrence_id, minutes=offset,
+                    due=(start - timedelta(minutes=offset)).isoformat(), state="pending", attempts=0,
+                    chat=None, message=None, lease=None, deadline=None, retry_after=None)
+        subject = dict(proposal_id=ident, revision=1, decision="accept")
+        witness = dict(request_id=proposal["request_id"],
+                       receipt_sha256=sha256(f"preview-v1:{ticket}:{self.h.owner}:{origin}".encode()).hexdigest())
+        operation = self.h.journal.begin("approval_consumption", subject, witness)["operation_id"]
+        self.h.journal.finish(operation, "commit")
+        self.rows["journal_intent"][operation] = dict(operation=operation, event="approval_consumption",
+            epoch=self.h.epoch, binding_text=json.dumps(dict(object=subject, evidence=witness)))
+        self.rows["journal_operation"][operation] = dict(operation=operation, outcome=outcome)
+        self.emit("editMessageText", f"{label} · {proposal['title']}\nFixture", proposal=ident, origin=origin)
+
+    def handle(self, signed, signature, now):
+        assert signature == functional.sign(self.key, "command", signed)
+        update = signed["command"]["update"]
+        request = update["update_id"]
+        if message := update.get("message"):
+            text = message["text"]
+            self.inputs.append(text)
+            if text == "/rules":
+                superseded, = (ident for ident, rule in self.rows["proposal"].items()
+                               if rule["title"] == "UAT Worker Superseded")
+                origin, _ = self.emit("sendMessage", "Active rules", request=request, buttons=("edit-control",))
+                self.rule_actions["edit-control"] = (origin, None, "modify", superseded, 1)
+            elif text.startswith("/cancel "):
+                self.draft(update, now, text.split()[1], "cancel")
+            elif text.startswith("Replace with "):
+                assert self.replacement
+                parsed_update = update | {"message": message | {"text": text.removeprefix("Replace with ")}}
+                self.draft(parsed_update, now, self.replacement, "replace")
+            else:
+                self.draft(update, now)
+        else:
+            callback = update["callback_query"]
+            data, origin = callback["data"], callback["message"]["message_id"]
+            self.inputs.append(data.split("/")[0])
+            if data == "edit-control":
+                bound, _, _, self.replacement, _ = self.rule_actions.pop(data)
+                assert origin == bound
+                self.emit("sendMessage", "Replace with Schedule", request=request)
+            else:
+                assert data.startswith("confirm/")
+                self.confirm(data.removeprefix("confirm/"), origin)
+
+    def model_candidate(self, *_):
+        return None
+
+
+@unittest.skipUnless(find_spec("httpx"), "released dispatcher requires httpx")
+class WorkerPrepareTests(unittest.TestCase):
+    def setup_dispatch(self, profile):
+        model = WorkerPersistence(profile)
+        self.addCleanup(model.h.close)
+        for name in worker.TABLES:
+            model.rows[name].clear()
+        dispatch = PrepareDispatch(model)
+        suite = worker.CivilWorker(model.h, profile)
+        model.now += timedelta(seconds=65)  # Cross a minute after suite construction.
+        return model, dispatch, suite
+
+    def test_prepare_through_dispatch_binds_exact_due_slots_and_revisions(self):
+        model, dispatch, suite = self.setup_dispatch(env.WORKER_MODE)
+        suite.prepare()
+        due = NOW + timedelta(minutes=3)
+        self.assertEqual(suite.due, due)
+        self.assertEqual(suite.interrupt_due, due + timedelta(minutes=1))
+        slots = model.rows["slot"]
+        for slot, instant in ((suite.sent, due), (suite.future, due + timedelta(minutes=6)),
+                              (suite.cancelled[1], due), (suite.stale[1], due),
+                              (suite.interrupted, suite.interrupt_due)):
+            self.assertEqual(datetime.fromisoformat(slots[slot]["due"]), instant)
+        self.assertEqual([slots[slot]["state"] for slot in (suite.cancelled[1], suite.stale[1])],
+                         ["cancelled", "cancelled"])
+        self.assertEqual(model.rows["proposal"][suite.replacement]["state"], "active")
+        self.assertEqual(dispatch.inputs.count("confirm"), 6)
+        self.assertIn("edit-control", dispatch.inputs)
+        self.assertIn(f"/cancel {suite.cancelled[0]}", dispatch.inputs)
+
+    def test_fencing_prepare_creates_one_fault_slot_and_low_budget_sends_nothing(self):
+        for profile in (env.WORKER_PRE_SEND_MODE, env.WORKER_UNKNOWN_MODE):
+            with self.subTest(profile=profile):
+                model, dispatch, suite = self.setup_dispatch(profile)
+                with patch.object(model.h, "child_deadline", worker.monotonic() + 30):
+                    with self.assertRaisesRegex(lifecycle.HarnessBlocked, "child budget"):
+                        suite.prepare()
+                self.assertEqual(dispatch.inputs, [])
+                suite.prepare()
+                slot, = model.rows["slot"].values()
+                self.assertEqual(slot["id"], suite.fenced)
+                self.assertEqual(datetime.fromisoformat(slot["due"]), NOW + timedelta(minutes=3))
+                self.assertEqual(len(dispatch.inputs), 2)
+
+
 class WorkerCaseTests(unittest.TestCase):
-    def model(self):
-        model = WorkerPersistence()
+    def model(self, profile=env.WORKER_MODE):
+        model = WorkerPersistence(profile)
         self.addCleanup(model.h.close)
         return model
 
@@ -460,68 +780,111 @@ class WorkerCaseTests(unittest.TestCase):
         suite = model.suite
         rows = [{"id": "WORKER-BIND", "outcome": "pass", "reason": "", "proof": {
                  "epoch": model.h.epoch, "operation": str(uuid4()), "approval_sha256": "e" * 64,
-                 "archive_sha256": ARCHIVE_DIGEST, "history_sha256": HISTORY, "plan_sha256": "f" * 64,
-                 "runtime_sessions_closed_at_commit": True}}]
-        for ident, case, expected in worker.CASES[1:]:
+                 "archive_sha256": ARCHIVE_DIGEST, "raw_archive_sha256": RAW_PIN,
+                 "history_sha256": HISTORY, "plan_sha256": "f" * 64, "runtime_sessions_closed_at_commit": True}}]
+        for ident, case, expected in worker.PROFILES[suite.profile][1:]:
             self.assertEqual(expected, "pass")
             rows.append(dict(id=ident, outcome=expected, reason="", proof=case(suite)))
         return rows
 
     def test_every_case_matches_sql_journal_transport_and_receipt_contract(self):
-        model = self.model()
-        rows = self.execute_cases(model)
-        report = {"profile": env.WORKER_MODE, "nonce": "a" * 16, "system_identifier": SYSID,
-                  "evidence": "real-persistence", "child_cleanup": "closed", "results": rows,
-                  "deferred": functional.manifest(env.WORKER_MODE)["deferred"], "counts": functional.counts(rows)}
-        checked = functional.validate_report(json.dumps(report), report["nonce"], SYSID, env.WORKER_MODE,
-                                             worker_archive_sha256=ARCHIVE_DIGEST, worker_history_sha256=HISTORY)
-        self.assertTrue(functional.complete(checked))
-        self.assertEqual(model.restarts, 2)
-        self.assertEqual(len(model.suite.saved_receipts), 2)
-        self.assertEqual(len(model.suite.reminders.calls), 3)
-        self.assertEqual(model.rows["slot"][3]["state"], "pending")
-        self.assertEqual(model.rows["slot"][7]["state"], "pending")
-        self.assertEqual(model.rows["slot"][9]["state"], "uncertain")
+        for profile, sends, receipts in ((env.WORKER_MODE, 2, 2), (env.WORKER_PRE_SEND_MODE, 0, 0),
+                                         (env.WORKER_UNKNOWN_MODE, 1, 0)):
+            with self.subTest(profile=profile):
+                model = self.model(profile)
+                with patch.object(RuntimeCustody, "worker", wraps=model.h.custody.worker) as released:
+                    rows = self.execute_cases(model)
+                report = {"profile": profile, "nonce": "a" * 16, "system_identifier": SYSID,
+                          "evidence": "real-persistence", "child_cleanup": "closed", "results": rows,
+                          "deferred": functional.manifest(profile)["deferred"], "counts": functional.counts(rows)}
+                checked = functional.validate_report(json.dumps(report), report["nonce"], SYSID, profile,
+                                                     worker_archive_sha256=ARCHIVE_DIGEST,
+                                                     worker_raw_archive_sha256=RAW_PIN, worker_history_sha256=HISTORY)
+                self.assertTrue(functional.complete(checked))
+                self.assertEqual(model.restarts, 1)
+                self.assertEqual(len(model.suite.saved_receipts), receipts)
+                self.assertEqual(len(model.suite.reminders.calls), sends)
+                if profile == env.WORKER_MODE:
+                    self.assertEqual(model.rows["slot"][3]["state"], "pending")
+                else:
+                    self.assertEqual(released.call_count, 3)  # missed, fault, restarted claim denial
+                    self.assertEqual(model.rows["slot"][9]["state"], "uncertain")
+                    self.assertIsNone(model.rows["slot"][9]["retry_after"])
+                    self.assertFalse(model.ready())
 
     def test_oracles_refuse_wrong_rows_and_changed_unrelated_rows(self):
-        for index, mutation in (
-            (1, lambda rows: rows["slot"][1].update(state="sent")),
-            (2, lambda rows: rows["slot"][3].update(attempts=1)),
-            (3, lambda rows: rows[worker.RESERVATION].clear()),
-            (4, lambda rows: rows["proposal"].clear()),
-            (5, lambda rows: rows["slot"][7].update(attempts=2)),
-            (6, lambda rows: rows["slot"][8].update(attempts=2)),
-            (7, lambda rows: rows["slot"][9].update(attempts=2)),
-            (7, lambda rows: rows.update(unrelated="changed")),
+        for profile, index, mutation in (
+            (env.WORKER_MODE, 1, lambda rows: rows["slot"][1].update(state="sent")),
+            (env.WORKER_MODE, 2, lambda rows: rows["slot"][3].update(attempts=1)),
+            (env.WORKER_MODE, 3, lambda rows: rows[worker.RESERVATION].clear()),
+            (env.WORKER_MODE, 4, lambda rows: rows["proposal"].clear()),
+            (env.WORKER_MODE, 5, lambda rows: rows["slot"][8].update(attempts=2)),
+            (env.WORKER_PRE_SEND_MODE, 2, lambda rows: rows["slot"][9].update(attempts=2)),
+            (env.WORKER_UNKNOWN_MODE, 2, lambda rows: rows.update(unrelated="changed")),
         ):
-            with self.subTest(case=worker.CASES[index][0]):
-                model = self.model()
-                for _, case, _ in worker.CASES[1:index]:
+            cases = worker.PROFILES[profile]
+            with self.subTest(case=cases[index][0]):
+                model = self.model(profile)
+                for _, case, _ in cases[1:index]:
                     case(model.suite)
-                step = worker.CASES[index][1]
+                step = cases[index][1]
                 with self.assertRaises((oracle.SqlDeltaMismatch, AssertionError)):
-                    # Preserve the before image while perturbing the independent read.
                     snapshot = model.h.snapshot
+
                     def perturbed():
                         rows = snapshot()
                         mutation(rows)
                         return rows
+
                     with patch.object(model.h, "snapshot", perturbed):
                         step(model.suite)
 
     def test_host_refuses_mislabeled_fault_missing_identity_or_disagreeing_duplicate(self):
-        rows = self.execute_cases(self.model())
-        for ident, patch_fields in (("WORKER-PRE-SEND", {"fault": "unlabeled"}),
-                                    ("WORKER-UNKNOWN", {"lease": None}),
-                                    ("WORKER-INTERRUPTED", {"restart_transport_calls": 1}),
-                                    ("WORKER-DUPLICATE", {"operation": str(uuid4())}),
-                                    ("WORKER-BIND", {"archive_sha256": "9" * 64})):
-            edited = deepcopy(rows)
-            next(row["proof"] for row in edited if row["id"] == ident).update(patch_fields)
+        for profile, ident, patch_fields in (
+            (env.WORKER_PRE_SEND_MODE, "WORKER-PRE-SEND", {"fault": "unlabeled"}),
+            (env.WORKER_PRE_SEND_MODE, "WORKER-PRE-SEND", {"recording_ready": True}),
+            (env.WORKER_UNKNOWN_MODE, "WORKER-UNKNOWN", {"lease": None}),
+            (env.WORKER_MODE, "WORKER-INTERRUPTED", {"lease_still_live": False}),
+            (env.WORKER_MODE, "WORKER-INTERRUPTED", {"restart_transport_calls": 1}),
+            (env.WORKER_MODE, "WORKER-DUPLICATE", {"operation": str(uuid4())}),
+            (env.WORKER_MODE, "WORKER-BIND", {"raw_archive_sha256": "9" * 64}),
+            (env.WORKER_MODE, "WORKER-BIND", {"archive_sha256": "9" * 64}),
+        ):
+            rows = self.execute_cases(self.model(profile))
+            next(row["proof"] for row in rows if row["id"] == ident).update(patch_fields)
             with self.subTest(case=ident), self.assertRaises(target.TargetRefused):
-                for row in edited:
-                    worker.validate_proof(row["id"], row["proof"], ARCHIVE_DIGEST, HISTORY)
-                worker.validate_relationships(edited)
+                for row in rows:
+                    worker.validate_proof(row["id"], row["proof"], ARCHIVE_DIGEST, RAW_PIN, HISTORY)
+                worker.validate_relationships(rows)
+
+    def test_expired_interrupted_lease_refuses_harness_finish(self):
+        model = self.model()
+        suite = model.suite
+        suite.missed()
+        suite.delivery()
+        no_send = suite.no_send
+
+        def expire_after_no_send(step, **window):
+            no_send(step, **window)
+            model.now = datetime.fromisoformat(model.rows["slot"][8]["deadline"])
+
+        with patch.object(suite, "no_send", expire_after_no_send), self.assertRaisesRegex(AssertionError, "expired"):
+            suite.interruption()
+        self.assertEqual(model.rows["slot"][8]["state"], "sending")
+        self.assertEqual(len(model.rows["attempt"]), 1)
+
+    def test_tick_refuses_too_early_too_close_to_next_due_and_low_budget(self):
+        model = self.model()
+        suite = model.suite
+        record = Mock()
+        for window in ({"due": model.first}, {"before": model.now + timedelta(seconds=14)}):
+            with self.subTest(window=window), self.assertRaises(lifecycle.HarnessBlocked):
+                suite.tick(record, **window)
+        model.h.child_deadline = worker.monotonic()
+        with self.assertRaisesRegex(lifecycle.HarnessBlocked, "child budget"):
+            suite.tick(record)
+        record.assert_not_called()
+        self.assertEqual(model.rows[worker.RESERVATION], {})
 
     def test_dispatch_fixture_phrases_keep_exact_offsets(self):
         for phrase, offsets in (("at start and 6 minutes before", [0, 6]), ("2 minutes before", [2])):
