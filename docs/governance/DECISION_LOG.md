@@ -51,6 +51,10 @@ Source: explicit owner approval in the project conversation: "3 automatic remedi
 
 Implementation assignment: branch `development/m2-recurrence-extension-01`, based on accepted civil candidate `dbea057295de103d4c4997e18ef696e1ca2f6371` (PR #49). Package authority is engineering-only; native execution and final acceptance remain distinct.
 
+## Owner decision OD-22 — mandatory three-level testing closure (13 December 2026)
+
+Owner directs that the original three-level testing strategy be documented and that completion of Levels 2 and 3 be included in M2 exit scope. All three levels are mandatory: isolated application and database testing, dedicated automated Telegram end-to-end acceptance, and targeted real personal deployment/operational verification. See [three-level testing strategy](../engineering/THREE_LEVEL_TESTING.md) for acceptance requirements, cadence, current status and boundaries. OD-19 seven-day observation waiver remains in effect; it does not waive operational reliability. OD-20 engineering autonomy and OD-09 exact execution authority remain unchanged. No new live or native execution, credential access, production change, promotion or final acceptance is authorized. M2 cannot close or M3 begin until all three levels satisfy their mandatory scope and the owner accepts the integrated release.
+
 ## Architectural decisions D01–D25
 
 The full text is in [DECISIONS](../DECISIONS.md). D01, D02, D03, D06, D07, D08 and D10 are durable engineering principles and remain current. The research-authorization decisions are historical.
