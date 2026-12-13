@@ -55,6 +55,16 @@ Implementation assignment: branch `development/m2-recurrence-extension-01`, base
 
 Owner directs that the original three-level testing strategy be documented and that completion of Levels 2 and 3 be included in M2 exit scope. All three levels are mandatory: isolated application and database testing, dedicated automated Telegram end-to-end acceptance, and targeted real personal deployment/operational verification. See [three-level testing strategy](../engineering/THREE_LEVEL_TESTING.md) for acceptance requirements, cadence, current status and boundaries. OD-19 seven-day observation waiver remains in effect; it does not waive operational reliability. OD-20 engineering autonomy and OD-09 exact execution authority remain unchanged. No new live or native execution, credential access, production change, promotion or final acceptance is authorized. M2 cannot close or M3 begin until all three levels satisfy their mandatory scope and the owner accepts the integrated release.
 
+## Owner decision OD-23 — PAN-07 controlled future-date testing and exact native grants (13 December 2026)
+
+Owner selects option B: develop separately reviewed time-shifted disposable testing for a positive in-horizon Adhika scheduling journey, without altering production clocks or the 400-day horizon policy. This authorizes engineering preparation only, not clock changes on Acer, native execution of the future-date profile, deployment or qualification relaxation. Preserve OD-05/06/09/20/22. Positive PAN-07 evidence remains pending.
+
+Owner also explicitly authorizes two separate one-use native invocations at exact PR #51 revision `2d971b65a6ae9cda2efb610902e4aeb76ff435b9` (remote draft head verified):
+- civil-functional, all 20 mandatory cases, SHA-256 `490c77ddb480019e8e6ae89609bd76721b70cbba751630bfd00c67dcf8ed0198`;
+- lunar-functional, all 13 mandatory cases, SHA-256 `9722c1946aac698df4f99d3c735717617d0ce2c2d7d2c25234799fd9aac42354`, start before 20 December 2026 00:00 IST and remain within reviewed fixture validity.
+
+Execute sequentially, exact reviewed plans, independent preflight and complete cleanup between invocations, existing 900s overall/300s child/60s cleanup reserve per plan. No automatic retry, worker execution, production access, live Telegram or manual rule interaction. Stop on safety, integrity, authority or cleanup failure; unused second grant does not justify bypass. Grants recorded unused at this checkpoint; consumption requires actual invocation evidence. Civil schema has 55 migrations plus two upgrade inputs; lunar schema has 56 migrations including e0037. Final integrated regression remains required. No merge, promotion or M2 exit authorized.
+
 ## Architectural decisions D01–D25
 
 The full text is in [DECISIONS](../DECISIONS.md). D01, D02, D03, D06, D07, D08 and D10 are durable engineering principles and remain current. The research-authorization decisions are historical.
