@@ -25,7 +25,7 @@ def _scratch():
     return Path(tempfile.mkdtemp(prefix="uat-iso-", dir="/tmp"))
 
 
-def native_run(candidate, plan_mode, repo=environment.REPO):
+def native_run(candidate, plan_mode, repo=environment.REPO, *, worker_archive=None, worker_pins=None):
     deadline = environment.Deadline()
     env = os.environ
     if (plan_mode not in environment.NATIVE_MODES or env.get(environment.ALLOW_ENV) != environment.ALLOW_VALUE
@@ -34,10 +34,13 @@ def native_run(candidate, plan_mode, repo=environment.REPO):
         print("refused: native execution requires exact revision and approved plan digest", file=sys.stderr)
         return environment.EXIT_REFUSED
     # A missing or mismatched digest is refused before touching Docker.
-    plan = environment.build_plan(mode=plan_mode)
+    plan = environment.build_plan(mode=plan_mode, **(worker_pins or {}))
     reason = environment.gate(env, plan, candidate)
     if reason:
         print(f"refused: {reason}", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    if plan_mode == environment.WORKER_MODE and worker_archive is None:
+        print("refused: native worker requires a reviewed synthetic archive", file=sys.stderr)
         return environment.EXIT_REFUSED
     if plan_mode == environment.LUNAR_MODE:
         from datetime import datetime
@@ -65,13 +68,13 @@ def native_run(candidate, plan_mode, repo=environment.REPO):
         previous = signal.signal(signal.SIGTERM, interrupted)
         try:
             code, info = environment.execute(plan, env, target, environment.SubprocessRunner(root), repo=repo,
-                                             candidate=candidate, deadline=deadline)
+                                             candidate=candidate, deadline=deadline, worker_archive=worker_archive)
         finally:
             signal.signal(signal.SIGTERM, previous)
     except (tgt.TargetRefused, OSError, KeyboardInterrupt) as exc:
         info["failure"] = type(exc).__name__
     if base is not None:
-        if info.get("cleanup", {}).get("clean"):
+        if info.get("cleanup", {}).get("clean") or (code == environment.EXIT_REFUSED and "log" not in info):
             try:
                 deadline.remaining(deadline.end)
                 shutil.rmtree(base)
@@ -97,7 +100,18 @@ def main(argv=None):
     p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
     p.add_argument("--plan-mode", choices=("functional", *environment.NATIVE_MODES))
     p.add_argument("--repo", type=Path, default=environment.REPO, help="local Git object source")
+    p.add_argument("--worker-archive", type=Path, help="private reviewed synthetic custom dump (native worker)")
+    p.add_argument("--worker-archive-sha256", help="reviewed synthetic custom dump digest")
+    p.add_argument("--worker-history-sha256", help="reviewed synthetic source history digest")
     a = p.parse_args(argv)
+    worker_pins = {"worker_archive_sha256": a.worker_archive_sha256, "worker_history_sha256": a.worker_history_sha256}
+    worker_plan = a.mode == "plan" and a.plan_mode == environment.WORKER_MODE
+    if not (worker_plan or a.mode == "native-civil-worker") and any((*worker_pins.values(), a.worker_archive)):
+        p.error("worker archive arguments require the civil-worker profile")
+    if worker_plan and a.worker_archive is not None:
+        p.error("worker plan rendering takes digests only")
+    if not worker_plan and a.mode != "native-civil-worker":
+        worker_pins = {}
     if a.mode in NOT_AVAILABLE:
         print(NOT_AVAILABLE[a.mode], file=sys.stderr)
         return 2
@@ -108,7 +122,8 @@ def main(argv=None):
     if a.mode in ("native-civil-functional", "native-civil-worker", "native-lunar-functional"):
         if a.plan_mode is not None:
             p.error("native execution command selects its own plan mode")
-        return native_run(a.candidate, a.mode.removeprefix("native-"), a.repo)
+        return native_run(a.candidate, a.mode.removeprefix("native-"), a.repo,
+                          worker_archive=a.worker_archive, worker_pins=worker_pins)
     if a.mode == "plan":
         plan_mode = a.plan_mode or "smoke"
         source_sha = None
@@ -120,9 +135,9 @@ def main(argv=None):
                 source_sha = environment.export_source(a.repo, a.candidate, source,
                     deadline.runner(environment.SubprocessRunner(root), deadline.work),
                     lambda: deadline.remaining(deadline.work))
-                plan = environment.build_plan(source, mode=plan_mode)
+                plan = environment.build_plan(source, mode=plan_mode, **worker_pins)
         else:
-            plan = environment.build_plan(mode=plan_mode)
+            plan = environment.build_plan(mode=plan_mode, **worker_pins)
         out = {"template_digest": environment.plan_digest(plan), "plan": plan,
                "approval_digest_rule": "sha256(canonical({template: template_digest, candidate: <40-hex sha>}))"}
         if a.candidate:

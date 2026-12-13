@@ -1,5 +1,11 @@
 # Dincharya AI — handoff
 
+## Level 1 worker candidate
+
+Package A adds the separate `civil-worker` archive restore, parked cutover
+and seven delivery and recovery cases. Its [handoff](evidence/l1l2/A-handoff.md)
+records offline evidence and the remaining archive, review and execution gates.
+
 ## Panchang functional closure
 
 Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).

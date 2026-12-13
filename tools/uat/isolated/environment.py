@@ -115,6 +115,9 @@ WORKER_MODE = "civil-worker"
 LUNAR_MODE = "lunar-functional"
 NATIVE_MODES = ("smoke", FUNCTIONAL_MODE, WORKER_MODE, LUNAR_MODE)
 FUNCTIONAL_MODES = (FUNCTIONAL_MODE, WORKER_MODE)
+WORKER_ARCHIVE_LIMIT = 1024 * 1024
+WORKER_ARCHIVE_NAME = "civil-worker.pgcustom"
+WORKER_STATE = f"{ROOT_T}/state"
 
 IDENTITY_SQL = ("SELECT current_database()||'|'||(SELECT system_identifier::text FROM pg_control_system())||'|'||"
                 "current_setting('unix_socket_directories')||'|'||(to_regnamespace('beta') IS NULL)::text||'|'||"
@@ -141,18 +144,38 @@ def _create_argv(role):
                    "--user", "0:0", "--cap-drop", "ALL", "--entrypoint", "sleep", tgt.APP_IMAGE, "infinity"]
 
 
-def _smoke_argv(mode, fixture_index=None):
+def _smoke_argv(mode, manifest):
     module = {LUNAR_MODE: "tools.uat.isolated.native_lunar"}.get(
         mode, "tools.uat.isolated.native_functional" if mode in FUNCTIONAL_MODES else SMOKE_MODULE)
     argv = ["docker", "exec", APP_CID_T, "python", "-B", "-m", module, mode,
             "--nonce", NONCE_T, "--expect-database", DB, "--expect-system-identifier", SYSID_T,
             "--owner-id", str(tgt.SYNTHETIC_OWNER), "--bot-id", str(tgt.SYNTHETIC_BOT)]
     if mode == LUNAR_MODE:
-        argv.extend(("--fixture-index-sha256", fixture_index or "unavailable"))
+        argv.extend(("--fixture-index-sha256", manifest.get("fixture_index_sha256") or "unavailable"))
+    if mode == WORKER_MODE:
+        argv.insert(2, "-i")
+        argv.extend(("--history-sha256", manifest.get("worker_history_sha256") or "unavailable",
+                     "--candidate", CAND_T))
     return argv
 
 
-def build_plan(repo=REPO, mode="smoke"):
+def worker_archive_steps():
+    root = WORKER_STATE
+    cert, key, cms = (f"{root}/{name}" for name in ("fixture.crt", "fixture.key", "fixture.cms"))
+    return [
+        {"id": "worker-archive-recipient", "argv": ["openssl", "req", "-x509", "-newkey", "rsa:3072",
+            "-nodes", "-days", "1", "-subj", "/CN=Dincharya isolated worker fixture", "-keyout", key, "-out", cert]},
+        {"id": "worker-archive-encrypt", "argv": ["openssl", "cms", "-encrypt", "-binary", "-aes-256-gcm",
+            "-outform", "DER", "-in", f"{root}/fixture-input", "-out", cms, cert]},
+        {"id": "worker-archive-decrypt", "argv": ["openssl", "cms", "-decrypt", "-binary", "-inform", "DER",
+            "-in", cms, "-recip", cert, "-inkey", key, "-out", f"{root}/fixture-restored"]},
+        {"id": "worker-archive-restore", "argv": ["docker", "exec", "-i", CID_T, "pg_restore",
+            "--data-only", "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error",
+            "--no-password", "-U", "postgres", "-h", SOCKET, "-d", DB], "stdin_worker": "fixture-restored"},
+    ]
+
+
+def build_plan(repo=REPO, mode="smoke", *, worker_archive_sha256=None, worker_history_sha256=None):
     base, chain = base_migrations(repo), release_chain(repo)
     phases = [("base",base),("release",chain)]
     manifest = {}
@@ -172,6 +195,13 @@ def build_plan(repo=REPO, mode="smoke"):
                              ("e0037_00_lunar_profile_windows.sql",))
         phases.extend((("gregorian",gregorian),("lunar",lunar)))
         manifest = lunar_fixture.plan_inputs(Path(repo))
+    elif mode == WORKER_MODE:
+        raw = Path(repo, "tools/uat/isolated/worker-functional-manifest.json").read_bytes()
+        manifest = {"case_manifest_sha256": sha256(raw), "mandatory_cases": json.loads(raw)[mode]["cases"],
+                    "worker_archive_sha256": worker_archive_sha256, "worker_history_sha256": worker_history_sha256}
+        if not all(isinstance(pin, str) and re.fullmatch(r"[0-9a-f]{64}", pin)
+                   for pin in (worker_archive_sha256, worker_history_sha256)):
+            manifest["fixture_blocker"] = "reviewed synthetic pg_dump and source history SHA-256 pins required"
     steps = [
         {"id": "daemon-check", "argv": ["docker", "info", "--format", "{{.ID}}"], "expect_stdout": DAEMON_ID},
         *[{"id": f"image-check-{role}", "argv": ["docker", "image", "inspect", image], "image": image, "role": role}
@@ -188,9 +218,11 @@ def build_plan(repo=REPO, mode="smoke"):
                           "argv": psql("-f", "-"), "stdin_file": name, "stdin_sha256": digest})
     steps.extend([
         {"id": "router-function-check", "argv": psql("-At", "-c", rehearsal(repo)["router_sql"]()), "expect_stdout": "t"},
+        *(worker_archive_steps() if mode == WORKER_MODE else []),
         {"id": "start-app", "argv": _create_argv("app"), "create": "app"},
         {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness",
-         "argv": _smoke_argv(mode, manifest.get("fixture_index_sha256"))},
+         "argv": _smoke_argv(mode, manifest),
+         **({"stdin_worker": "fixture.cms"} if mode == WORKER_MODE else {})},
         {"id": "owned-cleanup", "internal": "cleanup"},
     ])
     assignment = "UAT-FUNCTIONAL-01" if mode in FUNCTIONAL_MODES else "UAT-ISOLATED-03"
@@ -266,7 +298,7 @@ def gate(env, plan, candidate=None):
         return str(exc)
     if env.get(GATE_ENV) != wanted:
         return f"{GATE_ENV} must equal the approved digest for this candidate"
-    if plan["mode"] == LUNAR_MODE:
+    if plan["mode"] in (LUNAR_MODE, WORKER_MODE):
         return plan.get("fixture_blocker")
     return None
 
@@ -328,6 +360,29 @@ def read_identity_hint(root, nonce):
             data = json.load(handle)
     tgt.refuse(data.get("nonce") != nonce, "identity file belongs to another nonce")
     return data
+
+
+def _worker_archive_bytes(path, limit=WORKER_ARCHIVE_LIMIT):
+    with directory(path.parent) as fd:
+        _private(fd)
+        file = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(file, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            tgt.refuse(not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077,
+                       "worker archive must be a private owned regular file")
+            raw = handle.read(limit + 1)
+    tgt.refuse(not 1 <= len(raw) <= limit, "worker archive size outside bound")
+    return raw
+
+
+def read_worker_input(path, expected):
+    tgt.refuse(path is None or not path.is_absolute() or path.name != WORKER_ARCHIVE_NAME
+               or tgt.path_forbidden(path) or not tgt.SAFE_PATH.fullmatch(str(path)),
+               "expected a dedicated absolute synthetic worker archive path")
+    raw = _worker_archive_bytes(path)
+    tgt.refuse(not raw.startswith(b"PGDMP") or sha256(raw) != expected,
+               "worker archive format or bytes differ from reviewed pin")
+    return raw
 
 
 def export_source(repo, candidate, destination, run, checkpoint):
@@ -532,11 +587,18 @@ def cleanup(target, run, owned=None, uncertain=False):
     return result | {"clean": not uncertain and not errors and not any((result["after"] or {}).values())}
 
 
-def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=time.sleep, lstat=os.lstat, deadline=None):
+def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=time.sleep, lstat=os.lstat,
+            deadline=None, worker_archive=None):
     reason = gate(env, plan, candidate)
     mode = plan["mode"]
     if reason or target is None or run is None or mode not in NATIVE_MODES:
         return EXIT_REFUSED, {"refused": reason or "a validated native target and runner are required"}
+    if mode == WORKER_MODE:
+        try:
+            tgt.check_environment(env)
+            archive_bytes = read_worker_input(worker_archive, plan["worker_archive_sha256"])
+        except (OSError, tgt.TargetRefused):
+            return EXIT_REFUSED, {"refused": "reviewed worker archive could not be verified"}
     deadline = deadline or Deadline()
     work = deadline.runner(run, deadline.work)
     source = target.root / "source"
@@ -567,12 +629,21 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
             tgt.refuse(bool(os.listdir(fd)), "socket directory is not fresh")
             os.fchmod(fd, 0o777)  # reviewed Stage 1 socket pattern, inside the private run root
         summary["source_sha256"] = export_source(repo, candidate, source, work, lambda: deadline.remaining(deadline.work))
-        tgt.refuse(build_plan(source, mode) != plan, "launcher plan differs from the verified export")
+        worker_pins = {key: plan[key] for key in ("worker_archive_sha256", "worker_history_sha256")} if mode == WORKER_MODE else {}
+        tgt.refuse(build_plan(source, mode, **worker_pins) != plan, "launcher plan differs from the verified export")
+        if mode == WORKER_MODE:
+            with directory(target.state_dir) as state_fd:
+                _private(state_fd)
+                for name, data in (("fixture-input", archive_bytes), ("fixture-restored", b""), ("fixture.cms", b"")):
+                    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=state_fd)
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(data)
         rendered = render(plan, target, source, candidate)
         summary["rendered_digest"] = plan_digest(rendered)
         summary["log"].append({"step": step_id, "ok": True})
         mapping = {}
         pg_identity = None
+        worker_cms = None
         for step in rendered["steps"]:
             step_id = step["id"]
             deadline.remaining(deadline.work)
@@ -616,6 +687,21 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                 if "stdin_file" in step:
                     data = (source / step["stdin_file"]).read_bytes()
                     tgt.refuse(sha256(data) != step["stdin_sha256"], "migration bytes differ from verified pin")
+                if name := step.get("stdin_worker"):
+                    if name == "fixture-restored":
+                        data = _worker_archive_bytes(target.state_dir / name)
+                        tgt.refuse(sha256(data) != worker_pins["worker_archive_sha256"],
+                                   "decrypted worker archive differs from reviewed input")
+                        tgt.refuse(worker_cms != _worker_archive_bytes(
+                            target.state_dir / "fixture.cms", WORKER_ARCHIVE_LIMIT + 4096),
+                            "worker archive changed during roundtrip verification")
+                    elif name == "fixture.cms":
+                        tgt.refuse(worker_cms is None, "worker archive roundtrip was not verified")
+                        data = worker_cms
+                    else:
+                        raise tgt.TargetRefused("unrecognized worker archive input")
+                if step_id == "worker-archive-decrypt":
+                    worker_cms = _worker_archive_bytes(target.state_dir / "fixture.cms", WORKER_ARCHIVE_LIMIT + 4096)
                 rc, out = work(argv, timeout=step.get("timeout_s", 30), stdin=data)
                 if step.get("capture") == "harness":
                     if mode == "smoke":
@@ -628,7 +714,10 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                         complete = native_lunar.complete(summary["harness"])
                     else:
                         from . import native_functional
-                        summary["harness"] = native_functional.validate_report(out, target.nonce, pg_identity, mode)
+                        archive_sha = sha256(data) if mode == WORKER_MODE else None
+                        summary["harness"] = native_functional.validate_report(
+                            out, target.nonce, pg_identity, mode, worker_archive_sha256=archive_sha,
+                            worker_history_sha256=plan.get("worker_history_sha256"))
                         complete = native_functional.complete(summary["harness"])
                     tgt.refuse(not complete, "native child reported unsuccessful steps")
                 tgt.refuse(rc != 0, f"command failed rc={rc}")
