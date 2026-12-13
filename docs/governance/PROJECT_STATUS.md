@@ -20,7 +20,7 @@ As of: 13 December 2026, documentation base `b7bc839`.
 | Forecast | CP6 final publication evidence not yet reconciled |
 | Approval | Signed expiry 18 Dec 10:05 IST; no extension |
 | Correctness | PR #45 narrowed candidate not deployed; PR #46 rejected automation candidate |
-| Acceptance | Seven-day observation closed by owner waiver (OD-19); remaining correctness and owner exit pending; no M3 implementation authorized yet |
+| Acceptance | OD-22 requires Levels 1–3 before M2 closure; Level 1 partial, Level 2 pending, Level 3 partial. OD-19 seven-day duration waived; no M3 implementation authorized yet |
 
 ## Active branches
 
@@ -34,8 +34,8 @@ As of: 13 December 2026, documentation base `b7bc839`.
 
 ## What is next
 
-1. Execute M2 Gregorian recurrence engineering package under OD-20/21 with three bounded remediation cycles and risk-based review. Design separately reviewed batch native authorization; existing exact approvals remain mandatory. Reconcile CP6 and assess PR #45/#46; personal runtime stays parked unless separately authorized.
-2. Demonstrate remaining delivery and operational correctness (REM-08, OPS-01–07) and conflict paths using appropriate isolated/native and narrowly scoped deployment evidence. No further seven-day attended exercise required.
+1. Complete Level 1: PR #50 Gregorian candidate 846004b279266f873a731547eaae60397803e1f8 published and independently recommended, 1,223 offline passes and 10 skips reported, 20-case native run authorized but result pending. Complete worker/lunar scope. Batch authorization design blocked; existing exact approvals remain mandatory.
+2. Complete Level 2 dedicated automated Telegram acceptance and Level 3 targeted personal operational verification, including REM-08, OPS-01–07, CP6, maintenance/recovery and integrated corrections. See [three-level testing](../engineering/THREE_LEVEL_TESTING.md). Personal runtime stays parked unless separately authorized. No further seven-day attended exercise required.
 3. M2 exit decision by the owner ([MILESTONE_ACCEPTANCE](MILESTONE_ACCEPTANCE.md)).
 4. Repository promotion ([plan](PR_BRANCH_CONSOLIDATION_PLAN.md#recommended-promotion-sequence)).
 5. Plan M3 Adhyayan, with detailed schema and acceptance plan prepared after M2 ([ROADMAP](../product/ROADMAP.md)).
@@ -46,4 +46,4 @@ Accepted scoped UAT lineage: #47 civil smoke, #48 diagnostic, #49 conflict ackno
 
 The owner confirmed the six documentation and roadmap decisions on 11 December: `v0.2.0`, selective sanitized imports with archives, mandatory M6 commercial beta, flexible ChatGPT-directed agents, preserved pinned originals, and feature-first development with broad intelligence deferred. See [decision log](DECISION_LOG.md#owner-confirmed-decisions-11-december-2026).
 
-OD-20/21: autonomous engineering and Gregorian extension approved 13 December; see decision log. Still open: exact M2 acceptance revision and evidence, signing choice, privacy-reviewed import inventory, local remote disposition, detailed future milestone scope, and explicit authorization for promotion and cleanup. No promotion is authorized now.
+OD-20/21/22: autonomous engineering, Gregorian extension and mandatory three-level testing closure approved 13 December; see decision log. Still open: exact M2 acceptance revision and evidence, signing choice, privacy-reviewed import inventory, local remote disposition, detailed future milestone scope, and explicit authorization for promotion and cleanup. No promotion is authorized now.
