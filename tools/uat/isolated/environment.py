@@ -112,7 +112,8 @@ APP_ENV = {"PYTHONPATH": "/repo", "PYTHONDONTWRITEBYTECODE": "1"}
 SMOKE_MODULE = "tools.uat.isolated.native_smoke"
 FUNCTIONAL_MODE = "civil-functional"
 WORKER_MODE = "civil-worker"
-NATIVE_MODES = ("smoke", FUNCTIONAL_MODE, WORKER_MODE)
+LUNAR_MODE = "lunar-functional"
+NATIVE_MODES = ("smoke", FUNCTIONAL_MODE, WORKER_MODE, LUNAR_MODE)
 FUNCTIONAL_MODES = (FUNCTIONAL_MODE, WORKER_MODE)
 
 IDENTITY_SQL = ("SELECT current_database()||'|'||(SELECT system_identifier::text FROM pg_control_system())||'|'||"
@@ -140,25 +141,37 @@ def _create_argv(role):
                    "--user", "0:0", "--cap-drop", "ALL", "--entrypoint", "sleep", tgt.APP_IMAGE, "infinity"]
 
 
-def _smoke_argv(mode):
-    module = "tools.uat.isolated.native_functional" if mode in FUNCTIONAL_MODES else SMOKE_MODULE
-    return ["docker", "exec", APP_CID_T, "python", "-B", "-m", module, mode,
+def _smoke_argv(mode, fixture_index=None):
+    module = {LUNAR_MODE: "tools.uat.isolated.native_lunar"}.get(
+        mode, "tools.uat.isolated.native_functional" if mode in FUNCTIONAL_MODES else SMOKE_MODULE)
+    argv = ["docker", "exec", APP_CID_T, "python", "-B", "-m", module, mode,
             "--nonce", NONCE_T, "--expect-database", DB, "--expect-system-identifier", SYSID_T,
             "--owner-id", str(tgt.SYNTHETIC_OWNER), "--bot-id", str(tgt.SYNTHETIC_BOT)]
+    if mode == LUNAR_MODE:
+        argv.extend(("--fixture-index-sha256", fixture_index or "unavailable"))
+    return argv
 
 
 def build_plan(repo=REPO, mode="smoke"):
     base, chain = base_migrations(repo), release_chain(repo)
     phases = [("base",base),("release",chain)]
-    civil_manifest = {}
+    manifest = {}
+    if mode in (FUNCTIONAL_MODE, LUNAR_MODE):
+        gregorian = pinned_files(repo,"database/experimental/gregorian","MANIFEST.sha256",
+                                 ("e0036_00_gregorian_recurrence.sql","e0036_01_occurrence_exceptions.sql"))
     if mode == FUNCTIONAL_MODE:
         before,after = pinned_files(repo,"tools/uat/isolated/fixtures","gregorian-upgrade.sha256",
                                     ("gregorian-upgrade-before.sql","gregorian-upgrade-after.sql"))
-        gregorian = pinned_files(repo,"database/experimental/gregorian","MANIFEST.sha256",
-                                 ("e0036_00_gregorian_recurrence.sql","e0036_01_occurrence_exceptions.sql"))
         phases.extend((("fixture-before",[before]),("gregorian",gregorian),("fixture-after",[after])))
         raw = Path(repo,"tools/uat/isolated/civil-functional-manifest.json").read_bytes()
-        civil_manifest = {"case_manifest_sha256":sha256(raw),"mandatory_cases":json.loads(raw)[mode]["cases"]}
+        manifest = {"case_manifest_sha256":sha256(raw),"mandatory_cases":json.loads(raw)[mode]["cases"]}
+    elif mode == LUNAR_MODE:
+        from . import lunar_fixture
+
+        lunar = pinned_files(repo,"database/experimental/panchang","MANIFEST.sha256",
+                             ("e0037_00_lunar_profile_windows.sql",))
+        phases.extend((("gregorian",gregorian),("lunar",lunar)))
+        manifest = lunar_fixture.plan_inputs(Path(repo))
     steps = [
         {"id": "daemon-check", "argv": ["docker", "info", "--format", "{{.ID}}"], "expect_stdout": DAEMON_ID},
         *[{"id": f"image-check-{role}", "argv": ["docker", "image", "inspect", image], "image": image, "role": role}
@@ -176,10 +189,13 @@ def build_plan(repo=REPO, mode="smoke"):
     steps.extend([
         {"id": "router-function-check", "argv": psql("-At", "-c", rehearsal(repo)["router_sql"]()), "expect_stdout": "t"},
         {"id": "start-app", "argv": _create_argv("app"), "create": "app"},
-        {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness", "argv": _smoke_argv(mode)},
+        {"id": f"harness-{mode}", "timeout_s": BOUNDS["suite_timeout_s"], "capture": "harness",
+         "argv": _smoke_argv(mode, manifest.get("fixture_index_sha256"))},
         {"id": "owned-cleanup", "internal": "cleanup"},
     ])
     assignment = "UAT-FUNCTIONAL-01" if mode in FUNCTIONAL_MODES else "UAT-ISOLATED-03"
+    if mode == LUNAR_MODE:
+        assignment = "M2-PANCHANG-CLOSURE-01"
     return {"plan_version": 5, "assignment": assignment, "mode": mode, "network": "none", "pull": "never",
             "ports": "none", "bounds": BOUNDS, "pins": {"pg_image": tgt.PG_IMAGE, "app_image": tgt.APP_IMAGE, "daemon_id": DAEMON_ID},
             "database": DB, "label": LABEL_ARG, "candidate": CAND_T, "open_decisions": [],
@@ -188,7 +204,7 @@ def build_plan(repo=REPO, mode="smoke"):
             "live_mounts": "exact socket destination with /var/run/postgresql and /run/postgresql equivalent in mountinfo",
             "readiness": "final postgres PID 1 and socket-local SELECT, monotonic 60 seconds",
             "cleanup": "positive ID ledger only; graceful postgres stop; label inventory and immutable ID absence",
-            "steps": steps} | civil_manifest
+            "steps": steps} | manifest
 
 
 def canonical(plan):
@@ -250,6 +266,8 @@ def gate(env, plan, candidate=None):
         return str(exc)
     if env.get(GATE_ENV) != wanted:
         return f"{GATE_ENV} must equal the approved digest for this candidate"
+    if plan["mode"] == LUNAR_MODE:
+        return plan.get("fixture_blocker")
     return None
 
 
@@ -604,6 +622,10 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                         from .native_smoke import validate_report
                         summary["harness"] = validate_report(out, target.nonce, pg_identity)
                         complete = all(row["outcome"] == "pass" for row in summary["harness"]["results"])
+                    elif mode == LUNAR_MODE:
+                        from . import native_lunar
+                        summary["harness"] = native_lunar.validate_report(out, target.nonce, pg_identity, plan)
+                        complete = native_lunar.complete(summary["harness"])
                     else:
                         from . import native_functional
                         summary["harness"] = native_functional.validate_report(out, target.nonce, pg_identity, mode)

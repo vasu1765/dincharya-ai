@@ -104,7 +104,13 @@ def smoke_snapshot(connection, tables_to_read=SMOKE_TABLES):
             if table in tables_to_read:
                 rows = connection.execute(sql.SQL("SELECT to_jsonb(t) FROM {} t").format(source)).fetchall()
                 key = tables_to_read[table]
-                snapshot[table] = {r[key] if isinstance(key, str) else tuple(r[k] for k in key): r for (r,) in rows}
+                if callable(key):
+                    keyed = {key(row): row for (row,) in rows}
+                else:
+                    keyed = {r[key] if isinstance(key, str) else tuple(r[k] for k in key): r for (r,) in rows}
+                if len(keyed) != len(rows):
+                    raise AssertionError("SQL oracle key is not unique")
+                snapshot[table] = keyed
             else:
                 snapshot[table], = connection.execute(sql.SQL("""
                     SELECT encode(sha256(convert_to(coalesce(string_agg(j, E'\\n' ORDER BY j COLLATE "C"),''),

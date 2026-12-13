@@ -77,6 +77,8 @@ class DispatcherTest(TestCase):
             result.fetchall.return_value = getattr(self,"profiles",[])
         elif "ui_draft_lunar_pair" in sql:
             result.fetchone.return_value = getattr(self,"pair",None)
+        elif "ui_lunar_preview_source" in sql:
+            result.fetchone.return_value = ("algorithm",)
         elif "ui_draft_generic_lunar" in sql:
             result.fetchone.return_value = (self.target,uuid4(),date(2026,12,2),date(2027,1,2),
                                              "monthly · purnimanta · Tithi ordinal 14",4)
@@ -190,6 +192,7 @@ class DispatcherTest(TestCase):
         self.assertIn("60 min",preview["text"])
         self.assertIn("15 min before",preview["text"])
         self.assertIn("through 03 Jan 2027",preview["text"])
+        self.assertIn("Dates before this common coverage are outside this approval.",preview["text"])
         self.assertEqual([params[3:] for sql,params in self.calls if "ui_draft_lunar_pair" in sql],
             [("yoga session","monthly",11,None,"amanta","ordinary","last",
               "explicit_rule",False,time(6),[15],60)])
@@ -225,6 +228,16 @@ class DispatcherTest(TestCase):
         count=len(self.record.messages)
         self.route("automatic")
         self.assertEqual(len(self.record.messages),count)
+
+    def test_existing_exact_profile_draft_entry_point_keeps_review_contract(self):
+        from dincharya.preference_review import load_preferences
+
+        result = self.review.generic_lunar_draft(77,"a"*64,"auto",time(6),"Lunar fixture",None,[0,60],
+                                                 load_preferences(self.review,77))
+        self.assertEqual(result,"preview")
+        self.assertIn("Automatic within this exact profile",self.record.messages[1]["text"])
+        [args] = [args for sql,args in self.calls if "ui_draft_generic_lunar" in sql]
+        self.assertEqual(args[2:],(77,"Lunar fixture","a"*64,True,time(6),[0,60],None))
 
     def test_lunar_ambiguity_and_unauthorized_are_withheld(self):
         self.preferences={"lunar_convention":"purnimanta","intercalation":"ordinary"}
@@ -337,6 +350,162 @@ class DispatcherTest(TestCase):
         self.assertIn("2027 only",self.route("Remind me on this tithi next year at 7 AM",bypass_provider=False))
         self.assertEqual(self.recurrence.call_args.args[1],2027)
         self.assertFalse(any("ui_decide" in sql for sql,_ in self.calls))
+
+    def historical_turn(self, text, now):
+        update = self.update(text)
+        update["message"]["date"] = int(now.timestamp())
+        dispatch_recorded(self.review, update, now)
+        return self.record.messages[max(self.record.messages)]
+
+    def historical_dashami(self, now, basis="instant"):
+        clock = " at 4:30 AM" if basis == "instant" else ""
+        self.lookup.return_value = {"text": "Delhi · Krishna Dashami", "context": {
+            "day": "2023-12-07", "clock": "04:30" if clock else None, "basis": {"purnimanta": {
+                "month": "margashirsha", "intercalation": "ordinary", "convention": "purnimanta",
+                "paksha": "krishna", "tithi": 10, "birth_basis": basis,
+            }},
+        }}
+        self.historical_turn(f"What was the Tithi on 7 December 2023{clock} in Delhi?", now)
+
+    @staticmethod
+    def dashami_candidate(day):
+        return {"status": "qualified", "candidate": {"day": day,
+                "rule": "margashirsha-purnimanta-krishna-10", "month_kind": "ordinary"}}
+
+    def test_pan14_elapsed_annual_preserves_the_historical_instant(self):
+        now = datetime.fromisoformat("2026-12-12T09:00:00+05:30")
+        self.preferences = {"reminder_offsets": [15, 0]}
+        self.historical_dashami(now)
+        self.recurrence.side_effect = [self.dashami_candidate("2026-12-03"),
+                                       self.dashami_candidate("2027-11-23")]
+        message = self.historical_turn('Remind me "Anniversary" every year at 7 AM; Purnimanta; ordinary; review', now)
+        self.assertIn("Every year", message["text"])
+        self.assertIn("23 Nov 2027", message["text"])
+        rule = {"birth_basis": "instant", "convention": "purnimanta", "month": "margashirsha",
+                "paksha": "krishna", "tithi": 10, "intercalation": "ordinary", "repeated": "review"}
+        self.assertEqual([call.args for call in self.recurrence.call_args_list], [(rule, 2026), (rule, 2027)])
+        [draft] = [params for sql, params in self.calls if "beta.ui_draft_lunar(" in sql]
+        self.assertEqual(draft[3:], ("Anniversary", date(2027, 11, 23), time(7), [0, 15],
+                         "margashirsha-purnimanta-krishna-10", "ordinary", True, "instant", "review"))
+        self.assertEqual(len(message["reply_markup"]["inline_keyboard"][0]), 2)
+        self.assertFalse(any("ui_decide" in sql for sql, _ in self.calls))
+
+    def test_pan14_same_day_clock_and_explicit_next_year(self):
+        now = datetime.fromisoformat("2026-12-03T07:00:00+05:30")
+        self.historical_dashami(now, "sunrise")
+        self.recurrence.side_effect = [self.dashami_candidate("2026-12-03"),
+                                       self.dashami_candidate("2027-11-23")]
+        message = self.historical_turn("Remind me on this tithi every year at 7 AM; Purnimanta; ordinary; review", now)
+        self.assertIn("Every year", message["text"])
+        self.assertIn("sunrise", message["text"])
+        self.historical_dashami(now, "sunrise")
+        self.recurrence.side_effect = [self.dashami_candidate("2027-11-23")]
+        message = self.historical_turn("Remind me on this tithi next year at 7 AM; Purnimanta; ordinary; review", now)
+        self.assertIn("2027 only", message["text"])
+        drafts = [params for sql, params in self.calls if "beta.ui_draft_lunar(" in sql]
+        self.assertEqual([args[-3:] for args in drafts], [(True, "sunrise", "review"), (False, "sunrise", "review")])
+
+    def test_pan14_future_start_and_year_boundary(self):
+        cases = (
+            ("2026-12-03T06:59:59+05:30", ["2026-12-03"], [2026], "03 Dec 2026"),
+            ("2026-12-31T23:50:00+05:30", ["2026-12-03", None, "2028-01-05"], [2026, 2027, 2028], "05 Jan 2028"),
+        )
+        for instant, results, years, expected in cases:
+            with self.subTest(instant=instant):
+                now = datetime.fromisoformat(instant)
+                self.historical_dashami(now)
+                self.recurrence.reset_mock()
+                self.recurrence.side_effect = [self.dashami_candidate(day) if day else {"status": "unqualified"}
+                                               for day in results]
+                message = self.historical_turn('Remind me "Test annual" every year at 7 AM', now)
+                self.assertIn(expected, message["text"])
+                self.assertEqual([c.args[1] for c in self.recurrence.call_args_list], years)
+
+    def test_pan14_guarded_repeated_unavailable_and_outside_horizon(self):
+        now = datetime.fromisoformat("2026-12-12T09:00:00+05:30")
+        cases = (
+            ({"status": "repeated"}, "repeats at sunrise"),
+            ({"status": "ambiguous"}, "sunrise safeguards"),
+            ({"status": "skipped"}, "skipped at sunrise"),
+            (self.dashami_candidate("2028-11-12"), "outside the 400-day"),
+        )
+        for disposition, expected in cases:
+            with self.subTest(disposition=disposition):
+                self.historical_dashami(now)
+                self.recurrence.side_effect = [self.dashami_candidate("2026-12-03"), disposition]
+                message = self.historical_turn('Remind me "Test annual" every year at 7 AM', now)
+                self.assertIn(expected, message["text"])
+                self.assertFalse(message["reply_markup"])
+        self.historical_dashami(now)
+        self.recurrence.side_effect = None
+        self.recurrence.return_value = {"status": "unqualified"}
+        self.assertIn("No qualified future occurrence", self.historical_turn(
+            'Remind me "Test annual" every year at 7 AM', now)["text"])
+        self.assertFalse(any("draft" in sql or "ui_decide" in sql for sql, _ in self.calls))
+
+    def test_contextual_annual_fallback_uses_exact_admitted_rule(self):
+        now = datetime.fromisoformat("2026-12-12T09:00:00+05:30")
+        self.review.algorithm_provenance = True
+        self.historical_dashami(now, "sunrise")
+        self.profiles = [("a" * 64,)]
+        message = self.historical_turn('Remind me "Test annual" every year at 7 AM; 15 minutes before', now)
+        self.assertIn("Calendar basis: reviewed astronomical calculation", message["text"])
+        [lookup] = [args for sql, args in self.calls if "ui_matching_lunar_profiles" in sql]
+        self.assertEqual(lookup[2:], ("annual", 25, "margashirsha", "purnimanta", "ordinary", "review", "sunrise", time(7)))
+        [draft] = [args for sql, args in self.calls if "ui_draft_generic_lunar" in sql]
+        self.assertEqual(draft[3:], ("Test annual", "a" * 64, True, time(7), [15], None))
+        self.assertFalse(any("beta.ui_draft_lunar(" in sql or "ui_decide" in sql for sql, _ in self.calls))
+
+    def test_annual_fallback_refuses_absent_ambiguous_and_exceptional_coverage(self):
+        now = datetime.fromisoformat("2026-12-12T09:00:00+05:30")
+        text = 'Remind me "Test annual" every year at 7 AM'
+        for profiles, availability, direct, lookup in (
+            ([], True, {"status": "unqualified"}, True),
+            ([("a"*64,), ("b"*64,)], True, {"status": "unqualified"}, True),
+            ([("a"*64,)], False, {"status": "unqualified"}, False),
+            ([("a"*64,)], True, {"status": "no_occurrence"}, False),
+            ([("a"*64,)], True, {"status": "ambiguous"}, False),
+        ):
+            with self.subTest(profiles=profiles, availability=availability, direct=direct):
+                self.review.algorithm_provenance, self.profiles = availability, profiles
+                self.recurrence.return_value = direct
+                self.historical_dashami(now)
+                self.calls.clear()
+                reply = self.historical_turn(text, now)
+                self.assertFalse(reply["reply_markup"])
+                self.assertEqual(any("ui_matching_lunar_profiles" in sql for sql, _ in self.calls), lookup)
+                self.assertFalse(any("draft" in sql or "ui_decide" in sql for sql, _ in self.calls))
+
+    def test_annual_fallback_discloses_elapsed_year_and_prefers_future_direct_date(self):
+        now = datetime.fromisoformat("2026-12-12T09:00:00+05:30")
+        self.review.algorithm_provenance, self.profiles = True, [("a"*64,)]
+        self.historical_dashami(now)
+        self.recurrence.side_effect = [self.dashami_candidate("2026-12-03"), {"status": "unqualified"},
+                                       {"status": "unqualified"}]
+        text = 'Remind me "Test annual" every year at 7 AM'
+        message = self.historical_turn(text, now)["text"]
+        self.assertIn("The 2026 occurrence time has already passed.", message)
+        self.assertIn("Automatic within this exact profile", message)
+        self.assertIn("Profile ends", message)
+        self.historical_dashami(now)
+        self.calls.clear()
+        self.recurrence.side_effect = [self.dashami_candidate("2026-12-03"), self.dashami_candidate("2027-11-23")]
+        self.assertIn("independently validated Delhi dates", self.historical_turn(text, now)["text"])
+        self.assertFalse(any("ui_matching_lunar_profiles" in sql for sql, _ in self.calls))
+
+    def test_pan15_exact_ordinary_intents_reproduce_unavailable_profiles(self):
+        now = datetime.fromisoformat("2026-12-12T09:00:00+05:30")
+        self.preferences = {"lunar_convention": "purnimanta", "intercalation": "ordinary", "reminder_offsets": [15]}
+        for paksha, expected in (("", "No unique compatible coverage for both Pakshas."),
+                                 ("Shukla ", "No unique qualified lunar profile is available for this rule."),
+                                 ("Krishna ", "No unique qualified lunar profile is available for this rule.")):
+            suffix = "; Purnimanta; ordinary; review" if paksha else ""
+            self.historical_turn(f"Schedule UAT-M Yoga every {paksha}Ekadashi at 6 AM for 1 hour{suffix}", now)
+            message = self.historical_turn("automatic future occurrences", now)
+            self.assertEqual(message["text"], f"{expected} No schedule was proposed.")
+            self.assertFalse(message["reply_markup"])
+        self.assertEqual([args[3] for sql, args in self.calls if "ui_matching_lunar_profiles" in sql], [11, 26])
+        self.assertFalse(any("ui_bind_preferences" in sql or "ui_decide" in sql for sql, _ in self.calls))
 
     def test_model_result_cannot_turn_nonaffirmative_or_unsupported_into_write(self):
         for text in ("Can I schedule yoga tomorrow?", "Schedule yoga tomorrow at 6 AM for one hour",

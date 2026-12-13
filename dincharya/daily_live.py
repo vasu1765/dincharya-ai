@@ -1026,13 +1026,33 @@ class LiveReview(PersonalReview):
         duration = None if intent.point else intent.duration if intent.duration is not None else settings.get("default_duration")
         offsets = list(intent.offsets if intent.offsets is not None else settings.get("reminder_offsets", ()))
         if intent.paksha == "both":
-            return self.lunar_pair_draft(request,intent,snapshot,convention,kind,repeated,clock,duration,offsets)
+            return self.lunar_pair_draft(request,intent,snapshot,convention,kind,repeated,clock,duration,offsets,now)
         ordinal=intent.tithi+(15 if intent.paksha=="krishna" else 0)
-        rows=self.conn.execute("SELECT * FROM beta.ui_matching_lunar_profiles(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (self.owner,self.bot,intent.frequency,ordinal,intent.month,convention,kind,repeated,intent.birth_basis,clock)).fetchall()
-        if len(rows)!=1:
+        match=(intent.frequency,ordinal,intent.month,convention,kind,repeated,intent.birth_basis)
+        count,row=self.matching_lunar_draft(request,match,intent.approval,clock,intent.title,duration,offsets,snapshot)
+        if count!=1:
             return self.reply(request, "No unique qualified lunar profile is available for this rule. No schedule was proposed.")
-        return self.generic_lunar_draft(request,rows[0][0],intent.approval,clock,intent.title,duration,offsets,snapshot)
+        return self.generic_lunar_reply(request,row,intent.approval,clock,intent.title,duration,offsets)
+
+    def matching_lunar_draft(self, request, match, policy, clock, title, duration, offsets, snapshot):
+        # The lookup and reservation share the publication/withdrawal lock.
+        # Commit the draft and its preference binding before emitting anything.
+        with self.conn.transaction():
+            profiles=self.conn.execute("SELECT * FROM beta.ui_matching_lunar_profiles(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (self.owner,self.bot,*match,clock)).fetchall()
+            if len(profiles)!=1:
+                return len(profiles),None
+            row=self.reserve_generic_lunar_draft(request,profiles[0][0],policy,clock,title,duration,offsets,snapshot)
+            return 1,row
+
+    def reserve_generic_lunar_draft(self,request,profile,policy,clock,title,duration,offsets,snapshot):
+        return self.preference_draft(request,snapshot,
+            "SELECT * FROM beta.ui_draft_generic_lunar(%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
+            (self.owner,self.bot,request,title,profile,policy=="auto",clock,offsets,duration))
+
+    def generic_lunar_draft(self,request,profile,policy,clock,title,duration,offsets,snapshot):
+        row=self.reserve_generic_lunar_draft(request,profile,policy,clock,title,duration,offsets,snapshot)
+        return self.generic_lunar_reply(request,row,policy,clock,title,duration,offsets)
 
     def lunar_provenance(self, proposal):
         if not getattr(self,"algorithm_provenance",False):
@@ -1043,9 +1063,9 @@ class LiveReview(PersonalReview):
                 "direct":"Calendar basis: independently corroborated dates\n",
                 "synthetic":"Calendar basis: synthetic test evidence\n"}[source]
 
-    def lunar_pair_draft(self,request,intent,snapshot,convention,kind,repeated,clock,duration,offsets):
+    def lunar_pair_draft(self,request,intent,snapshot,convention,kind,repeated,clock,duration,offsets,now):
         from dincharya.daily_queries import reminder_text
-        from dincharya.daily_review import reviewed_time
+        from dincharya.daily_review import IST, reviewed_time
 
         automatic = intent.approval == "auto"
         row = self.preference_draft(request,snapshot,
@@ -1061,28 +1081,26 @@ class LiveReview(PersonalReview):
         mode = ("Automatic within this common coverage" if automatic else
                 "First occurrence in each Paksha only. Future dates require review.")
         month = intent.month.title() if intent.month else "Admitted months"
+        limit = "Dates before this common coverage are outside this approval.\n" if start>now.astimezone(IST).date() else ""
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=(
             f"{intent.title} · {intent.frequency} lunar recurrence · both Pakshas\n"
             f"{convention.title()} · {month} · Tithi {intent.tithi} · {kind} · repeat {repeated}\n"
             f"Shukla: {reviewed_time(shukla,clock,duration)}\n"
             f"Krishna: {reviewed_time(krishna,clock,duration)}\n"
             f"Common coverage {start:%d %b %Y} through {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
-            f"{self.lunar_provenance(proposal)}{mode}\nReminders: {reminder_text(offsets)}"),
+            f"{limit}{self.lunar_provenance(proposal)}{mode}\nReminders: {reminder_text(offsets)}"),
             reply_markup={"inline_keyboard":[[{"text":v.title(),"callback_data":f"{v}/{proposal}"}
                                                for v in ("confirm","cancel")]]}))
         return "preview"
 
-    def generic_lunar_draft(self,request,profile,policy,clock,title,duration,offsets,snapshot):
+    def generic_lunar_reply(self,request,row,policy,clock,title,duration,offsets,*,notice=""):
         from dincharya.daily_queries import reminder_text
         from dincharya.daily_review import reviewed_time
-        row=self.preference_draft(request,snapshot,
-            "SELECT * FROM beta.ui_draft_generic_lunar(%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
-            (self.owner,self.bot,request,title,profile,policy=="auto",clock,offsets,duration))
         if row is None:
             return self.reply(request,"This profile has no eligible reviewed date.")
         proposal,ticket,first,end,description,withheld=row
         mode=("Automatic within this exact profile" if policy=="auto" else "First occurrence only. Future dates require review.")
-        body=dict(chat_id=self.owner,text=(f"{title} · lunar recurrence\n{description}\n"
+        body=dict(chat_id=self.owner,text=(f"{title} · lunar recurrence\n{description}\n{notice}"
             f"{reviewed_time(first,clock,duration)}\n{self.lunar_provenance(proposal)}{mode}\n"
             f"Profile ends {end-timedelta(days=1):%d %b %Y} · {withheld} withheld\n"
             f"Reminders: {reminder_text(offsets)}"),
@@ -1115,10 +1133,7 @@ class LiveReview(PersonalReview):
         clauses = text.split(";")[1:]
         if not any(not option.strip().startswith("duration ") for option in clauses):
             offsets = list(snapshot.settings.get("reminder_offsets", ()))
-        row = self.preference_draft(request,snapshot,
-            "SELECT * FROM beta.ui_draft_generic_lunar(%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s)",
-            (self.owner,self.bot,request,title,profile,policy=="auto",clock,offsets,duration),
-        )
+        row = self.reserve_generic_lunar_draft(request,profile,policy,clock,title,duration,offsets,snapshot)
         if row is None:
             return self.reply(request,"This profile has no eligible reviewed date.")
         proposal, ticket, first, end, description, withheld = row
@@ -1153,9 +1168,14 @@ class LiveReview(PersonalReview):
             "ambiguous":"The lunar date is ambiguous under the approved calendar and sunrise safeguards.",
         }
         first=intent["year"]
-        notice=""
+        horizon=now+timedelta(days=400)
+        last=horizon.astimezone(IST).year if intent["annual"] else first
+        if first>last:
+            raise Clarify("The requested year is outside the 400-day scheduling window.")
+        notices=[]
         candidate=None
-        for year in range(first,first+(2 if intent["annual"] else 1)):
+        allow_profile=True
+        for year in range(first,last+1):
             try:
                 result=self.anniversary(rule,year)
             except (RuntimeError,TimeoutError) as exc:
@@ -1169,17 +1189,35 @@ class LiveReview(PersonalReview):
                 day=date.fromisoformat(row["day"])
                 when_at=datetime.combine(day,clock,IST)
                 if when_at<=now:
-                    raise Clarify("That occurrence time has already passed. Ask for this tithi next year for a new preview.")
-                if when_at<=now+timedelta(days=400):
+                    if not intent["annual"]:
+                        raise Clarify("That occurrence time has already passed. Ask for this tithi next year for a new preview.")
+                    notices.append(f"The {year} occurrence time has already passed.")
+                    continue
+                if when_at<=horizon:
                     candidate=row
                     break
-                raise Clarify("The verified occurrence is outside the 400-day scheduling window.")
+                if not intent["annual"]:
+                    raise Clarify("The verified occurrence is outside the 400-day scheduling window.")
+                notices.append("The verified occurrence is outside the 400-day scheduling window.")
+                break
             if status not in ("unqualified","no_occurrence") or not intent["annual"]:
                 raise Clarify(labels.get(status,labels["unqualified"]))
-            if year==first:
-                notice=labels[status]+f" ({year})\n"
+            if status=="no_occurrence":
+                allow_profile=False
+            notices.append(f"{labels[status]} ({year})")
+        notice="".join(f"{line}\n" for line in notices)
+        if not candidate and allow_profile and intent["annual"] and getattr(self,"algorithm_provenance",False):
+            ordinal=rule["tithi"]+(15 if rule["paksha"]=="krishna" else 0)
+            match=("annual",ordinal,rule["month"],rule["convention"],rule["intercalation"],rule["repeated"],rule["birth_basis"])
+            count,row=self.matching_lunar_draft(u["update_id"],match,"auto",clock,intent["title"],None,
+                intent["offsets"],u["preference_snapshot"])
+            if count==1:
+                return self.generic_lunar_reply(u["update_id"],row,"auto",clock,intent["title"],None,
+                    intent["offsets"],notice=notice)
+            if count>1:
+                raise Clarify("More than one qualified lunar profile covers this annual rule. No schedule was proposed.")
         if not candidate:
-            raise Clarify(notice.strip() or labels["unqualified"])
+            raise Clarify("No qualified future occurrence within 400 days. " + " ".join(notices))
         p,t=self.preference_draft(u["update_id"],u["preference_snapshot"],"SELECT * FROM beta.ui_draft_lunar(%s,%s,%s,%s,%s,%s,%s::integer[],%s,%s,%s,%s,%s)",
             (self.owner,self.bot,u["update_id"],intent["title"],day,clock,intent["offsets"],candidate["rule"],
              candidate["month_kind"],intent["annual"],rule["birth_basis"],rule["repeated"]))

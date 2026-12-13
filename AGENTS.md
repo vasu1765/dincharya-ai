@@ -17,6 +17,12 @@ OD-20 and OD-21. Use its [engineering record](docs/M2_RECURRENCE_EXTENSION_ENGIN
 for changed-path evidence. Keep the accepted 53-migration prefix and historical
 native receipts pinned. Acer remains behind the exact invocation gate.
 
+The [Panchang closure engineering record](docs/M2_PANCHANG_CLOSURE_ENGINEERING.md)
+tracks the OD-20 candidate and OD-22 acceptance levels. Use its distinct
+lunar-functional manifest and provisioning checklist. Preserve the 55 accepted
+Gregorian migration files and all 20 civil cases. Native execution and actual
+publication retain their exact authorization gates.
+
 ## Stage 1 implementation ownership
 
 Codex is the primary implementation engineer for the experimental M2 Stage 1

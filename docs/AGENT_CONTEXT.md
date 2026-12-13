@@ -1,5 +1,12 @@
 # Compact agent context
 
+## Panchang functional closure
+
+The [OD-20 Panchang closure record](M2_PANCHANG_CLOSURE_ENGINEERING.md) tracks
+PAN-14/15 and the distinct OD-22 lunar-functional acceptance profile. Preserve
+the accepted Gregorian suite and all 55 migration files. The lunar plan requires
+the independent qualified fixture pins and a fresh exact native authorization.
+
 ## Gregorian recurrence extension
 
 The [OD-20 and OD-21 package](M2_RECURRENCE_EXTENSION_01.md) adds mandatory

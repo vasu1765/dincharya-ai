@@ -1,5 +1,13 @@
 # Dincharya AI — handoff
 
+## Panchang functional closure
+
+Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).
+It records the elapsed annual Tithi correction, typed joint coverage selection,
+independent review, and a distinct 13-case native lunar manifest. Use the one
+consolidated [public-assets request](../tools/uat/isolated/NATIVE-LUNAR.md#provisioning-request).
+Keep the exact Gregorian native result and preserve OD-09 and OD-22 gates.
+
 ## Gregorian recurrence extension
 
 OD-20 and OD-21 define the [Gregorian recurrence package](M2_RECURRENCE_EXTENSION_01.md).
