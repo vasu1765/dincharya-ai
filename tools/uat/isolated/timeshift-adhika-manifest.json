@@ -1,0 +1,10 @@
+{
+  "mode": "adhika-timeshift",
+  "boundary": "disposable QEMU/KVM guest, own RTC, no network device",
+  "cases": [
+    {"id": "ADH-TS-BIND", "expect": "pass", "checks": "Guest cluster identity, guest clock agreement within 2 s, phase window, host separation."},
+    {"id": "ADH-TS-OUT-OF-HORIZON", "expect": "pass", "checks": "At 15 Jul 2030 the published 2031 Adhika profile is refused with the exact single-profile message; no proposal or occurrence."},
+    {"id": "ADH-TS-ORDINARY-MISMATCH", "expect": "pass", "checks": "At 3 Aug 2031 an ordinary Bhadrapada Shukla Saptami request does not match the Adhika profile; exact refusal, no proposal."},
+    {"id": "ADH-TS-POSITIVE", "expect": "pass", "checks": "At 3 Aug 2031 the Adhika request previews 25 Aug 2031 with the qualified calculation notice, explicit approval materializes the occurrence and slots, identity is Bhadrapada Adhika, SQL/journal/receipt oracle passes."}
+  ]
+}
