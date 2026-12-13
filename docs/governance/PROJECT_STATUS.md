@@ -8,14 +8,14 @@ As of: 13 December 2026, documentation base `b7bc839`.
 
 ## Headline
 
-**Existing civil scope passed native acceptance at PR #49 dbea057; owner approved extended Gregorian recurrence and bounded autonomous engineering. Seven-day observation waived; personal operator last reported stopped; final M2 acceptance pending.** See [operational evidence](M2_OPERATIONAL_EVIDENCE.md) for the current reported results and provenance limits.
+**Existing civil and Gregorian extension scope passed native acceptance at PR #50 846004b; PR #51 Panchang source reviewed for draft publication, lunar fixtures pending. Seven-day observation waived; personal operator last reported stopped; final M2 acceptance pending.** See [operational evidence](M2_OPERATIONAL_EVIDENCE.md) for the current reported results and provenance limits.
 
 | Area | Current state |
 | --- | --- |
 | Release | b7bc839; 21 migrations applied, router attaches; live activation 11 Dec 10:25 IST |
 | Recovery | Actual-data rehearsal and fenced restore passed; 68 post-migration tables, 2,978 rows reported |
 | Offline tests | Final release reported 1,268 passes; earlier counts are revision-specific |
-| UAT | PR #49 invocation 3: 14/14 executed, 12 passes and two expected outcomes; conflict acknowledgement fixed; monthly Gregorian unsupported and now mandatory extension; worker and lunar acceptance pending |
+| UAT | PR #50: 20/20 executed, 19 passes and one expected clarification; Gregorian monthly and extension accepted within tested scope. PR #51 lunar 13-case plan blocked on qualified fixtures; worker pending |
 | Operations | First attended maintenance and restart passed; operator exited rc=1 and STOP reinstated on 12 Dec 22:47:54 IST; owner reports battery lid closure; current maintenance and serving state not verified; automatic maintenance not accepted |
 | Forecast | CP6 final publication evidence not yet reconciled |
 | Approval | Signed expiry 18 Dec 10:05 IST; no extension |
@@ -34,7 +34,7 @@ As of: 13 December 2026, documentation base `b7bc839`.
 
 ## What is next
 
-1. Complete Level 1: PR #50 Gregorian candidate 846004b279266f873a731547eaae60397803e1f8 published and independently recommended, 1,223 offline passes and 10 skips reported, 20-case native run authorized but result pending. Complete worker/lunar scope. Batch authorization design blocked; existing exact approvals remain mandatory.
+1. Complete Level 1: PR #50 Gregorian native accepted (19 passes + one expected clarification; 55 migrations, 70 host checks, 17.017 s). PR #51 at 22d4905c96e93ccc7f99671333e66bbc48fc78e4: source PASS for draft publication after two remediation cycles, reported 1,232 offline passes/10 skips, 327 checksum matches; PAN-14 correction and PAN-15 adjacent-window correction offline only; actual deployed PAN-15 cause and CP6 unknown. Qualify public astronomy assets and fixture authority, close in-horizon Adhika gap, run separately approved integrated civil and lunar acceptance, complete worker scope. Batch authorization design blocked; existing exact approvals remain mandatory.
 2. Complete Level 2 dedicated automated Telegram acceptance and Level 3 targeted personal operational verification, including REM-08, OPS-01–07, CP6, maintenance/recovery and integrated corrections. See [three-level testing](../engineering/THREE_LEVEL_TESTING.md). Personal runtime stays parked unless separately authorized. No further seven-day attended exercise required.
 3. M2 exit decision by the owner ([MILESTONE_ACCEPTANCE](MILESTONE_ACCEPTANCE.md)).
 4. Repository promotion ([plan](PR_BRANCH_CONSOLIDATION_PLAN.md#recommended-promotion-sequence)).
