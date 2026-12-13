@@ -1,11 +1,12 @@
 """Runtime credential boundary for the dedicated Telegram Level 2 run.
 
-Nothing in this module reads a credential at import time, in tests of the real path, or outside an approved run:
-`read_bot_token` and `read_mtproto` require an active RunAuthority (exact approval digest, candidate and time window).
-Before any open the file is checked with lstat() only: exact expected path, regular file, single link, owner uid,
-mode 0600, parent directory 0700 and owner uid, bounded size, outside the repository. The read uses O_NOFOLLOW and
-re-checks the opened inode. Values are held in `Secret` objects whose repr/str never reveal them; every message that
-may leave the process goes through `redact` (Bot API URLs carry the token in the path).
+Nothing here reads a credential at import time or outside an approved run. Every private file (token, MTProto
+credentials, Telethon session, deny pins, single-use grant) is validated AT OPEN TIME through directory file
+descriptors: the parent is opened with O_DIRECTORY|O_NOFOLLOW and fstat-checked (owner, 0700), the file is opened
+relative to it with O_NOFOLLOW and fstat-checked (regular, owner, 0600, one link, bounded size), and exactly the
+checked inode is read. Nothing is reopened by pathname afterwards (the Telethon session is deserialized into memory).
+Values are held in `Secret`; diagnostics are fixed codes or redacted text; log records from the transport libraries
+and all their child loggers go through one redacting handler that never formats a traceback.
 """
 from dataclasses import dataclass
 import json
@@ -13,19 +14,24 @@ import logging
 import os
 from pathlib import Path
 import re
+import sqlite3
 import stat
+import sys
 
 from .. import target as tgt
 from .config import BOT_USERNAME
 
 CREDENTIAL_DIR = Path(".local/state/dincharya-acceptance")   # relative to $HOME, owner-provisioned, mode 0700
 TOKEN_NAME, MTPROTO_NAME, SESSION_NAME = "bot.token", "mtproto.json", "test-user.session"
-DENY_PINS = Path(".config/dincharya-acceptance/deny-pins.json")  # relative to $HOME, owner-provisioned, mode 0600
+CONFIG_DIR = Path(".config/dincharya-acceptance")             # relative to $HOME, owner-provisioned, mode 0700
+DENY_PINS = CONFIG_DIR / "deny-pins.json"
+GRANT_DIR, CONSUMED_DIR = CONFIG_DIR / "grants", CONFIG_DIR / "grants" / "consumed"
 TOKEN = re.compile(r"([1-9][0-9]{4,14}):([A-Za-z0-9_-]{30,64})")
-TOKEN_SIZE = (36, 82)          # bytes, including at most one trailing newline
+TOKEN_SIZE = (36, 82)
 MTPROTO_SIZE = (40, 256)
-SESSION_SIZE = (1, 4 * 1024 * 1024)
-# Fixture identities used elsewhere in this repository; a live run must never be pinned to them.
+SESSION_SIZE = (4096, 4 * 1024 * 1024)
+DENY_SIZE = (20, 65536)
+GRANT_SIZE = (60, 4096)
 FIXTURE_IDS = frozenset({93001, 93002, 101, 102}) | frozenset(range(900_000_000_000, 900_001_000_000))
 
 BOT_URL = re.compile(r"(?i)(/bot)[0-9]{3,}:[A-Za-z0-9_-]{8,}")
@@ -35,7 +41,7 @@ REDACTED = "<redacted>"
 
 
 class CredentialRefused(tgt.TargetRefused):
-    """A credential path, file, value or identity is not the approved dedicated test credential."""
+    """A credential path, file, value, grant or identity is not the approved dedicated test credential."""
 
 
 def refuse(condition, message):
@@ -44,11 +50,11 @@ def refuse(condition, message):
 
 
 class Secret:
-    """Opaque in-memory value. repr/str/format never reveal it; pickling and copying are refused."""
+    """Opaque in-memory value (str or bytes). repr/str/format never reveal it; pickling and copying are refused."""
     __slots__ = ("_value",)
 
     def __init__(self, value):
-        refuse(not isinstance(value, str) or not value, "empty secret")
+        refuse(not isinstance(value, (str, bytes)) or not value, "empty secret")
         object.__setattr__(self, "_value", value)
 
     def __setattr__(self, *_):
@@ -93,29 +99,45 @@ def safe_error(exc, *secrets, limit=160):
     return f"{type(exc).__name__}: {redact(first, *secrets)[:limit]}".rstrip(": ")
 
 
-class RedactingFilter(logging.Filter):
-    """Attach to httpx/httpcore/telethon loggers for the run: every record is redacted before any handler sees it."""
+def fixed_error(operation, exc):
+    """Fixed transport-boundary diagnostic: operation name and exception class only, never exception text."""
+    return f"{operation}: transport-error {type(exc).__name__}"
 
-    def __init__(self, *secrets):
-        super().__init__()
-        self.secrets = secrets
 
-    def filter(self, record):
+class RedactingHandler(logging.Handler):
+    """Terminal handler for the transport loggers (and, by propagation, every child logger). It renders only the
+    redacted message and the exception CLASS; tracebacks, stack info and exception text are never formatted."""
+
+    def __init__(self, *secrets, stream=None):
+        super().__init__(logging.WARNING)
+        self.secrets, self.stream = secrets, stream
+
+    def emit(self, record):
         try:
-            message = record.getMessage()
-        except Exception:  # malformed record: drop rather than risk leaking arguments
-            return False
-        record.msg, record.args = redact(message, *self.secrets), ()
-        return True
+            message = redact(record.getMessage(), *self.secrets)[:300]
+        except Exception:
+            message = "<unrenderable log record>"
+        exc = record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else None
+        record.exc_info = record.exc_text = record.stack_info = None
+        line = f"{record.levelname} {record.name.split('.')[0]}: {message}" + (f" exception={exc}" if exc else "")
+        try:
+            (self.stream or sys.stderr).write(line + "\n")
+        except (OSError, ValueError):
+            pass
 
 
-def install_log_redaction(*secrets, names=("httpx", "httpcore", "telethon", "urllib3")):
-    filt = RedactingFilter(*secrets)
+def install_log_redaction(*secrets, names=("httpx", "httpcore", "telethon", "urllib3", "asyncio"), stream=None):
+    """Each named logger gets ONLY the redacting handler and stops propagating: records from child loggers
+    (e.g. telethon.network.mtprotosender) reach this handler through propagation and never the root handlers."""
+    handler = RedactingHandler(*secrets, stream=stream)
     for name in names:
         logger = logging.getLogger(name)
-        logger.addFilter(filt)
-        logger.setLevel(max(logger.level, logging.WARNING))
-    return filt
+        for old in list(logger.handlers):
+            logger.removeHandler(old)
+        logger.addHandler(handler)
+        logger.propagate = False
+        logger.setLevel(logging.WARNING)
+    return handler
 
 
 @dataclass(frozen=True)
@@ -158,32 +180,90 @@ def expected_paths(home):
     refuse(not home.is_absolute(), "home must be absolute")
     base = home / CREDENTIAL_DIR
     return {"dir": base, "token": base / TOKEN_NAME, "mtproto": base / MTPROTO_NAME, "session": base / SESSION_NAME,
-            "deny": home / DENY_PINS}
+            "deny": home / DENY_PINS, "grants": home / GRANT_DIR, "consumed": home / CONSUMED_DIR}
 
 
-def check_private_file(path, *, expected, repo, size, lstat=os.lstat, uid=None):
-    """lstat-only validation (never opens the file). Returns the stat result of the file."""
-    uid = os.getuid() if uid is None else uid
+def _check_location(path, expected, repo, lstat):
     path, expected = Path(path), Path(expected)
     refuse(path != expected, f"{expected.name}: only the exact owner-provisioned path is accepted")
     refuse(not path.is_absolute() or ".." in path.parts, f"{path.name}: path must be absolute and normalized")
     refuse(tgt.inside(path, repo), f"{path.name}: must be outside the git repository")
-    try:
-        parent, info = lstat(path.parent), lstat(path)
-    except FileNotFoundError:
-        raise CredentialRefused(f"{path.name}: not provisioned") from None
-    refuse(not stat.S_ISDIR(parent.st_mode) or parent.st_uid != uid or stat.S_IMODE(parent.st_mode) != 0o700,
-           f"{path.name}: parent directory must be an owner-only 0700 directory")
-    refuse(not stat.S_ISREG(info.st_mode), f"{path.name}: must be a regular file (no symlink)")
-    refuse(info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o600, f"{path.name}: must be owner-only mode 0600")
-    refuse(info.st_nlink != 1, f"{path.name}: hard links refused")
-    refuse(not size[0] <= info.st_size <= size[1], f"{path.name}: size outside the expected bounds")
     for ancestor in path.parents:
         try:
             refuse(stat.S_ISLNK(lstat(ancestor).st_mode), f"{path.name}: symlinked ancestor refused")
         except FileNotFoundError:
-            raise CredentialRefused(f"{path.name}: ancestor missing") from None
+            raise CredentialRefused(f"{path.name}: not provisioned") from None
+    return path
+
+
+def _check_dir(info, name, uid):
+    refuse(not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700,
+           f"{name}: parent directory must be an owner-only 0700 directory")
+
+
+def _check_file(info, name, size, uid):
+    refuse(not stat.S_ISREG(info.st_mode), f"{name}: must be a regular file (no symlink)")
+    refuse(info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o600, f"{name}: must be owner-only mode 0600")
+    refuse(info.st_nlink != 1, f"{name}: hard links refused")
+    refuse(not size[0] <= info.st_size <= size[1], f"{name}: size outside the expected bounds")
+
+
+def check_private_file(path, *, expected, repo, size, lstat=os.lstat, uid=None):
+    """Stat-only provisioning check (never opens the file). The authoritative check is `open_private`."""
+    uid = os.getuid() if uid is None else uid
+    path = _check_location(path, expected, repo, lstat)
+    try:
+        parent, info = lstat(path.parent), lstat(path)
+    except FileNotFoundError:
+        raise CredentialRefused(f"{path.name}: not provisioned") from None
+    _check_dir(parent, path.name, uid)
+    _check_file(info, path.name, size, uid)
     return info
+
+
+def open_private(path, *, expected, repo, size, uid=None, opener=os.open):
+    """Open-time private-file boundary; returns the exact bytes of the checked inode."""
+    uid = os.getuid() if uid is None else uid
+    path = _check_location(path, expected, repo, os.lstat)
+    try:
+        dfd = opener(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except (FileNotFoundError, NotADirectoryError):
+        raise CredentialRefused(f"{path.name}: not provisioned") from None
+    except OSError:
+        raise CredentialRefused(f"{path.name}: parent directory refused") from None
+    try:
+        _check_dir(os.fstat(dfd), path.name, uid)
+        try:
+            fd = opener(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NOCTTY | os.O_NONBLOCK, dir_fd=dfd)
+        except FileNotFoundError:
+            raise CredentialRefused(f"{path.name}: not provisioned") from None
+        except OSError:
+            raise CredentialRefused(f"{path.name}: open refused (symlink or special file)") from None
+        try:
+            info = os.fstat(fd)
+            _check_file(info, path.name, size, uid)
+            chunks, total = [], 0
+            while total <= size[1]:
+                chunk = os.read(fd, size[1] + 1 - total)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dfd)
+    raw = b"".join(chunks)
+    refuse(len(raw) != info.st_size, f"{path.name}: size changed while reading")
+    return raw
+
+
+def _ascii(raw, name):
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        raise CredentialRefused(f"{name}: not ASCII") from None
+    return text[:-1] if text.endswith("\n") else text
 
 
 def describe_token_file(home, repo, **kw):
@@ -192,23 +272,6 @@ def describe_token_file(home, repo, **kw):
     info = check_private_file(paths["token"], expected=paths["token"], repo=repo, size=TOKEN_SIZE, **kw)
     return {"path": "$HOME/" + str(CREDENTIAL_DIR / TOKEN_NAME), "mode": "0600", "owner": "current uid",
             "size_ok": True, "inode_checked": bool(info.st_ino)}
-
-
-def _read_exact(path, info, size, opener=os.open):
-    fd = opener(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NOCTTY)
-    try:
-        now = os.fstat(fd)
-        refuse((now.st_dev, now.st_ino) != (info.st_dev, info.st_ino) or now.st_mode != info.st_mode
-               or now.st_size != info.st_size, f"{Path(path).name}: file changed between check and open")
-        raw = os.read(fd, size[1] + 1)
-    finally:
-        os.close(fd)
-    refuse(len(raw) > size[1] or len(raw) != info.st_size, f"{Path(path).name}: size changed while reading")
-    try:
-        text = raw.decode("ascii")
-    except UnicodeDecodeError:
-        raise CredentialRefused(f"{Path(path).name}: not ASCII") from None
-    return text[:-1] if text.endswith("\n") else text
 
 
 @dataclass(frozen=True)
@@ -220,17 +283,20 @@ class BotCredential:
         return f"BotCredential(bot_id={self.bot_id}, value={REDACTED})"
 
 
-def read_bot_token(authority, pins, deny, *, home, repo, now, lstat=os.lstat, opener=os.open, uid=None):
+def parse_bot_token(text, bot_id):
+    match = TOKEN.fullmatch(text)
+    refuse(match is None, "bot token file is malformed")  # never echo the content
+    refuse(int(match.group(1)) != bot_id, "token belongs to a different bot than the numeric pin")
+    return BotCredential(bot_id, Secret(text))
+
+
+def read_bot_token(authority, pins, deny, *, home, repo, now, opener=os.open, uid=None):
     """Read the dedicated bot token ONLY inside the approved run; the value never leaves the returned Secret."""
     authority.require_active(now)
     pins.validate(deny)
     paths = expected_paths(home)
-    info = check_private_file(paths["token"], expected=paths["token"], repo=repo, size=TOKEN_SIZE, lstat=lstat, uid=uid)
-    text = _read_exact(paths["token"], info, TOKEN_SIZE, opener)
-    match = TOKEN.fullmatch(text)
-    refuse(match is None, "bot token file is malformed")  # never echo the content
-    refuse(int(match.group(1)) != pins.bot_id, "token belongs to a different bot than the numeric pin")
-    return BotCredential(pins.bot_id, Secret(text))
+    raw = open_private(paths["token"], expected=paths["token"], repo=repo, size=TOKEN_SIZE, uid=uid, opener=opener)
+    return parse_bot_token(_ascii(raw, TOKEN_NAME), pins.bot_id)
 
 
 @dataclass(frozen=True)
@@ -242,13 +308,12 @@ class MTProtoCredentials:
         return f"MTProtoCredentials(api_id=<set>, api_hash={REDACTED})"
 
 
-def read_mtproto(authority, *, home, repo, now, lstat=os.lstat, opener=os.open, uid=None):
+def read_mtproto(authority, *, home, repo, now, opener=os.open, uid=None):
     authority.require_active(now)
     paths = expected_paths(home)
-    info = check_private_file(paths["mtproto"], expected=paths["mtproto"], repo=repo, size=MTPROTO_SIZE,
-                              lstat=lstat, uid=uid)
+    raw = open_private(paths["mtproto"], expected=paths["mtproto"], repo=repo, size=MTPROTO_SIZE, uid=uid, opener=opener)
     try:
-        value = json.loads(_read_exact(paths["mtproto"], info, MTPROTO_SIZE, opener))
+        value = json.loads(_ascii(raw, MTPROTO_NAME))
     except ValueError:
         raise CredentialRefused("mtproto credential file is malformed") from None
     refuse(not isinstance(value, dict) or set(value) != {"api_id", "api_hash"} or type(value["api_id"]) is not int
@@ -257,13 +322,112 @@ def read_mtproto(authority, *, home, repo, now, lstat=os.lstat, opener=os.open, 
     return MTProtoCredentials(value["api_id"], Secret(value["api_hash"]))
 
 
+@dataclass(frozen=True)
+class SessionMaterial:
+    """The test-user Telethon session, read once through the open-time boundary and held only in memory."""
+    dc_id: int
+    server_address: str
+    port: int
+    auth_key: Secret
+
+    def __repr__(self):
+        return f"SessionMaterial(dc_id={self.dc_id}, server={self.server_address}:{self.port}, auth_key={REDACTED})"
+
+
+def read_session(authority, *, home, repo, now, opener=os.open, uid=None):
+    """Deserialize the owner-provisioned SQLite session into memory; the file is never reopened or written."""
+    authority.require_active(now)
+    paths = expected_paths(home)
+    raw = open_private(paths["session"], expected=paths["session"], repo=repo, size=SESSION_SIZE, uid=uid, opener=opener)
+    refuse(not raw.startswith(b"SQLite format 3\x00"), "test-user session is not a SQLite session")
+    db = sqlite3.connect(":memory:")
+    try:
+        db.deserialize(raw)
+        rows = db.execute("SELECT dc_id, server_address, port, auth_key FROM sessions").fetchall()
+    except sqlite3.Error:
+        raise CredentialRefused("test-user session is malformed") from None
+    finally:
+        db.close()
+    refuse(len(rows) != 1, "test-user session must hold exactly one data-centre authorization")
+    dc_id, address, port, key = rows[0]
+    refuse(type(dc_id) is not int or not 1 <= dc_id <= 5 or not isinstance(address, str)
+           or not re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}", address) or port != 443
+           or not isinstance(key, bytes) or len(key) != 256, "test-user session is not a usable IPv4 authorization")
+    return SessionMaterial(dc_id, address, port, Secret(key))
+
+
 def check_session_file(home, repo, *, lstat=os.lstat, uid=None):
-    """The dedicated test-user Telethon session: exact path, 0600, 0700 parent, outside Git. Never created here."""
+    """Stat-only provisioning check of the session file (never opens it)."""
     paths = expected_paths(home)
     check_private_file(paths["session"], expected=paths["session"], repo=repo, size=SESSION_SIZE, lstat=lstat, uid=uid)
     return paths["session"]
 
 
-def load_deny(home, *, loader=tgt.load_deny_pins):
-    """Deny pins (personal bot and personal user ids) via the existing reviewed loader: 0600, non-empty, exact keys."""
-    return loader(expected_paths(home)["deny"])
+def load_deny(home, *, repo=None, uid=None, opener=os.open):
+    """Deny pins (personal bot and user ids) through the open-time boundary: exact keys, non-empty integer lists."""
+    paths = expected_paths(home)
+    repo = repo or Path(__file__).resolve().parents[4]
+    raw = open_private(paths["deny"], expected=paths["deny"], repo=repo, size=DENY_SIZE, uid=uid, opener=opener)
+    try:
+        data = json.loads(_ascii(raw, "deny-pins.json"))
+    except ValueError:
+        raise CredentialRefused("deny-pins file malformed") from None
+    refuse(not isinstance(data, dict) or set(data) != {"user_ids", "bot_ids"}
+           or not all(isinstance(data[k], list) and data[k] and all(type(i) is int and i > 0 for i in data[k]) for k in data),
+           "deny-pins file malformed or empty")
+    return {"user_ids": frozenset(data["user_ids"]), "bot_ids": frozenset(data["bot_ids"])}
+
+
+GRANT_FIELDS = {"approval_digest", "run", "not_after", "token_rotated_at", "consumer_custody", "drain_start", "issued_by"}
+
+
+def consume_grant(home, approval_digest, run, now, *, repo=None, uid=None):
+    """Atomically consume the owner-provisioned single-use grant BEFORE any credential or network use.
+
+    `grants/<digest>.grant` (0600, dir 0700) is validated at open time, then renamed into `grants/consumed/<digest>`
+    through directory file descriptors. The rename is never reversed: an interrupted or uncertain attempt leaves the
+    grant consumed, and an existing consumed marker refuses the digest, so one digest can never start a second run."""
+    uid = os.getuid() if uid is None else uid
+    repo = repo or Path(__file__).resolve().parents[4]
+    refuse(not re.fullmatch(r"[0-9a-f]{64}", str(approval_digest)), "grant digest malformed")
+    paths = expected_paths(home)
+    name = f"{approval_digest}.grant"
+    raw = open_private(paths["grants"] / name, expected=paths["grants"] / name, repo=repo, size=GRANT_SIZE, uid=uid)
+    try:
+        grant = json.loads(_ascii(raw, "grant"))
+    except ValueError:
+        raise CredentialRefused("grant malformed") from None
+    refuse(not isinstance(grant, dict) or set(grant) != GRANT_FIELDS, "grant fields differ")
+    refuse(grant["approval_digest"] != approval_digest or grant["run"] != run or grant["issued_by"] != "owner",
+           "grant does not name this exact approval digest and run")
+    refuse(type(grant["not_after"]) is not int or not now < grant["not_after"], "grant expired")
+    refuse(type(grant["token_rotated_at"]) is not int or not 0 < now - grant["token_rotated_at"] <= 7 * 86400,
+           "token rotation attestation missing or older than seven days")
+    refuse(grant["consumer_custody"] != "exclusive-after-rotation", "exclusive consumer custody not attested")
+    refuse(type(grant["drain_start"]) is not bool, "drain_start decision missing")
+    gfd = os.open(paths["grants"], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        _check_dir(os.fstat(gfd), "grants", uid)
+        try:
+            cfd = os.open("consumed", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=gfd)
+        except OSError:
+            raise CredentialRefused("consumed-grant directory not provisioned") from None
+        try:
+            _check_dir(os.fstat(cfd), "consumed", uid)
+            before = os.stat(name, dir_fd=gfd, follow_symlinks=False)
+            try:
+                os.stat(approval_digest, dir_fd=cfd, follow_symlinks=False)
+                raise CredentialRefused("this approval digest was already consumed")
+            except FileNotFoundError:
+                pass
+            try:
+                os.rename(name, approval_digest, src_dir_fd=gfd, dst_dir_fd=cfd)
+            except OSError:
+                raise CredentialRefused("grant could not be consumed atomically") from None
+            after = os.stat(approval_digest, dir_fd=cfd, follow_symlinks=False)
+            refuse((after.st_dev, after.st_ino) != (before.st_dev, before.st_ino), "consumed grant inode differs")
+        finally:
+            os.close(cfd)
+    finally:
+        os.close(gfd)
+    return {k: grant[k] for k in ("run", "not_after", "token_rotated_at", "consumer_custody", "drain_start")}

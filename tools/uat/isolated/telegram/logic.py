@@ -208,10 +208,13 @@ def abort_decision(open_context_turn, current_turn, owned_proof):
 
 
 # --- Level 2 (telegram-e2e) additions -------------------------------------------------------------------------------
-# The application replies with plain sendMessage (no reply_to_message_id) and bot-side and user-side message ids live in
-# different Telegram message boxes. Correlation is therefore SERIAL and DATABASE-ANCHORED: one open turn, every bot
-# message strictly newer than the turn's own outgoing id, timestamp-checked, and the turn closes only when the number of
-# observed bot messages equals the number of newly settled beta.ui_call rows the independent oracle attributes to it.
+# The application replies with plain sendMessage (no reply_to_message_id). Correlation is therefore SERIAL and
+# RECEIPT-BOUND: one open turn, every bot message strictly newer than the turn's own outgoing id, from the actual pinned
+# chat and sender, dated no later than its observation, and the turn closes only when the SET of observed message ids
+# equals the set of message ids in the application's durable receipts (beta.ui_call.message / slot.message) that the
+# independent oracle binds to this turn's exact request. That equality presupposes that the bot-side and user-side
+# message-id domains of this private chat coincide; the executor proves it at runtime on the first turn and stops the
+# run INCONCLUSIVE otherwise (no count-based fallback).
 
 TIMESTAMP_FLOOR, TIMESTAMP_CEILING = 1_500_000_000, 4_102_444_800  # 2017-07-14 .. 2100-01-01 (UTC seconds)
 
@@ -261,8 +264,8 @@ class SerialCorrelator:
             raise RuntimeError("turn anchor or timestamp invalid")
         if kind == "message" and (anchor_id <= self.high_water or anchor_id in self.used_ids):
             raise RuntimeError("outgoing id is not strictly newer than every observed id")
-        if window_s is not None and (kind != "await" or type(window_s) not in (int, float) or not 0 < window_s <= 900):
-            raise RuntimeError("a longer reply window is only declared for await turns (max 900 s)")
+        if window_s is not None and (kind != "await" or type(window_s) not in (int, float) or not 0 < window_s <= 1000):
+            raise RuntimeError("a longer reply window is only declared for await turns (max 1000 s)")
         self.nonces.add(nonce)
         if kind == "message":
             self.used_ids.add(anchor_id)
@@ -279,7 +282,7 @@ class SerialCorrelator:
               and type(mid) is int and stamp is not None and finite_timestamp(now) is not None)
         if (not ok or turn is None or mid <= turn.sent_message_id or mid <= self.high_water or mid in self.used_ids
                 or row.get("reply_to") not in (None, turn.sent_message_id)
-                or stamp + self.clock_skew_s < turn.sent_at or stamp > now + self.clock_skew_s
+                or stamp + self.clock_skew_s < turn.sent_at or stamp > now
                 or not 0 <= now - turn.sent_at <= (turn.window_s or self.reply_window_s)):
             self.unresolved.append(row)
             return None
@@ -288,13 +291,15 @@ class SerialCorrelator:
         turn.replies.append(row)
         return turn
 
-    def close(self, number, settled_messages):
-        """Close only when observed replies == oracle-settled outbound sendMessage rows for this turn (exact)."""
+    def close(self, number, receipt_ids):
+        """Close only when the observed reply ids are EXACTLY the receipt message ids bound to this turn's request."""
         turn = self.turns[number]
         if turn.state != "awaiting":
             raise RuntimeError("turn is not open")
-        if type(settled_messages) is not int or settled_messages != len(turn.replies) or self.unresolved:
-            turn.state, turn.reason = "uncertain", "observed replies differ from settled journal rows or unknown messages"
+        observed = {r["message_id"] for r in turn.replies}
+        if (not isinstance(receipt_ids, (set, frozenset)) or any(type(i) is not int for i in receipt_ids)
+                or observed != set(receipt_ids) or self.unresolved):
+            turn.state, turn.reason = "uncertain", "observed replies differ from the bound durable receipts or unknown messages"
         else:
             turn.state = "closed"
         return turn.state

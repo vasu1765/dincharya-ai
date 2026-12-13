@@ -1,12 +1,15 @@
 """Level 2 dedicated Telegram end-to-end: manifest, plan template, digest gate and executor over injected ports.
 
 Nothing here contacts a network by itself. The executor drives four ports: `stack` (fresh isolated synthetic DB, test
-bot gateway/SDK, signed relay, application and worker), `user` (userclient.Driver over an adapter), `oracle`
-(independent read-only SQL) and `faults` (reviewed infrastructure fault injection). Offline tests inject fakes; a fake
-run is labelled `fake-transport` and can never yield a Level 2 pass (`level2_pass` requires every port to be live).
+bot application, signed relay), `user` (userclient.Driver over an adapter), `oracle` (independent read-only SQL
+snapshots, see receipts.py) and `faults` (reviewed infrastructure fault injection with verified effect).
+
+Evidence provenance is decided ONCE, from the exact runtime types of the ports and the runtime token that only
+`live.run_live` holds; fakes are always `fake-transport`. Per-run summaries carry no Level 2 claim: `level2_verdict`
+aggregates the mandatory profiles (main, fault-presend, fault-unknown) and is the only Level 2 verdict.
 """
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import re
@@ -16,9 +19,10 @@ from zoneinfo import ZoneInfo
 
 from .. import environment
 from .. import target as tgt
-from . import logic
+from . import logic, receipts
 from .config import BOT_USERNAME
 from .credentials import CREDENTIAL_DIR, DENY_PINS, MTPROTO_NAME, SESSION_NAME, TOKEN_NAME, Pins, RunAuthority
+from .receipts import COUNT_KEYS, BindingFailed, Inconclusive
 from .userclient import CaseLimits, DriverRefused, UncertainOutcome
 
 REPO = environment.REPO
@@ -35,55 +39,23 @@ CATEGORIES = ("identity", "lookup", "civil-scheduling", "lunar-scheduling", "pre
               "duplicate-callback", "wrong-origin-callback", "foreign-actor", "reminder-delivery", "transport-failure",
               "late-reply", "unknown-outcome", "lunar-lifecycle")
 REQUIRED_CATEGORIES = frozenset(CATEGORIES) - {"lunar-lifecycle"}
+OFFLINE_ONLY_CATEGORIES = frozenset({"foreign-actor"})
+MANDATORY_RUNS = ("main", "fault-presend", "fault-unknown")
 ACTIONS = ("send", "click", "await", "wait", "fault")
 FAULTS = ("pause-application", "disconnect-egress", "kill-application")
-COUNT_KEYS = ("proposals_total", "proposals_pending", "proposals_active", "proposals_paused", "proposals_cancelled",
-              "proposals_expired", "lunar_rules_active", "occurrences_enabled", "slots_total", "slots_sent",
-              "slots_sending", "slots_uncertain", "ui_send_received", "ui_edit_received", "ui_answer_received",
-              "ui_unsettled", "journal_operations", "cursor")
-# Independent read-only oracle (raw SQL over the synthetic DB; never the application's own helpers). Table/column names
-# are taken from database/personal migrations; execution against PostgreSQL is NOT verified offline.
-ORACLE_SQL = {
-    "counts": "SELECT json_build_object("
-              "'proposals_total',(SELECT count(*) FROM beta.proposal),"
-              "'proposals_pending',(SELECT count(*) FROM beta.proposal WHERE state='pending'),"
-              "'proposals_active',(SELECT count(*) FROM beta.proposal WHERE state='active'),"
-              "'proposals_paused',(SELECT count(*) FROM beta.proposal WHERE state='paused'),"
-              "'proposals_cancelled',(SELECT count(*) FROM beta.proposal WHERE state='cancelled'),"
-              "'proposals_expired',(SELECT count(*) FROM beta.proposal WHERE state='expired'),"
-              "'lunar_rules_active',(SELECT count(*) FROM beta.lunar_generic_rule r JOIN beta.proposal p ON p.id=r.proposal "
-              "WHERE p.state='active'),"
-              "'occurrences_enabled',(SELECT count(*) FROM beta.occurrence WHERE enabled),"
-              "'slots_total',(SELECT count(*) FROM beta.slot),"
-              "'slots_sent',(SELECT count(*) FROM beta.slot WHERE state='sent'),"
-              "'slots_sending',(SELECT count(*) FROM beta.slot WHERE state='sending'),"
-              "'slots_uncertain',(SELECT count(*) FROM beta.slot WHERE state='uncertain'),"
-              "'ui_send_received',(SELECT count(*) FROM beta.ui_call WHERE method='sendMessage' AND state='received'),"
-              "'ui_edit_received',(SELECT count(*) FROM beta.ui_call WHERE method='editMessageText' AND state='received'),"
-              "'ui_answer_received',(SELECT count(*) FROM beta.ui_call WHERE method='answerCallbackQuery' AND state='received'),"
-              "'ui_unsettled',(SELECT count(*) FROM beta.ui_call WHERE state IN ('reserved','uncertain')),"
-              "'journal_operations',(SELECT count(*) FROM beta.journal_operation),"
-              "'cursor',(SELECT coalesce(max(cursor_id),0) FROM beta.live_release))",
-    "tagged_rule": "SELECT json_build_object('title',title,'state',state,'frequency',frequency,'at_time',at_time::text,"
-                   "'offsets',offsets) FROM beta.proposal WHERE strpos(title,%(fragment)s)>0 AND state<>'pending' "
-                   "ORDER BY revision DESC, request_id DESC",
-    "owned_active": "SELECT title FROM beta.proposal WHERE state IN ('active','paused') ORDER BY request_id",
-    "sent_slots_recipient": "SELECT count(*) FROM beta.slot WHERE state='sent' AND chat=%(user)s AND message>0",
-}
+STRUCTURAL = ("preview", "rules-page", "paused-page", "conflict-preview")
 TELEGRAM_CIDRS = ("149.154.160.0/20", "91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22", "91.108.16.0/22",
                   "91.108.20.0/22", "91.108.56.0/22", "91.105.192.0/23", "185.76.151.0/24")
-NETWORK_ALLOWLIST = {
-    "bot_api": {"host": "api.telegram.org", "port": 443, "tls": "hostname-verified", "process": "application only"},
-    "mtproto": {"dcs": {"1": "149.154.175.53", "2": "149.154.167.51", "3": "149.154.175.100", "4": "149.154.167.91",
-                        "5": "91.108.56.130"}, "port": 443, "process": "test-user client only"},
-    "cidrs": list(TELEGRAM_CIDRS),
-    "verification": "owner re-reads https://core.telegram.org/resources/cidr.txt in the network preflight; any "
-                    "destination outside these ranges stops the run",
-    "everything_else": "denied (no n8n personal workflow, no personal DB, no model provider, no package index)",
-}
+MTPROTO_DCS = {1: "149.154.175.53", 2: "149.154.167.51", 3: "149.154.175.100", 4: "149.154.167.91", 5: "91.108.56.130"}
 RUN_BOUNDS = {"messages": 40, "callbacks": 30, "max_cases": 24, "max_wait_s": 1000, "max_window_s": 7200,
-              "quiet_s": 4, "reply_window_s": 60, "retrieval": {"max_rows": 12, "max_polls": 20, "deadline_s": 120,
-                                                                 "poll_interval_s": 2}}
+              "quiet_s": 4, "reply_window_s": 60, "rpc_timeout_s": 10,
+              "retrieval": {"max_rows": 12, "max_polls": 20, "deadline_s": 120, "poll_interval_s": 2},
+              "await": {"max_polls": 60, "deadline_s": 1000, "poll_interval_s": 15}}
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+RULE_DATA = re.compile(rf"rule/{UUID}")
+CONFLICT_DATA = re.compile(r"(approve|cancel|inspect|page)\|([A-Za-z0-9_-]{1,40})\|([1-9][0-9]{0,3})")
+CONFLICT_HEAD = re.compile(r"Conflicts: Page ([1-9][0-9]*) of ([1-9][0-9]*) \(([1-9][0-9]*) total\)(?:\n|$)")
+CONFLICT_LABELS = {"Details": "inspect", "Keep schedules": "cancel", "Approve conflict override": "approve"}
 
 
 class PlanRefused(tgt.TargetRefused):
@@ -111,19 +83,44 @@ def l1_case_ids(repo=REPO):
     return ids | {c["id"] for c in lunar["cases"]}
 
 
+def _check_step(cid, step, known, captures):
+    refuse(step["action"] not in ACTIONS, f"{cid}: unknown action")
+    if step["action"] in ("send", "click", "await"):
+        refuse(step["expect"] not in known, f"{cid}: unknown expectation {step['expect']}")
+    if step["action"] == "click":
+        refuse(step["target"] not in captures or step.get("from", step["target"]) not in captures,
+               f"{cid}: click target not captured earlier in the same case")
+        refuse(step.get("mode") not in (None, "duplicate", "stale", "wrong-origin"), f"{cid}: click mode")
+        refuse(step["control"] not in ("confirm", "cancel", "conflict-approve")
+               and not (step["control"].startswith("label:") and "match" in step), f"{cid}: unknown control")
+    if step["action"] in ("send", "click") and step["expect"] in ("preview", "conflict-preview"):
+        refuse(step.get("at") != "due" and not re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", str(step.get("at"))),
+               f"{cid}: every preview declares its time")
+        refuse(step.get("date") not in (None, "tomorrow", "due")
+               and not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", str(step.get("date"))), f"{cid}: preview date")
+        refuse("capture" not in step, f"{cid}: every preview is captured and bound")
+    if step["action"] in ("wait", "await"):
+        seconds = step["seconds"] if step["action"] == "wait" else step["timeout_s"]
+        refuse(not 0 < seconds <= RUN_BOUNDS["max_wait_s"], f"{cid}: wait bound")
+        refuse(step["action"] == "wait" and step.get("deliveries", 0) not in (0, "0-or-1"), f"{cid}: wait deliveries")
+    if "capture" in step:
+        captures.add(step["capture"])
+
+
 def load_manifest(repo=REPO, raw=None):
     raw = Path(repo, MANIFEST).read_bytes() if raw is None else raw
     m = json.loads(raw)
     refuse(m.get("mode") != PLAN_MODE or m.get("bot_username") != BOT_USERNAME, "manifest mode or bot differs")
     cases = {c["id"]: c for c in m["cases"]}
     refuse(len(cases) != len(m["cases"]) or len(cases) > RUN_BOUNDS["max_cases"], "duplicate or too many case ids")
-    known = l1_case_ids(repo)
-    receipts = set(m["receipt_classes"]) | set(logic.REPLY_CLASSES) | {"answer-only", "refused-or-no-effect", "late"}
+    known_l1 = l1_case_ids(repo)
+    known = (set(m["receipt_classes"]) | set(logic.REPLY_CLASSES) | set(STRUCTURAL)
+             | {"answer-only", "refused-or-no-effect", "late", "none"})
     for case in m["cases"]:
         cid = case["id"]
         refuse(not re.fullmatch(r"L2-[A-Z0-9-]{3,40}", cid), f"{cid}: case id format")
         refuse(case["category"] not in CATEGORIES or case["evidence"] not in EVIDENCE, f"{cid}: category/evidence")
-        refuse(not case["l1"] or not set(case["l1"]) <= known, f"{cid}: every case maps to existing L1 case ids")
+        refuse(not case["l1"] or not set(case["l1"]) <= known_l1, f"{cid}: every case maps to existing L1 case ids")
         CaseLimits(**case["limits"])
         sends = sum(s["action"] == "send" for s in case["steps"])
         clicks = sum(s["action"] == "click" for s in case["steps"])
@@ -132,27 +129,22 @@ def load_manifest(repo=REPO, raw=None):
                f"{cid}: offline negative evidence has no live steps and cites offline tests")
         refuse(case["evidence"] != "offline-negative-evidence" and not case["steps"], f"{cid}: live case without steps")
         refuse((case["evidence"] == "reviewed-fault-injection") != ("fault" in case), f"{cid}: fault label mismatch")
-        if "fault" in case:
-            refuse(case["fault"]["kind"] not in FAULTS, f"{cid}: unreviewed fault kind")
         captures = set()
         for step in case["steps"]:
-            refuse(step["action"] not in ACTIONS, f"{cid}: unknown action")
-            if step["action"] in ("send", "click", "await"):
-                refuse(step["expect"] not in receipts, f"{cid}: unknown expectation {step['expect']}")
-            if step["action"] == "click":
-                refuse(step["target"] not in captures or step.get("from", step["target"]) not in captures,
-                       f"{cid}: click target not captured earlier in the same case")
-                refuse(step.get("mode") not in (None, "duplicate", "stale", "wrong-origin"), f"{cid}: click mode")
-            if step["action"] == "wait":
-                refuse(not 0 < step["seconds"] <= RUN_BOUNDS["max_wait_s"], f"{cid}: wait bound")
-            if "capture" in step:
-                captures.add(step["capture"])
+            _check_step(cid, step, known, captures)
+        if "fault" in case:
+            refuse(case["fault"]["kind"] not in FAULTS, f"{cid}: unreviewed fault kind")
+            refuse(case["fault"]["kind"] != "pause-application" and case["fault"].get("rule") not in captures,
+                   f"{cid}: delivery faults name the captured rule they act on")
         for key in case.get("db", {}):
             refuse(key not in COUNT_KEYS, f"{cid}: unknown oracle key {key}")
         refuse(case["evidence"] != "offline-negative-evidence" and "cursor" not in case["db"],
                f"{cid}: every live case asserts the exact inbound update count")
+        refuse(any(s["action"] == "await" for s in case["steps"]) and case.get("delivery", {}).get("capture") not in captures,
+               f"{cid}: an awaited delivery names its captured rule")
     listed = [cid for run in m["runs"].values() for cid in run]
     refuse(set(listed) != set(cases), "every case belongs to a run and every run case exists")
+    refuse(not set(MANDATORY_RUNS) <= set(m["runs"]), "a mandatory run profile is missing")
     for name, run in m["runs"].items():
         refuse(len(set(run)) != len(run), f"run {name} repeats a case")
         for kind in ("messages", "callbacks"):
@@ -168,6 +160,8 @@ def load_manifest(repo=REPO, raw=None):
 
 # --- plan ---------------------------------------------------------------------------------------------------------
 BOT_ID_T, USER_ID_T, START_T, END_T, RUN_T = "{BOT_ID}", "{TEST_USER_ID}", "{WINDOW_START}", "{WINDOW_END}", "{RUN}"
+BOT_API_T = "{BOT_API_IPV4}"
+PLACEHOLDER = re.compile(r"\{[A-Z][A-Z0-9_]*\}")   # template placeholders only; Docker's {{.ID}} is not one
 
 
 def _migrations(repo):
@@ -181,97 +175,167 @@ def _migrations(repo):
     return steps, plan.get("fixture_blocker")
 
 
-def build_plan(repo=REPO):
-    manifest, manifest_sha = load_manifest(repo)
+def _lunar_inputs(repo):
+    from .. import lunar_fixture
+
+    try:
+        return lunar_fixture.plan_inputs(repo)
+    except (tgt.TargetRefused, OSError, ValueError, KeyError) as exc:
+        return {"fixture_blocker": f"lunar fixture inputs unavailable ({type(exc).__name__})"}
+
+
+def nft_ruleset(destinations):
+    """The exact default-deny egress ruleset applied inside a principal's network namespace."""
+    lines = ["flush ruleset", "table inet l2 {", " chain out {", "  type filter hook output priority 0; policy drop;",
+             '  oifname "lo" accept', "  ct state established,related accept"]
+    lines += [f"  ip daddr {ip} tcp dport 443 accept" for ip in sorted(destinations)]
+    return "\n".join(lines + [" }", "}", ""])
+
+
+def build_plan(repo=REPO, raw=None):
+    """(plan, manifest) from ONE read of the manifest bytes (`raw`), rendered from the source tree `repo` (the verified
+    commit export at execution time)."""
+    manifest, manifest_sha = load_manifest(repo, raw)
+    return _build_plan(repo, manifest, manifest_sha), manifest
+
+
+def _build_plan(repo, manifest, manifest_sha):
     migrations, fixture_blocker = _migrations(repo)
+    lunar = _lunar_inputs(repo)
     label = "org.dincharya.uat-telegram={NONCE}"
     prefix = "dincharya-uat-telegram-{NONCE}"
+    nsenter = ["sudo", "-n", "/usr/bin/nsenter", "--target", "{APP_PID}", "--net", "/usr/sbin/nft"]
+    botapi_exec = ["docker", "exec", "{APP_CID}", "python", "-B", "-s", "-m", "tools.uat.isolated.telegram.botapi"]
     stack = {
         "provision": [
             {"id": "daemon-check", "argv": ["docker", "info", "--format", "{{.ID}}"], "expect_stdout": environment.DAEMON_ID},
             *[{"id": f"image-check-{r}", "argv": ["docker", "image", "inspect", "--format", "{{.Id}}", i], "expect_stdout": i}
               for r, i in (("pg", tgt.PG_IMAGE), ("app", tgt.APP_IMAGE))],
             {"id": "inventory-before", "internal": "label-inventory-empty", "label": label},
-            {"id": "network-private", "argv": ["docker", "network", "create", "--internal", "--label", label, f"{prefix}-private"]},
-            {"id": "network-egress", "argv": ["docker", "network", "create", "--label", label, f"{prefix}-egress"]},
-            {"id": "start-postgres", "argv": ["docker", "run", "-d", "--pull", "never", "--label", label, "--name", f"{prefix}-pg",
-                                              "--network", f"{prefix}-private", "--network-alias", "db", "--read-only",
-                                              "--tmpfs", "/var/lib/postgresql/data:rw,size=384m,nosuid,nodev",
-                                              "--tmpfs", "/var/run/postgresql:rw,size=1m", "--tmpfs", "/tmp:rw,size=32m,noexec",
-                                              "--security-opt", "no-new-privileges", "--memory", "512m", "--pids-limit", "128",
-                                              "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256", "--env-file", "/dev/stdin",
-                                              "-e", f"POSTGRES_DB={tgt.DB_NAME}", tgt.PG_IMAGE], "create": "pg",
-             "stdin": "POSTGRES_PASSWORD=<fresh random, generated in memory, never logged>"},
+            {"id": "network-private", "argv": ["docker", "network", "create", "--internal", "--label", label,
+                                               f"{prefix}-private"], "create": "network:private"},
+            {"id": "network-egress", "argv": ["docker", "network", "create", "--label", label, f"{prefix}-egress"],
+             "create": "network:egress"},
+            {"id": "pg-key", "internal": "fresh random PostgreSQL password -> {ROOT}/pg/password (0600, tmpfs)"},
+            {"id": "start-postgres", "argv": ["docker", "run", "-d", "--pull", "never", "--label", label,
+                                              "--name", f"{prefix}-pg", "--network", f"{prefix}-private",
+                                              "--network-alias", "db", "--read-only", "--user", "{UID}:{GID}",
+                                              "--tmpfs", "/var/lib/postgresql/data:rw,size=384m,nosuid,nodev,uid={UID},gid={GID},mode=0700",
+                                              "--tmpfs", "/var/run/postgresql:rw,size=1m,uid={UID},gid={GID},mode=0700",
+                                              "--tmpfs", "/tmp:rw,size=32m,noexec", "-v", "{ROOT}/pg:/run/pg:ro",
+                                              "--security-opt", "no-new-privileges", "--memory", "512m",
+                                              "--pids-limit", "128", "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256",
+                                              "-e", "POSTGRES_PASSWORD_FILE=/run/pg/password",
+                                              "-e", f"POSTGRES_DB={tgt.DB_NAME}", tgt.PG_IMAGE], "create": "pg"},
             {"id": "wait-ready", "internal": "ready", "timeout_s": 60},
+            {"id": "remove-pg-key", "internal": "unlink {ROOT}/pg/password once the cluster is initialized"},
             {"id": "identity-check", "internal": "fresh-cluster-identity", "sql": environment.IDENTITY_SQL},
             *[{"id": s["id"], "internal": "migrate", "stdin_file": s["stdin_file"], "stdin_sha256": s["stdin_sha256"]}
               for s in migrations],
+            {"id": "route-check", "internal": "oracle routes: conflict router and Gregorian recurrence installed",
+             "sql": receipts.ROUTE_SQL},
+            {"id": "lunar-fixture", "internal": "publish the pinned lunar-functional fixture pack (lunar_fixture)",
+             "inputs": "plan.lunar_fixture"},
             {"id": "role-keys", "internal": "fresh-random-role-passwords", "roles": ["personal_gateway", "personal_worker"],
-             "storage": "session tmpfs 0600, never logged"},
+             "storage": "{ROOT}/session (tmpfs) 0600, never logged"},
             {"id": "start-relay", "internal": "dedicated synthetic signed relay (tests/integration/beta_relay_journey.install)",
              "network": "private only"},
             {"id": "start-app", "argv": ["docker", "run", "-d", "--pull", "never", "--label", label, "--name", f"{prefix}-app",
                                          "--network", f"{prefix}-private", "--network-alias", "app", "--read-only",
                                          "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "{UID}:{GID}",
+                                         "--dns", "127.0.0.1", "--add-host", f"api.telegram.org:{BOT_API_T}",
                                          "-v", "{ROOT}/source:/candidate:ro", "-v", "{ROOT}/session:/run/l2:ro",
                                          "-w", "/candidate", "-e", "PYTHONPATH=/candidate", "--entrypoint", "sleep",
                                          tgt.APP_IMAGE, "infinity"], "create": "app"},
+            {"id": "app-pid", "argv": ["docker", "inspect", "--format", "{{.State.Pid}}", "{APP_CID}"], "create": "pid"},
+            {"id": "app-boundary-apply", "argv": [*nsenter, "-f", "-"], "stdin": "nft_ruleset([BOT_API_IPV4])",
+             "note": "owner-installed sudoers rule for exactly this nsenter/nft command; privileged"},
+            {"id": "app-boundary-readback", "argv": [*nsenter, "-j", "list", "ruleset"],
+             "verify": "boundary.verify_ruleset == {BOT_API_IPV4}; netns inode of {APP_PID} differs from the driver's"},
             {"id": "connect-egress", "argv": ["docker", "network", "connect", f"{prefix}-egress", "{APP_CID}"],
-             "note": "only the application joins the egress bridge; PG and relay stay internal"},
+             "note": "only the confined application namespace joins the egress bridge; PG and relay stay internal"},
         ],
         "arm": [
             {"id": "synthetic-authority", "internal": "package-A reviewed authority/cutover path for recipient "
              f"{USER_ID_T} and bot {BOT_ID_T}", "blocked_until": "package A adopted planned-cutover profile"},
-            {"id": "release-window", "argv": ["python3", "-B", "scripts/daily-release-config.py", "release", "--manifest",
-                                              "{ROOT}/session/approval.json", "--revision", "{CANDIDATE}", "--host", "{HOST}"],
-             "approval": {"owner": USER_ID_T, "bot": BOT_ID_T, "bot_username": BOT_USERNAME, "profile": "daily",
-                          "start": START_T, "end": END_T, "commands": []}},
+            {"id": "custody", "internal": "daily_launcher.provision --custody-root/--custody-sha256 (package A custody)",
+             "blocked_until": "package A custody root and digest for the synthetic recovery schema"},
+            {"id": "approval-file", "internal": "botapi.approval_bytes -> {ROOT}/session/approval.json (0600); re-read "
+             "and verified against the pins; beta.authority read back == (recipient {TEST_USER_ID}, bot {BOT_ID}, enabled)"},
+            {"id": "release-window", "argv": ["python3", "-I", "-B", "{ROOT}/source/scripts/daily-release-config.py",
+                                              "release", "--manifest", "{ROOT}/session/approval.json",
+                                              "--revision", "{CANDIDATE}", "--host", "{HOST}"],
+             "pipe_to": "psql (the helper only prints SQL; its output is applied in one transaction)"},
             {"id": "inject-bot-key", "internal": "credentials.read_bot_token -> {ROOT}/session/bot.key (0600 tmpfs)",
-             "rule": "token read only inside the approved window; never argv/env/log; removed at stop"},
-            {"id": "bot-preflight", "internal": "botapi.preflight", "methods": ["getMe", "getWebhookInfo", "getUpdates"]},
-            {"id": "start-application", "argv": ["docker", "exec", "-d", "{APP_CID}", "python", "-B", "-m", "dincharya.daily_live",
-                                                 "--authorized-root", "/run/l2", "--revision", "{CANDIDATE}", "--host", "{HOST}"]},
+             "rule": "token read only inside the approved window; never argv/env/log; unlinked at stop unconditionally"},
+            {"id": "bot-preflight", "argv": [*botapi_exec, "preflight", "--key", "/run/l2/bot.key", "--bot-id", BOT_ID_T,
+                                             "--user-id", USER_ID_T, "{DRAIN_START}"],
+             "verify": "botapi.evaluate_preflight (exact pins, no webhook, zero pending, three empty 25 s probes, grant)"},
+            {"id": "start-application", "argv": ["docker", "exec", "-d", "{APP_CID}", "python", "-B", "-m",
+                                                 "dincharya.daily_live", "--authorized-root", "/run/l2",
+                                                 "--revision", "{CANDIDATE}", "--host", "{HOST}"]},
         ],
         "stop": [
-            {"id": "stop-file", "internal": "touch {ROOT}/session/STOP"},
+            {"id": "stop-file", "internal": "touch {ROOT}/session/STOP (daily_live exits on STOP)"},
+            {"id": "wait-application-exit", "argv": ["docker", "top", "{APP_CID}", "-o", "pid,comm"], "timeout_s": 30},
+            {"id": "bot-postflight", "argv": [*botapi_exec, "postflight", "--key", "/run/l2/bot.key", "--bot-id", BOT_ID_T,
+                                              "--user-id", USER_ID_T],
+             "verify": "botapi.evaluate_postflight: resolved | unresolved (reported, never 'none' by assumption)"},
             {"id": "stop-application", "argv": ["docker", "stop", "-t", "5", "{APP_CID}"]},
-            {"id": "remove-bot-key", "internal": "unlink {ROOT}/session/bot.key"},
-            {"id": "bot-postflight", "internal": "botapi.postflight (no webhook, no polling consumer remains)"},
+            {"id": "remove-secrets", "internal": "unlink bot.key and role keys in a finally block, independent of stop"},
         ],
         "teardown": [
-            {"id": "owned-cleanup", "internal": "label-scoped removal of the containers/networks created by THIS run only"},
+            {"id": "owned-cleanup", "internal": "remove ONLY the recorded container/network ids after reading back "
+             "their run label; report counts and fixed status codes"},
             {"id": "inventory-after", "internal": "label-inventory-empty", "label": label},
         ],
     }
     plan = {
-        "plan_version": 1, "mode": PLAN_MODE, "assignment": manifest["assignment"], "candidate": environment.CAND_T,
+        "plan_version": 2, "mode": PLAN_MODE, "assignment": manifest["assignment"], "candidate": environment.CAND_T,
         "manifest": {"path": MANIFEST, "sha256": manifest_sha, "runs": manifest["runs"],
                      "cases": {c["id"]: {"l1": c["l1"], "evidence": c["evidence"], "limits": c["limits"]}
                                for c in manifest["cases"]}},
         "identities": {"bot_username": BOT_USERNAME, "bot_id": BOT_ID_T, "test_user_id": USER_ID_T,
                        "recipient_allowlist": [USER_ID_T], "deny_pins": "$HOME/" + str(DENY_PINS)},
         "window": {"start": START_T, "end": END_T, "max_s": RUN_BOUNDS["max_window_s"], "run": RUN_T},
-        "network_allowlist": NETWORK_ALLOWLIST, "bounds": RUN_BOUNDS,
+        "network_boundary": {
+            "principals": {
+                "app": {"destinations": [BOT_API_T], "port": 443, "dns": "none (--add-host pin)",
+                        "readback": "app-boundary-readback (nft -j inside the container namespace)"},
+                "client": {"destinations": sorted(MTPROTO_DCS.values()), "port": 443,
+                           "readback": "{ROOT}/client-boundary.json; netns inode == driver /proc/self/ns/net"},
+            },
+            "mtproto_dcs": {str(k): v for k, v in MTPROTO_DCS.items()}, "telegram_cidrs": list(TELEGRAM_CIDRS),
+            "bot_api_ipv4": BOT_API_T, "ruleset_template": nft_ruleset(["<destination>"]),
+            "rule": "default-deny output (policy drop); only TCP 443 to the listed IPv4s; no IPv6; the host never "
+                    "opens a Bot API connection (preflight/postflight run inside the confined app namespace)"},
+        "lunar_fixture": lunar, "bounds": RUN_BOUNDS,
         "credentials": {"token": f"$HOME/{CREDENTIAL_DIR / TOKEN_NAME}", "mtproto": f"$HOME/{CREDENTIAL_DIR / MTPROTO_NAME}",
                         "session": f"$HOME/{CREDENTIAL_DIR / SESSION_NAME}", "directory_mode": "0700", "file_mode": "0600",
-                        "rule": "stat-checked before use; read only inside the approved window; never in argv, env, "
-                                "logs, reports, Git or review packets; reviewer has no credential access"},
+                        "grant": "$HOME/.config/dincharya-acceptance/grants/<approval digest>.grant (single use)",
+                        "rule": "validated at open time via directory descriptors; read only inside the approved "
+                                "window after the grant is consumed; never in argv, env, logs or reports"},
         "isolation": {"database": f"fresh tmpfs PG17 {tgt.DB_NAME} on an internal bridge; no personal DB",
                       "n8n": "dedicated synthetic relay only; no personal n8n workflow",
                       "bot": "dedicated acceptance bot only; personal bot refused by username and deny pins",
-                      "user": "dedicated non-personal test account session only; personal account refused by deny pins"},
-        "oracle_sql": ORACLE_SQL, "stack": stack, "migration_count": len(migrations),
+                      "user": "dedicated non-personal test account session only; personal account refused by deny pins",
+                      "storage": "run root must be an owner-only directory on tmpfs (verified via mountinfo)",
+                      "driver": "host driver re-executed with -I from the verified commit export only"},
+        "oracle_sql": {"snapshot": receipts.SNAPSHOT_SQL, "routes": receipts.ROUTE_SQL},
+        "stack": stack, "migration_count": len(migrations),
         "fault_injection": {"kinds": list(FAULTS), "label": "reviewed-fault-injection",
-                            "rule": "applied only by the executor at the declared step; reported separately from real "
-                                    "network observations; terminal faults end their run"},
-        "cleanup": ["stop worker and application; no webhook or polling consumer remains (postflight)",
-                    "owned synthetic schedules are destroyed with the disposable database; oracle lists them first",
+                            "rule": "applied only at the declared step; each fault's effect is read back (pause state, "
+                                    "network membership, container exit) and proven in the database, else the case "
+                                    "is INCONCLUSIVE-FAULT; terminal faults end their run"},
+        "cleanup": ["STOP, wait for application exit, bot postflight, container stop; secrets unlinked in finally",
+                    "remove only recorded ids after reading back their run label; report counts and fixed codes",
                     "never delete chat history or messages; never contact any other user or chat",
-                    "local private evidence retained; sanitized summary only"],
+                    "local private evidence retained; sanitized summary only (no titles, tokens or message text)"],
         "open_decisions": [],
     }
-    if fixture_blocker:
-        plan["lunar_fixture_blocker"] = fixture_blocker
+    blockers = {k: v for k, v in (("migrations", fixture_blocker), ("lunar_fixture", lunar.get("fixture_blocker"))) if v}
+    if blockers:
+        plan["blockers"] = blockers
     return plan
 
 
@@ -279,53 +343,91 @@ def template_digest(plan):
     return environment.plan_digest(plan)
 
 
-def binding(plan, candidate, bot_id, user_id, window_start, window_end, run):
+def binding(plan, candidate, bot_id, user_id, window_start, window_end, run, bot_api_ipv4, drain_start=False):
+    from . import boundary
+
     refuse(not environment.COMMIT.fullmatch(str(candidate)), "candidate must be a 40-hex commit")
     refuse(any(type(v) is not int or v <= 0 for v in (bot_id, user_id, window_start, window_end)), "numeric bindings")
     refuse(bot_id == user_id, "bot and test user differ")
     refuse(not 0 < window_end - window_start <= RUN_BOUNDS["max_window_s"], "window out of bounds")
     refuse(run not in plan["manifest"]["runs"] or run == "offline", "unknown or non-live run")
+    refuse(type(drain_start) is not bool, "drain_start must be a boolean decision")
+    try:
+        ip = boundary.approved_ipv4(bot_api_ipv4, TELEGRAM_CIDRS)
+    except boundary.BoundaryRefused as exc:
+        raise PlanRefused(f"bot API address: {exc}") from None
     return {"template": template_digest(plan), "candidate": candidate, "bot_id": bot_id, "test_user_id": user_id,
-            "window_start": window_start, "window_end": window_end, "run": run}
+            "window_start": window_start, "window_end": window_end, "run": run, "bot_api_ipv4": ip,
+            "drain_start": drain_start}
 
 
 def approval_digest(plan, **values):
     return sha256(environment.canonical(binding(plan, **values)).encode("ascii"))
 
 
+def lunar_clock_ok(plan, run, window_start, window_end):
+    """Runs with lunar cases need the pinned fixture and a window entirely inside the fixture clock (IST dates)."""
+    if not any(c.startswith("L2-LUNAR-") for c in plan["manifest"]["runs"][run]):
+        return None
+    pins = plan.get("lunar_fixture") or {}
+    if pins.get("fixture_blocker") or not pins.get("fixture_index_sha256"):
+        return "lunar fixture pins are unavailable for a run with lunar cases"
+    first, last = (date.fromisoformat(d) for d in pins["fixture_clock_ist_half_open"])
+    days = {datetime.fromtimestamp(t, IST).date() for t in (window_start, window_end - 1)}
+    return None if all(first <= d < last for d in days) else "run window is outside the lunar fixture clock"
+
+
 def gate(env, plan, now, **values):
-    """Two-factor network gate: allow value AND exact approval digest; plus the window must be open now."""
+    """Two-factor network gate: allow value AND exact approval digest; window open now; lunar clock satisfied."""
     if env.get(ALLOW_ENV) != ALLOW_VALUE:
         return f"{ALLOW_ENV} must equal {ALLOW_VALUE}"
     try:
         wanted = approval_digest(plan, **values)
-    except (PlanRefused, KeyError) as exc:
+    except (PlanRefused, KeyError, TypeError) as exc:
         return str(exc)
     if env.get(GATE_ENV) != wanted:
         return f"{GATE_ENV} must equal the approved digest for these exact bindings"
     if not values["window_start"] <= now < values["window_end"]:
         return "outside the approved window"
-    return None
+    return lunar_clock_ok(plan, values["run"], values["window_start"], values["window_end"])
 
 
-# --- executor -----------------------------------------------------------------------------------------------------
-@dataclass
-class Ports:
-    stack: object     # provision(), arm(), stop(), teardown(), live
-    user: object      # userclient.Driver
-    oracle: object    # counts(), tagged_rule(fragment), owned_active(), sent_to(user_id), live
-    faults: object    # apply(kind, case_id), release(kind), live
-    live: bool = False
-
-
+# --- classification -----------------------------------------------------------------------------------------------
 def classify(text, buttons, manifest):
-    base = logic.classify_text(text, [d for _, d in buttons if d is not None] if buttons else ())
-    if buttons and base == "malformed-controls" and any(d is None for _, d in buttons):
+    """Reply class from text AND controls. Controls are recognised only in the exact shapes the application emits:
+    a Confirm/Cancel pair on one proposal (preview), a rule page (`Active rules · page`, `rule/<uuid>` controls
+    labelled Modify/Cancel/Pause n), the paused page (`Resume <title>`), or a conflict disclosure page
+    (`Conflicts: Page i of N`, Details/Keep schedules and, on the last page only, Approve conflict override)."""
+    text = text or ""
+    if buttons:
+        labels, datas = [b[0] for b in buttons], [b[1] for b in buttons]
+        if any(d is None for d in datas) or len(set(datas)) != len(datas):
+            return "malformed-controls"
+        if logic.exact_pair(datas):
+            return "preview"
+        if all(RULE_DATA.fullmatch(d) for d in datas):
+            if text.startswith("Active rules · page ") and all(
+                    re.fullmatch(r"(Modify|Cancel|Pause) [1-9][0-9]*", label) for label in labels):
+                return "rules-page"
+            if re.match(r"Paused civil schedules(?:\n|$)", text) and all(
+                    label.startswith("Resume ") and len(label) > 7 for label in labels):
+                return "paused-page"
+        head = CONFLICT_HEAD.match(text)
+        parsed = [CONFLICT_DATA.fullmatch(d) for d in datas]
+        if head and all(parsed):
+            page, pages = int(head.group(1)), int(head.group(2))
+            want = {"Details", "Keep schedules"} | ({"Approve conflict override"} if page == pages else set())
+            if (page <= pages and set(labels) == want and len(labels) == len(want)
+                    and len({p.group(2) for p in parsed}) == 1
+                    and all(int(p.group(3)) == page and CONFLICT_LABELS.get(label) == p.group(1)
+                            for label, p in zip(labels, parsed))):
+                return "conflict-preview"
         return "malformed-controls"
-    if base not in ("unclassified",):
+    base = logic.classify_text(text, ())
+    if base != "unclassified":
         return base
     for name, pattern in manifest["receipt_classes"].items():
-        if re.search(pattern, text or ""):
+        if re.search(pattern, text):
             return name
     return "unclassified"
 
@@ -344,6 +446,27 @@ def _delta_ok(expected, before, after):
     return bool(m) and diff >= int(m.group(1))
 
 
+# --- executor -----------------------------------------------------------------------------------------------------
+@dataclass
+class Ports:
+    stack: object     # provision(), arm(), stop() -> dict, teardown() -> dict
+    user: object      # userclient.Driver
+    oracle: object    # snapshot() -> dict (receipts.parse_snapshot shape)
+    faults: object    # apply(kind, case_id, context) -> {"verified": bool, ...}, release(kind) -> {"verified": bool}
+    token: object = None
+
+
+def provenance(ports):
+    """'live' only for the exact reviewed runtime classes constructed by live.run_live (which alone holds the runtime
+    token); anything else, including subclasses and fakes, is 'fake-transport'. Decided once, never from flags."""
+    from . import live, userclient
+
+    exact = (type(ports.stack) is live.DockerStack and type(ports.oracle) is live.PsqlOracle
+             and type(ports.faults) is live.DockerFaults and type(ports.user) is userclient.Driver
+             and type(ports.user.adapter) is userclient.TelethonUserClient and ports.token is live.RUNTIME_TOKEN)
+    return "live" if exact else "fake-transport"
+
+
 class Executor:
     def __init__(self, manifest, ports, pins: Pins, *, tag, clock=time.time, monotonic=time.monotonic, sleep=time.sleep,
                  due_lead_s=360):
@@ -351,232 +474,379 @@ class Executor:
         self.m, self.p, self.pins, self.tag = manifest, ports, pins, tag
         self.cases = {c["id"]: c for c in manifest["cases"]}
         self.clock, self.monotonic, self.sleep, self.due_lead_s = clock, monotonic, sleep, due_lead_s
-        self.active_fault = None
+        self.provenance = provenance(ports)
+        self.domain_proven = False
+        self.seen_proposals, self.evidence_ids = set(), set()
+        self.ledger = []          # per-turn binding record: nonce, anchor id, processed update, receipt ids
         self.results, self.cleanup = [], {}
+        self.active_fault = None
 
-    def evidence_label(self, case):
-        if case["evidence"] == "offline-negative-evidence":
-            return "offline-negative-evidence"
-        live = self.p.live and all(getattr(port, "live", False) for port in (self.p.stack, self.p.oracle))
-        live = live and getattr(self.p.user.adapter, "live", False)
-        return case["evidence"] if live else "fake-transport"
+    def label(self, state):
+        return state if self.provenance == "live" else f"FAKE-{state}"
 
     def run(self, run_name):
         refuse(run_name not in self.m["runs"] or run_name == "offline", "unknown or non-live run")
-        order, stopped = self.m["runs"][run_name], None
+        order = self.m["runs"][run_name]
         try:
             self.p.stack.provision()
             self.p.stack.arm()
             self.p.user.open()
+            stopped = False
             for cid in order:
-                if stopped:
-                    self.results.append({"id": cid, "state": "NOT RUN", "reason": stopped})
-                    continue
                 result = self.case(self.cases[cid])
                 self.results.append(result)
-                if result["state"] not in ("PASS", "FAKE-PASS") or result.get("stops_run"):
-                    stopped = f"stopped after {cid}: {result.get('reason', result['state'])}"
+                if result["state"] not in (self.label("PASS"), self.label("PLATFORM-NEGATIVE")) or result.get("stops_run"):
+                    stopped = True
+                    break
+            if not stopped:
+                self.p.user.verify_evidence(self.evidence_ids)
         except Blocked as exc:
             self.results.append({"id": "RUN", "state": "BLOCKED", "reason": str(exc)})
+        except Inconclusive as exc:
+            self.results.append({"id": "RUN", "state": "INCONCLUSIVE", "reason": str(exc)[:200]})
         except (tgt.TargetRefused, UncertainOutcome) as exc:
             self.results.append({"id": "RUN", "state": "STOPPED", "reason": str(exc)[:200]})
         finally:
             self.finish()
         done = {r["id"] for r in self.results}
-        self.results += [{"id": cid, "state": "NOT RUN", "reason": "run ended"} for cid in order if cid not in done]
+        self.results += [{"id": cid, "state": "NOT RUN"} for cid in order if cid not in done]
         return self.summary(run_name)
 
     def finish(self):
-        for name, action in (("owned_active", lambda: self.p.oracle.owned_active()), ("stop", self.p.stack.stop),
-                             ("disconnect", self.p.user.disconnect), ("teardown", self.p.stack.teardown)):
+        def owned():
+            snap = receipts.parse_snapshot(self.p.oracle.snapshot())
+            live_rules = [p for p in snap["proposal"] if p["state"] in ("active", "paused", "pending")]
+            return {"owned": sum(self.tag in p["title"] for p in live_rules),
+                    "foreign": sum(self.tag not in p["title"] for p in live_rules)}
+
+        for name, action in (("rules", owned), ("stop", self.p.stack.stop), ("disconnect", self.p.user.disconnect),
+                             ("teardown", self.p.stack.teardown)):
             try:
                 value = action()
                 self.cleanup[name] = value if value is not None else "done"
             except Exception as exc:  # cleanup failure is reported, never hidden, never retried automatically
                 self.cleanup[name] = f"FAILED ({type(exc).__name__})"
-        foreign = [t for t in self.cleanup.get("owned_active") or [] if isinstance(t, str) and self.tag not in t]
-        if foreign:
-            self.cleanup["foreign_rules"] = len(foreign)
+
+    def clean(self):
+        c = self.cleanup
+        return (all(not str(v).startswith("FAILED") for v in c.values()) and isinstance(c.get("rules"), dict)
+                and c["rules"]["foreign"] == 0 and isinstance(c.get("stop"), dict)
+                and c["stop"].get("postflight") == "resolved" and c["stop"].get("secrets") == "removed"
+                and isinstance(c.get("teardown"), dict) and c["teardown"].get("status") == "clean")
 
     def summary(self, run_name):
-        live_cases = [r for r in self.results if r.get("evidence") in ("live-telegram", "reviewed-fault-injection")]
-        clean = all(not str(v).startswith("FAILED") for v in self.cleanup.values()) and "foreign_rules" not in self.cleanup
-        ok = bool(live_cases) and all(r["state"] == "PASS" for r in self.results if r["id"] != "RUN") and clean
-        return {"run": run_name, "results": self.results, "cleanup": self.cleanup,
-                "evidence": "live" if live_cases else "fake-transport (not Level 2 evidence)",
-                "level2_pass": ok and not any(r["id"] == "RUN" for r in self.results)}
+        ok = {self.label(s) for s in ("PASS", "PLATFORM-NEGATIVE", "OFFLINE-NEGATIVE")} | {"OFFLINE-NEGATIVE"}
+        complete = (all(r["state"] in ok for r in self.results) and self.clean()
+                    and not any(r["id"] == "RUN" for r in self.results))
+        return {"run": run_name, "provenance": self.provenance, "results": self.results, "cleanup": self.cleanup,
+                "turns": len(self.ledger), "domain_equality": "proven" if self.domain_proven else "unproven",
+                "run_verdict": "COMPLETE" if complete else "INCOMPLETE"}
 
     # -- one case ----------------------------------------------------------------------------------------------------
     def case(self, case):
-        label = self.evidence_label(case)
-        out = {"id": case["id"], "l1": case["l1"], "evidence": label, "steps": []}
-        if label == "offline-negative-evidence":
+        out = {"id": case["id"], "l1": case["l1"], "category": case["category"], "evidence": case["evidence"],
+               "provenance": self.provenance, "steps": []}
+        if case["evidence"] == "offline-negative-evidence":
             return out | {"state": "OFFLINE-NEGATIVE", "offline_tests": case["offline_tests"]}
         user, oracle = self.p.user, self.p.oracle
-        before = oracle.counts()
-        refuse(set(before) != set(COUNT_KEYS), "oracle returned an unexpected key set")
+        before = receipts.parse_snapshot(oracle.snapshot())
         user.begin_case(case["id"], CaseLimits(**case["limits"]))
-        due = (datetime.fromtimestamp(self.clock(), IST) + timedelta(seconds=self.due_lead_s)).replace(second=0, microsecond=0)
-        captures, self.active_fault, self.refused = {}, None, 0
+        start = datetime.fromtimestamp(self.clock(), IST)
+        due = (start + timedelta(seconds=self.due_lead_s)).replace(second=0, microsecond=0)
+        ctx = {"captures": {}, "due": due, "tomorrow": (start + timedelta(days=1)).date(), "platform": 0,
+               "application": 0, "fault": None}
+        self.active_fault = None
         try:
             for step in case["steps"]:
-                out["steps"].append(self.step(case, step, captures, due))
-            if self.active_fault == "pause-application":
-                self.p.faults.release(self.active_fault)
-                self.active_fault = None
-                return self.late_reply_verdict(case, out, before, user.drain_unattributed(60))
+                out["steps"].append(self.step(case, step, ctx))
+                if self.active_fault == "pause-application" and step["action"] == "send":
+                    return out | self.label_late(self.late_reply(ctx, out))
+            fault = self.fault_verdict(case, ctx)
+        except Inconclusive as exc:
+            return out | {"state": self.label("INCONCLUSIVE-FAULT" if "fault" in case else "INCONCLUSIVE"),
+                          "reason": str(exc)[:200], "stops_run": True}
         except UncertainOutcome as exc:
-            return out | {"state": "UNCERTAIN", "reason": str(exc), "stops_run": True, "db_after": oracle.counts()}
+            return out | {"state": self.label("UNCERTAIN"), "reason": str(exc)[:200], "stops_run": True}
         except DriverRefused as exc:
-            return out | {"state": "STOPPED", "reason": str(exc)[:200], "stops_run": True}
-        except PlanRefused as exc:
-            return out | {"state": "FAIL", "reason": str(exc)[:200], "stops_run": True}
+            return out | {"state": self.label("STOPPED"), "reason": str(exc)[:200], "stops_run": True}
+        except (PlanRefused, BindingFailed) as exc:
+            return out | {"state": self.label("FAIL"), "reason": str(exc)[:200], "stops_run": True}
         finally:
             if self.active_fault == "pause-application":  # never leave the application paused
                 self.p.faults.release(self.active_fault)
                 self.active_fault = None
-        after = oracle.counts()
+        after = receipts.parse_snapshot(oracle.snapshot())
+        b, a = receipts.counts(before), receipts.counts(after)
         # The manifest cursor counts every declared send/press; a press Telegram itself refused never reaches the bot.
-        expected = {k: (v - self.refused if k == "cursor" and isinstance(v, int) else v) for k, v in case["db"].items()}
-        failures = [k for k, v in expected.items() if not _delta_ok(v, before[k], after[k])]
+        expected = {k: (v - ctx["platform"] if k == "cursor" and isinstance(v, int) else v) for k, v in case["db"].items()}
+        failures = [k for k, v in expected.items() if not _delta_ok(v, b[k], a[k])]
         if "rule" in case:
-            rule = oracle.tagged_rule(case["rule"]["title_contains"].replace("{tag}", self.tag))
+            fragment = case["rule"]["title_contains"].replace("{tag}", self.tag)
+            rows = sorted((p for p in after["proposal"] if fragment in p["title"] and p["state"] != "pending"),
+                          key=lambda p: (p["revision"], p["request_id"]))
             want = {k: v for k, v in case["rule"].items() if k != "title_contains"}
-            if not isinstance(rule, dict) or any(rule.get(k) != v for k, v in want.items()):
+            if not rows or any(rows[-1].get(k) != v for k, v in want.items()):
                 failures.append("rule")
-        if "delivery" in case and oracle.sent_to(self.pins.user_id) != case["delivery"]["slots_sent_to_test_user"]:
-            failures.append("delivery-recipient")
-        if case.get("terminal"):
-            out["fault"] = case["fault"]["kind"]
-        state = "FAIL" if failures else ("PASS" if label != "fake-transport" else "FAKE-PASS")
-        return out | {"state": state, "db_failures": failures, "stops_run": bool(case.get("terminal"))}
+        if failures:
+            return out | {"state": self.label("FAIL"), "db_failures": failures, "stops_run": True}
+        if fault:
+            out["fault"] = fault
+        if ctx["platform"] and not ctx["application"]:
+            return out | {"state": self.label("PLATFORM-NEGATIVE"), "stops_run": bool(case.get("terminal"))}
+        return out | {"state": self.label("PASS"), "stops_run": bool(case.get("terminal"))}
 
-    def late_reply_verdict(self, case, out, before, late):
-        """Pass only if the turn timed out deterministically, exactly one late bot message then arrived, it was never
-        attributed to any turn, and the oracle shows exactly the declared settled effects for that update."""
-        after = self.p.oracle.counts()
-        ok = (out["steps"] and out["steps"][-1].get("turn_state") == "uncertain" and len(late) == 1
-              and all(r.id not in self.p.user.attributed for r in late)
-              and all(_delta_ok(v, before[k], after[k]) for k, v in case["db"].items()))
-        state = ("PASS" if self.evidence_label(case) != "fake-transport" else "FAKE-PASS") if ok else "FAIL"
-        return out | {"state": state, "late_reply": len(late), "fault": case["fault"]["kind"], "stops_run": True}
+    def label_late(self, verdict):
+        return verdict | {"state": self.label(verdict["state"])}
 
-    def step(self, case, step, captures, due):
-        user, oracle, action = self.p.user, self.p.oracle, step["action"]
-        if action == "wait":
-            end = self.monotonic() + step["seconds"]
-            while self.monotonic() < end:
-                user.guard()
-                self.sleep(min(5, max(0, end - self.monotonic())))
-            turn = user.await_unsolicited("none")
-            mark = oracle.counts()
-            user.collect(turn, timeout_s=6, empty_ok=True)
-            now = oracle.counts()
-            state = user.close(turn, sum(now[k] - mark[k] for k in ("ui_send_received", "slots_sent")), 0)
-            refuse(turn.replies, "a bot message arrived during a declared quiet wait")
-            return {"action": "wait", "seconds": step["seconds"], "turn_state": state}
+    # -- faults ------------------------------------------------------------------------------------------------------
+    def apply_fault(self, case, ctx):
+        kind = case["fault"]["kind"]
+        rule = ctx["captures"][case["fault"]["rule"]]["proposal"] if "rule" in case["fault"] else None
+        result = self.p.faults.apply(kind, case["id"], {"rule": rule})
+        if not isinstance(result, dict) or result.get("verified") is not True:
+            raise Inconclusive(f"fault {kind} did not take verified effect")
+        self.active_fault, ctx["fault"] = kind, {"kind": kind, "rule": rule}
+        return {"action": "fault", "kind": kind, "label": "reviewed-fault-injection", "verified": True}
+
+    def fault_verdict(self, case, ctx):
+        if "fault" not in case or case["fault"]["kind"] == "pause-application":
+            return None
+        refuse(ctx["fault"] is None, "declared fault was never applied")
+        snap = receipts.parse_snapshot(self.p.oracle.snapshot())
+        if case["fault"]["kind"] == "disconnect-egress":
+            return {"kind": "disconnect-egress", **receipts.fault_presend_outcome(snap, ctx["fault"]["rule"])}
+        return {"kind": "kill-application", **receipts.fault_unknown_outcome(snap, ctx["fault"]["rule"]),
+                "observed_deliveries": ctx.get("observed_deliveries", 0)}
+
+    def late_reply(self, ctx, out):
+        """The turn must time out deterministically while the application is verifiably paused; after release exactly
+        one late bot message arrives, is never attributed, and is the settled receipt of that same update."""
+        user, last = self.p.user, out["steps"][-1]
+        if last["turn_state"] != "uncertain" or last["observed"]:
+            raise Inconclusive("a reply arrived before the pause took effect")
+        released = self.p.faults.release(self.active_fault)
+        self.active_fault = None
+        if not isinstance(released, dict) or released.get("verified") is not True:
+            raise Inconclusive("unpause did not take verified effect")
+        late = user.drain_unattributed(60)
+        now = receipts.parse_snapshot(self.p.oracle.snapshot())
+        receipt = receipts.bind_message(ctx["late_mark"], now, self.pins.user_id)
+        ok = len(late) == 1 and late[0].id not in user.attributed and {late[0].id} == receipt.sent_ids
+        return {"state": "PASS" if ok else "FAIL", "late_reply": len(late), "update": receipt.update,
+                "fault": "pause-application", "stops_run": True}
+
+    # -- steps -------------------------------------------------------------------------------------------------------
+    def step(self, case, step, ctx):
+        user, action = self.p.user, step["action"]
         if action == "fault":
-            self.p.faults.apply(case["fault"]["kind"], case["id"])
-            self.active_fault = case["fault"]["kind"]
-            return {"action": "fault", "kind": case["fault"]["kind"], "label": "reviewed-fault-injection"}
-        mark = oracle.counts()
-        watch, answer = (), None
+            return self.apply_fault(case, ctx)
+        mark = receipts.parse_snapshot(self.p.oracle.snapshot())
+        pressed, answer, watch = None, None, ()
         if action == "send":
-            turn = user.send(render_text(step["text"], self.tag, due), step["expect"])
+            turn = user.send(render_text(step["text"], self.tag, ctx["due"]), step["expect"])
             if case.get("fault", {}).get("after") == "send":
-                self.p.faults.apply(case["fault"]["kind"], case["id"])
-                self.active_fault = case["fault"]["kind"]
+                ctx["late_mark"] = mark
+                self.apply_fault(case, ctx)
         elif action == "click":
-            row, data = self.control(step, captures)
+            row, data, pressed = self.control(step, ctx)
             turn = user.click(row, data, step["expect"], mode=step.get("mode"))
             answer = user.records[turn.number].answer
             watch = (row.id,)
-        else:  # await: consecutive declared retrieval windows until the delivery timeout
-            turn = user.await_unsolicited(step["expect"], window_s=step["timeout_s"])
-        if action == "await":
-            end = self.monotonic() + step["timeout_s"]
-            while not turn.replies and self.monotonic() < end:
-                user.collect(turn, timeout_s=min(user.retrieval.deadline_s, max(1, end - self.monotonic())), empty_ok=True)
-            if not turn.replies:
-                user.correlator.mark_uncertain(turn.number, "deterministic timeout: reminder not delivered")
-        else:
-            user.collect(turn, timeout_s=step.get("timeout_s"), watch=watch)
-        now = oracle.counts()
-        sent = now["ui_send_received"] - mark["ui_send_received"]
-        if action == "await":  # a reminder is settled by the worker's sent slot, not by a UI reply
-            sent += now["slots_sent"] - mark["slots_sent"]
-        edits = now["ui_edit_received"] - mark["ui_edit_received"]
-        state = user.close(turn, sent, edits)
-        record = user.records[turn.number]
-        observed = [classify(r["text"], self._buttons(r), self.m) for r in turn.replies]
-        edited = [self._latest_class(i) for i in record.edits]
-        result = {"action": action, "expect": step["expect"], "turn_state": state, "observed": observed,
-                  "edits": edited, "settled": {"send": sent, "edit": edits}, "nonce": turn.nonce}
-        if step["expect"] == "late":
-            refuse(state != "uncertain" or turn.replies, "late-reply case received a timely reply")
-            return result
-        refuse(state != "closed", f"turn {state}: {turn.reason}")
-        if step["expect"] == "answer-only":
-            refuse(turn.replies or record.edits, "duplicate/stale press produced a new message or edit")
-            if answer == "platform-refused":  # Telegram refused the data: the update never reached the application
-                refuse(now["cursor"] != mark["cursor"], "platform-refused press still advanced the update cursor")
-                self.refused += 1
-                return result | {"answer_level": "platform-refused"}
-            refuse(not re.search(self.m["callback_answers"][step["answer"]], answer or ""), "callback answer differs")
-            return result | {"answer_class": step["answer"], "answer_level": "application"}
-        if step["expect"] == "refused-or-no-effect":
             if answer == "platform-refused":
-                refuse(now["cursor"] != mark["cursor"], "platform-refused press still advanced the update cursor")
-                self.refused += 1
-            refuse(turn.replies or record.edits or now["proposals_active"] != mark["proposals_active"],
-                   "wrong-origin press had an effect")
+                pressed = ("platform-refused",)
+        elif action == "await":
+            turn = user.await_unsolicited(step["expect"], window_s=step["timeout_s"])
+        else:  # wait: one observation turn spanning the declared seconds
+            turn = user.await_unsolicited("none", window_s=step["seconds"])
+        user.collect(turn, watch=watch, empty_ok=action == "wait")
+        if step.get("expect") == "late":
+            return {"action": action, "expect": "late", "turn_state": turn.state,
+                    "observed": [r["message_id"] for r in turn.replies]}
+        now = receipts.parse_snapshot(self.p.oracle.snapshot())
+        slot = path = None
+        if action == "send":
+            receipt = receipts.bind_message(mark, now, self.pins.user_id)
+        elif action == "click":
+            receipt = receipts.bind_callback(mark, now, self.pins.user_id, pressed)
+        elif action == "await":
+            rule = ctx["captures"][case["delivery"]["capture"]]["proposal"]
+            receipt, slot, path = receipts.bind_delivery(mark, now, self.pins.user_id, rule)
+        else:
+            receipt = self.wait_receipt(step, ctx, mark, now, turn)
+        observed_ids = {r["message_id"] for r in turn.replies}
+        self.check_domain(observed_ids, receipt.sent_ids)
+        state = user.close(turn, receipt.sent_ids, receipt.edit_ids)
+        refuse(state != "closed", f"turn {state}: {turn.reason}")
+        record = user.records[turn.number]
+        observed = [self.classify_row(i) for i in sorted(observed_ids)]
+        edited = [self.classify_row(i) for i in record.edits]
+        self.ledger.append({"turn": turn.number, "nonce": turn.nonce, "anchor": turn.sent_message_id,
+                            "update": receipt.update, "receipt_ids": sorted(receipt.sent_ids | receipt.edit_ids)})
+        self.evidence_ids |= observed_ids | set(record.edits)
+        result = {"action": action, "expect": step.get("expect", "none"), "turn_state": state, "observed": observed,
+                  "edits": edited, "update": receipt.update, "nonce": turn.nonce}
+        if action == "click":
+            return self.click_result(step, ctx, result, record, receipt, answer, mark, now, pressed)
+        if action == "await":
+            refuse(observed != ["reminder"] or render_text(step["contains"], self.tag, ctx["due"])
+                   not in user.attributed[slot["message"]][1].text, "reminder text differs")
+            return result | {"slot": "bound", "receipt_path": path}
+        if action == "wait":
             return result
-        if step["expect"] == "reminder":
-            refuse(len(turn.replies) != 1 or observed != ["reminder"]
-                   or render_text(step["contains"], self.tag, due) not in turn.replies[0]["text"], "reminder not delivered exactly once")
-            refuse(now["slots_sent"] - mark["slots_sent"] != 1, "delivered reminder has no sent-slot receipt")
-            return result
-        refuse(step["expect"] not in observed + edited, f"expected {step['expect']}, observed {observed + edited}")
+        refuse(step["expect"] not in observed, f"expected {step['expect']}, observed {observed}")
         if "capture" in step:
-            row = self.capture_row(turn, step)
-            captures[step["capture"]] = row
+            self.capture(step, ctx, turn, receipt)
         return result
 
-    @staticmethod
-    def _buttons(row):
-        return tuple(("", d) for d in row["buttons"])
+    def wait_receipt(self, step, ctx, mark, now, turn):
+        related = {c["proposal"] for c in ctx["captures"].values() if c["proposal"]}
+        receipt = receipts.bind_quiet(mark, now, self.pins.user_id, related)
+        if step.get("deliveries", 0) == "0-or-1":   # unknown outcome: the killed worker may or may not have delivered
+            refuse(len(turn.replies) > 1, "more than one delivery after an unknown outcome")
+            ctx["observed_deliveries"] = len(turn.replies)
+            if turn.replies:
+                refuse(classify(turn.replies[0]["text"], (), self.m) != "reminder",
+                       "the unknown-outcome delivery is not the reminder")
+            receipt.sent_ids = {r["message_id"] for r in turn.replies}
+            return receipt
+        refuse(turn.replies, "a bot message arrived during a declared quiet wait")
+        return receipt
 
-    def _latest_class(self, message_id):
+    def check_domain(self, observed, sent):
+        """Bot-side receipt ids and user-side observed ids are compared as ONE domain only after the first turn proves
+        it; an unequal first comparison makes the whole run INCONCLUSIVE (never a count-based fallback)."""
+        if self.domain_proven or not observed or not sent:
+            return
+        if observed != sent:
+            raise Inconclusive("bot-side and user-side message ids are not provably equal in this chat")
+        self.domain_proven = True
+
+    def click_result(self, step, ctx, result, record, receipt, answer, mark, now, pressed):
+        expect = step["expect"]
+        if expect == "answer-only":
+            refuse(result["observed"] or record.edits, "duplicate/stale press produced a new message or edit")
+            if pressed[0] == "platform-refused":
+                ctx["platform"] += 1
+                return result | {"answer_level": "platform-refused"}
+            refuse(receipt.answers != 1, "duplicate/stale press has no settled callback answer receipt")
+            refuse(not re.search(self.m["callback_answers"][step["answer"]], answer or ""), "callback answer differs")
+            ctx["application"] += 1
+            return result | {"answer_class": step["answer"], "answer_level": "application"}
+        if expect == "refused-or-no-effect":
+            refuse(result["observed"] or record.edits or receipt.edit_ids or receipt.sent_ids,
+                   "wrong-origin press had a visible effect")
+            before = receipts.index(mark, "proposal")
+            refuse([p for p in now["proposal"] if before.get(str(p["id"]), {}).get("state") != p["state"]],
+                   "wrong-origin press changed a proposal")
+            if pressed[0] == "platform-refused":
+                ctx["platform"] += 1
+                return result | {"answer_level": "platform-refused"}
+            ctx["application"] += 1
+            return result | {"answer_level": "application"}
+        refuse(pressed[0] == "platform-refused", "a required press was refused by Telegram")
+        refuse(expect not in result["observed"] + result["edits"],
+               f"expected {expect}, observed {result['observed'] + result['edits']}")
+        if "capture" in step:
+            self.capture(step, ctx, record.turn, receipt)
+        return result
+
+    def classify_row(self, message_id):
+        row = self.p.user.attributed.get(message_id, (None, None))[1]
         versions = self.p.user.ledger.versions.get(message_id) or [("", None)]
-        return classify(versions[-1][0], (), self.m)
+        buttons = row.buttons if row is not None and len(versions) == 1 else ()
+        return classify(versions[-1][0], buttons, self.m)
 
-    def capture_row(self, turn, step):
+    # -- captures and controls ---------------------------------------------------------------------------------------
+    def capture(self, step, ctx, turn, receipt):
         rows = [self.p.user.attributed[r["message_id"]][1] for r in turn.replies]
         with_controls = [r for r in rows if r.buttons]
         refuse(len(with_controls) != 1, "exactly one bot message with controls must be captured")
         row = with_controls[0]
-        if step["expect"] in ("preview", "conflict-preview"):
-            refuse(logic.exact_pair([d for _, d in row.buttons]) is None, "preview controls are not an exact Confirm/Cancel pair")
-            if "datetime" in step:
-                refuse(not logic.check_exact_datetime(row.text, *step["datetime"]), "preview date/time differs")
-        return row
+        kind = classify(row.text, row.buttons, self.m)
+        refuse(kind != step["expect"], f"captured message is {kind}, not {step['expect']}")
+        entry = {"row": row, "kind": kind, "proposal": None, "related": set(receipt.related), "offer": None}
+        if kind == "preview":
+            proposal = logic.exact_pair([d for _, d in row.buttons])
+            self.bind_preview(step, ctx, row, proposal, receipt)
+            entry["proposal"] = proposal
+        elif kind == "conflict-preview":
+            refuse(len(receipt.new_offers) != 1, "a conflict disclosure must be bound to exactly one new offer")
+            offer = receipt.new_offers[0]
+            refuse({CONFLICT_DATA.fullmatch(d).group(2) for _, d in row.buttons} != {str(offer["id"])},
+                   "conflict controls name another offer")
+            self.bind_preview(step, ctx, row, offer["proposal"], receipt)
+            entry["proposal"], entry["offer"] = offer["proposal"], str(offer["id"])
+        ctx["captures"][step["capture"]] = entry
 
-    def control(self, step, captures):
-        row, source = captures[step["target"]], captures[step.get("from", step["target"])]
-        spec = step["control"]
+    def bind_preview(self, step, ctx, row, proposal, receipt):
+        refuse(proposal is None or proposal in self.seen_proposals, "preview proposal missing or reused in this run")
+        created = {p["id"]: p for p in receipt.new_proposals}
+        refuse(proposal not in created or created[proposal]["request_id"] != receipt.update,
+               "preview proposal was not created by this exact update")
+        refuse(row.id not in receipt.sent_ids, "preview message is not the receipt of its proposal")
+        self.seen_proposals.add(proposal)
+        at = f"{ctx['due']:%H:%M}" if step["at"] == "due" else step["at"]
+        when = {"tomorrow": ctx["tomorrow"], "due": ctx["due"].date()}.get(step.get("date"), step.get("date"))
+        when = when.isoformat() if isinstance(when, date) else when
+        db = created[proposal]
+        refuse(db["at_time"] != f"{at}:00", "preview proposal time differs from the request")
+        if when:
+            refuse(db["starts"] != when, "preview proposal date differs from the request")
+            refuse(not logic.check_exact_datetime(row.text, when, at), "preview text does not state the exact date/time")
+        else:
+            want = int(at[:2]) * 60 + int(at[3:])
+            refuse(want not in [logic.minutes(int(h), int(m), p) for h, m, p in logic.TIME_TOKEN.findall(row.text)],
+                   "preview text does not state the exact time")
+
+    def control(self, step, ctx):
+        entry, source = ctx["captures"][step["target"]], ctx["captures"][step.get("from", step["target"])]
+        row, spec = entry["row"], step["control"]
         if spec in ("confirm", "cancel"):
-            proposal = logic.exact_pair([d for _, d in source.buttons])
-            refuse(proposal is None, "captured message has no exact pair")
-            return row, f"{spec}/{proposal}"
-        refuse(not spec.startswith("label:") or "match" not in step, "unknown control spec")
+            refuse(source["kind"] != "preview", "captured message has no exact pair")
+            return row, f"{spec}/{source['proposal']}", ("proposal", source["proposal"], source["related"])
+        if spec == "conflict-approve":
+            refuse(entry["kind"] != "conflict-preview", "conflict approval needs a captured conflict disclosure")
+            hits = [d for label, d in row.buttons if label == "Approve conflict override"]
+            refuse(len(hits) != 1, "conflict approval control is not unique")
+            return row, hits[0], ("offer", entry["offer"])
+        refuse(entry["kind"] not in ("rules-page", "paused-page"), "label controls need a rule page")
         fragment = step["match"].replace("{tag}", self.tag)
-        numbers = [m.group(1) for line in row.text.splitlines()
-                   if fragment in line and (m := re.match(r"\s*([1-9][0-9]*)[.)]", line))]
-        refuse(len(numbers) != 1, "rule list does not identify exactly one owned rule")
-        hits = [d for label, d in row.buttons if d is not None and re.fullmatch(spec[6:], label)
-                and re.search(rf"(?<![0-9]){numbers[0]}$", label)]
+        if entry["kind"] == "paused-page":
+            hits = [d for label, d in row.buttons if re.fullmatch(spec[6:], label) and fragment in label]
+        else:
+            numbers = [m.group(1) for line in row.text.splitlines()
+                       if fragment in line and (m := re.match(r"\s*([1-9][0-9]*)[.)]", line))]
+            refuse(len(numbers) != 1, "rule list does not identify exactly one owned rule")
+            hits = [d for label, d in row.buttons if re.fullmatch(spec[6:], label)
+                    and re.search(rf"(?<![0-9]){numbers[0]}$", label)]
         refuse(len(hits) != 1, "rule list control is not unique")
-        return row, hits[0]
+        return row, hits[0], ("rule-title", fragment)
+
+
+def level2_verdict(summaries, manifest):
+    """The ONLY Level 2 verdict: every mandatory profile ran once with live provenance and clean cleanup, and every
+    required category (except declared offline-only ones) has an application-level PASS."""
+    by_run = {}
+    for s in summaries:
+        refuse(s["run"] in by_run, "a run profile appears twice")
+        by_run[s["run"]] = s
+    missing_runs = [r for r in MANDATORY_RUNS if r not in by_run]
+    not_live = sorted(r for r, s in by_run.items() if s["provenance"] != "live")
+    incomplete = sorted(r for r, s in by_run.items() if s["run_verdict"] != "COMPLETE")
+    states = {}
+    for s in by_run.values():
+        for r in s["results"]:
+            if r.get("category"):
+                states.setdefault(r["category"], set()).add(r["state"])
+    required = REQUIRED_CATEGORIES - OFFLINE_ONLY_CATEGORIES
+    passed = {c for c, seen in states.items() if "PASS" in seen}
+    platform_only = sorted(c for c, seen in states.items() if "PLATFORM-NEGATIVE" in seen and "PASS" not in seen)
+    inconclusive = sorted(c for c, seen in states.items() if any(x.startswith("INCONCLUSIVE") for x in seen))
+    missing = sorted(required - passed)
+    ok = not (missing_runs or not_live or incomplete or missing)
+    return {"level2": "PASS" if ok else "NOT-PASSED", "missing_runs": missing_runs, "not_live": not_live,
+            "incomplete_runs": incomplete, "missing_categories": missing, "platform_only": platform_only,
+            "inconclusive": inconclusive, "offline_only": sorted(OFFLINE_ONLY_CATEGORIES)}
 
 
 def offline_status(repo=REPO):
