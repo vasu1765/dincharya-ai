@@ -264,6 +264,10 @@ class LiveReview(PersonalReview):
         if not self.daily or not isinstance(text,str) or not 1<=len(text)<=1000 or "\n" in text:
             return None
         text=text.strip()
+        if getattr(self,"gregorian_recurrence",False):
+            from dincharya.gregorian_intent import gregorian_request
+            if gregorian_request(text):
+                return None
         if (not text or text.startswith("/") or text.casefold().startswith("replace with ")
                 or OBSERVANCE_WINDOWS.search(text) or re.search(r";\s*point\s*$",text,re.I)):
             return None
@@ -423,6 +427,12 @@ class LiveReview(PersonalReview):
             u={**u,"explicit_point":True}
         u={**u,"explicit_offsets": ";" in text or bool(re.search(r"don.t remind me",text,re.I))}
         day=now.astimezone(IST).date()
+        if getattr(self,"gregorian_recurrence",False):
+            from dincharya.gregorian_intent import gregorian_request
+            if gregorian_request(text):
+                return Review.message(self,{**u,"message":{**m,"text":text}},{**m,"text":text},now)
+            if text.split(maxsplit=1)[0:1] in (["/skip-occurrence"],["/move-occurrence"]):
+                return self.gregorian_occurrence_preview(request,text)
         from dincharya.local_intent import recognize
         # Existing structured follow-ups and rule replacement retain priority.
         local = None
@@ -491,11 +501,14 @@ class LiveReview(PersonalReview):
             try:
                 if not text.casefold().startswith("schedule "):
                     raise Clarify("Use Replace with Schedule followed by the complete replacement.")
-                replacement = recognize(text, now, allow_duration=True)
-                if replacement.disposition == "clarify":
-                    from dincharya.local_intent import clarification
-                    return reply(clarification(replacement))
-                normalized = replacement.request or civil_relative(text,now)
+                if getattr(self,"gregorian_recurrence",False) and gregorian_request(text):
+                    normalized = text
+                else:
+                    replacement = recognize(text, now, allow_duration=True)
+                    if replacement.disposition == "clarify":
+                        from dincharya.local_intent import clarification
+                        return reply(clarification(replacement))
+                    normalized = replacement.request or civil_relative(text,now)
             except Clarify as exc:
                 return reply(str(exc))
             updated={**m,"text":normalized}
@@ -613,6 +626,9 @@ class LiveReview(PersonalReview):
         for n,(rule,revision,title,freq,day,clock,offsets,next_start,duration,_) in enumerate(rows,1):
             cadence={"weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}.get(freq,freq.title())
             upcoming=f" · Next {next_start.astimezone(IST):%d %b %Y, %H:%M}" if next_start else ""
+            if freq=="gregorian" and getattr(self,"gregorian_recurrence",False):
+                cadence=self.gregorian_summary(rule)
+                upcoming=(upcoming or " · No occurrence in the current projection") + f"\nRule ID: {rule}"
             if not next_start and freq.startswith("lunar "):
                 upcoming = " · No upcoming materialized occurrence"
             length = f"{duration} min" if duration is not None else "Duration unspecified"
@@ -666,9 +682,12 @@ class LiveReview(PersonalReview):
           AND to_regprocedure('beta.occurrence_notice_origin(bigint,bigint,uuid)') IS NOT NULL
           AND to_regprocedure('beta.ui_paused_conflict_rules(bigint,bigint,integer)') IS NOT NULL
           AND to_regprocedure('beta.series_override_revision(bigint,bigint,uuid)') IS NOT NULL
-          AND to_regprocedure('beta.initial_lunar_plan(beta.proposal)') IS NOT NULL""").fetchone()
-        if installed!=(True,):
+          AND to_regprocedure('beta.initial_lunar_plan(beta.proposal)') IS NOT NULL,
+          to_regclass('beta.gregorian_occurrence_edit') IS NOT NULL
+          """).fetchone()
+        if not installed or installed[0] is not True:
             return
+        self.gregorian_recurrence=installed[1] is True
         from dincharya.conflict_action_routing import ActionRouter
         from dincharya.conflict_disclosure_receipt import Gateway
         from dincharya.conflict_postgres import PostgresConflictRepository
@@ -692,12 +711,19 @@ class LiveReview(PersonalReview):
 
         transport=SimpleNamespace(send=send)
         self.series_conflicts=Gateway(
-            PostgresConflictRepository(self.conn,self.journal_application.operations,self.owner,self.bot),transport)
+            PostgresConflictRepository(self.conn,self.journal_application.operations,self.owner,self.bot),transport,
+            describe_proposal=self.gregorian_summary if self.gregorian_recurrence else None)
         self.conflict_router=ActionRouter(
             owner=self.owner,bot=self.bot,
             occurrence=OccurrenceGateway(self.journal_application.operations,self.conn,self.owner,self.bot),
             transitions=RuleTransitionGateway(self.conn,self.owner,self.bot),
             transport=transport,gateway=self.conn,durable=True,require_inspection=True)
+
+    def gregorian_summary(self,rule):
+        from dincharya.gregorian import GregorianRecurrence
+
+        spec,=self.conn.execute("SELECT beta.ui_gregorian_spec(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()
+        return GregorianRecurrence.from_payload(spec).summary() if spec is not None else ""
 
     def send_unified_notice(self):
         router=getattr(self,"conflict_router",None)
@@ -881,8 +907,16 @@ class LiveReview(PersonalReview):
 
     def reserve_preview(self,u,title,freq,day,clock,offsets):
         with self.conn.transaction():
-            row = super().reserve_preview(u,title,freq,day,clock,offsets)
-            if row:
+            if "gregorian" in u and "change_target" not in u:
+                row = self.conn.execute(
+                    "SELECT * FROM beta.ui_gregorian_draft(%s,%s,%s,%s,%s,%s,%s::integer[],%s,%s::jsonb)",
+                    (self.owner,self.bot,u["update_id"],title,day,clock,offsets,u.get("duration_minutes"),
+                     json.dumps(u["gregorian"]))).fetchone()
+                if row:
+                    row = (*row,title)
+            else:
+                row = super().reserve_preview(u,title,freq,day,clock,offsets)
+            if row and (row[1] is not None or "gregorian" not in u):
                 self.bind_preferences(u["update_id"],row[0],u["preference_snapshot"])
             return row
 
@@ -894,6 +928,13 @@ class LiveReview(PersonalReview):
             return row
 
     def change_draft(self,u,target,op,title,freq,day,clock,offsets):
+        if "gregorian" in u:
+            if "change_revision" not in u or op!="replace":
+                return None
+            return self.conn.execute(
+                "SELECT * FROM beta.ui_gregorian_replace(%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[],%s,%s::jsonb)",
+                (self.owner,self.bot,u["update_id"],target,u["change_revision"],title,day,clock,offsets,
+                 u.get("duration_minutes"),json.dumps(u["gregorian"]))).fetchone()
         if "change_revision" not in u:
             if "duration_minutes" in u:
                 return None
@@ -907,6 +948,51 @@ class LiveReview(PersonalReview):
             "SELECT * FROM beta.ui_change_revision(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::integer[])",
             (self.owner,self.bot,u["update_id"],target,u["change_revision"],op,title,freq,day,clock,offsets)
         ).fetchone()
+
+    def gregorian_occurrence_preview(self,request,text):
+        from datetime import date, time
+        from uuid import UUID
+
+        command, *arguments = text.split()
+        moving = command=="/move-occurrence"
+        example = ("/move-occurrence RULE-ID YYYY-MM-DD HH:MM YYYY-MM-DD HH:MM" if moving
+                   else "/skip-occurrence RULE-ID YYYY-MM-DD HH:MM")
+        try:
+            if len(arguments) != (5 if moving else 3):
+                raise ValueError
+            raw, old_day, old_time, *destination = arguments
+            rule=UUID(raw)
+            if str(rule)!=raw or any(not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day)
+                                     for day in [old_day,*destination[:1]]) or any(
+                    not re.fullmatch(r"[0-9]{2}:[0-9]{2}", clock) for clock in [old_time,*destination[1:]]):
+                raise ValueError
+            source=(date.fromisoformat(old_day),time.fromisoformat(old_time))
+            new=(date.fromisoformat(destination[0]),time.fromisoformat(destination[1])) if moving else (None,None)
+        except ValueError:
+            return self.reply(request,f"Use {example} with the rule ID from /rules and times in IST.")
+        row=self.conn.execute(
+            "SELECT * FROM beta.ui_gregorian_occurrence_draft(%s,%s,%s,%s,%s,%s,%s,%s)",
+            (self.owner,self.bot,request,rule,*source,*new)).fetchone()
+        if row is None:
+            return self.reply(request,"Find the rule in /rules and give the exact start of one future projected occurrence.")
+        proposal,ticket,title,revision,generation,reason=row
+        if reason:
+            return self.reply(request,{
+                "delivery_started":"A reminder attempt already exists for that occurrence. Its delivery history needs to be preserved.",
+                "outside_horizon":"Choose a future time in the current 400-day scheduling window.",
+                "outside_limits":"Choose a date within the rule's anchor and inclusive end date.",
+                "same_series":"That destination already belongs to another identity in this rule. Choose another time.",
+                "conflict":"That time conflicts with an active occurrence. Choose another time.",
+            }[reason])
+        if ticket is not None:
+            start=f"{source[0]:%Y-%m-%d} at {source[1]:%H:%M} IST"
+            change=(f"Move only {title} on {start} to {new[0]:%Y-%m-%d} at {new[1]:%H:%M} IST?"
+                    if moving else f"Skip only {title} on {start}?")
+            self.emit(ticket,"sendMessage",dict(chat_id=self.owner,
+                text=f"{change}\nRule revision {revision} · occurrence generation {generation}",
+                reply_markup={"inline_keyboard":[[{"text":"Confirm","callback_data":f"confirm/{proposal}"},
+                                                  {"text":"Keep occurrence","callback_data":f"cancel/{proposal}"}]]}))
+        return "preview"
 
     def natural_lunar_preview(self, request, intent, now):
         from dataclasses import replace

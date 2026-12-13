@@ -460,7 +460,7 @@ class NativeSmokeBinding(unittest.TestCase):
                 rows.append((True,))  # Detect the runtime schema.
             rows.extend([runtime, None])  # Verify the session and set synchronous_commit.
             if role == "personal_gateway":
-                rows.extend([runtime, None, (tgt.DB_NAME, role, role), (True,)])  # Review identity and router.
+                rows.extend([runtime, None, (tgt.DB_NAME, role, role), (True,False)])  # Accepted router, pre-Gregorian schema.
             session = mock.Mock(autocommit=True, info=SimpleNamespace(transaction_status=0))
             session.execute.side_effect = [result(row) for row in rows]
             sessions[role] = session

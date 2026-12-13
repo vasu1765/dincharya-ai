@@ -1,5 +1,13 @@
 # Active task register
 
+## M2-RECURRENCE-EXTENSION-01
+
+OD-20 and OD-21 add mandatory Gregorian interval recurrence to M2. The
+[engineering record](M2_RECURRENCE_EXTENSION_ENGINEERING.md) ties changes to the
+accepted civil base, records offline and independent evidence, and identifies
+the new native manifest. Worker delivery and native execution retain their
+separate authorization gates.
+
 ## Draft PR #47
 
 The owner accepted the second Gate A civil smoke at `ec61172`. It exited 0 after 66 host checks, seven child assertions and verified cleanup. The [first functional expansion](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) is a separate draft with native execution pending exact owner authorization. The remaining seven-day observation was waived under OD-19. Gate B remains parked.

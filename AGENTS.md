@@ -12,6 +12,11 @@ For the attended release and its REM-01 continuations, follow the
 Vasu alone signs off on live rollout. Independent review, recovery verification,
 technical role separation and custody remain release prerequisites.
 
+The [Gregorian recurrence package](docs/M2_RECURRENCE_EXTENSION_01.md) follows
+OD-20 and OD-21. Use its [engineering record](docs/M2_RECURRENCE_EXTENSION_ENGINEERING.md)
+for changed-path evidence. Keep the accepted 53-migration prefix and historical
+native receipts pinned. Acer remains behind the exact invocation gate.
+
 ## Stage 1 implementation ownership
 
 Codex is the primary implementation engineer for the experimental M2 Stage 1

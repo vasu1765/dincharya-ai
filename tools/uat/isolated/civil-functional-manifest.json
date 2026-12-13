@@ -51,13 +51,55 @@
       },
       {
         "id": "CIV-MONTHLY",
-        "expect": "unsupported",
+        "expect": "pass",
         "catalogue": [
           "NL-EN-035"
         ],
         "feedback": [
           "SCH-05"
         ],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-INTERVAL",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-POLICY",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-UPGRADE",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-EXCEPTIONS",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-REPROJECTION",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
+        "legacy_catalogue": []
+      },
+      {
+        "id": "CIV-GREGORIAN-CONFLICT",
+        "expect": "pass",
+        "catalogue": [],
+        "feedback": [],
         "legacy_catalogue": []
       },
       {

@@ -108,7 +108,13 @@ complete cleanup.
 | CIV-DAILY | A silent daily schedule starting the next IST day. Verify every occurrence through the inclusive 400-day projection horizon and zero slots. |
 | CIV-WEEKLY | A silent Friday schedule. Resolve the first eligible Friday and verify seven-day cadence throughout the horizon. |
 | CIV-YEARLY | The next civil month/day in canonical `MM-DD` syntax, with yearly materialization in the horizon. February 29 is outside this batch. |
-| CIV-MONTHLY | The catalogue monthly civil phrasing. Release schema and parser have no monthly civil frequency. In deterministic-only dispatch the release returns “Ask for one clear Delhi Panchang date or event time before scheduling this tithi.” Record that misleading prompt as a limitation and require a read-only application reply with zero scheduling mutations. |
+| CIV-MONTHLY | The same catalogue Gregorian monthly phrasing now requires a received and committed schedule for the 5th of each month. Historical expected-unsupported evidence remains at its invocation SHA. |
+| CIV-GREGORIAN-INTERVAL | Every three ISO weeks on two weekdays. Verify exact starts and two due offsets per occurrence. |
+| CIV-GREGORIAN-POLICY | A 31st/last-day union with clamp and count. Verify four distinct starts with the original month anchor intact. |
+| CIV-GREGORIAN-UPGRADE | Compare pinned fingerprints for legacy civil and lunar proposals, occurrences, slots and lunar bindings before and after e0036. Verify the gateway and backup role privileges. |
+| CIV-GREGORIAN-EXCEPTIONS | Verify decline, collision refusal, callback identity, move and skip records, source and replacement slots, stale replay, pause/resume, and preservation of a synthetic claimed slot. |
+| CIV-GREGORIAN-REPROJECTION | Check the inclusive end and a shifted horizon, positive rolling materialization, an idempotent second projection, and cancellation of a Gregorian series whose first start has elapsed. |
+| CIV-GREGORIAN-CONFLICT | Confirm a disclosed Gregorian interval override. Verify exact partner and new occurrence identities, journal marker, received edit and read-only replay. |
 | CIV-RANGE-OFFSETS | Tomorrow's one-hour interval, independent start/end checks, exact 0- and 15-minute slots, due times, zero attempts and no receipt. |
 | CIV-RELATIVE-POINT | Tomorrow's explicit silent point and a separate 90-minute request crossing the application's IST midnight. Require null duration/end and zero slots for both. |
 | CIV-CLARIFY | Missing clock yields a targeted question with one received reply and zero proposal, scheduling or journal mutations. |
@@ -141,7 +147,7 @@ case even if a later case passes or cleanup fails. The host requires matching
 profile, nonce, cluster ID and real-persistence evidence. Any failure, blocked
 case, skipped mandatory case or failed cleanup gives a nonzero outcome.
 
-### Product findings
+### Historical product findings
 
 Gregorian monthly recurrence is unsupported in the pinned release.
 Invocation #1 confirmed that the synthetic civil request for the 5th of

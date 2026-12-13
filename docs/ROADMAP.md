@@ -1,5 +1,13 @@
 # Dincharya AI roadmap
 
+## Gregorian recurrence before Milestone 2 exit
+
+OD-21 includes generic Gregorian recurrence in mandatory M2 scope. The
+[engineering record](M2_RECURRENCE_EXTENSION_ENGINEERING.md) tracks the isolated
+candidate, its two additive migrations and its extended civil acceptance
+profile. The [bounded approval design](M2_NATIVE_BATCH_AUTHORIZATION_DESIGN.md)
+has a separate adoption decision. M3 starts after M2 acceptance.
+
 ## Current product direction — 30 November 2026
 
 The [commercial MVP roadmap](COMMERCIAL_MVP_ROADMAP.md) is the controlling future milestone sequence. M2 remains the immediate gate; M3 is general-purpose Adhyayan, M4 intelligence qualification, M5 trust/configurability, M6 closed beta, M7–M9 optional domain expansion and M10 commercial scaling. Older sequencing below is historical evidence, not current priorities.

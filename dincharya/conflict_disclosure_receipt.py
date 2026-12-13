@@ -406,8 +406,9 @@ EPOCH_MSG = "authority epoch changed; fresh review required"
 class Gateway:
     """Renders, sends and checks pages. The repository (database) decides approval."""
 
-    def __init__(self, repo, transport):
+    def __init__(self, repo, transport, *, describe_proposal=None):
         self.repo, self.transport = repo, transport
+        self.describe_proposal = describe_proposal
 
     def _disclosure(self, offer_id, *, owner_id, bot_id, proposal_id, proposal_revision, spans, declared_count=None):
         if hasattr(self.repo, "fetch_frozen"):
@@ -427,7 +428,12 @@ class Gateway:
         digest_hex, entries = self._disclosure(offer_id, owner_id=owner_id, bot_id=bot_id, proposal_id=proposal_id,
                                                proposal_revision=proposal_revision, spans=spans,
                                                declared_count=declared_count)
-        texts = render_pages(entries, max_items=max_items, max_chars=max_chars)
+        heading = self.describe_proposal(proposal_id) if self.describe_proposal is not None else ""
+        prefix = f"{heading}\n\n" if heading else ""
+        max_chars -= _message_units(prefix)
+        if max_chars <= _HEADER_RESERVE:
+            raise NotRenderable("proposal summary exceeds disclosure budget")
+        texts = [prefix + page for page in render_pages(entries, max_items=max_items, max_chars=max_chars)]
         groups = paginate(entries, max_items=max_items, max_chars=max_chars)
         for n, g in enumerate(groups, 1):       # every page must be inspectable in full, or no offer
             render_inspection(g, n, len(groups))
@@ -565,6 +571,9 @@ class Gateway:
             raise ApprovalRefused("page out of range")
         entries = [e for g in self._current_groups(o) for e in g]
         text = render_pages(entries, max_items=o.max_items, max_chars=o.max_chars)[page - 1]
+        heading = self.describe_proposal(o.proposal_id) if self.describe_proposal is not None else ""
+        if heading:
+            text = f"{heading}\n\n{text}"
         if page_digest(text) != o.page_digests[page]:
             raise ApprovalRefused("mismatch: page digest")
         return text

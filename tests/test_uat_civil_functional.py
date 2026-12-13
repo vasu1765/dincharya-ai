@@ -18,13 +18,25 @@ from tools.uat.isolated import environment, native_functional as functional, ora
 
 
 class FunctionalPlanTests(unittest.TestCase):
-    def test_only_the_child_and_assignment_change(self):
+    def test_only_the_pinned_candidate_sql_and_child_differ_from_smoke(self):
         smoke = environment.build_plan()
         for profile in environment.FUNCTIONAL_MODES:
             plan = environment.build_plan(mode=profile)
             self.assertEqual(smoke["bounds"], plan["bounds"])
             self.assertEqual(smoke["pins"], plan["pins"])
-            self.assertEqual(smoke["steps"][:-2], plan["steps"][:-2])
+            steps = plan["steps"][:-2]
+            extra = [step for step in steps if step["id"].startswith(("migrate-fixture-","migrate-gregorian-"))]
+            self.assertEqual(smoke["steps"][:-2],[step for step in steps if step not in extra])
+            if profile == environment.FUNCTIONAL_MODE:
+                self.assertEqual([step["id"] for step in extra], [
+                    "migrate-fixture-before-gregorian-upgrade-before.sql",
+                    "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
+                    "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
+                    "migrate-fixture-after-gregorian-upgrade-after.sql"])
+                self.assertEqual(plan["mandatory_cases"],functional.manifest(profile)["cases"])
+                self.assertEqual(plan["case_manifest_sha256"],sha256(functional.MANIFEST.read_bytes()).hexdigest())
+            else:
+                self.assertEqual(extra,[])
             self.assertEqual(smoke["steps"][-1], plan["steps"][-1])
             self.assertIn("tools.uat.isolated.native_functional", plan["steps"][-2]["argv"])
             self.assertIn(profile, plan["steps"][-2]["argv"])
@@ -56,7 +68,7 @@ class FunctionalReportTests(unittest.TestCase):
 
     def report(self, profile=environment.FUNCTIONAL_MODE):
         rows = [{"id": case, "outcome": outcome, "reason": "",
-                 "proof": self.conflict_proof() if case == "CIV-CONFLICT-APPROVAL" else {"fixture": True}}
+                 "proof": self.conflict_proof() if case in ("CIV-CONFLICT-APPROVAL","CIV-GREGORIAN-CONFLICT") else {"fixture": True}}
                 for case, outcome in functional.expected(profile)]
         return {"profile": profile, "nonce": "a" * 16, "system_identifier": "1234567890123", "evidence": "real-persistence",
                 "deferred": functional.manifest(profile)["deferred"], "child_cleanup": "closed",
@@ -79,7 +91,7 @@ class FunctionalReportTests(unittest.TestCase):
                          lambda report: report.update(evidence="fake-harness"),
                          lambda report: report.update(child_cleanup="not-opened"),
                          lambda report: report.update(counts={}),
-                         lambda report: report["results"][4].update(outcome="pass")):
+                         lambda report: report["results"][4].update(outcome="unsupported")):
             invalid = deepcopy(valid)
             mutation(invalid)
             with self.assertRaises(target.TargetRefused):
@@ -133,7 +145,8 @@ class FunctionalReportTests(unittest.TestCase):
                 called.append(case_id)
                 if case_id == failure_id:
                     raise error
-                return self.conflict_proof() if case_id == "CIV-CONFLICT-APPROVAL" else {"fixture": True}
+                return (self.conflict_proof() if case_id in ("CIV-CONFLICT-APPROVAL","CIV-GREGORIAN-CONFLICT")
+                        else {"fixture": True})
             return step
 
         cases = tuple((key, case(key) if action else None, expect) for key, action, expect in functional.PROFILES[profile])

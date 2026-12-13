@@ -1,5 +1,13 @@
 # Compact agent context
 
+## Gregorian recurrence extension
+
+The [OD-20 and OD-21 package](M2_RECURRENCE_EXTENSION_01.md) adds mandatory
+Gregorian recurrence and a bounded native-authorization design. Use the
+[engineering record](M2_RECURRENCE_EXTENSION_ENGINEERING.md) for the feature
+candidate and changed-path evidence. Native execution still requires exact
+owner authorization.
+
 ## Current isolated UAT
 
 The owner accepted the limited civil smoke at `ec61172` in draft PR #47 and waived the remaining seven-day observation under OD-19. The [civil functional batch](../tools/uat/isolated/NATIVE-FUNCTIONAL.md) adds a separate native profile and worker scenario. Fresh exact owner authorization is required for each execution. Gate B remains parked.

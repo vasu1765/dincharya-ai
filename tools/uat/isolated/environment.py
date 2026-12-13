@@ -75,6 +75,19 @@ def release_chain(repo=REPO):
     return out
 
 
+def pinned_files(repo, directory, manifest, names):
+    entries = [line.split("  ", 1) for line in Path(repo,directory,manifest).read_text().splitlines()]
+    tgt.refuse([entry[1] for entry in entries if len(entry)==2] != list(names) or len(entries)!=len(names),
+               "Gregorian candidate sequence differs")
+    result = []
+    for digest,name in entries:
+        path = f"{directory}/{name}"
+        tgt.refuse(not re.fullmatch(r"[0-9a-f]{64}",digest) or sha256(Path(repo,path).read_bytes())!=digest,
+                   "Gregorian candidate pin differs")
+        result.append((path,digest))
+    return result
+
+
 def docker_resource_listings():
     """Label-scoped inventory commands (containers, volumes, networks); never unscoped."""
     flt = ["--filter", f"label={LABEL_ARG}", "-q"]
@@ -136,6 +149,16 @@ def _smoke_argv(mode):
 
 def build_plan(repo=REPO, mode="smoke"):
     base, chain = base_migrations(repo), release_chain(repo)
+    phases = [("base",base),("release",chain)]
+    civil_manifest = {}
+    if mode == FUNCTIONAL_MODE:
+        before,after = pinned_files(repo,"tools/uat/isolated/fixtures","gregorian-upgrade.sha256",
+                                    ("gregorian-upgrade-before.sql","gregorian-upgrade-after.sql"))
+        gregorian = pinned_files(repo,"database/experimental/gregorian","MANIFEST.sha256",
+                                 ("e0036_00_gregorian_recurrence.sql","e0036_01_occurrence_exceptions.sql"))
+        phases.extend((("fixture-before",[before]),("gregorian",gregorian),("fixture-after",[after])))
+        raw = Path(repo,"tools/uat/isolated/civil-functional-manifest.json").read_bytes()
+        civil_manifest = {"case_manifest_sha256":sha256(raw),"mandatory_cases":json.loads(raw)[mode]["cases"]}
     steps = [
         {"id": "daemon-check", "argv": ["docker", "info", "--format", "{{.ID}}"], "expect_stdout": DAEMON_ID},
         *[{"id": f"image-check-{role}", "argv": ["docker", "image", "inspect", image], "image": image, "role": role}
@@ -146,7 +169,7 @@ def build_plan(repo=REPO, mode="smoke"):
         {"id": "socket-check", "internal": "socket"},
         {"id": "identity-check", "argv": psql("-At", "-c", IDENTITY_SQL), "capture": "identity"},
     ]
-    for kind, items in (("base", base), ("release", chain)):
+    for kind, items in phases:
         for name, digest in items:
             steps.append({"id": f"migrate-{kind}-{Path(name).name}", "timeout_s": BOUNDS["migration_step_timeout_s"],
                           "argv": psql("-f", "-"), "stdin_file": name, "stdin_sha256": digest})
@@ -165,7 +188,7 @@ def build_plan(repo=REPO, mode="smoke"):
             "live_mounts": "exact socket destination with /var/run/postgresql and /run/postgresql equivalent in mountinfo",
             "readiness": "final postgres PID 1 and socket-local SELECT, monotonic 60 seconds",
             "cleanup": "positive ID ledger only; graceful postgres stop; label inventory and immutable ID absence",
-            "steps": steps}
+            "steps": steps} | civil_manifest
 
 
 def canonical(plan):

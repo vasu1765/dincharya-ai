@@ -110,6 +110,7 @@ class PgHarness:
             self.bind_stage = f"connect-{role}"
             sessions.append(self._connect(role))
         gateway, worker, attestor, operator = sessions
+        self.projector = worker
         for role, session in zip(ROLES[:2], (gateway, worker)):
             self.bind_stage = f"acquire-{role}"
             if session.execute("SELECT beta.acquire()").fetchone() != (True,):
