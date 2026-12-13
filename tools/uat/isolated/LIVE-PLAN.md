@@ -40,3 +40,8 @@ Status: pure logic is tested; the live driver that uses it is not built or autho
 Preview correlation requires an exact fresh Confirm/Cancel pair: exactly two callbacks, `confirm/<uuid>` and `cancel/<uuid>` with the SAME canonical
 uuid, plus the turn's own exact date and time; any other control set is `malformed-controls` and never resolves a turn. A reply dated after its
 receipt is rejected. Tests: tests/test_uat_isolated_02.py::Finding7TelegramPair. telegram-e2e and deploy-verify remain unavailable.
+
+## Level 2 successor (M2-L1-L2-COMPLETION-01 package D)
+The dedicated Level 2 path is `telegram-e2e` in tools/uat/isolated/NATIVE-TELEGRAM.md (credential boundary, bot preflight, test-user
+driver, serial database-anchored correlation, L2 manifest, plan digest). Audit of this plan's findings: docs/evidence/l1l2/D-gateb-audit.md.
+Not executed; no live coverage is claimed.

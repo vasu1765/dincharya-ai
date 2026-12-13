@@ -205,3 +205,101 @@ def abort_decision(open_context_turn, current_turn, owned_proof):
     if open_context_turn == current_turn and owned_proof:
         return "abort-own-context"
     return "halt-and-report"
+
+
+# --- Level 2 (telegram-e2e) additions -------------------------------------------------------------------------------
+# The application replies with plain sendMessage (no reply_to_message_id) and bot-side and user-side message ids live in
+# different Telegram message boxes. Correlation is therefore SERIAL and DATABASE-ANCHORED: one open turn, every bot
+# message strictly newer than the turn's own outgoing id, timestamp-checked, and the turn closes only when the number of
+# observed bot messages equals the number of newly settled beta.ui_call rows the independent oracle attributes to it.
+
+TIMESTAMP_FLOOR, TIMESTAMP_CEILING = 1_500_000_000, 4_102_444_800  # 2017-07-14 .. 2100-01-01 (UTC seconds)
+
+
+def finite_timestamp(value):
+    """Real int/float (never bool/str/NaN/inf) inside a sane absolute window; returns float or None."""
+    import math
+
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return None
+    return float(value) if TIMESTAMP_FLOOR <= value <= TIMESTAMP_CEILING else None
+
+
+@dataclass
+class SerialTurn:
+    number: int
+    nonce: str
+    kind: str                 # message | callback | await
+    sent_message_id: int      # anchor id in the TEST USER's message box (callback/await: highest id seen at start)
+    sent_at: float
+    expect: str
+    state: str = "awaiting"   # awaiting | closed | uncertain
+    replies: list = field(default_factory=list)
+    reason: str = None
+    window_s: float = None    # per-turn reply window (await turns: the declared delivery timeout)
+
+
+@dataclass
+class SerialCorrelator:
+    """Exact serial correlation for unthreaded bot replies; never guesses, never reuses ids or nonces."""
+    chat_id: int
+    bot_id: int
+    reply_window_s: float = 30.0
+    clock_skew_s: float = 5.0
+    turns: dict = field(default_factory=dict)
+    unresolved: list = field(default_factory=list)
+    used_ids: set = field(default_factory=set)
+    nonces: set = field(default_factory=set)
+    high_water: int = 0       # highest message id ever attributed or sent
+
+    def open(self, number, nonce, kind, anchor_id, sent_at, expect, window_s=None):
+        if any(t.state == "awaiting" for t in self.turns.values()):
+            raise RuntimeError("previous turn still awaiting: serial correlation requires one open turn")
+        if number in self.turns or nonce in self.nonces or not isinstance(nonce, str) or len(nonce) < 16:
+            raise RuntimeError("turn number or nonce reused")
+        if finite_timestamp(sent_at) is None or type(anchor_id) is not int or anchor_id < 0:
+            raise RuntimeError("turn anchor or timestamp invalid")
+        if kind == "message" and (anchor_id <= self.high_water or anchor_id in self.used_ids):
+            raise RuntimeError("outgoing id is not strictly newer than every observed id")
+        if window_s is not None and (kind != "await" or type(window_s) not in (int, float) or not 0 < window_s <= 900):
+            raise RuntimeError("a longer reply window is only declared for await turns (max 900 s)")
+        self.nonces.add(nonce)
+        if kind == "message":
+            self.used_ids.add(anchor_id)
+        self.high_water = max(self.high_water, anchor_id)
+        self.turns[number] = SerialTurn(number, nonce, kind, anchor_id, float(sent_at), expect, window_s=window_s)
+        return self.turns[number]
+
+    def observe(self, row, now):
+        """row: dict(chat_id, from_id, is_bot, message_id, date, reply_to, text, buttons). Returns the turn or None."""
+        mid, stamp = row.get("message_id"), finite_timestamp(row.get("date"))
+        open_turns = [t for t in self.turns.values() if t.state == "awaiting"]
+        turn = open_turns[0] if len(open_turns) == 1 else None
+        ok = (row.get("chat_id") == self.chat_id and row.get("from_id") == self.bot_id and row.get("is_bot") is True
+              and type(mid) is int and stamp is not None and finite_timestamp(now) is not None)
+        if (not ok or turn is None or mid <= turn.sent_message_id or mid <= self.high_water or mid in self.used_ids
+                or row.get("reply_to") not in (None, turn.sent_message_id)
+                or stamp + self.clock_skew_s < turn.sent_at or stamp > now + self.clock_skew_s
+                or not 0 <= now - turn.sent_at <= (turn.window_s or self.reply_window_s)):
+            self.unresolved.append(row)
+            return None
+        self.used_ids.add(mid)
+        self.high_water = mid
+        turn.replies.append(row)
+        return turn
+
+    def close(self, number, settled_messages):
+        """Close only when observed replies == oracle-settled outbound sendMessage rows for this turn (exact)."""
+        turn = self.turns[number]
+        if turn.state != "awaiting":
+            raise RuntimeError("turn is not open")
+        if type(settled_messages) is not int or settled_messages != len(turn.replies) or self.unresolved:
+            turn.state, turn.reason = "uncertain", "observed replies differ from settled journal rows or unknown messages"
+        else:
+            turn.state = "closed"
+        return turn.state
+
+    def mark_uncertain(self, number, reason):
+        turn = self.turns[number]
+        turn.state, turn.reason = "uncertain", reason
+        return turn

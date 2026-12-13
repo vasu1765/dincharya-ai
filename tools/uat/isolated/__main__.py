@@ -12,8 +12,9 @@ from . import environment, report, runner
 from . import target as tgt
 
 NOT_AVAILABLE = {
-    "telegram-e2e": "telegram-e2e is not implemented for execution: it needs a separately approved live window, a test bot "
-                    "token, independently verified numeric pins and a deny-pins file (see tools/uat/isolated/LIVE-PLAN.md).",
+    "telegram-e2e": "telegram-e2e needs --candidate, --run, --bot-id, --test-user-id, --window-start and --window-end, the "
+                    "separately approved network digest, owner-provisioned credentials and a dedicated test-user session "
+                    "(see tools/uat/isolated/NATIVE-TELEGRAM.md).",
     "deploy-verify": "deploy-verify is a read-only specification only and needs separate approval; no mode is implemented.",
 }
 
@@ -88,6 +89,52 @@ def native_run(candidate, plan_mode, repo=environment.REPO):
     return code
 
 
+def telegram_plan(values):
+    """Render the telegram-e2e template (offline, no credential or network access) and, with every binding, its
+    approval digest."""
+    from .telegram import e2e
+
+    plan = e2e.build_plan()
+    out = {"template_digest": e2e.template_digest(plan), "plan": plan,
+           "approval_digest_rule": "sha256(canonical({template, candidate, bot_id, test_user_id, window_start, "
+                                   "window_end, run}))", "status": "NOT EXECUTED: network step requires exact owner grant"}
+    if all(v is not None for v in values.values()):
+        out["approval_digest"] = e2e.approval_digest(plan, candidate=values["candidate"], bot_id=values["bot_id"],
+                                                     user_id=values["user_id"], window_start=values["window_start"],
+                                                     window_end=values["window_end"], run=values["run"])
+    print(json.dumps(out, indent=1))
+    return 0
+
+
+def telegram_run(values, repo):
+    from .telegram import e2e, live
+
+    plan = e2e.build_plan(repo)
+    manifest, _ = e2e.load_manifest(repo)
+    bound = {"candidate": values["candidate"], "bot_id": values["bot_id"], "user_id": values["user_id"],
+             "window_start": values["window_start"], "window_end": values["window_end"], "run": values["run"]}
+    try:
+        tgt.check_environment(os.environ)
+        reason = e2e.gate(os.environ, plan, int(__import__("time").time()), **bound)
+        if reason:
+            print(f"refused: {reason}", file=sys.stderr)
+            return environment.EXIT_REFUSED
+        import httpx  # reviewed runtime dependency; imported only after the gate
+
+        with httpx.Client(timeout=4, trust_env=False, follow_redirects=False) as client:
+            code, summary = live.run_live(plan, manifest, bound, os.environ,
+                                          home=Path.home(), repo=repo, runner=environment.SubprocessRunner(),
+                                          http_client=client)
+    except e2e.Blocked as exc:
+        print(f"blocked: {exc}", file=sys.stderr)
+        return environment.EXIT_BLOCKED
+    except tgt.TargetRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    print(json.dumps(summary, indent=1, default=str))
+    return code
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m tools.uat.isolated")
     p.add_argument("mode", choices=("plan", "smoke", "functional", "telegram-e2e", "deploy-verify", "milestone",
@@ -95,14 +142,23 @@ def main(argv=None):
     p.add_argument("--out", default=None, help="report directory (default: none, summary to stdout)")
     p.add_argument("--persistence", choices=("offline", "real"), default="offline")
     p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
-    p.add_argument("--plan-mode", choices=("functional", *environment.NATIVE_MODES))
+    p.add_argument("--plan-mode", choices=("functional", *environment.NATIVE_MODES, "telegram-e2e"))
+    p.add_argument("--run", default=None, help="telegram-e2e run profile from the L2 manifest")
+    for name in ("--bot-id", "--test-user-id", "--window-start", "--window-end"):
+        p.add_argument(name, type=int, default=None)
     p.add_argument("--repo", type=Path, default=environment.REPO, help="local Git object source")
     a = p.parse_args(argv)
+    values = {"candidate": a.candidate, "bot_id": a.bot_id, "user_id": a.test_user_id,
+              "window_start": a.window_start, "window_end": a.window_end, "run": a.run}
+    if a.mode == "plan" and a.plan_mode == "telegram-e2e":
+        return telegram_plan(values)
+    if a.mode == "telegram-e2e" and all(v is not None for v in values.values()):
+        return telegram_run(values, a.repo)
     if a.mode in NOT_AVAILABLE:
         print(NOT_AVAILABLE[a.mode], file=sys.stderr)
         return 2
     if a.mode == "native-smoke":
-        if a.plan_mode in (*environment.FUNCTIONAL_MODES, environment.LUNAR_MODE):
+        if a.plan_mode in (*environment.FUNCTIONAL_MODES, environment.LUNAR_MODE, "telegram-e2e"):
             p.error("native-smoke requires the smoke profile")
         return native_run(a.candidate, a.plan_mode or "smoke", a.repo)
     if a.mode in ("native-civil-functional", "native-civil-worker", "native-lunar-functional"):
