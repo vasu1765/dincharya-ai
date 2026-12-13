@@ -3,6 +3,10 @@
 Purpose: the authoritative offline test commands, what the counts mean, test layout, native testing rules, and how to validate documentation-only changes.
 Sources: `tests/run_offline_gates.py`, `tests/README.md`, `AGENTS.md`, `docs/M2_CURRENT_STATUS.md`, `docs/M2_UNIFIED_ACCEPTANCE.md`, `docs/M2_RELEASE_INTEGRATION.md`, `docs/M2_COMPLETION_NATIVE_PACKET.md`, `tests/experimental_unified/run_native.sh`, `tests/integration/*native*.py`.
 
+## Mandatory three-level testing strategy
+
+[THREE_LEVEL_TESTING](THREE_LEVEL_TESTING.md) is the canonical testing-environment strategy under OD-22. Level 1 is isolated application testing (including offline and real synthetic native); Level 2 is automated dedicated Telegram end-to-end acceptance; Level 3 is targeted actual personal deployment verification. All three are mandatory M2 exit gates and reusable for subsequent milestones. Do not confuse testing Levels 1–3 with evidence E0–E5 below. Existing exact execution approvals and OD-19 observation waiver remain in force.
+
 ## Evidence levels
 
 | Level | Meaning |
@@ -14,7 +18,7 @@ Sources: `tests/run_offline_gates.py`, `tests/README.md`, `AGENTS.md`, `docs/M2_
 | E4 Actual-data rehearsal | Rehearsed against a copy of real personal data (release rehearsal Phase A). |
 | E5 Live acceptance | Accepted in live operation by the owner. |
 
-"Accepted" in this repository always has a scope, a revision and an authority: the PM or owner accepted a named commit for a named scope (for example `ae68c7f`, conflict override engineering, "development closed"). Acceptance of one revision does not carry to later commits unless the later diff is documentation only. Passing tests alone is never acceptance and never proves a feature is operational. Highest level reached across the project: E3. E4 prepared, not recorded as run; E5 not reached.
+"Accepted" in this repository always has a scope, a revision and an authority: the PM or owner accepted a named commit for a named scope (for example `ae68c7f`, conflict override engineering, "development closed"). Acceptance of one revision does not carry to later commits unless the later diff is documentation only. Passing tests alone is never acceptance and never proves a feature is operational. Historical E3 baseline is superseded by reported E4 rehearsal and partial E5 live evidence in [operational evidence](../governance/M2_OPERATIONAL_EVIDENCE.md). Final M2 acceptance remains pending.
 
 ## 1. Authoritative offline commands
 
