@@ -1,14 +1,20 @@
 """Offline checks for the PAN-15 window decision and the gated native manifest."""
-from datetime import datetime
+from datetime import date, datetime
 from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from tools.uat.isolated import environment, lunar_fixture, native_lunar, target
+from dincharya.daily_live import dispatch
+from dincharya.lunar_service import sign
+from dincharya.preference_review import PreferenceSnapshot
+from tools.uat.isolated import environment, lunar_fixture, native_lunar, oracle, target
+
+from test_m2_context_safe import make_review
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "database/experimental/panchang/e0037_00_lunar_profile_windows.sql"
@@ -135,3 +141,108 @@ class LunarPlanTests(TestCase):
         report["fixture_index_sha256"] = "c" * 64
         with self.assertRaises(target.TargetRefused):
             verify()
+
+
+class LunarRemediationTests(TestCase):
+    def test_conflict_partner_reaches_civil_duration_preview(self):
+        suite = object.__new__(native_lunar.LunarFunctional)
+        at = datetime.fromisoformat("2026-12-13T12:00:00+05:30")
+        review = make_review()
+        review.key = "s" * 32
+        tg = SimpleNamespace(approval=SimpleNamespace(owner=101, bot=102, start=0, profile="daily"))
+        model = SimpleNamespace(offer=lambda *_: self.fail("unexpected model call"))
+
+        def send(text):
+            update = {"update_id": 41001, "message": {"text": text, "date": int(at.timestamp()),
+                      "from": {"id": 101, "is_bot": False}, "chat": {"type": "private", "id": 101}}}
+            signed = []
+            dispatch(review, tg, update, at, lambda body, sig: signed.append((body, sig)), model)
+            [(body, sig)] = signed
+            self.assertEqual(body["command"]["update"], update)
+            self.assertEqual(sig, sign(review.key, "command", body))
+
+        old = "Schedule UAT Lunar Partner on 2026-12-20 at 14:30 for 15 minutes; none"
+        send(old)
+        review.reply.assert_called_once()
+        review.reserve_preview.assert_not_called()
+        # A clarification returns one reply receipt and creates no proposal. Reproduce the old
+        # oracle failure using that write shape without claiming a PostgreSQL observation.
+        before = {"proposal": {}, "ui_call": {}, "proposal_preference": {}}
+        after = before | {"ui_call": {"reply": {"method": "sendMessage"}}}
+        with self.assertRaises(oracle.SqlDeltaMismatch) as caught:
+            oracle.smoke_delta(before, after, {table: 1 for table in before}, substep="create-preview")
+        self.assertEqual(caught.exception.evidence, {
+            "substep": "create-preview", "kind": "insert-count", "table": "proposal",
+            "expected": {"insert": 1, "update": 0, "delete": 0},
+            "observed": {"insert": 0, "update": 0, "delete": 0},
+        })
+
+        review.reply.reset_mock()
+
+        class PartnerPreviewVerified(Exception):
+            pass
+
+        def check_partner(text, spec, *, substep):
+            self.assertEqual(substep, "lunar-override-partner-preview")
+            send(text)
+            review.reply.assert_not_called()
+            review.reserve_preview.assert_called_once()
+            review.emit.assert_called_once()
+            update, title, frequency, day, clock, offsets = review.reserve_preview.call_args.args
+            self.assertEqual((title, frequency, day, clock, offsets, update["duration_minutes"]),
+                             ("UAT Overlap Partner", "once", date(2026, 12, 20), spec.start.time(), [], 15))
+            self.assertEqual(clock.isoformat(), "14:30:00")
+            raise PartnerPreviewVerified()
+
+        suite.draft = check_partner
+        prefs = PreferenceSnapshot(owner_scope="101", revision=0, settings={})
+        with patch("dincharya.preference_review.load_preferences", return_value=prefs):
+            with self.assertRaises(PartnerPreviewVerified):
+                suite.conflict_override()
+
+    def test_lunar_runner_and_report_keep_count_only_delta_at_failed_case(self):
+        args = SimpleNamespace(nonce="a" * 16, expect_system_identifier="123456789012",
+                               fixture_index_sha256=sha256(b"index").hexdigest(), owner_id=101, bot_id=102,
+                               expect_database=target.DB_NAME)
+        manifest = {"mode": native_lunar.PROFILE, "cases": [
+            {"id": case, "expect": "pass"} for case in native_lunar.CASES]}
+
+        def mismatch(_):
+            oracle.smoke_delta({"override_pair": {1: {"stamp": None}}},
+                               {"override_pair": {1: {"stamp": "private-row-value"}}}, {},
+                               substep="lunar-override-confirm", tables_to_read=native_lunar.LunarFunctional.tables)
+
+        cases = {case: lambda _: {"tested": True} for case in native_lunar.CASES}
+        cases["LUN-CONFLICT-OVERRIDE"] = mismatch
+        with (patch.dict(native_lunar.CASES, cases),
+              patch.object(lunar_fixture, "load_manifest", return_value=manifest),
+              patch.object(lunar_fixture, "load", return_value=(b"index", {}, {})),
+              patch.object(native_lunar, "version", return_value="3.2.13"),
+              patch.object(native_lunar.pgharness, "PgHarness") as harness,
+              patch.object(native_lunar, "LunarFunctional") as suite):
+            suite.return_value.today = date(2026, 12, 13)
+            suite.tables = native_lunar.TABLES | native_lunar.LUNAR_TABLES
+            harness.return_value.epoch = "synthetic-epoch"
+            report = native_lunar.run(args)
+            harness.return_value.close.assert_called_once()
+
+        def verify():
+            return native_lunar.validate_report(json.dumps(report), args.nonce, args.expect_system_identifier,
+                                                {"fixture_index_sha256": args.fixture_index_sha256})
+
+        self.assertEqual(verify(), report)
+        self.assertFalse(native_lunar.complete(report))
+        self.assertNotIn("private-row-value", json.dumps(report))
+        failed, *remaining = report["results"][9:]
+        self.assertEqual(failed["outcome"], "fail")
+        self.assertEqual([row["outcome"] for row in remaining], ["not-run"] * 3)
+        evidence = failed["diagnostic"]["sql_delta"]
+        self.assertEqual(evidence, {"case": "LUN-CONFLICT-OVERRIDE", "substep": "lunar-override-confirm",
+                                   "kind": "existing-rows", "table": "override_pair",
+                                   "expected": {"insert": 0, "update": 0, "delete": 0},
+                                   "observed": {"insert": 0, "update": 1, "delete": 0}})
+        for key, invalid in (("case", "LUN-LIFECYCLE"), ("substep", "unknown"), ("table", "private-table"),
+                             ("kind", "unknown"), ("observed", {"insert": 0, "update": True, "delete": 0})):
+            with self.subTest(key=key), patch.dict(evidence, {key: invalid}):
+                with self.assertRaises(target.TargetRefused):
+                    verify()

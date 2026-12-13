@@ -6,8 +6,11 @@ Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).
 It records the elapsed annual Tithi correction, typed joint coverage selection,
 independent review, and a distinct 13-case native lunar manifest. The public assets were
 provisioned and the fixture pack is independently reviewed and adopted.
-Exact authorization and the PAN-07 owner decision remain.
-Keep the exact Gregorian native result and preserve OD-09 and OD-22 gates.
+OD-23 met all 20 civil expectations and passed nine lunar cases before the
+conflict-override failure. The final OD-20 cycle corrects the civil partner
+fixture and carries count-only lunar SQL diagnostics. Both prior authorizations
+are consumed. Exact lunar authorization, the PAN-07 owner decision and the
+remaining OD-22 gates are open.
 
 ## Gregorian recurrence extension
 

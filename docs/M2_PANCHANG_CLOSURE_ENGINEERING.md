@@ -2,6 +2,81 @@
 
 The draft starts from accepted Gregorian source `846004b279266f873a731547eaae60397803e1f8` and the Project Director assignment at `f326dee`. The canonical decisions and feedback register were read from Git at `505dd5ad7219562a69d7a65f640a421fa0418404` on `docs/doc-consolidation-01`. OD-20 governs engine work and independent review. OD-22 requires Levels 1, 2 and 3 before M2 exit. OD-09 retains exact per-invocation authority. [Assignment](M2_PANCHANG_CLOSURE_01.md) · [Governance and scoped civil evidence](https://github.com/vasu1765/dincharya-ai/blob/505dd5ad7219562a69d7a65f640a421fa0418404/docs/governance/M2_OPERATIONAL_EVIDENCE.md)
 
+## OD-23 and final OD-20 remediation
+
+OD-23 ran at `2d971b65a6ae9cda2efb610902e4aeb76ff435b9` in draft PR #51.
+The retained report files match the SHA-256 pins below. Isolation and cleanup
+were verified. Both exact native authorizations were consumed.
+
+| Native profile | Result | Report SHA-256 |
+| --- | --- | --- |
+| Civil functional | 20/20 expectations met, exit 0, 14.993 s | `277a1a1f0c81564d2b29589ec5d6e354ec50a05bbe771618f46947e10e12ced0` |
+| Lunar functional | Nine passed, `LUN-CONFLICT-OVERRIDE` failed, three cases did not run. Exit 1, 13.172 s. | `b49f9e4b81d298339c1b62cdcb89383fd03dfb2cae6833b75afef3ccd01b2bc6` |
+
+The retained lunar report names `smoke_delta` at `oracle.py:168`, the
+keyed-row mismatch path. The lunar child used the generic exception
+formatter, which discarded the table, substep, classification and counts.
+Signed offline dispatch reproduces a fixture defect before conflict
+disclosure. The title `UAT Lunar Partner` includes a routing keyword. The
+civil duration recognizer returns a clarification without reserving a
+proposal. An offline snapshot of that reply-only write shape fails the
+existing oracle at `create-preview` on `proposal`, with one insert expected
+and zero observed. Both update and delete counts are zero. This demonstrates
+a sufficient cause for the historical failure. The recorded native
+diagnostic cannot independently identify the first failing substep or its
+table. The application still treats a lunar keyword in a civil duration
+title as a routing signal. This cycle changes the synthetic title only.
+
+| Remediation ledger | Disposition |
+| --- | --- |
+| Cycles 1 and 2 | Joint coverage, independent fixture authority and changed-path findings closed in the earlier source reviews below. |
+| Cycle 3 | Use `UAT Overlap Partner` to reserve the same civil 15-minute appointment. The signed regression verifies the exact date, time, duration and empty offsets. Keep the reviewed 14:00 lunar starts and single 14:30 partner. |
+| Conflict disclosure, confirmation and replay | Keep exact SQL deltas, journal binding and head checks, receipts, and the no-change replay. Also check the disclosure page receipt and digest against the stored offer and check that the pair points to the only stamped occurrence. |
+| Lunar diagnostics | Forward `SqlDeltaMismatch` with the mandatory case, named substep, classification and allowlisted table. Validate numeric insert, update and delete counts for keyed tables. Inventory and fingerprint mismatches retain the existing limits on table names and row counts. |
+| Historical displayed Tithi | Require the displayed instant Dashami and exact instant Ashtami or sunrise Saptami lines. The annual and one-time scheduling expectations and qualified fixture bytes are preserved. |
+| `LUN-LIFECYCLE` | Source review checked the exact cancellation draft, future deactivation, separately reviewed replacement, pause and lunar resume fence. Native status remains unrun. |
+| `LUN-AMBIGUOUS` | The adopted overlap shares the typed ordinal-11 window. The existing offline ranking tests cover an overlapping eligible profile and a collectively withheld overlapping profile. The single and pair native refusals remain unrun. |
+| `LUN-WITHDRAWN-PAIR` | The adopted Amanta Krishna member's extra 4 Dec 2026 date precedes the reviewed clock window. Withdrawal targets the pending pair's member and should expire exact confirmation without materialization. SQL, journal and receipt assertions remain in place. Native status remains unrun. |
+
+The final automatic cycle is consumed. The remaining Level 1 lunar run
+requires fresh exact owner authorization and must stay inside the reviewed
+clock window ending at 00:00 IST on 20 Dec 2026. This cycle has no changed
+civil runner, application, migration, fixture or template path that calls
+for a civil native regression. The fixture pack, 13 lunar cases, 20 civil
+cases, 55 historical migration files and historical report pins retain
+their scope.
+
+Claude Sonnet 5.5 at medium effort independently passed the changed source
+for draft publication through the existing Claude Pro subscription, with
+tools disabled. The review found no blocker or High finding. It did not
+qualify native behavior. Review input SHA-256
+`28f43a2158d356cfbcae51118898de09b48a63e7006539d3324a1da664fe0668`.
+Review response SHA-256
+`b5db1a397caecd824875697ee52758ecd916c31e6a5bf622bdeea2080c471926`.
+
+The review flagged lifecycle paging, the new display and disclosure
+assertions, and diagnostic retention. At lifecycle entry the suite has at
+most 12 active rules, and `ui_rule_page_v2` orders active rules by date,
+time and ID across six-item pages. Both pages are searched. The literal
+display lines match the adopted historical reply bytes. The disclosure
+repository's initial save, send attempt and final acknowledgement produce
+version 3, and the existing civil oracle checks the SHA-256 of the exact
+sent page text. The native launcher places the validated child report in
+its JSON without rewriting diagnostic fields. The existing signed
+dispatcher test verifies that a consumed override returns `active` on
+exact-origin replay without writing. The lunar native replay checks zero
+SQL and journal changes after callback, and does not inspect that internal
+return value. Native verification of the lunar journey remains open.
+
+Offline discovery ran 1,244 tests, with 1,234 passes and the same 10
+public-input skips as the 1,242-test fixture-adoption checkpoint. The full
+suite used the pinned Python 3.12 dependencies in a loopback-only namespace
+for local TLS tests. The focused selection passed 139 tests. All 327 release
+checksums matched, and explicit source scanning and diff checks passed. Both
+OD-23 plan templates matched byte for byte after rebuilding. The new lunar
+approval digest binds the unchanged template to the published candidate Git
+tree and is recorded on draft PR #51.
+
 ## Architecture and reproductions
 
 | Requirement | Change and evidence |
@@ -20,7 +95,7 @@ The existing admission and authority paths remain in use. The new disposable dri
 
 ## Native plan and test accounting
 
-The [mandatory lunar manifest](../tools/uat/isolated/lunar-functional-manifest.json) contains 13 cases. Every case must produce proof and sessions must close. A failure blocks subsequent cases explicitly. The [native runbook](../tools/uat/isolated/NATIVE-LUNAR.md) records the provenance checks and clock boundary. Plans retain the 900 s overall, 300 s child and 60 s cleanup reserve limits. The launcher refuses a matching digest for a blocked lunar plan before Docker. No native plan was executed.
+The [mandatory lunar manifest](../tools/uat/isolated/lunar-functional-manifest.json) contains 13 cases. Every case must produce proof and sessions must close. A failure blocks subsequent cases explicitly. The [native runbook](../tools/uat/isolated/NATIVE-LUNAR.md) records the provenance checks and clock boundary. Plans retain the 900 s overall, 300 s child and 60 s cleanup reserve limits. The launcher refuses a matching digest for a blocked lunar plan before Docker. See the OD-23 record above for the retained native results.
 
 The previous civil acceptance at `846004b279266f873a731547eaae60397803e1f8` reported 19 passes plus one expected clarification, 55 migrations, 70 host checks, 17.017 s, and verified cleanup. It consumed OD-09 approval `e0746fe2c1d8548562ce1123380efc3f52290ff85ee6e3f91b978b9d3d3b47d1`. Its sanitized report remains pinned as `9a36fa425d16a702ef57823b80f46659f844f24f0b263b79c47a7426e7f11946`. The civil manifest remains `6caf93290f8fbd2c4f91418a4ac5f43238cf6b76897e02e88f6f578e43e82017`.
 

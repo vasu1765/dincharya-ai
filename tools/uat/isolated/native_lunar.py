@@ -10,7 +10,7 @@ import re
 from dincharya.daily_review import IST
 from dincharya.journal_runtime import JournalLunarAdministration
 
-from . import lifecycle, lunar_fixture as fixture, pgharness, target
+from . import lifecycle, lunar_fixture as fixture, oracle, pgharness, target
 from .native_functional import CivilFunctional, Preview, Schedule, TABLES, JOURNAL_ROWS, controls
 from .native_smoke import SOCKET, _binding_diagnostic, _fields
 from .telegram.logic import exact_pair
@@ -201,14 +201,14 @@ class LunarFunctional(CivilFunctional):
 
     def historical_annual(self):
         at = datetime(2026, 12, 12, 9, tzinfo=IST)
-        assert "04:30 AM" in self.text(HISTORICAL, at=at)
+        assert "At 04:30 AM: Krishna Dashami" in self.text(HISTORICAL, at=at).splitlines()
         legacy = {"lunar_key": "margashirsha-purnimanta-krishna-10", "month_kind": "ordinary",
                   "basis": "instant", "repeated": "review", "annual": True}
         annual = self.calendar_draft(ANNIVERSARY.format("UAT Annual", "every year", 7) + "; 15 minutes before",
             self.spec("UAT Annual", ("2027-11-23",), 7, offsets=(15,)), at=at,
             legacy=legacy, contains=("Every year", "The 2026 occurrence time has already passed.", "23 Nov 2027"))
         proof = self.approve(annual)
-        assert "04:30 AM" in self.text(HISTORICAL, at=at)
+        assert "At 04:30 AM: Krishna Dashami" in self.text(HISTORICAL, at=at).splitlines()
         once = self.calendar_draft(ANNIVERSARY.format("UAT Once", "next year", 8) + "; none",
             self.spec("UAT Once", ("2027-11-23",), 8), at=at,
             legacy=legacy | {"annual": False}, contains=("2027 only",))
@@ -290,7 +290,8 @@ class LunarFunctional(CivilFunctional):
         ):
             pin = self.publication(f"annual/{basis}")
             text = self.text(question)
-            assert ("Krishna Ashtami" if basis == "instant" else "Krishna Saptami") in text
+            displayed = "At 12:00 PM: Krishna Ashtami" if basis == "instant" else "At sunrise: Krishna Saptami"
+            assert displayed in text.splitlines()
             title = f"UAT {basis}"
             draft = self.calendar_draft(ANNIVERSARY.format(title, "every year", 9) + "; none",
                 self.spec(title, (day,), 9), profiles=(pin,), contains=(basis, "annual", BEFORE))
@@ -338,9 +339,11 @@ class LunarFunctional(CivilFunctional):
         return {"guarded_profile": guarded, "repeated_profile": repeated, "skipped_profile": krishna, "control": control}
 
     def conflict_override(self):
-        partner = self.draft("Schedule UAT Lunar Partner on 2026-12-20 at 14:30 for 15 minutes; none",
-                             Schedule("UAT Lunar Partner", self.local_start(14, 30, date(2026, 12, 20)), duration=15))
-        prior = self.approve(partner)
+        # The partner is civil. A lunar keyword in its title routes the duration request to clarification.
+        partner_spec = Schedule("UAT Overlap Partner", self.local_start(14, 30, date(2026, 12, 20)), duration=15)
+        partner = self.draft(f"Schedule {partner_spec.title} on 2026-12-20 at 14:30 for 15 minutes; none",
+                             partner_spec, substep="lunar-override-partner-preview")
+        prior = self.approve(partner, substep="lunar-override-partner-confirm")
         spec = self.pair_spec(14, True)
         heads = self.journal_heads()
         request, origin, reply = self.exchange(("sendMessage",), text="automatic future occurrences")
@@ -356,10 +359,14 @@ class LunarFunctional(CivilFunctional):
         assert {m["profile"] for m in rows["lunar_rule_member"]} == {self.shukla, self.krishna}
         (offer,) = rows["override_offer"]
         (pair,) = rows["override_pair"]
-        _fields(offer, proposal=draft.rule, state="offered", pair_count=1)
+        _fields(offer, proposal=draft.rule, state="offered", pair_count=1, preview_call=ticket)
         _fields(pair, offer=offer["id"], new_rule=draft.rule, partner_rule=partner.rule,
                 partner_occurrence=prior["occurrences"][0], new_occurrence=None)
-        assert "UAT Lunar Partner" in reply["text"] and self.journal_heads() == heads
+        (delivery,) = rows["override_disclosure_delivery"]
+        _fields(delivery, offer=offer["id"], version=3)
+        _fields(delivery["state"], page_message_ids={"1": origin},
+                page_digests={"1": sha256(reply["text"].encode()).hexdigest()})
+        assert partner_spec.title in reply["text"] and self.journal_heads() == heads
         callback = f"approve|{offer['id']}|1"
         assert callback in controls(reply)
         _, _, result = self.exchange(("editMessageText",), data=callback, origin=origin)
@@ -391,6 +398,8 @@ class LunarFunctional(CivilFunctional):
         _fields(final, phase="commit")
         assert self.journal_heads()[0]["sequence"] == heads[0]["sequence"]+2
         proof = self.check_materialization(rows, draft, offer=offer["id"], overlapping=draft.spec.start)
+        (overridden,) = [row for row in rows["occurrence"] if row["override_offer"] == offer["id"]]
+        assert occurrence == overridden["id"]
         heads = self.journal_heads()
         self.exchange((), data=callback, origin=origin)
         self.delta({}, substep="lunar-override-replay")
@@ -464,6 +473,44 @@ CASES = {
     "LUN-WITHDRAWN-PAIR": LunarFunctional.withdrew_member,
 }
 
+SQL_SUBSTEPS = frozenset({
+    "lunar-read-or-clarify", "lunar-exact-grant", "lunar-qualified-publication", "lunar-preview",
+    "create-confirm", "lunar-wrong-origin", "lunar-wrong-origin-confirm", "lunar-foreign-confirm", "lunar-pair-replay",
+    "lunar-override-partner-preview", "lunar-override-partner-confirm", "lunar-override-disclosure",
+    "lunar-override-confirm", "lunar-override-replay", "rules-page-1", "rules-page-2",
+    "expired-lunar-rule-action", "cancel-preview", "cancel-confirm", "pause-preview", "pause-confirm",
+    "lunar-resume-refused", "withdraw-one-pair-member", "withdrawn-pair-refused-atomically",
+})
+
+
+def _valid_counts(counts):
+    return (isinstance(counts, dict) and counts.keys() == {"insert", "update", "delete"}
+            and all(type(value) is int and value >= 0 for value in counts.values()))
+
+
+def _validate_sql_diagnostic(row):
+    diagnostic = row["diagnostic"]
+    evidence = diagnostic.get("sql_delta")
+    target.refuse(row["outcome"] != "fail" or diagnostic.get("exception") != "SqlDeltaMismatch"
+                  or diagnostic.get("stage") != row["id"] or not isinstance(evidence, dict)
+                  or evidence.keys() != {"case", "substep", "kind", "table", "expected", "observed"}
+                  or evidence["case"] != row["id"] or not isinstance(evidence["substep"], str)
+                  or evidence["substep"] not in SQL_SUBSTEPS, "invalid lunar SQL delta binding")
+    kind, table, expected, observed = (evidence[key] for key in ("kind", "table", "expected", "observed"))
+    if kind in ("insert-count", "existing-rows"):
+        target.refuse(not isinstance(table, str) or table not in LunarFunctional.tables
+                      or not _valid_counts(expected) or not _valid_counts(observed)
+                      or (expected["insert"] != observed["insert"]) != (kind == "insert-count"),
+                      "invalid keyed lunar SQL delta")
+    elif kind == "table-inventory":
+        target.refuse(any(value is not None for value in (table, expected, observed)),
+                      "invalid lunar SQL inventory delta")
+    elif kind == "unlisted-fingerprint":
+        target.refuse(table is not None or observed is not None or not _valid_counts(expected)
+                      or any(expected.values()), "invalid lunar SQL fingerprint delta")
+    else:
+        raise target.TargetRefused("unknown lunar SQL delta classification")
+
 
 def validate_report(raw, nonce, system_identifier, plan):
     try:
@@ -482,11 +529,17 @@ def validate_report(raw, nonce, system_identifier, plan):
     for row in rows:
         outcome = row.get("outcome")
         if stopped:
-            target.refuse(outcome != "not-run" or "proof" in row, "invalid post-failure lunar result")
+            target.refuse(outcome != "not-run" or "proof" in row or "diagnostic" in row,
+                          "invalid post-failure lunar result")
         elif outcome == "pass":
-            target.refuse(not isinstance(row.get("proof"), dict) or not row["proof"], "lunar proof missing")
+            target.refuse(not isinstance(row.get("proof"), dict) or not row["proof"] or "diagnostic" in row,
+                          "invalid lunar pass evidence")
         else:
-            target.refuse(outcome not in ("fail", "blocked") or not row.get("diagnostic"), "lunar failure unaccounted")
+            diagnostic = row.get("diagnostic")
+            target.refuse(outcome not in ("fail", "blocked") or not isinstance(diagnostic, dict) or not diagnostic
+                          or "proof" in row, "lunar failure unaccounted")
+            if diagnostic.get("exception") == "SqlDeltaMismatch" or "sql_delta" in diagnostic:
+                _validate_sql_diagnostic(row)
             stopped = True
     target.refuse(report.get("child_cleanup") not in ("closed", "failed", "not-opened"),
                   "lunar child cleanup missing")
@@ -518,8 +571,11 @@ def run(args):
             suite.same_database_day()
             row.update(outcome="pass", proof=case(suite))
     except Exception as exc:
+        diagnostic = _binding_diagnostic(row["id"], exc)
+        if isinstance(exc, oracle.SqlDeltaMismatch):
+            diagnostic.update(exception="SqlDeltaMismatch", sql_delta={"case": row["id"], **exc.evidence})
         row.update(outcome="blocked" if isinstance(exc, lifecycle.HarnessBlocked) else "fail",
-                   diagnostic=_binding_diagnostic(row["id"], exc))
+                   diagnostic=diagnostic)
     finally:
         if harness is not None:
             try:

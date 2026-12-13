@@ -22,6 +22,8 @@ tracks the OD-20 candidate and OD-22 acceptance levels. Use its distinct
 lunar-functional manifest and provisioning checklist. Preserve the 55 accepted
 Gregorian migration files and all 20 civil cases. Native execution and actual
 publication retain their exact authorization gates.
+OD-23 consumed both native authorizations. The engineering record tracks the
+third and final OD-20 remediation and the remaining lunar acceptance gate.
 
 ## Stage 1 implementation ownership
 

@@ -3,8 +3,9 @@
 ## OD-22 testing before Milestone 2 exit
 
 The [Panchang closure candidate](M2_PANCHANG_CLOSURE_ENGINEERING.md) prepares
-Level 1 ordinary lunar acceptance on the accepted Gregorian baseline. Level 1
-still requires authorized lunar and worker verification. Level 2 dedicated
+Level 1 ordinary lunar acceptance on the OD-23 civil baseline. OD-23 passed
+nine lunar cases. After the final fixture correction, Level 1 still requires
+authorized lunar and worker verification. Level 2 dedicated
 automated Telegram and Level 3 targeted personal operations remain mandatory
 before M2 exit. M3 follows owner acceptance of all three levels.
 
