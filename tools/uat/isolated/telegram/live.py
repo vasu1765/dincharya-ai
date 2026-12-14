@@ -160,7 +160,7 @@ def check_helper(plan, repo, *, lstat=os.lstat, opener=os.open, owner_uid=0):
 
 class DockerStack:
     def __init__(self, plan, run, root, *, repo, authority, pins, deny, grant, mapping, home, clock=time.time,
-                 sleep=time.sleep, monotonic=time.monotonic, pending=None, record=None):
+                 sleep=time.sleep, monotonic=time.monotonic, pending=None, record=None, source_guard=None, fstype=None):
         tgt.refuse(set(mapping) != {"{NONCE}", "{ROOT}", "{UID}", "{GID}", "{HOST}", "{CANDIDATE}", "{BOT_ID}",
                                     "{TEST_USER_ID}", "{BOT_API_IPV4}"}
                    or not tgt.NONCE.fullmatch(mapping["{NONCE}"]), "stack rendering values incomplete")
@@ -170,6 +170,15 @@ class DockerStack:
         self.clock, self.sleep, self.monotonic = clock, sleep, monotonic
         self.pending = PREREQUISITES_OPEN if pending is None else pending
         self.record, self.postflight = record, "unresolved"
+        self.fstype = _fs_type if fstype is None else fstype
+        self.source_guard, self.ns = source_guard, {}      # export fingerprint recheck; first-readback namespace pins
+        self.hold = self.root / "HOLD"                    # startup fence: HOST-only, never mounted, never the operator STOP
+        try:
+            self.root_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            info = os.fstat(self.root_fd)
+            self.root_identity = (info.st_dev, info.st_ino)
+        except OSError:
+            self.root_fd, self.root_identity = None, None
         self.ids = {"drain_start": bool(grant.get("drain_start"))}
         self.created = {"containers": [], "networks": []}
         self.names = {"egress": f"dincharya-uat-telegram-{self.nonce}-egress"}
@@ -194,9 +203,29 @@ class DockerStack:
     def _session(self, name):
         return self.root / "session" / name
 
-    @staticmethod
-    def _write_private(path, data):
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    def _verify_root(self):
+        """Later writes stay bound to the VERIFIED root identity: the descriptor opened at check time must still be the
+        directory the path names (a replaced path or a re-mounted root is refused) and still be tmpfs."""
+        if self.root_fd is None:
+            return
+        try:
+            now = os.stat(self.root, follow_symlinks=False)
+        except OSError:
+            raise Refused("run root vanished") from None
+        refuse((now.st_dev, now.st_ino) != self.root_identity, "run root is no longer the verified directory")
+        refuse(self.fstype(self.root_fd) != TMPFS_MAGIC, "run root is no longer tmpfs")
+
+    def _write_private(self, path, data):
+        self._verify_root()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            rel = os.fspath(Path(path).relative_to(self.root))
+        except ValueError:
+            rel = None
+        if self.root_fd is not None and rel is not None:
+            fd = os.open(rel, flags, 0o600, dir_fd=self.root_fd)   # fd-relative: bound to the verified directory
+        else:
+            fd = os.open(path, flags, 0o600)
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
 
@@ -210,7 +239,8 @@ class DockerStack:
         if sid in self.pending:
             raise e2e.Blocked(f"stack step {sid}: {self.pending[sid]}")
         if sid == "start-application":
-            os.unlink(self._session("STOP"))  # armed only after every earlier step succeeded
+            self._verify_root()
+            os.unlink(self.hold)  # armed only after every earlier step succeeded (the host-only HOLD, never STOP)
         if "argv" in step:
             self._argv_step(step)
         else:
@@ -228,13 +258,22 @@ class DockerStack:
 
     def _verify_boundary(self, role, out):
         pid = self.ids["pid" if role == "app" else "post_pid"]
-        return boundary.verify_fresh_readback(
+        result = boundary.verify_fresh_readback(
             out, role=role, allowed=self._expected_destinations(role), challenge=self.ids["challenge"],
-            now=self.clock(), own_inode=boundary.own_netns_inode(),
+            now=self.clock(), own_inode=boundary.own_netns_inode(), netns=self.ns.get(role),
             expect={"container": self.ids["app" if role == "app" else "post"], "nonce": self.nonce, "pid": pid})
+        self.ns.setdefault(role, result["netns_inode"])     # every later readback must name THIS namespace
+        return result
+
+    def reverify_app(self):
+        """Fresh attachment and boundary readback of the application (after a reconnect, before it may deliver)."""
+        self._step("provision", "app-attached-check")
+        self._step("provision", "app-boundary-readback")
 
     def _argv_step(self, step):
         sid = step["id"]
+        if step.get("create") and self.source_guard is not None:
+            self.source_guard()    # the exported tree about to be mounted is still the authenticated one
         if any("{CHALLENGE}" in a for a in step["argv"]):
             self.ids["challenge"] = secrets.token_hex(16)   # a fresh challenge per privileged call
         argv = render(step["argv"], self.ids)
@@ -245,13 +284,14 @@ class DockerStack:
             self._verify_boundary("app", out)
         elif sid in ("post-boundary-apply", "post-boundary-readback"):
             self._verify_boundary("post", out)
-        elif sid == "app-attached-check":
+        elif sid in ("app-attached-check", "post-attached-check"):
             try:
                 networks = set(json.loads(out))
             except (ValueError, TypeError):
-                raise Refused("application network readback is not JSON") from None
+                raise Refused("network readback is not JSON") from None
             prefix = f"dincharya-uat-telegram-{self.nonce}"
-            refuse(networks != {f"{prefix}-private", f"{prefix}-egress"}, "application is not on exactly the two run networks")
+            want = ({f"{prefix}-private", f"{prefix}-egress"} if sid.startswith("app") else {"none", f"{prefix}-egress"})
+            refuse(networks != want, "container is not on exactly its run networks")
         elif sid == "release-window":
             self.psql(None, stdin=("BEGIN;\n" + out + "\nCOMMIT;\n").encode("utf-8"), sid=sid)
         elif sid == "bot-preflight":
@@ -369,7 +409,8 @@ class DockerStack:
             data = os.read(fd, 257)
         finally:
             os.close(fd)
-        (self.root / "post").mkdir(mode=0o700)
+        refuse(not {"post", "post_pid"} <= set(self.ids) or "post" not in self.ns,
+               "post key is exposed only after the post container's boundary was verified")
         self._write_private(self.root / "post" / "bot.key", data)
 
     def provision(self):
@@ -389,8 +430,14 @@ class DockerStack:
         text = out.decode() if isinstance(out, bytes) else out
         return rc == 0 and text.strip() == environment.DAEMON_ID
 
-    POSTFLIGHT_STEPS = ("post-key", "post-start", "post-pid", "post-boundary-apply", "post-boundary-readback",
-                        "bot-postflight", "stop-post")
+    POSTFLIGHT_STEPS = ("post-start", "post-pid", "post-boundary-apply", "connect-post-egress", "post-attached-check",
+                        "post-boundary-readback", "post-key", "bot-postflight", "stop-post")
+
+    def app_running(self):
+        """Verified state of the application container: True / False, or None when it cannot be read back."""
+        rc, out = self.run(["docker", "inspect", "--format", "{{.State.Running}}", self.ids["app"]], timeout=15)
+        text = (out.decode() if isinstance(out, bytes) else out).strip()
+        return None if rc != 0 or text not in ("true", "false") else text == "true"
 
     def stop(self):
         """STOP, wait for the application to exit and stop it, then run the postflight in a SEPARATELY confined
@@ -401,24 +448,28 @@ class DockerStack:
             self._session("STOP").touch()
             self._save("stop")
             if "app" in self.ids:
-                result["application"] = "still-running"
-                end = self.monotonic() + 30
-                while self.monotonic() < end:
-                    if "python" not in self._run("wait-application-exit", self._argv("stop", "wait-application-exit"),
-                                                 timeout=15):
-                        result["application"] = "exited"
-                        break
-                    self.sleep(1)
-                self._run("stop-application", self._argv("stop", "stop-application"), timeout=30)
-                if result["application"] == "still-running":
-                    result["application"] = "stopped"
-                try:
-                    refuse(not self.check_daemon(), "docker daemon is not the pinned daemon")
-                    for sid in self.POSTFLIGHT_STEPS:
-                        self._step("stop", sid)
-                    result["postflight"] = self.postflight
-                except (Refused, ValueError, OSError, tgt.TargetRefused):
-                    result["postflight"] = "unresolved"
+                running = self.app_running()
+                result["application"] = "still-running" if running is not False else "exited"
+                if running is not False:
+                    end = self.monotonic() + 30
+                    while running is not False and self.monotonic() < end:
+                        if "python" not in self._run("wait-application-exit", self._argv("stop", "wait-application-exit"),
+                                                     timeout=15):
+                            result["application"] = "exited"
+                            break
+                        self.sleep(1)
+                    self._run("stop-application", self._argv("stop", "stop-application"), timeout=30)
+                    if result["application"] == "still-running":
+                        result["application"] = "stopped"
+                # a killed/exited application never blocks the independent postflight below
+            try:
+                refuse(not self.check_daemon(), "docker daemon is not the pinned daemon")
+                (self.root / "post").mkdir(mode=0o700, exist_ok=True)
+                for sid in self.POSTFLIGHT_STEPS:
+                    self._step("stop", sid)
+                result["postflight"] = self.postflight
+            except (Refused, ValueError, OSError, tgt.TargetRefused):
+                result["postflight"] = "unresolved"
         finally:
             paths = [self._session(n) for n in SECRET_FILES] + [self.root / "pg" / "password", self.root / "post" / "bot.key"]
             for path in paths:
@@ -530,14 +581,27 @@ class DockerFaults:
         outcome: a restart needs a freshly confined namespace and an owner-reviewed worker reconciliation, which is NOT
         implemented here; it is reported unverified so the case is INCONCLUSIVE-FAULT, never a pass."""
         if kind == "disconnect-egress":
-            rc, _ = self.run(["docker", "network", "connect", self.stack.names["egress"], self.stack.ids["app"]], timeout=15)
-            nets = self._inspect("{{json .NetworkSettings.Networks}}")
-            return {"verified": rc == 0 and nets is not None and self.stack.names["egress"] in json.loads(nets)}
+            app = self.stack.ids["app"]
+            paused, _ = self.run(["docker", "pause", app], timeout=15)     # nothing can deliver while it is revalidated
+            if paused != 0:
+                return {"verified": False, "reason": "could not pause for revalidation"}
+            try:
+                rc, _ = self.run(["docker", "network", "connect", self.stack.names["egress"], app], timeout=15)
+                nets = self._inspect("{{json .NetworkSettings.Networks}}")
+                ok = rc == 0 and nets is not None and self.stack.names["egress"] in json.loads(nets)
+                if ok:
+                    self.stack.reverify_app()    # attachment AND the policy in the SAME namespace, before delivery
+            except (Refused, tgt.TargetRefused, ValueError):
+                ok = False
+            if not ok:
+                return {"verified": False, "reason": "revalidation failed; the application stays paused"}
+            unpaused, _ = self.run(["docker", "unpause", app], timeout=15)
+            return {"verified": unpaused == 0}
         return {"verified": False, "reason": "owner-gated recovery (re-confined restart) is a not-executed plan step"}
 
 
 def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=time.time, monotonic=time.monotonic,
-             mountinfo=None, netns_inode=None, fstype=None):
+             mountinfo=None, netns_inode=None, fstype=None, source_guard=None):
     """Exact authorized execution path from the verified export `repo`. Returns (exit_code, summary)."""
     now = int(clock())
     digest = env.get(e2e.GATE_ENV, "")
@@ -551,13 +615,13 @@ def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=tim
     check_helper(plan, repo)
     observed = boundary.own_netns_inode() if netns_inode is None else netns_inode
     challenge = secrets.token_hex(16)
-    rc, out = runner(["sudo", "-n", e2e.HELPER_PATH, "readback", "client", challenge], timeout=30)
+    nonce = tgt.Target.new_nonce()
+    rc, out = runner(["sudo", "-n", e2e.HELPER_PATH, "readback", "client", nonce, challenge], timeout=30)
     refuse(rc != 0, "client boundary readback failed")
     client = boundary.verify_fresh_readback(out, role="client", allowed=set(e2e.MTPROTO_DCS.values()), challenge=challenge,
                                             now=clock(), own_inode=observed)
-    nonce = tgt.Target.new_nonce()
     record = credentials.RecoveryRecord(home, digest, values["run"], values["candidate"], nonce)   # before the grant
-    record.save({"containers": [], "networks": []}, "provision")
+    record.initialize()      # exclusive: an existing record of this digest is never replaced
     grant = credentials.consume_grant(home, digest, values["run"], now, repo=repo)
     authority = e2e.authority(values, digest)
     deny = credentials.load_deny(home, repo=repo)
@@ -568,13 +632,13 @@ def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=tim
     session = credentials.read_session(authority, home=home, repo=repo, now=int(clock()))
     credentials.install_log_redaction(mtproto.api_hash)
     (root / "session").mkdir(mode=0o700)
-    (root / "session" / "STOP").touch()  # removed only by the reviewed arm phase
+    (root / "HOLD").touch()   # host-only startup fence; the operator's emergency STOP is session/STOP and is NOT pre-created
     mapping = {"{NONCE}": nonce, "{ROOT}": str(root), "{UID}": str(os.getuid()),
                "{GID}": str(os.getgid()), "{HOST}": environment.DAEMON_ID, "{CANDIDATE}": values["candidate"],
                "{BOT_ID}": str(pins.bot_id), "{TEST_USER_ID}": str(pins.user_id),
                "{BOT_API_IPV4}": values["bot_api_ipv4"]}
     stack = DockerStack(plan, runner, root, repo=repo, authority=authority, pins=pins, deny=deny, grant=grant,
-                        mapping=mapping, home=home, record=record)
+                        mapping=mapping, home=home, record=record, source_guard=source_guard, fstype=fstype)
     oracle = PsqlOracle(stack)
     adapter = userclient.TelethonUserClient(session, mtproto, pins.bot_username, e2e.MTPROTO_DCS)
     bounds = e2e.RUN_BOUNDS
@@ -588,7 +652,8 @@ def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=tim
     ports = e2e.Ports(stack, driver, oracle, DockerFaults(runner, stack, oracle), token=RUNTIME_TOKEN)
     binding = {"run": values["run"], "candidate": values["candidate"], "manifest_sha256": plan["manifest"]["sha256"],
                "approval_digest": digest}
-    summary = e2e.Executor(manifest, ports, pins, tag="L2" + secrets.token_hex(3), binding=binding).run(values["run"])
+    summary = e2e.Executor(manifest, ports, pins, tag="L2" + secrets.token_hex(3), binding=binding,
+                           expected_dates=(plan.get("lunar_fixture") or {}).get("expected_first_dates")).run(values["run"])
     summary["boundary"] = {"client": client["destinations"], "app": [values["bot_api_ipv4"], "own pg:5432", "own relay:5678"]}
     summary["preflight"] = stack.preflight
     return (0 if summary["run_verdict"] == "COMPLETE" else 1), summary

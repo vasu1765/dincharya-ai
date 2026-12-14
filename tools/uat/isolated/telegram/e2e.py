@@ -42,7 +42,7 @@ REQUIRED_CATEGORIES = frozenset(CATEGORIES) - {"lunar-lifecycle"}
 OFFLINE_ONLY_CATEGORIES = frozenset({"foreign-actor"})
 MANDATORY_RUNS = ("main", "fault-presend", "fault-unknown")
 ACTIONS = ("send", "click", "await", "wait", "fault", "recover")
-DATE_SPEC = re.compile(r"tomorrow|due|next|rule|lunar-first|20[0-9]{2}-[01][0-9]-[0-3][0-9]|next-weekday:[0-6]"
+DATE_SPEC = re.compile(r"tomorrow|due|next|lunar-first|20[0-9]{2}-[01][0-9]-[0-3][0-9]|next-weekday:[0-6]"
                        r"|next-annual:[01][0-9]-[0-3][0-9]|next-month-day:(?:[1-9]|[12][0-9]|3[01])")
 CHANGES = ("cancel", "transition")   # previews of a change to an existing rule: bound by their target, not by a date
 FAULTS = ("pause-application", "disconnect-egress", "kill-application")
@@ -102,6 +102,9 @@ def _check_step(cid, step, known, captures):
         if step.get("change"):
             refuse(step["action"] != "click" or "date" in step or "at" in step,
                    f"{cid}: a change preview is a rule-control press bound to its target, with no own date")
+            refuse((step["change"] == "transition") != ("transition" in step)
+                   or step.get("transition", "pause") not in ("pause", "resume"),
+                   f"{cid}: a transition preview names its exact action (pause or resume)")
         else:
             refuse(step.get("at") != "due" and not re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", str(step.get("at"))),
                    f"{cid}: every preview declares its time")
@@ -200,23 +203,28 @@ def _lunar_inputs(repo):
 HELPER_SOURCE = "tools/uat/isolated/telegram/netns_helper.py"
 HELPER_PATH = "/usr/local/libexec/dincharya-l2-netns"
 HELPER_VECTORS = ("apply app|post <container-id> <nonce> <bot-api-ipv4> <challenge>",
-                  "readback app|post <container-id> <nonce> <challenge>", "readback client <challenge>")
+                  "readback app|post <container-id> <nonce> <challenge>", "readback client <nonce> <challenge>")
 
 
 def nft_ruleset(destinations):
     """The fixed default-deny egress policy. `destinations` is [(ipv4, port)] (a bare string means port 443). The
     root-owned helper renders the identical text from its own derivations; a test pins the two together."""
     pairs = sorted((d, 443) if isinstance(d, str) else tuple(d) for d in destinations)
-    lines = ["flush ruleset", "table inet l2 {", " chain out {", "  type filter hook output priority 0; policy drop;",
-             '  oifname "lo" accept', "  ct state established,related accept"]
+    lines = ["table inet l2", "delete table inet l2", "table inet l2 {", " chain out {",
+             "  type filter hook output priority 0; policy drop;", '  oifname "lo" accept']
     lines += [f"  ip daddr {ip} tcp dport {port} accept" for ip, port in pairs]
     return "\n".join(lines + [" }", "}", ""])
 
 
 def sudoers_line(user="<run-user>"):
-    """The single owner-installed sudoers rule. The helper itself rejects every other argument vector."""
-    return (f"{user} ALL=(root) NOPASSWD: {HELPER_PATH} apply app *, {HELPER_PATH} apply post *, "
-            f"{HELPER_PATH} readback app *, {HELPER_PATH} readback post *, {HELPER_PATH} readback client *")
+    """The single owner-installed sudoers rule: five fixed vectors, each argument position restricted to its own
+    character class (sudoers globs cannot bound length or forbid spaces, so the helper re-validates every argument and
+    ALSO requires the owner's root-owned per-run authorization record before it does anything)."""
+    hexs, ipv4 = "[0-9a-f]*", "[0-9].[0-9]*.[0-9]*.[0-9]*"
+    rules = [f"{HELPER_PATH} apply {role} {hexs} {hexs} {ipv4} {hexs}" for role in ("app", "post")]
+    rules += [f"{HELPER_PATH} readback {role} {hexs} {hexs} {hexs}" for role in ("app", "post")]
+    rules.append(f"{HELPER_PATH} readback client {hexs} {hexs}")
+    return f"{user} ALL=(root) NOPASSWD: " + ", ".join(rules)
 
 
 def build_plan(repo=REPO, raw=None):
@@ -320,25 +328,31 @@ def _build_plan(repo, manifest, manifest_sha):
         ],
         "stop": [
             {"id": "stop-file", "internal": "touch {ROOT}/session/STOP (daily_live exits on STOP)"},
-            {"id": "wait-application-exit", "argv": ["docker", "top", "{APP_CID}", "-o", "pid,comm"], "timeout_s": 30},
+            {"id": "wait-application-exit", "argv": ["docker", "top", "{APP_CID}", "-o", "pid,comm"], "timeout_s": 30,
+             "note": "skipped when the verified container state is already not running (killed application)"},
             {"id": "stop-application", "argv": ["docker", "stop", "-t", "5", "{APP_CID}"],
              "note": "the application (and its worker) is stopped BEFORE the postflight, never needed for it"},
-            {"id": "post-key", "internal": "copy ONLY bot.key into {ROOT}/post/bot.key (0600, exclusive create); no role "
-             "key, approval or STOP file is ever mounted into the postflight container"},
             {"id": "post-start", "argv": ["docker", "run", "-d", "--pull", "never", "--label", label, "--name", f"{prefix}-post",
-                                          "--network", f"{prefix}-egress", "--read-only", "--cap-drop", "ALL",
+                                          "--network", "none", "--read-only", "--cap-drop", "ALL",
                                           "--security-opt", "no-new-privileges", "--user", "{UID}:{GID}", "--dns", "127.0.0.1",
                                           "--add-host", f"api.telegram.org:{BOT_API_T}", "-v", "{ROOT}/source:/candidate:ro",
                                           "-v", "{ROOT}/post:/run/l2:ro", "-w", "/candidate", "-e", "PYTHONPATH=/candidate",
                                           "--entrypoint", "sleep", tgt.APP_IMAGE, "infinity"], "create": "post",
-             "note": "separately confined postflight process: egress bridge only (no database or relay network)"},
+             "note": "separately confined postflight process: started WITHOUT any network and with an EMPTY key mount"},
             {"id": "post-pid", "argv": ["docker", "inspect", "--format", "{{.State.Pid}}", "{POST_CID}"], "create": "post-pid"},
             {"id": "post-boundary-apply", "argv": ["sudo", "-n", HELPER_PATH, "apply", "post", "{POST_CID}", "{NONCE}",
                                                       BOT_API_T, "{CHALLENGE}"],
-             "verify": "fresh readback: destinations == {bot api:443} only"},
+             "verify": "fresh readback while the container still has no interface: destinations == {bot api:443} only"},
+            {"id": "connect-post-egress", "argv": ["docker", "network", "connect", f"{prefix}-egress", "{POST_CID}"],
+             "note": "egress is attached only AFTER the verified policy exists; docker refusing this fails the step closed"},
+            {"id": "post-attached-check", "argv": ["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", "{POST_CID}"],
+             "verify": f"the container is attached to exactly none and {prefix}-egress"},
             {"id": "post-boundary-readback", "argv": ["sudo", "-n", HELPER_PATH, "readback", "post", "{POST_CID}", "{NONCE}",
                                                          "{CHALLENGE}"],
-             "verify": "fresh readback before the postflight process runs"},
+             "verify": "fresh readback AFTER attachment, same namespace identity as the apply"},
+            {"id": "post-key", "internal": "ONLY now copy bot.key into {ROOT}/post/bot.key (0600, exclusive create): the "
+             "key is exposed to the postflight container only after the policy and attachment are verified; no role "
+             "key, approval or STOP file is ever mounted into it"},
             {"id": "bot-postflight", "argv": ["docker", "exec", "{POST_CID}", *botapi_module, "postflight", "--key",
                                               "/run/l2/bot.key", "--bot-id", BOT_ID_T, "--user-id", USER_ID_T],
              "verify": "botapi.evaluate_postflight: resolved | unresolved (reported, never 'none' by assumption)"},
@@ -561,7 +575,7 @@ def provenance(ports):
 
 class Executor:
     def __init__(self, manifest, ports, pins: Pins, *, tag, clock=time.time, monotonic=time.monotonic, sleep=time.sleep,
-                 due_lead_s=360, binding=None):
+                 due_lead_s=360, binding=None, expected_dates=None):
         refuse(not re.fullmatch(r"L2[0-9a-f]{6}", tag), "run tag must be L2 + 6 hex")
         self.m, self.p, self.pins, self.tag = manifest, ports, pins, tag
         self.cases = {c["id"]: c for c in manifest["cases"]}
@@ -572,6 +586,7 @@ class Executor:
         self.ledger = []          # per-turn binding record: nonce, anchor id, processed update, receipt ids
         self.binding = dict(binding or {})   # candidate, manifest sha256, approval digest, run (level2_verdict checks)
         self.updates = None       # receipts.UpdateLedger of this run
+        self.expected_dates = dict(expected_dates or {})   # spec -> ISO date from the PINNED fixture (lunar-first)
         self.results, self.cleanup = [], {}
         self.active_fault = None
 
@@ -702,6 +717,7 @@ class Executor:
     def apply_fault(self, case, ctx):
         kind = case["fault"]["kind"]
         rule = ctx["captures"][case["fault"]["rule"]]["proposal"] if "rule" in case["fault"] else None
+        self.observation_point(ctx)      # snapshot, floor and instant BEFORE the triggering action
         result = self.p.faults.apply(kind, case["id"], {"rule": rule})
         if not isinstance(result, dict) or result.get("verified") is not True:
             raise Inconclusive(f"fault {kind} did not take verified effect")
@@ -717,6 +733,12 @@ class Executor:
 
     RECOVERY_POLLS, RECOVERY_INTERVAL_S = 15, 20
 
+    def observation_point(self, ctx):
+        """Everything a later delivery could be attributed to is observed from a mark taken BEFORE the action that can
+        cause it (fault, reconnect): the database snapshot, the chat floor and the instant."""
+        ctx["observe"] = (receipts.parse_snapshot(self.p.oracle.snapshot()), self.p.user.correlator.high_water,
+                          self.clock())
+
     def recover(self, case, ctx):
         """Bind the fault's consequence to the exact lease BEFORE recovery, recover with a verified effect, then require
         the terminal state of that same lease. Recovery that cannot be verified is INCONCLUSIVE-FAULT, never PASS."""
@@ -727,6 +749,7 @@ class Executor:
             ctx["fault_outcome"] = receipts.fault_presend_outcome(snap, rule, lease)
         else:
             ctx["fault_outcome"] = receipts.fault_unknown_outcome(snap, rule, lease)
+        self.observation_point(ctx)
         done = self.p.faults.recover(kind, ctx["fault"])
         if not isinstance(done, dict) or done.get("verified") is not True:
             raise Inconclusive(f"recovery from {kind} did not take verified effect (terminal state unproven)")
@@ -767,6 +790,7 @@ class Executor:
         receipt = receipts.bind_message(ctx["late_mark"], now, self.pins.user_id)
         self.updates.claim(receipt.update, ctx["late_mark"]["cursor"], now["cursor"], "late-reply")
         ok = len(late) == 1 and late[0].id not in user.attributed and {late[0].id} == receipt.sent_ids
+        self.evidence_ids |= {r.id for r in late} | set(receipt.sent_ids)    # rechecked for later edits or deletion
         return {"state": "PASS" if ok else "FAIL", "late_reply": len(late), "update": receipt.update,
                 "fault": "pause-application", "stops_run": True}
 
@@ -777,7 +801,8 @@ class Executor:
             return self.apply_fault(case, ctx)
         if action == "recover":
             return self.recover(case, ctx)
-        mark = receipts.parse_snapshot(self.p.oracle.snapshot())
+        observed_from = ctx.pop("observe", None) if action in ("await", "wait") else None
+        mark = observed_from[0] if observed_from else receipts.parse_snapshot(self.p.oracle.snapshot())
         pressed, answer, watch = None, None, ()
         if action == "send":
             turn = user.send(render_text(step["text"], self.tag, ctx["due"]), step["expect"])
@@ -792,9 +817,11 @@ class Executor:
             if answer == "platform-refused":
                 pressed = ("platform-refused",)
         elif action == "await":
-            turn = user.await_unsolicited(step["expect"], window_s=step["timeout_s"])
+            turn = user.await_unsolicited(step["expect"], window_s=step["timeout_s"],
+                                          **({"floor": observed_from[1], "since": observed_from[2]} if observed_from else {}))
         else:  # wait: ONE observation turn that keeps watching for its WHOLE declared window
-            turn = user.await_unsolicited("none", window_s=step["seconds"])
+            turn = user.await_unsolicited("none", window_s=step["seconds"],
+                                          **({"floor": observed_from[1], "since": observed_from[2]} if observed_from else {}))
         user.collect(turn, watch=watch, empty_ok=action == "wait", full_window=action == "wait")
         if step.get("expect") == "late":
             return {"action": action, "expect": "late", "turn_state": turn.state,
@@ -852,6 +879,9 @@ class Executor:
             if turn.replies:
                 refuse(classify(turn.replies[0]["text"], (), self.m) != "reminder",
                        "the unknown-outcome delivery is not the reminder")
+                if "contains" in step:    # bound to THIS rule's reminder text, never to the reminder format alone
+                    refuse(render_text(step["contains"], self.tag, ctx["due"]) not in turn.replies[0]["text"],
+                           "the delivery is not this captured rule's reminder")
             receipt.sent_ids = {r["message_id"] for r in turn.replies}
             return receipt
         refuse(turn.replies, "a bot message arrived during a declared quiet wait")
@@ -919,7 +949,7 @@ class Executor:
             offer = receipt.new_offers[0]
             refuse({CONFLICT_DATA.fullmatch(d).group(2) for _, d in row.buttons} != {str(offer["id"])},
                    "conflict controls name another offer")
-            call = self.bind_preview(step, ctx, row, offer["proposal"], receipt, now, page=True)
+            call = self.bind_preview(step, ctx, row, offer["proposal"], receipt, now, page=str(offer["id"]))
             refuse(offer["preview_call"] != call["id"], "the override offer is not bound to this proposal's preview call")
             entry["proposal"], entry["offer"] = offer["proposal"], str(offer["id"])
         ctx["captures"][step["capture"]] = entry
@@ -938,24 +968,28 @@ class Executor:
                "the proposal has no single sendMessage receipt in this turn")
         if not page:
             refuse(calls[0]["message"] != row.id, "the observed preview is not the receipt message of its proposal")
-        else:
-            refuse(row.id not in receipt.sent_ids, "the observed disclosure page is not among the receipt messages")
+        else:    # `page` is the offer id: the page must be one of THAT offer's own disclosure delivery pages
+            refuse(row.id not in receipt.pages.get(page, set()), "the observed disclosure page is not one of its offer's pages")
         self.seen_proposals.add(proposal)
         db = created[proposal]
         change = step.get("change")
         if change:
             changes = [c for c in now["ui_change"] if c["proposal"] == proposal]
+            targets = set(receipt.related) - set(created)
+            want = "cancel" if change == "cancel" else step["transition"]
+            refuse(len(changes) != 1 or changes[0]["action"] != want or len(targets) != 1
+                   or changes[0]["target"] not in targets, f"the {change} preview has no exact {want} change of its rule")
             if change == "cancel":
-                refuse(len(changes) != 1 or changes[0]["action"] != "cancel", "the cancel preview has no cancel change record")
                 refuse(db["title"].casefold() not in row.text.casefold(), "the cancel preview does not name its rule")
             return calls[0]
         at = f"{ctx['due']:%H:%M}" if step["at"] == "due" else step["at"]
         refuse(db["at_time"] != f"{at}:00", "preview proposal time differs from the request")
         spec = step["date"]
-        if spec in ("rule", "lunar-first"):
-            when = db["starts"]
-            refuse(not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", str(when)), "preview proposal has no date")
-            refuse(date.fromisoformat(when) < ctx["start"].date(), "preview proposal date lies in the past")
+        if spec == "lunar-first":
+            when = self.expected_dates.get(spec)     # from the PINNED fixture, never from the proposal under test
+            if not isinstance(when, str) or not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", when):
+                raise Inconclusive("the expected lunar first-occurrence date is not available from the pinned fixture")
+            refuse(db["starts"] != when, "preview proposal date differs from the pinned fixture's first occurrence")
         else:
             when = expected_date(spec, ctx["start"], at, ctx["due"]).isoformat()
             refuse(db["starts"] != when, "preview proposal date differs from the request")
@@ -993,8 +1027,38 @@ def cleanup_ok(c):
     return (isinstance(c, dict) and all(not str(v).startswith("FAILED") for v in c.values())
             and isinstance(c.get("rules"), dict) and c["rules"].get("foreign") == 0
             and isinstance(c.get("stop"), dict) and c["stop"].get("postflight") == "resolved"
-            and c["stop"].get("secrets") == "removed" and isinstance(c.get("teardown"), dict)
+            and c["stop"].get("secrets") == "removed" and c["stop"].get("application") in ("exited", "stopped")
+            and c.get("disconnect") not in (None, "") and isinstance(c.get("teardown"), dict)
             and c["teardown"].get("status") == "clean")
+
+
+def _updates_ok(s, cases):
+    """Positive processed-update ids, one per required send/press of each live case (a press Telegram itself refused
+    carries none), and exactly the ids of the run's ledger."""
+    seen = []
+    for r in s.get("results", []):
+        case = cases.get(r.get("id"))
+        if case is None or case["evidence"] == "offline-negative-evidence":
+            continue
+        required = [st for st in case["steps"] if st["action"] in ("send", "click")]
+        got = [st for st in r.get("steps", []) if st.get("action") in ("send", "click")]
+        if len(got) != len(required):
+            return False
+        for want, st in zip(required, got):
+            u = st.get("update")
+            if u is None:
+                if not (st.get("answer_level") == "platform-refused" or want.get("expect") == "late"):
+                    return False
+            elif type(u) is not int or u <= 0:
+                return False
+            else:
+                seen.append(u)
+        if "late_reply" in r:
+            if type(r.get("update")) is not int or r["update"] <= 0:
+                return False
+            seen.append(r["update"])
+    ledger = s.get("updates")
+    return bool(seen) and isinstance(ledger, list) and sorted(seen) == sorted(ledger)
 
 
 def _check_run(name, s, manifest, binding, digests):
@@ -1024,9 +1088,10 @@ def _check_run(name, s, manifest, binding, digests):
     if not cleanup_ok(s.get("cleanup")):
         why.append("cleanup evidence is not clean")
     b = s.get("binding") or {}
+    expected = (binding.get("approval_digests") or {}).get(name)
     if (b.get("run") != name or b.get("candidate") != binding["candidate"]
             or b.get("manifest_sha256") != binding["manifest_sha256"]
-            or not re.fullmatch(r"[0-9a-f]{64}", str(b.get("approval_digest")))):
+            or not re.fullmatch(r"[0-9a-f]{64}", str(expected)) or b.get("approval_digest") != expected):
         why.append("candidate, manifest digest, run or approval digest binding differs")
     elif b["approval_digest"] in digests:
         why.append("approval digest reused by another run")
@@ -1036,6 +1101,8 @@ def _check_run(name, s, manifest, binding, digests):
     if not isinstance(updates, list) or any(type(u) is not int for u in updates) or any(
             b2 != a2 + 1 for a2, b2 in zip(updates, updates[1:])):
         why.append("processed-update ledger is not an exact consecutive sequence")
+    if not _updates_ok(s, cases):
+        why.append("positive update ids do not match every required send and press of the cases (or the ledger)")
     return why
 
 
@@ -1046,7 +1113,8 @@ def level2_verdict(summaries, manifest, *, binding):
     category except declared offline-only ones then needs an application-level PASS from a case of the manifest.
     A summary with zero cases, or category-only rows, can never pass."""
     refuse(not isinstance(binding, dict) or not environment.COMMIT.fullmatch(str(binding.get("candidate")))
-           or not re.fullmatch(r"[0-9a-f]{64}", str(binding.get("manifest_sha256"))), "level2 binding malformed")
+           or not re.fullmatch(r"[0-9a-f]{64}", str(binding.get("manifest_sha256")))
+           or set(binding.get("approval_digests") or ()) != set(MANDATORY_RUNS), "level2 binding malformed")
     by_run = {}
     for s in summaries:
         refuse(s["run"] in by_run, "a run profile appears twice")

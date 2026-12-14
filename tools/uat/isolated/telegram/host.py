@@ -40,7 +40,40 @@ def git_tree_id(path):
     return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
 
 
+def export_fingerprint(path):
+    """Digest of every entry's identity and metadata (relative name, device, inode, mode, size, mtime). Taken after the
+    tree is authenticated and made read-only; a later difference means the export was replaced or rewritten."""
+    entries = []
+    for base, dirs, files in os.walk(path, followlinks=False):
+        dirs.sort()
+        for name in sorted(dirs + files):
+            full = os.path.join(base, name)
+            info = os.lstat(full)
+            entries.append((os.path.relpath(full, path), info.st_dev, info.st_ino, info.st_mode, info.st_size,
+                            info.st_mtime_ns))
+    return hashlib.sha256(json.dumps(entries).encode("utf-8")).hexdigest()
+
+
+def _freeze(path):
+    """Owner write bits are removed from the authenticated export (no kernel immutability without root: residual)."""
+    for base, dirs, files in os.walk(path, topdown=False):
+        for name in files:
+            full = os.path.join(base, name)
+            os.chmod(full, os.lstat(full).st_mode & 0o555)
+        os.chmod(base, 0o500)
+
+
+FINGERPRINT = None
+
+
+def source_guard():
+    from tools.uat.isolated import target as tgt
+    if FINGERPRINT is None or export_fingerprint(SOURCE) != FINGERPRINT:
+        raise tgt.TargetRefused("the exported candidate tree changed after it was authenticated")
+
+
 def _confine(root, tree):
+    global FINGERPRINT
     expected = (Path(root) / "source").resolve()
     if SOURCE != expected or not sys.flags.isolated or (SOURCE / ".git").exists():
         print("refused: host driver must run with -I from <root>/source (the verified export)", file=sys.stderr)
@@ -52,6 +85,8 @@ def _confine(root, tree):
     if not authentic:
         print("refused: the export is not the approved candidate tree (authentication failed)", file=sys.stderr)
         sys.exit(64)
+    _freeze(SOURCE)
+    FINGERPRINT = export_fingerprint(SOURCE)
     sys.path[:] = [str(SOURCE)] + [p for p in sys.path if p and not p.startswith(str(SOURCE))]
 
 
@@ -80,7 +115,7 @@ def main(argv=None):
         plan, manifest = e2e.build_plan(SOURCE, raw)
         tgt.check_environment(os.environ)
         code, summary = live.run_live(plan, manifest, values, os.environ, home=Path.home(), repo=SOURCE, root=a.root,
-                                      runner=environment.SubprocessRunner())
+                                      runner=environment.SubprocessRunner(), source_guard=source_guard)
     except e2e.Blocked as exc:
         print(f"blocked: {exc}", file=sys.stderr)
         return environment.EXIT_BLOCKED

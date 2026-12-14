@@ -407,14 +407,22 @@ class Driver:
             record.changed = self.monotonic()  # the answer is an observed, attributable outcome of this press
         return turn
 
-    def await_unsolicited(self, expect, window_s=None):
-        """Open a turn with no outbound action (actual reminder delivery or a declared quiet observation)."""
+    def await_unsolicited(self, expect, window_s=None, *, floor=None, since=None):
+        """Open a turn with no outbound action (actual reminder delivery or a declared quiet observation).
+        `floor`: the observation floor taken BEFORE the action that may cause a delivery (a fault injection). The
+        reconcile is then skipped: a delivery that arrived between the action and this call is part of THIS turn's
+        evidence, not a surprise that stops the run."""
         self.guard()
-        self.reconcile()
+        if floor is None:
+            self.reconcile()
+        else:
+            refuse(type(floor) is not int or floor > self.correlator.high_water, "observation floor is not a pre-action mark")
+        start = self.correlator.high_water if floor is None else floor
         self.turn_no += 1
-        turn = self.correlator.open(self.turn_no, self.nonce(), "await", self.correlator.high_water, self.clock(), expect,
-                                    window_s=window_s)
-        self._record(turn, "await", self.correlator.high_water)
+        stamp = self.clock() if since is None else since    # the turn begins at the pre-action instant
+        refuse(logic.finite_timestamp(stamp) is None or stamp > self.clock(), "observation start is not a past instant")
+        turn = self.correlator.open(self.turn_no, self.nonce(), "await", start, stamp, expect, window_s=window_s)
+        self._record(turn, "await", start)
         return turn
 
     # -- observation ------------------------------------------------------------------------------------------------
@@ -457,6 +465,8 @@ class Driver:
             if wait <= 0:
                 break
             self.sleep(wait)
+        if full_window and turn.state == "awaiting":
+            self._closing_sample(turn, record, limit, watch)
         if turn.state == "awaiting":
             if full_window and record.changed is not None and self.monotonic() - record.changed >= self.quiet_s:
                 return turn.replies   # the whole window elapsed and the last change is older than the quiet period
@@ -465,6 +475,31 @@ class Driver:
             elif not empty_ok:
                 self.correlator.mark_uncertain(turn.number, "deterministic timeout: no reply")
         return turn.replies
+
+    def _closing_sample(self, turn, record, limit, watch):
+        """ONE bounded closing fetch taken at (not before) the end of the declared wait: the last ordinary poll may have
+        been a full interval earlier, so the final part of the window is sampled here. It may overrun the turn deadline
+        by at most one request timeout and never the run deadline."""
+        self.guard()
+        end = min(self.run_deadline, self.monotonic() + self.rpc_timeout_s)
+        try:
+            rows = self._rpc(self.adapter.fetch, record.floor, limit, deadline=end)
+            current = self._rpc(self.adapter.fetch_ids, sorted(set(watch)), deadline=end) if watch else []
+        except TimeoutError:
+            self.correlator.mark_uncertain(turn.number, "closing sample did not complete")
+            return
+        refuse(len(rows) > self.retrieval.max_rows, "bounded history window overflowed")
+        now = self.clock()
+        for row in sorted(rows, key=lambda r: r.id):
+            if self._attribute(turn, row, now):
+                record.changed = self.monotonic()
+        for r in current:
+            if r is not None:
+                self._check_row(r, now)
+                if self.ledger.observe(r.id, r.text, r.edit_date) == "edited":
+                    record.edits.append(r.id)
+                    record.changed = self.monotonic()
+        refuse(len(turn.replies) > self.limits.replies_per_turn, "more bot messages than the case allows")
 
     def _attribute(self, turn, row, now):
         if not self._check_row(row, now) or row.id in self.attributed:

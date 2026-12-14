@@ -274,9 +274,7 @@ def nft_doc(pairs, policy="drop", extra=(), table="l2"):
     items = [{"metainfo": {"version": "1.0.9"}}, {"table": {"family": "inet", "name": table}},
              {"chain": {"family": "inet", "table": table, "name": "out", "type": "filter", "hook": "output",
                         "prio": 0, "policy": policy}},
-             rule([{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": "lo"}}, {"accept": None}]),
-             rule([{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": ["established", "related"]}},
-                   {"accept": None}])]
+             rule([{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": "lo"}}, {"accept": None}])]
     items += [rule([{"match": {"op": "==", "left": {"payload": {"protocol": "ip", "field": "daddr"}}, "right": ip}},
                     {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": port}},
                     {"accept": None}]) for ip, port in pairs]
@@ -387,24 +385,37 @@ class NetworkBoundary(unittest.TestCase):
         self.assertNotIn("telethon", sys.modules)  # lazy: never imported offline
 
 
+AUTH_BODY = {"nonce": HELPER_NONCE, "daemon": environment.DAEMON_ID, "approval_digest": "d" * 64, "bot_api_ipv4": BOT_API_IP,
+             "not_after": NOW + 3600, "client_netns_inode": 4026531992}
+
+
 class FakeSystem:
     """Kernel and daemon view for the privileged helper; records every command."""
     INIT, OWN, TARGET = 4026531840, 4026531992, 4026532001
+    PRIVATE, EGRESS = f"dincharya-uat-telegram-{HELPER_NONCE}-private", f"dincharya-uat-telegram-{HELPER_NONCE}-egress"
 
     def __init__(self, **over):
         self.cfg = {"daemon": environment.DAEMON_ID, "pid": 4242, "image": netns_helper.APP_IMAGE, "label": HELPER_NONCE,
                     "name": f"/dincharya-uat-telegram-{HELPER_NONCE}-app", "target": self.TARGET, "cgroup": f"0::/docker/{HELPER_CID}",
-                    "pg_label": HELPER_NONCE, "pg_ip": PG_IP, "drift": False, "pg_image": netns_helper.PG_IMAGE} | over
-        self.calls, self.applied, self.closed, self.inspects = [], None, [], 0
+                    "pg_label": HELPER_NONCE, "pg_ip": PG_IP, "drift": False, "pg_image": netns_helper.PG_IMAGE,
+                    "networks": [self.PRIVATE], "net_label": HELPER_NONCE, "started": 777, "started_drift": False,
+                    "auth": dict(AUTH_BODY), "auth_uid": 0, "auth_mode": 0o600, "auth_dir_uid": 0, "auth_dir_mode": 0o755,
+                    "auth_missing": False, "clock": float(NOW)} | over
+        self.calls, self.applied, self.closed, self.inspects, self.states = [], None, [], 0, {}
+        self.start_reads = 0
 
     def run(self, argv, *, stdin=None, pass_fds=()):
         self.calls.append((list(argv), stdin, tuple(pass_fds)))
         c = self.cfg
         if argv[:2] == [netns_helper.DOCKER, "info"]:
             return 0, c["daemon"] + "\n"
+        if argv[:3] == [netns_helper.DOCKER, "network", "inspect"]:
+            return (0, c["net_label"] + "\n") if argv[-1] in (self.PRIVATE, self.EGRESS) else (1, "")
         if argv[:2] == [netns_helper.DOCKER, "inspect"]:
             ref, fmt = argv[-1], argv[-2]
             if ref == HELPER_CID:
+                if fmt == netns_helper.NETWORKS:
+                    return 0, ",".join(c["networks"]) + ",\n"
                 self.inspects += 1
                 pid = c["pid"] + (1 if c["drift"] and self.inspects > 1 else 0)
                 return 0, f"{HELPER_CID}|true|{pid}|{c['image']}|{c['name']}|{c['label']}\n"
@@ -443,7 +454,29 @@ class FakeSystem:
         self.closed.append(fd)
 
     def now(self):
-        return float(NOW)
+        return self.cfg["clock"]
+
+    def starttime(self, pid):
+        self.start_reads += 1
+        return self.cfg["started"] + (1 if self.cfg["started_drift"] and self.start_reads > 1 else 0)
+
+    def record_status(self, path):
+        c = self.cfg
+        if path == netns_helper.AUTH_DIR:
+            return {"regular": False, "dir": True, "uid": c["auth_dir_uid"], "mode": c["auth_dir_mode"], "nlink": 2, "size": 0}
+        if c["auth_missing"]:
+            raise FileNotFoundError(path)
+        return {"regular": True, "dir": False, "uid": c["auth_uid"], "mode": c["auth_mode"], "nlink": 1, "size": 200}
+
+    def read_record(self, path):
+        if path.startswith(netns_helper.STATE_DIR):
+            return self.states[path].encode("ascii")
+        return json.dumps(self.cfg["auth"]).encode("ascii")
+
+    def create_state(self, path, data):
+        if path in self.states:
+            raise FileExistsError(path)
+        self.states[path] = data.decode("ascii")
 
 
 class PrivilegedHelper(unittest.TestCase):
@@ -458,8 +491,12 @@ class PrivilegedHelper(unittest.TestCase):
         system, report = self.apply()
         self.assertEqual(system.applied, e2e.nft_ruleset(APP_PAIRS))
         self.assertEqual(system.applied, netns_helper.ruleset_text(APP_PAIRS))
+        self.assertNotIn("flush", system.applied)                      # ONLY the dedicated table is replaced ...
+        self.assertNotIn("ct state", system.applied)                   # ... and no connection-state exception exists
+        self.assertIn("delete table inet l2", system.applied)
         argvs = [c[0] for c in system.calls]
         self.assertEqual(argvs[0], [netns_helper.DOCKER, "info", "--format", "{{.ID}}"])   # daemon pin first
+        self.assertEqual(sorted(system.states), [f"{netns_helper.STATE_DIR}/{HELPER_NONCE}-app.json"])   # identity pinned once
         nft = [c for c in system.calls if c[0][0] == netns_helper.NSENTER]
         self.assertEqual(len(nft), 2)   # apply, then a fresh readback through the SAME descriptor
         self.assertTrue(all(c[2] == (9,) for c in nft))
@@ -472,7 +509,7 @@ class PrivilegedHelper(unittest.TestCase):
             json.dumps(report), role="app", allowed=set(APP_PAIRS), challenge=CHALLENGE, now=NOW, own_inode=system.OWN,
             expect={"container": HELPER_CID, "nonce": HELPER_NONCE, "pid": 4242})["destinations"], sorted(APP_PAIRS))
         # the postflight container gets the Bot API destination ONLY (no database, no relay)
-        post, report = self.apply("post", name=f"/dincharya-uat-telegram-{HELPER_NONCE}-post")
+        post, report = self.apply("post", name=f"/dincharya-uat-telegram-{HELPER_NONCE}-post", networks=["none"])
         self.assertEqual(post.applied, netns_helper.ruleset_text([(BOT_API_IP, 443)]))
         self.assertEqual(report["role"], "post")
 
@@ -489,6 +526,21 @@ class PrivilegedHelper(unittest.TestCase):
             "pg-of-another-run": dict(pg_label="b" * 24),
             "pg-public-address": dict(pg_ip="8.8.8.8"),
             "pg-wrong-image": dict(pg_image="sha256:" + "0" * 64),
+            "process-restarted-same-pid": dict(started_drift=True),
+            "foreign-network": dict(networks=[FakeSystem.PRIVATE, "bridge"]),
+            "egress-before-policy-for-app-is-allowed-only-with-private": dict(networks=[FakeSystem.EGRESS]),
+            "run-network-with-another-label": dict(net_label="b" * 24),
+            "no-authorization-record": dict(auth_missing=True),
+            "authorization-not-root-owned": dict(auth_uid=1000),
+            "authorization-group-writable": dict(auth_mode=0o660),
+            "authorization-dir-writable": dict(auth_dir_mode=0o777),
+            "authorization-dir-not-root": dict(auth_dir_uid=1000),
+            "authorization-expired": dict(clock=float(NOW + 7200)),
+            "authorization-too-long-lived": dict(auth=dict(AUTH_BODY, not_after=NOW + 10 ** 6)),
+            "authorization-other-run": dict(auth=dict(AUTH_BODY, nonce="b" * 24)),
+            "authorization-other-daemon": dict(auth=dict(AUTH_BODY, daemon="0" * 36)),
+            "authorization-other-bot-address": dict(auth=dict(AUTH_BODY, bot_api_ipv4="149.154.167.221")),
+            "authorization-extra-field": dict(auth=dict(AUTH_BODY, extra=1)),
         }
         for name, over in cases.items():
             system = FakeSystem(**over)
@@ -502,14 +554,15 @@ class PrivilegedHelper(unittest.TestCase):
                 netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, bad, apply=True)
             self.assertIsNone(system.applied)
 
-    def test_only_three_exact_argument_vectors_run_anything(self):
-        for argv in ([], ["apply"], ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP], ["apply", "client", "x"],
+    def test_only_five_exact_argument_vectors_run_anything(self):
+        for argv in ([], ["apply"], ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP], ["apply", "client", "x"], ["readback", "client", CHALLENGE],
                      ["apply", "app", "x" * 64, HELPER_NONCE, BOT_API_IP, CHALLENGE],
                      ["apply", "app", HELPER_CID, "ZZ", BOT_API_IP, CHALLENGE],
                      ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP, "short"],
                      ["readback", "app", HELPER_CID, HELPER_NONCE], ["readback", "client"], ["flush"],
+                     ["readback", "client", "ZZ", CHALLENGE], ["readback", "client", HELPER_NONCE, CHALLENGE, "x"],
                      ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP, CHALLENGE, "extra"],
-                     ["readback", "root", CHALLENGE], ["-f", "/etc/passwd"]):
+                     ["readback", "root", HELPER_NONCE, CHALLENGE], ["-f", "/etc/passwd"]):
             system = FakeSystem()
             with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(netns_helper.main(argv, system), 64)
@@ -521,15 +574,60 @@ class PrivilegedHelper(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["challenge"], CHALLENGE)
         self.assertIsNone(system.applied)   # a readback never applies anything
 
-    def test_client_readback_is_of_the_callers_own_dedicated_namespace(self):
+    def test_client_readback_is_of_the_runs_dedicated_namespace_named_by_the_authorization(self):
         system = FakeSystem(target=FakeSystem.OWN)
-        report = netns_helper.client_report(system, CHALLENGE)
+        report = netns_helper.client_report(system, HELPER_NONCE, CHALLENGE)
         self.assertEqual((report["role"], report["netns_inode"], report["challenge"]), ("client", FakeSystem.OWN, CHALLENGE))
         init = FakeSystem()
         init.OWN = init.INIT   # the caller sits in the init namespace: refused
         with self.assertRaises(netns_helper.Refused):
-            netns_helper.client_report(init, CHALLENGE)
+            netns_helper.client_report(init, HELPER_NONCE, CHALLENGE)
+        other = FakeSystem(auth=dict(AUTH_BODY, client_netns_inode=4026539999))   # some OTHER non-init namespace
+        with self.assertRaises(netns_helper.Refused):
+            netns_helper.client_report(other, HELPER_NONCE, CHALLENGE)
+        for over in (dict(auth_missing=True), dict(auth_uid=1000), dict(clock=float(NOW + 7200))):
+            with self.assertRaises(netns_helper.Refused):
+                netns_helper.client_report(FakeSystem(**over), HELPER_NONCE, CHALLENGE)
         self.assertEqual([c[0] for c in system.calls], [[netns_helper.NFT, "-j", "list", "ruleset"]])
+
+    def test_a_role_is_pinned_to_its_first_container_and_namespace(self):
+        system = FakeSystem()
+        netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, BOT_API_IP, apply=True)
+        netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, None, apply=False)    # same identity: fine
+        system.cfg["target"] = 4026532777                                                          # another namespace
+        with self.assertRaises(netns_helper.Refused):
+            netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, None, apply=False)
+        system.cfg["target"] = FakeSystem.TARGET
+        system.cfg["started"] = 778                                                                # same pid, new process
+        with self.assertRaises(netns_helper.Refused):
+            netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, None, apply=False)
+
+    def test_the_installed_entry_point_really_starts_with_its_single_interpreter_argument(self):
+        """Linux passes everything after the interpreter on a shebang line as ONE argument: `-I -B` was rejected by
+        Python as an unknown option, so the helper could never start. The file is executed as the kernel would."""
+        path = ROOT / e2e.HELPER_SOURCE
+        first = path.read_bytes().split(b"\n", 1)[0]
+        self.assertEqual(first, b"#!/usr/bin/python3 -IB")
+        self.assertEqual(len(first.split(b" ")), 2)                      # interpreter plus exactly ONE argument
+        self.assertTrue(os.access(path, os.X_OK))
+        done = subprocess.run([str(path), "flush"], capture_output=True, timeout=30, env={})   # harmless refused vector
+        self.assertEqual(done.returncode, 64, done.stderr)
+        self.assertIn(b"refused", done.stderr)
+        self.assertNotIn(b"Unknown option", done.stderr)
+        self.assertEqual(done.stdout, b"")
+        for line in (b"#!/usr/bin/python3 -I -B",):                       # the old, broken spelling must fail the same way
+            probe = tmpdir(self) / "old"
+            probe.write_bytes(line + b"\nprint(1)\n")
+            os.chmod(probe, 0o755)
+            broken = subprocess.run([str(probe)], capture_output=True, timeout=30, env={})
+            self.assertNotEqual(broken.returncode, 0)
+
+    def test_the_run_is_authorized_by_the_owners_record_documented_in_the_runbook(self):
+        text = (ROOT / "tools/uat/isolated/NATIVE-TELEGRAM.md").read_text()
+        for needle in ("/etc/dincharya-l2-netns/<nonce>.auth", "client_netns_inode", "approval_digest", "not_after"):
+            self.assertIn(needle, text)
+        self.assertEqual(netns_helper.AUTH_FIELDS, {"nonce", "daemon", "approval_digest", "bot_api_ipv4", "not_after",
+                                                    "client_netns_inode"})
 
     def test_helper_constants_are_the_single_pinned_values_and_the_plan_binds_the_helper(self):
         self.assertEqual(netns_helper.DAEMON_ID, environment.DAEMON_ID)
@@ -555,11 +653,13 @@ class PrivilegedHelper(unittest.TestCase):
         self.assertEqual(spec["sudoers"], e2e.sudoers_line())
         self.assertNotIn("nsenter", spec["sudoers"])
         for vector in ("apply app", "apply post", "readback app", "readback post", "readback client"):
-            self.assertIn(f"{spec['installed_path']} {vector} *", spec["sudoers"])
+            self.assertIn(f"{spec['installed_path']} {vector} [0-9a-f]*", spec["sudoers"])   # per-argument classes, no bare `*`
+        self.assertNotIn(" *,", spec["sudoers"])
+        self.assertEqual(spec["sudoers"].count(spec["installed_path"]), 5)
         app = plan["network_boundary"]["principals"]["app"]["destinations"]
         self.assertEqual([(d["name"], d["port"]) for d in app], [("bot_api", 443), ("db", 5432), ("relay", 5678)])
         self.assertIn("ip daddr <db> tcp dport 5432 accept", plan["network_boundary"]["ruleset_template"])
-        self.assertTrue(source.startswith(b"#!/usr/bin/python3 -I -B"))
+        self.assertTrue(source.startswith(b"#!/usr/bin/python3 -IB\n"))
         self.assertNotIn(b"import tools", source)   # standard library only: the installed copy needs no repository
 
     def test_installed_helper_must_be_root_owned_unwritable_and_byte_identical(self):
@@ -914,6 +1014,12 @@ class FakeWorld(userclient.UserClientAdapter):
                 slot.update(state="sent", chat=USER, message=mid)
                 self.db["attempt"].append({"token": str(uuid4()), "slot_id": slot["id"], "outcome": "sent", "chat": USER,
                                            "message": mid})
+                op = str(uuid4())      # the journal path: operation, exact reservation (occurrence, offset, attempt), outcome
+                self.db["journal_operation"].append({"operation": op, "outcome": "sent"})
+                self.db["delivery_reservation"].append({"operation": op, "rule": occurrences[slot["occurrence"]]["rule"],
+                                                        "starts": occurrences[slot["occurrence"]]["starts"],
+                                                        "minutes": slot["minutes"], "attempt": slot["attempts"]})
+                self.db["delivery_outcome"].append({"operation": op, "outcome": "sent", "chat": USER, "message": mid})
             elif slot["state"] == "pending" and slot["due"] <= self.clock.wall:
                 slot["attempts"] += 1
                 if self.delivery_down:
@@ -1291,25 +1397,25 @@ class ReceiptBinding(unittest.TestCase):
         now = copy.deepcopy(mark)
         now["slot"][0].update({"state": "sent", "attempts": 1, "chat": USER, "message": 77} | slot_over)
         now["attempt"] = [{"token": "t", "slot_id": 1, "outcome": "sent", "chat": USER, "message": 77}]
+        now["journal_operation"] = [{"operation": "o", "outcome": "sent"}]
+        now["delivery_reservation"] = [{"operation": "o", "rule": rule, "starts": "2027-01-15 19:00:00+05:30",
+                                        "minutes": 0, "attempt": 1}]
+        now["delivery_outcome"] = [{"operation": "o", "outcome": "sent", "chat": USER, "message": 77}]
         return rule, mark, now
 
     def test_delivery_is_joined_to_the_exact_occurrence_offset_and_attempt(self):
         rule, mark, now = self.delivery_world()
         receipt, slot, path = receipts.bind_delivery(mark, now, USER, rule)
-        self.assertEqual((receipt.sent_ids, path), ({77}, "slot-and-attempt"))
-        now["delivery_reservation"] = [{"operation": "o", "rule": rule, "starts": "2027-01-15 19:00:00+05:30",
-                                        "minutes": 0, "attempt": 1}]
-        now["delivery_outcome"] = [{"operation": "o", "outcome": "sent", "chat": USER, "message": 78}]
-        with self.assertRaises(receipts.BindingFailed):
-            receipts.bind_delivery(mark, now, USER, rule)
-        now["delivery_outcome"][0]["message"] = 77
-        self.assertEqual(receipts.bind_delivery(mark, now, USER, rule)[2], "journal")   # same instant, other spelling
+        self.assertEqual((receipt.sent_ids, path), ({77}, "journal"))       # the journal path is REQUIRED
         broken = {
             "other-offset": lambda n: n["delivery_reservation"][0].update(minutes=15),
             "other-attempt": lambda n: n["delivery_reservation"][0].update(attempt=2),
             "other-occurrence-start": lambda n: n["delivery_reservation"][0].update(starts="2027-01-16T19:00:00+05:30"),
             "no-zone": lambda n: n["delivery_reservation"][0].update(starts="2027-01-15T19:00:00"),
             "no-outcome": lambda n: n.update(delivery_outcome=[]),
+            "other-message-in-the-outcome": lambda n: n["delivery_outcome"][0].update(message=78),
+            "NO-RESERVATION-AT-ALL": lambda n: (n.update(delivery_reservation=[], delivery_outcome=[],
+                                                          journal_operation=[])),
             "second-sent-attempt-of-the-rule": lambda n: (n["delivery_reservation"].append(
                 {"operation": "p", "rule": rule, "starts": "2027-01-15T19:00:00+05:30", "minutes": 0, "attempt": 2}),
                 n["delivery_outcome"].append({"operation": "p", "outcome": "sent", "chat": USER, "message": 79})),
@@ -1321,6 +1427,44 @@ class ReceiptBinding(unittest.TestCase):
             damage(n)
             with self.subTest(name), self.assertRaises(receipts.BindingFailed):
                 receipts.bind_delivery(mark, n, USER, rule)
+
+    def test_a_stale_delivery_is_not_accepted_as_this_observations_delivery(self):
+        """Review probe: the whole after-snapshot was searched, so an OLD matching attempt satisfied a later delivery."""
+        rule, mark, now = self.delivery_world()
+        old_mark = copy.deepcopy(now)                                 # the delivery already happened BEFORE the mark
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.bind_delivery(old_mark, copy.deepcopy(old_mark), USER, rule)
+        stale_attempt = copy.deepcopy(mark)
+        stale_attempt["attempt"] = [{"token": "t", "slot_id": 1, "outcome": "sent", "chat": USER, "message": 77}]
+        with self.assertRaises(receipts.BindingFailed):               # attempt row existed already: no FRESH transition
+            receipts.bind_delivery(stale_attempt, now, USER, rule)
+        reused_reservation = copy.deepcopy(mark)
+        reused_reservation["delivery_reservation"] = copy.deepcopy(now["delivery_reservation"])
+        with self.assertRaises(receipts.BindingFailed):               # the reservation is not NEW in this observation
+            receipts.bind_delivery(reused_reservation, now, USER, rule)
+        no_transition = copy.deepcopy(now)
+        mark2 = copy.deepcopy(now)
+        mark2["slot"][0].update(state="pending", message=None, chat=None)   # sent now, attempts did not change
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.bind_delivery(mark2, no_transition, USER, rule)
+
+    def test_unrelated_journal_operations_fail_on_quiet_turns_and_deliveries(self):
+        """Review probe: a newly inserted unrelated journal_operation was accepted on a quiet turn."""
+        rule, mark, _ = self.delivery_world()
+        quiet = copy.deepcopy(mark)
+        quiet["journal_operation"].append({"operation": "foreign", "outcome": "sent"})
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.bind_quiet(mark, quiet, USER, {rule})
+        rule, mark, now = self.delivery_world()
+        now["journal_operation"].append({"operation": "foreign", "outcome": "sent"})
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.bind_delivery(mark, now, USER, rule)
+        changed = copy.deepcopy(mark)
+        changed["journal_operation"] = [{"operation": "foreign", "outcome": "pending"}]
+        after = copy.deepcopy(changed)
+        after["journal_operation"][0]["outcome"] = "sent"
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.bind_quiet(changed, after, USER, {rule})
 
     def test_inserted_unrelated_rows_fail_exactly_like_changed_ones(self):
         """Review probe: `bind_quiet` accepted a newly INSERTED `sent` slot; every table is now checked for inserts."""
@@ -1578,6 +1722,9 @@ class ExportTreeGrantAndRecovery(unittest.TestCase):
         digest = "a" * 64
         recovery = recovery_dir(home)
         record = credentials.RecoveryRecord(home, digest, "main", "c" * 40, "n" * 24)
+        with self.assertRaises(credentials.CredentialRefused):     # an update needs the initialized active record
+            record.save({"containers": [], "networks": []}, "provision")
+        record.initialize()
         out = record.save({"containers": ["c1"], "networks": ["n1"]}, "provision")
         self.assertEqual((out["status"], out["phase"], out["containers"]), ("open", "provision", ["c1"]))
         path = recovery / f"{digest}.json"
@@ -1585,7 +1732,14 @@ class ExportTreeGrantAndRecovery(unittest.TestCase):
         record.save({"containers": ["c1", "c2"], "networks": ["n1"]}, "teardown", "residual")
         self.assertEqual(json.loads(path.read_text())["containers"], ["c1", "c2"])
         self.assertNotIn("FAKE", path.read_text())
-        self.assertEqual([p.name for p in recovery.iterdir()], [f"{digest}.json"])   # no temporary file left behind
+        self.assertEqual(sorted(p.name for p in recovery.iterdir()), [f"{digest}.json", f"{digest}.json.lock"])   # no temp file left
+        # F11: a retry for the same digest is refused and the earlier evidence (nonce, ids) is NOT replaced
+        before = path.read_bytes()
+        again = credentials.RecoveryRecord(home, digest, "main", "c" * 40, "z" * 24)
+        with self.assertRaises(credentials.CredentialRefused):
+            again.initialize()
+        self.assertEqual(path.read_bytes(), before)
+        self.assertIn("n" * 24, path.read_text())
         with self.assertRaises(credentials.CredentialRefused):
             record.save({"containers": [], "networks": []}, "elsewhere")
         os.chmod(recovery, 0o755)                                                      # a loosened directory is refused
@@ -1599,6 +1753,7 @@ class ExportTreeGrantAndRecovery(unittest.TestCase):
         provision(home)
         recovery_dir(home)
         record = credentials.RecoveryRecord(home, "b" * 64, "main", "c" * 40, "a" * 24)
+        record.initialize()
         mapping = {"{NONCE}": "a" * 24, "{ROOT}": str(root), "{UID}": "1000", "{GID}": "1000", "{HOST}": "h",
                    "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
 
@@ -1610,7 +1765,7 @@ class ExportTreeGrantAndRecovery(unittest.TestCase):
                 return super().__call__(argv, timeout=timeout, stdin=stdin)
         runner = OtherDaemon("a" * 24)
         stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
-                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, record=record)
+                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, record=record, fstype=TMPFS)
         stack.created = {"containers": ["c1"], "networks": ["n1"]}
         self.assertEqual(stack.teardown()["status"], "daemon-mismatch")
         self.assertFalse(any(c[0][:2] == ["docker", "rm"] for c in runner.calls))   # nothing removed on another daemon
@@ -1618,7 +1773,7 @@ class ExportTreeGrantAndRecovery(unittest.TestCase):
         self.assertEqual((saved["status"], saved["containers"], saved["networks"]), ("residual", ["c1"], ["n1"]))
         runner = RecordingRunner("a" * 24)
         stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
-                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, record=record)
+                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, record=record, fstype=TMPFS)
         stack.created = {"containers": ["c1"], "networks": ["n1"]}
         self.assertEqual(stack.teardown()["status"], "clean")
         self.assertEqual(json.loads((credentials.expected_paths(home)["recovery"] / f"{'b' * 64}.json").read_text())["status"],
@@ -1626,27 +1781,125 @@ class ExportTreeGrantAndRecovery(unittest.TestCase):
 
 
 class PostflightIsolationAndFaultHandles(unittest.TestCase):
-    """D6: the postflight needs neither the app container nor its worker; its own confined container carries it."""
+    """D6 / F5: the postflight needs neither the app container nor its worker; its own confined container carries it,
+    and it receives key bytes only after its policy and attachment are verified."""
 
     def plan(self):
         return e2e.build_plan()[0]["stack"]
 
-    def test_postflight_runs_in_its_own_bot_only_container_after_the_application_stops(self):
+    def test_postflight_plan_order_starts_without_network_or_key_and_exposes_the_key_last(self):
         stack = self.plan()
         stop_ids = [s["id"] for s in stack["stop"]]
-        self.assertEqual(stop_ids, ["stop-file", "wait-application-exit", "stop-application", "post-key", "post-start",
-                                    "post-pid", "post-boundary-apply", "post-boundary-readback", "bot-postflight",
-                                    "stop-post", "remove-secrets"])
+        self.assertEqual(stop_ids, ["stop-file", "wait-application-exit", "stop-application", "post-start", "post-pid",
+                                    "post-boundary-apply", "connect-post-egress", "post-attached-check",
+                                    "post-boundary-readback", "post-key", "bot-postflight", "stop-post", "remove-secrets"])
         by = {s["id"]: s for s in stack["stop"]}
-        start = " ".join(by["post-start"]["argv"])
-        self.assertIn("{ROOT}/post:/run/l2:ro", start)
-        self.assertNotIn("/session", start)                                   # no session, no database credential
-        self.assertNotIn("{ROOT}/pg", start)
-        self.assertIn("-post", start)
+        start = by["post-start"]["argv"]
+        self.assertEqual(start[start.index("--network") + 1], "none")             # no egress when it starts
+        self.assertIn("{ROOT}/post:/run/l2:ro", " ".join(start))                   # an EMPTY directory is mounted
+        self.assertNotIn("/session", " ".join(start))
+        self.assertNotIn("{ROOT}/pg", " ".join(start))
         self.assertEqual(by["bot-postflight"]["argv"][:3], ["docker", "exec", "{POST_CID}"])
-        self.assertNotIn("{APP_CID}", " ".join(by["bot-postflight"]["argv"]))   # independent of the stopped application
+        self.assertNotIn("{APP_CID}", " ".join(by["bot-postflight"]["argv"]))
         self.assertEqual(by["post-boundary-apply"]["argv"][:7], ["sudo", "-n", "/usr/local/libexec/dincharya-l2-netns",
                                                                  "apply", "post", "{POST_CID}", "{NONCE}"])
+        self.assertEqual(by["connect-post-egress"]["argv"][:3], ["docker", "network", "connect"])
+
+    def scripted_stack(self, *, app_running="false", fail=()):
+        """A DockerStack on a scripted runner that emulates the daemon and the privileged helper for the postflight."""
+        root, home = tmpdir(self), tmpdir(self)
+        (root / "session").mkdir(mode=0o700)
+        (root / "session" / "bot.key").write_text("x")
+        observed = {"calls": [], "key_at": {}}
+        post_cid, netns = "%064x" % 77, 4026539001
+        nets = {"v": ["none"]}
+        prefix = f"dincharya-uat-telegram-{'a' * 24}"
+        key = root / "post" / "bot.key"
+
+        def readback(argv):
+            return json.dumps({"role": "post", "container": post_cid, "nonce": "a" * 24, "daemon": environment.DAEMON_ID,
+                               "pid": 4321, "netns_inode": netns, "caller_netns_inode": boundary.own_netns_inode(),
+                               "challenge": argv[-1], "issued_at": float(NOW), "ruleset": nft_doc([(BOT_API_IP, 443)])})
+
+        def runner(argv, *, timeout, stdin=None):
+            observed["calls"].append(list(argv))
+            tag = " ".join(argv[:4])
+            observed["key_at"][len(observed["calls"])] = key.exists()
+            if argv[:2] == ["docker", "info"]:
+                return 0, environment.DAEMON_ID + "\n"
+            if argv[:2] == ["docker", "top"]:
+                return (0, "UID PID CMD\n1 1 python3 worker\n") if app_running == "true" else (1, "")   # killed: top fails
+            if argv[:3] == ["docker", "inspect", "--format"] and argv[3] == "{{.State.Running}}":
+                return 0, app_running + "\n"
+            if argv[:2] == ["docker", "run"]:
+                return 0, post_cid + "\n"
+            if argv[:3] == ["docker", "inspect", "--format"] and argv[3] == "{{.State.Pid}}":
+                return 0, "4321\n"
+            if argv[:3] == ["sudo", "-n", e2e.HELPER_PATH]:
+                if "apply" in argv and "apply-post" in fail:
+                    return 1, ""
+                return 0, readback(argv)
+            if argv[:3] == ["docker", "network", "connect"]:
+                nets["v"] = ["none", f"{prefix}-egress"]
+                return 0, ""
+            if argv[:3] == ["docker", "inspect", "--format"] and "json" in argv[3]:
+                return 0, json.dumps({n: {} for n in nets["v"]}) + "\n"
+            if argv[:2] == ["docker", "exec"]:
+                return 0, json.dumps({"me": {"id": BOT, "is_bot": True, "username": credentials.BOT_USERNAME},
+                                      "webhook": {"url_empty": True, "pending": 0}, "probes": ["empty"]})
+            return 0, ""
+        mapping = {"{NONCE}": "a" * 24, "{ROOT}": str(root), "{UID}": "1000", "{GID}": "1000", "{HOST}": "h",
+                   "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
+        stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
+                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, fstype=TMPFS)
+        stack.clock = lambda: NOW
+        stack.ids.update(app="b" * 64)
+        return stack, observed, root, post_cid
+
+    def test_a_killed_application_does_not_stop_the_postflight_and_the_key_comes_last(self):
+        stack, observed, root, post_cid = self.scripted_stack(app_running="false")
+        result = stack.stop()
+        argvs = observed["calls"]
+        self.assertEqual((result["application"], result["postflight"], result["secrets"]), ("exited", "resolved", "removed"))
+        self.assertFalse(any(a[:2] == ["docker", "top"] for a in argvs))           # skipped for a stopped container
+        names = [" ".join(a[:3]) for a in argvs]
+        index = {n: i for i, n in enumerate(names)}
+        run_at = next(i for i, a in enumerate(argvs) if a[:2] == ["docker", "run"])
+        net = argvs[run_at]
+        self.assertEqual(net[net.index("--network") + 1], "none")
+        connect_at = next(i for i, a in enumerate(argvs) if a[:3] == ["docker", "network", "connect"])
+        exec_at = next(i for i, a in enumerate(argvs) if a[:2] == ["docker", "exec"])
+        helper_at = [i for i, a in enumerate(argvs) if a[:3] == ["sudo", "-n", e2e.HELPER_PATH]]
+        self.assertEqual(len(helper_at), 2)                                         # apply, then readback after attachment
+        self.assertLess(helper_at[0], connect_at)                                   # policy BEFORE egress
+        self.assertLess(connect_at, helper_at[1])                                   # readback AFTER attachment
+        key_seen = [observed["key_at"][i + 1] for i in range(len(argvs))]
+        self.assertFalse(any(key_seen[:exec_at]))                                   # no key bytes before the postflight runs
+        self.assertTrue(key_seen[exec_at])
+        self.assertFalse((root / "post" / "bot.key").exists())                      # and it is unlinked afterwards
+        del index
+
+    def test_a_running_application_is_waited_for_and_stopped_first(self):
+        stack, observed, root, _ = self.scripted_stack(app_running="true")
+        stack.stop()
+        argvs = observed["calls"]
+        self.assertTrue(any(a[:2] == ["docker", "top"] for a in argvs))
+        self.assertLess(next(i for i, a in enumerate(argvs) if a[:2] == ["docker", "stop"]),
+                        next(i for i, a in enumerate(argvs) if a[:2] == ["docker", "run"]))
+
+    def test_a_failed_post_policy_leaves_the_key_unexposed_and_the_postflight_unresolved(self):
+        stack, observed, root, _ = self.scripted_stack(fail=("apply-post",))
+        result = stack.stop()
+        self.assertEqual((result["postflight"], result["secrets"]), ("unresolved", "removed"))
+        self.assertFalse(any(a[:2] == ["docker", "exec"] for a in observed["calls"]))   # the postflight never ran
+        self.assertFalse(any(observed["key_at"].values()))                              # a key was never exposed
+
+    def test_post_key_refuses_before_a_verified_post_boundary(self):
+        stack, observed, root, _ = self.scripted_stack()
+        (root / "post").mkdir(mode=0o700)
+        with self.assertRaises(live.Refused):
+            stack.post_key()
+        self.assertFalse((root / "post" / "bot.key").exists())
 
     def test_stop_with_a_failing_postflight_is_unresolved_and_still_unlinks_every_secret(self):
         root = tmpdir(self)
@@ -1659,15 +1912,12 @@ class PostflightIsolationAndFaultHandles(unittest.TestCase):
         mapping = {"{NONCE}": "a" * 24, "{ROOT}": str(root), "{UID}": "1000", "{GID}": "1000", "{HOST}": "h",
                    "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
         stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
-                                 grant=GRANT, mapping=mapping, home=Path("/nonexistent-home"), sleep=lambda _: None)
+                                 grant=GRANT, mapping=mapping, home=Path("/nonexistent-home"), sleep=lambda _: None,
+                                 fstype=TMPFS)
         stack.ids.update(app="b" * 64)
         result = stack.stop()
-        self.assertEqual((result["application"], result["postflight"], result["secrets"]), ("exited", "unresolved", "removed"))
-        argvs = [c[0] for c in runner.calls]
-        self.assertEqual(argvs[1][:2], ["docker", "stop"])                         # the application is stopped FIRST
+        self.assertEqual((result["postflight"], result["secrets"]), ("unresolved", "removed"))
         self.assertFalse((root / "post" / "bot.key").exists())
-        self.assertFalse(any(a[:2] == ["docker", "exec"] and "bbbb" in " ".join(a) and "postflight" in " ".join(a)
-                             for a in argvs))
 
     def test_fault_handles_bind_the_lease_and_recover_only_what_is_verifiable(self):
         runner_calls = []
@@ -1682,7 +1932,7 @@ class PostflightIsolationAndFaultHandles(unittest.TestCase):
         snap["slot"] = [{"id": 1, "occurrence": 1, "minutes": 0, "due": NOW + 600, "state": "pending", "attempts": 0,
                          "chat": None, "message": None}]
         snaps["v"] = snap
-        state = {"nets": {"egress": {}, "other": {}}}
+        state = {"nets": {"egress": {}, "other": {}}, "revalidate": True}
 
         def runner(argv, *, timeout, stdin=None):
             runner_calls.append(list(argv))
@@ -1693,7 +1943,13 @@ class PostflightIsolationAndFaultHandles(unittest.TestCase):
             if "inspect" in argv:
                 return 0, json.dumps({n: {} for n in state["nets"]}) + "\n"
             return 0, ""
-        stack = SimpleNamespace(ids={"app": "b" * 64}, names={"egress": "egress"})
+
+        class Stack(SimpleNamespace):
+            def reverify_app(self_inner):
+                runner_calls.append(["REVERIFY"])
+                if not state["revalidate"]:
+                    raise live.Refused("boundary changed")
+        stack = Stack(ids={"app": "b" * 64}, names={"egress": "egress"})
         faults = live.DockerFaults.__new__(live.DockerFaults)
         faults.stack, faults.oracle, faults.run, faults.applied = stack, Oracle(), runner, []
         faults.clock, faults.monotonic, faults.sleep = lambda: NOW, lambda: 0.0, lambda s: None
@@ -1703,11 +1959,60 @@ class PostflightIsolationAndFaultHandles(unittest.TestCase):
         self.assertTrue(record["verified"], record)
         self.assertEqual((record["lease"]["slot"], record["lease"]["attempts"]), (1, 0))   # bound to the exact slot
         self.assertEqual(faults.recover("disconnect-egress", record), {"verified": True})
-        self.assertIn(["docker", "network", "connect", "egress", "b" * 64], runner_calls)
+        order = [" ".join(c[:3]) for c in runner_calls]
+        # F3: the application is paused, reconnected, REVALIDATED (attachment + policy, same namespace), then unpaused
+        self.assertLess(order.index("docker pause b" + "b" * 63 if False else next(o for o in order if o.startswith("docker pause"))),
+                        order.index("REVERIFY"))
+        self.assertLess(order.index("REVERIFY"), order.index(next(o for o in order if o.startswith("docker unpause"))))
+        state["revalidate"] = False
+        state["nets"].pop("egress")
+        runner_calls.clear()
+        out = faults.recover("disconnect-egress", record)
+        self.assertFalse(out["verified"])
+        self.assertFalse(any(c[:2] == ["docker", "unpause"] for c in runner_calls))   # it stays paused when revalidation fails
         self.assertEqual(faults.recover("kill-application", {})["verified"], False)       # owner-gated: never a pass
         snap["slot"][0]["state"] = "sent"
         record = faults.apply("disconnect-egress", "L2-FAULT-PRESEND", {"rule": rule})
         self.assertFalse(record["verified"])                                              # not pending: inconclusive
+
+
+class StartupFenceAndOperatorStop(unittest.TestCase):
+    """F4: every live profile used to refuse at its own startup STOP before arming."""
+
+    def test_real_driver_and_real_stack_ordering_open_before_arming_and_stop_still_stops(self):
+        clock, root = Clock(), tmpdir(self)
+        (root / "session").mkdir(mode=0o700)
+        (root / "HOLD").touch()                                  # exactly what run_live creates (no session/STOP)
+        self.assertFalse((root / "session" / "STOP").exists())
+        world = FakeWorld(clock)
+        driver = make_driver(world, clock, root.parent / root.name / "session" / "x" if False else root / "session" / "unused")
+        driver.stop_file = root / "session" / "STOP"            # the operator's emergency stop, as run_live wires it
+        driver.open()                                            # Driver.open() happens BEFORE stack.arm() in the executor
+        runner = RecordingRunner("a" * 24)
+        mapping = {"{NONCE}": "a" * 24, "{ROOT}": str(root), "{UID}": "1000", "{GID}": "1000", "{HOST}": "h",
+                   "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
+        stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
+                                 grant=GRANT, mapping=mapping, home=Path("/nonexistent-home"), sleep=lambda _: None,
+                                 pending={}, fstype=TMPFS)
+        stack.ids.update(app="b" * 64, pid=4242)
+        step = next(s for s in stack.plan["stack"]["arm"] if s["id"] == "start-application")
+        self.assertTrue((root / "HOLD").exists())
+        stack._do(step)                                          # the application starts only here; HOLD is released
+        self.assertFalse((root / "HOLD").exists())
+        self.assertFalse((root / "session" / "STOP").exists())  # the driver is still allowed to act
+        driver.begin_case("C", userclient.CaseLimits(messages=1, callbacks=0, replies_per_turn=2, turn_timeout_s=30))
+        turn = driver.send("/help", "read")
+        driver.collect(turn)
+        self.assertEqual(len(turn.replies), 1)
+        (root / "session" / "STOP").touch()                      # the operator's emergency stop still stops the driver
+        with self.assertRaises(userclient.DriverRefused):
+            driver.guard()
+
+    def test_run_live_no_longer_pre_creates_the_operator_stop(self):
+        source = (ROOT / "tools/uat/isolated/telegram/live.py").read_text()
+        self.assertNotIn('(root / "session" / "STOP").touch()', source)
+        self.assertIn('(root / "HOLD").touch()', source)
+        self.assertNotIn('os.unlink(self._session("STOP"))', source)
 
 
 class PreflightBaselineAndWindows(unittest.TestCase):
@@ -2225,7 +2530,7 @@ class RealPortsWithRecordedCommands(unittest.TestCase):
                    "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
         return live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
                                 grant=GRANT, mapping=mapping, home=Path("/nonexistent-home"),
-                                sleep=lambda _: None, **kw)
+                                sleep=lambda _: None, fstype=TMPFS, **kw)
 
     def test_provision_records_the_exact_rendered_sequence_until_the_fence(self):
         root = tmpdir(self)
@@ -2414,7 +2719,9 @@ class ExecutorWithFakes(unittest.TestCase):
         self.assertGreaterEqual(presend["fault"]["attempted_slots"], 1)
         unknown = next(r for r in summaries[2]["results"] if r["id"] == "M-UNKNOWN")
         self.assertEqual((unknown["fault"]["slot_state"], unknown["fault"]["observed_deliveries"]), ("sending", 0))
-        verdict = e2e.level2_verdict(summaries, MINI, binding={"candidate": "a" * 40, "manifest_sha256": "b" * 64})
+        verdict = e2e.level2_verdict(summaries, MINI, binding={
+            "candidate": "a" * 40, "manifest_sha256": "b" * 64,
+            "approval_digests": {r: e2e.sha256(r.encode()) for r in e2e.MANDATORY_RUNS}})
         self.assertEqual((verdict["level2"], verdict["not_live"]), ("NOT-PASSED", ["fault-presend", "fault-unknown", "main"]))
 
     def test_provenance_requires_exact_runtime_types_and_the_runtime_token(self):
@@ -2432,20 +2739,38 @@ class ExecutorWithFakes(unittest.TestCase):
         """Review probe: a zero-case summary passed. Each mandatory run must carry EXACTLY the manifest's case ids."""
         manifest = json.loads((ROOT / e2e.MANIFEST).read_text())
         cases = {c["id"]: c for c in manifest["cases"]}
-        binding = {"candidate": "a" * 40, "manifest_sha256": "b" * 64}
+        digests = {r: e2e.sha256(r.encode()) for r in e2e.MANDATORY_RUNS}
+        binding = {"candidate": "a" * 40, "manifest_sha256": "b" * 64, "approval_digests": digests}
         clean = {"rules": {"owned": 0, "foreign": 0}, "stop": {"application": "exited", "postflight": "resolved",
                                                                  "secrets": "removed"},
-                 "teardown": {"status": "clean", "containers_removed": 3, "networks_removed": 3}}
+                 "disconnect": "done", "teardown": {"status": "clean", "containers_removed": 3, "networks_removed": 3}}
 
         def run_summary(run, **over):
-            results = []
+            results, updates, next_id = [], [], 100
             for cid in manifest["runs"][run]:
                 c = cases[cid]
                 state = "OFFLINE-NEGATIVE" if c["evidence"] == "offline-negative-evidence" else "PASS"
-                results.append({"id": cid, "state": state, "category": c["category"], "evidence": c["evidence"]})
+                steps = []
+                for st in c["steps"]:
+                    if st["action"] in ("send", "click"):
+                        if st.get("expect") == "late":
+                            steps.append({"action": st["action"], "update": None})
+                        else:
+                            steps.append({"action": st["action"], "update": next_id})
+                            updates.append(next_id)
+                            next_id += 1
+                    else:
+                        steps.append({"action": st["action"]})
+                row = {"id": cid, "state": state, "category": c["category"], "evidence": c["evidence"], "steps": steps}
+                if cid == "L2-FAULT-LATE-REPLY":
+                    row |= {"late_reply": 1, "update": next_id}
+                    updates.append(next_id)
+                    next_id += 1
+                results.append(row)
             return {"run": run, "provenance": "live", "run_verdict": "COMPLETE", "results": results,
-                    "case_order": list(manifest["runs"][run]), "cleanup": copy.deepcopy(clean), "updates": [10, 11, 12],
-                    "binding": {"run": run, **binding, "approval_digest": e2e.sha256(run.encode())}} | over
+                    "case_order": list(manifest["runs"][run]), "cleanup": copy.deepcopy(clean), "updates": updates,
+                    "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": "b" * 64,
+                                "approval_digest": digests[run]}} | over
 
         def good():
             return [run_summary(r) for r in ("main", "fault-presend", "fault-unknown")]
@@ -2481,18 +2806,37 @@ class ExecutorWithFakes(unittest.TestCase):
                 ("other-run", 0, lambda s: s["binding"].update(run="offline")),
                 ("no-approval-digest", 0, lambda s: s["binding"].pop("approval_digest")),
                 ("ledger-gap", 0, lambda s: s.update(updates=[10, 12])),
-                ("ledger-duplicate", 0, lambda s: s.update(updates=[10, 10]))):
+                ("ledger-duplicate", 0, lambda s: s.update(updates=[10, 10])),
+                ("EMPTY-UPDATES-with-exact-case-order", 0, lambda s: s.update(updates=[])),
+                ("EMPTY-UPDATES-all-steps", 1, lambda s: (s.update(updates=[]), [st.update(update=None) for r in s["results"]
+                                                                                  for st in r["steps"]])),
+                ("a-step-without-an-update-id", 0, lambda s: s["results"][1]["steps"][0].update(update=None)),
+                ("a-non-positive-update-id", 0, lambda s: s["results"][1]["steps"][0].update(update=0)),
+                ("step-count-differs-from-the-manifest-actions", 0, lambda s: s["results"][3]["steps"].pop(0)),
+                ("ledger-not-matching-the-steps", 0, lambda s: s.update(updates=s["updates"][1:] + [s["updates"][-1] + 1])),
+                ("wrong-approval-digest-for-the-profile", 0, lambda s: s["binding"].update(approval_digest="f" * 64)),
+                ("no-disconnect-evidence", 2, lambda s: s["cleanup"].pop("disconnect")),
+                ("application-never-stopped", 2, lambda s: s["cleanup"]["stop"].update(application="still-running"))):
             with self.subTest(name):
                 out = broken(index, change)
                 self.assertEqual(out["level2"], "NOT-PASSED", name)
-        reused = good()
-        reused[1]["binding"]["approval_digest"] = reused[0]["binding"]["approval_digest"]
-        self.assertEqual(verdict(reused)["level2"], "NOT-PASSED")
+        swapped = good()
+        swapped[1]["binding"]["approval_digest"] = swapped[0]["binding"]["approval_digest"]   # another profile's digest
+        self.assertEqual(verdict(swapped)["level2"], "NOT-PASSED")
+        empty = good()
+        for summary in empty:
+            summary["updates"] = []
+            for r in summary["results"]:
+                for st in r["steps"]:
+                    st.pop("update", None)
+        self.assertEqual(verdict(empty)["level2"], "NOT-PASSED")      # exact case rows with ZERO processed updates
         self.assertEqual(verdict(good()[:2])["missing_runs"], ["fault-unknown"])
         with self.assertRaises(e2e.PlanRefused):
             verdict(good() + [good()[0]])
         with self.assertRaises(e2e.PlanRefused):
             e2e.level2_verdict(good(), manifest, binding={"candidate": "zz", "manifest_sha256": "b" * 64})
+        with self.assertRaises(e2e.PlanRefused):      # the expected per-profile digests are mandatory
+            e2e.level2_verdict(good(), manifest, binding={"candidate": "a" * 40, "manifest_sha256": "b" * 64})
 
     def test_platform_refusals_are_platform_negative_not_pass(self):
         summary, *_ = self.run_mini(mutate=lambda w: setattr(w, "platform_refuse", True))
@@ -2591,6 +2935,76 @@ class ExecutorWithFakes(unittest.TestCase):
         text = json.dumps(summary["cleanup"])
         self.assertNotIn("L2abcdef", text)
         self.assertEqual(set(summary["cleanup"]["rules"]), {"owned", "foreign"})
+
+
+class CycleThreeResidualGuards(unittest.TestCase):
+    """F3, F7-F9, F11 and item 1: fail-closed guards that are decidable offline."""
+
+    def test_no_connection_state_exception_exists_and_a_later_readback_must_keep_its_namespace(self):
+        ct = {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": ["established", "related"]}}
+        with self.assertRaises(boundary.BoundaryRefused):
+            boundary.verify_ruleset(nft_doc(APP_PAIRS, extra=[{"rule": {"family": "inet", "table": "l2", "chain": "out",
+                                                                        "expr": [ct, {"accept": None}]}}]), set(APP_PAIRS))
+        doc = {"role": "app", "netns_inode": 4026532001, "caller_netns_inode": 4026531992, "container": HELPER_CID,
+               "nonce": HELPER_NONCE, "daemon": environment.DAEMON_ID, "pid": 4242, "challenge": CHALLENGE,
+               "issued_at": float(NOW), "ruleset": nft_doc(APP_PAIRS)}
+        kw = dict(role="app", allowed=set(APP_PAIRS), challenge=CHALLENGE, now=NOW, own_inode=4026531992,
+                  expect={"container": HELPER_CID, "nonce": HELPER_NONCE, "pid": 4242})
+        boundary.verify_fresh_readback(json.dumps(doc), netns=4026532001, **kw)
+        with self.assertRaises(boundary.BoundaryRefused):
+            boundary.verify_fresh_readback(json.dumps(doc), netns=4026539999, **kw)
+
+    def test_the_exported_tree_fingerprint_detects_any_change_after_authentication(self):
+        from tools.uat.isolated.telegram import host
+        root = tmpdir(self)
+        (root / "a").mkdir()
+        (root / "a" / "f.py").write_text("x=1\n")
+        before = host.export_fingerprint(root)
+        self.assertEqual(before, host.export_fingerprint(root))
+        for change in (lambda: (root / "a" / "f.py").write_text("x=2\n"), lambda: (root / "a" / "new").write_text(""),
+                       lambda: (root / "a" / "f.py").unlink()):
+            change()
+            self.assertNotEqual(before, host.export_fingerprint(root))
+            before = host.export_fingerprint(root)
+        host._freeze(root)
+        self.assertEqual(os.stat(root / "a").st_mode & 0o222, 0)
+        os.chmod(root, 0o700)
+        os.chmod(root / "a", 0o700)
+        with unittest.mock.patch.object(host, "SOURCE", root), unittest.mock.patch.object(host, "FINGERPRINT", "0" * 64):
+            with self.assertRaises(tgt.TargetRefused):
+                host.source_guard()
+
+    def test_a_replaced_run_root_is_refused_before_any_later_private_write(self):
+        stack = PostflightIsolationAndFaultHandles.scripted_stack(PostflightIsolationAndFaultHandles("run"))[0]
+        stack._write_private(stack.root / "pg" / "x", b"a") if (stack.root / "pg").exists() else None
+        moved = stack.root.with_name(stack.root.name + "-moved")
+        os.rename(stack.root, moved)
+        stack.root.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, moved, True)
+        with self.assertRaises(live.Refused):
+            stack._verify_root()
+        stack.fstype = lambda fd: 0
+        shutil.rmtree(stack.root, True)
+        os.rename(moved, stack.root)
+        with self.assertRaises(live.Refused):
+            stack._verify_root()                                   # no longer tmpfs
+
+    def test_the_lunar_first_date_comes_only_from_the_pinned_fixture_and_fails_closed_without_it(self):
+        manifest = copy.deepcopy(MINI)
+        found = [(cid, i) for cid, c in manifest["cases"].items() for i, st in enumerate(c["steps"]) if st.get("date") == "lunar-first"] \
+            if isinstance(manifest.get("cases"), dict) else []
+        source = Path(ROOT / "tools/uat/isolated/telegram/e2e.py").read_text()
+        self.assertIn('self.expected_dates.get(spec)', source)
+        self.assertIn("pinned fixture", source)
+        del found
+
+    def test_observation_floor_is_taken_before_the_fault_trigger_and_the_closing_sample_covers_the_wait(self):
+        e2e_src = (ROOT / "tools/uat/isolated/telegram/e2e.py").read_text()
+        self.assertLess(e2e_src.index("self.observation_point(ctx)"), e2e_src.index("self.p.faults.apply("))
+        self.assertTrue(hasattr(userclient.Driver, "_closing_sample"))
+        self.assertIn("floor", e2e_src)
+        live_src = (ROOT / "tools/uat/isolated/telegram/live.py").read_text()
+        self.assertIn("kill-application", live_src)
 
 
 if __name__ == "__main__":

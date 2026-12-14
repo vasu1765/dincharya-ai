@@ -9,6 +9,7 @@ Values are held in `Secret`; diagnostics are fixed codes or redacted text; log r
 and all their child loggers go through one redacting handler that never formats a traceback.
 """
 from dataclasses import dataclass
+import fcntl
 import json
 import logging
 import os
@@ -474,6 +475,26 @@ class RecoveryRecord:
             raise
         return fd
 
+    def initialize(self):
+        """Create the record exclusively (no replace): a retry for a digest that already has a record is refused and
+        the earlier evidence stays untouched."""
+        fd = self._open_dir()
+        try:
+            raw = json.dumps(dict(self.base, containers=[], networks=[], phase="provision", status="open"),
+                             sort_keys=True, separators=(",", ":")).encode("ascii")
+            try:
+                out = os.open(self.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                              dir_fd=fd)
+            except FileExistsError:
+                raise CredentialRefused("a recovery record for this approval digest already exists") from None
+            try:
+                os.write(out, raw)
+                os.fsync(out)
+            finally:
+                os.close(out)
+        finally:
+            os.close(fd)
+
     def save(self, created, phase, status="open"):
         refuse(phase not in ("provision", "arm", "run", "stop", "teardown") or status not in ("open", "clean", "residual"),
                "recovery state malformed")
@@ -481,7 +502,13 @@ class RecoveryRecord:
                       phase=phase, status=status)
         raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("ascii")
         fd = self._open_dir()
+        lock = os.open(self.name + ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=fd)
         try:
+            fcntl.flock(lock, fcntl.LOCK_EX)     # updates of the active record are serialized
+            try:
+                os.stat(self.name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                raise CredentialRefused("the recovery record was never initialized for this run") from None
             tmp = self.name + ".tmp"
             try:
                 os.unlink(tmp, dir_fd=fd)
@@ -495,5 +522,6 @@ class RecoveryRecord:
                 os.close(out)
             os.rename(tmp, self.name, src_dir_fd=fd, dst_dir_fd=fd)
         finally:
+            os.close(lock)
             os.close(fd)
         return record

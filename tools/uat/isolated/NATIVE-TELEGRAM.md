@@ -5,7 +5,7 @@ API or MTProto request was made, no Docker container was started and no Telegram
 fakes; a fake run has `fake-transport` provenance and is never Level 2 evidence. Executing anything in the network
 sections needs a separate, exact owner grant of the approval digest and a single-use grant file (below).
 
-Revision: remediation cycle 2 (Codex re-review of cycle 1: D1–D6 and the partial findings). See `docs/evidence/l1l2/D-handoff.md`.
+Revision: remediation cycle 3, final (Codex re-review of cycle 2: findings 1–11 and the partial items). See `docs/evidence/l1l2/D-handoff.md`.
 
 ## Components
 
@@ -13,8 +13,8 @@ Revision: remediation cycle 2 (Codex re-review of cycle 1: D1–D6 and the parti
 |---|---|---|
 | Manifest | `tools/uat/isolated/telegram-e2e-manifest.json` | 24 case ids in four runs (`main`, `fault-presend`, `fault-unknown`, `offline`), each mapped to L1 ids; every preview declares its exact time (and date where it has one); faults name the captured rule they act on |
 | Credential boundary | `tools/uat/isolated/telegram/credentials.py` | Open-time checks through directory descriptors (parent 0700/owner, file O_NOFOLLOW, regular, owner, 0600, one link, size); token, MTProto, session (deserialized into memory), deny pins and the single-use grant; `Secret`; redacting log handler |
-| Egress boundary | `tools/uat/isolated/telegram/boundary.py` | Verifies fresh, challenge-bound, time-bound `nft -j list ruleset` readbacks: one `inet` output chain, policy drop, only loopback, established/related and `ip daddr <approved> tcp dport <port>` pairs (app: Bot API 443, its own PostgreSQL 5432, its own relay 5678; post: Bot API only; client: MTProto 443) |
-| Privileged helper | `tools/uat/isolated/telegram/netns_helper.py` | The ONLY privileged entry point (standard library only; installed root-owned as `/usr/local/libexec/dincharya-l2-netns`). Fixed policy, no caller-supplied rule text, PID or path; verifies daemon id, container id, run label, image and namespace itself; enters the namespace only through an open descriptor; never flushes outside it |
+| Egress boundary | `tools/uat/isolated/telegram/boundary.py` | Verifies fresh, challenge-bound, time-bound `nft -j list ruleset` readbacks: one `inet` output chain, policy drop, only loopback and `ip daddr <approved> tcp dport <port>` pairs (no `ct state` exception) (app: Bot API 443, its own PostgreSQL 5432, its own relay 5678; post: Bot API only; client: MTProto 443) |
+| Privileged helper | `tools/uat/isolated/telegram/netns_helper.py` | The ONLY privileged entry point (standard library only; installed root-owned as `/usr/local/libexec/dincharya-l2-netns`). Fixed policy, no caller-supplied rule text, PID or path; verifies daemon id, container id, run label, image and namespace itself; enters the namespace only through an open descriptor; manages only its own nft table `inet l2` (never `flush ruleset`); needs the owner's per-run authorization record; pins each role's container, PID, start time and namespace on first use |
 | Bot side | `tools/uat/isolated/telegram/botapi.py` | Runs **inside the confined application container**: preflight (identity, webhook, pending, three 25 s long-poll probes), owner-granted `/start` drain, postflight; host-side evaluation; `approval.json` writer and verifier |
 | User client | `tools/uat/isolated/telegram/userclient.py` | `TelethonUserClient` (MemorySession from the boundary-read session, approved data centre only, lazy import, never logs in) and `Driver` (pins, actual chat/sender, reconcile before every action, cumulative per-turn budget, hard deadline, full quiet period, edit/deletion ledger, final evidence recheck) |
 | Oracle and binding | `tools/uat/isolated/telegram/receipts.py` | Row-level read-only snapshot; per-turn binding to the processed update, `ui_call`/slot/attempt/journal receipts and unchanged unrelated rows; fault outcome proofs |
@@ -46,14 +46,21 @@ Revision: remediation cycle 2 (Codex re-review of cycle 1: D1–D6 and the parti
    as `--bot-api-ipv4` and pinned into the application container with `--add-host` (no DNS).
 10. Install the **privileged helper**: copy `tools/uat/isolated/telegram/netns_helper.py` of the approved candidate to
     `/usr/local/libexec/dincharya-l2-netns` as `root:root`, mode 0755 (not writable by anyone else, parent directory
-    root-owned). Its sha256 is part of the approval digest (`privileged_helper.sha256`) and the host re-checks owner,
-    mode and bytes before use. Install exactly one sudoers line (replace `<run-user>`; also printed in the plan as
-    `privileged_helper.sudoers`):
-    `<run-user> ALL=(root) NOPASSWD: /usr/local/libexec/dincharya-l2-netns apply app *, ... apply post *, ... readback app *, ... readback post *, ... readback client *`.
-    No `nsenter`, `nft` or shell rule is granted; the helper rejects every other argument vector with exit 64.
-11. Prepare the **client network namespace**: a dedicated netns whose output chain is the plan's ruleset for the MTProto
-    data centres (TCP 443 only), and launch the run shell inside it. There is no saved readback file: the host asks the
-    helper for a fresh `readback client <challenge>` of its own namespace before every run.
+    root-owned; its shebang is `#!/usr/bin/python3 -IB`, one interpreter argument). Its sha256 is part of the approval
+    digest (`privileged_helper.sha256`) and the host re-checks owner, mode and bytes before use. Install exactly one
+    sudoers line (replace `<run-user>`; also printed in the plan as `privileged_helper.sudoers`): five vectors, each
+    argument position restricted to hex or dotted-digit globs, never a bare `*`. sudoers globs cannot bound length or
+    forbid spaces, so the helper re-validates every argument and refuses without the authorization record below.
+    No `nsenter`, `nft` or shell rule is granted.
+11. Write the **per-run authorization record** as root: `/etc/dincharya-l2-netns/<nonce>.auth` (`root:root`, mode 0600 or
+    0644, single link, directory root-owned and not writable by others) holding exactly
+    `{"nonce", "daemon", "approval_digest", "bot_api_ipv4", "not_after", "client_netns_inode"}`: the run nonce (it also
+    names the run's labelled networks), the pinned daemon id, the approved digest, the approved Bot API address, an
+    expiry at most 3 h away, and the inode of the dedicated client network namespace. The helper refuses every call whose
+    nonce, daemon, address or (for `readback client`) caller namespace differs from the record. Prepare the **client
+    network namespace** (a dedicated netns whose output chain is the plan's ruleset for the MTProto data centres, TCP 443
+    only) and launch the run shell inside it. There is no saved readback file: the host asks for a fresh
+    `readback client <nonce> <challenge>` before every run.
 12. Prepare the **run root**: `mkdir -m 0700` on a tmpfs (for example under `/tmp` when `/tmp` is tmpfs, or a dedicated
     `mount -t tmpfs -o size=64m,mode=0700`), initially empty (the launcher exports the candidate into `source`). Also
     create the **owner recovery directory** `$HOME/.config/dincharya-acceptance/recovery` (0700); the run writes
@@ -103,7 +110,9 @@ Exit 2: bindings incomplete. Exit 64: refused (gate, window, lunar clock, checko
 credential checks). **Exit 65: blocked** — while any prerequisite below is open the run stops here, before the grant is
 consumed or any credential is opened. Exit 1: the run is INCOMPLETE. Exit 0: the run is COMPLETE (every case PASS or
 PLATFORM-NEGATIVE, clean cleanup); this is still **not** a Level 2 verdict (see Evidence).
-For an immediate fence, `touch "$UAT_TELEGRAM_ROOT/session/STOP"`.
+The startup fence is a host-only `<root>/HOLD` file that the stack removes at `start-application`; it is NOT the operator's
+emergency stop. For an immediate fence, `touch "$UAT_TELEGRAM_ROOT/session/STOP"` (never pre-created; the driver and the
+application both stop on it). A recovery record that already exists for a digest is never replaced.
 
 ## Correlation and evidence rules
 
@@ -144,7 +153,7 @@ the approved MTProto data centres only). The host never opens a Bot API connecti
 ## Cleanup
 
 STOP, wait for the application to exit and stop it, then the bot postflight in a **separate** confined `-post`
-container (egress bridge only, helper-applied Bot API-only policy, only `bot.key`), so it needs neither the stopped
+container (started with NO network and an EMPTY key mount; the Bot API-only policy is applied and read back, the egress bridge is attached and read back again, and only then `bot.key` is written; a killed application never blocks it), so it needs neither the stopped
 application nor its worker (`resolved` or `unresolved`, reported as is); the daemon id is rechecked before teardown; `bot.key`, role keys and the PostgreSQL password file are unlinked in a `finally` block regardless of
 any stop failure. Only the recorded container and network ids whose run label reads back as this run's nonce are
 removed; counts and a fixed status are reported, never titles or message text. The run root is tmpfs. No chat history

@@ -15,8 +15,9 @@ descriptor, echoing a per-call challenge and an issue time. The host never accep
 equal the one it just generated, the issue time must be within `MAX_AGE_S`, and the namespace identities must match
 (the client's inode equals this process's own namespace; the application's differs from the driver's and the helper's
 observed caller namespace equals the driver's own). The verifier accepts ONLY: one `inet` table, one `filter` chain on
-the `output` hook with policy `drop`, and rules of exactly three shapes (loopback accept, established/related accept,
-`ip daddr <approved> tcp dport <approved port> accept`) whose (destination, port) set equals the approved set.
+the `output` hook with policy `drop`, and rules of exactly two shapes (loopback accept and
+`ip daddr <approved> tcp dport <approved port> accept`; NO `ct state` exception: replies are input, and flows to other
+destinations stay cut) whose (destination, port) set equals the approved set.
 """
 import ipaddress
 import json
@@ -48,14 +49,12 @@ def approved_ipv4(value, cidrs):
 
 
 def _shape(expr):
-    """Return 'lo' | 'established' | ('dest', ip, port) for an accepted rule shape, else None."""
+    """Return 'lo' | ('dest', ip, port) for an accepted rule shape, else None."""
     if not isinstance(expr, list) or not expr or expr[-1] != {"accept": None}:
         return None
     body = expr[:-1]
     if body == [{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": "lo"}}]:
         return "lo"
-    if body == [{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": ["established", "related"]}}]:
-        return "established"
     if len(body) == 2 and all(isinstance(b, dict) and set(b) == {"match"} for b in body):
         ip, port = body[0]["match"], body[1]["match"]
         if (ip.get("op") == "==" and ip.get("left") == {"payload": {"protocol": "ip", "field": "daddr"}}
@@ -116,17 +115,18 @@ def verify_ruleset(doc, allowed):
             seen.append((shape[1], shape[2]))
         else:
             fixed.append(shape)
-    refuse(sorted(fixed) != ["established", "lo"], "loopback and established/related rules must each appear once")
+    refuse(fixed != ["lo"], "exactly one loopback rule is required (no connection-state exception exists)")
     refuse(len(set(seen)) != len(seen) or set(seen) != allowed, "accepted destinations differ from the approved set")
     return sorted(seen)
 
 
-def verify_fresh_readback(raw, *, role, allowed, challenge, now, own_inode, expect=None):
+def verify_fresh_readback(raw, *, role, allowed, challenge, now, own_inode, expect=None, netns=None):
     """A readback is accepted only when it answers THIS call's challenge, is recent, and names the expected namespace.
 
     client: `netns_inode` must equal this process's own network namespace (`own_inode`).
     app/post: `expect` = {"container", "nonce", "pid"}; the namespace must differ from the driver's, and the helper's
-            observed caller namespace must be the driver's own."""
+            observed caller namespace must be the driver's own.
+    netns: the namespace inode pinned by the FIRST readback of this principal; a later readback must name the same one."""
     refuse(role not in ROLES, "unknown boundary principal")
     try:
         doc = json.loads(raw)
@@ -141,6 +141,7 @@ def verify_fresh_readback(raw, *, role, allowed, challenge, now, own_inode, expe
     issued = doc["issued_at"]
     refuse(type(issued) not in (int, float) or not abs(now - issued) <= MAX_AGE_S, "readback is not fresh")
     refuse(type(doc["netns_inode"]) is not int or type(own_inode) is not int, "namespace identity malformed")
+    refuse(netns is not None and doc["netns_inode"] != netns, "readback names another namespace than the first one")
     if role == "client":
         refuse(doc["netns_inode"] != own_inode, "readback belongs to a different network namespace")
     else:
