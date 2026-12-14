@@ -9,6 +9,29 @@
     "offline-negative-evidence": "no second authorized Telegram identity exists; the L1 offline test is cited and the case is reported OFFLINE-NEGATIVE, never a Level 2 pass",
     "platform-negative": "a press Telegram itself refused (DATA_INVALID): reported PLATFORM-NEGATIVE, distinct from an application-level PASS"
   },
+  "environment": {
+    "profile": "vm-telegram",
+    "clock": "CLOCK_MONOTONIC",
+    "run_seconds": {
+      "main": 5400,
+      "fault-presend": 1800,
+      "fault-unknown": 2400
+    },
+    "boot_seconds": 120,
+    "probe_seconds": 120,
+    "preflight_seconds": 150,
+    "postflight_seconds": 60,
+    "cleanup_seconds": 90,
+    "rpc_seconds": 60,
+    "stream_seconds": 60,
+    "stream_bytes": 8388608,
+    "expiry_wait_seconds": 960,
+    "lease_wait_seconds": 600,
+    "unknown_observation_seconds": 180,
+    "post_recovery_observation_seconds": 180,
+    "clock_skew_seconds": 2,
+    "clock_sample_seconds": 2
+  },
   "runs": {
     "main": ["L2-BIND", "L2-LOOKUP-CIVIL", "L2-LOOKUP-PANCHANG", "L2-CIVIL-DAILY-APPROVE", "L2-CIVIL-WEEKLY-REJECT", "L2-CIVIL-YEARLY-APPROVE", "L2-CIVIL-MONTHLY-APPROVE", "L2-PREFERENCE-OFFSETS", "L2-CLARIFY", "L2-PAUSE-RESUME", "L2-MODIFY-CANCEL", "L2-CONFLICT-OVERRIDE", "L2-DUPLICATE-CALLBACK", "L2-STALE-CALLBACK", "L2-WRONG-ORIGIN-CALLBACK", "L2-LUNAR-WITHHELD", "L2-LUNAR-SCHEDULE-APPROVE", "L2-LUNAR-LIFECYCLE", "L2-EXPIRY", "L2-REMINDER-DELIVERY", "L2-FAULT-LATE-REPLY"],
     "fault-presend": ["L2-BIND", "L2-FAULT-PRESEND"],
