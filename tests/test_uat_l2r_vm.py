@@ -764,5 +764,32 @@ class AppEvidenceTests(unittest.TestCase):
             app_evidence.check_journal(snapshot, checked)
 
 
+    def test_file_journal_commit_must_match_the_independent_sql_marker(self):
+        from dincharya.authority_journal import AuthorityJournal, TrustedHeadError, record_bytes
+        from tests import test_uat_isolated_telegram_e2e as base
+        from tools.uat.isolated.vm import app_evidence
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "journal"
+            with AuthorityJournal.create(path, CHANNEL_KEY) as journal:
+                intent = journal.begin("approval_consumption",
+                                       {"proposal_id": "55555555-5555-4555-8555-555555555555",
+                                        "revision": 1, "decision": "accept"},
+                                       {"request_id": 500, "receipt_sha256": "1" * 64})
+                pending_tip = journal.head
+                journal.finish(intent["operation_id"], "commit")
+                committed_tip = journal.head
+            snapshot = base.empty_snapshot()
+            snapshot["journal_operation"] = [{"operation": intent["operation_id"], "event": intent["event"],
+                                               "intent_sha256": sha256(record_bytes(intent)).hexdigest()}]
+            check = AuthorityJournal.read(path, CHANNEL_KEY, trusted_head=committed_tip)
+            app_evidence.check_journal(snapshot, check)
+            with self.assertRaises(TrustedHeadError):
+                AuthorityJournal.read(path, CHANNEL_KEY, trusted_head=pending_tip)
+            snapshot["journal_operation"][0]["intent_sha256"] = "0" * 64
+            with self.assertRaisesRegex(Refused, "different journal intent"):
+                app_evidence.check_journal(snapshot, check)
+
+
 if __name__ == "__main__":
     unittest.main()
