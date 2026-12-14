@@ -26,11 +26,12 @@ LUNAR_TITLE_INTENT = re.compile(r"(?<!\w)(?:shukla|krishna)\s+ekadashi\b|"
                                 r"\b(?:ekadashi|purnima|amavasya|diwali)\s+(?:puja|pooja|fast|vrat|observance)\b|"
                                 r"\b(?:on|for)\s+(?:the\s+)?(?:lunar|tithi)\b", re.I)
 DURATION_UNIT = r"minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta"
-COUNT_WORD = (r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
-              r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
-              r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|ek|एक")
+DURATION_QUANTITY = (r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                     r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+                     r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|ek|एक|"
+                     r"a|an|half|quarter|couple\s+of")
 DURATION_RESIDUE = re.compile(
-    rf"(?<!\w)(?:\d+(?:\.\d+)?[\s-]*|(?:{COUNT_WORD})[\s-]+)(?:{DURATION_UNIT})(?!\w)", re.I)
+    rf"(?<!\w)(?:\d+(?:\.\d+)?[\s-]*|(?:{DURATION_QUANTITY})[\s-]+)(?:{DURATION_UNIT})(?!\w)", re.I)
 DATE_RESIDUE = re.compile(
     rf"(?<!\w)(?:{WEEKDAY}|today|tomorrow|yesterday|parso|परसों|day\s+after|"
     r"every|each|weekly|bi-?weekly|fortnightly|alternate|other|daily|yearly|annually|"

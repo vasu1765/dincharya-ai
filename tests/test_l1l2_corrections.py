@@ -115,9 +115,12 @@ class SignedCivilCorrectionsTests(TestCase):
                 review = self.send(f"Schedule {name} Friday at 7 PM; none")
                 review.reply.assert_not_called()
                 self.assertEqual(review.reserve_preview.call_args.args[1], name)
-        for name in ("a 30 minute call", "a 30-minute call", "a 30min call", "a twenty-five minute call"):
+        for name in ("a 30 minute call", "a 30-minute call", "a 30min call", "a twenty-five minute call",
+                     "call for an hour", "half hour call", "an hour long call", "quarter hour",
+                     "a couple of hours", "a minute long call"):
             with self.subTest(title=name):
                 review = self.send(f"Schedule {name} Friday at 7 PM")
+                review.reply.assert_called_once()
                 self.assertIn("duration", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
 
@@ -135,12 +138,20 @@ class SignedCivilCorrectionsTests(TestCase):
 
     def test_tradition_specific_observance_is_fenced_for_literal_dates(self):
         for name in ("Smarta Ekadashi", "Vaishnava Ekadashi", "Vaiṣṇava Ekadashi",
+                     "Vaishnavas Ekadashi", "Vaishnavism Ekadashi", "Smartas Ekadashi", "Smarthas Ekadashi",
                      "स्मार्त एकादशी", "वैष्णव एकादशी", '"Smarta Ekadashi"'):
             with self.subTest(title=name):
                 review = self.send(f"Schedule {name} on 2026-12-20 at 6:00")
+                review.reply.assert_called_once()
                 self.assertIn("reviewed tradition", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
                 review.natural_lunar_preview.assert_not_called()
+        for name in ("smartphone", "smartwatch"):
+            title = f"Ekadashi {name} workshop"
+            with self.subTest(title=title):
+                review = self.send(f"Schedule {title} on 2026-12-20 at 6:00; none")
+                review.reply.assert_not_called()
+                self.assertEqual(review.reserve_preview.call_args.args[1], title)
 
     def test_festival_named_gregorian_yearly_rule_preserves_existing_behavior(self):
         review = self.send("Schedule Diwali gathering every year on 10-20 at 18:00; none")

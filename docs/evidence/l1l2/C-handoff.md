@@ -81,3 +81,18 @@ window requires requalifying affected fixture
 expectations, independent review of changed pins, and fresh OD-09 authorization
 for the exact revision as detailed under [Remaining gates](#remaining-gates).
 C-8 remains open for integration.
+
+## Cycle 2
+
+- **C-5.** The signed civil parser asks for duration clarification when an unquoted title contains phrases such as “an hour,” “half hour,” “an hour long,” “quarter hour,” or “a couple of hours.” The signed regression also verifies that “Office hours” and “Board minutes review” are accepted as titles.
+- **C-3.** The shared observance fence recognizes Vaishnavas, Vaishnavism, Smartas and Smarthas. Signed requests with a literal civil date issue a clarification and reserve neither a civil nor a lunar draft. The same test accepts “smartphone” and “smartwatch” in civil titles.
+- **Package A.** The Cycle 2 handoff now records the commit at `b861b72`.
+- **Candidate pins.** The 327-entry checksum list pins both changed parsers. The strict 72-artifact re-adoption delta still contains `beta_preview.py` and `recurring_intent.py`. This cycle updates only the `recurring_intent.py` row and the delta’s pinned digest. The grant request should identify `feedback_intent.py`, `lunar_natural.py`, `daily_live.py` and `daily_review.py` as covered by the 327-entry checksum list, with `docs/daily-release.sha256` binding that list. Owner re-adoption remains pending.
+
+All 23 focused tests and 327 candidate checksums passed on integrated head
+`31a89b7` with the working-tree fixes. Full discovery with
+`~/venvs/m2-context-safe/bin/python` stalled in asyncio teardown. A diagnostic
+rerun bounded the asyncio selector wait and reached all 1,303 tests, with
+1,286 passes, 10 public-input skips and seven local socket errors from the
+sandbox. A clean full-suite result remains pending. The batch is in the working
+tree.
