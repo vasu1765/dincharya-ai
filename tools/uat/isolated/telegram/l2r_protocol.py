@@ -1,0 +1,361 @@
+"""Typed command schema and result validation for the Level 2 VM guests (pure data; no transport, no I/O).
+
+The orchestrator (host) sends one request per call over the VM channel (`GuestPort.call(role, command, args, deadline)`,
+owned by the VM package). This module owns only WHAT may be asked and WHAT a result must look like:
+
+* app guest    : `status`, `snapshot-sql`, `arm-fault`, `kill-worker`, `recover`, `clock`
+* client guest : `send`, `press`, `fetch`, `clock`
+
+Every result is validated before the oracle may use it: exact keys (unknown or missing keys are refused), exact types
+(`bool` is never an `int`), bounded sizes, finite numbers, and no credential-shaped text anywhere. Guests hold no
+oracle logic and the host never trusts a result that failed validation (`ProtocolError`, fail-closed).
+
+Clocks. Every deadline and wait is decided on ONE host monotonic clock; a request carries `timeout_s` (a duration the
+host computed from its own deadline), never a guest or wall instant. Guest `clock` replies and Telegram dates are
+evidence only and are compared under a declared skew bound (`SKEW_S`).
+"""
+import math
+import re
+
+VERSION = 1
+SKEW_S = 5.0                     # declared bound between guest/Telegram dates and the host clock
+MAX_TIMEOUT_S = 1000.0
+MAX_TEXT = 500
+MAX_ROWS = 201
+MAX_UPDATES = 200
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+SECRET_SHAPES = (re.compile(r"[0-9]{6,}:[A-Za-z0-9_-]{30,}"),            # bot token
+                 re.compile(r"(?i)\bapi[_-]?hash\b\s*[:=]\s*[0-9a-f]{20,}"),
+                 re.compile(r"(?i)\b(?:auth[_-]?key|session[_-]?string|password)\b\s*[:=]"))
+APP_COMMANDS = ("status", "snapshot-sql", "arm-fault", "kill-worker", "recover", "clock")
+CLIENT_COMMANDS = ("send", "press", "fetch", "clock")
+COMMANDS = {"app": APP_COMMANDS, "client": CLIENT_COMMANDS}
+FAULT_KINDS = ("pause-application", "disconnect-egress", "kill-application")
+SNAPSHOT_STATEMENTS = ("snapshot", "routes")     # fixed, pinned statements; a request never carries SQL text
+
+
+class ProtocolError(ValueError):
+    """A request or guest result outside the typed schema (never partially accepted)."""
+
+
+def refuse(condition, message):
+    if condition:
+        raise ProtocolError(message)
+
+
+def _int(value, name, *, low=None, high=None):
+    refuse(type(value) is not int or (low is not None and value < low) or (high is not None and value > high),
+           f"{name} is not an integer in range")
+    return value
+
+
+def _finite(value, name):
+    refuse(type(value) not in (int, float) or not math.isfinite(value), f"{name} is not a finite number")
+    return float(value)
+
+
+def _text(value, name, *, limit=MAX_TEXT, allow_empty=True):
+    refuse(not isinstance(value, str) or len(value) > limit or (not allow_empty and not value), f"{name} is not text")
+    refuse(any(p.search(value) for p in SECRET_SHAPES), f"{name} carries credential-shaped text")
+    return value
+
+
+def _keys(obj, required, optional=(), name="object"):
+    refuse(not isinstance(obj, dict), f"{name} is not an object")
+    refuse(set(required) - set(obj) or set(obj) - set(required) - set(optional), f"{name} has unexpected or missing keys")
+    return obj
+
+
+def _bool(value, name):
+    refuse(type(value) is not bool, f"{name} is not a boolean")
+    return value
+
+
+# --- requests -----------------------------------------------------------------------------------------------------------
+def _args_none(args):
+    _keys(args, ())
+
+
+def _args_snapshot(args):
+    _keys(args, ("statement",))
+    refuse(args["statement"] not in SNAPSHOT_STATEMENTS, "snapshot-sql names only a pinned statement")
+
+
+def _args_arm(args):
+    _keys(args, ("kind",), ("rule",))
+    refuse(args["kind"] not in FAULT_KINDS or args["kind"] == "kill-application", "arm-fault: unreviewed or wrong kind")
+    if args["kind"] == "disconnect-egress":
+        refuse(not isinstance(args.get("rule"), str) or not UUID.fullmatch(args["rule"]), "arm-fault needs the rule id")
+    else:
+        refuse("rule" in args, "pause-application takes no rule")
+
+
+def _args_kill(args):
+    _keys(args, ("rule",))
+    refuse(not isinstance(args["rule"], str) or not UUID.fullmatch(args["rule"]), "kill-worker needs the rule id")
+
+
+def _args_recover(args):
+    _keys(args, ("kind", "grant_sha256"), ("rule",))
+    refuse(args["kind"] not in FAULT_KINDS, "recover: unreviewed fault kind")
+    refuse(not isinstance(args["grant_sha256"], str) or not HEX64.fullmatch(args["grant_sha256"]),
+           "recover is bound to the owner's grant digest")
+    if args["kind"] != "pause-application":
+        refuse(not isinstance(args.get("rule"), str) or not UUID.fullmatch(args["rule"]), "recover needs the rule id")
+
+
+def _args_send(args):
+    _keys(args, ("text",))
+    _text(args["text"], "text", allow_empty=False)
+    refuse("\n" in args["text"], "a message is one line")
+
+
+def _args_press(args):
+    _keys(args, ("message_id", "data"))
+    _int(args["message_id"], "message_id", low=1)
+    _text(args["data"], "callback data", limit=64, allow_empty=False)
+
+
+def _args_fetch(args):
+    _keys(args, ("limit",), ("min_id", "ids"))
+    _int(args["limit"], "limit", low=1, high=MAX_ROWS)
+    refuse(("min_id" in args) == ("ids" in args), "fetch is by min_id XOR by ids")
+    if "min_id" in args:
+        _int(args["min_id"], "min_id", low=0)
+    else:
+        refuse(not isinstance(args["ids"], list) or not 0 < len(args["ids"]) <= MAX_ROWS, "ids out of bounds")
+        for i in args["ids"]:
+            _int(i, "id", low=1)
+
+
+ARGS = {("app", "status"): _args_none, ("app", "snapshot-sql"): _args_snapshot, ("app", "arm-fault"): _args_arm,
+        ("app", "kill-worker"): _args_kill, ("app", "recover"): _args_recover, ("app", "clock"): _args_none,
+        ("client", "send"): _args_send, ("client", "press"): _args_press, ("client", "fetch"): _args_fetch,
+        ("client", "clock"): _args_none}
+
+
+def request(role, command, args, *, timeout_s, call=1):
+    """A validated request object. `timeout_s` is a duration derived from the host's monotonic deadline."""
+    refuse(role not in COMMANDS or command not in COMMANDS[role], "command is not part of this guest's schema")
+    refuse(type(timeout_s) not in (int, float) or not math.isfinite(timeout_s) or not 0 < timeout_s <= MAX_TIMEOUT_S,
+           "timeout_s must be a finite duration in (0, 1000]")
+    _int(call, "call", low=1)
+    ARGS[(role, command)](args)
+    return {"v": VERSION, "role": role, "command": command, "args": dict(args), "timeout_s": float(timeout_s), "call": call}
+
+
+def validate_request(obj):
+    _keys(obj, ("v", "role", "command", "args", "timeout_s", "call"), name="request")
+    refuse(obj["v"] != VERSION, "unsupported protocol version")
+    return request(obj["role"], obj["command"], obj["args"], timeout_s=obj["timeout_s"], call=obj["call"])
+
+
+# --- facts --------------------------------------------------------------------------------------------------------------
+def row_fact(row):
+    """A user-observed Telegram row exactly as the client agent returns it (raw facts only)."""
+    _keys(row, ("id", "out", "sender_id", "chat_id", "date", "text", "buttons", "edit_date", "reply_to", "media"), name="row")
+    _int(row["id"], "row id", low=1)
+    _bool(row["out"], "out")
+    _int(row["sender_id"], "sender_id")
+    _int(row["chat_id"], "chat_id")
+    _finite(row["date"], "date")
+    _text(row["text"], "row text", limit=4096)
+    refuse(not isinstance(row["buttons"], list) or len(row["buttons"]) > 100, "buttons malformed")
+    for b in row["buttons"]:
+        refuse(not isinstance(b, list) or len(b) != 2 or not isinstance(b[0], str) or not (b[1] is None or isinstance(b[1], str)),
+               "a button is [label, data-or-null]")
+        _text(b[0], "button label", limit=200)
+        if b[1] is not None:
+            _text(b[1], "button data", limit=64)
+    if row["edit_date"] is not None:
+        _finite(row["edit_date"], "edit_date")
+    if row["reply_to"] is not None:
+        _int(row["reply_to"], "reply_to", low=1)
+    _bool(row["media"], "media")
+    return row
+
+
+def update_fact(fact):
+    """One inbound update as the application's poller processed it (supplied by the app guest `status`)."""
+    _keys(fact, ("update_id", "kind", "from_id", "chat_id", "message_id", "text", "date", "data"), name="update")
+    _int(fact["update_id"], "update_id", low=1)
+    refuse(fact["kind"] not in ("message", "callback"), "update kind")
+    _int(fact["from_id"], "from_id")
+    _int(fact["chat_id"], "chat_id")
+    _int(fact["message_id"], "message_id", low=1)
+    _text(fact["text"], "update text")
+    _finite(fact["date"], "update date")
+    refuse((fact["kind"] == "callback") != isinstance(fact["data"], str), "callback data only on callbacks")
+    if fact["data"] is not None:
+        _text(fact["data"], "callback data", limit=64)
+    return fact
+
+
+def sent_fact(fact):
+    """One bot-side send (a journal receipt's counterpart): id in the bot's receipt domain, text digest, date."""
+    _keys(fact, ("message_id", "chat_id", "text_sha256", "date", "method"), name="sent fact")
+    _int(fact["message_id"], "message_id", low=1)
+    _int(fact["chat_id"], "chat_id")
+    refuse(not isinstance(fact["text_sha256"], str) or not HEX64.fullmatch(fact["text_sha256"]), "text digest")
+    _finite(fact["date"], "sent date")
+    refuse(fact["method"] not in ("sendMessage", "editMessageText"), "sent method")
+    return fact
+
+
+def lease_fact(lease):
+    _keys(lease, ("slot", "attempts", "state", "attempt_rows", "attempt_tokens", "operations", "reservations"),
+          ("reservation_ops",), name="lease")
+    _int(lease["slot"], "slot", low=1)
+    _int(lease["attempts"], "attempts", low=0)
+    refuse(not isinstance(lease["state"], str), "lease state")
+    _int(lease["attempt_rows"], "attempt_rows", low=0)
+    _int(lease["reservations"], "reservations", low=0)
+    for name in ("attempt_tokens", "operations", "reservation_ops"):
+        if name in lease:
+            refuse(not isinstance(lease[name], list) or not all(isinstance(x, str) and UUID.fullmatch(x) for x in lease[name]),
+                   f"lease {name} malformed")
+    return lease
+
+
+# --- results ------------------------------------------------------------------------------------------------------------
+def _res_status(res):
+    _keys(res, ("app", "worker", "cursor", "updates", "sent"), name="status")
+    refuse(res["app"] not in ("running", "paused", "killed", "stopped"), "app state")
+    refuse(res["worker"] not in ("running", "killed", "stopped"), "worker state")
+    _int(res["cursor"], "cursor", low=0)
+    refuse(not isinstance(res["updates"], list) or len(res["updates"]) > MAX_UPDATES, "updates malformed")
+    refuse(not isinstance(res["sent"], list) or len(res["sent"]) > MAX_UPDATES, "sent facts malformed")
+    for u in res["updates"]:
+        update_fact(u)
+    for s in res["sent"]:
+        sent_fact(s)
+    ids = [u["update_id"] for u in res["updates"]]
+    refuse(ids != sorted(set(ids)), "update facts must be strictly increasing")
+
+
+def _res_snapshot(res):
+    _keys(res, ("statement", "value"), name="snapshot-sql")
+    refuse(res["statement"] not in SNAPSHOT_STATEMENTS, "snapshot statement")
+    refuse(not isinstance(res["value"], dict), "snapshot value")
+    if res["statement"] == "snapshot":
+        from . import receipts       # the one shape authority of the oracle; no SQL, no I/O
+
+        try:
+            receipts.parse_snapshot(res["value"])
+        except receipts.BindingFailed as exc:
+            raise ProtocolError(f"snapshot shape: {exc}") from None
+    else:
+        _keys(res["value"], ("conflict_router", "gregorian"), name="routes")
+        _bool(res["value"]["conflict_router"], "conflict_router")
+        _bool(res["value"]["gregorian"], "gregorian")
+
+
+def _res_arm(res):
+    _keys(res, ("verified", "lease", "armed_mono"), ("note",), name="arm-fault")
+    _bool(res["verified"], "verified")
+    if res["lease"] is not None:
+        lease_fact(res["lease"])
+    _finite(res["armed_mono"], "armed_mono")      # guest monotonic reading: evidence only
+    if "note" in res:
+        _text(res["note"], "note", limit=200)
+
+
+def _res_kill(res):
+    _keys(res, ("verified", "lease", "killed_wall", "worker_state"), ("note",), name="kill-worker")
+    _bool(res["verified"], "verified")
+    refuse(res["lease"] is None and res["verified"], "a verified kill is bound to the exact leased slot")
+    if res["lease"] is not None:
+        lease_fact(res["lease"])
+    _finite(res["killed_wall"], "killed_wall")    # guest wall instant of the verified kill: evidence, skew-bounded
+    refuse(res["worker_state"] not in ("killed", "running", "stopped"), "worker state")
+    if "note" in res:
+        _text(res["note"], "note", limit=200)
+
+
+def _res_recover(res):
+    _keys(res, ("verified", "grant_sha256"), ("note",), name="recover")
+    _bool(res["verified"], "verified")
+    refuse(not isinstance(res["grant_sha256"], str) or not HEX64.fullmatch(res["grant_sha256"]), "grant digest echo")
+    if "note" in res:
+        _text(res["note"], "note", limit=200)
+
+
+def _res_clock(res):
+    _keys(res, ("wall", "mono"), name="clock")
+    _finite(res["wall"], "wall")
+    _finite(res["mono"], "mono")
+
+
+def _res_send(res):
+    _keys(res, ("message_id", "date"), name="send")
+    _int(res["message_id"], "message_id", low=1)
+    _finite(res["date"], "date")
+
+
+def _res_press(res):
+    _keys(res, ("answer", "platform_refused"), name="press")
+    refuse(res["answer"] is not None and not isinstance(res["answer"], str), "answer")
+    if res["answer"] is not None:
+        _text(res["answer"], "answer", limit=300)
+    _bool(res["platform_refused"], "platform_refused")
+    refuse(res["platform_refused"] and res["answer"] is not None, "a refused press has no answer")
+
+
+def _res_fetch(res):
+    _keys(res, ("rows",), name="fetch")
+    refuse(not isinstance(res["rows"], list) or len(res["rows"]) > MAX_ROWS, "rows malformed")
+    seen = set()
+    for r in res["rows"]:
+        if r is None:                      # a requested id that no longer exists (by-ids fetch); never silently dropped
+            continue
+        row_fact(r)
+        refuse(r["id"] in seen, "fetch repeated a row")
+        seen.add(r["id"])
+
+
+RESULTS = {("app", "status"): _res_status, ("app", "snapshot-sql"): _res_snapshot, ("app", "arm-fault"): _res_arm,
+           ("app", "kill-worker"): _res_kill, ("app", "recover"): _res_recover, ("app", "clock"): _res_clock,
+           ("client", "send"): _res_send, ("client", "press"): _res_press, ("client", "fetch"): _res_fetch,
+           ("client", "clock"): _res_clock}
+
+
+def validate_result(role, command, result):
+    """Return the result unchanged if (and only if) it is exactly the typed shape of that command."""
+    refuse(role not in COMMANDS or command not in COMMANDS[role], "result for a command outside the schema")
+    RESULTS[(role, command)](result)
+    return result
+
+
+# --- response envelope ---------------------------------------------------------------------------------------------------
+ERROR_CODES = ("refused", "uncertain", "timeout", "schema", "unavailable")
+
+
+def response_ok(call, result):
+    return {"v": VERSION, "call": call, "ok": True, "result": result}
+
+
+def response_error(call, code):
+    """Fixed error code only: exception text may carry session or credential material and is never forwarded."""
+    refuse(code not in ERROR_CODES, "unknown error code")
+    return {"v": VERSION, "call": call, "ok": False, "error": code}
+
+
+def validate_response(role, command, call, resp):
+    """The host-side gate: the envelope answers THIS call and carries a typed result or one fixed error code."""
+    _keys(resp, ("v", "call", "ok"), ("result", "error"), name="response")
+    refuse(resp["v"] != VERSION or resp["call"] != call, "response does not answer this call")
+    if resp["ok"] is True:
+        refuse("error" in resp or "result" not in resp, "ok response carries a result only")
+        return validate_result(role, command, resp["result"])
+    refuse(resp["ok"] is not False or "result" in resp or resp.get("error") not in ERROR_CODES,
+           "error response carries one fixed code only")
+    raise GuestError(resp["error"])
+
+
+class GuestError(Exception):
+    """The guest answered with one fixed error code (never exception text)."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code

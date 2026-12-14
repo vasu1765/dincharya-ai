@@ -273,17 +273,28 @@ class SerialCorrelator:
         self.turns[number] = SerialTurn(number, nonce, kind, anchor_id, float(sent_at), expect, window_s=window_s)
         return self.turns[number]
 
-    def observe(self, row, now):
-        """row: dict(chat_id, from_id, is_bot, message_id, date, reply_to, text, buttons). Returns the turn or None."""
+    def observe(self, row, now, *, elapsed=None, grace=0.0):
+        """row: dict(chat_id, from_id, is_bot, message_id, date, reply_to, text, buttons). Returns the turn or None.
+
+        `elapsed`: host-MONOTONIC seconds since the turn opened, supplied by the driver. When given, the window is judged
+        on that one clock plus the message's own Telegram date: the date must lie inside the window under the declared
+        skew bound, and the observation may come up to `grace` seconds after the window (the closing fetch), so an
+        in-window message first seen by the closing fetch is never rejected as late. Without `elapsed` the legacy
+        wall-clock rule applies."""
         mid, stamp = row.get("message_id"), finite_timestamp(row.get("date"))
         open_turns = [t for t in self.turns.values() if t.state == "awaiting"]
         turn = open_turns[0] if len(open_turns) == 1 else None
         ok = (row.get("chat_id") == self.chat_id and row.get("from_id") == self.bot_id and row.get("is_bot") is True
               and type(mid) is int and stamp is not None and finite_timestamp(now) is not None)
+        window = (turn.window_s or self.reply_window_s) if turn is not None else 0
+        if elapsed is None:
+            timely = ok and turn is not None and 0 <= now - turn.sent_at <= window
+        else:
+            timely = (ok and turn is not None and type(elapsed) in (int, float) and 0 <= elapsed <= window + grace
+                      and stamp <= turn.sent_at + window + self.clock_skew_s)
         if (not ok or turn is None or mid <= turn.sent_message_id or mid <= self.high_water or mid in self.used_ids
                 or row.get("reply_to") not in (None, turn.sent_message_id)
-                or stamp + self.clock_skew_s < turn.sent_at or stamp > now
-                or not 0 <= now - turn.sent_at <= (turn.window_s or self.reply_window_s)):
+                or stamp + self.clock_skew_s < turn.sent_at or stamp > now or not timely):
             self.unresolved.append(row)
             return None
         self.used_ids.add(mid)
