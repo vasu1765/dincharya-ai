@@ -11,7 +11,10 @@ from dincharya.lunar_service import sign
 from dincharya.preference_review import PreferenceSnapshot
 from tools.uat.isolated import native_functional, native_lunar
 
-from test_m2_context_safe import make_review
+from uuid import uuid4
+
+from dincharya.daily_review import Review
+from test_m2_context_safe import NOW, make_review, say
 
 
 class SignedCivilCorrectionsTests(TestCase):
@@ -159,27 +162,74 @@ class SignedCivilCorrectionsTests(TestCase):
         _, title, frequency, day, *_ = review.reserve_preview.call_args.args
         self.assertEqual((title, frequency, day), ("Diwali gathering", "yearly", date(2027, 10, 20)))
 
-    def test_festival_named_gregorian_rule_discloses_its_fixed_gregorian_basis(self):
-        from dincharya.recurring_intent import GREGORIAN_DISCLOSURE, gregorian_disclosure
-        for title in ("Diwali gathering", "Holi party", "Janmashtami decorations", "दिवाली सफाई", "Ekadashi workshop"):
-            with self.subTest(title=title):
-                self.assertEqual(gregorian_disclosure(title), GREGORIAN_DISCLOSURE)
-        for title in ("Practice", "Holiday planning", "Navamigration review", "Study", None):
-            with self.subTest(title=title):
-                self.assertEqual(gregorian_disclosure(title), "")
-        self.assertIn("fixed Gregorian date", GREGORIAN_DISCLOSURE)
+    def test_date_based_civil_recurrences_carry_an_unconditional_gregorian_label(self):
+        from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
+        self.assertEqual(GREGORIAN_LABEL, " (Gregorian calendar)")
+        for frequency in ("yearly", "gregorian"):
+            self.assertEqual(gregorian_label(frequency), GREGORIAN_LABEL)
+        for frequency in ("once", "daily", "weekly", "lunar monthly", "lunar annual", None):
+            self.assertEqual(gregorian_label(frequency), "")
 
-    def test_festival_named_yearly_preview_states_the_fixed_gregorian_basis(self):
-        review = self.send("Schedule Diwali gathering every year on 10-20 at 18:00; none")
-        (_, method, payload), _ = review.emit.call_args
-        self.assertEqual(method, "sendMessage")
-        self.assertIn("Every year on 20 Oct (fixed Gregorian date; does not follow the lunar festival calendar)",
-                      payload["text"])
-        review = self.send("Schedule Practice every year on 10-20 at 18:00; none")
-        self.assertNotIn("Gregorian", review.emit.call_args.args[2]["text"])
+    def test_festival_named_and_plain_yearly_previews_state_the_gregorian_basis(self):
+        for text in ("Schedule Diwali gathering every year on 10-20 at 18:00; none",
+                     "Schedule Ganeshotsav prep every year on 10-20 at 18:00; none",
+                     "Schedule Practice every year on 10-20 at 18:00; none"):
+            with self.subTest(text=text):
+                review = self.send(text)
+                (_, method, payload), _ = review.emit.call_args
+                self.assertEqual(method, "sendMessage")
+                self.assertIn("Every year on 20 Oct (Gregorian calendar)", payload["text"])
         review = self.send("Schedule Diwali cleanup on the 5th of every month at 9 AM", gregorian=True)
-        text = review.emit.call_args.args[2]["text"]
-        self.assertIn("(fixed Gregorian date; does not follow the lunar festival calendar)", text)
+        self.assertIn("(Gregorian calendar)", review.emit.call_args.args[2]["text"])
+        review = self.send("Schedule Lunar Robotics club every Monday at 18:00; none")
+        self.assertNotIn("Gregorian", review.emit.call_args.args[2]["text"])
+
+    def test_rules_page_stays_within_the_telegram_limit_and_keeps_the_label(self):
+        from dincharya.daily_live import fit_rule_page, _units
+        cadence = ("Every 1 month on day 5, 1st Monday, 2nd Tuesday, 3rd Wednesday, 4th Thursday, last calendar day, "
+                   "anchored 2026-12-14, clamp to month end, through 2030-12-31 inclusive")
+        entries = [(f"{n}. {'T' * 80} · ", cadence, " (Gregorian calendar)",
+                    " at 09:00 · Duration unspecified · Next 05 Jan 2027, 09:00\nRule ID: "
+                    "2a4d89c3-1611-4b42-bafc-4ecbd1f3d2aa\nReminders: 60 min before, 15 min before, at start")
+                   for n in range(1, 7)]
+        header, footer = ["Active rules · page 1/2 · IST"], ["Next: /rules 2"]
+        full = "\n".join([*header, *(p + c + l + r for p, c, l, r in entries), *footer])
+        self.assertLessEqual(_units(full), 4096)  # the realistic six-rule page fits unchanged
+        long_entries = [(p, c * 3, l, r) for p, c, l, r in entries]
+        text = fit_rule_page(header, long_entries, footer)
+        self.assertLessEqual(_units(text), 4096)
+        self.assertEqual(text.count("(Gregorian calendar)"), 6)
+        self.assertEqual(text.count("…"), 6)
+        self.assertTrue(text.endswith("Next: /rules 2"))
+        self.assertIsNone(fit_rule_page(header, [(p * 40, c, l, r) for p, c, l, r in entries], footer))
+
+    def test_guided_replacement_applies_the_observance_fence_and_accepts_civil_recurrences(self):
+        for text, refused in (("Replace with Schedule Holi parana every day at 18:00", "reviewed tradition"),
+                              ("Replace with Schedule Ekadashi fast every day at 18:00", "reviewed tradition")):
+            with self.subTest(text=text):
+                review = make_review()
+                review.rule_edit = (NOW.timestamp() + 600, uuid4(), 3)
+                with patch.object(Review, "message") as civil:
+                    say(review, text)
+                civil.assert_not_called()
+                self.assertIn(refused, review.reply.call_args.args[1])
+        # A lunar request never binds the civil replacement target: it is routed to the separate reviewed lunar preview.
+        review = make_review()
+        review.rule_edit = (NOW.timestamp() + 600, uuid4(), 3)
+        with patch.object(Review, "message") as civil:
+            say(review, "Replace with Schedule yoga every year on this tithi at 7 AM")
+        civil.assert_not_called()
+        review.natural_lunar_preview.assert_called_once()
+        for text in ("Replace with Schedule Diwali gathering every year on 10-20 at 18:00; none",
+                     "Replace with Schedule Practice every year on 10-20 at 18:00; none"):
+            with self.subTest(text=text):
+                review = make_review()
+                target = uuid4()
+                review.rule_edit = (NOW.timestamp() + 600, target, 3)
+                with patch.object(Review, "message", return_value="preview") as preview:
+                    self.assertEqual(say(review, text), "preview")
+                update, message, _ = preview.call_args.args[1:]
+                self.assertEqual((update["change_target"], update["change_revision"]), (target, 3))
 
     def test_explicit_lunar_route_and_observance_fence_remain(self):
         review = self.send("Schedule yoga every Krishna Dashami at 7 AM")

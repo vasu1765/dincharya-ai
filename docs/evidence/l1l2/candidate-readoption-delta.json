@@ -10,7 +10,7 @@
     {
       "path": "dincharya/recurring_intent.py",
       "prior_adopted_sha256": "0877a5be7ea12efdda2d68080ef32882e0455f9acc7ccd39f4a78b0e563e5599",
-      "candidate_sha256": "f1d23857ec889778cd4645930259823f0feb66e25fb440961c6453d4b2aad592"
+      "candidate_sha256": "c1bb526de5d9e562e615d3e82a1b88763eb64ba1b1b6c355f56d523cc81cb1b2"
     }
   ]
 }

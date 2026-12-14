@@ -5,6 +5,7 @@ import re
 
 from dincharya.daily_review import Review
 from dincharya.feedback_intent import CALENDAR_CHANGE, OBSERVANCE_WINDOWS
+from dincharya.recurring_intent import gregorian_label
 from dincharya.lunar_service import envelope
 
 
@@ -56,7 +57,7 @@ class PersonalReview(Review):
                 return self.reply(u["update_id"],"This observance needs a reviewed tradition and date rule.")
         if text=="/rules":
             rows=self.conn.execute("SELECT * FROM beta.ui_rules(%s,%s)",(self.owner,self.bot)).fetchall()
-            result="Active rules (up to 25)\n"+"\n".join(f"{name} · {freq} · {uid}" for uid,name,freq in rows)
+            result="Active rules (up to 25)\n"+"\n".join(f"{name} · {freq}{gregorian_label(freq)} · {uid}" for uid,name,freq in rows)
             return self.reply(u["update_id"],result if rows else "No active rules.")
         if isinstance(text,str) and len(text)<=1000:
             parts=text.split(maxsplit=2)

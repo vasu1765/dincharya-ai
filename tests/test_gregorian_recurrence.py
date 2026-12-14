@@ -162,3 +162,26 @@ class DeterministicIntakeTests(unittest.TestCase):
         heading[0]=summary.replace("3 months","6 months")
         with self.assertRaisesRegex(ApprovalRefused,"page digest"):
             gateway.page_text(offer.offer_id,1,message_id=origin,now=NOW,**CTX)
+
+    def test_labelled_conflict_heading_still_verifies_offers_issued_before_the_label(self):
+        from experimental_stage1.disclosure.test_disclosure import CTX, NOW, SPAN, UUID_P, FakeRepo, FakeTransport, newdb
+        from dincharya.conflict_disclosure_receipt import ApprovalRefused, Gateway
+        from dincharya.recurring_intent import GREGORIAN_LABEL
+
+        summary="Every 1 year on 10-20, anchored 2027-10-20, no end date"
+        repo=FakeRepo(newdb(2))
+        legacy=Gateway(repo,FakeTransport(),describe_proposal=lambda _:summary)
+        offer,pages=legacy.open_offer(offer_id="off-legacy",proposal_id=UUID_P,proposal_revision=3,spans=[SPAN],
+                                     expires_at=NOW+timedelta(minutes=5),**CTX)
+        self.assertEqual(legacy.serve_pages(offer,pages,chat_id=11),[])
+        origin=repo.get_offer(offer.offer_id).page_message_ids[1]
+        upgraded=Gateway(repo,FakeTransport(),describe_proposal=lambda _:summary+GREGORIAN_LABEL,
+                         legacy_describe_proposal=lambda _:summary)
+        self.assertEqual(upgraded.page_text(offer.offer_id,1,message_id=origin,now=NOW,**CTX),pages[0])
+        fresh,new_pages=upgraded.open_offer(offer_id="off-labelled",proposal_id=UUID_P,proposal_revision=3,spans=[SPAN],
+                                            expires_at=NOW+timedelta(minutes=5),**CTX)
+        self.assertTrue(new_pages[0].startswith(summary+" (Gregorian calendar)\n\n"))
+        tampered=Gateway(repo,FakeTransport(),describe_proposal=lambda _:summary.replace("10-20","10-21")+GREGORIAN_LABEL,
+                         legacy_describe_proposal=lambda _:summary.replace("10-20","10-21"))
+        with self.assertRaisesRegex(ApprovalRefused,"page digest"):
+            tampered.page_text(offer.offer_id,1,message_id=origin,now=NOW,**CTX)
