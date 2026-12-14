@@ -617,7 +617,10 @@ class Executor:
             self.p.stack.arm()
             self.updates = receipts.UpdateLedger(receipts.parse_snapshot(self.p.oracle.snapshot())["cursor"])
             for cid in order:
-                result = self.case(self.cases[cid])
+                try:
+                    result = self.case(self.cases[cid])
+                finally:
+                    self.p.user.case_deadline = self.p.user.run_deadline
                 self.results.append(result)
                 if result["state"] not in (self.label("PASS"), self.label("PLATFORM-NEGATIVE")) or result.get("stops_run"):
                     break
@@ -702,13 +705,13 @@ class Executor:
             return out | {"state": "OFFLINE-NEGATIVE", "offline_tests": case["offline_tests"]}
         user, oracle = self.p.user, self.p.oracle
         before = receipts.parse_snapshot(oracle.snapshot())
-        user.begin_case(case["id"], CaseLimits(**case["limits"]))
         start = datetime.fromtimestamp(self.clock(), IST)
         due = (start + timedelta(seconds=self.due_lead_s)).replace(second=0, microsecond=0)
         ctx = {"captures": {}, "due": due, "start": start, "tomorrow": (start + timedelta(days=1)).date(), "platform": 0,
                "application": 0, "fault": None, "claims": [], "lease": None, "fault_outcome": None,
                "deadline": min(self.deadline, self.monotonic() + self.case_window_s(case)), "quarantine": None, "mark": None}
         self.active_fault = None
+        user.begin_case(case["id"], CaseLimits(**case["limits"]), deadline=ctx["deadline"])
         try:
             for step in case["steps"]:
                 self.check_window(ctx, "case step")

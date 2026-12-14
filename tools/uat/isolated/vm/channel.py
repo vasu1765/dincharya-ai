@@ -116,9 +116,7 @@ class GuestPort:
             seq = self._sequences[role]
             frames = self._frames[role]
             try:
-                wire = frames.encode("request", seq, command, args)
-                request = frames.read(wire, "request", seq, command)[1]
-                require(self._validator.validate_request(role, command, request) is None,
+                require(self._validator.validate_request(role, command, args) is None,
                         "control request rejected")
             except Exception:
                 raise Refused("invalid control request") from None
@@ -127,7 +125,9 @@ class GuestPort:
                 if stream is None:
                     stream = self._dial(self._nonce, role, self._remaining(deadline))
                     self._streams[role] = stream
-                stream.settimeout(self._remaining(deadline))
+                timeout = self._remaining(deadline)
+                wire = frames.encode("request", seq, command, {"args": args, "timeout_s": timeout})
+                stream.settimeout(timeout)
                 stream.sendall(wire)
                 reply = bytearray()
                 while True:
@@ -178,11 +178,14 @@ class GuestDispatcher:
         self._frames, self._handler, self._next = frames, handler, 1
         self._fenced = False
 
-    def exchange(self, request, *, timeout):
-        require(not self._fenced and finite(timeout) and timeout > 0, "guest control stream fenced")
+    def exchange(self, request):
+        require(not self._fenced, "guest control stream fenced")
         self._fenced = True
-        command, args = self._frames.read(request, "request", self._next)
-        result = self._handler.handle(command, args, timeout=timeout)
+        command, fields = self._frames.read(request, "request", self._next)
+        require(set(fields) == {"args", "timeout_s"}, "guest control frame omits its bounded duration")
+        timeout = fields["timeout_s"]
+        require(finite(timeout) and 0 < timeout <= ENVIRONMENT["rpc_seconds"], "guest control duration outside bounds")
+        result = self._handler.handle(command, fields["args"], timeout=timeout)
         reply = self._frames.encode("response", self._next, command, result)
         self._next += 1
         self._fenced = False

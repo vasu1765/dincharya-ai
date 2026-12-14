@@ -227,6 +227,7 @@ class Driver:
                "retrieval plans must be declared before any fetch")
         self.adapter, self.pins, self.deny = adapter, pins, deny
         self.stop_file, self.run_deadline, self.retrieval, self.await_plan = stop_file, run_deadline, retrieval, await_plan
+        self.case_deadline = run_deadline
         self.quiet_s, self.rpc_timeout_s = quiet_s, rpc_timeout_s
         self.clock, self.monotonic, self.sleep, self.nonce = clock, monotonic, sleep, nonce
         self.correlator = logic.SerialCorrelator(chat_id=pins.bot_id, bot_id=pins.bot_id, reply_window_s=reply_window_s)
@@ -241,10 +242,10 @@ class Driver:
     # -- guards -----------------------------------------------------------------------------------------------------
     def guard(self):
         refuse(os.path.lexists(self.stop_file), "STOP file present")
-        refuse(self.monotonic() >= self.run_deadline, "run deadline reached")
+        refuse(self.monotonic() >= self.case_deadline, "case or run deadline reached")
 
     def _rpc(self, fn, *args, deadline=None):
-        deadline = min(deadline or self.run_deadline, self.run_deadline)
+        deadline = min(deadline or self.case_deadline, self.case_deadline)
         remaining = deadline - self.monotonic()
         if remaining <= 0:
             raise TimeoutError("turn deadline reached before the request")
@@ -295,7 +296,8 @@ class Driver:
         self.correlator.high_water = max(self.correlator.high_water, newest)
         return {"high_water": newest, "rows_seen": len(rows)}
 
-    def begin_case(self, case_id, limits):
+    def begin_case(self, case_id, limits, *, deadline=None):
+        self.case_deadline = self.run_deadline if deadline is None else min(deadline, self.run_deadline)
         refuse(not self.opened, "driver not opened")
         refuse(any(t.state == "awaiting" for t in self.correlator.turns.values()), "previous turn still open")
         refuse(not isinstance(limits, CaseLimits), "case limits required")
@@ -436,7 +438,7 @@ class Driver:
         record = self.records[turn.number]
         watch = sorted(set(watch))
         limit = self.retrieval.request_limit()
-        while record.polls < record.max_polls and self.monotonic() < record.deadline:
+        while record.polls < record.max_polls and self.monotonic() < min(record.deadline, self.case_deadline):
             self.guard()
             record.polls += 1
             try:
@@ -463,7 +465,7 @@ class Driver:
             if (not full_window and record.changed is not None
                     and self.monotonic() - record.changed >= self.quiet_s):
                 return turn.replies
-            wait = min(record.interval, max(0.0, record.deadline - self.monotonic()))
+            wait = min(record.interval, max(0.0, min(record.deadline, self.case_deadline) - self.monotonic()))
             if wait <= 0:
                 break
             self.sleep(wait)
@@ -488,7 +490,7 @@ class Driver:
         been a full interval earlier, so the final part of the window is sampled here. It may overrun the turn deadline
         by at most one request timeout and never the run deadline."""
         self.guard()
-        end = min(self.run_deadline, self.monotonic() + self.rpc_timeout_s)
+        end = min(self.case_deadline, self.monotonic() + self.rpc_timeout_s)
         try:
             rows = self._rpc(self.adapter.fetch, record.floor, limit, deadline=end)
             current = self._rpc(self.adapter.fetch_ids, sorted(set(watch)), deadline=end) if watch else []

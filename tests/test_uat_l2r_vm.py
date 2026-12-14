@@ -460,7 +460,7 @@ class ChannelAndConnector(unittest.TestCase):
         encoded = self.codec().encode("response", 1, "status", {"seen": True})
         port, stream, validator, dial = self.port(encoded)
         self.assertEqual(port.call("app", "status", {}, 35), {"seen": True})
-        self.assertEqual(self.codec().read(stream.sent[0], "request", 1), ("status", {}))
+        self.assertEqual(self.codec().read(stream.sent[0], "request", 1), ("status", {"args": {}, "timeout_s": 25}))
         self.assertTrue(all(0 < timeout <= 25 for timeout in stream.timeouts))
         validator.validate_request.assert_called_once_with("app", "status", {})
         validator.validate_result.assert_called_once_with("app", "status", {"seen": True})
@@ -697,7 +697,7 @@ class AdapterIntegration(unittest.TestCase):
 
             def sendall(self, frame):
                 dispatched.append(self.role)
-                self.reply.extend(dispatchers[self.role].exchange(frame, timeout=self.timeouts[-1]))
+                self.reply.extend(dispatchers[self.role].exchange(frame))
 
         port = channel.GuestPort(nonce=NONCE, key=CHANNEL_KEY, dial=lambda nonce, role, timeout: Loopback(role),
                                  validator=l2r_protocol.ChannelValidator(), deadline=5000,
