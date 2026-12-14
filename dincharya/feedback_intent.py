@@ -20,7 +20,8 @@ HISTORICAL_START = re.compile(r"^(?:i was (?:born|married)|birth(?:day)?|wedding
 CALENDAR_CHANGE = re.compile(r"^(?:please\s+)?(?:schedule|remind|book|create|/modify|/cancel|मुझे|mujhe)\b", re.I)
 OBSERVANCE = re.compile(r"ek[aā]da[sś]h?[iī]|deepa[wv]ali|d[iī]p[aā]val[iī]|rama?\s*navam[iī]|"
                         r"janm[aā]s[hṣ]?[tṭ]am[iī]|दीपावली|रामनवमी|जन्माष्टमी|एकादशी", re.I)
-OBSERVANCE_TRADITION = re.compile(r"\b(?:vai(?:sh|ṣ)\w*[nṇ]ava|sm[aā]rta|वैष्णव|स्मार्त)\b", re.I)
+OBSERVANCE_TRADITION = re.compile(
+    r"\b(?:vai(?:sh|ṣ)\w*[nṇ]av(?:as?|ism)|sm[aā]rth?(?:as?|ism)|वैष्णव|स्मार्त)\b", re.I)
 OBSERVANCE_WINDOWS = re.compile(r"\b(?:mah[aā]d[vw][aā]da[sś]h?[iī]|p[aā]ra[nṇ]a|"
                                 r"aru[nṇ]odaya|hari\s+v[aā]sara)\b|महाद्वादशी|पारण|अरुणोदय|हरि\s*वासर",re.I)
 
