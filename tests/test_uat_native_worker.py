@@ -33,6 +33,24 @@ def cursor(*rows):
     return SimpleNamespace(fetchall=lambda: list(rows), fetchone=lambda: rows[0] if rows else None)
 
 
+def fixture_toc(*, final_schema=True):
+    tables = ["authority", "live_release", "proposal", "occurrence", "slot"]
+    if final_schema:
+        tables.append("gregorian_occurrence_edit")
+    entries = [f"{i}; 0 {i} TABLE DATA beta {name} personal_executor"
+               for i, name in enumerate(tables, 1)]
+    return "\n".join([
+        "; Selected TOC Entries:",
+        "100; 0 0 ENCODING - ENCODING ",
+        "101; 0 0 STDSTRINGS - STDSTRINGS ",
+        "102; 0 0 SEARCHPATH - SEARCHPATH ",
+        *entries,
+        "20; 0 0 SEQUENCE SET beta occurrence_id_seq personal_executor",
+        "21; 0 0 SEQUENCE SET beta slot_id_seq personal_executor",
+        "",
+    ])
+
+
 def new_harness(connect=None, archive=ARCHIVE):
     h = worker.WorkerHarness(env.SOCKET, target.SYNTHETIC_OWNER, target.SYNTHETIC_BOT, env.DB, SYSID,
                              archive=archive, raw_archive_sha256=RAW_PIN, history_sha256=HISTORY,
@@ -53,10 +71,9 @@ class FixturePlanTests(unittest.TestCase):
         self.assertNotEqual(env.approval_digest(plan, REV), env.approval_digest(different, REV))
         self.assertNotEqual(env.plan_digest(blocked), env.plan_digest(plan))
         steps = [step["id"] for step in plan["steps"]]
-        self.assertLess(steps.index("worker-archive-decrypt"), steps.index("worker-archive-restore"))
-        self.assertLess(steps.index("worker-archive-restore"), steps.index("start-app"))
-        self.assertEqual([s for s in plan["steps"] if s["id"].startswith("migrate-")],
-                         [s for s in env.build_plan()["steps"] if s["id"].startswith("migrate-")])
+        ordered = ["migrate-lunar-e0037_00_lunar_profile_windows.sql", "worker-archive-decrypt",
+                   "worker-archive-toc", "worker-archive-restore", "start-app"]
+        self.assertEqual(sorted(ordered, key=steps.index), ordered)
         self.assertEqual(plan["bounds"], env.BOUNDS)
         self.assertEqual(plan["mandatory_cases"], functional.manifest(env.WORKER_MODE)["cases"])
         manifest = functional.MANIFEST.with_name("worker-functional-manifest.json")
@@ -98,10 +115,11 @@ class FixturePlanTests(unittest.TestCase):
         raw = b"PGDMP synthetic launcher input"
         plan = self.plan(worker_archive_sha256=sha256(raw).hexdigest(), worker_history_sha256=HISTORY)
         flags = {env.ALLOW_ENV: env.ALLOW_VALUE, env.GATE_ENV: env.approval_digest(plan, REV)}
-        for tamper, version in ((False, "OpenSSL 3.0.0"), (True, "OpenSSL 3.0.0"),
-                                (False, "OpenSSL 1.1.1"), (False, "LibreSSL 3.8.2")):
+        for defect, version in ((None, "OpenSSL 3.0.0"), ("old-toc", "OpenSSL 3.0.0"),
+                                ("tamper", "OpenSSL 3.0.0"), (None, "OpenSSL 1.1.1"), (None, "LibreSSL 3.8.2")):
             supported = version.startswith("OpenSSL 3.")
-            with self.subTest(tamper=tamper, version=version), TemporaryDirectory() as temporary:
+            expected_success = supported and defect is None
+            with self.subTest(defect=defect, version=version), TemporaryDirectory() as temporary:
                 base = Path(temporary)
                 archive = base / env.WORKER_ARCHIVE_NAME
                 archive.write_bytes(raw)
@@ -113,6 +131,7 @@ class FixturePlanTests(unittest.TestCase):
                 bound.socket_dir.mkdir(mode=0o700)
                 bound.state_dir.mkdir(mode=0o700)
                 docker = FakeDocker(bound, REV)
+                listed = []
                 restore_and_child = []
 
                 def run(argv, *, timeout, stdin=None):
@@ -123,7 +142,11 @@ class FixturePlanTests(unittest.TestCase):
                         Path(argv[argv.index("-out") + 1]).write_bytes(ARCHIVE)
                     elif argv[:3] == [env.OPENSSL, "cms", "-decrypt"]:
                         self.assertEqual(Path(argv[argv.index("-in") + 1]).read_bytes(), ARCHIVE)
-                        Path(argv[argv.index("-out") + 1]).write_bytes(raw + (b"x" if tamper else b""))
+                        Path(argv[argv.index("-out") + 1]).write_bytes(raw + (b"x" if defect == "tamper" else b""))
+                    elif "pg_restore" in argv and "--list" in argv:
+                        self.assertFalse((bound.state_dir / "fixture.key").exists())
+                        listed.append(stdin)
+                        return 0, fixture_toc(final_schema=defect != "old-toc")
                     elif "pg_restore" in argv or env.WORKER_MODE in argv:
                         self.assertFalse((bound.state_dir / "fixture.key").exists())
                         restore_and_child.append(stdin)
@@ -147,13 +170,14 @@ class FixturePlanTests(unittest.TestCase):
                         patch.object(functional, "complete", return_value=True):
                     code, summary = env.execute(plan, flags, bound, run, candidate=REV,
                                                 lstat=socket_lstat, worker_archive=archive)
-                self.assertEqual(code, 0 if supported and not tamper else 1, summary)
+                self.assertEqual(code, 0 if expected_success else 1, summary)
                 self.assertTrue(summary["cleanup"]["clean"])
-                self.assertEqual(restore_and_child, [raw, ARCHIVE] if supported and not tamper else [])
+                self.assertEqual(listed, [raw] if supported and defect != "tamper" else [])
+                self.assertEqual(restore_and_child, [raw, ARCHIVE] if expected_success else [])
                 self.assertFalse((bound.state_dir / "fixture.key").exists())
                 if not supported:
                     self.assertFalse(any(argv[:2] == ["docker", "create"] for argv, _ in docker.calls))
-                if supported and not tamper:
+                if expected_success:
                     self.assertEqual(validate.call_args.kwargs["worker_archive_sha256"], ARCHIVE_DIGEST)
                     self.assertEqual(validate.call_args.kwargs["worker_raw_archive_sha256"], sha256(raw).hexdigest())
 
@@ -162,8 +186,11 @@ class WorkerSourceTests(unittest.TestCase):
     def test_dump_excludes_every_migration_insert_target_and_reuses_chain(self):
         plan = env.build_plan(mode=env.WORKER_SOURCE_MODE)
         migrations = [step for step in plan["steps"] if step["id"].startswith("migrate-")]
-        self.assertEqual(migrations, [step for step in env.build_plan()["steps"] if step["id"].startswith("migrate-")])
-        self.assertEqual(len(migrations), 53)
+        self.assertEqual(len(migrations), 56)
+        self.assertEqual([Path(step["stdin_file"]).name for step in migrations[-3:]], [
+            "e0036_00_gregorian_recurrence.sql", "e0036_01_occurrence_exceptions.sql",
+            "e0037_00_lunar_profile_windows.sql",
+        ])
         # Ignore quoted function definitions, but inspect DO blocks that actually run.
         # The pinned chain uses INSERT (including INSERT ... SELECT backfills), with
         # no COPY, MERGE, or CTAS seed statements.
@@ -204,13 +231,7 @@ class WorkerSourceTests(unittest.TestCase):
         plan = env.build_plan(mode=env.WORKER_SOURCE_MODE)
         flags = {env.ALLOW_ENV: env.ALLOW_VALUE, env.GATE_ENV: env.approval_digest(plan, REV)}
         archive = b"PGDMP\x00\xff synthetic source dump"
-        toc = ("; Selected TOC Entries:\n"
-               "100; 0 0 ENCODING - ENCODING \n101; 0 0 STDSTRINGS - STDSTRINGS \n"
-               "102; 0 0 SEARCHPATH - SEARCHPATH \n") + "\n".join(
-            f"{i}; 0 {i} TABLE DATA beta {name} personal_executor"
-            for i, name in enumerate(("authority", "live_release", "proposal", "occurrence", "slot"), 1)
-        ) + "\n6; 0 0 SEQUENCE SET beta occurrence_id_seq personal_executor\n" \
-          "7; 0 0 SEQUENCE SET beta slot_id_seq personal_executor\n"
+        toc = fixture_toc()
         rendered_sql = b"--\n-- PostgreSQL database dump\n--\nCOPY beta.slot (id) FROM stdin;\n1\n\\.\n"
         for defect in (None, "migration-rows", "toc", "metadata", "baseline", "sql-command", "sql-bytes", "cleanup"):
             with self.subTest(defect=defect), TemporaryDirectory() as temporary:

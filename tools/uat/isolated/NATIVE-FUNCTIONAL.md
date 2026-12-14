@@ -21,9 +21,14 @@ catalogue still spans 113 live and 12 fixed Stage-A cases.
 The [Package C manifest v2](civil-functional-manifest-v2.json) appends
 `CIV-GREGORIAN-SKIP-INVALID` and `CIV-GREGORIAN-ORDINAL-WEEKDAY` to the 20
 accepted civil case definitions. The current `civil-functional` plan selects
-v2. The two new cases assert exact recurrence selectors, occurrence dates and
-reminder offsets through the existing SQL, journal and receipt oracle. Their
-native acceptance remains pending. [Package C handoff](../../../docs/evidence/l1l2/C-handoff.md)
+v2. It applies the same 56 pinned migrations as the lunar and worker plans.
+The civil upgrade inputs still bracket the two e0036 migrations. The
+after-fixture verifies and removes the representative legacy rows before
+e0037 runs. The two new cases assert exact recurrence selectors, occurrence
+dates and reminder offsets through the existing SQL, journal and receipt
+oracle. Integrated native acceptance remains pending.
+[Package C handoff](../../../docs/evidence/l1l2/C-handoff.md) ·
+[I-1 template pins](../../../docs/evidence/l1l2/I1-handoff.md)
 
 ## Invocation #1 and targeted diagnosis
 

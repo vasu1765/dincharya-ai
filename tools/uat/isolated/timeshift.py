@@ -194,13 +194,7 @@ def validate_argv(argv, provisioning, phase):
 
 
 def _migration_chain(repo):
-    chain = environment.base_migrations(repo) + environment.release_chain(repo)
-    chain += environment.pinned_files(repo, "database/experimental/gregorian", "MANIFEST.sha256",
-                                     ("e0036_00_gregorian_recurrence.sql", "e0036_01_occurrence_exceptions.sql"))
-    chain += environment.pinned_files(repo, "database/experimental/panchang", "MANIFEST.sha256",
-                                     ("e0037_00_lunar_profile_windows.sql",))
-    target.refuse(len(chain) != 56 or len({path for path, _ in chain}) != 56, "incomplete migration chain")
-    return [{"path": path, "sha256": pin} for path, pin in chain]
+    return environment.migration_inputs(environment.migration_phases(repo, final_schema=True))
 
 
 def _fixture_index(repo):

@@ -4,6 +4,13 @@
 
 The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) is the resumption point for packages A–E.
 
+### Integration item I-1
+
+The [I-1 handoff](evidence/l1l2/I1-handoff.md) gives the shared 56-file
+migration digest, template pins and offline checks for civil, lunar,
+worker source and worker restore. Independent review and integrated native
+acceptance remain pending.
+
 ### Package A worker candidate
 
 Package A Cycle 2 adds review SQL to the separately granted archive source,

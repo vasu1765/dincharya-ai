@@ -7,7 +7,7 @@ import re
 from . import target
 
 SEED = "tools/uat/isolated/fixtures/worker-source.sql"
-# Include conditional migration backfills even when they insert zero rows on a fresh chain.
+# Derived from the 56-file chain. Keep conditional backfills even when they insert zero rows.
 MIGRATION_SEEDED = (
     "beta.lunar_profile_scope", "beta.lunar_reference", "beta.lunar_rule_member",
     "beta.monthly_dashami_calendar", "beta.pre_activation_key_fence",
@@ -77,7 +77,8 @@ def verify_toc(raw):
         entries.add(entry.groups())
     tables = {f"beta.{name}" for kind, name in entries if kind == "TABLE DATA"}
     target.refuse(bool(tables.intersection(MIGRATION_SEEDED)) or not {
-        "beta.authority", "beta.live_release", "beta.proposal", "beta.occurrence", "beta.slot"
+        "beta.authority", "beta.live_release", "beta.proposal", "beta.occurrence", "beta.slot",
+        "beta.gregorian_occurrence_edit",
     } <= tables or not {("SEQUENCE SET", "occurrence_id_seq"), ("SEQUENCE SET", "slot_id_seq")} <= entries,
         "worker archive TOC does not match the seed and exclusions")
 
