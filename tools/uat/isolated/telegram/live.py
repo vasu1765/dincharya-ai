@@ -3,8 +3,9 @@
 `run_live` is reached only from `host.py`, which runs from the verified commit export. Order (fail closed):
 1. two-factor digest gate and lunar clock;                           -> exit 64 on refusal
 2. prerequisite fence: any stack step still owned by another package -> exit 65 (Blocked), BEFORE the grant;
-3. run root: owner-only, on tmpfs, holding only the client boundary readback and the verified export;
-4. client egress boundary readback for this process's network namespace;
+3. run root: owner-only, on tmpfs (verified on the OPENED directory with fstatfs), holding only the verified export;
+4. installed privileged helper verified, then a FRESH challenge-bound client egress readback of this process's own
+   network namespace (never a saved file);
 5. single-use owner grant consumed atomically (never restored, also after an uncertain attempt);
 6. only then: deny pins, MTProto credentials, Telethon session (all open-time validated), Docker, Bot API.
 Runner contract: `runner(argv, *, timeout, stdin=None) -> (returncode, stdout)`; a non-zero code refuses.
@@ -62,16 +63,43 @@ def on_tmpfs(path, mountinfo):
     return kind == "tmpfs"
 
 
-def check_root(root, home, *, expected, mountinfo=None, uid=None):
+TMPFS_MAGIC = 0x01021994
+
+
+def _fs_type(fd):
+    """Filesystem magic of an OPEN descriptor (fstatfs); None when the platform offers no way to read it."""
+    import ctypes
+    import ctypes.util
+
+    libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+    buf = ctypes.create_string_buffer(120)
+    if libc.fstatfs(fd, buf) != 0:
+        return None
+    return int.from_bytes(buf.raw[:8], "little")
+
+
+def check_root(root, home, *, expected, mountinfo=None, uid=None, fstype=None):
+    """The run root is checked through ONE opened directory descriptor: it must be a real directory (no symlink),
+    owner-only, owned by this user, and its filesystem (fstatfs of the open fd) must be tmpfs. The lexical mountinfo
+    comparison is kept as a second, independent check."""
     uid = os.getuid() if uid is None else uid
     root = Path(root)
     refuse(not root.is_absolute() or tgt.path_forbidden(root, home), "run root must be an absolute non-home path")
-    info = os.lstat(root)
-    refuse(not os.path.isdir(root) or os.path.islink(root) or info.st_uid != uid or info.st_mode & 0o077,
-           "run root must be an owner-only directory")
+    try:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        raise Refused("run root cannot be opened as a directory") from None
+    try:
+        info = os.fstat(fd)
+        refuse(info.st_uid != uid or info.st_mode & 0o077, "run root must be an owner-only directory")
+        magic = (_fs_type if fstype is None else fstype)(fd)
+        refuse(magic != TMPFS_MAGIC, "the opened run root is not on tmpfs (secrets never reach persistent storage)")
+        listing = sorted(os.listdir(fd))
+    finally:
+        os.close(fd)
     mountinfo = Path("/proc/self/mountinfo").read_text() if mountinfo is None else mountinfo
-    refuse(not on_tmpfs(root, mountinfo), "run root must be on tmpfs (secrets never reach persistent storage)")
-    refuse(sorted(os.listdir(root)) != sorted(expected), "run root contents differ from the expected set")
+    refuse(not on_tmpfs(root, mountinfo), "run root must be on tmpfs (mountinfo)")
+    refuse(listing != sorted(expected), "run root contents differ from the expected set")
     return root
 
 
@@ -96,16 +124,43 @@ def render(argv, ids):
             continue
         if "app" in ids:
             arg = arg.replace("{APP_CID}", ids["app"])
+        if "post" in ids:
+            arg = arg.replace("{POST_CID}", ids["post"])
         if "pid" in ids:
             arg = arg.replace("{APP_PID}", str(ids["pid"]))
+        if "challenge" in ids:
+            arg = arg.replace("{CHALLENGE}", ids["challenge"])
         refuse(e2e.PLACEHOLDER.search(arg.replace("{{", "").replace("}}", "")), "unrendered placeholder in a step")
         out.append(arg)
     return out
 
 
+def check_helper(plan, repo, *, lstat=os.lstat, opener=os.open, owner_uid=0):
+    """The installed privileged helper must be a root-owned regular file that nobody else can write, in a root-owned
+    directory nobody else can write, byte-identical to the pinned source of the verified export."""
+    spec = plan["privileged_helper"]
+    path = Path(spec["installed_path"])
+    source = Path(repo, spec["source"]).read_bytes()
+    refuse(environment.sha256(source) != spec["sha256"], "helper source differs from the plan pin")
+    for node, kind in ((path, "file"), (path.parent, "directory")):
+        info = lstat(node)
+        refuse(info.st_uid != owner_uid or info.st_mode & 0o022, f"installed helper {kind} is not root-owned/unwritable")
+        refuse(kind == "file" and ((info.st_mode & 0o170000) != 0o100000 or not info.st_mode & 0o111 or info.st_nlink != 1),
+               "installed helper is not a single regular executable file")
+    fd = opener(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        refuse(info.st_uid != owner_uid or info.st_mode & 0o022 or info.st_size > 65536, "installed helper changed")
+        installed = os.read(fd, 65537)
+    finally:
+        os.close(fd)
+    refuse(environment.sha256(installed) != spec["sha256"], "installed helper bytes differ from the pinned source")
+    return spec["sha256"]
+
+
 class DockerStack:
     def __init__(self, plan, run, root, *, repo, authority, pins, deny, grant, mapping, home, clock=time.time,
-                 sleep=time.sleep, monotonic=time.monotonic, pending=None):
+                 sleep=time.sleep, monotonic=time.monotonic, pending=None, record=None):
         tgt.refuse(set(mapping) != {"{NONCE}", "{ROOT}", "{UID}", "{GID}", "{HOST}", "{CANDIDATE}", "{BOT_ID}",
                                     "{TEST_USER_ID}", "{BOT_API_IPV4}"}
                    or not tgt.NONCE.fullmatch(mapping["{NONCE}"]), "stack rendering values incomplete")
@@ -114,6 +169,7 @@ class DockerStack:
         self.nonce, self.bot_api = mapping["{NONCE}"], mapping["{BOT_API_IPV4}"]
         self.clock, self.sleep, self.monotonic = clock, sleep, monotonic
         self.pending = PREREQUISITES_OPEN if pending is None else pending
+        self.record, self.postflight = record, "unresolved"
         self.ids = {"drain_start": bool(grant.get("drain_start"))}
         self.created = {"containers": [], "networks": []}
         self.names = {"egress": f"dincharya-uat-telegram-{self.nonce}-egress"}
@@ -147,29 +203,55 @@ class DockerStack:
     # -- phases ------------------------------------------------------------------------------------------------------
     def _steps(self, phase):
         for step in self.plan["stack"][phase]:
-            sid = step["id"]
-            if sid in self.pending:
-                raise e2e.Blocked(f"stack step {sid}: {self.pending[sid]}")
-            if sid == "start-application":
-                os.unlink(self._session("STOP"))  # armed only after every earlier step succeeded
-            if "argv" in step:
-                self._argv_step(step)
-            else:
-                self._internal(step)
+            self._do(step)
+
+    def _do(self, step):
+        sid = step["id"]
+        if sid in self.pending:
+            raise e2e.Blocked(f"stack step {sid}: {self.pending[sid]}")
+        if sid == "start-application":
+            os.unlink(self._session("STOP"))  # armed only after every earlier step succeeded
+        if "argv" in step:
+            self._argv_step(step)
+        else:
+            self._internal(step)
+
+    def _save(self, phase="run", status="open"):
+        if self.record is not None:
+            self.record.save(self.created, phase, status)
+
+    def _expected_destinations(self, role):
+        bot = [(self.bot_api, boundary.APP_PORTS["bot_api"])]
+        if role == "post":
+            return set(bot)
+        return set(bot) | {(self.ids["ip:pg"], boundary.APP_PORTS["db"]), (self.ids["ip:relay"], boundary.APP_PORTS["relay"])}
+
+    def _verify_boundary(self, role, out):
+        pid = self.ids["pid" if role == "app" else "post_pid"]
+        return boundary.verify_fresh_readback(
+            out, role=role, allowed=self._expected_destinations(role), challenge=self.ids["challenge"],
+            now=self.clock(), own_inode=boundary.own_netns_inode(),
+            expect={"container": self.ids["app" if role == "app" else "post"], "nonce": self.nonce, "pid": pid})
 
     def _argv_step(self, step):
-        sid, argv = step["id"], render(step["argv"], self.ids)
-        stdin = e2e.nft_ruleset([self.bot_api]).encode("ascii") if sid == "app-boundary-apply" else None
-        out = self._run(sid, argv, timeout=step.get("timeout_s", 60), stdin=stdin)
+        sid = step["id"]
+        if any("{CHALLENGE}" in a for a in step["argv"]):
+            self.ids["challenge"] = secrets.token_hex(16)   # a fresh challenge per privileged call
+        argv = render(step["argv"], self.ids)
+        out = self._run(sid, argv, timeout=step.get("timeout_s", 60))
         if "expect_stdout" in step:
             refuse(out.strip() != step["expect_stdout"], f"step {sid} observed an unexpected value")
-        if sid == "app-boundary-readback":
+        if sid in ("app-boundary-apply", "app-boundary-readback"):
+            self._verify_boundary("app", out)
+        elif sid in ("post-boundary-apply", "post-boundary-readback"):
+            self._verify_boundary("post", out)
+        elif sid == "app-attached-check":
             try:
-                doc = json.loads(out)
-            except ValueError:
-                raise Refused("application boundary readback is not JSON") from None
-            boundary.verify_ruleset(doc, {self.bot_api})
-            boundary.pid_netns_inode(self.ids["pid"])
+                networks = set(json.loads(out))
+            except (ValueError, TypeError):
+                raise Refused("application network readback is not JSON") from None
+            prefix = f"dincharya-uat-telegram-{self.nonce}"
+            refuse(networks != {f"{prefix}-private", f"{prefix}-egress"}, "application is not on exactly the two run networks")
         elif sid == "release-window":
             self.psql(None, stdin=("BEGIN;\n" + out + "\nCOMMIT;\n").encode("utf-8"), sid=sid)
         elif sid == "bot-preflight":
@@ -178,16 +260,25 @@ class DockerStack:
             except ValueError:
                 raise Refused("bot preflight report is not JSON") from None
             self.preflight = botapi.evaluate_preflight(report, self.pins, self.deny, self.grant)
+        elif sid == "bot-postflight":
+            try:
+                self.postflight = botapi.evaluate_postflight(json.loads(out), self.pins)["status"]
+            except ValueError:
+                raise Refused("bot postflight report is not JSON") from None
+        capture = step.get("capture")
+        if capture:
+            self.ids[capture] = boundary.approved_private(out.strip())
         create = step.get("create")
-        if create == "pid":
+        if create in ("pid", "post-pid"):
             value = out.strip()
-            refuse(not value.isdigit() or int(value) <= 1, "application PID readback invalid")
-            self.ids["pid"] = int(value)
+            refuse(not value.isdigit() or int(value) <= 1, "process PID readback invalid")
+            self.ids["pid" if create == "pid" else "post_pid"] = int(value)
         elif create:
             value = out.strip()
             refuse(not value or any(c not in "0123456789abcdef" for c in value), f"step {sid} returned no object id")
             self.created["networks" if create.startswith("network:") else "containers"].append(value)
             self.ids[create] = value
+            self._save()   # the owner recovery record is current BEFORE the next step can fail
 
     def _internal(self, step):
         sid = step["id"]
@@ -221,6 +312,10 @@ class DockerStack:
             self.approval_file()
         elif sid == "inject-bot-key":
             self.inject_token()
+        elif sid == "helper-check":
+            check_helper(self.plan, self.repo)
+        elif sid == "post-key":
+            self.post_key()
         else:
             raise e2e.Blocked(f"stack step {sid}: not implemented")
 
@@ -265,6 +360,18 @@ class DockerStack:
                                            now=int(self.clock()))
         self._write_private(self._session("bot.key"), token.value.reveal().encode("ascii"))
 
+    def post_key(self):
+        """Copy ONLY the bot key for the separately confined postflight container (exclusive create, 0600)."""
+        source = self._session("bot.key")
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            refuse((os.fstat(fd).st_mode & 0o170000) != 0o100000 or os.fstat(fd).st_size > 256, "bot.key is not a bounded file")
+            data = os.read(fd, 257)
+        finally:
+            os.close(fd)
+        (self.root / "post").mkdir(mode=0o700)
+        self._write_private(self.root / "post" / "bot.key", data)
+
     def provision(self):
         self._steps("provision")
 
@@ -274,11 +381,25 @@ class DockerStack:
     def _argv(self, phase, sid):
         return render(next(s for s in self.plan["stack"][phase] if s["id"] == sid)["argv"], self.ids)
 
+    def _step(self, phase, sid):
+        self._do(next(s for s in self.plan["stack"][phase] if s["id"] == sid))
+
+    def check_daemon(self):
+        rc, out = self.run(["docker", "info", "--format", "{{.ID}}"], timeout=15)
+        text = out.decode() if isinstance(out, bytes) else out
+        return rc == 0 and text.strip() == environment.DAEMON_ID
+
+    POSTFLIGHT_STEPS = ("post-key", "post-start", "post-pid", "post-boundary-apply", "post-boundary-readback",
+                        "bot-postflight", "stop-post")
+
     def stop(self):
-        """STOP, wait for exit, postflight, stop the container; secrets unlinked unconditionally (finally)."""
+        """STOP, wait for the application to exit and stop it, then run the postflight in a SEPARATELY confined
+        container (egress bridge only, helper-verified boundary, bot.key only) that needs neither the stopped
+        application nor its worker. Secrets are unlinked unconditionally (finally)."""
         result = {"application": "not-started", "postflight": "unresolved", "secrets": "unknown"}
         try:
             self._session("STOP").touch()
+            self._save("stop")
             if "app" in self.ids:
                 result["application"] = "still-running"
                 end = self.monotonic() + 30
@@ -288,14 +409,18 @@ class DockerStack:
                         result["application"] = "exited"
                         break
                     self.sleep(1)
-                try:
-                    out = self._run("bot-postflight", self._argv("stop", "bot-postflight"), timeout=90)
-                    result["postflight"] = botapi.evaluate_postflight(json.loads(out), self.pins)["status"]
-                except (Refused, ValueError):
-                    result["postflight"] = "unresolved"
                 self._run("stop-application", self._argv("stop", "stop-application"), timeout=30)
+                if result["application"] == "still-running":
+                    result["application"] = "stopped"
+                try:
+                    refuse(not self.check_daemon(), "docker daemon is not the pinned daemon")
+                    for sid in self.POSTFLIGHT_STEPS:
+                        self._step("stop", sid)
+                    result["postflight"] = self.postflight
+                except (Refused, ValueError, OSError, tgt.TargetRefused):
+                    result["postflight"] = "unresolved"
         finally:
-            paths = [self._session(n) for n in SECRET_FILES] + [self.root / "pg" / "password"]
+            paths = [self._session(n) for n in SECRET_FILES] + [self.root / "pg" / "password", self.root / "post" / "bot.key"]
             for path in paths:
                 try:
                     os.unlink(path)
@@ -305,8 +430,12 @@ class DockerStack:
         return result
 
     def teardown(self):
-        """Remove ONLY recorded ids whose run label reads back as this run's nonce; verify the label inventory."""
+        """Remove ONLY recorded ids whose run label reads back as this run's nonce, and only on the pinned daemon;
+        verify the label inventory; keep the owner recovery record current (`clean` only when nothing remains)."""
         removed, status = {"containers": 0, "networks": 0}, "clean"
+        if not self.check_daemon():
+            self._save("teardown", "residual")
+            return {"containers_removed": 0, "networks_removed": 0, "status": "daemon-mismatch"}
         for kind, inspect, remove, fmt in (
                 ("containers", ["docker", "container", "inspect"], ["docker", "rm", "-fv"],
                  "{{index .Config.Labels \"" + LABEL_KEY + "\"}}"),
@@ -326,6 +455,7 @@ class DockerStack:
         label = next(s for s in self.plan["stack"]["teardown"] if s["id"] == "inventory-after")["label"]
         if status == "clean" and self.inventory(label):
             status = "residual"
+        self._save("teardown", "clean" if status == "clean" else "residual")
         return {"containers_removed": removed["containers"], "networks_removed": removed["networks"], "status": status}
 
 
@@ -357,30 +487,35 @@ class DockerFaults:
 
     def apply(self, kind, case_id, context):
         refuse(kind not in e2e.FAULTS, "unreviewed fault")
-        app, verified, note = self.stack.ids["app"], False, ""
-        if kind == "pause-application":
-            rc, _ = self.run(["docker", "pause", app], timeout=15)
-            verified = rc == 0 and self._inspect("{{.State.Paused}}") == "true"
-        elif kind == "disconnect-egress":
-            slots = self._slots(context["rule"])
-            if not slots or any(s["state"] != "pending" or s["due"] <= self.clock() + 30 for s in slots):
-                note = "the slot is not pending at least 30 s before its due time"
-            else:
-                rc, _ = self.run(["docker", "network", "disconnect", self.stack.names["egress"], app], timeout=15)
-                nets = self._inspect("{{json .NetworkSettings.Networks}}")
-                verified = rc == 0 and nets is not None and self.stack.names["egress"] not in json.loads(nets)
-        else:  # kill-application exactly while the captured rule's slot is leased ('sending')
-            end, leased = self.monotonic() + 600, False
-            while not leased and self.monotonic() < end:
-                leased = any(s["state"] == "sending" for s in self._slots(context["rule"]))
-                if not leased:
-                    self.sleep(0.2)
-            if leased:
-                rc, _ = self.run(["docker", "kill", "--signal", "KILL", app], timeout=15)
-                verified = (rc == 0 and self._inspect("{{.State.Running}}") == "false"
-                            and not any(s["state"] == "sent" for s in self._slots(context["rule"])))
-            note = "" if verified else "kill did not land while the slot was leased"
-        record = {"case": case_id, "kind": kind, "verified": verified, "note": note}
+        app, verified, note, lease = self.stack.ids["app"], False, "", None
+        try:
+            if kind == "pause-application":
+                rc, _ = self.run(["docker", "pause", app], timeout=15)
+                verified = rc == 0 and self._inspect("{{.State.Paused}}") == "true"
+            elif kind == "disconnect-egress":
+                lease = receipts.lease_of(receipts.parse_snapshot(self.oracle.snapshot()), context["rule"], "pending")
+                slot = self._slots(context["rule"])[0]
+                if slot["due"] <= self.clock() + 30:
+                    note = "the slot is not pending at least 30 s before its due time"
+                else:
+                    rc, _ = self.run(["docker", "network", "disconnect", self.stack.names["egress"], app], timeout=15)
+                    nets = self._inspect("{{json .NetworkSettings.Networks}}")
+                    verified = rc == 0 and nets is not None and self.stack.names["egress"] not in json.loads(nets)
+            else:  # kill-application exactly while the captured rule's slot is leased ('sending')
+                end, leased = self.monotonic() + 600, False
+                while not leased and self.monotonic() < end:
+                    leased = any(s["state"] == "sending" for s in self._slots(context["rule"]))
+                    if not leased:
+                        self.sleep(0.2)
+                if leased:
+                    lease = receipts.lease_of(receipts.parse_snapshot(self.oracle.snapshot()), context["rule"], "sending")
+                    rc, _ = self.run(["docker", "kill", "--signal", "KILL", app], timeout=15)
+                    verified = (rc == 0 and self._inspect("{{.State.Running}}") == "false"
+                                and not any(s["state"] == "sent" for s in self._slots(context["rule"])))
+                note = "" if verified else "kill did not land while the slot was leased"
+        except receipts.Inconclusive as exc:
+            verified, note = False, str(exc)[:120]
+        record = {"case": case_id, "kind": kind, "verified": verified, "note": note, "lease": lease}
         self.applied.append(record)
         return record
 
@@ -390,9 +525,19 @@ class DockerFaults:
         rc, _ = self.run(["docker", "unpause", self.stack.ids["app"]], timeout=15)
         return {"verified": rc == 0 and self._inspect("{{.State.Paused}}") == "false"}
 
+    def recover(self, kind, fault):
+        """Presend: restore the application's egress network (its namespace and boundary were never touched). Unknown
+        outcome: a restart needs a freshly confined namespace and an owner-reviewed worker reconciliation, which is NOT
+        implemented here; it is reported unverified so the case is INCONCLUSIVE-FAULT, never a pass."""
+        if kind == "disconnect-egress":
+            rc, _ = self.run(["docker", "network", "connect", self.stack.names["egress"], self.stack.ids["app"]], timeout=15)
+            nets = self._inspect("{{json .NetworkSettings.Networks}}")
+            return {"verified": rc == 0 and nets is not None and self.stack.names["egress"] in json.loads(nets)}
+        return {"verified": False, "reason": "owner-gated recovery (re-confined restart) is a not-executed plan step"}
+
 
 def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=time.time, monotonic=time.monotonic,
-             mountinfo=None, netns_inode=None):
+             mountinfo=None, netns_inode=None, fstype=None):
     """Exact authorized execution path from the verified export `repo`. Returns (exit_code, summary)."""
     now = int(clock())
     digest = env.get(e2e.GATE_ENV, "")
@@ -402,10 +547,17 @@ def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=tim
     open_items = prerequisites(plan)
     if open_items:
         raise e2e.Blocked("; ".join(open_items))
-    root = check_root(root, home, expected={"client-boundary.json", "source"}, mountinfo=mountinfo)
+    root = check_root(root, home, expected={"source"}, mountinfo=mountinfo, fstype=fstype)
+    check_helper(plan, repo)
     observed = boundary.own_netns_inode() if netns_inode is None else netns_inode
-    client = boundary.verify_readback(read_small(root / "client-boundary.json"), "client",
-                                      set(e2e.MTPROTO_DCS.values()), observed)
+    challenge = secrets.token_hex(16)
+    rc, out = runner(["sudo", "-n", e2e.HELPER_PATH, "readback", "client", challenge], timeout=30)
+    refuse(rc != 0, "client boundary readback failed")
+    client = boundary.verify_fresh_readback(out, role="client", allowed=set(e2e.MTPROTO_DCS.values()), challenge=challenge,
+                                            now=clock(), own_inode=observed)
+    nonce = tgt.Target.new_nonce()
+    record = credentials.RecoveryRecord(home, digest, values["run"], values["candidate"], nonce)   # before the grant
+    record.save({"containers": [], "networks": []}, "provision")
     grant = credentials.consume_grant(home, digest, values["run"], now, repo=repo)
     authority = e2e.authority(values, digest)
     deny = credentials.load_deny(home, repo=repo)
@@ -417,12 +569,12 @@ def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=tim
     credentials.install_log_redaction(mtproto.api_hash)
     (root / "session").mkdir(mode=0o700)
     (root / "session" / "STOP").touch()  # removed only by the reviewed arm phase
-    mapping = {"{NONCE}": tgt.Target.new_nonce(), "{ROOT}": str(root), "{UID}": str(os.getuid()),
+    mapping = {"{NONCE}": nonce, "{ROOT}": str(root), "{UID}": str(os.getuid()),
                "{GID}": str(os.getgid()), "{HOST}": environment.DAEMON_ID, "{CANDIDATE}": values["candidate"],
                "{BOT_ID}": str(pins.bot_id), "{TEST_USER_ID}": str(pins.user_id),
                "{BOT_API_IPV4}": values["bot_api_ipv4"]}
     stack = DockerStack(plan, runner, root, repo=repo, authority=authority, pins=pins, deny=deny, grant=grant,
-                        mapping=mapping, home=home)
+                        mapping=mapping, home=home, record=record)
     oracle = PsqlOracle(stack)
     adapter = userclient.TelethonUserClient(session, mtproto, pins.bot_username, e2e.MTPROTO_DCS)
     bounds = e2e.RUN_BOUNDS
@@ -431,9 +583,12 @@ def run_live(plan, manifest, values, env, *, home, repo, root, runner, clock=tim
                                retrieval=logic.RetrievalPlan(**bounds["retrieval"]),
                                await_plan=userclient.AwaitPlan(**bounds["await"]), quiet_s=bounds["quiet_s"],
                                reply_window_s=bounds["reply_window_s"], run_messages=bounds["messages"],
-                               run_callbacks=bounds["callbacks"], rpc_timeout_s=bounds["rpc_timeout_s"])
+                               run_callbacks=bounds["callbacks"], rpc_timeout_s=bounds["rpc_timeout_s"],
+                               window_start=values["window_start"])
     ports = e2e.Ports(stack, driver, oracle, DockerFaults(runner, stack, oracle), token=RUNTIME_TOKEN)
-    summary = e2e.Executor(manifest, ports, pins, tag="L2" + secrets.token_hex(3)).run(values["run"])
-    summary["boundary"] = {"client": client["destinations"], "app": [values["bot_api_ipv4"]]}
+    binding = {"run": values["run"], "candidate": values["candidate"], "manifest_sha256": plan["manifest"]["sha256"],
+               "approval_digest": digest}
+    summary = e2e.Executor(manifest, ports, pins, tag="L2" + secrets.token_hex(3), binding=binding).run(values["run"])
+    summary["boundary"] = {"client": client["destinations"], "app": [values["bot_api_ipv4"], "own pg:5432", "own relay:5678"]}
     summary["preflight"] = stack.preflight
     return (0 if summary["run_verdict"] == "COMPLETE" else 1), summary

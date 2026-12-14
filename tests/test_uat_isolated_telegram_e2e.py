@@ -30,8 +30,8 @@ sys.path.insert(0, str(ROOT))
 from tools.uat.isolated import __main__ as cli  # noqa: E402
 from tools.uat.isolated import environment  # noqa: E402
 from tools.uat.isolated import target as tgt  # noqa: E402
-from tools.uat.isolated.telegram import (botapi, boundary, credentials, e2e, live, logic, receipts,  # noqa: E402
-                                         userclient)
+from tools.uat.isolated.telegram import (botapi, boundary, credentials, e2e, live, logic, netns_helper,  # noqa: E402
+                                         receipts, userclient)
 
 IST = ZoneInfo("Asia/Kolkata")
 BOT, USER, PERSONAL_BOT, PERSONAL_USER = 7_000_000_001, 6_000_000_001, 5_000_000_001, 4_000_000_001
@@ -42,6 +42,7 @@ PINS = credentials.Pins(credentials.BOT_USERNAME, BOT, USER)
 NOW = 1_800_000_100
 AUTH = credentials.RunAuthority("d" * 64, "c" * 40, NOW - 100, NOW + 3500)
 BOT_API_IP = "149.154.167.220"
+TMPFS = lambda fd: live.TMPFS_MAGIC   # noqa: E731  (the opened-descriptor filesystem probe, faked)
 TMPFS_INFO = "22 1 0:5 / / rw - ext4 /dev/sda rw\n30 22 0:9 / /tmp rw,nosuid - tmpfs tmpfs rw\n"
 REAL_NOW = int(__import__("time").time())
 
@@ -82,6 +83,13 @@ def provision(home, *, token=FAKE_TOKEN + "\n", mtproto=None, session=None, deny
         paths["deny"].write_text(json.dumps({"user_ids": [PERSONAL_USER], "bot_ids": [PERSONAL_BOT]}))
         os.chmod(paths["deny"], 0o600)
     return paths
+
+
+def recovery_dir(home):
+    path = credentials.expected_paths(home)["recovery"]
+    path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
 
 
 def grant_file(home, digest, run="main", now=NOW, **over):
@@ -260,51 +268,111 @@ class CredentialBoundary(unittest.TestCase):
             self.assertTrue((credentials.expected_paths(home)["grants"] / f"{digest}.grant").exists())
 
 
-class NetworkBoundary(unittest.TestCase):
-    def doc(self, dests, policy="drop", extra=()):
-        rule = lambda expr: {"rule": {"family": "inet", "table": "l2", "chain": "out", "expr": expr}}  # noqa: E731
-        items = [{"metainfo": {"version": "1.0.9"}}, {"table": {"family": "inet", "name": "l2"}},
-                 {"chain": {"family": "inet", "table": "l2", "name": "out", "type": "filter", "hook": "output",
-                            "prio": 0, "policy": policy}},
-                 rule([{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": "lo"}}, {"accept": None}]),
-                 rule([{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": ["established", "related"]}},
-                       {"accept": None}])]
-        items += [rule([{"match": {"op": "==", "left": {"payload": {"protocol": "ip", "field": "daddr"}}, "right": ip}},
-                        {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": 443}},
-                        {"accept": None}]) for ip in dests]
-        return {"nftables": items + list(extra)}
+def nft_doc(pairs, policy="drop", extra=(), table="l2"):
+    """`nft -j list ruleset` shaped document for [(ip, port)] (the shapes the verifier accepts)."""
+    rule = lambda expr: {"rule": {"family": "inet", "table": table, "chain": "out", "expr": expr}}  # noqa: E731
+    items = [{"metainfo": {"version": "1.0.9"}}, {"table": {"family": "inet", "name": table}},
+             {"chain": {"family": "inet", "table": table, "name": "out", "type": "filter", "hook": "output",
+                        "prio": 0, "policy": policy}},
+             rule([{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": "lo"}}, {"accept": None}]),
+             rule([{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": ["established", "related"]}},
+                   {"accept": None}])]
+    items += [rule([{"match": {"op": "==", "left": {"payload": {"protocol": "ip", "field": "daddr"}}, "right": ip}},
+                    {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": port}},
+                    {"accept": None}]) for ip, port in pairs]
+    return {"nftables": items + list(extra)}
 
+
+PG_IP, RELAY_IP, HELPER_CID, HELPER_NONCE, CHALLENGE = "172.20.0.2", "172.20.0.3", "c" * 64, "a" * 24, "f" * 32
+APP_PAIRS = [(BOT_API_IP, 443), (PG_IP, 5432), (RELAY_IP, 5678)]
+
+
+class NetworkBoundary(unittest.TestCase):
     def test_default_deny_readback_is_verified_exactly(self):
-        dcs = set(e2e.MTPROTO_DCS.values())
-        self.assertEqual(boundary.verify_ruleset(self.doc(dcs), dcs), sorted(dcs))
-        raw = json.dumps({"role": "client", "netns_inode": 4026531992, "ruleset": self.doc(dcs)})
-        self.assertEqual(boundary.verify_readback(raw, "client", dcs, 4026531992)["role"], "client")
+        dcs = {(ip, 443) for ip in e2e.MTPROTO_DCS.values()}
+        self.assertEqual(boundary.verify_ruleset(nft_doc(sorted(dcs)), dcs), sorted(dcs))
+        self.assertEqual(boundary.verify_ruleset(nft_doc(APP_PAIRS), APP_PAIRS), sorted(APP_PAIRS))
         bad_rule = {"rule": {"family": "inet", "table": "l2", "chain": "out", "expr": [{"accept": None}]}}
         v6 = {"rule": {"family": "inet", "table": "l2", "chain": "out", "expr": [
             {"match": {"op": "==", "left": {"payload": {"protocol": "ip6", "field": "daddr"}}, "right": "::1"}},
             {"accept": None}]}}
-        for name, doc, allowed in (("policy-accept", self.doc(dcs, "accept"), dcs), ("missing", self.doc(list(dcs)[:2]), dcs),
-                                   ("extra-dest", self.doc(dcs | {"1.1.1.1"}), dcs), ("accept-all", self.doc(dcs, extra=[bad_rule]), dcs),
-                                   ("ipv6", self.doc(dcs, extra=[v6]), dcs),
-                                   ("second-table", self.doc(dcs, extra=[{"table": {"family": "ip", "name": "x"}}]), dcs)):
+        listed = sorted(dcs)
+        for name, doc, allowed in (
+                ("policy-accept", nft_doc(listed, "accept"), dcs), ("missing", nft_doc(listed[:2]), dcs),
+                ("extra-dest", nft_doc(listed + [("1.1.1.1", 443)]), dcs),
+                ("wrong-port", nft_doc([(PG_IP, 22)]), {(PG_IP, 5432)}),
+                ("port-widened", nft_doc(APP_PAIRS[:2] + [(RELAY_IP, 22)]), APP_PAIRS),
+                ("accept-all", nft_doc(listed, extra=[bad_rule]), dcs), ("ipv6", nft_doc(listed, extra=[v6]), dcs),
+                ("second-table", nft_doc(listed, extra=[{"table": {"family": "ip", "name": "x"}}]), dcs)):
             with self.subTest(name), self.assertRaises(boundary.BoundaryRefused):
                 boundary.verify_ruleset(doc, allowed)
-        with self.assertRaises(boundary.BoundaryRefused):
-            boundary.verify_readback(raw, "client", dcs, 4026531993)  # another namespace
-        with self.assertRaises(boundary.BoundaryRefused):
-            boundary.verify_readback(raw, "app", dcs, 4026531992)
 
-    def test_destinations_must_be_public_telegram_ipv4(self):
+    def fresh(self, role="client", **over):
+        doc = {"role": role, "netns_inode": 4026531992, "challenge": CHALLENGE, "issued_at": float(NOW),
+               "ruleset": nft_doc(sorted((ip, 443) for ip in e2e.MTPROTO_DCS.values()))}
+        if role != "client":
+            doc |= {"netns_inode": 4026532001, "caller_netns_inode": 4026531992, "container": HELPER_CID,
+                    "nonce": HELPER_NONCE, "daemon": environment.DAEMON_ID, "pid": 4242, "ruleset": nft_doc(APP_PAIRS)}
+        return doc | over
+
+    def check(self, doc, role="client", allowed=None, **kw):
+        allowed = allowed or ({(ip, 443) for ip in e2e.MTPROTO_DCS.values()} if role == "client" else set(APP_PAIRS))
+        args = dict(role=role, allowed=allowed, challenge=CHALLENGE, now=NOW, own_inode=4026531992,
+                    expect={"container": HELPER_CID, "nonce": HELPER_NONCE, "pid": 4242})
+        return boundary.verify_fresh_readback(json.dumps(doc), **(args | kw))
+
+    def test_readbacks_are_fresh_challenge_bound_and_namespace_bound_never_saved_json(self):
+        self.assertEqual(self.check(self.fresh())["role"], "client")
+        self.assertEqual(self.check(self.fresh("app"), "app")["destinations"], sorted(APP_PAIRS))
+        self.assertEqual(self.check(self.fresh("post", ruleset=nft_doc([(BOT_API_IP, 443)])), "post",
+                                    {(BOT_API_IP, 443)})["role"], "post")
+        stale = {
+            "saved-json-other-challenge": self.fresh(challenge="0" * 32),
+            "old-evidence": self.fresh(issued_at=float(NOW - 3600)),
+            "future-evidence": self.fresh(issued_at=float(NOW + 3600)),
+            "no-timestamp": {k: v for k, v in self.fresh().items() if k != "issued_at"},
+            "client-in-another-namespace": self.fresh(netns_inode=4026531993),
+            "other-role": self.fresh(role="app"),
+            "text-inode": self.fresh(netns_inode="4026531992"),
+        }
+        for name, doc in stale.items():
+            with self.subTest(name), self.assertRaises(boundary.BoundaryRefused):
+                self.check(doc)
+        app_bad = {
+            "other-container": self.fresh("app", container="d" * 64),
+            "other-run": self.fresh("app", nonce="b" * 24),
+            "other-pid": self.fresh("app", pid=4243),
+            "shares-driver-namespace": self.fresh("app", netns_inode=4026531992),
+            "helper-ran-elsewhere": self.fresh("app", caller_netns_inode=4026531999),
+            "db-port-widened": self.fresh("app", ruleset=nft_doc([(BOT_API_IP, 443), (PG_IP, 5432), (RELAY_IP, 5432)])),
+            "relay-missing": self.fresh("app", ruleset=nft_doc(APP_PAIRS[:2])),
+            "extra-field": self.fresh("app", cmd="nft"),
+        }
+        for name, doc in app_bad.items():
+            with self.subTest(name), self.assertRaises(boundary.BoundaryRefused):
+                self.check(doc, "app")
+        with self.assertRaises(boundary.BoundaryRefused):
+            self.check("not json")
+        with self.assertRaises(boundary.BoundaryRefused):
+            boundary.verify_fresh_readback("{}", role="root", allowed=set(), challenge=CHALLENGE, now=NOW, own_inode=1)
+
+    def test_destinations_must_be_public_telegram_ipv4_or_private_unicast(self):
         self.assertEqual(boundary.approved_ipv4(BOT_API_IP, e2e.TELEGRAM_CIDRS), BOT_API_IP)
         for bad in ("10.0.0.1", "8.8.8.8", "::1", "api.telegram.org", None, "149.154.167.220/32"):
             with self.assertRaises(boundary.BoundaryRefused):
                 boundary.approved_ipv4(bad, e2e.TELEGRAM_CIDRS)
+        self.assertEqual(boundary.approved_private(PG_IP), PG_IP)
+        for bad in ("8.8.8.8", "127.0.0.1", "169.254.1.1", "0.0.0.0", "::1", "db", None):
+            with self.assertRaises(boundary.BoundaryRefused):
+                boundary.approved_private(bad)
 
     def test_rendered_ruleset_matches_the_verifier_shape(self):
-        text = e2e.nft_ruleset([BOT_API_IP])
+        text = e2e.nft_ruleset([(BOT_API_IP, 443), (PG_IP, 5432)])
         self.assertIn("policy drop;", text)
         self.assertIn(f"ip daddr {BOT_API_IP} tcp dport 443 accept", text)
+        self.assertIn(f"ip daddr {PG_IP} tcp dport 5432 accept", text)
         self.assertNotIn("ip6", text)
+        self.assertEqual(e2e.nft_ruleset([BOT_API_IP]), e2e.nft_ruleset([(BOT_API_IP, 443)]))
 
     def test_telethon_adapter_refuses_unapproved_data_centre(self):
         self.assertNotIn("telethon", sys.modules)
@@ -317,6 +385,208 @@ class NetworkBoundary(unittest.TestCase):
         ok = credentials.SessionMaterial(2, e2e.MTPROTO_DCS[2], 443, credentials.Secret(b"\x01" * 256))
         userclient.TelethonUserClient(ok, mt, credentials.BOT_USERNAME, e2e.MTPROTO_DCS)
         self.assertNotIn("telethon", sys.modules)  # lazy: never imported offline
+
+
+class FakeSystem:
+    """Kernel and daemon view for the privileged helper; records every command."""
+    INIT, OWN, TARGET = 4026531840, 4026531992, 4026532001
+
+    def __init__(self, **over):
+        self.cfg = {"daemon": environment.DAEMON_ID, "pid": 4242, "image": netns_helper.APP_IMAGE, "label": HELPER_NONCE,
+                    "name": f"/dincharya-uat-telegram-{HELPER_NONCE}-app", "target": self.TARGET, "cgroup": f"0::/docker/{HELPER_CID}",
+                    "pg_label": HELPER_NONCE, "pg_ip": PG_IP, "drift": False, "pg_image": netns_helper.PG_IMAGE} | over
+        self.calls, self.applied, self.closed, self.inspects = [], None, [], 0
+
+    def run(self, argv, *, stdin=None, pass_fds=()):
+        self.calls.append((list(argv), stdin, tuple(pass_fds)))
+        c = self.cfg
+        if argv[:2] == [netns_helper.DOCKER, "info"]:
+            return 0, c["daemon"] + "\n"
+        if argv[:2] == [netns_helper.DOCKER, "inspect"]:
+            ref, fmt = argv[-1], argv[-2]
+            if ref == HELPER_CID:
+                self.inspects += 1
+                pid = c["pid"] + (1 if c["drift"] and self.inspects > 1 else 0)
+                return 0, f"{HELPER_CID}|true|{pid}|{c['image']}|{c['name']}|{c['label']}\n"
+            for role, ip, image in (("pg", c["pg_ip"], c["pg_image"]), ("relay", RELAY_IP, "sha256:" + "9" * 64)):
+                name = f"dincharya-uat-telegram-{HELPER_NONCE}-{role}"
+                if ref == name:
+                    return 0, f"{'d' * 64}|true|77|{image}|/{name}|{c['pg_label']}|{ip}\n"
+            return 1, ""
+        if argv[0] == netns_helper.NSENTER:
+            fd = pass_fds[0]
+            assert argv[1] == f"--net=/proc/self/fd/{fd}" and argv[2] == "--" and argv[3] == netns_helper.NFT
+            if argv[4:6] == ["-f", "-"]:
+                self.applied = stdin.decode()
+                return 0, ""
+            doc = nft_doc([(m.group(1), int(m.group(2))) for m in re.finditer(r"ip daddr (\S+) tcp dport (\d+) accept",
+                                                                                self.applied or "")])
+            return 0, json.dumps(doc)
+        if argv == [netns_helper.NFT, "-j", "list", "ruleset"]:
+            return 0, json.dumps(nft_doc([]))
+        return 1, ""
+
+    def open_ns(self, path):
+        self.opened = path
+        return 9
+
+    def fd_inode(self, fd):
+        return self.cfg["target"] if self.opened != "/proc/self/ns/net" else self.OWN
+
+    def path_inode(self, path):
+        return {"/proc/1/ns/net": self.INIT, "/proc/self/ns/net": self.OWN}.get(path, self.cfg["target"])
+
+    def read(self, path):
+        return self.cfg["cgroup"]
+
+    def close(self, fd):
+        self.closed.append(fd)
+
+    def now(self):
+        return float(NOW)
+
+
+class PrivilegedHelper(unittest.TestCase):
+    """D1/D2: the single fixed-policy privileged helper replaces the generic `sudo nsenter ... nft -f -`."""
+
+    def apply(self, role="app", **over):
+        system = FakeSystem(**over)
+        report = netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, BOT_API_IP, apply=True, role=role)
+        return system, report
+
+    def test_apply_verifies_everything_then_applies_only_the_pinned_policy_through_the_open_handle(self):
+        system, report = self.apply()
+        self.assertEqual(system.applied, e2e.nft_ruleset(APP_PAIRS))
+        self.assertEqual(system.applied, netns_helper.ruleset_text(APP_PAIRS))
+        argvs = [c[0] for c in system.calls]
+        self.assertEqual(argvs[0], [netns_helper.DOCKER, "info", "--format", "{{.ID}}"])   # daemon pin first
+        nft = [c for c in system.calls if c[0][0] == netns_helper.NSENTER]
+        self.assertEqual(len(nft), 2)   # apply, then a fresh readback through the SAME descriptor
+        self.assertTrue(all(c[2] == (9,) for c in nft))
+        self.assertFalse(any(a[0] == netns_helper.NFT and "-f" in a for a in argvs))    # never flushes outside the handle
+        self.assertFalse(any("--target" in " ".join(a) for a in argvs))                 # no caller/PID selected namespace
+        self.assertEqual(system.closed, [9])
+        self.assertEqual((report["container"], report["nonce"], report["pid"], report["challenge"]),
+                         (HELPER_CID, HELPER_NONCE, 4242, CHALLENGE))
+        self.assertEqual(boundary.verify_fresh_readback(
+            json.dumps(report), role="app", allowed=set(APP_PAIRS), challenge=CHALLENGE, now=NOW, own_inode=system.OWN,
+            expect={"container": HELPER_CID, "nonce": HELPER_NONCE, "pid": 4242})["destinations"], sorted(APP_PAIRS))
+        # the postflight container gets the Bot API destination ONLY (no database, no relay)
+        post, report = self.apply("post", name=f"/dincharya-uat-telegram-{HELPER_NONCE}-post")
+        self.assertEqual(post.applied, netns_helper.ruleset_text([(BOT_API_IP, 443)]))
+        self.assertEqual(report["role"], "post")
+
+    def test_every_independent_check_refuses_before_anything_is_applied(self):
+        cases = {
+            "other-daemon": dict(daemon="00000000-0000-0000-0000-000000000000"),
+            "other-run-label": dict(label="b" * 24),
+            "other-name": dict(name="/dincharya-uat-telegram-" + "b" * 24 + "-app"),
+            "other-image": dict(image="sha256:" + "0" * 64),
+            "pid-reused-between-reads": dict(drift=True),
+            "init-namespace": dict(target=FakeSystem.INIT),
+            "driver-namespace": dict(target=FakeSystem.OWN),
+            "foreign-cgroup": dict(cgroup="0::/docker/" + "e" * 64),
+            "pg-of-another-run": dict(pg_label="b" * 24),
+            "pg-public-address": dict(pg_ip="8.8.8.8"),
+            "pg-wrong-image": dict(pg_image="sha256:" + "0" * 64),
+        }
+        for name, over in cases.items():
+            system = FakeSystem(**over)
+            with self.subTest(name), self.assertRaises((netns_helper.Refused, ValueError)):
+                netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, BOT_API_IP, apply=True)
+            self.assertIsNone(system.applied, name)
+            self.assertFalse(any(c[0][0] == netns_helper.NSENTER and c[0][4:6] == ["-f", "-"] for c in system.calls))
+        for bad in ("10.0.0.1", "8.8.8.8", "api.telegram.org", "149.154.167.220/32", "::1"):
+            system = FakeSystem()
+            with self.subTest(bad), self.assertRaises(netns_helper.Refused):
+                netns_helper.app_report(system, HELPER_CID, HELPER_NONCE, CHALLENGE, bad, apply=True)
+            self.assertIsNone(system.applied)
+
+    def test_only_three_exact_argument_vectors_run_anything(self):
+        for argv in ([], ["apply"], ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP], ["apply", "client", "x"],
+                     ["apply", "app", "x" * 64, HELPER_NONCE, BOT_API_IP, CHALLENGE],
+                     ["apply", "app", HELPER_CID, "ZZ", BOT_API_IP, CHALLENGE],
+                     ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP, "short"],
+                     ["readback", "app", HELPER_CID, HELPER_NONCE], ["readback", "client"], ["flush"],
+                     ["apply", "app", HELPER_CID, HELPER_NONCE, BOT_API_IP, CHALLENGE, "extra"],
+                     ["readback", "root", CHALLENGE], ["-f", "/etc/passwd"]):
+            system = FakeSystem()
+            with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(netns_helper.main(argv, system), 64)
+            self.assertEqual(system.calls, [], argv)
+        system = FakeSystem()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(netns_helper.main(["readback", "app", HELPER_CID, HELPER_NONCE, CHALLENGE], system), 0)
+        self.assertEqual(json.loads(out.getvalue())["challenge"], CHALLENGE)
+        self.assertIsNone(system.applied)   # a readback never applies anything
+
+    def test_client_readback_is_of_the_callers_own_dedicated_namespace(self):
+        system = FakeSystem(target=FakeSystem.OWN)
+        report = netns_helper.client_report(system, CHALLENGE)
+        self.assertEqual((report["role"], report["netns_inode"], report["challenge"]), ("client", FakeSystem.OWN, CHALLENGE))
+        init = FakeSystem()
+        init.OWN = init.INIT   # the caller sits in the init namespace: refused
+        with self.assertRaises(netns_helper.Refused):
+            netns_helper.client_report(init, CHALLENGE)
+        self.assertEqual([c[0] for c in system.calls], [[netns_helper.NFT, "-j", "list", "ruleset"]])
+
+    def test_helper_constants_are_the_single_pinned_values_and_the_plan_binds_the_helper(self):
+        self.assertEqual(netns_helper.DAEMON_ID, environment.DAEMON_ID)
+        self.assertEqual((netns_helper.APP_IMAGE, netns_helper.PG_IMAGE), (tgt.APP_IMAGE, tgt.PG_IMAGE))
+        self.assertEqual(netns_helper.LABEL_KEY, live.LABEL_KEY)
+        self.assertEqual(tuple(netns_helper.TELEGRAM_CIDRS), tuple(e2e.TELEGRAM_CIDRS))
+        self.assertEqual((netns_helper.BOT_API_PORT, netns_helper.DB_PORT, netns_helper.RELAY_PORT),
+                         tuple(boundary.APP_PORTS[k] for k in ("bot_api", "db", "relay")))
+        plan = e2e.build_plan()[0]
+        spec = plan["privileged_helper"]
+        source = (ROOT / e2e.HELPER_SOURCE).read_bytes()
+        self.assertEqual(spec["sha256"], e2e.sha256(source))
+        self.assertEqual(spec["installed_path"], "/usr/local/libexec/dincharya-l2-netns")
+        text = json.dumps(plan["stack"])
+        self.assertNotIn("nsenter", text)          # no generic privileged interface remains anywhere in the plan
+        self.assertNotIn("nft -f", text)
+        self.assertNotIn("{APP_PID}", text)
+        steps = [s for s in plan["stack"]["provision"] if s["id"].startswith(("app-boundary", "connect-egress", "app-attached"))]
+        self.assertEqual([s["id"] for s in steps], ["app-boundary-apply", "connect-egress", "app-attached-check", "app-boundary-readback"])
+        for s in steps:   # apply BEFORE the egress bridge attaches; the effective policy is read back AFTER it
+            if s["id"].startswith("app-boundary"):
+                self.assertEqual(s["argv"][:3], ["sudo", "-n", spec["installed_path"]])
+        self.assertEqual(spec["sudoers"], e2e.sudoers_line())
+        self.assertNotIn("nsenter", spec["sudoers"])
+        for vector in ("apply app", "apply post", "readback app", "readback post", "readback client"):
+            self.assertIn(f"{spec['installed_path']} {vector} *", spec["sudoers"])
+        app = plan["network_boundary"]["principals"]["app"]["destinations"]
+        self.assertEqual([(d["name"], d["port"]) for d in app], [("bot_api", 443), ("db", 5432), ("relay", 5678)])
+        self.assertIn("ip daddr <db> tcp dport 5432 accept", plan["network_boundary"]["ruleset_template"])
+        self.assertTrue(source.startswith(b"#!/usr/bin/python3 -I -B"))
+        self.assertNotIn(b"import tools", source)   # standard library only: the installed copy needs no repository
+
+    def test_installed_helper_must_be_root_owned_unwritable_and_byte_identical(self):
+        plan = e2e.build_plan()[0]
+        src = (ROOT / e2e.HELPER_SOURCE).read_bytes()
+        root = tmpdir(self)
+        installed = root / "helper"
+        installed.write_bytes(src)
+        os.chmod(installed, 0o755)
+        plan["privileged_helper"]["installed_path"] = str(installed)
+        me = os.getuid()
+        self.assertEqual(live.check_helper(plan, ROOT, owner_uid=me), plan["privileged_helper"]["sha256"])
+        for name, change in {"writable": lambda: os.chmod(installed, 0o775), "not-executable": lambda: os.chmod(installed, 0o644),
+                             "tampered": lambda: installed.write_bytes(src + b"#"),
+                             "symlink": lambda: (installed.unlink(), installed.symlink_to(root / "x"))}.items():
+            fresh = tmpdir(self)
+            target = fresh / "helper"
+            target.write_bytes(src)
+            os.chmod(target, 0o755)
+            plan["privileged_helper"]["installed_path"] = str(target)
+            installed = target
+            change()
+            with self.subTest(name), self.assertRaises((live.Refused, OSError)):
+                live.check_helper(plan, ROOT, owner_uid=me)
+        plan["privileged_helper"]["installed_path"] = str(installed)
+        with self.assertRaises(live.Refused):   # not root-owned (the real check uses uid 0)
+            live.check_helper(plan, ROOT, owner_uid=me + 1)
 
 
 # --- Bot API -------------------------------------------------------------------------------------------------------
@@ -486,6 +756,9 @@ def parse_request(text, clock):
     starts = (datetime.fromisoformat(day.group(1)).date() if day
               else today + timedelta(days=1) if "tomorrow" in text else today)
     frequency = "daily" if "every day" in text else "once"
+    if frequency == "daily" and datetime(today.year, today.month, today.day, hour, minute, tzinfo=IST) <= datetime.fromtimestamp(
+            clock.wall, IST):
+        starts = today + timedelta(days=1)   # the first FUTURE occurrence, as the application states it
     offsets = [0] if "at start" in text else []
     return title, f"{hour:02d}:{minute:02d}", starts, frequency, offsets
 
@@ -504,6 +777,7 @@ class FakeWorld(userclient.UserClientAdapter):
         self.fail_send, self.platform_refuse, self.refuse_removed = False, True, False
         self.id_offset, self.extra_on, self.reuse_preview, self.skew_minutes = 0, None, False, 0
         self.seq = {"occurrence": 0, "slot": 0}
+        self.gap = 0
 
     # adapter --------------------------------------------------------------------------------------------------------
     def connect(self, timeout): pass
@@ -534,7 +808,7 @@ class FakeWorld(userclient.UserClientAdapter):
         row = self._new(out=True, sender_id=self.me_id, text=text)
         self.sent.append(text)
         update = self.next_update
-        self.next_update += 1
+        self.next_update += 1 + self.gap      # `gap`: an update processed by someone else between two of ours
         self.queue.append((self.clock.wall + 0.5, lambda: self._handle_text(text, update)))
         return row.id, row.date
 
@@ -697,6 +971,7 @@ class FakeStack:
 class FakeFaults:
     def __init__(self, world, verified=True, kill_late=False):
         self.world, self.applied, self.verified, self.kill_late = world, [], verified, kill_late
+        self.recover_verified = True
 
     def apply(self, kind, case_id, context):
         self.applied.append((kind, case_id))
@@ -704,16 +979,31 @@ class FakeFaults:
         if kind == "pause-application":
             w.paused = self.verified
         elif kind == "disconnect-egress":
+            lease = receipts.lease_of(w.snapshot(), context["rule"], "pending")
             w.delivery_down = True
+            return {"verified": self.verified, "lease": lease}
         else:
             for _ in range(2000):
-                slots = receipts.rule_slots(w.snapshot(), context["rule"])
+                snap = w.snapshot()
+                slots = receipts.rule_slots(snap, context["rule"])
                 if any(s["state"] == ("sent" if self.kill_late else "sending") for s in slots):
                     break
                 w.clock.sleep(1)
+            lease = receipts.lease_of(snap, context["rule"])
             w.killed = True
-            return {"verified": not self.kill_late}
+            return {"verified": not self.kill_late, "lease": lease}
         return {"verified": self.verified}
+
+    def recover(self, kind, fault):
+        w = self.world
+        if kind == "disconnect-egress":
+            w.delivery_down = False
+        else:   # owner-gated, re-confined restart: the worker reconciles the unknown outcome to `uncertain`, no resend
+            w.killed = False
+            for slot in w.db["slot"]:
+                if slot["state"] == "sending":
+                    slot["state"] = "uncertain"
+        return {"verified": self.recover_verified}
 
     def release(self, kind):
         self.world.paused = False
@@ -992,44 +1282,173 @@ class ReceiptBinding(unittest.TestCase):
             receipts.bind_callback(mark, now, USER, ("platform-refused",))
         self.assertEqual(receipts.bind_callback(mark, copy.deepcopy(mark), USER, ("platform-refused",)).sent_ids, set())
 
-    def test_delivery_is_bound_to_slot_attempt_and_journal(self):
+    def delivery_world(self, **slot_over):
         rule = str(uuid4())
         mark = empty_snapshot()
-        mark["occurrence"] = [{"id": 1, "rule": rule, "starts": "x", "enabled": True}]
+        mark["occurrence"] = [{"id": 1, "rule": rule, "starts": "2027-01-15T19:00:00+05:30", "enabled": True}]
         mark["slot"] = [{"id": 1, "occurrence": 1, "minutes": 0, "due": NOW, "state": "pending", "attempts": 0,
                          "chat": None, "message": None}]
         now = copy.deepcopy(mark)
-        now["slot"][0].update(state="sent", attempts=1, chat=USER, message=77)
+        now["slot"][0].update({"state": "sent", "attempts": 1, "chat": USER, "message": 77} | slot_over)
         now["attempt"] = [{"token": "t", "slot_id": 1, "outcome": "sent", "chat": USER, "message": 77}]
+        return rule, mark, now
+
+    def test_delivery_is_joined_to_the_exact_occurrence_offset_and_attempt(self):
+        rule, mark, now = self.delivery_world()
         receipt, slot, path = receipts.bind_delivery(mark, now, USER, rule)
         self.assertEqual((receipt.sent_ids, path), ({77}, "slot-and-attempt"))
-        now["delivery_reservation"] = [{"operation": "o", "rule": rule, "starts": "x", "minutes": 0, "attempt": 1}]
+        now["delivery_reservation"] = [{"operation": "o", "rule": rule, "starts": "2027-01-15 19:00:00+05:30",
+                                        "minutes": 0, "attempt": 1}]
         now["delivery_outcome"] = [{"operation": "o", "outcome": "sent", "chat": USER, "message": 78}]
         with self.assertRaises(receipts.BindingFailed):
             receipts.bind_delivery(mark, now, USER, rule)
         now["delivery_outcome"][0]["message"] = 77
-        self.assertEqual(receipts.bind_delivery(mark, now, USER, rule)[2], "journal")
-        now["attempt"][0]["message"] = 5
-        with self.assertRaises(receipts.BindingFailed):
-            receipts.bind_delivery(mark, now, USER, rule)
+        self.assertEqual(receipts.bind_delivery(mark, now, USER, rule)[2], "journal")   # same instant, other spelling
+        broken = {
+            "other-offset": lambda n: n["delivery_reservation"][0].update(minutes=15),
+            "other-attempt": lambda n: n["delivery_reservation"][0].update(attempt=2),
+            "other-occurrence-start": lambda n: n["delivery_reservation"][0].update(starts="2027-01-16T19:00:00+05:30"),
+            "no-zone": lambda n: n["delivery_reservation"][0].update(starts="2027-01-15T19:00:00"),
+            "no-outcome": lambda n: n.update(delivery_outcome=[]),
+            "second-sent-attempt-of-the-rule": lambda n: (n["delivery_reservation"].append(
+                {"operation": "p", "rule": rule, "starts": "2027-01-15T19:00:00+05:30", "minutes": 0, "attempt": 2}),
+                n["delivery_outcome"].append({"operation": "p", "outcome": "sent", "chat": USER, "message": 79})),
+            "attempt-row-mismatch": lambda n: n["attempt"][0].update(message=5),
+            "two-sent-attempt-rows": lambda n: n["attempt"].append(dict(n["attempt"][0], token="u")),
+        }
+        for name, damage in broken.items():
+            n = copy.deepcopy(now)
+            damage(n)
+            with self.subTest(name), self.assertRaises(receipts.BindingFailed):
+                receipts.bind_delivery(mark, n, USER, rule)
 
-    def test_fault_outcomes_distinguish_inconclusive(self):
+    def test_inserted_unrelated_rows_fail_exactly_like_changed_ones(self):
+        """Review probe: `bind_quiet` accepted a newly INSERTED `sent` slot; every table is now checked for inserts."""
+        rule, mark, _ = self.delivery_world()
+        foreign = str(uuid4())
+        base = copy.deepcopy(mark)
+        self.assertTrue(receipts.bind_quiet(mark, base, USER, {rule}))
+        inserted = {
+            "sent-slot": lambda n: n["slot"].append({"id": 9, "occurrence": 1, "minutes": 5, "due": NOW, "state": "sent",
+                                                     "attempts": 1, "chat": USER, "message": 5}),
+            "pending-slot-of-another-rule": lambda n: (n["occurrence"].append({"id": 2, "rule": foreign, "starts": "x",
+                                                                                "enabled": True}),
+                                                       n["slot"].append({"id": 9, "occurrence": 2, "minutes": 0, "due": NOW,
+                                                                         "state": "pending", "attempts": 0, "chat": None,
+                                                                         "message": None})),
+            "sent-attempt": lambda n: n["attempt"].append({"token": "x", "slot_id": 1, "outcome": "sent", "chat": USER, "message": 5}),
+            "attempt-of-an-unrelated-slot": lambda n: n["attempt"].append({"token": "x", "slot_id": 404, "outcome": "pending",
+                                                                           "chat": None, "message": None}),
+            "reservation": lambda n: n["delivery_reservation"].append({"operation": "o", "rule": foreign, "starts": "x",
+                                                                       "minutes": 0, "attempt": 1}),
+            "lunar-rule": lambda n: n["lunar_rule"].append({"rule": foreign, "state": "active"}),
+            "change-record": lambda n: n["ui_change"].append({"proposal": foreign, "target": rule, "action": "cancel",
+                                                              "outcome": None}),
+            "offer": lambda n: n["offer"].append({"id": "o1", "proposal": foreign, "preview_call": "c", "state": "offered"}),
+            "journal-outcome": lambda n: n["delivery_outcome"].append({"operation": "zz", "outcome": "sent", "chat": USER,
+                                                                       "message": 1}),
+        }
+        for name, damage in inserted.items():
+            n = copy.deepcopy(base)
+            damage(n)
+            with self.subTest(name), self.assertRaises(receipts.BindingFailed):
+                receipts.bind_quiet(mark, n, USER, {rule})
+        owned = copy.deepcopy(base)   # the same shapes belonging to the captured rule are legitimate retries
+        owned["attempt"].append({"token": "x", "slot_id": 1, "outcome": "pending", "chat": None, "message": None})
+        owned["slot"][0]["attempts"] = 1
+        self.assertTrue(receipts.bind_quiet(mark, owned, USER, {rule}))
+
+    def test_processed_updates_form_an_exact_ledger_not_a_cursor_difference(self):
+        """Review probe: a valid receipt at update 55 from cursor 50 was accepted per turn yet the case-level cursor
+        delta counted six updates. Claims are exact ids: the first may jump, every later one is previous + 1."""
+        mark = empty_snapshot(50)
+        now = empty_snapshot(56)
+        now["ui_call"] = [self.ui(reply_update=55)]
+        receipt = receipts.bind_message(mark, now, USER)
+        self.assertEqual(receipt.update, 55)
+        ledger = receipts.UpdateLedger(50)
+        self.assertEqual(ledger.claim(55, 50, 56, 1), 55)
+        with self.assertRaises(receipts.BindingFailed):
+            ledger.claim(55, 56, 56)                  # twice
+        with self.assertRaises(receipts.BindingFailed):
+            ledger.claim(57, 56, 58)                  # an update was skipped or never claimed
+        with self.assertRaises(receipts.BindingFailed):
+            ledger.claim(56, 56, 58)                  # cursor shows a different update
+        self.assertEqual(ledger.claim(56, 56, 57, 2), 56)
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.UpdateLedger(60).claim(55, 56, 56)   # below the starting cursor
+        callback_now = empty_snapshot(57)
+        callback_now["ui_call"] = [self.ui(method="editMessageText", proposal=str(uuid4()))]
+        # a callback right after update 55 and with a jump of the cursor is still ONE update (the ledger enforces order)
+        mark2 = empty_snapshot(56)
+        pid = str(uuid4())
+        mark2["proposal"] = [{"id": pid, "request_id": 55, "title": "t", "state": "pending", "frequency": "once", "starts": "",
+                              "at_time": "", "offsets": [], "revision": 1}]
+        now2 = copy.deepcopy(mark2) | {"cursor": 57}
+        now2["proposal"][0]["state"] = "active"
+        now2["ui_call"] = [self.ui(proposal=pid, method="editMessageText", message=11)]
+        self.assertEqual(receipts.bind_callback(mark2, now2, USER, ("proposal", pid, set())).update, 56)
+
+    def test_fault_outcomes_bind_to_the_exact_lease_and_distinguish_inconclusive(self):
         rule = str(uuid4())
         snap = empty_snapshot()
-        snap["occurrence"] = [{"id": 1, "rule": rule, "starts": "x", "enabled": True}]
+        snap["occurrence"] = [{"id": 1, "rule": rule, "starts": "2027-01-15T19:00:00+05:30", "enabled": True}]
         snap["slot"] = [{"id": 1, "occurrence": 1, "minutes": 0, "due": NOW, "state": "pending", "attempts": 0,
                          "chat": None, "message": None}]
         with self.assertRaises(receipts.Inconclusive):
-            receipts.fault_presend_outcome(snap, rule)  # the worker never attempted
-        snap["slot"][0]["attempts"] = 1
-        self.assertEqual(receipts.fault_presend_outcome(snap, rule)["attempted_slots"], 1)
-        snap["slot"][0].update(state="sent", message=5)
-        with self.assertRaises(receipts.BindingFailed):
-            receipts.fault_presend_outcome(snap, rule)
+            receipts.lease_of(snap, rule, "sending")                       # not leased at injection
+        lease = receipts.lease_of(snap, rule, "pending")
+        self.assertEqual((lease["slot"], lease["attempts"], lease["attempt_rows"]), (1, 0, 0))
         with self.assertRaises(receipts.Inconclusive):
-            receipts.fault_unknown_outcome(snap, rule)  # settled before the kill
-        snap["slot"][0].update(state="sending", message=None)
-        self.assertEqual(receipts.fault_unknown_outcome(snap, rule), {"slot_state": "sending"})
+            receipts.fault_presend_outcome(snap, rule, lease)              # the worker never attempted again
+        snap["slot"][0]["attempts"] = 1                                   # a counter increment ALONE is not enough ...
+        with self.assertRaises(receipts.Inconclusive):
+            receipts.fault_presend_outcome(snap, rule, lease)
+        snap["attempt"] = [{"token": "a", "slot_id": 1, "outcome": "pending", "chat": None, "message": None}]
+        self.assertEqual(receipts.fault_presend_outcome(snap, rule, lease)["attempts_after"], 1)   # ... an exact attempt row is
+        for name, damage in {"attempt-carries-a-message": lambda s: s["attempt"][0].update(message=3),
+                             "attempt-sent": lambda s: s["attempt"][0].update(outcome="sent"),
+                             "slot-delivered": lambda s: s["slot"][0].update(state="sent", message=5),
+                             "journal-claims-delivery": lambda s: (s["delivery_reservation"].append(
+                                 {"operation": "o", "rule": rule, "starts": "x", "minutes": 0, "attempt": 1}),
+                                 s["delivery_outcome"].append({"operation": "o", "outcome": "sent", "chat": USER, "message": 1}))
+                             }.items():
+            broken = copy.deepcopy(snap)
+            damage(broken)
+            with self.subTest(name), self.assertRaises(receipts.BindingFailed):
+                receipts.fault_presend_outcome(broken, rule, lease)
+        other = copy.deepcopy(snap)
+        other["slot"][0]["id"] = 2
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.fault_presend_outcome(other, rule, lease)             # another slot is never the leased slot
+        # unknown outcome: the kill lease is taken while the slot is 'sending'
+        snap = empty_snapshot()
+        snap["occurrence"] = [{"id": 1, "rule": rule, "starts": "2027-01-15T19:00:00+05:30", "enabled": True}]
+        snap["slot"] = [{"id": 1, "occurrence": 1, "minutes": 0, "due": NOW, "state": "sending", "attempts": 1,
+                         "chat": None, "message": None}]
+        snap["delivery_reservation"] = [{"operation": "op1", "rule": rule, "starts": "2027-01-15T19:00:00+05:30",
+                                         "minutes": 0, "attempt": 1}]
+        lease = receipts.lease_of(snap, rule, "sending")
+        self.assertEqual(lease["operations"], ["op1"])                      # bound to the exact operation
+        self.assertEqual(receipts.fault_unknown_outcome(snap, rule, lease)["slot_state"], "sending")
+        resent = copy.deepcopy(snap)
+        resent["slot"][0]["attempts"] = 2
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.fault_unknown_outcome(resent, rule, lease)            # restart/no-resend proof
+        sent = copy.deepcopy(snap)
+        sent["slot"][0].update(state="sent", message=5)
+        with self.assertRaises(receipts.Inconclusive):
+            receipts.fault_unknown_outcome(sent, rule, lease)              # settled before the kill took effect
+        with self.assertRaises(receipts.Inconclusive):
+            receipts.recovered_terminal(snap, rule, lease, 0)              # still 'sending': recovery not complete
+        done = copy.deepcopy(snap)
+        done["slot"][0]["state"] = "uncertain"
+        self.assertEqual(receipts.recovered_terminal(done, rule, lease, 1)["terminal"], "uncertain")
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.recovered_terminal(done, rule, lease, 2)              # a second delivery
+        done["slot"][0]["attempts"] = 2
+        with self.assertRaises(receipts.BindingFailed):
+            receipts.recovered_terminal(done, rule, lease, 0)              # resent after recovery
 
 
 # --- classification (real dispatcher renderers replayed) -------------------------------------------------------------
@@ -1092,9 +1511,493 @@ class DispatcherReplay(unittest.TestCase):
             self.assertIn(f'"{literal}"', source)
 
 
+class ExportTreeGrantAndRecovery(unittest.TestCase):
+    """Finding 1 (export authentication, no-replace grant on the validated bytes) and finding 12 (owner recovery)."""
+
+    def test_git_tree_id_matches_git_for_files_modes_and_nested_directories(self):
+        from tools.uat.isolated.telegram import host
+        root = tmpdir(self)
+        (root / "a").mkdir()
+        (root / "a" / "inner.py").write_text("print(1)\n")
+        (root / "a.txt").write_text("x\n")          # sorts against the directory `a` exactly as git does
+        (root / "run.sh").write_text("#!/bin/sh\n")
+        os.chmod(root / "run.sh", 0o755)
+        (root / "b-c").write_text("y")
+        git = lambda *a: subprocess.run(["git", *a], cwd=root, check=True, capture_output=True, text=True,  # noqa: E731
+                                        env={"PATH": os.environ["PATH"], "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1"}).stdout.strip()
+        git("init", "-q")
+        git("add", "-A")
+        want = git("write-tree")
+        shutil.rmtree(root / ".git")
+        self.assertEqual(host.git_tree_id(str(root)), want)
+        (root / "a.txt").write_text("changed\n")
+        self.assertNotEqual(host.git_tree_id(str(root)), want)
+        link = root / "link"
+        link.symlink_to("a.txt")
+        with self.assertRaises(ValueError):
+            host.git_tree_id(str(root))
+        link.unlink()
+        (root / "empty").mkdir()
+        with self.assertRaises(ValueError):
+            host.git_tree_id(str(root))
+
+    def test_grant_consume_never_replaces_and_detects_a_swap_after_validation(self):
+        digest = "d" * 64
+        home = tmpdir(self)
+        grant_file(home, digest)
+        paths = credentials.expected_paths(home)
+        real_link = os.link
+
+        def swap_then_link(src, dst, **kw):
+            path = paths["grants"] / src
+            path.unlink()                                # a different file appears under the validated name ...
+            path.write_bytes(b'{"swapped": true}')
+            os.chmod(path, 0o600)
+            return real_link(src, dst, **kw)             # ... and is what the no-replace link consumes
+        with unittest.mock.patch.object(os, "link", swap_then_link), self.assertRaises(credentials.CredentialRefused) as caught:
+            credentials.consume_grant(home, digest, "main", NOW, repo=ROOT)
+        self.assertIn("changed between validation and consumption", str(caught.exception))
+        self.assertTrue((paths["consumed"] / digest).exists())   # consumed on doubt, so the digest can never run again
+        self.assertFalse((paths["grants"] / f"{digest}.grant").exists())
+        grant_file(home, digest)
+        with self.assertRaises(credentials.CredentialRefused):
+            credentials.consume_grant(home, digest, "main", NOW, repo=ROOT)
+        # a pre-existing marker is never replaced: its bytes stay untouched
+        other = "c" * 64
+        home2 = tmpdir(self)
+        grant_file(home2, other)
+        marker = credentials.expected_paths(home2)["consumed"] / other
+        marker.write_bytes(b"older")
+        with self.assertRaises(credentials.CredentialRefused):
+            credentials.consume_grant(home2, other, "main", NOW, repo=ROOT)
+        self.assertEqual(marker.read_bytes(), b"older")
+
+    def test_recovery_record_is_owner_only_written_through_descriptors_and_current(self):
+        home = tmpdir(self)
+        provision(home)
+        digest = "a" * 64
+        recovery = recovery_dir(home)
+        record = credentials.RecoveryRecord(home, digest, "main", "c" * 40, "n" * 24)
+        out = record.save({"containers": ["c1"], "networks": ["n1"]}, "provision")
+        self.assertEqual((out["status"], out["phase"], out["containers"]), ("open", "provision", ["c1"]))
+        path = recovery / f"{digest}.json"
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+        record.save({"containers": ["c1", "c2"], "networks": ["n1"]}, "teardown", "residual")
+        self.assertEqual(json.loads(path.read_text())["containers"], ["c1", "c2"])
+        self.assertNotIn("FAKE", path.read_text())
+        self.assertEqual([p.name for p in recovery.iterdir()], [f"{digest}.json"])   # no temporary file left behind
+        with self.assertRaises(credentials.CredentialRefused):
+            record.save({"containers": [], "networks": []}, "elsewhere")
+        os.chmod(recovery, 0o755)                                                      # a loosened directory is refused
+        with self.assertRaises(credentials.CredentialRefused):
+            record.save({"containers": [], "networks": []}, "run")
+        with self.assertRaises(credentials.CredentialRefused):
+            credentials.RecoveryRecord(tmpdir(self), digest, "main", "c" * 40, "n" * 24)   # not provisioned
+
+    def test_teardown_checks_the_daemon_again_and_records_the_residue(self):
+        root, home = tmpdir(self), tmpdir(self)
+        provision(home)
+        recovery_dir(home)
+        record = credentials.RecoveryRecord(home, "b" * 64, "main", "c" * 40, "a" * 24)
+        mapping = {"{NONCE}": "a" * 24, "{ROOT}": str(root), "{UID}": "1000", "{GID}": "1000", "{HOST}": "h",
+                   "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
+
+        class OtherDaemon(RecordingRunner):
+            def __call__(self, argv, *, timeout, stdin=None):
+                if argv[:2] == ["docker", "info"]:
+                    self.calls.append((list(argv), stdin))
+                    return 0, "00000000-0000-0000-0000-000000000000\n"
+                return super().__call__(argv, timeout=timeout, stdin=stdin)
+        runner = OtherDaemon("a" * 24)
+        stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
+                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, record=record)
+        stack.created = {"containers": ["c1"], "networks": ["n1"]}
+        self.assertEqual(stack.teardown()["status"], "daemon-mismatch")
+        self.assertFalse(any(c[0][:2] == ["docker", "rm"] for c in runner.calls))   # nothing removed on another daemon
+        saved = json.loads((credentials.expected_paths(home)["recovery"] / f"{'b' * 64}.json").read_text())
+        self.assertEqual((saved["status"], saved["containers"], saved["networks"]), ("residual", ["c1"], ["n1"]))
+        runner = RecordingRunner("a" * 24)
+        stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
+                                 grant=GRANT, mapping=mapping, home=home, sleep=lambda _: None, record=record)
+        stack.created = {"containers": ["c1"], "networks": ["n1"]}
+        self.assertEqual(stack.teardown()["status"], "clean")
+        self.assertEqual(json.loads((credentials.expected_paths(home)["recovery"] / f"{'b' * 64}.json").read_text())["status"],
+                         "clean")
+
+
+class PostflightIsolationAndFaultHandles(unittest.TestCase):
+    """D6: the postflight needs neither the app container nor its worker; its own confined container carries it."""
+
+    def plan(self):
+        return e2e.build_plan()[0]["stack"]
+
+    def test_postflight_runs_in_its_own_bot_only_container_after_the_application_stops(self):
+        stack = self.plan()
+        stop_ids = [s["id"] for s in stack["stop"]]
+        self.assertEqual(stop_ids, ["stop-file", "wait-application-exit", "stop-application", "post-key", "post-start",
+                                    "post-pid", "post-boundary-apply", "post-boundary-readback", "bot-postflight",
+                                    "stop-post", "remove-secrets"])
+        by = {s["id"]: s for s in stack["stop"]}
+        start = " ".join(by["post-start"]["argv"])
+        self.assertIn("{ROOT}/post:/run/l2:ro", start)
+        self.assertNotIn("/session", start)                                   # no session, no database credential
+        self.assertNotIn("{ROOT}/pg", start)
+        self.assertIn("-post", start)
+        self.assertEqual(by["bot-postflight"]["argv"][:3], ["docker", "exec", "{POST_CID}"])
+        self.assertNotIn("{APP_CID}", " ".join(by["bot-postflight"]["argv"]))   # independent of the stopped application
+        self.assertEqual(by["post-boundary-apply"]["argv"][:7], ["sudo", "-n", "/usr/local/libexec/dincharya-l2-netns",
+                                                                 "apply", "post", "{POST_CID}", "{NONCE}"])
+
+    def test_stop_with_a_failing_postflight_is_unresolved_and_still_unlinks_every_secret(self):
+        root = tmpdir(self)
+        (root / "session").mkdir(mode=0o700)
+        (root / "post").mkdir(mode=0o700)
+        for name in ("bot.key", "personal_gateway.key"):
+            (root / "session" / name).write_text("x")
+        (root / "post" / "bot.key").write_text("x")
+        runner = RecordingRunner("a" * 24)
+        mapping = {"{NONCE}": "a" * 24, "{ROOT}": str(root), "{UID}": "1000", "{GID}": "1000", "{HOST}": "h",
+                   "{CANDIDATE}": "c" * 40, "{BOT_ID}": str(BOT), "{TEST_USER_ID}": str(USER), "{BOT_API_IPV4}": BOT_API_IP}
+        stack = live.DockerStack(e2e.build_plan()[0], runner, root, repo=ROOT, authority=AUTH, pins=PINS, deny=DENY,
+                                 grant=GRANT, mapping=mapping, home=Path("/nonexistent-home"), sleep=lambda _: None)
+        stack.ids.update(app="b" * 64)
+        result = stack.stop()
+        self.assertEqual((result["application"], result["postflight"], result["secrets"]), ("exited", "unresolved", "removed"))
+        argvs = [c[0] for c in runner.calls]
+        self.assertEqual(argvs[1][:2], ["docker", "stop"])                         # the application is stopped FIRST
+        self.assertFalse((root / "post" / "bot.key").exists())
+        self.assertFalse(any(a[:2] == ["docker", "exec"] and "bbbb" in " ".join(a) and "postflight" in " ".join(a)
+                             for a in argvs))
+
+    def test_fault_handles_bind_the_lease_and_recover_only_what_is_verifiable(self):
+        runner_calls = []
+        snaps = {"v": None}
+
+        class Oracle:
+            def snapshot(self_inner):
+                return snaps["v"]
+        rule = str(uuid4())
+        snap = empty_snapshot()
+        snap["occurrence"] = [{"id": 1, "rule": rule, "starts": "2027-01-15T19:00:00+05:30", "enabled": True}]
+        snap["slot"] = [{"id": 1, "occurrence": 1, "minutes": 0, "due": NOW + 600, "state": "pending", "attempts": 0,
+                         "chat": None, "message": None}]
+        snaps["v"] = snap
+        state = {"nets": {"egress": {}, "other": {}}}
+
+        def runner(argv, *, timeout, stdin=None):
+            runner_calls.append(list(argv))
+            if argv[:3] == ["docker", "network", "disconnect"]:
+                state["nets"].pop("egress", None)
+            if argv[:3] == ["docker", "network", "connect"]:
+                state["nets"]["egress"] = {}
+            if "inspect" in argv:
+                return 0, json.dumps({n: {} for n in state["nets"]}) + "\n"
+            return 0, ""
+        stack = SimpleNamespace(ids={"app": "b" * 64}, names={"egress": "egress"})
+        faults = live.DockerFaults.__new__(live.DockerFaults)
+        faults.stack, faults.oracle, faults.run, faults.applied = stack, Oracle(), runner, []
+        faults.clock, faults.monotonic, faults.sleep = lambda: NOW, lambda: 0.0, lambda s: None
+        faults._inspect = lambda fmt: runner(["docker", "inspect", "--format", fmt, "b" * 64], timeout=5)[1].strip()
+        faults._slots = lambda r: receipts.rule_slots(receipts.parse_snapshot(snaps["v"]), r)
+        record = faults.apply("disconnect-egress", "L2-FAULT-PRESEND", {"rule": rule})
+        self.assertTrue(record["verified"], record)
+        self.assertEqual((record["lease"]["slot"], record["lease"]["attempts"]), (1, 0))   # bound to the exact slot
+        self.assertEqual(faults.recover("disconnect-egress", record), {"verified": True})
+        self.assertIn(["docker", "network", "connect", "egress", "b" * 64], runner_calls)
+        self.assertEqual(faults.recover("kill-application", {})["verified"], False)       # owner-gated: never a pass
+        snap["slot"][0]["state"] = "sent"
+        record = faults.apply("disconnect-egress", "L2-FAULT-PRESEND", {"rule": rule})
+        self.assertFalse(record["verified"])                                              # not pending: inconclusive
+
+
+class PreflightBaselineAndWindows(unittest.TestCase):
+    """Findings 5 and 7 and D5."""
+
+    def api(self, poster):
+        return botapi.BotApi(poster, credentials.BotCredential(BOT, credentials.Secret(FAKE_TOKEN)))
+
+    def test_identity_and_webhook_are_validated_before_any_drain_or_probe(self):
+        for kw, why in ((dict(me={"id": BOT + 1, "is_bot": True, "username": credentials.BOT_USERNAME}), "identity"),
+                        (dict(me={"id": BOT, "is_bot": True, "username": "other_bot"}), "identity"),
+                        (dict(hook={"url": "https://example.invalid/h", "pending_update_count": 0}), "webhook")):
+            poster = FakeBotApi(updates=[[start_update(41)], []], **kw)
+            report = botapi.preflight_report(self.api(poster), USER, drain=True, bot_id=BOT, username=credentials.BOT_USERNAME)
+            with self.subTest(why):
+                self.assertEqual(report["halted"], why)
+                self.assertNotIn("getUpdates", [c[0] for c in poster.calls])     # nothing drained, nothing probed
+                self.assertEqual(report["probes"], [])
+                with self.assertRaises(botapi.BotApiRefused):
+                    botapi.evaluate_preflight(report, PINS, DENY, GRANT | {"drain_start": True})
+        poster = FakeBotApi(updates=[[start_update(41)], []])
+        report = botapi.preflight_report(self.api(poster), USER, drain=True, bot_id=BOT, username=credentials.BOT_USERNAME)
+        self.assertEqual([c[0] for c in poster.calls][:3], ["getMe", "getWebhookInfo", "getUpdates"])
+        self.assertEqual(botapi.evaluate_preflight(report, PINS, DENY, GRANT | {"drain_start": True})["drained"], 1)
+
+    def test_the_whole_preflight_has_one_full_budget_and_a_step_timeout_that_covers_it(self):
+        self.assertEqual(botapi.PREFLIGHT_BUDGET_S, 3 * (25 + 5) + botapi.SHORT_CALLS_MAX * 4 + 36)
+        step = next(s for s in e2e.build_plan()[0]["stack"]["arm"] if s["id"] == "bot-preflight")
+        self.assertEqual(step["timeout_s"], botapi.PREFLIGHT_BUDGET_S)
+        ticks = iter(range(0, 10_000, 40))     # each clock reading advances 40 s: only part of the budget can be used
+        poster = FakeBotApi()
+        report = botapi.preflight_report(self.api(poster), USER, bot_id=BOT, username=credentials.BOT_USERNAME,
+                                         monotonic=lambda: next(ticks))
+        self.assertEqual(report["halted"], "budget")
+        self.assertLess(len(report["probes"]), botapi.PROBES)
+        with self.assertRaises(botapi.BotApiRefused):
+            botapi.evaluate_preflight(report, PINS, DENY, GRANT)    # a halted preflight is never accepted
+
+    def window_driver(self, world, **kw):
+        clock = world.clock
+        return userclient.Driver(world, PINS, DENY, stop_file=tmpdir(self) / "STOP", run_deadline=clock.mono + 7000,
+                                 retrieval=logic.RetrievalPlan(max_rows=12, max_polls=20, deadline_s=120, poll_interval_s=2),
+                                 await_plan=userclient.AwaitPlan(max_polls=60, deadline_s=1000, poll_interval_s=15),
+                                 clock=lambda: clock.wall, monotonic=lambda: clock.mono, sleep=clock.sleep, **kw)
+
+    def test_baseline_is_a_bounded_read_only_high_water_that_older_history_stays_below(self):
+        clock = Clock()
+        world = FakeWorld(clock)
+        old = [world._bot("older profile reply") for _ in range(3)]
+        sent_before = list(world.sent)
+        clock.sleep(3600)                                              # the older history is an hour older than the window
+        driver = self.window_driver(world, window_start=clock.wall - 5)
+        driver.open()
+        self.assertEqual(driver.baseline, {"high_water": max(old), "rows_seen": 3})
+        self.assertEqual(driver.correlator.high_water, max(old))
+        self.assertEqual(world.sent, sent_before)                       # read-only: nothing was sent
+        driver.begin_case("C", userclient.CaseLimits(messages=1, callbacks=0, replies_per_turn=2, turn_timeout_s=30))
+        turn = driver.send("/help", "read")
+        driver.collect(turn)
+        self.assertEqual(len(turn.replies), 1)
+        self.assertTrue(all(r["message_id"] > max(old) for r in turn.replies))     # earlier history is never attributed
+        for name, build in {
+                "bot-row-inside-the-window": lambda w: w._bot("early bot activity"),
+                "other-chat": lambda w: w.rows.update({999: userclient.Row(999, False, BOT, 4242, clock.wall - 3600, "x")}),
+                "future-timestamp": lambda w: w.rows.update({997: userclient.Row(997, False, BOT, BOT, clock.wall + 3600, "x")}),
+                "unexpected-sender": lambda w: w.rows.update(
+                    {998: userclient.Row(998, True, PERSONAL_USER, BOT, clock.wall - 3600, "x")})
+        }.items():
+            fresh = FakeWorld(clock)
+            build(fresh)
+            d = self.window_driver(fresh, window_start=clock.wall - 5)
+            with self.subTest(name), self.assertRaises(userclient.DriverRefused):
+                d.open()
+
+    def test_a_declared_wait_observes_its_whole_window_and_a_late_message_is_known_not_a_surprise(self):
+        clock = Clock()
+        world = FakeWorld(clock)
+        driver = self.window_driver(world)
+        driver.open()
+        driver.begin_case("C", userclient.CaseLimits(messages=0, callbacks=0, replies_per_turn=1, turn_timeout_s=30))
+        start = clock.mono
+        turn = driver.await_unsolicited("none", window_s=300)
+        world.queue.append((clock.wall + 250, lambda: world._ui(message=world._bot("a delivery inside the window"))))
+        driver.collect(turn, empty_ok=True, full_window=True)
+        self.assertGreaterEqual(clock.mono - start, 300 - 15)                # never returned early after the reply
+        self.assertEqual(len(turn.replies), 1)                               # and the late reply WAS observed
+        driver.close(turn, {turn.replies[0]["message_id"]}, set()) if turn.state == "closed" else None
+        quiet = FakeWorld(clock)
+        d2 = self.window_driver(quiet)
+        d2.open()
+        d2.begin_case("C", userclient.CaseLimits(messages=0, callbacks=0, replies_per_turn=1, turn_timeout_s=30))
+        t2 = d2.await_unsolicited("none", window_s=120)
+        start = clock.mono
+        d2.collect(t2, empty_ok=True, full_window=True)
+        self.assertGreaterEqual(clock.mono - start, 120 - 15)               # an empty window is also watched in full
+        self.assertEqual(t2.replies, [])
+        late = FakeWorld(clock)
+        d3 = self.window_driver(late)
+        d3.open()
+        late._bot("late reply")
+        self.assertEqual(len(d3.drain_unattributed(60)), 1)
+        d3.reconcile()                                                       # recorded late ids no longer stop the run
+
+
+class DispatcherReplayOfManifest(unittest.TestCase):
+    """D4: the manifest's own requests are replayed through the real signed dispatcher offline (dispatcher state only;
+    the database-owned effects stay with the PostgreSQL acceptance and are listed, not replayed)."""
+
+    manifest = json.loads((ROOT / e2e.MANIFEST).read_text())
+    NOW_IST = datetime(2026, 12, 14, 9, 10, tzinfo=IST)     # a Monday
+    DUE = datetime(2026, 12, 14, 19, 0, tzinfo=IST)
+    TAG = "L2abcdef"
+
+    NOT_REPLAYABLE = {
+        ("L2-LOOKUP-CIVIL", 0): "/rules reads the rule table (PostgreSQL); classified from the real renderer elsewhere",
+        ("L2-LOOKUP-PANCHANG", 0): "the Panchang lookup needs the calendar service and the lunar fixture (PostgreSQL)",
+        ("L2-PAUSE-RESUME", 0): "/rules needs persisted active rules (PostgreSQL)",
+        ("L2-PAUSE-RESUME", 3): "/paused needs the pause-state rows and the conflict router (PostgreSQL)",
+        ("L2-MODIFY-CANCEL", 0): "/rules needs persisted active rules (PostgreSQL)",
+        ("L2-MODIFY-CANCEL", 2): "the replacement needs the stored modify session of the pressed rule (PostgreSQL)",
+        ("L2-MODIFY-CANCEL", 4): "/rules needs persisted active rules (PostgreSQL)",
+        ("L2-LUNAR-LIFECYCLE", 0): "/rules needs persisted active rules (PostgreSQL)",
+        ("L2-LUNAR-WITHHELD", 0): "lunar request: replayed through the real lunar parser (see the lunar tests)",
+        ("L2-LUNAR-WITHHELD", 1): "lunar answer: replayed through the real lunar parser (see the lunar tests)",
+        ("L2-LUNAR-SCHEDULE-APPROVE", 0): "lunar request: replayed through the real lunar parser (see the lunar tests)",
+        ("L2-LUNAR-SCHEDULE-APPROVE", 1): "lunar answer: replayed through the real lunar parser (see the lunar tests)",
+        ("L2-CONFLICT-OVERRIDE", 2): "the conflict disclosure needs the stored first rule and the router (PostgreSQL); "
+                                     "its request text is parsed below",
+    }
+
+    def review(self):
+        from unittest.mock import Mock
+        sys.path.insert(0, str(ROOT / "tests"))
+        try:
+            from test_m2_context_safe import make_review
+        finally:
+            sys.path.pop(0)
+        review = make_review()
+        review.gregorian_recurrence = True
+        review.conflict_router = object()
+        review.conn.transaction.side_effect = contextlib.nullcontext
+        return review
+
+    def say(self, review, text, update_id=5):
+        from dincharya.preferences import PreferenceSnapshot
+        message = {"text": text, "chat": {"type": "private", "id": 101}, "from": {"id": 101, "is_bot": False}}
+        with unittest.mock.patch("dincharya.preference_review.load_preferences",
+                                 return_value=PreferenceSnapshot(owner_scope="101", revision=0, settings={})):
+            return review.message({"update_id": update_id, "message": message}, message, self.NOW_IST)
+
+    FREQUENCY = {"next": "daily", "next-weekday:4": "weekly", "next-annual:07-15": "yearly", "next-month-day:5": "gregorian",
+                 "tomorrow": "once", "due": "once"}
+
+    def test_every_replayable_manifest_request_gets_the_declared_reply_class_date_and_time(self):
+        replayed, skipped = [], []
+        for case in self.manifest["cases"]:
+            review = self.review()
+            for index, step in enumerate(case["steps"]):
+                if step["action"] != "send":
+                    continue
+                key = (case["id"], index)
+                if key in self.NOT_REPLAYABLE and key != ("L2-CONFLICT-OVERRIDE", 2):
+                    skipped.append(key)
+                    continue
+                text = e2e.render_text(step["text"], self.TAG, self.DUE)
+                review.reserve_preview.reset_mock()
+                reply = self.say(review, text)
+                with self.subTest(case=case["id"], step=index):
+                    if step["expect"] in ("preview", "conflict-preview"):
+                        args = review.reserve_preview.call_args.args
+                        frequency, day, clock = args[2], args[3], args[4]
+                        at = f"{self.DUE:%H:%M}" if step["at"] == "due" else step["at"]
+                        self.assertEqual(f"{clock:%H:%M}", at)
+                        self.assertEqual(day, e2e.expected_date(step["date"], self.NOW_IST, at, self.DUE))
+                        self.assertEqual(frequency, self.FREQUENCY.get(step["date"], frequency))
+                        self.assertIn(self.TAG.casefold(), args[1].casefold() if isinstance(args[1], str) else
+                                      json.dumps(args, default=str).casefold())
+                    elif step["expect"] == "clarify":
+                        self.assertEqual(e2e.classify(reply, (), self.manifest), "clarify")
+                        review.reserve_preview.assert_not_called()
+                    elif step["expect"] in ("read", "late"):
+                        self.assertEqual(e2e.classify(reply, (), self.manifest), "read")
+                    else:
+                        self.fail(f"unclassified replayable step {key}")
+                    replayed.append(key)
+        every = {(c["id"], i) for c in self.manifest["cases"] for i, s in enumerate(c["steps"]) if s["action"] == "send"}
+        self.assertEqual(set(skipped), {k for k in self.NOT_REPLAYABLE if k != ("L2-CONFLICT-OVERRIDE", 2)})
+        self.assertEqual(every - set(replayed) - set(skipped), set(), "a manifest send step is neither replayed nor excused")
+        self.assertGreaterEqual(len(replayed), 17)
+
+    def test_the_clarification_is_answered_by_one_complete_request_not_a_bare_time(self):
+        review = self.review()
+        first = self.say(review, f"Schedule {self.TAG} on 2027-01-13")
+        self.assertIn("What time should it start", first)
+        self.assertIn("Include the activity and date", first)
+        bare = self.say(review, "02:20", update_id=6)
+        review.reserve_preview.assert_not_called()                            # a bare time can never complete it
+        self.assertNotEqual(e2e.classify(bare, (), self.manifest), "preview")
+        case = next(c for c in self.manifest["cases"] if c["id"] == "L2-CLARIFY")
+        self.assertEqual([s["action"] for s in case["steps"]], ["send", "send", "click"])
+        self.assertEqual((case["limits"]["messages"], case["db"]["cursor"]), (2, 3))
+
+    def test_yearly_request_uses_the_numeric_spelling_the_application_accepts(self):
+        review = self.review()
+        refused = self.say(review, f"Schedule a review {self.TAG} every year on 15 July at 7 AM; none")
+        review.reserve_preview.assert_not_called()
+        self.assertIsInstance(refused, str)
+        step = next(s for c in self.manifest["cases"] if c["id"] == "L2-CIVIL-YEARLY-APPROVE" for s in c["steps"])
+        self.assertIn("every year on 07-15 at 7 AM", step["text"])
+
+    def test_lunar_requests_use_a_neutral_title_and_replay_through_the_real_lunar_parser(self):
+        from dincharya.lunar_natural import missing, parse
+        steps = {c["id"]: c["steps"] for c in self.manifest["cases"] if c["id"].startswith("L2-LUNAR")}
+        approve = e2e.render_text(steps["L2-LUNAR-SCHEDULE-APPROVE"][0]["text"], self.TAG, self.DUE)
+        first = parse(approve)
+        self.assertEqual((first.title, first.tithi, first.paksha, first.clock, first.duration, first.offsets),
+                         ("l2 orbit l2abcdef", 11, "shukla", "06:00", 60, (15,)))
+        self.assertIn("first occurrence only, or automatic", missing(first))
+        answer = parse(e2e.render_text(steps["L2-LUNAR-SCHEDULE-APPROVE"][1]["text"], self.TAG, self.DUE), first)
+        self.assertEqual((answer.approval, missing(answer)), ("auto", None))
+        withheld = parse(e2e.render_text(steps["L2-LUNAR-WITHHELD"][0]["text"], self.TAG, self.DUE))
+        self.assertEqual((withheld.title, withheld.tithi), ("l2 moon l2abcdef", 13))
+        for word in ("Vrat", "Fast", "Festival", "Ekadashi Vrat"):   # the parser's own observance refusal (never a title)
+            with self.subTest(word), self.assertRaises(ValueError):
+                parse(f"Schedule L2 {word} {self.TAG} every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; "
+                      "15 minutes before")
+        for case in self.manifest["cases"]:
+            if case["id"].startswith("L2-LUNAR"):
+                text = json.dumps(case["steps"]).casefold()
+                self.assertFalse(any(w in text for w in ("vrat", "fast", "festival", "upavas", "upvas")), case["id"])
+        self.assertEqual(next(c for c in self.manifest["cases"] if c["id"] == "L2-LUNAR-LIFECYCLE")["steps"][1]["match"],
+                         "Orbit {tag}")
+
+    def test_lunar_date_spec_is_structural_never_a_festival_word(self):
+        self.assertIsNone(e2e.DATE_SPEC.fullmatch("festival"))
+        self.assertTrue(e2e.DATE_SPEC.fullmatch("lunar-first"))
+        step = next(c for c in self.manifest["cases"] if c["id"] == "L2-LUNAR-SCHEDULE-APPROVE")["steps"][1]
+        self.assertEqual((step["at"], step["date"]), ("06:00", "lunar-first"))
+
+
+class StepGrammarAndPlanRefusals(unittest.TestCase):
+    """Items 8 (dates and exact binding inputs) and the new `recover` action."""
+
+    def refused(self, mutate):
+        raw = json.loads((ROOT / e2e.MANIFEST).read_text())
+        mutate(raw)
+        with self.assertRaises((e2e.PlanRefused, KeyError, ValueError)):
+            e2e.load_manifest(raw=json.dumps(raw).encode())
+
+    def case(self, m, cid):
+        return next(c for c in m["cases"] if c["id"] == cid)
+
+    def test_preview_without_a_date_or_with_a_free_form_date_is_refused(self):
+        self.refused(lambda m: self.case(m, "L2-EXPIRY")["steps"][0].pop("date"))
+        self.refused(lambda m: self.case(m, "L2-EXPIRY")["steps"][0].update(date="whenever"))
+        self.refused(lambda m: self.case(m, "L2-EXPIRY")["steps"][0].update(date="2027-13-45x"))
+        self.refused(lambda m: self.case(m, "L2-MODIFY-CANCEL")["steps"][5].update(at="06:00"))   # change + at
+        self.refused(lambda m: self.case(m, "L2-MODIFY-CANCEL")["steps"][5].update(change="delete"))
+        self.refused(lambda m: self.case(m, "L2-PAUSE-RESUME")["steps"][1].update(date="next"))   # change + own date
+        self.refused(lambda m: self.case(m, "L2-FAULT-PRESEND")["steps"].remove({"action": "recover"}))
+        self.refused(lambda m: self.case(m, "L2-BIND")["steps"].append({"action": "recover", "x": 1}))
+
+    def test_date_specs_resolve_exactly_and_are_the_first_future_occurrence(self):
+        start = datetime(2026, 12, 14, 9, 10, tzinfo=IST)
+        due = datetime(2026, 12, 14, 19, 0, tzinfo=IST)
+        for spec, at, want in (("next", "06:30", "2026-12-15"), ("next", "23:00", "2026-12-14"), ("tomorrow", "06:00", "2026-12-15"),
+                               ("due", "19:00", "2026-12-14"), ("next-weekday:4", "07:00", "2026-12-18"),
+                               ("next-annual:07-15", "07:00", "2027-07-15"), ("next-month-day:5", "09:00", "2027-01-05"),
+                               ("2027-01-13", "02:20", "2027-01-13")):
+            self.assertEqual(e2e.expected_date(spec, start, at, due).isoformat(), want, spec)
+        with self.assertRaises(e2e.PlanRefused):
+            e2e.expected_date("next-annual:02-30", start, "07:00", due)
+
+    def test_the_plan_digest_and_the_approval_digest_cover_the_helper_the_manifest_and_the_tree(self):
+        plan, _ = e2e.build_plan()
+        digest = e2e.approval_digest(plan, **VALUES)
+        self.assertNotEqual(digest, e2e.approval_digest(plan, **{**VALUES, "tree": "f" * 40}))
+        for bad in ("abc", "g" * 40, None, 7):
+            with self.assertRaises((e2e.PlanRefused, TypeError)):
+                e2e.approval_digest(plan, **{**VALUES, "tree": bad})
+        changed = copy.deepcopy(plan)
+        changed["privileged_helper"]["sha256"] = "0" * 64
+        self.assertNotEqual(e2e.template_digest(plan), e2e.template_digest(changed))
+        self.assertEqual(plan["manifest"]["version"] if "version" in plan["manifest"] else 3, 3)
+
+
+
 # --- manifest, plan, gate, CLI ---------------------------------------------------------------------------------------
 VALUES = dict(candidate="a" * 40, bot_id=BOT, user_id=USER, window_start=NOW - 10, window_end=NOW + 3000, run="main",
-              bot_api_ipv4=BOT_API_IP, drain_start=False)
+              bot_api_ipv4=BOT_API_IP, drain_start=False, tree="e" * 40)
 
 
 class ManifestAndPlan(unittest.TestCase):
@@ -1107,7 +2010,11 @@ class ManifestAndPlan(unittest.TestCase):
         for c in m["cases"]:
             for s in c["steps"]:
                 if s.get("expect") in ("preview", "conflict-preview"):
-                    self.assertIn("at", s, c["id"])  # every preview is date/time checked
+                    if s.get("change"):   # cancel/transition previews are bound to their target change record
+                        self.assertNotIn("date", s, c["id"])
+                    else:                 # every other preview is checked against an explicit clock AND date spec
+                        self.assertIn("at", s, c["id"])
+                        self.assertRegex(s["date"], e2e.DATE_SPEC, c["id"])
         conflict = next(c for c in m["cases"] if c["id"] == "L2-CONFLICT-OVERRIDE")
         self.assertEqual([s.get("control") for s in conflict["steps"] if s["action"] == "click"], ["confirm", "conflict-approve"])
         self.assertNotIn("conflict-preview", m["receipt_classes"])  # structural, never a text regex
@@ -1155,7 +2062,8 @@ class ManifestAndPlan(unittest.TestCase):
         self.assertNotIn(str(Path.home()), text)
         self.assertNotIn("--env-file", text)  # the PostgreSQL secret is a tmpfs file, never container env
         self.assertIn("POSTGRES_PASSWORD_FILE=/run/pg/password", text)
-        self.assertEqual(plan["network_boundary"]["principals"]["client"]["destinations"], sorted(e2e.MTPROTO_DCS.values()))
+        self.assertEqual([d["ip"] for d in plan["network_boundary"]["principals"]["client"]["destinations"]],
+                         sorted(e2e.MTPROTO_DCS.values()))
         self.assertRegex(plan["lunar_fixture"]["fixture_index_sha256"] or "", r"\A[0-9a-f]{64}\Z")
         digest = e2e.approval_digest(plan, **VALUES)
         for key, other in (("candidate", "b" * 40), ("bot_id", BOT + 1), ("user_id", USER + 1), ("window_end", NOW + 3001),
@@ -1178,7 +2086,7 @@ class ManifestAndPlan(unittest.TestCase):
         self.assertEqual(live.render(["docker", "info", "--format", "{{.ID}}"], {}), ["docker", "info", "--format", "{{.ID}}"])
         self.assertEqual(live.render(["x", "{DRAIN_START}"], {"drain_start": True}), ["x", "--drain-start"])
         self.assertEqual(live.render(["x", "{DRAIN_START}"], {"drain_start": False}), ["x"])
-        for arg in ("{ROOT}/x", "{APP_CID}", "{NONCE}"):
+        for arg in ("{ROOT}/x", "{APP_CID}", "{NONCE}", "{CHALLENGE}", "{POST_CID}"):
             with self.assertRaises(live.Refused):
                 live.render([arg], {})
 
@@ -1196,13 +2104,14 @@ class ManifestAndPlan(unittest.TestCase):
 class LauncherAndHost(unittest.TestCase):
     def test_launcher_requires_clean_candidate_checkout_and_tmpfs_root(self):
         home, root = tmpdir(self), tmpdir(self)
-        (root / "client-boundary.json").write_text("{}")
         values = VALUES | {"candidate": "a" * 40}
         calls = []
 
         def runner(head="a" * 40, status=b""):
             def run(argv, *, timeout, stdin=None):
                 calls.append(argv)
+                if any("^{tree}" in a for a in argv):
+                    return 0, b"e" * 40 + b"\n"
                 return 0, (head.encode() + b"\n" if "rev-parse" in argv else status)
             return run
         for name, kw, info in (("dirty", dict(status=b" M x\n"), TMPFS_INFO), ("head", dict(head="b" * 40), TMPFS_INFO),
@@ -1210,7 +2119,7 @@ class LauncherAndHost(unittest.TestCase):
             execs = []
             with self.subTest(name), contextlib.redirect_stderr(io.StringIO()):
                 code = cli.telegram_run(values, ROOT, env={"UAT_TELEGRAM_ROOT": str(root)}, home=home, runner=runner(**kw),
-                                        execve=lambda *a: execs.append(a), mountinfo=info)
+                                        execve=lambda *a: execs.append(a), mountinfo=info, fstype=TMPFS)
             self.assertEqual((code, execs), (environment.EXIT_REFUSED, []))
         self.assertFalse((root / "source").exists())
 
@@ -1218,23 +2127,25 @@ class LauncherAndHost(unittest.TestCase):
         rc, head = environment.SubprocessRunner()(["git", "-C", str(ROOT), "rev-parse", "HEAD"], timeout=30)
         candidate = head.decode().strip()
         home, root = tmpdir(self), tmpdir(self)
-        (root / "client-boundary.json").write_text("{}")
-        run = lambda argv, *, timeout, stdin=None: (0, candidate.encode() if "rev-parse" in argv else b"")  # noqa: E731
+        run = lambda argv, *, timeout, stdin=None: (  # noqa: E731
+            0, (b"e" * 40 if any("^{tree}" in a for a in argv) else candidate.encode()) if "rev-parse" in argv else b"")
         execs = []
         env = {"UAT_TELEGRAM_ROOT": str(root), e2e.ALLOW_ENV: e2e.ALLOW_VALUE, e2e.GATE_ENV: "f" * 64, "PYTHONPATH": "/evil"}
         code = cli.telegram_run(VALUES | {"candidate": candidate}, ROOT, env=env, home=home, runner=run,
-                                execve=lambda exe, argv, child_env: execs.append((argv, child_env)), mountinfo=TMPFS_INFO)
+                                execve=lambda exe, argv, child_env: execs.append((argv, child_env)), mountinfo=TMPFS_INFO,
+                                fstype=TMPFS)
         self.assertEqual(code, environment.EXIT_REFUSED)
         (argv, child_env), = execs
         self.assertEqual(argv[1:4], ["-I", "-B", str(root / "source/tools/uat/isolated/telegram/host.py")])
         self.assertTrue((root / "source/tools/uat/isolated/telegram/e2e.py").exists())
+        self.assertEqual(argv[argv.index("--tree") + 1], "e" * 40)   # the candidate tree id travels with the approval
         self.assertNotIn("PYTHONPATH", child_env)
         self.assertEqual(child_env[e2e.GATE_ENV], "f" * 64)
 
     def test_host_refuses_to_run_outside_the_isolated_export(self):
         done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/uat/isolated/telegram/host.py"), "--root", "/tmp/none",
                                "--candidate", "a" * 40, "--run", "main", "--bot-id", str(BOT), "--test-user-id", str(USER),
-                               "--window-start", "1", "--window-end", "2", "--bot-api-ipv4", BOT_API_IP],
+                               "--window-start", "1", "--window-end", "2", "--bot-api-ipv4", BOT_API_IP, "--tree", "e" * 40],
                               capture_output=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
         self.assertEqual(done.returncode, 64)
         self.assertIn(b"verified export", done.stderr)
@@ -1262,16 +2173,24 @@ class LivePathFence(unittest.TestCase):
 
     def test_root_must_be_owner_only_tmpfs_with_exact_contents(self):
         home, root = tmpdir(self), tmpdir(self)
-        (root / "client-boundary.json").write_text("{}")
-        self.assertEqual(live.check_root(root, home, expected={"client-boundary.json"}, mountinfo=TMPFS_INFO), root)
-        with self.assertRaises(live.Refused):
-            live.check_root(root, home, expected={"client-boundary.json"}, mountinfo="22 1 0:5 / / rw - ext4 x rw\n")
+        (root / "source").mkdir()
+        self.assertEqual(live.check_root(root, home, expected={"source"}, mountinfo=TMPFS_INFO, fstype=TMPFS), root)
+        with self.assertRaises(live.Refused):   # the lexical mount table alone is not enough ...
+            live.check_root(root, home, expected={"source"}, mountinfo="22 1 0:5 / / rw - ext4 x rw\n", fstype=TMPFS)
+        with self.assertRaises(live.Refused):   # ... and neither is a lexical path: the OPENED descriptor must be tmpfs
+            live.check_root(root, home, expected={"source"}, mountinfo=TMPFS_INFO, fstype=lambda fd: 0xEF53)
         (root / "extra").write_text("x")
         with self.assertRaises(live.Refused):
-            live.check_root(root, home, expected={"client-boundary.json"}, mountinfo=TMPFS_INFO)
+            live.check_root(root, home, expected={"source"}, mountinfo=TMPFS_INFO, fstype=TMPFS)
         loose = tmpdir(self, 0o755)
         with self.assertRaises(live.Refused):
-            live.check_root(loose, home, expected=set(), mountinfo=TMPFS_INFO)
+            live.check_root(loose, home, expected=set(), mountinfo=TMPFS_INFO, fstype=TMPFS)
+        link = home / "link"
+        link.symlink_to(root)
+        with self.assertRaises(live.Refused):   # a symlinked root is refused by O_NOFOLLOW on the final component
+            live.check_root(link, tmpdir(self), expected={"source", "extra"}, mountinfo=TMPFS_INFO, fstype=TMPFS)
+        real = live._fs_type(os.open(root, os.O_RDONLY))
+        self.assertIsInstance(real, int)
         self.assertTrue(live.on_tmpfs("/tmp/a/b", TMPFS_INFO))
         self.assertFalse(live.on_tmpfs("/tmpx/a", TMPFS_INFO))
 
@@ -1332,7 +2251,7 @@ class RealPortsWithRecordedCommands(unittest.TestCase):
         self.assertEqual(stack.created, {"containers": ["%064x" % 8], "networks": ["%064x" % 6, "%064x" % 7]})
         for _, _, argv in stack.rendered():
             self.assertFalse(any(e2e.PLACEHOLDER.search(a.replace("{{", "").replace("}}", ""))
-                                 and not re.search(r"\{(APP_CID|APP_PID|DRAIN_START)\}", a) for a in argv), argv)
+                                 and not re.search(r"\{(APP_CID|POST_CID|CHALLENGE|DRAIN_START)\}", a) for a in argv), argv)
 
     def test_stop_unlinks_secrets_even_when_the_container_stop_fails(self):
         root = tmpdir(self)
@@ -1389,7 +2308,7 @@ def mini_manifest():
          "steps": [{"action": "send", "text": "/help", "expect": "read"}], "db": {"ui_send_received": 1, "cursor": 1}},
         {"id": "M-APPROVE", "category": "civil-scheduling", "evidence": "live-telegram", "l1": ["CIV-DAILY"], "limits": lim(1, 1),
          "steps": [{"action": "send", "text": "Schedule a call {tag} every day at 6:30 AM; none", "expect": "preview",
-                    "capture": "p", "at": "06:30"},
+                    "capture": "p", "at": "06:30", "date": "next"},
                    {"action": "click", "target": "p", "control": "confirm", "expect": "receipt-confirmed"}],
          "db": {"proposals_active": 1, "cursor": 2},
          "rule": {"title_contains": "call {tag}", "state": "active", "at_time": "06:30:00"}},
@@ -1421,7 +2340,7 @@ def mini_manifest():
          "requires": ["M-APPROVE"], "limits": lim(1, 2),
          "steps": [{"action": "send", "text": "/rules", "expect": "rules-page", "capture": "rules"},
                    {"action": "click", "target": "rules", "control": "label:^Cancel [1-9][0-9]*$", "match": "call {tag}",
-                    "expect": "preview", "capture": "c", "at": "06:30"},
+                    "expect": "preview", "capture": "c", "change": "cancel"},
                    {"action": "click", "target": "c", "control": "confirm", "expect": "receipt-removed"}],
          "db": {"cursor": 3}, "rule": {"title_contains": "call {tag}", "state": "cancelled"}},
         {"id": "M-REMINDER", "category": "reminder-delivery", "evidence": "live-telegram", "l1": ["CIV-WORKER"], "limits": lim(1, 1),
@@ -1439,14 +2358,15 @@ def mini_manifest():
          "steps": [{"action": "send", "text": "Schedule L2 gong {tag} on {due_date} at {due_time}; at start",
                     "expect": "preview", "capture": "g", "at": "due", "date": "due"},
                    {"action": "click", "target": "g", "control": "confirm", "expect": "receipt-confirmed"},
-                   {"action": "fault"}, {"action": "wait", "seconds": 420}],
-         "db": {"slots_sent": 0, "cursor": 2}},
+                   {"action": "fault"}, {"action": "wait", "seconds": 420}, {"action": "recover"},
+                   {"action": "await", "expect": "reminder", "timeout_s": 300, "contains": "L2 gong {tag}"}],
+         "db": {"slots_sent": 1, "cursor": 2}, "delivery": {"capture": "g"}},
         {"id": "M-UNKNOWN", "category": "unknown-outcome", "evidence": "reviewed-fault-injection", "l1": ["CIV-WORKER"],
          "terminal": True, "fault": {"kind": "kill-application", "rule": "k"}, "limits": lim(1, 1),
          "steps": [{"action": "send", "text": "Schedule L2 drum {tag} on {due_date} at {due_time}; at start",
                     "expect": "preview", "capture": "k", "at": "due", "date": "due"},
                    {"action": "click", "target": "k", "control": "confirm", "expect": "receipt-confirmed"},
-                   {"action": "fault"}, {"action": "wait", "seconds": 180, "deliveries": "0-or-1"}],
+                   {"action": "fault"}, {"action": "wait", "seconds": 180, "deliveries": "0-or-1"}, {"action": "recover"}],
          "db": {"slots_sent": 0, "cursor": 2}},
     ]
     return {"runs": {"main": [c["id"] for c in cases[:8]], "fault-presend": ["M-BIND", "M-PRESEND"],
@@ -1494,7 +2414,7 @@ class ExecutorWithFakes(unittest.TestCase):
         self.assertGreaterEqual(presend["fault"]["attempted_slots"], 1)
         unknown = next(r for r in summaries[2]["results"] if r["id"] == "M-UNKNOWN")
         self.assertEqual((unknown["fault"]["slot_state"], unknown["fault"]["observed_deliveries"]), ("sending", 0))
-        verdict = e2e.level2_verdict(summaries, MINI)
+        verdict = e2e.level2_verdict(summaries, MINI, binding={"candidate": "a" * 40, "manifest_sha256": "b" * 64})
         self.assertEqual((verdict["level2"], verdict["not_live"]), ("NOT-PASSED", ["fault-presend", "fault-unknown", "main"]))
 
     def test_provenance_requires_exact_runtime_types_and_the_runtime_token(self):
@@ -1508,22 +2428,71 @@ class ExecutorWithFakes(unittest.TestCase):
         self.assertEqual(e2e.provenance(e2e.Ports(object.__new__(sub), *parts[1:], token=live.RUNTIME_TOKEN)),
                          "fake-transport")
 
-    def test_level2_verdict_is_aggregate_only(self):
-        def summary(run, states, provenance="live", verdict="COMPLETE"):
-            return {"run": run, "provenance": provenance, "run_verdict": verdict,
-                    "results": [{"id": c, "category": c, "state": s} for c, s in states.items()]}
-        required = sorted(e2e.REQUIRED_CATEGORIES - e2e.OFFLINE_ONLY_CATEGORIES)
-        main = summary("main", {c: "PASS" for c in required})
-        good = [main, summary("fault-presend", {}), summary("fault-unknown", {})]
-        self.assertEqual(e2e.level2_verdict(good, MINI)["level2"], "PASS")
-        self.assertEqual(e2e.level2_verdict(good[:2], MINI)["missing_runs"], ["fault-unknown"])
-        platform = summary("main", {c: ("PLATFORM-NEGATIVE" if c == "wrong-origin-callback" else "PASS") for c in required})
-        out = e2e.level2_verdict([platform] + good[1:], MINI)
-        self.assertEqual((out["level2"], out["platform_only"]), ("NOT-PASSED", ["wrong-origin-callback"]))
-        out = e2e.level2_verdict([main, summary("fault-presend", {}, verdict="INCOMPLETE"), good[2]], MINI)
-        self.assertEqual(out["incomplete_runs"], ["fault-presend"])
+    def test_level2_verdict_is_aggregate_only_and_validates_exact_cases_cleanup_and_bindings(self):
+        """Review probe: a zero-case summary passed. Each mandatory run must carry EXACTLY the manifest's case ids."""
+        manifest = json.loads((ROOT / e2e.MANIFEST).read_text())
+        cases = {c["id"]: c for c in manifest["cases"]}
+        binding = {"candidate": "a" * 40, "manifest_sha256": "b" * 64}
+        clean = {"rules": {"owned": 0, "foreign": 0}, "stop": {"application": "exited", "postflight": "resolved",
+                                                                 "secrets": "removed"},
+                 "teardown": {"status": "clean", "containers_removed": 3, "networks_removed": 3}}
+
+        def run_summary(run, **over):
+            results = []
+            for cid in manifest["runs"][run]:
+                c = cases[cid]
+                state = "OFFLINE-NEGATIVE" if c["evidence"] == "offline-negative-evidence" else "PASS"
+                results.append({"id": cid, "state": state, "category": c["category"], "evidence": c["evidence"]})
+            return {"run": run, "provenance": "live", "run_verdict": "COMPLETE", "results": results,
+                    "case_order": list(manifest["runs"][run]), "cleanup": copy.deepcopy(clean), "updates": [10, 11, 12],
+                    "binding": {"run": run, **binding, "approval_digest": e2e.sha256(run.encode())}} | over
+
+        def good():
+            return [run_summary(r) for r in ("main", "fault-presend", "fault-unknown")]
+
+        self.assertEqual(e2e.level2_verdict(good(), manifest, binding=binding)["level2"], "PASS")
+        verdict = lambda summaries: e2e.level2_verdict(summaries, manifest, binding=binding)  # noqa: E731
+
+        def broken(index, change):
+            summaries = good()
+            change(summaries[index])
+            return verdict(summaries)
+        for name, index, change in (
+                ("zero-case", 0, lambda s: s.update(results=[], case_order=[])),
+                ("one-case-missing", 0, lambda s: s["results"].pop()),
+                ("extra-case", 1, lambda s: s["results"].append(dict(s["results"][0]))),
+                ("reordered", 0, lambda s: s["results"].reverse()),
+                ("no-case-order", 0, lambda s: s.pop("case_order")),
+                ("failed-case", 0, lambda s: s["results"][1].update(state="FAIL")),
+                ("platform-negative-of-required-case", 0, lambda s: next(
+                    r for r in s["results"] if r["id"] == "L2-WRONG-ORIGIN-CALLBACK").update(state="PLATFORM-NEGATIVE")),
+                ("category-forged", 0, lambda s: s["results"][1].update(category="identity")),
+                ("evidence-forged", 0, lambda s: s["results"][1].update(evidence="offline-negative-evidence")),
+                ("fake-provenance", 0, lambda s: s.update(provenance="fake-transport")),
+                ("incomplete", 0, lambda s: s.update(run_verdict="INCOMPLETE")),
+                ("foreign-rule-left", 0, lambda s: s["cleanup"]["rules"].update(foreign=1)),
+                ("postflight-unresolved", 1, lambda s: s["cleanup"]["stop"].update(postflight="unresolved")),
+                ("secrets-left", 1, lambda s: s["cleanup"]["stop"].update(secrets="residual")),
+                ("teardown-residual", 2, lambda s: s["cleanup"]["teardown"].update(status="residual")),
+                ("daemon-mismatch", 2, lambda s: s["cleanup"]["teardown"].update(status="daemon-mismatch")),
+                ("no-cleanup", 2, lambda s: s.pop("cleanup")),
+                ("other-candidate", 0, lambda s: s["binding"].update(candidate="c" * 40)),
+                ("other-manifest", 0, lambda s: s["binding"].update(manifest_sha256="d" * 64)),
+                ("other-run", 0, lambda s: s["binding"].update(run="offline")),
+                ("no-approval-digest", 0, lambda s: s["binding"].pop("approval_digest")),
+                ("ledger-gap", 0, lambda s: s.update(updates=[10, 12])),
+                ("ledger-duplicate", 0, lambda s: s.update(updates=[10, 10]))):
+            with self.subTest(name):
+                out = broken(index, change)
+                self.assertEqual(out["level2"], "NOT-PASSED", name)
+        reused = good()
+        reused[1]["binding"]["approval_digest"] = reused[0]["binding"]["approval_digest"]
+        self.assertEqual(verdict(reused)["level2"], "NOT-PASSED")
+        self.assertEqual(verdict(good()[:2])["missing_runs"], ["fault-unknown"])
         with self.assertRaises(e2e.PlanRefused):
-            e2e.level2_verdict(good + [main], MINI)
+            verdict(good() + [good()[0]])
+        with self.assertRaises(e2e.PlanRefused):
+            e2e.level2_verdict(good(), manifest, binding={"candidate": "zz", "manifest_sha256": "b" * 64})
 
     def test_platform_refusals_are_platform_negative_not_pass(self):
         summary, *_ = self.run_mini(mutate=lambda w: setattr(w, "platform_refuse", True))
@@ -1568,6 +2537,44 @@ class ExecutorWithFakes(unittest.TestCase):
         self.assertEqual(self.states(summary)["M-PRESEND"], "FAKE-INCONCLUSIVE-FAULT")
         summary, *_ = self.run_mini("fault-unknown", faults=lambda w: FakeFaults(w, kill_late=True))
         self.assertEqual(self.states(summary)["M-UNKNOWN"], "FAKE-INCONCLUSIVE-FAULT")
+
+    def test_a_skipped_update_breaks_the_exact_ledger_and_stops_the_run(self):
+        """Review probe: the case-level cursor delta hid a foreign update; each claim must be previous + 1."""
+        summary, *_ = self.run_mini(mutate=lambda w: setattr(w, "gap", 1))
+        states = self.states(summary)
+        self.assertEqual(states["M-BIND"], "FAKE-PASS")
+        self.assertNotEqual(states["M-APPROVE"], "FAKE-PASS")
+        self.assertEqual(summary["run_verdict"], "INCOMPLETE")
+        ok, *_ = self.run_mini()
+        self.assertEqual(ok["updates"], sorted(set(ok["updates"])))
+        self.assertTrue(all(b == a + 1 for a, b in zip(ok["updates"], ok["updates"][1:])))
+        self.assertEqual(ok["case_order"], MINI["runs"]["main"])
+        self.assertEqual(len(ok["updates"]), len(set(ok["updates"])))
+
+    def test_recovery_that_is_not_verified_or_not_terminal_is_inconclusive_never_a_pass(self):
+        for run, case in (("fault-presend", "M-PRESEND"), ("fault-unknown", "M-UNKNOWN")):
+            def unverified(w):
+                faults = FakeFaults(w)
+                faults.recover_verified = False
+                return faults
+            summary, *_ = self.run_mini(run, faults=unverified)
+            self.assertEqual(self.states(summary)[case], "FAKE-INCONCLUSIVE-FAULT", case)
+        summary, world, *_ = self.run_mini("fault-unknown")
+        unknown = next(r for r in summary["results"] if r["id"] == "M-UNKNOWN")
+        self.assertEqual((unknown["fault"]["terminal"], unknown["fault"]["slot_state"]), ("uncertain", "sending"))
+        summary, *_ = self.run_mini("fault-presend")
+        presend = next(r for r in summary["results"] if r["id"] == "M-PRESEND")
+        self.assertEqual(presend["fault"]["kind"], "disconnect-egress")
+        self.assertEqual(presend["steps"][-1]["slot"], "bound")             # the later attempt delivered the SAME slot once
+
+    def test_a_fault_without_a_lease_is_inconclusive(self):
+        class NoLease(FakeFaults):
+            def apply(self, kind, case_id, context):
+                out = super().apply(kind, case_id, context)
+                out.pop("lease", None)
+                return out
+        summary, *_ = self.run_mini("fault-presend", faults=NoLease)
+        self.assertEqual(self.states(summary)["M-PRESEND"], "FAKE-INCONCLUSIVE-FAULT")
 
     def test_offline_negative_case_is_labelled_and_never_counted(self):
         manifest = copy.deepcopy(MINI)

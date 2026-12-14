@@ -210,6 +210,7 @@ class TurnRecord:
     deadline: float
     max_polls: int
     interval: float
+    floor: int = 0          # high-water mark BEFORE the action: fetches start here, so nothing across the send is lost
     polls: int = 0
     edits: list = field(default_factory=list)
     answer: str = None
@@ -219,7 +220,7 @@ class TurnRecord:
 class Driver:
     def __init__(self, adapter, pins: Pins, deny, *, stop_file, run_deadline, retrieval, await_plan, quiet_s=4.0,
                  reply_window_s=60.0, run_messages=40, run_callbacks=30, rpc_timeout_s=10.0, clock=time.time,
-                 monotonic=time.monotonic, sleep=time.sleep, nonce=lambda: uuid4().hex):
+                 monotonic=time.monotonic, sleep=time.sleep, nonce=lambda: uuid4().hex, window_start=None):
         pins.validate(deny)
         refuse(not isinstance(retrieval, logic.RetrievalPlan) or not isinstance(await_plan, AwaitPlan),
                "retrieval plans must be declared before any fetch")
@@ -233,6 +234,8 @@ class Driver:
         self.sent_ids, self.clicked, self.attributed, self.records = set(), set(), {}, {}
         self.case = self.limits = None
         self.used, self.turn_no, self.opened = {}, 0, False
+        self.window_start, self.baseline = window_start, None
+        self.late_ids = set()
 
     # -- guards -----------------------------------------------------------------------------------------------------
     def guard(self):
@@ -266,8 +269,30 @@ class Driver:
                or bot.username != self.pins.bot_username or bot.id in self.deny["bot_ids"],
                "resolved bot differs from the numeric bot pin")
         self.opened = True
-        self.reconcile()  # the history above the starting high-water mark must be empty of unknown activity
-        return {"user_id": me.id, "bot_id": bot.id, "bot_username": bot.username}
+        self.baseline = self.establish_baseline()
+        self.reconcile()  # everything ABOVE the starting high-water mark must be empty of unknown activity
+        return {"user_id": me.id, "bot_id": bot.id, "bot_username": bot.username, "baseline": self.baseline}
+
+    def establish_baseline(self):
+        """Bounded, read-only starting high-water mark of this profile's chat. Earlier history (a drained /start, an
+        earlier profile's messages) stays below the mark and is neither attributed nor reused; ONE bounded fetch of the
+        newest rows is read, never more than the declared retrieval limit, and nothing is sent. Every visible row must
+        belong to the pinned chat and to the user or the bot, and no bot row may be dated inside this run's window."""
+        rows = self._rpc(self.adapter.fetch, 0, self.retrieval.request_limit())
+        now = self.clock()
+        newest = 0
+        for row in rows:
+            refuse(not isinstance(row, Row) or type(row.id) is not int or row.id <= 0, "malformed baseline row")
+            refuse(row.chat_id != self.pins.bot_id, "baseline history holds a chat other than the pinned bot chat")
+            stamp = logic.finite_timestamp(row.date)
+            refuse(stamp is None or stamp > now, "baseline timestamp is not finite or lies in the future")
+            expected = self.pins.user_id if row.out else self.pins.bot_id
+            refuse(row.sender_id != expected, "baseline history holds an unexpected sender")
+            refuse(not row.out and self.window_start is not None and stamp >= self.window_start,
+                   "bot activity inside this run's window before the stack was armed")
+            newest = max(newest, row.id)
+        self.correlator.high_water = max(self.correlator.high_water, newest)
+        return {"high_water": newest, "rows_seen": len(rows)}
 
     def begin_case(self, case_id, limits):
         refuse(not self.opened, "driver not opened")
@@ -304,12 +329,12 @@ class Driver:
         refuse(len(rows) > self.retrieval.max_rows, "bounded history window overflowed")
         now = self.clock()
         for row in rows:
-            if self._check_row(row, now) and row.id not in self.attributed:
+            if self._check_row(row, now) and row.id not in self.attributed and row.id not in self.late_ids:
                 self.correlator.unresolved.append({"message_id": row.id})
                 raise DriverRefused("unattributed bot message found before the next action: run stops")
 
     # -- actions ----------------------------------------------------------------------------------------------------
-    def _record(self, turn, kind):
+    def _record(self, turn, kind, floor):
         """ONE cumulative budget per turn, fixed when the turn opens: hard deadline, poll count and interval."""
         if kind == "await":
             timeout = turn.window_s or self.await_plan.deadline_s
@@ -318,7 +343,7 @@ class Driver:
         else:
             timeout = min(self.limits.turn_timeout_s, self.retrieval.deadline_s)
             polls, interval = self.retrieval.max_polls, self.retrieval.poll_interval_s
-        record = TurnRecord(turn, self.monotonic() + timeout, polls, interval)
+        record = TurnRecord(turn, self.monotonic() + timeout, polls, interval, floor=floor)
         self.records[turn.number] = record
         return record
 
@@ -326,6 +351,7 @@ class Driver:
         self.guard()
         refuse(not isinstance(text, str) or not 0 < len(text) <= 500 or "\n" in text, "message text out of bounds")
         self.reconcile()
+        floor = self.correlator.high_water          # reconcile up to HERE; the post-send fetch starts here too
         self._spend("messages")
         self.turn_no += 1
         refuse(not self.policy.may_send(self.turn_no), "a turn is never re-sent")
@@ -338,7 +364,7 @@ class Driver:
         refuse(stamp is None or stamp > self.clock() or self.clock() - stamp > 30, "send timestamp is not finite or current")
         self.sent_ids.add(message_id)
         turn = self.correlator.open(self.turn_no, self.nonce(), "message", message_id, stamp, expect)
-        self._record(turn, "message")
+        self._record(turn, "message", floor)
         return turn
 
     CLICK_MODES = (None, "duplicate", "stale", "wrong-origin")
@@ -368,7 +394,7 @@ class Driver:
         refuse(not self.policy.may_send(self.turn_no), "a turn is never re-sent")
         self.clicked.add(key)
         turn = self.correlator.open(self.turn_no, self.nonce(), "callback", self.correlator.high_water, self.clock(), expect)
-        record = self._record(turn, "callback")
+        record = self._record(turn, "callback", self.correlator.high_water)
         try:
             answer = self._rpc(self.adapter.click, row.id, data, deadline=record.deadline)
             record.answer = answer if isinstance(answer, str) else None
@@ -388,13 +414,15 @@ class Driver:
         self.turn_no += 1
         turn = self.correlator.open(self.turn_no, self.nonce(), "await", self.correlator.high_water, self.clock(), expect,
                                     window_s=window_s)
-        self._record(turn, "await")
+        self._record(turn, "await", self.correlator.high_water)
         return turn
 
     # -- observation ------------------------------------------------------------------------------------------------
-    def collect(self, turn, *, watch=(), empty_ok=False):
+    def collect(self, turn, *, watch=(), empty_ok=False, full_window=False):
         """One cumulative retrieval budget and hard deadline per turn (repeated calls continue the same budget).
-        Returns when a full quiet period has elapsed after the last change; otherwise the turn becomes uncertain."""
+        Returns when a full quiet period has elapsed after the last change; otherwise the turn becomes uncertain.
+        `full_window` (declared no-duplicate observations) keeps observing for the WHOLE window and never returns
+        early after a reply; a change inside the final quiet period leaves the turn uncertain."""
         record = self.records[turn.number]
         watch = sorted(set(watch))
         limit = self.retrieval.request_limit()
@@ -402,7 +430,7 @@ class Driver:
             self.guard()
             record.polls += 1
             try:
-                rows = self._rpc(self.adapter.fetch, turn.sent_message_id, limit, deadline=record.deadline)
+                rows = self._rpc(self.adapter.fetch, record.floor, limit, deadline=record.deadline)
                 current = self._rpc(self.adapter.fetch_ids, watch, deadline=record.deadline) if watch else []
             except TimeoutError:
                 break
@@ -422,13 +450,16 @@ class Driver:
                         record.edits.append(r.id)
                         record.changed = self.monotonic()
             refuse(len(turn.replies) > self.limits.replies_per_turn, "more bot messages than the case allows")
-            if record.changed is not None and self.monotonic() - record.changed >= self.quiet_s:
+            if (not full_window and record.changed is not None
+                    and self.monotonic() - record.changed >= self.quiet_s):
                 return turn.replies
             wait = min(record.interval, max(0.0, record.deadline - self.monotonic()))
             if wait <= 0:
                 break
             self.sleep(wait)
         if turn.state == "awaiting":
+            if full_window and record.changed is not None and self.monotonic() - record.changed >= self.quiet_s:
+                return turn.replies   # the whole window elapsed and the last change is older than the quiet period
             if record.changed is not None:
                 self.correlator.mark_uncertain(turn.number, "quiet period not completed before the turn deadline")
             elif not empty_ok:
@@ -493,6 +524,7 @@ class Driver:
                                                "message_id": row.id, "date": row.date, "reply_to": row.reply_to}, now)
                 refuse(got is not None, "late message was attributed")
                 found.append(row)
+                self.late_ids.add(row.id)   # observed and recorded as unresolved; never attributed, never a surprise
                 changed = self.monotonic()
             if changed is not None and self.monotonic() - changed >= self.quiet_s:
                 return found

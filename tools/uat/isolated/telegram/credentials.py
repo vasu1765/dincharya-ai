@@ -26,6 +26,7 @@ TOKEN_NAME, MTPROTO_NAME, SESSION_NAME = "bot.token", "mtproto.json", "test-user
 CONFIG_DIR = Path(".config/dincharya-acceptance")             # relative to $HOME, owner-provisioned, mode 0700
 DENY_PINS = CONFIG_DIR / "deny-pins.json"
 GRANT_DIR, CONSUMED_DIR = CONFIG_DIR / "grants", CONFIG_DIR / "grants" / "consumed"
+RECOVERY_DIR = CONFIG_DIR / "recovery"                        # owner-provisioned 0700; one record per approval digest
 TOKEN = re.compile(r"([1-9][0-9]{4,14}):([A-Za-z0-9_-]{30,64})")
 TOKEN_SIZE = (36, 82)
 MTPROTO_SIZE = (40, 256)
@@ -180,7 +181,7 @@ def expected_paths(home):
     refuse(not home.is_absolute(), "home must be absolute")
     base = home / CREDENTIAL_DIR
     return {"dir": base, "token": base / TOKEN_NAME, "mtproto": base / MTPROTO_NAME, "session": base / SESSION_NAME,
-            "deny": home / DENY_PINS, "grants": home / GRANT_DIR, "consumed": home / CONSUMED_DIR}
+            "deny": home / DENY_PINS, "grants": home / GRANT_DIR, "consumed": home / CONSUMED_DIR, "recovery": home / RECOVERY_DIR}
 
 
 def _check_location(path, expected, repo, lstat):
@@ -221,8 +222,8 @@ def check_private_file(path, *, expected, repo, size, lstat=os.lstat, uid=None):
     return info
 
 
-def open_private(path, *, expected, repo, size, uid=None, opener=os.open):
-    """Open-time private-file boundary; returns the exact bytes of the checked inode."""
+def open_private(path, *, expected, repo, size, uid=None, opener=os.open, with_stat=False):
+    """Open-time private-file boundary; returns the exact bytes of the checked inode (and, on request, its fstat)."""
     uid = os.getuid() if uid is None else uid
     path = _check_location(path, expected, repo, os.lstat)
     try:
@@ -255,7 +256,7 @@ def open_private(path, *, expected, repo, size, uid=None, opener=os.open):
         os.close(dfd)
     raw = b"".join(chunks)
     refuse(len(raw) != info.st_size, f"{path.name}: size changed while reading")
-    return raw
+    return (raw, info) if with_stat else raw
 
 
 def _ascii(raw, name):
@@ -384,15 +385,16 @@ GRANT_FIELDS = {"approval_digest", "run", "not_after", "token_rotated_at", "cons
 def consume_grant(home, approval_digest, run, now, *, repo=None, uid=None):
     """Atomically consume the owner-provisioned single-use grant BEFORE any credential or network use.
 
-    `grants/<digest>.grant` (0600, dir 0700) is validated at open time, then renamed into `grants/consumed/<digest>`
-    through directory file descriptors. The rename is never reversed: an interrupted or uncertain attempt leaves the
+    `grants/<digest>.grant` (0600, dir 0700) is validated at open time, then hard-linked (no replace) into `grants/consumed/<digest>`
+    through directory file descriptors. The link is never reversed: an interrupted or uncertain attempt leaves the
     grant consumed, and an existing consumed marker refuses the digest, so one digest can never start a second run."""
     uid = os.getuid() if uid is None else uid
     repo = repo or Path(__file__).resolve().parents[4]
     refuse(not re.fullmatch(r"[0-9a-f]{64}", str(approval_digest)), "grant digest malformed")
     paths = expected_paths(home)
     name = f"{approval_digest}.grant"
-    raw = open_private(paths["grants"] / name, expected=paths["grants"] / name, repo=repo, size=GRANT_SIZE, uid=uid)
+    raw, validated = open_private(paths["grants"] / name, expected=paths["grants"] / name, repo=repo, size=GRANT_SIZE,
+                                  uid=uid, with_stat=True)
     try:
         grant = json.loads(_ascii(raw, "grant"))
     except ValueError:
@@ -414,20 +416,84 @@ def consume_grant(home, approval_digest, run, now, *, repo=None, uid=None):
             raise CredentialRefused("consumed-grant directory not provisioned") from None
         try:
             _check_dir(os.fstat(cfd), "consumed", uid)
-            before = os.stat(name, dir_fd=gfd, follow_symlinks=False)
+            # NO-REPLACE consume bound to the VALIDATED bytes: link (fails if the marker exists), then re-read the
+            # marker through the directory descriptor and require the validated inode and identical bytes, then drop
+            # the source name. A swap between validation and consume leaves a consumed marker and refuses the run.
             try:
-                os.stat(approval_digest, dir_fd=cfd, follow_symlinks=False)
-                raise CredentialRefused("this approval digest was already consumed")
-            except FileNotFoundError:
-                pass
-            try:
-                os.rename(name, approval_digest, src_dir_fd=gfd, dst_dir_fd=cfd)
+                os.link(name, approval_digest, src_dir_fd=gfd, dst_dir_fd=cfd, follow_symlinks=False)
+            except FileExistsError:
+                raise CredentialRefused("this approval digest was already consumed") from None
             except OSError:
                 raise CredentialRefused("grant could not be consumed atomically") from None
-            after = os.stat(approval_digest, dir_fd=cfd, follow_symlinks=False)
-            refuse((after.st_dev, after.st_ino) != (before.st_dev, before.st_ino), "consumed grant inode differs")
+            try:
+                mfd = os.open(approval_digest, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=cfd)
+                try:
+                    marker = os.fstat(mfd)
+                    again = os.read(mfd, GRANT_SIZE[1] + 1)
+                finally:
+                    os.close(mfd)
+                refuse((marker.st_dev, marker.st_ino) != (validated.st_dev, validated.st_ino) or again != raw,
+                       "the grant changed between validation and consumption")
+            finally:
+                try:
+                    os.unlink(name, dir_fd=gfd)
+                except FileNotFoundError:
+                    pass
         finally:
             os.close(cfd)
     finally:
         os.close(gfd)
     return {k: grant[k] for k in ("run", "not_after", "token_rotated_at", "consumer_custody", "drain_start")}
+
+
+class RecoveryRecord:
+    """Owner-controlled record of the docker objects a run has created so far (ids and run label only, no secrets).
+
+    Written through a directory descriptor to `recovery/<approval digest>.json` (0600) by an exclusive temporary file and
+    an atomic rename, after EVERY creation and again at teardown. If the process dies before cleanup, the owner (or
+    the owner) removes exactly the recorded ids whose label still reads back as this run's nonce."""
+
+    def __init__(self, home, digest, run, candidate, nonce, *, uid=None):
+        refuse(not re.fullmatch(r"[0-9a-f]{64}", str(digest)), "recovery digest malformed")
+        self.uid = os.getuid() if uid is None else uid
+        self.dir = expected_paths(home)["recovery"]
+        self.name = f"{digest}.json"
+        self.base = {"digest": digest, "run": run, "candidate": candidate, "nonce": nonce}
+        fd = self._open_dir()
+        os.close(fd)
+
+    def _open_dir(self):
+        try:
+            fd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            raise CredentialRefused("recovery directory not provisioned (owner-only 0700)") from None
+        try:
+            _check_dir(os.fstat(fd), "recovery", self.uid)
+        except CredentialRefused:
+            os.close(fd)
+            raise
+        return fd
+
+    def save(self, created, phase, status="open"):
+        refuse(phase not in ("provision", "arm", "run", "stop", "teardown") or status not in ("open", "clean", "residual"),
+               "recovery state malformed")
+        record = dict(self.base, containers=list(created["containers"]), networks=list(created["networks"]),
+                      phase=phase, status=status)
+        raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("ascii")
+        fd = self._open_dir()
+        try:
+            tmp = self.name + ".tmp"
+            try:
+                os.unlink(tmp, dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=fd)
+            try:
+                os.write(out, raw)
+                os.fsync(out)
+            finally:
+                os.close(out)
+            os.rename(tmp, self.name, src_dir_fd=fd, dst_dir_fd=fd)
+        finally:
+            os.close(fd)
+        return record

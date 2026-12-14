@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -90,6 +91,13 @@ def native_run(candidate, plan_mode, repo=environment.REPO):
     return code
 
 
+def _candidate_tree(repo, candidate, run):
+    rc, out = run(["git", "--no-replace-objects", "-C", str(repo), "rev-parse", f"{candidate}^{{tree}}"], timeout=30)
+    text = (out.decode() if isinstance(out, bytes) else out).strip()
+    tgt.refuse(rc != 0 or not re.fullmatch(r"[0-9a-f]{40}", text), "candidate tree id unavailable")
+    return text
+
+
 def _telegram_export(repo, candidate, root):
     deadline = environment.Deadline()
     return environment.export_source(repo, candidate, root / "source",
@@ -104,9 +112,11 @@ def telegram_plan(values, repo=environment.REPO):
     from .telegram import e2e
 
     out = {"approval_digest_rule": "sha256(canonical({template, candidate, bot_id, test_user_id, window_start, "
-                                   "window_end, run, bot_api_ipv4, drain_start}))",
+                                   "window_end, run, bot_api_ipv4, drain_start, tree}))",
            "status": "NOT EXECUTED: network step requires the exact owner grant"}
     if values["candidate"] and environment.COMMIT.fullmatch(values["candidate"]):
+        values = values | {"tree": _candidate_tree(repo, values["candidate"], environment.SubprocessRunner())}
+        out["candidate_tree"] = values["tree"]
         with tempfile.TemporaryDirectory(prefix="uat-telegram-plan-", dir="/tmp") as temporary:
             root = Path(temporary)
             _telegram_export(repo, values["candidate"], root)
@@ -131,7 +141,7 @@ def _clean_checkout(repo, candidate, run):
                "the launcher must run from a clean checkout of exactly the candidate commit")
 
 
-def telegram_run(values, repo, *, env=None, home=None, runner=None, execve=os.execve, mountinfo=None):
+def telegram_run(values, repo, *, env=None, home=None, runner=None, execve=os.execve, mountinfo=None, fstype=None):
     """Outer launcher: verify a clean candidate checkout and the owner-prepared tmpfs run root, export the verified
     commit tree into <root>/source, then REPLACE this process with the host driver from that export (python -I)."""
     from .telegram import live
@@ -142,8 +152,9 @@ def telegram_run(values, repo, *, env=None, home=None, runner=None, execve=os.ex
     try:
         tgt.check_environment(env)
         _clean_checkout(repo, values["candidate"], runner)
-        root = live.check_root(Path(env.get("UAT_TELEGRAM_ROOT", "")), home, expected={"client-boundary.json"},
-                               mountinfo=mountinfo)
+        values = values | {"tree": _candidate_tree(repo, values["candidate"], runner)}
+        root = live.check_root(Path(env.get("UAT_TELEGRAM_ROOT", "")), home, expected=set(), mountinfo=mountinfo,
+                               fstype=fstype)
         _telegram_export(repo, values["candidate"], root)
     except tgt.TargetRefused as exc:
         print(f"refused: {exc}", file=sys.stderr)
@@ -152,7 +163,7 @@ def telegram_run(values, repo, *, env=None, home=None, runner=None, execve=os.ex
     argv = [sys.executable, "-I", "-B", str(host), "--root", str(root), "--candidate", values["candidate"],
             "--run", values["run"], "--bot-id", str(values["bot_id"]), "--test-user-id", str(values["user_id"]),
             "--window-start", str(values["window_start"]), "--window-end", str(values["window_end"]),
-            "--bot-api-ipv4", values["bot_api_ipv4"]] + (["--drain-start"] if values["drain_start"] else [])
+            "--bot-api-ipv4", values["bot_api_ipv4"], "--tree", values["tree"]] + (["--drain-start"] if values["drain_start"] else [])
     from .telegram import e2e
 
     child_env = {"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/local/bin", "LC_ALL": "C.UTF-8",

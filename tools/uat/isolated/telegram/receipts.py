@@ -16,7 +16,11 @@ taken after the turn's quiet period:
                    the captured rule that became `sent` to the recipient with `slot.message` == the observed id, a
                    matching `beta.attempt` row and, where the journal path recorded it, a matching delivery outcome.
 
-Rows unrelated to the turn (proposals, ui_call rows, slots) must be unchanged. Column and table names are taken from
+Every claimed update is entered in an `UpdateLedger` (exact ids, never cursor subtraction): ids are unique, the first
+claim may be any id at or above the starting cursor (Telegram may jump), every later claim is exactly the previous one
+plus one, and `cursor_after == claim + 1`. Rows unrelated to the turn must be unchanged: a new or changed proposal,
+occurrence, slot, attempt, journal reservation/outcome, lunar rule, offer, offer delivery or change record outside the
+turn's owned rules fails, so does a new `sent` slot or `sent` attempt outside a declared delivery. Column and table names are taken from
 database/personal and the pinned experimental migrations; execution against PostgreSQL is NOT verified offline.
 """
 from dataclasses import dataclass, field
@@ -132,6 +136,30 @@ class Receipt:
     new_proposals: list = field(default_factory=list)
     new_offers: list = field(default_factory=list)
     related: set = field(default_factory=set)  # proposal ids this turn may legitimately change
+    calls: list = field(default_factory=list)  # the new ui_call rows of this turn (exact proposal-to-message binding)
+
+
+class UpdateLedger:
+    """Exact processed-update ledger of one run. A claim is (update id, cursor before, cursor after, turn)."""
+
+    def __init__(self, start_cursor):
+        fail(type(start_cursor) is not int, "ledger start cursor malformed")
+        self.start, self.claims, self.entries = start_cursor, [], []
+
+    @property
+    def last(self):
+        return self.claims[-1] if self.claims else None
+
+    def claim(self, update, cursor_before, cursor_after, turn=None):
+        fail(type(update) is not int or update <= 0, "claimed update id malformed")
+        fail(update in self.claims, "a processed update was claimed twice")
+        fail(cursor_after != update + 1, "the cursor does not show exactly the claimed update as processed")
+        fail(update < cursor_before or update < self.start, "the claimed update lies below the starting cursor")
+        if self.claims:
+            fail(update != self.claims[-1] + 1, "processed updates are not consecutive: an update was skipped or unclaimed")
+        self.claims.append(update)
+        self.entries.append({"update": update, "turn": turn})
+        return update
 
 
 def _new_and_changed(mark, now, table):
@@ -140,6 +168,18 @@ def _new_and_changed(mark, now, table):
     new = [after[k] for k in after if k not in before]
     changed = [(before[k], after[k]) for k in after if k in before and before[k] != after[k]]
     return new, changed
+
+
+def _instant(text):
+    """Absolute instant of a timestamp text (timezone required); anything else fails closed."""
+    from datetime import datetime
+
+    try:
+        moment = datetime.fromisoformat(str(text).replace(" ", "T", 1))
+    except ValueError:
+        raise BindingFailed("timestamp is not parseable") from None
+    fail(moment.tzinfo is None, "timestamp has no zone")
+    return moment.timestamp()
 
 
 def _page_ids(delivery_state):
@@ -161,19 +201,45 @@ def _common(mark, now, user_id):
 
 
 def check_unrelated(mark, now, related, *, allow_delivery=False, allow_projection=False):
-    """Every proposal outside `related` is unchanged; no slot is delivered unless this is the awaited delivery."""
+    """Every proposal outside `related` is unchanged; every INSERTED and every CHANGED row of every other table must
+    belong to the turn's owned rules; nothing is delivered unless this is the awaited delivery."""
     new_p, changed_p = _new_and_changed(mark, now, "proposal")
     fail([a for b, a in changed_p if a["id"] not in related], "an unrelated proposal changed")
-    occurrences = index(now, "occurrence")
+    owners = set(related) | {p["id"] for p in new_p}
     new_o, changed_o = _new_and_changed(mark, now, "occurrence")
-    owners = related | {p["id"] for p in new_p}
     fail([o for o in new_o if o["rule"] not in owners and not allow_projection], "an unrelated occurrence appeared")
     fail([a for _, a in changed_o if a["rule"] not in owners], "an unrelated occurrence changed")
+    occurrences = index(now, "occurrence")
+    owned_occ = {str(o["id"]) for o in now["occurrence"] if o["rule"] in owners}
     new_s, changed_s = _new_and_changed(mark, now, "slot")
+    for slot in new_s:
+        fail(str(slot["occurrence"]) not in owned_occ, "an unrelated slot appeared")
+        fail(slot["state"] == "sent" and not allow_delivery, "a new slot was already sent outside a delivery turn")
     for _, after in changed_s:
         rule = occurrences.get(str(after["occurrence"]), {}).get("rule")
         fail(after["state"] == "sent" and not allow_delivery, "a slot was sent outside a delivery turn")
         fail(rule not in owners, "an unrelated slot changed")
+    owned_slots = {s["id"] for s in now["slot"] if str(s["occurrence"]) in owned_occ}
+    new_a, changed_a = _new_and_changed(mark, now, "attempt")
+    for row in new_a + [a for _, a in changed_a]:
+        fail(row["slot_id"] not in owned_slots, "an unrelated delivery attempt appeared or changed")
+        fail(row["outcome"] == "sent" and not allow_delivery, "a sent attempt appeared outside a delivery turn")
+    reservations = {r["operation"] for r in now["delivery_reservation"] if r["rule"] in owners}
+    new_r, changed_r = _new_and_changed(mark, now, "delivery_reservation")
+    fail([r for r in new_r + [a for _, a in changed_r] if r["rule"] not in owners], "an unrelated journal reservation")
+    new_d, changed_d = _new_and_changed(mark, now, "delivery_outcome")
+    for row in new_d + [a for _, a in changed_d]:
+        fail(row["operation"] not in reservations, "an unrelated journal delivery outcome")
+        fail(row["outcome"] == "sent" and not allow_delivery, "a sent journal outcome appeared outside a delivery turn")
+    new_l, changed_l = _new_and_changed(mark, now, "lunar_rule")
+    fail([r for r in new_l + [a for _, a in changed_l] if r["rule"] not in owners], "an unrelated lunar rule")
+    new_c, changed_c = _new_and_changed(mark, now, "ui_change")
+    fail([c for c in new_c + [a for _, a in changed_c] if c["proposal"] not in owners], "an unrelated change record")
+    new_f, changed_f = _new_and_changed(mark, now, "offer")
+    fail([o for o in new_f + [a for _, a in changed_f] if o["proposal"] not in owners], "an unrelated override offer")
+    offers = {str(o["id"]) for o in now["offer"] if o["proposal"] in owners}
+    new_g, changed_g = _new_and_changed(mark, now, "offer_delivery")
+    fail([o for o in new_g + [a for _, a in changed_g] if str(o["offer"]) not in offers], "an unrelated disclosure delivery")
     return True
 
 
@@ -199,7 +265,7 @@ def bind_message(mark, now, user_id):
         sent |= _page_ids(deliveries.get(str(offer["id"]), {}).get("state"))
     related = set(new_ids) | {c["target"] for c in now["ui_change"] if c["proposal"] in new_ids}
     check_unrelated(mark, now, related)
-    return Receipt(update, sent, set(), 0, new_p, new_offers, related)
+    return Receipt(update, sent, set(), 0, new_p, new_offers, related, list(new_ui))
 
 
 def bind_callback(mark, now, user_id, pressed):
@@ -209,8 +275,8 @@ def bind_callback(mark, now, user_id, pressed):
              "a press Telegram refused still changed the database or the cursor")
         return Receipt()
     new_ui = _common(mark, now, user_id)
-    fail(now["cursor"] != mark["cursor"] + 1, "a callback turn did not process exactly one update")
-    update = mark["cursor"]
+    update = now["cursor"] - 1
+    fail(update < mark["cursor"] or now["cursor"] == mark["cursor"], "a callback turn did not process an update")
     new_p, _ = _new_and_changed(mark, now, "proposal")
     fail(any(p["request_id"] != update for p in new_p), "a new proposal belongs to another update")
     new_ids = {p["id"] for p in new_p}
@@ -222,13 +288,22 @@ def bind_callback(mark, now, user_id, pressed):
              "a callback receipt is not bound to the pressed proposal")
         related = {proposal} | set(related)
     elif pressed[0] == "rule-title":
-        targets = [p["id"] for p in mark["proposal"] if pressed[1] in p["title"] and p["state"] in ("active", "paused")]
+        targets = [p["id"] for p in mark["proposal"] if pressed[1].casefold() in p["title"].casefold()
+                   and p["state"] in ("active", "paused")]
         fail(len(targets) != 1, "the pressed rule control does not identify exactly one owned rule")
         fail(len(new_p) != 1 or any(r["proposal"] not in new_ids for r in new_ui if r["proposal"] is not None),
              "a rule-list press must create exactly one bound proposal")
         changes = [c for c in now["ui_change"] if c["proposal"] in new_ids]
         fail(any(c["target"] != targets[0] for c in changes), "the change proposal targets another rule")
         related = new_ids | {targets[0]}
+    elif pressed[0] == "rule-modify":
+        targets = [p["id"] for p in mark["proposal"] if pressed[1].casefold() in p["title"].casefold()
+                   and p["state"] == "active"]
+        fail(len(targets) != 1, "the pressed modify control does not identify exactly one owned active rule")
+        fail(new_p, "a modify press created a proposal (the replacement is a separate, later message)")
+        fail(len(new_ui) != 1 or new_ui[0]["method"] != "sendMessage" or new_ui[0]["proposal"] is not None
+             or new_ui[0]["reply_update"] != update, "a modify press must settle exactly one plain prompt reply")
+        related = {targets[0]}
     else:  # offer
         offers = index(now, "offer")
         offer = offers.get(str(pressed[1]))
@@ -244,7 +319,7 @@ def bind_callback(mark, now, user_id, pressed):
     sent = {r["message"] for r in new_ui if r["method"] == "sendMessage"}
     edits = {r["message"] for r in new_ui if r["method"] == "editMessageText"}
     answers = sum(r["method"] == "answerCallbackQuery" for r in new_ui)
-    return Receipt(update, sent, edits, answers, new_p, [], related)
+    return Receipt(update, sent, edits, answers, new_p, [], related, list(new_ui))
 
 
 def bind_quiet(mark, now, user_id, related=frozenset(), *, allow_projection=True):
@@ -259,22 +334,36 @@ def bind_quiet(mark, now, user_id, related=frozenset(), *, allow_projection=True
 
 
 def delivered_slot(mark, now, rule_id, user_id):
-    """The single slot of `rule_id` that became sent during the turn, with its attempt and journal receipts."""
-    occurrences = {o["id"] for o in now["occurrence"] if o["rule"] == rule_id}
+    """The single slot of `rule_id` that became sent during the turn, joined to its exact occurrence, offset and attempt:
+    one sent `beta.attempt` row of that slot naming the same chat and message, and, where the journal path recorded the
+    delivery, exactly one reservation for (rule, the occurrence's start instant, the slot's offset, attempt number ==
+    slot.attempts) whose single sent outcome names the same chat and message."""
+    occurrences = {str(o["id"]): o for o in now["occurrence"] if o["rule"] == rule_id}
     before = index(mark, "slot")
-    sent = [s for s in now["slot"] if s["occurrence"] in occurrences and s["state"] == "sent"
+    sent = [s for s in now["slot"] if str(s["occurrence"]) in occurrences and s["state"] == "sent"
             and before.get(str(s["id"]), {}).get("state") != "sent"]
     fail(len(sent) != 1, "not exactly one slot of the confirmed rule became sent")
     slot = sent[0]
+    occurrence = occurrences[str(slot["occurrence"])]
     fail(slot["chat"] != user_id or type(slot["message"]) is not int, "the sent slot names another chat or no message")
+    fail(type(slot["attempts"]) is not int or slot["attempts"] < 1, "the sent slot records no delivery attempt")
     attempts = [a for a in now["attempt"] if a["slot_id"] == slot["id"] and a["outcome"] == "sent"]
     fail(len(attempts) != 1 or attempts[0]["chat"] != user_id or attempts[0]["message"] != slot["message"],
          "the delivery attempt receipt does not match the sent slot")
-    reservations = {r["operation"] for r in now["delivery_reservation"] if r["rule"] == rule_id}
-    outcomes = [o for o in now["delivery_outcome"] if o["operation"] in reservations and o["outcome"] == "sent"]
-    fail(len(outcomes) > 1 or any(o["chat"] != user_id or o["message"] != slot["message"] for o in outcomes),
-         "the journal delivery outcome contradicts the sent slot")
-    return slot, ("journal" if outcomes else "slot-and-attempt")
+    mine = [r for r in now["delivery_reservation"] if r["rule"] == rule_id]
+    path = "slot-and-attempt"
+    if mine:
+        exact = [r for r in mine if _instant(r["starts"]) == _instant(occurrence["starts"])
+                 and r["minutes"] == slot["minutes"] and r["attempt"] == slot["attempts"]]
+        fail(len(exact) != 1, "no single journal reservation matches this occurrence, offset and attempt")
+        outcomes = [o for o in now["delivery_outcome"] if o["operation"] == exact[0]["operation"]]
+        fail(len(outcomes) != 1 or outcomes[0]["outcome"] != "sent" or outcomes[0]["chat"] != user_id
+             or outcomes[0]["message"] != slot["message"], "the journal outcome of that exact attempt contradicts the slot")
+        other = [o for o in now["delivery_outcome"] if o["operation"] in {r["operation"] for r in mine}
+                 and o["operation"] != exact[0]["operation"] and o["outcome"] == "sent"]
+        fail(other, "another journal delivery of this rule is recorded as sent")
+        path = "journal"
+    return slot, path
 
 
 def bind_delivery(mark, now, user_id, rule_id):
@@ -291,28 +380,80 @@ def rule_slots(snap, rule_id):
     return [s for s in snap["slot"] if s["occurrence"] in occurrences]
 
 
-def fault_presend_outcome(snap, rule_id):
-    """Pre-send failure proven: the worker attempted (attempts >= 1) yet nothing is sent and no message exists; the
-    slot is quarantined (retry pending, uncertain or dead) and no journal outcome says 'sent'."""
+def lease_of(snap, rule_id, expect_state=None):
+    """The exact delivery lease a fault binds to: the single slot of the rule, its attempt counter, its attempt rows and,
+    where the journal path exists, the reservation of the CURRENT attempt (the operation the fault acts on)."""
     slots = rule_slots(snap, rule_id)
-    if not slots or all(s["attempts"] == 0 for s in slots):
-        raise Inconclusive("the worker never attempted delivery while egress was disconnected")
-    fail(any(s["state"] == "sent" or s["message"] is not None for s in slots), "a slot was delivered despite the fault")
-    fail(any(s["state"] not in ("pending", "uncertain", "dead") for s in slots if s["attempts"]),
-         "an attempted slot is not quarantined")
+    if len(slots) != 1:
+        raise Inconclusive("the captured rule does not have exactly one slot to inject a fault into")
+    slot = slots[0]
+    if expect_state is not None and slot["state"] != expect_state:
+        raise Inconclusive(f"the slot is not {expect_state} at injection")
+    occurrence = next(o for o in snap["occurrence"] if str(o["id"]) == str(slot["occurrence"]))
+    ops = [r["operation"] for r in snap["delivery_reservation"]
+           if r["rule"] == rule_id and r["minutes"] == slot["minutes"] and r["attempt"] == slot["attempts"]
+           and _instant(r["starts"]) == _instant(occurrence["starts"])]
+    return {"slot": slot["id"], "attempts": slot["attempts"], "state": slot["state"],
+            "attempt_rows": sum(a["slot_id"] == slot["id"] for a in snap["attempt"]),
+            "operations": sorted(ops), "reservations": len([r for r in snap["delivery_reservation"] if r["rule"] == rule_id])}
+
+
+def _lease_slot(snap, rule_id, lease):
+    slots = [s for s in rule_slots(snap, rule_id) if s["id"] == lease["slot"]]
+    fail(len(slots) != 1, "the leased slot is missing")
+    return slots[0]
+
+
+def fault_presend_outcome(snap, rule_id, lease):
+    """Pre-send failure proven for the EXACT leased slot: after the injection the worker attempted again (attempt counter
+    above the lease and new attempt rows), no new attempt row carries a chat, message or `sent` outcome, the slot never
+    became sent, and no journal reservation of a later attempt has a sent outcome."""
+    slot = _lease_slot(snap, rule_id, lease)
+    if slot["attempts"] <= lease["attempts"]:
+        raise Inconclusive("the worker never attempted delivery after the injection while egress was disconnected")
+    fail(slot["state"] == "sent" or slot["message"] is not None, "the leased slot was delivered despite the fault")
+    fail(slot["state"] not in ("pending", "uncertain", "dead"), "the attempted slot is not quarantined")
+    rows = [a for a in snap["attempt"] if a["slot_id"] == slot["id"]]
+    fresh = rows[lease["attempt_rows"]:]
+    if not fresh:
+        raise Inconclusive("no attempt row was recorded after the injection")
+    fail(any(a["outcome"] == "sent" or a["chat"] is not None or a["message"] is not None for a in fresh),
+         "an attempt after the injection carries a delivery")
     reservations = {r["operation"] for r in snap["delivery_reservation"] if r["rule"] == rule_id}
     fail(any(o["outcome"] == "sent" for o in snap["delivery_outcome"] if o["operation"] in reservations),
          "a journal outcome claims a delivery")
-    return {"attempted_slots": sum(s["attempts"] > 0 for s in slots),
-            "states": sorted({s["state"] for s in slots if s["attempts"]})}
+    return {"slot": slot["id"], "attempted_slots": 1, "attempts_after": slot["attempts"] - lease["attempts"],
+            "states": [slot["state"]]}
 
 
-def fault_unknown_outcome(snap, rule_id):
-    """Unknown outcome proven: the slot leased at kill time is still 'sending' or 'uncertain' (never 'sent')."""
-    slots = rule_slots(snap, rule_id)
-    if any(s["state"] == "sent" for s in slots):
+def fault_unknown_outcome(snap, rule_id, lease):
+    """Unknown outcome proven for the EXACT leased slot and operation: the slot is still `sending` or `uncertain`
+    (never `sent`), no further attempt began after the kill, and the leased operation has no `sent` outcome."""
+    slot = _lease_slot(snap, rule_id, lease)
+    if slot["state"] == "sent":
         raise Inconclusive("the slot settled 'sent' before the kill took effect")
-    leased = [s for s in slots if s["state"] in ("sending", "uncertain")]
-    if len(leased) != 1:
-        raise Inconclusive("no single slot was leased at kill time")
-    return {"slot_state": leased[0]["state"]}
+    fail(slot["state"] not in ("sending", "uncertain"), "the leased slot is not in an unknown-outcome state")
+    fail(slot["attempts"] != lease["attempts"], "a new attempt began after the kill (resend)")
+    fail(any(a["outcome"] == "sent" for a in snap["attempt"] if a["slot_id"] == slot["id"]),
+         "a sent attempt exists for the leased slot")
+    fail(any(o["outcome"] == "sent" for o in snap["delivery_outcome"] if o["operation"] in set(lease["operations"])),
+         "the leased operation has a sent outcome")
+    return {"slot": slot["id"], "slot_state": slot["state"], "operations": list(lease["operations"])}
+
+
+def recovered_terminal(snap, rule_id, lease, observed_deliveries):
+    """Terminal state after recovery for an unknown outcome: the leased slot is `uncertain` (never resent, never sent),
+    the attempt counter is unchanged, and at most one delivery was ever observed by the user."""
+    slot = _lease_slot(snap, rule_id, lease)
+    if slot["state"] not in ("uncertain",):
+        raise Inconclusive("the leased slot has not reached its uncertain terminal state after recovery")
+    fail(slot["attempts"] != lease["attempts"] or slot["message"] is not None, "the slot was attempted again or delivered")
+    fail(observed_deliveries not in (0, 1), "more than one delivery was observed")
+    return {"terminal": "uncertain", "observed_deliveries": observed_deliveries}
+
+
+def recovered_presend(snap, rule_id, lease):
+    """After the egress is restored the leased slot is delivered exactly once by a later attempt."""
+    slot = _lease_slot(snap, rule_id, lease)
+    fail(slot["state"] != "sent" or slot["attempts"] <= lease["attempts"], "the leased slot was not delivered by a later attempt")
+    return {"terminal": "sent-after-recovery", "attempts": slot["attempts"]}

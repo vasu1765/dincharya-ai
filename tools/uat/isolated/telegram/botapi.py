@@ -17,13 +17,17 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
+from .config import BOT_USERNAME
 from .credentials import (CredentialRefused, Pins, TOKEN_SIZE, _ascii, fixed_error, install_log_redaction, open_private,
                           parse_bot_token)
 
 API_ORIGIN = "https://api.telegram.org"
 METHODS = ("getMe", "getWebhookInfo", "getUpdates")
 TIMEOUT_S, PROBE_S, PROBES = 4, 25, 3
+SHORT_CALLS_MAX = 6          # getMe, getWebhookInfo, up to two drain getUpdates, getWebhookInfo again, slack
+PREFLIGHT_BUDGET_S = PROBES * (PROBE_S + 5) + SHORT_CALLS_MAX * TIMEOUT_S + 36   # = 150: the step's full timeout
 
 
 class BotApiRefused(CredentialRefused):
@@ -108,10 +112,31 @@ def drain_start(api, user_id):
     return len(batch)
 
 
-def preflight_report(api, user_id, drain=False):
-    report = {"me": _me(api), "drained": drain_start(api, user_id) if drain else 0}
-    report["webhook"] = _webhook(api)
-    report["probes"] = [_probe(api) for _ in range(PROBES)]
+def preflight_report(api, user_id, drain=False, *, bot_id=None, username=None, budget_s=PREFLIGHT_BUDGET_S - 10,
+                     monotonic=time.monotonic):
+    """Identity and webhook are validated FIRST. Only a verified dedicated bot with no webhook may have a granted
+    /start drained or be probed; otherwise the report is `halted` and nothing is consumed. The whole preflight has one
+    budget (`PREFLIGHT_BUDGET_S`, also the host step's timeout): a probe that cannot finish inside it is not started."""
+    end = monotonic() + budget_s
+    report = {"me": _me(api), "drained": 0, "probes": []}
+    hook = _webhook(api)
+    report["webhook"] = hook
+    me = report["me"]
+    if me["id"] is None or me["is_bot"] is not True or (bot_id is not None and me["id"] != bot_id) \
+            or (username is not None and me["username"] != username):
+        report["halted"] = "identity"
+        return report
+    if hook["url_empty"] is not True:
+        report["halted"] = "webhook"
+        return report
+    if drain:
+        report["drained"] = drain_start(api, user_id)
+        report["webhook"] = _webhook(api)      # pending is read AFTER the granted drain
+    for _ in range(PROBES):
+        if end - monotonic() < PROBE_S + 5:
+            report["halted"] = "budget"
+            break
+        report["probes"].append(_probe(api))
     return report
 
 
@@ -129,6 +154,7 @@ def evaluate_preflight(report, pins: Pins, deny, grant):
     refuse(me["id"] in deny["bot_ids"], "bot id is on the deny list")
     refuse(not isinstance(grant, dict) or grant.get("consumer_custody") != "exclusive-after-rotation",
            "exclusive consumer custody after token rotation is not attested")
+    refuse(report.get("halted") is not None, "preflight halted before completion")
     refuse(report.get("drained") and not grant.get("drain_start"), "a /start drain ran without an owner grant")
     hook = report.get("webhook") or {}
     refuse(hook.get("url_empty") is not True, "a webhook is configured: another consumer exists")
@@ -213,7 +239,8 @@ def main(argv=None):
         install_log_redaction(token.value)
         with httpx.Client(trust_env=False, follow_redirects=False, timeout=TIMEOUT_S) as client:
             api = BotApi(httpx_poster(client), token)
-            report = (preflight_report(api, a.user_id, a.drain_start) if a.action == "preflight"
+            report = (preflight_report(api, a.user_id, a.drain_start, bot_id=a.bot_id, username=BOT_USERNAME)
+                      if a.action == "preflight"
                       else postflight_report(api))
     except (BotApiRefused, BotApiUnavailable, CredentialRefused) as exc:
         report = {"error": type(exc).__name__}

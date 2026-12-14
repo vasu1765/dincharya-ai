@@ -8,18 +8,49 @@ bytes and that export, so the approval digest binds the code that later reads cr
 1 incomplete, 2 usage, 64 refused, 65 blocked (prerequisite fence, before any grant or credential use).
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 
 SOURCE = Path(__file__).resolve().parents[4]
 
 
-def _confine(root):
+def git_tree_id(path):
+    """Git tree object id of a directory of regular files (names, 100644/100755 modes and contents), computed here
+    without git. Symlinks, special files and empty directories are refused: an export has none."""
+    entries = []
+    for name in os.listdir(path):
+        full = os.path.join(path, name)
+        info = os.lstat(full)
+        if stat.S_ISDIR(info.st_mode):
+            mode, oid, key = b"40000", git_tree_id(full), name + "/"
+        elif stat.S_ISREG(info.st_mode):
+            data = Path(full).read_bytes()
+            mode = b"100755" if info.st_mode & 0o111 else b"100644"
+            oid, key = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(), name
+        else:
+            raise ValueError("export holds a non-regular entry")
+        entries.append((key.encode("utf-8"), mode, name.encode("utf-8"), oid))
+    if not entries:
+        raise ValueError("export holds an empty directory")
+    body = b"".join(mode + b" " + name + b"\0" + bytes.fromhex(oid) for _, mode, name, oid in sorted(entries))
+    return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
+
+
+def _confine(root, tree):
     expected = (Path(root) / "source").resolve()
     if SOURCE != expected or not sys.flags.isolated or (SOURCE / ".git").exists():
         print("refused: host driver must run with -I from <root>/source (the verified export)", file=sys.stderr)
+        sys.exit(64)
+    try:
+        authentic = git_tree_id(SOURCE) == tree
+    except (OSError, ValueError):
+        authentic = False
+    if not authentic:
+        print("refused: the export is not the approved candidate tree (authentication failed)", file=sys.stderr)
         sys.exit(64)
     sys.path[:] = [str(SOURCE)] + [p for p in sys.path if p and not p.startswith(str(SOURCE))]
 
@@ -35,14 +66,15 @@ def main(argv=None):
     p.add_argument("--window-end", type=int, required=True)
     p.add_argument("--bot-api-ipv4", required=True)
     p.add_argument("--drain-start", action="store_true")
+    p.add_argument("--tree", required=True, help="git tree id of the candidate; bound into the approval digest")
     a = p.parse_args(argv)
-    _confine(a.root)
+    _confine(a.root, a.tree)
     from tools.uat.isolated import environment
     from tools.uat.isolated import target as tgt
     from tools.uat.isolated.telegram import e2e, live
 
     values = {"candidate": a.candidate, "bot_id": a.bot_id, "user_id": a.test_user_id, "window_start": a.window_start,
-              "window_end": a.window_end, "run": a.run, "bot_api_ipv4": a.bot_api_ipv4, "drain_start": a.drain_start}
+              "window_end": a.window_end, "run": a.run, "bot_api_ipv4": a.bot_api_ipv4, "drain_start": a.drain_start, "tree": a.tree}
     try:
         raw = (SOURCE / e2e.MANIFEST).read_bytes()      # the one read of the manifest bytes
         plan, manifest = e2e.build_plan(SOURCE, raw)
