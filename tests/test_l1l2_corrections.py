@@ -188,7 +188,8 @@ class SignedCivilCorrectionsTests(TestCase):
         from dincharya.daily_live import fit_rule_page, _units
         cadence = ("Every 1 month on day 5, 1st Monday, 2nd Tuesday, 3rd Wednesday, 4th Thursday, last calendar day, "
                    "anchored 2026-12-14, clamp to month end, through 2030-12-31 inclusive")
-        entries = [(f"{n}. {'T' * 80} · ", cadence, " (Gregorian calendar)",
+        pointer = " (Gregorian calendar) · full rule: /rule 2a4d89c3-1611-4b42-bafc-4ecbd1f3d2aa"
+        entries = [(f"{n}. {'T' * 80} · ", cadence, pointer,
                     " at 09:00 · Duration unspecified · Next 05 Jan 2027, 09:00\nRule ID: "
                     "2a4d89c3-1611-4b42-bafc-4ecbd1f3d2aa\nReminders: 60 min before, 15 min before, at start")
                    for n in range(1, 7)]
@@ -199,9 +200,32 @@ class SignedCivilCorrectionsTests(TestCase):
         text = fit_rule_page(header, long_entries, footer)
         self.assertLessEqual(_units(text), 4096)
         self.assertEqual(text.count("(Gregorian calendar)"), 6)
+        self.assertEqual(text.count("full rule: /rule "), 6)
         self.assertEqual(text.count("…"), 6)
         self.assertTrue(text.endswith("Next: /rules 2"))
         self.assertIsNone(fit_rule_page(header, [(p * 40, c, l, r) for p, c, l, r in entries], footer))
+        # A cadence without a /rule detail view is never shortened: the page is refused instead.
+        self.assertIsNone(fit_rule_page(header, [(p, c * 3, " (Gregorian calendar)", r) for p, c, l, r in entries], footer))
+
+    def test_rule_detail_command_shows_the_complete_labelled_cadence(self):
+        review = make_review()
+        review.gregorian_recurrence = True
+        rule = uuid4()
+        review.gregorian_summary = Mock(return_value="Every 1 month on day 5, anchored 2026-12-14, through 2030-12-31 inclusive")
+        self.assertIn("through 2030-12-31 inclusive (Gregorian calendar)", say(review, f"/rule {rule}"))
+        review.gregorian_summary.assert_called_once_with(rule)
+        review.gregorian_summary = Mock(return_value="")
+        self.assertEqual(say(review, f"/rule {uuid4()}"), "No Gregorian rule with that ID is active.")
+
+    def test_recorded_rule_list_fits_the_reply_guard_and_keeps_labels(self):
+        from dincharya.personal_recorded import recorded_rule_list
+        rows = [(uuid4(), "🎉" * 52, "yearly") for _ in range(25)]
+        text = recorded_rule_list(rows)
+        self.assertLessEqual(len(text.encode("utf-16-le")), 8000)
+        self.assertEqual(text.count("yearly (Gregorian calendar)"), 25)
+        self.assertTrue(all(str(uid) in text for uid, _, _ in rows))
+        short = [(uuid4(), "Practice", "yearly")]
+        self.assertEqual(recorded_rule_list(short), f"Active rules (up to 25)\nPractice · yearly (Gregorian calendar) · {short[0][0]}")
 
     def test_guided_replacement_applies_the_observance_fence_and_accepts_civil_recurrences(self):
         for text, refused in (("Replace with Schedule Holi parana every day at 18:00", "reviewed tradition"),
@@ -221,6 +245,7 @@ class SignedCivilCorrectionsTests(TestCase):
         civil.assert_not_called()
         review.natural_lunar_preview.assert_called_once()
         for text in ("Replace with Schedule Diwali gathering every year on 10-20 at 18:00; none",
+                     "Replace with Schedule Ekadashi planning every year on 10-20 at 18:00",
                      "Replace with Schedule Practice every year on 10-20 at 18:00; none"):
             with self.subTest(text=text):
                 review = make_review()

@@ -224,7 +224,7 @@ class Interpretation:
         self.provider.client.close()
 
 
-READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/upcoming","/rules","/panchang",
+READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/upcoming","/rules","/rule","/panchang",
                                 "/details","/observance","/settings"))
 RESTART = "Nothing was drafted. Send one complete request to start again, or /abort."
 
@@ -237,12 +237,15 @@ def _units(text):
 
 
 def fit_rule_page(header, entries, footer, limit=TELEGRAM_TEXT_LIMIT):
-    """Render a /rules page within Telegram's text limit. Long cadences are shortened with an ellipsis, but the
-    Gregorian label and every other field are always kept. Returns None if even that cannot fit."""
+    """Render a /rules page within Telegram's text limit. Only Gregorian cadences, whose complete text stays
+    available through /rule <id>, may be shortened with an ellipsis; the label, the pointer and every other field
+    are always kept. Returns None if the page cannot fit."""
     def render(width):
         rows=[]
         for prefix,cadence,label,rest in entries:
             if width is not None and _units(cadence)>width:
+                if "/rule " not in label:
+                    return None  # only rules with a /rule detail view may be shortened
                 cadence=cadence[:max(width-1,8)].rstrip(" ,")+"…"
             rows.append(f"{prefix}{cadence}{label}{rest}")
         return "\n".join([*header,*rows,*footer])
@@ -252,6 +255,8 @@ def fit_rule_page(header, entries, footer, limit=TELEGRAM_TEXT_LIMIT):
     longest=max((_units(cadence) for _,cadence,_,_ in entries),default=0)
     for width in range(longest-1,7,-1):
         text=render(width)
+        if text is None:
+            return None
         if _units(text)<=limit:
             return text
     return None
@@ -411,7 +416,8 @@ class LiveReview(PersonalReview):
         calendar_title = False
         if getattr(self, "daily", True):
             try:
-                calendar_title = calendar_word_in_civil_title(civil_relative(schedule_command(text), now))
+                body = text[len("replace with "):] if text.casefold().startswith("replace with ") else text
+                calendar_title = calendar_word_in_civil_title(civil_relative(schedule_command(body), now))
             except Clarify:
                 pass  # The local parser handles clarification after the context checks.
         remembered_context = self.model_context(now)
@@ -545,6 +551,10 @@ class LiveReview(PersonalReview):
                 "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
                 (self.owner,self.bot,first,last,lower=="/today")).fetchall()
             return reply(agenda(rows,now,lower))
+        detail=re.fullmatch(r"/rule ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",lower)
+        if detail:
+            summary=self.labelled_gregorian_summary(UUID(detail[1])) if getattr(self,"gregorian_recurrence",False) else ""
+            return reply(f"Rule {detail[1]}\n{summary}" if summary else "No Gregorian rule with that ID is active.")
         page=re.fullmatch(r"/rules(?: ([1-9]|1[0-7]))?",lower)
         if page:
             return self.rule_page(request,int(page[1] or 1),now)
@@ -700,7 +710,7 @@ class LiveReview(PersonalReview):
             if not next_start and freq.startswith("lunar "):
                 upcoming = " · No upcoming materialized occurrence"
             length = f"{duration} min" if duration is not None else "Duration unspecified"
-            entries.append((f"{n}. {title} · ",cadence,gregorian_label(freq),
+            entries.append((f"{n}. {title} · ",cadence,gregorian_label(freq)+(f" · full rule: /rule {rule}" if freq=="gregorian" else ""),
                             f" at {clock:%H:%M} · {length}{upcoming}\nReminders: {reminder_text(offsets)}"))
             buttons=[]
             choices=("modify","cancel","pause") if getattr(self,"conflict_router",None) is not None else ("modify","cancel")

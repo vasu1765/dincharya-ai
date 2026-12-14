@@ -9,6 +9,29 @@ from dincharya.recurring_intent import gregorian_label
 from dincharya.lunar_service import envelope
 
 
+RECORDED_LIMIT = 4000
+
+
+def recorded_rule_list(rows):
+    """The recorded /rules list within the reply guard. Long titles are shortened (the rule ID stays the reference);
+    the frequency and its Gregorian label are always kept."""
+    def render(width):
+        lines=[]
+        for uid,name,freq in rows:
+            if width is not None and len(name)>width:
+                name=name[:width-1]+"…"
+            lines.append(f"{name} · {freq}{gregorian_label(freq)} · {uid}")
+        return "Active rules (up to 25)\n"+"\n".join(lines)
+    def units(text):
+        return len(text.encode("utf-16-le"))//2
+    text=render(None)
+    for width in range(max((len(name) for _,name,_ in rows),default=0)-1,3,-1):
+        if units(text)<=RECORDED_LIMIT:
+            break
+        text=render(width)
+    return text
+
+
 class Recorder:
     def __init__(self,owner,bot,allocate=None):
         self.allocate=allocate
@@ -57,7 +80,7 @@ class PersonalReview(Review):
                 return self.reply(u["update_id"],"This observance needs a reviewed tradition and date rule.")
         if text=="/rules":
             rows=self.conn.execute("SELECT * FROM beta.ui_rules(%s,%s)",(self.owner,self.bot)).fetchall()
-            result="Active rules (up to 25)\n"+"\n".join(f"{name} · {freq}{gregorian_label(freq)} · {uid}" for uid,name,freq in rows)
+            result=recorded_rule_list(rows)
             return self.reply(u["update_id"],result if rows else "No active rules.")
         if isinstance(text,str) and len(text)<=1000:
             parts=text.split(maxsplit=2)
