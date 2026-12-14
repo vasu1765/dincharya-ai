@@ -6,7 +6,8 @@ import re
 from dincharya.daily_queries import read_command
 from dincharya.feedback_intent import IST, civil_relative
 from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS
-from dincharya.recurring_intent import clock_text, notification
+from dincharya.recurring_intent import (CIVIL, CIVIL_SCHEDULE, WEEKDAY_CLAUSE, DefinitiveClarify, calendar_word_in_civil_title,
+                                        check_title_residue, clock_text, notification, parse_recurring)
 
 REGISTRY = frozenset(("create", "modify", "cancel", "agenda", "upcoming",
                       "rules", "date", "panchang", "help", "status"))
@@ -19,14 +20,15 @@ WRITE = re.compile(r"\b(?:schedule|book|create|add|cancel|delete|remove|modify|c
                    r"(?:शेड्यूल|रद्द|बदल|याद दिला|schedule karo|cancel karo)", re.I)
 WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 CLOCK = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)"
-CIVIL_WHEN = rf"today|tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
+CIVIL_WHEN = rf"today|tomorrow|(?:the\s+)?day\s+after\s+tomorrow|on \d{{4}}-\d{{2}}-\d{{2}}|every day|daily|every {WEEKDAY}"
 PATTERN = re.compile(
     rf"^(?:please\s+)?(?:schedule|book)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
     rf"(?P<when>{CIVIL_WHEN})"
     rf"\s+at\s+(?P<clock>{CLOCK})(?P<tail>.*)$", re.I)
 MISSING_CLOCK = re.compile(
     rf"(?:please\s+)?(?:schedule|book|create|add)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
-    rf"(?P<when>{CIVIL_WHEN})", re.I)
+    rf"(?P<when>{CIVIL_WHEN}|{WEEKDAY_CLAUSE})", re.I)
+WEEKDAY_WITH_CLOCK = re.compile(rf"Schedule\s+.+?\s+{WEEKDAY_CLAUSE}\s+(?:at|from)\b", re.I)
 HINGLISH = re.compile(
     r"^(?P<when>aaj|kal)\s+(?P<period>subah|shaam)\s+(?P<hour>\d{1,2})\s+baje\s+"
     r"(?P<title>[\w][\w '\-]{0,59}?)\s+schedule\s+karo[.!]?$", re.I)
@@ -99,6 +101,10 @@ def _legacy_recognize(text, now, preferences=None):
         return Recognition("unresolved")
     title, when, clock, tail = match_data
     try:
+        check_title_residue(title)
+    except DefinitiveClarify as exc:
+        return Recognition("clarify", "create", reason=str(exc))
+    try:
         clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", clock.strip(), flags=re.I))
         options = tail.strip()
         offsets = []
@@ -114,15 +120,19 @@ def _legacy_recognize(text, now, preferences=None):
                                            reason="duration_not_supported_by_backend")
                 return Recognition("clarify", "create", reason="unsupported_parameters")
             offsets = notification(options[1:].strip())
-        day = (date.fromisoformat(when[3:]) if when.casefold().startswith("on ") else
-               now.astimezone(IST).date() + timedelta(days=1 if when.casefold() == "tomorrow" else 0))
+        when = " ".join(when.casefold().split())
         request = civil_relative(f"Schedule {title} {when} at {clock}; " +
                                  ("none" if not offsets else ", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets)), now)
     except (ValueError, Clarify):
         return Recognition("clarify", "create", reason="invalid_date_time_or_offsets")
-    return Recognition("resolved", "create", {"title": title, "when": when.casefold(),
-                       "time": clock, "offset_minutes": offsets, "date": day.isoformat()
-                       if when.casefold() in ("today", "tomorrow") or when.casefold().startswith("on ") else None}, request)
+    explicit_date = re.search(r"\bon (\d{4}-\d{2}-\d{2}) at\b", request)
+    if explicit_date:
+        try:
+            date.fromisoformat(explicit_date[1])
+        except ValueError:
+            return Recognition("clarify", "create", reason="invalid_date_time_or_offsets")
+    return Recognition("resolved", "create", {"title": title, "when": when,
+                       "time": clock, "offset_minutes": offsets, "date": explicit_date[1] if explicit_date else None}, request)
 
 
 # The contract is deliberately independent of dispatcher and provider APIs.
@@ -249,6 +259,11 @@ def clarification(result):
                               else "Please clarify the requested action and its details.")
 
 
+def schedule_command(text):
+    return re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
+                  text.strip().rstrip(".!").translate(DIGITS), count=1, flags=re.I)
+
+
 def recognize(text, now, preferences=None, *, allow_duration=False):
     if not isinstance(text, str):
         return _legacy_recognize(text, now, preferences)
@@ -262,29 +277,33 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
     missing = MISSING_CLOCK.fullmatch(text.strip().rstrip(".!")) if action and action.kind=="create" else None
     if missing:
         return Recognition("clarify","create",{**parameters,**missing.groupdict()},reason="missing_time")
-    if (allow_duration and action and action.kind == "create"
-            and ("duration_minutes" in parameters or re.search(r"\bfrom\b.+\bto\b", text, re.I))
-            and not any(key in parameters for key in ("location", "timezone", "observance"))
-            and not LUNAR.search(text)):
-        from dincharya.recurring_intent import parse_recurring
-        normalized = re.sub(r"^(?:please\s+)?(?:schedule|book|create|add)\s+", "Schedule ",
-                            text.translate(DIGITS), count=1, flags=re.I)
-        normalized = civil_relative(normalized, now)
-        # The date normalizer handles relative dates before "at"; apply the
-        # same normalization to an explicit time range.
-        normalized = re.sub(r"\b(today|tomorrow) (?=from )",
-                            lambda match: "on " + (now.astimezone(IST).date() +
-                            timedelta(days=match[1].casefold() == "tomorrow")).isoformat() + " ",
-                            normalized, flags=re.I)
-        local = now.astimezone(IST)
+    if action and action.kind == "create" and preferences is None:
         try:
-            _, offsets, spec = parse_recurring(normalized, local.date(), local, civil_only=True)
-            desired = spec["desired"]
-            if "duration_minutes" not in desired:
-                raise Clarify("Give one elapsed duration or one start and end time.")
+            normalized = civil_relative(schedule_command(text), now)
         except Clarify as exc:
             return Recognition("clarify", "create", parameters, reason=str(exc))
-        return Recognition("resolved", "create", {**parameters, **desired, "offset_minutes": offsets}, normalized)
+        keyword_title = calendar_word_in_civil_title(normalized)
+        duration = allow_duration and ("duration_minutes" in parameters or re.search(r"\bfrom\b.+\bto\b", text, re.I))
+        # Legacy recognized point forms keep their existing parameter contract.
+        structured = (CIVIL.match(text.strip()) and "title" not in parameters
+                      and CIVIL_SCHEDULE.fullmatch(normalized.partition(";")[0].strip()))
+        if (not any(key in parameters for key in ("location", "timezone"))
+                and (keyword_title or (not LUNAR.search(text) and "observance" not in parameters
+                                       and (duration or structured)))):
+            local = now.astimezone(IST)
+            try:
+                _, offsets, spec = parse_recurring(normalized, local.date(), local, civil_only=True,
+                                                   allow_calendar_title=keyword_title)
+                desired = spec["desired"]
+                if "duration_minutes" in desired and not allow_duration:
+                    return Recognition("clarify", "create", {**parameters, **desired},
+                                       reason="duration_not_supported_by_backend")
+            except Clarify as exc:
+                return Recognition("clarify", "create", parameters, reason=str(exc))
+            return Recognition("resolved", "create", {**parameters, **desired, "offset_minutes": offsets}, normalized)
+        if (CIVIL.match(text.strip()) and not LUNAR.search(text) and WEEKDAY_WITH_CLOCK.match(normalized)
+                and not any(key in parameters for key in ("title", "location", "timezone"))):
+            return Recognition("clarify", "create", parameters, reason="invalid_time")
     if action:
         return HANDLERS[action.kind].route(text, now, preferences, parameters)
     return _legacy_recognize(text, now, preferences)

@@ -63,9 +63,11 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(record["turns"][0]["sent"], "Schedule yoga {tag} tomorrow at 6 AM")
         self.assertEqual(record["dimension_scores"]["datetime"], 1)
 
-    def test_misread_next_friday_is_not_scored_as_success(self):
+    def test_next_friday_scores_as_one_appointment_in_the_following_iso_week(self):
         record = offline.evaluate_case(CASES["DT-011"])
-        self.assertIn(record["classification"], ("PARTIALLY_UNDERSTOOD", "MISUNDERSTOOD"))
+        self.assertEqual(record["classification"], "UNDERSTOOD_AND_SUPPORTED")
+        self.assertEqual(record["turns"][0]["observed"]["frequency"], "once")
+        self.assertEqual(record["turns"][0]["observed"]["date"], "2026-12-18")
 
     def test_guessing_an_unspecified_activity_is_an_incorrect_assumption(self):
         case = next(c for c in CASES.values() if c["turns"][0]["text"].startswith("Schedule something {tag}"))
@@ -271,13 +273,13 @@ class FindingCategoryTests(unittest.TestCase):
         status, cause, _ = matrix.derive(CASES[case_id], 0, turn)
         return matrix.categorize(CASES[case_id], 0, turn, status, cause, record)[0]
 
-    def test_offline_category_two_and_eight_rows(self):
+    def test_offline_findings_follow_the_corrected_dispatcher(self):
         records = {r["id"]: r for r in offline.evaluate_catalogue(list(CASES.values()))}
         from tools.uat.comprehension import matrix
         rows = {(r["case"], r["turn"]): r for r in matrix.build(list(CASES.values()), records)}
-        for case_id in ("NL-EN-027", "DT-011", "DT-013", "DT-014"):
-            self.assertTrue(rows[(case_id, 1)]["finding_category"].startswith("2 "), case_id)
-            self.assertEqual(rows[(case_id, 1)]["m2_disposition"], matrix.MANDATORY)
+        for case_id in ("DT-011", "DT-013", "DT-014"):
+            self.assertEqual(rows[(case_id, 1)]["finding_category"], "none", case_id)
+        self.assertEqual(records["NL-EN-027"]["turns"][0]["response_class"], "clarify")
         self.assertTrue(rows[("UNS-010", 1)]["finding_category"].startswith("8 "))
         self.assertEqual(rows[("NL-EN-001", 1)]["finding_category"], "none")
         self.assertTrue(rows[("NL-HI-001", 1)]["finding_category"].startswith("6 "))

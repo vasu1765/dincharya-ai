@@ -18,6 +18,13 @@ verifies their rule-list control equivalents. SAFE-012 supplies the
 missing-clock requirement and this batch stops at the clarification. The
 catalogue still spans 113 live and 12 fixed Stage-A cases.
 
+The [Package C manifest v2](civil-functional-manifest-v2.json) appends
+`CIV-GREGORIAN-SKIP-INVALID` and `CIV-GREGORIAN-ORDINAL-WEEKDAY` to the 20
+accepted civil case definitions. The current `civil-functional` plan selects
+v2. The two new cases assert exact recurrence selectors, occurrence dates and
+reminder offsets through the existing SQL, journal and receipt oracle. Their
+native acceptance remains pending. [Package C handoff](../../../docs/evidence/l1l2/C-handoff.md)
+
 ## Invocation #1 and targeted diagnosis
 
 Invocation #1 used `96519b438822e294a0d6269388cf4cea95a9004b` and

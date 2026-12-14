@@ -21,12 +21,13 @@ def owner_message(update, owner):
     return message
 
 
-def preview(update, owner, now):
+def preview(update, owner, now, *, allow_calendar_title=False):
     message = owner_message(update, owner)
     if now.utcoffset() is None:
         raise ValueError("Timezone-aware clock required")
     local = now.astimezone(ZoneInfo("Asia/Kolkata"))
-    mode, offsets, spec = parse_recurring(message.get("text"), local.date(), local, civil_only=True)
+    mode, offsets, spec = parse_recurring(message.get("text"), local.date(), local, civil_only=True,
+                                          allow_calendar_title=allow_calendar_title)
     return {"status": "preview", "requires_confirmation": True, "activity": spec["desired"],
             "approval_mode": mode, "notification": policy_name(offsets), "offset_minutes": offsets}
 

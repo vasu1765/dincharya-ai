@@ -258,6 +258,7 @@ class LiveReview(PersonalReview):
         from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, OBSERVANCE_WINDOWS, civil_relative, lunar_followup,
                                                panchang_question, pending_clock, reviewed_observance)
         from dincharya.lunar_intent import Clarify
+        from dincharya.recurring_intent import DefinitiveClarify
 
         msg=update.get("message") or {}
         text=msg.get("text")
@@ -298,6 +299,8 @@ class LiveReview(PersonalReview):
         try:
             preview({**update,"message":{**msg,"text":normalized}},self.owner,now)
             return None
+        except DefinitiveClarify:
+            return None
         except ValueError:
             pass
         try:
@@ -320,9 +323,11 @@ class LiveReview(PersonalReview):
                 choice=result.intent if isinstance(result,ModelUsage) else result
                 original=update["message"]["text"]
                 from dincharya.local_intent import identify_action, recognize
+                from dincharya.recurring_intent import names_singular_weekday
                 action = identify_action(original)
                 local = recognize(original, now, allow_duration=True)
                 if (choice and not (action and (not action.affirmative or local.disposition != "unresolved"))
+                        and not (choice.kind == "civil_weekly" and names_singular_weekday(original))
                         and not OBSERVANCE_WINDOWS.search(original)
                         and not (LUNAR.search(original) and choice.kind.startswith("civil_"))):
                     interpreted=as_request(choice,self.model_context(now))
@@ -342,6 +347,8 @@ class LiveReview(PersonalReview):
                                                MEDIA, civil_relative, lunar_followup, panchang_question, parse_followup,
                                                pending_clock, reviewed_observance)
         from dincharya.lunar_intent import Clarify
+        from dincharya.local_intent import recognize, schedule_command
+        from dincharya.recurring_intent import calendar_word_in_civil_title
         from uuid import UUID
         request=u["update_id"]
 
@@ -357,8 +364,14 @@ class LiveReview(PersonalReview):
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
         text=text.strip()
+        calendar_title = False
+        if getattr(self, "daily", True):
+            try:
+                calendar_title = calendar_word_in_civil_title(civil_relative(schedule_command(text), now))
+            except Clarify:
+                pass  # The local parser handles clarification after the context checks.
         remembered_context = self.model_context(now)
-        legacy_followup = remembered_context and lunar_followup(text,remembered_context)
+        legacy_followup = not calendar_title and remembered_context and lunar_followup(text,remembered_context)
         if getattr(self,"daily",True):
             from dincharya.local_intent import identify_action
             if text.casefold()=="/abort":
@@ -392,7 +405,9 @@ class LiveReview(PersonalReview):
                         return reply(str(exc))
                     if not read:
                         return reply(RESTART)
-        if not text.startswith("/") and getattr(self,"daily",True) and not legacy_followup:
+        if calendar_title:
+            self.pending_lunar_natural = None
+        if not text.startswith("/") and getattr(self,"daily",True) and not (legacy_followup or calendar_title):
             from dincharya.lunar_natural import NotAnAnswer, parse as parse_lunar
             pending = self.pending_lunar_natural
             if pending and pending[0]<=now.timestamp():
@@ -412,7 +427,7 @@ class LiveReview(PersonalReview):
                 return reply(f"{exc} {RESTART}" if pending else str(exc))
             if parsed is not None:
                 return self.natural_lunar_preview(request,parsed,now)
-        if reviewed_observance(text):
+        if not calendar_title and reviewed_observance(text):
             return reply("This observance needs a reviewed tradition and date rule.")
         if not getattr(self,"daily",True):
             return super().message(u,m,now)
@@ -433,7 +448,6 @@ class LiveReview(PersonalReview):
                 return Review.message(self,{**u,"message":{**m,"text":text}},{**m,"text":text},now)
             if text.split(maxsplit=1)[0:1] in (["/skip-occurrence"],["/move-occurrence"]):
                 return self.gregorian_occurrence_preview(request,text)
-        from dincharya.local_intent import recognize
         # Existing structured follow-ups and rule replacement retain priority.
         local = None
         if not text.startswith("/") and not text.casefold().startswith("replace with "):
@@ -446,13 +460,16 @@ class LiveReview(PersonalReview):
             anniversary = (HISTORICAL_START.match(text) and LUNAR_FOLLOW.search(text)
                            and affirmative is not None and affirmative.affirmative)
             if not (anniversary or (remembered and (pending_clock(self.pending_intent,text,now)
-                                                    or lunar_followup(text,remembered)))):
+                                                    or (not calendar_title and lunar_followup(text,remembered))))):
                 local = recognize(text, now, allow_duration=True)
         if local and local.disposition == "clarify":
             from dincharya.local_intent import clarification
             return reply(clarification(local))
         if local and local.disposition == "resolved":
             text = local.request
+            if calendar_title:
+                updated = {**m, "text": text}
+                return Review.message(self, {**u, "message": updated}, updated, now)
         text=read_command(text) or text
         lower=text.strip().casefold()
         if lower.split(maxsplit=1)[:1] == ["/lunar-rule"]:

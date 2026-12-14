@@ -1,5 +1,14 @@
 # Compact agent context
 
+## Integrated Level 1 and Level 2 engineering
+
+[Package C](evidence/l1l2/C-handoff.md) records the deterministic civil parser
+corrections and two cases appended in civil manifest v2. Cycle 1 pins the
+working-tree delta against the owner-reviewed artifacts. Owner re-adoption is
+required before release. The [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md)
+tracks the pending decision on festival-named yearly civil rules and the
+integrated native, worker, Adhika and dedicated Telegram evidence.
+
 ## Panchang functional closure
 
 The [OD-20 Panchang closure record](M2_PANCHANG_CLOSURE_ENGINEERING.md) tracks

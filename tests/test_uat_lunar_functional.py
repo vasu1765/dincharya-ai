@@ -161,12 +161,7 @@ class LunarRemediationTests(TestCase):
             self.assertEqual(body["command"]["update"], update)
             self.assertEqual(sig, sign(review.key, "command", body))
 
-        old = "Schedule UAT Lunar Partner on 2026-12-20 at 14:30 for 15 minutes; none"
-        send(old)
-        review.reply.assert_called_once()
-        review.reserve_preview.assert_not_called()
-        # A clarification returns one reply receipt and creates no proposal. Reproduce the old
-        # oracle failure using that write shape without claiming a PostgreSQL observation.
+        # Retain the historical oracle diagnostic for the reply-only shape.
         before = {"proposal": {}, "ui_call": {}, "proposal_preference": {}}
         after = before | {"ui_call": {"reply": {"method": "sendMessage"}}}
         with self.assertRaises(oracle.SqlDeltaMismatch) as caught:
@@ -176,8 +171,6 @@ class LunarRemediationTests(TestCase):
             "expected": {"insert": 1, "update": 0, "delete": 0},
             "observed": {"insert": 0, "update": 0, "delete": 0},
         })
-
-        review.reply.reset_mock()
 
         class PartnerPreviewVerified(Exception):
             pass

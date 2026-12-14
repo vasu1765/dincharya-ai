@@ -1,11 +1,24 @@
 # Dincharya AI — handoff
 
-## Level 1 worker candidate
+## M2-L1-L2-COMPLETION-01
+
+The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) is the resumption point for packages A–E.
+
+### Package A worker candidate
 
 Package A Cycle 2 adds review SQL to the separately granted archive source,
 checks for unexpected migration rows and corrects worker tick timing. Its
 [handoff](evidence/l1l2/A-handoff.md#cycle-2) records the offline results and
 the remaining independent review, archive adoption and native grants.
+
+### Package C corrections
+
+Start with the [Package C handoff](evidence/l1l2/C-handoff.md) and the
+[requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md). They bind the signed
+civil parser corrections, appended civil acceptance cases and lunar lifecycle
+limits to the historical OD-23 scopes and pending integrated evidence.
+Cycle 1 adds the pending owner re-adoption delta for the reviewed artifacts
+that differ in the working tree. Owner re-adoption is required before release.
 
 ## Panchang functional closure
 

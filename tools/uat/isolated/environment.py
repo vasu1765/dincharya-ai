@@ -111,6 +111,7 @@ PG_ENV = {"POSTGRES_HOST_AUTH_METHOD": "trust", "POSTGRES_DB": DB}
 APP_ENV = {"PYTHONPATH": "/repo", "PYTHONDONTWRITEBYTECODE": "1"}
 SMOKE_MODULE = "tools.uat.isolated.native_smoke"
 FUNCTIONAL_MODE = "civil-functional"
+CIVIL_MANIFEST = "civil-functional-manifest-v2.json"
 WORKER_MODE = "civil-worker"
 WORKER_PRE_SEND_MODE = "civil-worker-pre-send"
 WORKER_UNKNOWN_MODE = "civil-worker-unknown"
@@ -221,7 +222,7 @@ def build_plan(repo=REPO, mode="smoke", *, worker_archive_sha256=None, worker_hi
         before,after = pinned_files(repo,"tools/uat/isolated/fixtures","gregorian-upgrade.sha256",
                                     ("gregorian-upgrade-before.sql","gregorian-upgrade-after.sql"))
         phases.extend((("fixture-before",[before]),("gregorian",gregorian),("fixture-after",[after])))
-        raw = Path(repo,"tools/uat/isolated/civil-functional-manifest.json").read_bytes()
+        raw = Path(repo, "tools/uat/isolated", CIVIL_MANIFEST).read_bytes()
         manifest = {"case_manifest_sha256":sha256(raw),"mandatory_cases":json.loads(raw)[mode]["cases"]}
     elif mode == LUNAR_MODE:
         from . import lunar_fixture

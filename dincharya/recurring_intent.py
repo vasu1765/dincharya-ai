@@ -9,6 +9,33 @@ POLICIES = ("none", "at_start", "before_start", "before_and_at_start")
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 DAY_ALIASES = ("सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार")
 CIVIL = re.compile(r"^(?:schedule|मुझे|mujhe)\s+", re.I)
+EN_WEEKDAYS = "|".join(day + "s?" for day in DAYS)
+WEEKDAY = rf"(?:{EN_WEEKDAYS}|{'|'.join(DAY_ALIASES)})"
+WEEKLY = r"each|every|weekly(?:\s+on)?|हर|har"
+WEEKDAY_PREFIX = rf"this|next|{WEEKLY}"
+WEEKDAY_CLAUSE = rf"(?:on\s+)?(?:(?:{WEEKDAY_PREFIX})\s+)?{WEEKDAY}"
+CIVIL_SCHEDULE = re.compile(
+    rf"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
+    rf"(every day|daily|रोज़|रोज|roz|हर दिन|har din|{WEEKDAY_CLAUSE}|"
+    r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
+    r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
+    r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}(?::[0-9]{2}\s*(?:am|pm)?|\s*[ap]m))"
+    r"(?:\s+(?:बजे|baje|IST))?(?:,\s*but\s+don\x27t remind me\.?)?", re.I)
+CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
+LUNAR_TITLE_INTENT = re.compile(r"(?<!\w)(?:shukla|krishna)\s+ekadashi\b|"
+                                r"\b(?:ekadashi|purnima|amavasya|diwali)\s+(?:puja|pooja|fast|vrat|observance)\b|"
+                                r"\b(?:on|for)\s+(?:the\s+)?(?:lunar|tithi)\b", re.I)
+DURATION_UNIT = r"minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta"
+COUNT_WORD = (r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+              r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+              r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|ek|एक")
+DURATION_RESIDUE = re.compile(
+    rf"(?<!\w)(?:\d+(?:\.\d+)?[\s-]*|(?:{COUNT_WORD})[\s-]+)(?:{DURATION_UNIT})(?!\w)", re.I)
+DATE_RESIDUE = re.compile(
+    rf"(?<!\w)(?:{WEEKDAY}|today|tomorrow|yesterday|parso|परसों|day\s+after|"
+    r"every|each|weekly|bi-?weekly|fortnightly|alternate|other|daily|yearly|annually|"
+    r"har|हर|रोज़?|roz|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|"
+    r"\d{1,2}\s*[ap]m)(?!\w)|(?<!\w)(?:this|next|on)$", re.I)
 NOTIFICATION_EDIT = re.compile(
     r"(?:remind me|याद दिलाओ|yaad dilao)\s+(.+?)\s+(?:before|पहले|pehle)\s+(?:my |मेरी |meri )?(.+?)[.!।]?",
     re.I,
@@ -71,7 +98,7 @@ def civil_duration(raw):
     clock = r"[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)|[0-9]{1,2}:[0-9]{2}"
     bounds = re.fullmatch(rf"(.+?)\s+from\s+({clock})\s+to\s+({clock})", raw, re.I)
     duration = re.search(r"\s+(?:for|lasting|duration|के लिए|ke liye)\s+"
-                         r"(one|ek|एक|[0-9]{1,4})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)$", raw, re.I)
+                         rf"(one|ek|एक|[0-9]{{1,4}})\s*({DURATION_UNIT})$", raw, re.I)
     if bounds:
         def minutes(value):
             value = re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", value.strip(), flags=re.I)
@@ -89,7 +116,60 @@ def civil_duration(raw):
         return raw[:duration.start()], amount
     return raw, None
 
-def parse_recurring(text, today, now=None, *, civil_only=False):
+class DefinitiveClarify(Clarify):
+    """Recognized civil input that must be clarified locally."""
+
+
+def check_title_residue(name):
+    unquoted = TITLE.sub(" ", name).strip()
+    if unquoted.casefold() == "on":
+        raise DefinitiveClarify("Give the activity title.")
+    if DURATION_RESIDUE.search(unquoted):
+        raise DefinitiveClarify("Use 'for 15 minutes' for a duration. Quote those words if they belong in the title.")
+    if DATE_RESIDUE.search(unquoted):
+        raise DefinitiveClarify("Give one activity, one date or recurrence, and one start time. Quote date words in the title.")
+
+
+def names_singular_weekday(text):
+    unquoted = TITLE.sub(" ", text)
+    return (bool(re.search(rf"(?<!\w)(?:{'|'.join(DAYS + DAY_ALIASES)})(?!\w)", unquoted, re.I))
+            and not re.search(rf"(?<!\w)(?:{WEEKLY}|once\s+a\s+week|{'|'.join(day + 's' for day in DAYS)})(?!\w)",
+                              unquoted, re.I))
+
+
+def calendar_word_in_civil_title(text):
+    """Identify calendar words confined to the title of a structured civil command."""
+    from dincharya.feedback_intent import OBSERVANCE_TRADITION, OBSERVANCE_WINDOWS
+
+    try:
+        raw, _ = civil_duration(text.partition(";")[0].strip().translate(DIGITS))
+    except Clarify:
+        return False
+    match = CIVIL_SCHEDULE.fullmatch(raw)
+    return bool(match and (LUNAR.search(match[1]) or CALENDAR_WORD.search(match[1]))
+                and not OBSERVANCE_TRADITION.search(match[1])
+                and not OBSERVANCE_WINDOWS.search(text)
+                and not LUNAR_TITLE_INTENT.search(TITLE.sub(" ", match[1])))
+
+
+def weekday_schedule(day, today, next_start):
+    prefix, name = re.fullmatch(rf"(?:on\s+)?(?:({WEEKDAY_PREFIX})\s+)?({WEEKDAY})", day.casefold()).groups()
+    weekly = name.endswith("s") or prefix not in (None, "this", "next")
+    if name.endswith("s") and prefix in ("this", "next"):
+        raise DefinitiveClarify("Use a singular weekday with 'this' or 'next'.")
+    name = name.removesuffix("s")
+    weekday = (DAYS.index(name) if name in DAYS else DAY_ALIASES.index(name)) + 1
+    if prefix in ("this", "next"):
+        start = today + timedelta(days=weekday - today.isoweekday() + (7 if prefix == "next" else 0))
+        if start < next_start:
+            raise DefinitiveClarify("Please give a future date. That day or time has already passed this week.")
+    else:
+        start = next_start + timedelta(days=(weekday - next_start.isoweekday()) % 7)
+    return dict(frequency="weekly", weekdays=[weekday], start_date=start.isoformat()) if weekly else dict(
+        frequency="once", start_date=start.isoformat())
+
+
+def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_title=False):
     if not isinstance(text, str) or len(text) > 1200:
         raise Clarify("Send a short recurring activity.")
     # A semicolon explicitly separates the approval and notification clauses.
@@ -108,10 +188,10 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
         if field in seen:
             raise Clarify("Provide one approval mode and one notification clause.")
         seen.add(field)
-    if civil_only and (LUNAR.search(raw) or re.search(
-            r"(?:festival|ekadashi|purnima|amavasya|diwali|एकादशी|पूर्णिमा|अमावस्या|दिवाली)", raw, re.I)):
+    civil_title = allow_calendar_title and calendar_word_in_civil_title(raw)
+    if civil_only and not civil_title and (LUNAR.search(raw) or CALENDAR_WORD.search(raw)):
         raise Clarify("Lunar and festival scheduling is withheld in the personal beta.")
-    if LUNAR.search(TITLE.sub("", raw)):
+    if not civil_title and LUNAR.search(TITLE.sub("", raw)):
         from prototypes.panchang.recurrence import LunarRule
 
         if "notifications" not in seen and re.search(r"remind me|याद दिलाओ|yaad dilao", raw, re.I):
@@ -132,35 +212,24 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
     raw, duration = civil_duration(raw)
     if mode != "automatic":
         raise Clarify("Manual review is available for lunar annual rules.")
-    match = re.fullmatch(
-        r"(?:schedule|मुझे|mujhe)\s+(.+?)\s+"
-        r"(every day|daily|रोज़|रोज|roz|हर दिन|har din|"
-        r"(?:(?:each|every|हर|har)\s+)?(?:" + "|".join(DAYS + DAY_ALIASES) + r")|"
-        r"(?:every year on|annually on|हर साल|har saal)\s+[0-9]{2}-[0-9]{2}|"
-        r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
-        r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?)(?:\s+(?:बजे|baje|IST))?"
-        r"(?:,\s*but\s+don\x27t remind me\.?)?", raw, re.I)
+    match = CIVIL_SCHEDULE.fullmatch(raw)
     if not match:
         raise Clarify("Use a daily or weekly rule, every year on MM-DD, on YYYY-MM-DD, or an explicit annual lunar rule.")
     if re.search(r"don't remind me", raw, re.I) and offsets:
         raise Clarify("The request gives conflicting reminder preferences.")
     name, day, at = match.groups()
-    if civil_only and re.search(r"(?<!\w)(?:every|daily|weekly|yearly|annually|har|हर|रोज|roz)(?!\w)|[0-9]{2}:[0-9]{2}", name, re.I):
-        raise Clarify("Give one activity, one recurrence and one start time.")
+    check_title_residue(name)
     title = name.strip('"“” ')
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
-    day = re.sub(r"^(?:each|every|हर|har)\s+", "", day.casefold(), count=1) if not re.search(r"\d", day) else day
-    weekday = (DAYS.index(day)+1 if day in DAYS else DAY_ALIASES.index(day)+1 if day in DAY_ALIASES else None)
+    clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", at, flags=re.I))
     start = today
-    if now is not None and clock_text(at) <= now.strftime("%H:%M"):
+    if now is not None and clock <= now.strftime("%H:%M"):
         start += timedelta(days=1)
-    if weekday:
-        start += timedelta(days=(weekday-start.isoweekday()) % 7)
-    civil = dict(calendar_system="gregorian", frequency="weekly" if weekday else "daily",
+    civil = dict(calendar_system="gregorian", frequency="daily",
                  interval_count=1, start_date=start.isoformat())
-    if weekday:
-        civil["weekdays"] = [weekday]
+    if re.fullmatch(WEEKDAY_CLAUSE, day, re.I):
+        civil.update(weekday_schedule(day, today, start))
     elif day.split()[-1].count("-") == 2:
         try:
             eligible = date.fromisoformat(day.split()[-1])
@@ -183,7 +252,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False):
             if eligible >= start:
                 break
         civil.update(frequency="yearly", start_date=eligible.isoformat(), months=[month], month_days=[month_day])
-    desired = dict(title=title, timezone="Asia/Kolkata", start_time=clock_text(at), recurrence_rule=civil)
+    desired = dict(title=title, timezone="Asia/Kolkata", start_time=clock, recurrence_rule=civil)
     if duration is not None:
         if date.fromisoformat(civil["start_date"]) > today + timedelta(days=400):
             raise Clarify("The first duration block must fall within the 400-day scheduling horizon.")

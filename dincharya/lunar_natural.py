@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 import re
 
-from dincharya.feedback_intent import OBSERVANCE_WINDOWS
+from dincharya.feedback_intent import OBSERVANCE_TRADITION, OBSERVANCE_WINDOWS
 from dincharya.lunar_intent import DIGITS, FIELDS, TITHIS
 from dincharya.local_intent import extract_parameters, identify_action
 from dincharya.recurring_intent import clock_text, notification
@@ -11,7 +11,7 @@ TITHI = {word: number for number, aliases in enumerate(TITHIS, 1) for word in al
 MONTH = {word: month for month, aliases in FIELDS["month"].items() for word in aliases.split()}
 PAKSHA = {word: name for name, aliases in FIELDS["paksha"].items() for word in aliases.split()}
 WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद दिला|schedule karo)", re.I)
-OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|smarta|vaishnava|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
+OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
 
 class NotAnAnswer(ValueError):
@@ -80,7 +80,7 @@ def parse(text, prior=None):
             or re.search(r"\bin\s+(?![0-9]|both\s+pakshas?\b)(?:[a-z]+|[\u0900-\u097f]+)",raw)):
 
         raise ValueError("This location or timezone needs a separately qualified profile.")
-    if OBSERVANCE.search(raw) or OBSERVANCE_WINDOWS.search(raw):
+    if OBSERVANCE.search(raw) or OBSERVANCE_TRADITION.search(raw) or OBSERVANCE_WINDOWS.search(raw):
         raise ValueError("Festival or fasting observance needs a separately reviewed tradition.")
     intent = prior or LunarIntent()
     if len(tithis)>1:
