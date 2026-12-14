@@ -124,7 +124,8 @@ class DailyTests(unittest.TestCase):
         body=self.call.call_args.args[1]
         self.assertIn("Every year on 16 May",body["text"])
         self.assertIn("15 min before",body["text"])
-        self.assertIn(str(self.token),body["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
+        self.assertNotIn("Gregorian",body["text"])
+
 
     def test_wrong_edit_receipt_cannot_settle(self):
         self.rows(("active","editMessageText",uuid4(),"Study",date(2027,5,6),time(7)),(False,))

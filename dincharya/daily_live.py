@@ -19,6 +19,7 @@ import time
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.attended_operator import safe_exception_class, signed_route, telegram_transport
 from dincharya.daily_review import Review
+from dincharya.recurring_intent import gregorian_disclosure
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
 from dincharya.personal_service import deliver_due
@@ -646,6 +647,8 @@ class LiveReview(PersonalReview):
             if freq=="gregorian" and getattr(self,"gregorian_recurrence",False):
                 cadence=self.gregorian_summary(rule)
                 upcoming=(upcoming or " · No occurrence in the current projection") + f"\nRule ID: {rule}"
+            if freq in ("daily","weekly","yearly","gregorian"):
+                cadence+=gregorian_disclosure(title)
             if not next_start and freq.startswith("lunar "):
                 upcoming = " · No upcoming materialized occurrence"
             length = f"{duration} min" if duration is not None else "Duration unspecified"

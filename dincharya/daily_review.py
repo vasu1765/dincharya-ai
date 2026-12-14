@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.beta_preview import preview
 from dincharya.lunar_service import sign
+from dincharya.recurring_intent import gregorian_disclosure
 
 IST = ZoneInfo("Asia/Kolkata")
 AGENDA_LIMIT = 16  # beta.ui_agenda_v2 returns at most 16 rows (0027)
@@ -225,6 +226,8 @@ class Review:
                  "explicit_point": a["explicit_point"] or u.get("explicit_point",False)}
         else:
             recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
+        if freq != "once":
+            recurrence += gregorian_disclosure(title)
         duration = a.get("duration_minutes")
         if duration is not None and u.get("explicit_point"):
             return reply("Choose either a point appointment or an explicit duration.")

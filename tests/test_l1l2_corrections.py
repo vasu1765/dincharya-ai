@@ -159,6 +159,28 @@ class SignedCivilCorrectionsTests(TestCase):
         _, title, frequency, day, *_ = review.reserve_preview.call_args.args
         self.assertEqual((title, frequency, day), ("Diwali gathering", "yearly", date(2027, 10, 20)))
 
+    def test_festival_named_gregorian_rule_discloses_its_fixed_gregorian_basis(self):
+        from dincharya.recurring_intent import GREGORIAN_DISCLOSURE, gregorian_disclosure
+        for title in ("Diwali gathering", "Holi party", "Janmashtami decorations", "दिवाली सफाई", "Ekadashi workshop"):
+            with self.subTest(title=title):
+                self.assertEqual(gregorian_disclosure(title), GREGORIAN_DISCLOSURE)
+        for title in ("Practice", "Holiday planning", "Navamigration review", "Study", None):
+            with self.subTest(title=title):
+                self.assertEqual(gregorian_disclosure(title), "")
+        self.assertIn("fixed Gregorian date", GREGORIAN_DISCLOSURE)
+
+    def test_festival_named_yearly_preview_states_the_fixed_gregorian_basis(self):
+        review = self.send("Schedule Diwali gathering every year on 10-20 at 18:00; none")
+        (_, method, payload), _ = review.emit.call_args
+        self.assertEqual(method, "sendMessage")
+        self.assertIn("Every year on 20 Oct (fixed Gregorian date; does not follow the lunar festival calendar)",
+                      payload["text"])
+        review = self.send("Schedule Practice every year on 10-20 at 18:00; none")
+        self.assertNotIn("Gregorian", review.emit.call_args.args[2]["text"])
+        review = self.send("Schedule Diwali cleanup on the 5th of every month at 9 AM", gregorian=True)
+        text = review.emit.call_args.args[2]["text"]
+        self.assertIn("(fixed Gregorian date; does not follow the lunar festival calendar)", text)
+
     def test_explicit_lunar_route_and_observance_fence_remain(self):
         review = self.send("Schedule yoga every Krishna Dashami at 7 AM")
         review.natural_lunar_preview.assert_called_once()
