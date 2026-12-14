@@ -66,3 +66,27 @@ D's host-netns design needed a root helper, an nft table, a `sudoers` grant and 
 - **IPAddressAllow** enforcement inside WSL2. The probe must show a refused connection to a non-pinned address from inside the unit.
 - **Wallclock leak.** `no-kvmclock` and B's realtime-to-RTC sample already fail closed if the guest wallclock follows the host.
 - Telegram may move the test account to another DC (`*_MIGRATE`). The client treats migration as INCONCLUSIVE-PLATFORM and never widens the allowlist at run time.
+
+## Independent review and adopted corrections
+
+The [Codex review](evidence/l1l2/VM-review-codex-cycle0.md) found the design **VIABLE-WITH-CORRECTIONS**. Every correction below is adopted and supersedes the conflicting text above.
+
+1. **No agent activation path (Blocker).** The polkit rule in provisioning step 4 is **withdrawn**. Only the owner activates the units, and the agent account has no grant to start them. Each run is started by one owner-issued command naming the exact unit instance. A trusted admission step inside the unit verifies an owner record before it loads QEMU or any credential. That record binds the profile, immutable artifacts, endpoints, identities, limits and expiry. The step consumes the record atomically and takes a cross-profile lock. The digest only selects the run; it carries no authority. Each run records a fresh nonce and the systemd invocation IDs. **Residual:** `vasu1765` has `sudo` and `docker`, so an agent that can use them can defeat any host boundary. Full separation needs a separate owner-controlled principal. This remains an owner decision, recorded with Package E.
+2. **Per-role egress (Blocker).** The app and client guests get separate UIDs, units, cgroups and slirp instances. Each `guestfwd` uses the `cmd:` form with a fixed, bounded, unprivileged connector per connection. The connector dials only its pinned IPv4 on TCP 443; chardev backends are not used. QEMU **and libslirp** are pinned. Before any credential is loaded, a credential-free probe must:
+   - verify that the BPF filters are actually attached, for ingress and egress;
+   - show allowed, repeated and concurrent connections succeed;
+   - show denial of off-pin, cross-role, host and LAN, DNS and IPv6 paths.
+
+   The unit removes inherited sockets and access to the host proxy, Docker, D-Bus and WSL interop sockets.
+3. **Clock (High).** Profile A also disables the KVM paravirtual clock in the QEMU CPU model (`-cpu host,-kvmclock`), in addition to the guest's `no-kvmclock`. Its clocks are verified at point of use. Both Profile B guests are verified against host UTC before Telegram use and after each fault. Skew or a suspend makes the run INCONCLUSIVE.
+4. **Custody and cleanup (High).** Credentials are injected only after admission and the boundary checks: the bot token to the app guest only, the MTProto session and API material to the client guest only. They arrive by systemd credentials or owner file descriptors, never by argv, environment, agent context or evidence. Bot API URL paths are redacted. Secret media are excluded from swap, dumps and snapshots. Both QEMUs and every connector descendant must be shown gone before media are removed. A sanitized recovery record kept outside `RuntimeDirectory=` fences later runs while cleanup is unproven.
+5. **Fault control (Blocker).** Profile B gets a bounded, non-networked control and witness channel (virtio-serial to the host). Through it the host can:
+   - kill the exact worker after witnessed transport handoff and before durable settlement, while the client and database stay alive;
+   - observe from the verified kill;
+   - run the grant-bound recovery on the same database;
+   - prove quarantine with no resend through the post-recovery window.
+
+   Pre-send drops D's expectation of later delivery. Profile B has its own finite budgets: the 960 s expiry case exceeds Profile A's 900 s cap.
+6. **Feasibility (High).** KVM access (`/dev/kvm` and API 12), a bounded boot inside the actual unit, and the two-guest memory budget must be shown by credential-free probes under separate provisioning authority. The `/dev/kvm` node was visible in the coordinator shell but not inside the reviewer's sandbox. VirtualBox or VMware on the Windows Hypervisor Platform stays the documented fallback, needing its own clock, firewall and custody qualification.
+
+**Assessment verdict:** feasible. Part 4's redesign may proceed on this architecture, offline. Provisioning, probes and any VM execution need separate exact owner authority.
