@@ -79,6 +79,19 @@ Exact reviewed runbooks, plan limits, isolated targets and complete owned cleanu
 
 PD directions: retain conservative uncertain delivery quarantine for pre-send/unknown failures, with recovery and no unsafe resend evidence; no claim of retryable pre-send. Permit explicit literal Gregorian festival-named schedules with unambiguous Gregorian preview; preserve observance fence. Re-adoption at final release approval. D's 3 cycles exhausted and final review blocked; do not install its privileged helper/sudoers or remove execution fence. Authorize a distinct architecture assessment of shared disposable VM infrastructure for separate networkless time-shift and restricted-network Telegram guests, using Claude/Codex, with up to three review/remediation cycles for the new bounded redesign package if independently assessed viable. Preserve full L2 acceptance scope and all outstanding findings. No privileged installation, VM execution, network contact or new credential use under engineering authority. Consolidate prerequisites and future exact grants. OD-09/20/22/23/24 remain. No main merge, personal deployment or Level 3 execution.
 
+## Owner decision OD-26 — worker native grants and temporary Codex-only coordination (14 December 2026)
+
+Owner explicitly authorizes one invocation each, sequential G4–G6, at frozen candidate ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d:
+- G4 civil-worker: 5a7f7bf28df25328c2a7a272d51acefbdfb5e96111f3328408fb62dc9fc9f3c4
+- G5 civil-worker-pre-send: b37208a08360f56a14164e25f1dbccb462bbc25668bf2426588414c215267868
+- G6 civil-worker-unknown: d9cec2862ee7e2bca14da1903a566a7b6d16317c6d690bfe0a9035a1132bbe23
+
+Use independently qualified synthetic archive SHA-256 f1ea975527902754173addf712c5dd128cf741b0f663bd9c3c7c5cf5fbab7f4b and history SHA-256 1df79f0c4e55d12b82023a17eae50b8a8ef66d2a37aee57b12f6e0bb93c94c7f. Exact reviewed plans, limits, local archive verification, actual restore/cutover/runtime authority, networkless disposable isolation and complete cleanup between profiles; no automatic retry, production or live Telegram. Stop on safety, authority, integrity or cleanup failure. Grants unused at record time. Conservative uncertain quarantine remains expected for both fault profiles; do not claim retryable presend or broader recovery than demonstrated.
+
+Owner explicitly directs continuing L2 redesign and remaining offline engineering with Codex alone while Claude capacity is exhausted. Preserve existing independent reviews; fresh cross-provider review remains a pending mandatory gate for critical changed paths. Separate Codex review context may support provisional defect discovery only, not substitute for cross-provider acceptance. Resume existing L2R contract and cycle-0 findings (reported branch f8ec994), preserve worktrees, start remaining cycle 1 with shared VM/oracle adapter integration, maintain three-cycle total redesign budget and checkpoints. Evaluate single normal-clock Telegram VM with separately confined app/client versus reviewed two-guest design without weakening boundaries; material architecture change requires independent review. Keep separate networkless future-date guest. No privileged install, VM/native probes outside named grants, Telegram contacts, credential access, production, promotion or deployment. Existing OD-09/20/22/23/24/25 remain.
+
+OD-25 results recorded from owner-session evidence in PR52: G3 13/13, G2 21 pass + declared clarification (22/22), G1 archive generated and independently qualified by Claude; all exit 0, exact ed534b5, all grants consumed, same 56 migrations and clean inventory. Subsequent C-5 product changes need fresh scoped final regression. L2R initial cross-reviews CHANGES-REQUIRED; no L2 acceptance.
+
 ## Architectural decisions D01–D25
 
 The full text is in [DECISIONS](../DECISIONS.md). D01, D02, D03, D06, D07, D08 and D10 are durable engineering principles and remain current. The research-authorization decisions are historical.
