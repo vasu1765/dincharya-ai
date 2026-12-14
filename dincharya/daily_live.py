@@ -805,8 +805,9 @@ class LiveReview(PersonalReview):
         return summary+GREGORIAN_LABEL if summary else ""
 
     def conflict_heading(self,proposal):
-        """Extended Gregorian rules keep their labelled summary. Any other proposal shows the exact preview it replaces
-        (held in memory only: after a restart the page digest no longer verifies and the offer fails closed)."""
+        """Extended Gregorian rules keep their labelled summary. Any other proposal shows the exact preview it replaces.
+        The heading is held in memory only: after a restart a page can no longer be re-rendered (digest refusal), while
+        an approval stays bound to the stored receipt of the page actually delivered, which carried this heading."""
         summary=self.labelled_gregorian_summary(proposal)
         return summary or getattr(self,"preview_headings",{}).get(str(proposal),"")
 
