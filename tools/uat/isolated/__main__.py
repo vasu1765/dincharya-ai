@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -12,8 +13,10 @@ from . import environment, report, runner
 from . import target as tgt
 
 NOT_AVAILABLE = {
-    "telegram-e2e": "telegram-e2e is not implemented for execution: it needs a separately approved live window, a test bot "
-                    "token, independently verified numeric pins and a deny-pins file (see tools/uat/isolated/LIVE-PLAN.md).",
+    "telegram-e2e": "telegram-e2e needs --candidate, --run, --bot-id, --test-user-id, --window-start, --window-end and "
+                    "--bot-api-ipv4, a clean checkout of the candidate, an owner-prepared tmpfs run root, the "
+                    "separately approved network digest, owner-provisioned credentials and a dedicated test-user session "
+                    "(see tools/uat/isolated/NATIVE-TELEGRAM.md).",
     "deploy-verify": "deploy-verify is a read-only specification only and needs separate approval; no mode is implemented.",
 }
 
@@ -93,6 +96,87 @@ def native_run(candidate, plan_mode, repo=environment.REPO, *, worker_archive=No
     return code
 
 
+def _candidate_tree(repo, candidate, run):
+    rc, out = run(["git", "--no-replace-objects", "-C", str(repo), "rev-parse", f"{candidate}^{{tree}}"], timeout=30)
+    text = (out.decode() if isinstance(out, bytes) else out).strip()
+    tgt.refuse(rc != 0 or not re.fullmatch(r"[0-9a-f]{40}", text), "candidate tree id unavailable")
+    return text
+
+
+def _telegram_export(repo, candidate, root):
+    deadline = environment.Deadline()
+    return environment.export_source(repo, candidate, root / "source",
+                                     deadline.runner(environment.SubprocessRunner(root), deadline.work),
+                                     lambda: deadline.remaining(deadline.work))
+
+
+def telegram_plan(values, repo=environment.REPO):
+    """Render the telegram-e2e template (offline, no credential or network access). With a candidate the template is
+    built from the verified export of that commit (exactly what the host driver will build) and, with every binding,
+    the approval digest is printed; without one it is a working-tree preview and no digest is issued."""
+    from .telegram import e2e
+
+    out = {"approval_digest_rule": "sha256(canonical({template, candidate, bot_id, test_user_id, window_start, "
+                                   "window_end, run, bot_api_ipv4, drain_start, tree}))",
+           "status": "NOT EXECUTED: network step requires the exact owner grant"}
+    if values["candidate"] and environment.COMMIT.fullmatch(values["candidate"]):
+        values = values | {"tree": _candidate_tree(repo, values["candidate"], environment.SubprocessRunner())}
+        out["candidate_tree"] = values["tree"]
+        with tempfile.TemporaryDirectory(prefix="uat-telegram-plan-", dir="/tmp") as temporary:
+            root = Path(temporary)
+            _telegram_export(repo, values["candidate"], root)
+            plan, _ = e2e.build_plan(root / "source", (root / "source" / e2e.MANIFEST).read_bytes())
+        out["source"] = "verified export of the candidate"
+        if all(v is not None for v in values.values()):
+            out["approval_digest"] = e2e.approval_digest(plan, **values)
+    else:
+        plan, _ = e2e.build_plan(repo)
+        out["source"] = "working tree preview (no approval digest without a candidate export)"
+    out |= {"template_digest": e2e.template_digest(plan), "plan": plan}
+    print(json.dumps(out, indent=1))
+    return 0
+
+
+def _clean_checkout(repo, candidate, run):
+    rc, head = run(["git", "--no-replace-objects", "-C", str(repo), "rev-parse", "HEAD"], timeout=30)
+    rc2, status = run(["git", "--no-replace-objects", "-C", str(repo), "status", "--porcelain", "--untracked-files=all"],
+                      timeout=30)
+    head = head.decode() if isinstance(head, bytes) else head
+    tgt.refuse(rc != 0 or rc2 != 0 or head.strip() != candidate or status.strip(),
+               "the launcher must run from a clean checkout of exactly the candidate commit")
+
+
+def telegram_run(values, repo, *, env=None, home=None, runner=None, execve=os.execve, mountinfo=None, fstype=None):
+    """Outer launcher: verify a clean candidate checkout and the owner-prepared tmpfs run root, export the verified
+    commit tree into <root>/source, then REPLACE this process with the host driver from that export (python -I)."""
+    from .telegram import live
+
+    env = os.environ if env is None else env
+    home = Path.home() if home is None else home
+    runner = runner or environment.SubprocessRunner()
+    try:
+        tgt.check_environment(env)
+        _clean_checkout(repo, values["candidate"], runner)
+        values = values | {"tree": _candidate_tree(repo, values["candidate"], runner)}
+        root = live.check_root(Path(env.get("UAT_TELEGRAM_ROOT", "")), home, expected=set(), mountinfo=mountinfo,
+                               fstype=fstype)
+        _telegram_export(repo, values["candidate"], root)
+    except tgt.TargetRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return environment.EXIT_REFUSED
+    host = root / "source" / "tools" / "uat" / "isolated" / "telegram" / "host.py"
+    argv = [sys.executable, "-I", "-B", str(host), "--root", str(root), "--candidate", values["candidate"],
+            "--run", values["run"], "--bot-id", str(values["bot_id"]), "--test-user-id", str(values["user_id"]),
+            "--window-start", str(values["window_start"]), "--window-end", str(values["window_end"]),
+            "--bot-api-ipv4", values["bot_api_ipv4"], "--tree", values["tree"]] + (["--drain-start"] if values["drain_start"] else [])
+    from .telegram import e2e
+
+    child_env = {"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/local/bin", "LC_ALL": "C.UTF-8",
+                 e2e.ALLOW_ENV: env.get(e2e.ALLOW_ENV, ""), e2e.GATE_ENV: env.get(e2e.GATE_ENV, "")}
+    execve(sys.executable, argv, child_env)
+    return environment.EXIT_REFUSED  # only reached with an injected execve
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m tools.uat.isolated")
     native_commands = tuple(f"native-{mode}" for mode in environment.NATIVE_MODES)
@@ -101,7 +185,12 @@ def main(argv=None):
     p.add_argument("--out", default=None, help="report directory (default: none, summary to stdout)")
     p.add_argument("--persistence", choices=("offline", "real"), default="offline")
     p.add_argument("--candidate", default=None, help="immutable 40-hex candidate commit (plan, native-smoke)")
-    p.add_argument("--plan-mode", choices=("functional", *environment.NATIVE_MODES))
+    p.add_argument("--plan-mode", choices=("functional", *environment.NATIVE_MODES, "telegram-e2e"))
+    p.add_argument("--run", default=None, help="telegram-e2e run profile from the L2 manifest")
+    for name in ("--bot-id", "--test-user-id", "--window-start", "--window-end"):
+        p.add_argument(name, type=int, default=None)
+    p.add_argument("--bot-api-ipv4", default=None, help="owner-verified api.telegram.org IPv4 (telegram-e2e)")
+    p.add_argument("--drain-start", action="store_true", help="owner-granted single /start drain (telegram-e2e)")
     p.add_argument("--repo", type=Path, default=environment.REPO, help="local Git object source")
     p.add_argument("--worker-archive", type=Path, help="private reviewed synthetic custom dump (native worker)")
     p.add_argument("--worker-archive-sha256", help="reviewed synthetic custom dump digest")
@@ -119,6 +208,12 @@ def main(argv=None):
         worker_pins = {}
     if (a.worker_source_out is not None) != (a.mode == "native-worker-source"):
         p.error("native-worker-source requires its own --worker-source-out directory")
+    values = {"candidate": a.candidate, "bot_id": a.bot_id, "user_id": a.test_user_id,
+              "window_start": a.window_start, "window_end": a.window_end, "run": a.run, "bot_api_ipv4": a.bot_api_ipv4}
+    if a.mode == "plan" and a.plan_mode == "telegram-e2e":
+        return telegram_plan(values | {"drain_start": a.drain_start}, a.repo)
+    if a.mode == "telegram-e2e" and all(v is not None for v in values.values()):
+        return telegram_run(values | {"drain_start": a.drain_start}, a.repo)
     if a.mode in NOT_AVAILABLE:
         print(NOT_AVAILABLE[a.mode], file=sys.stderr)
         return 2
