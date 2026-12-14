@@ -1,0 +1,666 @@
+{
+ "log": [
+  {
+   "step": "source-export",
+   "ok": true
+  },
+  {
+   "step": "daemon-check",
+   "ok": true
+  },
+  {
+   "step": "image-check-pg",
+   "ok": true
+  },
+  {
+   "step": "image-check-app",
+   "ok": true
+  },
+  {
+   "step": "inventory-before",
+   "ok": true
+  },
+  {
+   "step": "start-postgres",
+   "ok": true
+  },
+  {
+   "step": "wait-ready",
+   "ok": true
+  },
+  {
+   "step": "socket-check",
+   "ok": true
+  },
+  {
+   "step": "identity-check",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0001_civil.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0002_daily.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0003_recovery.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0004_recording_budget.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0005_daily_release.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0006_feedback.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0007_delhi_lunar_coverage.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0008_agenda_and_rules.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0009_monthly_dashami.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0010_model_usage.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0011_duration.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0012_generic_lunar.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0013_preferences.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0014_lunar_lookup.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0015_lunar_members.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0016_qualified_lunar.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0017_lunar_scope_hardening.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0018_lunar_grant_versions.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0019_journal_operations.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0020_authority_restore_fence.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0021_synthetic_journal_delivery.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0022_recovery_withdrawal_tombstones.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0023_reviewed_delivery_recovery.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0024_reviewed_recovery_activation.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0025_journal_callback_replay.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0026_recovery_runtime_boundary.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0027_agenda_parameter_scope.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0028_lunar_algorithm_evidence.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0029_operational_backup_read_scope.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0030_planned_cutover.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0031_pre_activation_key_replacement.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0032_lunar_shared_forecast_and_grant_abort.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-0033_one_off_confirmation_reminders.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_00_restore_validator.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_01_objects.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_02_enumerator.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_03_materializer_and_planner.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_04_journal.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_05_guard_and_activation.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_06_lock_order.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_07_offer_lifecycle.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_08_ordinary_decision.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_09_privileges.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_00_candidate_enumeration.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_01_occurrence_review_inbox.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_02_review_notice.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_03_occurrence_decision.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_04_skip_recovery_archive.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_05_lunar_approval.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_06_pause_resume_modify.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_07_gateway_actions.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_08_initial_lunar_approval.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_09_held_batch_dismissal.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-lunar-e0037_00_lunar_profile_windows.sql",
+   "ok": true
+  },
+  {
+   "step": "router-function-check",
+   "ok": true
+  },
+  {
+   "step": "start-app",
+   "ok": true
+  },
+  {
+   "step": "harness-lunar-functional",
+   "ok": true
+  },
+  {
+   "step": "owned-cleanup",
+   "ok": true
+  }
+ ],
+ "harness": {
+  "child_cleanup": "closed",
+  "evidence": "real-persistence",
+  "fixture_index_sha256": "4626fefc80bb54136dd4f5c08ea29f3b68268e1b47f20029f636c9a5ad63f3a7",
+  "nonce": "0741aa48e91641e33ac19814",
+  "profile": "lunar-functional",
+  "results": [
+   {
+    "id": "LUN-BIND",
+    "outcome": "pass",
+    "proof": {
+     "epoch": "f3384f2e-10c3-4af7-964a-e6a22085886d",
+     "ist_date": "2026-12-14"
+    }
+   },
+   {
+    "id": "LUN-NO-PUBLICATION",
+    "outcome": "pass",
+    "proof": {
+     "grant_without_publication": "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8"
+    }
+   },
+   {
+    "id": "LUN-HISTORICAL-ANNUAL",
+    "outcome": "pass",
+    "proof": {
+     "annual": {
+      "journal_operation": "02b22ce3-3b37-47d4-96bd-40d6b9004ebd",
+      "occurrences": [
+       1
+      ],
+      "preview_message": 12,
+      "preview_receipt": "06af2c40-7d38-496f-8a5c-8b4a417bf172",
+      "rule": "566d8ae0-4ebf-44d6-84c0-9479d7864a98",
+      "slots": [
+       1
+      ]
+     },
+     "once": {
+      "journal_operation": "d3139c37-c135-4691-9a0e-1b05c5e09c65",
+      "occurrences": [
+       2
+      ],
+      "preview_message": 14,
+      "preview_receipt": "b26300b2-d4a0-4905-9d49-ad998c16ab9d",
+      "rule": "6df13585-9d2a-4811-8b75-ee81dcfcb890",
+      "slots": []
+     }
+    }
+   },
+   {
+    "id": "LUN-COVERAGE-GAP",
+    "outcome": "pass",
+    "proof": {
+     "qualified_nonoverlapping_profiles": [
+      "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8",
+      "7d32f11f4275642c083c8e60c29a635977059680ee87f82d28e4b067cf751885"
+     ]
+    }
+   },
+   {
+    "id": "LUN-PAN15-SINGLE",
+    "outcome": "pass",
+    "proof": {
+     "AmantaShukla": {
+      "journal_operation": "4228f819-b312-4287-af8a-7d93d35647c6",
+      "lunar_profiles": [
+       "c355a624307da9f172dcfb655c5d8d514d3b0c1e5f629736e29bcf521e22bd8c"
+      ],
+      "occurrences": [
+       8,
+       9,
+       10
+      ],
+      "preview_message": 24,
+      "preview_receipt": "42334f4e-ac61-434f-b2c2-1febda104aff",
+      "rule": "dfa5a13a-6ba8-4756-bd18-b57b9b101543",
+      "slots": [
+       7,
+       8,
+       9
+      ]
+     },
+     "PurnimantaKrishna": {
+      "journal_operation": "2c685866-5bd2-49b2-8a32-9b4785df0b07",
+      "lunar_profiles": [
+       "bece0a7878fa5d7f31b4e31978166238afe7a7c7e0df60909960380f966ae9db"
+      ],
+      "occurrences": [
+       6,
+       7
+      ],
+      "preview_message": 22,
+      "preview_receipt": "8e95425c-30f8-4911-ad6a-95cf5fb437ae",
+      "rule": "0cc9fb07-789e-412c-afad-f4a6bb4f3f83",
+      "slots": [
+       5,
+       6
+      ]
+     },
+     "PurnimantaShukla": {
+      "journal_operation": "54055e8d-4bc0-40f6-8982-bd3d1693bad3",
+      "lunar_profiles": [
+       "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8"
+      ],
+      "occurrences": [
+       3,
+       4,
+       5
+      ],
+      "preview_message": 20,
+      "preview_receipt": "d375e8c5-13c9-41b6-96f7-84a5b7e2f2b2",
+      "rule": "0c987955-7362-40d0-a983-f15871714cb9",
+      "slots": [
+       2,
+       3,
+       4
+      ]
+     },
+     "refresh_transition": [
+      "7905b518dacd3ec7117ce8caf781b426911e679fc74a9582119a3d83f55fec6d",
+      "7d32f11f4275642c083c8e60c29a635977059680ee87f82d28e4b067cf751885"
+     ]
+    }
+   },
+   {
+    "id": "LUN-PAN15-PAIR",
+    "outcome": "pass",
+    "proof": {
+     "automatic": {
+      "journal_operation": "54be14a3-d01b-42fc-80f4-888c466887dd",
+      "lunar_profiles": [
+       "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8",
+       "bece0a7878fa5d7f31b4e31978166238afe7a7c7e0df60909960380f966ae9db"
+      ],
+      "occurrences": [
+       13,
+       14,
+       15,
+       16,
+       17
+      ],
+      "preview_message": 28,
+      "preview_receipt": "8fe05766-ad67-4554-b297-d9c197cadfca",
+      "rule": "22d4775e-0d79-4310-90a3-9bfd2d547559",
+      "slots": [
+       14,
+       15,
+       16,
+       17,
+       18,
+       19,
+       20,
+       21,
+       22,
+       23
+      ]
+     },
+     "first": {
+      "journal_operation": "9bec1209-cf17-4a4c-9912-e3e207fea4ba",
+      "lunar_profiles": [
+       "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8",
+       "bece0a7878fa5d7f31b4e31978166238afe7a7c7e0df60909960380f966ae9db"
+      ],
+      "occurrences": [
+       11,
+       12
+      ],
+      "preview_message": 26,
+      "preview_receipt": "151701df-616c-4a67-aad8-cb8c6a7a0af7",
+      "rule": "260af3c0-08d3-4445-a020-7f341d922261",
+      "slots": [
+       10,
+       11,
+       12,
+       13
+      ]
+     }
+    }
+   },
+   {
+    "id": "LUN-ANNUAL-BASIS",
+    "outcome": "pass",
+    "proof": {
+     "instant": {
+      "journal_operation": "80392d60-f1a1-4c6d-9a6a-cbd34d0c60d5",
+      "lunar_profiles": [
+       "abf7a26f604e2e5e84393e2cffa727ca82682635ca23d5e38b7cfe121a1113fd"
+      ],
+      "occurrences": [
+       18
+      ],
+      "preview_message": 31,
+      "preview_receipt": "bc0b1c82-107a-4431-b479-d08158a276a6",
+      "rule": "b7c09902-a5f2-498c-a188-0fa811c67b7a",
+      "slots": []
+     },
+     "sunrise": {
+      "journal_operation": "89aaafd5-03b3-420f-9542-61d2ecfacdeb",
+      "lunar_profiles": [
+       "70253c2aaec0d4aa8b9a0218e9dcfc8d191a709b8d17fcb8ee359b4ab5b2b4ec"
+      ],
+      "occurrences": [
+       19
+      ],
+      "preview_message": 33,
+      "preview_receipt": "89a4e537-f7ff-4284-a05a-4e0a74a6adf4",
+      "rule": "8480acad-fd4d-4d6a-a495-02c3c5bacb1e",
+      "slots": []
+     }
+    }
+   },
+   {
+    "id": "LUN-ADHIKA-BOUND",
+    "outcome": "pass",
+    "proof": {
+     "bounded_selected_date": "2031-08-25",
+     "profile": "92303ff3c6dea4a710ab40ad49c0993e7ebf80eeb9ab97272f39745dd3ade801"
+    }
+   },
+   {
+    "id": "LUN-WITHHELD",
+    "outcome": "pass",
+    "proof": {
+     "control": {
+      "journal_operation": "230ba6ba-66e9-4499-90c9-c9c0e1ec9d7e",
+      "lunar_profiles": [
+       "ef120c1a5df41dd2692f84a5aedce6fd8b6a228f19324b94a389e536c193f6f3"
+      ],
+      "occurrences": [
+       20,
+       21,
+       22,
+       23,
+       24,
+       25,
+       26,
+       27
+      ],
+      "preview_message": 36,
+      "preview_receipt": "5896a478-a068-4ee0-9c65-3426f8d6b14a",
+      "rule": "2f2fe2d2-296b-4623-a91b-18e1a1523d97",
+      "slots": []
+     },
+     "guarded_profile": "ef120c1a5df41dd2692f84a5aedce6fd8b6a228f19324b94a389e536c193f6f3",
+     "repeated_profile": "1b2e80b907c29d6580f5b58090a53f589830e8bd9963d762f0d8bc1b00e0af3f",
+     "skipped_profile": "7d32f11f4275642c083c8e60c29a635977059680ee87f82d28e4b067cf751885"
+    }
+   },
+   {
+    "id": "LUN-CONFLICT-OVERRIDE",
+    "outcome": "pass",
+    "proof": {
+     "disclosure_message": 39,
+     "lunar_profiles": [
+      "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8",
+      "bece0a7878fa5d7f31b4e31978166238afe7a7c7e0df60909960380f966ae9db"
+     ],
+     "occurrences": [
+      29,
+      30,
+      31,
+      32,
+      33
+     ],
+     "operation": "43568d93-72fa-4863-b3e8-199896ad11c5",
+     "override": "dd64297d-dddf-4669-86b7-e8c8ef91a186",
+     "preview_message": 39,
+     "preview_receipt": "dbfb5557-d85d-4e5a-8bee-67dd828f5981",
+     "rule": "f0ed54c8-0a9e-41bb-90d1-bdb079315fed",
+     "slots": [
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33
+     ]
+    }
+   },
+   {
+    "id": "LUN-LIFECYCLE",
+    "outcome": "pass",
+    "proof": {
+     "cancelled": {
+      "journal_operation": "8a0538dc-daf2-4855-b8fc-1f91afb5ba12",
+      "preview_receipt": "fbd5e2a0-9eb8-4fed-a76b-3a1982bf4177",
+      "proposal": "e5949a48-dbf4-4695-b45e-c0cb5d0f4f96",
+      "target": "22d4775e-0d79-4310-90a3-9bfd2d547559"
+     },
+     "pause": {
+      "message": 46,
+      "request": 40066,
+      "review": "ba232df9-06af-4c1d-ab91-ed22a85a1487"
+     },
+     "replacement": {
+      "journal_operation": "f30de70e-cbc5-476c-b57a-0608901d92c8",
+      "lunar_profiles": [
+       "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8",
+       "bece0a7878fa5d7f31b4e31978166238afe7a7c7e0df60909960380f966ae9db"
+      ],
+      "occurrences": [
+       34,
+       35,
+       36,
+       37,
+       38
+      ],
+      "preview_message": 44,
+      "preview_receipt": "f145ef84-1268-45f4-9982-fd8a927ab5a2",
+      "rule": "69e2a05d-8052-4b96-a65e-7eb99b0d0f78",
+      "slots": [
+       34,
+       35,
+       36,
+       37,
+       38,
+       39,
+       40,
+       41,
+       42,
+       43
+      ]
+     },
+     "resume_fenced": true
+    }
+   },
+   {
+    "id": "LUN-AMBIGUOUS",
+    "outcome": "pass",
+    "proof": {
+     "overlapping_profiles": [
+      "b854fa9dac3c1033758734c32d5b7c2c603dcac0bad76d199490b99b06f73cf8",
+      "01968b334c483b32e6940c9a03b91d347b9261536c335a866fc92aa89e146212"
+     ]
+    }
+   },
+   {
+    "id": "LUN-WITHDRAWN-PAIR",
+    "outcome": "pass",
+    "proof": {
+     "edit_receipt": "5e9c3031-bc67-4dc6-b8f9-c829c93558a5",
+     "proposal": "de5fda15-8895-4190-a01c-18b5b3927d85",
+     "withdrawn_profile": "18f4f2745cb8bc162fddaf952ce1027557e32a622a69bb4636a3ac6747f70836"
+    }
+   }
+  ],
+  "system_identifier": "7719032679967240245"
+ },
+ "scope": "native lunar-functional batch 1",
+ "execution": "attended",
+ "source_sha256": "737813ec5f95f89ede0fb5c791c616e9448c0f1ed4bcc3b4e26063c918c7649f",
+ "rendered_digest": "880c0d52e93fd2b090b5c0ce4726780b0dc2848bef7408a81253ba666fd70c52",
+ "inventory_before": {
+  "container": [],
+  "volume": [],
+  "network": []
+ },
+ "system_identifier": "7719032679967240245",
+ "cleanup": {
+  "ledger": {
+   "pg": "d14e01c033739ca361317df011900eb1d5293af1fce9ad0b4e69bd77d1359021",
+   "app": "9ed521760e5228ce84ebdb099690f6a8b01439f98e5cb7b30526b7cd9270d61d"
+  },
+  "removed": [
+   "9ed521760e5228ce84ebdb099690f6a8b01439f98e5cb7b30526b7cd9270d61d",
+   "d14e01c033739ca361317df011900eb1d5293af1fce9ad0b4e69bd77d1359021"
+  ],
+  "errors": [],
+  "after": {
+   "container": [],
+   "volume": [],
+   "network": []
+  },
+  "uncertain_creation": false,
+  "clean": true
+ },
+ "host_cleanup": "removed",
+ "exit": 0,
+ "candidate": "ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d",
+ "nonce": "0741aa48e91641e33ac19814",
+ "production": "UNVERIFIED"
+}

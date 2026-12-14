@@ -14,38 +14,62 @@ from uuid import uuid4
 from dincharya.daily_review import IST
 from dincharya.personal_recorded import Recorder
 from dincharya.preference_review import PreferenceSnapshot
-from tools.uat.isolated import environment, native_functional as functional, oracle, target
+from tools.uat.isolated import environment, native_functional as functional, oracle, target, timeshift
 
 
 class FunctionalPlanTests(unittest.TestCase):
     def test_only_the_pinned_candidate_sql_and_child_differ_from_smoke(self):
         smoke = environment.build_plan()
-        for profile in environment.FUNCTIONAL_MODES:
-            plan = environment.build_plan(mode=profile)
-            self.assertEqual(smoke["bounds"], plan["bounds"])
-            self.assertEqual(smoke["pins"], plan["pins"])
-            steps = plan["steps"][:-2]
-            extra = [step for step in steps if step["id"].startswith(("migrate-fixture-","migrate-gregorian-"))]
-            self.assertEqual(smoke["steps"][:-2],[step for step in steps if step not in extra])
-            if profile == environment.FUNCTIONAL_MODE:
-                self.assertEqual([step["id"] for step in extra], [
-                    "migrate-fixture-before-gregorian-upgrade-before.sql",
-                    "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
-                    "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
-                    "migrate-fixture-after-gregorian-upgrade-after.sql"])
-                self.assertEqual(plan["mandatory_cases"],functional.manifest(profile)["cases"])
-                self.assertEqual(plan["case_manifest_sha256"],sha256(functional.MANIFEST.read_bytes()).hexdigest())
-            else:
-                self.assertEqual(extra,[])
-            self.assertEqual(smoke["steps"][-1], plan["steps"][-1])
-            self.assertIn("tools.uat.isolated.native_functional", plan["steps"][-2]["argv"])
-            self.assertIn(profile, plan["steps"][-2]["argv"])
-            rev = "a" * 40
-            env = {environment.ALLOW_ENV: environment.ALLOW_VALUE,
-                   environment.GATE_ENV: environment.approval_digest(smoke, rev)}
-            self.assertIsNotNone(environment.gate(env, plan, rev))
-        self.assertNotEqual(*(environment.plan_digest(environment.build_plan(mode=m))
-                              for m in environment.FUNCTIONAL_MODES))
+        profile = environment.FUNCTIONAL_MODE
+        plan = environment.build_plan(mode=profile)
+        self.assertEqual(smoke["bounds"], plan["bounds"])
+        self.assertEqual(smoke["pins"], plan["pins"])
+        steps = plan["steps"][:-2]
+        extra = [step for step in steps if step["id"].startswith(("migrate-fixture-", "migrate-gregorian-",
+                                                                  "migrate-lunar-"))]
+        self.assertEqual(smoke["steps"][:-2],[step for step in steps if step not in extra])
+        self.assertEqual([step["id"] for step in extra], [
+            "migrate-fixture-before-gregorian-upgrade-before.sql",
+            "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
+            "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
+            "migrate-fixture-after-gregorian-upgrade-after.sql",
+            "migrate-lunar-e0037_00_lunar_profile_windows.sql"])
+        first = steps.index(extra[0])
+        self.assertEqual(steps[first:first + len(extra)], extra)
+        self.assertTrue(steps[first - 1]["id"].startswith("migrate-release-e0035_09_"))
+        self.assertEqual(steps[first + len(extra)]["id"], "router-function-check")
+        for step in extra:
+            self.assertEqual(step["stdin_sha256"], sha256((environment.REPO / step["stdin_file"]).read_bytes()).hexdigest())
+        self.assertEqual(plan["mandatory_cases"],functional.manifest(profile)["cases"])
+        self.assertEqual(plan["case_manifest_sha256"],sha256(functional.MANIFEST.read_bytes()).hexdigest())
+        self.assertEqual(smoke["steps"][-1], plan["steps"][-1])
+        self.assertIn("tools.uat.isolated.native_functional", plan["steps"][-2]["argv"])
+        self.assertIn(profile, plan["steps"][-2]["argv"])
+        rev = "a" * 40
+        env = {environment.ALLOW_ENV: environment.ALLOW_VALUE,
+               environment.GATE_ENV: environment.approval_digest(smoke, rev)}
+        self.assertIsNotNone(environment.gate(env, plan, rev))
+
+    def test_l1_templates_bind_the_same_ordered_final_schema(self):
+        # The exact digest of the ordered path/SHA pairs in the accepted lunar chain.
+        expected_digest = "5044109f812c3f26e1cdf5837ddf5c1feb6b45fd3fb25fb420bf81770d16efa9"
+        timeshift_plan, _ = timeshift.render_plan("a" * 40)
+        self.assertEqual(timeshift_plan["migration_chain_sha256"], expected_digest)
+        for mode in (environment.FUNCTIONAL_MODE, environment.LUNAR_MODE, *environment.WORKER_MODES,
+                     environment.WORKER_SOURCE_MODE):
+            with self.subTest(mode=mode):
+                plan = environment.build_plan(mode=mode)
+                migrations = [
+                    {"path": step["stdin_file"], "sha256": step["stdin_sha256"]}
+                    for step in plan["steps"] if step.get("stdin_file", "").startswith("database/")
+                ]
+                self.assertEqual(len(migrations), 56)
+                self.assertEqual(migrations, timeshift_plan["migrations"])
+                self.assertEqual(plan["migration_chain_sha256"], expected_digest)
+                self.assertEqual(environment.plan_digest(migrations), expected_digest)
+                for migration in migrations:
+                    raw = (environment.REPO / migration["path"]).read_bytes()
+                    self.assertEqual(sha256(raw).hexdigest(), migration["sha256"])
 
     def test_manifest_references_existing_catalogue_ids(self):
         root = Path(__file__).resolve().parents[1] / "tools" / "uat"
@@ -55,6 +79,20 @@ class FunctionalPlanTests(unittest.TestCase):
             for case in functional.manifest(profile)["cases"]:
                 self.assertLessEqual(set(case["catalogue"]), full)
                 self.assertLessEqual(set(case["legacy_catalogue"]), legacy)
+
+    def test_manifest_v2_appends_cases_after_the_accepted_twenty(self):
+        old = json.loads(functional.MANIFEST.with_name("civil-functional-manifest.json").read_text())
+        new = json.loads(functional.MANIFEST.read_text())
+        self.assertEqual(new["version"], 2)
+        before = old[environment.FUNCTIONAL_MODE]
+        after = new[environment.FUNCTIONAL_MODE]
+        self.assertEqual(len(before["cases"]), 20)
+        self.assertEqual({**after, "cases": after["cases"][:20]}, before)
+        # The legacy single worker profile moved to Package A's dedicated worker manifests.
+        self.assertNotIn(environment.WORKER_MODE, new)
+        self.assertEqual(set(new), {"version", "baseline", environment.FUNCTIONAL_MODE})
+        self.assertEqual([case["id"] for case in after["cases"][20:]],
+                         ["CIV-GREGORIAN-SKIP-INVALID", "CIV-GREGORIAN-ORDINAL-WEEKDAY"])
 
 
 class FunctionalReportTests(unittest.TestCase):
@@ -80,7 +118,6 @@ class FunctionalReportTests(unittest.TestCase):
     def test_declared_scope_and_binding_are_required(self):
         valid = self.report()
         self.assertTrue(functional.complete(self.validate(valid)))
-        self.assertTrue(functional.complete(self.validate(self.report(environment.WORKER_MODE), environment.WORKER_MODE)))
         for mutation in (lambda report: report["results"].pop(),
                          lambda report: report["results"].reverse(),
                          lambda report: report["results"][0].update(proof={}),
@@ -99,9 +136,11 @@ class FunctionalReportTests(unittest.TestCase):
 
     def test_failure_is_retained_with_following_case_not_run(self):
         report = self.report()
-        report["results"][-2].update(outcome="fail", failure_kind="boundary", reason="unverified state")
-        report["results"][-1].update(outcome="not-run", reason="stopped after CIV-CONFLICT-APPROVAL")
-        report["results"][-1].pop("proof")
+        failed = next(i for i, row in enumerate(report["results"]) if row["id"] == "CIV-CONFLICT-APPROVAL")
+        report["results"][failed].update(outcome="fail", failure_kind="boundary", reason="unverified state")
+        for row in report["results"][failed + 1:]:
+            row.update(outcome="not-run", reason="stopped after CIV-CONFLICT-APPROVAL")
+            row.pop("proof")
         report["counts"] = functional.counts(report["results"])
         self.assertFalse(functional.complete(self.validate(report)))
         report["results"][-1].update(outcome="pass")
@@ -111,7 +150,7 @@ class FunctionalReportTests(unittest.TestCase):
 
     def test_silent_approval_cannot_pass_even_with_database_and_journal_evidence(self):
         report = self.report()
-        row = report["results"][-2]
+        row = next(row for row in report["results"] if row["id"] == "CIV-CONFLICT-APPROVAL")
         row.update(proof=self.conflict_proof(delivered=False))
         with self.assertRaises(target.TargetRefused):
             self.validate(report)
@@ -124,7 +163,8 @@ class FunctionalReportTests(unittest.TestCase):
         for mismatch in ({"ui_edit": None}, {"ui_edit_message": 9}, {"acknowledgement_matches": False}):
             with self.subTest(mismatch=mismatch):
                 report = self.report()
-                report["results"][-2]["proof"].update(mismatch)
+                row = next(row for row in report["results"] if row["id"] == "CIV-CONFLICT-APPROVAL")
+                row["proof"].update(mismatch)
                 with self.assertRaises(target.TargetRefused):
                     self.validate(report)
 
@@ -169,7 +209,7 @@ class FunctionalReportTests(unittest.TestCase):
         self.assertEqual(rows["CIV-CONFLICT-APPROVAL"]["reason"], "prerequisite unsuccessful: CIV-CONFLICT")
         self.assertNotIn("CIV-CONFLICT-APPROVAL", called)
         self.assertEqual(rows["CIV-STALE-APPROVAL"]["outcome"], "pass")
-        self.assertEqual(called[-1], "CIV-STALE-APPROVAL")
+        self.assertEqual(called[-3:], ["CIV-STALE-APPROVAL", "CIV-GREGORIAN-SKIP-INVALID", "CIV-GREGORIAN-ORDINAL-WEEKDAY"])
 
     def test_integrity_failure_does_not_run_later_independent_cases(self):
         rows, called = self.run_fixture("CIV-CONFLICT", AssertionError("unverified state"))
@@ -182,7 +222,7 @@ class FunctionalReportTests(unittest.TestCase):
         rows, called = self.run_fixture("CIV-CONFLICT-APPROVAL", functional.ProductFailure("silent approval", proof))
         self.assertEqual(rows["CIV-CONFLICT-APPROVAL"]["proof"], proof)
         self.assertEqual(rows["CIV-STALE-APPROVAL"]["outcome"], "pass")
-        self.assertEqual(called[-1], "CIV-STALE-APPROVAL")
+        self.assertIn("CIV-STALE-APPROVAL", called)
 
     def test_sql_mismatch_is_a_boundary_failure_with_a_sanitized_case_and_substep(self):
         before = {"proposal_preference": {}}
@@ -442,33 +482,6 @@ class ApprovalCaseTests(unittest.TestCase):
                                            substep="stale-cancel-confirm")
         suite.journal.assert_called_once_with(rows, "stale", 2, "stale-ticket", 41002, "expired", 6)
         self.assertEqual(proof["journal_operation"], "expired-operation")
-
-
-class WorkerAuthorityTests(unittest.TestCase):
-    def test_fresh_worker_cannot_seed_fallback_authority_or_claim(self):
-        suite = object.__new__(functional.CivilWorker)
-        suite.h = Mock()
-        suite.h.journal.cutover_state.return_value = (None, None)
-        with self.assertRaisesRegex(functional.WorkerAuthorityBlocked, "no reviewed archive restore"):
-            suite.delivery()
-        suite.h.admin.execute.assert_not_called()
-        suite.h.review.conn.execute.assert_not_called()
-        suite.h.worker.execute.assert_not_called()
-
-    @unittest.skipUnless(find_spec("httpx"), "pinned httpx is required for planned cutover")
-    def test_worker_requires_real_finalized_binding_before_gate_start(self):
-        suite = object.__new__(functional.CivilWorker)
-        suite.h = Mock(epoch="epoch")
-        suite.h.journal.cutover_state.return_value = (None, "operation")
-        suite.h.journal.operation.return_value = ({}, {"event": "planned_cutover", "phase": "commit",
-            "authority_epoch": "epoch", "evidence": {"approval_sha256": "a" * 64}})
-        suite.state = {"cutover_progress": {"operation": {"operation": "operation", "started": False, "cursor_id": 0}}}
-        with patch("dincharya.planned_cutover.assert_daily_binding", side_effect=ValueError("unfinalized")) as bind:
-            with self.assertRaisesRegex(ValueError, "unfinalized"):
-                suite.delivery()
-        bind.assert_called_once_with(suite.h.review.conn, suite.h.journal, "a" * 64)
-        suite.h.admin.execute.assert_not_called()
-        suite.h.worker.execute.assert_not_called()
 
 
 @unittest.skipUnless(find_spec("httpx"), "pinned httpx is required for the released dispatcher fixture")

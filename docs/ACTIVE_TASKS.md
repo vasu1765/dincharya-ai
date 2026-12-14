@@ -1,5 +1,21 @@
 # Active task register
 
+## M2-L1-L2 integration item I-1
+
+The [I-1 handoff](evidence/l1l2/I1-handoff.md) records offline implementation
+of the shared 56-migration schema and the new template pins. Claude review,
+the independently reviewed final-schema worker archive, and exact native
+authorization and execution remain open.
+
+## M2-L1-L2 Package C
+
+The [Package C handoff](evidence/l1l2/C-handoff.md) records the offline parser
+evidence, the Cycle 1 review fixes and the renderable 22-case civil and 13-case
+lunar plans. The full offline run in a loopback-capable environment, exact
+integrated native acceptance and owner re-adoption before release remain open.
+See the [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md) for the pending
+owner decision on festival-named yearly civil rules.
+
 ## M2-PANCHANG-CLOSURE-01
 
 The [engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md) binds the lunar

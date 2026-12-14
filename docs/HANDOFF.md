@@ -1,5 +1,36 @@
 # Dincharya AI — handoff
 
+## M2-L1-L2-COMPLETION-01
+
+The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) is the resumption point for
+packages A–E and L2R. OD-26 transfers coordination to Codex. G4 consumed its
+sole grant and stopped at PostgreSQL startup, with no worker case evidence.
+G5 and G6 remain unused. Review the [cleanup record](evidence/l1l2/native/README.md#od-26-worker-batch)
+and [final regression checkpoint](evidence/l1l2/OD26-REGRESSION.md).
+
+### Integration item I-1
+
+The [I-1 handoff](evidence/l1l2/I1-handoff.md) gives the shared 56-file
+migration digest, template pins and offline checks for civil, lunar,
+worker source and worker restore. Independent review and integrated native
+acceptance remain pending.
+
+### Package A worker candidate
+
+Package A Cycle 2 adds review SQL to the separately granted archive source,
+checks for unexpected migration rows and corrects worker tick timing. Its
+[handoff](evidence/l1l2/A-handoff.md#cycle-2) records the offline results and
+the remaining independent review, archive adoption and native grants.
+
+### Package C corrections
+
+Start with the [Package C handoff](evidence/l1l2/C-handoff.md) and the
+[requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md). They bind the signed
+civil parser corrections, appended civil acceptance cases and lunar lifecycle
+limits to the historical OD-23 scopes and pending integrated evidence.
+Cycle 1 adds the pending owner re-adoption delta for the reviewed artifacts
+that differ in the working tree. Owner re-adoption is required before release.
+
 ## Panchang functional closure
 
 Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).

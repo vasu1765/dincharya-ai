@@ -1,0 +1,16 @@
+{
+  "status": "pending-owner-readoption",
+  "base_adopted_record_sha256": "94854f482b6fbbbd39c666f4ab42ae0cb0cf306f7eb60713746a1b5c2e279eee",
+  "rows": [
+    {
+      "path": "dincharya/beta_preview.py",
+      "prior_adopted_sha256": "53b7373efa9ae8d05bc047bce71ed9e655147acc0f6016aed228578e3762b13c",
+      "candidate_sha256": "eb29f6089032d5ec9b14a1eff85f82ba058b7fbb3a8e2cfc639273f4be110b99"
+    },
+    {
+      "path": "dincharya/recurring_intent.py",
+      "prior_adopted_sha256": "0877a5be7ea12efdda2d68080ef32882e0455f9acc7ccd39f4a78b0e563e5599",
+      "candidate_sha256": "c1bb526de5d9e562e615d3e82a1b88763eb64ba1b1b6c355f56d523cc81cb1b2"
+    }
+  ]
+}

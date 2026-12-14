@@ -9,8 +9,6 @@ from hashlib import sha256
 from importlib.metadata import version
 import json
 from pathlib import Path
-from secrets import token_bytes
-from time import monotonic, sleep
 from types import SimpleNamespace
 
 from dincharya.daily_review import IST
@@ -20,17 +18,13 @@ from . import environment, lifecycle, oracle, pgharness, target
 from .native_smoke import CivilSmoke, SOCKET, _binding_diagnostic, _fields
 from .telegram.logic import exact_pair
 
-MANIFEST = Path(__file__).with_name("civil-functional-manifest.json")
+MANIFEST = Path(__file__).with_name(environment.CIVIL_MANIFEST)
 LEGACY_TABLES = oracle.SMOKE_TABLES | {
     "override_offer": "id", "override_pair": ("offer", "ord"), "override_disclosure_delivery": "offer",
 }
 TABLES = LEGACY_TABLES | {"gregorian_occurrence_edit": "proposal"}
 JOURNAL_ROWS = {"journal_intent": 1, "journal_operation": 1}
 OUTCOMES = ("pass", "expected-clarification", "unsupported", "fail", "blocked", "not-run")
-WORKER_AUTHORITY_BLOCKER = (
-    "The fresh worker profile has no reviewed archive restore or finalized daily cutover. "
-    "The current harness already holds the runtime sessions that the cutover executor requires closed."
-)
 
 
 class ProductFailure(Exception):
@@ -39,10 +33,6 @@ class ProductFailure(Exception):
     def __init__(self, reason, proof):
         super().__init__(reason)
         self.proof = proof
-
-
-class WorkerAuthorityBlocked(lifecycle.HarnessBlocked):
-    pass
 
 
 @dataclass(frozen=True)
@@ -85,17 +75,29 @@ def counts(rows):
     return {key: totals[key] for key in OUTCOMES}
 
 
+def profile_cases(profile):
+    if profile in environment.WORKER_MODES:
+        from .native_worker import PROFILES as worker_profiles
+
+        return worker_profiles[profile]
+    return PROFILES[profile]
+
+
 def manifest(profile):
-    data = json.loads(MANIFEST.read_text())
+    path = MANIFEST
+    if profile in environment.WORKER_MODES:
+        path = path.with_name(environment.worker_manifest_name(profile))
+    data = json.loads(path.read_text())
     selected = data[profile]
-    if ([(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
-            or selected["requires"] != {key: list(REQUIRES[key]) for key, _, _ in PROFILES[profile] if key in REQUIRES}):
+    worker = profile in environment.WORKER_MODES
+    if ((not worker and data.get("version") != 2) or [(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
+            or selected["requires"] != {key: list(REQUIRES[key]) for key, _, _ in profile_cases(profile) if key in REQUIRES}):
         raise ValueError("functional manifest differs from mandatory cases")
     return selected
 
 
 def expected(profile):
-    return [(key, expect) for key, _, expect in PROFILES[profile]]
+    return [(key, expect) for key, _, expect in profile_cases(profile)]
 
 
 def complete(report):
@@ -110,7 +112,8 @@ def skip_reason(case_id, passed, stopped):
     return f"prerequisite unsuccessful: {', '.join(missing)}" if missing else None
 
 
-def validate_report(raw, nonce, system_identifier, profile):
+def validate_report(raw, nonce, system_identifier, profile, *, worker_archive_sha256=None,
+                    worker_raw_archive_sha256=None, worker_history_sha256=None):
     try:
         report = json.loads(raw)
     except (TypeError, ValueError) as exc:
@@ -152,6 +155,10 @@ def validate_report(raw, nonce, system_identifier, profile):
                               or proof.get("acknowledgement_matches") is not (outcome == "pass")))
                           or (outcome == "pass" and not received),
                           "conflict approval evidence disagrees with the journey outcome")
+        if profile in environment.WORKER_MODES and outcome == "pass":
+            from .native_worker import validate_proof
+
+            validate_proof(case_id, proof, worker_archive_sha256, worker_raw_archive_sha256, worker_history_sha256)
         if outcome == expect:
             passed.add(case_id)
         elif outcome == "blocked" or kind == "boundary":
@@ -159,6 +166,10 @@ def validate_report(raw, nonce, system_identifier, profile):
     target.refuse(report.get("counts") != counts(rows), "functional case counts differ")
     target.refuse(rows[0]["outcome"] == "pass" and report["child_cleanup"] == "not-opened",
                   "bound functional sessions lack cleanup evidence")
+    if profile in environment.WORKER_MODES:
+        from .native_worker import validate_relationships
+
+        validate_relationships(rows)
     return report
 
 
@@ -341,8 +352,14 @@ class CivilFunctional(CivilSmoke):
 
     def yearly(self):
         day = self.day + timedelta(days=self.day.month == 2 and self.day.day == 29)
-        spec = Schedule("UAT Checkpoint", self.local_start(18, day=day), "yearly")
-        return self.approve(self.draft(f"Schedule UAT Checkpoint every year on {day:%m-%d} at 18:00; none", spec))
+        title = "UAT Diwali Checkpoint"
+        spec = Schedule(title, self.local_start(18, day=day), "yearly")
+        draft = self.draft(f"Schedule {title} every year on {day:%m-%d} at 18:00; none", spec)
+        assert "(Gregorian calendar)" in self.h.recorder.messages[draft.origin]["text"]
+        proof = self.approve(draft)
+        message, reply = self.read_reply("/rules", substep="literal-gregorian-rule-list")
+        assert any(title in line and "(Gregorian calendar)" in line for line in reply["text"].splitlines())
+        return proof | {"gregorian_preview": draft.origin, "gregorian_rule_list": message}
 
     def monthly(self):
         first_day = self.today if self.now.astimezone(IST).time()<time(9) else self.day
@@ -374,6 +391,41 @@ class CivilFunctional(CivilSmoke):
                          "clamp to month end; for 4 occurrences; none",spec)
         stored=self.state["proposal"][draft.rule]["gregorian"]
         assert stored["count"]==4 and stored["invalid_date"]=="clamp" and stored["last_day"] is True
+        return self.approve(draft)
+
+    def gregorian_skip_invalid(self):
+        start = self.day.replace(day=1)
+        days = []
+        for offset in range(12):
+            year, month_index = divmod(start.year * 12 + start.month - 1 + offset, 12)
+            if monthrange(year, month_index + 1)[1] == 31:
+                days.append(start.replace(year=year, month=month_index + 1, day=31))
+            if len(days) == 4:
+                break
+        anchor = days[0]
+        spec = Schedule("UAT Skip Short Months", self.local_start(3, 10, anchor), "gregorian",
+                        offsets=(0, 15), expected_dates=tuple(days))
+        draft = self.draft(f"Schedule {spec.title} monthly on the 31st at 03:10; starting {anchor}; "
+                           "skip invalid dates; for 4 occurrences; at start and 15 minutes before", spec)
+        stored = self.state["proposal"][draft.rule]["gregorian"]
+        _fields(stored, anchor=anchor.isoformat(), unit="month", interval=1, month_days=[31],
+                invalid_date="skip", count=4)
+        return self.approve(draft)
+
+    def gregorian_ordinal_weekday(self):
+        # Anchor on the first of the next month so the second Tuesday is still future.
+        anchor = (self.day.replace(day=1) + timedelta(days=32)).replace(day=1)
+        days = []
+        for offset in range(4):
+            year, month_index = divmod(anchor.year * 12 + anchor.month - 1 + offset, 12)
+            first = anchor.replace(year=year, month=month_index + 1)
+            days.append(first + timedelta(days=7 + (1 - first.weekday()) % 7))
+        spec = Schedule("UAT Ordinal Weekday", self.local_start(4, 20, days[0]), "gregorian",
+                        offsets=(0, 20), expected_dates=tuple(days))
+        draft = self.draft(f"Schedule {spec.title} on the second Tuesday of every month at 04:20; "
+                           f"starting {anchor}; for 4 occurrences; at start and 20 minutes before", spec)
+        stored = self.state["proposal"][draft.rule]["gregorian"]
+        _fields(stored, anchor=anchor.isoformat(), unit="month", interval=1, ordinal_weekdays=[[2, 1]], count=4)
         return self.approve(draft)
 
     def gregorian_upgrade(self):
@@ -615,9 +667,30 @@ class CivilFunctional(CivilSmoke):
         changed = self.draft("Replace with Schedule UAT Changed tomorrow at 07:45 for 45 minutes; at start",
                              spec, target_rule=original, action="replace")
         replacement = self.approve(changed, previous=original, previous_proof=prior, outcome="replaced")
-        cancel = self.draft(f"/cancel {changed.rule}", spec, target_rule=changed, action="cancel")
-        removal = self.approve(cancel, previous=changed, previous_proof=replacement, outcome="removed")
-        return {"original": prior, "replacement": replacement, "cancellation": removal}
+        def select_replacement(substep):
+            origin, button = self.rule_control(changed.rule, "modify")
+            req, message, reply = self.exchange(("sendMessage",), data=button, origin=origin)
+            self.receipt(self.delta({"ui_call": 1}, substep=substep), message, "sendMessage", request=req)
+            assert "Replace with Schedule" in reply["text"] and not controls(reply)
+
+        select_replacement("select-observance-modify")
+        heads = self.journal_heads()
+        withheld, reply = self.read_reply("Replace with Schedule Holi parana every day at 07:45",
+                                         substep="replacement-observance-fence")
+        assert "reviewed tradition" in reply["text"] and not controls(reply)
+        assert self.journal_heads() == heads
+        select_replacement("select-gregorian-modify")
+        day = self.day + timedelta(days=self.day.month == 2 and self.day.day == 29)
+        gregorian_spec = Schedule("UAT Diwali Changed", self.local_start(7, 45, day), "yearly", 45, (0,))
+        selected = self.draft(f"Replace with Schedule UAT Diwali Changed every year on {day:%m-%d} "
+                              "at 07:45 for 45 minutes; at start", gregorian_spec,
+                              target_rule=changed, action="replace")
+        assert "(Gregorian calendar)" in self.h.recorder.messages[selected.origin]["text"]
+        gregorian = self.approve(selected, previous=changed, previous_proof=replacement, outcome="replaced")
+        cancel = self.draft(f"/cancel {selected.rule}", gregorian_spec, target_rule=selected, action="cancel")
+        removal = self.approve(cancel, previous=selected, previous_proof=gregorian, outcome="removed")
+        return {"original": prior, "replacement": replacement, "gregorian_replacement": gregorian,
+                "observance_refusal": withheld, "cancellation": removal}
 
     def transition(self, draft, proof, action, revision):
         origin, token = self.rule_control(draft.rule, action, paused=action == "resume")
@@ -697,7 +770,8 @@ class CivilFunctional(CivilSmoke):
         self.check_draft(proposal, request, spec)
         if gregorian:
             assert proposal["gregorian"]["interval"]==9 and proposal["gregorian"]["count"]==3
-            assert f"Every 9 days, anchored {self.day}, for 3 scheduled occurrences" in reply["text"]
+            summary = f"Every 9 days, anchored {self.day}, for 3 scheduled occurrences (Gregorian calendar)"
+            assert reply["text"].startswith(summary + "\n\nConflicts: Page 1 of 1 (1 total)"), "Gregorian conflict heading differs"
         rule = proposal["id"]
         (pref,) = rows["proposal_preference"]
         _fields(pref, proposal=rule, epoch=self.h.epoch, revision=0)
@@ -844,136 +918,6 @@ class CivilFunctional(CivilSmoke):
         return proof
 
 
-class WorkerHarness(pgharness.PgHarness):
-    def _psycopg_connect(self, role=None):
-        session = super()._psycopg_connect(role)
-        if role == "personal_worker":
-            self.worker = session
-        elif role == "personal_operator":
-            self.operator = session
-        return session
-
-
-class CivilWorker(CivilFunctional):
-    tables = LEGACY_TABLES | {"journal_delivery_reservation": "operation", "journal_delivery_outcome": "operation",
-                      "cutover_progress": "operation"}
-    empty_tables = LEGACY_TABLES.keys() | {"journal_delivery_reservation", "journal_delivery_outcome"}
-
-    def finalized_daily_binding(self):
-        pending, operation = self.h.journal.cutover_state()
-        assert not pending, "worker journal contains an unresolved cutover"
-        if operation is None:
-            raise WorkerAuthorityBlocked(WORKER_AUTHORITY_BLOCKER)
-        from dincharya.planned_cutover import assert_daily_binding
-
-        _, final = self.h.journal.operation(operation)
-        _fields(final, event="planned_cutover", phase="commit", authority_epoch=self.h.epoch)
-        pin = final["evidence"]["approval_sha256"]
-        assert_daily_binding(self.h.review.conn, self.h.journal, pin)
-        _fields(self.state["cutover_progress"][operation], operation=operation, started=False, cursor_id=0)
-        return operation, pin
-
-    def delivery(self):
-        from dincharya.authority_journal import record_bytes
-        from dincharya.journal_delivery import DeliveryEvidence, SyntheticTransportVerifier, evidence_digest
-        from dincharya.journal_runtime import RuntimeCustody
-
-        cutover, pin = self.finalized_daily_binding()
-        starts = self.now.astimezone(IST).replace(second=0) + timedelta(minutes=3)
-        due = starts - timedelta(minutes=1)
-        if starts.date() != self.today:
-            raise lifecycle.HarnessBlocked("delivery fixture needs three minutes before the IST date boundary")
-        self.h.admin.execute("GRANT personal_journal_delivery_test TO personal_worker,personal_journal_attestor")
-
-        def gate(operation):
-            return self.h.review.conn.execute("SELECT beta.journal_live_gate(%s,%s,%s,'daily',%s,NULL)",
-                                              (self.h.owner, self.h.bot, pin, operation)).fetchone()
-
-        assert gate("start") == (0,), "synthetic worker authority did not open"
-        self.delta({}, {"cutover_progress": {cutover: {"started": True}}}, substep="daily-gate-start")
-        spec = Schedule("UAT Delivery", starts, offsets=(0, 1))
-        draft = self.draft(f"Schedule UAT Delivery on {starts:%Y-%m-%d} at {starts:%H:%M}; at start and 1 minute before", spec)
-        proof = self.approve(draft)
-        assert self.h.worker.execute("SELECT beta.recording_ready()").fetchone() == (True,)
-        slots = {self.state["slot"][key]["minutes"]: key for key in proof["slots"]}
-        assert slots.keys() == {0, 1}
-        receipts = []
-
-        class Receipts(SyntheticTransportVerifier):
-            def record(self, claim, operation, payload):
-                receipt = DeliveryEvidence("sent", payload, self.tag(claim, operation, "sent", payload))
-                receipts.append(receipt)
-                return receipt
-
-        verifier = Receipts(token_bytes(32))
-        custody = RuntimeCustody(self.h.journal, self.h.tip, self.h.review.journal_application.operations.attestor,
-                                 self.h.operator, verifier)
-        observed = {}
-
-        def transport(method, body):
-            assert not observed and gate("reminder") == (0,), "duplicate or unapproved worker send"
-            snapshot = self.snapshot()
-            (reservation,) = snapshot["journal_delivery_reservation"].values()
-            lease = reservation["lease"]
-            operation = reservation["operation"]
-            slot = snapshot["slot"][slots[1]]
-            instant = starts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            intent, latest = self.h.journal.operation(operation)
-            _fields(latest, phase="intent")
-            _fields(intent, event="reminder", object={"rule_id": draft.rule, "occurrence_start": instant,
-                    "offset_minutes": 1, "attempt_lease": lease, "attempt_number": 1}, evidence={})
-            _fields(reservation, epoch=self.h.epoch, rule=draft.rule, minutes=1, attempt=1,
-                    intent_sha256=sha256(record_bytes(intent)).hexdigest())
-            assert datetime.fromisoformat(reservation["starts"]) == starts
-            _fields(slot, state="sending", lease=lease, attempts=1, chat=None, message=None)
-            assert self.h.tip.read() == self.h.journal.head
-            assert method == "sendMessage" and body == {
-                "chat_id": self.h.owner, "text": f"UAT Delivery · {starts:%d %b %Y, %I:%M %p} IST"}
-            response = self.h.recorder(method, body)
-            observed.update(operation=operation, message=response["result"]["message_id"])
-            return response
-
-        tick = custody.worker(self.h.worker, transport, self.h.owner, self.h.bot)
-        now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
-        if (due - now).total_seconds() < 15:
-            raise lifecycle.HarnessBlocked("not enough lead time for the independently verified early worker tick")
-        head = self.h.journal.head
-        tick()
-        self.delta({}, substep="worker-before-due")
-        assert not observed and not receipts and self.h.tip.read() == self.h.journal.head == head
-        deadline = monotonic() + 130
-        while now < due:
-            if monotonic() >= deadline:
-                raise lifecycle.HarnessBlocked("worker fixture due time exceeded the wait budget")
-            sleep(min(1, (due - now).total_seconds()))
-            now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
-        if (starts - now).total_seconds() < 15:
-            raise lifecycle.HarnessBlocked("too little time remains before the second reminder")
-        assert gate("check") == (0,), "synthetic worker authority closed"
-        tick()
-        (receipt,) = receipts
-        operation, message = observed["operation"], observed["message"]
-        rows = self.delta({"journal_delivery_reservation": 1, "journal_delivery_outcome": 1},
-                          {"slot": {slots[1]: {"state": "sent", "attempts": 1, "chat": self.h.owner, "message": message}}},
-                          substep="worker-delivery")
-        (outcome,) = rows["journal_delivery_outcome"]
-        _fields(outcome, operation=operation, outcome="sent", chat=self.h.owner, message=message,
-                receipt_sha256=evidence_digest(receipt))
-        _, final = self.h.journal.operation(operation)
-        _fields(final, phase="outcome", evidence={"outcome": "sent", "receipt_sha256": evidence_digest(receipt)})
-        committed = self.h.journal.head
-        assert self.h.tip.read() == committed and committed["sequence"] == head["sequence"] + 2
-        now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
-        if (starts - now).total_seconds() < 10:
-            raise lifecycle.HarnessBlocked("too little time remains for the no-repeat tick")
-        tick()
-        self.delta({}, substep="worker-repeat")
-        assert len(receipts) == 1 and self.h.tip.read() == self.h.journal.head == committed
-        return proof | {"sent_slot": slots[1], "future_slot": slots[0], "operation": operation,
-                        "recorded_message": message, "early_tick": "no-send", "repeat_tick": "no-send",
-                        "transport": "in-memory recorder"}
-
-
 CASES = (
     ("CIV-BIND", None, "pass"),
     ("CIV-DAILY", CivilFunctional.daily, "pass"),
@@ -995,20 +939,21 @@ CASES = (
     ("CIV-CONFLICT", CivilFunctional.conflict_disclosure, "pass"),
     ("CIV-CONFLICT-APPROVAL", CivilFunctional.conflict_approval, "pass"),
     ("CIV-STALE-APPROVAL", CivilFunctional.stale_approval, "pass"),
+    ("CIV-GREGORIAN-SKIP-INVALID", CivilFunctional.gregorian_skip_invalid, "pass"),
+    ("CIV-GREGORIAN-ORDINAL-WEEKDAY", CivilFunctional.gregorian_ordinal_weekday, "pass"),
 )
 PROFILES = {
     environment.FUNCTIONAL_MODE: CASES,
-    environment.WORKER_MODE: (CASES[0], ("CIV-WORKER", CivilWorker.delivery, "pass")),
 }
 REQUIRES = {"CIV-CONFLICT-APPROVAL": ("CIV-CONFLICT",)}
 PRODUCT_FAILURE_CASES = {"CIV-MONTHLY", "CIV-CLARIFY", "CIV-CONFLICT", "CIV-CONFLICT-APPROVAL", "CIV-STALE-APPROVAL",
                          "CIV-GREGORIAN-CONFLICT"}
 
 
-def run(args, harness_factory=None):
+def run(args, harness_factory=None, *, archive=None):
     profile = args.mode
-    data, cases = manifest(profile), PROFILES[profile]
-    worker = profile == environment.WORKER_MODE
+    data, cases = manifest(profile), profile_cases(profile)
+    worker = profile in environment.WORKER_MODES
     rows = [{"id": key, "outcome": "not-run", "reason": ""} for key, _, _ in cases]
     report = {"profile": profile, "evidence": "fake-harness" if harness_factory is not None else "real-persistence",
               "nonce": args.nonce, "system_identifier": args.expect_system_identifier,
@@ -1019,11 +964,22 @@ def run(args, harness_factory=None):
         if harness_factory is None and version("psycopg") != "3.2.13":
             raise lifecycle.HarnessBlocked("reviewed psycopg version unavailable")
         stage = "construct-harness"
-        factory = harness_factory or (WorkerHarness if worker else pgharness.PgHarness)
-        harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier)
-        harness.bind()
-        suite = (CivilWorker if worker else CivilFunctional)(harness)
-        row.update(outcome="pass", proof={"epoch": harness.epoch, "ist_date": suite.today.isoformat()})
+        if worker:
+            from .native_worker import CivilWorker, WorkerHarness
+
+            factory = harness_factory or WorkerHarness
+            harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier,
+                              archive=archive, raw_archive_sha256=args.raw_archive_sha256,
+                              history_sha256=args.history_sha256, candidate=args.candidate)
+            proof = harness.bind()
+            suite = CivilWorker(harness, profile)
+        else:
+            factory = harness_factory or pgharness.PgHarness
+            harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier)
+            harness.bind()
+            suite = CivilFunctional(harness)
+            proof = {"epoch": harness.epoch, "ist_date": suite.today.isoformat()}
+        row.update(outcome="pass", proof=proof)
         passed = {row["id"]}
         for row, (_, case, expect) in zip(rows[1:], cases[1:]):
             skipped = skip_reason(row["id"], passed, stopped=None)
@@ -1043,8 +999,7 @@ def run(args, harness_factory=None):
     except Exception as exc:
         diagnostic = _binding_diagnostic(getattr(harness, "bind_stage", stage) if row is rows[0] else row["id"], exc)
         if isinstance(exc, lifecycle.HarnessBlocked):
-            reason = WORKER_AUTHORITY_BLOCKER if isinstance(exc, WorkerAuthorityBlocked) else diagnostic["exception"]
-            row.update(outcome="blocked", reason=reason, diagnostic=diagnostic)
+            row.update(outcome="blocked", reason=diagnostic["exception"], diagnostic=diagnostic)
         else:
             if isinstance(exc, oracle.SqlDeltaMismatch):
                 diagnostic.update(exception="SqlDeltaMismatch", sql_delta={"case": row["id"], **exc.evidence})
@@ -1072,10 +1027,24 @@ def main(argv=None):
     parser.add_argument("--expect-system-identifier", required=True)
     parser.add_argument("--owner-id", type=int, choices=(target.SYNTHETIC_OWNER,), required=True)
     parser.add_argument("--bot-id", type=int, choices=(target.SYNTHETIC_BOT,), required=True)
+    parser.add_argument("--history-sha256")
+    parser.add_argument("--raw-archive-sha256")
+    parser.add_argument("--candidate")
     args = parser.parse_args(argv)
+    archive = None
+    if args.mode in environment.WORKER_MODES:
+        import sys
+
+        if not environment.COMMIT.fullmatch(args.candidate or "") or not all(
+                environment.re.fullmatch(r"[0-9a-f]{64}", pin or "")
+                for pin in (args.raw_archive_sha256, args.history_sha256)):
+            parser.error("worker requires exact raw archive, history and candidate pins")
+        archive = sys.stdin.buffer.read(environment.WORKER_ARCHIVE_LIMIT + 4097)
+    elif args.history_sha256 or args.raw_archive_sha256 or args.candidate:
+        parser.error("worker input pins require the worker profile")
     if not target.NONCE.fullmatch(args.nonce) or not target.SYSTEM_ID.fullmatch(args.expect_system_identifier):
         parser.error("invalid synthetic cluster binding")
-    report = run(args)
+    report = run(args, archive=archive)
     print(json.dumps(report))
     return 0 if complete(report) else 1
 

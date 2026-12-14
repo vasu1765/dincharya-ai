@@ -36,11 +36,13 @@ LUNAR_TABLES = {
 class LunarFunctional(CivilFunctional):
     tables = TABLES | LUNAR_TABLES
     empty_tables = tables.keys()
+    allow_clock = staticmethod(fixture.allow_clock)
+    clock_refusal = "outside the reviewed fixed lunar fixture clock window"
 
     def __init__(self, harness, index, files):
         super().__init__(harness)
-        if not fixture.allow_clock(self.now.astimezone(IST)):
-            raise lifecycle.HarnessBlocked("outside the reviewed fixed lunar fixture clock window")
+        if not self.allow_clock(self.now.astimezone(IST)):
+            raise lifecycle.HarnessBlocked(self.clock_refusal)
         self.index, self.files = index, files
         self.h.review.algorithm_provenance = True
         self.historical = json.loads(files["historical.json"])

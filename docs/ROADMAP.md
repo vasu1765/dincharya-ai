@@ -2,12 +2,13 @@
 
 ## OD-22 testing before Milestone 2 exit
 
-The [Panchang closure candidate](M2_PANCHANG_CLOSURE_ENGINEERING.md) prepares
-Level 1 ordinary lunar acceptance on the OD-23 civil baseline. OD-23 passed
-nine lunar cases. After the final fixture correction, Level 1 still requires
-authorized lunar and worker verification. Level 2 dedicated
-automated Telegram and Level 3 targeted personal operations remain mandatory
-before M2 exit. M3 follows owner acceptance of all three levels.
+G2 and G3 passed on the frozen `ed534b5` functional candidate. The
+[OD-26 final regression checkpoint](evidence/l1l2/OD26-REGRESSION.md) carries
+the new C-5 checks and exact rendered plans. Level 1 still requires worker
+acceptance after the [G4 startup and scratch-cleanup failure](evidence/l1l2/native/README.md#od-26-worker-batch),
+final integrated native evidence and positive in-horizon Adhika.
+Level 2 dedicated automated Telegram and Level 3 targeted personal
+operations remain mandatory. M3 follows owner acceptance of all three levels.
 
 ## Gregorian recurrence before Milestone 2 exit
 

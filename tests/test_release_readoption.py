@@ -3,28 +3,52 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 ADOPTION = runpy.run_path(str(ROOT / "scripts/review-source-adoption.py"))
 RECORD = ROOT / "docs/m2-release-readoption.json"
+PROPOSAL = ROOT / "docs/evidence/m2-source-disposition.json"
+
+
+def accepted_bytes(record, path):
+    return subprocess.check_output(["git", "show", f"{record['accepted_revision']}:{path}"], cwd=ROOT)
 
 
 class ReleaseReadoptionTests(unittest.TestCase):
     def test_closeout_passes_on_the_accepted_bytes_with_the_pinned_record(self):
-        ADOPTION["verify_closeout"]()
         self.assertEqual(hashlib.sha256(RECORD.read_bytes()).hexdigest(), ADOPTION["RELEASE_READOPTION_SHA256"])
+        record = json.loads(RECORD.read_bytes())
+        paths = {row["path"] for row in json.loads(PROPOSAL.read_bytes())["artifacts"]}
+        migrations = ROOT / "docs/evidence/m2-adopted-migrations.sha256"
+        paths.update(line.split("  ", 1)[1] for line in migrations.read_text().splitlines())
+        with TemporaryDirectory() as tmp:
+            snapshot = Path(tmp).resolve()
+            for name in sorted(paths):
+                path = snapshot / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(accepted_bytes(record, name))
+            for path in (RECORD, PROPOSAL, migrations, ROOT / "docs/m2-integrated-owner-decisions.json",
+                         ROOT / "docs/daily-release.sha256"):
+                target = snapshot / path.relative_to(ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(path.read_bytes())
+            with patch.dict(ADOPTION["verify_closeout"].__globals__, {"ROOT": snapshot}):
+                ADOPTION["verify_closeout"]()
 
     def test_record_covers_exactly_the_changed_adopted_files_from_their_reviewed_bytes(self):
-        reviewed = {a["path"]: a for a in json.loads((ROOT / "docs/evidence/m2-source-disposition.json").read_text())["artifacts"]}
-        changed = {path for path, a in reviewed.items()
-                   if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != a["current_sha256"]}
-        rows = json.loads(RECORD.read_text())["readoptions"]
+        reviewed = {a["path"]: a for a in json.loads(PROPOSAL.read_bytes())["artifacts"]}
+        record = json.loads(RECORD.read_bytes())
+        accepted = {path: hashlib.sha256(accepted_bytes(record, path)).hexdigest() for path in reviewed}
+        changed = {path for path, digest in accepted.items() if digest != reviewed[path]["current_sha256"]}
+        rows = record["readoptions"]
         self.assertEqual({r["path"] for r in rows}, changed)
         for row in rows:
             self.assertEqual(row["prior_sha256"], reviewed[row["path"]]["current_sha256"])
-            self.assertEqual(row["sha256"], hashlib.sha256((ROOT / row["path"]).read_bytes()).hexdigest())
+            self.assertEqual(row["sha256"], accepted[row["path"]])
 
     def test_an_unpinned_or_altered_record_is_refused(self):
         with patch.dict(ADOPTION["release_readoptions"].__globals__, {"RELEASE_READOPTION_SHA256": "0" * 64}):

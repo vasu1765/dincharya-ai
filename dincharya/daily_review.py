@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.beta_preview import preview
 from dincharya.lunar_service import sign
+from dincharya.recurring_intent import gregorian_label
 
 IST = ZoneInfo("Asia/Kolkata")
 AGENDA_LIMIT = 16  # beta.ui_agenda_v2 returns at most 16 rows (0027)
@@ -184,7 +185,9 @@ class Review:
         if not isinstance(text,str) or len(text)>1000:
             return reply("Please send one scheduling request or Panchang question.")
         from dincharya.lunar_intent import Clarify
-        if self.calendar is not None:
+        from dincharya.recurring_intent import calendar_word_in_civil_title
+        daily = getattr(self, "daily", False)
+        if self.calendar is not None and not (daily and calendar_word_in_civil_title(text)):
             from dincharya.historical_panchang import historical_route
             from prototypes.panchang.astronomy import Unsupported
             detailed=text.startswith("/details ")
@@ -202,7 +205,7 @@ class Review:
                 if gregorian_request(text):
                     v=preview_gregorian(u,self.owner,now)
             if v is None:
-                v=preview(u,self.owner,now)
+                v=preview(u,self.owner,now,allow_calendar_title=daily)
         except (Clarify,ValueError) as error:
             return reply(curated(error,"Please give an activity, date and time, or ask a Delhi tithi question."))
         a=v["activity"]
@@ -223,6 +226,7 @@ class Review:
                  "explicit_point": a["explicit_point"] or u.get("explicit_point",False)}
         else:
             recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
+        recurrence += gregorian_label(freq)
         duration = a.get("duration_minutes")
         if duration is not None and u.get("explicit_point"):
             return reply("Choose either a point appointment or an explicit duration.")

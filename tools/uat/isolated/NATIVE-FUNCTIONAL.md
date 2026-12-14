@@ -18,6 +18,18 @@ verifies their rule-list control equivalents. SAFE-012 supplies the
 missing-clock requirement and this batch stops at the clarification. The
 catalogue still spans 113 live and 12 fixed Stage-A cases.
 
+The [Package C manifest v2](civil-functional-manifest-v2.json) appends
+`CIV-GREGORIAN-SKIP-INVALID` and `CIV-GREGORIAN-ORDINAL-WEEKDAY` to the 20
+accepted civil case definitions. The current `civil-functional` plan selects
+v2. It applies the same 56 pinned migrations as the lunar and worker plans.
+The civil upgrade inputs still bracket the two e0036 migrations. The
+after-fixture verifies and removes the representative legacy rows before
+e0037 runs. The two new cases assert exact recurrence selectors, occurrence
+dates and reminder offsets through the existing SQL, journal and receipt
+oracle. Integrated native acceptance remains pending.
+[Package C handoff](../../../docs/evidence/l1l2/C-handoff.md) ·
+[I-1 template pins](../../../docs/evidence/l1l2/I1-handoff.md)
+
 ## Invocation #1 and targeted diagnosis
 
 Invocation #1 used `96519b438822e294a0d6269388cf4cea95a9004b` and
@@ -164,30 +176,10 @@ fresh native verification of the acknowledgement.
 
 ## Separate worker profile
 
-`civil-worker` is **blocked on finalized daily cutover authority**. Its
-fresh journal has no reviewed and restored archive, committed cutover or
-finalized database binding. Migration 0030 also requires gateway and worker
-sessions to be closed while the cutover executor commits. The current
-worker harness binds those sessions before the case starts. The reviewed
-[native cutover fixture](../../../tests/native_planned_cutover.py) uses a
-separate parked cutover and restore workflow. Reusing it here would require
-reviewed provisioning before runtime binding and an independently verified
-restore. The profile stops before granting the synthetic delivery role,
-opening the daily gate or claiming a reminder.
-
-The retained worker scenario requires the actual committed cutover journal
-record and verifies it through `assert_daily_binding` before calling the
-existing daily gate. The actual `RuntimeCustody.worker` uses an in-memory
-recipient and separate synthetic receipt verifier. It schedules a normal application appointment
-with offsets 0 and 1, performs an early no-send tick, waits up to 130 seconds
-for PostgreSQL to reach the first intact due time, and runs the actual claim,
-reservation, receipt and finish path. A read-only SQL witness checks the lease,
-journal and reservation before the recorded send, then the exact slot/receipt
-pair, untouched future slot and no-repeat tick. The profile blocks if it
-cannot leave the required time margin before the next slot. No due-time
-writes or injected PostgreSQL clock are needed. A worker pass would establish
-real persistence and a synthetic recorded delivery only. See the prior
-[native recovery fixture](../../../tests/native_recovery_receipt.py).
+The [worker runbook](NATIVE-WORKER.md) specifies the independent archive and
+cutover witness and exact grants for source production, the base worker run
+and the two fencing runs. The profiles use the released journaled worker
+with synthetic transport.
 
 ## Plan and attended command
 
@@ -196,8 +188,7 @@ The new profiles select separate child commands and validators under the same
 source export, image, daemon, isolation and immutable-ID cleanup controls.
 The total deadline is 900 seconds including a 60-second cleanup reserve.
 The child is bounded to 300 seconds within that work window. The civil profile
-requires independent review and fresh exact owner authorization. The separate
-worker invocation stays blocked pending reviewed authority provisioning.
+requires independent review and fresh exact owner authorization. The worker runbook specifies the archive inputs and separate invocation.
 
 From the repository, set `rev` to the exact reviewed PR commit. Generate the
 plan offline and compare the template, source and approval digests with the
@@ -219,9 +210,7 @@ After PD acceptance and fresh exact owner authorization, use the returned
 approved digest in the same launcher directory. Preserve stdout and the process
 exit status at the approved attended evidence location. Compare the candidate,
 source digest, mandatory cases, journal and SQL evidence, cluster binding,
-positive removal of both owned container IDs and host cleanup. Generate the
-`civil-worker` plan offline to record its separate binding. A digest does
-not resolve the worker authority blocker.
+positive removal of both owned container IDs and host cleanup. Use the separate worker plan command for the reviewed archive and history pins.
 
 ```bash
 UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256='<approved functional digest>' \
