@@ -200,16 +200,19 @@ class WorkerSourceTests(unittest.TestCase):
             for plan in plans:
                 self.assertEqual(env.gate(flags, plan, REV) is None, granted is plan)
 
-    def test_source_publishes_pinned_seed_dump_baseline_and_toc_only_after_cleanup(self):
+    def test_source_publishes_four_hashed_outputs_only_after_cleanup(self):
         plan = env.build_plan(mode=env.WORKER_SOURCE_MODE)
         flags = {env.ALLOW_ENV: env.ALLOW_VALUE, env.GATE_ENV: env.approval_digest(plan, REV)}
         archive = b"PGDMP\x00\xff synthetic source dump"
-        toc = "; TOC\n" + "\n".join(
+        toc = ("; Selected TOC Entries:\n"
+               "100; 0 0 ENCODING - ENCODING \n101; 0 0 STDSTRINGS - STDSTRINGS \n"
+               "102; 0 0 SEARCHPATH - SEARCHPATH \n") + "\n".join(
             f"{i}; 0 {i} TABLE DATA beta {name} personal_executor"
             for i, name in enumerate(("authority", "live_release", "proposal", "occurrence", "slot"), 1)
         ) + "\n6; 0 0 SEQUENCE SET beta occurrence_id_seq personal_executor\n" \
           "7; 0 0 SEQUENCE SET beta slot_id_seq personal_executor\n"
-        for defect in (None, "toc", "baseline", "cleanup"):
+        rendered_sql = b"--\n-- PostgreSQL database dump\n--\nCOPY beta.slot (id) FROM stdin;\n1\n\\.\n"
+        for defect in (None, "migration-rows", "toc", "metadata", "baseline", "sql-command", "sql-bytes", "cleanup"):
             with self.subTest(defect=defect), TemporaryDirectory() as temporary:
                 base = Path(temporary)
                 out = base / "review"
@@ -225,9 +228,21 @@ class WorkerSourceTests(unittest.TestCase):
                             "epoch": "8aac5f5b-b9e1-4bdd-af63-95d80e3656cf", "owner": target.SYNTHETIC_OWNER,
                             "bot": target.SYNTHETIC_BOT, "cursor": 0, "history_sha256": HISTORY,
                             "prior_digest": sha256(b"UAT worker source legacy daily release").hexdigest()}
+                guard_passed = False
 
                 def run(argv, *, timeout, stdin=None, binary=False):
+                    nonlocal guard_passed
                     self.assertFalse(list(out.iterdir()))
+                    if "DO $worker_source$" in argv[-1]:
+                        sql = argv[-1]
+                        self.assertIn("n.nspname = 'beta'", sql)
+                        self.assertIn("SELECT EXISTS (SELECT FROM %I.%I)", sql)
+                        self.assertEqual(set(re.findall(r"'((?:beta\.)\w+)'", sql)),
+                                         set(plan["excluded_table_data"]))
+                        guard_passed = defect != "migration-rows"
+                        return (0 if guard_passed else 1), ""
+                    if stdin and stdin.startswith(b"-- Synthetic archive source only."):
+                        self.assertTrue(guard_passed)
                     if "rolcanlogin" in argv[-1]:
                         return 0, "t"
                     if "SELECT beta.cutover_baseline()" in argv:
@@ -238,8 +253,14 @@ class WorkerSourceTests(unittest.TestCase):
                         return 0, archive
                     if "pg_restore" in argv:
                         self.assertEqual(stdin, archive)
-                        extra = "8; 0 8 TABLE DATA beta lunar_reference personal_executor\n"
-                        return 0, toc + (extra if defect == "toc" else "")
+                        if "--list" in argv:
+                            self.assertFalse(binary)
+                            extra = {"toc": "8; 0 8 TABLE DATA beta lunar_reference personal_executor\n",
+                                     "metadata": "8; 0 0 SEARCHPATH - other_object \n"}
+                            return 0, toc + extra.get(defect, "")
+                        self.assertTrue(binary)
+                        self.assertEqual(argv[-4:], ["--data-only", "--no-owner", "--no-privileges", "--file=-"])
+                        return (1 if defect == "sql-command" else 0), b"" if defect == "sql-bytes" else rendered_sql
                     return docker(argv, timeout=timeout, stdin=stdin)
 
                 def export(_repo, _rev, destination, *_args):
@@ -263,7 +284,10 @@ class WorkerSourceTests(unittest.TestCase):
                     self.assertEqual((out / env.WORKER_ARCHIVE_NAME).read_bytes(), archive)
                     self.assertEqual(json.loads((out / worker_source.BASELINE_NAME).read_text()), baseline)
                     self.assertEqual((out / worker_source.TOC_NAME).read_text(), toc)
+                    self.assertEqual((out / worker_source.SQL_NAME).read_bytes(), rendered_sql)
                     self.assertEqual(summary["worker_source"]["history_sha256"], HISTORY)
+                    self.assertEqual(set(summary["worker_source"]["files_sha256"]), set(plan["outputs"]))
+                    self.assertNotIn("COPY beta.slot", json.dumps(summary))
                     for file in out.iterdir():
                         self.assertEqual(file.stat().st_mode & 0o777, 0o600)
                         self.assertEqual(summary["worker_source"]["files_sha256"][file.name],
@@ -872,6 +896,29 @@ class WorkerCaseTests(unittest.TestCase):
             suite.interruption()
         self.assertEqual(model.rows["slot"][8]["state"], "sending")
         self.assertEqual(len(model.rows["attempt"]), 1)
+
+    def test_no_send_checks_work_past_the_send_window(self):
+        model = self.model()
+        suite = model.suite
+        suite.missed()
+        suite.delivery()
+        model.now = model.first + timedelta(seconds=worker.FINISH_BUDGET + 1)
+        self.assertEqual(suite.duplicate()["transport_calls"], 0)
+        self.assertEqual(suite.cancelled_stale()["transport_calls"], 0)
+
+        for mode, case in ((env.WORKER_PRE_SEND_MODE, "pre_send"), (env.WORKER_UNKNOWN_MODE, "unknown_outcome")):
+            with self.subTest(mode=mode):
+                model = self.model(mode)
+                model.suite.missed()
+
+                def delayed_restart():
+                    model.restart()
+                    model.now += timedelta(seconds=worker.FINISH_BUDGET + 1)
+
+                model.h.restart_worker = delayed_restart
+                proof = getattr(model.suite, case)()
+                self.assertEqual(proof["state"], "uncertain")
+                self.assertEqual(model.restarts, 1)
 
     def test_tick_refuses_too_early_too_close_to_next_due_and_low_budget(self):
         model = self.model()

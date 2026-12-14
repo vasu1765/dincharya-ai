@@ -2,9 +2,9 @@
 
 ## Level 1 worker candidate
 
-Package A Cycle 1 adds a separately granted synthetic archive source and
-bounds the pre-send and unknown outcomes in distinct worker runs. Its
-[handoff](evidence/l1l2/A-handoff.md#cycle-1) records the offline results and
+Package A Cycle 2 adds review SQL to the separately granted archive source,
+checks for unexpected migration rows and corrects worker tick timing. Its
+[handoff](evidence/l1l2/A-handoff.md#cycle-2) records the offline results and
 the remaining independent review, archive adoption and native grants.
 
 ## Panchang functional closure

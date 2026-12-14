@@ -9,7 +9,9 @@ deadline with 60 seconds reserved for cleanup. A worker child has 300 seconds.
 
 The separately granted `worker-source` plan starts only the owned PostgreSQL
 container and applies the same 53-migration chain as the worker restore plans.
-It verifies the migrated cluster identity, applies the plan-pinned
+It verifies the migrated cluster identity and checks actual rows in every
+`beta` table in dump scope before seeding. Any rows outside the five reviewed
+exclusions stop the run, including rows created by migration triggers. It applies the plan-pinned
 [synthetic seed](fixtures/worker-source.sql), and leaves the gateway and worker
 roles parked with no login or session. It captures `beta.cutover_baseline()`
 through a direct `personal_backup` login, then uses `pg_dump` to write a custom
@@ -17,8 +19,11 @@ data-only archive of the `beta` schema. The dump excludes table data for
 `beta.lunar_reference`, `beta.monthly_dashami_calendar`, `beta.lunar_rule_member`,
 `beta.lunar_profile_scope` and `beta.pre_activation_key_fence`. The last three
 are conditional migration backfills. The target migrations supply those rows.
-The launcher captures the TOC from the same raw bytes using `pg_restore --list`.
-It publishes the archive, source baseline JSON and TOC after verified cleanup.
+The launcher runs `pg_restore --list` and `pg_restore --data-only --no-owner
+--no-privileges --file=-` against the same raw bytes inside the owned container.
+The latter writes SQL to stdout for review. The launcher publishes the archive,
+source baseline JSON, TOC and `archive-review.sql` after verified cleanup and
+reports a SHA-256 for each file. Review SQL output is limited to 4 MiB.
 
 Use the [civil launcher bootstrap](NATIVE-FUNCTIONAL.md#plan-and-attended-command)
 to set `rev`, `repo` and `launcher` from the independently reviewed candidate.
@@ -42,12 +47,12 @@ Require source exit 0, the owned PostgreSQL ID removed, empty scoped inventory
 and successful removal of the private run root. Review and record the following
 before asking the owner to adopt the SQL-seeded fixture.
 
-- **TOC** — Compare `archive-toc.txt` with `pg_restore --list` from the same
-  archive. Require only `beta` table-data and sequence-set entries. Check the
-  five exclusions above, including the conditional backfills.
-- **Rows** — Use the pinned PG17 `pg_restore` client in the authorized
-  disposable boundary to render the archive as SQL for inspection without
-  replaying it. Require exactly one ordinary enabled synthetic authority
+- **TOC** — Check `archive-toc.txt` from the source invocation. Review `beta`
+  table-data and sequence-set entries and the five exclusions above, including
+  the conditional backfills. The validator allows the archive session metadata
+  entries `ENCODING`, `STDSTRINGS` and `SEARCHPATH` when listed.
+- **Rows** — Inspect the published `archive-review.sql` as text without replaying
+  it. Require exactly one ordinary enabled synthetic authority
   with owner `900000000101`, bot `900000000102` and a five-minute lookback.
   Require its one legacy daily release with cursor zero, and the single active
   revision-one at-start rule `UAT Archived Missed` at 09:00 IST on 1 January
@@ -64,9 +69,9 @@ before asking the owner to adopt the SQL-seeded fixture.
   Record its `history_sha256` for the restore plans. The target has its own
   system identifier and independently recomputes the beta history hash.
 - **Digests and storage** — Record the immutable source candidate, ordered
-  migrations, seed, source plan, raw dump, TOC, baseline-file and history
-  SHA-256 values. Keep `civil-worker.pgcustom` (at most 1 MiB), the TOC, the
-  baseline and any inspection output in the owned mode-0700 directory
+  migrations, seed, source plan, raw dump, TOC, baseline-file, review SQL and
+  history SHA-256 values. Keep `civil-worker.pgcustom` (at most 1 MiB), the TOC,
+  the baseline and the review SQL in the owned mode-0700 directory
   outside Git with mode-0600 files. The owner adopts the reviewed raw archive
   and history pair before granting any restore profile.
 
@@ -118,10 +123,12 @@ checks around the first due minute and interruption in the next minute.
 Each fencing profile needs just one due minute. The first wait is bounded to
 130 seconds, the adjacent wait to 65 seconds and the committed gate wait to
 25 seconds. Admission reserves 30 seconds beyond the last due boundary and
-keeps five seconds inside the outer child limit for startup. Before a tick,
-the harness checks the remaining budget, the applicable due window and a
-15-second margin before any upcoming slot or lease boundary. It fails closed
-on expired margins or a crossed IST date. The oracles check exact SQL row
+keeps five seconds inside the outer child limit for startup. Ticks that should
+send must start within 30 seconds of the relevant due time. The no-send ticks
+check the 15-second margin before the next relevant slot or lease boundary.
+The fenced restart checks the inspection refusal within the remaining child
+budget. The harness fails closed on expired margins or a crossed IST date.
+The oracles check exact SQL row
 deltas, unrelated rows, journal and tip authentication, and receipt inventory.
 
 ## Exact restore plans and attended commands

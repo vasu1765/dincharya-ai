@@ -1,6 +1,6 @@
 # Package A handoff
 
-Branch `development/m2-l1l2-a-worker` starts at `004fd0aecbf6b2540479518d5c564c0ba29f0d9e`. Codex implemented the initial offline candidate at `c34f336`. Claude completed the initial [independent review](A-review-claude-cycle0.md). The Cycle 1 section below records the corrections and remaining review and native execution gates.
+Branch `development/m2-l1l2-a-worker` starts at `004fd0aecbf6b2540479518d5c564c0ba29f0d9e`. Codex implemented the initial offline candidate at `c34f336`. Claude reviewed the initial candidate and Cycle 1. [Cycle 2](#cycle-2) records the current corrections and native execution gates.
 
 ## Changed files
 
@@ -53,12 +53,12 @@ The illustrative values use 64 `a` characters for the raw dump pin, 64 `b` chara
 
 - No reviewed archive satisfying the synthetic source contract was available in the worktree. A raw backup stays outside Git. The final candidate requires independent review of the archive contract, dump contents and source history before exact owner authorization.
 - Docker, PostgreSQL, network, credentials and production paths were outside execution scope. The CMS and PostgreSQL restore path, native role and trigger behavior, real-clock bounds and cleanup remain unverified on Acer.
-- The completed worker path is Level 1 synthetic transport. The pre-send and interruption results require native execution of their bounded fault injections. The ambiguous attempt stays quarantined under the existing policy.
+- The worker candidate uses Level 1 synthetic transport. Native acceptance of the fault cases needs their bounded injections. The harness explicitly finishes the interrupted send while the lease is live. Pre-send and unknown outcomes both quarantine in the released runtime.
 
 ## Cycle 1
 
 Applied one offline correction batch against `c34f336` for all seven
-[Claude findings](A-review-claude-cycle0.md). The batch is uncommitted.
+[Claude findings](A-review-claude-cycle0.md). The batch landed at `8409523`.
 Product source under `dincharya/`, all migration bytes and the accepted
 civil and lunar manifests are unchanged. The smoke, civil-functional and
 lunar-functional plan template digests match `c34f336`.
@@ -114,3 +114,28 @@ require an immutable reviewed candidate and, for each restore, the reviewed
 archive and history pins. Validation stayed offline. Archive production,
 independent review and owner adoption, and all native results remain pending.
 [Worker runbook](../../../tools/uat/isolated/NATIVE-WORKER.md)
+
+## Cycle 2
+
+Remediation cycle 2 of 3 applies the requested findings from the [Cycle 1 independent review](AC-review-claude-cycle1.md#a-cycle-1-offline-pass-with-findings-native-plan-pass-with-findings-fix-t1-1-before-worker-source-grant) on `8409523`. T1-7 refers to Package C integration and remains open there.
+
+| Finding | Fix or disposition | Offline evidence |
+| --- | --- | --- |
+| T1-1 | The `worker-source` plan includes a script-only `pg_restore` step on the same bytes used for the TOC. `archive-review.sql` is the fourth mode-0600 output and gets its own SHA-256 after verified cleanup. The reviewer can inspect rows and sequences from that file. | The launcher fixture checks the script-only command, identical dump input, exact output bytes and hash, private publication, and refusal on command, output or cleanup failure. |
+| T1-2 | The duplicate and canceled/stale ticks use the next-slot margin. The fenced restart checks the expected SQL refusal within the child budget. The 30-second due window still applies to sending ticks. | A delayed-clock regression runs both no-send checks and both fenced restarts after the send window. The tick guard test verifies timing and budget refusals. |
+| T1-3 | The TOC validator allows `ENCODING`, `STDSTRINGS` and `SEARCHPATH` metadata while keeping the data-entry and exclusion checks. | A PG17-format fixture covers the three metadata rows. Bad metadata and excluded table data block publication. The actual PG17 TOC remains pending native verification. |
+| T1-4 | The source plan checks for actual rows in each included `beta` table before seeding, covering rows created by migration triggers. | The static test still verifies all five exclusions across the 53-migration chain. The launcher fixture checks the guard SQL and verifies that guard failure aborts before seeding or publication. |
+| T1-5 | The [M2 exit matrix](../../M2_REMAINING_GATES.md) records the product limitation. The released worker quarantines both exceptions, retains the reservation, fences recording and has no positive receipt. Authenticated pre-send rejection and safe retry require a future product change. | The released-worker fixture observes zero requests for pre-send and one for unknown delivery, with quarantine and restart fencing in both cases. Documentation only. |
+| T1-6 | The handoff now identifies `8409523` as the Cycle 1 commit and describes the quarantine and harness-performed finish accurately. | Checked against branch history, the worker runbook and the case evidence. |
+
+All 189 focused UAT tests passed, including 21 worker tests. The requested full-suite command using `~/venvs/m2-context-safe/bin/python` timed out after 55 seconds at 58 tests. With a process-local 20 ms selector wakeup, all 1,263 tests ran with 10 existing skips and seven errors from sandbox-denied local TCP sockets in unchanged attended and laptop tests. A diagnostic rerun excluding those seven exact tests completed 1,256 tests with 10 skips and zero failures. The diagnostic used the requested interpreter and left the repository tests and runtime checks intact.
+
+### Offline SHA-256 pins
+
+| `worker-source` evidence | SHA-256 |
+| --- | --- |
+| Seed | `af8a5a8a9db6a17a36974238c82a513385ac5f7e131913b0a891f443211fed82` |
+| Cycle 2 template | `45692cae499c94faf97cc7a7d5b1a2da1bafc01f894e504d241b5de98d21ea66` |
+| Illustrative approval using a 40-zero candidate | `24c210452051e584e1f89d99242e55eaa7a4559ab4a55be9bd9676bc4d19f5ee` |
+
+CLI rendering against the Cycle 1 Git export and the Cycle 2 worktree verified matching smoke, civil-functional, lunar-functional and all three worker restore templates, including the illustrative pinned restore variants. The Cycle 2 diff is uncommitted. The explicit safe-source and whitespace checks passed. The protected `dincharya/` and database paths and accepted civil and lunar manifests match the Package A base. Independent review, immutable candidate binding, exact native grants and actual archive output hashes remain pending.

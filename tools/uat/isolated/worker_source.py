@@ -13,8 +13,33 @@ MIGRATION_SEEDED = (
     "beta.monthly_dashami_calendar", "beta.pre_activation_key_fence",
 )
 TOC_ENTRY = re.compile(r"[0-9]+; [0-9]+ [0-9]+ (TABLE DATA|SEQUENCE SET) beta ([a-z0-9_]+) personal_executor")
+TOC_METADATA = re.compile(r"[0-9]+; 0 0 (ENCODING|STDSTRINGS|SEARCHPATH) - \1")
 BASELINE_NAME = "cutover-baseline.json"
 TOC_NAME = "archive-toc.txt"
+SQL_NAME = "archive-review.sql"
+SQL_LIMIT = 4 * 1024 * 1024
+
+
+def unseeded_tables_sql():
+    excluded = ", ".join(f"'{name}'" for name in MIGRATION_SEEDED)
+    return f"""DO $worker_source$
+DECLARE
+    relation record;
+    has_rows boolean;
+BEGIN
+    FOR relation IN
+        SELECT n.nspname, c.relname
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'beta' AND c.relkind IN ('r', 'p')
+          AND n.nspname || '.' || c.relname NOT IN ({excluded})
+    LOOP
+        EXECUTE format('SELECT EXISTS (SELECT FROM %I.%I)', relation.nspname, relation.relname) INTO has_rows;
+        IF has_rows THEN
+            RAISE EXCEPTION 'unexpected migration rows in worker archive scope';
+        END IF;
+    END LOOP;
+END;
+$worker_source$;"""
 
 
 def verify_baseline(raw, system_identifier):
@@ -38,8 +63,14 @@ def verify_baseline(raw, system_identifier):
 
 def verify_toc(raw):
     entries = set()
+    metadata = set()
     for line in raw.splitlines():
         if not line.strip() or line.startswith(";"):
+            continue
+        special = TOC_METADATA.fullmatch(line.rstrip())
+        if special:
+            target.refuse(special[1] in metadata, "duplicate worker archive TOC metadata")
+            metadata.add(special[1])
             continue
         entry = TOC_ENTRY.fullmatch(line)
         target.refuse(entry is None or entry.groups() in entries, "unexpected worker archive TOC entry")

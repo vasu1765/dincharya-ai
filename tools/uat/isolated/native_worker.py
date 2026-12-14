@@ -523,12 +523,12 @@ class CivilWorker(CivilFunctional):
 
     def duplicate(self):
         assert self.exclusive
-        self.no_send("worker-repeat", due=self.due, before=self.interrupt_due)
+        self.no_send("worker-repeat", before=self.interrupt_due)
         return {"slot": self.sent, "operation": self.sent_reservation["operation"], "transport_calls": 0,
                 "competing_worker_lease_denied": True}
 
     def cancelled_stale(self):
-        self.no_send("worker-cancelled-stale", due=self.due, before=self.interrupt_due)
+        self.no_send("worker-cancelled-stale", before=self.interrupt_due)
         now = self.h.database_now()
         for rule, ident in (self.cancelled, self.stale):
             slot = self.state["slot"][ident]
@@ -602,7 +602,7 @@ class CivilWorker(CivilFunctional):
         assert not self.h.ready()
         calls = []
         try:
-            self.tick(lambda *args: calls.append(args), due=self.due)
+            self.tick(lambda *args: calls.append(args))
         except Exception as exc:
             assert getattr(exc, "sqlstate", None) == "P0001", "restart did not hit recording inspection"
         else:

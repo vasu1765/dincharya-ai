@@ -191,6 +191,7 @@ def worker_source_steps(seed_sha):
               "AND rolcanlogin) AND NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() "
               "AND usename IN ('personal_gateway','personal_worker'))")
     return [
+        {"id": "worker-source-migration-rows", "argv": psql("-w", "-c", worker_source.unseeded_tables_sql())},
         {"id": "worker-source-seed", "argv": psql("-w", "-f", "-"),
          "stdin_file": worker_source.SEED, "stdin_sha256": seed_sha},
         {"id": "worker-source-parked", "argv": psql("-w", "-At", "-c", parked), "expect_stdout": "t"},
@@ -203,6 +204,9 @@ def worker_source_steps(seed_sha):
          "capture": "worker-source-archive"},
         {"id": "worker-source-toc", "argv": ["docker", "exec", "-i", CID_T, "pg_restore", "--list"],
          "capture": "worker-source-toc", "stdin_worker": "source-dump"},
+        {"id": "worker-source-sql", "argv": ["docker", "exec", "-i", CID_T, "pg_restore", "--data-only",
+            "--no-owner", "--no-privileges", "--file=-"],
+         "capture": "worker-source-sql", "stdin_worker": "source-dump"},
     ]
 
 
@@ -237,7 +241,8 @@ def build_plan(repo=REPO, mode="smoke", *, worker_archive_sha256=None, worker_hi
     elif mode == WORKER_SOURCE_MODE:
         manifest = {"seed_sha256": sha256(Path(repo, worker_source.SEED).read_bytes()),
                     "excluded_table_data": list(worker_source.MIGRATION_SEEDED),
-                    "outputs": [WORKER_ARCHIVE_NAME, worker_source.BASELINE_NAME, worker_source.TOC_NAME]}
+                    "outputs": [WORKER_ARCHIVE_NAME, worker_source.BASELINE_NAME, worker_source.TOC_NAME,
+                                worker_source.SQL_NAME]}
     steps = [
         *([{"id": "worker-openssl-version", "argv": [OPENSSL, "version"], "capture": "worker-openssl"}]
           if mode in WORKER_MODES else []),
@@ -751,7 +756,7 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                 with directory(target.socket_dir):
                     tgt.refuse(not stat.S_ISSOCK(lstat(target.socket_path()).st_mode), "socket is missing or not a socket")
             else:
-                if step_id == "worker-source-seed":
+                if step_id == "worker-source-migration-rows":
                     confirm_migrated_cluster()
                 argv = _sub(step["argv"], mapping)
                 capture = step.get("capture")
@@ -779,7 +784,8 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                 if capture == "harness" and mode in WORKER_MODES:
                     tgt.refuse(deadline.remaining(deadline.work) < BOUNDS["suite_timeout_s"],
                                "insufficient launcher budget for the worker child")
-                rc, out = work(argv, timeout=step.get("timeout_s", 30), stdin=data, binary=capture == "worker-source-archive")
+                rc, out = work(argv, timeout=step.get("timeout_s", 30), stdin=data,
+                               binary=capture in ("worker-source-archive", "worker-source-sql"))
                 if step_id == "worker-archive-decrypt":
                     remove_worker_key(target)
                     worker_key = False
@@ -816,6 +822,11 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                 elif capture == "worker-source-toc":
                     worker_source.verify_toc(out)
                     source_files[worker_source.TOC_NAME] = out.encode("ascii")
+                elif capture == "worker-source-sql":
+                    tgt.refuse(not isinstance(out, bytes) or len(out) > worker_source.SQL_LIMIT
+                               or not out.startswith(b"--\n-- PostgreSQL database dump\n--\n") or b"\0" in out,
+                               "worker archive review SQL format or size differs")
+                    source_files[worker_source.SQL_NAME] = out
                 if "expect_stdout" in step:
                     tgt.refuse(out.strip() != step["expect_stdout"], "command output differs from pin")
                 if "image" in step:
