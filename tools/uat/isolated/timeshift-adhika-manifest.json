@@ -1,10 +1,26 @@
 {
   "mode": "adhika-timeshift",
-  "boundary": "disposable QEMU/KVM guest, own RTC, no network device",
+  "boundary": "two disposable KVM-only guests with independent RTC, no network device, and phase-bound raw evidence",
   "cases": [
-    {"id": "ADH-TS-BIND", "expect": "pass", "checks": "Guest cluster identity, guest clock agreement within 2 s, phase window, host separation."},
-    {"id": "ADH-TS-OUT-OF-HORIZON", "expect": "pass", "checks": "At 15 Jul 2030 the published 2031 Adhika profile is refused with the exact single-profile message; no proposal or occurrence."},
-    {"id": "ADH-TS-ORDINARY-MISMATCH", "expect": "pass", "checks": "At 3 Aug 2031 an ordinary Bhadrapada Shukla Saptami request does not match the Adhika profile; exact refusal, no proposal."},
-    {"id": "ADH-TS-POSITIVE", "expect": "pass", "checks": "At 3 Aug 2031 the Adhika request previews 25 Aug 2031 with the qualified calculation notice, explicit approval materializes the occurrence and slots, identity is Bhadrapada Adhika, SQL/journal/receipt oracle passes."}
+    {
+      "id": "ADH-TS-BIND",
+      "expect": "pass",
+      "checks": "Bind the guest cluster and signed /date receipt. Independently sample guest CLOCK_REALTIME, guest RTC, PostgreSQL clock_timestamp() and dispatcher-process Python datetime.now(). Require a common IST date in the phase window, a spread within 2 seconds and separation from the launcher epoch of at least 300 days."
+    },
+    {
+      "id": "ADH-TS-OUT-OF-HORIZON",
+      "expect": "pass",
+      "checks": "Verify the exact qualified Adhika forecast. At 2031-08-01 00:00 IST the production SQL predicates select 25 Aug 2031. At the 2030 phase clock both window eligibility and the target day fail the 400-day horizon. The signed journey refuses exactly and adds no proposal, occurrence or slot."
+    },
+    {
+      "id": "ADH-TS-ORDINARY-MISMATCH",
+      "expect": "pass",
+      "checks": "Verify the exact qualified forecast. At the PostgreSQL clock sampled for the ordinary refusal, the exact ordinary lookup is empty and the exact Adhika lookup selects 25 Aug 2031. Require the exact signed refusal and no schedule changes."
+    },
+    {
+      "id": "ADH-TS-POSITIVE",
+      "expect": "pass",
+      "checks": "Preview uat adhika on 25 Aug 2031 at 09:00 AM IST, with the calculation notice and 15-minute advance reminder. Explicit confirmation materializes the Bhadrapada Adhika occurrence and exactly one pending 08:45 IST slot, verified by the SQL, journal and receipt oracles."
+    }
   ]
 }
