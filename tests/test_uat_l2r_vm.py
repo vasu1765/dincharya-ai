@@ -661,14 +661,26 @@ class FaultAndClock(unittest.TestCase):
 
 
 class AdapterIntegration(unittest.TestCase):
-    def test_framed_app_and_client_drive_a_correlated_executor_turn(self):
+    def test_framed_app_and_client_drive_lookup_preview_and_approval(self):
         from tests import test_uat_isolated_telegram_e2e as base
         from tools.uat.isolated import lunar_fixture
         from tools.uat.isolated.telegram import agent_client, l2r_protocol
         from tools.uat.isolated.vm import app_agent
 
         clock = base.Clock()
-        world = base.FakeWorld(clock)
+        class ApprovalWorld(base.FakeWorld):
+            def click(self, message_id, data, timeout):
+                result = super().click(message_id, data, timeout)
+                marker = self.db["journal_operation"][-1]
+                proposal, = [row for row in self.db["proposal"] if row["id"] == marker["subject"]]
+                preview, = [row for row in self.db["ui_call"]
+                            if row["proposal"] == proposal["id"] and row["method"] == "sendMessage"]
+                receipt = f"preview-v1:{preview['id']}:{preview['chat']}:{preview['message']}"
+                marker.update(outcome=proposal["state"], request=str(proposal["request_id"]),
+                              revision=str(proposal["revision"]), receipt_sha256=sha256(receipt.encode()).hexdigest())
+                return result
+
+        world = ApprovalWorld(clock)
         clocks = fault.Clocks(lambda: clock.mono, sample=lambda: fault.HostSample(clock.wall, clock.mono, clock.mono))
 
         class Reader:
@@ -710,18 +722,46 @@ class AdapterIntegration(unittest.TestCase):
         ops.deny_pins.return_value = base.DENY
         ops.stop_path.return_value = base.tmpdir(self) / "STOP"
         ops.sleep = clock.sleep
-        case = {"id": "SEAM", "category": "lookups", "l1": [], "evidence": "live-telegram",
-                "limits": {"messages": 1, "callbacks": 0, "replies_per_turn": 1, "turn_timeout_s": 30},
-                "steps": [{"action": "send", "text": "/help", "expect": "read"}],
-                "db": {"cursor": 1}}
-        manifest = {"cases": [case], "runs": {"main": ["SEAM"]}, "receipt_classes": {}}
+        built = {case["id"]: case for case in base.MINI["cases"]}
+        manifest = {**base.MINI, "cases": [built["M-BIND"], built["M-APPROVE"]],
+                    "runs": {"main": ["M-BIND", "M-APPROVE"]}}
         with patch.object(lunar_fixture, "expected_inputs",
                           return_value={"expected_first_dates": {}}):
             summary = vmhost.drive(ops, port, item, manifest, clocks, 5000)
-        self.assertEqual(summary["results"][0]["state"], "FAKE-PASS", summary["results"])
-        self.assertEqual(summary["updates"], [500])
+        self.assertEqual([row["state"] for row in summary["results"]], ["FAKE-PASS"] * 2, summary["results"])
+        self.assertEqual(summary["updates"], [500, 501, 502])
+        self.assertEqual(len(world.db["journal_operation"]), 1)
+        self.assertEqual(summary["results"][1]["steps"][1]["edits"], ["receipt-confirmed"])
         self.assertEqual(set(dispatched), {"app", "client"})
         self.assertEqual(summary["binding"]["approval_digest"], item.selector)
+
+
+class AppEvidenceTests(unittest.TestCase):
+    def test_snapshot_requires_separate_sql_identity_and_authenticated_tip(self):
+        from contextlib import nullcontext
+        from tools.uat.isolated.vm import app_evidence
+        from tests import test_uat_isolated_telegram_e2e as base
+
+        sql = Mock(autocommit=True)
+        sql.info = Mock(user="evidence_observer", host="/run/l2r-pg", dbname="dincharya_personal_candidate")
+        sql.transaction.return_value = nullcontext()
+        snapshot = base.empty_snapshot()
+        sql.execute.return_value.fetchone.side_effect = [("123", "evidence_observer", "on"), (snapshot,)]
+        custody = Mock(return_value=nullcontext(("journal", b"synthetic key", {"sequence": 1})))
+        reader = app_evidence.AppEvidence(sql, database_id="123", login="evidence_observer",
+                                          socket_dir="/run/l2r-pg", custody=custody, transport_facts=Mock(),
+                                          monotonic=lambda: 1)
+        checked = Mock(history_status="trusted_tip_match", records=[])
+        with patch.object(app_evidence.AuthorityJournal, "read", return_value=checked):
+            self.assertEqual(reader.read("snapshot", 10), snapshot)
+        self.assertIn("REPEATABLE READ READ ONLY", sql.execute.call_args_list[0].args[0])
+        self.assertEqual(sql.execute.call_args.args[0], app_evidence.READS["snapshot"])
+        snapshot["journal_operation"] = [{"operation": "synthetic", "intent_sha256": "0" * 64}]
+        with self.assertRaisesRegex(Refused, "different journal intent"):
+            app_evidence.check_journal(snapshot, checked)
+        checked.history_status = "authenticated_local"
+        with self.assertRaisesRegex(Refused, "independent exact tip"):
+            app_evidence.check_journal(snapshot, checked)
 
 
 if __name__ == "__main__":
