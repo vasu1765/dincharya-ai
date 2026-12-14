@@ -177,3 +177,52 @@ def incident_expectations():
 def allow_clock(now):
     """Window in which all fixed positive dates are future at their test start times."""
     return FIXTURE_CLOCK[0] <= now.date() < FIXTURE_CLOCK[1]
+
+
+# --- independent expected first occurrence (Level 2 telegram-e2e) ------------------------------------------------------
+# The Level 2 lunar case asks for "every Shukla Ekadashi, Purnimanta, ordinary" at 06:00. Its first occurrence is
+# produced HERE, from the reviewed fixture index data alone: the digest-verified profile `incident/purnimanta-11`
+# (monthly ordinal 11, Purnimanta, ordinary, window 2026-12-04..2027-03-16) lists its selected forecast days. No
+# application code, parser or database is consulted. The result is cross-checked against the repository-pinned Delhi
+# sunrise expectation (INCIDENT_SHUKLA, from the pinned Drik grids and CAL-006) and the reviewed Amanta twin, so a
+# single drifting file cannot define its own expectation. Without the reviewed fixture there is no expectation, and the
+# executor treats the case as INCONCLUSIVE.
+LUNAR_FIRST_SOURCE = "incident/purnimanta-11"
+LUNAR_FIRST_TWIN = "incident/amanta-11"
+LUNAR_FIRST_SPEC = "lunar-first"
+
+
+def selected_days(profile):
+    days = [row["day"] for row in profile["forecasts"] if row["status"] == "selected"]
+    refuse(not days or days != sorted(set(days)) or any(not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", d) for d in days),
+           "reviewed forecast days malformed")
+    return days
+
+
+def first_date_from_files(files):
+    """The first selected Shukla Ekadashi day, from reviewed fixture files (name -> bytes), strictly after every date of
+    the fixture clock (so it is the first occurrence for ANY test start inside the clock window)."""
+    profiles = {}
+    for name in (LUNAR_FIRST_SOURCE, LUNAR_FIRST_TWIN):
+        profiles[name] = json.loads(files[f"{name}.profile"])
+        rule = profiles[name]["rule"]
+        refuse(rule["frequency"] != "monthly" or rule["ordinal"] != 11 or rule["intercalation"] != "ordinary"
+               or rule["convention"] != name.split("/")[1].split("-")[0]
+               or (profiles[name]["first"], profiles[name]["end"]) != INCIDENT,
+               "reviewed Shukla Ekadashi profile differs from the exact rule and window")
+    primary, twin = (selected_days(profiles[n]) for n in (LUNAR_FIRST_SOURCE, LUNAR_FIRST_TWIN))
+    refuse(primary[:len(INCIDENT_SHUKLA)] != list(INCIDENT_SHUKLA) or twin[:len(INCIDENT_SHUKLA)] != list(INCIDENT_SHUKLA),
+           "reviewed forecast days differ from the pinned Delhi sunrise expectation")
+    first = date.fromisoformat(primary[0])
+    refuse(first < FIXTURE_CLOCK[1], "the first occurrence is not after the whole fixture clock window")
+    return first.isoformat()
+
+
+def expected_inputs(repo):
+    """Plan input for the executor: {"expected_first_dates": {"lunar-first": ISO date}, "expected_first_dates_source": ...},
+    derived only from the digest-verified fixture index (`load` re-verifies every byte against the review pins)."""
+    _, index, files = load(repo)
+    return {"expected_first_dates": {LUNAR_FIRST_SPEC: first_date_from_files(files)},
+            "expected_first_dates_source": {"profile": LUNAR_FIRST_SOURCE, "profile_sha256": index["files"][f"{LUNAR_FIRST_SOURCE}.profile"],
+                                            "twin": LUNAR_FIRST_TWIN, "twin_sha256": index["files"][f"{LUNAR_FIRST_TWIN}.profile"],
+                                            "pinned_expectation": list(INCIDENT_SHUKLA), "derivation": "reviewed fixture data only"}}

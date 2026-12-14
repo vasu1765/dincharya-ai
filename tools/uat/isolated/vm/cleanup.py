@@ -1,0 +1,197 @@
+"""Persistent recovery fence and descriptor-relative cleanup of owned media."""
+
+from dataclasses import dataclass
+import os
+import stat
+
+from . import CONNECTOR_LIMIT, ROLES, canonical, decode, digest, hex_value, require
+from .admission import (_DIR, _READ, child_directory, create_record, directory_info, file_identity,
+                        invocation_map, read_record)
+from .plan import MEDIA
+
+_PHASES = {"open", "units", "closed"}
+
+
+def _load(root, uid, name):
+    fd = os.open(name, _READ, dir_fd=root)
+    try:
+        return decode(read_record(fd, uid))
+    finally:
+        os.close(fd)
+
+
+def _opening(value, nonce):
+    require(type(value) is dict and set(value) == {"version", "selector", "nonce", "owner_invocation"}
+            and type(value["version"]) is int and value["version"] == 1 and value["nonce"] == nonce
+            and hex_value(value["selector"], 64) and hex_value(value["owner_invocation"], 32),
+            "invalid recovery opening record")
+    return value
+
+
+def require_clear(store):
+    """The cross-profile lock must be held during every read or write."""
+    with child_directory(store.root, "recovery", store.uid) as root:
+        rows = {}
+        for name in os.listdir(root):
+            nonce, _, phase = name.partition(".")
+            require(hex_value(nonce, 32) and phase in _PHASES, "unknown recovery state")
+            rows.setdefault(nonce, {})[phase] = _load(root, store.uid, name)
+        for nonce, records in rows.items():
+            require(set(records) == _PHASES, "unresolved VM cleanup fences admission")
+            opening = _opening(records["open"], nonce)
+            units = invocation_map(records["units"], nonce)
+            _owner_invocation(opening, units)
+            require(records["closed"] == _closing(opening, units), "unresolved VM cleanup fences admission")
+
+
+def _owner_invocation(opening, units):
+    require(units["owner"] == (f"dincharya-l2@{opening['selector']}.service", opening["owner_invocation"]),
+            "recovery owner invocation differs")
+
+
+def _closing(opening, units):
+    return {"status": "media-removed", "opening_sha256": digest(opening), "invocations_sha256": digest(units)}
+
+
+@dataclass(frozen=True)
+class Recovery:
+    store: object
+    nonce: str
+
+    @classmethod
+    def begin(cls, store, admission):
+        nonce = admission.nonce
+        row = _opening({"version": 1, "selector": admission.selector, "nonce": nonce,
+                       "owner_invocation": admission.owner_invocation}, nonce)
+        with child_directory(store.root, "recovery", store.uid) as root:
+            create_record(root, f"{nonce}.open", row)
+        return cls(store, nonce)
+
+    def record_units(self, invocations):
+        with child_directory(self.store.root, "recovery", self.store.uid) as root:
+            opening = _opening(_load(root, self.store.uid, f"{self.nonce}.open"), self.nonce)
+            units = invocation_map(invocations, self.nonce)
+            _owner_invocation(opening, units)
+            create_record(root, f"{self.nonce}.units", units)
+
+    def witnesses(self):
+        with child_directory(self.store.root, "recovery", self.store.uid) as root:
+            opening = _opening(_load(root, self.store.uid, f"{self.nonce}.open"), self.nonce)
+            units = invocation_map(_load(root, self.store.uid, f"{self.nonce}.units"), self.nonce)
+            _owner_invocation(opening, units)
+        return opening, units
+
+    def finish(self, readback, media):
+        opening, units = self.witnesses()
+        require(media.nonce == self.nonce, "cleanup media belongs to another run")
+        verify_stopped(units, readback)
+        with child_directory(self.store.root, "recovery", self.store.uid) as root:
+            require(f"{self.nonce}.closed" not in os.listdir(root), "VM cleanup already closed")
+            media.remove()
+            create_record(root, f"{self.nonce}.closed", _closing(opening, units))
+
+
+def verify_stopped(units, readback):
+    require(type(readback) is dict and set(readback) == set(ROLES), "both role shutdown witnesses required")
+    for role in ROLES:
+        unit, invocation = units[role]
+        row = readback[role]
+        require(type(row) is dict and row.get("state") in ("inactive", "failed"), "role service still active")
+        expected = {"unit": unit, "invocation": invocation, "state": row["state"],
+                    "restart_disabled": True, "pending_job": False, "populated": False,
+                    "recursive_members": [], "media_handles": []}
+        require(canonical(row) == canonical(expected), "QEMU or connector teardown is unproven")
+
+
+class RunMedia:
+    """Root-owned run/role directories with only the control subdir role writable."""
+
+    def __init__(self, runtime_fd, nonce, *, uid=0):
+        require(hex_value(nonce, 32), "invalid media run")
+        directory_info(runtime_fd, uid)
+        self.runtime_fd, self.nonce, self.uid = runtime_fd, nonce, uid
+
+    def _open(self, parent, name):
+        fd = os.open(name, _DIR, dir_fd=parent)
+        try:
+            directory_info(fd, self.uid)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def open_role(self, role):
+        require(role in ROLES, "invalid media role")
+        run = self._open(self.runtime_fd, self.nonce)
+        try:
+            return self._open(run, role)
+        finally:
+            os.close(run)
+
+    def verify_role(self, role, fd):
+        current = self.open_role(role)
+        try:
+            require(file_identity(os.fstat(current)) == file_identity(os.fstat(fd)), "role media directory replaced")
+        finally:
+            os.close(current)
+
+    def remove(self):
+        try:
+            run = self._open(self.runtime_fd, self.nonce)
+        except FileNotFoundError:
+            return  # A prior cleanup may have removed the owned run directory.
+        try:
+            require(set(os.listdir(run)) <= set(ROLES), "unowned run directory entry")
+            for role in ROLES:
+                try:
+                    directory = self._open(run, role)
+                except FileNotFoundError:
+                    continue
+                try:
+                    self._remove_role(role, directory)
+                finally:
+                    os.close(directory)
+                os.rmdir(role, dir_fd=run)
+            os.fsync(run)
+        finally:
+            os.close(run)
+        os.rmdir(self.nonce, dir_fd=self.runtime_fd)
+        os.fsync(self.runtime_fd)
+
+    def _remove_role(self, role, directory):
+        self.verify_role(role, directory)
+        names = set(os.listdir(directory))
+        require(names <= {*MEDIA, "control", "relay"}, "unowned role media entry")
+        for name in sorted(names & set(MEDIA)):
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,
+                    "role media is an unexpected file")
+            os.unlink(name, dir_fd=directory)
+        if "control" in names:
+            control = os.open("control", _DIR, dir_fd=directory)
+            try:
+                sockets = set(os.listdir(control))
+                require(sockets <= {"agent.sock"}, "unowned control directory entry")
+                if sockets:
+                    info = os.stat("agent.sock", dir_fd=control, follow_symlinks=False)
+                    require(stat.S_ISSOCK(info.st_mode) and info.st_nlink == 1, "unexpected control socket")
+                    os.unlink("agent.sock", dir_fd=control)
+            finally:
+                os.close(control)
+            os.rmdir("control", dir_fd=directory)
+        if "relay" in names:
+            relay = self._open(directory, "relay")
+            try:
+                info = os.fstat(relay)
+                require(info.st_uid == self.uid and not info.st_mode & 0o022, "untrusted connector slot directory")
+                slots = set(os.listdir(relay))
+                require(slots <= {f"stream-{i}" for i in range(CONNECTOR_LIMIT)}, "unowned connector slot entry")
+                for name in sorted(slots):
+                    info = os.stat(name, dir_fd=relay, follow_symlinks=False)
+                    require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,
+                            "unexpected connector slot file")
+                    os.unlink(name, dir_fd=relay)
+            finally:
+                os.close(relay)
+            os.rmdir("relay", dir_fd=directory)
+        os.fsync(directory)

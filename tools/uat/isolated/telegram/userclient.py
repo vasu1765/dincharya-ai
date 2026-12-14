@@ -211,6 +211,7 @@ class TurnRecord:
     max_polls: int
     interval: float
     floor: int = 0          # high-water mark BEFORE the action: fetches start here, so nothing across the send is lost
+    opened: float = 0.0     # host-monotonic instant the turn opened: the ONE clock every window is judged on
     polls: int = 0
     edits: list = field(default_factory=list)
     answer: str = None
@@ -226,6 +227,7 @@ class Driver:
                "retrieval plans must be declared before any fetch")
         self.adapter, self.pins, self.deny = adapter, pins, deny
         self.stop_file, self.run_deadline, self.retrieval, self.await_plan = stop_file, run_deadline, retrieval, await_plan
+        self.case_deadline = run_deadline
         self.quiet_s, self.rpc_timeout_s = quiet_s, rpc_timeout_s
         self.clock, self.monotonic, self.sleep, self.nonce = clock, monotonic, sleep, nonce
         self.correlator = logic.SerialCorrelator(chat_id=pins.bot_id, bot_id=pins.bot_id, reply_window_s=reply_window_s)
@@ -238,12 +240,16 @@ class Driver:
         self.late_ids = set()
 
     # -- guards -----------------------------------------------------------------------------------------------------
+    @property
+    def deadline(self):
+        return min(self.case_deadline, self.run_deadline)
+
     def guard(self):
         refuse(os.path.lexists(self.stop_file), "STOP file present")
-        refuse(self.monotonic() >= self.run_deadline, "run deadline reached")
+        refuse(self.monotonic() >= self.deadline, "case or run deadline reached")
 
     def _rpc(self, fn, *args, deadline=None):
-        deadline = min(deadline or self.run_deadline, self.run_deadline)
+        deadline = min(deadline or self.deadline, self.deadline)
         remaining = deadline - self.monotonic()
         if remaining <= 0:
             raise TimeoutError("turn deadline reached before the request")
@@ -294,7 +300,8 @@ class Driver:
         self.correlator.high_water = max(self.correlator.high_water, newest)
         return {"high_water": newest, "rows_seen": len(rows)}
 
-    def begin_case(self, case_id, limits):
+    def begin_case(self, case_id, limits, *, deadline=None):
+        self.case_deadline = self.run_deadline if deadline is None else min(deadline, self.run_deadline)
         refuse(not self.opened, "driver not opened")
         refuse(any(t.state == "awaiting" for t in self.correlator.turns.values()), "previous turn still open")
         refuse(not isinstance(limits, CaseLimits), "case limits required")
@@ -343,7 +350,8 @@ class Driver:
         else:
             timeout = min(self.limits.turn_timeout_s, self.retrieval.deadline_s)
             polls, interval = self.retrieval.max_polls, self.retrieval.poll_interval_s
-        record = TurnRecord(turn, self.monotonic() + timeout, polls, interval, floor=floor)
+        opened = self.monotonic()
+        record = TurnRecord(turn, opened + timeout, polls, interval, floor=floor, opened=opened)
         self.records[turn.number] = record
         return record
 
@@ -434,7 +442,7 @@ class Driver:
         record = self.records[turn.number]
         watch = sorted(set(watch))
         limit = self.retrieval.request_limit()
-        while record.polls < record.max_polls and self.monotonic() < record.deadline:
+        while record.polls < record.max_polls and self.monotonic() < min(record.deadline, self.deadline):
             self.guard()
             record.polls += 1
             try:
@@ -445,7 +453,7 @@ class Driver:
             refuse(len(rows) > self.retrieval.max_rows, "bounded history window overflowed")
             now = self.clock()
             for row in sorted(rows, key=lambda r: r.id):
-                if self._attribute(turn, row, now):
+                if self._attribute(turn, row, now, record):
                     record.changed = self.monotonic()
             if watch:
                 refuse(len(current) != len(watch), "short fetch of watched messages")
@@ -461,12 +469,17 @@ class Driver:
             if (not full_window and record.changed is not None
                     and self.monotonic() - record.changed >= self.quiet_s):
                 return turn.replies
-            wait = min(record.interval, max(0.0, record.deadline - self.monotonic()))
+            wait = min(record.interval, max(0.0, min(record.deadline, self.deadline) - self.monotonic()))
             if wait <= 0:
                 break
             self.sleep(wait)
         if full_window and turn.state == "awaiting":
-            self._closing_sample(turn, record, limit, watch)
+            if self.monotonic() < record.deadline:
+                self.correlator.mark_uncertain(turn.number, "poll budget exhausted before observation ended")
+            else:
+                self._closing_sample(turn, record, limit, watch)
+                if turn.state == "awaiting" and empty_ok:
+                    return turn.replies
         if turn.state == "awaiting":
             if full_window and record.changed is not None and self.monotonic() - record.changed >= self.quiet_s:
                 return turn.replies   # the whole window elapsed and the last change is older than the quiet period
@@ -481,7 +494,7 @@ class Driver:
         been a full interval earlier, so the final part of the window is sampled here. It may overrun the turn deadline
         by at most one request timeout and never the run deadline."""
         self.guard()
-        end = min(self.run_deadline, self.monotonic() + self.rpc_timeout_s)
+        end = min(self.deadline, self.monotonic() + self.rpc_timeout_s)
         try:
             rows = self._rpc(self.adapter.fetch, record.floor, limit, deadline=end)
             current = self._rpc(self.adapter.fetch_ids, sorted(set(watch)), deadline=end) if watch else []
@@ -491,7 +504,9 @@ class Driver:
         refuse(len(rows) > self.retrieval.max_rows, "bounded history window overflowed")
         now = self.clock()
         for row in sorted(rows, key=lambda r: r.id):
-            if self._attribute(turn, row, now):
+            # the closing fetch may run up to one request timeout after the window: an in-window message first seen
+            # here is judged on the host-monotonic clock plus its own date, never rejected for the fetch being late
+            if self._attribute(turn, row, now, record, grace=self.rpc_timeout_s + 1.0):
                 record.changed = self.monotonic()
         for r in current:
             if r is not None:
@@ -501,13 +516,14 @@ class Driver:
                     record.changed = self.monotonic()
         refuse(len(turn.replies) > self.limits.replies_per_turn, "more bot messages than the case allows")
 
-    def _attribute(self, turn, row, now):
+    def _attribute(self, turn, row, now, record, grace=0.0):
         if not self._check_row(row, now) or row.id in self.attributed:
             return False
         refuse(self.ledger.observe(row.id, row.text, row.edit_date) != "new", "ledger inconsistency")
         got = self.correlator.observe({"chat_id": row.chat_id, "from_id": row.sender_id, "is_bot": True,
                                        "message_id": row.id, "date": row.date, "reply_to": row.reply_to,
-                                       "text": row.text, "buttons": [d for _, d in row.buttons]}, now)
+                                       "text": row.text, "buttons": [d for _, d in row.buttons]}, now,
+                                      elapsed=self.monotonic() - record.opened, grace=grace)
         if got is None:
             self.correlator.mark_uncertain(turn.number, "unattributable bot message (late, unknown or out of window)")
             raise DriverRefused("unattributable bot message: late/unknown reply stops the run")

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 import time
@@ -19,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from .. import environment
 from .. import target as tgt
-from . import botapi, boundary, logic, receipts
+from . import botapi, boundary, correlate, l2r_protocol, logic, receipts
 from .config import BOT_USERNAME
 from .credentials import CREDENTIAL_DIR, DENY_PINS, MTPROTO_NAME, SESSION_NAME, TOKEN_NAME, Pins, RunAuthority
 from .receipts import COUNT_KEYS, BindingFailed, Inconclusive
@@ -149,6 +150,8 @@ def load_manifest(repo=REPO, raw=None):
             refuse(case["fault"]["kind"] != "pause-application" and case["fault"].get("rule") not in captures,
                    f"{cid}: delivery faults name the captured rule they act on")
             names = [st["action"] for st in case["steps"]]
+            refuse(case["fault"]["kind"] != "pause-application" and "await" in names[names.index("fault"):],
+                   f"{cid}: a faulted slot stays quarantined as uncertain (OD-25); no later delivery of it is expected")
             refuse(case["fault"]["kind"] != "pause-application" and not (
                 "fault" in names and "recover" in names and names.index("fault") < names.index("recover")),
                 f"{cid}: a delivery fault is followed by an explicit recovery step")
@@ -195,7 +198,10 @@ def _lunar_inputs(repo):
     from .. import lunar_fixture
 
     try:
-        return lunar_fixture.plan_inputs(repo)
+        inputs = lunar_fixture.plan_inputs(repo)
+        if inputs.get("fixture_index_sha256"):       # the independent expected-first-date producer (no application code)
+            inputs = inputs | lunar_fixture.expected_inputs(repo)
+        return inputs
     except (tgt.TargetRefused, OSError, ValueError, KeyError) as exc:
         return {"fixture_blocker": f"lunar fixture inputs unavailable ({type(exc).__name__})"}
 
@@ -496,7 +502,13 @@ def classify(text, buttons, manifest):
             if re.match(r"Paused civil schedules(?:\n|$)", text) and all(
                     label.startswith("Resume ") and len(label) > 7 for label in labels):
                 return "paused-page"
-        head = CONFLICT_HEAD.match(text)
+        lines = text.splitlines()
+        headings = [i for i, line in enumerate(lines) if line.startswith("Conflicts: Page")]
+        head = None
+        if len(headings) == 1:
+            i = headings[0]
+            if i == 0 or (i >= 2 and lines[0] and not lines[i - 1]):
+                head = CONFLICT_HEAD.fullmatch(lines[i])
         parsed = [CONFLICT_DATA.fullmatch(d) for d in datas]
         if head and all(parsed):
             page, pages = int(head.group(1)), int(head.group(2))
@@ -560,6 +572,7 @@ class Ports:
     oracle: object    # snapshot() -> dict (receipts.parse_snapshot shape)
     faults: object    # apply(kind, case_id, context) -> {"verified": bool, ...}, release(kind) -> {"verified": bool}
     token: object = None
+    facts: object = None   # callable() -> {"updates": [...], "sent": [...]} bot-side facts (l2r_protocol.status); LIVE needs it
 
 
 def provenance(ports):
@@ -575,11 +588,12 @@ def provenance(ports):
 
 class Executor:
     def __init__(self, manifest, ports, pins: Pins, *, tag, clock=time.time, monotonic=time.monotonic, sleep=time.sleep,
-                 due_lead_s=360, binding=None, expected_dates=None):
+                 due_lead_s=360, binding=None, expected_dates=None, deadline=None):
         refuse(not re.fullmatch(r"L2[0-9a-f]{6}", tag), "run tag must be L2 + 6 hex")
         self.m, self.p, self.pins, self.tag = manifest, ports, pins, tag
         self.cases = {c["id"]: c for c in manifest["cases"]}
         self.clock, self.monotonic, self.sleep, self.due_lead_s = clock, monotonic, sleep, due_lead_s
+        self.deadline = deadline if deadline is not None else float("inf")
         self.provenance = provenance(ports)
         self.domain_proven = False
         self.seen_proposals, self.evidence_ids = set(), set()
@@ -589,6 +603,7 @@ class Executor:
         self.expected_dates = dict(expected_dates or {})   # spec -> ISO date from the PINNED fixture (lunar-first)
         self.results, self.cleanup = [], {}
         self.active_fault = None
+        self.mapping = {}         # receipt id -> user-observed id, proven by correlate (never assumed equal)
 
     def label(self, state):
         return state if self.provenance == "live" else f"FAKE-{state}"
@@ -602,7 +617,10 @@ class Executor:
             self.p.stack.arm()
             self.updates = receipts.UpdateLedger(receipts.parse_snapshot(self.p.oracle.snapshot())["cursor"])
             for cid in order:
-                result = self.case(self.cases[cid])
+                try:
+                    result = self.case(self.cases[cid])
+                finally:
+                    self.p.user.case_deadline = self.p.user.run_deadline
                 self.results.append(result)
                 if result["state"] not in (self.label("PASS"), self.label("PLATFORM-NEGATIVE")) or result.get("stops_run"):
                     break
@@ -652,6 +670,33 @@ class Executor:
                 "updates": list(self.updates.claims) if self.updates else [], "turns": len(self.ledger), "domain_equality": "proven" if self.domain_proven else "unproven",
                 "run_verdict": "COMPLETE" if complete else "INCOMPLETE"}
 
+    RECOVERY_SLACK_S = 120
+
+    def case_window_s(self, case):
+        """The case's whole budget on the host monotonic clock: every turn timeout, declared wait, await timeout and
+        recovery poll window it declares, the lease wait of a delivery fault (the slot becomes due `due_lead_s` after the
+        case starts) and a fixed slack. No wait inside the case may outlive it."""
+        total = float(self.RECOVERY_SLACK_S)
+        turn_cost = case["limits"]["turn_timeout_s"]
+        for step in case["steps"]:
+            if step["action"] in ("send", "click"):
+                total += turn_cost
+            elif step["action"] == "wait":
+                total += step["seconds"]
+            elif step["action"] == "await":
+                total += step["timeout_s"]
+            elif step["action"] == "recover":
+                total += self.RECOVERY_POLLS * self.RECOVERY_INTERVAL_S
+        if case.get("fault", {}).get("kind") not in (None, "pause-application"):
+            total += self.due_lead_s + 60
+        if case.get("fault", {}).get("kind") == "pause-application":
+            total += case["fault"].get("seconds", 0)
+        return total
+
+    def check_window(self, ctx, what):
+        if self.monotonic() > ctx["deadline"]:
+            raise Inconclusive(f"{what} outlived its case window")
+
     # -- one case ----------------------------------------------------------------------------------------------------
     def case(self, case):
         out = {"id": case["id"], "l1": case["l1"], "category": case["category"], "evidence": case["evidence"],
@@ -660,17 +705,29 @@ class Executor:
             return out | {"state": "OFFLINE-NEGATIVE", "offline_tests": case["offline_tests"]}
         user, oracle = self.p.user, self.p.oracle
         before = receipts.parse_snapshot(oracle.snapshot())
-        user.begin_case(case["id"], CaseLimits(**case["limits"]))
         start = datetime.fromtimestamp(self.clock(), IST)
         due = (start + timedelta(seconds=self.due_lead_s)).replace(second=0, microsecond=0)
         ctx = {"captures": {}, "due": due, "start": start, "tomorrow": (start + timedelta(days=1)).date(), "platform": 0,
-               "application": 0, "fault": None, "claims": [], "lease": None, "fault_outcome": None}
+               "application": 0, "fault": None, "claims": [], "lease": None, "fault_outcome": None,
+               "deadline": min(self.deadline, self.monotonic() + self.case_window_s(case)), "quarantine": None, "mark": None}
         self.active_fault = None
+        user.begin_case(case["id"], CaseLimits(**case["limits"]), deadline=ctx["deadline"])
         try:
             for step in case["steps"]:
+                self.check_window(ctx, "case step")
                 out["steps"].append(self.step(case, step, ctx))
+                self.check_window(ctx, "case step")
                 if self.active_fault == "pause-application" and step["action"] == "send":
-                    return out | self.label_late(self.late_reply(ctx, out))
+                    late = self.late_reply(ctx, out)
+                    after = receipts.parse_snapshot(oracle.snapshot())
+                    b, a = receipts.counts(before), receipts.counts(after)
+                    failures = [k for k, v in case["db"].items() if k != "cursor" and not _delta_ok(v, b[k], a[k])]
+                    if case["db"]["cursor"] != 1 or a["cursor"] != late["update"] + 1:
+                        failures.append("cursor")
+                    if failures:
+                        late.update(state="FAIL", db_failures=failures)
+                    self.check_window(ctx, "late reply")
+                    return out | self.label_late(late)
             fault = self.fault_verdict(case, ctx)
         except Inconclusive as exc:
             return out | {"state": self.label("INCONCLUSIVE-FAULT" if "fault" in case else "INCONCLUSIVE"),
@@ -706,6 +763,10 @@ class Executor:
             return out | {"state": self.label("FAIL"), "db_failures": failures, "stops_run": True}
         if fault:
             out["fault"] = fault
+        # the complete evidence set the aggregate demands, recorded only after every check above held
+        out["proof"] = {"db_verified": True, "cursor_verified": True, "rule_verified": "rule" in case,
+                           "turns_bound": sum(1 for st in out["steps"] if st.get("nonce")),
+                           "correlated": bool(self.p.facts is not None)}
         if ctx["platform"] and not ctx["application"]:
             return out | {"state": self.label("PLATFORM-NEGATIVE"), "stops_run": bool(case.get("terminal"))}
         return out | {"state": self.label("PASS"), "stops_run": bool(case.get("terminal"))}
@@ -718,7 +779,10 @@ class Executor:
         kind = case["fault"]["kind"]
         rule = ctx["captures"][case["fault"]["rule"]]["proposal"] if "rule" in case["fault"] else None
         self.observation_point(ctx)      # snapshot, floor and instant BEFORE the triggering action
-        result = self.p.faults.apply(kind, case["id"], {"rule": rule})
+        started_wall = self.clock()
+        # the lease wait is bounded by the case window on the ONE host monotonic clock the executor decides on
+        result = self.p.faults.apply(kind, case["id"], {"rule": rule, "deadline": ctx["deadline"]})
+        self.check_window(ctx, "the fault's lease wait")
         if not isinstance(result, dict) or result.get("verified") is not True:
             raise Inconclusive(f"fault {kind} did not take verified effect")
         lease = result.get("lease")
@@ -726,7 +790,19 @@ class Executor:
             if not isinstance(lease, dict) or not {"slot", "attempts", "attempt_rows", "operations"} <= set(lease):
                 raise Inconclusive(f"fault {kind} was not bound to an exact delivery lease")
             ctx["lease"] = lease
+        if kind == "kill-application":
+            # unknown outcome: the observation window starts at the VERIFIED KILL, not at the start of the lease wait.
+            # The chat floor and database mark stay pre-action (a delivery in the kill's own window is evidence), and
+            # the kill instant must lie inside this call, within the declared skew bound.
+            killed = result.get("kill_wall")
+            if (type(killed) not in (int, float) or not math.isfinite(killed) or killed < started_wall - l2r_protocol.SKEW_S
+                    or killed > self.clock() + l2r_protocol.SKEW_S):
+                raise Inconclusive("the verified kill instant lies outside the fault call")
+            mark, floor, _ = ctx["observe"]
+            ctx["observe"] = (mark, floor, min(float(killed), self.clock()))
+            ctx["kill_wall"] = float(killed)
         self.active_fault, ctx["fault"] = kind, {"kind": kind, "rule": rule}
+        ctx["known_ops"] = {r["operation"] for r in ctx["observe"][0]["delivery_reservation"]}
         return {"action": "fault", "kind": kind, "label": "reviewed-fault-injection", "verified": True,
                 "lease": ({"slot": lease["slot"], "attempts": lease["attempts"], "operations": lease["operations"]}
                           if lease else None)}
@@ -739,38 +815,59 @@ class Executor:
         ctx["observe"] = (receipts.parse_snapshot(self.p.oracle.snapshot()), self.p.user.correlator.high_water,
                           self.clock())
 
+    def _poll_terminal(self, ctx, check):
+        """Poll for the quarantined terminal state, bounded by the recovery window AND the case window (host monotonic)."""
+        end = self.monotonic() + self.RECOVERY_POLLS * self.RECOVERY_INTERVAL_S
+        while True:
+            snap = receipts.parse_snapshot(self.p.oracle.snapshot())
+            try:
+                return check(snap), snap
+            except Inconclusive:
+                if self.monotonic() >= min(end, ctx["deadline"]):
+                    raise
+                self.sleep(min(self.RECOVERY_INTERVAL_S, min(end, ctx["deadline"]) - self.monotonic()))
+
     def recover(self, case, ctx):
-        """Bind the fault's consequence to the exact lease BEFORE recovery, recover with a verified effect, then require
-        the terminal state of that same lease. Recovery that cannot be verified is INCONCLUSIVE-FAULT, never PASS."""
+        """Bind the fault's consequence to the exact lease BEFORE recovery, recover with a verified, grant-bound effect,
+        then require the quarantined terminal state of that same lease. Both delivery faults end `uncertain`: the unknown
+        outcome by reconciliation, the pre-send conservatively (OD-25); neither is ever claimed retryable or resent.
+        Recovery that cannot be verified is INCONCLUSIVE-FAULT, never PASS."""
         refuse(ctx["fault"] is None or ctx["lease"] is None, "recover without an applied delivery fault")
         kind, rule, lease = ctx["fault"]["kind"], ctx["fault"]["rule"], ctx["lease"]
         snap = receipts.parse_snapshot(self.p.oracle.snapshot())
         if kind == "disconnect-egress":
-            ctx["fault_outcome"] = receipts.fault_presend_outcome(snap, rule, lease)
+            ctx["fault_outcome"] = receipts.fault_presend_outcome(snap, rule, lease, ctx.get("known_ops", ()))
         else:
             ctx["fault_outcome"] = receipts.fault_unknown_outcome(snap, rule, lease)
         self.observation_point(ctx)
-        done = self.p.faults.recover(kind, ctx["fault"])
+        digest = self.binding.get("approval_digest")
+        fault = dict(ctx["fault"], grant_sha256=digest if isinstance(digest, str) and l2r_protocol.HEX64.fullmatch(digest)
+                     else None)
+        prior_fingerprint = receipts.quarantine_fingerprint(snap, rule, lease)
+        done = self.p.faults.recover(kind, fault)
+        self.check_window(ctx, "recovery")
         if not isinstance(done, dict) or done.get("verified") is not True:
             raise Inconclusive(f"recovery from {kind} did not take verified effect (terminal state unproven)")
         if kind == "kill-application":
-            for attempt in range(self.RECOVERY_POLLS):
-                snap = receipts.parse_snapshot(self.p.oracle.snapshot())
-                try:
-                    ctx["fault_outcome"] |= receipts.recovered_terminal(snap, rule, lease, ctx.get("observed_deliveries", 0))
-                    break
-                except Inconclusive:
-                    if attempt == self.RECOVERY_POLLS - 1:
-                        raise
-                    self.sleep(self.RECOVERY_INTERVAL_S)
+            proven, snap = self._poll_terminal(
+                ctx, lambda sn: receipts.recovered_terminal(sn, rule, lease, ctx.get("observed_deliveries", 0)))
+        else:
+            proven, snap = self._poll_terminal(ctx, lambda sn: receipts.recovered_presend(sn, rule, lease))
+        ctx["fault_outcome"] |= proven
+        ctx["quarantine"] = receipts.quarantine_fingerprint(snap, rule, lease)
+        refuse(ctx["quarantine"] != prior_fingerprint, "the faulted slot was re-attempted during recovery")
         return {"action": "recover", "kind": kind, "verified": True}
 
     def fault_verdict(self, case, ctx):
         if "fault" not in case or case["fault"]["kind"] == "pause-application":
             return None
         refuse(ctx["fault"] is None, "declared fault was never applied")
-        refuse(ctx["fault_outcome"] is None, "declared fault was never recovered and proven")
-        out = {"kind": ctx["fault"]["kind"], **ctx["fault_outcome"]}
+        refuse(ctx["fault_outcome"] is None or ctx["quarantine"] is None, "declared fault was never recovered and proven")
+        # the post-recovery window is over: the slot must be the very quarantined one, with no resend through it
+        window = receipts.no_resend_through_window(receipts.parse_snapshot(self.p.oracle.snapshot()),
+                                                   ctx["fault"]["rule"], ctx["lease"], ctx["quarantine"])
+        out = {"kind": ctx["fault"]["kind"], **ctx["fault_outcome"], **window,
+               "post_recovery_deliveries": ctx.get("post_recovery_deliveries", 0)}
         if ctx["fault"]["kind"] == "kill-application":
             out["observed_deliveries"] = ctx.get("observed_deliveries", 0)
         return out
@@ -785,14 +882,38 @@ class Executor:
         self.active_fault = None
         if not isinstance(released, dict) or released.get("verified") is not True:
             raise Inconclusive("unpause did not take verified effect")
-        late = user.drain_unattributed(60)
+        late = user.drain_unattributed(min(60, ctx["deadline"] - self.monotonic()))
         now = receipts.parse_snapshot(self.p.oracle.snapshot())
         receipt = receipts.bind_message(ctx["late_mark"], now, self.pins.user_id)
+        previous_update = self.updates.last
         self.updates.claim(receipt.update, ctx["late_mark"]["cursor"], now["cursor"], "late-reply")
+        correlated = self.correlate_late(ctx, late, receipt, now, previous_update)
         ok = len(late) == 1 and late[0].id not in user.attributed and {late[0].id} == receipt.sent_ids
         self.evidence_ids |= {r.id for r in late} | set(receipt.sent_ids)    # rechecked for later edits or deletion
         return {"state": "PASS" if ok else "FAIL", "late_reply": len(late), "update": receipt.update,
-                "fault": "pause-application", "stops_run": True}
+                "fault": "pause-application", "stops_run": True,
+                "proof": {"late_correlated": correlated, "db_verified": True, "cursor_verified": True}}
+
+    def correlate_late(self, ctx, late, receipt, now, previous_update):
+        """The closing fetch's late message is correlated with the ORIGINAL update: the user's sent message maps to the
+        bot-side update, and the single late message maps one-to-one to that update's journal receipt."""
+        if self.p.facts is None:
+            if self.provenance == "live":
+                raise Inconclusive("cross-API correlation facts are unavailable from the application guest")
+            return False
+        updates, sent_facts = self.bot_facts()
+        user_id = self.pins.user_id
+        self._verdict(correlate.map_send_to_update(
+            ctx["late_sent"], updates, user_id=user_id, chat_id=user_id, cursor_before=ctx["late_mark"]["cursor"],
+            cursor_after=now["cursor"], previous_update=previous_update, skew_s=l2r_protocol.SKEW_S,
+            window_s=RUN_BOUNDS["reply_window_s"], quiet_complete=True))
+        observed = [{"id": r.id, "text": r.text, "date": r.date} for r in late]
+        facts = [f for f in sent_facts if f["message_id"] in receipt.sent_ids and f["method"] == "sendMessage"]
+        mapped = self._verdict(correlate.map_receipts_to_observed(facts, observed, receipt.sent_ids,
+                                                                  skew_s=l2r_protocol.SKEW_S, chat_id=user_id,
+                                                                  after=ctx["late_sent"]["date"]))
+        self._verdict(correlate.correlate_late_reply(observed, receipt.update, receipt.sent_ids, mapped))
+        return True
 
     # -- steps -------------------------------------------------------------------------------------------------------
     def step(self, case, step, ctx):
@@ -803,9 +924,11 @@ class Executor:
             return self.recover(case, ctx)
         observed_from = ctx.pop("observe", None) if action in ("await", "wait") else None
         mark = observed_from[0] if observed_from else receipts.parse_snapshot(self.p.oracle.snapshot())
-        pressed, answer, watch = None, None, ()
+        pressed, answer, watch, row, data = None, None, (), None, None
         if action == "send":
             turn = user.send(render_text(step["text"], self.tag, ctx["due"]), step["expect"])
+            ctx["late_sent"] = {"id": turn.sent_message_id, "text": render_text(step["text"], self.tag, ctx["due"]),
+                                "date": turn.sent_at}
             if case.get("fault", {}).get("after") == "send":
                 ctx["late_mark"] = mark
                 self.apply_fault(case, ctx)
@@ -825,7 +948,8 @@ class Executor:
         user.collect(turn, watch=watch, empty_ok=action == "wait", full_window=action == "wait")
         if step.get("expect") == "late":
             return {"action": action, "expect": "late", "turn_state": turn.state,
-                    "observed": [r["message_id"] for r in turn.replies]}
+                    "observed": [r["message_id"] for r in turn.replies],
+                    "edits": list(user.records[turn.number].edits)}
         now = receipts.parse_snapshot(self.p.oracle.snapshot())
         slot = path = None
         if action == "send":
@@ -835,10 +959,10 @@ class Executor:
         elif action == "await":
             rule = ctx["captures"][case["delivery"]["capture"]]["proposal"]
             receipt, slot, path = receipts.bind_delivery(mark, now, self.pins.user_id, rule)
-            if ctx["lease"] is not None:       # delivery after a recovered presend fault: a LATER attempt, once
-                receipts.recovered_presend(now, rule, ctx["lease"])
+            refuse(ctx["lease"] is not None, "a faulted slot is quarantined (OD-25); no later delivery of it is expected")
         else:
             receipt = self.wait_receipt(step, ctx, mark, now, turn)
+        previous_update = self.updates.last
         if receipt.update is not None:
             self.updates.claim(receipt.update, mark["cursor"], now["cursor"], turn.number)
             ctx["claims"].append(receipt.update)
@@ -846,7 +970,10 @@ class Executor:
             refuse(any(self.tag.casefold() not in p["title"].casefold() for p in receipt.new_proposals),
                    "a durable proposal of this update does not carry this run's tag (inbound identity mismatch)")
         observed_ids = {r["message_id"] for r in turn.replies}
-        self.check_domain(observed_ids, receipt.sent_ids)
+        proven_by_correlator = self.cross_check(ctx, step, action, turn, receipt, mark, now, previous_update, pressed,
+                                                 row if action == "click" else None, data if action == "click" else None)
+        if not proven_by_correlator:
+            self.check_domain(observed_ids, receipt.sent_ids)
         state = user.close(turn, receipt.sent_ids, receipt.edit_ids)
         refuse(state != "closed", f"turn {state}: {turn.reason}")
         record = user.records[turn.number]
@@ -868,6 +995,7 @@ class Executor:
         refuse(step["expect"] not in observed, f"expected {step['expect']}, observed {observed}")
         if "capture" in step:
             self.capture(step, ctx, turn, receipt, now)
+            result["date_source"] = ctx.pop("date_source", None)
         return result
 
     def wait_receipt(self, step, ctx, mark, now, turn):
@@ -885,7 +1013,92 @@ class Executor:
             receipt.sent_ids = {r["message_id"] for r in turn.replies}
             return receipt
         refuse(turn.replies, "a bot message arrived during a declared quiet wait")
+        if ctx.get("quarantine") is not None:      # the post-recovery window: zero deliveries, no resend
+            ctx["post_recovery_deliveries"] = 0
         return receipt
+
+    def bot_facts(self):
+        """Validated bot-side facts (updates processed by the application, sends it made) from the app guest."""
+        raw = self.p.facts()
+        if not isinstance(raw, dict) or set(raw) - {"updates", "sent", "app", "worker", "cursor"}:
+            raise Inconclusive("bot-side facts are malformed")
+        try:
+            return ([l2r_protocol.update_fact(u) for u in raw.get("updates", ())],
+                    [l2r_protocol.sent_fact(x) for x in raw.get("sent", ())])
+        except l2r_protocol.ProtocolError as exc:
+            raise Inconclusive(f"bot-side facts failed validation: {exc}") from None
+
+    @staticmethod
+    def _verdict(v):
+        if v.state == correlate.FAIL:
+            raise BindingFailed(v.reason)
+        if v.state == correlate.INCONCLUSIVE:
+            raise Inconclusive(v.reason)
+        return v
+
+    def cross_check(self, ctx, step, action, turn, receipt, mark, now, previous_update, pressed, row, data):
+        """Prove the cross-API ID mapping of this turn (correlate.py): the user's sent message or press <-> exactly one
+        bot-side update; every journal receipt <-> exactly one user-observed message; the pressed callback token <-> its
+        offer and bot-side message. Returns True when the mapping proved the id domains; without bot-side facts a live
+        run is INCONCLUSIVE (the fake-transport path keeps the receipt-set comparison only)."""
+        if self.p.facts is None:
+            if self.provenance == "live":
+                raise Inconclusive("cross-API correlation facts are unavailable from the application guest")
+            return False
+        if action == "click" and pressed and pressed[0] == "platform-refused":
+            return False
+        updates, sent_facts = self.bot_facts()
+        user_id = self.pins.user_id
+        window = RUN_BOUNDS["reply_window_s"]
+        if action == "send":
+            sent = {"id": turn.sent_message_id, "text": render_text(step["text"], self.tag, ctx["due"]), "date": turn.sent_at}
+            inbound = self._verdict(correlate.map_send_to_update(
+                sent, updates, user_id=user_id, chat_id=user_id, cursor_before=mark["cursor"], cursor_after=now["cursor"],
+                previous_update=previous_update, skew_s=l2r_protocol.SKEW_S, window_s=window, quiet_complete=turn.state != "uncertain"))   # collect() completed its quiet period
+            refuse(inbound.detail["update"] != receipt.update, "sent message and SQL receipt name different updates")
+        elif action == "click":
+            inbound = self._verdict(correlate.map_press_to_update(
+                data, updates, user_id=user_id, chat_id=user_id, cursor_before=mark["cursor"], cursor_after=now["cursor"],
+                previous_update=previous_update, update=receipt.update))
+            origins = [bot_id for bot_id, observed_id in self.mapping.items() if observed_id == row.id]
+            if origins != [inbound.detail["bot_message"]]:
+                raise BindingFailed("callback update did not name the exact pressed message")
+            if getattr(self.p, "strict_journal", False):
+                receipts.check_callback_marker(mark, now, user_id, pressed, origins[0])
+        proven = False
+        if receipt.sent_ids:
+            observed = [{"id": r["message_id"], "text": r["text"], "date": r["date"]} for r in turn.replies]
+            facts = [f for f in sent_facts if f["message_id"] in receipt.sent_ids and f["method"] == "sendMessage"]
+            verdict = self._verdict(correlate.map_receipts_to_observed(facts, observed, receipt.sent_ids,
+                                                                       skew_s=l2r_protocol.SKEW_S,
+                                                                       chat_id=user_id, after=turn.sent_at))
+            self.mapping.update(verdict.detail["mapping"])
+            if not verdict.detail["ids_equal"]:
+                raise Inconclusive("bot-side and user-side message ids are not provably equal in this chat")
+            self.domain_proven = proven = True
+        if receipt.edit_ids:
+            versions = self.p.user.ledger.versions
+            edited = []
+            for bot_id in receipt.edit_ids:
+                row_id = self.mapping.get(bot_id)
+                if row_id is None or row_id not in self.p.user.records[turn.number].edits:
+                    raise BindingFailed("edit receipt did not name an observed version of a known message")
+                text, edit_date = versions[row_id][-1]
+                if not logic.finite_timestamp(edit_date):
+                    raise BindingFailed("observed edit lacks a finite version timestamp")
+                edited.append({"id": row_id, "text": text, "date": edit_date})
+            facts = [f for f in sent_facts if f["message_id"] in receipt.edit_ids
+                     and f["method"] == "editMessageText" and f["date"] >= turn.sent_at - l2r_protocol.SKEW_S]
+            verdict = self._verdict(correlate.map_receipts_to_observed(
+                facts, edited, receipt.edit_ids, skew_s=l2r_protocol.SKEW_S, chat_id=user_id, after=turn.sent_at))
+            if any(self.mapping[bot_id] != row_id for bot_id, row_id in verdict.detail["mapping"].items()):
+                raise BindingFailed("edit version belongs to another message")
+        if action == "click" and step.get("mode") != "wrong-origin":
+            rows = [{"id": r.id, "text": r.text, "date": r.date, "buttons": [list(b) for b in r.buttons]}
+                    for _, r in self.p.user.attributed.values()]
+            pressed_row = next(r for r in rows if r["id"] == row.id)
+            self._verdict(correlate.map_token_to_message(data, pressed_row, rows, now, self.mapping))
+        return proven
 
     def check_domain(self, observed, sent):
         """Bot-side receipt ids and user-side observed ids are compared as ONE domain only after the first turn proves
@@ -923,6 +1136,7 @@ class Executor:
                f"expected {expect}, observed {result['observed'] + result['edits']}")
         if "capture" in step:
             self.capture(step, ctx, record.turn, receipt, now)
+            result["date_source"] = ctx.pop("date_source", None)
         return result
 
     def classify_row(self, message_id):
@@ -990,7 +1204,10 @@ class Executor:
             if not isinstance(when, str) or not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", when):
                 raise Inconclusive("the expected lunar first-occurrence date is not available from the pinned fixture")
             refuse(db["starts"] != when, "preview proposal date differs from the pinned fixture's first occurrence")
+            refuse(date.fromisoformat(when) <= ctx["start"].date(), "the pinned first occurrence is not in the future")
+            ctx["date_source"] = "fixture-producer"
         else:
+            ctx["date_source"] = "computed"
             when = expected_date(spec, ctx["start"], at, ctx["due"]).isoformat()
             refuse(db["starts"] != when, "preview proposal date differs from the request")
         refuse(not logic.check_exact_datetime(row.text, when, at), "preview text does not state the exact date/time")
@@ -1001,7 +1218,9 @@ class Executor:
         row, spec = entry["row"], step["control"]
         if spec in ("confirm", "cancel"):
             refuse(source["kind"] != "preview", "captured message has no exact pair")
-            return row, f"{spec}/{source['proposal']}", ("proposal", source["proposal"], source["related"])
+            return (row, f"{spec}/{source['proposal']}",
+                    ("proposal", source["proposal"], source["related"],
+                     "none" if step.get("mode") == "wrong-origin" else "accept" if spec == "confirm" else "reject"))
         if spec == "conflict-approve":
             refuse(entry["kind"] != "conflict-preview", "conflict approval needs a captured conflict disclosure")
             hits = [d for label, d in row.buttons if label == "Approve conflict override"]
@@ -1047,7 +1266,10 @@ def _updates_ok(s, cases):
         for want, st in zip(required, got):
             u = st.get("update")
             if u is None:
-                if not (st.get("answer_level") == "platform-refused" or want.get("expect") == "late"):
+                # only a press the manifest declares refusable may lack an update, and only as a labelled platform refusal
+                if not ((st.get("answer_level") == "platform-refused"
+                         and want["action"] == "click" and want.get("expect") in ("answer-only", "refused-or-no-effect"))
+                        or want.get("expect") == "late"):
                     return False
             elif type(u) is not int or u <= 0:
                 return False
@@ -1058,12 +1280,110 @@ def _updates_ok(s, cases):
                 return False
             seen.append(r["update"])
     ledger = s.get("updates")
-    return bool(seen) and isinstance(ledger, list) and sorted(seen) == sorted(ledger)
+    return bool(seen) and isinstance(ledger, list) and seen == ledger
+
+
+FAULT_EVIDENCE = {
+    "disconnect-egress": {"terminal": "uncertain", "retryable": False, "no_delivery": True, "no_resend": True,
+                          "window_closed_uncertain": True, "post_recovery_deliveries": 0},
+    "kill-application": {"terminal": "uncertain", "no_resend": True, "window_closed_uncertain": True,
+                         "post_recovery_deliveries": 0},
+}
+
+
+def _step_problems(cid, want, st, nonces, manifest):
+    """Every reason one recorded step cannot support its manifest step (empty = complete)."""
+    why = []
+    if st.get("action") != want["action"]:
+        return [f"{cid}: recorded action differs from the manifest step"]
+    action, expect = want["action"], want.get("expect")
+    if action in ("fault", "recover"):
+        if st.get("verified") is not True:
+            why.append(f"{cid}: {action} step has no verified effect")
+        return why
+    if expect == "late":
+        if (st.get("turn_state") != "uncertain" or st.get("observed") != [] or st.get("edits") != []
+                or st.get("answer_level") == "platform-refused"):
+            why.append(f"{cid}: the late-reply turn did not time out deterministically before the pause took effect")
+        return why
+    if st.get("turn_state") != "closed":
+        why.append(f"{cid}: {action} turn is not closed")
+    nonce = st.get("nonce")
+    if not isinstance(nonce, str) or len(nonce) < 16 or nonce in nonces:
+        why.append(f"{cid}: turn nonce is missing or reused")
+    else:
+        nonces.add(nonce)
+    observed, edits = st.get("observed"), st.get("edits")
+    if not isinstance(observed, list) or not isinstance(edits, list):
+        return why + [f"{cid}: observed message classes are not recorded"]
+    if action == "wait":
+        if observed and want.get("deliveries") != "0-or-1":
+            why.append(f"{cid}: a declared quiet wait recorded a delivery")
+        return why
+    if action == "await":
+        if observed != ["reminder"] or st.get("slot") != "bound" or st.get("receipt_path") != "journal":
+            why.append(f"{cid}: the awaited reminder is not bound to its slot, attempt and journal delivery")
+        return why
+    if expect == "answer-only":
+        if st.get("answer_level") != "application" or st.get("answer_class") != want.get("answer") or observed or edits:
+            why.append(f"{cid}: the duplicate or stale press has no application-level answer")
+    elif expect == "refused-or-no-effect":
+        if st.get("answer_level") not in ("application", "platform-refused") or observed or edits:
+            why.append(f"{cid}: the wrong-origin press is not recorded as having no effect")
+    elif expect not in observed + edits:
+        why.append(f"{cid}: expected {expect} was not observed")
+    if st.get("answer_level") == "platform-refused":
+        why.append(f"{cid}: a platform refusal never counts as live evidence")
+    if want.get("date") == "lunar-first" and st.get("date_source") != "fixture-producer":
+        why.append(f"{cid}: the lunar first occurrence is not bound to the independent fixture producer")
+    return why
+
+
+def _case_problems(r, case, nonces, manifest):
+    """The COMPLETE evidence set a mandatory live case needs: every step, the oracle checks, the correlation and the
+    case-specific proof (late reply, fault expectations). Missing evidence is a reason, never a default pass."""
+    cid, why = case["id"], []
+    steps = r.get("steps")
+    if not isinstance(steps, list) or len(steps) != len(case["steps"]):
+        return [f"{cid}: recorded steps differ from the manifest steps"]
+    for want, st in zip(case["steps"], steps):
+        why += _step_problems(cid, want, st, nonces, manifest)
+    ev = r.get("proof")
+    if not isinstance(ev, dict):
+        return why + [f"{cid}: no proof block"]
+    if case.get("fault", {}).get("kind") == "pause-application":
+        if r.get("late_reply") != 1 or type(r.get("update")) is not int or r["update"] <= 0 or ev.get("late_correlated") is not True:
+            why.append(f"{cid}: the late reply is not correlated with its original update by the closing fetch")
+        return why
+    if ev.get("db_verified") is not True or ev.get("cursor_verified") is not True:
+        why.append(f"{cid}: oracle counts or cursor not verified")
+    if ev.get("rule_verified") is not ("rule" in case):
+        why.append(f"{cid}: the rule outcome is not verified")
+    if ev.get("correlated") is not True:
+        why.append(f"{cid}: cross-API ID mapping was not proven")
+    if ev.get("turns_bound") != sum(1 for st in steps if st.get("nonce")):
+        why.append(f"{cid}: turn bindings differ from the recorded turns")
+    if "fault" in case:
+        fault, want = r.get("fault"), FAULT_EVIDENCE[case["fault"]["kind"]]
+        if not isinstance(fault, dict) or fault.get("kind") != case["fault"]["kind"] or any(
+                fault.get(k) != v for k, v in want.items()):
+            why.append(f"{cid}: fault expectations (quarantine, no resend through the post-recovery window) not proven")
+        elif case["fault"]["kind"] == "disconnect-egress" and not (
+                type(fault.get("reserved_attempts")) is int and fault["reserved_attempts"] >= 1
+                and type(fault.get("attempts_after")) is int and fault["attempts_after"] >= 1):
+            why.append(f"{cid}: the fault did not reach a reserved attempt")
+        elif case["fault"]["kind"] == "kill-application":
+            observed = sum(len(st.get("observed", [])) for want_step, st in zip(case["steps"], steps)
+                           if want_step.get("deliveries") == "0-or-1" and isinstance(st.get("observed"), list))
+            count = fault.get("observed_deliveries")
+            if type(count) is not int or count not in (0, 1) or count != observed:
+                why.append(f"{cid}: fault delivery count differs from the observation")
+    return why
 
 
 def _check_run(name, s, manifest, binding, digests):
     """Every reason one mandatory run summary cannot support a Level 2 verdict (empty list = valid)."""
-    why = []
+    why, nonces = [], set()
     cases = {c["id"]: c for c in manifest["cases"]}
     want = list(manifest["runs"][name])
     got = [r.get("id") for r in s.get("results", [])]
@@ -1079,8 +1399,12 @@ def _check_run(name, s, manifest, binding, digests):
         case = cases.get(r.get("id"))
         if case is None:
             continue
-        if r.get("state") not in ("PASS", "PLATFORM-NEGATIVE", "OFFLINE-NEGATIVE"):
-            why.append(f"{r['id']}: outcome {r.get('state')}")
+        if case["evidence"] != "offline-negative-evidence" and r.get("state") == "OFFLINE-NEGATIVE":
+            why.append(f"{r['id']}: a live case is labelled offline")
+        if r.get("state") not in ("PASS", "OFFLINE-NEGATIVE"):
+            why.append(f"{r['id']}: outcome {r.get('state')} (a platform refusal is labelled and never live evidence)")
+        elif case["evidence"] != "offline-negative-evidence":
+            why += _case_problems(r, case, nonces, manifest)
         if (r.get("category"), r.get("evidence")) != (case["category"], case["evidence"]):
             why.append(f"{r['id']}: category or evidence differs from the manifest")
         if case["evidence"] == "offline-negative-evidence" and r.get("state") != "OFFLINE-NEGATIVE":
@@ -1115,6 +1439,8 @@ def level2_verdict(summaries, manifest, *, binding):
     refuse(not isinstance(binding, dict) or not environment.COMMIT.fullmatch(str(binding.get("candidate")))
            or not re.fullmatch(r"[0-9a-f]{64}", str(binding.get("manifest_sha256")))
            or set(binding.get("approval_digests") or ()) != set(MANDATORY_RUNS), "level2 binding malformed")
+    approved_manifest, approved_digest = load_manifest()
+    manifest_matches = manifest == approved_manifest and binding["manifest_sha256"] == approved_digest
     by_run = {}
     for s in summaries:
         refuse(s["run"] in by_run, "a run profile appears twice")
@@ -1138,8 +1464,13 @@ def level2_verdict(summaries, manifest, *, binding):
     platform_only = sorted(c for c, seen in states.items() if "PLATFORM-NEGATIVE" in seen and "PASS" not in seen)
     inconclusive = sorted(c for c, seen in states.items() if any(str(x).startswith("INCONCLUSIVE") for x in seen))
     missing = sorted(required - passed)
-    ok = not (missing_runs or invalid or missing)
-    return {"level2": "PASS" if ok else "NOT-PASSED", "missing_runs": missing_runs, "invalid_runs": invalid,
+    covered = {cid for name in MANDATORY_RUNS for cid in manifest["runs"][name]}
+    uncovered = sorted(c["id"] for c in manifest["cases"]
+                       if c["evidence"] != "offline-negative-evidence" and c["id"] not in covered)
+    ok = manifest_matches and not (missing_runs or invalid or missing or uncovered)
+    return {"manifest_verified": manifest_matches, "level2": "PASS" if ok else "NOT-PASSED", "missing_runs": missing_runs, "invalid_runs": invalid,
+            "uncovered_cases": uncovered,
+            "offline_cases": sorted(c["id"] for c in manifest["cases"] if c["evidence"] == "offline-negative-evidence"),
             "not_live": sorted(r for r, s in by_run.items() if s.get("provenance") != "live"),
             "incomplete_runs": sorted(r for r, s in by_run.items() if s.get("run_verdict") != "COMPLETE"),
             "missing_categories": missing, "platform_only": platform_only, "inconclusive": inconclusive,

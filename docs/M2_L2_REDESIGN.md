@@ -72,3 +72,25 @@ Sources: [D final review](evidence/l1l2/D-review-codex-cycle3-final.md) and [VM 
 4. A full offline suite run (the coordinator re-runs it outside any sandbox).
 
 No commits by implementers; the coordinator commits.
+
+## Adapter contract (coordinator ruling after cycle-0 reviews)
+
+The cycle-0 Codex review found no working adapter between the two halves. The following is binding for remediation cycle 1:
+
+1. **Channel boundary carries `(role, command, args)` and `(role, command, result)` only.** `vm/channel.py` keeps all framing, sequence, MAC and nonce handling. `telegram/l2r_protocol.py` (ORACLE) provides `class ChannelValidator` with:
+   - `validate_request(role, command, args) -> None` (raises `ProtocolError`);
+   - `validate_result(role, command, result) -> dict` (typed, validated).
+
+   `GuestPort` (VM) calls both. Envelope helpers in `l2r_protocol` stay internal to the guest agents and are never sent over the channel.
+2. **Guest handlers.** `agent_client.ClientAgent` (ORACLE) and the app-guest agent (VM, new `vm/app_agent.py`) expose `handle(command, args) -> result`. VM tests must drive one framed request/response through `GuestPort` into both handlers, using the real `ChannelValidator`.
+3. **Fault witnesses.** `vm/fault.py` (VM) publishes the exact witness fields it needs for handoff, kill and recovery: worker generation, lease token, attempt, `kill_wall`, process-death proof, DB identity and grant echo. `l2r_protocol` (ORACLE) adds them to the `arm-fault`, `kill-worker` and `recover` result schemas, and the oracle requires every one of them.
+4. **Executor wiring.** A new `vm/ports.py` (VM) implements the executor's `Ports` (send, press, fetch, facts, snapshot, faults and recover) over `GuestPort`. `vmhost.ops.drive` builds `e2e.Executor` with those ports, the approval digest, the lunar expectation from `lunar_fixture.expected_inputs()` and the single host-monotonic deadline. It returns the oracle's aggregate, never the raw drive output. `e2e.provenance` (ORACLE) recognises `vm.ports.VmPorts` as the only live port class for the VM path.
+5. **One post-recovery window: 180 s.** This is the VM requirement. ORACLE sets the manifest fault cases to 180 s, and the VM budget accounts for it.
+6. **One clock.** A single injected host `CLOCK_MONOTONIC` deadline flows from `vmhost` through ports, the driver, fault waits, RPC deadlines and the closing sample.
+
+### Ruling refinements after the Claude VM review
+
+7. **Guest outcomes are not stream failures.** A guest result may be `{"error": "uncertain"|"timeout"|"refused"}`. `ChannelValidator.validate_result` raises `l2r_protocol.GuestOutcome(code)`, and `GuestPort` re-raises it **without** fencing the stream. MAC, sequence, framing and schema failures still fence. `GuestPort` uses the normalised object `validate_result` returns, never a truthiness check (fixes Medium 3). The executor maps `uncertain`/`timeout` to INCONCLUSIVE.
+8. **Fault control flow is a single `faults.apply` call.** For kill-unknown it arms, discovers the target through a `handoff` result, waits for the lease within the deadline, kills, and returns `{verified, lease, kill_wall, witness}`. `pause-application` (late reply) pauses the app guest through the host's QEMU control. `disconnect-egress` (pre-send) stops the app role's connector unit. Both are reversed by `faults.release`. Only kill-unknown needs the grant-bound `recover`. Pre-send quarantine is the product's own conservative behaviour; the oracle verifies it and no recovery grant is involved.
+9. **Grant identity.** `binding.approval_digest` must equal `admission.selector`. It is asserted once in `vmhost`, and the guest echo of `recover` must equal it (fixes Medium 4).
+10. **Resource limits.** The VM side adds `TasksMax`, `MemoryMax`, `MemorySwapMax=0`, `LimitNOFILE`, `LimitNPROC` and a connector concurrency cap, with probe readback (fixes Medium 2).

@@ -878,6 +878,11 @@ class FakeWorld(userclient.UserClientAdapter):
         self.id_offset, self.extra_on, self.reuse_preview, self.skew_minutes = 0, None, False, 0
         self.seq = {"occurrence": 0, "slot": 0}
         self.gap = 0
+        self.update_facts, self.sent_facts = [], []     # L2R: the bot-side facts the application guest would supply
+
+    def facts(self):
+        self._deliver()
+        return {"updates": copy.deepcopy(self.update_facts), "sent": copy.deepcopy(self.sent_facts)}
 
     # adapter --------------------------------------------------------------------------------------------------------
     def connect(self, timeout): pass
@@ -893,7 +898,10 @@ class FakeWorld(userclient.UserClientAdapter):
         return row
 
     def _bot(self, text, buttons=()):
-        return self._new(out=False, sender_id=self.bot_id, text=text, buttons=tuple(buttons)).id + self.id_offset
+        row = self._new(out=False, sender_id=self.bot_id, text=text, buttons=tuple(buttons))
+        self.sent_facts.append({"message_id": row.id + self.id_offset, "chat_id": USER, "date": row.date,
+                                "text_sha256": __import__("hashlib").sha256(text.encode()).hexdigest(), "method": "sendMessage"})
+        return row.id + self.id_offset
 
     def _ui(self, **kw):
         self.db["ui_call"].append({"id": str(uuid4()), "proposal": None, "reply_update": None, "method": "sendMessage",
@@ -909,6 +917,8 @@ class FakeWorld(userclient.UserClientAdapter):
         self.sent.append(text)
         update = self.next_update
         self.next_update += 1 + self.gap      # `gap`: an update processed by someone else between two of ours
+        self.update_facts.append({"update_id": update, "kind": "message", "from_id": USER, "chat_id": USER,
+                                  "message_id": row.id, "text": text, "date": row.date, "data": None})
         self.queue.append((self.clock.wall + 0.5, lambda: self._handle_text(text, update)))
         return row.id, row.date
 
@@ -953,6 +963,8 @@ class FakeWorld(userclient.UserClientAdapter):
         update = self.next_update
         self.next_update += 1
         self.cursor = update + 1
+        self.update_facts.append({"update_id": update, "kind": "callback", "from_id": USER, "chat_id": USER,
+                                  "message_id": message_id, "text": "", "date": self.clock.wall, "data": data})
         if data.startswith("rule/"):
             _, target = self.tokens[data]
             source = self._proposal(target)
@@ -987,6 +999,9 @@ class FakeWorld(userclient.UserClientAdapter):
         else:
             p["state"] = "active" if verb == "confirm" else "cancelled"
             label = "Confirmed" if verb == "confirm" else "Cancelled"
+        # L2R: every decision of a pending preview writes ONE attested journal operation (database/personal 0019)
+        self.db["journal_operation"].append({"operation": str(uuid4()), "outcome": label, "event": "approval_consumption",
+                                             "subject": pid, "decision": "accept" if verb == "confirm" else "reject"})
         if p["state"] == "active":
             self.seq["occurrence"] += 1
             starts = datetime.fromisoformat(f"{p['starts']}T{p['at_time']}").replace(tzinfo=IST)
@@ -999,6 +1014,9 @@ class FakeWorld(userclient.UserClientAdapter):
                                         "chat": None, "message": None})
         self.rows[message_id] = userclient.Row(row.id, False, row.sender_id, row.chat_id, row.date,
                                                f"{label} · {p['title']}\n", (), self.clock.wall)
+        self.sent_facts.append({"message_id": message_id + self.id_offset, "chat_id": USER,
+                                "date": self.clock.wall, "text_sha256": e2e.sha256(self.rows[message_id].text.encode()),
+                                "method": "editMessageText"})
         self._ui(proposal=pid, method="editMessageText", message=message_id + self.id_offset)
         return None
 
@@ -1014,8 +1032,7 @@ class FakeWorld(userclient.UserClientAdapter):
                 slot.update(state="sent", chat=USER, message=mid)
                 self.db["attempt"].append({"token": str(uuid4()), "slot_id": slot["id"], "outcome": "sent", "chat": USER,
                                            "message": mid})
-                op = str(uuid4())      # the journal path: operation, exact reservation (occurrence, offset, attempt), outcome
-                self.db["journal_operation"].append({"operation": op, "outcome": "sent"})
+                op = str(uuid4())      # the delivery journal: exact reservation (occurrence, offset, attempt) and outcome
                 self.db["delivery_reservation"].append({"operation": op, "rule": occurrences[slot["occurrence"]]["rule"],
                                                         "starts": occurrences[slot["occurrence"]]["starts"],
                                                         "minutes": slot["minutes"], "attempt": slot["attempts"]})
@@ -1023,9 +1040,14 @@ class FakeWorld(userclient.UserClientAdapter):
             elif slot["state"] == "pending" and slot["due"] <= self.clock.wall:
                 slot["attempts"] += 1
                 if self.delivery_down:
-                    slot["due"] = self.clock.wall + 60  # retry later; never sent while egress is down
+                    # L2R: the attempt was RESERVED, never sent while egress is down, and the worker conservatively
+                    # quarantines the slot as `uncertain` (OD-25); it is never retried
+                    slot["state"] = "uncertain"
                     self.db["attempt"].append({"token": str(uuid4()), "slot_id": slot["id"], "outcome": "pending",
                                                "chat": None, "message": None})
+                    self.db["delivery_reservation"].append({"operation": str(uuid4()), "rule": occurrences[slot["occurrence"]]["rule"],
+                                                            "starts": occurrences[slot["occurrence"]]["starts"],
+                                                            "minutes": slot["minutes"], "attempt": slot["attempts"]})
                 else:
                     slot["state"] = "sending"
 
@@ -1097,7 +1119,7 @@ class FakeFaults:
                 w.clock.sleep(1)
             lease = receipts.lease_of(snap, context["rule"])
             w.killed = True
-            return {"verified": not self.kill_late, "lease": lease}
+            return {"verified": not self.kill_late, "lease": lease, "kill_wall": w.clock.wall}
         return {"verified": self.verified}
 
     def recover(self, kind, fault):
@@ -1380,6 +1402,9 @@ class ReceiptBinding(unittest.TestCase):
         now = copy.deepcopy(mark) | {"cursor": 501}
         now["proposal"][0]["state"] = "active"
         now["ui_call"] = [self.ui(proposal=pid, method="editMessageText", message=11)]
+        # L2R: a decision of a pending preview writes exactly one attested approval operation (0019 journal_decide)
+        now["journal_operation"] = [{"operation": "j1", "outcome": "confirmed", "event": "approval_consumption",
+                                     "subject": pid, "decision": "accept"}]
         r = receipts.bind_callback(mark, now, USER, ("proposal", pid, set()))
         self.assertEqual((r.edit_ids, r.sent_ids), ({11}, set()))
         with self.assertRaises(receipts.BindingFailed):
@@ -1397,7 +1422,6 @@ class ReceiptBinding(unittest.TestCase):
         now = copy.deepcopy(mark)
         now["slot"][0].update({"state": "sent", "attempts": 1, "chat": USER, "message": 77} | slot_over)
         now["attempt"] = [{"token": "t", "slot_id": 1, "outcome": "sent", "chat": USER, "message": 77}]
-        now["journal_operation"] = [{"operation": "o", "outcome": "sent"}]
         now["delivery_reservation"] = [{"operation": "o", "rule": rule, "starts": "2027-01-15 19:00:00+05:30",
                                         "minutes": 0, "attempt": 1}]
         now["delivery_outcome"] = [{"operation": "o", "outcome": "sent", "chat": USER, "message": 77}]
@@ -1531,6 +1555,8 @@ class ReceiptBinding(unittest.TestCase):
         now2 = copy.deepcopy(mark2) | {"cursor": 57}
         now2["proposal"][0]["state"] = "active"
         now2["ui_call"] = [self.ui(proposal=pid, method="editMessageText", message=11)]
+        now2["journal_operation"] = [{"operation": "j1", "outcome": "confirmed", "event": "approval_consumption",
+                                      "subject": pid, "decision": "accept"}]
         self.assertEqual(receipts.bind_callback(mark2, now2, USER, ("proposal", pid, set())).update, 56)
 
     def test_fault_outcomes_bind_to_the_exact_lease_and_distinguish_inconclusive(self):
@@ -1549,12 +1575,16 @@ class ReceiptBinding(unittest.TestCase):
         with self.assertRaises(receipts.Inconclusive):
             receipts.fault_presend_outcome(snap, rule, lease)
         snap["attempt"] = [{"token": "a", "slot_id": 1, "outcome": "pending", "chat": None, "message": None}]
+        with self.assertRaises(receipts.Inconclusive):                    # L2R: ... and the fault must reach a RESERVED attempt
+            receipts.fault_presend_outcome(snap, rule, lease)
+        snap["delivery_reservation"] = [{"operation": "r1", "rule": rule, "starts": "2027-01-15T19:00:00+05:30",
+                                         "minutes": 0, "attempt": 1}]
         self.assertEqual(receipts.fault_presend_outcome(snap, rule, lease)["attempts_after"], 1)   # ... an exact attempt row is
         for name, damage in {"attempt-carries-a-message": lambda s: s["attempt"][0].update(message=3),
                              "attempt-sent": lambda s: s["attempt"][0].update(outcome="sent"),
                              "slot-delivered": lambda s: s["slot"][0].update(state="sent", message=5),
                              "journal-claims-delivery": lambda s: (s["delivery_reservation"].append(
-                                 {"operation": "o", "rule": rule, "starts": "x", "minutes": 0, "attempt": 1}),
+                                 {"operation": "o", "rule": rule, "starts": "x", "minutes": 0, "attempt": 2}),
                                  s["delivery_outcome"].append({"operation": "o", "outcome": "sent", "chat": USER, "message": 1}))
                              }.items():
             broken = copy.deepcopy(snap)
@@ -2664,14 +2694,15 @@ def mini_manifest():
                     "expect": "preview", "capture": "g", "at": "due", "date": "due"},
                    {"action": "click", "target": "g", "control": "confirm", "expect": "receipt-confirmed"},
                    {"action": "fault"}, {"action": "wait", "seconds": 420}, {"action": "recover"},
-                   {"action": "await", "expect": "reminder", "timeout_s": 300, "contains": "L2 gong {tag}"}],
-         "db": {"slots_sent": 1, "cursor": 2}, "delivery": {"capture": "g"}},
+                   {"action": "wait", "seconds": 120}],      # L2R: no later delivery; the post-recovery window is quiet
+         "db": {"slots_sent": 0, "slots_uncertain": 1, "cursor": 2}},
         {"id": "M-UNKNOWN", "category": "unknown-outcome", "evidence": "reviewed-fault-injection", "l1": ["CIV-WORKER"],
          "terminal": True, "fault": {"kind": "kill-application", "rule": "k"}, "limits": lim(1, 1),
          "steps": [{"action": "send", "text": "Schedule L2 drum {tag} on {due_date} at {due_time}; at start",
                     "expect": "preview", "capture": "k", "at": "due", "date": "due"},
                    {"action": "click", "target": "k", "control": "confirm", "expect": "receipt-confirmed"},
-                   {"action": "fault"}, {"action": "wait", "seconds": 180, "deliveries": "0-or-1"}, {"action": "recover"}],
+                   {"action": "fault"}, {"action": "wait", "seconds": 180, "deliveries": "0-or-1"}, {"action": "recover"},
+                   {"action": "wait", "seconds": 120}],
          "db": {"slots_sent": 0, "cursor": 2}},
     ]
     return {"runs": {"main": [c["id"] for c in cases[:8]], "fault-presend": ["M-BIND", "M-PRESEND"],
@@ -2717,6 +2748,7 @@ class ExecutorWithFakes(unittest.TestCase):
         presend = next(r for r in summaries[1]["results"] if r["id"] == "M-PRESEND")
         self.assertEqual(presend["fault"]["kind"], "disconnect-egress")
         self.assertGreaterEqual(presend["fault"]["attempted_slots"], 1)
+        self.assertEqual((presend["fault"]["terminal"], presend["fault"]["retryable"]), ("uncertain", False))
         unknown = next(r for r in summaries[2]["results"] if r["id"] == "M-UNKNOWN")
         self.assertEqual((unknown["fault"]["slot_state"], unknown["fault"]["observed_deliveries"]), ("sending", 0))
         verdict = e2e.level2_verdict(summaries, MINI, binding={
@@ -2737,10 +2769,10 @@ class ExecutorWithFakes(unittest.TestCase):
 
     def test_level2_verdict_is_aggregate_only_and_validates_exact_cases_cleanup_and_bindings(self):
         """Review probe: a zero-case summary passed. Each mandatory run must carry EXACTLY the manifest's case ids."""
-        manifest = json.loads((ROOT / e2e.MANIFEST).read_text())
+        manifest, manifest_digest = e2e.load_manifest(ROOT)
         cases = {c["id"]: c for c in manifest["cases"]}
         digests = {r: e2e.sha256(r.encode()) for r in e2e.MANDATORY_RUNS}
-        binding = {"candidate": "a" * 40, "manifest_sha256": "b" * 64, "approval_digests": digests}
+        binding = {"candidate": "a" * 40, "manifest_sha256": manifest_digest, "approval_digests": digests}
         clean = {"rules": {"owned": 0, "foreign": 0}, "stop": {"application": "exited", "postflight": "resolved",
                                                                  "secrets": "removed"},
                  "disconnect": "done", "teardown": {"status": "clean", "containers_removed": 3, "networks_removed": 3}}
@@ -2752,24 +2784,52 @@ class ExecutorWithFakes(unittest.TestCase):
                 state = "OFFLINE-NEGATIVE" if c["evidence"] == "offline-negative-evidence" else "PASS"
                 steps = []
                 for st in c["steps"]:
+                    # L2R: a recorded step now carries its complete evidence (closed turn, unique nonce, observed class ...)
+                    base = {"action": st["action"], "expect": st.get("expect")}
                     if st["action"] in ("send", "click"):
                         if st.get("expect") == "late":
-                            steps.append({"action": st["action"], "update": None})
-                        else:
-                            steps.append({"action": st["action"], "update": next_id})
-                            updates.append(next_id)
-                            next_id += 1
+                            steps.append(base | {"update": None, "turn_state": "uncertain", "observed": [], "edits": []})
+                            continue
+                        row = base | {"update": next_id, "turn_state": "closed", "nonce": uuid4().hex, "edits": [],
+                                      "observed": [st["expect"]]}
+                        if st["expect"] == "answer-only":
+                            row |= {"observed": [], "answer_level": "application", "answer_class": st["answer"]}
+                        elif st["expect"] == "refused-or-no-effect":
+                            row |= {"observed": [], "answer_level": "application"}
+                        if st.get("date") == "lunar-first":
+                            row["date_source"] = "fixture-producer"
+                        steps.append(row)
+                        updates.append(next_id)
+                        next_id += 1
+                    elif st["action"] in ("fault", "recover"):
+                        steps.append(base | {"verified": True})
+                    elif st["action"] == "await":
+                        steps.append(base | {"turn_state": "closed", "nonce": uuid4().hex, "observed": ["reminder"],
+                                             "edits": [], "slot": "bound", "receipt_path": "journal"})
                     else:
-                        steps.append({"action": st["action"]})
+                        steps.append(base | {"turn_state": "closed", "nonce": uuid4().hex, "observed": [], "edits": []})
                 row = {"id": cid, "state": state, "category": c["category"], "evidence": c["evidence"], "steps": steps}
+                results.append(row)
+                if state == "PASS" and "fault" not in c:
+                    row["proof"] = {"db_verified": True, "cursor_verified": True, "rule_verified": "rule" in c,
+                                         "correlated": True, "turns_bound": sum(1 for x in steps if x.get("nonce"))}
                 if cid == "L2-FAULT-LATE-REPLY":
-                    row |= {"late_reply": 1, "update": next_id}
+                    row |= {"late_reply": 1, "update": next_id, "proof": {"late_correlated": True}}
                     updates.append(next_id)
                     next_id += 1
-                results.append(row)
+                elif "fault" in c:
+                    kind = c["fault"]["kind"]
+                    row["fault"] = ({"kind": kind, "terminal": "uncertain", "retryable": False, "no_delivery": True,
+                                     "no_resend": True, "window_closed_uncertain": True, "post_recovery_deliveries": 0,
+                                     "reserved_attempts": 1, "attempts_after": 1}
+                                    if kind == "disconnect-egress" else
+                                    {"kind": kind, "terminal": "uncertain", "no_resend": True, "slot_state": "sending",
+                                     "window_closed_uncertain": True, "post_recovery_deliveries": 0, "observed_deliveries": 0})
+                    row["proof"] = {"db_verified": True, "cursor_verified": True, "rule_verified": False,
+                                    "correlated": True, "turns_bound": sum(1 for x in steps if x.get("nonce"))}
             return {"run": run, "provenance": "live", "run_verdict": "COMPLETE", "results": results,
                     "case_order": list(manifest["runs"][run]), "cleanup": copy.deepcopy(clean), "updates": updates,
-                    "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": "b" * 64,
+                    "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": manifest_digest,
                                 "approval_digest": digests[run]}} | over
 
         def good():
@@ -2834,9 +2894,9 @@ class ExecutorWithFakes(unittest.TestCase):
         with self.assertRaises(e2e.PlanRefused):
             verdict(good() + [good()[0]])
         with self.assertRaises(e2e.PlanRefused):
-            e2e.level2_verdict(good(), manifest, binding={"candidate": "zz", "manifest_sha256": "b" * 64})
+            e2e.level2_verdict(good(), manifest, binding={"candidate": "zz", "manifest_sha256": manifest_digest})
         with self.assertRaises(e2e.PlanRefused):      # the expected per-profile digests are mandatory
-            e2e.level2_verdict(good(), manifest, binding={"candidate": "a" * 40, "manifest_sha256": "b" * 64})
+            e2e.level2_verdict(good(), manifest, binding={"candidate": "a" * 40, "manifest_sha256": manifest_digest})
 
     def test_platform_refusals_are_platform_negative_not_pass(self):
         summary, *_ = self.run_mini(mutate=lambda w: setattr(w, "platform_refuse", True))
@@ -2909,7 +2969,7 @@ class ExecutorWithFakes(unittest.TestCase):
         summary, *_ = self.run_mini("fault-presend")
         presend = next(r for r in summary["results"] if r["id"] == "M-PRESEND")
         self.assertEqual(presend["fault"]["kind"], "disconnect-egress")
-        self.assertEqual(presend["steps"][-1]["slot"], "bound")             # the later attempt delivered the SAME slot once
+        self.assertEqual((presend["fault"]["terminal"], presend["fault"]["no_resend"]), ("uncertain", True))   # never retried
 
     def test_a_fault_without_a_lease_is_inconclusive(self):
         class NoLease(FakeFaults):
