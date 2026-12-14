@@ -90,3 +90,58 @@ The [Codex review](evidence/l1l2/VM-review-codex-cycle0.md) found the design **V
 6. **Feasibility (High).** KVM access (`/dev/kvm` and API 12), a bounded boot inside the actual unit, and the two-guest memory budget must be shown by credential-free probes under separate provisioning authority. The `/dev/kvm` node was visible in the coordinator shell but not inside the reviewer's sandbox. VirtualBox or VMware on the Windows Hypervisor Platform stays the documented fallback, needing its own clock, firewall and custody qualification.
 
 **Assessment verdict:** feasible. Part 4's redesign may proceed on this architecture, offline. Provisioning, probes and any VM execution need separate exact owner authority.
+
+## OD-26 comparison for Acer
+
+Keep the two normal-clock Telegram guests and allocate the time-shift guest
+sequentially. Existing role separation gives QEMU, slirp, the pinned connector
+and the host cgroup distinct enforcement identities. A single normal-clock
+guest could qualify only if a privileged guest supervisor is treated as a
+reviewed trust boundary and demonstrably enforces every control below. The
+shared guest kernel and guest administrator would be common to the token,
+the MTProto session, the application and the evidence collector. Host cgroup
+egress rules on one QEMU process would allow both destinations and could not
+establish per-role denial by themselves. A single-guest build is a material
+change that needs new independent review.
+
+| Normal-clock model | Resource envelope | Consequence |
+| --- | --- | --- |
+| Two guests together | 2 × 1,536 MiB and 2 vCPU each. PostgreSQL and the app share the app allotment. Budget a further 512 MiB per guest on WSL2 for QEMU and connector overhead, and measure it with both guests booted. | Starting estimate 4 GiB inside WSL2. Preserve separate kernel, credential media, cgroup and egress throughout the journey. |
+| One guest, concurrent confined roles | Starting estimate 2.5 GiB guest with a 3 GiB host-unit ceiling. Size is unqualified until SQL and both transports are loaded. | Requires independent app, test-client and read-only witness service identities, mount/PID/network namespaces, capability and device denial, separate cgroup limits and egress, and narrowly bounded fault control. Test whether killing or freezing the app leaves SQL, client and witness available. |
+| Sequential allocation | 1,536 MiB for an Adhika boot. Keep both Telegram roles concurrent only within each live journey, then verify exit before the next profile. | Gives the largest predictable reduction while preserving the reviewed isolation. Cold-start probe workloads can be serial except for the mandatory simultaneous capacity and isolation probe. Suspend idle heavy agent and Docker workloads only if already safely parked. |
+
+Use the recorded 15.7 GiB Windows and 7.7 GiB WSL2 capacity as planning
+inputs. Admit the two-guest design only if the concurrent, credential-free
+probe leaves at least 2 GiB WSL2 memory available and Windows retains at least
+3 GiB available, without swap or deadline pressure. These are engineering
+sizing targets and must be measured on Acer. This managed shell currently
+does not expose `/dev/kvm`.
+
+### Provisioning sequence
+
+1. Under a separate attended provisioning scope, confirm Acer nested KVM,
+   cgroup v2, systemd, TCP/443 cgroup BPF enforcement, platform package
+   availability and a dedicated owner principal. The coding principal must
+   lack sudo, Docker, service activation and access to owner-only storage.
+2. Record the exact QEMU 8.2.2 package build, qemu-img, loaded libslirp,
+   pinned guest image, role wheelhouses, verified immutable source/input media
+   and trusted launcher hashes. Provision the fixed owner and role units once,
+   with the corrected owner-only activation, separate role UIDs and
+   invocation-bound scratch and custody. Use the existing Debian, PG17 and
+   Python pins in the [time-shift runbook](../tools/uat/isolated/NATIVE-TIMESHIFT.md).
+3. Separately authorize credential-free probes in the exact units. Check KVM
+   API 12, cold boot, read-only source/media chain, process/file/FD and
+   memory limits, no inherited sockets, actual ingress/egress BPF attachment,
+   both role paths concurrently, rejected off-pin traffic, denied host/LAN,
+   DNS and IPv6, closed credential paths between roles and no writable
+   input. Use owner-provisioned synthetic endpoints under the probe grant.
+   Verify persistent and concurrent connector streams, denial beyond the
+   concurrency cap, fault/readback containment, exact PID-death evidence,
+   empty cgroups, media teardown and interrupted-run recovery fencing.
+4. Qualify Adhika separately with no virtual NIC, no host clock changes,
+   no credentials, no time synchronization and its own KVM-emulated RTC.
+   Verify PostgreSQL, application, signer and independent RTC at point of use.
+5. After changed-path review and owner custodial setup, use a separate exact
+   Telegram preflight grant to verify dedicated numeric identities, pinned
+   endpoints and exclusive consumer state before any live journey grant.
+   Each run and recovery action must be covered by its exact finite record.

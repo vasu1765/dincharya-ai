@@ -2,7 +2,11 @@
 
 ## M2-L1-L2-COMPLETION-01
 
-The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) is the resumption point for packages A–E.
+The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) is the resumption point for
+packages A–E and L2R. OD-26 transfers coordination to Codex. G4 consumed its
+sole grant and stopped at PostgreSQL startup, with no worker case evidence.
+G5 and G6 remain unused. Review the [cleanup record](evidence/l1l2/native/README.md#od-26-worker-batch)
+and [final regression checkpoint](evidence/l1l2/OD26-REGRESSION.md).
 
 ### Integration item I-1
 

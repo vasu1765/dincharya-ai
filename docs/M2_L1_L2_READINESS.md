@@ -1,6 +1,15 @@
 # M2-L1-L2-COMPLETION-01 — consolidated readiness report
 
-Status on 14 Dec 2026. Nothing in this report has run natively or on Telegram. **Level 1 and Level 2 are not passed.** Every result below is offline engineering evidence. The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) holds the full history. The [authorization assessment](M2_L1_L2_AUTHORIZATION.md) explains why exact OD-09 grants remain.
+**OD-26 checkpoint, 14 Dec 2026.** Level 1 and Level 2 remain open.
+[G1–G3](evidence/l1l2/native/README.md) executed on the frozen candidate under
+OD-25. G4 was consumed and failed at PostgreSQL startup with residual host
+scratch. G5/G6 remain unused and execution is stopped. The
+[final regression checkpoint](evidence/l1l2/OD26-REGRESSION.md) supersedes the
+historical grant request below. L2R retains the review, provisioning and
+exact-grant gates. The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) records
+the takeover and remaining work.
+
+## Historical readiness snapshot before OD-25 execution
 
 ## Candidate
 

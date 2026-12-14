@@ -19,3 +19,32 @@ G1 outputs are held outside Git in an owner-only mode-0700 directory. The raw ar
 | `archive-toc.txt` | `b2b36514405ab7537fb5889152f3b3ad557ff1955522feb3a4a412cdcb612f41` |
 | `archive-review.sql` | `c194e14124b6256ac5fe7fea2027ecf13148836690a5645ca2ba92a92d71b556` |
 | source history | `1df79f0c4e55d12b82023a17eae50b8a8ef66d2a37aee57b12f6e0bb93c94c7f` |
+
+## OD-26 worker batch
+
+Governance `696403d06e36521a6e999d7d4f7e500ee727900a` allowed one invocation
+each, in G4–G6 order. The command-scoped Docker execution re-rendered all
+three approved JSON plans from the existing, independently Git-blob-verified
+export of `ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d`. The source tree SHA-256
+was `737813ec5f95f89ede0fb5c791c616e9448c0f1ed4bcc3b4e26063c918c7649f`,
+and the planned 56-migration chain SHA-256 was
+`5044109f812c3f26e1cdf5837ddf5c1feb6b45fd3fb25fb420bf81770d16efa9`.
+The raw bytes, TOC, baseline and review SQL hashes matched the adopted pins,
+and the baseline history field matched the approved history pin.
+
+| Grant | Invocation and cases | Exit and cleanup |
+| --- | --- | --- |
+| G4 | Consumed exactly once. All six cases unrun. PostgreSQL startup returned command status 124. The launcher did not reach migration apply, archive restoration, cutover or the worker child. | Exit 1 after 122.191 seconds. Both image pins and the daemon ID passed. The only created container was removed by exact ID, scoped Docker inventory was empty, and independent host container/volume/network inventories matched before and after. Scratch root removal failed. |
+| G5 | Unused. All three cases unrun. | Stopped by the G4 failure. |
+| G6 | Unused. All three cases unrun. | Stopped by the G4 failure. |
+
+[Sanitized G4 launcher report](G4-report.json). The launcher retained a
+sticky PostgreSQL socket directory with a socket and lock owned by the
+container-mapped identity. This verifies residue ownership and explains
+why ordinary host deletion is unsafe to assume. The evidence does not
+identify the underlying cause of the Docker startup timeout. The retained
+root was left fenced for attended, path-specific cleanup. No worker SQL,
+journal, receipt, recovery or no-resend result was produced. The expected G4
+interruption case would demonstrate a restart with no resend followed by
+explicit harness-assisted finish of a still-live lease. G5 and G6 remain
+conservative uncertain-delivery quarantine cases.
