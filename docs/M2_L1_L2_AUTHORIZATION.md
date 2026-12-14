@@ -45,4 +45,4 @@ grants (marked) and leaves independent ones executable.
 
 ## Consolidated request (filled at readiness)
 
-See the readiness section of [the programme report](M2_L1_L2_READINESS.md).
+See the [consolidated readiness report](M2_L1_L2_READINESS.md#consolidated-owner-request) for the exact grants (G1–G3 now, G4–G11 follow-on).
