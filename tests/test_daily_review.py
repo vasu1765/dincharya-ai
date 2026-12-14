@@ -122,10 +122,9 @@ class DailyTests(unittest.TestCase):
            "text":"Schedule Practice every year on 05-16 at 09:30; 15 minutes"}
         self.assertEqual(self.submit(message=m),"preview")
         body=self.call.call_args.args[1]
-        self.assertIn("Every year on 16 May",body["text"])
+        self.assertIn("Every year on 16 May (Gregorian calendar)",body["text"])
         self.assertIn("15 min before",body["text"])
-        self.assertNotIn("Gregorian",body["text"])
-
+        self.assertIn(str(self.token),body["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
 
     def test_wrong_edit_receipt_cannot_settle(self):
         self.rows(("active","editMessageText",uuid4(),"Study",date(2027,5,6),time(7)),(False,))

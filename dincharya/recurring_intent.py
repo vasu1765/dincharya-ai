@@ -22,15 +22,13 @@ CIVIL_SCHEDULE = re.compile(
     r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}(?::[0-9]{2}\s*(?:am|pm)?|\s*[ap]m))"
     r"(?:\s+(?:बजे|baje|IST))?(?:,\s*but\s+don\x27t remind me\.?)?", re.I)
 CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
-FESTIVAL_NAME = re.compile(r"\b(?:festival|ekadashi|purnima|poornima|amavasya|diwali|deepavali|dipavali|holi|"
-                           r"janmashtami|navami|shivaratri|navratri|dussehra|dasara|vijayadashami|raksha\s*bandhan|"
-                           r"tithi|lunar)\b|एकादशी|पूर्णिमा|अमावस्या|दिवाली|होली|जन्माष्टमी|नवमी|शिवरात्रि|नवरात्रि|दशहरा", re.I)
-GREGORIAN_DISCLOSURE = " (fixed Gregorian date; does not follow the lunar festival calendar)"
+GREGORIAN_LABEL = " (Gregorian calendar)"
 
 
-def gregorian_disclosure(title):
-    """OD-25: a civil rule may carry a festival name only if its preview states the fixed Gregorian basis."""
-    return GREGORIAN_DISCLOSURE if isinstance(title, str) and FESTIVAL_NAME.search(title) else ""
+def gregorian_label(frequency):
+    """OD-25: civil date-based recurrences state their Gregorian basis unconditionally, so a festival-named title
+    can never be read as following the lunar festival date. Daily, weekly and one-off rules make no calendar-date claim."""
+    return GREGORIAN_LABEL if frequency in ("yearly", "gregorian") else ""
 
 
 LUNAR_TITLE_INTENT = re.compile(r"(?<!\w)(?:shukla|krishna)\s+ekadashi\b|"

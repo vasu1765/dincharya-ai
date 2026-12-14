@@ -406,9 +406,11 @@ EPOCH_MSG = "authority epoch changed; fresh review required"
 class Gateway:
     """Renders, sends and checks pages. The repository (database) decides approval."""
 
-    def __init__(self, repo, transport, *, describe_proposal=None):
+    def __init__(self, repo, transport, *, describe_proposal=None, legacy_describe_proposal=None):
         self.repo, self.transport = repo, transport
         self.describe_proposal = describe_proposal
+        # Offers issued before the Gregorian label (OD-25) were digested with the unlabelled heading.
+        self.legacy_describe_proposal = legacy_describe_proposal
 
     def _disclosure(self, offer_id, *, owner_id, bot_id, proposal_id, proposal_revision, spans, declared_count=None):
         if hasattr(self.repo, "fetch_frozen"):
@@ -571,12 +573,13 @@ class Gateway:
             raise ApprovalRefused("page out of range")
         entries = [e for g in self._current_groups(o) for e in g]
         text = render_pages(entries, max_items=o.max_items, max_chars=o.max_chars)[page - 1]
-        heading = self.describe_proposal(o.proposal_id) if self.describe_proposal is not None else ""
-        if heading:
-            text = f"{heading}\n\n{text}"
-        if page_digest(text) != o.page_digests[page]:
-            raise ApprovalRefused("mismatch: page digest")
-        return text
+        body = text
+        for describe in (self.describe_proposal, self.legacy_describe_proposal):
+            heading = describe(o.proposal_id) if describe is not None else ""
+            text = f"{heading}\n\n{body}" if heading else body
+            if page_digest(text) == o.page_digests[page]:
+                return text
+        raise ApprovalRefused("mismatch: page digest")
 
     def cancel_offer(self, offer_id, *, owner_id, bot_id, origin, message_id, now):
         o = self._live(offer_id, owner_id, bot_id, origin, now, check_epoch=False)

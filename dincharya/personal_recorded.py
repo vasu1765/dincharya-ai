@@ -5,7 +5,37 @@ import re
 
 from dincharya.daily_review import Review
 from dincharya.feedback_intent import CALENDAR_CHANGE, OBSERVANCE_WINDOWS
+from dincharya.recurring_intent import gregorian_label
 from dincharya.lunar_service import envelope
+
+
+RECORDED_LIMIT = 4000
+
+
+def recorded_rule_list(rows):
+    """The recorded /rules list within the reply guard. Long titles are shortened (the rule ID stays the reference)
+    and the frequency with its Gregorian label is always kept. Rows that still do not fit are counted, never dropped
+    silently."""
+    def units(text):
+        return len(text.encode("utf-16-le"))//2
+
+    def line(uid,name,freq,width):
+        if width is not None and len(name)>width:
+            name=name[:width-1]+"…"
+        return f"{name} · {freq}{gregorian_label(freq)} · {uid}"
+
+    header="Active rules (up to 25)"
+    for width in (None,*range(max((len(name) for _,name,_ in rows),default=0)-1,3,-1)):
+        lines=[line(uid,name,freq,width) for uid,name,freq in rows]
+        if units("\n".join([header,*lines]))<=RECORDED_LIMIT:
+            return "\n".join([header,*lines])
+    shown=[]
+    for n,text in enumerate(lines):
+        more=f"+{len(lines)-n} more rules not shown; cancel or pause rules to see the rest."
+        if units("\n".join([header,*shown,text,more]))>RECORDED_LIMIT:
+            return "\n".join([header,*shown,more])
+        shown.append(text)
+    return "\n".join([header,*shown])
 
 
 class Recorder:
@@ -56,7 +86,7 @@ class PersonalReview(Review):
                 return self.reply(u["update_id"],"This observance needs a reviewed tradition and date rule.")
         if text=="/rules":
             rows=self.conn.execute("SELECT * FROM beta.ui_rules(%s,%s)",(self.owner,self.bot)).fetchall()
-            result="Active rules (up to 25)\n"+"\n".join(f"{name} · {freq} · {uid}" for uid,name,freq in rows)
+            result=recorded_rule_list(rows)
             return self.reply(u["update_id"],result if rows else "No active rules.")
         if isinstance(text,str) and len(text)<=1000:
             parts=text.split(maxsplit=2)

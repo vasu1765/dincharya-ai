@@ -19,7 +19,7 @@ import time
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.attended_operator import safe_exception_class, signed_route, telegram_transport
 from dincharya.daily_review import Review
-from dincharya.recurring_intent import gregorian_disclosure
+from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
 from dincharya.personal_service import deliver_due
@@ -224,9 +224,42 @@ class Interpretation:
         self.provider.client.close()
 
 
-READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/upcoming","/rules","/panchang",
+READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/upcoming","/rules","/rule","/panchang",
                                 "/details","/observance","/settings"))
 RESTART = "Nothing was drafted. Send one complete request to start again, or /abort."
+
+
+TELEGRAM_TEXT_LIMIT = 4096
+
+
+def _units(text):
+    return len(text.encode("utf-16-le"))//2
+
+
+def fit_rule_page(header, entries, footer, limit=TELEGRAM_TEXT_LIMIT):
+    """Render a /rules page within Telegram's text limit. Only Gregorian cadences, whose complete text stays
+    available through /rule <id>, may be shortened with an ellipsis; the label, the pointer and every other field
+    are always kept. Returns None if the page cannot fit."""
+    def render(width):
+        rows=[]
+        for prefix,cadence,label,rest in entries:
+            if width is not None and _units(cadence)>width:
+                if "/rule " not in label:
+                    return None  # only rules with a /rule detail view may be shortened
+                cadence=cadence[:max(width-1,8)].rstrip(" ,")+"…"
+            rows.append(f"{prefix}{cadence}{label}{rest}")
+        return "\n".join([*header,*rows,*footer])
+    text=render(None)
+    if _units(text)<=limit:
+        return text
+    longest=max((_units(cadence) for _,cadence,_,_ in entries),default=0)
+    for width in range(longest-1,7,-1):
+        text=render(width)
+        if text is None:
+            return None
+        if _units(text)<=limit:
+            return text
+    return None
 
 
 class LiveReview(PersonalReview):
@@ -342,6 +375,21 @@ class LiveReview(PersonalReview):
                            update={**update,"message":msg}),update["update_id"],now.timestamp)
         self.handle(value,sig,now)
 
+    def complete_civil_recurrence(self,text,now,calendar_title):
+        """A replacement that parses as a complete civil (Gregorian) recurrence is not a lunar follow-up."""
+        from dincharya.feedback_intent import civil_relative
+        from dincharya.gregorian_intent import gregorian_request
+        from dincharya.lunar_intent import Clarify
+        from dincharya.recurring_intent import parse_recurring
+        if getattr(self,"gregorian_recurrence",False) and gregorian_request(text):
+            return True
+        local=now.astimezone(ZoneInfo("Asia/Kolkata"))
+        try:
+            parse_recurring(civil_relative(text,now),local.date(),local,civil_only=True,allow_calendar_title=calendar_title)
+        except (Clarify,ValueError):
+            return False
+        return True
+
     def message(self,u,m,now):
         from dincharya.daily_queries import EXAMPLES, agenda, read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
@@ -368,7 +416,8 @@ class LiveReview(PersonalReview):
         calendar_title = False
         if getattr(self, "daily", True):
             try:
-                calendar_title = calendar_word_in_civil_title(civil_relative(schedule_command(text), now))
+                body = text[len("replace with "):] if text.casefold().startswith("replace with ") else text
+                calendar_title = calendar_word_in_civil_title(civil_relative(schedule_command(body), now))
             except Clarify:
                 pass  # The local parser handles clarification after the context checks.
         remembered_context = self.model_context(now)
@@ -502,6 +551,10 @@ class LiveReview(PersonalReview):
                 "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
                 (self.owner,self.bot,first,last,lower=="/today")).fetchall()
             return reply(agenda(rows,now,lower))
+        detail=re.fullmatch(r"/rule ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",lower)
+        if detail:
+            summary=self.labelled_gregorian_summary(UUID(detail[1])) if getattr(self,"gregorian_recurrence",False) else ""
+            return reply(f"Rule {detail[1]}\n{summary}" if summary else "No Gregorian rule with that ID is active.")
         page=re.fullmatch(r"/rules(?: ([1-9]|1[0-7]))?",lower)
         if page:
             return self.rule_page(request,int(page[1] or 1),now)
@@ -514,7 +567,13 @@ class LiveReview(PersonalReview):
             if not edit or edit[0]<=now.timestamp():
                 return reply("Open /rules and choose Modify again before sending a replacement.")
             text=text[len("replace with "):]
-            if LUNAR_FOLLOW.search(text):
+            try:
+                replacement_title = calendar_word_in_civil_title(civil_relative(schedule_command(text), now))
+            except Clarify:
+                replacement_title = False
+            if not replacement_title and reviewed_observance(text):
+                return reply("This observance needs a reviewed tradition and date rule.")
+            if LUNAR_FOLLOW.search(text) and not self.complete_civil_recurrence(text, now, replacement_title):
                 return reply("For a lunar replacement, cancel the existing rule and request a separate reviewed lunar schedule.")
             try:
                 if not text.casefold().startswith("schedule "):
@@ -638,6 +697,7 @@ class LiveReview(PersonalReview):
             return self.reply(request,"No active rules on this page.")
         pages=(rows[0][-1]+page_size-1)//page_size
         lines=[f"Active rules · page {page}/{pages} · IST"]
+        entries=[]
         keyboard=[]
         actions={}
         expiry=now.timestamp()+900
@@ -647,12 +707,11 @@ class LiveReview(PersonalReview):
             if freq=="gregorian" and getattr(self,"gregorian_recurrence",False):
                 cadence=self.gregorian_summary(rule)
                 upcoming=(upcoming or " · No occurrence in the current projection") + f"\nRule ID: {rule}"
-            if freq in ("daily","weekly","yearly","gregorian"):
-                cadence+=gregorian_disclosure(title)
             if not next_start and freq.startswith("lunar "):
                 upcoming = " · No upcoming materialized occurrence"
             length = f"{duration} min" if duration is not None else "Duration unspecified"
-            lines.append(f"{n}. {title} · {cadence} at {clock:%H:%M} · {length}{upcoming}\nReminders: {reminder_text(offsets)}")
+            entries.append((f"{n}. {title} · ",cadence,gregorian_label(freq)+(f" · full rule: /rule {rule}" if freq=="gregorian" else ""),
+                            f" at {clock:%H:%M} · {length}{upcoming}\nReminders: {reminder_text(offsets)}"))
             buttons=[]
             choices=("modify","cancel","pause") if getattr(self,"conflict_router",None) is not None else ("modify","cancel")
             for action in choices:
@@ -662,10 +721,12 @@ class LiveReview(PersonalReview):
                 actions[token]=(expiry,action,rule,revision)
                 buttons.append({"text":f"{action.title()} {n}","callback_data":token})
             keyboard.append(buttons)
-        if page<pages:
-            lines.append(f"Next: /rules {page+1}")
+        footer=[f"Next: /rules {page+1}"] if page<pages else []
+        text=fit_rule_page(lines,entries,footer)
+        if text is None:
+            return self.reply(request,"This rules page is too long to display safely. Cancel or modify a rule from a shorter page.")
         ticket,=self.conn.execute("SELECT beta.ui_reply(%s,%s,%s)",(self.owner,self.bot,request)).fetchone()
-        message=self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text="\n".join(lines),
+        message=self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
                                                    reply_markup={"inline_keyboard":keyboard}))
         if message is not None:
             # Keep only the latest successfully delivered page.
@@ -732,12 +793,26 @@ class LiveReview(PersonalReview):
         transport=SimpleNamespace(send=send)
         self.series_conflicts=Gateway(
             PostgresConflictRepository(self.conn,self.journal_application.operations,self.owner,self.bot),transport,
-            describe_proposal=self.gregorian_summary if self.gregorian_recurrence else None)
+            describe_proposal=self.conflict_heading,legacy_describe_proposal=self.legacy_conflict_heading)
         self.conflict_router=ActionRouter(
             owner=self.owner,bot=self.bot,
             occurrence=OccurrenceGateway(self.journal_application.operations,self.conn,self.owner,self.bot),
             transitions=RuleTransitionGateway(self.conn,self.owner,self.bot),
             transport=transport,gateway=self.conn,durable=True,require_inspection=True)
+
+    def labelled_gregorian_summary(self,rule):
+        summary=self.gregorian_summary(rule) if getattr(self,"gregorian_recurrence",False) else ""
+        return summary+GREGORIAN_LABEL if summary else ""
+
+    def conflict_heading(self,proposal):
+        """Extended Gregorian rules keep their labelled summary. Any other proposal shows the exact preview it replaces.
+        The heading is held in memory only: after a restart a page can no longer be re-rendered (digest refusal), while
+        an approval stays bound to the stored receipt of the page actually delivered, which carried this heading."""
+        summary=self.labelled_gregorian_summary(proposal)
+        return summary or getattr(self,"preview_headings",{}).get(str(proposal),"")
+
+    def legacy_conflict_heading(self,proposal):
+        return self.gregorian_summary(proposal) if getattr(self,"gregorian_recurrence",False) else ""
 
     def gregorian_summary(self,rule):
         from dincharya.gregorian import GregorianRecurrence
@@ -1291,6 +1366,11 @@ class LiveReview(PersonalReview):
                 for button in row:
                     callback=button.get("callback_data","")
                     if isinstance(callback,str) and re.fullmatch(r"confirm/[0-9a-f-]{36}",callback):
+                        # The conflict offer replaces this preview, so it carries the exact preview text as its heading.
+                        headings=self.__dict__.setdefault("preview_headings",{})
+                        headings[callback[8:]]=body.get("text","")
+                        while len(headings)>64:
+                            headings.pop(next(iter(headings)))
                         handled,message=self.present_series_conflicts(callback[8:])
                         if handled:
                             if message is None:
