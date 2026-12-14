@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 
-from . import COMMON_LOCK, ENVIRONMENT, PORT, ROLES, STORE, canonical, digest, finite, require
+from . import COMMON_LOCK, CONNECTOR_LIMIT, ENVIRONMENT, PORT, ROLES, STORE, canonical, digest, finite, require
 from .admission import endpoint_pins
-from .plan import MEMORY_MIB, render_units, runtime_path
+from .plan import MEMORY_MIB, ROLE_LIMITS, render_units, runtime_path
 
 _ALLOW = {"allowed": 1, "repeated": 2, "concurrent": 2}
 _DENY = ("off-pin", "cross-role", "host", "lan", "dns", "ipv6", "docker", "dbus", "interop", "proxy", "abstract-unix")
@@ -28,6 +28,7 @@ def probe_plan(admission, invocations):
                 "denied_paths": {link: list(_DENY) for link in _LINKS},
                 "credential_free": True,
                 "required_bpf": ["ingress", "egress"],
+                "connector_limit": CONNECTOR_LIMIT,
             }
             for role, other in zip(ROLES, reversed(ROLES), strict=True)
         },
@@ -60,6 +61,7 @@ def _required_unit(admission, role, pin):
         "restart": "no",
         "core_limit": 0,
         "inherited_sockets": [],
+        "resource_limits": dict(ROLE_LIMITS),
         "read_write_paths": [runtime_path(admission.nonce, role)],
         "kvm_only": True,
         "loaded_libslirp_sha256": admission.binding["artifacts"]["libslirp"],
@@ -93,7 +95,7 @@ def verify_probes(admission, invocations, report, *, now):
         unit, invocation = spec["invocations"][role]
         require(type(row) is dict and set(row) == {"unit", "invocation", "cgroup", "readback",
                                                  "kvm_api", "booted", "credentials_absent", "bpf",
-                                                 "connections", "denials"},
+                                                 "connections", "denials", "excess_stream_denied"},
                 "incomplete role readback")
         require(row["unit"] == unit and row["invocation"] == invocation and
                 isinstance(row["cgroup"], str) and row["cgroup"] == f"/system.slice/{unit}"
@@ -101,6 +103,7 @@ def verify_probes(admission, invocations, report, *, now):
                 "role boundary readback differs")
         require(type(row["kvm_api"]) is int and row["kvm_api"] == 12 and row["booted"] is True and
                 row["credentials_absent"] is True, "credential-free KVM boot unproven")
+        require(row["excess_stream_denied"] is True, "connector concurrency cap unproven")
         bpf = row["bpf"]
         require(type(bpf) is dict and set(bpf) == {"ingress", "egress"} and
                 all(type(program) is int and program > 0 for program in bpf.values()),

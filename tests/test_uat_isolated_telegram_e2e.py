@@ -1014,6 +1014,9 @@ class FakeWorld(userclient.UserClientAdapter):
                                         "chat": None, "message": None})
         self.rows[message_id] = userclient.Row(row.id, False, row.sender_id, row.chat_id, row.date,
                                                f"{label} · {p['title']}\n", (), self.clock.wall)
+        self.sent_facts.append({"message_id": message_id + self.id_offset, "chat_id": USER,
+                                "date": self.clock.wall, "text_sha256": e2e.sha256(self.rows[message_id].text.encode()),
+                                "method": "editMessageText"})
         self._ui(proposal=pid, method="editMessageText", message=message_id + self.id_offset)
         return None
 
@@ -1116,7 +1119,7 @@ class FakeFaults:
                 w.clock.sleep(1)
             lease = receipts.lease_of(snap, context["rule"])
             w.killed = True
-            return {"verified": not self.kill_late, "lease": lease}
+            return {"verified": not self.kill_late, "lease": lease, "kill_wall": w.clock.wall}
         return {"verified": self.verified}
 
     def recover(self, kind, fault):
@@ -2766,10 +2769,10 @@ class ExecutorWithFakes(unittest.TestCase):
 
     def test_level2_verdict_is_aggregate_only_and_validates_exact_cases_cleanup_and_bindings(self):
         """Review probe: a zero-case summary passed. Each mandatory run must carry EXACTLY the manifest's case ids."""
-        manifest = json.loads((ROOT / e2e.MANIFEST).read_text())
+        manifest, manifest_digest = e2e.load_manifest(ROOT)
         cases = {c["id"]: c for c in manifest["cases"]}
         digests = {r: e2e.sha256(r.encode()) for r in e2e.MANDATORY_RUNS}
-        binding = {"candidate": "a" * 40, "manifest_sha256": "b" * 64, "approval_digests": digests}
+        binding = {"candidate": "a" * 40, "manifest_sha256": manifest_digest, "approval_digests": digests}
         clean = {"rules": {"owned": 0, "foreign": 0}, "stop": {"application": "exited", "postflight": "resolved",
                                                                  "secrets": "removed"},
                  "disconnect": "done", "teardown": {"status": "clean", "containers_removed": 3, "networks_removed": 3}}
@@ -2785,7 +2788,7 @@ class ExecutorWithFakes(unittest.TestCase):
                     base = {"action": st["action"], "expect": st.get("expect")}
                     if st["action"] in ("send", "click"):
                         if st.get("expect") == "late":
-                            steps.append(base | {"update": None, "turn_state": "uncertain", "observed": []})
+                            steps.append(base | {"update": None, "turn_state": "uncertain", "observed": [], "edits": []})
                             continue
                         row = base | {"update": next_id, "turn_state": "closed", "nonce": uuid4().hex, "edits": [],
                                       "observed": [st["expect"]]}
@@ -2826,7 +2829,7 @@ class ExecutorWithFakes(unittest.TestCase):
                                     "correlated": True, "turns_bound": sum(1 for x in steps if x.get("nonce"))}
             return {"run": run, "provenance": "live", "run_verdict": "COMPLETE", "results": results,
                     "case_order": list(manifest["runs"][run]), "cleanup": copy.deepcopy(clean), "updates": updates,
-                    "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": "b" * 64,
+                    "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": manifest_digest,
                                 "approval_digest": digests[run]}} | over
 
         def good():
@@ -2891,9 +2894,9 @@ class ExecutorWithFakes(unittest.TestCase):
         with self.assertRaises(e2e.PlanRefused):
             verdict(good() + [good()[0]])
         with self.assertRaises(e2e.PlanRefused):
-            e2e.level2_verdict(good(), manifest, binding={"candidate": "zz", "manifest_sha256": "b" * 64})
+            e2e.level2_verdict(good(), manifest, binding={"candidate": "zz", "manifest_sha256": manifest_digest})
         with self.assertRaises(e2e.PlanRefused):      # the expected per-profile digests are mandatory
-            e2e.level2_verdict(good(), manifest, binding={"candidate": "a" * 40, "manifest_sha256": "b" * 64})
+            e2e.level2_verdict(good(), manifest, binding={"candidate": "a" * 40, "manifest_sha256": manifest_digest})
 
     def test_platform_refusals_are_platform_negative_not_pass(self):
         summary, *_ = self.run_mini(mutate=lambda w: setattr(w, "platform_refuse", True))

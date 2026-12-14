@@ -1,12 +1,16 @@
 """One unprivileged numeric TCP relay per slirp cmd: connection."""
 
+from contextlib import contextmanager
+import fcntl
 import os
+import stat
 import select
 import socket
 import sys
 import time
 
-from . import ENVIRONMENT, PORT, finite, public_ipv4, require
+from . import CONNECTOR_LIMIT, ENVIRONMENT, PORT, finite, public_ipv4, require
+from .plan import runtime_path
 
 CHUNK = 16 * 1024
 
@@ -74,12 +78,40 @@ def relay(pin, *, clock=time.monotonic, socket_factory=socket.socket, wait=selec
         return _relay(peer, source, sink, deadline, cap, clock, wait)
 
 
+@contextmanager
+def connector_slot(directory, *, owner=0):
+    """Exclusive slots in an owner-created directory that the connector cannot mutate."""
+    root = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(root)
+        require(info.st_uid == owner and not info.st_mode & 0o022, "untrusted connector slot directory")
+        for slot in range(CONNECTOR_LIMIT):
+            fd = os.open(f"stream-{slot}", os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=root)
+            try:
+                entry = os.fstat(fd)
+                require(stat.S_ISREG(entry.st_mode) and entry.st_nlink == 1 and entry.st_uid == owner
+                        and not entry.st_mode & 0o022, "untrusted connector slot")
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                yield
+                return
+            finally:
+                os.close(fd)
+        raise ValueError("connector stream cap reached")
+    finally:
+        os.close(root)
+
+
 def main(argv=None):
     values = sys.argv[1:] if argv is None else argv
     # The static role entry must also strip inherited descriptors on exec.
     try:
-        require(len(values) == 1 and os.geteuid() != 0, "unprivileged connector invocation required")
-        relay(values[0])
+        require(len(values) == 3 and os.geteuid() != 0, "unprivileged connector invocation required")
+        pin, nonce, role = values
+        with connector_slot(runtime_path(nonce, role) + "/relay"):
+            relay(pin)
     except (ValueError, OSError):
         return 1  # Never log payloads, paths or exception text.
     return 0

@@ -14,6 +14,8 @@ from ..vm.custody import inject
 from ..vm.fault import Clocks
 from ..vm.plan import qemu_argv, render_units, template_digest
 from ..vm.probe import probe_plan, verify_probes
+from ..vm.ports import VmPorts
+from ..vm.fault_ports import VmFaults
 
 EXIT_BLOCKED = 65
 
@@ -41,7 +43,7 @@ def load_budgets(raw):
                 else:
                     case_seconds += step.get("seconds", step.get("timeout_s", 0))
         if run == "fault-unknown":
-            fixed += ENVIRONMENT["lease_wait_seconds"] + ENVIRONMENT["post_recovery_observation_seconds"]
+            fixed += ENVIRONMENT["lease_wait_seconds"]
         require(fixed + case_seconds < runtime, "case waits exceed the run budget")
     return manifest
 
@@ -52,6 +54,15 @@ def offline_plan(raw=None):
     return {"status": "NOT EXECUTED", "execution": "BLOCKED", "template_sha256": template_digest(),
             "manifest_sha256": sha256(raw).hexdigest(), "limits": ENVIRONMENT,
             "preconditions": ["independent acceptance", "exact owner grant", "credential-free probes"]}
+
+
+def drive(ops, guest, admission, manifest, clocks, deadline):
+    ports = VmPorts(guest, admission, stack=ops.application_stack(admission, deadline),
+                    faults=None,
+                    clocks=clocks, deadline=deadline, deny=ops.deny_pins(admission),
+                    stop_file=ops.stop_path(admission), sleep=ops.sleep)
+    ports.faults = VmFaults(ports, ops.host_fault_control(admission), clocks, ops.sleep)
+    return ports.execute(manifest, ops.verified_source(admission), clocks=clocks, sleep=ops.sleep)
 
 
 @dataclass
@@ -102,7 +113,7 @@ class OfflineJourney:
             self._check_deadline(preflight_end)
             journey_end = end - ENVIRONMENT["postflight_seconds"]
             self._check_deadline(journey_end)
-            result = ops.drive(guest, admission, manifest, clocks, journey_end)
+            result = drive(ops, guest, admission, manifest, clocks, journey_end)
             self._check_deadline(journey_end)
             clocks.verify(guest.call, ops.guest_utc, end)
             require(ops.postflight(guest, admission, end) is True, "dedicated Telegram postflight unproven")

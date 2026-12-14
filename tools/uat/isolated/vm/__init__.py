@@ -10,6 +10,7 @@ PROFILE = "vm-telegram"
 ROLES = ("app", "client")
 VIRTUAL = {"app": "10.0.2.100", "client": "10.0.2.101"}
 PORT = 443
+CONNECTOR_LIMIT = 2
 STORE = "/var/lib/dincharya-uat-vm"
 COMMON_LOCK = "vm-profile.lock"
 RUNTIME = "/run/dincharya-l2"

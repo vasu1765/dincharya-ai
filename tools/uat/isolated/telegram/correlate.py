@@ -98,13 +98,14 @@ def map_press_to_update(data, updates, *, user_id, chat_id, cursor_before, curso
         return _bad("no bot-side callback update carries the pressed token", INCONCLUSIVE)
     if len(same) > 1 or len(inside) != 1:
         return _bad("the processed interval is not exactly one callback update (ambiguous)", INCONCLUSIVE)
-    if same[0]["update_id"] != update or (previous_update is not None and update != previous_update + 1):
+    if (same[0]["update_id"] != update or cursor_after != update + 1
+            or (previous_update is not None and update != previous_update + 1)):
         return _bad("the callback update is not the database's update or breaks the consecutive sequence")
-    return _ok(update=update)
+    return _ok(update=update, bot_message=same[0]["message_id"])
 
 
 # --- link 2: receipt -> observed ---------------------------------------------------------------------------------------
-def map_receipts_to_observed(sent_facts, observed, receipt_ids, *, skew_s, after=None):
+def map_receipts_to_observed(sent_facts, observed, receipt_ids, *, skew_s, after=None, chat_id=None):
     """sent_facts: bot-side send facts ({message_id, text_sha256, date, ...}); observed: user-side bot rows
     ({id, text, date}); receipt_ids: the message ids the journal binds to the turn. Returns detail["mapping"]
     {receipt id -> observed id}; every receipt maps to exactly one observed message and vice versa."""
@@ -118,6 +119,8 @@ def map_receipts_to_observed(sent_facts, observed, receipt_ids, *, skew_s, after
         if len(facts) != 1:
             return _bad(f"receipt message {rid} has {len(facts)} bot-side send facts", INCONCLUSIVE if not facts else FAIL)
         fact = facts[0]
+        if chat_id is not None and fact.get("chat_id") != chat_id:
+            return _bad("receipt fact names a different chat")
         candidates = [o for o in observed if text_sha256(o["text"]) == fact["text_sha256"]
                       and abs(o["date"] - fact["date"]) <= skew_s and (after is None or o["date"] + skew_s >= after)]
         if len(candidates) == 0:

@@ -10,6 +10,7 @@ from typing import Protocol
 
 from . import ENVIRONMENT, ROLES, Refused, canonical, decode, finite, hex_value, require
 from .plan import runtime_path
+from ..telegram.l2r_protocol import GuestOutcome
 
 FRAME_BYTES = 128 * 1024
 MAX_SEQUENCE = 2**53 - 1
@@ -20,7 +21,7 @@ class Validator(Protocol):
 
     def validate_request(self, role: str, command: str, args: dict) -> None: ...
 
-    def validate_result(self, role: str, command: str, result: dict) -> None: ...
+    def validate_result(self, role: str, command: str, result: dict) -> dict: ...
 
 
 def role_key(secret, nonce, role):
@@ -117,7 +118,7 @@ class GuestPort:
             try:
                 wire = frames.encode("request", seq, command, args)
                 request = frames.read(wire, "request", seq, command)[1]
-                require(self._validator.validate_request(role, command, request) is not False,
+                require(self._validator.validate_request(role, command, request) is None,
                         "control request rejected")
             except Exception:
                 raise Refused("invalid control request") from None
@@ -139,9 +140,13 @@ class GuestPort:
                         require(newline == len(chunk) - 1, "unexpected bytes after control frame")
                         break
                 _, result = frames.read(bytes(reply), "response", seq, command)
-                require(self._validator.validate_result(role, command, result) is not False,
-                        "control result rejected")
                 self._remaining(deadline)
+                result = self._validator.validate_result(role, command, result)
+                require(type(result) is dict, "control result rejected")
+                self._remaining(deadline)
+            except GuestOutcome:
+                self._sequences[role] += 1
+                raise
             except Exception:
                 self._failed.add(role)
                 self._close(role)
@@ -164,3 +169,21 @@ class GuestPort:
             with self._locks[role]:
                 self._failed.add(role)
                 self._close(role)
+
+
+class GuestDispatcher:
+    """Authenticate a request before giving its command to the in-guest handler."""
+
+    def __init__(self, frames, handler):
+        self._frames, self._handler, self._next = frames, handler, 1
+        self._fenced = False
+
+    def exchange(self, request, *, timeout):
+        require(not self._fenced and finite(timeout) and timeout > 0, "guest control stream fenced")
+        self._fenced = True
+        command, args = self._frames.read(request, "request", self._next)
+        result = self._handler.handle(command, args, timeout=timeout)
+        reply = self._frames.encode("response", self._next, command, result)
+        self._next += 1
+        self._fenced = False
+        return reply

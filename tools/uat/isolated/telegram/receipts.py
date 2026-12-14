@@ -24,6 +24,7 @@ turn's owned rules fails, so does a new `sent` slot or `sent` attempt outside a 
 database/personal and the pinned experimental migrations; execution against PostgreSQL is NOT verified offline.
 """
 from dataclasses import dataclass, field
+from hashlib import sha256
 import json
 
 TABLES = ("ui_call", "proposal", "ui_change", "occurrence", "slot", "attempt", "journal_operation",
@@ -59,10 +60,13 @@ SNAPSHOT_SQL = "SELECT json_build_object(" + ",".join([
                                ("subject", "coalesce(i.binding_text::jsonb->'object'->>'proposal_id',"
                                            "i.binding_text::jsonb->'object'->>'change_id',"
                                            "i.binding_text::jsonb->'object'->>'offer_id')"),
-                               ("decision", "i.binding_text::jsonb->'object'->>'decision'")],
+                               ("decision", "i.binding_text::jsonb->'object'->>'decision'"),
+                               ("request", "i.binding_text::jsonb->'evidence'->>'request_id'"),
+                               ("revision", "i.binding_text::jsonb->'object'->>'revision'"),
+                               ("receipt_sha256", "i.binding_text::jsonb->'evidence'->>'receipt_sha256'")],
          "beta.journal_operation m JOIN beta.journal_intent i USING(operation)", "operation"),
     _agg("delivery_reservation", [("operation", "operation"), ("rule", "rule"), ("starts", "starts::text"),
-                                  ("minutes", "minutes"), ("attempt", "attempt")],
+                                  ("minutes", "minutes"), ("attempt", "attempt"), ("lease", "lease")],
          "beta.journal_delivery_reservation", "operation"),
     _agg("delivery_outcome", [("operation", "operation"), ("outcome", "outcome"), ("chat", "chat"),
                               ("message", "message")], "beta.journal_delivery_outcome", "operation"),
@@ -310,6 +314,50 @@ def bind_message(mark, now, user_id):
     return Receipt(update, sent, set(), 0, new_p, new_offers, related, list(new_ui), offer_pages)
 
 
+def check_callback_marker(mark, now, user_id, pressed, origin):
+    """Recompute the intent receipt digest independently for a settled decision."""
+    kind = pressed[0]
+    if kind not in {"proposal", "offer"}:
+        return
+    old = index(mark, "proposal")
+    current = index(now, "proposal")
+    if kind == "offer":
+        offer = index(now, "offer")[str(pressed[1])]
+        proposal = str(offer["proposal"])
+        preview_id = offer["preview_call"]
+        decision = "accept"
+        fail(offer["state"] not in ("consumed", "expired", "stale"), "override lacks its SQL decision")
+        expected = offer["state"] if offer["state"] != "consumed" else None
+    else:
+        proposal, decision = str(pressed[1]), pressed[3]
+        if decision == "none" or old.get(proposal, {}).get("state") != "pending":
+            return
+        preview_id, expected = None, None
+    before = old[proposal]
+    change = index(now, "ui_change").get(proposal, {})
+    expected = expected or change.get("outcome") or current[proposal]["state"]
+    calls = [c for c in mark["ui_call"] if c["proposal"] == proposal and c["method"] == "sendMessage"
+             and c["state"] == "received" and c["chat"] == user_id and c["message"] == origin
+             and (preview_id is None or c["id"] == preview_id)]
+    fail(len(calls) != 1, "approval lacks the exact received preview")
+    call = calls[0]
+    receipt = ["preview-v1", call["id"], user_id, origin]
+    revision = before["revision"]
+    if kind == "offer":
+        receipt = ["override-v2", call["id"], user_id, origin, offer["id"], offer["digest"]]
+        revision = offer["revision"]
+    receipt_sha256 = sha256(":".join(map(str, receipt)).encode()).hexdigest()
+    rows, _ = _new_and_changed(mark, now, "journal_operation")
+    fail(len(rows) != 1, "approval lacks exactly one journal decision marker")
+    marker = rows[0]
+    fields = {"event": "approval_consumption", "subject": proposal, "decision": decision,
+              "outcome": expected, "request": str(before["request_id"]), "revision": str(revision),
+              "receipt_sha256": receipt_sha256}
+    fail(any(marker.get(key) != value for key, value in fields.items()), "approval marker differs from its SQL and receipt")
+    if kind == "offer":
+        fail(offer["operation"] != marker["operation"], "override decision names another journal operation")
+
+
 def bind_callback(mark, now, user_id, pressed):
     """pressed: ("proposal", uuid, related) | ("rule-title", fragment) | ("offer", id) | ("platform-refused",)."""
     if pressed[0] == "platform-refused":
@@ -488,8 +536,11 @@ def fault_presend_outcome(snap, rule_id, lease, known_ops=()):
          "an attempt after the injection carries a delivery")
     prior = set(lease.get("reservation_ops", ())) | set(lease.get("operations", ())) | set(known_ops)
     mine = [r for r in snap["delivery_reservation"] if r["rule"] == rule_id]
+    occurrence = index(snap, "occurrence")[str(slot["occurrence"])]
     reserved = [r for r in mine if r["operation"] not in prior and type(r["attempt"]) is int
-                and r["attempt"] > lease["attempts"]]
+                and r["attempt"] == slot["attempts"] and r["attempt"] > lease["attempts"]
+                and r["minutes"] == slot["minutes"] and _instant(r["starts"]) == _instant(occurrence["starts"])
+                and ("lease" not in r or r["lease"] in {a["token"] for a in fresh})]
     if not reserved:
         raise Inconclusive("no delivery attempt of the leased slot was reserved after the injection (the fault did not "
                            "reach a reserved attempt)")

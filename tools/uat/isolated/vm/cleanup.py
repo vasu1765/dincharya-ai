@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import os
 import stat
 
-from . import ROLES, canonical, decode, digest, hex_value, require
+from . import CONNECTOR_LIMIT, ROLES, canonical, decode, digest, hex_value, require
 from .admission import (_DIR, _READ, child_directory, create_record, directory_info, file_identity,
                         invocation_map, read_record)
 from .plan import MEDIA
@@ -161,7 +161,7 @@ class RunMedia:
     def _remove_role(self, role, directory):
         self.verify_role(role, directory)
         names = set(os.listdir(directory))
-        require(names <= {*MEDIA, "control"}, "unowned role media entry")
+        require(names <= {*MEDIA, "control", "relay"}, "unowned role media entry")
         for name in sorted(names & set(MEDIA)):
             info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,
@@ -179,4 +179,19 @@ class RunMedia:
             finally:
                 os.close(control)
             os.rmdir("control", dir_fd=directory)
+        if "relay" in names:
+            relay = self._open(directory, "relay")
+            try:
+                info = os.fstat(relay)
+                require(info.st_uid == self.uid and not info.st_mode & 0o022, "untrusted connector slot directory")
+                slots = set(os.listdir(relay))
+                require(slots <= {f"stream-{i}" for i in range(CONNECTOR_LIMIT)}, "unowned connector slot entry")
+                for name in sorted(slots):
+                    info = os.stat(name, dir_fd=relay, follow_symlinks=False)
+                    require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,
+                            "unexpected connector slot file")
+                    os.unlink(name, dir_fd=relay)
+            finally:
+                os.close(relay)
+            os.rmdir("relay", dir_fd=directory)
         os.fsync(directory)

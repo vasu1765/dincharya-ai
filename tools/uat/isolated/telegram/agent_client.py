@@ -37,33 +37,56 @@ def fact_to_row(fact):
 
 
 class ClientAgent:
-    def __init__(self, adapter, *, wall=time.time, monotonic=time.monotonic):
-        self.adapter, self.wall, self.monotonic = adapter, wall, monotonic
-        self.spent = set()          # calls already executed: a repeated call id is refused (no replay, no retry)
+    def __init__(self, adapter, *, bot_username=None, wall=time.time, monotonic=time.monotonic):
+        self.adapter, self.bot_username = adapter, bot_username
+        self.wall, self.monotonic = wall, monotonic
+        self.spent = set()
 
-    def handle(self, raw):
-        """One request object in, one response envelope out. Never raises into the channel."""
+    def handle_envelope(self, raw):
+        """Compatibility entry for legacy offline envelope tests."""
         call = raw.get("call") if isinstance(raw, dict) and type(raw.get("call")) is int else 0
         try:
             req = proto.validate_request(raw)
-            if req["role"] != "client":
-                return proto.response_error(call, "refused")
-            if req["call"] in self.spent:
-                return proto.response_error(call, "refused")
-            self.spent.add(req["call"])
-            timeout = min(req["timeout_s"], HARD_RPC_CAP_S)
-            result = getattr(self, "_" + req["command"])(req["args"], timeout)
-            return proto.response_ok(req["call"], proto.validate_result("client", req["command"], result))
         except proto.ProtocolError:
             return proto.response_error(call, "schema")
-        except PlatformRefused:       # only press may raise it; handled inside _press, so reaching here is a refusal
+        if req["role"] != "client" or call in self.spent:
             return proto.response_error(call, "refused")
-        except (UncertainOutcome, TimeoutError):
-            return proto.response_error(call, "uncertain")
-        except DriverRefused:
-            return proto.response_error(call, "refused")
-        except Exception:             # any other adapter failure: outcome unknown, never forwarded as text
-            return proto.response_error(call, "uncertain")
+        self.spent.add(call)
+        result = self.handle(req["command"], req["args"], timeout=req["timeout_s"])
+        if "error" in result:
+            return proto.response_error(call, "uncertain" if result["error"] == "timeout" else result["error"])
+        return proto.response_ok(call, result)
+
+    def handle(self, command, args, *, timeout=HARD_RPC_CAP_S):
+        validator = proto.ChannelValidator()
+        try:
+            validator.validate_request("client", command, args)
+            result = getattr(self, "_" + command)(args, min(timeout, HARD_RPC_CAP_S))
+            return validator.validate_result("client", command, result)
+        except proto.ProtocolError:
+            return {"error": "schema"}
+        except (PlatformRefused, DriverRefused):
+            return {"error": "refused"}
+        except TimeoutError:
+            return {"error": "timeout"}
+        except Exception:
+            return {"error": "uncertain"}
+
+    def _identity(self, args, timeout):
+        end = self.monotonic() + timeout
+
+        def remaining():
+            left = end - self.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            return left
+
+        self.adapter.connect(remaining())
+        user = self.adapter.me(remaining())
+        bot = self.adapter.resolve_bot(self.bot_username, remaining())
+        if user.is_bot or not bot.is_bot or bot.username != self.bot_username:
+            raise DriverRefused("dedicated roles differ")
+        return {"user_id": user.id, "bot_id": bot.id, "bot_username": bot.username}
 
     def _clock(self, args, timeout):
         return {"wall": float(self.wall()), "mono": float(self.monotonic())}

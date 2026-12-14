@@ -25,11 +25,12 @@ MAX_ROWS = 201
 MAX_UPDATES = 200
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
+ID32 = re.compile(r"[0-9a-f]{32}")
 SECRET_SHAPES = (re.compile(r"[0-9]{6,}:[A-Za-z0-9_-]{30,}"),            # bot token
                  re.compile(r"(?i)\bapi[_-]?hash\b\s*[:=]\s*[0-9a-f]{20,}"),
                  re.compile(r"(?i)\b(?:auth[_-]?key|session[_-]?string|password)\b\s*[:=]"))
 APP_COMMANDS = ("status", "snapshot-sql", "arm-fault", "kill-worker", "recover", "clock")
-CLIENT_COMMANDS = ("send", "press", "fetch", "clock")
+CLIENT_COMMANDS = ("identity", "send", "press", "fetch", "clock")
 COMMANDS = {"app": APP_COMMANDS, "client": CLIENT_COMMANDS}
 FAULT_KINDS = ("pause-application", "disconnect-egress", "kill-application")
 SNAPSHOT_STATEMENTS = ("snapshot", "routes")     # fixed, pinned statements; a request never carries SQL text
@@ -84,15 +85,17 @@ def _args_snapshot(args):
 
 def _args_arm(args):
     _keys(args, ("kind",), ("rule",))
-    refuse(args["kind"] not in FAULT_KINDS or args["kind"] == "kill-application", "arm-fault: unreviewed or wrong kind")
-    if args["kind"] == "disconnect-egress":
+    refuse(args["kind"] not in FAULT_KINDS, "arm-fault: unreviewed or wrong kind")
+    if args["kind"] != "pause-application":
         refuse(not isinstance(args.get("rule"), str) or not UUID.fullmatch(args["rule"]), "arm-fault needs the rule id")
     else:
         refuse("rule" in args, "pause-application takes no rule")
 
 
 def _args_kill(args):
-    _keys(args, ("rule",))
+    _keys(args, ("rule",), ("witness_id",))
+    if "witness_id" in args:
+        refuse(not isinstance(args["witness_id"], str) or not ID32.fullmatch(args["witness_id"]), "invalid witness id")
     refuse(not isinstance(args["rule"], str) or not UUID.fullmatch(args["rule"]), "kill-worker needs the rule id")
 
 
@@ -131,7 +134,7 @@ def _args_fetch(args):
 
 ARGS = {("app", "status"): _args_none, ("app", "snapshot-sql"): _args_snapshot, ("app", "arm-fault"): _args_arm,
         ("app", "kill-worker"): _args_kill, ("app", "recover"): _args_recover, ("app", "clock"): _args_none,
-        ("client", "send"): _args_send, ("client", "press"): _args_press, ("client", "fetch"): _args_fetch,
+        ("client", "identity"): _args_none, ("client", "send"): _args_send, ("client", "press"): _args_press, ("client", "fetch"): _args_fetch,
         ("client", "clock"): _args_none}
 
 
@@ -219,8 +222,25 @@ def lease_fact(lease):
 
 
 # --- results ------------------------------------------------------------------------------------------------------------
+def _handoff(row):
+    _keys(row, ("database", "rule", "slot", "attempt", "operation", "worker_pid", "worker_start_ticks",
+                "lease_token", "witness_id", "transport_handoff", "settlement_barrier_held", "durable_settlement"),
+          name="handoff")
+    refuse(not isinstance(row["database"], str) or not re.fullmatch(r"[1-9][0-9]{0,19}", row["database"]),
+           "invalid database system identifier")
+    for field in ("rule", "operation", "lease_token"):
+        refuse(not isinstance(row[field], str) or not UUID.fullmatch(row[field]), "invalid handoff identity")
+    for field in ("slot", "attempt", "worker_pid", "worker_start_ticks"):
+        _int(row[field], field, low=1)
+    refuse(not isinstance(row["witness_id"], str) or not ID32.fullmatch(row["witness_id"]), "invalid witness id")
+    for field in ("transport_handoff", "settlement_barrier_held", "durable_settlement"):
+        _bool(row[field], field)
+
+
 def _res_status(res):
-    _keys(res, ("app", "worker", "cursor", "updates", "sent"), name="status")
+    _keys(res, ("app", "worker", "cursor", "updates", "sent"), ("handoff",), name="status")
+    if res.get("handoff") is not None:
+        _handoff(res["handoff"])
     refuse(res["app"] not in ("running", "paused", "killed", "stopped"), "app state")
     refuse(res["worker"] not in ("running", "killed", "stopped"), "worker state")
     _int(res["cursor"], "cursor", low=0)
@@ -262,7 +282,13 @@ def _res_arm(res):
 
 
 def _res_kill(res):
-    _keys(res, ("verified", "lease", "killed_wall", "worker_state"), ("note",), name="kill-worker")
+    _keys(res, ("verified", "lease", "killed_wall", "worker_state"),
+          ("note", "handoff", "exact_process_gone", "database_alive", "durable_settlement"), name="kill-worker")
+    if "handoff" in res:
+        _handoff(res["handoff"])
+    for field in ("exact_process_gone", "database_alive", "durable_settlement"):
+        if field in res:
+            _bool(res[field], field)
     _bool(res["verified"], "verified")
     refuse(res["lease"] is None and res["verified"], "a verified kill is bound to the exact leased slot")
     if res["lease"] is not None:
@@ -274,7 +300,12 @@ def _res_kill(res):
 
 
 def _res_recover(res):
-    _keys(res, ("verified", "grant_sha256"), ("note",), name="recover")
+    _keys(res, ("verified", "grant_sha256"), ("note", "handoff", "quarantined", "worker_fenced"), name="recover")
+    if "handoff" in res:
+        _handoff(res["handoff"])
+    for field in ("quarantined", "worker_fenced"):
+        if field in res:
+            _bool(res[field], field)
     _bool(res["verified"], "verified")
     refuse(not isinstance(res["grant_sha256"], str) or not HEX64.fullmatch(res["grant_sha256"]), "grant digest echo")
     if "note" in res:
@@ -285,6 +316,14 @@ def _res_clock(res):
     _keys(res, ("wall", "mono"), name="clock")
     _finite(res["wall"], "wall")
     _finite(res["mono"], "mono")
+
+
+def _res_identity(res):
+    _keys(res, ("user_id", "bot_id", "bot_username"), name="identity")
+    _int(res["user_id"], "user id", low=1)
+    _int(res["bot_id"], "bot id", low=1)
+    refuse(res["user_id"] == res["bot_id"], "guest identity roles overlap")
+    _text(res["bot_username"], "bot username", limit=32, allow_empty=False)
 
 
 def _res_send(res):
@@ -316,7 +355,7 @@ def _res_fetch(res):
 
 RESULTS = {("app", "status"): _res_status, ("app", "snapshot-sql"): _res_snapshot, ("app", "arm-fault"): _res_arm,
            ("app", "kill-worker"): _res_kill, ("app", "recover"): _res_recover, ("app", "clock"): _res_clock,
-           ("client", "send"): _res_send, ("client", "press"): _res_press, ("client", "fetch"): _res_fetch,
+           ("client", "identity"): _res_identity, ("client", "send"): _res_send, ("client", "press"): _res_press, ("client", "fetch"): _res_fetch,
            ("client", "clock"): _res_clock}
 
 
@@ -359,3 +398,26 @@ class GuestError(Exception):
     def __init__(self, code):
         super().__init__(code)
         self.code = code
+
+
+class GuestOutcome(GuestError):
+    """Authenticated operation outcome. Framing and schema failures are separate."""
+
+
+class ChannelValidator:
+    def validate_request(self, role, command, args):
+        refuse((role, command) not in ARGS, "command is outside the guest schema")
+        ARGS[role, command](args)
+
+    def validate_result(self, role, command, result):
+        if isinstance(result, dict) and set(result) == {"error"}:
+            code = result["error"]
+            if code in ("uncertain", "timeout", "refused"):
+                raise GuestOutcome(code)
+            raise ProtocolError("invalid guest outcome")
+        result = validate_result(role, command, result)
+        if command in ("kill-worker", "recover") and result["verified"]:
+            required = (("handoff", "exact_process_gone", "database_alive", "durable_settlement")
+                        if command == "kill-worker" else ("handoff", "quarantined", "worker_fenced"))
+            refuse(any(field not in result for field in required), "verified worker witness is incomplete")
+        return result

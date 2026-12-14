@@ -468,7 +468,12 @@ class Driver:
                 break
             self.sleep(wait)
         if full_window and turn.state == "awaiting":
-            self._closing_sample(turn, record, limit, watch)
+            if self.monotonic() < record.deadline:
+                self.correlator.mark_uncertain(turn.number, "poll budget exhausted before observation ended")
+            else:
+                self._closing_sample(turn, record, limit, watch)
+                if turn.state == "awaiting" and empty_ok:
+                    return turn.replies
         if turn.state == "awaiting":
             if full_window and record.changed is not None and self.monotonic() - record.changed >= self.quiet_s:
                 return turn.replies   # the whole window elapsed and the last change is older than the quiet period

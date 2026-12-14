@@ -24,6 +24,8 @@ CONNECTOR = f"{INSTALL}/bin/connector"
 LAUNCHER = f"{INSTALL}/bin/vmhost"
 MEMORY_MIB = 1536
 CPUS = 2
+ROLE_LIMITS = {"TasksMax": 64, "MemoryMax": 2 * 1024**3, "MemorySwapMax": 0,
+               "LimitNOFILE": 256, "LimitNPROC": 64}
 
 
 def artifact_paths(bundle):
@@ -55,7 +57,8 @@ def qemu_argv(role, *, nonce, bundle, pin):
         "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-smp", str(CPUS),
         "-m", str(MEMORY_MIB), "-rtc", "base=utc,clock=host,driftfix=none",
         "-display", "none", "-monitor", "none", "-serial", "none", "-parallel", "none",
-        "-netdev", f"user,id=egress,restrict=on,ipv6=off,guestfwd=tcp:{virtual}:{PORT}-cmd:{CONNECTOR} {address}",
+        "-netdev", f"user,id=egress,restrict=on,ipv6=off,guestfwd=tcp:{virtual}:{PORT}"
+        f"-cmd:{CONNECTOR} {address} {nonce} {role}",
         "-device", "virtio-net-pci,netdev=egress",
         "-device", "virtio-serial-pci,id=control",
         "-chardev", f"socket,id=guest-control,path={root}/control/agent.sock,server=on,wait=off",
@@ -130,7 +133,8 @@ def render_units(pins):
         units[f"dincharya-l2-{role}@.service"] = (
             f"[Unit]\nDescription=Dincharya Profile B {role} guest\n"
             f"{_SHARED}"
-            f"User=dincharya-l2-{role}\nGroup=dincharya-l2-{role}\nSupplementaryGroups=kvm\n"
+            + "".join(f"{name}={value}\n" for name, value in ROLE_LIMITS.items())
+            + f"User=dincharya-l2-{role}\nGroup=dincharya-l2-{role}\nSupplementaryGroups=kvm\n"
             f"IPAddressAllow={addresses[role]}/32\nRestrictAddressFamilies=AF_UNIX AF_INET\n"
             "DeviceAllow=/dev/kvm rw\nTemporaryFileSystem=/run:ro\n"
             f"BindPaths={root}\nReadWritePaths={root}\n"

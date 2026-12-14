@@ -68,7 +68,7 @@ def successful_probes(item, ids, *, started=11, finished=20):
         result["roles"][role] = {
             "unit": unit, "invocation": invocation, "cgroup": f"/system.slice/{unit}",
             "readback": probe._required_unit(item, role, PINS[role]),
-            "kvm_api": 12, "booted": True, "credentials_absent": True, "bpf": {"ingress": 14, "egress": 15},
+            "kvm_api": 12, "booted": True, "credentials_absent": True, "excess_stream_denied": True, "bpf": {"ingress": 14, "egress": 15},
             "connections": {"allowed": streams([(0, 0, 1)]), "repeated": streams([(1, 1, 2), (2, 2, 3)]),
                             "concurrent": streams([(3, 5, 7), (4, 6, 8)])},
             "denials": {scope: dict.fromkeys(paths, "verified-denied")
@@ -383,17 +383,23 @@ class OwnerStorage(unittest.TestCase):
         ops.verify_live.return_value = True
         ops.preflight.return_value = ops.postflight.return_value = ops.collect_evidence.return_value = True
         ops.guest_utc.return_value = WALL
-        ops.drive.return_value = {"verdict": "FAKE"}
         ops.stop.return_value = stopped(self.ids)
         clock = lambda: 21
         clocks = fault.Clocks(clock, sample=lambda: fault.HostSample(WALL, clock(), clock()))
-        with self.locked() as store, patch.object(vmhost, "inject", side_effect=lambda *a, **k: ops.inject(k["role"])):
+        def oracle_drive(adapter, *args):
+            self.assertIs(adapter, ops)
+            ops.oracle_drive()
+            return {"verdict": "FAKE"}
+
+        with (self.locked() as store,
+              patch.object(vmhost, "inject", side_effect=lambda *a, **k: ops.inject(k["role"])),
+              patch.object(vmhost, "drive", side_effect=oracle_drive)):
             result = vmhost.OfflineJourney(ops, clock).run(store, self.item, RAW, clocks)
             cleanup.require_clear(store)
         self.assertEqual(result, {"verdict": "FAKE"})
         self.assertEqual([call[0] for call in ops.mock_calls],
                          ["media", "reserve_units", "probe", "inject", "inject", "boot", "verify_live",
-                          "boot().call", "guest_utc", "boot().call", "guest_utc", "preflight", "drive",
+                          "boot().call", "guest_utc", "boot().call", "guest_utc", "preflight", "oracle_drive",
                           "boot().call", "guest_utc", "boot().call", "guest_utc", "postflight",
                           "boot().close", "stop", "collect_evidence"])
         guest.close.assert_called_once()
@@ -443,6 +449,8 @@ class ChannelAndConnector(unittest.TestCase):
     def port(self, reply, clock=lambda: 10):
         stream = FakeStream(reply)
         validator = Mock(spec=channel.Validator)
+        validator.validate_request.return_value = None
+        validator.validate_result.side_effect = lambda role, command, result: result
         dial = Mock(return_value=stream)
         port = channel.GuestPort(nonce=NONCE, key=CHANNEL_KEY, dial=dial, validator=validator, deadline=90,
                                  monotonic=clock)
@@ -490,6 +498,7 @@ class ChannelAndConnector(unittest.TestCase):
                 port.call("app", "status", {}, 30)
             self.assertTrue(stream.closed)
         port, stream, validator, _ = self.port(frame)
+        validator.validate_result.side_effect = None
         validator.validate_result.return_value = False
         with self.assertRaises(Refused):
             port.call("app", "status", {}, 30)
@@ -541,6 +550,18 @@ class ChannelAndConnector(unittest.TestCase):
             with patch.object(connector.os, "read", return_value=incoming), \
                  patch.object(connector.os, "set_blocking"), self.assertRaises(Refused):
                 connector.relay(PINS["app"], socket_factory=factory, wait=wait, clock=lambda: 10, cap=2)
+
+
+    def test_connector_stream_slots_refuse_excess_and_release_after_exit(self):
+        with tempfile.TemporaryDirectory() as root:
+            for slot in ("stream-0", "stream-1"):
+                (Path(root) / slot).touch(mode=0o600)
+            with connector.connector_slot(root, owner=os.getuid()), connector.connector_slot(root, owner=os.getuid()):
+                with self.assertRaisesRegex(ValueError, "cap reached"):
+                    with connector.connector_slot(root, owner=os.getuid()):
+                        self.fail("third stream admitted")
+            with connector.connector_slot(root, owner=os.getuid()):
+                pass
 
 
 class FaultAndClock(unittest.TestCase):
@@ -637,6 +658,70 @@ class FaultAndClock(unittest.TestCase):
                 self.worker.kill_worker(self.target)
             self.assertNotIn("arm-fault", [command for _, command, _ in self.calls])
             self.assertTrue(self.clock.failed)
+
+
+class AdapterIntegration(unittest.TestCase):
+    def test_framed_app_and_client_drive_a_correlated_executor_turn(self):
+        from tests import test_uat_isolated_telegram_e2e as base
+        from tools.uat.isolated import lunar_fixture
+        from tools.uat.isolated.telegram import agent_client, l2r_protocol
+        from tools.uat.isolated.vm import app_agent
+
+        clock = base.Clock()
+        world = base.FakeWorld(clock)
+        clocks = fault.Clocks(lambda: clock.mono, sample=lambda: fault.HostSample(clock.wall, clock.mono, clock.mono))
+
+        class Reader:
+            def read(self, statement, deadline):
+                self_test.assertEqual(statement, "snapshot")
+                return world.snapshot()
+
+            def status(self, deadline):
+                return {"app": "running", "worker": "running", "cursor": world.cursor, **world.facts()}
+
+        self_test = self
+        handlers = {
+            "app": app_agent.AppAgent(reader=Reader(), worker=None, wall=lambda: clock.wall, monotonic=clocks.monotonic),
+            "client": agent_client.ClientAgent(world, bot_username=base.PINS.bot_username,
+                                               wall=lambda: clock.wall, monotonic=clocks.monotonic),
+        }
+        dispatched = []
+        dispatchers = {role: channel.GuestDispatcher(
+            channel.Frames(channel.role_key(CHANNEL_KEY, NONCE, role), NONCE, role), handler
+        ) for role, handler in handlers.items()}
+
+        class Loopback(FakeStream):
+            def __init__(self, role):
+                super().__init__(b"")
+                self.role = role
+
+            def sendall(self, frame):
+                dispatched.append(self.role)
+                self.reply.extend(dispatchers[self.role].exchange(frame, timeout=self.timeouts[-1]))
+
+        port = channel.GuestPort(nonce=NONCE, key=CHANNEL_KEY, dial=lambda nonce, role, timeout: Loopback(role),
+                                 validator=l2r_protocol.ChannelValidator(), deadline=5000,
+                                 monotonic=clocks.monotonic)
+        record = grant()["binding"]
+        record["identities"] = {"bot_id": base.PINS.bot_id, "test_user_id": base.PINS.user_id}
+        item = Mock(binding=record, nonce=NONCE, selector="a" * 64)
+        ops = Mock()
+        ops.application_stack.return_value = base.FakeStack()
+        ops.deny_pins.return_value = base.DENY
+        ops.stop_path.return_value = base.tmpdir(self) / "STOP"
+        ops.sleep = clock.sleep
+        case = {"id": "SEAM", "category": "lookups", "l1": [], "evidence": "live-telegram",
+                "limits": {"messages": 1, "callbacks": 0, "replies_per_turn": 1, "turn_timeout_s": 30},
+                "steps": [{"action": "send", "text": "/help", "expect": "read"}],
+                "db": {"cursor": 1}}
+        manifest = {"cases": [case], "runs": {"main": ["SEAM"]}, "receipt_classes": {}}
+        with patch.object(lunar_fixture, "expected_inputs",
+                          return_value={"expected_first_dates": {}}):
+            summary = vmhost.drive(ops, port, item, manifest, clocks, 5000)
+        self.assertEqual(summary["results"][0]["state"], "FAKE-PASS", summary["results"])
+        self.assertEqual(summary["updates"], [500])
+        self.assertEqual(set(dispatched), {"app", "client"})
+        self.assertEqual(summary["binding"]["approval_digest"], item.selector)
 
 
 if __name__ == "__main__":

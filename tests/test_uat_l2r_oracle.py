@@ -39,7 +39,7 @@ class Protocol(unittest.TestCase):
                 ("app", "arm-fault"): {"kind": "disconnect-egress", "rule": rule},
                 ("app", "kill-worker"): {"rule": rule},
                 ("app", "recover"): {"kind": "kill-application", "grant_sha256": digest, "rule": rule},
-                ("app", "clock"): {}, ("client", "send"): {"text": "hello"},
+                ("app", "clock"): {}, ("client", "identity"): {}, ("client", "send"): {"text": "hello"},
                 ("client", "press"): {"message_id": 5, "data": "confirm/x"}, ("client", "fetch"): {"limit": 5, "min_id": 0},
                 ("client", "clock"): {}}
         self.assertEqual(set(good), {(r, c) for r, cs in proto.COMMANDS.items() for c in cs})
@@ -120,7 +120,7 @@ class ClientAgent(unittest.TestCase):
 
     def call(self, command, args, timeout_s=5):
         self.n += 1
-        return self.agent.handle(proto.request("client", command, args, timeout_s=timeout_s, call=self.n))
+        return self.agent.handle_envelope(proto.request("client", command, args, timeout_s=timeout_s, call=self.n))
 
     def test_send_press_fetch_and_clock_return_raw_validated_facts_only(self):
         sent = self.call("send", {"text": "/help"})
@@ -142,18 +142,18 @@ class ClientAgent(unittest.TestCase):
         fail.fail_send = True
         agent = agent_client.ClientAgent(fail)
         request = proto.request("client", "send", {"text": "x"}, timeout_s=5, call=1)
-        self.assertEqual(agent.handle(request), proto.response_error(1, "uncertain"))
-        self.assertEqual(agent.handle(request), proto.response_error(1, "refused"))      # a call id is never replayed
+        self.assertEqual(agent.handle_envelope(request), proto.response_error(1, "uncertain"))
+        self.assertEqual(agent.handle_envelope(request), proto.response_error(1, "refused"))      # a call id is never replayed
         self.assertEqual(len(fail.sent), 0)                                             # and never retried
 
         class Leaky(base.FakeWorld):
             def send_text(self, text, timeout):
                 raise RuntimeError(f"MTProto auth_key=abcdef {BOT}:{'A' * 35}")
-        out = agent_client.ClientAgent(Leaky(self.clock)).handle(request)
+        out = agent_client.ClientAgent(Leaky(self.clock)).handle_envelope(request)
         self.assertEqual(out, proto.response_error(1, "uncertain"))
         self.assertNotIn("auth_key", json.dumps(out))
-        self.assertEqual(agent.handle({"call": 9, "junk": 1})["error"], "schema")
-        self.assertEqual(agent.handle(proto.request("app", "status", {}, timeout_s=5, call=3))["error"], "refused")   # wrong role
+        self.assertEqual(agent.handle_envelope({"call": 9, "junk": 1})["error"], "schema")
+        self.assertEqual(agent.handle_envelope(proto.request("app", "status", {}, timeout_s=5, call=3))["error"], "refused")   # wrong role
 
     def test_the_host_inverse_only_turns_validated_facts_into_rows(self):
         row = userclient.Row(4, False, BOT, BOT, float(NOW), "hi", (("Yes", "y/1"),), None, None, False)
@@ -375,6 +375,28 @@ class JournalOracle(unittest.TestCase):
         now["journal_operation"] = [self.op(uuid())]
         with self.assertRaises(receipts.BindingFailed):
             receipts.bind_callback(mark, now, USER, ("offer", offer))
+
+    def test_consumed_override_requires_exact_receipt_and_linked_marker(self):
+        proposal, offer, call, operation = (uuid() for _ in range(4))
+        mark = base.empty_snapshot()
+        mark["proposal"] = [{"id": proposal, "request_id": 500, "revision": 1, "state": "pending"}]
+        mark["ui_call"] = [{"id": call, "proposal": proposal, "method": "sendMessage", "state": "received",
+                            "chat": USER, "message": 11}]
+        now = copy.deepcopy(mark)
+        now["proposal"][0]["state"] = "active"
+        now["offer"] = [{"id": offer, "proposal": proposal, "preview_call": call, "state": "consumed",
+                         "digest": "9" * 64, "operation": operation, "revision": 1}]
+        bind = lambda: receipts.check_callback_marker(mark, now, USER, ("offer", offer), 11)
+        with self.assertRaises(receipts.BindingFailed):
+            bind()
+        receipt_digest = e2e.sha256(f"override-v2:{call}:{USER}:11:{offer}:".encode() + b"9" * 64)
+        now["journal_operation"] = [{"operation": operation, "event": "approval_consumption", "subject": proposal,
+                                     "decision": "accept", "outcome": "active", "request": "500", "revision": "1",
+                                     "receipt_sha256": receipt_digest}]
+        bind()
+        with self.assertRaises(receipts.BindingFailed):
+            now["journal_operation"][0]["outcome"] = "expired"
+            bind()
 
     def test_the_snapshot_joins_each_operation_to_its_attested_intent_read_only(self):
         sql = receipts.SNAPSHOT_SQL
@@ -712,6 +734,24 @@ class ExecutorCorrelation(Runs, unittest.TestCase):
         states = {r["id"]: r["state"] for r in summary["results"]}
         self.assertNotEqual(states["M-APPROVE"], "FAKE-PASS")
 
+    def test_a_substituted_callback_origin_fails_even_when_the_token_matches(self):
+        def substitute(world):
+            observed = world.facts
+
+            def facts():
+                out = observed()
+                for update in out["updates"]:
+                    if update["kind"] == "callback":
+                        update["message_id"] += 1000
+                return out
+
+            world.facts = facts
+
+        summary, *_ = self.run_mini_facts(mutate=substitute)
+        row = next(r for r in summary["results"] if r["id"] == "M-APPROVE")
+        self.assertEqual(row["state"], "FAKE-FAIL")
+        self.assertIn("exact pressed message", row["reason"])
+
     def test_unequal_id_domains_are_reported_even_when_the_mapping_itself_is_unique(self):
         summary, *_ = self.run_mini_facts(mutate=lambda w: setattr(w, "id_offset", 1000))
         self.assertEqual(summary["results"][0]["state"], "FAKE-INCONCLUSIVE")
@@ -806,9 +846,9 @@ CLEAN = {"rules": {"owned": 0, "foreign": 0}, "stop": {"application": "exited", 
 
 
 class Aggregate(Runs, unittest.TestCase):
-    manifest = json.loads((ROOT / e2e.MANIFEST).read_text())
+    manifest, manifest_digest = e2e.load_manifest(ROOT)
     digests = {r: e2e.sha256(r.encode()) for r in e2e.MANDATORY_RUNS}
-    binding = {"candidate": "a" * 40, "manifest_sha256": "b" * 64, "approval_digests": digests}
+    binding = {"candidate": "a" * 40, "manifest_sha256": manifest_digest, "approval_digests": digests}
 
     def summary(self, run):
         cases = {c["id"]: c for c in self.manifest["cases"]}
@@ -819,7 +859,7 @@ class Aggregate(Runs, unittest.TestCase):
             for st in c["steps"]:
                 base_row = {"action": st["action"], "expect": st.get("expect")}
                 if st["action"] in ("send", "click") and st.get("expect") == "late":
-                    steps.append(base_row | {"update": None, "turn_state": "uncertain", "observed": []})
+                    steps.append(base_row | {"update": None, "turn_state": "uncertain", "observed": [], "edits": []})
                 elif st["action"] in ("send", "click"):
                     row = base_row | {"update": next_id, "turn_state": "closed", "nonce": uuid4().hex, "edits": [],
                                       "observed": [st["expect"]]}
@@ -855,11 +895,11 @@ class Aggregate(Runs, unittest.TestCase):
                                     if c["fault"]["kind"] == "disconnect-egress" else
                                     {"kind": "kill-application", "terminal": "uncertain", "no_resend": True,
                                      "window_closed_uncertain": True, "post_recovery_deliveries": 0,
-                                     "observed_deliveries": 1})
+                                     "observed_deliveries": 0})
             results.append(row)
         return {"run": run, "provenance": "live", "run_verdict": "COMPLETE", "results": results,
                 "case_order": list(self.manifest["runs"][run]), "cleanup": copy.deepcopy(CLEAN), "updates": updates,
-                "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": "b" * 64,
+                "binding": {"run": run, "candidate": "a" * 40, "manifest_sha256": self.manifest_digest,
                             "approval_digest": self.digests[run]}}
 
     def good(self):
