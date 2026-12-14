@@ -6,6 +6,8 @@ Start with the [Package C handoff](evidence/l1l2/C-handoff.md) and the
 [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md). They bind the signed
 civil parser corrections, appended civil acceptance cases and lunar lifecycle
 limits to the historical OD-23 scopes and pending integrated evidence.
+Cycle 1 adds the pending owner re-adoption delta for the reviewed artifacts
+that differ in the working tree. Owner re-adoption is required before release.
 
 ## Panchang functional closure
 

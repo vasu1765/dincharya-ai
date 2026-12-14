@@ -25,11 +25,17 @@ CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|एका
 LUNAR_TITLE_INTENT = re.compile(r"(?<!\w)(?:shukla|krishna)\s+ekadashi\b|"
                                 r"\b(?:ekadashi|purnima|amavasya|diwali)\s+(?:puja|pooja|fast|vrat|observance)\b|"
                                 r"\b(?:on|for)\s+(?:the\s+)?(?:lunar|tithi)\b", re.I)
-DURATION_RESIDUE = re.compile(r"(?:\S[\s-]+|(?<=\d))(?:minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)(?!\w)", re.I)
+DURATION_UNIT = r"minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta"
+COUNT_WORD = (r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+              r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+              r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|ek|एक")
+DURATION_RESIDUE = re.compile(
+    rf"(?<!\w)(?:\d+(?:\.\d+)?[\s-]*|(?:{COUNT_WORD})[\s-]+)(?:{DURATION_UNIT})(?!\w)", re.I)
 DATE_RESIDUE = re.compile(
     rf"(?<!\w)(?:{WEEKDAY}|today|tomorrow|yesterday|parso|परसों|day\s+after|"
-    r"every|each|weekly|daily|yearly|annually|har|हर|रोज़?|roz|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|"
-    r"\d{1,2}\s*[ap]m)(?!\w)|(?<!\w)(?:this|next)$", re.I)
+    r"every|each|weekly|bi-?weekly|fortnightly|alternate|other|daily|yearly|annually|"
+    r"har|हर|रोज़?|roz|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|"
+    r"\d{1,2}\s*[ap]m)(?!\w)|(?<!\w)(?:this|next|on)$", re.I)
 NOTIFICATION_EDIT = re.compile(
     r"(?:remind me|याद दिलाओ|yaad dilao)\s+(.+?)\s+(?:before|पहले|pehle)\s+(?:my |मेरी |meri )?(.+?)[.!।]?",
     re.I,
@@ -92,7 +98,7 @@ def civil_duration(raw):
     clock = r"[0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)|[0-9]{1,2}:[0-9]{2}"
     bounds = re.fullmatch(rf"(.+?)\s+from\s+({clock})\s+to\s+({clock})", raw, re.I)
     duration = re.search(r"\s+(?:for|lasting|duration|के लिए|ke liye)\s+"
-                         r"(one|ek|एक|[0-9]{1,4})\s*(minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा|ghante|ghanta)$", raw, re.I)
+                         rf"(one|ek|एक|[0-9]{{1,4}})\s*({DURATION_UNIT})$", raw, re.I)
     if bounds:
         def minutes(value):
             value = re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", value.strip(), flags=re.I)
@@ -133,7 +139,7 @@ def names_singular_weekday(text):
 
 def calendar_word_in_civil_title(text):
     """Identify calendar words confined to the title of a structured civil command."""
-    from dincharya.feedback_intent import OBSERVANCE_WINDOWS
+    from dincharya.feedback_intent import OBSERVANCE_TRADITION, OBSERVANCE_WINDOWS
 
     try:
         raw, _ = civil_duration(text.partition(";")[0].strip().translate(DIGITS))
@@ -141,6 +147,7 @@ def calendar_word_in_civil_title(text):
         return False
     match = CIVIL_SCHEDULE.fullmatch(raw)
     return bool(match and (LUNAR.search(match[1]) or CALENDAR_WORD.search(match[1]))
+                and not OBSERVANCE_TRADITION.search(match[1])
                 and not OBSERVANCE_WINDOWS.search(text)
                 and not LUNAR_TITLE_INTENT.search(TITLE.sub(" ", match[1])))
 

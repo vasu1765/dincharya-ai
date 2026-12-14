@@ -37,7 +37,7 @@ The evidence column preserves the register grade within its recorded scope. E0 i
 | SCH-02 | Omit unnecessary unspecified duration display (L) | Deferred (D) | Out of scope | Out of scope | E0 |
 | SCH-03 | Strict time/duration validation (H) | Historical (R) | CIV-RANGE-OFFSETS, CIV-CLARIFY (bounded examples) | D-Telegram manifest (pending integration) | E3 |
 | SCH-04 | Natural duration and start/end ranges (H) | Historical (R) | CIV-RANGE-OFFSETS, CIV-RELATIVE-POINT, CIV-MODIFY-CANCEL | D-Telegram manifest (pending integration) | E3 |
-| SCH-05 | Complete create/modify/cancel lifecycle tests (H) | Historical (R) | CIV-DAILY, CIV-WEEKLY, CIV-YEARLY, CIV-MONTHLY, CIV-MODIFY-CANCEL, CIV-PAUSE-RESUME, CIV-GREGORIAN-SKIP-INVALID, CIV-GREGORIAN-ORDINAL-WEEKDAY, LUN-LIFECYCLE | D-Telegram manifest (pending integration) | E3 |
+| SCH-05 | Complete create/modify/cancel lifecycle tests (H) | Historical (R) | CIV-DAILY, CIV-WEEKLY, CIV-YEARLY, CIV-MONTHLY, CIV-MODIFY-CANCEL, CIV-PAUSE-RESUME, LUN-LIFECYCLE, CIV-GREGORIAN-SKIP-INVALID (candidate E2), CIV-GREGORIAN-ORDINAL-WEEKDAY (candidate E2) | D-Telegram manifest (pending integration) | E3 historical. Native evidence for the two candidate cases is pending. |
 | SCH-06 | New scheduling intent independent of stale context (C) | Historical (R) | No stale-conversation-state scheduling case | D-Telegram manifest (pending integration) | E3 |
 | SCH-07 | Recurrence confirmation, not only first occurrence (H) | Mandatory, publication-gated (I) | CIV-CONFLICT-APPROVAL, CIV-GREGORIAN-INTERVAL, LUN-PAN15-PAIR, LUN-WITHHELD, LUN-CONFLICT-OVERRIDE | D-Telegram manifest (pending integration) | E3 synthetic. actual publication or real rule evidence pending |
 | SCH-08 | Occupied blocks, points and potential clashes (M) | Historical (R) | CIV-CONFLICT, CIV-GREGORIAN-CONFLICT (overlap evidence. historical availability oracle retained) | D-Telegram manifest (pending integration) | E3 |
@@ -86,6 +86,14 @@ The evidence column preserves the register grade within its recorded scope. E0 i
 | PAN-13 | Sunrise and sunset display in lookup replies | Deferred, non-blocking | Out of scope | Out of scope | E0 |
 | PAN-14 | Annual historical Tithi search past an elapsed current-year occurrence | Mandatory correction implemented in PR #51 | LUN-HISTORICAL-ANNUAL, LUN-ANNUAL-BASIS | D-Telegram manifest (pending integration) | E3 at accepted PR #51 scope. integrated lunar native regression pending |
 | PAN-15 | Single and paired ordinary monthly lunar coverage | Mandatory correction implemented in PR #51 | LUN-NO-PUBLICATION, LUN-COVERAGE-GAP, LUN-PAN15-SINGLE, LUN-PAN15-PAIR, LUN-AMBIGUOUS, LUN-WITHDRAWN-PAIR | D-Telegram manifest (pending integration) | E3 at accepted PR #51 scope. integrated lunar native regression and real CP6 publication pending |
+
+## Owner decision pending
+
+Package C review item C-4 asks whether festival-named titles should be allowed
+for yearly civil rules explicitly scheduled on a Gregorian month and day.
+These requests currently create civil drafts for the specified Gregorian date.
+The owner will decide whether to keep that behaviour. The observance and lunar
+qualification requirements continue to apply.
 
 ## Integrated candidate regression
 

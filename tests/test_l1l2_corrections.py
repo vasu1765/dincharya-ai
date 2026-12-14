@@ -1,5 +1,6 @@
 """Package C regressions through the signed daily dispatcher."""
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -14,11 +15,12 @@ from test_m2_context_safe import make_review
 
 
 class SignedCivilCorrectionsTests(TestCase):
-    def send(self, text, *, at=None):
+    def send(self, text, *, at=None, gregorian=False):
         at = at or datetime.fromisoformat("2026-12-13T12:00:00+05:30")
         review = make_review()
         review.key = "s" * 32
         review.calendar = object()
+        review.gregorian_recurrence = gregorian
         tg = SimpleNamespace(approval=SimpleNamespace(owner=101, bot=102, start=0, profile="daily"))
         model = SimpleNamespace(offer=lambda *_: self.fail("unexpected model call"))
         update = {"update_id": 41001, "message": {"text": text, "date": int(at.timestamp()),
@@ -89,6 +91,63 @@ class SignedCivilCorrectionsTests(TestCase):
         review = self.send('Schedule "Parso at 9 AM Monday 30 minute lecture" Friday at 7 PM; none')
         self.assertEqual(review.reserve_preview.call_args.args[1], "Parso at 9 AM Monday 30 minute lecture")
 
+    def test_ambiguous_intervals_do_not_become_one_offs(self):
+        for interval in ("biweekly", "bi-weekly", "fortnightly", "alternate", "other", "every 2", "every two"):
+            with self.subTest(interval=interval):
+                review = self.send(f"Schedule Gym {interval} on Monday at 9:00")
+                self.assertIn("one date or recurrence", review.reply.call_args.args[1])
+                review.reserve_preview.assert_not_called()
+        review = self.send("Schedule Gym biweekly on Monday at 9:00", gregorian=True)
+        self.assertIn("one date or recurrence", review.reply.call_args.args[1])
+        review.reserve_preview.assert_not_called()
+
+    def test_supported_gregorian_intervals_still_reach_the_extension(self):
+        for interval in ("fortnightly", "every 2 weeks", "every two weeks"):
+            with self.subTest(interval=interval):
+                review = self.send(f"Schedule Gym {interval} on Monday at 9:00", gregorian=True)
+                review.reply.assert_not_called()
+                update, title, frequency, *_ = review.reserve_preview.call_args.args
+                self.assertEqual((title, frequency, update["gregorian"]["interval"]), ("Gym", "gregorian", 2))
+
+    def test_duration_residue_requires_a_quantity(self):
+        for name in ("Office hours", "Board minutes review"):
+            with self.subTest(title=name):
+                review = self.send(f"Schedule {name} Friday at 7 PM; none")
+                review.reply.assert_not_called()
+                self.assertEqual(review.reserve_preview.call_args.args[1], name)
+        for name in ("a 30 minute call", "a 30-minute call", "a 30min call", "a twenty-five minute call"):
+            with self.subTest(title=name):
+                review = self.send(f"Schedule {name} Friday at 7 PM")
+                self.assertIn("duration", review.reply.call_args.args[1])
+                review.reserve_preview.assert_not_called()
+
+    def test_relative_range_keeps_the_title_and_rejects_an_extra_on(self):
+        review = self.send("Schedule practice on tomorrow from 9 AM to 10 AM; none")
+        review.reply.assert_not_called()
+        update, title, frequency, day, *_ = review.reserve_preview.call_args.args
+        self.assertEqual((title, frequency, day, update["duration_minutes"]),
+                         ("practice", "once", date(2026, 12, 14), 60))
+        review = self.send("Schedule practice on on 2026-12-20 at 19:00")
+        self.assertIn("one date", review.reply.call_args.args[1])
+        review.reserve_preview.assert_not_called()
+        review = self.send('Schedule "Lights on" tomorrow at 7 PM; none')
+        self.assertEqual(review.reserve_preview.call_args.args[1], "Lights on")
+
+    def test_tradition_specific_observance_is_fenced_for_literal_dates(self):
+        for name in ("Smarta Ekadashi", "Vaishnava Ekadashi", "Vaiṣṇava Ekadashi",
+                     "स्मार्त एकादशी", "वैष्णव एकादशी", '"Smarta Ekadashi"'):
+            with self.subTest(title=name):
+                review = self.send(f"Schedule {name} on 2026-12-20 at 6:00")
+                self.assertIn("reviewed tradition", review.reply.call_args.args[1])
+                review.reserve_preview.assert_not_called()
+                review.natural_lunar_preview.assert_not_called()
+
+    def test_festival_named_gregorian_yearly_rule_preserves_existing_behavior(self):
+        review = self.send("Schedule Diwali gathering every year on 10-20 at 18:00; none")
+        review.reply.assert_not_called()
+        _, title, frequency, day, *_ = review.reserve_preview.call_args.args
+        self.assertEqual((title, frequency, day), ("Diwali gathering", "yearly", date(2027, 10, 20)))
+
     def test_explicit_lunar_route_and_observance_fence_remain(self):
         review = self.send("Schedule yoga every Krishna Dashami at 7 AM")
         review.natural_lunar_preview.assert_called_once()
@@ -98,6 +157,14 @@ class SignedCivilCorrectionsTests(TestCase):
 
 
 class NativeCaseFixtureTests(TestCase):
+    def test_sch05_distinguishes_candidate_cases_from_historical_evidence(self):
+        matrix = Path(__file__).resolve().parents[1] / "docs/M2_L1_L2_REQUIREMENTS_MATRIX.md"
+        [row] = [line for line in matrix.read_text().splitlines() if line.startswith("| SCH-05 |")]
+        evidence = row.strip("|").split("|")[-1].strip()
+        self.assertIn("E3 historical", evidence)
+        for case_id in ("CIV-GREGORIAN-SKIP-INVALID", "CIV-GREGORIAN-ORDINAL-WEEKDAY"):
+            self.assertIn(f"{case_id} (candidate E2)", row)
+
     def test_appended_cases_match_gregorian_parser_and_independent_dates(self):
         at = datetime.fromisoformat("2026-12-13T12:00:00+05:30")
         for method, dates in (

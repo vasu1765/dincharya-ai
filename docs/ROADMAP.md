@@ -5,8 +5,9 @@
 The [Panchang closure candidate](M2_PANCHANG_CLOSURE_ENGINEERING.md) has scoped
 ordinary lunar acceptance at `545f8e5`. [Package C](evidence/l1l2/C-handoff.md)
 prepares the integrated civil and lunar regression, including two additional
-Gregorian cases. Level 1 still requires authorized integrated native, positive
-in-horizon Adhika and worker verification. Level 2 dedicated
+Gregorian cases. Cycle 1 records the reviewed-artifact delta for owner
+re-adoption before release. Level 1 still requires authorized integrated native,
+positive in-horizon Adhika and worker verification. Level 2 dedicated
 automated Telegram and Level 3 targeted personal operations remain mandatory
 before M2 exit. M3 follows owner acceptance of all three levels.
 

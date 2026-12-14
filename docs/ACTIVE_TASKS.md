@@ -3,9 +3,11 @@
 ## M2-L1-L2 Package C
 
 The [Package C handoff](evidence/l1l2/C-handoff.md) records the offline parser
-evidence and renderable 22-case civil and 13-case lunar plans. Claude review,
-the full offline run in a loopback-capable environment and exact integrated
-native acceptance remain open. See the [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md).
+evidence, the Cycle 1 review fixes and the renderable 22-case civil and 13-case
+lunar plans. The full offline run in a loopback-capable environment, exact
+integrated native acceptance and owner re-adoption before release remain open.
+See the [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.md) for the pending
+owner decision on festival-named yearly civil rules.
 
 ## M2-PANCHANG-CLOSURE-01
 

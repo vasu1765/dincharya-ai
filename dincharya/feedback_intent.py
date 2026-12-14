@@ -19,14 +19,15 @@ INCOMPLETE_LUNAR = re.compile(r"remind me (?:when this occurs? )?(this year|next
 HISTORICAL_START = re.compile(r"^(?:i was (?:born|married)|birth(?:day)?|wedding|marriage)\b", re.I)
 CALENDAR_CHANGE = re.compile(r"^(?:please\s+)?(?:schedule|remind|book|create|/modify|/cancel|मुझे|mujhe)\b", re.I)
 OBSERVANCE = re.compile(r"ek[aā]da[sś]h?[iī]|deepa[wv]ali|d[iī]p[aā]val[iī]|rama?\s*navam[iī]|"
-                        r"janm[aā]s[hṣ]?[tṭ]am[iī]|vai(?:sh|ṣ)\w*nava|smarta|"
-                        r"दीपावली|रामनवमी|जन्माष्टमी|एकादशी|वैष्णव|स्मार्त", re.I)
+                        r"janm[aā]s[hṣ]?[tṭ]am[iī]|दीपावली|रामनवमी|जन्माष्टमी|एकादशी", re.I)
+OBSERVANCE_TRADITION = re.compile(r"\b(?:vai(?:sh|ṣ)\w*[nṇ]ava|sm[aā]rta|वैष्णव|स्मार्त)\b", re.I)
 OBSERVANCE_WINDOWS = re.compile(r"\b(?:mah[aā]d[vw][aā]da[sś]h?[iī]|p[aā]ra[nṇ]a|"
                                 r"aru[nṇ]odaya|hari\s+v[aā]sara)\b|महाद्वादशी|पारण|अरुणोदय|हरि\s*वासर",re.I)
 
 
 def reviewed_observance(text):
-    return CALENDAR_CHANGE.match(text) and (OBSERVANCE.search(text) or OBSERVANCE_WINDOWS.search(text))
+    return CALENDAR_CHANGE.match(text) and (
+        OBSERVANCE.search(text) or OBSERVANCE_TRADITION.search(text) or OBSERVANCE_WINDOWS.search(text))
 
 
 def lunar_followup(text, remembered):
@@ -79,7 +80,7 @@ def panchang_question(text, now, remembered=None):
     return None
 
 
-RELATIVE_DATE = re.compile(r"(?<!\w)(on\s+)?(?:(today|tomorrow)|(?:the\s+)?day\s+after\s+tomorrow)\s+(at|from)\s+", re.I)
+RELATIVE_DATE = re.compile(r"(?<!\w)(?:on\s+)?(?:(today|tomorrow)|(?:the\s+)?day\s+after\s+tomorrow)\s+(at|from)\s+", re.I)
 PARSO = re.compile(r"(?<!\w)(?:parso|परसों)(?!\w)", re.I)
 
 
@@ -100,11 +101,9 @@ def civil_relative(text,now):
     else:
         def normalize(part):
             def dated(match):
-                on, word, clock_clause = match.groups()
+                word, clock_clause = match.groups()
                 day = local.date() + timedelta(days=RELATIVE[word.lower()] if word else 2)
-                # In a range, preserve a trailing 'on' in the title as before.
-                prefix = on if on and clock_clause.casefold() == "from" else ""
-                return f"{prefix}on {day.isoformat()} {clock_clause} "
+                return f"on {day.isoformat()} {clock_clause} "
 
             part = RELATIVE_DATE.sub(dated, part)
             return re.sub(r"(\bat\s+)(\d{1,2})\s*([ap]m)\b", r"\g<1>\2:00 \3", part, flags=re.I)

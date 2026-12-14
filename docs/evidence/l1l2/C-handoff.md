@@ -38,3 +38,42 @@ Both templates rendered with `python3 -B -m tools.uat.isolated plan --plan-mode 
 
 - The lunar fixture allows disposable PostgreSQL clock dates from **12 December 2026 00:00 IST through 20 December 2026 00:00 IST, exclusive**. At expiry, select a successor window in which the required positive dates are still future at their scheduled times. Regenerate or qualify any changed incident, forecast, annual and negative profiles from the pinned public inputs. Reconcile expected selected, repeated, skipped and guarded dates, pair/common coverage, replay cutoffs, and future conflict-partner and lifecycle dates in `lunar_fixture.py` and `native_lunar.py`. Re-run fixture preparation and all affected offline checks. Independently review the replacement expectations and any changed inventory, guard and overlap qualification pins. Adopt the reviewed index and pins, then render the plans at the new exact revision and obtain fresh OD-09 authorization. Preserve the original 27-file fixture and its receipts as historical evidence. [Lunar runbook](../../../tools/uat/isolated/NATIVE-LUNAR.md)
 - The Package A and D case IDs await integration. Package B has an offline time-shift design and manifest. Positive in-horizon Adhika, worker recovery/delivery, actual publication/CP6, Level 2 dedicated Telegram and Level 3 remain independently gated. This package contains offline engineering evidence.
+
+## Cycle 1
+
+| Review item | Correction and regression evidence |
+| --- | --- |
+| C-1 | The accepted-snapshot tests still verify the historical adoption and its 29 migrations. The [pending candidate delta](candidate-readoption-delta.json) pins the exact working-tree differences across all 72 reviewed artifacts. Two of the six original Package C source changes are in that inventory, `dincharya/beta_preview.py` and `dincharya/recurring_intent.py`. `test_working_tree_matches_the_pinned_delta` compares both hashes for every changed path. `test_unlisted_change_or_listed_hash_mismatch_fails` mutates an unlisted artifact and a listed artifact in a disposable copy and proves both changes fail verification. **Owner re-adoption of this delta is required before release.** |
+| C-2 | Ambiguous interval wording asks for clarification. The signed tests `test_ambiguous_intervals_do_not_become_one_offs` and `test_supported_gregorian_intervals_still_reach_the_extension` verify both the guard and the supported fortnightly and explicit two-week rules. |
+| C-3 | Tradition-specific observance requests remain fenced even with a literal civil date. `test_tradition_specific_observance_is_fenced_for_literal_dates` verifies Smarta and Vaishnava requests, including diacritic, Hindi and quoted forms, issue no draft. |
+| C-4 | The [requirements matrix](../../M2_L1_L2_REQUIREMENTS_MATRIX.md#owner-decision-pending) records the owner decision on festival-named yearly civil rules. `test_festival_named_gregorian_yearly_rule_preserves_existing_behavior` verifies the current fixed Gregorian date behavior. |
+| C-5 | Duration residue requires a number or number word. `test_duration_residue_requires_a_quantity` accepts “Office hours” and “Board minutes review” and checks clarification for embedded quantities. |
+| C-6 | Relative ranges consume the date introducer. `test_relative_range_keeps_the_title_and_rejects_an_extra_on` verifies the expected title and duration, clarification for an extra unquoted “on,” and preservation of quoted titles. |
+| C-7 | SCH-05 now marks `CIV-GREGORIAN-SKIP-INVALID` and `CIV-GREGORIAN-ORDINAL-WEEKDAY` as candidate E2. `test_sch05_distinguishes_candidate_cases_from_historical_evidence` verifies that annotation and the historical E3 grade. |
+
+Changed source is `dincharya/feedback_intent.py`, `dincharya/lunar_natural.py`
+and `dincharya/recurring_intent.py`. The cycle updated their candidate checksums,
+added the delta and its test, expanded the signed regressions, and updated the
+requirements matrix and handoff notes.
+
+All 150 focused tests and all 327 candidate checksum entries passed. The full
+suite with `~/venvs/m2-context-safe/bin/python -B -m unittest discover -s tests`
+discovered 1,275 tests. The run stalled in async SDK cleanup and hit the timeout.
+Running the 1,263 tests outside the SDK classes produced 1,246 passes, 10
+public-input skips and seven sandbox socket errors. All 12 mocked SDK tests
+passed in separate runs with retries for intermittent teardown stalls.
+Automatic approval rejected the full rerun in a disposable loopback-only
+network namespace. The full-suite gate remains open.
+
+The offline plans reproduced both sets of digests.
+
+| Profile | Cases | Template SHA-256 | Manifest SHA-256 |
+| --- | ---: | --- | --- |
+| Civil | 22 | `778d94ef723d04de72e4c123e3c2b6bb4fe4753a2edb1cd38dce15a4fcd3fb78` | `0ea17d266e32350a3686800d631a07e4462a00c5d8593096f70805b0e7114e27` |
+| Lunar | 13 | `051501c48877879f94c74eb62b8d27874315f0622deee4decaa77f317a14bac0` | `1012b789332ec0311c841e815302dd1aab635efdf6adecc92636a5dba9ab2c55` |
+
+The lunar fixture window ends 20 December 2026 at 00:00 IST. A successor
+window requires requalifying affected fixture
+expectations, independent review of changed pins, and fresh OD-09 authorization
+for the exact revision as detailed under [Remaining gates](#remaining-gates).
+C-8 remains open for integration.
