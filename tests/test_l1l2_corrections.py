@@ -207,6 +207,20 @@ class SignedCivilCorrectionsTests(TestCase):
         # A cadence without a /rule detail view is never shortened: the page is refused instead.
         self.assertIsNone(fit_rule_page(header, [(p, c * 3, " (Gregorian calendar)", r) for p, c, l, r in entries], footer))
 
+    def test_conflict_offer_replacing_a_preview_carries_that_preview_as_its_heading(self):
+        review = make_review()
+        review.gregorian_recurrence = False
+        proposal = uuid4()
+        self.assertEqual(review.conflict_heading(proposal), "")
+        preview = "Practice\nEvery year on 20 Oct (Gregorian calendar) · 20 Oct 2027 · 06:00 PM IST\nReminders: none"
+        review.preview_headings = {str(proposal): preview}
+        self.assertEqual(review.conflict_heading(proposal), preview)
+        self.assertEqual(review.legacy_conflict_heading(proposal), "")
+        review.gregorian_recurrence = True
+        review.gregorian_summary = Mock(return_value="Every 1 year on 10-20, anchored 2027-10-20, no end date")
+        self.assertEqual(review.conflict_heading(proposal),
+                         "Every 1 year on 10-20, anchored 2027-10-20, no end date (Gregorian calendar)")
+
     def test_rule_detail_command_shows_the_complete_labelled_cadence(self):
         review = make_review()
         review.gregorian_recurrence = True
@@ -224,6 +238,13 @@ class SignedCivilCorrectionsTests(TestCase):
         self.assertLessEqual(len(text.encode("utf-16-le")), 8000)
         self.assertEqual(text.count("yearly (Gregorian calendar)"), 25)
         self.assertTrue(all(str(uid) in text for uid, _, _ in rows))
+        for count in (70, 100):
+            rows = [(uuid4(), "x", "yearly") for _ in range(count)]
+            text = recorded_rule_list(rows)
+            self.assertLessEqual(len(text.encode("utf-16-le")), 8000)
+            shown = text.count("yearly (Gregorian calendar)")
+            self.assertIn(f"+{count - shown} more rules not shown", text)
+            self.assertGreater(shown, 50)
         short = [(uuid4(), "Practice", "yearly")]
         self.assertEqual(recorded_rule_list(short), f"Active rules (up to 25)\nPractice · yearly (Gregorian calendar) · {short[0][0]}")
 

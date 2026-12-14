@@ -13,23 +13,29 @@ RECORDED_LIMIT = 4000
 
 
 def recorded_rule_list(rows):
-    """The recorded /rules list within the reply guard. Long titles are shortened (the rule ID stays the reference);
-    the frequency and its Gregorian label are always kept."""
-    def render(width):
-        lines=[]
-        for uid,name,freq in rows:
-            if width is not None and len(name)>width:
-                name=name[:width-1]+"…"
-            lines.append(f"{name} · {freq}{gregorian_label(freq)} · {uid}")
-        return "Active rules (up to 25)\n"+"\n".join(lines)
+    """The recorded /rules list within the reply guard. Long titles are shortened (the rule ID stays the reference)
+    and the frequency with its Gregorian label is always kept. Rows that still do not fit are counted, never dropped
+    silently."""
     def units(text):
         return len(text.encode("utf-16-le"))//2
-    text=render(None)
-    for width in range(max((len(name) for _,name,_ in rows),default=0)-1,3,-1):
-        if units(text)<=RECORDED_LIMIT:
-            break
-        text=render(width)
-    return text
+
+    def line(uid,name,freq,width):
+        if width is not None and len(name)>width:
+            name=name[:width-1]+"…"
+        return f"{name} · {freq}{gregorian_label(freq)} · {uid}"
+
+    header="Active rules (up to 25)"
+    for width in (None,*range(max((len(name) for _,name,_ in rows),default=0)-1,3,-1)):
+        lines=[line(uid,name,freq,width) for uid,name,freq in rows]
+        if units("\n".join([header,*lines]))<=RECORDED_LIMIT:
+            return "\n".join([header,*lines])
+    shown=[]
+    for n,text in enumerate(lines):
+        more=f"+{len(lines)-n} more rules not shown; cancel or pause rules to see the rest."
+        if units("\n".join([header,*shown,text,more]))>RECORDED_LIMIT:
+            return "\n".join([header,*shown,more])
+        shown.append(text)
+    return "\n".join([header,*shown])
 
 
 class Recorder:

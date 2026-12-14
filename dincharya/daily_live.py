@@ -793,8 +793,7 @@ class LiveReview(PersonalReview):
         transport=SimpleNamespace(send=send)
         self.series_conflicts=Gateway(
             PostgresConflictRepository(self.conn,self.journal_application.operations,self.owner,self.bot),transport,
-            describe_proposal=self.labelled_gregorian_summary if self.gregorian_recurrence else None,
-            legacy_describe_proposal=self.gregorian_summary if self.gregorian_recurrence else None)
+            describe_proposal=self.conflict_heading,legacy_describe_proposal=self.legacy_conflict_heading)
         self.conflict_router=ActionRouter(
             owner=self.owner,bot=self.bot,
             occurrence=OccurrenceGateway(self.journal_application.operations,self.conn,self.owner,self.bot),
@@ -802,8 +801,17 @@ class LiveReview(PersonalReview):
             transport=transport,gateway=self.conn,durable=True,require_inspection=True)
 
     def labelled_gregorian_summary(self,rule):
-        summary=self.gregorian_summary(rule)
+        summary=self.gregorian_summary(rule) if getattr(self,"gregorian_recurrence",False) else ""
         return summary+GREGORIAN_LABEL if summary else ""
+
+    def conflict_heading(self,proposal):
+        """Extended Gregorian rules keep their labelled summary. Any other proposal shows the exact preview it replaces
+        (held in memory only: after a restart the page digest no longer verifies and the offer fails closed)."""
+        summary=self.labelled_gregorian_summary(proposal)
+        return summary or getattr(self,"preview_headings",{}).get(str(proposal),"")
+
+    def legacy_conflict_heading(self,proposal):
+        return self.gregorian_summary(proposal) if getattr(self,"gregorian_recurrence",False) else ""
 
     def gregorian_summary(self,rule):
         from dincharya.gregorian import GregorianRecurrence
@@ -1357,6 +1365,11 @@ class LiveReview(PersonalReview):
                 for button in row:
                     callback=button.get("callback_data","")
                     if isinstance(callback,str) and re.fullmatch(r"confirm/[0-9a-f-]{36}",callback):
+                        # The conflict offer replaces this preview, so it carries the exact preview text as its heading.
+                        headings=self.__dict__.setdefault("preview_headings",{})
+                        headings[callback[8:]]=body.get("text","")
+                        while len(headings)>64:
+                            headings.pop(next(iter(headings)))
                         handled,message=self.present_series_conflicts(callback[8:])
                         if handled:
                             if message is None:

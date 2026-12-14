@@ -181,6 +181,20 @@ class DeterministicIntakeTests(unittest.TestCase):
         fresh,new_pages=upgraded.open_offer(offer_id="off-labelled",proposal_id=UUID_P,proposal_revision=3,spans=[SPAN],
                                             expires_at=NOW+timedelta(minutes=5),**CTX)
         self.assertTrue(new_pages[0].startswith(summary+" (Gregorian calendar)\n\n"))
+        preview="Practice\nEvery year on 20 Oct (Gregorian calendar) · 20 Oct 2027 · 06:00 PM IST"
+        held={}
+        restartable=Gateway(repo,FakeTransport(),describe_proposal=lambda key:held.get(key,""),
+                            legacy_describe_proposal=lambda _:"")
+        held[UUID_P]=preview
+        offer2,pages2=restartable.open_offer(offer_id="off-preview",proposal_id=UUID_P,proposal_revision=3,spans=[SPAN],
+                                             expires_at=NOW+timedelta(minutes=5),**CTX)
+        self.assertTrue(pages2[0].startswith(preview+"\n\n"))
+        self.assertEqual(restartable.serve_pages(offer2,pages2,chat_id=11),[])
+        origin2=repo.get_offer(offer2.offer_id).page_message_ids[1]
+        self.assertEqual(restartable.page_text(offer2.offer_id,1,message_id=origin2,now=NOW,**CTX),pages2[0])
+        held.clear()  # after a restart the in-memory heading is gone: the offer fails closed
+        with self.assertRaisesRegex(ApprovalRefused,"page digest"):
+            restartable.page_text(offer2.offer_id,1,message_id=origin2,now=NOW,**CTX)
         tampered=Gateway(repo,FakeTransport(),describe_proposal=lambda _:summary.replace("10-20","10-21")+GREGORIAN_LABEL,
                          legacy_describe_proposal=lambda _:summary.replace("10-20","10-21"))
         with self.assertRaisesRegex(ApprovalRefused,"page digest"):
