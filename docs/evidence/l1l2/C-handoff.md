@@ -1,5 +1,9 @@
 # Package C handoff
 
+The template pins in this handoff are historical Package C checkpoints.
+[Integration item I-1](I1-handoff.md) records the current civil and lunar
+template pins on the shared 56-migration chain.
+
 Package C is prepared in `development/m2-l1l2-c-corrections` on base `7df887243a5ef98c865fdda379331f92b9084cf1`. The [requirements matrix](../../M2_L1_L2_REQUIREMENTS_MATRIX.md) maps the 67 canonical items and PAN-13 through PAN-15 to scoped evidence. Claude's independent review and the candidate's exact native and Telegram acceptance are pending.
 
 ## Corrections and tests

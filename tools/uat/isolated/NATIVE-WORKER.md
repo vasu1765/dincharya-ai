@@ -1,14 +1,16 @@
 # Civil worker Level 1 acceptance
 
 Package A uses the networkless PG17 and application images, verified source
-export, 53 pinned migrations and owned cleanup from the
-[native smoke launcher](NATIVE-SMOKE.md). Each invocation has a 900-second
+export and owned cleanup from the [native smoke launcher](NATIVE-SMOKE.md).
+The archive source and all three restores apply the same 56 pinned migrations
+as the civil and lunar functional profiles. Each invocation has a 900-second
 deadline with 60 seconds reserved for cleanup. A worker child has 300 seconds.
+[I-1 template pins and historical evidence](../../../docs/evidence/l1l2/I1-handoff.md)
 
 ## Produce the synthetic archive
 
 The separately granted `worker-source` plan starts only the owned PostgreSQL
-container and applies the same 53-migration chain as the worker restore plans.
+container and applies the final 56-migration chain.
 It verifies the migrated cluster identity and checks actual rows in every
 `beta` table in dump scope before seeding. Any rows outside the five reviewed
 exclusions stop the run, including rows created by migration triggers. It applies the plan-pinned
@@ -19,6 +21,8 @@ data-only archive of the `beta` schema. The dump excludes table data for
 `beta.lunar_reference`, `beta.monthly_dashami_calendar`, `beta.lunar_rule_member`,
 `beta.lunar_profile_scope` and `beta.pre_activation_key_fence`. The last three
 are conditional migration backfills. The target migrations supply those rows.
+The e0036 and e0037 migration statements add no exclusions. The dump includes
+the empty `beta.gregorian_occurrence_edit` table-data entry.
 The launcher runs `pg_restore --list` and `pg_restore --data-only --no-owner
 --no-privileges --file=-` against the same raw bytes inside the owned container.
 The latter writes SQL to stdout for review. The launcher publishes the archive,
@@ -48,8 +52,8 @@ and successful removal of the private run root. Review and record the following
 before asking the owner to adopt the SQL-seeded fixture.
 
 - **TOC** — Check `archive-toc.txt` from the source invocation. Review `beta`
-  table-data and sequence-set entries and the five exclusions above, including
-  the conditional backfills. The validator allows the archive session metadata
+  table-data and sequence-set entries, including `beta.gregorian_occurrence_edit`
+  and the five exclusions above. The validator allows the archive session metadata
   entries `ENCODING`, `STDSTRINGS` and `SEARCHPATH` when listed.
 - **Rows** — Inspect the published `archive-review.sql` as text without replaying
   it. Require exactly one ordinary enabled synthetic authority
@@ -81,13 +85,17 @@ The launcher requires `/usr/bin/openssl` with OpenSSL 3.0 or newer. It checks
 the version, creates a temporary CMS recipient, encrypts with AES-256-GCM,
 and decrypts and compares the result against the approved raw dump pin. It
 removes the ephemeral private key after decryption and feeds the verified
-bytes to a single-transaction `pg_restore`. The child receives the matching
-CMS artifact. `WORKER-BIND` reports the reviewed raw dump pin separately from
-the CMS digest used by the actual cutover.
+bytes to `pg_restore --list`. The launcher checks the required table-data
+entries and the five exclusions before a single-transaction `pg_restore` on
+the verified bytes. The child receives the matching CMS artifact. `WORKER-BIND`
+reports the reviewed raw dump pin separately from the CMS digest used by the
+actual cutover.
 
-The target backup session checks the restored history and synthetic identities.
+Use the raw archive and history digests produced on the 56-file chain. The
+target backup session checks the restored history and synthetic identities.
 A separate administrator observes the archived rows, closed runtime sessions,
-parked commit and final SQL rows. The harness runs `PlannedCutover` before
+parked commit and final SQL rows, and checks that the Gregorian occurrence-edit
+table starts empty. The harness runs `PlannedCutover` before
 opening runtime sessions, then checks `assert_daily_binding`, binds the real
 runtime and starts the approved daily gate.
 

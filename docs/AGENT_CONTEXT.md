@@ -9,6 +9,10 @@ required before release. The [requirements matrix](M2_L1_L2_REQUIREMENTS_MATRIX.
 tracks the pending decision on festival-named yearly civil rules and the
 integrated native, worker, Adhika and dedicated Telegram evidence.
 
+[Integration item I-1](evidence/l1l2/I1-handoff.md) aligns the civil, lunar,
+worker source and worker restore templates on the pinned 56-file schema.
+Claude review and exact integrated native evidence remain pending.
+
 ## Panchang functional closure
 
 The [OD-20 Panchang closure record](M2_PANCHANG_CLOSURE_ENGINEERING.md) tracks

@@ -1,5 +1,12 @@
 # Active task register
 
+## M2-L1-L2 integration item I-1
+
+The [I-1 handoff](evidence/l1l2/I1-handoff.md) records offline implementation
+of the shared 56-migration schema and the new template pins. Claude review,
+the independently reviewed final-schema worker archive, and exact native
+authorization and execution remain open.
+
 ## M2-L1-L2 Package C
 
 The [Package C handoff](evidence/l1l2/C-handoff.md) records the offline parser

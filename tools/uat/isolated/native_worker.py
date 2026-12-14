@@ -22,13 +22,13 @@ from dincharya.reminders import NotAccepted
 from dincharya.segmented_journal import SegmentedJournal
 
 from . import environment, lifecycle, oracle, pgharness, target
-from .native_functional import CivilFunctional, LEGACY_TABLES, Schedule, _fields
+from .native_functional import CivilFunctional, Schedule, TABLES as CIVIL_TABLES, _fields
 
 RUNTIME_ROLES = ("personal_gateway", "personal_worker")
 CUTOVER_ROLES = ("personal_backup", "personal_cutover_reviewer", "personal_cutover_executor")
 CUTOVER_TABLES = dict.fromkeys(("cutover_review", "cutover_release", "cutover_final", "cutover_progress",
                                "cutover_cancel"), "operation")
-TABLES = LEGACY_TABLES | CUTOVER_TABLES | {
+TABLES = CIVIL_TABLES | CUTOVER_TABLES | {
     "attempt": "token", "journal_delivery_reservation": "operation", "journal_delivery_outcome": "operation",
 }
 RESERVATION = "journal_delivery_reservation"

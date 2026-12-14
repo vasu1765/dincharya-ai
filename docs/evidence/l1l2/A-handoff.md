@@ -2,6 +2,10 @@
 
 Branch `development/m2-l1l2-a-worker` starts at `004fd0aecbf6b2540479518d5c564c0ba29f0d9e`. Codex implemented the initial offline candidate at `c34f336`. Claude reviewed the initial candidate and Cycle 1. [Cycle 2](#cycle-2) records the current corrections and native execution gates.
 
+The 53-migration plans below are historical Package A checkpoints. The
+integrated worker source and restore templates use the final 56 migrations.
+[I-1 handoff](I1-handoff.md)
+
 ## Changed files
 
 | File | What changed |

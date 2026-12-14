@@ -88,6 +88,23 @@ def pinned_files(repo, directory, manifest, names):
     return result
 
 
+def migration_phases(repo, *, final_schema):
+    phases = [("base", base_migrations(repo)), ("release", release_chain(repo))]
+    if final_schema:
+        gregorian = pinned_files(repo, "database/experimental/gregorian", "MANIFEST.sha256",
+                                 ("e0036_00_gregorian_recurrence.sql", "e0036_01_occurrence_exceptions.sql"))
+        lunar = pinned_files(repo, "database/experimental/panchang", "MANIFEST.sha256",
+                             ("e0037_00_lunar_profile_windows.sql",))
+        phases.extend((("gregorian", gregorian), ("lunar", lunar)))
+        paths = [path for _, files in phases for path, _ in files]
+        tgt.refuse(len(paths) != 56 or len(set(paths)) != 56, "incomplete migration chain")
+    return phases
+
+
+def migration_inputs(phases):
+    return [{"path": path, "sha256": pin} for _, files in phases for path, pin in files]
+
+
 def docker_resource_listings():
     """Label-scoped inventory commands (containers, volumes, networks); never unscoped."""
     flt = ["--filter", f"label={LABEL_ARG}", "-q"]
@@ -118,7 +135,8 @@ WORKER_UNKNOWN_MODE = "civil-worker-unknown"
 WORKER_SOURCE_MODE = "worker-source"
 WORKER_MODES = (WORKER_MODE, WORKER_PRE_SEND_MODE, WORKER_UNKNOWN_MODE)
 LUNAR_MODE = "lunar-functional"
-NATIVE_MODES = ("smoke", FUNCTIONAL_MODE, *WORKER_MODES, WORKER_SOURCE_MODE, LUNAR_MODE)
+L1_MODES = (FUNCTIONAL_MODE, *WORKER_MODES, WORKER_SOURCE_MODE, LUNAR_MODE)
+NATIVE_MODES = ("smoke", *L1_MODES)
 FUNCTIONAL_MODES = (FUNCTIONAL_MODE, *WORKER_MODES)
 WORKER_ARCHIVE_LIMIT = 1024 * 1024
 WORKER_ARCHIVE_NAME = "civil-worker.pgcustom"
@@ -181,6 +199,8 @@ def worker_archive_steps():
             "-outform", "DER", "-in", f"{root}/fixture-input", "-out", cms, cert]},
         {"id": "worker-archive-decrypt", "argv": [OPENSSL, "cms", "-decrypt", "-binary", "-inform", "DER",
             "-in", cms, "-recip", cert, "-inkey", key, "-out", f"{root}/fixture-restored"]},
+        {"id": "worker-archive-toc", "argv": ["docker", "exec", "-i", CID_T, "pg_restore", "--list"],
+         "capture": "worker-archive-toc", "stdin_worker": "fixture-restored"},
         {"id": "worker-archive-restore", "argv": ["docker", "exec", "-i", CID_T, "pg_restore",
             "--data-only", "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error",
             "--no-password", "-U", "postgres", "-h", SOCKET, "-d", DB], "stdin_worker": "fixture-restored"},
@@ -212,24 +232,20 @@ def worker_source_steps(seed_sha):
 
 
 def build_plan(repo=REPO, mode="smoke", *, worker_archive_sha256=None, worker_history_sha256=None):
-    base, chain = base_migrations(repo), release_chain(repo)
-    phases = [("base",base),("release",chain)]
+    final_schema = mode in L1_MODES
+    phases = migration_phases(repo, final_schema=final_schema)
+    schema_pin = {"migration_chain_sha256": plan_digest(migration_inputs(phases))} if final_schema else {}
     manifest = {}
-    if mode in (FUNCTIONAL_MODE, LUNAR_MODE):
-        gregorian = pinned_files(repo,"database/experimental/gregorian","MANIFEST.sha256",
-                                 ("e0036_00_gregorian_recurrence.sql","e0036_01_occurrence_exceptions.sql"))
     if mode == FUNCTIONAL_MODE:
-        before,after = pinned_files(repo,"tools/uat/isolated/fixtures","gregorian-upgrade.sha256",
-                                    ("gregorian-upgrade-before.sql","gregorian-upgrade-after.sql"))
-        phases.extend((("fixture-before",[before]),("gregorian",gregorian),("fixture-after",[after])))
+        before, after = pinned_files(repo, "tools/uat/isolated/fixtures", "gregorian-upgrade.sha256",
+                                     ("gregorian-upgrade-before.sql", "gregorian-upgrade-after.sql"))
+        base, release, gregorian, lunar = phases
+        phases = [base, release, ("fixture-before", [before]), gregorian, ("fixture-after", [after]), lunar]
         raw = Path(repo, "tools/uat/isolated", CIVIL_MANIFEST).read_bytes()
         manifest = {"case_manifest_sha256":sha256(raw),"mandatory_cases":json.loads(raw)[mode]["cases"]}
     elif mode == LUNAR_MODE:
         from . import lunar_fixture
 
-        lunar = pinned_files(repo,"database/experimental/panchang","MANIFEST.sha256",
-                             ("e0037_00_lunar_profile_windows.sql",))
-        phases.extend((("gregorian",gregorian),("lunar",lunar)))
         manifest = lunar_fixture.plan_inputs(Path(repo))
     elif mode in WORKER_MODES:
         raw = Path(repo, "tools/uat/isolated", worker_manifest_name(mode)).read_bytes()
@@ -287,7 +303,7 @@ def build_plan(repo=REPO, mode="smoke", *, worker_archive_sha256=None, worker_hi
             "live_mounts": "exact socket destination with /var/run/postgresql and /run/postgresql equivalent in mountinfo",
             "readiness": "final postgres PID 1 and socket-local SELECT, monotonic 60 seconds",
             "cleanup": "positive ID ledger only; graceful postgres stop; label inventory and immutable ID absence",
-            "steps": steps} | manifest
+            "steps": steps} | schema_pin | manifest
 
 
 def canonical(plan):
@@ -820,9 +836,10 @@ def execute(plan, env, target=None, run=None, repo=REPO, candidate=None, sleep=t
                     tgt.refuse(not isinstance(out, bytes) or not out.startswith(b"PGDMP")
                                or len(out) > WORKER_ARCHIVE_LIMIT, "worker source archive format or size differs")
                     source_files[WORKER_ARCHIVE_NAME] = out
-                elif capture == "worker-source-toc":
+                elif capture in ("worker-archive-toc", "worker-source-toc"):
                     worker_source.verify_toc(out)
-                    source_files[worker_source.TOC_NAME] = out.encode("ascii")
+                    if capture == "worker-source-toc":
+                        source_files[worker_source.TOC_NAME] = out.encode("ascii")
                 elif capture == "worker-source-sql":
                     tgt.refuse(not isinstance(out, bytes) or len(out) > worker_source.SQL_LIMIT
                                or not out.startswith(b"--\n-- PostgreSQL database dump\n--\n") or b"\0" in out,

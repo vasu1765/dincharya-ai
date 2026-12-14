@@ -14,7 +14,7 @@ from uuid import uuid4
 from dincharya.daily_review import IST
 from dincharya.personal_recorded import Recorder
 from dincharya.preference_review import PreferenceSnapshot
-from tools.uat.isolated import environment, native_functional as functional, oracle, target
+from tools.uat.isolated import environment, native_functional as functional, oracle, target, timeshift
 
 
 class FunctionalPlanTests(unittest.TestCase):
@@ -25,13 +25,21 @@ class FunctionalPlanTests(unittest.TestCase):
         self.assertEqual(smoke["bounds"], plan["bounds"])
         self.assertEqual(smoke["pins"], plan["pins"])
         steps = plan["steps"][:-2]
-        extra = [step for step in steps if step["id"].startswith(("migrate-fixture-","migrate-gregorian-"))]
+        extra = [step for step in steps if step["id"].startswith(("migrate-fixture-", "migrate-gregorian-",
+                                                                  "migrate-lunar-"))]
         self.assertEqual(smoke["steps"][:-2],[step for step in steps if step not in extra])
         self.assertEqual([step["id"] for step in extra], [
             "migrate-fixture-before-gregorian-upgrade-before.sql",
             "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
             "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
-            "migrate-fixture-after-gregorian-upgrade-after.sql"])
+            "migrate-fixture-after-gregorian-upgrade-after.sql",
+            "migrate-lunar-e0037_00_lunar_profile_windows.sql"])
+        first = steps.index(extra[0])
+        self.assertEqual(steps[first:first + len(extra)], extra)
+        self.assertTrue(steps[first - 1]["id"].startswith("migrate-release-e0035_09_"))
+        self.assertEqual(steps[first + len(extra)]["id"], "router-function-check")
+        for step in extra:
+            self.assertEqual(step["stdin_sha256"], sha256((environment.REPO / step["stdin_file"]).read_bytes()).hexdigest())
         self.assertEqual(plan["mandatory_cases"],functional.manifest(profile)["cases"])
         self.assertEqual(plan["case_manifest_sha256"],sha256(functional.MANIFEST.read_bytes()).hexdigest())
         self.assertEqual(smoke["steps"][-1], plan["steps"][-1])
@@ -41,6 +49,27 @@ class FunctionalPlanTests(unittest.TestCase):
         env = {environment.ALLOW_ENV: environment.ALLOW_VALUE,
                environment.GATE_ENV: environment.approval_digest(smoke, rev)}
         self.assertIsNotNone(environment.gate(env, plan, rev))
+
+    def test_l1_templates_bind_the_same_ordered_final_schema(self):
+        # The exact digest of the ordered path/SHA pairs in the accepted lunar chain.
+        expected_digest = "5044109f812c3f26e1cdf5837ddf5c1feb6b45fd3fb25fb420bf81770d16efa9"
+        timeshift_plan, _ = timeshift.render_plan("a" * 40)
+        self.assertEqual(timeshift_plan["migration_chain_sha256"], expected_digest)
+        for mode in (environment.FUNCTIONAL_MODE, environment.LUNAR_MODE, *environment.WORKER_MODES,
+                     environment.WORKER_SOURCE_MODE):
+            with self.subTest(mode=mode):
+                plan = environment.build_plan(mode=mode)
+                migrations = [
+                    {"path": step["stdin_file"], "sha256": step["stdin_sha256"]}
+                    for step in plan["steps"] if step.get("stdin_file", "").startswith("database/")
+                ]
+                self.assertEqual(len(migrations), 56)
+                self.assertEqual(migrations, timeshift_plan["migrations"])
+                self.assertEqual(plan["migration_chain_sha256"], expected_digest)
+                self.assertEqual(environment.plan_digest(migrations), expected_digest)
+                for migration in migrations:
+                    raw = (environment.REPO / migration["path"]).read_bytes()
+                    self.assertEqual(sha256(raw).hexdigest(), migration["sha256"])
 
     def test_manifest_references_existing_catalogue_ids(self):
         root = Path(__file__).resolve().parents[1] / "tools" / "uat"
