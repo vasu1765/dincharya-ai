@@ -35,3 +35,11 @@ expected dates. Keep release coverage publication, numeric differentiation
 and the sunrise guard as separate checks. The new plan must bind the adopted
 fixture inventory, observed exceptional cases and independently recorded
 window. Never move production or host time to enter a fixture window.
+
+Exact functional template SHA-256 values are
+`3e4f9de89e8d41e316c06d0ee4d26591fc046903b6e27acb7a69db4f7e69ffe8`
+for civil and `4212b776bd554b1ad45ed43c8cf73361f3259adc3276e15b6718e9bab7f5421c`
+for lunar. The blocked Adhika plan binds fixture index
+`4626fefc80bb54136dd4f5c08ea29f3b68268e1b47f20029f636c9a5ad63f3a7`
+and case manifest
+`56571fbd20c0cb16f51fb0d262cabd7614efab44b4f2d26480a425e2b429dde0`.
