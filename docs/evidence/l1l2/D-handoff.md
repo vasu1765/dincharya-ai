@@ -217,3 +217,14 @@ Digests: template `10260169ad010924cd9f3b416a2d9f990b704cdf7ac86b25207285f5ec0bd
 | Item 6 inbound binding | residual | the update id is the strongest binding because the schema has no inbound message-id table |
 
 Residuals (each fails closed): kill-application recovery is owner-gated and yields INCONCLUSIVE-FAULT; lunar expected first-occurrence dates are absent until a fixture is published (lunar-first then INCONCLUSIVE); helper, nft, sudo, netns, fstatfs, `docker network connect` on a `--network none` container and the post container were never executed natively; there is no "before delivery" guarantee for reconnect without the pause; item 1 same-UID TOCTOU between fingerprint checks (no kernel immutability without root); docker mount sources are path-based (root is tmpfs 0700, identity re-verified before writes); relay, fixture, authority and custody prerequisites keep the run at exit 65; Telegram platform-refused presses stay PLATFORM-NEGATIVE. Test depth for F7-F9 is structural plus full-journey fakes, not dedicated adversarial tests for each probe.
+
+## Final disposition (coordinator, after the Codex cycle-3 review)
+
+The three automatic remediation cycles are exhausted. The [final Codex review](D-review-codex-cycle3-final.md) supersedes the closure claims in the Cycle 3 section above. Where the two disagree, the review's statuses apply:
+
+- **CLOSED:** F1, F4.
+- **Acceptable residuals (fail closed, native proof pending):** F3, F5.
+- **OPEN:** F2, F6–F11 and items 1 and 6.
+- **New defects:** one Blocker (the helper nonce/authorization bootstrap and the sudoers IPv4 glob) and four High (the journal oracle rejects valid approvals; incompatible wait clocks; no producer for the expected lunar date; the aggregate accepts missing evidence).
+
+Package D is an **explicitly blocked offline draft**. Its live path stays fenced at exit 65. The privileged setup in `NATIVE-TELEGRAM.md` must not be installed or used. No Telegram execution grant can be requested for this revision. Further remediation needs Project Director direction and a new cycle budget.

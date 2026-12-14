@@ -1,5 +1,7 @@
 # Level 2 dedicated Telegram end-to-end (`telegram-e2e`) — runbook
 
+> **BLOCKED — DO NOT INSTALL OR EXECUTE.** The final independent review (docs/evidence/l1l2/D-review-codex-cycle3-final.md) found the privileged helper bootstrap and sudoers rule unusable, and Level 2 oracle defects remain open. This runbook describes an unaccepted offline draft. No Telegram grant may be requested for it.
+
 Status: **NOT EXECUTED.** This was built under offline engineering authority only. No bot token was read, no Bot
 API or MTProto request was made, no Docker container was started and no Telegram message was sent. The tests use
 fakes; a fake run has `fake-transport` provenance and is never Level 2 evidence. Executing anything in the network
