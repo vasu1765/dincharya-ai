@@ -9,8 +9,6 @@ from hashlib import sha256
 from importlib.metadata import version
 import json
 from pathlib import Path
-from secrets import token_bytes
-from time import monotonic, sleep
 from types import SimpleNamespace
 
 from dincharya.daily_review import IST
@@ -27,10 +25,6 @@ LEGACY_TABLES = oracle.SMOKE_TABLES | {
 TABLES = LEGACY_TABLES | {"gregorian_occurrence_edit": "proposal"}
 JOURNAL_ROWS = {"journal_intent": 1, "journal_operation": 1}
 OUTCOMES = ("pass", "expected-clarification", "unsupported", "fail", "blocked", "not-run")
-WORKER_AUTHORITY_BLOCKER = (
-    "The fresh worker profile has no reviewed archive restore or finalized daily cutover. "
-    "The current harness already holds the runtime sessions that the cutover executor requires closed."
-)
 
 
 class ProductFailure(Exception):
@@ -39,10 +33,6 @@ class ProductFailure(Exception):
     def __init__(self, reason, proof):
         super().__init__(reason)
         self.proof = proof
-
-
-class WorkerAuthorityBlocked(lifecycle.HarnessBlocked):
-    pass
 
 
 @dataclass(frozen=True)
@@ -85,17 +75,28 @@ def counts(rows):
     return {key: totals[key] for key in OUTCOMES}
 
 
+def profile_cases(profile):
+    if profile in environment.WORKER_MODES:
+        from .native_worker import PROFILES as worker_profiles
+
+        return worker_profiles[profile]
+    return PROFILES[profile]
+
+
 def manifest(profile):
-    data = json.loads(MANIFEST.read_text())
+    path = MANIFEST
+    if profile in environment.WORKER_MODES:
+        path = path.with_name(environment.worker_manifest_name(profile))
+    data = json.loads(path.read_text())
     selected = data[profile]
     if ([(r["id"], r["expect"]) for r in selected["cases"]] != expected(profile)
-            or selected["requires"] != {key: list(REQUIRES[key]) for key, _, _ in PROFILES[profile] if key in REQUIRES}):
+            or selected["requires"] != {key: list(REQUIRES[key]) for key, _, _ in profile_cases(profile) if key in REQUIRES}):
         raise ValueError("functional manifest differs from mandatory cases")
     return selected
 
 
 def expected(profile):
-    return [(key, expect) for key, _, expect in PROFILES[profile]]
+    return [(key, expect) for key, _, expect in profile_cases(profile)]
 
 
 def complete(report):
@@ -110,7 +111,8 @@ def skip_reason(case_id, passed, stopped):
     return f"prerequisite unsuccessful: {', '.join(missing)}" if missing else None
 
 
-def validate_report(raw, nonce, system_identifier, profile):
+def validate_report(raw, nonce, system_identifier, profile, *, worker_archive_sha256=None,
+                    worker_raw_archive_sha256=None, worker_history_sha256=None):
     try:
         report = json.loads(raw)
     except (TypeError, ValueError) as exc:
@@ -152,6 +154,10 @@ def validate_report(raw, nonce, system_identifier, profile):
                               or proof.get("acknowledgement_matches") is not (outcome == "pass")))
                           or (outcome == "pass" and not received),
                           "conflict approval evidence disagrees with the journey outcome")
+        if profile in environment.WORKER_MODES and outcome == "pass":
+            from .native_worker import validate_proof
+
+            validate_proof(case_id, proof, worker_archive_sha256, worker_raw_archive_sha256, worker_history_sha256)
         if outcome == expect:
             passed.add(case_id)
         elif outcome == "blocked" or kind == "boundary":
@@ -159,6 +165,10 @@ def validate_report(raw, nonce, system_identifier, profile):
     target.refuse(report.get("counts") != counts(rows), "functional case counts differ")
     target.refuse(rows[0]["outcome"] == "pass" and report["child_cleanup"] == "not-opened",
                   "bound functional sessions lack cleanup evidence")
+    if profile in environment.WORKER_MODES:
+        from .native_worker import validate_relationships
+
+        validate_relationships(rows)
     return report
 
 
@@ -844,136 +854,6 @@ class CivilFunctional(CivilSmoke):
         return proof
 
 
-class WorkerHarness(pgharness.PgHarness):
-    def _psycopg_connect(self, role=None):
-        session = super()._psycopg_connect(role)
-        if role == "personal_worker":
-            self.worker = session
-        elif role == "personal_operator":
-            self.operator = session
-        return session
-
-
-class CivilWorker(CivilFunctional):
-    tables = LEGACY_TABLES | {"journal_delivery_reservation": "operation", "journal_delivery_outcome": "operation",
-                      "cutover_progress": "operation"}
-    empty_tables = LEGACY_TABLES.keys() | {"journal_delivery_reservation", "journal_delivery_outcome"}
-
-    def finalized_daily_binding(self):
-        pending, operation = self.h.journal.cutover_state()
-        assert not pending, "worker journal contains an unresolved cutover"
-        if operation is None:
-            raise WorkerAuthorityBlocked(WORKER_AUTHORITY_BLOCKER)
-        from dincharya.planned_cutover import assert_daily_binding
-
-        _, final = self.h.journal.operation(operation)
-        _fields(final, event="planned_cutover", phase="commit", authority_epoch=self.h.epoch)
-        pin = final["evidence"]["approval_sha256"]
-        assert_daily_binding(self.h.review.conn, self.h.journal, pin)
-        _fields(self.state["cutover_progress"][operation], operation=operation, started=False, cursor_id=0)
-        return operation, pin
-
-    def delivery(self):
-        from dincharya.authority_journal import record_bytes
-        from dincharya.journal_delivery import DeliveryEvidence, SyntheticTransportVerifier, evidence_digest
-        from dincharya.journal_runtime import RuntimeCustody
-
-        cutover, pin = self.finalized_daily_binding()
-        starts = self.now.astimezone(IST).replace(second=0) + timedelta(minutes=3)
-        due = starts - timedelta(minutes=1)
-        if starts.date() != self.today:
-            raise lifecycle.HarnessBlocked("delivery fixture needs three minutes before the IST date boundary")
-        self.h.admin.execute("GRANT personal_journal_delivery_test TO personal_worker,personal_journal_attestor")
-
-        def gate(operation):
-            return self.h.review.conn.execute("SELECT beta.journal_live_gate(%s,%s,%s,'daily',%s,NULL)",
-                                              (self.h.owner, self.h.bot, pin, operation)).fetchone()
-
-        assert gate("start") == (0,), "synthetic worker authority did not open"
-        self.delta({}, {"cutover_progress": {cutover: {"started": True}}}, substep="daily-gate-start")
-        spec = Schedule("UAT Delivery", starts, offsets=(0, 1))
-        draft = self.draft(f"Schedule UAT Delivery on {starts:%Y-%m-%d} at {starts:%H:%M}; at start and 1 minute before", spec)
-        proof = self.approve(draft)
-        assert self.h.worker.execute("SELECT beta.recording_ready()").fetchone() == (True,)
-        slots = {self.state["slot"][key]["minutes"]: key for key in proof["slots"]}
-        assert slots.keys() == {0, 1}
-        receipts = []
-
-        class Receipts(SyntheticTransportVerifier):
-            def record(self, claim, operation, payload):
-                receipt = DeliveryEvidence("sent", payload, self.tag(claim, operation, "sent", payload))
-                receipts.append(receipt)
-                return receipt
-
-        verifier = Receipts(token_bytes(32))
-        custody = RuntimeCustody(self.h.journal, self.h.tip, self.h.review.journal_application.operations.attestor,
-                                 self.h.operator, verifier)
-        observed = {}
-
-        def transport(method, body):
-            assert not observed and gate("reminder") == (0,), "duplicate or unapproved worker send"
-            snapshot = self.snapshot()
-            (reservation,) = snapshot["journal_delivery_reservation"].values()
-            lease = reservation["lease"]
-            operation = reservation["operation"]
-            slot = snapshot["slot"][slots[1]]
-            instant = starts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            intent, latest = self.h.journal.operation(operation)
-            _fields(latest, phase="intent")
-            _fields(intent, event="reminder", object={"rule_id": draft.rule, "occurrence_start": instant,
-                    "offset_minutes": 1, "attempt_lease": lease, "attempt_number": 1}, evidence={})
-            _fields(reservation, epoch=self.h.epoch, rule=draft.rule, minutes=1, attempt=1,
-                    intent_sha256=sha256(record_bytes(intent)).hexdigest())
-            assert datetime.fromisoformat(reservation["starts"]) == starts
-            _fields(slot, state="sending", lease=lease, attempts=1, chat=None, message=None)
-            assert self.h.tip.read() == self.h.journal.head
-            assert method == "sendMessage" and body == {
-                "chat_id": self.h.owner, "text": f"UAT Delivery · {starts:%d %b %Y, %I:%M %p} IST"}
-            response = self.h.recorder(method, body)
-            observed.update(operation=operation, message=response["result"]["message_id"])
-            return response
-
-        tick = custody.worker(self.h.worker, transport, self.h.owner, self.h.bot)
-        now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
-        if (due - now).total_seconds() < 15:
-            raise lifecycle.HarnessBlocked("not enough lead time for the independently verified early worker tick")
-        head = self.h.journal.head
-        tick()
-        self.delta({}, substep="worker-before-due")
-        assert not observed and not receipts and self.h.tip.read() == self.h.journal.head == head
-        deadline = monotonic() + 130
-        while now < due:
-            if monotonic() >= deadline:
-                raise lifecycle.HarnessBlocked("worker fixture due time exceeded the wait budget")
-            sleep(min(1, (due - now).total_seconds()))
-            now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
-        if (starts - now).total_seconds() < 15:
-            raise lifecycle.HarnessBlocked("too little time remains before the second reminder")
-        assert gate("check") == (0,), "synthetic worker authority closed"
-        tick()
-        (receipt,) = receipts
-        operation, message = observed["operation"], observed["message"]
-        rows = self.delta({"journal_delivery_reservation": 1, "journal_delivery_outcome": 1},
-                          {"slot": {slots[1]: {"state": "sent", "attempts": 1, "chat": self.h.owner, "message": message}}},
-                          substep="worker-delivery")
-        (outcome,) = rows["journal_delivery_outcome"]
-        _fields(outcome, operation=operation, outcome="sent", chat=self.h.owner, message=message,
-                receipt_sha256=evidence_digest(receipt))
-        _, final = self.h.journal.operation(operation)
-        _fields(final, phase="outcome", evidence={"outcome": "sent", "receipt_sha256": evidence_digest(receipt)})
-        committed = self.h.journal.head
-        assert self.h.tip.read() == committed and committed["sequence"] == head["sequence"] + 2
-        now, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
-        if (starts - now).total_seconds() < 10:
-            raise lifecycle.HarnessBlocked("too little time remains for the no-repeat tick")
-        tick()
-        self.delta({}, substep="worker-repeat")
-        assert len(receipts) == 1 and self.h.tip.read() == self.h.journal.head == committed
-        return proof | {"sent_slot": slots[1], "future_slot": slots[0], "operation": operation,
-                        "recorded_message": message, "early_tick": "no-send", "repeat_tick": "no-send",
-                        "transport": "in-memory recorder"}
-
-
 CASES = (
     ("CIV-BIND", None, "pass"),
     ("CIV-DAILY", CivilFunctional.daily, "pass"),
@@ -998,17 +878,16 @@ CASES = (
 )
 PROFILES = {
     environment.FUNCTIONAL_MODE: CASES,
-    environment.WORKER_MODE: (CASES[0], ("CIV-WORKER", CivilWorker.delivery, "pass")),
 }
 REQUIRES = {"CIV-CONFLICT-APPROVAL": ("CIV-CONFLICT",)}
 PRODUCT_FAILURE_CASES = {"CIV-MONTHLY", "CIV-CLARIFY", "CIV-CONFLICT", "CIV-CONFLICT-APPROVAL", "CIV-STALE-APPROVAL",
                          "CIV-GREGORIAN-CONFLICT"}
 
 
-def run(args, harness_factory=None):
+def run(args, harness_factory=None, *, archive=None):
     profile = args.mode
-    data, cases = manifest(profile), PROFILES[profile]
-    worker = profile == environment.WORKER_MODE
+    data, cases = manifest(profile), profile_cases(profile)
+    worker = profile in environment.WORKER_MODES
     rows = [{"id": key, "outcome": "not-run", "reason": ""} for key, _, _ in cases]
     report = {"profile": profile, "evidence": "fake-harness" if harness_factory is not None else "real-persistence",
               "nonce": args.nonce, "system_identifier": args.expect_system_identifier,
@@ -1019,11 +898,22 @@ def run(args, harness_factory=None):
         if harness_factory is None and version("psycopg") != "3.2.13":
             raise lifecycle.HarnessBlocked("reviewed psycopg version unavailable")
         stage = "construct-harness"
-        factory = harness_factory or (WorkerHarness if worker else pgharness.PgHarness)
-        harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier)
-        harness.bind()
-        suite = (CivilWorker if worker else CivilFunctional)(harness)
-        row.update(outcome="pass", proof={"epoch": harness.epoch, "ist_date": suite.today.isoformat()})
+        if worker:
+            from .native_worker import CivilWorker, WorkerHarness
+
+            factory = harness_factory or WorkerHarness
+            harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier,
+                              archive=archive, raw_archive_sha256=args.raw_archive_sha256,
+                              history_sha256=args.history_sha256, candidate=args.candidate)
+            proof = harness.bind()
+            suite = CivilWorker(harness, profile)
+        else:
+            factory = harness_factory or pgharness.PgHarness
+            harness = factory(SOCKET, args.owner_id, args.bot_id, args.expect_database, args.expect_system_identifier)
+            harness.bind()
+            suite = CivilFunctional(harness)
+            proof = {"epoch": harness.epoch, "ist_date": suite.today.isoformat()}
+        row.update(outcome="pass", proof=proof)
         passed = {row["id"]}
         for row, (_, case, expect) in zip(rows[1:], cases[1:]):
             skipped = skip_reason(row["id"], passed, stopped=None)
@@ -1043,8 +933,7 @@ def run(args, harness_factory=None):
     except Exception as exc:
         diagnostic = _binding_diagnostic(getattr(harness, "bind_stage", stage) if row is rows[0] else row["id"], exc)
         if isinstance(exc, lifecycle.HarnessBlocked):
-            reason = WORKER_AUTHORITY_BLOCKER if isinstance(exc, WorkerAuthorityBlocked) else diagnostic["exception"]
-            row.update(outcome="blocked", reason=reason, diagnostic=diagnostic)
+            row.update(outcome="blocked", reason=diagnostic["exception"], diagnostic=diagnostic)
         else:
             if isinstance(exc, oracle.SqlDeltaMismatch):
                 diagnostic.update(exception="SqlDeltaMismatch", sql_delta={"case": row["id"], **exc.evidence})
@@ -1072,10 +961,24 @@ def main(argv=None):
     parser.add_argument("--expect-system-identifier", required=True)
     parser.add_argument("--owner-id", type=int, choices=(target.SYNTHETIC_OWNER,), required=True)
     parser.add_argument("--bot-id", type=int, choices=(target.SYNTHETIC_BOT,), required=True)
+    parser.add_argument("--history-sha256")
+    parser.add_argument("--raw-archive-sha256")
+    parser.add_argument("--candidate")
     args = parser.parse_args(argv)
+    archive = None
+    if args.mode in environment.WORKER_MODES:
+        import sys
+
+        if not environment.COMMIT.fullmatch(args.candidate or "") or not all(
+                environment.re.fullmatch(r"[0-9a-f]{64}", pin or "")
+                for pin in (args.raw_archive_sha256, args.history_sha256)):
+            parser.error("worker requires exact raw archive, history and candidate pins")
+        archive = sys.stdin.buffer.read(environment.WORKER_ARCHIVE_LIMIT + 4097)
+    elif args.history_sha256 or args.raw_archive_sha256 or args.candidate:
+        parser.error("worker input pins require the worker profile")
     if not target.NONCE.fullmatch(args.nonce) or not target.SYSTEM_ID.fullmatch(args.expect_system_identifier):
         parser.error("invalid synthetic cluster binding")
-    report = run(args)
+    report = run(args, archive=archive)
     print(json.dumps(report))
     return 0 if complete(report) else 1
 

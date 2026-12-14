@@ -1,5 +1,12 @@
 # Dincharya AI — handoff
 
+## Level 1 worker candidate
+
+Package A Cycle 2 adds review SQL to the separately granted archive source,
+checks for unexpected migration rows and corrects worker tick timing. Its
+[handoff](evidence/l1l2/A-handoff.md#cycle-2) records the offline results and
+the remaining independent review, archive adoption and native grants.
+
 ## Panchang functional closure
 
 Start from the [closure engineering record](M2_PANCHANG_CLOSURE_ENGINEERING.md).

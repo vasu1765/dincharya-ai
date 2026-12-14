@@ -20,32 +20,27 @@ from tools.uat.isolated import environment, native_functional as functional, ora
 class FunctionalPlanTests(unittest.TestCase):
     def test_only_the_pinned_candidate_sql_and_child_differ_from_smoke(self):
         smoke = environment.build_plan()
-        for profile in environment.FUNCTIONAL_MODES:
-            plan = environment.build_plan(mode=profile)
-            self.assertEqual(smoke["bounds"], plan["bounds"])
-            self.assertEqual(smoke["pins"], plan["pins"])
-            steps = plan["steps"][:-2]
-            extra = [step for step in steps if step["id"].startswith(("migrate-fixture-","migrate-gregorian-"))]
-            self.assertEqual(smoke["steps"][:-2],[step for step in steps if step not in extra])
-            if profile == environment.FUNCTIONAL_MODE:
-                self.assertEqual([step["id"] for step in extra], [
-                    "migrate-fixture-before-gregorian-upgrade-before.sql",
-                    "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
-                    "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
-                    "migrate-fixture-after-gregorian-upgrade-after.sql"])
-                self.assertEqual(plan["mandatory_cases"],functional.manifest(profile)["cases"])
-                self.assertEqual(plan["case_manifest_sha256"],sha256(functional.MANIFEST.read_bytes()).hexdigest())
-            else:
-                self.assertEqual(extra,[])
-            self.assertEqual(smoke["steps"][-1], plan["steps"][-1])
-            self.assertIn("tools.uat.isolated.native_functional", plan["steps"][-2]["argv"])
-            self.assertIn(profile, plan["steps"][-2]["argv"])
-            rev = "a" * 40
-            env = {environment.ALLOW_ENV: environment.ALLOW_VALUE,
-                   environment.GATE_ENV: environment.approval_digest(smoke, rev)}
-            self.assertIsNotNone(environment.gate(env, plan, rev))
-        self.assertNotEqual(*(environment.plan_digest(environment.build_plan(mode=m))
-                              for m in environment.FUNCTIONAL_MODES))
+        profile = environment.FUNCTIONAL_MODE
+        plan = environment.build_plan(mode=profile)
+        self.assertEqual(smoke["bounds"], plan["bounds"])
+        self.assertEqual(smoke["pins"], plan["pins"])
+        steps = plan["steps"][:-2]
+        extra = [step for step in steps if step["id"].startswith(("migrate-fixture-","migrate-gregorian-"))]
+        self.assertEqual(smoke["steps"][:-2],[step for step in steps if step not in extra])
+        self.assertEqual([step["id"] for step in extra], [
+            "migrate-fixture-before-gregorian-upgrade-before.sql",
+            "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
+            "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
+            "migrate-fixture-after-gregorian-upgrade-after.sql"])
+        self.assertEqual(plan["mandatory_cases"],functional.manifest(profile)["cases"])
+        self.assertEqual(plan["case_manifest_sha256"],sha256(functional.MANIFEST.read_bytes()).hexdigest())
+        self.assertEqual(smoke["steps"][-1], plan["steps"][-1])
+        self.assertIn("tools.uat.isolated.native_functional", plan["steps"][-2]["argv"])
+        self.assertIn(profile, plan["steps"][-2]["argv"])
+        rev = "a" * 40
+        env = {environment.ALLOW_ENV: environment.ALLOW_VALUE,
+               environment.GATE_ENV: environment.approval_digest(smoke, rev)}
+        self.assertIsNotNone(environment.gate(env, plan, rev))
 
     def test_manifest_references_existing_catalogue_ids(self):
         root = Path(__file__).resolve().parents[1] / "tools" / "uat"
@@ -80,7 +75,6 @@ class FunctionalReportTests(unittest.TestCase):
     def test_declared_scope_and_binding_are_required(self):
         valid = self.report()
         self.assertTrue(functional.complete(self.validate(valid)))
-        self.assertTrue(functional.complete(self.validate(self.report(environment.WORKER_MODE), environment.WORKER_MODE)))
         for mutation in (lambda report: report["results"].pop(),
                          lambda report: report["results"].reverse(),
                          lambda report: report["results"][0].update(proof={}),
@@ -442,33 +436,6 @@ class ApprovalCaseTests(unittest.TestCase):
                                            substep="stale-cancel-confirm")
         suite.journal.assert_called_once_with(rows, "stale", 2, "stale-ticket", 41002, "expired", 6)
         self.assertEqual(proof["journal_operation"], "expired-operation")
-
-
-class WorkerAuthorityTests(unittest.TestCase):
-    def test_fresh_worker_cannot_seed_fallback_authority_or_claim(self):
-        suite = object.__new__(functional.CivilWorker)
-        suite.h = Mock()
-        suite.h.journal.cutover_state.return_value = (None, None)
-        with self.assertRaisesRegex(functional.WorkerAuthorityBlocked, "no reviewed archive restore"):
-            suite.delivery()
-        suite.h.admin.execute.assert_not_called()
-        suite.h.review.conn.execute.assert_not_called()
-        suite.h.worker.execute.assert_not_called()
-
-    @unittest.skipUnless(find_spec("httpx"), "pinned httpx is required for planned cutover")
-    def test_worker_requires_real_finalized_binding_before_gate_start(self):
-        suite = object.__new__(functional.CivilWorker)
-        suite.h = Mock(epoch="epoch")
-        suite.h.journal.cutover_state.return_value = (None, "operation")
-        suite.h.journal.operation.return_value = ({}, {"event": "planned_cutover", "phase": "commit",
-            "authority_epoch": "epoch", "evidence": {"approval_sha256": "a" * 64}})
-        suite.state = {"cutover_progress": {"operation": {"operation": "operation", "started": False, "cursor_id": 0}}}
-        with patch("dincharya.planned_cutover.assert_daily_binding", side_effect=ValueError("unfinalized")) as bind:
-            with self.assertRaisesRegex(ValueError, "unfinalized"):
-                suite.delivery()
-        bind.assert_called_once_with(suite.h.review.conn, suite.h.journal, "a" * 64)
-        suite.h.admin.execute.assert_not_called()
-        suite.h.worker.execute.assert_not_called()
 
 
 @unittest.skipUnless(find_spec("httpx"), "pinned httpx is required for the released dispatcher fixture")
