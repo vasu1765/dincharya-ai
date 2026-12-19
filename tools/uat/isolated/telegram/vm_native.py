@@ -24,7 +24,7 @@ from typing import Protocol
 from . import vmhost
 from .config import BOT_USERNAME
 from ..vm import ENVIRONMENT, ROLES, STORE, Refused, canonical, decode, digest, finite, hex_value, require
-from ..vm import cleanup, guest_main, host_witness, plan, probe, provision, supervisor
+from ..vm import cleanup, credential_removal, guest_main, host_witness, plan, probe, provision, supervisor
 from ..vm.admission import endpoint_pins
 from ..vm.channel import unix_dialer
 
@@ -41,25 +41,12 @@ SHOW_UNIT = ("Id", "InvocationID", "ActiveState", "ControlGroup", "Job", "Restar
 SHOW_STATE = ("Id", "InvocationID", "ActiveState", "ControlGroup", "Job", "Restart")
 
 
-@dataclass(frozen=True)
-class Completed:
-    returncode: int
-    stdout: str
-
-
-class Runner(Protocol):
-    """The only way this module acts on the host. Implementations must not use a shell."""
-
-    def run(self, argv: list, *, timeout: float, env: dict) -> Completed: ...
-
-
-class SubprocessRunner:
-    """Reviewed production Runner. Never constructed by this repository's CLI."""
-
-    def run(self, argv, *, timeout, env):
-        done = subprocess.run(argv, shell=False, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                              env=env, check=False, text=True, errors="replace")
-        return Completed(done.returncode, done.stdout)
+# One Runner protocol for the coordinator and the role supervisor (L2R-HOST-COMPLETE-02): the supervisor's definition,
+# including its optional `hold` seconds of open stdin, is canonical. `_exec` passes `hold` only when it is non-zero, so a
+# Runner without the keyword still satisfies every call that does not hold stdin.
+Completed, Runner, SubprocessRunner = supervisor.Completed, supervisor.Runner, supervisor.SubprocessRunner
+EVIDENCE_BYTES = 65536          # equals `timeshift.EVIDENCE_BYTES`, the size the evidence medium has always had
+MEDIA_MODE = 0o660              # overlay and evidence: root owner, role group; QEMU (the role user) writes through the group
 
 
 class NativeVmOps(vmhost.NativeOps):
@@ -77,16 +64,17 @@ class NativeVmOps(vmhost.NativeOps):
         self.admission = self.media_handle = self.guest = self._end = self._secret = self.invocations = None
         self.pids, self.evidence_digests, self.binding_zeroized = {}, {}, {}
         self.exit_records, self.host_witness = {}, None
+        self.guest_teardowns, self.credential_removal, self.final_identity = {}, None, None
 
     # ---- host command plumbing -----------------------------------------------------------------------------------
-    def _exec(self, argv, end, *, cap=COMMAND_SECONDS):
+    def _exec(self, argv, end, *, cap=COMMAND_SECONDS, hold=0.0):
         require(type(argv) is list and argv and all(type(item) is str and item and "\0" not in item for item in argv),
                 "invalid host command")
         provision.assert_host_clean(_ENV, argv)
         left = end - self.monotonic()
         require(finite(left) and left > 0, "host command deadline elapsed")
         try:
-            done = self.runner.run(list(argv), timeout=min(cap, left), env=dict(_ENV))
+            done = self.runner.run(list(argv), timeout=min(cap, left), env=dict(_ENV), **({"hold": hold} if hold else {}))
         except Exception:
             raise Refused("host command failed") from None
         require(type(done) is Completed and type(done.stdout) is str and len(done.stdout) <= OUTPUT_LIMIT
@@ -130,6 +118,36 @@ class NativeVmOps(vmhost.NativeOps):
                                      owner=self.owner_uid, chown=self._chown)
         self.media_handle = cleanup.RunMedia(self.runtime_fd, nonce, uid=self.owner_uid)
         return self.media_handle
+
+    def prepare_media(self, admission, end):
+        """Create each role's disposable overlay and zero evidence medium. Fresh files only; any existing entry refuses.
+
+        Both are created by the injected Runner (`qemu-img create`, root), checked by readback (qemu-img chain JSON for the
+        overlay, descriptor-relative lstat for sizes and identity) and then handed to the role group with the provisioning
+        contract: root owner (so `RunMedia` removal accepts them), role group, mode 0660."""
+        binding = admission.binding
+        paths = plan.artifact_paths(binding["bundle"])
+        sealed = paths["base_qcow2"]
+        for role in ROLES:
+            overlay, evidence = (self._path(admission.nonce, role, name) for name in (plan.MEDIA[0], plan.MEDIA[2]))
+            for path in (overlay, evidence):
+                require(not os.path.lexists(path), "role medium already exists")
+            self._exec([paths["qemu_img"], "create", "-f", "qcow2", "-F", "qcow2", "-b", sealed, overlay], end)
+            chain = json.loads(self._exec([paths["qemu_img"], "info", "--output=json", "--backing-chain", overlay], end))
+            require(type(chain) is list and chain and type(chain[0]) is dict and chain[0].get("filename") == overlay,
+                    "overlay chain readback differs")
+            chain[0] = dict(chain[0], filename=f"{plan.runtime_path(admission.nonce, role)}/{plan.MEDIA[0]}")
+            plan.validate_qcow_chain(chain, nonce=admission.nonce, role=role, bundle=binding["bundle"])
+            self._exec([paths["qemu_img"], "create", "-f", "raw", evidence, str(EVIDENCE_BYTES)], end)
+            for path in (overlay, evidence):
+                os.chmod(path, MEDIA_MODE, follow_symlinks=False)
+                self._chown(path, self.owner_uid, self.role_ids["gids"][role])
+            for path, size in ((overlay, None), (evidence, EVIDENCE_BYTES)):
+                info = os.lstat(path)
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == MEDIA_MODE
+                        and (info.st_size == size if size is not None else info.st_size > 0), "role medium readback differs")
+            with open(evidence, "rb") as handle:
+                require(not handle.read(EVIDENCE_BYTES + 1).strip(b"\0"), "evidence medium is not zero")
 
     def reserve_units(self, admission, units, end):
         pins = endpoint_pins(admission.binding)
@@ -189,6 +207,7 @@ class NativeVmOps(vmhost.NativeOps):
         for role in ROLES:
             plan.validate_argv(args[role], role, nonce=admission.nonce, bundle=binding["bundle"], pin=pins[role])
             provision.assert_host_clean(_ENV, args[role])
+        self.prepare_media(admission, end)
         self._secret = self._secret_factory()
         for role in ROLES:      # the per-run binding exists, private to the role, strictly before any QEMU starts
             path = self._path(admission.nonce, role, plan.BINDING_FILE)
@@ -272,6 +291,10 @@ class NativeVmOps(vmhost.NativeOps):
         return self._identity(guest, admission, end)
 
     def postflight(self, guest, admission, end):
+        """The identity facts are read once more at the last moment the guests can answer (`_GuestStack` records them just
+        before its teardown commands). If teardown already began, that final read is the postflight proof."""
+        if self.final_identity is not None:
+            return self.final_identity is True
         return self._identity(guest, admission, end)
 
     def application_stack(self, admission, deadline):
@@ -291,9 +314,15 @@ class NativeVmOps(vmhost.NativeOps):
         return _HostFaults(self, admission)
 
     def database_id(self, admission):
-        value = self._exec([plan.LAUNCHER, "--database-id", "--run", admission.nonce], self._end).strip()
-        require(re.fullmatch(r"[1-9][0-9]{0,19}", value) is not None, "database identifier differs")
-        return value
+        """CANONICAL source: the typed ("app", "cluster") command on the coordinator's own exclusive channel. The launcher
+        `--database-id` mode stays fail-closed (a second client would desynchronise the authenticated sequence)."""
+        require(self.guest is not None and admission.nonce == self.admission.nonce, "application guest is not connected")
+        result = self.guest.call("app", "cluster", {}, self._end)
+        require(type(result) is dict and set(result) == {"system_identifier"}
+                and type(result["system_identifier"]) is str
+                and re.fullmatch(r"[1-9][0-9]{0,19}", result["system_identifier"]) is not None,
+                "database identifier differs")
+        return result["system_identifier"]
 
     def verified_source(self, admission):
         binding, end = admission.binding, self._end
@@ -444,12 +473,19 @@ class NativeVmOps(vmhost.NativeOps):
         else:
             self.host_witness = {"version": host_witness.VERSION, "nonce": nonce, "status": "uncertain", "witnesses": {}}
         record["host_witness"] = self.host_witness
+        # PROPOSED G-1 contract (docs/engineering/L2R-G1-EVIDENCE-CONTRACT.md): attached for review, never consumed.
+        self.credential_removal = credential_removal.evaluate(self.host_witness, dict(self.guest_teardowns))
+        record["credential_removal"] = self.credential_removal
         return record
 
 
 class _GuestStack:
-    """Application lifecycle through typed guest status only. The schema has no stop or secret-removal command, so
-    `secrets` is reported `unverified` and the aggregate stays INCOMPLETE until the oracle gains a typed witness."""
+    """Application lifecycle through typed guest commands. `stop` reads status, re-reads the final identity facts and
+    asks the application guest for its G-1 teardown; `teardown` asks the client guest for its own. The aggregate stays
+    fail-closed: `secrets` is reported `unverified` and `status` `uncertain` whatever the guests answer, because the
+    contract that would let `credential_removal` say `removed` awaits independent review. The full host-and-guest join
+    exists only after the VMs stopped, so it is attached by `NativeVmOps.cleanup_record`; the copy here is the guest half
+    with the host witness still pending."""
 
     def __init__(self, ops, deadline):
         self.ops, self.deadline = ops, deadline
@@ -462,13 +498,32 @@ class _GuestStack:
 
     arm = provision
 
+    def _teardown(self, role):
+        """Typed teardown; never raises. A failed or malformed answer is recorded as such and stays uncertain."""
+        try:
+            result = self.ops.guest.call(role, "teardown", {}, self.deadline)
+        except Exception:
+            result = None
+        self.ops.guest_teardowns[role] = {"nonce": self.ops.admission.nonce, "teardown": result}
+        return result
+
+    def _provisional(self):
+        return credential_removal.evaluate({"version": host_witness.VERSION, "nonce": self.ops.admission.nonce,
+                                            "witnesses": {}}, dict(self.ops.guest_teardowns))
+
     def stop(self):
         state = self._status()["app"]
+        try:
+            self.ops.final_identity = bool(self.ops._identity(self.ops.guest, self.ops.admission, self.deadline))
+        except Exception:
+            self.ops.final_identity = False
+        self._teardown("app")
         return {"application": "stopped" if state in ("stopped", "killed") else state,
                 "postflight": "resolved" if state in ("stopped", "killed") else "unresolved", "secrets": "unverified"}
 
     def teardown(self):
-        return {"status": "uncertain"}
+        self._teardown("client")
+        return {"status": "uncertain", "credential_removal": self._provisional()}
 
 
 class _HostFaults:
