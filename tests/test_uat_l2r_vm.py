@@ -306,6 +306,11 @@ class OwnerStorage(unittest.TestCase):
             finally:
                 os.close(fd)
 
+        for role in ROLES:      # the disposable media precede credential population (TC03-A1 T-03)
+            for name in ("root.qcow2", "evidence.raw"):
+                media_file = self.path / "runtime" / NONCE / role / name
+                media_file.write_bytes(b"\0" * 64)
+                media_file.chmod(0o660)
         with self.locked() as store:
             recovery = cleanup.Recovery.begin(store, self.item)
             recovery.record_units(self.ids)
@@ -408,7 +413,7 @@ class OwnerStorage(unittest.TestCase):
             cleanup.require_clear(store)
         self.assertEqual(result, {"verdict": "FAKE"})
         self.assertEqual([call[0] for call in ops.mock_calls],
-                         ["media", "reserve_units", "probe", "inject", "inject", "boot", "verify_live",
+                         ["media", "reserve_units", "probe", "prepare_media", "inject", "inject", "boot", "verify_live",
                           "boot().call", "guest_utc", "boot().call", "guest_utc", "preflight", "oracle_drive",
                           "boot().call", "guest_utc", "boot().call", "guest_utc", "postflight",
                           "boot().close", "stop", "collect_evidence", "cleanup_record"])

@@ -21,6 +21,7 @@ from tools.uat.isolated.telegram.config import BOT_USERNAME
 from tools.uat.isolated.telegram.userclient import UserClientAdapter
 from tools.uat.isolated.vm import (COMMON_LOCK, ROLES, Refused, admission, canonical, channel, cleanup, digest,
                                    fault, guest_main, guest_native, plan, probe, provision)
+from tests import socket_support
 from tests.test_uat_l2r_vm import (CHANNEL_KEY, NONCE, PINS, RAW, WALL, FakeStream, admitted, grant, invocations,
                                    successful_probes)
 
@@ -219,7 +220,7 @@ class Base(unittest.TestCase):
         old = os.getcwd()
         os.chdir(control)
         try:
-            sock = socket.socket(socket.AF_UNIX)
+            sock = socket_support.unix_socket()
             sock.bind("agent.sock")
             sock.close()
         finally:
@@ -240,6 +241,7 @@ class Base(unittest.TestCase):
         if boot:
             args = {role: plan.qemu_argv(role, nonce=NONCE, bundle=self.item.binding["bundle"], pin=PINS[role])
                     for role in ROLES}
+            ops.prepare_media(self.item, self.clock() + 100)      # media precede credential injection and boot (TC03-A1 T-03)
             self.guest = ops.boot(args, self.item, self.item.invocations(found), self.clock() + 100)
         return ops, found
 

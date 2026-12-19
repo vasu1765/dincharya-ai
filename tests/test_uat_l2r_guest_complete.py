@@ -13,6 +13,7 @@ import sys
 import threading
 import unittest
 
+from tests import socket_support
 from tests import test_uat_l2r_guest_adapters as ga
 from tools.uat.isolated.telegram import agent_client, l2r_protocol as proto
 from tools.uat.isolated.telegram.l2r_protocol import ChannelValidator, ProtocolError
@@ -290,7 +291,7 @@ class RealWitnessBridge(unittest.TestCase):
         self.witness.arm(ga.RULE)
 
     def pair(self, uid):
-        server_end, client_end = socket.socketpair()
+        server_end, client_end = socket_support.socketpair()
         bridge = fw.BridgeServer(self.witness, uid)
         thread = threading.Thread(target=bridge.serve_connection, args=(server_end,), daemon=True)
         thread.start()
@@ -470,7 +471,7 @@ class GuardCommands(GuardTree):
 
 class GuardSocket(GuardTree):
     def serve(self, guard):
-        server_end, client_end = socket.socketpair()
+        server_end, client_end = socket_support.socketpair()
         thread = threading.Thread(target=guest_guard.serve_connection, args=(guard, server_end), daemon=True)
         thread.start()
         return client_end, thread

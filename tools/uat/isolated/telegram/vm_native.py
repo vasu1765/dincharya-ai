@@ -66,6 +66,7 @@ class NativeVmOps(vmhost.NativeOps):
         self.exit_records, self.host_witness = {}, None
         self.guest_teardowns, self.credential_removal, self.final_identity = {}, None, None
         self.probe_witness = {}
+        self.media_prepared = False
 
     # ---- host command plumbing -----------------------------------------------------------------------------------
     def _exec(self, argv, end, *, cap=COMMAND_SECONDS, hold=0.0):
@@ -149,6 +150,7 @@ class NativeVmOps(vmhost.NativeOps):
                         and (info.st_size == size if size is not None else info.st_size > 0), "role medium readback differs")
             with open(evidence, "rb") as handle:
                 require(not handle.read(EVIDENCE_BYTES + 1).strip(b"\0"), "evidence medium is not zero")
+        self.media_prepared = True
 
     def reserve_units(self, admission, units, end):
         pins = endpoint_pins(admission.binding)
@@ -291,7 +293,7 @@ class NativeVmOps(vmhost.NativeOps):
         for role in ROLES:
             plan.validate_argv(args[role], role, nonce=admission.nonce, bundle=binding["bundle"], pin=pins[role])
             provision.assert_host_clean(_ENV, args[role])
-        self.prepare_media(admission, end)
+        require(self.media_prepared, "disposable media were not prepared before credential injection")
         self._secret = self._secret_factory()
         for role in ROLES:      # the per-run binding exists, private to the role, strictly before any QEMU starts
             path = self._path(admission.nonce, role, plan.BINDING_FILE)

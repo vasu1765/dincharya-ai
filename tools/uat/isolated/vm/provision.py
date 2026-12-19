@@ -350,18 +350,53 @@ _GUEST_HARDENING = (
 )
 
 
+# The reviewed live Telegram worker is `dincharya.daily_live` (the owner-provisioned release: real `DailyTelegram` over httpx,
+# bot token from `<root>/bot.key`). `dincharya.personal_service --recorded` is NOT a Telegram worker: it replays a recorded SDK
+# against `fixture.invalid` and has no live transport. The entry takes `--authorized-root ROOT --revision SHA --host HOSTNAME`
+# (`daily_live.main`); revision and host are completed by `worker_argv` (the unit passes the systemd hostname specifier).
+WORKER_ROOT = "/run/dincharya-l2-worker"
+WORKER_MODULE = "dincharya.daily_live"
+WORKER_ARGV = ("/usr/bin/python3", "-I", "-B", "-m", WORKER_MODULE, "--authorized-root", WORKER_ROOT)
+WORKER_MARKER = WORKER_MODULE
+WORKER_STAGED_FIELD = "bot-token"   # custody.FIELDS["app"]
+WORKER_TOKEN_FILE = "bot.key"       # the file name `daily_live.run` reads under the root; staged as `bot-token`
+
+
+def worker_argv(revision, host):
+    """The complete worker argv (checked against the product's own argument parser by the offline tests)."""
+    require(isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}", revision) is not None
+            and isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9_.%-]{1,64}", host) is not None, "invalid worker invocation")
+    return WORKER_ARGV + ("--revision", revision, "--host", host)
+WORKER_LOGIN = "personal_worker"
+POSTGRES_PORT = "5432"
+KILL_WAIT_S = 10.0
+SNAPSHOT_WINDOW_S = 10.0
+SYSTEM_ID = re.compile(r"[1-9][0-9]{0,19}")
+APP_CONFIG_KEYS = {"version", "role", "virtual", "port", "control_port", "credential_device", "stage_dir", "bot_id",
+                   "bot_username", "bot_api_host", "evidence_login", "evidence_socket_dir", "evidence_database"}
+
+
+def _path_preamble(source):
+    """Shared wrapper prologue. The kernel passes everything after the interpreter path as ONE argument, so the shebang is
+    exactly `#!/usr/bin/python3 -I` (isolated mode; `-B` cannot be added and is applied in code). The reviewed source root is
+    inserted AFTER the standard library and before site-packages: it replaces nothing (no `sys.path[:] =`, which removed the
+    standard library), cannot shadow a standard-library module, and cannot be shadowed by an installed package."""
+    return ("import sys\n"
+            "if sys.flags.isolated != 1:\n"
+            "    raise SystemExit(70)\n"
+            "sys.dont_write_bytecode = True\n"
+            "_site = [i for i, p in enumerate(sys.path) if p.endswith(('site-packages', 'dist-packages'))]\n"
+            f"sys.path.insert(_site[0] if _site else len(sys.path), '{source}')\n")
+
+
 def _launcher():
-    return ("#!/usr/bin/python3 -I -B\n"
-            "import sys\n"
-            f"sys.path[:] = ['{GUEST_INPUT}']\n"
+    return ("#!/usr/bin/python3 -I\n" + _path_preamble(GUEST_INPUT) +
             "from tools.uat.isolated.vm.guest_main import main\n"
             "raise SystemExit(main(sys.argv[1:]))\n")
 
 
 def _launcher_for(module, attribute="main"):
-    return ("#!/usr/bin/python3 -I -B\n"
-            "import sys\n"
-            f"sys.path[:] = ['{GUEST_INPUT}']\n"
+    return ("#!/usr/bin/python3 -I\n" + _path_preamble(GUEST_INPUT) +
             f"from tools.uat.isolated.vm.{module} import {attribute}\n"
             f"raise SystemExit({attribute}(sys.argv[1:]))\n")
 
@@ -411,7 +446,7 @@ def guest_enable(role):
     return units + (["dincharya-l2-botapi.socket", "dincharya-l2-botapi.service"] if role == "app" else [])
 
 
-def guest_files(role, config):
+def guest_files(role, config, worker_revision=None):
     """Credential-free, deterministic guest content for one role. No value of any credential appears."""
     require(role in ROLES and isinstance(config, IdentityConfig), "invalid guest provisioning input")
     virtual = VIRTUAL[role]
@@ -493,6 +528,10 @@ def guest_files(role, config):
                                f"IPAddressAllow={LOOPBACK}/32", "RestrictAddressFamilies=AF_UNIX AF_INET",
                                f"Environment=SSL_CERT_FILE={CA_PATH}",
                                "NoNewPrivileges=yes", "CapabilityBoundingSet=",
+                               f"RuntimeDirectory={WORKER_ROOT.rsplit('/', 1)[1]}", "RuntimeDirectoryMode=0750",
+                               f"BindReadOnlyPaths={STAGE_DIR}/{WORKER_STAGED_FIELD}:{WORKER_ROOT}/{WORKER_TOKEN_FILE}",
+                               *(["ExecStart=", "ExecStart=" + " ".join(worker_argv(worker_revision, "%H"))]
+                                 if worker_revision else []),
                                f"ReadOnlyPaths={STAGE_DIR}", "LimitCORE=0", "MemorySwapMax=0"])),
             FileSpec("/etc/dincharya-l2/evidence/pg_hba.conf.fragment", 0o644, "root", "root",
                      f"local {EVIDENCE_DATABASE} {EVIDENCE_LOGIN} peer map=l2evidence\n"),
@@ -595,15 +634,13 @@ HOST_LAUNCHERS = {LAUNCHER: "tools.uat.isolated.telegram.vmhost", CONNECTOR: "to
 
 
 def host_launcher(module, source=HOST_SOURCE):
-    """Root-owned wrapper: the reviewed interpreter in isolated mode (-I -B) runs the exact module entry with `-m` semantics
+    """Root-owned wrapper: the reviewed interpreter in isolated mode (`-I`; bytecode writing is disabled in code) runs the exact module entry with `-m` semantics
     (`runpy.run_module(..., run_name="__main__")`; `-I` ignores PYTHONPATH and the working directory, so the one source root is
     set explicitly). Every argument is forwarded untouched; nothing is read from the environment."""
     require(re.fullmatch(r"[A-Za-z0-9_.]+", module) is not None and re.fullmatch(r"/[A-Za-z0-9_./-]+", source) is not None,
             "invalid host launcher")
-    return ("#!/usr/bin/python3 -I -B\n"
+    return ("#!/usr/bin/python3 -I\n" + _path_preamble(source) +
             "import runpy\n"
-            "import sys\n"
-            f"sys.path[:] = ['{source}']\n"
             f"runpy.run_module('{module}', run_name='__main__', alter_sys=True)\n")
 
 

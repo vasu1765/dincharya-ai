@@ -69,21 +69,72 @@ class Runner(Protocol):
 
 
 class SubprocessRunner:
-    """Reviewed production Runner. `hold` keeps stdin open that many seconds before EOF. Never constructed by a CLI path here."""
+    """Reviewed production Runner. `hold` keeps stdin open that many seconds before EOF. Never constructed by a CLI path here.
+
+    One monotonic deadline covers hold plus completion. The child's stdout is drained continuously by a reader thread (so a
+    child that writes more than a pipe buffer can never block while stdin is held), bounded in memory (the caller's
+    `OUTPUT_LIMIT` check then refuses the result; the child is stopped as soon as the bound is passed), stdin is closed exactly
+    once and never touched by `communicate()`. The child leads its own session: on timeout, bound or any error the whole
+    process group is killed and the leader is reaped before the call returns or raises."""
 
     def run(self, argv, *, timeout, env, hold=0.0):
         child = subprocess.Popen(argv, shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, env=env, text=True, errors="replace")
-        try:
-            if hold:
-                time.sleep(min(hold, timeout))
-            child.stdin.close()
-            out, _ = child.communicate(timeout=timeout)
-        except BaseException:
+                                 stderr=subprocess.DEVNULL, env=env, start_new_session=True, close_fds=True)
+        deadline = time.monotonic() + timeout
+        chunks, size, over = [], [0], threading.Event()
+
+        def drain():
+            try:
+                while True:
+                    chunk = os.read(child.stdout.fileno(), 65536)
+                    if not chunk:
+                        return
+                    chunks.append(chunk)
+                    size[0] += len(chunk)
+                    if size[0] > OUTPUT_LIMIT + 65536:
+                        over.set()
+                        return
+            except OSError:
+                return
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+
+        def stop():
+            try:
+                os.killpg(child.pid, 9)
+            except (ProcessLookupError, PermissionError):
+                pass
             child.kill()
             child.wait()
+
+        try:
+            if hold:
+                reader.join(min(hold, max(deadline - time.monotonic(), 0.0)))
+            try:
+                child.stdin.close()
+            except BrokenPipeError:
+                pass
+            reader.join(max(deadline - time.monotonic(), 0.0))
+            if reader.is_alive() and not over.is_set():
+                raise subprocess.TimeoutExpired(argv, timeout)
+            if over.is_set():
+                stop()
+            else:
+                child.wait(timeout=max(deadline - time.monotonic(), 0.001))
+        except BaseException:
+            stop()
             raise
-        return Completed(child.returncode, out)
+        finally:
+            try:
+                os.killpg(child.pid, 9)     # nothing the child left in its group outlives the call
+            except (ProcessLookupError, PermissionError):
+                pass
+            reader.join(5)
+            child.stdout.close()
+            if not child.stdin.closed:
+                child.stdin.close()
+        return Completed(child.returncode, b"".join(chunks).decode("utf-8", "replace"))
 
 
 def _default_ids(role):
