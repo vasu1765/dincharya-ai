@@ -25,15 +25,10 @@ class HarnessClock(base.Clock):
 
 
 def harness_manifest():
-    """The approved manifest with ONE documented substitution (see docs): the monthly case's rule title `rent review
-    {tag}` contains the modify/cancel case's match fragment `review {tag}`, so the rules page would offer two matching
-    controls (ambiguous, fails closed). The harness renames the monthly rule `rent {tag}`. Nothing else differs."""
+    """The approved manifest, unmodified. Manifest v5 renamed the monthly rule `rent {tag}` so it no longer
+    contains the modify/cancel case's match fragment `review {tag}` (previously an ambiguous, fail-closed match)."""
     manifest, _ = e2e.load_manifest(ROOT)
-    manifest = copy.deepcopy(manifest)
-    case = next(c for c in manifest["cases"] if c["id"] == "L2-CIVIL-MONTHLY-APPROVE")
-    case["steps"][0]["text"] = case["steps"][0]["text"].replace("rent review {tag}", "rent {tag}")
-    case["rule"]["title_contains"] = "rent {tag}"
-    return manifest
+    return copy.deepcopy(manifest)
 
 
 class ManifestWorld(base.FakeWorld):
@@ -608,8 +603,12 @@ def cleanup_record(item):
     readback = {role: {"unit": units[role][0], "invocation": units[role][1], "state": "inactive",
                        "restart_disabled": True, "pending_job": False, "populated": False, "recursive_members": [],
                        "media_handles": []} for role in ("app", "client")}
+    profile = {"version": 1, "profile": "harness", "nonce": item.nonce, "status": "clean", "recovery_closed": True,
+               "reasons": [], "roles": {role: {"unit_stopped": True, "qemu_exited": True, "connector_gone": True,
+                                               "credential_media": "zeroized-removed", "scratch": "removed"}
+                                        for role in ("app", "client")}}
     return {"opening": opening, "units": {k: list(v) for k, v in units.items()},
-            "closed": vm_cleanup._closing(opening, units), "readback": readback}
+            "closed": vm_cleanup._closing(opening, units), "readback": readback, "profile": profile}
 
 
 def profile_evidence(h):

@@ -20,6 +20,12 @@ ARTIFACT_FILES = {
 ARTIFACT_ROOT = f"{INSTALL}/artifacts"
 MEDIA = ("root.qcow2", "credential.raw", "evidence.raw")
 _CONTROL = "org.dincharya.l2r.control"
+# Per-run channel binding (role, nonce, role-derived key). Delivered as a systemd
+# credential through QEMU fw_cfg from a host file, never on argv and never on
+# the Telegram credential disk; imported by systemd (>= 252) at guest boot.
+RUN_BINDING = "dincharya-l2r-binding"
+FW_CFG_BINDING = f"opt/io.systemd.credentials/{RUN_BINDING}"
+BINDING_FILE = "control/binding.json"
 CONNECTOR = f"{INSTALL}/bin/connector"
 LAUNCHER = f"{INSTALL}/bin/vmhost"
 MEMORY_MIB = 1536
@@ -63,6 +69,7 @@ def qemu_argv(role, *, nonce, bundle, pin):
         "-device", "virtio-serial-pci,id=control",
         "-chardev", f"socket,id=guest-control,path={root}/control/agent.sock,server=on,wait=off",
         "-device", f"virtserialport,bus=control.0,chardev=guest-control,name={_CONTROL}",
+        "-fw_cfg", f"name={FW_CFG_BINDING},file={root}/{BINDING_FILE}",
         *_block("base", paths["base_qcow2"], "qcow2", read_only=True),
         *_block("overlay", f"{root}/{MEDIA[0]}", "qcow2", backing="base"),
         *_block("input", paths["input_image"], "raw", read_only=True),

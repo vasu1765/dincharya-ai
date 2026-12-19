@@ -102,19 +102,24 @@ class Harness24(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(vmhost.main(), 65)                     # and the CLI never constructs one: exit-65 fence kept
 
-    def test_the_documented_manifest_ambiguity_is_isolated_to_one_substitution(self):
+    def test_manifest_v5_has_no_ambiguous_rule_match_fragment(self):
+        # Manifest v4 titled the monthly rule `rent review {tag}`, which also contains the
+        # modify/cancel match fragment `review {tag}`; v5 renames it `rent {tag}`.
         real, _ = e2e.load_manifest(world.ROOT)
-        diff = [c["id"] for c, h in zip(real["cases"], self.c.manifest["cases"]) if c != h]
-        self.assertEqual(diff, ["L2-CIVIL-MONTHLY-APPROVE"])
-        self.assertEqual({k: v for k, v in real.items() if k != "cases"},
-                         {k: v for k, v in self.c.manifest.items() if k != "cases"})
+        self.assertEqual(real["version"], 5)
+        self.assertEqual(real, self.c.manifest)
+        titles = {c["id"]: c["rule"]["title_contains"] for c in real["cases"] if c.get("rule")}
+        for case in real["cases"]:
+            for step in case["steps"]:
+                if "match" in step:
+                    owners = [cid for cid, title in titles.items()
+                              if step["match"] in title and cid not in (case["id"],)]
+                    with self.subTest(case=case["id"], match=step["match"]):
+                        self.assertLessEqual(len(owners), 1)
         h = world.Harness(self, "main", manifest=real)
         h.drive()
         modify = next(r for r in h.summary["results"] if r["id"] == "L2-MODIFY-CANCEL")
-        self.assertIn(modify["state"], ("FAKE-PASS", "FAKE-FAIL"))
-        if modify["state"] == "FAKE-FAIL":                           # fails closed on the ambiguous control, never passes
-            self.assertIn("exactly one owned rule", modify["reason"])
-            self.assertEqual(h.summary["run_verdict"], "INCOMPLETE")
+        self.assertEqual(modify["state"], "FAKE-PASS")
 
 
 class Correlation(unittest.TestCase):
@@ -289,6 +294,14 @@ class Aggregate(unittest.TestCase):
                 self.refused(lambda e, run=run: e[run].cleanup["closed"].update(invocations_sha256="0" * 64), "closing record")
                 self.refused(lambda e, run=run: e[run].cleanup["opening"].update(selector="0" * 64), "another grant")
                 self.refused(lambda e, run=run: e[run].cleanup["readback"].pop("client"), "cleanup record")
+                # C1 process/connector/media witnesses (cleanup_profile) are mandatory too.
+                self.refused(lambda e, run=run: e[run].cleanup.pop("profile"), "cleanup record")
+                self.refused(lambda e, run=run: e[run].cleanup["profile"].update(status="uncertain"), "uncertain")
+                self.refused(lambda e, run=run: e[run].cleanup["profile"].update(nonce="0" * 32), "uncertain")
+                self.refused(lambda e, run=run: e[run].cleanup["profile"]["roles"]["app"].update(connector_gone=False),
+                             "witness is uncertain")
+                self.refused(lambda e, run=run: e[run].cleanup["profile"]["roles"]["client"].update(
+                    credential_media="unverified"), "witness is uncertain")
 
     def test_cleanup_that_belongs_to_another_profile_or_reuses_a_nonce_fails(self):
         self.refused(lambda e: setattr(e["fault-presend"], "cleanup", copy.deepcopy(e["main"].cleanup)), "another grant")

@@ -272,6 +272,15 @@ def lock_store_fd(root, *, uid=0):
         os.close(fd)
 
 
+def admit(store, runtime_fd, selector, expected, owner_invocation, **kwargs):
+    """The only reviewed admission path: under the shared lock (held by `store`), refuse while any
+    interrupted run left recovery state or runtime residue, then consume the one-shot record."""
+    from .cleanup import startup_gate
+
+    startup_gate(store, runtime_fd)
+    return store.consume(selector, expected, owner_invocation, **kwargs)
+
+
 @contextmanager
 def owner_store():
     with secure_directory(STORE, private=True) as root, lock_store_fd(root) as store:

@@ -17,7 +17,7 @@ import stat
 from . import (CONNECTOR_LIMIT, ENVIRONMENT, PORT, ROLES, VIRTUAL, Refused, canonical, hex_value,
                public_ipv4, require)
 from .custody import FIELDS
-from .plan import INSTALL, MEDIA, ROLE_LIMITS, qemu_argv, render_units, runtime_path
+from .plan import INSTALL, MEDIA, ROLE_LIMITS, RUN_BINDING, qemu_argv, render_units, runtime_path
 from ..telegram.config import BOT_USERNAME
 from ..telegram.credentials import API_HASH, BOT_URL, FIXTURE_IDS, TOKEN_ANYWHERE
 
@@ -186,7 +186,8 @@ def validate_credential_separation(nonce, *, bundle, pins, guest_files=None):
 def zeroization_plan(nonce):
     """Ordered, per-role removal. Each step is verified by readback in `cleanup.cleanup_profile`."""
     return {role: ["stop-role-unit", "verify-qemu-and-connector-exit", "overwrite-zero-credential-media",
-                   "fsync", "unlink-credential-media", "remove-role-tree", "verify-absent"] for role in ROLES}
+                   "overwrite-zero-run-binding", "fsync", "unlink-credential-media", "unlink-run-binding",
+                   "remove-role-tree", "verify-absent"] for role in ROLES}
 
 
 def assert_host_clean(environ, argv):
@@ -377,6 +378,7 @@ def guest_files(role, config):
         f"RequiresMountsFor={GUEST_INPUT}", f"ConditionPathExists={GUEST_CONTROL_DEVICE}",
         "[Service]", *_GUEST_HARDENING, f"User={AGENT_USER}", f"Group={AGENT_USER}", *limits, *network,
         "DeviceAllow=char-virtio-portsdev rw", f"ReadOnlyPaths={STAGE_DIR}",
+        f"LoadCredential={RUN_BINDING}",
         f"ExecStart={GUEST_ROOT}/bin/l2r-agent serve --role {role}",
         "[Install]", "WantedBy=multi-user.target",
     ])

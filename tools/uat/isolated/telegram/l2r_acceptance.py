@@ -169,8 +169,27 @@ def verify_cleanup(rec, selector):
         if closed != {"status": "media-removed", "opening_sha256": digest(opening), "invocations_sha256": digest(units)}:
             return ["cleanup closing record is not bound to its opening and invocations"]
         verify_stopped(units, rec["readback"])
-        return []
+        return verify_profile_cleanup(rec["profile"], opening["nonce"])
     except (KeyError, TypeError, Refused):
+        return ["cleanup record is missing, unverified or malformed"]
+
+
+CLEAN_ROLE = {"unit_stopped": True, "qemu_exited": True, "connector_gone": True, "scratch": "removed"}
+
+
+def verify_profile_cleanup(profile, nonce):
+    """C1's `vm.cleanup.cleanup_profile` record: every process, connector, media and scratch witness must hold."""
+    try:
+        if (profile["version"] != 1 or profile["nonce"] != nonce or profile["status"] != "clean"
+                or profile["recovery_closed"] is not True or profile["reasons"] != []
+                or set(profile["roles"]) != {"app", "client"}):
+            return ["cleanup process, connector or media witness is uncertain"]
+        for role, row in profile["roles"].items():
+            if ({k: row.get(k) for k in CLEAN_ROLE} != CLEAN_ROLE
+                    or row.get("credential_media") not in ("zeroized-removed", "absent")):
+                return [f"cleanup {role} witness is uncertain"]
+        return []
+    except (KeyError, TypeError, AttributeError):
         return ["cleanup record is missing, unverified or malformed"]
 
 
