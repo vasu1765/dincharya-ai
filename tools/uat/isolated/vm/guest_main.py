@@ -164,8 +164,14 @@ def stage_main(argv, *, device=CREDENTIAL_DEVICE, stage_dir=STAGE_DIRECTORY, cho
     return 0
 
 
+def probe_only_handler(role):
+    """Credential-free boot: only `clock` and `probe` (None unless the stage directory is positively empty)."""
+    from .guest_native import probe_handler
+    return probe_handler(role)
+
+
 def main(argv, *, environ=os.environ, handler_factory=native_handler,
-         port=f"/dev/virtio-ports/{_CONTROL}", stager=None):
+         port=f"/dev/virtio-ports/{_CONTROL}", stager=None, probe_factory=probe_only_handler):
     """Native entry: `serve --role ROLE` or `stage --role ROLE --owner UID`. Run binding comes only from the systemd credential."""
     if argv[:1] == ["stage"]:
         return (stager or stage_main)(argv)
@@ -177,6 +183,8 @@ def main(argv, *, environ=os.environ, handler_factory=native_handler,
     except (Refused, OSError):
         return 65
     handler = handler_factory(role)
+    if handler is None:
+        handler = probe_factory(role)
     if handler is None:
         return 69  # EX_UNAVAILABLE: native handler adapters are a native-only owner gate
     with open(port, "rb", buffering=0) as source, open(port, "wb", buffering=0) as sink:

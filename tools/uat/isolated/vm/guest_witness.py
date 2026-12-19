@@ -36,6 +36,7 @@ CREDENTIAL_NAME = re.compile(r"(?i)^(?:bot-token|mtproto-(?:session|api)|.*api[_
 SESSION_NAME = re.compile(r"(?i)\.session(?:-journal|-wal|-shm)?$|^telethon.*\.sqlite")
 CORE_PATTERN = "|/bin/false"
 MAX_ENTRIES = 200_000
+MAX_SCANNED = 10_000_000
 ZERO_CHUNK = b"\x00" * 65536
 
 
@@ -210,6 +211,27 @@ class GuestTeardown:
             bad = True
         return _item(UNCERTAIN if bad else REMOVED, scanned)
 
+    def credential_files_readback(self, role):
+        """Read-only absence proof (the guard's `witness`): each staged name is absent and the directory is empty."""
+        scanned, bad = 0, False
+        for name, _ in FIELDS[role]:
+            scanned += 1
+            try:
+                os.lstat(os.path.join(self.stage_dir, name))
+                bad = True
+            except FileNotFoundError:
+                pass
+            except OSError:
+                bad = True
+        try:
+            bad = bad or bool(os.listdir(self.stage_dir))
+            scanned += 1
+        except FileNotFoundError:
+            scanned += 1
+        except OSError:
+            bad = True
+        return _item(UNCERTAIN if bad else REMOVED, scanned)
+
     # --- storage scans -------------------------------------------------------------------------------------------------
     def _walk(self, roots, patterns):
         walker = Walker(patterns)
@@ -246,6 +268,55 @@ class GuestTeardown:
         return {"role": role, "stopped": stopped, "items": items}
 
 
+class GuardedTeardown:
+    """Agent-side G-1 witness that delegates every privileged step to the guest guard.
+
+    Order: stop the role (worker through the guard, or the client disconnect), `unstage` (zero, fsync, unlink, readback
+    absent), then `witness` (root /proc fd scan, tmpfs and persistent-root scans, core settings). `credential_files` is
+    `removed` only when BOTH the unstage and the independent witness readback say so. A guard failure or a malformed
+    item is `uncertain` with `scanned` 0; nothing is ever reported removed without the guard's positive record.
+    """
+
+    def __init__(self, guard, stop):
+        self.guard, self.stop = guard, stop
+
+    def _stop(self):
+        try:
+            return self.stop() is not False
+        except Exception:
+            return False
+
+    @staticmethod
+    def _clean(item):
+        ok = (type(item) is dict and set(item) == {"state", "scanned"} and item["state"] in (REMOVED, UNCERTAIN)
+              and type(item["scanned"]) is int and 0 <= item["scanned"] <= MAX_SCANNED)
+        if not ok:
+            return {"state": UNCERTAIN, "scanned": 0}
+        return {"state": item["state"] if item["scanned"] > 0 else UNCERTAIN, "scanned": item["scanned"]}
+
+    def run(self, role):
+        stopped = self._stop()
+        unstaged = witness = None
+        try:
+            unstaged = self.guard.call("unstage")["credential_files"]
+        except Exception:
+            pass
+        try:
+            witness = self.guard.call("witness")["items"]
+        except Exception:
+            pass
+        items = {}
+        for name in TEARDOWN_ITEMS:
+            source = witness.get(name) if type(witness) is dict else None
+            item = self._clean(source)
+            if name == "credential_files":
+                other = self._clean(unstaged)
+                if other["state"] != REMOVED:
+                    item = {"state": UNCERTAIN, "scanned": item["scanned"]}
+            items[name] = item
+        return {"role": role, "stopped": stopped, "items": items}
+
+
 def consumer_uids(names, getpwnam=None):
     """Numeric uids of the guest's credential consumers (unknown names are skipped, never guessed)."""
     import pwd
@@ -260,4 +331,4 @@ def consumer_uids(names, getpwnam=None):
     return tuple(uids)
 
 
-__all__ = ["GuestTeardown", "Walker", "consumer_uids", "REMOVED", "UNCERTAIN"]
+__all__ = ["GuestTeardown", "GuardedTeardown", "Walker", "consumer_uids", "REMOVED", "UNCERTAIN"]

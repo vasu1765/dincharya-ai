@@ -17,6 +17,7 @@ import stat
 from . import (CONNECTOR_LIMIT, ENVIRONMENT, PORT, ROLES, VIRTUAL, Refused, canonical, hex_value,
                public_ipv4, require)
 from .custody import FIELDS
+from .botapi_forwarder import BRIDGE_PATH, CA_PATH, FORWARDER_USER, RUNTIME_DIR as BOTAPI_RUNTIME
 from .plan import INSTALL, MEDIA, ROLE_LIMITS, RUN_BINDING, qemu_argv, render_units, runtime_path
 from ..telegram.config import BOT_USERNAME
 from ..telegram.credentials import API_HASH, BOT_URL, FIXTURE_IDS, TOKEN_ANYWHERE
@@ -309,6 +310,9 @@ EVIDENCE_LOGIN = "dincharya_l2_evidence_ro"
 EVIDENCE_SOCKET_DIR = "/var/run/postgresql"
 EVIDENCE_DATABASE = "dincharya_personal_candidate"
 AGENT_USER, WORKER_USER = "dincharya-l2-agent", "dincharya-l2-worker"
+GUARD_SOCKET = "/run/dincharya-l2-guard.sock"                      # guest_guard.SOCKET_PATH (asserted equal by the tests)
+AGENT_RUNTIME = BRIDGE_PATH.rsplit("/", 1)[0]
+LOOPBACK = "127.0.0.1"
 CONTROL_PORT = "org.dincharya.l2r.control"
 GUEST_LIMITS = {"TasksMax": 32, "MemoryMax": 512 * 1024**2, "MemorySwapMax": 0, "LimitNOFILE": 128,
                 "LimitNPROC": 32}
@@ -354,6 +358,59 @@ def _launcher():
             "raise SystemExit(main(sys.argv[1:]))\n")
 
 
+def _launcher_for(module, attribute="main"):
+    return ("#!/usr/bin/python3 -I -B\n"
+            "import sys\n"
+            f"sys.path[:] = ['{GUEST_INPUT}']\n"
+            f"from tools.uat.isolated.vm.{module} import {attribute}\n"
+            f"raise SystemExit({attribute}(sys.argv[1:]))\n")
+
+
+def guard_units(role):
+    """The root, network-less, socket-activated guard (`guest_guard`): one connection per service instance."""
+    socket_unit = _service([
+        "[Unit]", f"Description=Dincharya L2 {role} privileged guard socket", "[Socket]",
+        f"ListenStream={GUARD_SOCKET}", "SocketMode=0600", f"SocketUser={AGENT_USER}", f"SocketGroup={AGENT_USER}",
+        "Accept=yes", "MaxConnections=4", "[Install]", "WantedBy=sockets.target"])
+    service = _service([
+        "[Unit]", f"Description=Dincharya L2 {role} privileged guard", "[Service]",
+        "Type=exec", "User=root", "StandardInput=socket", "StandardOutput=null", "StandardError=null",
+        "NoNewPrivileges=yes", "CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE",
+        "AmbientCapabilities=", "ProtectSystem=strict", "ProtectHome=yes", f"ReadWritePaths={STAGE_DIR}",
+        "PrivateTmp=no", "PrivateNetwork=yes", "IPAddressDeny=any", "RestrictAddressFamilies=AF_UNIX",
+        "DevicePolicy=closed", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
+        "RestrictSUIDSGID=yes", "RestrictNamespaces=yes", "LockPersonality=yes", "UMask=0077", "LimitCORE=0",
+        "Restart=no", "KillMode=control-group", "RuntimeMaxSec=120", "TasksMax=16", "MemoryMax=134217728",
+        "MemorySwapMax=0", "SystemCallArchitectures=native",
+        f"ExecStart={GUEST_ROOT}/bin/l2r-guard serve --role {role}"])
+    return socket_unit, service
+
+
+def botapi_units(config):
+    """The Bot API forwarder: its own user, loopback listener by socket activation, egress only to the pinned virtual
+    address and the agent's witness socket. `ExecStartPre` publishes the per-boot public certificate before the worker runs."""
+    virtual = VIRTUAL["app"]
+    socket_unit = _service([
+        "[Unit]", "Description=Dincharya L2 Bot API forwarder socket", "[Socket]",
+        f"ListenStream={LOOPBACK}:443", "Accept=no", "NoDelay=yes", "BindIPv6Only=default",
+        "[Install]", "WantedBy=sockets.target"])
+    service = _service([
+        "[Unit]", "Description=Dincharya L2 Bot API forwarder", "Requires=dincharya-l2-botapi.socket",
+        "After=dincharya-l2-botapi.socket", "[Service]", *_GUEST_HARDENING, f"User={FORWARDER_USER}",
+        f"Group={FORWARDER_USER}", *[f"{key}={value}" for key, value in GUEST_LIMITS.items()],
+        "IPAddressDeny=any", f"IPAddressAllow={LOOPBACK}/32 {virtual}/32", "RestrictAddressFamilies=AF_UNIX AF_INET",
+        f"RuntimeDirectory={BOTAPI_RUNTIME.rsplit('/', 1)[1]}", "RuntimeDirectoryMode=0755",
+        f"ExecStartPre={GUEST_ROOT}/bin/l2r-botapi prepare", f"ExecStart={GUEST_ROOT}/bin/l2r-botapi serve",
+        "[Install]", "WantedBy=multi-user.target"])
+    return socket_unit, service
+
+
+def guest_enable(role):
+    """Units the installer enables: the agent, the stage unit, the guard socket and (application) the forwarder."""
+    units = ["dincharya-l2-agent.service", "dincharya-l2-credential-stage.service", "dincharya-l2-guard.socket"]
+    return units + (["dincharya-l2-botapi.socket", "dincharya-l2-botapi.service"] if role == "app" else [])
+
+
 def guest_files(role, config):
     """Credential-free, deterministic guest content for one role. No value of any credential appears."""
     require(role in ROLES and isinstance(config, IdentityConfig), "invalid guest provisioning input")
@@ -374,10 +431,12 @@ def guest_files(role, config):
         network = ["IPAddressDeny=any", f"IPAddressAllow={virtual}/32", "RestrictAddressFamilies=AF_UNIX AF_INET"]
     agent = _service([
         "[Unit]", f"Description=Dincharya L2 {role} control agent",
-        f"After=dincharya-l2-credential-stage.service", "Requires=dincharya-l2-credential-stage.service",
+        f"After=dincharya-l2-credential-stage.service dincharya-l2-guard.socket",
+        "Requires=dincharya-l2-credential-stage.service dincharya-l2-guard.socket",
         f"RequiresMountsFor={GUEST_INPUT}", f"ConditionPathExists={GUEST_CONTROL_DEVICE}",
         "[Service]", *_GUEST_HARDENING, f"User={AGENT_USER}", f"Group={AGENT_USER}", *limits, *network,
         "DeviceAllow=char-virtio-portsdev rw", f"ReadOnlyPaths={STAGE_DIR}",
+        *([f"RuntimeDirectory={AGENT_RUNTIME.rsplit('/', 1)[1]}", "RuntimeDirectoryMode=0755"] if role == "app" else []),
         f"LoadCredential={RUN_BINDING}",
         f"ExecStart={GUEST_ROOT}/bin/l2r-agent serve --role {role}",
         "[Install]", "WantedBy=multi-user.target",
@@ -393,14 +452,19 @@ def guest_files(role, config):
         f"ExecStart={GUEST_ROOT}/bin/l2r-agent stage --role {role} --owner {consumer}",
         "[Install]", "WantedBy=multi-user.target",
     ])
+    guard_socket, guard_service = guard_units(role)
     files = [
         FileSpec(GUEST_CONFIG, 0o644, "root", "root", canonical(base).decode("ascii") + "\n"),
         FileSpec(f"{GUEST_ROOT}/bin/l2r-agent", 0o755, "root", "root", _launcher()),
         FileSpec("/etc/systemd/system/dincharya-l2-agent.service", 0o644, "root", "root", agent),
         FileSpec("/etc/systemd/system/dincharya-l2-credential-stage.service", 0o644, "root", "root", stage),
+        FileSpec("/etc/systemd/system/dincharya-l2-guard.socket", 0o644, "root", "root", guard_socket),
+        FileSpec("/etc/systemd/system/dincharya-l2-guard@.service", 0o644, "root", "root", guard_service),
+        FileSpec(f"{GUEST_ROOT}/bin/l2r-guard", 0o755, "root", "root", _launcher_for("guest_guard")),
         FileSpec("/etc/sysusers.d/dincharya-l2.conf", 0o644, "root", "root",
                  _service([f'u {AGENT_USER} - "L2 control agent" /nonexistent /usr/sbin/nologin']
-                          + ([f'u {WORKER_USER} - "L2 application worker" /nonexistent /usr/sbin/nologin']
+                          + ([f'u {WORKER_USER} - "L2 application worker" /nonexistent /usr/sbin/nologin',
+                              f'u {FORWARDER_USER} - "L2 Bot API forwarder" /nonexistent /usr/sbin/nologin']
                              if role == "app" else []))),
         FileSpec("/etc/udev/rules.d/90-dincharya-l2.rules", 0o644, "root", "root", _service([
             f'SUBSYSTEM=="block", ENV{{ID_SERIAL}}=="{DISK_SERIAL}", OWNER="root", MODE="0400", '
@@ -413,15 +477,22 @@ def guest_files(role, config):
                  "[Coredump]\nStorage=none\nProcessSizeMax=0\n"),
     ]
     if role == "app":
+        botapi_socket, botapi_service = botapi_units(config)
         files += [
+            # The worker resolves the Bot API host to the loopback forwarder and trusts only the forwarder's per-boot
+            # public certificate; its own egress is the loopback endpoint (PostgreSQL stays on its Unix socket).
             FileSpec("/etc/hosts", 0o644, "root", "root",
-                     f"127.0.0.1 localhost\n{virtual} {config.bot_api_host}\n"),
+                     f"127.0.0.1 localhost {config.bot_api_host}\n"),
+            FileSpec("/etc/systemd/system/dincharya-l2-botapi.socket", 0o644, "root", "root", botapi_socket),
+            FileSpec("/etc/systemd/system/dincharya-l2-botapi.service", 0o644, "root", "root", botapi_service),
+            FileSpec(f"{GUEST_ROOT}/bin/l2r-botapi", 0o755, "root", "root", _launcher_for("botapi_forwarder")),
             FileSpec("/etc/systemd/system/dincharya-l2-worker.service.d/10-l2-boundary.conf", 0o644, "root", "root",
-                     _service(["[Service]", f"User={WORKER_USER}", "IPAddressDeny=any",
-                               f"IPAddressAllow={virtual}/32", "RestrictAddressFamilies=AF_UNIX AF_INET",
+                     _service(["[Unit]", "Requires=dincharya-l2-credential-stage.service dincharya-l2-botapi.service",
+                               "After=dincharya-l2-credential-stage.service dincharya-l2-botapi.service",
+                               "[Service]", f"User={WORKER_USER}", "IPAddressDeny=any",
+                               f"IPAddressAllow={LOOPBACK}/32", "RestrictAddressFamilies=AF_UNIX AF_INET",
+                               f"Environment=SSL_CERT_FILE={CA_PATH}",
                                "NoNewPrivileges=yes", "CapabilityBoundingSet=",
-                               "Requires=dincharya-l2-credential-stage.service",
-                               "After=dincharya-l2-credential-stage.service",
                                f"ReadOnlyPaths={STAGE_DIR}", "LimitCORE=0", "MemorySwapMax=0"])),
             FileSpec("/etc/dincharya-l2/evidence/pg_hba.conf.fragment", 0o644, "root", "root",
                      f"local {EVIDENCE_DATABASE} {EVIDENCE_LOGIN} peer map=l2evidence\n"),
@@ -430,6 +501,56 @@ def guest_files(role, config):
             FileSpec("/etc/dincharya-l2/evidence/readonly-role.sql", 0o640, "root", "postgres", EVIDENCE_SQL),
         ]
     return files
+
+
+def _norm_ips(value):
+    return {item[:-3] if item.endswith("/32") else item for item in value.split()}
+
+
+def _caps(value):
+    return {item.lower() for item in value.split()}
+
+
+GUEST_UNIT_FILES = {"agent": "dincharya-l2-agent.service", "guard": "dincharya-l2-guard@.service",
+                    "botapi": "dincharya-l2-botapi.service", "worker": "dincharya-l2-worker.service.d/10-l2-boundary.conf"}
+
+
+def verify_guest_unit_readback(role, config, kind, show):
+    """Compare `systemctl show` of one guest unit (agent, guard instance, Bot API forwarder, or the worker with its
+    drop-in) with the reviewed text of `guest_files`. Fail closed: a missing or extra property differs."""
+    require(role in ROLES and kind in GUEST_UNIT_FILES and (role == "app" or kind in ("agent", "guard")),
+            "invalid guest unit")
+    state = parse_show(show) if isinstance(show, str) else None
+    require(state is not None, "systemctl readback required")
+    path = f"/etc/systemd/system/{GUEST_UNIT_FILES[kind]}"
+    spec = next((f for f in guest_files(role, config) if f.path == path), None)
+    require(spec is not None, "guest unit is not part of this role")
+    want = parse_unit(spec.content)
+
+    def get(key):
+        require(key in state, f"readback omits {key}")
+        return state[key]
+
+    require(get("User") == want["User"] if "User" in want else True, "unit User differs from plan")
+    if kind != "worker":
+        for key in ("ProtectSystem", "DevicePolicy", "KillMode", "Restart"):
+            if key in want:
+                require(get(key) == want[key], f"unit {key} differs from plan")
+        require(get("LimitCORE") in ("0", "0:0"), "core dumps not disabled")
+    require(_yes(get("NoNewPrivileges")) and _yes(want["NoNewPrivileges"]), "NoNewPrivileges differs from plan")
+    require(_caps(get("CapabilityBoundingSet")) == _caps(want.get("CapabilityBoundingSet", "")),
+            "capability bounding set differs from plan")
+    require(_ip_set(get("IPAddressDeny")) in ({"any"}, {"0.0.0.0/0", "::/0"}), "IPAddressDeny is not any")
+    require(_norm_ips(get("IPAddressAllow")) == _norm_ips(want.get("IPAddressAllow", "")), "IPAddressAllow differs from plan")
+    require(_ip_set(get("RestrictAddressFamilies")) == set(want["RestrictAddressFamilies"].split()),
+            "address families differ from plan")
+    if "PrivateNetwork" in want:
+        require(_yes(get("PrivateNetwork")), "PrivateNetwork differs from plan")
+    if kind == "worker":
+        require(f"SSL_CERT_FILE={CA_PATH}" in get("Environment").split(), "worker trust anchor differs from plan")
+    else:
+        require(want["ExecStart"].split()[0] in get("ExecStart"), "unexpected ExecStart")
+    return {"role": role, "unit": kind, "verified": sorted(k for k in want if k in state or k == "ExecStart")}
 
 
 EVIDENCE_SQL = f"""CREATE ROLE {EVIDENCE_LOGIN} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;

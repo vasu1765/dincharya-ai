@@ -29,14 +29,19 @@ ID32 = re.compile(r"[0-9a-f]{32}")
 SECRET_SHAPES = (re.compile(r"[0-9]{6,}:[A-Za-z0-9_-]{30,}"),            # bot token
                  re.compile(r"(?i)\bapi[_-]?hash\b\s*[:=]\s*[0-9a-f]{20,}"),
                  re.compile(r"(?i)\b(?:auth[_-]?key|session[_-]?string|password)\b\s*[:=]"))
-APP_COMMANDS = ("status", "snapshot-sql", "arm-fault", "kill-worker", "recover", "clock", "teardown")
-CLIENT_COMMANDS = ("identity", "send", "press", "fetch", "clock", "teardown")
+APP_COMMANDS = ("status", "snapshot-sql", "arm-fault", "kill-worker", "recover", "clock", "teardown", "cluster", "probe")
+CLIENT_COMMANDS = ("identity", "send", "press", "fetch", "clock", "teardown", "probe")
 COMMANDS = {"app": APP_COMMANDS, "client": CLIENT_COMMANDS}
 FAULT_KINDS = ("pause-application", "disconnect-egress", "kill-application")
 TEARDOWN_ITEMS = ("processes", "credential_files", "temporary_storage", "session_persistence", "persistent_copies",
                   "core_dumps")
 TEARDOWN_STATES = ("removed", "uncertain")
 MAX_SCANNED = 10_000_000
+# Guest-link denial names the host ROLE probe needs (identical to `supervisor.DENIALS` and `probe._DENY`).
+PROBE_DENIALS = ("off-pin", "cross-role", "host", "lan", "dns", "ipv6", "docker", "dbus", "interop", "proxy",
+                 "abstract-unix")
+PROBE_STATES = ("denied", "unproven")
+SYSTEM_ID = re.compile(r"[1-9][0-9]{0,19}")
 SNAPSHOT_STATEMENTS = ("snapshot", "routes")     # fixed, pinned statements; a request never carries SQL text
 
 
@@ -136,7 +141,8 @@ def _args_fetch(args):
             _int(i, "id", low=1)
 
 
-ARGS = {("app", "status"): _args_none, ("app", "snapshot-sql"): _args_snapshot, ("app", "arm-fault"): _args_arm,
+ARGS = {("app", "cluster"): _args_none, ("app", "probe"): _args_none, ("client", "probe"): _args_none,
+        ("app", "status"): _args_none, ("app", "snapshot-sql"): _args_snapshot, ("app", "arm-fault"): _args_arm,
         ("app", "kill-worker"): _args_kill, ("app", "recover"): _args_recover, ("app", "clock"): _args_none,
         ("client", "identity"): _args_none, ("client", "send"): _args_send, ("client", "press"): _args_press, ("client", "fetch"): _args_fetch,
         ("client", "clock"): _args_none, ("app", "teardown"): _args_none, ("client", "teardown"): _args_none}
@@ -414,7 +420,24 @@ def _res_teardown(role):
     return check
 
 
-RESULTS = {("app", "teardown"): _res_teardown("app"), ("client", "teardown"): _res_teardown("client"),
+def _res_cluster(res):
+    _keys(res, ("system_identifier",), name="cluster")
+    refuse(not isinstance(res["system_identifier"], str) or not SYSTEM_ID.fullmatch(res["system_identifier"]),
+           "invalid database system identifier")
+
+
+def _res_probe(res):
+    """Credential-free guest probe: a denial is `denied` only with positive evidence of a refused attempt."""
+    _keys(res, ("booted", "credentials_absent", "denials"), name="probe")
+    _bool(res["booted"], "booted")
+    _bool(res["credentials_absent"], "credentials_absent")
+    _keys(res["denials"], PROBE_DENIALS, name="probe denials")
+    for name in PROBE_DENIALS:
+        refuse(res["denials"][name] not in PROBE_STATES, f"probe denial {name} state")
+
+
+RESULTS = {("app", "cluster"): _res_cluster, ("app", "probe"): _res_probe, ("client", "probe"): _res_probe,
+           ("app", "teardown"): _res_teardown("app"), ("client", "teardown"): _res_teardown("client"),
            ("app", "status"): _res_status, ("app", "snapshot-sql"): _res_snapshot, ("app", "arm-fault"): _res_arm,
            ("app", "kill-worker"): _res_kill, ("app", "recover"): _res_recover, ("app", "clock"): _res_clock,
            ("client", "identity"): _res_identity, ("client", "send"): _res_send, ("client", "press"): _res_press, ("client", "fetch"): _res_fetch,
