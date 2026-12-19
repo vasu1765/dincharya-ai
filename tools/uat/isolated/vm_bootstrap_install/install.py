@@ -247,6 +247,10 @@ def install(args):
     for unit in UNIT_NAMES:
         relative = (unit_root / unit).relative_to(args.source).as_posix()
         require(relative in source and not (SYSTEMD / unit).exists(), "unit source or destination invalid")
+        try:
+            runtime_inventory.check_unit_text((args.source / relative).read_text())
+        except runtime_inventory.InventoryRefused as exc:
+            raise Refused("unit source sets loader or other environment") from exc
     installer_relative = (unit_root / "install.py").relative_to(args.source).as_posix()
     require(installer_relative in source and digest(Path(__file__)) == source[installer_relative],
             "running installer differs from reviewed source")
@@ -451,6 +455,12 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0):
                 bad.append(unit + ":source")
         return not bad, {"unit_sha256": record_value["unit_sha256"], "bad": bad}
     guarded("unit_hashes", units)
+
+    def unit_environment():
+        for unit in UNIT_NAMES:
+            runtime_inventory.check_unit_text(at(root, SYSTEMD / unit).read_text())
+        return True, None
+    guarded("unit_environment", unit_environment)
 
     def enabled():
         wants = at(root, SYSTEMD) / "multi-user.target.wants"

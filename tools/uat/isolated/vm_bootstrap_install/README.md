@@ -68,13 +68,27 @@ python3 -B "$reviewed_source/tools/uat/isolated/vm_bootstrap_install/install.py"
 sha256sum "$inventory"
 ```
 
-The inventory is a map of every path to type, uid/gid, mode and SHA-256, plus
-the SHA-256 of each system shared library that the ELF dependencies (PT_INTERP,
-DT_NEEDED, RPATH/RUNPATH with `$ORIGIN`) resolve to outside those trees. Verification (installer
-and every boot) requires the exact file set, root ownership, no group/world-writable or
-setuid/setgid entry, links confined to the roots or `/usr`, every dependency resolved inside
-the verified trees or to a pinned system library, and no `/etc/ld.so.preload`. It does not model
-`ld.so.cache`, `dlopen` without DT_NEEDED or hard-link aliases outside the roots.
+The inventory (schema version 2; version 1 files are refused) is a map of every path to type, uid/gid,
+mode and, for files, SHA-256, size, `st_dev`, `st_ino` and `st_nlink`. It also pins:
+
+- the SHA-256 of each system shared library that the ELF dependencies (PT_INTERP, DT_NEEDED,
+  RPATH/RUNPATH with `$ORIGIN`, then the pinned `ld.so.cache`, then default directories) resolve to
+  outside those trees, following the DT_NEEDED closure of each system library;
+- the dynamic linker configuration: `/etc/ld.so.cache`, `/etc/ld.so.conf` and every
+  `/etc/ld.so.conf.d/*` file (root-owned, not writable, one link); `/etc/ld.so.preload` must be absent;
+- a `loadable` list of every ELF or `.so`-named object under the roots (Python extension modules,
+  libpq, PostgreSQL pkglibdir and extension modules), and `external` pins for NSS modules
+  (`libnss_*.so*` in the system library directories), the `gconv` directories, `/etc/nsswitch.conf`
+  and any `/usr` link target used by a link inside the roots.
+
+Generate the inventory in place on the sealed image: `st_ino` is compared exactly, so a restore that
+renumbers inodes needs a new inventory. Verification (installer, readback and every boot) requires the
+exact file set, root ownership, no group/world-writable or setuid/setgid entry, links confined to the
+roots or pinned `/usr` targets, every dependency resolved inside the verified trees or to a pinned
+system library, no hard link whose links are not all inside the roots, and no `LD_*`, `GCONV_PATH`,
+`LOCPATH`, `NLSPATH`, `HOSTALIASES`, `RESOLV_HOST_CONF` or `PYTHON*` path variable in the verifying
+process or in PID 1. The installer and readback also refuse any `Environment*=` line or `LD_` text in
+the journey and ready units. See `docs/engineering/VM-INTEGRITY-01.md` for the residual list.
 
 ### 2. Pre-install residual scan and removal (read-only, then owner decision)
 

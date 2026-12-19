@@ -180,6 +180,8 @@ class Readback(TestCase):
         base = self.root
         return {
             "unit_hashes": lambda: (base / "etc/systemd/system" / installer.UNIT_NAMES[0]).write_text("tampered"),
+            "unit_environment": lambda: (base / "etc/systemd/system" / installer.UNIT_NAMES[1]).write_text(
+                "[Service]\nEnvironment=LD_PRELOAD=/x\n"),
             "enabled_state": lambda: (base / "etc/systemd/system/multi-user.target.wants" / installer.UNIT_NAMES[1]).unlink(),
             "masked_units": lambda: (base / "etc/systemd/system/ssh.service").unlink(),
             "swap": lambda: write(base, "/proc/swaps", "h\n/swap file 1 0 -2\n"),

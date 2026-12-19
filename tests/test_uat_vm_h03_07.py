@@ -50,6 +50,22 @@ def elf(needed=(), runpath=None, rpath=None, interp=None):
     return bytes(head) + phdrs + interp_bytes + body + strings
 
 
+def ld_cache(entries, legacy=True):
+    """Fake glibc ld.so.cache bytes: optional legacy header followed by the new format."""
+    strings, offsets = b"", {}
+    for text in sorted({t for pair in entries for t in pair}):
+        offsets[text] = len(strings)
+        strings += text.encode() + b"\0"
+    base = 48 + 24 * len(entries)
+    new = inv.CACHE_NEW + struct.pack("<II", len(entries), len(strings)) + b"\0" * 20
+    new += b"".join(struct.pack("<iIIIQ", 1, base + offsets[k], base + offsets[v], 0, 0) for k, v in entries)
+    new += strings
+    if not legacy:
+        return new
+    old = inv.CACHE_OLD + b"\0" + struct.pack("<I", 0)
+    return old + b"\0" * (-len(old) % 8) + new
+
+
 class Tree(TestCase):
     def setUp(self):
         self.top = Path(self.enterContext(TemporaryDirectory())).resolve()
@@ -74,17 +90,32 @@ class Tree(TestCase):
             if path.is_file() and not path.is_symlink():
                 path.chmod(0o755 if path.parent.name == "bin" else 0o644)
         self.owner = os.getuid()
+        self.etc = self.top / "etc"
+        (self.etc / "ld.so.conf.d").mkdir(parents=True, mode=0o755)
+        self.etc.chmod(0o755)
+        self.write_etc("ld.so.cache", ld_cache([("libc.so.6", str(self.sys / "libc.so.6"))]))
+        self.write_etc("ld.so.conf", b"include /etc/ld.so.conf.d/*.conf\n")
+        self.write_etc("ld.so.conf.d/a.conf", (str(self.sys) + "\n").encode())
         self.manifest = self.build()
+
+    def write_etc(self, name, data):
+        path = self.etc / name
+        path.write_bytes(data)
+        path.chmod(0o644)
+        return path
 
     def build(self):
         with patch.object(inv, "REQUIRED_PREFIX", str(self.top)):
             return inv.build([str(r) for r in self.roots.values()], system_dirs=(str(self.sys),),
-                             prefix=str(self.top))
+                             prefix=str(self.top), etc=self.etc)
+
+    def kwargs(self):
+        return dict(system_dirs=(str(self.sys),), owner=self.owner, prefix=str(self.top), ancestors=False,
+                    link_extra=("/usr",), preload=self.etc / "ld.so.preload", etc=self.etc, env={},
+                    init_environ=self.top / "no-init-environ")
 
     def verify(self, manifest=None, **extra):
-        return inv.verify(manifest or self.manifest, system_dirs=(str(self.sys),), owner=self.owner,
-                          prefix=str(self.top), ancestors=False, link_extra=("/usr",),
-                          preload=self.top / "absent", **extra)
+        return inv.verify(manifest or self.manifest, **(self.kwargs() | extra))
 
     def refused(self, manifest=None, **extra):
         with self.assertRaises(inv.InventoryRefused):
@@ -118,9 +149,8 @@ class InventoryVerification(Tree):
                 self.refused(self.build())  # an owner who pinned an unsafe tree is still refused
         path.chmod(0o755)
         self.verify()
-        self.assertRaises(inv.InventoryRefused, inv.verify, self.manifest, system_dirs=(str(self.sys),),
-                          owner=self.owner + 1, prefix=str(self.top), ancestors=False,
-                          preload=self.top / "absent")
+        self.assertRaises(inv.InventoryRefused, inv.verify, self.manifest,
+                          **(self.kwargs() | {"owner": self.owner + 1}))
 
     def test_h03_07_links_must_stay_in_verified_roots(self):
         link = self.roots["venv"] / "bin" / "escape"
@@ -133,13 +163,11 @@ class InventoryVerification(Tree):
     def test_h03_07_ld_so_preload_and_unsafe_ancestors_refused(self):
         preload = self.top / "preload"
         preload.write_text("/evil.so\n")
-        with self.assertRaises(inv.InventoryRefused):
-            inv.verify(self.manifest, system_dirs=(str(self.sys),), owner=self.owner, prefix=str(self.top),
-                       ancestors=False, preload=preload)
+        self.refused(preload=preload)
+        preload.write_text("")  # an empty file is still refused: it must be absent
+        self.refused(preload=preload)
         self.top.chmod(0o777)
-        with self.assertRaises(inv.InventoryRefused):
-            inv.verify(self.manifest, system_dirs=(str(self.sys),), owner=self.owner, prefix=str(self.top),
-                       ancestors=True, preload=self.top / "absent")
+        self.refused(ancestors=True)
         self.top.chmod(0o755)
 
     def test_h03_07_deadline_is_enforced(self):
@@ -153,7 +181,7 @@ class InventoryVerification(Tree):
                 self.assertEqual(inv.load(path, inv.file_sha256(path)), self.manifest)
             with self.assertRaises(inv.InventoryRefused):
                 inv.load(path, "a" * 64)
-            path.write_text('{"version":1,"version":1}')
+            path.write_text('{"version":2,"version":2}')
             with self.assertRaises(inv.InventoryRefused):
                 inv.load(path, inv.file_sha256(path))
 
