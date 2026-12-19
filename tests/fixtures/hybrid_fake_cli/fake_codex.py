@@ -1,8 +1,19 @@
 #!/usr/bin/python3 -IB
 """Deterministic offline stand-in for the Codex CLI (no inference). Used only by launcher tests."""
+import os
 import socket
 import sys
 from pathlib import Path
+
+
+def dedicated_state_only():
+    # H03-01: only the dedicated login directory is mounted; the ordinary home is not.
+    state = os.environ.get('CODEX_HOME')
+    if state != '/run/hybrid-auth/codex' or not Path(state, 'auth.json').is_file() or \
+            os.environ.get('HOME') != '/run/hybrid-home' or Path('/run/hybrid-auth/claude').exists() or \
+            any(os.environ.get(key) for key in ('OPENAI_API_KEY', 'CODEX_API_KEY')):
+        sys.exit(93)
+
 
 args = sys.argv[1:]
 if args == ['--help']:
@@ -14,6 +25,7 @@ elif args == ['login', 'status']:
 elif args == ['--version']:
     print('codex-cli 0.177.4')
 elif args[-1:] == ['-']:
+    dedicated_state_only()
     prompt = sys.stdin.read()
     # Containment observations a hostile implementation might attempt.
     try:

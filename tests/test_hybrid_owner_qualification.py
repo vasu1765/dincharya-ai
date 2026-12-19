@@ -143,14 +143,23 @@ class HandoffTests(TestCase):
                 return TEST.encode()
             return b''
         git.side_effect = git_reply
-        def coordinator(argv, cwd, timeout):
+        bindings = {'/owner/agent': 'a' * 64, '/owner/test': 'b' * 64}
+
+        def coordinator(argv, cwd, timeout, capture=False):
+            if argv[1:] == ['binding']:
+                kind = 'agent' if argv[0] == '/owner/agent' else 'test'
+                return json.dumps({'kind': kind, 'content_sha256': bindings[argv[0]]}).encode()
             self.assertIn('dincharya_hybrid.py', argv[2])
             self.assertNotIn('unittest', argv)
+            self.assertEqual(argv[argv.index('--agent-binding') + 1], 'a' * 64)
+            self.assertEqual(argv[argv.index('--test-binding') + 1], 'b' * 64)
             runs = Path(argv[argv.index('--run-root') + 1])
             run = runs / 'synthetic'
             run.mkdir()
             events = [{'stage': stage} for stage in ('tool-pins', 'workspace', 'test-isolation-capability',
                                                      'agent-capability', 'commit')]
+            events.insert(1, {'stage': 'launcher-binding', 'agent_binding_sha256': 'a' * 64,
+                              'test_binding_sha256': 'b' * 64})
             events += [{'stage': 'verification', 'commit': COMMIT, 'passed_test_ids': ['contract'],
                         'failed_test_ids': [], 'cleanup_verified': True},
                        {'stage': 'review', 'commit': COMMIT, 'approved': True, 'inspected_paths': ['solution.py']}]
@@ -158,4 +167,4 @@ class HandoffTests(TestCase):
                                                            'events': events}))
         checked.side_effect = coordinator
         owner.qualify(self.root / 'source', self.root, '/owner/agent', '/owner/test')
-        checked.assert_called_once()
+        self.assertEqual(checked.call_count, 3)

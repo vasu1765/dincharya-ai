@@ -1,11 +1,18 @@
 #!/usr/bin/python3 -IB
-"""HYBRID-03 AGENT_LAUNCHER (owner-installed; see docs/engineering/HYBRID-03.md).
+"""HYBRID-03 AGENT_LAUNCHER (owner-installed; see docs/engineering/HYBRID-04.md).
 
+  agent_launcher.py binding                                   (prints the execution binding JSON)
   agent_launcher.py implement|review WORKSPACE SECONDS -- codex|claude ARGS...
-  agent_launcher.py probe WORKSPACE SECONDS            (probe JSON on stdin)
+  agent_launcher.py probe WORKSPACE SECONDS                   (probe JSON on stdin)
+
+Every invocation except `binding` requires HYBRID_BINDING_FINGERPRINT, the
+fingerprint from the owner-qualified binding, and refuses if any launcher,
+module, policy or execution dependency changed. Dedicated subscription state is
+structure-checked before and after the CLI runs.
 
 Exit status is the CLI's own status only after independent PID-namespace
-teardown verification; 2 refused, 124 timeout, 125 cleanup or setup unverified.
+teardown verification; 2 refused, 124 timeout, 125 cleanup or setup
+unverified, 126 subscription state invalid after the run.
 """
 import json
 import os
@@ -44,9 +51,15 @@ def run_cli(policy, role, workspace, seconds, rest):
     name, args = rest[1], tuple(rest[2:])
     allowed = hs.ALLOWED_ARGS.get((role, name))
     hs.require(allowed is not None and args in allowed, 'CLI invocation shape not permitted for role')
-    executable = policy['agents'][name]['executable']
-    code, verified, timed_out = sandbox(policy, role, workspace, [executable, *args],
+    agent = policy['agents'][name]
+    hs.check_subscription_state(name, agent['auth_dir'])
+    code, verified, timed_out = sandbox(policy, role, workspace, [agent['executable'], *args],
                                         time.monotonic() + seconds)
+    try:
+        hs.check_subscription_state(name, agent['auth_dir'])
+    except hs.Refused:
+        print('STOP: subscription state changed to a refused form during the run', file=sys.stderr)
+        return hs.EXIT_AUTH
     if timed_out:
         return hs.EXIT_TIMEOUT
     if not verified or code is None:
@@ -86,15 +99,26 @@ def run_probe(policy, workspace, seconds):
 
 def main(argv):
     try:
+        hs.install_termination_handlers()
+        hs.limit_resources()
         hs.require(os.geteuid() != 0, 'launcher must not run as root')
-        hs.require(len(argv) >= 3 and argv[0] in ('implement', 'review', 'probe'), 'usage')
         policy = hs.load_policy()
+        if argv == ['binding']:
+            print(json.dumps(hs.binding(policy, 'agent'), sort_keys=True), flush=True)
+            return 0
+        hs.require(len(argv) >= 3 and argv[0] in ('implement', 'review', 'probe'), 'usage')
+        hs.verify_binding(policy, 'agent')
         workspace = hs.workspace_path(argv[1])
         seconds = hs.seconds_value(argv[2], 905)
         if argv[0] == 'probe':
             hs.require(len(argv) == 3, 'probe takes no CLI')
+            for name in ('codex', 'claude'):
+                hs.check_subscription_state(name, policy['agents'][name]['auth_dir'])
             return run_probe(policy, workspace, seconds)
         return run_cli(policy, argv[0], workspace, seconds, argv[3:])
+    except hs.Terminated:
+        print('STOP: agent launcher terminated; sandbox torn down', file=sys.stderr)
+        return hs.EXIT_CLEANUP
     except (hs.Refused, OSError, ValueError) as exc:
         print('STOP: agent launcher refused: ' + (str(exc) if isinstance(exc, hs.Refused) else 'local error'),
               file=sys.stderr)

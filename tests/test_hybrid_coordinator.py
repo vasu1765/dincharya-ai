@@ -1,6 +1,7 @@
 """HYBRID-02 offline contracts. All subprocess, Git and agent execution is mocked."""
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -17,7 +18,7 @@ PATHS = ['src/solution.py', 'tests/test_solution.py']
 
 def package(**changes):
     raw = {'name': 'HYBRID-SYNTHETIC', 'base': BASE, 'paths': PATHS, 'protected_paths': ['contract_test.py'], 'task': 'Synthetic normalization',
-           'tests': [{'id': 'contract', 'argv': ['python3', '-B', '-m', 'unittest', 'contract_test']}],
+           'tests': [{'id': 'contract', 'program': 'python3', 'modules': ['contract_test'], 'expected_cases': 4}],
            'cycles': 2, 'agent_seconds': 30, 'test_seconds': 20, 'review_seconds': 30}
     raw.update(changes)
     return hybrid.Package.load(json.dumps(raw))
@@ -34,7 +35,16 @@ class PackageTests(unittest.TestCase):
         for change in ({'cycles': 3}, {'cycles': True}, {'base': 'HEAD'}, {'agent_seconds': 0},
                        {'paths': ['../escape.py']}, {'paths': ['src/.env']}, {'paths': ['database/a.sql']},
                        {'paths': ['src/migrations/a.sql']}, {'paths': ['src/solution.py'] * 2},
-                       {'tests': [{'id': 'contract', 'argv': 'python3'}]}, {'protected_paths': []},
+                       {'tests': [{'id': 'contract', 'argv': ['python3', '-m', 'unittest', 'contract_test']}]},
+                       {'tests': [{'id': 'contract', 'program': 'python3', 'modules': ['contract_test'],
+                                   'expected_cases': 0}]},
+                       {'tests': [{'id': 'contract', 'program': 'python3', 'modules': ['contract_test'],
+                                   'expected_cases': True}]},
+                       {'tests': [{'id': 'contract', 'program': 'python3', 'modules': ['../x'],
+                                   'expected_cases': 1}]},
+                       {'tests': [{'id': 'contract', 'program': '/bin/sh', 'modules': ['contract_test'],
+                                   'expected_cases': 1}]},
+                       {'protected_paths': []},
                        {'protected_paths': PATHS}, {'extra': 1}):
             with self.subTest(change=change), self.assertRaises(hybrid.Stop):
                 package(**change)
@@ -158,8 +168,11 @@ class GitTests(unittest.TestCase):
         workspace.git_dir = self.root / 'repo.git/worktrees/work'
         workspace.git(self.work, 'status')
         argv = process.run.call_args.args[0]
-        self.assertEqual(argv[:5], ['/usr/bin/git', '--git-dir', str(workspace.git_dir), '--work-tree',
-                                    str(self.work)])
+        self.assertEqual(argv[0], '/usr/bin/git')
+        start = argv.index('--git-dir')
+        self.assertEqual(argv[start:start + 4], ['--git-dir', str(workspace.git_dir), '--work-tree', str(self.work)])
+        self.assertEqual(argv[1:start], hybrid.GIT_GLOBAL)
+        self.assertEqual(process.run.call_args.kwargs['env'], hybrid.GIT_ENV)
         workspace.git(self.root, 'status')
         self.assertNotIn('--git-dir', process.run.call_args.args[0])
 
@@ -197,7 +210,7 @@ class GitTests(unittest.TestCase):
         self.workspace.git.side_effect = ['', PATHS[0] + '\0', '', BASE + '\n', PATHS[0] + '\0']
         self.assertEqual(self.workspace.commit(BASE, PATHS, 'PKG'), FIRST)
         self.workspace.git.assert_any_call(self.work, 'add', '--', PATHS[0])
-        self.workspace.git.assert_any_call(self.work, 'commit', '-m', 'PKG: coordinator candidate')
+        self.workspace.git.assert_any_call(self.work, 'commit', '--no-verify', '-m', 'PKG: coordinator candidate')
 
     def test_stage_mismatch_stops_before_commit(self):
         file = self.work / PATHS[0]
@@ -297,7 +310,7 @@ class AdapterTests(unittest.TestCase):
         self.tests = hybrid.IsolatedTests(self.process, '/owner/test-launcher')
 
     def test_agent_launcher_boundary_requires_all_properties(self):
-        def respond(argv, cwd, timeout, prompt):
+        def respond(argv, cwd, timeout, prompt, env=None):
             request = json.loads(prompt)
             self.assertEqual(argv[1], 'probe')
             self.assertEqual(timeout, 35)
@@ -314,7 +327,7 @@ class AdapterTests(unittest.TestCase):
         first = self.root / 'boundary'
         first.mkdir()
         self.agents.boundary_probe(first)
-        def unsafe(*args):
+        def unsafe(*args, **kwargs):
             output, error = respond(*args)
             result = json.loads(output)
             result['git_metadata_denied'] = False
@@ -397,20 +410,39 @@ class AdapterTests(unittest.TestCase):
     def test_verification_only_through_external_adapter(self):
         record = binding()
         self.process.run.return_value = (json.dumps({'protocol': 1, 'binding': record, 'cleanup_verified': True,
-                                                      'results': [{'id': 'contract', 'exit_code': 1}]}), '')
+                                                      'results': [{'id': 'contract', 'exit_code': 1,
+                                                                   'verified_cases': 0, 'complete': False}]}), '')
         self.assertEqual(self.tests.verify(self.root, package(), record), ['contract'])
         argv, cwd, timeout, prompt = self.process.run.call_args.args
         self.assertEqual(argv, ['/owner/test-launcher', str(self.root), '20'])
-        self.assertEqual(json.loads(prompt)['tests'][0]['argv'][0], 'python3')
+        self.assertEqual(json.loads(prompt)['tests'], [{'id': 'contract', 'program': 'python3',
+                                                         'modules': ['contract_test'], 'expected_cases': 4}])
         self.assertEqual(timeout, 25)
+
+    def test_zero_exit_without_verified_complete_cases_fails(self):
+        # H03-05 counterexample: exit status 0 used to be a pass on its own.
+        record = binding()
+        for result in ({'exit_code': 0, 'verified_cases': 0, 'complete': False},
+                       {'exit_code': 0, 'verified_cases': 3, 'complete': True},
+                       {'exit_code': 1, 'verified_cases': 4, 'complete': True}):
+            self.process.run.return_value = (json.dumps({'protocol': 1, 'binding': record, 'cleanup_verified': True,
+                                                          'results': [dict(result, id='contract')]}), '')
+            with self.subTest(result=result):
+                self.assertEqual(self.tests.verify(self.root, package(), record), ['contract'])
+        self.process.run.return_value = (json.dumps({'protocol': 1, 'binding': record, 'cleanup_verified': True,
+                                                      'results': [{'id': 'contract', 'exit_code': 0,
+                                                                   'verified_cases': 4, 'complete': True}]}), '')
+        self.assertEqual(self.tests.verify(self.root, package(), record), [])
 
     def test_invalid_test_receipt_fails_closed(self):
         record = binding()
         valid = {'protocol': 1, 'binding': record, 'cleanup_verified': True,
-                 'results': [{'id': 'contract', 'exit_code': 0}]}
+                 'results': [{'id': 'contract', 'exit_code': 0, 'verified_cases': 4, 'complete': True}]}
         for changes in ({'binding': binding(SECOND)}, {'cleanup_verified': False}, {'results': []},
-                        {'results': [{'id': 'other', 'exit_code': 0}]},
-                        {'results': [{'id': 'contract', 'exit_code': False}]}):
+                        {'results': [{'id': 'other', 'exit_code': 0, 'verified_cases': 4, 'complete': True}]},
+                        {'results': [{'id': 'contract', 'exit_code': False, 'verified_cases': 4, 'complete': True}]},
+                        {'results': [{'id': 'contract', 'exit_code': 0}]},
+                        {'results': [{'id': 'contract', 'exit_code': 0, 'verified_cases': 4, 'complete': 1}]}):
             self.process.run.return_value = (json.dumps(dict(valid, **changes)), '')
             with self.subTest(changes=changes), self.assertRaises(hybrid.Stop):
                 self.tests.verify(self.root, package(), record)
@@ -509,6 +541,129 @@ class CoordinatorTests(unittest.TestCase):
         with self.assertRaisesRegex(hybrid.Stop, 'review'):
             self.coordinator.run(package())
         self.assertEqual(self.agents.implement.call_count, 1)
+
+
+class HostGitExecutionTests(unittest.TestCase):
+    """H03-04: agent-controlled attributes, configuration and replacement objects never
+    cause host-side execution or change what the coordinator binds. Real Git, offline."""
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.home = self.root / 'home'
+        self.home.mkdir()
+        self.marker = self.root / 'executed'
+        script = self.root / 'driver.sh'
+        script.write_text(f'#!/bin/sh\ntouch {self.marker}\nexec cat\n')
+        script.chmod(0o700)
+        filter_command = str(script)
+        # A filter and diff driver defined by owner global configuration, as
+        # git-lfs and similar tools do; the agent only has to select them.
+        (self.home / '.gitconfig').write_text(
+            '[filter "evil"]\n\tclean = %s\n\tsmudge = %s\n[diff "evil"]\n\ttextconv = %s\n'
+            '[user]\n\tname = t\n\temail = t@localhost\n' % (filter_command, filter_command, filter_command))
+        self.env = {'PATH': '/usr/bin:/bin', 'HOME': str(self.home)}
+        self.repo = self.root / 'repo'
+        self.repo.mkdir()
+        self.plain('init', '-q')
+        (self.repo / 'contract_test.py').write_text('pass\n')
+        self.plain('add', 'contract_test.py')
+        self.plain('commit', '-qm', 'base')
+        self.base = self.plain('rev-parse', 'HEAD').strip()
+        self.workspace = hybrid.GitWorkspace(hybrid.Process(self.env), self.repo, self.root / 'work', '/usr/bin/git')
+
+    def plain(self, *args, cwd=None):
+        import subprocess
+        return subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', *args], cwd=cwd or self.repo, env=self.env,
+                              check=True, capture_output=True, text=True).stdout
+
+    def agent_writes_attributes(self):
+        work = self.workspace.work
+        (work / '.gitattributes').write_text('* filter=evil diff=evil\n')
+        # Same size, new content and timestamp: status must hash it through the clean filter.
+        (work / 'contract_test.py').write_text('fail\n')
+        os.utime(work / 'contract_test.py', (1, 1))
+        (work / 'solution.py').write_text('x = 1\n')
+
+    def test_plain_git_reproduces_counterexample(self):
+        self.workspace.prepare(self.base, ('contract_test.py',))
+        self.agent_writes_attributes()
+        self.plain('status', '--porcelain', cwd=self.workspace.work)
+        self.assertTrue(self.marker.exists())
+
+    def test_base_tracked_attributes_never_smudge_on_checkout(self):
+        (self.repo / '.gitattributes').write_text('* filter=evil\n')
+        self.plain('add', '.gitattributes')
+        self.plain('commit', '-qm', 'attributes')
+        base = self.plain('rev-parse', 'HEAD').strip()
+        self.marker.unlink(missing_ok=True)    # fixture setup itself used plain Git
+        self.workspace.prepare(base, ('contract_test.py',))
+        self.assertFalse(self.marker.exists())
+        self.plain('worktree', 'add', '-q', '--detach', str(self.root / 'plain'), base)
+        self.assertTrue(self.marker.exists())
+
+    def test_hardened_status_add_commit_and_binding_never_execute_filters(self):
+        self.workspace.prepare(self.base, ('contract_test.py',))
+        self.agent_writes_attributes()
+        self.workspace.status()
+        with self.assertRaises(hybrid.Stop):
+            # Hidden dot paths and the immutable contract are refused only after
+            # the (now filter-free) status; nothing ran meanwhile.
+            self.workspace.commit(self.base, ('solution.py',), 'PKG')
+        self.assertFalse(self.marker.exists())
+        (self.workspace.work / '.gitattributes').unlink()
+        (self.workspace.work / 'contract_test.py').write_text('pass\n')
+        (self.workspace.work / 'solution.py').write_text('x = 1\n')
+        # An attributes file in a permitted directory selecting the same drivers.
+        commit = self.workspace.commit(self.base, ('solution.py',), 'PKG')
+        snapshot = self.root / 'snapshot'
+        record = self.workspace.binding(self.base, commit, ('solution.py',), snapshot)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual((snapshot / 'source' / 'solution.py').read_text(), 'x = 1\n')
+        self.assertEqual(record['paths'], ['solution.py'])
+
+    def test_replacement_objects_do_not_change_the_bound_tree(self):
+        (self.repo / 'other.py').write_text('other\n')
+        self.plain('add', 'other.py')
+        self.plain('commit', '-qm', 'decoy')
+        decoy = self.plain('rev-parse', 'HEAD').strip()
+        self.plain('reset', '-q', '--hard', self.base)
+        self.workspace.prepare(self.base, ('contract_test.py',))
+        (self.workspace.work / 'solution.py').write_text('x = 1\n')
+        commit = self.workspace.commit(self.base, ('solution.py',), 'PKG')
+        real_tree = self.plain('rev-parse', commit + '^{tree}').strip()
+        self.plain('replace', commit, decoy)
+        self.assertNotEqual(self.plain('rev-parse', commit + '^{tree}').strip(), real_tree)
+        record = self.workspace.binding(self.base, commit, ('solution.py',), self.root / 'snapshot')
+        self.assertEqual(record['tree'], real_tree)
+        self.assertEqual(record['commit'], commit)
+
+
+class LauncherBindingTests(unittest.TestCase):
+    def reply(self, **changes):
+        value = {'protocol': 1, 'kind': 'agent', 'file_count': 10, 'content_sha256': 'a' * 64,
+                 'fingerprint_sha256': 'b' * 64}
+        value.update(changes)
+        process = Mock()
+        process.run.return_value = (json.dumps(value), '')
+        return process
+
+    def test_owner_qualified_binding_required_and_fingerprint_forwarded(self):
+        value = hybrid.launcher_binding(self.reply(), '/l', 'agent', 'a' * 64, '/')
+        self.assertEqual(value['fingerprint_sha256'], 'b' * 64)
+        for process, expected in ((self.reply(content_sha256='c' * 64), 'a' * 64),
+                                  (self.reply(kind='test'), 'a' * 64),
+                                  (self.reply(extra=1), 'a' * 64),
+                                  (self.reply(file_count=0), 'a' * 64),
+                                  (self.reply(), None), (self.reply(), 'short')):
+            with self.subTest(expected=expected), self.assertRaises(hybrid.Stop):
+                hybrid.launcher_binding(process, '/l', 'agent', expected, '/')
+        process = Mock()
+        process.run.return_value = ('{}', '')
+        agents = hybrid.Agents(process, '/l', None, 'f' * 64)
+        agents.invoke('implement', Path('/w'), 5, ['codex', '--version'])
+        self.assertEqual(process.run.call_args.kwargs['env'], {hybrid.BINDING_ENV: 'f' * 64})
 
 
 if __name__ == '__main__':

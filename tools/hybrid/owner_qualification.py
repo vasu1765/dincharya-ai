@@ -99,15 +99,24 @@ def qualify(repo, run_parent, agent_launcher, test_launcher):
                'protected_paths': ['contract_test.py'],
                'task': 'Implement normalize(text) in solution.py. Require str, trim and collapse whitespace, '
                        'preserve Unicode, raise TypeError for non-string. Preserve the immutable contract.',
-               'tests': [{'id': 'contract', 'argv': ['python3', '-B', '-m', 'unittest', 'contract_test', '-v']}],
+               'tests': [{'id': 'contract', 'program': 'python3', 'modules': ['contract_test'],
+                          'expected_cases': 4}],
                'cycles': 2, 'agent_seconds': 300, 'test_seconds': 60, 'review_seconds': 180}
     config = root / 'package.json'
     config.write_text(json.dumps(package, indent=2) + '\n', encoding='utf-8')
     Package.load(config.read_text(encoding='utf-8'))
+    # The qualification fixes the launcher bindings the owner then pins for real runs.
+    bindings = {}
+    for kind, launcher in (('agent', agent_launcher), ('test', test_launcher)):
+        value = json_object(checked([launcher, 'binding'], root, 600, capture=True).decode('utf-8'))
+        require(type(value) is dict and value.get('kind') == kind and type(value.get('content_sha256')) is str
+                and HASH.fullmatch(value['content_sha256']), 'launcher binding invalid')
+        bindings[kind] = value['content_sha256']
     # Coordinator owns all test dispatch. No functional command is called here.
     checked([sys.executable, '-B', str(repo / 'tools/hybrid/dincharya_hybrid.py'), 'run',
              '--repo', str(synthetic), '--package', str(config), '--run-root', str(runs),
-             '--agent-launcher', agent_launcher, '--test-launcher', test_launcher], repo, 1800)
+             '--agent-launcher', agent_launcher, '--test-launcher', test_launcher,
+             '--agent-binding', bindings['agent'], '--test-binding', bindings['test']], repo, 1800)
     runs_found = list(runs.iterdir())
     require(len(runs_found) == 1, 'unexpected number of qualification runs')
     evidence = json_object((runs_found[0] / 'evidence.json').read_text(encoding='utf-8'))
@@ -128,7 +137,12 @@ def qualify(repo, run_parent, agent_launcher, test_launcher):
     require(git(synthetic, 'diff', '--name-only', '-z', base, commit) == b'solution.py\0' and
             git(synthetic, 'show', commit + ':contract_test.py') == TEST.encode('utf-8') and
             git(synthetic, 'rev-parse', 'HEAD').decode().strip() == base, 'synthetic base or contract changed')
+    binding_event = [event for event in events if event['stage'] == 'launcher-binding']
+    require(len(binding_event) == 1 and binding_event[0]['agent_binding_sha256'] == bindings['agent'] and
+            binding_event[0]['test_binding_sha256'] == bindings['test'], 'launcher binding evidence missing')
     print('PASS: HYBRID-02 synthetic qualification ' + commit, flush=True)
+    print('Qualified agent launcher binding: ' + bindings['agent'], flush=True)
+    print('Qualified test launcher binding: ' + bindings['test'], flush=True)
     print('Evidence: ' + str(runs_found[0] / 'evidence.json'), flush=True)
 
 
