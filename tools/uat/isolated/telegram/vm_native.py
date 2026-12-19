@@ -67,6 +67,7 @@ class NativeVmOps(vmhost.NativeOps):
         self.guest_teardowns, self.credential_removal, self.final_identity = {}, None, None
         self.probe_witness = {}
         self.media_prepared = False
+        self.wipe_records, self.launched_argv, self.last_cleanup = {}, {}, None
 
     # ---- host command plumbing -----------------------------------------------------------------------------------
     def _exec(self, argv, end, *, cap=COMMAND_SECONDS, hold=0.0):
@@ -466,7 +467,10 @@ class NativeVmOps(vmhost.NativeOps):
                         continue
                     if name == supervisor.EXIT:
                         self.exit_records[role] = self._bounded_exit(control)
-                    cleanup.zeroize(control, name)
+                    if name == supervisor.LAUNCH:    # the argv the supervisor actually executed, read before the wipe
+                        self.launched_argv[role] = self._launch_argv(control)
+                    record = cleanup.zeroize(control, name)
+                    self.wipe_records[f"{role}/{name}"] = record
                     os.unlink(name, dir_fd=control)
                     if name == "binding.json":
                         self.binding_zeroized[role] = True
@@ -475,6 +479,19 @@ class NativeVmOps(vmhost.NativeOps):
                 os.close(control)
         finally:
             os.close(directory)
+
+    @staticmethod
+    def _launch_argv(control):
+        fd = os.open(supervisor.LAUNCH, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=control)
+        try:
+            data = os.pread(fd, supervisor.LAUNCH_LIMIT + 1, 0)
+        finally:
+            os.close(fd)
+        try:
+            argv = decode(data) if len(data) <= supervisor.LAUNCH_LIMIT else None
+        except Refused:
+            return None
+        return argv if type(argv) is list and all(type(part) is str for part in argv) else None
 
     @staticmethod
     def _bounded_exit(control):
@@ -524,6 +541,12 @@ class NativeVmOps(vmhost.NativeOps):
             require(self.monotonic() <= deadline, "evidence collection deadline elapsed")
         return True
 
+    def _host_witness(self, nonce, bundle, policy, units, readback, observed, media):
+        if policy is None:
+            return {"version": host_witness.VERSION, "nonce": nonce, "status": "uncertain", "witnesses": {}}
+        return host_witness.collect(nonce=nonce, bundle=bundle, units=units, readback=readback, observed=observed,
+                                    wipes={**getattr(media, "wipes", {}), **self.wipe_records}, policy=policy)
+
     def cleanup_record(self, recovery, media, readback, *, run):
         """Process witnesses plus `cleanup.cleanup_profile`. Native drivers call this in place of a bare `finish`."""
         nonce, process = recovery.nonce, {}
@@ -532,6 +555,7 @@ class NativeVmOps(vmhost.NativeOps):
         try:     # identity readback while the media still exist; any failure leaves the witnesses uncertain
             bundle, policy, argvs = self._witness_inputs(self.admission)
             observed = host_witness.observe(nonce=nonce, bundle=bundle, policy=policy, qemu_argv=argvs,
+                                            units=units, launched_argv=dict(self.launched_argv),
                                             execute=lambda argv: self._exec(argv, self.admission.deadline))
         except Exception:
             bundle = policy = None
@@ -549,21 +573,24 @@ class NativeVmOps(vmhost.NativeOps):
                 self.pids.get(role) in emulators
             process[role] = {"role": role, "unit": units[role][0], "invocation": units[role][1],
                              "owned_pid_alive": alive, "cgroup_procs": members, "connector_procs": sorted(connectors)}
-        record = cleanup.cleanup_profile(recovery, media, run=run, readback=readback, process=process)
-        # Structured G-1 witnesses. Informational only: they never close the fence, never change `record["status"]`
-        # and nothing downstream reports secrets "removed" from them (acceptance stays fail-closed pending review).
-        if policy is not None:
-            self.host_witness = host_witness.collect(
-                nonce=nonce, bundle=bundle, units=units, readback=readback, observed=observed,
-                zeroized=list(media.zeroized), binding_zeroized=dict(self.binding_zeroized), policy=policy)
-        else:
-            self.host_witness = {"version": host_witness.VERSION, "nonce": nonce, "status": "uncertain", "witnesses": {}}
+        self.credential_removal = None
+
+        def gate():
+            """Runs AFTER the media are removed and BEFORE the fence closes: the complete host + guest G-1 join. The fence
+            closes only when it is `removed`; every missing, unobserved or unverified witness leaves it open."""
+            self.host_witness = self._host_witness(nonce, bundle, policy, units, readback, observed, media)
+            self.credential_removal = credential_removal.evaluate(self.host_witness, dict(self.guest_teardowns))
+            return self.credential_removal["status"] == "removed"
+
+        record = cleanup.cleanup_profile(recovery, media, run=run, readback=readback, process=process, evidence=gate)
+        if self.credential_removal is None:      # removal never happened (an earlier witness failed): still report them
+            self.host_witness = self._host_witness(nonce, bundle, policy, units, readback, observed, media)
+            self.credential_removal = credential_removal.evaluate(self.host_witness, dict(self.guest_teardowns))
         record["host_witness"] = self.host_witness
         # removal witnesses: taken right after `--probe`, or by the final removal of a subtree a refused probe left behind
         record["probe_witness"] = {**getattr(media, "probe_witness", {}), **self.probe_witness}
-        # PROPOSED G-1 contract (docs/engineering/L2R-G1-EVIDENCE-CONTRACT.md): attached for review, never consumed.
-        self.credential_removal = credential_removal.evaluate(self.host_witness, dict(self.guest_teardowns))
         record["credential_removal"] = self.credential_removal
+        self.last_cleanup = record        # the closing driver refuses a non-clean record and drops it; keep it for diagnosis
         return record
 
 

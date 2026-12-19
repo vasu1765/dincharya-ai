@@ -500,12 +500,15 @@ class BindingAndTeardown(Base):
             self.assertTrue(ops.collect_evidence(self.media, self.item, self.item.deadline))
             self.assertEqual(sorted(ops.evidence_digests), list(ROLES))
             record = ops.cleanup_record(recovery, self.media, readback, run="main")
-            self.assertEqual(record["status"], "clean", record)
-            self.assertTrue(record["recovery_closed"] and record["reasons"] == [])
-            self.assertTrue(all(row["credential_media"] == "zeroized-removed" and row["scratch"] == "removed"
-                                and row["unit_stopped"] and row["qemu_exited"] and row["connector_gone"]
+            # TC03-B: every process witness holds, the media are removed and zeroized, but the combined G-1 witness is
+            # incomplete (no guest teardown, fake artifacts), so the status is uncertain and the fence stays open.
+            self.assertEqual(record["status"], "uncertain", record)
+            self.assertFalse(record["recovery_closed"])
+            self.assertEqual(record["reasons"], ["credential removal evidence incomplete"])
+            self.assertTrue(all(row["unit_stopped"] and row["qemu_exited"] and row["connector_gone"]
                                 for row in record["roles"].values()))
-            cleanup.require_clear(store)
+            with self.assertRaises(Refused):
+                cleanup.require_clear(store)
         self.assertFalse((self.path / "runtime" / NONCE).exists())
 
     def test_cleanup_stays_uncertain_and_keeps_media_when_a_process_witness_is_missing(self):
@@ -593,9 +596,10 @@ class Journey(Base):
 
     def test_full_offline_journey_through_the_real_orchestrator(self):
         ops = self.prepare()
-        result = self.run_journey(ops)
-        self.assertEqual(result, {"verdict": "FAKE"})
-        self.assertEqual(self.fence, "clear")
+        with self.assertRaises(Refused) as refused:     # TC03-B: fake artifacts cannot prove G-1 complete
+            self.run_journey(ops)
+        self.assertIn("recovery fence stays open", str(refused.exception))
+        self.assertEqual(self.fence, "open")
         self.assertFalse((self.path / "runtime" / NONCE).exists())
         self.assertEqual(ops.binding_zeroized, {"app": True, "client": True})
         self.assertIsInstance(ops, vmhost.NativeOps)

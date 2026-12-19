@@ -20,7 +20,7 @@ from unittest.mock import patch
 from tools.uat.isolated.telegram import e2e, receipts, userclient, vm_native, vmhost
 from tools.uat.isolated.telegram import l2r_protocol as proto
 from tools.uat.isolated.telegram.config import BOT_USERNAME
-from tools.uat.isolated.vm import (ENVIRONMENT, ROLES, admission, canonical, channel, cleanup, credential_removal, digest,
+from tools.uat.isolated.vm import (Refused, ENVIRONMENT, ROLES, admission, canonical, channel, cleanup, credential_removal, digest,
                                    fault, guest_adapters, guest_guard, guest_main, guest_native, plan, provision)
 from tools.uat.isolated.vm.custody import FIELDS
 from tests import test_uat_l2r_native_adapter as na
@@ -118,6 +118,7 @@ class User(userclient.UserClientAdapter):
 
     def disconnect(self):
         self.disconnected = True
+        return True          # TC03-B: a stop is only a stop when the component says so (None is no answer)
 
 
 class Net:
@@ -308,6 +309,10 @@ class GraphBase(na.Base):
         ops.reserve_units = reserve
         return ops
 
+    def driven(self, result):
+        self.driven_result = result
+        return result
+
     # ---- the driver standing in for the 24-case executor ---------------------------------------------------------------
     def run_graph(self, driver=None):
         self.driver = driver or self.exercise
@@ -348,7 +353,7 @@ class GraphBase(na.Base):
         return {"verdict": "GRAPH"}
 
     def _run_graph(self):
-        ops = self.graph_ops()
+        ops = self.graph = self.graph_ops()
         clocks = fault.Clocks(self.clock, sample=lambda: fault.HostSample(self.wall(), self.clock(), self.clock()))
         self.journey = vmhost.OfflineJourney(ops, self.clock)
         original_binding = guest_main.write_binding
@@ -362,11 +367,16 @@ class GraphBase(na.Base):
             return original_binding(path, role, nonce, secret)
 
         with self.locked() as store, patch.object(
-                vmhost.VmPorts, "execute", new=lambda ports, manifest, repo, *, clocks, sleep: self.driver(
-                    ports, manifest, repo, clocks=clocks, sleep=sleep)), \
+                vmhost.VmPorts, "execute", new=lambda ports, manifest, repo, *, clocks, sleep: self.driven(
+                    self.driver(ports, manifest, repo, clocks=clocks, sleep=sleep))), \
                 patch.object(guest_main, "write_binding", watch):
             try:
-                self.result = self.journey.run(store, self.item, RAW, clocks)
+                try:
+                    self.result = self.journey.run(store, self.item, RAW, clocks)
+                except Refused as error:
+                    # TC03-B: the offline artifacts can never prove G-1 complete, so the combined witness refuses to close
+                    # the recovery fence; the driven journey result is still what the graph tests inspect.
+                    self.close_refusal, self.result = str(error), self.driven_result
             finally:
                 try:
                     cleanup.require_clear(store)
@@ -386,7 +396,8 @@ class Graph(GraphBase):
                          {(role, command) for role, commands in proto.COMMANDS.items() for command in commands})
         # exactly the journey's own ops were called: nothing the journey never uses was needed
         self.assertTrue(isinstance(ops, vmhost.NativeOps) and self.tokens["live"] is vmhost.LIVE_TOKEN)
-        self.assertEqual(self.fence, "clear")
+        self.assertEqual(self.fence, "open")            # TC03-B: no complete G-1 evidence, the fence stays open
+        self.assertIn("recovery fence stays open", self.close_refusal)
         self.assertFalse((self.path / "runtime" / NONCE).exists())
         self.assertEqual(tree_state(Path.cwd(), str(self.path)), before)      # nothing outside the temporary root, no report
 
@@ -426,8 +437,9 @@ class Graph(GraphBase):
         self.assertEqual(self.guard.calls[:1], ["start-worker"])
         self.assertTrue({"stop-worker", "unstage", "witness"} <= set(self.guard.calls))
         self.assertTrue(self.user.disconnected)
-        record = self.journey.cleanup
-        self.assertEqual((record["status"], record["recovery_closed"]), ("clean", True))
+        record = ops.last_cleanup
+        self.assertEqual((record["status"], record["recovery_closed"]), ("uncertain", False))
+        self.assertIn("credential removal evidence incomplete", record["reasons"])
         self.assertIs(record["credential_removal"], ops.credential_removal)
         self.assertEqual(record["credential_removal"]["version"], 1)
         self.assertEqual(set(record["credential_removal"]["items"]["guest"]), set(ROLES))
@@ -444,7 +456,7 @@ class Graph(GraphBase):
                              (True, True, True, True))
             self.assertEqual(sorted(row["media"]), sorted(plan.MEDIA))
             self.assertEqual((row["launch"], row["socket"]), ("removed", "absent"))
-        self.assertEqual(self.journey.cleanup["probe_witness"], ops.probe_witness)
+        self.assertEqual(self.graph.last_cleanup["probe_witness"], ops.probe_witness)
         # the order: probe prepared and removed (probe_witness set) strictly before the real `boot`
         self.assertLess(self.ops_log.index("probe"), self.ops_log.index("verify_storage"))
         self.assertLess(self.ops_log.index("verify_storage"), self.ops_log.index("boot"))
@@ -461,9 +473,9 @@ class Graph(GraphBase):
             raise caught.exception
         self.assertNotIn("boot", self.ops_log)
         self.assertEqual(self.ops_log[:3], ["media", "reserve_units", "probe"])
-        self.assertEqual(self.journey.cleanup["probe_witness"].keys(), set(ROLES))      # removed only by the final cleanup
+        self.assertEqual(self.graph.last_cleanup["probe_witness"].keys(), set(ROLES))      # removed only by the final cleanup
         for role in ROLES:
-            self.assertTrue(self.journey.cleanup["probe_witness"][role]["removed"])
+            self.assertTrue(self.graph.last_cleanup["probe_witness"][role]["removed"])
 
     def test_verdict_stays_incomplete_and_cleanup_fails_only_on_secrets_and_teardown(self):
         self.run_graph()
@@ -614,7 +626,7 @@ class FaultGraph(GraphBase):
         self.assertEqual(self.item.binding["run"], "fault-unknown")
         self.assertIs(self.tokens["live"], vmhost.LIVE_TOKEN)
         self.assert_only_g1_incomplete()
-        self.assertEqual(self.journey.cleanup["status"], "clean")
+        self.assertEqual(self.graph.last_cleanup["status"], "uncertain")
         self.assertEqual(self.ops_log, DOCUMENTED_ORDER)
         self.assertIn(("app", "kill-worker"), self.guest_log)
         self.assertIn(("app", "recover"), self.guest_log)
@@ -654,7 +666,7 @@ class FaultGraph(GraphBase):
         self.run_graph(self.drive_presend)
         self.assertEqual(self.item.binding["run"], "fault-presend")
         self.assert_only_g1_incomplete()
-        self.assertEqual(self.journey.cleanup["status"], "clean")
+        self.assertEqual(self.graph.last_cleanup["status"], "uncertain")
         self.assertEqual(self.ops_log, DOCUMENTED_ORDER)
 
     def test_fault_profiles_keep_the_fence(self):

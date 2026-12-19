@@ -6,11 +6,17 @@ unobserved or contradictory input yields "uncertain". Nothing here reads a crede
 changes state: file contents are never opened (names, identities and sizes only), the only external action is the
 injected `execute(argv) -> stdout` (qemu-img and findmnt, no shell), and `collect` never raises.
 
+TC03-B: no witness treats the absence of a file name as proof. Credential media need a WIPE RECORD per file (size,
+inode, readback digest of zeroes); snapshot freedom is read from the argv the supervisor actually launched; storage is
+proven tmpfs-without-swap and a unit-confined private tmp; process, cgroup and descriptor evidence that cannot be read is
+`uncertain`. See docs/engineering/L2R-G1-EVIDENCE-CONTRACT.md.
+
 Usage: `observed = observe(...)` while the media still exist (after the guests stopped, before `RunMedia.remove`), then
 `collect(..., observed=observed)` after removal. A missing observation makes the affected witness "uncertain".
 """
 
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -82,28 +88,53 @@ def _verdict(reasons, **facts):
 
 # ---- observation (before removal) ----------------------------------------------------------------------------------
 
-def observe(*, nonce, bundle, execute, policy=Policy(), qemu_argv=None):
-    """Identity-checked readback of the overlays, their backing chains, internal snapshots and credential media."""
-    out = {"version": VERSION, "nonce": nonce, "roles": {}, "base": None, "tmpfs": None, "dumps_disabled": None,
-           "argv_snapshot_free": None, "errors": []}
+def observe(*, nonce, bundle, execute, policy=Policy(), qemu_argv=None, launched_argv=None, units=None):
+    """Identity-checked readback of the overlays, their backing chains, internal snapshots and credential media.
+
+    `qemu_argv` is the EXPECTED canonical argv per role; `launched_argv` is the argv the supervisor actually executed
+    (read from the launch record before it was scrubbed). Snapshot freedom is only ever proven from the latter."""
+    out = {"version": VERSION, "nonce": nonce, "roles": {}, "base": None, "tmpfs": None, "swap_off": None,
+           "dumps_disabled": None, "argv_snapshot_free": None, "private_tmp": {}, "crash": {}, "errors": []}
     base = plan.artifact_paths(bundle)["base_qcow2"]
     info = _lstat(base)
     out["base"] = _identity(info) if info is not None and stat.S_ISREG(info.st_mode) else None
     tree = f"{policy.runtime_root}/{nonce}"
     try:
-        mount = execute(["findmnt", "--noheadings", "--output", "FSTYPE", "--target", tree]).split()
-        out["tmpfs"] = mount == ["tmpfs"]
+        mount = execute(["findmnt", "--noheadings", "--output", "FSTYPE,OPTIONS", "--target", tree]).split()
+        out["tmpfs"] = bool(mount) and mount[0] == "tmpfs" and len(mount) <= 2
+        noswap = len(mount) == 2 and "noswap" in mount[1].split(",")
     except Exception:
+        noswap = False
         out["errors"].append("mount readback failed")
+    try:     # tmpfs pages can be swapped out: the run tree is only memory-confined with swap off (or a noswap mount)
+        lines = Path(policy.proc_root, "swaps").read_text().splitlines()
+        out["swap_off"] = len([line for line in lines if line.strip()]) <= 1 or noswap
+    except OSError:
+        out["swap_off"] = True if noswap else None
     try:
         dumps = (Path(policy.proc_root, "sys/kernel/core_pattern").read_text().strip(),
                  Path(policy.proc_root, "sys/fs/suid_dumpable").read_text().strip())
         out["dumps_disabled"] = dumps == ("|/bin/false", "0")
     except OSError:
         out["errors"].append("dump policy unreadable")
-    if qemu_argv is not None:
-        out["argv_snapshot_free"] = all(not SNAPSHOT_FLAGS & set(argv) and "-monitor" in argv
-                                        and argv[argv.index("-monitor") + 1] == "none" for argv in qemu_argv.values())
+    if qemu_argv is not None and type(launched_argv) is dict and set(launched_argv) == set(ROLES):
+        out["argv_snapshot_free"] = all(
+            launched_argv[role] == qemu_argv.get(role) and not SNAPSHOT_FLAGS & set(launched_argv[role])
+            and "-monitor" in launched_argv[role]
+            and launched_argv[role][launched_argv[role].index("-monitor") + 1] == "none" for role in ROLES)
+    for crash in policy.crash_dirs:
+        try:
+            out["crash"][crash] = sorted(os.listdir(crash))
+        except FileNotFoundError:
+            out["crash"][crash] = []
+        except OSError:
+            out["crash"][crash] = None
+    for role in ROLES if units else ():
+        try:
+            show = execute(["systemctl", "show", "--no-pager", "-p", "PrivateTmp", "--", units[role][0]]).split()
+            out["private_tmp"][role] = show == ["PrivateTmp=yes"]
+        except Exception:
+            out["private_tmp"][role] = None
     for role in ROLES:
         directory = f"{tree}/{role}"
         names = None
@@ -164,17 +195,27 @@ def _processes(nonce, units, policy, readback):
             continue
         scanned += 1
         if marker in b"\0".join(argv):
-            name = argv[0].decode("utf-8", "replace") if argv else ""
-            kind = ("connector" if name == plan.CONNECTOR else "supervisor" if name == plan.LAUNCHER else
-                    "qemu" if name.endswith("/qemu-system-x86_64") else "other")
+            # interpreter-backed processes expose the interpreter as argv[0]; the script path is a later element
+            names = [part.decode("utf-8", "replace") for part in argv[:4]]
+            kind = ("connector" if plan.CONNECTOR in names else "supervisor" if plan.LAUNCHER in names else
+                    "qemu" if any(n.endswith("/qemu-system-x86_64") for n in names[:1]) else "other")
             classes[kind].append(int(entry))
         try:
-            links = [os.readlink(base / "fd" / fd) for fd in os.listdir(base / "fd")]
+            names = os.listdir(base / "fd")
         except FileNotFoundError:
-            continue
+            continue                                   # the process itself is gone
         except OSError:
             reasons.add("a process handle table is unreadable")
             continue
+        links = []
+        for fd in names:
+            try:
+                links.append(os.readlink(base / "fd" / fd))
+            except FileNotFoundError:
+                if base.exists():                      # only that descriptor closed meanwhile; re-list once is not
+                    continue                           # needed: a closed descriptor holds nothing
+            except OSError:
+                reasons.add("a process handle table is unreadable")
         if any(link.startswith(tree) for link in links):
             holders.append(int(entry))
     for kind, label in (("qemu", "QEMU process"), ("connector", "connector process"),
@@ -187,19 +228,27 @@ def _processes(nonce, units, policy, readback):
         unit = units[role][0]
         group = Path(policy.cgroup_root, "system.slice", unit)
         members = []
+        walk_errors = []
         if group.exists():
-            for path, _, files in os.walk(group):
+            for path, _, files in os.walk(group, onerror=walk_errors.append):
                 if "cgroup.procs" in files:
                     try:
                         members += [int(x) for x in Path(path, "cgroup.procs").read_text().split()]
                     except (OSError, ValueError):
                         reasons.add(f"{role} cgroup membership unreadable")
+        if walk_errors:
+            reasons.add(f"{role} cgroup tree could not be fully read")
         row = readback.get(role) if type(readback) is dict else None
-        if type(row) is not dict or row.get("populated") is not False or row.get("state") not in ("inactive", "failed"):
+        if type(row) is dict and (row.get("unit"), row.get("invocation")) != tuple(units[role]):
+            reasons.add(f"{role} stop readback is bound to a different invocation")
+            row = None
+        if type(row) is not dict or row.get("populated") is not False or row.get("state") not in ("inactive", "failed") \
+                or row.get("recursive_members") != [] or row.get("media_handles") != []:
             reasons.add(f"{role} systemd stop readback is missing")
         if members:
             reasons.add(f"{role} cgroup is populated")
-        facts["roles"][role] = {"unit": unit, "cgroup_present": group.exists(), "cgroup_procs": sorted(members)}
+        facts["roles"][role] = {"unit": unit, "cgroup_present": group.exists(), "cgroup_procs": sorted(members),
+                                "cgroup_walk_complete": not walk_errors}
     facts |= {"qemu_pids": sorted(classes["qemu"]), "connector_pids": sorted(classes["connector"]),
               "supervisor_pids": sorted(classes["supervisor"]), "media_holders": sorted(holders),
               "processes_scanned": scanned}
@@ -232,7 +281,7 @@ def _overlays(nonce, bundle, observed, policy):
     return _verdict(reasons, **facts)
 
 
-def _temp_storage(nonce, units, policy):
+def _temp_storage(nonce, units, policy, observed):
     reasons, tree = set(), f"{policy.runtime_root}/{nonce}"
     gone = _lstat(tree) is None
     if not gone:
@@ -249,7 +298,11 @@ def _temp_storage(nonce, units, policy):
         leftovers += [name for name in names if any(f"-{units[role][0]}-" in name for role in ROLES)]
     if leftovers:
         reasons.add("unit private temporary storage remains")
-    return _verdict(reasons, run_tree_removed=gone, private_tmp_leftovers=len(leftovers))
+    confined = type(observed) is dict and type(observed.get("private_tmp")) is dict \
+        and set(observed["private_tmp"]) == set(ROLES) and all(v is True for v in observed["private_tmp"].values())
+    if not confined:      # a leftover-name scan is never proof; the units must be read back as PrivateTmp-confined
+        reasons.add("unit private temporary storage confinement is unproven")
+    return _verdict(reasons, run_tree_removed=gone, private_tmp_leftovers=len(leftovers), private_tmp_confined=confined)
 
 
 def _snapshots(nonce, observed, policy):
@@ -273,10 +326,36 @@ def _snapshots(nonce, observed, policy):
     return _verdict(reasons, argv_snapshot_free=observed["argv_snapshot_free"])
 
 
-def _credential_media(nonce, observed, zeroized, binding_zeroized, policy):
+def _wipe_ok(record, name, before):
+    """A wipe record is positive evidence only if it names the medium, has bytes, and its readback digest is the digest of
+    exactly `size` zero bytes (recomputed here, never trusted from the record); for a medium observed before removal the
+    wiped inode must be the observed one."""
+    if type(record) is not dict or set(record) != {"name", "size", "inode", "readback_sha256", "zero_sha256"} \
+            or record["name"] != name or type(record["size"]) is not int or not 0 < record["size"] <= 1 << 31 \
+            or type(record["inode"]) is not list or len(record["inode"]) != 2:
+        return False
+    zero = _zero_digest(record["size"])
+    if record["readback_sha256"] != zero or record["zero_sha256"] != zero:
+        return False
+    if type(before) is list:
+        return record["inode"] == before[:2] and record["size"] == before[2]
+    return before is None
+
+
+def _zero_digest(size):
+    digest, left = sha256(), size
+    while left > 0:
+        step = min(left, 65536)
+        digest.update(b"\x00" * step)
+        left -= step
+    return digest.hexdigest()
+
+
+def _credential_media(nonce, observed, wipes, policy):
     reasons, facts = set(), {"roles": {}}
     if observed is None:
         return _row("uncertain", ["credential media were not observed"], roles={})
+    wipes = wipes if type(wipes) is dict else {}
     for role in ROLES:
         row = observed["roles"].get(role, {})
         creds = row.get("credential", {})
@@ -292,60 +371,66 @@ def _credential_media(nonce, observed, zeroized, binding_zeroized, policy):
                 reasons.add(f"{role} {name} is not a regular file")
             if not absent:
                 reasons.add(f"{role} {name} still exists")
-            if name == plan.MEDIA[1]:
-                wiped = before is None or role in zeroized
-            elif name == "binding.json":
-                wiped = before is None or binding_zeroized.get(role) is True
-            else:
-                wiped = True    # launch.json carries the canonical argv only; absence is the requirement
-            if before not in (None, "unexpected") and not wiped:
-                reasons.add(f"{role} {name} zeroization readback is missing")
-            entry[name] = {"present_before": before not in (None,), "zeroized_before_unlink": bool(wiped),
-                           "absent_after": absent}
+            record = wipes.get(f"{role}/{name}")
+            wiped = before != "unexpected" and _wipe_ok(record, name, before)
+            if name == plan.MEDIA[1] and before is None:
+                wiped = False                  # the credential medium always exists; a never-seen one is not "clean"
+            if not wiped:      # absence is never proof: every credential medium needs its own zeroed-readback record
+                reasons.add(f"{role} {name} has no valid wipe record")
+            entry[name] = {"present_before": before not in (None,), "zeroized_before_unlink": wiped,
+                           "absent_after": absent,
+                           "wipe_size": record["size"] if wiped else 0,
+                           "readback_zero_sha256": record["readback_sha256"] if wiped else ""}
         facts["roles"][role] = entry
     return _verdict(reasons, **facts)
 
 
 def _persistent_copies(nonce, observed, policy):
+    """Persistent storage evidence without any file-name test: the only writable store the run owns is the run tree, which
+    must be proven tmpfs, swap-free and removed; core dumps must be disabled; and the crash directories must hold no entry
+    that was not already there before the run's observation (content-independent identity diff)."""
     reasons = set()
     if observed is None:
         return _row("uncertain", ["storage was not observed"], roots_scanned=0)
     if observed["tmpfs"] is not True:
         reasons.add("run tree is not proven to be tmpfs")
+    if observed.get("swap_off") is not True:
+        reasons.add("host swap is not proven off for the memory-backed run tree")
     if observed["dumps_disabled"] is not True:
         reasons.add("core dumps are not proven disabled")
-    roots = (f"{policy.runtime_root}/{nonce}", *policy.owned_roots)
-    scanned = 0
-    for root in roots:
-        names, complete = _walk_names(root)
-        scanned += 1
-        if not complete:
-            reasons.add("a scanned root could not be fully listed")
-        if CREDENTIAL_NAMES & set(names):
-            reasons.add("a credential medium copy exists under an owned root")
-    for crash in policy.crash_dirs:
+    scanned = 1
+    for crash, before in sorted(observed.get("crash", {}).items()):
         try:
             names = os.listdir(crash)
         except FileNotFoundError:
-            continue
+            names = []
         except OSError:
             reasons.add("a crash directory is unreadable")
             continue
+        if before is None:
+            reasons.add("a crash directory was unreadable before the run")
+            continue
         scanned += 1
-        if any(nonce in name or name.startswith(("core", "qemu")) for name in names):
-            reasons.add("a crash or core artefact for the run exists")
-    return _verdict(reasons, roots_scanned=scanned, tmpfs=observed["tmpfs"], dumps_disabled=observed["dumps_disabled"])
+        if set(names) - set(before):
+            reasons.add("a crash or core artefact appeared during the run")
+    if not observed.get("crash") and policy.crash_dirs:
+        reasons.add("crash directories were not observed")
+    return _verdict(reasons, roots_scanned=scanned, tmpfs=observed["tmpfs"], swap_off=observed.get("swap_off"),
+                    dumps_disabled=observed["dumps_disabled"])
 
 
-def collect(*, nonce, bundle, units, readback, observed, zeroized=(), binding_zeroized=None, policy=Policy()):
-    """One credential-free record. `status` is "removed" only when all six witnesses are. Never raises."""
-    zeroized, binding_zeroized = list(zeroized), dict(binding_zeroized or {})
+def collect(*, nonce, bundle, units, readback, observed, zeroized=(), binding_zeroized=None, wipes=None,
+            policy=Policy()):
+    """One credential-free record. `status` is "removed" only when all six witnesses are. Never raises.
+
+    `wipes` maps "<role>/<medium>" to the wipe record `cleanup.zeroize` returned. `zeroized` and `binding_zeroized` are
+    legacy boolean claims and are NOT evidence any more (accepted and ignored)."""
     checks = {
         "processes": lambda: _processes(nonce, units, policy, readback),
         "overlays": lambda: _overlays(nonce, bundle, observed, policy),
-        "temp_storage": lambda: _temp_storage(nonce, units, policy),
+        "temp_storage": lambda: _temp_storage(nonce, units, policy, observed),
         "snapshots": lambda: _snapshots(nonce, observed, policy),
-        "credential_media": lambda: _credential_media(nonce, observed, zeroized, binding_zeroized, policy),
+        "credential_media": lambda: _credential_media(nonce, observed, wipes, policy),
         "persistent_copies": lambda: _persistent_copies(nonce, observed, policy),
     }
     witnesses = {}

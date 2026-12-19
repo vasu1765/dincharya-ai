@@ -15,7 +15,8 @@ from unittest.mock import patch
 from tools.uat.isolated import timeshift
 from tools.uat.isolated.telegram import e2e, vm_native, vmhost
 from tools.uat.isolated.telegram.config import BOT_USERNAME
-from tools.uat.isolated.vm import (ROLES, Refused, canonical, cleanup, credential_removal, host_witness, plan, supervisor)
+from tools.uat.isolated.vm import (ROLES, Refused, canonical, cleanup, credential_removal, custody, host_witness, plan,
+                                   supervisor)
 from tests import test_uat_l2r_native_adapter as native
 from tests.test_uat_l2r_vm import NONCE
 
@@ -125,6 +126,7 @@ class FakeGuest:
 
 def teardown(role, **override):
     items = {name: {"state": "removed", "scanned": 3} for name in GUEST_ITEMS}
+    items["credential_files"] = {"state": "removed", "scanned": len(custody.FIELDS[role])}
     items.update(override)
     return {"role": role, "stopped": True, "items": items}
 
@@ -271,18 +273,20 @@ class RunnerUnification(native.Base):
 # ---- credential_removal ---------------------------------------------------------------------------------------------
 
 def good_host(nonce=NONCE):
-    roles = {role: {"unit": f"u-{role}", "cgroup_present": False, "cgroup_procs": []} for role in ROLES}
+    roles = {role: {"unit": f"u-{role}", "cgroup_present": False, "cgroup_procs": [], "cgroup_walk_complete": True}
+             for role in ROLES}
     facts = {
         "processes": {"roles": roles, "qemu_pids": [], "connector_pids": [], "supervisor_pids": [], "media_holders": [],
                       "processes_scanned": 40},
         "overlays": {"roles": {r: {"present_before": True, "chain_validated": True, "removed": True} for r in ROLES},
                      "backing_identity_unchanged": True},
-        "temp_storage": {"run_tree_removed": True, "private_tmp_leftovers": 0},
+        "temp_storage": {"run_tree_removed": True, "private_tmp_leftovers": 0, "private_tmp_confined": True},
         "snapshots": {"argv_snapshot_free": True},
         "credential_media": {"roles": {r: {n: {"present_before": True, "zeroized_before_unlink": True,
-                                               "absent_after": True} for n in sorted(host_witness.CREDENTIAL_NAMES)}
+                                               "absent_after": True, "wipe_size": 16,
+                                               "readback_zero_sha256": cleanup.zero_digest(16)} for n in sorted(host_witness.CREDENTIAL_NAMES)}
                                        for r in ROLES}},
-        "persistent_copies": {"roots_scanned": 4, "tmpfs": True, "dumps_disabled": True},
+        "persistent_copies": {"roots_scanned": 4, "tmpfs": True, "dumps_disabled": True, "swap_off": True},
     }
     return {"version": host_witness.VERSION, "nonce": nonce, "status": "removed",
             "witnesses": {name: {"state": "removed", "reasons": [], "facts": facts[name]}
@@ -485,7 +489,8 @@ class StackWiring(native.Base):
             ops.collect_evidence(self.media, self.item, self.item.deadline)
             record = ops.cleanup_record(recovery, self.media, readback, run="main")
         removal = record["credential_removal"]
-        self.assertEqual(record["status"], "clean")                  # the existing cleanup profile still decides
+        self.assertEqual(record["status"], "uncertain")              # TC03-B: closure requires the complete G-1 join
+        self.assertFalse(record["recovery_closed"])
         self.assertEqual(removal["nonce"], NONCE)
         for name in host_witness.WITNESSES:        # never more optimistic than the witness it joins
             if ops.host_witness["witnesses"][name]["state"] != "removed":
