@@ -1,15 +1,24 @@
-"""Owner-supplied runtime inventory for the prepared Python and PostgreSQL trees.
+"""Owner-supplied runtime inventory (schema version 2) for the prepared Python and PostgreSQL trees.
 
 Verification never executes a runtime binary. It checks, by lstat and SHA-256 only:
-the complete file set of each pinned root (no missing or extra entries), exact mode and
-ownership, no group/world-writable or setuid/setgid entry, symbolic links confined to the
-verified roots (or /usr), and ELF dynamic dependencies (PT_INTERP, DT_NEEDED, DT_RPATH,
-DT_RUNPATH with $ORIGIN) resolved against the verified trees and an owner-pinned set of
-system libraries. Not covered: ld.so.cache/ld.so.conf search (the resolver follows the
-documented RPATH/RUNPATH then default-directory order and requires /etc/ld.so.preload to
-be absent or empty), libraries loaded by dlopen without DT_NEEDED, and hard-link aliases
-outside the roots. Standard library only.
+the complete file set of each pinned root (no missing or extra entries), exact mode, ownership,
+inode and link count, no group/world-writable or setuid/setgid entry, symbolic links confined to
+the verified roots (or /usr, with out-of-root link targets pinned by hash), and ELF dynamic
+dependencies (PT_INTERP, DT_NEEDED, DT_RPATH, DT_RUNPATH with $ORIGIN) resolved in glibc order:
+RPATH, RUNPATH, the pinned /etc/ld.so.cache, then the default directories. The DT_NEEDED closure
+is followed through every pinned system library.
+
+Version 2 adds: (1) the dynamic linker configuration (/etc/ld.so.cache, ld.so.conf and
+ld.so.conf.d/*) pinned by hash, and /etc/ld.so.preload required absent; (2) a `loadable` list of
+every ELF or .so object under the roots (Python extension modules, libpq, PostgreSQL pkglibdir and
+extension modules) that must match exactly, plus pinned external dlopen scopes (NSS modules,
+gconv, nsswitch.conf); (3) per-file (st_dev, st_ino, st_nlink), refusing any hard link whose
+links are not all inside the inventoried roots; (4) refusal of LD_* and related loader
+environment in the verifying process and the service manager. Version 1 manifests are refused.
+Residual that cannot be enumerated statically is listed in docs/engineering/VM-INTEGRITY-01.md.
+Standard library only.
 """
+import fnmatch
 import hashlib
 import json
 import os
@@ -19,15 +28,24 @@ import stat
 import struct
 import time
 
+VERSION = 2
 HEX = re.compile(r"[0-9a-f]{64}")
 MODE = re.compile(r"[0-7]{4}")
 SYSTEM_LIB_DIRS = ("/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "/lib64", "/usr/lib64", "/lib", "/usr/lib")
 LINK_EXTRA = ("/usr",)
 REQUIRED_PREFIX = "/opt"
 OWNER = 0
+ETC = Path("/etc")
+PROC_INIT_ENVIRON = Path("/proc/1/environ")
+SO_NAME = re.compile(r"\.so(\.[0-9A-Za-z_-]+)*$")
+ENV_EXACT = frozenset(("GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES", "RESOLV_HOST_CONF", "PYTHONPATH",
+                       "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONPLATLIBDIR", "PYTHONEXECUTABLE"))
+LINKER_REQUIRED = ("ld.so.cache", "ld.so.conf")
+CACHE_OLD, CACHE_NEW = b"ld.so-1.7.0", b"glibc-ld.so.cache1.1"
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
 DT_NULL, DT_NEEDED, DT_STRTAB, DT_RPATH, DT_RUNPATH = 0, 1, 5, 15, 29
 MAX_DYNAMIC = 4096
+FILE_FIELDS = {"sha256", "size", "dev", "ino", "nlink"}
 
 
 class InventoryRefused(RuntimeError):
@@ -61,9 +79,16 @@ def load(path, expected_sha256):
     return manifest
 
 
+def _pin_row_ok(row, keys):
+    return (isinstance(row, dict) and set(row) == keys and type(row["uid"]) is int and type(row["gid"]) is int
+            and MODE.fullmatch(str(row["mode"])) and HEX.fullmatch(str(row["sha256"]))
+            and type(row["size"]) is int and row["size"] >= 0 and type(row["nlink"]) is int and row["nlink"] >= 1)
+
+
 def check_schema(manifest, *, prefix=REQUIRED_PREFIX):
-    require(isinstance(manifest, dict) and set(manifest) == {"version", "roots", "entries", "system_libs"}
-            and manifest["version"] == 1, "inventory schema differs")
+    require(isinstance(manifest, dict) and manifest.get("version") == VERSION
+            and set(manifest) == {"version", "roots", "entries", "system_libs", "linker", "loadable", "external"},
+            "inventory schema differs")
     roots, entries, libs = manifest["roots"], manifest["entries"], manifest["system_libs"]
     require(isinstance(roots, list) and roots == sorted(set(roots)) and len(roots) >= 3
             and all(isinstance(r, str) and r.startswith(prefix + "/") and os.path.normpath(r) == r for r in roots),
@@ -79,17 +104,84 @@ def check_schema(manifest, *, prefix=REQUIRED_PREFIX):
                 isinstance(row, dict) and row.get("type") in ("dir", "file", "link")
                 and not any(ord(c) < 32 for c in name), "inventory entry invalid")
         base = {"type", "uid", "gid"} | ({"mode"} if row["type"] != "link" else set())
-        extra = {"dir": set(), "file": {"sha256", "size"}, "link": {"target"}}[row["type"]]
+        extra = {"dir": set(), "file": FILE_FIELDS, "link": {"target"}}[row["type"]]
         require(set(row) == base | extra and type(row["uid"]) is int and type(row["gid"]) is int
                 and (row["type"] == "link" or MODE.fullmatch(str(row["mode"]))), "inventory entry fields invalid")
         if row["type"] == "file":
-            require(HEX.fullmatch(str(row["sha256"])) and type(row["size"]) is int and row["size"] >= 0,
-                    "inventory file pin invalid")
+            require(HEX.fullmatch(str(row["sha256"])) and type(row["size"]) is int and row["size"] >= 0
+                    and all(type(row[k]) is int and row[k] >= 0 for k in ("dev", "ino"))
+                    and type(row["nlink"]) is int and row["nlink"] >= 1, "inventory file pin invalid")
         if row["type"] == "link":
             require(isinstance(row["target"], str) and row["target"], "inventory link target invalid")
     for root in roots:
         require(entries.get(root, {}).get("type") == "dir", "inventory root entry missing")
+    linker = manifest["linker"]
+    require(isinstance(linker, dict) and set(linker) == {"files"} and isinstance(linker["files"], dict)
+            and set(LINKER_REQUIRED) <= set(linker["files"])
+            and all(k in LINKER_REQUIRED or (k.startswith("ld.so.conf.d/") and "/" not in k[13:] and len(k) > 13)
+                    for k in linker["files"])
+            and all(_pin_row_ok(r, {"type", "uid", "gid", "mode", "sha256", "size", "nlink"})
+                    and r["type"] == "file" for r in linker["files"].values()), "inventory linker pins invalid")
+    loadable = manifest["loadable"]
+    require(isinstance(loadable, list) and loadable == sorted(set(loadable))
+            and all(isinstance(p, str) and p in entries for p in loadable), "inventory loadable list invalid")
+    external = manifest["external"]
+    require(isinstance(external, dict) and set(external) == {"files", "scopes"}
+            and isinstance(external["files"], dict) and isinstance(external["scopes"], list)
+            and all(isinstance(k, str) and k.startswith("/") and os.path.normpath(k) == k and HEX.fullmatch(str(v))
+                    for k, v in external["files"].items())
+            and all(isinstance(s, list) and len(s) == 3 and isinstance(s[0], str) and s[0].startswith("/")
+                    and isinstance(s[1], str) and type(s[2]) is bool for s in external["scopes"]),
+            "inventory external pins invalid")
     return manifest
+
+
+def check_environment(env, *, init_environ=PROC_INIT_ENVIRON):
+    """Refuse loader-altering environment in this process and in the service manager."""
+    def bad(key):
+        return key.startswith("LD_") or key in ENV_EXACT
+    require(not any(bad(k) for k in env), "loader or interpreter environment variable present")
+    try:
+        raw = Path(init_environ).read_bytes()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise InventoryRefused("service manager environment unreadable") from exc
+    names = [item.split(b"=", 1)[0].decode("utf-8", "replace") for item in raw.split(b"\0") if item]
+    require(not any(bad(k) for k in names), "service manager has loader environment")
+
+
+def check_unit_text(text):
+    """Journey and ready units must not set any environment (reviewed text has none)."""
+    for line in text.splitlines():
+        key = line.split("=", 1)[0].strip()
+        require(key not in ("Environment", "EnvironmentFile", "PassEnvironment", "UnsetEnvironment")
+                and "LD_" not in line, "unit sets environment")
+
+
+def parse_ld_cache(data):
+    """Parse a glibc ld.so.cache (new format, optionally behind the legacy header) to name -> [paths]."""
+    require(isinstance(data, (bytes, bytearray)) and len(data) >= 20, "ld.so.cache truncated")
+    pos = 0
+    if data.startswith(CACHE_OLD):
+        require(len(data) >= 16, "ld.so.cache truncated")
+        count, = struct.unpack_from("<I", data, 12)
+        pos = (16 + 12 * count + 7) & ~7
+    require(data[pos:pos + 20] == CACHE_NEW and len(data) >= pos + 48, "unsupported ld.so.cache format")
+    count, strings = struct.unpack_from("<II", data, pos + 20)
+    require(count <= 1_000_000 and pos + 48 + 24 * count <= len(data), "ld.so.cache entries truncated")
+
+    def string(offset):
+        start = pos + offset
+        require(0 <= start < len(data), "ld.so.cache string out of range")
+        end = data.find(b"\0", start)
+        require(end != -1, "ld.so.cache string unterminated")
+        return bytes(data[start:end]).decode("utf-8")
+    result = {}
+    for index in range(count):
+        _flags, key, value = struct.unpack_from("<iII", data, pos + 48 + 24 * index)
+        result.setdefault(string(key), []).append(string(value))
+    return result
 
 
 # Minimal ELF64 little-endian dynamic section reader.
@@ -154,44 +246,69 @@ def parse_elf(path):
         return result
 
 
-def _search_dirs(info, origin, system_dirs):
+def _within(path, roots):
+    return any(path == r or path.startswith(r + "/") for r in roots)
+
+
+def _search_dirs(info, origin):
     def expand(raw):
         value = raw.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)
         require("$" not in value, "unsupported dynamic string token")
         return os.path.normpath(value)
     dirs = [] if info["runpath"] else [expand(p) for p in info["rpath"]]
-    dirs += [expand(p) for p in info["runpath"]]
-    return dirs + list(system_dirs)
+    return dirs + [expand(p) for p in info["runpath"]]
 
 
-def _within(path, roots):
-    return any(path == r or path.startswith(r + "/") for r in roots)
+def _lookup(name, origin, info, system_dirs, cache_map):
+    """glibc order: RPATH (without RUNPATH), RUNPATH, ld.so.cache, default directories."""
+    if name.startswith("/"):
+        return os.path.normpath(name) if os.path.lexists(name) else None
+    for directory in _search_dirs(info, origin):
+        if os.path.lexists(os.path.join(directory, name)):
+            return os.path.join(directory, name)
+    for candidate in cache_map.get(name, ()):
+        if os.path.lexists(candidate):
+            return candidate
+    for directory in system_dirs:
+        if os.path.lexists(os.path.join(directory, name)):
+            return os.path.join(directory, name)
+    return None
 
 
-def _resolve(entries, roots, system_dirs, pins, collect, cache, file, info):
-    origin = os.path.dirname(file)
-    requests = [(name, None) for name in info["needed"]]
-    if info["interp"]:
-        requests.append((info["interp"], None))
-    for name, _ in requests:
-        absolute = name.startswith("/")
-        candidates = [name] if absolute else [os.path.join(d, name) for d in _search_dirs(info, origin, system_dirs)]
-        found = next((c for c in candidates if os.path.lexists(c)), None)
-        require(found is not None, "unresolved shared library dependency")
-        if _within(os.path.normpath(found), roots):
-            require(entries.get(os.path.normpath(found), {}).get("type") in ("file", "link")
-                    and _within(os.path.realpath(found), roots), "dependency escapes verified trees")
-            continue
-        require(os.path.dirname(found) in system_dirs or absolute, "dependency outside trusted directories")
-        real = os.path.realpath(found)
-        require(not _within(real, roots) and os.path.isfile(real), "dependency target invalid")
-        key = os.path.basename(name)
-        if real not in cache:
-            cache[real] = file_sha256(real)
-        if collect:
-            pins[key] = cache[real]
-        else:
-            require(pins.get(key) == cache[real], "system library not pinned or differs")
+def _closure(entries, roots, system_dirs, cache_map, infos, pins, collect):
+    """Resolve DT_NEEDED/PT_INTERP of every in-root ELF and, transitively, of every system library."""
+    hashes, seen = {}, set()
+    work = [(path, info) for path, info in infos.items() if info is not None]
+    while work:
+        file, info = work.pop()
+        origin = os.path.dirname(file)
+        requests = list(info["needed"]) + ([info["interp"]] if info["interp"] else [])
+        for name in requests:
+            found = _lookup(name, origin, info, system_dirs, cache_map)
+            require(found is not None, "unresolved shared library dependency")
+            found = os.path.normpath(found)
+            if _within(found, roots):
+                require(entries.get(found, {}).get("type") in ("file", "link")
+                        and _within(os.path.realpath(found), roots), "dependency escapes verified trees")
+                continue
+            require(os.path.dirname(found) in system_dirs or name.startswith("/"),
+                    "dependency outside trusted directories")
+            real = os.path.realpath(found)
+            require(not _within(real, roots) and os.path.isfile(real), "dependency target invalid")
+            if real not in hashes:
+                hashes[real] = file_sha256(real)
+                if not collect:
+                    require(os.stat(real).st_nlink == 1, "system library has additional hard links")
+            key = os.path.basename(name)
+            if collect:
+                require(pins.setdefault(key, hashes[real]) == hashes[real], "conflicting system library names")
+            else:
+                require(pins.get(key) == hashes[real], "system library not pinned or differs")
+            if real not in seen:
+                seen.add(real)
+                sinfo = parse_elf(real)
+                if sinfo is not None:
+                    work.append((found, sinfo))
 
 
 def _walk(root, deadline):
@@ -219,7 +336,7 @@ def _scan(roots, deadline):
     return actual
 
 
-def _row(path, lst, roots, deadline=None):
+def _row(path, lst):
     mode = lst.st_mode
     if stat.S_ISLNK(mode):
         return {"type": "link", "uid": lst.st_uid, "gid": lst.st_gid, "target": os.readlink(path)}
@@ -227,29 +344,155 @@ def _row(path, lst, roots, deadline=None):
            "mode": format(stat.S_IMODE(mode), "04o")}
     require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), "special file in runtime tree")
     if stat.S_ISREG(mode):
-        row |= {"sha256": file_sha256(path), "size": lst.st_size}
+        row |= {"sha256": file_sha256(path), "size": lst.st_size, "dev": lst.st_dev, "ino": lst.st_ino,
+                "nlink": lst.st_nlink}
     return row
 
 
-def build(roots, *, system_dirs=SYSTEM_LIB_DIRS, prefix=REQUIRED_PREFIX):
-    """Owner-side generator. Review the output before pinning its SHA-256."""
-    roots = sorted(set(roots))
-    entries = {path: _row(path, lst, roots) for path, lst in _scan(roots, None).items()}
-    pins, cache = {}, {}
+def _pinned_row(path, lst):
+    """Row for out-of-root files (linker configuration): no inode, so a rewrite with equal bytes is harmless."""
+    require(stat.S_ISREG(lst.st_mode), "pinned system file is not a regular file")
+    return {"type": "file", "uid": lst.st_uid, "gid": lst.st_gid, "mode": format(stat.S_IMODE(lst.st_mode), "04o"),
+            "sha256": file_sha256(path), "size": lst.st_size, "nlink": lst.st_nlink}
+
+
+def _stable(row):
+    return {k: v for k, v in row.items() if k != "dev"}
+
+
+def _is_loadable(name, row, info):
+    return (row["type"] == "file" and info is not None) or (row["type"] in ("file", "link") and bool(SO_NAME.search(name)))
+
+
+def _infos(entries, deadline=None):
+    result = {}
     for path, row in entries.items():
         if row["type"] == "file":
-            info = parse_elf(path)
-            if info is not None:
-                _resolve(entries, roots, tuple(system_dirs), pins, True, cache, path, info)
-    manifest = {"version": 1, "roots": roots, "entries": entries, "system_libs": pins}
+            if deadline is not None:
+                require(time.monotonic() < deadline, "runtime inventory deadline expired")
+            result[path] = parse_elf(path)
+    return result
+
+
+# Dynamic linker configuration.
+
+def _linker_scan(etc):
+    etc = Path(etc)
+    found = {}
+    for name in LINKER_REQUIRED:
+        if os.path.lexists(etc / name):
+            found[name] = etc / name
+    directory = etc / "ld.so.conf.d"
+    if os.path.lexists(directory):
+        require(stat.S_ISDIR(directory.lstat().st_mode), "ld.so.conf.d is not a real directory")
+        for child in sorted(directory.iterdir()):
+            found["ld.so.conf.d/" + child.name] = child
+    return found
+
+
+def _linker_build(etc):
+    found = _linker_scan(etc)
+    require(set(LINKER_REQUIRED) <= set(found), "linker configuration incomplete")
+    return {"files": {name: _pinned_row(path, path.lstat()) for name, path in found.items()}}
+
+
+def _linker_verify(pinned, etc, owner):
+    etc = Path(etc)
+    require(not os.path.lexists(etc / "ld.so.preload"), "ld.so.preload present")
+    for directory in (etc, etc / "ld.so.conf.d"):
+        if os.path.lexists(directory):
+            info = directory.lstat()
+            require(stat.S_ISDIR(info.st_mode) and info.st_uid == owner and not info.st_mode & 0o022,
+                    "linker configuration directory is unsafe")
+    found = _linker_scan(etc)
+    require(set(found) == set(pinned["files"]), "linker configuration has missing or extra files")
+    for name, path in found.items():
+        row = _pinned_row(path, path.lstat())
+        require(row == pinned["files"][name], "linker configuration differs from inventory")
+        require(row["uid"] == owner and not int(row["mode"], 8) & 0o022 and row["nlink"] == 1,
+                "linker configuration file is unsafe")
+    return parse_ld_cache((etc / "ld.so.cache").read_bytes())
+
+
+# External dlopen scopes (NSS modules, gconv) and out-of-root link targets.
+
+def _in_scope(path, scope):
+    directory, pattern, recursive = scope
+    parent = os.path.dirname(path)
+    return ((parent == directory) or (recursive and parent.startswith(directory + "/"))) \
+        and fnmatch.fnmatchcase(os.path.basename(path), pattern)
+
+
+def _scope_matches(scope):
+    directory, pattern, recursive = scope
+    found = set()
+    if not os.path.isdir(directory):
+        return found
+    for current, dirs, names in os.walk(directory, followlinks=False):
+        dirs[:] = sorted(dirs) if recursive else []
+        for name in names:
+            if fnmatch.fnmatchcase(name, pattern):
+                found.add(os.path.join(current, name))
+    return found
+
+
+def _external_build(system_dirs, etc, link_targets):
+    scopes = []
+    for directory in system_dirs:
+        scopes += [[directory, "libnss_*.so*", False], [directory + "/gconv", "*", True]]
+    files = {}
+    for scope in scopes:
+        for path in _scope_matches(scope):
+            files[path] = file_sha256(path)
+    nsswitch = str(Path(etc) / "nsswitch.conf")
+    if os.path.isfile(nsswitch):
+        files[nsswitch] = file_sha256(nsswitch)
+    for target in link_targets:
+        files[target] = file_sha256(target)
+    return {"files": dict(sorted(files.items())), "scopes": sorted(scopes)}
+
+
+def _external_verify(external, owner):
+    for path, pin in external["files"].items():
+        real = os.path.realpath(path)
+        try:
+            info = os.stat(real)
+        except OSError as exc:
+            raise InventoryRefused("pinned system file missing") from exc
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == owner
+                and not info.st_mode & 0o022 and file_sha256(real) == pin, "pinned system file differs or is unsafe")
+    for scope in external["scopes"]:
+        expected = {p for p in external["files"] if _in_scope(p, scope)}
+        require(_scope_matches(scope) == expected, "dlopen scope has missing or extra modules")
+
+
+def build(roots, *, system_dirs=SYSTEM_LIB_DIRS, prefix=REQUIRED_PREFIX, etc=ETC, link_extra=LINK_EXTRA):
+    """Owner-side generator. Review the output before pinning its SHA-256."""
+    roots, system_dirs = sorted(set(roots)), tuple(system_dirs)
+    actual = _scan(roots, None)
+    entries = {path: _row(path, lst) for path, lst in actual.items()}
+    infos = _infos(entries)
+    loadable = sorted(p for p, row in entries.items() if _is_loadable(p, row, infos.get(p)))
+    link_targets = sorted({os.path.realpath(p) for p, row in entries.items() if row["type"] == "link"
+                           and not _within(os.path.realpath(p), roots) and _within(os.path.realpath(p), link_extra)
+                           and os.path.isfile(os.path.realpath(p))})
+    linker = _linker_build(etc)
+    cache_map = parse_ld_cache((Path(etc) / "ld.so.cache").read_bytes())
+    pins = {}
+    _closure(entries, roots, system_dirs, cache_map, infos, pins, True)
+    manifest = {"version": VERSION, "roots": roots, "entries": entries, "system_libs": dict(sorted(pins.items())),
+                "linker": linker, "loadable": loadable,
+                "external": _external_build(system_dirs, etc, link_targets)}
     check_schema(manifest, prefix=prefix)
     return manifest
 
 
 def verify(manifest, *, system_dirs=SYSTEM_LIB_DIRS, owner=OWNER, prefix=REQUIRED_PREFIX,
-           link_extra=LINK_EXTRA, deadline=None, ancestors=True, preload=Path("/etc/ld.so.preload")):
+           link_extra=LINK_EXTRA, deadline=None, ancestors=True, preload=None, etc=ETC, env=None,
+           init_environ=PROC_INIT_ENVIRON):
     """Raise InventoryRefused on any deviation. Executes nothing from the runtime trees."""
     check_schema(manifest, prefix=prefix)
+    check_environment(os.environ if env is None else env, init_environ=init_environ)
     roots, entries, system_dirs = manifest["roots"], manifest["entries"], tuple(system_dirs)
     if ancestors:
         for root in roots:
@@ -257,14 +500,21 @@ def verify(manifest, *, system_dirs=SYSTEM_LIB_DIRS, owner=OWNER, prefix=REQUIRE
                 info = parent.lstat()
                 require(info.st_uid == owner and not info.st_mode & 0o022 and not stat.S_ISLNK(info.st_mode),
                         "runtime ancestor directory is unsafe")
-    require(not preload.exists() or preload.stat().st_size == 0, "ld.so.preload present")
+    require(not os.path.lexists(preload if preload is not None else Path(etc) / "ld.so.preload"),
+            "ld.so.preload present")
+    cache_map = _linker_verify(manifest["linker"], etc, owner)
     actual = _scan(roots, deadline)
     require(set(actual) == set(entries), "runtime tree has missing or extra entries")
+    groups = {}
+    external_files = manifest["external"]["files"]
     for path, lst in actual.items():
         want = entries[path]
-        row = _row(path, lst, roots, deadline)
-        require(row == want, "runtime entry differs from inventory")
+        row = _row(path, lst)
+        require(_stable(row) == _stable(want) and row.get("ino") == want.get("ino"),
+                "runtime entry differs from inventory")
         require(row["uid"] == owner, "runtime entry has unexpected owner")
+        if row["type"] == "file":
+            groups.setdefault((lst.st_dev, lst.st_ino), []).append(path)
         if row["type"] != "link":
             require(not lst.st_mode & 0o022 and not lst.st_mode & (stat.S_ISUID | stat.S_ISGID),
                     "runtime entry is writable or setuid/setgid")
@@ -276,12 +526,16 @@ def verify(manifest, *, system_dirs=SYSTEM_LIB_DIRS, owner=OWNER, prefix=REQUIRE
             require(_within(real, list(roots) + list(link_extra)), "runtime link resolves outside its tree")
             if _within(real, roots):
                 require(real in entries, "runtime link target unverified")
-    cache = {}
-    for path, row in entries.items():
-        if row["type"] == "file":
-            if deadline is not None:
-                require(time.monotonic() < deadline, "runtime inventory deadline expired")
-            info = parse_elf(path)
-            if info is not None:
-                _resolve(entries, roots, system_dirs, manifest["system_libs"], False, cache, path, info)
-    return {"roots": roots, "entries": len(entries), "system_libs": len(manifest["system_libs"])}
+            else:
+                require(real in external_files, "runtime link target outside the roots is not pinned")
+    for path, lst in actual.items():
+        if stat.S_ISREG(lst.st_mode) and lst.st_nlink > 1:
+            require(len(groups[(lst.st_dev, lst.st_ino)]) == lst.st_nlink,
+                    "hard link to an inventoried file exists outside the inventoried roots")
+    _external_verify(manifest["external"], owner)
+    infos = _infos(entries, deadline)
+    loadable = sorted(p for p, row in entries.items() if _is_loadable(p, row, infos.get(p)))
+    require(loadable == manifest["loadable"], "loadable object set differs from inventory")
+    _closure(entries, roots, system_dirs, cache_map, infos, manifest["system_libs"], False)
+    return {"roots": roots, "entries": len(entries), "system_libs": len(manifest["system_libs"]),
+            "loadable": len(loadable), "external_files": len(external_files)}
