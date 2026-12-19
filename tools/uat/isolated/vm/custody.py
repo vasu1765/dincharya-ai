@@ -97,3 +97,30 @@ def inject(admission, recovery, media, invocations, proof, open_owner_sources, v
         raise Refused("credential custody refused") from None
     finally:
         os.close(directory)
+
+
+def read_credential_disk(data, role):
+    """Guest-side parse of one role's credential disk. Blank media (credential-free boot) returns {}.
+
+    Values are returned as bytes keyed by field name; callers hold them in memory only. Sizes, field set
+    and zero padding are strict so the other role's fields can never be accepted.
+    """
+    require(role in ROLES and type(data) in (bytes, bytearray, memoryview), "invalid credential disk read")
+    data = bytes(data)
+    require(len(data) <= CREDENTIAL_DISK_BYTES, "credential disk exceeds its size")
+    if not data.strip(b"\x00"):
+        return {}
+    require(data[:len(_MAGIC)] == _MAGIC and len(data) >= len(_MAGIC) + 4, "credential disk header invalid")
+    (count,) = struct.unpack(">I", data[len(_MAGIC):len(_MAGIC) + 4])
+    fields = FIELDS[role]
+    require(count == len(fields), "credential disk holds the wrong role's fields")
+    offset = len(_MAGIC) + 4
+    sizes = struct.unpack(f">{count}I", data[offset:offset + 4 * count])
+    offset += 4 * count
+    result = {}
+    for (name, limit), size in zip(fields, sizes, strict=True):
+        require(0 < size <= limit and offset + size <= len(data), "credential field size invalid")
+        result[name] = data[offset:offset + size]
+        offset += size
+    require(not data[offset:].strip(b"\x00"), "credential disk has trailing data")
+    return result

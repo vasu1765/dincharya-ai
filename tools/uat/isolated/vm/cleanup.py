@@ -103,6 +103,35 @@ def verify_stopped(units, readback):
         require(canonical(row) == canonical(expected), "QEMU or connector teardown is unproven")
 
 
+def zeroize(directory, name):
+    """Overwrite a credential medium with zeros, flush and read it back before it is unlinked.
+
+    Best effort on tmpfs by design (the media are never on persistent storage); a failure refuses
+    cleanup so the recovery fence stays open.
+    """
+    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "credential medium is not a single regular file")
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
+    fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+    try:
+        size, block = os.fstat(fd).st_size, b"\x00" * 65536
+        position = 0
+        while position < size:
+            position += os.pwrite(fd, block[:min(len(block), size - position)], position)
+        os.fsync(fd)
+        position = 0
+        while position < size:
+            chunk = os.pread(fd, min(len(block), size - position), position)
+            require(chunk and not chunk.strip(b"\x00"), "credential medium zeroization unverified")
+            position += len(chunk)
+    finally:
+        os.close(fd)
+
+
 class RunMedia:
     """Root-owned run/role directories with only the control subdir role writable."""
 
@@ -110,6 +139,7 @@ class RunMedia:
         require(hex_value(nonce, 32), "invalid media run")
         directory_info(runtime_fd, uid)
         self.runtime_fd, self.nonce, self.uid = runtime_fd, nonce, uid
+        self.zeroized = []
 
     def _open(self, parent, name):
         fd = os.open(name, _DIR, dir_fd=parent)
@@ -134,6 +164,17 @@ class RunMedia:
             require(file_identity(os.fstat(current)) == file_identity(os.fstat(fd)), "role media directory replaced")
         finally:
             os.close(current)
+
+    def residue(self):
+        """Names still present under this run's media tree, or [] once it is gone."""
+        try:
+            run = self._open(self.runtime_fd, self.nonce)
+        except FileNotFoundError:
+            return []
+        try:
+            return sorted(os.listdir(run))
+        finally:
+            os.close(run)
 
     def remove(self):
         try:
@@ -166,6 +207,9 @@ class RunMedia:
             info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,
                     "role media is an unexpected file")
+            if name == MEDIA[1]:
+                zeroize(directory, name)
+                self.zeroized.append(role)
             os.unlink(name, dir_fd=directory)
         if "control" in names:
             control = os.open("control", _DIR, dir_fd=directory)
@@ -195,3 +239,90 @@ class RunMedia:
                 os.close(relay)
             os.rmdir("relay", dir_fd=directory)
         os.fsync(directory)
+
+
+# ----------------------------------------------------------------------------------------------------
+# Verified cleanup record and interrupted-run recovery
+# ----------------------------------------------------------------------------------------------------
+
+def _witness_ok(row, role, unit_pair):
+    unit, invocation = unit_pair
+    expected = {"role": role, "unit": unit, "invocation": invocation, "owned_pid_alive": False,
+                "cgroup_procs": [], "connector_procs": []}
+    return type(row) is dict and canonical(row) == canonical(expected)
+
+
+def cleanup_profile(recovery, media, *, run, readback, process):
+    """Verify exit and removal per role and return one structured record for the profile.
+
+    `readback` is the systemd witness `verify_stopped` accepts. `process` maps each role to the
+    owned-PID/cgroup witness {role, unit, invocation, owned_pid_alive, cgroup_procs, connector_procs}.
+    Any missing or contradictory witness yields status "uncertain": media are kept and the recovery
+    fence stays open. The record only ever adds fields; nothing in it is a credential.
+    """
+    opening, units = recovery.witnesses()
+    record = {"version": 1, "profile": run, "nonce": recovery.nonce, "status": "uncertain",
+              "recovery_closed": False, "reasons": [],
+              "roles": {role: {"unit_stopped": False, "qemu_exited": False, "connector_gone": False,
+                                "credential_media": "unverified", "scratch": "unverified"} for role in ROLES}}
+    try:
+        verify_stopped(units, readback)
+        for role in ROLES:
+            record["roles"][role]["unit_stopped"] = True
+    except Exception:
+        record["reasons"].append("role service stop unproven")
+    for role in ROLES:
+        row = process.get(role) if type(process) is dict else None
+        if _witness_ok(row, role, units[role]):
+            record["roles"][role]["qemu_exited"] = True
+            record["roles"][role]["connector_gone"] = True
+        else:
+            record["reasons"].append(f"{role} owned process or connector exit unproven")
+    if record["reasons"]:
+        return record  # never remove media while any process may still hold them
+    try:
+        recovery.finish(readback, media)
+    except Exception:
+        record["reasons"].append("media removal refused or incomplete")
+        return record
+    if media.residue():
+        record["reasons"].append("scratch storage residue remains")
+        return record
+    for role in ROLES:
+        record["roles"][role]["credential_media"] = "zeroized-removed" if role in media.zeroized else "absent"
+        record["roles"][role]["scratch"] = "removed"
+    record["status"], record["recovery_closed"] = "clean", True
+    return record
+
+
+def scan_residue(store, runtime_fd):
+    """Interrupted-run detection. Call under the cross-profile lock before any admission."""
+    unresolved = set()
+    with child_directory(store.root, "recovery", store.uid) as root:
+        phases = {}
+        for name in os.listdir(root):
+            nonce, _, phase = name.partition(".")
+            require(hex_value(nonce, 32) and phase in _PHASES, "unknown recovery state")
+            phases.setdefault(nonce, set()).add(phase)
+        unresolved |= {nonce for nonce, found in phases.items() if "closed" not in found}
+        closed = {nonce for nonce, found in phases.items() if "closed" in found}
+    names = os.listdir(runtime_fd)
+    unknown = sorted(name for name in names if not hex_value(name, 32))
+    runs = {name for name in names if hex_value(name, 32)}
+    return {"unresolved_recovery": sorted(unresolved), "orphan_runtime": sorted(runs - closed - unresolved),
+            "closed_with_media": sorted(runs & closed), "unknown_entries": unknown}
+
+
+def startup_gate(store, runtime_fd):
+    """Refuse a new run while any interrupted run left state, until the owner confirms cleanup."""
+    found = scan_residue(store, runtime_fd)
+    require(not any(found.values()), "interrupted run residue; owner-confirmed cleanup required")
+    require_clear(store)
+    return found
+
+
+def owner_confirm_cleanup(store, runtime_fd, nonce, readback, process, *, uid=0):
+    """Owner-run confirmation for one unresolved run whose unit witness was recorded."""
+    recovery = Recovery(store, nonce)
+    media = RunMedia(runtime_fd, nonce, uid=uid)
+    return cleanup_profile(recovery, media, run="interrupted", readback=readback, process=process)
