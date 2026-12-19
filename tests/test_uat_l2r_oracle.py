@@ -5,6 +5,7 @@ Offline tests prove LOGIC only. Mocked transport does not satisfy Level 2: nothi
 database, and no fake run can ever carry live provenance.
 """
 import copy
+from datetime import date, timedelta
 import dataclasses
 import hashlib
 import json
@@ -766,8 +767,9 @@ class LunarExpectation(unittest.TestCase):
 
     def test_the_producer_derives_the_first_date_from_the_reviewed_fixture_alone(self):
         out = lunar_fixture.expected_inputs(ROOT)
-        self.assertEqual(out["expected_first_dates"], {"lunar-first": "2026-12-20"})
-        self.assertEqual(out["expected_first_dates"]["lunar-first"], lunar_fixture.INCIDENT_SHUKLA[0])
+        self.assertEqual(out["expected_first_dates"], {"lunar-first": "2027-01-19"})
+        self.assertEqual(out["expected_first_dates"]["lunar-first"], lunar_fixture.MATERIALIZED_SHUKLA[0])
+        self.assertNotEqual(out["expected_first_dates"]["lunar-first"], lunar_fixture.INCIDENT_SHUKLA[0])  # 12-20 is historical
         source = Path(lunar_fixture.__file__).read_text()
         self.assertNotRegex(source, r"(?m)^\s*(?:from|import)\s+(?:dincharya|tools\.uat\.comprehension)\b")
         self.assertEqual(out["expected_first_dates_source"]["profile"], "incident/purnimanta-11")
@@ -797,11 +799,30 @@ class LunarExpectation(unittest.TestCase):
 
     def test_the_plan_carries_the_expectation_and_a_missing_fixture_carries_none(self):
         plan, _ = e2e.build_plan(ROOT)
-        self.assertEqual(plan["lunar_fixture"]["expected_first_dates"], {"lunar-first": "2026-12-20"})
+        self.assertEqual(plan["lunar_fixture"]["expected_first_dates"], {"lunar-first": "2027-01-19"})
         with unittest.mock.patch.object(lunar_fixture, "load", side_effect=FileNotFoundError):
             inputs = e2e._lunar_inputs(ROOT)
         self.assertNotIn("expected_first_dates", inputs)
         self.assertIn("fixture_blocker", inputs)
+
+    def test_l2r_expectation_runbook_window_and_successor_clock_share_one_source(self):
+        """The L2R first date, the plan's clock window and NATIVE-TELEGRAM.md all derive from FIXTURE_CLOCK."""
+        first, last = lunar_fixture.FIXTURE_CLOCK
+        out = lunar_fixture.expected_inputs(ROOT)["expected_first_dates"]["lunar-first"]
+        self.assertEqual(out, lunar_fixture.MATERIALIZED_SHUKLA[0])
+        self.assertGreaterEqual(date.fromisoformat(out), last)
+        self.assertIn(lunar_fixture.INCIDENT_SHUKLA[0], lunar_fixture.INCIDENT_SHUKLA)  # historical datum is retained
+        self.assertLess(date.fromisoformat(lunar_fixture.INCIDENT_SHUKLA[0]), first)
+        plan, _ = e2e.build_plan(ROOT)
+        self.assertEqual(plan["lunar_fixture"]["fixture_clock_ist_half_open"], [first.isoformat(), last.isoformat()])
+        self.assertEqual(plan["lunar_fixture"]["expected_first_dates"], {"lunar-first": out})
+        text = (ROOT / "tools/uat/isolated/NATIVE-TELEGRAM.md").read_text()
+        line = next(l for l in text.splitlines() if l.startswith("4. **Lunar clock:**"))
+        last_day = (last - timedelta(days=1)).isoformat()
+        self.assertIn(first.isoformat(), line)
+        self.assertIn(last_day, line)
+        self.assertIn(f"[{first.isoformat()}, {last.isoformat()})", line)
+        self.assertNotIn("20 Dec 2026", line)
 
     def lunar_manifest(self):
         manifest = copy.deepcopy(base.MINI)

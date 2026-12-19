@@ -213,8 +213,8 @@ def selected_days(profile):
 
 
 def first_date_from_files(files):
-    """The first selected Shukla Ekadashi day, from reviewed fixture files (name -> bytes), strictly after every date of
-    the fixture clock (so it is the first occurrence for ANY test start inside the clock window)."""
+    """The first selected Shukla Ekadashi day, from reviewed fixture files (name -> bytes), on or after the end of the
+    (half-open) fixture clock (so it is the first occurrence for ANY test start inside the clock window)."""
     profiles = {}
     for name in (LUNAR_FIRST_SOURCE, LUNAR_FIRST_TWIN):
         profiles[name] = json.loads(files[f"{name}.profile"])
@@ -226,9 +226,13 @@ def first_date_from_files(files):
     primary, twin = (selected_days(profiles[n]) for n in (LUNAR_FIRST_SOURCE, LUNAR_FIRST_TWIN))
     refuse(primary[:len(INCIDENT_SHUKLA)] != list(INCIDENT_SHUKLA) or twin[:len(INCIDENT_SHUKLA)] != list(INCIDENT_SHUKLA),
            "reviewed forecast days differ from the pinned Delhi sunrise expectation")
-    first = date.fromisoformat(primary[0])
-    refuse(first < FIXTURE_CLOCK[1], "the first occurrence is not after the whole fixture clock window")
-    return first.isoformat()
+    # Published days that elapsed before the successor clock (2026-12-20) stay historical fixture data; the first
+    # occurrence the application can produce is the first selected day on or after the end of the clock window.
+    future = [day for day in primary if date.fromisoformat(day) >= FIXTURE_CLOCK[1]]
+    refuse(not future or future[0] != MATERIALIZED_SHUKLA[0]
+           or any(date.fromisoformat(day) >= FIXTURE_CLOCK[0] for day in primary[:len(primary) - len(future)]),
+           "the first occurrence is not the first materialized day after the whole fixture clock window")
+    return future[0]
 
 
 def expected_inputs(repo):
