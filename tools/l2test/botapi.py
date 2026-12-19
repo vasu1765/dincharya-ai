@@ -18,10 +18,19 @@ class BotApi:
         self.on_kill = None         # callable(): SIGKILL the worker (set by the runner)
         self.stopping = False
         self.last_poll = 0.0
+        self.conns = set()
+        self.delay_seconds = 0
+        self.last_getme = 0.0
         api = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            def setup(self):
+                super().setup()
+                api.conns.add(self.request)
+            def finish(self):
+                api.conns.discard(self.request)
+                super().finish()
             def log_message(self, *args):
                 pass
             def do_POST(self):
@@ -44,14 +53,33 @@ class BotApi:
                 self.end_headers()
                 self.wfile.write(data)
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._handler, self._ctx = Handler, ssl_ctx
+        self.port = 0
+        self._serve()
+        self.base = f"https://localhost:{self.port}"
+
+    def _serve(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), self._handler)
         self.server.daemon_threads = True
         self.server.handle_error = lambda *a: None   # dropped connections are deliberate faults
-        self.server.socket = ssl_ctx.wrap_socket(self.server.socket, server_side=True)
+        self.server.socket = self._ctx.wrap_socket(self.server.socket, server_side=True)
         self.port = self.server.server_address[1]
-        self.base = f"https://localhost:{self.port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def outage(self):
+        """Disconnect: the listening socket is closed, so connections are refused until resume()."""
+        self.server.shutdown()
+        self.server.server_close()
+        for conn in list(self.conns):   # established keep-alive connections are cut as well
+            try:
+                conn.shutdown(2)
+            except OSError:
+                pass
+
+    def resume(self):
+        """Reconnect on the same port."""
+        self._serve()
 
     def close(self):
         with self.cond:
@@ -70,6 +98,7 @@ class BotApi:
 
     def handle(self, method, body):
         if method == "getMe":
+            self.last_getme = time.time()
             return None, {"ok": True, "result": {"id": self.bot_id, "is_bot": True, "username": self.username,
                                                  "first_name": "L2 Test"}}
         if method == "getUpdates":
@@ -85,8 +114,10 @@ class BotApi:
             if fault == "deliver-kill" and self.on_kill:
                 self.on_kill()
             return "drop", None
+        if fault == "delay":         # a slow Bot API: the answer is late, but it is delivered and answered
+            time.sleep(self.delay_seconds)
         result = self.deliver(method, body)
-        self.record(method, body, "ok", result)
+        self.record(method, body, "ok" if fault != "delay" else "delayed", result)
         return None, {"ok": True, "result": result}
 
     def deliver(self, method, body):
@@ -121,17 +152,18 @@ class BotApi:
         return {"ok": True, "result": json.loads(json.dumps(batch))}
 
     # -- fault injection ----------------------------------------------------------------------------------
-    def add_fault(self, mode, method="sendMessage", contains=""):
+    def add_fault(self, mode, method="sendMessage", contains="", seconds=0):
         """One-shot: the next `method` whose text contains `contains` is handled per `mode`
-        (drop | deliver-drop | deliver-kill)."""
+        (drop | deliver-drop | deliver-kill | delay, which answers normally after `seconds`)."""
         with self.cond:
-            self.faults.append(dict(mode=mode, method=method, contains=contains))
+            self.faults.append(dict(mode=mode, method=method, contains=contains, seconds=seconds))
 
     def take_fault(self, method, body):
         with self.cond:
             for fault in self.faults:
                 if fault["method"] == method and fault["contains"] in body.get("text", ""):
                     self.faults.remove(fault)
+                    self.delay_seconds = fault["seconds"]
                     return fault["mode"]
         return None
 
@@ -155,6 +187,10 @@ class BotApi:
                 id=f"cb{self.next_update}", data=data, message=json.loads(json.dumps(self.messages[message_id])),
                 **{"from": {"id": user, "is_bot": False, "first_name": "Tester"}})))
             self.cond.notify_all()
+
+    def worker_ready(self, since):
+        """Both requests below were received from the worker itself after `since`."""
+        return self.last_getme >= since and self.last_poll >= since
 
     def mark(self):
         with self.cond:

@@ -25,6 +25,22 @@ def free_port():
         return s.getsockname()[1]
 
 
+# The real entry point (dincharya.daily_live.main) run unchanged. The product reduces every startup or loop failure to
+# "Daily release stopped: <class>" with the cause suppressed; the launcher only adds a CAUSE line from the exception that
+# main() chained, so acceptance can assert the specific reason instead of the generic text.
+LAUNCHER = """
+import sys
+from dincharya import daily_live
+try:
+    daily_live.main(sys.argv[1:])
+except SystemExit as exit_:
+    cause = exit_.__context__
+    if cause is not None:
+        print("CAUSE " + type(cause).__module__ + "." + type(cause).__name__ + ": " + str(cause)[:300], flush=True)
+    raise
+"""
+
+
 class Relay:
     """Stand-in for the n8n webhook: echoes the signed body back to the worker's listener and accepts it."""
 
@@ -58,8 +74,8 @@ class Relay:
 
 
 class Env:
-    def __init__(self, keep_on_failure=False, base_dir=None, live=None):
-        self.live = live
+    def __init__(self, keep_on_failure=False, base_dir=None, live=None, lunar=()):
+        self.live, self.lunar = live, tuple(lunar)
         self.keep, self.failed = keep_on_failure, False
         self.run_dir = Path(tempfile.mkdtemp(prefix="l2test-", dir=base_dir)).resolve()
         os.chmod(self.run_dir, 0o700)
@@ -69,6 +85,7 @@ class Env:
         self.shared = {}
         self.runs = 0
         self._closed = False
+        self.cleanup_error = None
         self._old = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
         for s in self._old:
             signal.signal(s, lambda *_: (self.close(), sys.exit(130)))
@@ -78,6 +95,8 @@ class Env:
         self.pg.migrate()
         self.stage = stg.Stage(self.run_dir / "stage")
         self.start_at = stg.provision(self.pg, self.stage)
+        if self.lunar:
+            self.lunar_pins = stg.publish_lunar(self.pg, self.stage, self.lunar)
         if self.live:   # the stage token is replaced by the owner's dedicated test bot token
             self.stage.token = self.live["token"]
             (self.stage.root / "bot.key").write_text(self.live["token"])
@@ -110,7 +129,7 @@ class Env:
         self.runs += 1
         out = open(self.run_dir / f"worker{self.runs}.log", "wb")
         self.proc = subprocess.Popen(
-            [sys.executable, "-B", "-m", "dincharya.daily_live", "--authorized-root", str(self.stage.root),
+            [sys.executable, "-B", "-c", LAUNCHER, "--authorized-root", str(self.stage.root),
              "--revision", stg.REVISION, "--host", stg.HOST, "--custody-root", str(self.stage.custody),
              "--custody-sha256", self.stage.launch_sha],
             env=self.worker_env(), cwd=REPO, stdout=out, stderr=subprocess.STDOUT)
@@ -119,6 +138,11 @@ class Env:
     def worker_log(self, n=None, tail=4000):
         path = self.run_dir / f"worker{n or self.runs}.log"
         return path.read_text(errors="replace")[-tail:] if path.exists() else ""
+
+    def worker_cause(self, n=None):
+        """The chained exception of the worker's last stop, e.g. 'dincharya.authority_journal.InvalidTransition: ...'."""
+        lines = [l for l in self.worker_log(n, 20000).splitlines() if l.startswith("CAUSE ")]
+        return lines[-1][6:] if lines else None
 
     def kill_worker(self):
         if self.proc and self.proc.poll() is None:
@@ -134,16 +158,16 @@ class Env:
                 self.proc.kill()
 
     def wait_ready(self, timeout=40):
-        """The worker has verified its identity (getMe) and is polling."""
-        mark = 0
+        """Readiness is real worker communication: the worker has identified itself (getMe) and polled (getUpdates) on
+        the Bot API after this start. Never a timestamp that exists before the worker did anything."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
                 raise RuntimeError("worker exited early (%s): %s" % (self.proc.returncode, self.worker_log(tail=1500)))
-            if self.api.last_poll >= self._t0:
+            if self.api.worker_ready(self._t0):
                 return
             time.sleep(0.2)
-        raise RuntimeError("worker never polled: " + self.worker_log(tail=1500))
+        raise RuntimeError("worker never confirmed communication: " + self.worker_log(tail=1500))
 
     def restart(self, kill=True):
         if kill:
@@ -200,7 +224,12 @@ class Env:
                 self.admin.close()
             except Exception:
                 pass
-            self.pg.remove()
+            try:
+                self.pg.remove()
+            except pgmod.CleanupError as exc:
+                self.cleanup_error = str(exc)
+                self.failed = True
+                print("CLEANUP FAILED:", exc, flush=True)
             if self.failed and self.keep:
                 print("kept run directory:", self.run_dir, flush=True)
             else:

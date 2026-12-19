@@ -130,3 +130,45 @@ def provision(pg, stage, lead=12):
         private_file(stage.custody / "launch.json", launch)
         stage.launch_sha = sha256(launch).hexdigest()
     return start
+
+
+LUNAR_ROLES = ("personal_lunar_reviewer", "personal_lunar_publisher")
+
+
+def publish_lunar(pg, stage, names=("incident/purnimanta-11",)):
+    """Grant and publish reviewed lunar fixture profiles into the disposable database, exactly as the lunar-functional
+    plan does (distinct attestor, reviewer and publisher sessions, journaled). The fixture bytes and review pins are read
+    unchanged from the repository and re-verified by `lunar_fixture.load`. Run before the worker starts."""
+    from contextlib import ExitStack
+    from datetime import timedelta, timezone
+    from psycopg import sql
+    from dincharya.journal_runtime import JournalLunarAdministration
+    from dincharya.operational_custody import FileHeadCustody
+    from dincharya.segmented_journal import SegmentedJournal
+    from tools.uat.isolated import lunar_fixture as fx
+
+    repo = Path(__file__).resolve().parents[2]
+    _, _, files = fx.load(repo)
+    keys = {role: secrets.token_hex(32) for role in LUNAR_ROLES}
+    published = {}
+    with ExitStack() as stack:
+        admin = stack.enter_context(pg.connect())
+        for role, key in keys.items():
+            admin.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(key)))
+        tip = FileHeadCustody(stage.tip)
+        journal = stack.enter_context(SegmentedJournal.open(
+            stage.journal, (stage.custody / "journal.key").read_bytes(), trusted_head=tip.read()))
+        journal.bind_tip_custodian(tip)
+        attestor = stack.enter_context(pg.connect("personal_journal_attestor", stage.keys["personal_journal_attestor"]))
+        reviewer = stack.enter_context(pg.connect("personal_lunar_reviewer", keys["personal_lunar_reviewer"]))
+        publisher = stack.enter_context(pg.connect("personal_lunar_publisher", keys["personal_lunar_publisher"]))
+        admin_api = JournalLunarAdministration(journal, attestor, reviewer, publisher)
+        for name in names:
+            artifact, qualification = files[f"{name}.profile"], files[f"{name}.qualification"]
+            pin, qual = fx.digest(artifact), fx.digest(qualification)
+            now, = admin.execute("SELECT clock_timestamp()").fetchone()
+            expiry = (now.astimezone(timezone.utc) + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            assert admin_api.authorize(qualification.decode("ascii"), qual, 1, expiry) == 1
+            admin_api.publish(artifact.decode("ascii"), pin, qual, 1)
+            published[name] = pin
+    return published

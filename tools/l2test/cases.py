@@ -3,6 +3,8 @@
 Every case sends as the scripted synthetic user through the local Bot API and asserts on the recorded Bot API
 traffic plus an independent SQL read of the container."""
 from datetime import datetime, timedelta
+import json
+from pathlib import Path
 import re
 import secrets
 import time
@@ -15,6 +17,10 @@ IST = ZoneInfo("Asia/Kolkata")
 
 class Fail(AssertionError):
     pass
+
+
+class NotRun(Exception):
+    """The case cannot run now for a stated, exact reason. Reported as NOT-RUN, never as PASS."""
 
 
 def check(cond, why):
@@ -328,8 +334,51 @@ def crash_before_send(env):
     check(slot_state(env, pid) == ["sent"], f"slot {slot_state(env, pid)}")
 
 
+BOOKKEEPING = ("slot", "attempt", "journal_delivery_reservation", "journal_delivery_outcome", "journal_intent",
+               "journal_operation")
+
+
+def bookkeeping(env):
+    """Delivery bookkeeping as an independent SQL read: slots, attempts, reservations, outcomes, journal operations."""
+    out = {t: sorted(map(str, env.q(f"SELECT * FROM beta.{t}"))) for t in BOOKKEEPING}
+    out["recording_ready"] = env.q("SELECT beta.recording_ready()")[0][0]
+    return out
+
+
+def wait_exit(env, timeout=40):
+    deadline = time.monotonic() + timeout
+    while env.proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return env.proc.poll()
+
+
+INSPECTION = ("InvalidTransition", "Unresolved journal operations require inspection")   # a 'sending' slot, unsettled journal
+RECORDING = ("RuntimeError", "Release requires inspection")                             # beta.recording_ready() is false
+
+
+def restart_fenced(env, t, before, reason):
+    """Restart over a database holding an unresolved delivery: the product must refuse for the specific reason, leave
+    every attempt, reservation and slot byte-for-byte untouched and send nothing."""
+    mark = env.api.mark()
+    env._t0 = time.time()
+    env.start_worker()
+    code = wait_exit(env)
+    check(code not in (None, 0), f"restarted worker did not stop fail-closed (exit {code})")
+    cause = env.worker_cause()
+    check(cause and cause.split(":")[0].endswith(reason[0]) and reason[1] in cause,
+          f"restart stopped for the wrong reason: {cause!r}; log: {env.worker_log(tail=400)!r}")
+    check(env.worker_log(tail=600).strip().splitlines()[-1].startswith("Daily release stopped"), "no fail-closed stop line")
+    after = bookkeeping(env)
+    check(after == before, "restart changed attempts, reservations or slots: " + repr(
+        {k: (before[k], after[k]) for k in before if before[k] != after[k]}))
+    check(not env.api.since(mark), "restarted worker sent traffic: %r" % [e["method"] for e in env.api.since(mark)])
+    check(sent_count(env, t) in (0, 1), "unexpected delivery count")
+    return code, cause
+
+
 def kill_after_send(env):
-    """The reminder reaches Telegram, the worker dies before settling: restart must not resend."""
+    """The reminder reaches Telegram, the worker dies before settling: restart must not resend and must stop for the
+    journal inspection requirement (a sending slot with an unsettled journal operation)."""
     t = tag()
     due = next_minute_due(60)
     pid, _ = approve(env, f"Schedule L2 drum {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
@@ -339,22 +388,20 @@ def kill_after_send(env):
     check(got, "reminder send never attempted")
     time.sleep(1)
     check(env.proc.poll() is not None, "worker survived the kill")
-    state_after_kill = slot_state(env, pid)
-    env.shared["kill_after_send"] = dict(slot=state_after_kill)
-    env.restart(kill=False) if False else None
-    env._t0 = time.time()
-    env.start_worker()
-    time.sleep(12)
-    exited = env.proc.poll()
-    slot_after = slot_state(env, pid)
+    check(slot_state(env, pid) == ["sending"], f"slot after kill: {slot_state(env, pid)}")
+    before = bookkeeping(env)
+    check(before["recording_ready"] is False, "recording_ready() true with an in-flight send")
+    check(len(before["journal_delivery_reservation"]) == 1 and not before["journal_delivery_outcome"],
+          "expected one reservation and no outcome: %r" % before)
+    check(sent_count(env, t) == 1, "the killed send did not reach the user once")
+    code, cause = restart_fenced(env, t, before, INSPECTION)
     check(sent_count(env, t) == 1, f"resent: delivered {sent_count(env, t)} times")
-    check(slot_after != ["pending"], f"slot returned to pending: {slot_after}")
-    env.shared["kill_after_send"].update(restart_exit=exited, slot_after_restart=slot_after,
-                                         log=env.worker_log(tail=300).strip().splitlines()[-1:])
+    env.shared["kill_after_send"] = dict(slot=slot_state(env, pid), restart_exit=code, cause=cause)
 
 
 def unknown_outcome(env):
-    """The endpoint never answers the reminder (undelivered): unknown outcome; no automatic resend."""
+    """The endpoint never answers the reminder (undelivered): unknown outcome. The worker stops itself for the
+    delivery-inspection requirement; the slot is uncertain; a restart is refused and nothing is resent."""
     t = tag()
     due = next_minute_due(60)
     pid, _ = approve(env, f"Schedule L2 tabla {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
@@ -362,21 +409,220 @@ def unknown_outcome(env):
     mark = env.api.mark()
     got = env.api.wait_for(mark, lambda e: e["outcome"] == "dropped-undelivered", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder send never attempted")
-    time.sleep(8)
+    code = wait_exit(env, 30)
+    check(code not in (None, 0), f"worker kept running after an unknown outcome (exit {code})")
+    cause = env.worker_cause()
+    check(cause and cause.split(":")[0].endswith("InvalidTransition") and "Journaled delivery requires inspection" in cause,
+          f"worker stopped for the wrong reason: {cause!r}")
     state = slot_state(env, pid)
     check(state == ["uncertain"], f"slot after unanswered send: {state}")
-    env._t0 = time.time()
-    if env.proc.poll() is None:
-        env.stop_worker()
-    env.start_worker()
-    time.sleep(15)
+    before = bookkeeping(env)
+    check(before["recording_ready"] is False, "recording_ready() true with an uncertain delivery")
+    code2, cause2 = restart_fenced(env, t, before, RECORDING)
     check(sent_count(env, t) == 0, "resent after unknown outcome")
     check(slot_state(env, pid) == ["uncertain"], f"slot changed on restart: {slot_state(env, pid)}")
-    env.shared["unknown_outcome"] = dict(restart_exit=env.proc.poll(), log=env.worker_log(tail=300).strip().splitlines()[-1:])
+    env.shared["unknown_outcome"] = dict(stop_cause=cause, restart_exit=code2, restart_cause=cause2)
+
+
+def rule_button(env, t, kind):
+    """(message id, callback data) of the `kind` (Pause, Modify, Cancel, ...) action of the rule titled `t` on /rules."""
+    out = say(env, "/rules")
+    entry = next((e for e in out if buttons(e) and t in e["body"]["text"]), None)
+    check(entry, "rule %s not listed on /rules: %r" % (t, texts(out)))
+    number = re.search(r"(\d+)\D[^\n]*" + t, entry["body"]["text"])
+    wanted = [b for b in buttons(entry) if re.fullmatch(kind + r" [1-9][0-9]*", b["text"])]
+    target = next((b for b in wanted if number and b["text"].endswith(" " + number[1])), None)
+    check(target, f"no {kind} action for the rule; buttons: {[b['text'] for b in buttons(entry)]}")
+    return entry["result"]["message_id"], target["callback_data"]
+
+
+def journal_operations(env):
+    return env.q("SELECT count(*) FROM beta.journal_operation")[0][0]
+
+
+def conflict_override(env):
+    """A request overlapping an approved occurrence discloses the conflict; cancel declines, approve overrides once."""
+    t = tag()
+    approve(env, f"Schedule L2 partner {t} tomorrow at 9:00 PM for 30 minutes; none")
+    # declined: the disclosure offers approve / inspect / cancel and cancelling leaves the new rule inactive
+    out = say(env, f"Schedule L2 clash {t} tomorrow at 9:15 PM for 30 minutes; none")
+    page = next((e for e in out if e["method"] == "sendMessage" and any(b["callback_data"].startswith("approve|") for b in buttons(e))), None)
+    check(page, "no conflict disclosure with an approve control: %r" % texts(out))
+    check(f"L2 partner {t}" in page["body"]["text"] and "Conflicts" in page["body"]["text"], "disclosure omits the conflicting partner")
+    actions = {b["callback_data"].split("|")[0] for b in buttons(page)}
+    check({"approve", "inspect", "cancel"} <= actions, f"disclosure controls {actions}")
+    offer = next(b["callback_data"] for b in buttons(page) if b["callback_data"].startswith("approve|")).split("|")[1]
+    clash = by_title(env, f"L2 clash {t}")
+    check(len(clash) == 1 and clash[0][1] != "active", f"a conflicting rule became active before approval: {clash}")
+    check(not occurrences(env, clash[0][0]), "occurrence created before the override")
+    check(env.q("SELECT state FROM beta.override_offer WHERE id=%s", (offer,)) == [("offered",)], "offer not in offered state")
+    mid = page["result"]["message_id"]
+    ops = journal_operations(env)
+    done = press(env, mid, f"approve|{offer}|1", timeout=30)
+    check(any("conflict override was applied" in x for x in texts(done)), "no override acknowledgement: %r" % texts(done))
+    check(rule(env, clash[0][0])[0] == "active" and len(occurrences(env, clash[0][0])) == 1, "override did not activate exactly one occurrence")
+    check(env.q("SELECT state FROM beta.override_offer WHERE id=%s", (offer,)) == [("consumed",)], "offer not consumed")
+    check(journal_operations(env) == ops + 1, "override did not record exactly one journal operation")
+    # replay: no second effect
+    again = press(env, mid, f"approve|{offer}|1", timeout=8)
+    check(len(occurrences(env, clash[0][0])) == 1 and journal_operations(env) == ops + 1, "replayed approval changed state")
+    check(not any("override was applied" in x for x in texts(again)), "replayed approval re-applied the override")
+    # declined path on a second overlapping request
+    out = say(env, f"Schedule L2 second {t} tomorrow at 9:20 PM for 30 minutes; none")
+    page2 = next((e for e in out if any(b["callback_data"].startswith("cancel|") for b in buttons(e))), None)
+    check(page2, "second overlap not disclosed: %r" % texts(out))
+    press(env, page2["result"]["message_id"], next(b["callback_data"] for b in buttons(page2) if b["callback_data"].startswith("cancel|")))
+    second = by_title(env, f"L2 second {t}")
+    check(second and all(r[1] != "active" for r in second) and not any(occurrences(env, r[0]) for r in second),
+          f"declined override left an active rule: {second}")
+
+
+def slow_duplicates(env):
+    """A slow Bot API (answers delayed 2.5 s, inside the 4 s client timeout) with repeated confirm presses and repeated
+    commands while the first is in flight: one operation, no duplicate effect, worker keeps serving."""
+    t = tag()
+    mid, confirm, cancel, pid, _ = preview(env, f"Schedule a slow {t} tomorrow at 4:15 PM; none")
+    ops = journal_operations(env)
+    env.api.add_fault("delay", method="editMessageText", contains="", seconds=2.5)
+    mark = env.api.mark()
+    for _ in range(3):
+        env.api.user_press(mid, confirm)
+    env.api.user_send("/help")
+    done = settle(env, mark, timeout=40, quiet=2.5, want=3)
+    check(any(e["outcome"] == "delayed" for e in env.api.log[mark:]), "the delay fault was not exercised")
+    check(rule(env, pid)[0] == "active" and len(occurrences(env, pid)) == 1 and len(by_title(env, t)) == 1,
+          "repeated confirm created more than one active rule/occurrence")
+    check(journal_operations(env) == ops + 1, f"expected exactly one approval operation, got {journal_operations(env) - ops}")
+    confirmed = [x for x in texts(done) if x.startswith("Confirmed")]
+    check(len(confirmed) == 1, f"expected one confirmation edit, got {confirmed}")
+    check(sum(1 for x in texts(done) if "Schedule" in x and "Help" not in x and "help" not in x.lower()) <= 1, "unexpected extra replies")
+    check(unsettled(env) == 0, "a UI call was left unsettled")
+    # the same for a rule action: Cancel from /rules, confirm pressed repeatedly with a slow edit
+    cmid, cdata = rule_button(env, t, "Cancel")
+    pv = press(env, cmid, cdata)
+    pmid, pconfirm = confirmation(pv)
+    ops = journal_operations(env)
+    env.api.add_fault("delay", method="editMessageText", contains="", seconds=2.5)
+    mark = env.api.mark()
+    for _ in range(3):
+        env.api.user_press(pmid, pconfirm)
+    settle(env, mark, timeout=40, quiet=2.5, want=3)
+    check(by_title(env, t)[0][1] == "cancelled" and not occurrences(env, pid), "slow repeated cancel did not cancel exactly once")
+    check(journal_operations(env) == ops + 1, f"expected one cancel operation, got {journal_operations(env) - ops}")
+    check(unsettled(env) == 0 and env.proc.poll() is None, "worker stopped or left an unsettled call")
+
+
+def disconnect_restore(env):
+    """Bot API unreachable when the reminder is due, then restored. Observed product behaviour: the worker stops
+    fail-closed on the transport error (no in-process retry/backoff), the slot stays pending (nothing reserved or
+    attempted), and a restart after restoration delivers exactly once."""
+    t = tag()
+    due = next_minute_due(60)
+    pid, _ = approve(env, f"Schedule L2 sitar {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    time.sleep(max(0, (due - datetime.now(IST)).total_seconds() - 12))
+    before = bookkeeping(env)
+    env.api.outage()
+    try:
+        code = wait_exit(env, 40)
+        check(code not in (None, 0), f"worker kept running with the endpoint unreachable (exit {code})")
+        cause = env.worker_cause()
+        check(cause and cause.startswith("httpx.ConnectError"), f"worker stopped for the wrong reason: {cause!r}")
+        check(env.worker_log(tail=300).strip().splitlines()[-1] == "Daily release stopped: ConnectError", "no fail-closed stop line")
+        time.sleep(max(0, (due - datetime.now(IST)).total_seconds()) + 8)    # past the due minute, still unreachable
+    finally:
+        env.api.resume()
+    held = bookkeeping(env)
+    check(slot_state(env, pid) == ["pending"], f"slot while unreachable: {slot_state(env, pid)}")
+    check(held["journal_delivery_reservation"] == before["journal_delivery_reservation"] and not held["journal_delivery_outcome"],
+          "a delivery attempt was recorded while the endpoint was unreachable")
+    check(sent_count(env, t) == 0, "delivered while unreachable")
+    mark = env.api.mark()
+    env._t0 = time.time()
+    env.start_worker()
+    env.wait_ready()
+    got = env.api.wait_for(mark, lambda e: e["method"] == "sendMessage" and f"L2 sitar {t} · " in e["body"].get("text", ""), 60)
+    check(got, "reminder not delivered after the endpoint was restored; log: " + env.worker_log(tail=500))
+    time.sleep(8)
+    check(sent_count(env, t) == 1, f"delivered {sent_count(env, t)} times")
+    check(slot_state(env, pid) == ["sent"], f"slot after restore: {slot_state(env, pid)}")
+    env.shared["disconnect"] = dict(cause=cause, exit=code)
+
+
+# -- qualified lunar scheduling (reviewed fixture, published into the disposable database) ----------------------------
+LUNAR_PROFILE = "incident/purnimanta-11"
+LUNAR_HOUR = 6
+
+
+def lunar_days():
+    """Selected Shukla Ekadashi days of the digest-verified reviewed profile (no application code involved)."""
+    from tools.uat.isolated import lunar_fixture as fx
+    repo = Path(__file__).resolve().parents[2]
+    _, _, files = fx.load(repo)
+    profile = json.loads(files[f"{LUNAR_PROFILE}.profile"])
+    return fx.selected_days(profile), profile["end"]
+
+
+def lunar_upcoming(now=None):
+    """Selected days whose 06:00 IST start is still ahead of `now`."""
+    now = now or datetime.now(IST)
+    days, _ = lunar_days()
+    return [d for d in days if datetime.fromisoformat(d).replace(hour=LUNAR_HOUR, tzinfo=IST) > now + timedelta(seconds=30)]
+
+
+def lunar_precheck(now=None):
+    """None when the case can run now, else the exact reason. The worker has no injectable clock and uses real time, so the
+    expectation is derived from the reviewed forecast against the real clock. The only bound is the data: once fewer than
+    two reviewed selected days remain ahead, the pack no longer exercises automatic scheduling."""
+    now = now or datetime.now(IST)
+    days, end = lunar_days()
+    ahead = lunar_upcoming(now)
+    if len(ahead) < 2:
+        return (f"the reviewed forecast of {LUNAR_PROFILE} (selected days {days[0]}..{days[-1]}, profile ends {end}) has "
+                f"{len(ahead)} selected day(s) ahead of {now:%Y-%m-%d %H:%M} IST; the case needs at least 2")
+    return None
+
+
+def lunar_schedule(env):
+    """Reviewed lunar profile published into the disposable database: schedule, approve, inspect and cancel."""
+    t = tag()
+    before_days = lunar_upcoming()
+    out = say(env, f"Schedule L2 Moon {t} every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; 15 minutes before", timeout=60)
+    check(out and "first occurrence" in " ".join(texts(out)), "no first-occurrence question: %r" % texts(out))
+    out = say(env, "automatic future occurrences", timeout=60)
+    page = next((e for e in out if e["method"] == "sendMessage" and buttons(e)), None)
+    check(page, "no lunar preview with controls: %r" % texts(out))
+    body = page["body"]["text"]
+    after_days = lunar_upcoming()
+    firsts = {before_days[0], after_days[0]}
+    shown = {d for d in firsts if datetime.fromisoformat(d).strftime("%d %b %Y") in body}
+    check(shown and "Automatic within this exact profile" in body and "reviewed astronomical calculation" in body,
+          f"preview does not show the reviewed first occurrence {sorted(firsts)}: {body!r}")
+    confirm = next(b["callback_data"] for b in buttons(page) if b["callback_data"].startswith("confirm/"))
+    pid = confirm.split("/", 1)[1]
+    done = press(env, page["result"]["message_id"], confirm)
+    check(any("Confirmed" in x for x in texts(done)), "no confirmation: %r" % texts(done))
+    state, freq, at, offs, _ = rule(env, pid)
+    check((state, at, sorted(offs)) == ("active", "06:00:00", [15]), f"rule {state, freq, at, offs}")
+    starts = [r[0].astimezone(IST) for r in occurrences(env, pid)]
+    got = [s.date().isoformat() for s in starts]
+    check(got in (before_days, after_days), f"materialized {got}, reviewed forecast ahead {before_days} / {after_days}")
+    check(all((s.hour, s.minute) == (LUNAR_HOUR, 0) for s in starts), "occurrence not at 06:00 IST")
+    check(env.q("SELECT count(*) FROM beta.lunar_generic_rule WHERE rule=%s", (pid,))[0][0] == 1, "no lunar rule binding")
+    slots = env.q("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0]
+    check(slots == len(starts), f"{slots} slots for {len(starts)} occurrences")
+    listing = say(env, "/rules")
+    check(any(t in x and "Lunar Monthly at 06:00" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
+    cmid, cdata = rule_button(env, t, "Cancel")
+    pv = press(env, cmid, cdata)
+    press(env, *confirmation(pv))
+    check(by_title(env, t)[0][1] == "cancelled" and not occurrences(env, pid), "lunar rule not cancelled")
 
 
 # Cases that deliberately leave the database fenced for inspection run in their own fresh environment.
-ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME")
+ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-DISCONNECT-RESTORE", "L2-LUNAR-SCHEDULE")
+# Per-case environment options and prechecks (a precheck returns None or the exact reason the case cannot run now).
+ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,))}
+PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck}
 # Order matters: shared rules first, then real-time reminder faults (each leaves the worker in its designed state).
 CASES = [
     ("L2-BIND", bind), ("L2-LOOKUP-CIVIL", lookup_civil), ("L2-LOOKUP-PANCHANG", lookup_panchang),
@@ -385,7 +631,9 @@ CASES = [
     ("L2-PREFERENCE-OFFSETS", preference_offsets), ("L2-CLARIFY", clarify),
     ("L2-PAUSE-RESUME", pause_resume), ("L2-MODIFY-CANCEL", modify_cancel),
     ("L2-DUPLICATE-CALLBACK", duplicate_callback), ("L2-STALE-CALLBACK", stale_callback),
+    ("L2-CONFLICT-OVERRIDE", conflict_override), ("L2-SLOW-DUPLICATES", slow_duplicates),
     ("L2-FOREIGN-ACTOR", foreign_actor), ("L2-LUNAR-WITHHELD", lunar_withheld),
     ("L2-REMINDER-DELIVERY", reminder_delivery), ("L2-CRASH-BEFORE-SEND-RESTART", crash_before_send),
     ("L2-FAULT-KILL-AFTER-SEND", kill_after_send), ("L2-FAULT-UNKNOWN-OUTCOME", unknown_outcome),
+    ("L2-DISCONNECT-RESTORE", disconnect_restore), ("L2-LUNAR-SCHEDULE", lunar_schedule),
 ]

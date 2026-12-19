@@ -1,4 +1,5 @@
 """Disposable PostgreSQL 17 container (local image only) with the repository migrations applied."""
+import json
 import secrets
 import subprocess
 import sys
@@ -13,6 +14,10 @@ PREFIX = "dincharya-l2test-"
 
 class DockerUnavailable(Exception):
     pass
+
+
+class CleanupError(RuntimeError):
+    """A container this run created could not be removed (or verified gone); never silently ignored."""
 
 
 def docker_ready():
@@ -37,6 +42,7 @@ class Postgres:
         self.admin_pw = secrets.token_hex(16)
         self.port = None
         self.started = False
+        self.volumes = []
 
     def start(self):
         reason = docker_ready()
@@ -50,14 +56,26 @@ class Postgres:
                        check=True, capture_output=True, timeout=120)
         out = subprocess.run(["docker", "port", self.name, "5432/tcp"], check=True, capture_output=True, text=True).stdout
         self.port = int(out.split()[0].rsplit(":", 1)[1])
+        mounts = subprocess.run(["docker", "inspect", "-f", "{{json .Mounts}}", self.name], capture_output=True, text=True)
+        self.volumes = [m.get("Name") or m.get("Destination") for m in json.loads(mounts.stdout or "[]") if m.get("Type") == "volume"]
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
-            run = subprocess.run(["docker", "exec", self.name, "psql", "-X", "-U", "postgres", "-h", "127.0.0.1",
-                                  "-d", DB, "-Atc", "select 1"], capture_output=True, text=True)
-            if run.returncode == 0 and run.stdout.strip() == "1":
+            if self.authenticated():
                 return self
             time.sleep(0.5)
         raise RuntimeError("PostgreSQL did not become ready")
+
+    def authenticated(self, pw=None):
+        """True once the final server accepts the generated administrator credential over TCP (scram-sha-256).
+
+        Inside the container the loopback entries of pg_hba.conf are `trust`, so an in-container `psql -h 127.0.0.1`
+        proves nothing about authentication (and the temporary init server has no TCP listener). The check therefore
+        connects from the host through the mapped port with the generated credential."""
+        try:
+            with self.connect(pw=pw or self.admin_pw) as conn:
+                return conn.execute("select 1").fetchone() == (1,)
+        except Exception:
+            return False
 
     def psql(self, sql=None, path=None, timeout=180):
         cmd = ["docker", "exec", "-i", self.name, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", DB]
@@ -87,7 +105,32 @@ class Postgres:
         run = subprocess.run(["docker", "logs", "--tail", str(n), self.name], capture_output=True, text=True)
         return run.stdout + run.stderr
 
-    def remove(self):
-        if self.started:
-            subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, timeout=60)
-            self.started = False
+    def remove(self, run=subprocess.run, settle=10):
+        """Remove exactly this run's container and verify it is gone. Raises CleanupError otherwise."""
+        if not self.started:
+            return
+        self.started = False
+        problems = []
+        removal = run(["docker", "rm", "-f", self.name], capture_output=True, text=True, timeout=60)
+        deadline = time.monotonic() + settle
+        while True:
+            listed = run(["docker", "ps", "-a", "-q", "--no-trunc", "--filter", f"name=^{self.name}$"],
+                         capture_output=True, text=True, timeout=30)
+            if listed.returncode == 0 and not listed.stdout.strip():
+                gone = True
+                break
+            gone = False
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        if not gone:
+            problems.append(f"container {self.name} still present or unverifiable (ps rc={listed.returncode}); "
+                            f"docker rm -f rc={removal.returncode}: {(removal.stderr or '').strip()[-300:]}")
+        elif removal.returncode:
+            # removal reported failure but the container is verifiably gone (for example --rm raced the removal)
+            print(f"note: docker rm -f {self.name} returned {removal.returncode}: {(removal.stderr or '').strip()[-200:]};"
+                  " container verified gone", flush=True)
+        if self.volumes:
+            problems.append(f"unexpected volumes on {self.name}: {self.volumes}")
+        if problems:
+            raise CleanupError("; ".join(problems))

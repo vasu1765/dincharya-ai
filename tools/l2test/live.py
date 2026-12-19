@@ -31,7 +31,7 @@ class LiveApi:
         from telethon.sessions import StringSession
         self.token, self.base = token, None
         self.cond = threading.Condition()
-        self.log, self.messages, self.last_poll, self.on_kill = [], {}, time.time(), None
+        self.log, self.messages, self.on_kill, self._probed = [], {}, None, 0.0
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.client = TelegramClient(StringSession(creds["string_session"]), creds["api_id"], creds["api_hash"], loop=self.loop)
@@ -51,6 +51,17 @@ class LiveApi:
 
         self.client.add_event_handler(on_message, events.NewMessage(chats=self.bot))
         self.client.add_event_handler(lambda e: on_message(e, True), events.MessageEdited(chats=self.bot))
+
+    def worker_ready(self, since):
+        """The worker is observed answering: a probe message is sent (at most every 10 s) and ready means a bot message
+        recorded after `since`. Nothing the harness did before the worker started can satisfy this."""
+        with self.cond:
+            if any(e["t"] >= since for e in self.log):
+                return True
+        if time.time() - self._probed >= 10:
+            self._probed = time.time()
+            self.user_send("/help")
+        return False
 
     def call(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result(60)
