@@ -24,7 +24,7 @@ from typing import Protocol
 from . import vmhost
 from .config import BOT_USERNAME
 from ..vm import ENVIRONMENT, ROLES, STORE, Refused, canonical, decode, digest, finite, hex_value, require
-from ..vm import cleanup, guest_main, plan, probe, provision
+from ..vm import cleanup, guest_main, host_witness, plan, probe, provision, supervisor
 from ..vm.admission import endpoint_pins
 from ..vm.channel import unix_dialer
 
@@ -66,15 +66,17 @@ class NativeVmOps(vmhost.NativeOps):
     def __init__(self, runner, *, runtime_fd, runtime_root=plan.RUNTIME, owner_uid=0, role_ids, repo, store_root=STORE,
                  monotonic=time.monotonic, sleep=time.sleep, secret_factory=lambda: secrets.token_bytes(32),
                  chown=os.chown, owner_sources_opener, read_bytes=lambda path: Path(path).read_bytes(),
-                 cgroup_root="/sys/fs/cgroup", proc_root="/proc", dial=None, evidence_sink=None):
+                 cgroup_root="/sys/fs/cgroup", proc_root="/proc", dial=None, evidence_sink=None, witness_policy=None):
         require(set(role_ids.get("uids", {})) == set(role_ids.get("gids", {})) == set(ROLES), "role identities required")
         self.runner, self.runtime_fd, self.runtime_root, self.owner_uid = runner, runtime_fd, runtime_root, owner_uid
         self.role_ids, self.repo, self.store_root = role_ids, Path(repo), store_root
         self.monotonic, self.sleep, self._secret_factory, self._chown = monotonic, sleep, secret_factory, chown
         self._opener, self._read, self.cgroup_root, self.proc_root = owner_sources_opener, read_bytes, cgroup_root, proc_root
         self._dial, self._evidence_sink = dial, evidence_sink
+        self._witness_policy = witness_policy
         self.admission = self.media_handle = self.guest = self._end = self._secret = self.invocations = None
         self.pids, self.evidence_digests, self.binding_zeroized = {}, {}, {}
+        self.exit_records, self.host_witness = {}, None
 
     # ---- host command plumbing -----------------------------------------------------------------------------------
     def _exec(self, argv, end, *, cap=COMMAND_SECONDS):
@@ -342,11 +344,13 @@ class NativeVmOps(vmhost.NativeOps):
         try:
             control = os.open("control", _DIR, dir_fd=directory)
             try:
-                for name in ("binding.json", "launch.json"):
+                for name in supervisor.CONTROL_FILES:
                     try:
                         os.stat(name, dir_fd=control, follow_symlinks=False)
                     except FileNotFoundError:
                         continue
+                    if name == supervisor.EXIT:
+                        self.exit_records[role] = self._bounded_exit(control)
                     cleanup.zeroize(control, name)
                     os.unlink(name, dir_fd=control)
                     if name == "binding.json":
@@ -356,6 +360,28 @@ class NativeVmOps(vmhost.NativeOps):
                 os.close(control)
         finally:
             os.close(directory)
+
+    @staticmethod
+    def _bounded_exit(control):
+        """The supervisor's bounded exit record, kept for the run record (it carries no credential)."""
+        fd = os.open(supervisor.EXIT, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=control)
+        try:
+            data = os.pread(fd, 4097, 0)
+        finally:
+            os.close(fd)
+        try:
+            return decode(data) if len(data) <= 4096 else None
+        except Refused:
+            return None
+
+    def _witness_inputs(self, admission):
+        binding = admission.binding
+        policy = self._witness_policy or host_witness.Policy(
+            runtime_root=self.runtime_root, owned_roots=(self.store_root,), proc_root=self.proc_root,
+            cgroup_root=self.cgroup_root)
+        argv = {role: plan.qemu_argv(role, nonce=admission.nonce, bundle=binding["bundle"], pin=self._pins(admission)[role])
+                for role in ROLES}
+        return binding["bundle"], policy, argv
 
     def collect_evidence(self, media, admission, deadline):
         """Sanitized, bounded read of each role's evidence medium after the guests are gone."""
@@ -387,6 +413,13 @@ class NativeVmOps(vmhost.NativeOps):
         """Process witnesses plus `cleanup.cleanup_profile`. Native drivers call this in place of a bare `finish`."""
         nonce, process = recovery.nonce, {}
         _, units = recovery.witnesses()
+        observed = None
+        try:     # identity readback while the media still exist; any failure leaves the witnesses uncertain
+            bundle, policy, argvs = self._witness_inputs(self.admission)
+            observed = host_witness.observe(nonce=nonce, bundle=bundle, policy=policy, qemu_argv=argvs,
+                                            execute=lambda argv: self._exec(argv, self.admission.deadline))
+        except Exception:
+            bundle = policy = None
         qemu = plan.artifact_paths(self.admission.binding["bundle"])["qemu"]
         connectors, emulators = [], []
         for entry in os.listdir(self.proc_root):
@@ -401,7 +434,17 @@ class NativeVmOps(vmhost.NativeOps):
                 self.pids.get(role) in emulators
             process[role] = {"role": role, "unit": units[role][0], "invocation": units[role][1],
                              "owned_pid_alive": alive, "cgroup_procs": members, "connector_procs": sorted(connectors)}
-        return cleanup.cleanup_profile(recovery, media, run=run, readback=readback, process=process)
+        record = cleanup.cleanup_profile(recovery, media, run=run, readback=readback, process=process)
+        # Structured G-1 witnesses. Informational only: they never close the fence, never change `record["status"]`
+        # and nothing downstream reports secrets "removed" from them (acceptance stays fail-closed pending review).
+        if policy is not None:
+            self.host_witness = host_witness.collect(
+                nonce=nonce, bundle=bundle, units=units, readback=readback, observed=observed,
+                zeroized=list(media.zeroized), binding_zeroized=dict(self.binding_zeroized), policy=policy)
+        else:
+            self.host_witness = {"version": host_witness.VERSION, "nonce": nonce, "status": "uncertain", "witnesses": {}}
+        record["host_witness"] = self.host_witness
+        return record
 
 
 class _GuestStack:
