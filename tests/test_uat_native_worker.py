@@ -1250,7 +1250,9 @@ class RecoveryPersistence(WorkerPersistence):
         verdict, retry = outcome["outcome"], None
         if verdict == "rejected":  # not_accepted
             state = "dead" if slot["attempts"] >= 5 else "pending"
-            retry = None if state == "dead" else (self.now + timedelta(seconds=30 * (1 << (slot["attempts"] - 1)))).isoformat()
+            # 0001:206 computes retry_after for every not_accepted result, also when the slot becomes dead.
+            # 0001:206 computes retry_after for every not_accepted result, also when the slot becomes dead.
+            retry = (self.now + timedelta(seconds=30 * (1 << (slot["attempts"] - 1)))).isoformat()
         else:
             state = verdict
         paired = dict(chat=outcome["chat"], message=outcome["message"])
@@ -1822,7 +1824,9 @@ class ExpiredLeaseRecoveryTests(unittest.TestCase):
         second = self.reserved(model, (row[0], row[1], row[2], row[3], lease, 5))
         self.attest_outcome(model, row, second, "rejected", None, None)
         self.assertEqual(self.call(model, "worker", "journal_test_finish(...)", (second,)).fetchone(), (True,))
-        self.assertEqual((slot["state"], slot["retry_after"]), ("dead", None))
+        # The SQL CASE ignores the dead branch: attempt 5 keeps retry_after = now + 30*2^4 = 480 s (not NULL).
+        self.assertEqual(slot["state"], "dead")
+        self.assertEqual(datetime.fromisoformat(slot["retry_after"]), model.now + timedelta(seconds=480))
 
     def test_w03_uuid_arguments_are_canonical_so_case_does_not_change_binding_or_arbitration(self):
         # uuid parameters are parsed, not compared as text: 0023:44-46 hashes the lowercase canonical text.
