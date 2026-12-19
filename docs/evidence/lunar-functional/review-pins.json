@@ -3,7 +3,7 @@
  "guard_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #guard PASS (reviewer-authored purnimanta-19 anchor 2027-04-24)",
  "incident_inventory_sha256": "3244f114a20280884eb69522ac8f5947345ae6256549519cb05de092705a2d0f",
  "incident_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #incident_inventory QUALIFIED (Codex GPT-6, independent regeneration and Drik/PAC comparison, base 22d4905)",
- "overlap_qualification_sha256": "07344d0d3ab71f832acbf271ffa3d9e3e63eb21d6d2e5000539a94ee15be86de",
- "overlap_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #overlap PASS",
+ "overlap_qualification_sha256": "8aaed93a82a071508668666fa56732d063c0c5fd5a9f897d1e50d3440222469e",
+ "overlap_review": "docs/evidence/l1l2/LUNAR-SUCCESSOR-01.md #independent-qualification (source-complete successor overlap; PENDING independent cross-provider review and owner adoption; supersedes the 2026-12-12 overlap pin only after both)",
  "version": 1
 }

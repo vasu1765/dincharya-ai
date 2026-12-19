@@ -27,11 +27,21 @@ HEX = re.compile(r"[0-9a-f]{64}")
 
 INCIDENT = ("2026-12-04", "2027-03-16")
 NEXT = ("2027-03-16", "2028-01-01")
+# Published artifact expectations: every selected date in the pinned incident profiles, including dates
+# that have elapsed before a successor fixture clock begins. These never change with the clock.
 INCIDENT_SHUKLA = ("2026-12-20", "2027-01-19", "2027-02-17")
 INCIDENT_KRISHNA = ("2027-01-03", "2027-02-02")
 # Delhi civil sunrise expectations from the repository-pinned Drik grids and CAL-006.
 INCIDENT_REPEAT = "2027-03-03"
-FIXTURE_CLOCK = (date(2026, 12, 12), date(2026, 12, 20))
+# Successor clock (IST, half open). Dates inside this window would be ambiguous (past or future depending
+# on the test start), so none may exist among the fixed positive dates.
+FIXTURE_CLOCK = (date(2026, 12, 21), date(2027, 1, 3))
+# Future materialization expectations: occurrences that remain strictly future at every start time within
+# FIXTURE_CLOCK. Elapsed published dates (20 Dec 2026) are neither previewed nor materialized.
+MATERIALIZED_SHUKLA = tuple(day for day in INCIDENT_SHUKLA if date.fromisoformat(day) >= FIXTURE_CLOCK[1])
+MATERIALIZED_KRISHNA = tuple(day for day in INCIDENT_KRISHNA if date.fromisoformat(day) >= FIXTURE_CLOCK[1])
+# Overlapping negative profile: begins on the first clock day and as_of equals that day.
+OVERLAP = (FIXTURE_CLOCK[0].isoformat(), "2027-02-01")
 
 
 def digest(raw):
@@ -144,6 +154,9 @@ def load(repo, manifest=None, *, review_raw=None):
                or qualification["evidence"] != "algorithm"
                or qualification["profile_sha256"] != index["files"][f"{name}.profile"],
                "fixture lacks bound algorithm qualification")
+        if name == "negative/overlap":
+            refuse((artifact["first"], artifact["end"]) != OVERLAP,
+                   "overlapping fixture differs from the successor clock window")
         if group in evidence:
             convention, ordinal = basename.split("-")
             refuse((artifact["first"], artifact["end"]) != (INCIDENT if group == "incident" else NEXT)
@@ -200,8 +213,8 @@ def selected_days(profile):
 
 
 def first_date_from_files(files):
-    """The first selected Shukla Ekadashi day, from reviewed fixture files (name -> bytes), strictly after every date of
-    the fixture clock (so it is the first occurrence for ANY test start inside the clock window)."""
+    """The first selected Shukla Ekadashi day, from reviewed fixture files (name -> bytes), on or after the end of the
+    (half-open) fixture clock (so it is the first occurrence for ANY test start inside the clock window)."""
     profiles = {}
     for name in (LUNAR_FIRST_SOURCE, LUNAR_FIRST_TWIN):
         profiles[name] = json.loads(files[f"{name}.profile"])
@@ -213,9 +226,13 @@ def first_date_from_files(files):
     primary, twin = (selected_days(profiles[n]) for n in (LUNAR_FIRST_SOURCE, LUNAR_FIRST_TWIN))
     refuse(primary[:len(INCIDENT_SHUKLA)] != list(INCIDENT_SHUKLA) or twin[:len(INCIDENT_SHUKLA)] != list(INCIDENT_SHUKLA),
            "reviewed forecast days differ from the pinned Delhi sunrise expectation")
-    first = date.fromisoformat(primary[0])
-    refuse(first < FIXTURE_CLOCK[1], "the first occurrence is not after the whole fixture clock window")
-    return first.isoformat()
+    # Published days that elapsed before the successor clock (2026-12-20) stay historical fixture data; the first
+    # occurrence the application can produce is the first selected day on or after the end of the clock window.
+    future = [day for day in primary if date.fromisoformat(day) >= FIXTURE_CLOCK[1]]
+    refuse(not future or future[0] != MATERIALIZED_SHUKLA[0]
+           or any(date.fromisoformat(day) >= FIXTURE_CLOCK[0] for day in primary[:len(primary) - len(future)]),
+           "the first occurrence is not the first materialized day after the whole fixture clock window")
+    return future[0]
 
 
 def expected_inputs(repo):

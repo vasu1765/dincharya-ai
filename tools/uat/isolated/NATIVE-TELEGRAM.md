@@ -171,7 +171,7 @@ is ever deleted, and no other user or chat is contacted.
    grant while any is open.
 2. **Test-user identity:** no dedicated test account, MTProto credentials or session exist (provisioning 4–6).
 3. **Owner host controls:** client netns, root-installed helper and its sudoers line, tmpfs run root, recovery directory (provisioning 9–12).
-4. **Lunar clock:** the fixture clock window ends 20 Dec 2026 00:00 IST; `main` is refused outside it.
+4. **Lunar clock:** the successor fixture clock window is the IST dates 2026-12-21 through 2027-01-02 (half open `[2026-12-21, 2027-01-03)`); `main` is refused outside it. It applies only after independent review and owner adoption of the successor package.
 5. **Network grant:** separate exact owner authorization of the approval digest, window and grant file.
 6. **Native verification of plan assumptions:** PostgreSQL 17 under `--user UID:GID` with a `POSTGRES_PASSWORD_FILE`,
    the conflict/pause/resume dispatcher routes against PostgreSQL, and Telegram message-id equality are verified only

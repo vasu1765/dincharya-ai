@@ -39,7 +39,7 @@ class SignedCivilCorrectionsTests(TestCase):
 
     def test_calendar_keywords_inside_complete_civil_titles(self):
         for text, expected in (
-                ("Schedule UAT Lunar Partner on 2026-12-20 at 14:30 for 15 minutes; none", "UAT Lunar Partner"),
+                ("Schedule UAT Lunar Partner on 2027-01-03 at 14:30 for 15 minutes; none", "UAT Lunar Partner"),
                 ("Schedule Ekadashi party tomorrow at 7 PM for 15 minutes; none", "Ekadashi party"),
                 ("Schedule Panchang lookup workshop tomorrow at 7 PM; none", "Panchang lookup workshop")):
             with self.subTest(text=text):
@@ -48,7 +48,7 @@ class SignedCivilCorrectionsTests(TestCase):
                 review.reserve_preview.assert_called_once()
                 update, title, frequency, day, clock, offsets = review.reserve_preview.call_args.args
                 self.assertEqual((title, frequency, offsets), (expected, "once", []))
-                self.assertEqual(day, date(2026, 12, 20 if expected == "UAT Lunar Partner" else 14))
+                self.assertEqual(day, date(2027, 1, 3) if expected == "UAT Lunar Partner" else date(2026, 12, 14))
                 self.assertEqual(update.get("duration_minutes"), None if expected.startswith("Panchang") else 15)
 
     def test_singular_and_explicit_weekly_forms(self):
@@ -323,7 +323,7 @@ class NativeCaseFixtureTests(TestCase):
 
     def test_lunar_lifecycle_keeps_the_fences_and_uses_a_new_rule(self):
         suite = object.__new__(native_lunar.LunarFunctional)
-        suite.now = datetime.fromisoformat("2026-12-13T12:00:00+05:30")
+        suite.now = datetime.fromisoformat("2026-12-21T12:00:00+05:30")  # first IST date of the successor clock
         suite.h = Mock(owner=101, bot=102)
         suite.paired = Mock(rule="old-rule")
         suite.paired_proof = {"active": True}
