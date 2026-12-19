@@ -12,7 +12,7 @@ import sys
 
 from . import ROLES, Refused, hex_value, require
 from .channel import FRAME_BYTES, Frames, GuestDispatcher, role_key
-from .custody import FIELDS, read_credential_disk
+from .custody import CREDENTIAL_DISK_BYTES, FIELDS, read_credential_disk
 from .plan import _CONTROL, RUN_BINDING
 
 BINDING_FIELDS = {"version", "role", "nonce", "key"}
@@ -120,9 +120,55 @@ def native_handler(role):
     return handler_for(role)
 
 
+CREDENTIAL_DEVICE = "/dev/dincharya-l2/credential"      # provision.GUEST_CREDENTIAL_DEVICE
+STAGE_DIRECTORY = "/run/dincharya-l2-credential"        # provision.STAGE_DIR
+
+
+def read_device(path, limit):
+    """Bounded read of the dedicated credential disk (never logged, never returned to a caller that prints)."""
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        data = b""
+        while len(data) <= limit:
+            chunk = os.read(fd, min(65536, limit + 1 - len(data)))
+            if not chunk:
+                break
+            data += chunk
+        return data
+    finally:
+        os.close(fd)
+
+
+def stage_main(argv, *, device=CREDENTIAL_DEVICE, stage_dir=STAGE_DIRECTORY, chown=os.chown, getpwuid=None):
+    """`stage --role ROLE --owner UID`: run once as root by the stage unit; prints and logs nothing."""
+    if (len(argv) != 5 or argv[1] != "--role" or argv[2] not in ROLES or argv[3] != "--owner"
+            or not argv[4].isascii() or not argv[4].isdigit() or not 0 < int(argv[4]) < 2**31):
+        return 64
+    import pwd
+
+    role, uid = argv[2], int(argv[4])
+    try:
+        gid = (getpwuid or pwd.getpwuid)(uid).pw_gid
+        data = read_device(device, CREDENTIAL_DISK_BYTES)
+        directory = os.open(stage_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except (KeyError, OSError):
+        return 69
+    try:
+        stage_credentials(role, data, directory, owner_uid=uid, owner_gid=gid, chown=chown)
+    except Refused:
+        return 65
+    except OSError:
+        return 69
+    finally:
+        os.close(directory)
+    return 0
+
+
 def main(argv, *, environ=os.environ, handler_factory=native_handler,
-         port=f"/dev/virtio-ports/{_CONTROL}"):
-    """Native entry: `serve --role ROLE`. Run binding comes only from the systemd credential."""
+         port=f"/dev/virtio-ports/{_CONTROL}", stager=None):
+    """Native entry: `serve --role ROLE` or `stage --role ROLE --owner UID`. Run binding comes only from the systemd credential."""
+    if argv[:1] == ["stage"]:
+        return (stager or stage_main)(argv)
     if len(argv) != 3 or argv[0] != "serve" or argv[1] != "--role" or argv[2] not in ROLES:
         return 64
     role = argv[2]

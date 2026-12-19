@@ -3,8 +3,8 @@
 The orchestrator (host) sends one request per call over the VM channel (`GuestPort.call(role, command, args, deadline)`,
 owned by the VM package). This module owns only WHAT may be asked and WHAT a result must look like:
 
-* app guest    : `status`, `snapshot-sql`, `arm-fault`, `kill-worker`, `recover`, `clock`
-* client guest : `send`, `press`, `fetch`, `clock`
+* app guest    : `status`, `snapshot-sql`, `arm-fault`, `kill-worker`, `recover`, `clock`, `teardown`
+* client guest : `send`, `press`, `fetch`, `clock`, `teardown`
 
 Every result is validated before the oracle may use it: exact keys (unknown or missing keys are refused), exact types
 (`bool` is never an `int`), bounded sizes, finite numbers, and no credential-shaped text anywhere. Guests hold no
@@ -29,10 +29,14 @@ ID32 = re.compile(r"[0-9a-f]{32}")
 SECRET_SHAPES = (re.compile(r"[0-9]{6,}:[A-Za-z0-9_-]{30,}"),            # bot token
                  re.compile(r"(?i)\bapi[_-]?hash\b\s*[:=]\s*[0-9a-f]{20,}"),
                  re.compile(r"(?i)\b(?:auth[_-]?key|session[_-]?string|password)\b\s*[:=]"))
-APP_COMMANDS = ("status", "snapshot-sql", "arm-fault", "kill-worker", "recover", "clock")
-CLIENT_COMMANDS = ("identity", "send", "press", "fetch", "clock")
+APP_COMMANDS = ("status", "snapshot-sql", "arm-fault", "kill-worker", "recover", "clock", "teardown")
+CLIENT_COMMANDS = ("identity", "send", "press", "fetch", "clock", "teardown")
 COMMANDS = {"app": APP_COMMANDS, "client": CLIENT_COMMANDS}
 FAULT_KINDS = ("pause-application", "disconnect-egress", "kill-application")
+TEARDOWN_ITEMS = ("processes", "credential_files", "temporary_storage", "session_persistence", "persistent_copies",
+                  "core_dumps")
+TEARDOWN_STATES = ("removed", "uncertain")
+MAX_SCANNED = 10_000_000
 SNAPSHOT_STATEMENTS = ("snapshot", "routes")     # fixed, pinned statements; a request never carries SQL text
 
 
@@ -135,7 +139,7 @@ def _args_fetch(args):
 ARGS = {("app", "status"): _args_none, ("app", "snapshot-sql"): _args_snapshot, ("app", "arm-fault"): _args_arm,
         ("app", "kill-worker"): _args_kill, ("app", "recover"): _args_recover, ("app", "clock"): _args_none,
         ("client", "identity"): _args_none, ("client", "send"): _args_send, ("client", "press"): _args_press, ("client", "fetch"): _args_fetch,
-        ("client", "clock"): _args_none}
+        ("client", "clock"): _args_none, ("app", "teardown"): _args_none, ("client", "teardown"): _args_none}
 
 
 def request(role, command, args, *, timeout_s, call=1):
@@ -395,7 +399,23 @@ def _res_fetch(res):
         seen.add(r["id"])
 
 
-RESULTS = {("app", "status"): _res_status, ("app", "snapshot-sql"): _res_snapshot, ("app", "arm-fault"): _res_arm,
+def _res_teardown(role):
+    """G-1 witness: credential-free teardown evidence. `removed` needs positive evidence (`scanned` >= 1)."""
+    def check(res):
+        _keys(res, ("role", "stopped", "items"), name="teardown")
+        refuse(res["role"] != role, "teardown names another role")
+        _bool(res["stopped"], "stopped")
+        _keys(res["items"], TEARDOWN_ITEMS, name="teardown items")
+        for name in TEARDOWN_ITEMS:
+            item = _keys(res["items"][name], ("state", "scanned"), name=f"teardown {name}")
+            refuse(item["state"] not in TEARDOWN_STATES, f"teardown {name} state")
+            _int(item["scanned"], f"teardown {name} scanned", low=0, high=MAX_SCANNED)
+            refuse(item["state"] == "removed" and item["scanned"] < 1, f"teardown {name} removed without evidence")
+    return check
+
+
+RESULTS = {("app", "teardown"): _res_teardown("app"), ("client", "teardown"): _res_teardown("client"),
+           ("app", "status"): _res_status, ("app", "snapshot-sql"): _res_snapshot, ("app", "arm-fault"): _res_arm,
            ("app", "kill-worker"): _res_kill, ("app", "recover"): _res_recover, ("app", "clock"): _res_clock,
            ("client", "identity"): _res_identity, ("client", "send"): _res_send, ("client", "press"): _res_press, ("client", "fetch"): _res_fetch,
            ("client", "clock"): _res_clock}
