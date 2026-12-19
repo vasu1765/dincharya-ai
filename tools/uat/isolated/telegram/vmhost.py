@@ -147,11 +147,31 @@ class OfflineJourney:
         return result
 
 
-def main(argv=None):
-    # Intentionally before argument parsing, owner-store access, or any adapter
-    # instantiation. No flag, environment value, or selector lifts this fence.
+def _mode(argv):
+    """Pure classification of the five reviewed invocations. It never raises and never acts."""
+    try:
+        values = list(argv or [])
+        if len(values) == 2 and values[0] == "--approval":
+            return "approval"
+        from ..vm.supervisor import parse
+        parsed = parse(values)
+        return parsed[0] if parsed else "unknown"
+    except Exception:
+        return "unknown"
+
+
+def gate(mode):
+    """The single fence for every launcher mode (--approval, --role, --probe, --attest-storage, --database-id).
+
+    It returns EXIT_BLOCKED for all of them. Lifting the fence is one reviewed change to this function: it would dispatch
+    "approval" to the owner admission and the other four modes to `vm.supervisor.main` with a `SubprocessRunner`.
+    No flag, environment value or selector reaches this function except the classified mode name."""
     print("blocked: Profile B requires independent acceptance and an exact owner grant", file=sys.stderr)
     return EXIT_BLOCKED
+
+
+def main(argv=None):
+    return gate(_mode(sys.argv[1:] if argv is None else argv))
 
 
 if __name__ == "__main__":
