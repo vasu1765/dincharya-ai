@@ -79,25 +79,44 @@ REVIEW_REFERENCE = re.compile(r"(?P<path>\S+) sha256 (?P<digest>[0-9a-f]{64}) #(
 REQUIRED_VERDICTS = {"incident_review": "QUALIFIED", "guard_review": "PASS", "overlap_review": "QUALIFIED"}
 
 
+_REVIEWS = "docs/evidence/lunar-functional/"
+# name: (record path, anchor, verdict, digest field inside the anchor, pinned artifact field)
+REVIEW_IDENTITY = {
+    "incident_review": (_REVIEWS + "independent-review.json", "incident_inventory", "QUALIFIED",
+                        "inventory_sha256", "incident_inventory_sha256"),
+    "guard_review": (_REVIEWS + "independent-review.json", "guard", "PASS",
+                     "sha256", "guard_expectation_sha256"),
+    "overlap_review": (_REVIEWS + "independent-review-overlap-successor.json", "overlap", "QUALIFIED",
+                       "qualification_sha256", "overlap_qualification_sha256"),
+}
+
+
 def check_review_reference(repo, name, text, record):
-    """Refuse placeholder, unqualified, missing, altered or anchorless review references."""
+    """Refuse placeholder, substituted, unqualified, missing, altered or anchorless review references.
+
+    Each reference must resolve to the exact record, anchor and verdict of its own qualification, and the
+    anchor must bind the exact non-zero pinned digest of the artifact it qualifies.
+    """
     match = REVIEW_REFERENCE.fullmatch(text.strip())
     refuse(match is None or re.search(r"PENDING|PLACEHOLDER|TODO|TBD", text, re.I),
            f"{name} must be an exact qualified review reference, not a placeholder")
-    path, want = match["path"], REQUIRED_VERDICTS[name]
+    want_path, want_anchor, want, digest_field, pin_field = REVIEW_IDENTITY[name]
+    refuse(match["path"] != want_path or match["anchor"] != want_anchor,
+           f"{name} does not reference its own qualification record and anchor")
+    pinned = record[pin_field]
+    refuse(not HEX.fullmatch(pinned) or pinned == "0" * 64, f"{name} pinned artifact digest is invalid")
     try:
-        raw = read(repo, path)
+        raw = read(repo, want_path)
     except (FileNotFoundError, NotADirectoryError):
         refuse(True, f"{name} referenced review record is missing")
     refuse(digest(raw) != match["digest"], f"{name} referenced review record differs from its pinned digest")
     review = json.loads(raw)
-    anchor = review.get(match["anchor"]) if isinstance(review, dict) else None
+    anchor = review.get(want_anchor) if isinstance(review, dict) else None
     refuse(not isinstance(anchor, dict), f"{name} anchor is absent from the referenced review record")
     refuse(match["verdict"] != want or anchor.get("verdict") != want,
            f"{name} review is not {want}")
-    if name == "overlap_review":
-        refuse(anchor.get("qualification_sha256") != record["overlap_qualification_sha256"],
-               "overlap review does not bind the pinned overlap qualification")
+    refuse(anchor.get(digest_field) != pinned,
+           f"{name} does not bind the pinned artifact digest")
 
 
 def review_pins(raw, repo):
