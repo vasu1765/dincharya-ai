@@ -1,152 +1,112 @@
-# TEST-INFRA-COMPLETION-02 — consolidated owner procedure
+# TEST-INFRA-COMPLETION-02 — consolidated owner procedure (refreshed)
 
 This single procedure covers every owner action for:
 
-- the hybrid launchers;
-- the VM;
+- the VM testing infrastructure;
 - clock qualification;
-- Telegram L2R;
-- L1 regression;
-- final evidence.
+- the Telegram L2R infrastructure;
+- automated L1 and L2R;
+- final evidence and cleanup.
 
-It supersedes the HYBRID-03 section 4 procedure.
+It supersedes the earlier version of this file and HYBRID-03 section 4.
 
 **Rules**
+
 - Each step is an owner action. Stop at the first STOP, nonzero exit or
   mismatch, and preserve every directory.
-- Steps marked **[P]** are privileged provisioning. Steps marked **[N]** are
-  native execution. Each needs its own exact owner approval, naming the step,
-  the exact commit and the exact digests. Nothing in this document grants any
-  approval.
-- Live Dincharya remains under STOP. The personal bot, personal account and
-  production data are never used.
-- No step here asks an agent to see a credential.
+- **[P]** marks privileged provisioning. **[N]** marks native execution. Each
+  needs its own exact owner approval, naming the step, the exact commit and
+  the exact digests. Nothing in this document grants an approval.
+- Live Dincharya remains under STOP.
+- The personal bot, personal account and production data are never used.
+- No step asks an agent to see a credential.
 
-## Preconditions
+## 0. Candidates and preconditions
 
-- **Packages are reviewed.** The consolidated Codex review in
+| Line | Branch | Head | Contents |
+| --- | --- | --- | --- |
+| Infrastructure handoff | `development/m2-tic02-handoff` | see review brief | Frozen HYBRID-04 (`99118c6`, parked); VM package plus VM-INTEGRITY-01 plus VM-CORRECTIONS-01; R-1 reconciliation |
+| Telegram L2R | `development/m2-tic02-l2r-final` | `70ec901` | Native adapter, supervisor, guest adapters, forwarder, guard, G-1 interfaces, graph proofs; lunar successor-02 integrated |
+| Lunar successor | `development/m2-lunar-successor-02` | candidate `6d70b1cb8ac7eb81d6e3a74f535665b048d8c799` | Source and astronomically qualified (Codex); **not adopted** |
+| Worker recovery | `development/m2-worker-recovery-02` | `8cd683f` | Offline model aligned to migration SQL; W-04 restart probe prepared |
+
+Before any step:
+
+- **Review.** The consolidated independent review in
   [TEST-INFRA-COMPLETION-02-REVIEW](TEST-INFRA-COMPLETION-02-REVIEW.md) has
-  accepted each package, or its findings are resolved.
-- **Packages are adopted.** Each package to be run natively has been adopted
-  at an exact commit:
-  - hybrid and VM: `development/m2-vm-bootstrap-01`;
-  - L2R: `development/m2-tic02-l2r-integration`, or the native-adapter branch
-    once reviewed;
-  - lunar successor: `development/m2-lunar-successor-01`;
-  - worker: `development/m2-worker-recovery-01`.
-- **Branch divergence is resolved.** R-1 is the remote
-  `development/m2-vm-bootstrap-01` at `96391e2`, which has diverged from the
-  local branch. Resolve it by an owner decision before any push. Nothing has
-  been pushed.
+  accepted the line being used. The VM correction package and the G-1
+  contract each need their own review authorization.
+- **Push.** Nothing has been pushed. `development/m2-vm-bootstrap-01-reconcile`
+  (`0d6b87b`) contains both the local history and the remote `96391e2`.
+  Pushing it to `origin/development/m2-vm-bootstrap-01` is a fast-forward. Do
+  this only after your decision; never force.
 
-## A. Hybrid coordinator launchers (HYBRID-04)
+## A. Hybrid coordinator: PARKED
 
-**A0. Billing attestation (owner, no tooling).**
-- In both subscription accounts, confirm that paid overage is disabled: Claude
-  "extra usage" and ChatGPT credits or auto-reload.
-- Record the date in the release record.
-- This is the H03-01 residual: local controls cannot enforce it. Unattended
-  or scheduled dispatch stays blocked in every case.
+Unattended orchestration is deferred; see
+[DEFERRED-ORCHESTRATION](DEFERRED-ORCHESTRATION.md).
 
-**A1. Verify the source handoff** (no tests, no agents):
+- **Do not run** subscription login, launcher install or live qualification:
+  the earlier steps A2 to A5.
+- The launchers stay unqualified and disabled for real subscription
+  credentials.
+- Only the offline `owner_qualification.py verify` of
+  `HYBRID-04-HANDOFF.json` may be run, to check custody.
+  - Run it in a checkout of the frozen revision `99118c6`.
+  - The manifest binds the bytes of that revision. Later lines change some of
+    its documents, such as this procedure, so it is expected to fail there.
+  - Later lines are bound by `TEST-INFRA-COMPLETION-02-MANIFEST.json`
+    instead.
 
-```bash
-cd ~/dincharya-m2-bootstrap-01
-PY="$HOME/venvs/m2-context-safe/bin/python"
-"$PY" -B tools/hybrid/owner_qualification.py --manifest docs/engineering/HYBRID-04-HANDOFF.json \
-  --manifest-sha256 "$HYBRID04_SHA256" verify
-```
+## B. [P] VM install, hardening and sealing
 
-`HYBRID04_SHA256` comes from the handoff message, not from the repository.
+Follow `tools/uat/isolated/vm_bootstrap_install/README.md` at the handoff head.
+Never modify or rebuild the original prepared runtime; work only on a build
+copy created from the re-verified original.
 
-**A2. Create the dedicated subscription state and log in** (owner, interactive,
-subscription only):
-
-```bash
-python3 -I tools/hybrid/launchers/make_policy.py init-auth
-CODEX_HOME=$HOME/.local/share/dincharya-hybrid/auth/codex codex login              # ChatGPT sign-in only
-CLAUDE_CONFIG_DIR=$HOME/.local/share/dincharya-hybrid/auth/claude claude           # then /login with claude.ai
-```
-
-- Never choose an API-key login.
-- The launchers refuse a state directory that holds an API key, an API-key
-  helper, a provider or base-URL setting, or file permissions wider than 0600.
-
-**A3. [P] Install the launchers** outside the repository, root-owned:
-
-```bash
-sudo install -d -o root -g root -m 0755 /usr/local/libexec/dincharya-hybrid
-sudo install -o root -g root -m 0755 tools/hybrid/launchers/agent_launcher.py \
-  tools/hybrid/launchers/test_launcher.py /usr/local/libexec/dincharya-hybrid/
-sudo install -o root -g root -m 0644 tools/hybrid/launchers/hybrid_sandbox.py /usr/local/libexec/dincharya-hybrid/
-python3 -I tools/hybrid/launchers/make_policy.py > "$HOME/hybrid-policy.draft.json"
-# Review: protocol 2, the exact CLI files and read-only binds, both auth_dir values, and the hosts list.
-sudo install -o root -g root -m 0644 "$HOME/hybrid-policy.draft.json" /usr/local/libexec/dincharya-hybrid/policy.json
-```
-
-- Compare the three source hashes with the HYBRID-04 manifest.
-- Run A3 again after any Codex or Claude update. Pinning binds the exact CLI
-  bytes, and the binding check will otherwise refuse.
-
-**A4. Boundary self-check** (no inference):
-1. Run both launchers' `binding` operation and record both `content_sha256`
-   values.
-2. Run `--version` through each role, passing `HYBRID_BINDING_FINGERPRINT`
-   from the matching binding.
-
-Both must exit 0.
-
-**A5. [N] Synthetic qualification.** This uses live subscription inference:
-at most two Codex implementations and three short Claude requests. There is no
-paid fallback.
-
-```bash
-"$PY" -B tools/hybrid/owner_qualification.py --manifest docs/engineering/HYBRID-04-HANDOFF.json \
-  --manifest-sha256 "$HYBRID04_SHA256" qualify \
-  --agent-launcher /usr/local/libexec/dincharya-hybrid/agent_launcher.py \
-  --test-launcher /usr/local/libexec/dincharya-hybrid/test_launcher.py
-```
-
-- Expect `PASS: HYBRID-02 synthetic qualification <commit>`, followed by the
-  two `Qualified … launcher binding` lines.
-- Pass those two values as `--agent-binding` and `--test-binding` to every
-  later `dincharya_hybrid.py run`.
-- During A5, also confirm the two H03-01 behaviours that could not be checked
-  offline:
-  - Codex's internal bubblewrap works inside the implementer boundary;
-  - an API-key login is refused by `forced_login_method` and `forceLoginMethod`.
-
-## B. VM installation, hardening and sealing (TEST-INFRA-02-VM)
-
-Follow `tools/uat/isolated/vm_bootstrap_install/README.md` exactly. Reuse the
-prepared VM: create a build copy from the independently re-verified original
-image, and never modify the original or rebuild it.
-
-1. **[P]** Run `install.py inventory` against the prepared runtime, review the
-   inventory, and record its SHA-256.
-2. **[P]** Run `install.py residual` (read-only). Decide, as owner, whether to
-   run `remove-residual --cluster … --system-id …`. It removes only a stopped
-   cluster whose identifier matches.
-3. **[P]** Run `install.py install` with the reviewed source, the manifests,
-   the inventory and its digest, and the prepared venv interpreter. Expect
-   status `installed-not-executed`.
-4. **[P]** Run `install.py readback > readback.json`. It must exit 0. Retain
-   the JSON.
-5. **[P]** Seal:
-   1. Power the guest off with the units not run.
-   2. On the host, confirm `qemu-img info` shows qcow2 with no backing file.
-   3. Record `sha256sum`.
+1. **[P] Inventory (schema v2).** Generate it on the sealed build copy, in
+   place, because inode numbers are pinned.
+   - It covers:
+     - `ld.so.cache`;
+     - `ld.so.conf` and `ld.so.conf.d`;
+     - an absent `ld.so.preload`;
+     - every library reachable by dynamic loading;
+     - the NSS and gconv scopes;
+     - hard-link identities.
+   - Review it, and record its SHA-256.
+   - If the build copy is restored or moved, regenerate the inventory.
+2. **[P] Residual scan.**
+   - Run `install.py residual` (read-only).
+   - Only if a residual cluster exists, run `remove-residual --cluster …
+     --system-id … --copy-id <32 hex>`. Removal requires all of:
+     - the root-owned trusted build marker `/etc/dincharya-uat-build-copy.json`
+       with exactly this copy ID;
+     - a disposable VM with no NIC;
+     - no mount at or below the target;
+     - a single filesystem.
+3. **[P] Install.** Run `install.py install` with the reviewed source,
+   manifests, inventory and interpreter pins. Expect `installed-not-executed`.
+   `installation.json` now records `python`.
+4. **[P] Readback.** Run `install.py readback > readback.json`; it must exit
+   0. It now also checks:
+   - the exact enable-link target;
+   - `installed_manifests`;
+   - `runtime_python_link`;
+   - runtime coverage;
+   - `unit_environment`.
+5. **[P] Seal.**
+   1. Power off with the units not run.
+   2. Confirm qcow2 with no backing file.
+   3. Record the SHA-256.
    4. Make the image root-owned with mode 0644, one hard link and trusted
       parents. Do the same for the input image.
-6. **Rollback:** on any failure, quarantine the build copy and start a new
-   provisioning attempt from the re-verified original. Never re-enter the
-   installer on a failed copy.
+6. **Rollback.** Quarantine any failed copy and start a new attempt from the
+   re-verified original.
 
 ## C. [N] Future-date clock qualification
 
-Run on the sealed image only, under the launcher account and containment.
-Each phase runs serially (out-of-horizon RTC 2030-07-15T03:30:00Z, then
-in-horizon 2031-08-03T03:30:00Z), with no retry and no change to the host clock:
+Run on the sealed image under the launcher account, serially (out-of-horizon,
+then in-horizon), with no retry and no host-clock change:
 
 ```bash
 python3 -B -m tools.uat.isolated.clock_qualification run --qemu "$QEMU" --qemu-img "$QEMU_IMG" \
@@ -154,110 +114,130 @@ python3 -B -m tools.uat.isolated.clock_qualification run --qemu "$QEMU" --qemu-i
   --run-root "$EMPTY_PRIVATE_DIR"
 ```
 
-PASS requires all of the following, with no warning suppressed:
+PASS requires all of:
 
-- a sealed, self-exited result;
-- clocksource `tsc` with `constant_tsc` and `nonstop_tsc`;
-- a positive monotonic clock;
-- SQL, Python, realtime and RTC within 2 s of each other;
-- a complete, contiguous kernel log with no watchdog, unstable-clock or skew
-  line.
+- **Exit and evidence:**
+  - a host-witnessed exit status 0 with the evidence unchanged after exit;
+  - the launch frame binding (argv, tools, image, input, overlay, phase and
+    RTC base) recomputed and matched;
+  - an unchanged overlay chain.
+- **Clock fields:**
+  - exact field types;
+  - clocksource `tsc` with `constant_tsc` and `nonstop_tsc`;
+  - a positive monotonic clock;
+  - SQL, Python, realtime and RTC agreeing within 2 s.
+- **Clusters:** different cluster system identifiers for the two phases.
+- **Kernel log:**
+  - complete and contiguous, with a trailing newline;
+  - no watchdog, unstable-clock or skew line.
 
-A watchdog line is a FAIL to investigate, never something to filter out.
-The time-shift Adhika run (`NATIVE-TIMESHIFT.md`) follows only after both
-phases pass.
+Any failed or unconfirmed phase invalidates its evidence: it is zeroed. A
+watchdog line is a FAIL to investigate, never something to filter.
 
-## D. Telegram L2R infrastructure
+Residual: a guest poweroff cannot be told apart from a reboot or triple fault
+under `-no-reboot` without QMP events. Review records this.
+
+## D. Telegram L2R provisioning
 
 1. **Dedicated synthetic identities only.**
-   - Create a test bot that is **not** the personal bot, and a test user account.
+   - Create a test bot (never the personal bot) and a test user.
    - Fill the identity configuration accepted by `provision.parse_identity_config`:
      - bot id and username;
      - test-user id;
      - `api_id`;
      - `api.telegram.org`;
      - MTProto DC;
-     - two distinct public IPv4 endpoint pins.
-   - Deny-pin overlap and personal-identity markers are refused.
-2. **[P] Guest provisioning.** For each role, install `provision.guest_files(role, cfg)`
-   with `provision.Installer` into a sealed guest build copy. Keep its readback
-   JSON, then seal the image as in B.5.
-   - The guest image needs systemd 252 or later, for the fw_cfg credential
-     import that carries the run binding.
+     - two distinct public IPv4 pins.
+2. **[P] Guest images.** For each role, install `provision.guest_files(role, cfg)`
+   into a sealed guest build copy:
+   - app guest:
+     - the agent, plus the root **guest guard**;
+     - the **Bot API forwarder** with its user;
+     - the per-boot local certificate and the loopback `/etc/hosts` entry;
+     - the worker drop-in allowing only `127.0.0.1/32`;
+   - client guest: the agent and the guard.
+
+   Verify with `provision.verify_guest_unit_readback` for the agent, guard,
+   forwarder and worker units. Seal as in B.5.
+
+   Guest requirements:
+   - systemd 252 or later, for the fw_cfg run-binding credential;
+   - `/usr/bin/openssl`;
+   - the `dincharya` package with the pinned certifi under
+     `/opt/dincharya-uat-input`.
 3. **[P] Host provisioning.**
-   - Install the host units from `provision.host_files` and the run tree from
-     `provision.provision_run_tree`, then run `verify_run_tree`.
-   - Run `verify_unit_readback` against the `systemctl show` output for both role
-     units, and the over-limit probe plan.
+   - Install `provision.host_files`, including the rendered `bin/vmhost` and
+     `bin/connector` launchers, and the run tree.
+   - Then run `verify_run_tree` and the host unit readback.
 4. **[P] Credential injection (dedicated test credentials only).**
-   - Write each role's credential medium per `custody` and the C1 credential
-     plan:
-     - the app guest receives only the test bot token;
-     - the client guest receives only the test-user session material.
+   - Write each role's credential medium per `custody`:
+     - the app guest gets only the test bot token;
+     - the client guest gets only the test-user session material.
    - Values never go on argv or in the environment, and are never shown to an
      agent.
-   - The run binding is generated per run by the host. It is not a credential
-     and is not on the credential disk.
-5. **Native adapter gate.** Native L2R needs the reviewed
-   `L2R-NATIVE-ADAPTER-01` (`vm_native.NativeVmOps` and the guest handler
-   factory). The single fence-lifting change named in its record requires
-   independent review and an exact owner grant. Until then, `vmhost.main`
-   exits 65.
+   - The per-run binding is generated by the host and is not a credential.
+5. **Fence.**
+   - `vmhost.main` exits 65 for every mode.
+   - Lifting it is the single reviewed change to `vmhost.gate` (see
+     `docs/engineering/L2R-NATIVE-COMPLETE-03.md` §2). That change needs
+     independent review plus one exact owner grant.
 
 ## E. [N] Automated L1 regression
 
-The owner does not run individual functional interactions. The runners drive
-every case.
+The owner never performs individual functional interactions.
 
-- **Civil:** render and run the frozen civil plan at the adopted candidate
-  (`plan --plan-mode civil-functional --candidate …`), under its exact grant.
-- **Lunar:**
-  - The frozen lunar plan expired at 2026-12-19T18:30Z, so do not run it.
-  - After LUNAR-SUCCESSOR-01 is independently reviewed and adopted, render
-    `plan --plan-mode lunar-functional` at the adopted candidate and check the
-    approval digest.
-  - Execute only on an IST date from **2026-12-21 to 2027-01-02** inclusive.
-  - Before any L2R lunar case runs, update the L2R lunar expectations,
-    `NATIVE-TELEGRAM.md` line 174 and `tests/test_l1l2_corrections.py` to the
-    successor window.
-- **Worker recovery:**
-  - Commit the sanitized OD-27 G4-retry, G5 and G6 reports first.
-  - Then, under a separate exact grant, run the post-lease-expiry receipt case
-    described in `docs/evidence/l1l2/WORKER-RECOVERY-OFFLINE-01.md`.
+- **Civil.** Run the civil-functional plan at the adopted candidate, under its
+  exact grant.
+- **Lunar (successor).**
+  1. Adopt LUNAR-SUCCESSOR-02 (owner decision). Codex source and astronomical
+     qualification is recorded, but it is not adoption.
+  2. Render the plan with `plan --plan-mode lunar-functional --candidate
+     6d70b1cb8ac7eb81d6e3a74f535665b048d8c799`. The approval digest must be
+     `90aa0c4ec9ff1985effd6971c66133f7a58ae62968f3d9b4da7b3ab843fd978b`, and
+     the fixture index `72236b1a…fad8`.
+  3. Grant exactly that digest.
+  4. Execute only on an IST date from **2026-12-21 to 2027-01-02** inclusive.
+  - The frozen plan expired at 2026-12-19T18:30Z; never run it.
+- **Worker recovery.**
+  - Commit the sanitized OD-27 G4-retry, G5 and G6 reports if you hold them.
+    Only G1 to G4 exist in the repository.
+  - W-04 (`tools/uat/isolated/native_worker_restart.py`) runs only under its
+    own exact digest-bound grant, and only after review decides whether it
+    must move onto the standard plan approval.
   - Do not repeat consumed grants.
 
 ## F. [N] Automated L2R (all mandatory cases)
 
-1. **Admission.** Under the shared lock, run `admission.admit(store, runtime_fd, selector, …)`.
-   The startup gate refuses while any interrupted run left residue.
-2. **Execution.** Run the 24-case manifest v5 profiles serially (`main`,
-   `fault-presend`, `fault-unknown-outcome`):
-   - `L2-FOREIGN-ACTOR` remains an offline negative;
-   - the fault profiles kill the worker after transport and before settlement,
-     then recover against the same disposable cluster.
-3. **Acceptance.** Run `l2r_acceptance.accept(profiles, manifest, binding)`.
-   PASS requires all of the following:
-   - every case is present, in order;
-   - SQL, journal, bot and client receipts agree;
-   - there is no duplicate user-visible delivery;
-   - the kill falls inside the window;
-   - recovery runs on the same cluster;
-   - every profile has a clean store cleanup record and a clean `cleanup_profile`
-     record.
+After review, the fence-lifting change and its exact grant:
 
-   Any other result is NOT-PASSED.
+1. **Admission.** Run `admission.admit`. The startup gate refuses while any
+   residue from an interrupted run remains.
+2. **Probe phase.** Credential-free probe guests boot, answer the typed
+   `probe`, are stopped and witnessed gone. Only then does the real boot
+   proceed.
+3. **Execution.** Run the manifest v5 profiles serially: `main`,
+   `fault-presend`, `fault-unknown-outcome`. The worker is killed after the
+   transport handoff and before settlement, then recovers on the same cluster
+   with no resend.
+4. **Acceptance.** Run `l2r_acceptance.accept`. Until the G-1 evidence
+   contract is reviewed and adopted, every native run is **INCOMPLETE** by
+   design: `secrets` stays `unverified`.
+   - The record still carries the full `credential_removal` join for review:
+     6 host witnesses and 6 guest items per role.
+   - Host media zeroization alone is never sufficient.
 
 ## G. Evidence verification and cleanup
 
-- Verify every sealed or aggregate evidence digest against the run binding.
-- Confirm the following:
-  - credential media and run-binding files are zeroized and removed;
-  - QEMU, the connectors and the role units have stopped, with witnessed
-    cgroups;
-  - no orphan runtime directory remains;
-  - the recovery fence is closed.
-- For an interrupted run, use `cleanup.owner_confirm_cleanup` only when its
-  unit and process witnesses are recorded.
+- Verify the sealed and aggregate digests against the run binding.
+- Confirm the `cleanup_record`:
+  - `clean` status;
+  - `recovery_closed`;
+  - the `host_witness` record;
+  - the `credential_removal` record.
+- Confirm that the credential media, bindings, overlays and probe-guest media
+  were zeroized and removed, and that no orphan run directory remains.
+- For an interrupted run, use `cleanup.owner_confirm_cleanup` only with its
+  unit and process witnesses recorded.
 - Commit only sanitized reports.
-- States are recorded per package as: source-complete → independently reviewed
-  → environment-qualified → native-accepted.
+- Record each package's state: source-complete → independently reviewed →
+  environment-qualified → native-accepted.
