@@ -42,7 +42,8 @@ class Protocol(unittest.TestCase):
                 ("app", "recover"): {"kind": "kill-application", "grant_sha256": digest, "rule": rule},
                 ("app", "clock"): {}, ("client", "identity"): {}, ("client", "send"): {"text": "hello"},
                 ("client", "press"): {"message_id": 5, "data": "confirm/x"}, ("client", "fetch"): {"limit": 5, "min_id": 0},
-                ("client", "clock"): {}, ("app", "teardown"): {}, ("client", "teardown"): {}}
+                ("client", "clock"): {}, ("app", "teardown"): {}, ("client", "teardown"): {},
+                ("app", "cluster"): {}, ("app", "probe"): {}, ("client", "probe"): {}}
         self.assertEqual(set(good), {(r, c) for r, cs in proto.COMMANDS.items() for c in cs})
         for (role, command), args in good.items():
             with self.subTest(command):

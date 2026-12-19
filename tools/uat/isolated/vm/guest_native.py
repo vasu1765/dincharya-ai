@@ -63,18 +63,22 @@ def build_handler(role, adapters, *, stage_dir=STAGE_DIR, wall=time.time, monoto
         parts = adapters.app(stage_dir)
         require(type(parts) is dict and set(parts) == APP_COMPONENTS, "incomplete application guest adapters")
         hook = getattr(adapters, "teardown", None)
+        probe = getattr(adapters, "probe", None)
         stop = getattr(parts["process"], "stop", None) or (lambda: False)
         controller = WorkerFaultController(parts["witness"], parts["process"], parts["cluster"],
                                            parts["reservations"], parts["fencer"], mono=monotonic, wall=wall)
         return AppAgent(reader=HandoffStatusReader(parts["reader"], controller), worker=controller,
                         wall=wall, monotonic=monotonic,
-                        teardown=(lambda: hook("app", stage_dir, stop)) if callable(hook) else None)
+                        teardown=(lambda: hook("app", stage_dir, stop)) if callable(hook) else None,
+                        cluster=parts["cluster"], probe=(lambda: probe("app", stage_dir)) if callable(probe) else None)
     adapter = adapters.client(stage_dir)
     require(isinstance(adapter, UserClientAdapter), "client guest adapter has the wrong interface")
     hook = getattr(adapters, "teardown", None)
+    probe = getattr(adapters, "probe", None)
     return agent_client.ClientAgent(adapter, bot_username=BOT_USERNAME, wall=wall, monotonic=monotonic,
                                     teardown=(lambda: hook("client", stage_dir, adapter.disconnect))
-                                    if callable(hook) else None)
+                                    if callable(hook) else None,
+                                    probe=(lambda: probe("client", stage_dir)) if callable(probe) else None)
 
 
 def handler_for(role, *, stage_dir=STAGE_DIR, loader=load_adapters, wall=time.time, monotonic=time.monotonic):
@@ -88,3 +92,42 @@ def handler_for(role, *, stage_dir=STAGE_DIR, loader=load_adapters, wall=time.ti
         return build_handler(role, adapters, stage_dir=stage_dir, wall=wall, monotonic=monotonic)
     except (Refused, OSError, ImportError):
         return None
+
+
+class ProbeOnlyAgent:
+    """The credential-free boot state: answers `clock` and the typed `probe` and refuses everything else."""
+
+    def __init__(self, role, probe, *, wall=time.time, monotonic=time.monotonic):
+        self.role, self.probe, self.wall, self.monotonic = role, probe, wall, monotonic
+
+    def handle(self, command, args, *, timeout):
+        from ..telegram.l2r_protocol import ChannelValidator, ProtocolError
+        validator = ChannelValidator()
+        try:
+            validator.validate_request(self.role, command, args)
+            if command == "clock":
+                result = {"wall": float(self.wall()), "mono": float(self.monotonic())}
+            elif command == "probe":
+                result = self.probe()
+            else:
+                return {"error": "refused"}
+            return validator.validate_result(self.role, command, result)
+        except ProtocolError:
+            return {"error": "schema"}
+        except Exception:
+            return {"error": "uncertain"}
+
+
+def probe_handler(role, *, stage_dir=STAGE_DIR, wall=time.time, monotonic=time.monotonic, probe_factory=None):
+    """A `ProbeOnlyAgent` only when the stage directory exists and is positively EMPTY (no credential was staged);
+    otherwise None, and `guest_main.main` keeps its exit 69 for an unavailable native handler."""
+    require(role in ROLES, "invalid guest role")
+    try:
+        if not stat.S_ISDIR(os.lstat(stage_dir).st_mode) or os.listdir(stage_dir):
+            return None
+    except OSError:
+        return None
+    if probe_factory is None:
+        from .guest_adapters import GuestProbe
+        probe_factory = lambda: GuestProbe(role, stage_dir).run()
+    return ProbeOnlyAgent(role, probe_factory, wall=wall, monotonic=monotonic)

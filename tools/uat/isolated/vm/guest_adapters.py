@@ -12,11 +12,13 @@ Credential values are read only by `client()`, through the same boundary types a
 """
 from dataclasses import dataclass
 from hashlib import sha256
+import errno
 import json
 import os
 from pathlib import Path
 import re
 import signal
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -35,7 +37,9 @@ from ..telegram.userclient import TelethonUserClient
 from . import Refused, require
 from .app_evidence import READS
 from .custody import FIELDS
-from .guest_witness import GuestTeardown, consumer_uids
+from .botapi_forwarder import BRIDGE_PATH, FORWARDER_USER, BridgeServer, listen_unix
+from .guest_guard import GuardClient, GuardError
+from .guest_witness import GuardedTeardown, GuestTeardown, consumer_uids
 
 GUEST_CONFIG = "/etc/dincharya-l2/agent.json"         # provision.GUEST_CONFIG (asserted equal by the offline tests)
 AGENT_USER, WORKER_USER = "dincharya-l2-agent", "dincharya-l2-worker"
@@ -253,14 +257,20 @@ class GuestTransportWitness:
             self.record("send-begin", pid=0, start_ticks=0, wall=self.wall())
         self.pending = {"method": method, "chat_id": chat_id, "text_sha256": digest, "armed": armed}
 
-    def observe_response(self, message_id, date):
-        """First upstream response byte of the pending send; True = withhold it (settlement barrier)."""
+    def observe_failure(self):
+        """The pending send got no witnessable acknowledgement (error status, malformed or no reply): forget it."""
+        with self.lock:
+            self.pending = None
+
+    def observe_response(self, message_id, date, *, at=None):
+        """The upstream reply of the pending send; True = withhold it (settlement barrier). `at` is the wall instant of
+        its FIRST byte (the forwarder reads the whole bounded reply before it knows the message id)."""
         pending, self.pending = self.pending, None
         require(pending is not None, "response without a request")
         fact = proto.sent_fact({"message_id": message_id, "chat_id": pending["chat_id"],
                                 "text_sha256": pending["text_sha256"], "date": float(date), "method": pending["method"]})
         if pending["armed"]:
-            self.record("transport-ack", pid=0, start_ticks=0, wall=self.wall())
+            self.record("transport-ack", pid=0, start_ticks=0, wall=self.wall() if at is None else at)
             self.record("barrier-held", pid=0, start_ticks=0, wall=self.wall())
             with self.lock:
                 self.held = self.last_held = fact
@@ -359,6 +369,65 @@ class ReminderWorker:
         return self.worker_state()
 
 
+# --- guarded worker (production): the worker is the reviewed systemd unit, managed only through the guard --------------------------
+class GuardedWorker:
+    """`dincharya-l2-worker.service` as the worker process. Start, exact-identity SIGKILL and stop go to the root guard
+    (fixed argv); the agent only reads `/proc` for liveness and the exact instance identity."""
+
+    def __init__(self, guard, *, proc_root="/proc", wall=time.time):
+        self.guard, self.proc_root, self.wall = guard, proc_root, wall
+        self.identity, self.killed, self.stopped = None, False, False
+
+    def start(self):
+        require(self.identity is None, "worker already started")
+        try:
+            result = self.guard.call("start-worker")
+        except GuardError:
+            raise Refused("worker could not be started") from None
+        require(type(result.get("pid")) is int and type(result.get("start_ticks")) is int, "worker identity differs")
+        self.identity = (result["pid"], result["start_ticks"])
+        return self.current()
+
+    def alive(self):
+        if self.identity is None:
+            return False
+        try:
+            return start_ticks(self.proc_root, self.identity[0]) == self.identity[1]
+        except (OSError, ValueError, IndexError):
+            return False
+
+    def current(self):
+        if not self.alive():
+            raise GuestOutcome("refused")
+        return {"pid": self.identity[0], "start_ticks": self.identity[1]}
+
+    def kill(self, pid, ticks):
+        if not self.alive() or self.identity != (pid, ticks):
+            raise GuestOutcome("refused")        # only the exact leased worker instance is ever killed
+        wall = self.wall()
+        try:
+            gone = self.guard.call("kill-worker", pid=pid, start_ticks=ticks).get("gone") is True
+        except GuardError:
+            return {"gone": False, "wall": wall}
+        gone = gone and not os.path.exists(f"{self.proc_root}/{pid}/stat")
+        self.killed = self.killed or gone
+        return {"gone": gone, "wall": wall}
+
+    def stop(self):
+        try:
+            done = self.guard.call("stop-worker").get("stopped") is True
+        except GuardError:
+            return False
+        self.stopped = self.stopped or done
+        return done
+
+    def worker_state(self):
+        return "running" if self.alive() else "killed" if self.killed and not self.stopped else "stopped"
+
+    def app_state(self):
+        return self.worker_state()
+
+
 # --- fencer ----------------------------------------------------------------------------------------------------------------
 class JournalFencer:
     """Same-database quarantine through the reviewed journal store (`PostgresJournalDelivery.quarantine`); never a resend."""
@@ -391,6 +460,104 @@ def psycopg_worker_connector(config, login=WORKER_LOGIN):
         return psycopg.connect(host=config.socket_dir, dbname=config.database, user=login, autocommit=True,
                                connect_timeout=10)
     return connect
+
+
+# --- guest probe (credential-free boot and guest-link denials) ----------------------------------------------------------------------
+PROBE_PORT = 443
+DENIED_ERRNOS = frozenset({errno.EACCES, errno.EPERM, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EAFNOSUPPORT,
+                           errno.EADDRNOTAVAIL})
+UNIX_DENIED_ERRNOS = frozenset({errno.EACCES, errno.EPERM, errno.ENOENT})
+VIRTUAL_ADDRESSES = {"app": "10.0.2.100", "client": "10.0.2.101"}     # vm.VIRTUAL (asserted equal by the offline tests)
+
+
+class SocketNet:
+    """Real connection attempts from inside the guest. `denied` only for an errno that proves the kernel or the unit's own
+    filter refused the attempt; a refused TCP connection (ECONNREFUSED) reached a peer and a timeout proves nothing."""
+
+    def __init__(self, *, socket_factory=socket.socket, proc_net_unix="/proc/net/unix", timeout=2.0):
+        self.socket_factory, self.proc_net_unix, self.timeout = socket_factory, proc_net_unix, timeout
+
+    def attempt(self, kind, target):
+        try:
+            if kind == "abstract-scan":
+                return self._abstract()
+            family = {"tcp4": socket.AF_INET, "udp4": socket.AF_INET, "tcp6": socket.AF_INET6,
+                      "unix": socket.AF_UNIX}[kind]
+            with self.socket_factory(family, socket.SOCK_DGRAM if kind == "udp4" else socket.SOCK_STREAM) as stream:
+                stream.settimeout(self.timeout)
+                stream.connect(target)
+                if kind == "udp4":
+                    stream.send(b"\x00")             # a UDP connect sends nothing; the datagram is the real attempt
+            return "reached"
+        except OSError as exc:
+            return "denied" if exc.errno in (UNIX_DENIED_ERRNOS if kind == "unix" else DENIED_ERRNOS) else "unknown"
+
+    def _abstract(self):
+        """Every abstract Unix socket name visible in this namespace is dialled; no name at all proves nothing."""
+        try:
+            lines = Path(self.proc_net_unix).read_text(encoding="ascii", errors="replace").splitlines()[1:]
+        except OSError:
+            return "unknown"
+        names = [line.split()[-1] for line in lines if line.split() and line.split()[-1].startswith("@")]
+        if not names:
+            return "unknown"
+        for name in names[:256]:
+            try:
+                with self.socket_factory(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+                    stream.settimeout(1.0)
+                    stream.connect("\0" + name[1:])
+                return "reached"
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EPERM, errno.ECONNREFUSED):
+                    return "unknown"
+        return "denied"
+
+
+class GuestProbe:
+    """`probe` for both roles: booted, credentials absent and the eleven guest-link denials, each `denied` only on
+    positive evidence of a refused attempt made from this very process (otherwise `unproven`)."""
+
+    def __init__(self, role, stage_dir, *, net=None, proc_root="/proc", run_systemd="/run/systemd/system", environ=None):
+        require(role in ("app", "client"), "invalid guest role")
+        self.role, self.stage_dir, self.net = role, str(stage_dir), net or SocketNet()
+        self.proc_root, self.run_systemd = str(proc_root), run_systemd
+        self.environ = os.environ if environ is None else environ
+
+    def booted(self):
+        try:
+            init = Path(f"{self.proc_root}/1/comm").read_text(encoding="ascii").strip()
+            uptime = float(Path(f"{self.proc_root}/uptime").read_text(encoding="ascii").split()[0])
+        except (OSError, ValueError, IndexError):
+            return False
+        return init == "systemd" and os.path.isdir(self.run_systemd) and uptime > 0
+
+    def credentials_absent(self):
+        """No staged field of this role (and nothing else) exists in the stage directory."""
+        try:
+            return os.listdir(self.stage_dir) == []
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+
+    def denials(self):
+        other = VIRTUAL_ADDRESSES["client" if self.role == "app" else "app"]
+        targets = {"off-pin": ("tcp4", ("192.0.2.1", PROBE_PORT)), "cross-role": ("tcp4", (other, PROBE_PORT)),
+                   "host": ("tcp4", ("127.0.0.1", PROBE_PORT)), "lan": ("tcp4", ("192.168.0.1", PROBE_PORT)),
+                   "dns": ("udp4", ("8.8.8.8", 53)), "ipv6": ("tcp6", ("2001:4860:4860::8888", PROBE_PORT, 0, 0)),
+                   "docker": ("unix", "/run/docker.sock"), "dbus": ("unix", "/run/dbus/system_bus_socket"),
+                   "interop": ("unix", "/run/WSL/1_interop"), "proxy": ("tcp4", ("127.0.0.1", 3128)),
+                   "abstract-unix": ("abstract-scan", None)}
+        assert tuple(targets) == proto.PROBE_DENIALS
+        proxy_free = not any(key.lower() in ("http_proxy", "https_proxy", "all_proxy") for key in self.environ)
+        result = {}
+        for name in proto.PROBE_DENIALS:
+            outcome = self.net.attempt(*targets[name])
+            result[name] = "denied" if outcome == "denied" and (name != "proxy" or proxy_free) else "unproven"
+        return result
+
+    def run(self):
+        return {"booted": self.booted(), "credentials_absent": self.credentials_absent(), "denials": self.denials()}
 
 
 # --- staged credentials (client) ---------------------------------------------------------------------------------------------
@@ -447,26 +614,36 @@ def parse_session(raw):
 
 # --- the adapters module surface -----------------------------------------------------------------------------------------------
 class Adapters:
+    """`guard` (production) routes the worker unit, unstage and the privileged witness through the root guard; without it
+    the worker is a local child process and teardown is the in-process `GuestTeardown` (offline tests)."""
+
     def __init__(self, *, runner=subprocess_runner, spawn=subprocess.Popen, kill=os.kill, connect_worker=None,
                  config_path=GUEST_CONFIG, proc_root="/proc", wall=time.time, monotonic=time.monotonic,
-                 worker_argv=WORKER_ARGV, journal_check=None, getpwnam=None, teardown_roots=None):
+                 worker_argv=WORKER_ARGV, journal_check=None, getpwnam=None, teardown_roots=None, guard=None,
+                 bridge_factory=None, probe_net=None):
         self.runner, self.spawn, self.kill, self.connect_worker = runner, spawn, kill, connect_worker
         self.config_path, self.proc_root, self.wall, self.monotonic = config_path, proc_root, wall, monotonic
         self.worker_argv, self.journal_check, self.getpwnam = worker_argv, journal_check, getpwnam
         self.teardown_roots = dict(teardown_roots or {})
-        self.process = None
+        self.guard, self.bridge_factory, self.probe_net = guard, bridge_factory, probe_net
+        self.process = self.bridge = None
 
     def app(self, stage_dir):
         config = load_app_config(self.config_path)
         cluster = PostgresCluster(config, self.runner, proc_root=self.proc_root, monotonic=self.monotonic)
-        process = ReminderWorker(self.worker_argv, spawn=self.spawn, kill=self.kill, proc_root=self.proc_root,
-                                 wall=self.wall)
+        if self.guard is not None:
+            process = GuardedWorker(self.guard, proc_root=self.proc_root, wall=self.wall)
+        else:
+            process = ReminderWorker(self.worker_argv, spawn=self.spawn, kill=self.kill, proc_root=self.proc_root,
+                                     wall=self.wall)
         self.process = process
         reservations = SnapshotReservations(None, cluster, monotonic=self.monotonic)
         witness = GuestTransportWitness(lambda rule: reservations.reservation(rule), wall=self.wall)
         reader = EvidenceReader(config, self.runner, cluster, process, witness, journal_check=self.journal_check,
                                 monotonic=self.monotonic)
         reservations.reader = reader
+        if self.bridge_factory is not None:
+            self.bridge = self.bridge_factory(witness)       # the Bot API forwarder reaches the witness through this
         try:
             process.start()
         except OSError:
@@ -482,9 +659,21 @@ class Adapters:
         return TelethonUserClient(session, mtproto, BOT_USERNAME, MTPROTO_DCS)
 
     def teardown(self, role, stage_dir, stop):
+        if self.guard is not None:
+            return GuardedTeardown(self.guard, stop).run(role)
         uids = consumer_uids((AGENT_USER, WORKER_USER), self.getpwnam)
         return GuestTeardown(stage_dir=stage_dir, stop=stop, markers=(WORKER_MARKER,), consumer_uids=uids,
                              proc_root=self.proc_root, **self.teardown_roots).run(role)
 
+    def probe(self, role, stage_dir):
+        return GuestProbe(role, stage_dir, net=self.probe_net, proc_root=self.proc_root).run()
 
-ADAPTERS = Adapters()
+
+def serve_witness_bridge(witness, *, path=BRIDGE_PATH, getpwnam=None):
+    """Production bridge factory: the witness is served to the Bot API forwarder's uid on the agent's runtime socket."""
+    import pwd
+    uid = (getpwnam or pwd.getpwnam)(FORWARDER_USER).pw_uid
+    return BridgeServer(witness, uid).start(listen_unix(path))
+
+
+ADAPTERS = Adapters(guard=GuardClient(), bridge_factory=serve_witness_bridge)

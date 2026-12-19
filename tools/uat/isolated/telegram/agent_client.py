@@ -37,8 +37,10 @@ def fact_to_row(fact):
 
 
 class ClientAgent:
-    def __init__(self, adapter, *, bot_username=None, wall=time.time, monotonic=time.monotonic, teardown=None):
+    def __init__(self, adapter, *, bot_username=None, wall=time.time, monotonic=time.monotonic, teardown=None,
+                 probe=None):
         self.adapter, self.bot_username, self.teardown = adapter, bot_username, teardown
+        self.probe = probe
         self.wall, self.monotonic = wall, monotonic
         self.spent = set()
 
@@ -93,6 +95,12 @@ class ClientAgent:
         if self.teardown is None:
             raise DriverRefused("no teardown witness")
         return self.teardown()
+
+    def _probe(self, args, timeout):
+        """Credential-free boot and guest-link denial facts from the injected guest probe (never from the adapter)."""
+        if self.probe is None:
+            raise DriverRefused("no guest probe")
+        return self.probe()
 
     def _clock(self, args, timeout):
         return {"wall": float(self.wall()), "mono": float(self.monotonic())}

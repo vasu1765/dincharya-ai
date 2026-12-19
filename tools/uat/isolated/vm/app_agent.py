@@ -6,8 +6,10 @@ from ..telegram.l2r_protocol import ChannelValidator, GuestOutcome, ProtocolErro
 
 
 class AppAgent:
-    def __init__(self, *, reader, worker, wall=time.time, monotonic=time.monotonic, teardown=None):
+    def __init__(self, *, reader, worker, wall=time.time, monotonic=time.monotonic, teardown=None, cluster=None,
+                 probe=None):
         self.reader, self.worker, self.teardown = reader, worker, teardown
+        self.cluster, self.probe = cluster, probe
         self.wall, self.monotonic = wall, monotonic
 
     def handle(self, command, args, *, timeout):
@@ -21,6 +23,14 @@ class AppAgent:
                 if self.teardown is None:
                     return {"error": "refused"}
                 result = self.teardown()
+            elif command == "cluster":
+                if self.cluster is None:
+                    return {"error": "refused"}
+                result = {"system_identifier": self.cluster.system_id(end)}
+            elif command == "probe":
+                if self.probe is None:
+                    return {"error": "refused"}
+                result = self.probe()
             elif command == "status":
                 result = self.reader.status(end)
             elif command == "snapshot-sql":
