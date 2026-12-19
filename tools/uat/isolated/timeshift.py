@@ -48,6 +48,7 @@ OVERALL_SECONDS = 900
 PHASE_SECONDS = 420
 CHILD_SECONDS = 300
 CLEANUP_SECONDS = 60
+REAP_SECONDS = 15
 CONTROL_BYTES = 4096
 EVIDENCE_BYTES = 65536
 # Fixed evidence frames: request, cluster witness, report, completion seal.
@@ -627,6 +628,23 @@ def _check_host_boundary():
     target.refuse(interfaces != {"lo"}, "host launcher must have a private network namespace with loopback only")
 
 
+def reap_process(process, seconds=None):
+    """Bounded guest cleanup: terminate, wait, kill, wait. True only when the child is confirmed gone."""
+    seconds = REAP_SECONDS if seconds is None else seconds
+    if process is None or process.poll() is not None:
+        return True
+    for stop in (process.terminate, process.kill):
+        try:
+            stop()
+            process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            continue
+        return True  # wait() returned: the child is reaped
+    return False
+
+
 def run_guests(plan, approved, provisioning, *, repo=REPO):
     """Single attended attempt under the external OD-09 grant and egress boundary."""
     _check_host_boundary()
@@ -680,9 +698,7 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
             if qmp is not None:
                 qmp.close()
             try:
-                if process is not None and process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=max(0, started + OVERALL_SECONDS - time.monotonic()))
+                reap_process(process, min(REAP_SECONDS, max(0, started + OVERALL_SECONDS - time.monotonic())))
             finally:
                 # Evidence is single-use: consumed above or invalid. Never leave sealed bytes behind.
                 invalidate_evidence(evidence_path, owned)

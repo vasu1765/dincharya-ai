@@ -205,7 +205,7 @@ class PlanAndMedia(TestCase):
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0], ts.qemu_argv(self.provisioning, OUT))
         self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
-        process.kill.assert_called_once()
+        process.terminate.assert_called_once()
         self.assertEqual(process.wait.call_count, 2)
         read.assert_not_called()
         self.assertEqual(list(Path(self.pins["run_root"]).iterdir()), [])
@@ -219,7 +219,7 @@ class PlanAndMedia(TestCase):
               patch.object(ts.qmp_witness, "QmpWitness", side_effect=stub_witness()),
               patch.object(ts.subprocess, "Popen", return_value=process),
               patch.object(ts, "read_phase_evidence") as read):
-            with self.assertRaises(subprocess.TimeoutExpired):
+            with self.assertRaises(target.TargetRefused):
                 ts.run_guests(plan, digest, self.provisioning)
         read.assert_not_called()
         overlay, evidence = ts._phase_paths(self.provisioning, OUT)

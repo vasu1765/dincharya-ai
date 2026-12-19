@@ -62,7 +62,7 @@ class OwnedCleanup(TestCase):
         self.process.wait.side_effect = [subprocess.TimeoutExpired('qemu', 1), -9]
         with self.assertRaises(subprocess.TimeoutExpired):
             ts.run_guests(self.plan, 'synthetic', self.provisioning)
-        self.process.kill.assert_called_once()
+        self.process.terminate.assert_called_once()
         self.read.assert_not_called()
         self.assertEqual(list(Path(self.provisioning.run_root).iterdir()), [])
 

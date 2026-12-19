@@ -165,3 +165,17 @@ Regression commands (venv `$HOME/venvs/m2-context-safe`):
   `--control-sha256` to `remove-residual`, `--bios/--bios-sha256` to the clock run and `bios`/`bios_sha256` to
   provisioning. (Coordinator note: `TEST-INFRA-COMPLETION-02-*.md` was deliberately not edited.)
 * All native gates are unchanged: install, residual removal, readback, sealing and KVM/QEMU runs.
+
+## VM-03-01: guest reaped after QMP handshake failure; dual kernel command-line records
+
+* Reproduced on 2efbfc5 with a real child process standing in for QEMU (a sleeping Python process whose QMP socket
+  answered garbage or nothing): `python -B -m unittest discover -s tests -p 'test_uat_vm_corrections_03.py'` gave
+  `AssertionError: unexpectedly None : guest stand-in still running after handshake failure` (both variants); the
+  phase directory was retained but the guest kept running.
+* Fix: `timeshift.reap_process` (terminate, wait `REAP_SECONDS`, kill, wait; bounded) is used by `run_guests` and by
+  `clock_qualification._run_phase` before any media removal. Evidence is still invalidated (zeroed) first and media
+  is retained when the guest cannot be confirmed gone. Existing host tests now expect `terminate` before `kill`.
+* V-3: `analyze_kernel_log` accepts one `Command line:` and one `Kernel command line:` record when identical, still
+  requires exactly one `no-kvmclock` token, and refuses repeated or differing records.
+* Regression: `tests/test_uat_vm_corrections_03.py` (8 tests) passes; vm 219, timeshift 21, full suite 1745 OK
+  (10 skipped). No native VM execution.
