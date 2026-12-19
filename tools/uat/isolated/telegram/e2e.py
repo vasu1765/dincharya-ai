@@ -577,9 +577,19 @@ class Ports:
 
 def provenance(ports):
     """'live' only for the exact reviewed runtime classes constructed by live.run_live (which alone holds the runtime
-    token); anything else, including subclasses and fakes, is 'fake-transport'. Decided once, never from flags."""
+    token); anything else, including subclasses and fakes, is 'fake-transport'. Decided once, never from flags. The VM path
+    is live only for the exact `vm.ports.VmPorts` classes that `vmhost.drive` marked with `vmhost.LIVE_TOKEN`, which it grants
+    solely to a `vmhost.NativeOps` adapter (none exists in this repository)."""
     from . import live, userclient
 
+    if type(ports).__name__ == "VmPorts":
+        from . import vmhost
+        from ..vm import channel, fault_ports, ports as vm_ports
+
+        vm = (type(ports) is vm_ports.VmPorts and type(ports.faults) is fault_ports.VmFaults
+              and type(ports.user) is userclient.Driver and type(ports.user.adapter) is vm_ports.ClientPort
+              and type(ports.guest) is channel.GuestPort and ports.token is vmhost.LIVE_TOKEN)
+        return "live" if vm else "fake-transport"
     exact = (type(ports.stack) is live.DockerStack and type(ports.oracle) is live.PsqlOracle
              and type(ports.faults) is live.DockerFaults and type(ports.user) is userclient.Driver
              and type(ports.user.adapter) is userclient.TelethonUserClient and ports.token is live.RUNTIME_TOKEN)

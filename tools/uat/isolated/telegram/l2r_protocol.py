@@ -281,9 +281,49 @@ def _res_arm(res):
         _text(res["note"], "note", limit=200)
 
 
+WITNESS_KINDS = ("attempt-reserved", "send-begin", "transport-ack", "barrier-held", "kill-issued", "process-gone",
+                 "settlement-commit", "barrier-released")
+
+
+def witness_event(event):
+    """One event of the guest-side settlement-barrier witness (L2R seam: an external transport wrapper plus a process
+    controller, never product code). `seq` is the witness's own strictly increasing counter."""
+    _keys(event, ("seq", "kind", "operation", "attempt", "lease_token", "pid", "start_ticks", "wall"), name="witness event")
+    _int(event["seq"], "witness seq", low=1)
+    refuse(event["kind"] not in WITNESS_KINDS, "witness event kind")
+    for field in ("operation", "lease_token"):
+        refuse(not isinstance(event[field], str) or not UUID.fullmatch(event[field]), "witness identity")
+    _int(event["attempt"], "witness attempt", low=1)
+    _int(event["pid"], "witness pid", low=0)
+    _int(event["start_ticks"], "witness start ticks", low=0)
+    _finite(event["wall"], "witness wall")
+    return event
+
+
+def cluster_fact(cluster):
+    """Identity of the ONE disposable PostgreSQL cluster: system identifier plus the postmaster's own identity, so a
+    restarted or recreated cluster differs even if a name is reused."""
+    _keys(cluster, ("system_id", "postmaster_pid", "postmaster_start_ticks"), name="cluster")
+    refuse(not isinstance(cluster["system_id"], str) or not re.fullmatch(r"[1-9][0-9]{0,19}", cluster["system_id"]),
+           "invalid database system identifier")
+    _int(cluster["postmaster_pid"], "postmaster pid", low=1)
+    _int(cluster["postmaster_start_ticks"], "postmaster start ticks", low=1)
+    return cluster
+
+
+def kill_witness(witness):
+    _keys(witness, ("events", "cluster"), name="kill witness")
+    refuse(not isinstance(witness["events"], list) or not 0 < len(witness["events"]) <= 16, "witness events malformed")
+    for event in witness["events"]:
+        witness_event(event)
+    cluster_fact(witness["cluster"])
+
+
 def _res_kill(res):
     _keys(res, ("verified", "lease", "killed_wall", "worker_state"),
-          ("note", "handoff", "exact_process_gone", "database_alive", "durable_settlement"), name="kill-worker")
+          ("note", "handoff", "exact_process_gone", "database_alive", "durable_settlement", "witness"), name="kill-worker")
+    if "witness" in res:
+        kill_witness(res["witness"])
     if "handoff" in res:
         _handoff(res["handoff"])
     for field in ("exact_process_gone", "database_alive", "durable_settlement"):
@@ -300,7 +340,9 @@ def _res_kill(res):
 
 
 def _res_recover(res):
-    _keys(res, ("verified", "grant_sha256"), ("note", "handoff", "quarantined", "worker_fenced"), name="recover")
+    _keys(res, ("verified", "grant_sha256"), ("note", "handoff", "quarantined", "worker_fenced", "cluster"), name="recover")
+    if "cluster" in res:
+        cluster_fact(res["cluster"])
     if "handoff" in res:
         _handoff(res["handoff"])
     for field in ("quarantined", "worker_fenced"):
