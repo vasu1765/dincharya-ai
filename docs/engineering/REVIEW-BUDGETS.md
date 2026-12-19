@@ -32,3 +32,14 @@ disposition.
 
 Earlier review cycles on the L1/L2 packages (for example, the PR #53 L2R cycles) follow their own ledgers under
 `docs/evidence/l1l2/`. They are not recounted here.
+
+## TC-03 final dispositions (Project Director, 19 December 2026, under D26)
+
+| Package | Verdict | Recorded |
+| --- | --- | --- |
+| LUNAR-SUCCESSOR-03 (`bcad599`, digest `efe3a600…0fcee8`) | **ACCEPTED** | `docs/evidence/l1l2/LUNAR-SUCCESSOR-03-ACCEPTANCE.md`; owner adoption pending |
+| WORKER-RECOVERY-03 (`a6cfbce`) | **ACCEPTED** (offline scope) | Integrated; follow-up WORKER-RECOVERY-04 (`e741d32`) adds same-cluster adapters, OD-09 wiring and the dead-slot `retry_after` fix. OD-27 stays open. |
+| VM corrections (`2efbfc5`) | One blocking defect, VM-03-01 | Fixed in `ce3058d`; no further VM hardening cycle |
+| Telegram L2R VM stack | Superseded as the active path by D26 | Parked, fence unchanged; see `D26-SIMPLIFICATION.md` |
+
+Accepted packages are not re-reviewed. Further independent review is risk-based and focused (D26).

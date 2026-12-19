@@ -27,6 +27,8 @@ older sections wherever they conflict. Historical records stay as written.
 - Production deployment, destructive personal-data operations, secret
   disclosure and paid API use still need explicit owner approval.
 
+Current test qualification: [docs/QUALIFICATION.md](docs/QUALIFICATION.md) (D26).
+
 ## Compact onboarding
 
 Start with [AGENT_CONTEXT](docs/AGENT_CONTEXT.md) and [ACTIVE_TASKS](docs/ACTIVE_TASKS.md). Read detailed acceptance reports and historical handoff sections only as needed for the assigned scope. These summaries never supersede security or acceptance gates. Keep them current at meaningful checkpoints.
