@@ -679,12 +679,40 @@ def attest_main(nonce, role, *, runner, roots, clock, out):
     out.write(canonical(result).decode("ascii") + "\n")
 
 
+# ---- typed guest probe ---------------------------------------------------------------------------------------------
+def typed_guest_probe(call):
+    """Build a `HostProbeEnv(guest_probe=...)` from the typed ("<role>", "probe") guest command.
+
+    `call(role, command, args) -> dict` is injected by whoever owns a guest channel for that probe guest (never the
+    coordinator's exclusive stream, which this module never dials). The guest returns
+    `{"booted": bool, "credentials_absent": bool, "denials": {name: "denied"|"unproven"}}`; `denied` becomes the
+    fragment's `verified-denied`, anything else stays `unproven`, and a missing denial name is `unproven`. Any call
+    failure yields None, so the fragment keeps its fail-closed defaults (nothing is proven without a guest answer)."""
+
+    def guest_probe(role, nonce):
+        require(role in ROLES and hex_value(nonce, 32), "invalid guest probe request")
+        try:
+            result = call(role, "probe", {})
+        except Exception:
+            return None
+        require(type(result) is dict and set(result) == {"booted", "credentials_absent", "denials"}
+                and type(result["booted"]) is bool and type(result["credentials_absent"]) is bool
+                and type(result["denials"]) is dict and set(result["denials"]) <= set(DENIALS)
+                and all(value in ("denied", "unproven") for value in result["denials"].values()),
+                "guest probe result differs")
+        return {"booted": result["booted"], "credentials_absent": result["credentials_absent"],
+                "denials": {name: "verified-denied" if result["denials"].get(name) == "denied" else "unproven"
+                            for name in DENIALS}}
+
+    return guest_probe
+
+
 # ---- --database-id -------------------------------------------------------------------------------------------------
 def database_main(nonce, *, source, out):
-    """The identifier comes only from a typed guest fact via `source(nonce)`; there is no credential or SQL path.
-
-    The coordinator's control stream is exclusive and sequence-numbered, so this mode never dials it. With no typed source
-    the mode fails closed (the reviewed guest protocol currently exposes the system identifier only inside a handoff)."""
+    """Fail-closed launcher mode. CANONICAL path: `vm_native.NativeVmOps.database_id` reads the typed ("app", "cluster")
+    command through the coordinator's own exclusive channel. This mode exists only for an injected typed `source(nonce)`;
+    the coordinator's stream is exclusive and sequence-numbered, so this mode never dials it, never reads a credential and
+    has no SQL path. With no source it refuses, and `NativeVmOps.database_id` no longer calls it."""
     require(hex_value(nonce, 32), "invalid run")
     require(source is not None, "no typed guest source for the database identifier")
     value = source(nonce)

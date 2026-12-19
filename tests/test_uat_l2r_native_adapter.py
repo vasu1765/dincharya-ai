@@ -77,17 +77,37 @@ class FakeHost:
                 return vm_native.Completed(0, text)
         if argv[0] == "systemctl":
             return self.systemctl(argv)
+        if argv[0] == plan.artifact_paths(self.item.binding["bundle"])["qemu_img"]:
+            return self.qemu_img(argv)
         if argv[:1] == [plan.LAUNCHER]:
             if "--probe" in argv:
                 return vm_native.Completed(0, (canonical(self.probe_report).decode() if self.probe_report else "{}") + "\n")
             if "--attest-storage" in argv:
                 return vm_native.Completed(0, canonical({"guest_swap_disabled": True, "probe_guests_gone": True}).decode())
-            if "--database-id" in argv:
-                return vm_native.Completed(0, "9977766\n")
         if argv[0] == "findmnt":
             return vm_native.Completed(0, "tmpfs rw,nosuid,nodev,noswap\n")
         if argv[0] == "swapon":
             return vm_native.Completed(0, "")
+        return vm_native.Completed(0, "")
+
+    def qemu_img(self, argv):
+        """`qemu-img create` makes the file; `info` reads the backing chain back for the exact overlay path."""
+        base = plan.artifact_paths(self.item.binding["bundle"])["base_qcow2"]
+        if argv[1] == "create":
+            self.created = getattr(self, "created", [])
+            if argv[2:4] == ["-f", "qcow2"]:
+                Path(argv[-1]).write_bytes(b"QFI\xfb" + b"\0" * 60)
+                self.created.append(("qcow2", argv[-1], base == argv[argv.index("-b") + 1]))
+            else:
+                Path(argv[-2]).write_bytes(b"\0" * int(argv[-1]))
+                self.created.append(("raw", argv[-2], int(argv[-1])))
+            return vm_native.Completed(0, "")
+        if argv[1] == "info":
+            overlay = argv[-1]
+            row = {"filename": overlay, "format": "qcow2", "backing-filename": base, "full-backing-filename": base,
+                   "backing-filename-format": "qcow2", "format-specific": {"type": "qcow2", "data": {}}}
+            standalone = {"filename": base, "format": "qcow2", "format-specific": {"type": "qcow2", "data": {}}}
+            return vm_native.Completed(0, json.dumps([row, standalone]))
         return vm_native.Completed(0, "")
 
     def systemctl(self, argv):
@@ -215,7 +235,6 @@ class Base(unittest.TestCase):
         found = ops.reserve_units(self.item, self.pins_units(), self.item.deadline)
         for role in ROLES:
             self.socket_stub(role)
-            (self.path / "runtime" / NONCE / role / "evidence.raw").write_bytes(b"\0" * 64)
             (self.path / "runtime" / NONCE / role / "credential.raw").write_bytes(b"x" * 64)
         self.guest = None
         if boot:
@@ -379,9 +398,7 @@ class ArgvAndReadback(Base):
         self.host.stdout[git("status", "--porcelain", "--untracked-files=all")] = " M x\n"
         with self.assertRaises(Refused):
             ops.verified_source(self.item)
-        self.assertEqual(ops.database_id(self.item), "9977766")
-        self.host.stdout[(plan.LAUNCHER, "--database-id")] = "0\n"
-        with self.assertRaises(Refused):
+        with self.assertRaises(Refused):          # the typed cluster command needs a booted guest (see HostComplete tests)
             ops.database_id(self.item)
         self.assertEqual(ops.stop_path(self.item), f"{self.path}/STOP")
         # deny pins are pinned by the grant's artifact digest
@@ -563,7 +580,6 @@ class Journey(Base):
             found = original(admission, units, end)
             for role in ROLES:
                 self.socket_stub(role)
-                (self.path / "runtime" / NONCE / role / "evidence.raw").write_bytes(b"\0" * 16)
             self.host.probe_report = successful_probes(admission, admission.invocations(found))
             return found
 

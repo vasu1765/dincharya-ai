@@ -587,7 +587,6 @@ class Contract(native.Base):
         except Refused:
             pass
         ops._end = self.clock() + 100
-        ops.database_id(self.item)
         directory = self.media.open_role("app")
         self.addCleanup(os.close, directory)
         (self.proc / "sys" / "kernel").mkdir(parents=True)
@@ -598,8 +597,9 @@ class Contract(native.Base):
         os.symlink(self.path / "runtime" / NONCE / "app", self.proc / "self" / "fd" / str(directory))
         ops.verify_storage(directory, "app")
         expected = {"--probe": ("probe", {"nonce": NONCE, "spec": digest(spec)}),
-                    "--attest-storage": ("attest", {"nonce": NONCE, "role": "app"}),
-                    "--database-id": ("database", {"nonce": NONCE})}
+                    "--attest-storage": ("attest", {"nonce": NONCE, "role": "app"})}
+        # `--database-id` stays a fail-closed launcher mode that the coordinator no longer issues (typed cluster command)
+        self.assertEqual(supervisor.parse(["--database-id", "--run", NONCE]), ("database", {"nonce": NONCE}))
         for flag, parsed in expected.items():
             with self.subTest(flag):
                 argv = self.issued(flag)
