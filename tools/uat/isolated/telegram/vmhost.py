@@ -18,6 +18,13 @@ from ..vm.ports import VmPorts
 from ..vm.fault_ports import VmFaults
 
 EXIT_BLOCKED = 65
+LIVE_TOKEN = object()     # held here only; `e2e.provenance` accepts it from nothing but `drive` below
+
+
+class NativeOps:
+    """Marker base for the reviewed NATIVE adapter (QEMU, systemd, real Telegram guests). No implementation exists in this
+    repository and the CLI never constructs one. Only an instance of a subclass makes `drive` claim live provenance;
+    a mock, fake or test double never does, so no offline run can be mistaken for Level 2 evidence."""
 
 
 def load_budgets(raw):
@@ -61,7 +68,10 @@ def drive(ops, guest, admission, manifest, clocks, deadline):
                     faults=None,
                     clocks=clocks, deadline=deadline, deny=ops.deny_pins(admission),
                     stop_file=ops.stop_path(admission), sleep=ops.sleep)
-    ports.faults = VmFaults(ports, ops.host_fault_control(admission), clocks, ops.sleep)
+    ports.faults = VmFaults(ports, ops.host_fault_control(admission), clocks, ops.sleep,
+                            database_id=getattr(ops, "database_id", lambda _admission: None)(admission))
+    if isinstance(ops, NativeOps):
+        ports.token = LIVE_TOKEN
     return ports.execute(manifest, ops.verified_source(admission), clocks=clocks, sleep=ops.sleep)
 
 
