@@ -1,6 +1,7 @@
 """Persistent recovery fence and descriptor-relative cleanup of owned media."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 import os
 import stat
 
@@ -10,6 +11,7 @@ from .admission import (_DIR, _READ, child_directory, create_record, directory_i
 from .plan import MEDIA, PROBE_DIR as PROBE
 
 _PHASES = {"open", "units", "closed"}
+EVIDENCE_INCOMPLETE = "credential-removal evidence incomplete; the recovery fence stays open"
 
 
 def _load(root, uid, name):
@@ -81,13 +83,23 @@ class Recovery:
             _owner_invocation(opening, units)
         return opening, units
 
-    def finish(self, readback, media):
+    def finish(self, readback, media, evidence=None):
+        """Remove the media, then close the fence. `evidence` (G-1, TC03-B) is a callable evaluated AFTER the media are
+        gone and BEFORE the closing record is written: the host witnesses need the removed state, and closure must never
+        precede complete credential-removal evidence. It must return exactly True; anything else (or an exception) leaves
+        the fence open with the media already removed."""
         opening, units = self.witnesses()
         require(media.nonce == self.nonce, "cleanup media belongs to another run")
         verify_stopped(units, readback)
         with child_directory(self.store.root, "recovery", self.store.uid) as root:
             require(f"{self.nonce}.closed" not in os.listdir(root), "VM cleanup already closed")
             media.remove()
+            if evidence is not None:
+                try:
+                    complete = evidence() is True
+                except Exception:
+                    complete = False
+                require(complete, EVIDENCE_INCOMPLETE)
             create_record(root, f"{self.nonce}.closed", _closing(opening, units))
 
 
@@ -104,10 +116,13 @@ def verify_stopped(units, readback):
 
 
 def zeroize(directory, name):
-    """Overwrite a credential medium with zeros, flush and read it back before it is unlinked.
+    """Overwrite a credential medium with zeros, flush and read it back before it is unlinked, and return the WIPE RECORD.
 
-    Best effort on tmpfs by design (the media are never on persistent storage); a failure refuses
-    cleanup so the recovery fence stays open.
+    The record is the positive evidence of what was overwritten: `{"name", "size", "inode": [dev, ino],
+    "readback_sha256", "zero_sha256"}`; the readback digest is of the bytes actually read back from the medium after the
+    fsync and equals the digest of `size` zero bytes only when every byte read back was zero. A medium with no bytes is
+    refused (nothing could be overwritten or read back). Best effort on tmpfs by design (the media are never on persistent
+    storage); a failure refuses cleanup so the recovery fence stays open.
     """
     info = os.stat(name, dir_fd=directory, follow_symlinks=False)
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "credential medium is not a single regular file")
@@ -118,18 +133,33 @@ def zeroize(directory, name):
         os.close(fd)
     fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
     try:
-        size, block = os.fstat(fd).st_size, b"\x00" * 65536
+        opened = os.fstat(fd)
+        require((opened.st_dev, opened.st_ino) == (info.st_dev, info.st_ino), "credential medium was replaced")
+        size, block = opened.st_size, b"\x00" * 65536
+        require(size > 0, "credential medium holds no bytes to overwrite")
         position = 0
         while position < size:
             position += os.pwrite(fd, block[:min(len(block), size - position)], position)
         os.fsync(fd)
-        position = 0
+        position, readback = 0, sha256()
         while position < size:
             chunk = os.pread(fd, min(len(block), size - position), position)
             require(chunk and not chunk.strip(b"\x00"), "credential medium zeroization unverified")
+            readback.update(chunk)
             position += len(chunk)
     finally:
         os.close(fd)
+    return {"name": name, "size": size, "inode": [opened.st_dev, opened.st_ino], "readback_sha256": readback.hexdigest(),
+            "zero_sha256": zero_digest(size)}
+
+
+def zero_digest(size):
+    digest, left = sha256(), size
+    while left > 0:
+        step = min(left, 65536)
+        digest.update(b"\x00" * step)
+        left -= step
+    return digest.hexdigest()
 
 
 PROBE_CONTROL = ("agent.sock", "binding.json", "launch.json")
@@ -200,7 +230,7 @@ class RunMedia:
         require(hex_value(nonce, 32), "invalid media run")
         directory_info(runtime_fd, uid)
         self.runtime_fd, self.nonce, self.uid = runtime_fd, nonce, uid
-        self.zeroized, self.probe_witness = [], {}
+        self.zeroized, self.probe_witness, self.wipes = [], {}, {}
 
     def _open(self, parent, name):
         fd = os.open(name, _DIR, dir_fd=parent)
@@ -272,7 +302,7 @@ class RunMedia:
             require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,
                     "role media is an unexpected file")
             if name == MEDIA[1]:
-                zeroize(directory, name)
+                self.wipes[f"{role}/{name}"] = zeroize(directory, name)
                 self.zeroized.append(role)
             os.unlink(name, dir_fd=directory)
         if "control" in names:
@@ -316,13 +346,16 @@ def _witness_ok(row, role, unit_pair):
     return type(row) is dict and canonical(row) == canonical(expected)
 
 
-def cleanup_profile(recovery, media, *, run, readback, process):
+def cleanup_profile(recovery, media, *, run, readback, process, evidence=None):
     """Verify exit and removal per role and return one structured record for the profile.
 
     `readback` is the systemd witness `verify_stopped` accepts. `process` maps each role to the
     owned-PID/cgroup witness {role, unit, invocation, owned_pid_alive, cgroup_procs, connector_procs}.
     Any missing or contradictory witness yields status "uncertain": media are kept and the recovery
     fence stays open. The record only ever adds fields; nothing in it is a credential.
+
+    `evidence` (G-1, TC03-B) is the credential-removal gate `Recovery.finish` evaluates after the media are removed and
+    before the fence closes; without a complete answer the status stays "uncertain" and `recovery_closed` False.
     """
     opening, units = recovery.witnesses()
     record = {"version": 1, "profile": run, "nonce": recovery.nonce, "status": "uncertain",
@@ -345,9 +378,10 @@ def cleanup_profile(recovery, media, *, run, readback, process):
     if record["reasons"]:
         return record  # never remove media while any process may still hold them
     try:
-        recovery.finish(readback, media)
-    except Exception:
-        record["reasons"].append("media removal refused or incomplete")
+        recovery.finish(readback, media, evidence)
+    except Exception as error:
+        record["reasons"].append("credential removal evidence incomplete" if str(error) == EVIDENCE_INCOMPLETE
+                                 else "media removal refused or incomplete")
         return record
     if media.residue():
         record["reasons"].append("scratch storage residue remains")

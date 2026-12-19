@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import sqlite3
 import struct
@@ -57,6 +58,9 @@ def stage_client(stage, *, session=None, api=None):
     write(f"{stage}/mtproto-api", api if api is not None else json.dumps({"api_id": 4242, "api_hash": API_HASH}))
 
 
+CORE_LIMITS = "Limit Soft Limit Hard Limit Units\nMax core file size        0                    0                    bytes\n"
+
+
 def make_proc(root, pid, *, uid=1000, cmdline="idle", kthread=False, targets=(), fd_readable=True, ticks=777):
     base_dir = Path(root) / str(pid)
     base_dir.mkdir(parents=True)
@@ -86,12 +90,23 @@ class Tree(unittest.TestCase):
         write(f"{self.sys}/kernel/core_pattern", "|/bin/false\n", 0o644)
         write(f"{self.sys}/fs/suid_dumpable", "0\n", 0o644)
         make_proc(self.proc, os.getpid(), uid=os.getuid())
+        (Path(self.proc) / str(os.getpid()) / "limits").write_text(CORE_LIMITS)
+        # TC03-B storage evidence: a real mountinfo file (stage and tmpfs root memory-backed, persistent root read-only,
+        # root file system read-only), swap off and a per-unit LimitCORE readback
+        rows = ["1 0 8:1 / / ro - ext4 /dev/sda1 ro", f"10 1 0:20 / {self.stage} rw - tmpfs tmpfs rw",
+                f"11 1 0:21 / {self.tmpfs} rw - tmpfs tmpfs rw", f"12 1 8:1 /p {self.persist} ro - ext4 /dev/sda1 ro"]
+        write(f"{self.root}/mountinfo", "\n".join(rows) + "\n")
+        write(f"{self.root}/swaps", "Filename\tType\tSize\tUsed\tPriority\n")
         self.stopped = []
+
+    def storage_roots(self):
+        return dict(tmpfs_roots=(self.tmpfs,), persistent_roots=(self.persist,), sys_root=self.sys,
+                    getrlimit=lambda _w: (0, 0), mountinfo=f"{self.root}/mountinfo", swaps=f"{self.root}/swaps",
+                    unit_show=lambda unit: {"LimitCORE": "0"})
 
     def witness(self, role="client", **over):
         args = dict(stage_dir=self.stage, stop=lambda: self.stopped.append(1) or True, markers=("dincharya.personal_service",),
-                    consumer_uids=(4001, 4002), proc_root=self.proc, tmpfs_roots=(self.tmpfs,),
-                    persistent_roots=(self.persist,), sys_root=self.sys, getrlimit=lambda _which: (0, 0))
+                    consumer_uids=(4001, 4002), proc_root=self.proc, **self.storage_roots())
         return guest_witness.GuestTeardown(**(args | over))
 
 
@@ -120,10 +135,12 @@ class TeardownWitness(Tree):
         self.assertNotIn(SECRET_BYTES.decode(), json.dumps(result))
         self.assertNotIn(API_HASH, json.dumps(result))
 
-    def test_a_removed_stage_directory_and_empty_roots_are_still_positive(self):
-        os.rmdir(self.stage)
+    def test_a_removed_stage_directory_is_not_a_removal_but_empty_memory_backed_roots_still_are(self):
+        os.rmdir(self.stage)       # TC03-B: nothing proves a field was ever wiped; absence alone is uncertain
         result = self.witness("app").run("app")
-        self.assertTrue(all(item["state"] == "removed" for item in result["items"].values()))
+        states = {name: item["state"] for name, item in result["items"].items()}
+        self.assertEqual(states.pop("credential_files"), "uncertain")
+        self.assertEqual(set(states.values()), {"removed"})
         ChannelValidator().validate_result("app", "teardown", result)
 
     def test_a_failed_stop_is_reported_not_hidden(self):
@@ -180,24 +197,26 @@ class TeardownWitness(Tree):
         self.assertEqual(self.item("credential_files"), "uncertain")      # not a regular file: never followed
         self.assertTrue(os.path.islink(f"{self.stage}/mtproto-api"))
 
-    def test_storage_scans(self):
+    def test_storage_proof_is_the_mount_table_swap_and_an_exact_inventory_not_file_names(self):
         self.assertEqual(self.item("temporary_storage"), "removed")
-        write(f"{self.tmpfs}/deep/er/bot-token", "x")
-        self.assertEqual(self.item("temporary_storage"), "uncertain")
-        os.unlink(f"{self.tmpfs}/deep/er/bot-token")
-        write(f"{self.tmpfs}/deep/api_hash.txt", "x")
-        self.assertEqual(self.item("temporary_storage"), "uncertain")
-        os.unlink(f"{self.tmpfs}/deep/api_hash.txt")
-        write(f"{self.persist}/telegram.session", "x")
-        self.assertEqual(self.item("session_persistence"), "uncertain")
-        self.assertEqual(self.item("persistent_copies"), "uncertain")
-        os.unlink(f"{self.persist}/telegram.session")
-        write(f"{self.persist}/x/mtproto-session", "x")
-        self.assertEqual(self.item("persistent_copies"), "uncertain")
+        for name in ("deep/er/bot-token", "deep/api_hash.txt", "renamed-copy.bin"):     # any name in a strict root
+            write(f"{self.tmpfs}/{name}", "x")
+            self.assertEqual(self.item("temporary_storage"), "uncertain", name)
+            self.assertEqual(self.item("session_persistence"), "uncertain", name)
+            shutil.rmtree(f"{self.tmpfs}/deep", ignore_errors=True)
+            os.unlink(f"{self.tmpfs}/renamed-copy.bin") if name == "renamed-copy.bin" else None
         self.assertEqual(self.item("session_persistence"), "removed")
-        os.unlink(f"{self.persist}/x/mtproto-session")
-        write(f"{self.tmpfs}/a.session-journal", "x")
+        write(f"{self.persist}/telegram.session", "x")             # a read-only mount that already holds a file
+        self.assertEqual(self.item("persistent_copies"), "uncertain")
         self.assertEqual(self.item("session_persistence"), "uncertain")
+        os.unlink(f"{self.persist}/telegram.session")
+        self.assertEqual(self.item("persistent_copies"), "removed")
+        write(f"{self.root}/swaps", "Filename\tType\tSize\tUsed\tPriority\n/dev/vda2\tpartition\t1\t0\t-2\n")
+        self.assertEqual(self.item("temporary_storage"), "uncertain")
+        write(f"{self.root}/swaps", "Filename\tType\tSize\tUsed\tPriority\n")
+        write(f"{self.root}/mountinfo", "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n")      # nothing is memory-backed or read-only
+        for name in ("temporary_storage", "session_persistence", "persistent_copies"):
+            self.assertEqual(self.item(name), "uncertain", name)
 
     def test_unreadable_or_oversized_roots_are_uncertain_not_clean(self):
         self.assertEqual(self.item("temporary_storage", tmpfs_roots=(self.tmpfs + "/nope",)), "removed")   # absent root
@@ -208,6 +227,7 @@ class TeardownWitness(Tree):
             self.assertEqual(self.item("temporary_storage"), "uncertain")
         with patch("tools.uat.isolated.vm.guest_witness.os.scandir", side_effect=PermissionError):
             self.assertEqual(self.item("persistent_copies"), "uncertain")
+        self.assertEqual(self.item("temporary_storage", mountinfo=f"{self.root}/missing"), "uncertain")
 
     def test_core_dump_uncertain_paths(self):
         self.assertEqual(self.item("core_dumps"), "removed")
@@ -218,6 +238,7 @@ class TeardownWitness(Tree):
         write(f"{self.sys}/fs/suid_dumpable", "2\n", 0o644)
         self.assertEqual(self.item("core_dumps"), "uncertain")
         self.assertEqual(self.item("core_dumps", sys_root=str(self.root / "missing")), "uncertain")
+        self.assertEqual(self.item("core_dumps", unit_show=None), "uncertain")      # no per-unit historical evidence
 
     def test_consumer_uids_skip_unknown_names(self):
         class Entry:
@@ -627,6 +648,7 @@ class FakeClientAdapter(UserClientAdapter):
 
     def disconnect(self):
         self.disconnected += 1
+        return True          # TC03-B: a stop is only a stop when the component says so (None is no answer)
 
 
 class Surface(WorkerAndWitness):
@@ -634,8 +656,7 @@ class Surface(WorkerAndWitness):
         args = dict(runner=self.psql, spawn=self.spawn, kill=self.kill, config_path=self.config_path, proc_root=self.proc,
                     wall=self.clock, monotonic=self.clock, connect_worker=lambda: None,
                     getpwnam=lambda name: (_ for _ in ()).throw(KeyError(name)),
-                    teardown_roots=dict(tmpfs_roots=(self.tmpfs,), persistent_roots=(self.persist,), sys_root=self.sys,
-                                        getrlimit=lambda _w: (0, 0)))
+                    teardown_roots=self.storage_roots())
         return guest_adapters.Adapters(**(args | over))
 
     def stage_app(self):

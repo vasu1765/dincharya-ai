@@ -11,7 +11,7 @@ until review adopts docs/engineering/L2R-G1-EVIDENCE-CONTRACT.md.
 """
 
 from . import ROLES, canonical, hex_value
-from . import host_witness, provision
+from . import cleanup, custody, host_witness, provision
 
 VERSION = 1
 HOST_ITEMS = host_witness.WITNESSES
@@ -36,7 +36,8 @@ def _host_positive(name, row):
                 facts.get(key) != [] for key in ("qemu_pids", "connector_pids", "supervisor_pids", "media_holders")):
             bad.append("process scan lacks positive evidence")
         if set(facts.get("roles", {})) != set(ROLES) or any(
-                type(r) is not dict or r.get("cgroup_procs") != [] for r in facts.get("roles", {}).values()):
+                type(r) is not dict or r.get("cgroup_procs") != [] or r.get("cgroup_walk_complete") is not True
+                for r in facts.get("roles", {}).values()):
             bad.append("role cgroups not proven empty")
     elif name == "overlays":
         roles = facts.get("roles")
@@ -45,7 +46,8 @@ def _host_positive(name, row):
                        for r in roles.values()):
             bad.append("overlay chain or removal unproven")
     elif name == "temp_storage":
-        if facts.get("run_tree_removed") is not True or facts.get("private_tmp_leftovers") != 0:
+        if facts.get("run_tree_removed") is not True or facts.get("private_tmp_leftovers") != 0 \
+                or facts.get("private_tmp_confined") is not True:
             bad.append("run tree or private temporary storage unproven")
     elif name == "snapshots":
         if facts.get("argv_snapshot_free") is not True:
@@ -55,10 +57,12 @@ def _host_positive(name, row):
         if type(roles) is not dict or set(roles) != set(ROLES) or any(
                 type(r) is not dict or set(r) != host_witness.CREDENTIAL_NAMES or any(
                     type(e) is not dict or e.get("zeroized_before_unlink") is not True or e.get("absent_after") is not True
+                    or not _int(e.get("wipe_size"), 1)
+                    or e.get("readback_zero_sha256") != cleanup.zero_digest(e["wipe_size"])
                     for e in r.values()) for r in roles.values()):
             bad.append("credential media zeroization or absence unproven")
     elif name == "persistent_copies":
-        if facts.get("tmpfs") is not True or facts.get("dumps_disabled") is not True \
+        if facts.get("tmpfs") is not True or facts.get("dumps_disabled") is not True or facts.get("swap_off") is not True \
                 or not _int(facts.get("roots_scanned"), 1):
             bad.append("persistent copy scan lacks positive evidence")
     return bad
@@ -113,7 +117,7 @@ def _guest(role, entry, nonce, reasons):
         elif row["state"] != REMOVED:
             reasons.append(f"guest.{role}.{name}: uncertain")
             items[name] = {"state": UNCERTAIN, "scanned": row["scanned"]}
-        elif row["scanned"] < 1:
+        elif row["scanned"] < 1 or (name == "credential_files" and row["scanned"] != len(custody.FIELDS[role])):
             reasons.append(f"guest.{role}.{name}: removed without evidence")
             items[name] = {"state": UNCERTAIN, "scanned": row["scanned"]}
         else:

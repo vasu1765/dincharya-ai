@@ -344,8 +344,7 @@ class GuardTree(ga.Tree):
         super().setUp()
         self.calls = []
         self.state = {"MainPID": "0", "ActiveState": "inactive"}
-        self.roots = dict(tmpfs_roots=(self.tmpfs,), persistent_roots=(self.persist,), sys_root=self.sys,
-                          getrlimit=lambda _w: (0, 0))
+        self.roots = {key: value for key, value in self.storage_roots().items() if key != "unit_show"}
 
     def runner(self, argv, *, timeout):
         self.calls.append(list(argv))
@@ -359,6 +358,8 @@ class GuardTree(ga.Tree):
             self.state = {"MainPID": "0", "ActiveState": "failed"}
         elif action == "stop":
             self.state = {"MainPID": "0", "ActiveState": "inactive"}
+        elif action == "show" and "--property=LimitCORE" in argv:
+            return 0, "LimitCORE=0\n"
         elif action == "show":
             return 0, "".join(f"{k}={v}\n" for k, v in self.state.items())
         return 0, ""

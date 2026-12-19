@@ -936,7 +936,8 @@ class Contract(native.Base):
         witness = record["host_witness"]
         self.assertEqual(set(witness["witnesses"]), set(host_witness.WITNESSES))
         self.assertEqual(witness["status"], "uncertain")        # artifact files and tool output are fake here
-        self.assertEqual(record["status"], "clean")             # unchanged: the existing cleanup profile decides
+        self.assertEqual(record["status"], "uncertain")         # TC03-B: closure needs the complete G-1 join
+        self.assertFalse(record["recovery_closed"])
         self.assertFalse(provision.scan_for_credentials(canonical(record).decode(), hashes=False))
 
 
@@ -994,12 +995,16 @@ class Witnesses(Base):
         (self.path / "proc" / "sys" / "fs").mkdir(parents=True)
         (self.path / "proc/sys/kernel/core_pattern").write_text("|/bin/false\n")
         (self.path / "proc/sys/fs/suid_dumpable").write_text("0\n")
+        (self.path / "proc" / "swaps").write_text("Filename\tType\tSize\tUsed\tPriority\n")     # swap off (TC03-B)
+        self.wipes = {}
         self.mount, self.snap_text, self.chain_fail = "tmpfs\n", "", False
         self.argvs = {role: plan.qemu_argv(role, nonce=NONCE, bundle=self.bundle, pin=PINS[role]) for role in ROLES}
 
     def execute(self, argv):
         if argv[0] == "findmnt":
             return self.mount
+        if argv[:2] == ["systemctl", "show"]:
+            return "PrivateTmp=yes\n"
         if argv[:2] == ["/opt/qemu-img", "snapshot"]:
             return self.snap_text
         if self.chain_fail:
@@ -1009,12 +1014,11 @@ class Witnesses(Base):
 
     def observe(self):
         return host_witness.observe(nonce=NONCE, bundle=self.bundle, execute=self.execute, policy=self.policy,
-                                    qemu_argv=self.argvs)
+                                    qemu_argv=self.argvs, launched_argv=self.argvs, units=self.item.invocations(self.ids))
 
     def collect(self, observed, **kwargs):
         values = dict(nonce=NONCE, bundle=self.bundle, units=self.item.invocations(self.ids), readback=stopped(self.ids),
-                      observed=observed, zeroized=["app", "client"], binding_zeroized={"app": True, "client": True},
-                      policy=self.policy)
+                      observed=observed, wipes=self.wipes, policy=self.policy)
         values.update(kwargs)
         return host_witness.collect(**values)
 
@@ -1023,8 +1027,23 @@ class Witnesses(Base):
 
     def clean(self):
         observed = self.observe()
+        self.wipes = self.real_wipes()
         self.remove_tree()
         return observed
+
+    def real_wipes(self):
+        """The wipe records `cleanup.zeroize` returns for every credential medium that exists (real files, real readback)."""
+        wipes = {}
+        for role in ROLES:
+            for name in sorted(host_witness.CREDENTIAL_NAMES):
+                path = self.path / "runtime" / NONCE / role / ("" if name == plan.MEDIA[1] else "control") / name
+                if path.exists():
+                    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        wipes[f"{role}/{name}"] = cleanup.zeroize(fd, name)
+                    finally:
+                        os.close(fd)
+        return wipes
 
     def states(self, record):
         return {name: row["state"] for name, row in record["witnesses"].items()}
@@ -1129,39 +1148,35 @@ class Witnesses(Base):
         finally:
             (self.path / "tmp").chmod(0o700)
 
-    def test_credential_media_need_zeroize_readback_then_unlink(self):
+    def test_credential_media_need_a_wipe_record_then_unlink(self):
         observed = self.observe()
+        self.wipes = self.real_wipes()
         self.assertEqual(self.states(self.collect(observed))["credential_media"], "uncertain")   # still on disk
         self.remove_tree()
         self.assertEqual(self.states(self.collect(observed))["credential_media"], "removed")
-        self.assertEqual(self.states(self.collect(observed, zeroized=["app"]))["credential_media"], "uncertain")
-        self.assertEqual(self.states(self.collect(observed, binding_zeroized={"app": True}))["credential_media"],
-                         "uncertain")
-        absent = self.collect(observed, zeroized=[], binding_zeroized={})
-        self.assertEqual(absent["witnesses"]["credential_media"]["state"], "uncertain")
+        partial = {key: value for key, value in self.wipes.items() if not key.startswith("app/")}
+        self.assertEqual(self.states(self.collect(observed, wipes=partial))["credential_media"], "uncertain")
+        self.assertEqual(self.states(self.collect(observed, wipes={}))["credential_media"], "uncertain")
+        self.assertEqual(self.states(self.collect(observed, wipes=None))["credential_media"], "uncertain")
 
-    def test_credential_media_that_never_existed_are_removed_when_verified_absent(self):
+    def test_credential_media_that_were_never_seen_are_not_removed_by_absence(self):
         for role in ROLES:
             (self.path / "runtime" / NONCE / role / "credential.raw").unlink()
             (self.control(role) / "binding.json").unlink()
-        observed = self.clean()
-        record = self.collect(observed, zeroized=[], binding_zeroized={})
-        self.assertEqual(self.states(record)["credential_media"], "removed")
+        observed = self.clean()      # no wipe record can exist for a medium nobody saw
+        self.assertEqual(self.states(self.collect(observed))["credential_media"], "uncertain")
 
-    def test_persistent_copies_uncertain_for_storage_dumps_copies_crash_files_and_unlistable_roots(self):
+    def test_persistent_copies_uncertain_for_storage_swap_dumps_and_new_crash_entries(self):
         observed = self.clean()
         self.assertEqual(self.states(self.collect(observed))["persistent_copies"], "removed")
         for patch_, expect in ((dict(tmpfs=False), "uncertain"), (dict(dumps_disabled=False), "uncertain"),
-                               (dict(tmpfs=None), "uncertain")):
+                               (dict(tmpfs=None), "uncertain"), (dict(swap_off=None), "uncertain")):
             self.assertEqual(self.states(self.collect(dict(observed, **patch_)))["persistent_copies"], expect)
-        (self.path / "pending" / "credential.raw").write_bytes(b"copy")
-        self.assertEqual(self.states(self.collect(observed))["persistent_copies"], "uncertain")
-        (self.path / "pending" / "credential.raw").unlink()
         (self.path / "crash").mkdir()
-        self.assertEqual(self.states(self.collect(observed))["persistent_copies"], "removed")
         (self.path / "crash" / f"core.qemu.{NONCE}").write_bytes(b"")
-        self.assertEqual(self.states(self.collect(observed))["persistent_copies"], "uncertain")
+        self.assertEqual(self.states(self.collect(observed))["persistent_copies"], "uncertain")   # a new entry, any name
         (self.path / "crash" / f"core.qemu.{NONCE}").unlink()
+        self.assertEqual(self.states(self.collect(observed))["persistent_copies"], "removed")
         self.setUp()
         self.mount = "ext4\n"
         self.assertEqual(self.states(self.collect(self.clean()))["persistent_copies"], "uncertain")

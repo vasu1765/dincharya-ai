@@ -332,7 +332,8 @@ class OwnerStorage(unittest.TestCase):
         media = self.media()
         paths = [self.path / "runtime" / NONCE / role / "credential.raw" for role in ROLES]
         for path in paths:
-            path.touch(mode=0o600)
+            path.write_bytes(b"x" * 16)       # a medium with no bytes cannot be zeroized (TC03-B)
+            path.chmod(0o600)
         with self.locked() as store:
             recovery = cleanup.Recovery.begin(store, self.item)
             with self.assertRaises(FileExistsError):

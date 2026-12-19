@@ -22,7 +22,7 @@ import subprocess
 import time
 
 from . import ROLES, Refused, require
-from .guest_witness import GuestTeardown, consumer_uids
+from .guest_witness import CONSUMER_UNITS, GuestTeardown, consumer_uids
 from ..telegram.l2r_protocol import TEARDOWN_ITEMS
 
 SOCKET_PATH = "/run/dincharya-l2-guard.sock"
@@ -33,6 +33,7 @@ COMMANDS = ("start-worker", "worker-state", "kill-worker", "stop-worker", "unsta
 REQUEST_LIMIT, REPLY_LIMIT, IO_TIMEOUT_S = 512, 64 * 1024, 5.0
 SYSTEMCTL_TIMEOUT_S, GONE_WAIT_S = 30.0, 10.0
 ITEM_STATES = ("removed", "uncertain")
+FORWARDER_UNITS = ("dincharya-l2-botapi.socket", "dincharya-l2-botapi.service")
 PEERCRED = struct.Struct("3i")
 
 
@@ -151,13 +152,32 @@ class Guard:
         return {"stopped": code == 0 and state in ("inactive", "failed") and pid == 0}
 
     # --- staged credentials and the teardown scans ------------------------------------------------------------------------------
+    def _unit_show(self, unit):
+        """`LimitCORE` of one credential-consumer unit through the fixed-argv runner (no caller value reaches argv)."""
+        require(unit in CONSUMER_UNITS, "unreviewed unit")
+        code, out = self.runner([SYSTEMCTL, "show", "--property=LimitCORE", unit], timeout=SYSTEMCTL_TIMEOUT_S)
+        require(code == 0, "unit state unavailable")
+        values = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        return {"LimitCORE": values.get("LimitCORE")}
+
     def _teardown(self, peer_pid):
+        options = {"consumer_units": CONSUMER_UNITS, "unit_show": self._unit_show, **self.teardown_roots}
         return GuestTeardown(stage_dir=self.stage_dir, stop=lambda: True, markers=("dincharya.personal_service",),
-                             consumer_uids=self.consumer_uids, proc_root=self.proc_root, self_pid=peer_pid,
-                             **self.teardown_roots)
+                             consumer_uids=self.consumer_uids, proc_root=self.proc_root, self_pid=peer_pid, **options)
+
+    def _stop_forwarder(self):
+        """The Bot API forwarder holds the token in memory for the application role: stop its socket and service (fixed
+        argv) BEFORE the staged files are wiped. The processes witness independently proves it is gone."""
+        if self.role != "app":
+            return None
+        code, _ = self.runner([SYSTEMCTL, "stop", *FORWARDER_UNITS], timeout=SYSTEMCTL_TIMEOUT_S)
+        return code == 0
 
     def _unstage(self, request, peer_pid):
-        return {"credential_files": self._teardown(peer_pid).credential_files(self.role)}
+        forwarder = self._stop_forwarder()
+        teardown = self._teardown(peer_pid)
+        item = teardown.credential_files(self.role)
+        return {"credential_files": item, "wipes": teardown.wipes, "forwarder_stopped": forwarder}
 
     def _witness(self, request, peer_pid):
         probe = self._teardown(peer_pid)
