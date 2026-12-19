@@ -16,6 +16,9 @@ from uuid import uuid4
 from dincharya.authority_journal import InvalidTransition
 from dincharya.beta_preview import preview
 from dincharya.daily_review import IST
+from dataclasses import replace
+from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery, evidence_digest
+from dincharya.journal_delivery_pg import PostgresJournalDelivery, ReviewedPostgresReceipt
 from dincharya.journal_runtime import RuntimeCustody
 from dincharya.personal_recorded import Recorder
 from tools.uat.isolated import environment as env, lifecycle, native_functional as functional
@@ -961,3 +964,289 @@ class WorkerCaseTests(unittest.TestCase):
             result = preview({"message": {"text": text, "from": {"id": owner, "is_bot": False},
                                           "chat": {"id": owner, "type": "private"}}}, owner, NOW)
             self.assertEqual(result["offset_minutes"], offsets)
+
+
+class ExpiryFakeSqlError(FakeSqlError):
+    sqlstate = "42501"
+
+
+class RecoveryPersistence(WorkerPersistence):
+    """WorkerPersistence plus the reviewed lease-expiry sweep and receipt-permit SQL contract.
+
+    Modelled from database/personal/0017 (claim sweep), 0021 (journal finish and quarantine) and 0023
+    (attest/review/apply recovery receipt). SourcePinTests below pins the guards this model relies on.
+    No database is opened; native confirmation needs a separate exact grant.
+    """
+
+    def __init__(self, profile):
+        super().__init__(profile)
+        self.authority_enabled = True
+        self.evidence, self.permits, self.resolutions, self.sql_log = {}, {}, {}, []
+
+    def binding(self, e):
+        text = "|".join(str(e[k]) for k in ("operation", "epoch", "rule", "starts", "minutes", "tip",
+                                            "outcome_sha", "receipt_sha", "chat", "message"))
+        return sha256(("recovery-receipt-v1|" + text).encode()).hexdigest()
+
+    def deny(self):
+        raise ExpiryFakeSqlError
+
+    def execute(self, role, sql, params):
+        for name in ("journal_test_claim", "journal_test_finish", "attest_recovery_receipt",
+                     "review_recovery_receipt", "apply_recovery_receipt"):
+            if name in sql:
+                self.sql_log.append(name)
+        if "beta.journal_test_claim" in sql:
+            for slot in self.rows["slot"].values():  # lazy sweep inside the claim, 0017 beta.claim
+                if slot["state"] == "sending" and datetime.fromisoformat(slot["deadline"]) <= self.now:
+                    slot.update(state="uncertain", lease=None, deadline=None)
+        elif "beta.journal_test_finish" in sql:
+            (operation,) = params
+            reservation = self.rows[worker.RESERVATION][operation]
+            slot = self.find(reservation["rule"], reservation["starts"], reservation["minutes"])
+            if slot["state"] != "sending" or slot["lease"] != reservation["lease"]:
+                self.deny()  # 0021: SELECT ... STRICT requires s.lease=r.lease
+        elif "beta.attest_recovery_receipt" in sql:
+            op, epoch, rule, starts, minutes, tip, outcome_sha, receipt_sha, chat, message = params
+            if role != "attestor" or self.authority_enabled or epoch != self.h.epoch or chat != self.h.owner:
+                self.deny()
+            row = dict(operation=op, epoch=epoch, rule=rule, starts=starts, minutes=minutes, tip=tip,
+                       outcome_sha=outcome_sha, receipt_sha=receipt_sha, chat=chat, message=message)
+            if self.evidence.setdefault(op, row) != row:
+                self.deny()
+            return cursor((self.binding(row),))
+        elif "beta.review_recovery_receipt" in sql:
+            permit, op, epoch, binding, review, expires = params
+            e = self.evidence.get(op)
+            if (role != "operator" or e is None or self.authority_enabled or e["epoch"] != epoch
+                    or not self.now < expires <= self.now + timedelta(hours=1)
+                    or self.binding(e) != binding or op in self.resolutions):
+                self.deny()
+            self.permits[permit] = dict(operation=op, binding=binding, expires=expires)
+            return cursor((None,))
+        elif "beta.apply_recovery_receipt" in sql:
+            permit, op, epoch, rule, starts, minutes, tip, receipt_sha = params
+            p, e = self.permits.get(permit), self.evidence.get(op)
+            if (role != "operator" or p is None or e is None or p["operation"] != op or self.authority_enabled
+                    or e["epoch"] != epoch or (e["rule"], e["starts"], e["minutes"], e["tip"], e["receipt_sha"])
+                    != (rule, starts, minutes, tip, receipt_sha) or self.binding(e) != p["binding"]
+                    or p["expires"] <= self.now or op in self.resolutions):
+                self.deny()
+            slot = self.find(rule, datetime.fromisoformat(starts).isoformat(), minutes)
+            if slot["state"] not in ("cancelled", "uncertain"):
+                self.deny()
+            self.resolutions[op] = slot["id"]
+            slot.update(state="sent", chat=e["chat"], message=e["message"], lease=None, deadline=None)
+            return cursor((True,))
+        return super().execute(role, sql, params)
+
+
+class ExpiredLeaseRecoveryTests(unittest.TestCase):
+    """Offline recovery-readiness contract for a lease that expires after durable sent evidence."""
+
+    def model(self, profile=env.WORKER_MODE):
+        model = RecoveryPersistence(profile)
+        self.addCleanup(model.h.close)
+        return model
+
+    def expired_interruption(self, model):
+        """Interrupt before SQL finish, then let the two-minute lease run out. Returns the captured evidence."""
+        suite, seen = model.suite, {}
+        authenticate = suite.authenticate_sent
+
+        def capture(reservation, message):
+            result = authenticate(reservation, message)
+            seen.update(reservation=reservation, message=message, claim=result[0], evidence=result[1])
+            return result
+
+        suite.authenticate_sent = capture
+        suite.missed()
+        suite.delivery()
+        no_send = suite.no_send
+
+        def expire(step, **window):
+            no_send(step, **window)
+            model.now = datetime.fromisoformat(model.rows["slot"][8]["deadline"])
+
+        with patch.object(suite, "no_send", expire), self.assertRaisesRegex(AssertionError, "expired"):
+            suite.interruption()
+        self.assertEqual(model.rows["slot"][8]["state"], "sending")
+        return seen
+
+    def reviewed(self, model):
+        h = model.h
+        delivery = JournalDelivery(h.journal, PostgresJournalDelivery(h.attestor, h.worker),
+                                   lambda *_: self.fail("recovery must never call the transport"), h.receipts)
+        return delivery, ReviewedPostgresReceipt(h.journal, h.attestor, h.operator)
+
+    def test_expiry_becomes_uncertain_on_next_claim_and_is_never_replayed(self):
+        model = self.model()
+        seen = self.expired_interruption(model)
+        sends, tip = len(model.suite.reminders.calls), model.suite.journal_heads()[0]
+        reservations = deepcopy(model.rows[worker.RESERVATION])
+        model.restart()
+        calls = []
+        with self.assertRaises(FakeSqlError) as caught:
+            model.suite.tick(lambda *args: calls.append(args))
+        self.assertEqual(caught.exception.sqlstate, "P0001")
+        slot = model.rows["slot"][8]
+        self.assertEqual((slot["state"], slot["lease"], slot["deadline"], slot["attempts"]), ("uncertain", None, None, 1))
+        self.assertFalse(model.ready())
+        with self.assertRaises(FakeSqlError):  # still fenced on every later tick
+            model.suite.tick(lambda *args: calls.append(args))
+        self.assertEqual(calls, [])
+        self.assertEqual(len(model.suite.reminders.calls), sends)
+        self.assertEqual(model.rows[worker.RESERVATION], reservations)
+        self.assertEqual(model.suite.journal_heads()[0], tip)
+        self.assertIn(seen["reservation"]["operation"], model.rows[worker.OUTCOME])
+
+    def test_harness_style_finish_after_expiry_fails_closed(self):
+        model = self.model()
+        seen = self.expired_interruption(model)
+        model.restart()
+        with self.assertRaises(FakeSqlError):
+            model.suite.tick(lambda *args: self.fail("no send"))
+        operation, delivery = seen["reservation"]["operation"], self.reviewed(model)[0]
+        with self.assertRaises(FakeSqlError):
+            delivery.store.finish(seen["claim"], operation, "sent", evidence_digest(seen["evidence"]), seen["evidence"])
+        self.assertEqual(model.rows["slot"][8]["state"], "uncertain")
+        self.assertEqual(len(model.rows["attempt"]), 1)  # only the earlier WORKER-DUE attempt
+
+    def test_live_authority_refuses_receipt_attestation_so_recovery_is_not_autonomous(self):
+        model = self.model()
+        seen = self.expired_interruption(model)
+        model.restart()
+        with self.assertRaises(FakeSqlError):
+            model.suite.tick(lambda *args: None)
+        delivery, receipt = self.reviewed(model)
+        with self.assertRaises(FakeSqlError):  # product requires a disabled, fenced recovery epoch
+            receipt.attest(delivery, seen["reservation"]["operation"], seen["evidence"])
+        self.assertEqual(model.evidence, {})
+        self.assertEqual(model.rows["slot"][8]["state"], "uncertain")
+        with self.assertRaises(InvalidTransition):  # the Python store has no direct reconciliation either
+            delivery.store.reconcile_sent(seen["claim"].identity, seen["reservation"]["operation"], seen["evidence"])
+
+    def settle(self, model, seen, *, permit=None):
+        model.authority_enabled = False
+        delivery, receipt = self.reviewed(model)
+        operation, evidence = seen["reservation"]["operation"], seen["evidence"]
+        binding = receipt.attest(delivery, operation, evidence)
+        permit = permit or str(uuid4())
+        receipt.review(permit, operation, binding, "9" * 64, model.now + timedelta(minutes=30))
+        return delivery, receipt, operation, evidence, binding, permit
+
+    def test_reviewed_receipt_permit_settles_exact_slot_without_resend_and_is_idempotent(self):
+        model = self.model()
+        seen = self.expired_interruption(model)
+        model.restart()
+        with self.assertRaises(FakeSqlError):
+            model.suite.tick(lambda *args: self.fail("no send"))
+        sends, tip, others = len(model.suite.reminders.calls), model.suite.journal_heads()[0], deepcopy(model.rows["slot"])
+        delivery, receipt, operation, evidence, binding, permit = self.settle(model, seen)
+        self.assertIs(receipt.consume(permit, delivery, operation, evidence), True)
+        slot = model.rows["slot"][8]
+        self.assertEqual((slot["state"], slot["chat"], slot["message"]), ("sent", model.h.owner, seen["message"]))
+        self.assertEqual(model.rows["slot"][8]["lease"], None)
+        for ident, before in others.items():  # no other slot changes
+            if ident != 8:
+                self.assertEqual(model.rows["slot"][ident], before)
+        self.assertEqual(len(model.suite.reminders.calls), sends)
+        self.assertEqual(model.suite.journal_heads()[0], tip)  # recovery appends no journal record
+        self.assertEqual(model.suite.saved_receipts[operation], evidence)
+        model.suite.check_receipt_inventory()
+        # Repeats: attestation is idempotent, but a consumed permit and a second review are refused.
+        self.assertEqual(receipt.attest(delivery, operation, evidence), binding)
+        with self.assertRaises(FakeSqlError):
+            receipt.consume(permit, delivery, operation, evidence)
+        with self.assertRaises(FakeSqlError):
+            receipt.review(str(uuid4()), operation, binding, "9" * 64, model.now + timedelta(minutes=30))
+        self.assertEqual(model.rows["slot"][8], slot)
+        self.assertEqual(model.resolutions, {operation: 8})
+
+    def test_recovery_refuses_tampered_foreign_or_unknown_evidence_before_any_sql(self):
+        model = self.model()
+        seen = self.expired_interruption(model)
+        model.restart()
+        with self.assertRaises(FakeSqlError):
+            model.suite.tick(lambda *args: None)
+        model.authority_enabled = False
+        delivery, receipt = self.reviewed(model)
+        operation, evidence = seen["reservation"]["operation"], seen["evidence"]
+        other = self.model()
+        other_seen = self.expired_interruption(other)
+        foreign, foreign_operation = other_seen["evidence"], other_seen["reservation"]["operation"]
+        tampered = replace(evidence, payload=evidence.payload + b" ")
+        cases = (("tampered payload", operation, tampered), ("evidence of another cluster", operation, foreign),
+                 ("another cluster's operation", foreign_operation, foreign),
+                 ("unknown operation", str(uuid4()), evidence))
+        for label, op, ev in cases:
+            with self.subTest(label), self.assertRaises(Exception) as caught:
+                receipt.attest(delivery, op, ev)
+            self.assertNotIsInstance(caught.exception, FakeSqlError)
+        # A verifier bound to a different journal is refused, as is a shared attestor and operator connection.
+        wrong_journal = JournalDelivery(other.h.journal, PostgresJournalDelivery(other.h.attestor, other.h.worker),
+                                        lambda *_: None, other.h.receipts)
+        with self.assertRaisesRegex(InvalidTransition, "different journal"):
+            receipt.attest(wrong_journal, operation, evidence)
+        with self.assertRaises(ValueError):
+            ReviewedPostgresReceipt(model.h.journal, model.h.attestor, model.h.attestor)
+        self.assertEqual(model.sql_log.count("attest_recovery_receipt"), 0)
+        self.assertEqual((model.evidence, model.permits, model.rows["slot"][8]["state"]), ({}, {}, "uncertain"))
+        self.assertEqual(len(model.suite.reminders.calls), 2)
+
+    def test_permit_for_another_operation_expired_unreviewed_or_overlong_is_refused(self):
+        model = self.model()
+        seen = self.expired_interruption(model)
+        model.restart()
+        with self.assertRaises(FakeSqlError):
+            model.suite.tick(lambda *args: None)
+        delivery, receipt, operation, evidence, binding, permit = self.settle(model, seen)
+        with self.assertRaises(FakeSqlError):  # unreviewed permit
+            receipt.consume(str(uuid4()), delivery, operation, evidence)
+        with self.assertRaises(FakeSqlError):  # review window may not exceed one hour
+            receipt.review(str(uuid4()), operation, binding, "9" * 64, model.now + timedelta(hours=1, seconds=1))
+        with self.assertRaises(FakeSqlError):  # wrong binding
+            receipt.review(str(uuid4()), operation, "0" * 64, "9" * 64, model.now + timedelta(minutes=5))
+        model.now += timedelta(minutes=31)
+        with self.assertRaises(FakeSqlError):  # permit expired before apply
+            receipt.consume(permit, delivery, operation, evidence)
+        self.assertEqual(model.rows["slot"][8]["state"], "uncertain")
+        self.assertEqual(model.resolutions, {})
+        # Quarantine decision: no consumed permit means the slot stays uncertain, never pending or replayed.
+        self.assertFalse(model.ready())
+        self.assertEqual(len(model.suite.reminders.calls), 2)
+
+    def test_uncertain_attempt_without_sent_outcome_is_quarantined_not_reconcilable(self):
+        for profile, case in ((env.WORKER_PRE_SEND_MODE, "pre_send"), (env.WORKER_UNKNOWN_MODE, "unknown_outcome")):
+            with self.subTest(profile=profile):
+                model = self.model(profile)
+                model.suite.missed()
+                proof = getattr(model.suite, case)()
+                model.authority_enabled = False
+                delivery, receipt = self.reviewed(model)
+                sends = len(model.suite.reminders.calls)
+                for evidence in (None, DeliveryEvidence("sent", b'{"chat":1,"message":1}', "0" * 64)):
+                    with self.assertRaisesRegex(InvalidTransition, "No independently reconcilable sent outcome"):
+                        receipt.attest(delivery, proof["operation"], evidence)
+                self.assertEqual((model.sql_log.count("attest_recovery_receipt"), model.rows["slot"][9]["state"]),
+                                 (0, "uncertain"))
+                self.assertEqual(len(model.suite.reminders.calls), sends)
+
+
+class SourcePinTests(unittest.TestCase):
+    """The recovery model above relies on these exact reviewed SQL guards; fail if they drift."""
+
+    def sql(self, name):
+        return (Path(__file__).parent.parent / "database" / "personal" / name).read_text()
+
+    def test_reviewed_sql_guards_behind_the_recovery_model(self):
+        sweep = "UPDATE beta.slot SET state='uncertain',lease=NULL,deadline=NULL WHERE state='sending' AND deadline<=clock_timestamp();"
+        self.assertIn(sweep, self.sql("0017_lunar_scope_hardening.sql"))
+        journal = self.sql("0021_synthetic_journal_delivery.sql")
+        self.assertIn("s.attempts=r.attempt AND s.lease=r.lease", journal)
+        self.assertIn("SELECT s.id,r.lease,v.outcome,v.chat,v.message INTO STRICT target", journal)
+        recovery = self.sql("0023_reviewed_delivery_recovery.sql")
+        for guard in ("NOT a.enabled", "s.state IN ('cancelled','uncertain')", "interval '1 hour'",
+                      "p.expires>clock_timestamp()", "invalid or consumed recovery receipt permit",
+                      "session_user<>'personal_operator'", "session_user<>'personal_journal_attestor'"):
+            self.assertIn(guard, recovery)

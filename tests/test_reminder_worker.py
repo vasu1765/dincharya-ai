@@ -37,6 +37,30 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaises(DeliveryUncertain): process_batch(self.repository, self.transport, self.clock)
         self.transport.send.assert_called_once()
 
+    def test_lease_expiry_before_acknowledgement_then_restart_never_resends(self):
+        # Expiry before acknowledgement: finish reports the lease gone. The expired claim is swept to
+        # uncertain by the store, so a restarted worker is offered no claim and the transport stays untouched.
+        self.repository.finish.return_value = False
+        with self.assertRaises(DeliveryUncertain):
+            process_batch(self.repository, self.transport, self.clock, 1)
+        self.repository.claim.return_value = []
+        restarted_transport = Mock()
+        self.assertEqual(process_batch(self.repository, restarted_transport, self.clock, 1), 0)
+        restarted_transport.send.assert_not_called()
+        self.transport.send.assert_called_once()
+        self.repository.finish.assert_called_once()
+
+    def test_late_acknowledgement_after_expiry_is_not_a_retry_even_when_store_offers_the_claim_again(self):
+        # Defence in depth: if a faulty store re-offered an expired claim, finish rejection still never
+        # turns into a second acknowledgement attempt within one batch.
+        self.repository.finish.return_value = False
+        claim = self.repository.claim.return_value[0]
+        self.repository.claim.return_value = [claim, claim]
+        with self.assertRaises(DeliveryUncertain):
+            process_batch(self.repository, self.transport, self.clock, 2)
+        self.transport.send.assert_called_once()
+        self.repository.finish.assert_called_once()
+
     def test_database_finish_failure_is_safe_uncertainty_for_each_transport_outcome(self):
         import traceback
         for transport_error, outcome in ((None, 'sent'), (NotAccepted(), 'not_accepted'),
