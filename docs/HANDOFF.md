@@ -8,6 +8,33 @@ TEST-INFRA-COMPLETION-02 (Claude, 19 Dec 2026): HYBRID-03 findings remediated in
 
 HYBRID-03 (Claude, 19 Dec 2026): independent review of the Codex handoff (custody commit `47e31ec`), owner bubblewrap launchers, coordinator/guest fixes, clock qualification tool and the single owner procedure are in [HYBRID-03](engineering/HYBRID-03.md). Real-boundary offline evidence includes two full coordinator runs; Codex consolidated review, launcher install and native steps remain owner-gated. The lunar plan window closes 2026-12-19 18:30 UTC.
 
+## Standing owner decision — personal-use engineering policy (19 December 2026)
+
+Dincharya AI is a strictly personal, single-user application; the owner is and
+will remain its sole user. This decision supersedes stricter requirements in
+older sections wherever they conflict. Historical records stay as written.
+
+- Prioritize functional correctness, reliability, simplicity, maintainability,
+  development speed and subscription cost over enterprise-grade security. Do not
+  apply SaaS, multi-tenant, zero-trust or adversarial standards without a
+  specific practical requirement.
+- Prefer the simplest working implementation. Avoid unnecessary security layers,
+  cryptographic evidence chains, dependency inventories, executable/config
+  hashing, custom process and storage attestation, repeated approval layers and
+  repeated comprehensive reviews. Minor hardening concerns never block
+  functional work.
+- Trust ordinary Claude and Codex engineering. Use normal Git history, focused
+  tests and independent review. Prefer practical Docker, VM and temporary
+  database isolation for tests.
+- Test credentials: dedicated, revocable test identities in ordinary secure
+  storage; terminating and disposing of the credential-bearing environment plus
+  reasonable cleanup is sufficient. No adversarial proof of removal.
+- Retain normal TLS verification, ordinary credential protection, backup and
+  restore, safeguards against accidental destructive operations and personal
+  data loss, subscription-only inference with no unexpected paid usage.
+- Production deployment, destructive personal-data operations, secret
+  disclosure and paid API use still need explicit owner approval.
+
 ## HYBRID-02 source checkpoint — 19 December 2026
 
 The Director separated owner-launched coordination from sandboxed agents.

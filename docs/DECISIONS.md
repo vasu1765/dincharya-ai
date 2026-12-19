@@ -1,5 +1,32 @@
 # Development decisions
 
+## D26 — Standing owner decision: personal-use engineering policy (19 December 2026)
+
+Dincharya AI is a strictly personal, single-user application; the owner is and
+will remain its sole user. This decision supersedes stricter requirements in
+older sections wherever they conflict. Historical records stay as written.
+
+- Prioritize functional correctness, reliability, simplicity, maintainability,
+  development speed and subscription cost over enterprise-grade security. Do not
+  apply SaaS, multi-tenant, zero-trust or adversarial standards without a
+  specific practical requirement.
+- Prefer the simplest working implementation. Avoid unnecessary security layers,
+  cryptographic evidence chains, dependency inventories, executable/config
+  hashing, custom process and storage attestation, repeated approval layers and
+  repeated comprehensive reviews. Minor hardening concerns never block
+  functional work.
+- Trust ordinary Claude and Codex engineering. Use normal Git history, focused
+  tests and independent review. Prefer practical Docker, VM and temporary
+  database isolation for tests.
+- Test credentials: dedicated, revocable test identities in ordinary secure
+  storage; terminating and disposing of the credential-bearing environment plus
+  reasonable cleanup is sufficient. No adversarial proof of removal.
+- Retain normal TLS verification, ordinary credential protection, backup and
+  restore, safeguards against accidental destructive operations and personal
+  data loss, subscription-only inference with no unexpected paid usage.
+- Production deployment, destructive personal-data operations, secret
+  disclosure and paid API use still need explicit owner approval.
+
 ## D25 — Combined personal beta and future WhatsApp design (owner, 22 November 2026)
 
 The owner explicitly approved combining former Stage A (attended usability)
