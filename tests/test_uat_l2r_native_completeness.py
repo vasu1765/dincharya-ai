@@ -174,24 +174,46 @@ class OperationGraph(unittest.TestCase):
                     self.assertTrue(callable(getattr(loaded, attribute)), f"{module}.{attribute}")
                     self.assertTrue((ROOT / "tools/uat/isolated/vm" / f"{module}.py").is_file())
         self.assertEqual(seen, set(launchers))
-        # the host units: every ExecStart is the one reviewed launcher with an argv shape `vmhost`/`supervisor` classify
+        # the host units: every ExecStart resolves to a launcher RENDERED by `host_files`, with an argv shape `vmhost` classifies
         host = provision.host_files(config)
+        rendered = {spec.path: spec for spec in host}
         starts = [m.group(1) for spec in host for m in re.finditer(r"ExecStart=(\S+) (.*)", spec.content)]
         self.assertTrue(starts and set(starts) == {plan.LAUNCHER})
+        for binary in set(starts) | {plan.CONNECTOR}:         # the QEMU guestfwd command names the connector launcher
+            self.assertIn(binary, rendered, f"{binary} is not rendered by host_files")
+            launcher = rendered[binary]
+            self.assertEqual((launcher.mode, launcher.owner, launcher.group), (0o755, "root", "root"))
+            self.assertTrue(launcher.content.startswith("#!/usr/bin/python3 -I -B\n"))      # reviewed interpreter, isolated
+            module = re.search(r"runpy\.run_module\('([\w.]+)', run_name='__main__'", launcher.content).group(1)
+            self.assertEqual(module, provision.HOST_LAUNCHERS[binary])
+            loaded = importlib.import_module(module)
+            self.assertTrue(callable(loaded.main), module)
+            self.assertTrue((ROOT / (module.replace(".", "/") + ".py")).is_file())
+            self.assertIn(f"sys.path[:] = ['{provision.HOST_SOURCE}']", launcher.content)
+        self.assertEqual(set(provision.HOST_LAUNCHERS), {plan.LAUNCHER, plan.CONNECTOR})
+        self.assertEqual(provision.HOST_LAUNCHERS[plan.LAUNCHER], "tools.uat.isolated.telegram.vmhost")
+        for argv in (qemu for role in ROLES for qemu in plan.qemu_argv(role, nonce="a" * 32, bundle="b" * 64, pin=PINS[role])
+                     if "-cmd:" in qemu):
+            self.assertIn(f"-cmd:{plan.CONNECTOR} ", argv)
         for spec in host:
             for match in re.finditer(r"ExecStart=\S+ (.*)", spec.content):
                 argv = match.group(1).replace("%i", "a" * 64 if "--approval" in match.group(1) else "a" * 32).split()
                 self.assertIn(vmhost._mode(argv), {"approval", "role"}, argv)
         self.assertTrue(callable(vmhost.main) and callable(importlib.import_module("tools.uat.isolated.vm.connector").main))
         self.assertTrue(callable(supervisor.main))
-        # the immutable bin/ entries themselves (LAUNCHER, CONNECTOR) are owner-installed artifacts: not rendered here
+        # replaces "the immutable bin/ entries are not rendered": they ARE rendered, with this exact mode, owner and content
+        for path, module in provision.HOST_LAUNCHERS.items():
+            self.assertEqual(rendered[path], provision.FileSpec(path, 0o755, "root", "root",
+                                                                provision.host_launcher(module, provision.HOST_SOURCE)))
         self.assertTrue(plan.LAUNCHER.endswith("/bin/vmhost") and plan.CONNECTOR.endswith("/bin/connector"))
-        self.assertNotIn(plan.LAUNCHER, {spec.path for spec in host})
+        # a rendered launcher is credential-free and survives the installer's readback (mode, digest) like every host file
+        self.assertFalse(provision.scan_for_credentials(rendered[plan.LAUNCHER].content))
 
     def test_probe_wiring_and_fence_are_present_in_source(self):
         source = Path(supervisor.__file__).read_text()
         self.assertIn("wired_probe_env", source)
         self.assertIn("probe_env = wired_probe_env(", source)
+        self.assertIn("ProbeGuest(", source)
         self.assertIn("typed_guest_probe(", source)
         self.assertEqual(probe._DENY, tuple(supervisor.DENIALS))
         fence = Path(vmhost.__file__).read_text()

@@ -421,6 +421,9 @@ class ArgvAndReadback(Base):
         os.symlink(self.path / "runtime" / NONCE / "app", self.proc / "self" / "fd" / str(directory))
         ops2, _ = ops, None
         ops2._end = self.clock() + 100
+        self.assertIs(ops2.verify_storage(directory, "app")["probe_guests_gone"], False)    # no probe removal witness: not proven
+        ops2.probe_witness = {"app": {"role": "app", "present": True, "media": list(plan.MEDIA), "credential_zeroized": True,
+                                      "binding_zeroized": True, "socket": "removed", "launch": "removed", "removed": True}}
         value = ops2.verify_storage(directory, "app")
         self.assertEqual(value, {"role": "app", "tmpfs": True, "mount_noswap": True, "host_swap_disabled": True,
                                  "guest_swap_disabled": True, "dumps_disabled": True, "snapshots_disabled": True,

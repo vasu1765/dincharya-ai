@@ -26,6 +26,10 @@ _CONTROL = "org.dincharya.l2r.control"
 RUN_BINDING = "dincharya-l2r-binding"
 FW_CFG_BINDING = f"opt/io.systemd.credentials/{RUN_BINDING}"
 BINDING_FILE = "control/binding.json"
+# The credential-free probe guest of one role lives in its own subtree of the role directory: its own media, its own
+# per-probe binding, its own launch record and its own control socket, so the real boot's paths (and the stale-socket
+# rule applied to them) never see it. Removed, zeroized and witnessed before the real boot proceeds.
+PROBE_DIR = "probe"
 CONNECTOR = f"{INSTALL}/bin/connector"
 LAUNCHER = f"{INSTALL}/bin/vmhost"
 MEMORY_MIB = 1536
@@ -52,9 +56,10 @@ def _block(name, filename, driver, *, read_only=False, backing=None):
     return ["-blockdev", json.dumps(value, sort_keys=True, separators=(",", ":"))]
 
 
-def qemu_argv(role, *, nonce, bundle, pin):
-    """Both roles use one explicit drive chain and one independent cmd: forward."""
-    root = runtime_path(nonce, role)
+def qemu_argv(role, *, nonce, bundle, pin, probe=False):
+    """Both roles use one explicit drive chain and one independent cmd: forward. `probe=True` is the credential-free
+    probe guest: the same invocation rooted at `<role>/probe`, so media, binding, launch record and socket are its own."""
+    root = runtime_path(nonce, role) + (f"/{PROBE_DIR}" if probe else "")
     paths = artifact_paths(bundle)
     address = public_ipv4(pin)
     virtual = VIRTUAL[role]
@@ -178,10 +183,10 @@ def media_components(value):
     return parts
 
 
-def validate_qcow_chain(chain, *, nonce, role, bundle):
+def validate_qcow_chain(chain, *, nonce, role, bundle, probe=False):
     """Readback from pinned qemu-img, for a fresh overlay and its standalone base."""
     base = artifact_paths(bundle)["base_qcow2"]
-    overlay = f"{runtime_path(nonce, role)}/{MEDIA[0]}"
+    overlay = f"{runtime_path(nonce, role)}{'/' + PROBE_DIR if probe else ''}/{MEDIA[0]}"
     require(type(chain) is list and len(chain) == 2, "unexpected backing chain")
     for row, path in zip(chain, (overlay, base), strict=True):
         require(type(row) is dict and row.get("filename") == path and row.get("format") == "qcow2",

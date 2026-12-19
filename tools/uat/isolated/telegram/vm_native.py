@@ -24,7 +24,7 @@ from typing import Protocol
 from . import vmhost
 from .config import BOT_USERNAME
 from ..vm import ENVIRONMENT, ROLES, STORE, Refused, canonical, decode, digest, finite, hex_value, require
-from ..vm import cleanup, credential_removal, guest_main, host_witness, plan, probe, provision, supervisor
+from ..vm import cleanup, credential_removal, custody, guest_main, host_witness, plan, probe, provision, supervisor
 from ..vm.admission import endpoint_pins
 from ..vm.channel import unix_dialer
 
@@ -65,6 +65,7 @@ class NativeVmOps(vmhost.NativeOps):
         self.pids, self.evidence_digests, self.binding_zeroized = {}, {}, {}
         self.exit_records, self.host_witness = {}, None
         self.guest_teardowns, self.credential_removal, self.final_identity = {}, None, None
+        self.probe_witness = {}
 
     # ---- host command plumbing -----------------------------------------------------------------------------------
     def _exec(self, argv, end, *, cap=COMMAND_SECONDS, hold=0.0):
@@ -169,10 +170,85 @@ class NativeVmOps(vmhost.NativeOps):
         return found
 
     def probe(self, spec, end):
+        """Probe phase: for each role a credential-free probe guest is PREPARED here (blank credential medium, its own
+        per-probe binding written 0600 before launch, its own launch record, all under `<role>/probe`), BOOTED by that role's
+        supervisor through the same runner/QEMU path when `--probe` starts its probe phase (the supervisor dials the probe
+        guest's own socket and stops it after probing), and after `--probe` returns it is zeroized and removed with
+        witnesses. Any deviation raises and keeps the media (the final cleanup then removes the same subtree, with witnesses,
+        only after the units stopped). The real boot proceeds only after this method returned a report."""
         require(spec == probe.probe_plan(self.admission, self.invocations), "probe specification differs")
+        self.prepare_probe_guests(end)
         out = self._exec([plan.LAUNCHER, "--probe", "--run", self.admission.nonce, "--spec", digest(spec)], end,
                          cap=ENVIRONMENT["probe_seconds"])
-        return decode(out.strip().encode("ascii", "strict"))
+        report = decode(out.strip().encode("ascii", "strict"))
+        self.remove_probe_guests(end)
+        return report
+
+    def prepare_probe_guests(self, end):
+        """Per role: `<role>/probe/{root.qcow2,credential.raw (blank),evidence.raw,control/{binding.json,launch.json}}`.
+        Everything is fresh (an existing entry refuses), created by the injected Runner or exclusively, and handed to the
+        role with the same contract as the real media. The binding key is the probe guest's own (a fresh secret)."""
+        binding = self.admission.binding
+        paths, pins = plan.artifact_paths(binding["bundle"]), self._pins()
+        for role in ROLES:
+            root = self._path(self.admission.nonce, role, plan.PROBE_DIR)
+            require(not os.path.lexists(root), "probe guest tree already exists")
+            os.mkdir(root, 0o2750)
+            os.chmod(root, 0o2750)
+            self._chown(root, self.owner_uid, self.role_ids["gids"][role])
+            control = f"{root}/control"
+            os.mkdir(control, 0o700)
+            self._chown(control, self.role_ids["uids"][role], self.role_ids["gids"][role])
+            overlay, credential, evidence = (f"{root}/{name}" for name in plan.MEDIA)
+            self._exec([paths["qemu_img"], "create", "-f", "qcow2", "-F", "qcow2", "-b", paths["base_qcow2"], overlay], end)
+            chain = json.loads(self._exec([paths["qemu_img"], "info", "--output=json", "--backing-chain", overlay], end))
+            require(type(chain) is list and chain and type(chain[0]) is dict and chain[0].get("filename") == overlay,
+                    "probe overlay chain readback differs")
+            chain[0] = dict(chain[0], filename=f"{plan.runtime_path(self.admission.nonce, role)}/{plan.PROBE_DIR}/{plan.MEDIA[0]}")
+            plan.validate_qcow_chain(chain, nonce=self.admission.nonce, role=role, bundle=binding["bundle"], probe=True)
+            self._exec([paths["qemu_img"], "create", "-f", "raw", credential, str(custody.CREDENTIAL_DISK_BYTES)], end)
+            self._exec([paths["qemu_img"], "create", "-f", "raw", evidence, str(EVIDENCE_BYTES)], end)
+            for path, mode in ((overlay, MEDIA_MODE), (evidence, MEDIA_MODE), (credential, 0o440)):
+                os.chmod(path, mode, follow_symlinks=False)
+                self._chown(path, self.owner_uid, self.role_ids["gids"][role])
+            for path, size, mode in ((overlay, None, MEDIA_MODE), (credential, custody.CREDENTIAL_DISK_BYTES, 0o440),
+                                     (evidence, EVIDENCE_BYTES, MEDIA_MODE)):
+                info = os.lstat(path)
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == mode
+                        and (info.st_size == size if size is not None else info.st_size > 0),
+                        "probe guest medium readback differs")
+            for path in (credential, evidence):      # blank means blank: the probe guest holds no credential by construction
+                with open(path, "rb") as handle:
+                    require(not handle.read(custody.CREDENTIAL_DISK_BYTES + 1).strip(b"\0"), "probe medium is not blank")
+            key = f"{control}/binding.json"        # the per-probe binding, strictly before the launch record
+            guest_main.write_binding(key, role, self.admission.nonce, self._secret_factory())
+            self._chown(key, self.role_ids["uids"][role], self.role_ids["gids"][role])
+            argv = plan.qemu_argv(role, nonce=self.admission.nonce, bundle=binding["bundle"], pin=pins[role], probe=True)
+            plan.validate_argv(argv, role, nonce=self.admission.nonce, bundle=binding["bundle"], pin=pins[role], probe=True)
+            provision.assert_host_clean(_ENV, argv)
+            self._write(f"{control}/launch.json", canonical(argv), role)
+
+    def remove_probe_guests(self, end):
+        """After `--probe`: no probe QEMU may remain (exact-argv process scan), then zeroize and remove every probe
+        artifact with a witness per role. Anything else refuses and the media stay."""
+        nonce = self.admission.nonce
+        for entry in os.listdir(self.proc_root):
+            argv = self._cmdline(int(entry)) if entry.isdecimal() else None
+            require(not (argv and nonce.encode() in b"\0".join(argv) and
+                         f"/{plan.PROBE_DIR}/".encode() in b"\0".join(argv)), "a probe guest process is still running")
+        witnesses = {}
+        for role in ROLES:
+            directory = self.media_handle.open_role(role)
+            try:
+                self.media_handle.verify_role(role, directory)
+                witnesses[role] = cleanup.remove_probe(directory, self.owner_uid, role)
+            finally:
+                os.close(directory)
+            row = witnesses[role]
+            require(row["present"] and row["removed"] and row["credential_zeroized"] and row["binding_zeroized"]
+                    and sorted(row["media"]) == sorted(plan.MEDIA), "probe guest removal unproven")
+            require(not os.path.lexists(self._path(nonce, role, plan.PROBE_DIR)), "probe guest tree remains")
+        self.probe_witness = witnesses
 
     @contextmanager
     def owner_sources(self, role):
@@ -199,7 +275,15 @@ class NativeVmOps(vmhost.NativeOps):
                 "host_swap_disabled": swap.strip() == "", "guest_swap_disabled": guest["guest_swap_disabled"],
                 "dumps_disabled": dumps == ("|/bin/false", "0"),
                 "snapshots_disabled": not {"-snapshot", "-incoming", "-loadvm"} & set(argv),
-                "role_isolated": True, "probe_guests_gone": guest["probe_guests_gone"]}
+                "role_isolated": True,
+                "probe_guests_gone": guest["probe_guests_gone"] and self._probe_evidence(role)}
+
+    def _probe_evidence(self, role):
+        """Proven from the removal witness taken after `--probe`, not from the launcher's word alone."""
+        row = self.probe_witness.get(role)
+        return (type(row) is dict and row.get("present") is True and row.get("removed") is True
+                and row.get("credential_zeroized") is True and row.get("binding_zeroized") is True
+                and not os.path.lexists(self._path(self.admission.nonce, role, plan.PROBE_DIR)))
 
     def boot(self, args, admission, invocations, end):
         binding, pins = admission.binding, self._pins(admission)
@@ -473,6 +557,8 @@ class NativeVmOps(vmhost.NativeOps):
         else:
             self.host_witness = {"version": host_witness.VERSION, "nonce": nonce, "status": "uncertain", "witnesses": {}}
         record["host_witness"] = self.host_witness
+        # removal witnesses: taken right after `--probe`, or by the final removal of a subtree a refused probe left behind
+        record["probe_witness"] = {**getattr(media, "probe_witness", {}), **self.probe_witness}
         # PROPOSED G-1 contract (docs/engineering/L2R-G1-EVIDENCE-CONTRACT.md): attached for review, never consumed.
         self.credential_removal = credential_removal.evaluate(self.host_witness, dict(self.guest_teardowns))
         record["credential_removal"] = self.credential_removal

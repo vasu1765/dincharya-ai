@@ -7,7 +7,7 @@ import stat
 from . import CONNECTOR_LIMIT, ROLES, canonical, decode, digest, hex_value, require
 from .admission import (_DIR, _READ, child_directory, create_record, directory_info, file_identity,
                         invocation_map, read_record)
-from .plan import MEDIA
+from .plan import MEDIA, PROBE_DIR as PROBE
 
 _PHASES = {"open", "units", "closed"}
 
@@ -132,6 +132,67 @@ def zeroize(directory, name):
         os.close(fd)
 
 
+PROBE_CONTROL = ("agent.sock", "binding.json", "launch.json")
+
+
+def remove_probe(role_fd, uid, role):
+    """Zeroize and remove one role's credential-free probe guest subtree (`<role>/probe`) with a witness.
+
+    The credential medium (blank) and the per-probe binding (a role-derived key) are overwritten with zeros and read back
+    before they are unlinked; overlay and evidence are unlinked; the control socket and launch record are unlinked; both
+    directories are removed. Any unexpected entry, type or link count refuses (media stay) and the witness is never produced
+    for a partial removal. Returns {"role", "present", "media", "credential_zeroized", "binding_zeroized", "socket",
+    "launch", "removed"}; an absent subtree is `present: False`."""
+    witness = {"role": role, "present": False, "media": [], "credential_zeroized": False, "binding_zeroized": False,
+               "socket": "absent", "launch": "absent", "removed": False}
+    try:
+        probe = os.open(PROBE, _DIR, dir_fd=role_fd)
+    except FileNotFoundError:
+        witness["removed"] = True
+        return witness
+    witness["present"] = True
+    try:
+        names = set(os.listdir(probe))
+        require(names <= {*MEDIA, "control"}, "unowned probe guest entry")
+        for name in sorted(names & set(MEDIA)):
+            info = os.stat(name, dir_fd=probe, follow_symlinks=False)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_nlink == 1,
+                    "probe guest medium is an unexpected file")
+            if name == MEDIA[1]:
+                zeroize(probe, name)
+                witness["credential_zeroized"] = True
+            os.unlink(name, dir_fd=probe)
+            witness["media"].append(name)
+        if "control" in names:
+            control = os.open("control", _DIR, dir_fd=probe)
+            try:
+                entries = set(os.listdir(control))
+                require(entries <= set(PROBE_CONTROL), "unowned probe control entry")
+                for name in sorted(entries):
+                    info = os.stat(name, dir_fd=control, follow_symlinks=False)
+                    require(info.st_nlink == 1 and (stat.S_ISSOCK(info.st_mode) if name == "agent.sock"
+                                                    else stat.S_ISREG(info.st_mode)), "unexpected probe control file")
+                    if name == "binding.json":
+                        zeroize(control, name)
+                        witness["binding_zeroized"] = True
+                    os.unlink(name, dir_fd=control)
+                    if name == "agent.sock":
+                        witness["socket"] = "removed"
+                    elif name == "launch.json":
+                        witness["launch"] = "removed"
+                os.fsync(control)
+            finally:
+                os.close(control)
+            os.rmdir("control", dir_fd=probe)
+        os.fsync(probe)
+    finally:
+        os.close(probe)
+    os.rmdir(PROBE, dir_fd=role_fd)
+    os.fsync(role_fd)
+    witness["removed"] = True
+    return witness
+
+
 class RunMedia:
     """Root-owned run/role directories with only the control subdir role writable."""
 
@@ -139,7 +200,7 @@ class RunMedia:
         require(hex_value(nonce, 32), "invalid media run")
         directory_info(runtime_fd, uid)
         self.runtime_fd, self.nonce, self.uid = runtime_fd, nonce, uid
-        self.zeroized = []
+        self.zeroized, self.probe_witness = [], {}
 
     def _open(self, parent, name):
         fd = os.open(name, _DIR, dir_fd=parent)
@@ -202,7 +263,10 @@ class RunMedia:
     def _remove_role(self, role, directory):
         self.verify_role(role, directory)
         names = set(os.listdir(directory))
-        require(names <= {*MEDIA, "control", "relay"}, "unowned role media entry")
+        require(names <= {*MEDIA, "control", "relay", PROBE}, "unowned role media entry")
+        if PROBE in names:      # a probe guest subtree left by an interrupted or refused probe: same removal and witness
+            self.probe_witness[role] = remove_probe(directory, self.uid, role)
+            names.discard(PROBE)
         for name in sorted(names & set(MEDIA)):
             info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             require(stat.S_ISREG(info.st_mode) and info.st_uid == self.uid and info.st_nlink == 1,

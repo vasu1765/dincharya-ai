@@ -103,6 +103,8 @@ class FakeRunner:
                     return supervisor.Completed(0, "")
             except ValueError:
                 return supervisor.Completed(1, "")
+        if argv[0].endswith("qemu-system-x86_64") and any("/probe/" in part for part in argv):
+            return test.probe_guest_process(argv)
         if argv[0].endswith("qemu-system-x86_64"):
             if isinstance(self.qemu, BaseException):
                 raise self.qemu
@@ -146,12 +148,42 @@ class Base(unittest.TestCase):
         self.clock = Ticker()
         self.runner = FakeRunner(self)
         self.out = io.StringIO()
+        self.killed, self.probe_behaviour, self.probe_events = [], "serve", []
+        self.probe_stop = threading.Event()
+
+    # ---- the probe guest's QEMU: a process row in the fake /proc and a socket the guest serves, until it is killed -----
+    def probe_guest_process(self, argv):
+        role = "app" if "/app/" in argv[argv.index("-chardev") + 1] else "client"
+        self.probe_events.append(("start", role))
+        pid = 7000 + len(self.probe_events)
+        row = self.path / "proc" / str(pid)
+        row.mkdir()
+        (row / "cmdline").write_bytes(b"\0".join(part.encode() for part in argv) + b"\0")
+        self.probe_pid = pid
+        if self.probe_behaviour != "silent":
+            (self.path / "runtime" / NONCE / role / plan.PROBE_DIR / "control" / "agent.sock").write_bytes(b"")
+        if self.probe_behaviour == "exit":
+            (row / "cmdline").unlink()
+            row.rmdir()
+            return supervisor.Completed(1, "")
+        self.probe_stop.wait(20)
+        return supervisor.Completed(137, "")
+
+    def fake_kill(self, pid, sig):
+        self.killed.append((pid, sig))
+        self.probe_events.append(("kill", pid))
+        if self.probe_behaviour == "immortal":
+            return
+        row = self.path / "proc" / str(pid)
+        (row / "cmdline").unlink()
+        row.rmdir()
+        self.probe_stop.set()
 
     def roots(self, **overrides):
         values = dict(runtime=str(self.path / "runtime"), store=str(self.path), store_fd=self.fd, store_uid=UID,
                       proc=str(self.path / "proc"), cgroup=str(self.path / "cgroup"), euid=0, owner_uid=UID,
                       role_ids=lambda role: (2001, 3001) if role == "app" else (2002, 3002),
-                      chown=lambda fd, uid, gid: None, fs_owner=lambda role: UID, seconds=600.0,
+                      chown=lambda fd, uid, gid: None, fs_owner=lambda role: UID, seconds=600.0, kill=self.fake_kill,
                       hasher=lambda path: self.item.binding["artifacts"]["libslirp"])
         values.update(overrides)
         return supervisor.Roots(**values)
@@ -181,6 +213,26 @@ class RoleSupervisor(Base):
                 (self.path / "runtime" / NONCE / role / name).write_bytes(b"\0" * 8)
         if launch:
             self.write_launch(role, argv)
+        return argv
+
+    def probe_tree(self, role):
+        return self.path / "runtime" / NONCE / role / plan.PROBE_DIR
+
+    def prepare_probe(self, role="app", *, launch=True, binding=True, media=True, argv=None, socket=False):
+        """What the coordinator leaves for the role supervisor: `<role>/probe/{media, control/{binding,launch}}`."""
+        base = self.probe_tree(role)
+        (base / "control").mkdir(parents=True, mode=0o700)
+        if binding:
+            guest_main.write_binding(str(base / "control" / "binding.json"), role, NONCE, bytes(range(32, 64)))
+        if media:
+            for name in plan.MEDIA:
+                (base / name).write_bytes(b"\0" * 8)
+        if socket:
+            (base / "control" / "agent.sock").write_bytes(b"")
+        argv = plan.qemu_argv(role, nonce=NONCE, bundle=self.bundle, pin=PINS[role], probe=True) if argv is None else argv
+        if launch:
+            (base / "control" / "launch.json").write_bytes(canonical(argv))
+            (base / "control" / "launch.json").chmod(0o600)
         return argv
 
     def write_launch(self, role, argv, *, mode=0o600, data=None):
@@ -357,7 +409,7 @@ class RoleSupervisor(Base):
         (root / "proc" / "uptime").write_text("12.5 3.0\n")
         guest = guest_adapters.GuestProbe(role, root / "stage", net=net or FakeNet("denied"), proc_root=str(root / "proc"),
                                           run_systemd=str(root), environ={})
-        document = json.loads((self.control(role) / "binding.json").read_text())
+        document = json.loads((self.probe_tree(role) / "control" / "binding.json").read_text())
         frames = channel.Frames(bytes.fromhex(document["key"]) if key is None else key, NONCE, role)
         agent = guest_native.ProbeOnlyAgent(role, guest.run, wall=lambda: 1.0, monotonic=lambda: 2.0)
         dispatcher = channel.GuestDispatcher(frames, agent)
@@ -370,7 +422,8 @@ class RoleSupervisor(Base):
     def wired_fragment(self, role="app", *, guest=None, binding=True):
         """Run the real role supervisor with NO injected probe environment (the production path); `guest(role)` builds the
         dialer of the probe guest once the binding exists. Returns (exit code, fragment, roles dialed)."""
-        self.prepare(role, launch=False, binding=binding)
+        self.prepare(role, launch=False)
+        self.prepare_probe(role, binding=binding)
         request = {"version": 1, "role": role, "nonce": NONCE, "spec": "e" * 64, "pin": PINS[role],
                    "cross_pin": PINS["app" if role == "client" else "client"]}
         (self.control(role) / "probe-request.json").write_bytes(canonical(request))
@@ -399,6 +452,7 @@ class RoleSupervisor(Base):
 
         with patch.object(supervisor, "HostProbeEnv", Env), patch.object(supervisor, "control_dial", lambda r, u: dial):
             code = self.run_role(role, sleep=sleep)
+        self.probe_stop.set()
         return code, state["fragment"], dialed
 
     def test_production_probe_path_proves_guest_facts_only_from_the_typed_probe_result(self):
@@ -426,8 +480,11 @@ class RoleSupervisor(Base):
             with self.subTest(name):
                 self.setUp()
                 code, fragment, _ = self.wired_fragment(**kwargs)
-                # without a binding the later launch is refused too; otherwise the supervisor launches and `--probe` judges
-                self.assertEqual(code, supervisor.EXIT_REFUSED if name == "no binding" else supervisor.EXIT_OK)
+                if name == "no binding":      # no per-probe binding: the probe phase refuses and writes NO fragment
+                    self.assertEqual((code, fragment), (supervisor.EXIT_REFUSED, None))
+                    self.assertEqual(self.probe_events, [])
+                    continue
+                self.assertEqual(code, supervisor.EXIT_OK)         # the supervisor launches and `--probe` judges
                 self.assertEqual({k: fragment[k] for k in refused}, refused)
                 self.assertEqual(fragment["denials"]["guest"], dict.fromkeys(supervisor.DENIALS, "unproven"))
         # a guest that answers but proves less: only what it denied with evidence is verified-denied
@@ -436,6 +493,112 @@ class RoleSupervisor(Base):
                                                                                  net=FakeNet("unknown")))
         self.assertFalse(fragment["booted"])
         self.assertEqual(fragment["denials"]["guest"], dict.fromkeys(supervisor.DENIALS, "unproven"))
+
+    # ---- the probe guest itself: boot, dial, stop, and every refusal ---------------------------------------------------
+    def request_probe(self, role="app"):
+        request = {"version": 1, "role": role, "nonce": NONCE, "spec": "e" * 64, "pin": PINS[role],
+                   "cross_pin": PINS["app" if role == "client" else "client"]}
+        (self.control(role) / "probe-request.json").write_bytes(canonical(request))
+        (self.control(role) / "probe-request.json").chmod(0o600)
+
+    def qemu_calls(self):
+        return [call[0] for call in self.runner.calls if call[0][0].endswith("qemu-system-x86_64")]
+
+    def test_probe_guest_is_booted_through_the_runner_stopped_and_verified_gone_before_the_real_boot(self):
+        code, fragment, dialed = self.wired_fragment("app")
+        self.assertEqual(code, supervisor.EXIT_OK)
+        probe_argv = plan.qemu_argv("app", nonce=NONCE, bundle=self.bundle, pin=PINS["app"], probe=True)
+        real_argv = plan.qemu_argv("app", nonce=NONCE, bundle=self.bundle, pin=PINS["app"])
+        self.assertEqual(self.qemu_calls(), [probe_argv, real_argv])           # same runner path; probe first, real second
+        self.assertNotEqual(probe_argv, real_argv)
+        for part in probe_argv:                                                   # nothing of the real boot is shared
+            self.assertNotIn(f"{plan.runtime_path(NONCE, 'app')}/control", part)
+        self.assertIn(f"{plan.runtime_path(NONCE, 'app')}/probe/control/agent.sock", " ".join(probe_argv))
+        self.assertEqual([event[0] for event in self.probe_events], ["start", "kill"])
+        self.assertEqual(self.killed[0][0], self.probe_pid)
+        self.assertEqual(os.listdir(self.path / "proc"), [])                      # the probe QEMU process row is gone
+        self.assertFalse((self.control("app") / "agent.sock").exists())          # the real boot's stale-socket rule holds
+        self.assertTrue(fragment["booted"] and fragment["credentials_absent"])
+        self.assertEqual(dialed, ["app"])
+
+    def test_a_probe_guest_that_never_serves_or_dies_early_leaves_every_guest_fact_unproven_and_is_still_stopped(self):
+        for behaviour in ("silent", "exit"):
+            with self.subTest(behaviour):
+                self.setUp()
+                self.probe_behaviour = behaviour
+                code, fragment, dialed = self.wired_fragment("client", guest=lambda role: (lambda *a: 1 / 0))
+                self.assertEqual(code, supervisor.EXIT_OK)
+                self.assertEqual(dialed, [])                                        # never dialed without a live socket
+                self.assertFalse(fragment["booted"] or fragment["credentials_absent"])
+                self.assertEqual(fragment["denials"]["guest"], dict.fromkeys(supervisor.DENIALS, "unproven"))
+                self.assertEqual(os.listdir(self.path / "proc"), [])
+
+    def test_a_probe_guest_that_survives_its_kill_refuses_and_writes_no_fragment(self):
+        self.probe_behaviour = "immortal"
+        self.prepare(launch=False)
+        self.prepare_probe()
+        self.request_probe()
+        with patch.object(supervisor.ProbeGuest, "JOIN_SECONDS", 0.2):
+            self.assertEqual(self.run_role(roots=self.roots(seconds=60.0), probe_env=supervisor.HostProbeEnv(
+                net=FakeNet(), kvm=lambda: 12, sockets=lambda: [], slot_owner=UID, env={},
+                guest_probe=lambda role, nonce: None)), supervisor.EXIT_REFUSED)
+        self.probe_stop.set()
+        self.assertFalse((self.control("app") / "probe-role.json").exists())
+        self.assertEqual(len(self.killed), 1)
+
+    def test_probe_launch_record_media_binding_and_socket_deviations_refuse_before_any_qemu(self):
+        good = plan.qemu_argv("app", nonce=NONCE, bundle=self.bundle, pin=PINS["app"], probe=True)
+        real = plan.qemu_argv("app", nonce=NONCE, bundle=self.bundle, pin=PINS["app"])
+        cases = {"launch record absent": dict(launch=False),
+                 "binding absent": dict(binding=False),
+                 "media absent": dict(media=False),
+                 "stale probe socket": dict(socket=True),
+                 "the real boot's argv": dict(argv=real),
+                 "another pin": dict(argv=plan.qemu_argv("app", nonce=NONCE, bundle=self.bundle, pin=PINS["client"],
+                                                         probe=True)),
+                 "extra argument": dict(argv=good + ["-snapshot"]),
+                 "credential shaped argv": dict(argv=good + ["123456789:" + "A" * 35])}
+        for name, case in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.prepare(launch=False)
+                self.prepare_probe(**case)
+                self.request_probe()
+                env = supervisor.HostProbeEnv(net=FakeNet(), kvm=lambda: 12, sockets=lambda: [], slot_owner=UID, env={},
+                                              guest_probe=lambda role, nonce: None)
+                self.assertEqual(self.run_role(roots=self.roots(seconds=3.0), probe_env=env), supervisor.EXIT_REFUSED)
+                self.assertEqual(self.qemu_calls(), [])
+                self.assertFalse((self.control("app") / "probe-role.json").exists())
+
+    def test_the_probe_dial_targets_only_the_probe_guests_own_socket_and_peer(self):
+        import socket as socket_module
+        import struct as struct_module
+        seen = []
+
+        class Sock:
+            def __init__(self, *args):
+                self.closed = False
+
+            def settimeout(self, value):
+                pass
+
+            def connect(self, path):
+                seen.append(path)
+
+            def getsockopt(self, *args):
+                return struct_module.pack("3i", 1, UID, GID)
+
+            def close(self):
+                self.closed = True
+
+        with patch.object(socket_module, "socket", Sock):
+            stream = supervisor.control_dial(self.roots(), UID)(NONCE, "app", 1.0)
+            self.assertIsInstance(stream, Sock)
+            with patch.object(Sock, "getsockopt", lambda self, *a: struct_module.pack("3i", 1, UID + 1, GID)):
+                with self.assertRaises(Refused):
+                    supervisor.control_dial(self.roots(), UID)(NONCE, "app", 1.0)
+        self.assertEqual(seen[0], f"{self.path}/runtime/{NONCE}/app/probe/control/agent.sock")
+        self.assertNotEqual(seen[0], f"{self.path}/runtime/{NONCE}/app/control/agent.sock")
 
     def test_probe_denials_need_positive_evidence_and_guest_facts_default_to_unproven(self):
         env = supervisor.HostProbeEnv(net=FakeNet("reached"), env={"HTTP_PROXY": "x"})
@@ -672,6 +835,12 @@ class Coordinator(Base):
         self.attest_world()
         (self.path / "proc" / "4101" / "cmdline").write_bytes(b"/usr/bin/other\0")
         self.attest()
+        self.assertFalse(admission.decode(self.out.getvalue().strip().encode())["probe_guests_gone"])
+
+    def test_attest_storage_reports_probe_guests_not_gone_while_a_probe_subtree_remains(self):
+        self.attest_world()
+        (self.path / "runtime" / NONCE / "client" / plan.PROBE_DIR).mkdir()        # either role's leftover subtree counts
+        self.assertEqual(self.attest(), supervisor.EXIT_OK)
         self.assertFalse(admission.decode(self.out.getvalue().strip().encode())["probe_guests_gone"])
 
     def test_attest_storage_refuses_on_runner_failure_bad_role_and_unreadable_context(self):

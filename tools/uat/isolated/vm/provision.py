@@ -18,7 +18,7 @@ from . import (CONNECTOR_LIMIT, ENVIRONMENT, PORT, ROLES, VIRTUAL, Refused, cano
                public_ipv4, require)
 from .custody import FIELDS
 from .botapi_forwarder import BRIDGE_PATH, CA_PATH, FORWARDER_USER, RUNTIME_DIR as BOTAPI_RUNTIME
-from .plan import INSTALL, MEDIA, ROLE_LIMITS, RUN_BINDING, qemu_argv, render_units, runtime_path
+from .plan import CONNECTOR, INSTALL, LAUNCHER, MEDIA, ROLE_LIMITS, RUN_BINDING, qemu_argv, render_units, runtime_path
 from ..telegram.config import BOT_USERNAME
 from ..telegram.credentials import API_HASH, BOT_URL, FIXTURE_IDS, TOKEN_ANYWHERE
 
@@ -588,10 +588,32 @@ def verify_evidence_readback(role_row, socket_stat, worker_login_row=None):
     return True
 
 
-def host_files(config):
-    """Host-side deterministic content: the reviewed unit texts, role identities and runtime directory."""
+# The root-owned checkout of the candidate commit the host launchers import from (the reviewed repository; its HEAD, tree and
+# clean status are verified by `vm_native.NativeVmOps.verified_source` before any run).
+HOST_SOURCE = f"{INSTALL}/source"
+HOST_LAUNCHERS = {LAUNCHER: "tools.uat.isolated.telegram.vmhost", CONNECTOR: "tools.uat.isolated.vm.connector"}
+
+
+def host_launcher(module, source=HOST_SOURCE):
+    """Root-owned wrapper: the reviewed interpreter in isolated mode (-I -B) runs the exact module entry with `-m` semantics
+    (`runpy.run_module(..., run_name="__main__")`; `-I` ignores PYTHONPATH and the working directory, so the one source root is
+    set explicitly). Every argument is forwarded untouched; nothing is read from the environment."""
+    require(re.fullmatch(r"[A-Za-z0-9_.]+", module) is not None and re.fullmatch(r"/[A-Za-z0-9_./-]+", source) is not None,
+            "invalid host launcher")
+    return ("#!/usr/bin/python3 -I -B\n"
+            "import runpy\n"
+            "import sys\n"
+            f"sys.path[:] = ['{source}']\n"
+            f"runpy.run_module('{module}', run_name='__main__', alter_sys=True)\n")
+
+
+def host_files(config, source=HOST_SOURCE):
+    """Host-side deterministic content: the reviewed unit texts, the two executable launchers (`bin/vmhost` for every unit
+    ExecStart, `bin/connector` for the QEMU guestfwd command), role identities and runtime directory."""
     units = render_units(config.endpoint_pins())
     files = [FileSpec(f"/etc/systemd/system/{name}", 0o644, "root", "root", text) for name, text in sorted(units.items())]
+    files += [FileSpec(path, 0o755, "root", "root", host_launcher(module, source))
+              for path, module in sorted(HOST_LAUNCHERS.items())]
     files.append(FileSpec("/etc/sysusers.d/dincharya-l2-roles.conf", 0o644, "root", "root", _service(
         [f'u dincharya-l2-{role} - "L2 {role} role" /nonexistent /usr/sbin/nologin' for role in ROLES])))
     files.append(FileSpec("/etc/tmpfiles.d/dincharya-l2.conf", 0o644, "root", "root", "d /run/dincharya-l2 0755 root root -\n"))

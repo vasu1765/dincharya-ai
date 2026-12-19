@@ -24,6 +24,9 @@ from tools.uat.isolated.vm import (ENVIRONMENT, ROLES, admission, canonical, cha
                                    fault, guest_adapters, guest_guard, guest_main, guest_native, plan, provision)
 from tools.uat.isolated.vm.custody import FIELDS
 from tests import test_uat_l2r_native_adapter as na
+from tests.test_uat_l2r_guest_adapters import LEASE, OPERATION, RULE as FAULT_RULE, snapshot_with_reservation
+from uuid import uuid4
+from tools.uat.isolated.vm import fault_barrier
 from tests.test_uat_l2r_vm import NONCE, PINS, RAW, WALL, grant, invocations, successful_probes
 
 DATABASE = "7123456789012345678"
@@ -41,6 +44,7 @@ class Psql:
 
     def __init__(self):
         self.calls = []
+        self.snapshot = None            # a full snapshot dict (fault profiles); None keeps the empty one
 
     def __call__(self, argv, *, input, timeout, env):
         self.calls.append(input)
@@ -49,7 +53,8 @@ class Psql:
         header = f"{DATABASE}|{provision.EVIDENCE_LOGIN}|on\n"
         if "conflict_router" in input:
             return guest_adapters.Completed(0, header + json.dumps({"conflict_router": True, "gregorian": True}))
-        return guest_adapters.Completed(0, header + json.dumps({**{table: [] for table in receipts.TABLES}, "cursor": 7}))
+        value = self.snapshot if self.snapshot is not None else {**{table: [] for table in receipts.TABLES}, "cursor": 7}
+        return guest_adapters.Completed(0, header + json.dumps(value))
 
 
 class Guard:
@@ -84,6 +89,7 @@ class User(userclient.UserClientAdapter):
 
     def __init__(self):
         self.disconnected = False
+        self.sends = []
 
     def connect(self, timeout):
         pass
@@ -98,6 +104,7 @@ class User(userclient.UserClientAdapter):
         return userclient.Row(number, False, BOT, USER, float(WALL), "synthetic reply", (("Yes", "yes"),), None, None, False)
 
     def send_text(self, text, timeout):
+        self.sends.append(text)
         return 11, float(WALL)
 
     def click(self, message_id, data, timeout):
@@ -164,18 +171,20 @@ def tree_state(root, skip):
     return state
 
 
-class Graph(na.Base):
+class GraphBase(na.Base):
+    RUN = "main"
+
     def setUp(self):
         super().setUp()
-        self.order = []
+        self.order, self.bindings = [], []
         self.guest_log, self.ops_log, self.summary, self.tokens = [], [], None, {}
         raw = json.dumps({"bot_ids": [1], "user_ids": [2]}).encode()
-        record = grant()
+        record = grant(self.RUN)
         record["binding"]["artifacts"]["deny_pins"] = sha256(raw).hexdigest()
         record["binding"]["bundle"] = digest(record["binding"]["artifacts"])
         record["binding"]["identities"] = {"bot_id": BOT, "test_user_id": USER}      # the driver refuses fixture identities
         body = canonical(record)
-        self.item = admission.Admission(sha256(body).hexdigest(), NONCE, body, 10, 10 + ENVIRONMENT["run_seconds"]["main"],
+        self.item = admission.Admission(sha256(body).hexdigest(), NONCE, body, 10, 10 + ENVIRONMENT["run_seconds"][self.RUN],
                                         "9" * 32)
         self.ids = invocations(self.item)
         self.host = na.FakeHost(self)
@@ -190,6 +199,8 @@ class Graph(na.Base):
         (self.proc / "sys/kernel/core_pattern").write_text("|/bin/false\n")
         (self.proc / "sys/fs/suid_dumpable").write_text("0\n")
         os.symlink("/proc/self", self.proc / "self")       # read-only readlink of the inject directory descriptor
+        self.t0 = self.clock()
+        self.wall = lambda: float(WALL) + (self.clock() - self.t0)      # guest and host wall advance with the one fake clock
         self.build_guests()
 
     # ---- the guest side: real agents over fake adapters ---------------------------------------------------------------
@@ -200,20 +211,28 @@ class Graph(na.Base):
         (self.gproc / "1").mkdir()
         (self.gproc / "1" / "comm").write_text("systemd\n")
         (self.gproc / "uptime").write_text("12.5 3.0\n")
+        self.pg = self.path / "pg"
+        self.pg.mkdir()
+        (self.pg / ".s.PGSQL.5432.lock").write_text("4321\n/data\n")          # the postmaster of the disposable cluster
+        (self.gproc / "4321").mkdir()
+        (self.gproc / "4321" / "stat").write_text("4321 (postgres) " + " ".join(["S"] + ["0"] * 18 + ["555"] + ["0"] * 5) + "\n")
         config = {"version": 1, "role": "app", "virtual": "10.0.2.100", "port": 443, "control_port": "c",
                   "credential_device": "d", "stage_dir": str(self.stage), "bot_id": BOT, "bot_username": BOT_USERNAME,
                   "bot_api_host": "api.telegram.org", "evidence_login": provision.EVIDENCE_LOGIN,
-                  "evidence_socket_dir": "/var/run/postgresql", "evidence_database": "d"}
+                  "evidence_socket_dir": str(self.pg), "evidence_database": "d"}
         (self.path / "agent.json").write_text(json.dumps(config))
         self.psql, self.guard, self.user, self.bridges = Psql(), Guard(self.gproc), User(), []
         self.adapters = Adapters(runner=self.psql, guard=self.guard, config_path=str(self.path / "agent.json"),
-                                 proc_root=str(self.gproc), wall=lambda: float(WALL), monotonic=lambda: 5.0,
+                                 proc_root=str(self.gproc), wall=self.wall, monotonic=lambda: 5.0,
                                  bridge_factory=lambda witness: self.bridges.append(witness) or "bridge",
-                                 connect_worker=lambda: None, probe_net=Net())
+                                 connect_worker=lambda: self.journal(), probe_net=Net())
         self.adapters.user = self.user
         self.handlers = {role: Recorder(role, guest_native.build_handler(role, self.adapters, stage_dir=str(self.stage),
-                                                                         wall=lambda: float(WALL), monotonic=lambda: 5.0),
+                                                                         wall=self.wall, monotonic=lambda: 5.0),
                                         self.guest_log) for role in ROLES}
+
+    def journal(self):
+        raise AssertionError("no journal connection expected in this profile")
 
     def dial(self, nonce, role, timeout):
         """The in-guest end of the run's authenticated stream: the key comes ONLY from the binding file the host wrote
@@ -290,6 +309,10 @@ class Graph(na.Base):
         return ops
 
     # ---- the driver standing in for the 24-case executor ---------------------------------------------------------------
+    def run_graph(self, driver=None):
+        self.driver = driver or self.exercise
+        return self._run_graph()
+
     def exercise(self, ports, manifest, repo, *, clocks, sleep):
         """Every typed command, then the Executor's own cleanup order (`finish`) and summary."""
         self.assertEqual(repo, self.path / "repo")
@@ -324,19 +347,23 @@ class Graph(na.Base):
         self.tokens["live"] = ports.token
         return {"verdict": "GRAPH"}
 
-    def run_graph(self):
+    def _run_graph(self):
         ops = self.graph_ops()
-        clocks = fault.Clocks(self.clock, sample=lambda: fault.HostSample(WALL, self.clock(), self.clock()))
+        clocks = fault.Clocks(self.clock, sample=lambda: fault.HostSample(self.wall(), self.clock(), self.clock()))
         self.journey = vmhost.OfflineJourney(ops, self.clock)
         original_binding = guest_main.write_binding
 
         def watch(path, role, nonce, secret):
-            self.order.append(f"binding-{role}")
-            self.host.events.append(f"binding-{role}")
+            kind = "probe-binding" if f"/{plan.PROBE_DIR}/" in str(path) else "binding"
+            if kind == "binding":
+                self.order.append(f"binding-{role}")
+            self.host.events.append(f"{kind}-{role}")
+            self.bindings.append((kind, role, str(path), bytes(secret)))
             return original_binding(path, role, nonce, secret)
 
-        with self.locked() as store, patch.object(vmhost.VmPorts, "execute", new=lambda ports, manifest, repo, *, clocks, sleep: self.exercise(
-                     ports, manifest, repo, clocks=clocks, sleep=sleep)), \
+        with self.locked() as store, patch.object(
+                vmhost.VmPorts, "execute", new=lambda ports, manifest, repo, *, clocks, sleep: self.driver(
+                    ports, manifest, repo, clocks=clocks, sleep=sleep)), \
                 patch.object(guest_main, "write_binding", watch):
             try:
                 self.result = self.journey.run(store, self.item, RAW, clocks)
@@ -348,7 +375,8 @@ class Graph(na.Base):
                     self.fence = "open"
         return ops
 
-    # ---- tests ---------------------------------------------------------------------------------------------------------
+
+class Graph(GraphBase):
     def test_graph_runs_in_the_documented_order_and_exercises_every_typed_command(self):
         before = tree_state(Path.cwd(), str(self.path))
         ops = self.run_graph()
@@ -367,9 +395,19 @@ class Graph(na.Base):
         events = self.host.events
         created = [i for i, text in enumerate(events) if " create " in f" {text} "]
         bound = [i for i, text in enumerate(events) if text.startswith("binding-")]
-        self.assertEqual(len(created), 4)                              # overlay and evidence medium for both roles
+        probe_bound = [i for i, text in enumerate(events) if text.startswith("probe-binding-")]
+        self.assertEqual(len(created), 4 + 6)       # real boot: overlay and evidence per role; probe: overlay, blank credential, evidence
         self.assertEqual([events[i] for i in bound], ["binding-app", "binding-client"])
-        self.assertLess(max(created), min(bound))                      # media prepared, then bindings, then launch
+        self.assertEqual([events[i] for i in probe_bound], ["probe-binding-app", "probe-binding-client"])
+        launched = events.index(f"{plan.LAUNCHER} --probe --run")
+        probe_created = [i for i in created if i < launched]
+        self.assertEqual(len(probe_created), 6)                         # each probe guest's media precede its own binding
+        self.assertTrue(probe_created[2] < probe_bound[0] < probe_created[3] < probe_bound[1] and
+                        max(probe_created) < launched and max(probe_bound) < launched)
+        real_created = [i for i in created if i > launched]
+        self.assertEqual(len(real_created), 4)
+        self.assertLess(max(created), min(bound))                      # every medium (probe and real) precedes the real bindings
+        self.assertLess(max(real_created), min(bound))                  # real media prepared, then bindings, then launch
         self.assertEqual(self.order[:2], ["binding-app", "binding-client"])
         self.assertEqual(sorted(self.order[2:4]), ["dial-app", "dial-client"])   # `dial` itself asserts launch.json exists
 
@@ -396,6 +434,34 @@ class Graph(na.Base):
         self.assertEqual(record["host_witness"]["nonce"], NONCE)
         self.assertEqual(record["credential_removal"], credential_removal.evaluate(record["host_witness"],
                                                                                     dict(ops.guest_teardowns)))
+
+    def test_probe_guests_are_removed_with_witnesses_before_the_real_boot_and_attested_from_that_evidence(self):
+        ops = self.run_graph()
+        self.assertEqual(set(ops.probe_witness), set(ROLES))
+        for role in ROLES:
+            row = ops.probe_witness[role]
+            self.assertEqual((row["present"], row["removed"], row["credential_zeroized"], row["binding_zeroized"]),
+                             (True, True, True, True))
+            self.assertEqual(sorted(row["media"]), sorted(plan.MEDIA))
+            self.assertEqual((row["launch"], row["socket"]), ("removed", "absent"))
+        self.assertEqual(self.journey.cleanup["probe_witness"], ops.probe_witness)
+        # the order: probe prepared and removed (probe_witness set) strictly before the real `boot`
+        self.assertLess(self.ops_log.index("probe"), self.ops_log.index("verify_storage"))
+        self.assertLess(self.ops_log.index("verify_storage"), self.ops_log.index("boot"))
+        # the probe guests' keys are not the real boot's: each binding was written for its own path
+        kinds = [(kind, role) for kind, role, _, _ in self.bindings]
+        self.assertEqual(kinds, [("probe-binding", "app"), ("probe-binding", "client"), ("binding", "app"),
+                                 ("binding", "client")])
+
+    def test_a_refused_probe_keeps_its_media_until_the_final_removal_and_never_reaches_the_real_boot(self):
+        self.host.fail = {(plan.LAUNCHER, "--probe")}
+        with self.assertRaises(Exception):
+            self.run_graph()
+        self.assertNotIn("boot", self.ops_log)
+        self.assertEqual(self.ops_log[:3], ["media", "reserve_units", "probe"])
+        self.assertEqual(self.journey.cleanup["probe_witness"].keys(), set(ROLES))      # removed only by the final cleanup
+        for role in ROLES:
+            self.assertTrue(self.journey.cleanup["probe_witness"][role]["removed"])
 
     def test_verdict_stays_incomplete_and_cleanup_fails_only_on_secrets_and_teardown(self):
         self.run_graph()
@@ -430,6 +496,169 @@ class Graph(na.Base):
         stops = [i for i, item in enumerate(self.guest_log) if item == ("app", "teardown")]
         statuses = [i for i, item in enumerate(self.guest_log) if item == ("app", "status")]
         self.assertLess(stops[0], max(statuses))
+
+
+class Journal:
+    """The fake worker-role journal connection behind `JournalFencer` (the reviewed quarantine statement only)."""
+
+    class Info:
+        transaction_status = 0
+
+    autocommit, info, closed = True, Info(), False
+
+    def __init__(self, calls):
+        self.calls, self.row = calls, (str(uuid4()), "2026-12-10T12:00:00Z", 0)
+
+    def execute(self, statement, args=()):
+        self.calls.append((statement, args))
+        answer = self.row if "journal_delivery_reservation" in statement else (True,)
+
+        class Result:
+            def fetchone(_):
+                return answer
+        return Result()
+
+    def close(self):
+        self.closed = True
+
+
+class FaultGraph(GraphBase):
+    """The two fault profiles through the native graph: a REAL transport handoff on the REAL `GuestTransportWitness` (a fake
+    forwarder bridge produces the request and first-byte-response events), the REAL `AppAgent`/`WorkerFaultController`
+    behind the REAL channel, and the REAL `VmFaults` / `fault_barrier` on the host. Only the Telegram user, psql, the root
+    guard and the journal connection are fakes."""
+
+    def setUp(self):
+        super().setUp()
+        self.journal_calls = []
+
+    def journal(self):
+        return Journal(self.journal_calls)
+
+    def assert_only_g1_incomplete(self):
+        summary = self.summary
+        cleanup_value = summary["cleanup"]
+        self.assertEqual(summary["run_verdict"], "INCOMPLETE")
+        self.assertFalse(e2e.cleanup_ok(cleanup_value))
+        self.assertEqual(cleanup_value["rules"], {"owned": 0, "foreign": 0})
+        self.assertEqual(cleanup_value["stop"], {"application": "stopped", "postflight": "resolved", "secrets": "unverified"})
+        self.assertEqual(cleanup_value["teardown"]["status"], "uncertain")
+        passing = {**cleanup_value, "stop": {**cleanup_value["stop"], "secrets": "removed"},
+                   "teardown": {**cleanup_value["teardown"], "status": "clean"}}
+        self.assertTrue(e2e.cleanup_ok(passing))
+
+    def finish(self, ports, manifest, clocks, sleep, run):
+        self.psql.snapshot = None                      # the rule is gone from the (fake) database before the Executor cleans up
+        executor = e2e.Executor(manifest, ports, ports.pins, tag="L2" + NONCE[:6], clock=lambda: clocks.sample().utc,
+                                monotonic=ports.clock, sleep=sleep, deadline=ports.deadline, binding={}, expected_dates={})
+        executor.finish()
+        self.summary = executor.summary(run)
+        self.tokens["live"] = ports.token
+
+    # ---- fault-unknown: arm, real handoff, kill the exact worker, same-cluster recovery, no resend ------------------------
+    def drive_unknown(self, ports, manifest, repo, *, clocks, sleep):
+        self.psql.snapshot = snapshot_with_reservation()
+        faults, fired = ports.faults, []
+        original = faults.sleep
+
+        def forwarder(seconds):
+            """The Bot API forwarder's view of the worker's send: request, then the first upstream response byte."""
+            if not fired:
+                fired.append(True)
+                witness = self.bridges[0]
+                witness.observe_request("sendMessage", USER, "reminder")
+                self.assertTrue(witness.observe_response(77, float(WALL)))      # True = WITHHOLD (settlement barrier)
+            original(seconds)
+
+        faults.sleep = forwarder
+        applied = faults.apply("kill-application", "L2-FAULT-UNKNOWN-OUTCOME",
+                               {"rule": FAULT_RULE, "deadline": clocks.monotonic() + 500})
+        self.assertTrue(applied["verified"] and fired)
+        trail = faults.evidence()
+        self.assertEqual([e["kind"] for e in trail["events"]], list(fault_barrier.ORDER))
+        self.assertEqual(fault_barrier.require_unknown_window(trail["events"], trail["handoff"], trail["kill_wall"]),
+                         fault_barrier.UNKNOWN_WINDOW)
+        self.assertEqual((trail["handoff"]["operation"], trail["handoff"]["lease_token"]), (OPERATION, LEASE))
+        self.assertEqual(self.guard.calls.count("kill-worker"), 1)
+        with self.assertRaises(userclient.DriverRefused):       # the barrier is spent: a second kill is refused
+            ports.call("app", "kill-worker", {"rule": FAULT_RULE, "witness_id": trail["handoff"]["witness_id"]}, 10)
+        self.clock.sleep(ENVIRONMENT["unknown_observation_seconds"] + 1)      # the reviewed observation window elapses
+        recovered = faults.recover("kill-application", {"rule": FAULT_RULE, "grant_sha256": ports.admission.selector})
+        self.assertEqual(recovered, {"verified": True, "grant_sha256": ports.admission.selector})
+        trail = faults.evidence()
+        self.assertEqual(trail["cluster_at_kill"], trail["cluster_at_recover"])        # the SAME running cluster
+        self.assertEqual(fault_barrier.require_same_cluster(trail["cluster_at_kill"], trail["cluster_at_recover"],
+                                                            trail["handoff"]), True)
+        # no resend, ever: one worker start, one held send, nothing forwarded, the user client never sent, only the
+        # reviewed quarantine statements reached the journal
+        witness = self.bridges[0]
+        self.assertEqual(self.guard.calls.count("start-worker"), 1)
+        self.assertEqual([e["kind"] for e in witness.events()], [*fault_barrier.ORDER, "barrier-released"])
+        self.assertEqual(witness.sent_facts(), [])
+        self.assertEqual(witness.sent_fact()["message_id"], 77)
+        self.assertEqual(self.user.sends, [])
+        self.assertEqual([call[0] for call in self.journal_calls][-1], "SELECT beta.journal_test_quarantine(%s,%s)")
+        self.assertTrue(all(("journal_delivery_reservation" in c[0] or "journal_test_quarantine" in c[0])
+                            for c in self.journal_calls))
+        self.assertEqual(ports.call("app", "status", {}, 10)["worker"], "killed")
+        self.finish(ports, manifest, clocks, sleep, "fault-unknown")
+        return {"verdict": "GRAPH"}
+
+    def test_fault_unknown_outcome_profile_runs_end_to_end_and_stays_incomplete_only_on_g1(self):
+        self.RUN = "fault-unknown"
+        self.setUp()
+        ops = self.run_graph(self.drive_unknown)
+        self.assertEqual(self.result, {"verdict": "GRAPH"})
+        self.assertEqual(self.item.binding["run"], "fault-unknown")
+        self.assertIs(self.tokens["live"], vmhost.LIVE_TOKEN)
+        self.assert_only_g1_incomplete()
+        self.assertEqual(self.journey.cleanup["status"], "clean")
+        self.assertEqual(self.ops_log, DOCUMENTED_ORDER)
+        self.assertIn(("app", "kill-worker"), self.guest_log)
+        self.assertIn(("app", "recover"), self.guest_log)
+
+    # ---- fault-presend: egress disconnected, the send never reaches a first response byte ---------------------------------
+    def drive_presend(self, ports, manifest, repo, *, clocks, sleep):
+        pending = snapshot_with_reservation()
+        pending["slot"][0]["state"] = "pending"
+        self.psql.snapshot = pending
+        faults = ports.faults
+        applied = faults.apply("disconnect-egress", "L2-FAULT-PRESEND", {"rule": FAULT_RULE,
+                                                                         "deadline": clocks.monotonic() + 500})
+        self.assertTrue(applied["verified"])
+        witness = self.bridges[0]
+        witness.observe_request("sendMessage", USER, "reminder")        # unarmed: nothing is held, nothing acknowledged
+        witness.observe_failure()                                        # no first response byte while egress is cut
+        self.assertEqual((witness.events(), witness.sent_facts(), witness.sent_fact()), ([], [], None))
+        retried = snapshot_with_reservation()                            # the worker reserved a NEW attempt, never delivered
+        retried["slot"][0].update(state="pending", attempts=2)
+        retried["attempt"].append({"token": str(uuid4()), "slot_id": 5, "outcome": None, "chat": None, "message": None})
+        retried["delivery_reservation"].append(dict(retried["delivery_reservation"][0], operation=str(uuid4()),
+                                                     attempt=2, lease=retried["attempt"][1]["token"]))
+        self.psql.snapshot = retried
+        result = receipts.fault_presend_outcome(receipts.parse_snapshot(ports.snapshot()), FAULT_RULE, applied["lease"])
+        self.assertTrue(result["no_delivery"] and result["reserved_attempts"] == 1)
+        self.assertEqual(faults.release("disconnect-egress"), {"verified": True})
+        self.assertEqual(self.user.sends, [])
+        self.assertEqual(self.guard.calls.count("kill-worker"), 0)       # a pre-send fault never kills the worker
+        with self.assertRaises(userclient.DriverRefused):                # and never reaches the unknown-outcome seam
+            ports.call("app", "kill-worker", {"rule": FAULT_RULE, "witness_id": "e" * 32}, 10)
+        self.finish(ports, manifest, clocks, sleep, "fault-presend")
+        return {"verdict": "GRAPH"}
+
+    def test_fault_presend_profile_runs_end_to_end_and_stays_incomplete_only_on_g1(self):
+        self.RUN = "fault-presend"
+        self.setUp()
+        self.run_graph(self.drive_presend)
+        self.assertEqual(self.item.binding["run"], "fault-presend")
+        self.assert_only_g1_incomplete()
+        self.assertEqual(self.journey.cleanup["status"], "clean")
+        self.assertEqual(self.ops_log, DOCUMENTED_ORDER)
+
+    def test_fault_profiles_keep_the_fence(self):
+        with patch.object(vm_native, "NativeVmOps", side_effect=AssertionError("constructed")), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(vmhost.main(["--role", "app", "--run", NONCE]), vmhost.EXIT_BLOCKED)
 
 
 if __name__ == "__main__":

@@ -291,6 +291,62 @@ class GuestInstaller(unittest.TestCase):
         self.assertTrue((self.root / "etc/systemd/system/ssh.service").is_symlink())
         self.assertEqual(oct((self.root / provision.GUEST_ROOT.lstrip("/") / "bin/l2r-agent").stat().st_mode & 0o777), "0o755")
 
+    def test_host_install_renders_and_reads_back_both_launchers(self):
+        files = provision.host_files(config())
+        report = provision.Installer(self.fs, self.run_command).install(files)
+        for path in (plan.LAUNCHER, plan.CONNECTOR):
+            self.assertIn(path, report["files"])
+            self.assertEqual(report["files"][path]["mode"], "0o755")
+            self.assertEqual(report["files"][path]["owner"], "root")
+            self.assertEqual(oct((self.root / path.lstrip("/")).stat().st_mode & 0o777), "0o755")
+        launcher = (self.root / plan.LAUNCHER.lstrip("/")).read_text()
+        self.assertIn("runpy.run_module('tools.uat.isolated.telegram.vmhost', run_name='__main__'", launcher)
+        # a launcher that differs from the plan (tampered after install) fails the readback
+        (self.root / plan.CONNECTOR.lstrip("/")).write_text("#!/bin/sh\nexec evil\n")
+        with self.assertRaises(Refused):
+            provision.Installer(self.fs, self.run_command).readback(files)
+        with self.assertRaises(Refused):
+            provision.host_launcher("a.b; import os")
+
+    def test_probe_subtree_removal_zeroizes_witnesses_and_refuses_anything_unowned(self):
+        uid = os.geteuid()
+
+        def tree(extra=None):
+            root = self.root / f"role-{len(list(self.root.iterdir()))}"
+            (root / "probe" / "control").mkdir(parents=True)
+            for name in plan.MEDIA:
+                (root / "probe" / name).write_bytes(b"\x07" * 16)
+            (root / "probe" / "control" / "binding.json").write_bytes(b"{secret}")
+            (root / "probe" / "control" / "launch.json").write_bytes(b"[]")
+            if extra:
+                extra(root / "probe")
+            return root
+
+        root = tree()
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            row = cleanup.remove_probe(fd, uid, "app")
+            self.assertEqual(row, {"role": "app", "present": True, "media": sorted(plan.MEDIA), "credential_zeroized": True,
+                                   "binding_zeroized": True, "socket": "absent", "launch": "removed", "removed": True})
+            self.assertEqual(os.listdir(root), [])
+            self.assertEqual(cleanup.remove_probe(fd, uid, "app")["present"], False)     # idempotent: nothing left
+        finally:
+            os.close(fd)
+        for name, extra in {"unknown file": lambda probe: (probe / "note").write_bytes(b"x"),
+                            "unknown control entry": lambda probe: (probe / "control" / "x").write_bytes(b""),
+                            "hard linked medium": lambda probe: os.link(probe / plan.MEDIA[0], probe / ".." / "alias"),
+                            "symlinked medium": lambda probe: (probe / plan.MEDIA[2]).unlink() or
+                            os.symlink("/etc/hostname", probe / plan.MEDIA[2])}.items():
+            with self.subTest(name):
+                root = tree(extra)
+                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with self.assertRaises(Refused):
+                        cleanup.remove_probe(fd, uid, "app")
+                    self.assertTrue((root / "probe").exists())                          # media kept
+                finally:
+                    os.close(fd)
+
     def test_failure_rolls_back_every_created_path_and_pre_existing_targets_are_refused(self):
         files = provision.guest_files("client", config())
 

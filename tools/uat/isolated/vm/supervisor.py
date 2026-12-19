@@ -104,6 +104,7 @@ class Roots:
     owner_uid: int = 0               # owner of the relay slot directory and artifacts
     role_ids: object = _default_ids
     chown: object = os.fchown        # chown(fd, uid, gid)
+    kill: object = os.kill           # kill(pid, signal): stops the role's own probe guest after its probe
     fs_owner: object = None          # role -> uid owning its control files (default: the role principal)
     seconds: float = ROLE_SECONDS
     hasher: object = lambda path: file_digest(open(path, "rb"), "sha256").hexdigest()
@@ -138,8 +139,9 @@ def _identifier(value, size, message):
     return value
 
 
-def _control_fd(roots, nonce, role, *, uid):
-    run = f"{roots.runtime}/{_identifier(nonce, 32, 'invalid run')}/{role}/control"
+def _control_fd(roots, nonce, role, *, uid, probe=False):
+    run = (f"{roots.runtime}/{_identifier(nonce, 32, 'invalid run')}/{role}/"
+           f"{plan.PROBE_DIR + '/' if probe else ''}control")
     fd = os.open(run, _DIR)
     info = os.fstat(fd)
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == uid and not info.st_mode & 0o077, "control directory differs")
@@ -181,14 +183,14 @@ def _load(data, what):
 
 
 # ---- argv validation -----------------------------------------------------------------------------------------------
-def parse_launch(argv, role, nonce):
+def parse_launch(argv, role, nonce, probe=False):
     """The launch file must equal the reviewed plan for this role and carry no credential."""
     require(type(argv) is list and argv and all(type(item) is str for item in argv), "launch argv shape differs")
     bundle = re.fullmatch(re.escape(plan.ARTIFACT_ROOT) + r"/([0-9a-f]{64})/qemu-system-x86_64", argv[0])
     pin = re.search(re.escape(f"-cmd:{plan.CONNECTOR} ") + rf"(\d+\.\d+\.\d+\.\d+) {nonce} {role}$",
                     next((item for item in argv if item.startswith("user,")), ""))
     require(bundle is not None and pin is not None, "launch argv does not name the installed bundle and pin")
-    plan.validate_argv(argv, role, nonce=nonce, bundle=bundle.group(1), pin=pin.group(1))
+    plan.validate_argv(argv, role, nonce=nonce, bundle=bundle.group(1), pin=pin.group(1), probe=probe)
     provision.assert_host_clean(_ENV, argv)
     return bundle.group(1), pin.group(1)
 
@@ -213,6 +215,18 @@ def check_media(roots, nonce, role):
             raise Refused("role media are not prepared") from None
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "role medium is not a single regular file")
     require(not os.path.lexists(f"{root}/control/agent.sock"), "stale control socket")
+
+
+def check_probe_media(roots, nonce, role):
+    """The probe guest's own media (`<role>/probe/*`) are prepared and its own control socket is not stale."""
+    root = f"{roots.runtime}/{nonce}/{role}/{plan.PROBE_DIR}"
+    for name in plan.MEDIA:
+        try:
+            info = os.lstat(f"{root}/{name}")
+        except OSError:
+            raise Refused("probe guest media are not prepared") from None
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "probe guest medium is not a single regular file")
+    require(not os.path.lexists(f"{root}/control/agent.sock"), "stale probe control socket")
 
 
 # ---- role supervisor -----------------------------------------------------------------------------------------------
@@ -337,7 +351,69 @@ class HostProbeEnv:
         return result
 
 
-def probe_phase(directory, role, nonce, *, runner, roots, probe_env, clock):
+class ProbeGuest:
+    """The role's credential-free probe guest: ONE QEMU started through the same injected runner as the real boot, from the
+    probe launch record (`<role>/probe/control/launch.json`) over the probe guest's own media, binding and control socket.
+    It is stopped after the probe by exact-argv process identification (the argv carries the probe tree and the nonce), a
+    SIGKILL through `roots.kill`, a bounded join and a rescan; any survivor refuses, so the fragment is never written with a
+    probe guest still running."""
+
+    JOIN_SECONDS = 15.0
+
+    def __init__(self, roots, role, nonce, argv, *, runner, clock, sleep):
+        self.roots, self.role, self.nonce, self.argv = roots, role, nonce, list(argv)
+        self.runner, self.clock, self.sleep = runner, clock, sleep
+        self.result, self.thread = {}, None
+
+    @property
+    def socket(self):
+        return f"{self.roots.runtime}/{self.nonce}/{self.role}/{plan.PROBE_DIR}/control/agent.sock"
+
+    def start(self, until):
+        left = until - self.clock()
+        require(left > 0, "no time remains to boot the probe guest")
+
+        def run():
+            try:
+                done = self.runner.run(list(self.argv), timeout=left, env=dict(_ENV))
+                self.result["code"] = done.returncode
+            except BaseException as exc:
+                self.result["error"] = type(exc).__name__
+
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+
+    def wait_socket(self, until):
+        """True once the probe guest's own control socket exists while its QEMU is still running."""
+        while not os.path.lexists(self.socket):
+            if not self.thread.is_alive() or self.clock() >= until:
+                return False
+            self.sleep(min(0.2, max(until - self.clock(), 0.0)))
+        return self.thread.is_alive()
+
+    def pids(self):
+        want, found = b"\0".join(part.encode() for part in self.argv) + b"\0", []
+        for entry in os.listdir(self.roots.proc):
+            if entry.isdecimal():
+                try:
+                    if Path(self.roots.proc, entry, "cmdline").read_bytes() == want:
+                        found.append(int(entry))
+                except OSError:
+                    continue
+        return found
+
+    def stop(self):
+        import signal
+        for pid in self.pids():
+            try:
+                self.roots.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                continue
+        self.thread.join(self.JOIN_SECONDS)
+        require(not self.thread.is_alive() and not self.pids(), "probe guest did not stop")
+
+
+def probe_phase(directory, role, nonce, *, runner, roots, probe_env, clock, sleep=time.sleep):
     uid = _euid(roots)
     raw = _read_private(directory, PROBE_REQUEST, uid=uid, limit=4096)
     request = _load(raw, "probe request")
@@ -347,12 +423,44 @@ def probe_phase(directory, role, nonce, *, runner, roots, probe_env, clock):
     pin, cross = public_ipv4(request["pin"]), public_ipv4(request["cross_pin"])
     require(pin != cross, "probe pins must be distinct")
     started = clock()
-    kvm = probe_env.kvm_api()
-    sockets = list(probe_env.open_sockets())
-    rows, excess = probe_env.connections(role, nonce, pin, clock, runner, f"{roots.runtime}/{nonce}/{role}/relay")
-    host_denials = probe_env.denials(role, pin, cross)
-    guest = getattr(probe_env, "guest_probe", None)
-    facts = guest(role, nonce) if guest is not None else None
+    until = started + ENVIRONMENT["probe_seconds"] - 3 * EXIT_MARGIN
+    # The probe guest exists only when the coordinator prepared `<role>/probe`; it is booted before the measurements that do
+    # not need it so its boot overlaps them, and it is stopped (and verified gone) before the fragment is written.
+    probe_directory = _probe_control(roots, nonce, role, uid)
+    guest_run = None
+    try:
+        if probe_directory is not None:
+            launch = _read_private(probe_directory, LAUNCH, uid=uid, limit=LAUNCH_LIMIT)
+            require(launch is not None, "probe launch record is absent")
+            argv = _load(launch, "probe launch record")
+            _, launch_pin = parse_launch(argv, role, nonce, probe=True)
+            require(launch_pin == pin, "probe launch pin differs from the request")
+            check_binding(probe_directory, role, nonce, uid)
+            check_probe_media(roots, nonce, role)
+        if probe_env is None:      # production: the probe guest's own channel supplies the guest-originated facts
+            probe_env = HostProbeEnv()
+            if probe_directory is not None:
+                probe_env = wired_probe_env(probe_directory, roots, role, nonce, uid=uid, clock=clock, until=until)
+        kvm = probe_env.kvm_api()
+        sockets = list(probe_env.open_sockets())
+        if probe_directory is not None and getattr(probe_env, "guest_probe", None) is not None:
+            guest_run = ProbeGuest(roots, role, nonce, argv, runner=runner, clock=clock, sleep=sleep)
+            guest_run.start(until)
+        rows, excess = probe_env.connections(role, nonce, pin, clock, runner, f"{roots.runtime}/{nonce}/{role}/relay")
+        host_denials = probe_env.denials(role, pin, cross)
+        guest = getattr(probe_env, "guest_probe", None)
+        facts = None
+        if guest is not None and (guest_run is None or guest_run.wait_socket(until)):
+            facts = guest(role, nonce)
+    finally:
+        if guest_run is not None:
+            try:
+                guest_run.stop()
+            finally:
+                if probe_directory is not None:
+                    os.close(probe_directory)
+        elif probe_directory is not None:
+            os.close(probe_directory)
     if facts is None:
         facts = {"booted": False, "credentials_absent": False,
                  "denials": {name: "unproven" for name in DENIALS}}
@@ -377,6 +485,14 @@ def _exit_record(directory, role, nonce, status, code, seconds):
         pass
 
 
+def _probe_control(roots, nonce, role, uid):
+    """The probe guest's control directory, or None when the coordinator prepared no probe guest for this role."""
+    try:
+        return _control_fd(roots, nonce, role, uid=uid, probe=True)
+    except FileNotFoundError:
+        return None
+
+
 def role_main(role, nonce, *, runner, roots, clock, sleep, probe_env):
     require(role in ROLES and hex_value(nonce, 32), "invalid role or run")
     uid = _euid(roots)
@@ -384,16 +500,15 @@ def role_main(role, nonce, *, runner, roots, clock, sleep, probe_env):
     begin = clock()
     end = begin + roots.seconds
     directory = _control_fd(roots, nonce, role, uid=uid)
-    if probe_env is None:      # production: the probe guest's own channel supplies the guest-originated facts
-        probe_env = wired_probe_env(directory, roots, role, nonce, uid=uid, clock=clock)
-    try:
+    try:      # probe_env None (production): `probe_phase` wires the probe guest's own channel (`wired_probe_env`)
         probed = False
         while True:
             data = _read_private(directory, LAUNCH, uid=uid, limit=LAUNCH_LIMIT)
             if data is not None:
                 break
             if not probed and os.path.lexists(f"{roots.runtime}/{nonce}/{role}/control/{PROBE_REQUEST}"):
-                probe_phase(directory, role, nonce, runner=runner, roots=roots, probe_env=probe_env, clock=clock)
+                probe_phase(directory, role, nonce, runner=runner, roots=roots, probe_env=probe_env, clock=clock,
+                            sleep=sleep)
                 probed = True
                 continue
             require(clock() < end, "launch file never appeared")
@@ -658,7 +773,8 @@ def attest_main(nonce, role, *, runner, roots, clock, out):
             chain_ok = not chain[0].get("snapshots")
         except (Refused, ValueError, KeyError, IndexError, TypeError):
             chain_ok = False
-    gone = _scan_gone(roots, nonce)
+    gone = _scan_gone(roots, nonce) and not any(
+        os.path.lexists(f"{roots.runtime}/{nonce}/{name}/{plan.PROBE_DIR}") for name in ROLES)
     members_ok = True
     for name in ROLES:
         text = _exec(runner, ["systemctl", "show", "--no-pager", "-p", "ControlGroup,ActiveState", "--",
@@ -684,13 +800,14 @@ def attest_main(nonce, role, *, runner, roots, clock, out):
 
 # ---- the probe guest's own channel ---------------------------------------------------------------------------------
 def control_dial(roots, uid):
-    """Dial this role's own `control/agent.sock` (created by its QEMU, which runs as the same role user as this
-    supervisor). The peer must be that user; this is the probe guest's channel, never the coordinator's."""
+    """Dial this role's PROBE guest's own `probe/control/agent.sock` (created by the probe QEMU, which runs as the same role
+    user as this supervisor). The peer must be that user; this is the probe guest's channel, never the coordinator's, and
+    never the real boot's `control/agent.sock`."""
     def dial(nonce, role, timeout):
         stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             stream.settimeout(timeout)
-            stream.connect(f"{roots.runtime}/{nonce}/{role}/control/agent.sock")
+            stream.connect(f"{roots.runtime}/{nonce}/{role}/{plan.PROBE_DIR}/control/agent.sock")
             _, peer, _ = struct.unpack("3i", stream.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
             require(peer == uid, "probe control peer UID differs")
             return stream
@@ -700,10 +817,11 @@ def control_dial(roots, uid):
     return dial
 
 
-def probe_channel_call(directory, roots, role, nonce, *, uid, clock, dial=None):
+def probe_channel_call(directory, roots, role, nonce, *, uid, clock, dial=None, until=None):
     """`call(role, command, args)` for `typed_guest_probe`, over a separate authenticated stream to the probe guest.
 
-    The key is the role-derived key of this role's own `binding.json` (the same file the guest imported); the channel
+    `directory` is the PROBE control directory. The key is the role-derived key of the probe guest's own per-probe
+    `binding.json` (the same file that guest imported); the channel
     classes are the coordinator's (`channel.GuestPort`, `ChannelValidator`), so framing, sequence numbers and the typed
     result validation are identical. One call, then the stream is closed. A missing or malformed binding, a missing
     socket or any channel failure raises, which `typed_guest_probe` turns into None (everything stays unproven)."""
@@ -719,6 +837,7 @@ def probe_channel_call(directory, roots, role, nonce, *, uid, clock, dial=None):
     require(type(value) is dict and set(value) == BINDING_FIELDS and value["version"] == 1 and value["role"] == role
             and value["nonce"] == nonce and hex_value(value["key"], 64), "run binding fields differ")
     deadline = clock() + ENVIRONMENT["rpc_seconds"]
+    deadline = deadline if until is None else min(deadline, until)
     port = channel.GuestPort(nonce=nonce, key=None, derived={role: bytes.fromhex(value["key"])},
                              dial=dial or control_dial(roots, uid), validator=ChannelValidator(), deadline=deadline,
                              monotonic=clock)
@@ -733,11 +852,11 @@ def probe_channel_call(directory, roots, role, nonce, *, uid, clock, dial=None):
     return call
 
 
-def wired_probe_env(directory, roots, role, nonce, *, uid, clock, dial=None):
+def wired_probe_env(directory, roots, role, nonce, *, uid, clock, dial=None, until=None):
     """The production `HostProbeEnv`: guest facts come from the typed probe over the probe guest's own channel."""
     return HostProbeEnv(guest_probe=typed_guest_probe(
         lambda call_role, command, args: probe_channel_call(directory, roots, role, nonce, uid=uid, clock=clock,
-                                                            dial=dial)(call_role, command, args)))
+                                                            dial=dial, until=until)(call_role, command, args)))
 
 
 # ---- typed guest probe ---------------------------------------------------------------------------------------------

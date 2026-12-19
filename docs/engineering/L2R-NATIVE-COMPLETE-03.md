@@ -112,19 +112,13 @@ Host systemd and QEMU
 * KVM, real connector timing and slot semantics, `qemu-img create`/`info` output and qcow2 chain JSON, group-write access of the QEMU
   role user to root-created media, sparse `evidence.raw` on tmpfs and the guest's framing of its 65536-byte size.
 * Crash-directory layout and the policy roots scanned by `host_witness`; real `SubprocessRunner` behaviour (stdin hold).
-* The reviewed `LAUNCHER --role/--probe/--attest-storage` entry is not yet installed: `/opt/dincharya-uat-vm/bin/vmhost` and
-  `bin/connector` are owner-installed immutable artifacts that `provision.host_files` does not render (the source entry points
-  `vmhost.main` and `connector.main` exist; the supervisor reads only bundle and pin from the launch argv because it cannot read
-  the owner store).
+* `bin/vmhost` and `bin/connector` are now rendered by `provision.host_files` (section 7); native-only is that `/opt/dincharya-uat-vm/source`
+  (the root-owned checkout the launchers import from, verified by `verified_source`) exists and `python3` at `/usr/bin/python3` is the reviewed interpreter.
 * Guest swap absence is derived from pinned policy, argv and overlay readback, not from inside the guest.
 
-Probe guest (the one genuine open item of gap 1)
-* **No code launches a probe guest before `--probe`**: `role_main` runs QEMU only after `launch.json` (written by `boot`, after the
-  probe), `boot` writes `binding.json` after the probe, and `check_media` refuses a stale `agent.sock`. The wired probe hook
-  therefore dials only when a credential-free guest already holds the role's binding and socket; otherwise every guest fact is
-  unproven and `--probe` refuses, which is the fail-closed outcome. A native probe-guest boot (binding and media prepared
-  first, probe guest stopped before the live boot) is a native-design step for the lift change.
-* Whether the probe guest's `probe` answer finishes inside the channel's per-call bound (11 connection attempts).
+Probe guest (closed by L2R-NATIVE-COMPLETE-04; see section 7). Still native-only: whether the probe guest's `probe` answer finishes inside
+the channel's per-call bound (11 connection attempts) and the 120 s probe window, and that SIGKILL of the exact-argv probe QEMU frees
+`probe/control/agent.sock` handles on a real host.
 
 Guest
 * systemd behaviour of every guest unit (socket activation with `Accept=yes`, `StandardInput=socket`, `SO_PEERCRED`,
@@ -145,3 +139,34 @@ Guest
 Owner and acceptance
 * Exact owner grants (admission, session manifest, native execution of PostgreSQL/Docker), independent review of the fence lift,
   and independent review of the G-1 adoption. No automated agent dispatch is presumed.
+
+## 7. L2R-NATIVE-COMPLETE-04 (closes the three open items; still FENCED, `vmhost.gate` returns 65 for every mode)
+
+Tests: `test_uat_l2r*` 397 -> 410, isolated-Telegram 128 unchanged.
+
+1. **Probe-guest boot (mandatory).** `NativeVmOps.probe` now: `prepare_probe_guests` (per role, under `<role>/probe`: fresh overlay by
+   `qemu-img` with chain readback, BLANK credential medium of `CREDENTIAL_DISK_BYTES` (0440, zero-verified), zero evidence medium, its own
+   per-probe binding with a fresh secret written 0600 BEFORE its launch record, `probe/control/launch.json` = `plan.qemu_argv(..., probe=True)`),
+   then `LAUNCHER --probe`, then `remove_probe_guests`. The role supervisor's `probe_phase` validates the probe launch record (`parse_launch(probe=True)`,
+   pin equals the request's), binding and media (`check_probe_media`, stale probe socket refused), starts ONE QEMU through the same runner
+   (`ProbeGuest`), measures meanwhile, waits for `probe/control/agent.sock`, dials it through `wired_probe_env`/`control_dial` (probe socket and
+   probe binding only), then SIGKILLs the exact-argv process via `roots.kill`, joins and rescans; a survivor refuses and no fragment is written.
+   The real boot's paths (`control/agent.sock`, `control/binding.json`) are untouched, so `check_media`'s stale-socket rule still holds.
+   After `--probe` returns, no probe-argv process may exist and `cleanup.remove_probe` zeroizes the blank credential medium and the binding,
+   unlinks media/socket/launch record, removes the tree and returns a witness per role (`ops.probe_witness`, `cleanup_record["probe_witness"]`).
+   `verify_storage`'s `probe_guests_gone` now also requires that witness, and `--attest-storage` also requires no `probe` subtree. Any deviation
+   raises and keeps media; `RunMedia._remove_role` removes (with witnesses) a probe tree a refused probe left, only after the units stopped.
+   `plan.qemu_argv/validate_argv/validate_qcow_chain` gained `probe=False` (default output, and `template_digest`, unchanged).
+2. **Host launchers.** `provision.host_files` renders `bin/vmhost` and `bin/connector` (`host_launcher`: root, 0755, `#!/usr/bin/python3 -I -B`,
+   explicit source root, `runpy.run_module(<exact module>, run_name="__main__")` = `-m` semantics, since `-I` ignores cwd and PYTHONPATH). The
+   Installer readback (mode and digest) covers them; the completeness test now requires every unit ExecStart and the QEMU `-cmd:` connector to
+   resolve to a RENDERED launcher with exact mode, owner and content.
+3. **Fault-profile graph.** `FaultGraph` in `tests/test_uat_l2r_native_graph.py`: fault-unknown drives a real handoff (fake forwarder bridge ->
+   real `GuestTransportWitness` request and first-byte response), real `arm-fault`, `kill-worker`, `recover` through the real agents and
+   `VmFaults`; `fault_barrier.require_unknown_window` passes, recovery is on the same cluster, no resend (one worker start, one held send, no
+   user send, only quarantine statements). fault-presend drives `disconnect-egress`, an unheld failed send, `fault_presend_outcome`, release.
+   Both end INCOMPLETE with `cleanup_ok` failing only on `stop.secrets` and `teardown.status`.
+   Test-infrastructure note: the graph's host and guest wall clocks now advance with the fake monotonic clock (a constant wall failed the
+   post-drive clock gate once the 181 s observation window elapsed; test fixture only, no product change).
+
+Defects found: none in product code beyond the open items. The replaced/strengthened assertions are listed in the commit message.
