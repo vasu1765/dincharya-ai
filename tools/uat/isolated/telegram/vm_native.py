@@ -1,0 +1,459 @@
+"""Native adapter layer for the Profile B VM journey (L2R-NATIVE-ADAPTER-01). Source only, FENCED.
+
+`NativeVmOps` implements every method `vmhost.OfflineJourney.run` and `vmhost.drive` call on `ops`. Every external action
+(systemd, git, findmnt, the installed launcher) goes through one injected `Runner` (argv list, no shell, explicit timeout,
+deadline from the host monotonic clock); every file system root is injected so tests never touch systemd, QEMU, /run or /opt.
+`vmhost.main` still returns 65 and constructs nothing from this module. Nothing here reads, prints or passes a credential;
+unexpected readback raises `Refused` (fail closed) and leaves media and the recovery fence in place.
+"""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import subprocess
+import time
+from typing import Protocol
+
+from . import vmhost
+from .config import BOT_USERNAME
+from ..vm import ENVIRONMENT, ROLES, STORE, Refused, canonical, decode, digest, finite, hex_value, require
+from ..vm import cleanup, guest_main, plan, probe, provision
+from ..vm.admission import endpoint_pins
+from ..vm.channel import unix_dialer
+
+COMMAND_SECONDS = 30.0
+OUTPUT_LIMIT = 1024 * 1024
+EVIDENCE_LIMIT = 8 * 1024 * 1024
+_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+SHOW_UNIT = ("Id", "InvocationID", "ActiveState", "ControlGroup", "Job", "Restart", "User", "Group", "ProtectSystem",
+             "ProtectHome", "DevicePolicy", "KillMode", "NoNewPrivileges", "PrivateTmp", "PrivateMounts",
+             "RestrictSUIDSGID", "LockPersonality", "CapabilityBoundingSet", "AmbientCapabilities", "IPAddressDeny",
+             "IPAddressAllow", "RestrictAddressFamilies", "TasksMax", "MemoryMax", "MemorySwapMax", "LimitNOFILE",
+             "LimitNPROC", "LimitCORE", "ExecStart")
+SHOW_STATE = ("Id", "InvocationID", "ActiveState", "ControlGroup", "Job", "Restart")
+
+
+@dataclass(frozen=True)
+class Completed:
+    returncode: int
+    stdout: str
+
+
+class Runner(Protocol):
+    """The only way this module acts on the host. Implementations must not use a shell."""
+
+    def run(self, argv: list, *, timeout: float, env: dict) -> Completed: ...
+
+
+class SubprocessRunner:
+    """Reviewed production Runner. Never constructed by this repository's CLI."""
+
+    def run(self, argv, *, timeout, env):
+        done = subprocess.run(argv, shell=False, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                              env=env, check=False, text=True, errors="replace")
+        return Completed(done.returncode, done.stdout)
+
+
+class NativeVmOps(vmhost.NativeOps):
+    def __init__(self, runner, *, runtime_fd, runtime_root=plan.RUNTIME, owner_uid=0, role_ids, repo, store_root=STORE,
+                 monotonic=time.monotonic, sleep=time.sleep, secret_factory=lambda: secrets.token_bytes(32),
+                 chown=os.chown, owner_sources_opener, read_bytes=lambda path: Path(path).read_bytes(),
+                 cgroup_root="/sys/fs/cgroup", proc_root="/proc", dial=None, evidence_sink=None):
+        require(set(role_ids.get("uids", {})) == set(role_ids.get("gids", {})) == set(ROLES), "role identities required")
+        self.runner, self.runtime_fd, self.runtime_root, self.owner_uid = runner, runtime_fd, runtime_root, owner_uid
+        self.role_ids, self.repo, self.store_root = role_ids, Path(repo), store_root
+        self.monotonic, self.sleep, self._secret_factory, self._chown = monotonic, sleep, secret_factory, chown
+        self._opener, self._read, self.cgroup_root, self.proc_root = owner_sources_opener, read_bytes, cgroup_root, proc_root
+        self._dial, self._evidence_sink = dial, evidence_sink
+        self.admission = self.media_handle = self.guest = self._end = self._secret = self.invocations = None
+        self.pids, self.evidence_digests, self.binding_zeroized = {}, {}, {}
+
+    # ---- host command plumbing -----------------------------------------------------------------------------------
+    def _exec(self, argv, end, *, cap=COMMAND_SECONDS):
+        require(type(argv) is list and argv and all(type(item) is str and item and "\0" not in item for item in argv),
+                "invalid host command")
+        provision.assert_host_clean(_ENV, argv)
+        left = end - self.monotonic()
+        require(finite(left) and left > 0, "host command deadline elapsed")
+        try:
+            done = self.runner.run(list(argv), timeout=min(cap, left), env=dict(_ENV))
+        except Exception:
+            raise Refused("host command failed") from None
+        require(type(done) is Completed and type(done.stdout) is str and len(done.stdout) <= OUTPUT_LIMIT
+                and done.returncode == 0, "host command failed")
+        require(self.monotonic() <= end, "host command deadline elapsed")
+        require(not provision.scan_for_credentials(done.stdout, hashes=False), "credential-shaped host output")
+        return done.stdout
+
+    def _show(self, unit, props, end):
+        text = self._exec(["systemctl", "show", "--no-pager", "-p", ",".join(props), "--", unit], end)
+        state = provision.parse_show(text)
+        require(set(props) <= set(state), "unit readback is incomplete")
+        return text, state
+
+    def _path(self, nonce, role, *parts):
+        return "/".join((self.runtime_root, nonce, role, *parts))
+
+    def _pins(self, admission=None):
+        return endpoint_pins((admission or self.admission).binding)
+
+    def _members(self, group):
+        if not group:
+            return []
+        base = Path(self.cgroup_root) / group.lstrip("/")
+        found = []
+        for path, _, files in os.walk(base):
+            if "cgroup.procs" in files:
+                found += [int(x) for x in Path(path, "cgroup.procs").read_text().split()]
+        return sorted(found)
+
+    def _cmdline(self, pid):
+        try:
+            return Path(self.proc_root, str(pid), "cmdline").read_bytes().split(b"\0")[:-1]
+        except OSError:
+            return None
+
+    # ---- OfflineJourney surface ----------------------------------------------------------------------------------
+    def media(self, nonce):
+        """Run tree first (root-owned, role-writable control dir only), then the cleanup handle."""
+        provision.provision_run_tree(self.runtime_fd, nonce, uids=self.role_ids["uids"], gids=self.role_ids["gids"],
+                                     owner=self.owner_uid, chown=self._chown)
+        self.media_handle = cleanup.RunMedia(self.runtime_fd, nonce, uid=self.owner_uid)
+        return self.media_handle
+
+    def reserve_units(self, admission, units, end):
+        pins = endpoint_pins(admission.binding)
+        require(units == plan.render_units(pins), "rendered units differ from the reviewed plan")
+        self.admission, self._end = admission, end
+        owner = f"dincharya-l2@{admission.selector}.service"
+        _, state = self._show(owner, SHOW_STATE, end)
+        require(state["Id"] == owner and state["InvocationID"] == admission.owner_invocation
+                and state["ActiveState"] == "active", "owner unit identity differs")
+        found = {"owner": (owner, state["InvocationID"])}
+        for role in ROLES:
+            unit = f"dincharya-l2-{role}@{admission.nonce}.service"
+            self._exec(["systemctl", "start", "--no-block", "--", unit], end)
+            _, state = self._show(unit, SHOW_STATE, end)
+            require(state["Id"] == unit and hex_value(state["InvocationID"], 32) and state["ActiveState"] in
+                    ("active", "activating") and state["Restart"] == "no", "role unit start unproven")
+            found[role] = (unit, state["InvocationID"])
+        self.invocations = admission.invocations(found)
+        return found
+
+    def probe(self, spec, end):
+        require(spec == probe.probe_plan(self.admission, self.invocations), "probe specification differs")
+        out = self._exec([plan.LAUNCHER, "--probe", "--run", self.admission.nonce, "--spec", digest(spec)], end,
+                         cap=ENVIRONMENT["probe_seconds"])
+        return decode(out.strip().encode("ascii", "strict"))
+
+    @contextmanager
+    def owner_sources(self, role):
+        require(role in ROLES, "invalid role")
+        with self._opener(role) as inputs:
+            yield inputs
+
+    def verify_storage(self, directory, role):
+        end = self._end
+        path = os.readlink(f"{self.proc_root}/self/fd/{directory}")
+        mount = self._exec(["findmnt", "--noheadings", "--output", "FSTYPE,OPTIONS", "--target", path], end).split()
+        require(len(mount) == 2, "mount readback differs")
+        swap = self._exec(["swapon", "--noheadings", "--show=NAME"], end)
+        dumps = (Path(self.proc_root, "sys/kernel/core_pattern").read_text().strip(),
+                 Path(self.proc_root, "sys/fs/suid_dumpable").read_text().strip())
+        out = self._exec([plan.LAUNCHER, "--attest-storage", "--run", self.admission.nonce, "--role", role], end)
+        guest = decode(out.strip().encode("ascii", "strict"))
+        require(type(guest) is dict and set(guest) == {"guest_swap_disabled", "probe_guests_gone"}
+                and all(type(value) is bool for value in guest.values()), "guest storage attestation differs")
+        binding = self.admission.binding
+        argv = plan.qemu_argv(role, nonce=self.admission.nonce, bundle=binding["bundle"], pin=self._pins()[role])
+        provision.validate_credential_separation(self.admission.nonce, bundle=binding["bundle"], pins=self._pins())
+        return {"role": role, "tmpfs": mount[0] == "tmpfs", "mount_noswap": "noswap" in mount[1].split(","),
+                "host_swap_disabled": swap.strip() == "", "guest_swap_disabled": guest["guest_swap_disabled"],
+                "dumps_disabled": dumps == ("|/bin/false", "0"),
+                "snapshots_disabled": not {"-snapshot", "-incoming", "-loadvm"} & set(argv),
+                "role_isolated": True, "probe_guests_gone": guest["probe_guests_gone"]}
+
+    def boot(self, args, admission, invocations, end):
+        binding, pins = admission.binding, self._pins(admission)
+        require(type(args) is dict and set(args) == set(ROLES), "both role invocations are required")
+        for role in ROLES:
+            plan.validate_argv(args[role], role, nonce=admission.nonce, bundle=binding["bundle"], pin=pins[role])
+            provision.assert_host_clean(_ENV, args[role])
+        self._secret = self._secret_factory()
+        for role in ROLES:      # the per-run binding exists, private to the role, strictly before any QEMU starts
+            path = self._path(admission.nonce, role, plan.BINDING_FILE)
+            guest_main.write_binding(path, role, admission.nonce, self._secret)
+            self._chown(path, self.role_ids["uids"][role], self.role_ids["gids"][role])
+        for role in ROLES:
+            unit, invocation = invocations[role]
+            _, state = self._show(unit, SHOW_STATE, end)
+            require(state["InvocationID"] == invocation and state["ActiveState"] in ("active", "activating"),
+                    "role invocation changed before boot")
+            launch = self._path(admission.nonce, role, "control", "launch.json")
+            self._write(launch, canonical(args[role]), role)
+        for role in ROLES:
+            while True:
+                try:
+                    os.stat(f"{admission.nonce}/{role}/control/agent.sock", dir_fd=self.runtime_fd, follow_symlinks=False)
+                    break
+                except FileNotFoundError:
+                    require(self.monotonic() < end, "guest control socket never appeared")
+                    self.sleep(min(0.2, max(end - self.monotonic(), 0.0)))
+        uids = self.role_ids["uids"]
+        guest = provision.make_guest_port(admission, self._secret, uids, deadline=self._journey_end(admission),
+                                          monotonic=self.monotonic, dial=self._dial)
+        try:
+            for role in ROLES:
+                guest.call(role, "clock", {}, end)
+        except BaseException:
+            guest.close()
+            raise
+        self.guest = guest
+        return guest
+
+    def _journey_end(self, admission):
+        return admission.deadline - admission.binding["limits"]["cleanup_seconds"]
+
+    def _write(self, path, data, role):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        self._chown(path, self.role_ids["uids"][role], self.role_ids["gids"][role])
+
+    def verify_live(self, guest, admission, proof, end):
+        require(guest is self.guest and proof.nonce == admission.nonce, "live proof belongs to another run")
+        invocations, pins, binding = dict(proof.invocations), self._pins(admission), admission.binding
+        require(admission.invocations(invocations) == self.invocations, "invocations differ from the reservation")
+        provision.validate_credential_separation(admission.nonce, bundle=binding["bundle"], pins=pins)
+        for role in ROLES:
+            unit, invocation = invocations[role]
+            text, state = self._show(unit, SHOW_UNIT, end)
+            provision.verify_unit_readback(role, text, pins)
+            require(state["Id"] == unit and state["InvocationID"] == invocation and state["ActiveState"] == "active"
+                    and state["ControlGroup"] == f"/system.slice/{unit}", "live unit identity differs")
+            want = plan.qemu_argv(role, nonce=admission.nonce, bundle=binding["bundle"], pin=pins[role])
+            argvs = {}
+            for pid in self._members(state["ControlGroup"]):
+                argvs[pid] = [part.decode("utf-8", "strict") for part in (self._cmdline(pid) or [])]
+            qemu = [pid for pid, argv in argvs.items() if argv[:1] == [want[0]]]
+            require(len(qemu) == 1 and argvs[qemu[0]] == want, "live QEMU invocation differs")
+            require(all(argv and argv[0] in (plan.CONNECTOR, plan.LAUNCHER) for pid, argv in argvs.items()
+                        if pid != qemu[0]), "unexpected process in the role cgroup")
+            self.pids[role] = qemu[0]
+        return True
+
+    def guest_utc(self, role, result):
+        value = result["wall"] if type(result) is dict else None
+        require(finite(value) and type(value) is not bool, "invalid guest clock result")
+        return float(value)
+
+    def _identity(self, guest, admission, end):
+        ids = admission.binding["identities"]
+        want = {"bot_id": ids["bot_id"], "user_id": ids["test_user_id"], "bot_username": BOT_USERNAME}
+        require(guest.call("client", "identity", {}, end) == want, "dedicated Telegram identity differs")
+        require(guest.call("app", "status", {}, end)["app"] in ("running", "paused", "killed", "stopped"),
+                "application status unproven")
+        return True
+
+    def preflight(self, guest, admission, end):
+        return self._identity(guest, admission, end)
+
+    def postflight(self, guest, admission, end):
+        return self._identity(guest, admission, end)
+
+    def application_stack(self, admission, deadline):
+        return _GuestStack(self, deadline)
+
+    def deny_pins(self, admission):
+        raw = self._read(plan.artifact_paths(admission.binding["bundle"])["deny_pins"])
+        require(sha256(raw).hexdigest() == admission.binding["artifacts"]["deny_pins"], "deny pins differ from the grant")
+        value = json.loads(raw)
+        provision._deny(value)
+        return value
+
+    def stop_path(self, admission):
+        return f"{self.store_root}/STOP"
+
+    def host_fault_control(self, admission):
+        return _HostFaults(self, admission)
+
+    def database_id(self, admission):
+        value = self._exec([plan.LAUNCHER, "--database-id", "--run", admission.nonce], self._end).strip()
+        require(re.fullmatch(r"[1-9][0-9]{0,19}", value) is not None, "database identifier differs")
+        return value
+
+    def verified_source(self, admission):
+        binding, end = admission.binding, self._end
+        git = ["git", "-C", str(self.repo)]
+        require(self._exec([*git, "rev-parse", "HEAD"], end).strip() == binding["candidate"], "repository commit differs")
+        require(self._exec([*git, "rev-parse", "HEAD^{tree}"], end).strip() == binding["tree"], "repository tree differs")
+        require(self._exec([*git, "status", "--porcelain", "--untracked-files=all"], end).strip() == "",
+                "repository has uncommitted changes")
+        return self.repo
+
+    def stop(self, invocations, deadline):
+        """Stop both roles, read every witness back, and only then scrub the per-run binding files."""
+        failures, readback = 0, {}
+        for role in reversed(ROLES):
+            try:
+                self._exec(["systemctl", "stop", "--", invocations[role][0]], deadline, cap=60.0)
+            except Refused:
+                failures += 1
+        for role in ROLES:
+            unit, invocation = invocations[role]
+            _, state = self._show(unit, SHOW_STATE, deadline)
+            require(state["InvocationID"] == invocation, "stopped invocation differs")
+            members = self._members(state["ControlGroup"])
+            readback[role] = {"unit": unit, "invocation": invocation, "state": state["ActiveState"],
+                              "restart_disabled": state["Restart"] == "no", "pending_job": bool(state["Job"]),
+                              "populated": bool(members), "recursive_members": members,
+                              "media_handles": self._handles(self.admission.nonce, role)}
+        require(not failures, "role unit stop failed")
+        cleanup.verify_stopped(invocations, readback)
+        for role in ROLES:
+            self._scrub(role)
+        return readback
+
+    def _handles(self, nonce, role):
+        prefix, found = self._path(nonce, role) + "/", []
+        for entry in os.listdir(self.proc_root):
+            if entry.isdecimal():
+                try:
+                    links = [os.readlink(f"{self.proc_root}/{entry}/fd/{fd}")
+                             for fd in os.listdir(f"{self.proc_root}/{entry}/fd")]
+                except OSError:
+                    continue
+                found += [int(entry)] if any(link.startswith(prefix) for link in links) else []
+        return found
+
+    def _scrub(self, role):
+        directory = self.media_handle.open_role(role)
+        try:
+            control = os.open("control", _DIR, dir_fd=directory)
+            try:
+                for name in ("binding.json", "launch.json"):
+                    try:
+                        os.stat(name, dir_fd=control, follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    cleanup.zeroize(control, name)
+                    os.unlink(name, dir_fd=control)
+                    if name == "binding.json":
+                        self.binding_zeroized[role] = True
+                os.fsync(control)
+            finally:
+                os.close(control)
+        finally:
+            os.close(directory)
+
+    def collect_evidence(self, media, admission, deadline):
+        """Sanitized, bounded read of each role's evidence medium after the guests are gone."""
+        for role in ROLES:
+            directory = media.open_role(role)
+            try:
+                try:
+                    fd = os.open("evidence.raw", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+                except OSError:
+                    raise Refused("evidence medium is unavailable") from None
+                try:
+                    info = os.fstat(fd)
+                    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= EVIDENCE_LIMIT,
+                            "evidence medium is unexpected")
+                    data = os.pread(fd, info.st_size, 0).rstrip(b"\0")
+                finally:
+                    os.close(fd)
+            finally:
+                os.close(directory)
+            require(not provision.scan_for_credentials(data.decode("latin-1"), hashes=False),
+                    "credential-shaped guest evidence")
+            self.evidence_digests[role] = sha256(data).hexdigest()
+            if self._evidence_sink is not None:
+                self._evidence_sink(role, data)
+            require(self.monotonic() <= deadline, "evidence collection deadline elapsed")
+        return True
+
+    def cleanup_record(self, recovery, media, readback, *, run):
+        """Process witnesses plus `cleanup.cleanup_profile`. Native drivers call this in place of a bare `finish`."""
+        nonce, process = recovery.nonce, {}
+        _, units = recovery.witnesses()
+        qemu = plan.artifact_paths(self.admission.binding["bundle"])["qemu"]
+        connectors, emulators = [], []
+        for entry in os.listdir(self.proc_root):
+            argv = self._cmdline(int(entry)) if entry.isdecimal() else None
+            if argv and nonce.encode() in b"\0".join(argv):
+                name = argv[0].decode("utf-8", "replace")
+                (connectors if name == plan.CONNECTOR else emulators if name == qemu else []).append(int(entry))
+        for role in ROLES:
+            members = readback[role]["recursive_members"] if type(readback.get(role)) is dict else ["unknown"]
+            marker = plan.runtime_path(nonce, role).encode()
+            alive = any(marker in b"\0".join(self._cmdline(pid) or []) for pid in emulators) or \
+                self.pids.get(role) in emulators
+            process[role] = {"role": role, "unit": units[role][0], "invocation": units[role][1],
+                             "owned_pid_alive": alive, "cgroup_procs": members, "connector_procs": sorted(connectors)}
+        return cleanup.cleanup_profile(recovery, media, run=run, readback=readback, process=process)
+
+
+class _GuestStack:
+    """Application lifecycle through typed guest status only. The schema has no stop or secret-removal command, so
+    `secrets` is reported `unverified` and the aggregate stays INCOMPLETE until the oracle gains a typed witness."""
+
+    def __init__(self, ops, deadline):
+        self.ops, self.deadline = ops, deadline
+
+    def _status(self):
+        return self.ops.guest.call("app", "status", {}, self.deadline)
+
+    def provision(self):
+        require(self._status()["app"] == "running", "application guest is not running")
+
+    arm = provision
+
+    def stop(self):
+        state = self._status()["app"]
+        return {"application": "stopped" if state in ("stopped", "killed") else state,
+                "postflight": "resolved" if state in ("stopped", "killed") else "unresolved", "secrets": "unverified"}
+
+    def teardown(self):
+        return {"status": "uncertain"}
+
+
+class _HostFaults:
+    """Host-side pause (cgroup freezer) and egress disconnect (runtime IPAddressAllow reset) of the application unit."""
+
+    def __init__(self, ops, admission):
+        self.ops, self.unit = ops, f"dincharya-l2-app@{admission.nonce}.service"
+        self.pin = endpoint_pins(admission.binding)["app"]
+
+    def _freezer(self, command, expected, deadline):
+        self.ops._exec(["systemctl", command, "--", self.unit], deadline)
+        _, state = self.ops._show(self.unit, ("FreezerState",), deadline)
+        return state["FreezerState"] == expected
+
+    def _allow(self, value, deadline, expected):
+        self.ops._exec(["systemctl", "set-property", "--runtime", "--", self.unit, f"IPAddressAllow={value}"], deadline)
+        _, state = self.ops._show(self.unit, ("IPAddressAllow", "IPAddressDeny"), deadline)
+        return (set(state["IPAddressAllow"].split()) in expected
+                and state["IPAddressDeny"].split() in (["any"], ["0.0.0.0/0", "::/0"]))
+
+    def pause(self, deadline):
+        return self._freezer("freeze", "frozen", deadline)
+
+    def resume(self, deadline):
+        return self._freezer("thaw", "running", deadline)
+
+    def disconnect(self, deadline):
+        return self._allow("", deadline, [set()])
+
+    def reconnect(self, deadline):
+        return self._allow(f"{self.pin}/32", deadline, [{f"{self.pin}/32"}, {self.pin}])

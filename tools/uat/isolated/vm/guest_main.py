@@ -115,8 +115,9 @@ def serve_bound(role, nonce, derived_key, handler, source, sink, *, max_frames=N
 
 
 def native_handler(role):
-    """Role handler bound to native guest adapters. None until the reviewed native adapters exist."""
-    return None
+    """Role handler bound to native guest adapters. None until the reviewed adapters and staged credentials exist."""
+    from .guest_native import handler_for
+    return handler_for(role)
 
 
 def main(argv, *, environ=os.environ, handler_factory=native_handler,
