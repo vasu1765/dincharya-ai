@@ -15,6 +15,7 @@ from dincharya.preference_review import PreferenceSnapshot
 from tools.uat.isolated import lunar_fixture, target, timeshift as ts
 
 from test_m2_context_safe import make_review
+from qmp_fake import stub_witness
 
 CANDIDATE = "c" * 40
 IN, OUT = ts.PHASE_BY_NAME["in-horizon"], ts.PHASE_BY_NAME["out-of-horizon"]
@@ -48,12 +49,13 @@ class PhaseWindows(TestCase):
 class PlanAndMedia(TestCase):
     def setUp(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
-        qemu, img, base, inputs, scratch = (directory / s for s in ("qemu", "qemu-img", "base", "input.raw", "run"))
-        for path in (qemu, img, base, inputs):
+        qemu, img, base, inputs, scratch, bios = (directory / s for s in ("qemu", "qemu-img", "base", "input.raw", "run", "bios.bin"))
+        for path in (qemu, img, base, inputs, bios):
             path.write_bytes(path.name.encode())
             path.chmod(0o700)
         scratch.mkdir(mode=0o700)
         self.pins = dict(qemu_binary=str(qemu), qemu_img=str(img), qemu_version="8.2.2",
+                         bios=str(bios), bios_sha256=ts.file_digest(bios),
                          guest_image=str(base), guest_image_sha256=ts.file_digest(base),
                          input_image=str(inputs), input_image_sha256=ts.file_digest(inputs), run_root=str(scratch))
         self.provisioning = ts.Provisioning(**self.pins)
@@ -194,6 +196,7 @@ class PlanAndMedia(TestCase):
         process.wait.side_effect = [subprocess.TimeoutExpired("mock-qemu", 1), -9]
 
         with (patch.object(ts, "_check_host_boundary") as boundary,
+              patch.object(ts.qmp_witness, "QmpWitness", side_effect=stub_witness()),
               patch.object(ts.subprocess, "Popen", return_value=process) as popen,
               patch.object(ts, "read_phase_evidence") as read):
             with self.assertRaises(subprocess.TimeoutExpired):
@@ -213,6 +216,7 @@ class PlanAndMedia(TestCase):
         process.poll.return_value = None
         process.wait.side_effect = subprocess.TimeoutExpired("mock-qemu", 1)
         with (patch.object(ts, "_check_host_boundary"),
+              patch.object(ts.qmp_witness, "QmpWitness", side_effect=stub_witness()),
               patch.object(ts.subprocess, "Popen", return_value=process),
               patch.object(ts, "read_phase_evidence") as read):
             with self.assertRaises(subprocess.TimeoutExpired):

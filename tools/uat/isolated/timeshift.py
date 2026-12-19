@@ -18,7 +18,7 @@ import time
 
 from dincharya.daily_review import IST
 
-from . import environment, lifecycle, lunar_fixture as fixture, pgharness, target
+from . import environment, lifecycle, lunar_fixture as fixture, pgharness, qmp_witness, target
 from .native_lunar import BEFORE, REPO, SINGLE, LunarFunctional
 from .native_smoke import SOCKET, _binding_diagnostic, _fields
 
@@ -56,6 +56,8 @@ SEAL_OFFSET = EVIDENCE_BYTES - CONTROL_BYTES
 REPORT_BYTES = SEAL_OFFSET - REPORT_OFFSET
 CLOCK_OPERATION = "clock-qualification"
 DIGEST = re.compile(r"[0-9a-f]{64}")
+BLANK_EVIDENCE_SHA256 = sha256(bytes(EVIDENCE_BYTES)).hexdigest()
+ARTIFACTS = ("qemu", "qemu_img", "bios", "image", "input")
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,8 @@ class Provisioning:
     qemu_binary: str | None = None
     qemu_version: str | None = None
     qemu_img: str | None = None
+    bios: str | None = None
+    bios_sha256: str | None = None
     guest_image: str | None = None
     guest_image_sha256: str | None = None
     input_image: str | None = None
@@ -168,6 +172,11 @@ def probe(provisioning):
         match = re.match(rf"{label} version ([0-9]+\.[0-9]+\.[0-9]+)(?=[\s(]|$)", version_output)
         target.refuse(not match or match[1] != provisioning.qemu_version, f"{label} version differs")
     _check_kvm()
+    firmware = regular_file(provisioning.bios)
+    protected_artifact(firmware)
+    target.refuse(firmware.stat().st_nlink != 1, "firmware must have one filesystem link")
+    target.refuse(not DIGEST.fullmatch(provisioning.bios_sha256 or "")
+                  or file_digest(firmware) != provisioning.bios_sha256, "firmware SHA-256 differs")
     base = regular_file(provisioning.guest_image)
     inputs = regular_file(provisioning.input_image)
     target.refuse(base.samefile(inputs), "guest base and input must be distinct files")
@@ -187,6 +196,19 @@ def _phase_paths(provisioning, phase):
     return directory / "root.qcow2", directory / "evidence.raw"
 
 
+def qmp_path(provisioning, phase):
+    """Private QMP unix socket of one phase, inside the run directory this launcher created."""
+    path = local_path(provisioning.run_root) / phase.name / "qmp.sock"
+    qmp_witness.check_socket_path(str(path))
+    return path
+
+
+def expected_drives(provisioning, phase):
+    """Image file -> read-only flag for the three drives of the canonical command."""
+    overlay, evidence = _phase_paths(provisioning, phase)
+    return {str(overlay): False, str(local_path(provisioning.input_image)): True, str(evidence): False}
+
+
 def qemu_argv(provisioning, phase):
     """The only allowed QEMU invocation, with a dedicated overlay per boot."""
     binary = local_path(provisioning.qemu_binary)
@@ -195,12 +217,15 @@ def qemu_argv(provisioning, phase):
     base = local_path(provisioning.guest_image)
     target.refuse(len({*paths, str(base)}) != 4, "guest drives and backing file must be distinct paths")
     root, inputs, output = paths
+    firmware = local_path(provisioning.bios)
+    socket_path = qmp_path(provisioning, phase)
     rtc = phase.rtc_base.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     return [
         str(binary), "-nodefaults", "-no-user-config", "-no-reboot",
         "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-smp", str(CPUS), "-m", str(MEMORY_MIB),
-        "-rtc", f"base={rtc},clock=vm,driftfix=none", "-nic", "none",
-        "-display", "none", "-monitor", "none", "-serial", "none", "-parallel", "none",
+        "-bios", str(firmware), "-rtc", f"base={rtc},clock=vm,driftfix=none", "-nic", "none",
+        "-display", "none", "-monitor", "none",
+        "-qmp", f"unix:{socket_path},server=on,wait=off", "-serial", "none", "-parallel", "none",
         "-drive", f"if=virtio,index=0,format=qcow2,file={root}",
         "-drive", f"if=virtio,index=1,format=raw,readonly=on,file={inputs}",
         "-drive", f"if=virtio,index=2,format=raw,file={output}",
@@ -496,30 +521,53 @@ def read_sealed_evidence(process, evidence, request):
 
 
 def media_digests(provisioning):
-    """SHA-256 of the exact host artifacts a phase depends on (QEMU, qemu-img, guest image, input image)."""
+    """SHA-256 of the exact host artifacts a phase depends on (QEMU, qemu-img, firmware, guest image, input image)."""
     return {name: file_digest(regular_file(value)) for name, value in (
-        ("qemu", provisioning.qemu_binary), ("qemu_img", provisioning.qemu_img),
+        ("qemu", provisioning.qemu_binary), ("qemu_img", provisioning.qemu_img), ("bios", provisioning.bios),
         ("image", provisioning.guest_image), ("input", provisioning.input_image))}
 
 
 def phase_binding(phase, argv, digests, overlay_sha256):
     """Digest of everything a phase boots with. The host writes it into the launch request, the guest
     seal binds the request, and the host recomputes it from the artifacts after QEMU exits."""
-    target.refuse(type(argv) is not list or set(digests) != {"qemu", "qemu_img", "image", "input"}
+    target.refuse(type(argv) is not list or set(digests) != set(ARTIFACTS)
                   or not all(isinstance(v, str) and DIGEST.fullmatch(v) for v in (*digests.values(), overlay_sha256)),
                   "phase binding inputs invalid")
     return plan_digest({"phase": phase.name, "rtc_base": phase.rtc_base.isoformat(), "argv": argv,
                         "media": dict(sorted(digests.items())), "overlay_sha256": overlay_sha256,
-                        "evidence_bytes": EVIDENCE_BYTES})
+                        "evidence_bytes": EVIDENCE_BYTES, "evidence_blank_sha256": BLANK_EVIDENCE_SHA256})
 
 
-def witness_exit(process, status, evidence, request):
+def witness_exit(process, status, evidence, request, qmp, drives):
     """Host-side witness of guest completion, independent of the guest's seal: the exit status returned by
-    wait() and the process state must both be exactly zero, and the final evidence bytes are fingerprinted."""
+    wait() and the process state must both be exactly zero, the QMP record (``QmpWitness.finish``) must show one
+    guest-initiated poweroff for this exact process and these exact media, and the evidence bytes are fingerprinted."""
     target.refuse(type(status) is not int or status != 0 or process.poll() != 0,
                   "QEMU exit was not independently witnessed as a clean self-exit")
+    target.refuse(type(qmp) is not dict or type(process.pid) is not int or qmp.get("pid") != process.pid
+                  or qmp.get("drives") != dict(sorted(drives.items())) or qmp.get("shutdown") != "guest-shutdown"
+                  or qmp.get("events") is None or sorted(set(qmp["events"]) - {"RTC_CHANGE"}) != ["SHUTDOWN"]
+                  or qmp["events"].count("SHUTDOWN") != 1,
+                  "QMP shutdown evidence missing or not bound to this QEMU process and media")
     return {"phase": request["phase"], "nonce": request["nonce"], "binding": request["binding"],
-            "exit_status": 0, "evidence_sha256": file_digest(regular_file(str(evidence)))}
+            "exit_status": 0, "qmp_sha256": plan_digest(qmp),
+            "evidence_sha256": file_digest(regular_file(str(evidence)))}
+
+
+def ensure_blank_evidence(evidence):
+    """The evidence media is hashed before the request is written: it must be the exact all-zero medium."""
+    target.refuse(file_digest(regular_file(str(evidence))) != BLANK_EVIDENCE_SHA256,
+                  "evidence media is not blank")
+
+
+def artifact_record(digests, overlay_sha256, binding):
+    """Final qualification evidence: every artifact hash that went into the phase binding."""
+    return {"artifacts": dict(sorted(digests.items())), "overlay_sha256": overlay_sha256,
+            "evidence_blank_sha256": BLANK_EVIDENCE_SHA256, "binding": binding}
+
+
+def require_two_phases(names):
+    target.refuse(list(names) != [phase.name for phase in PHASES], "both phases are mandatory and in order")
 
 
 def confirm_witness(witness, evidence, request, expected_binding):
@@ -585,19 +633,24 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
     started = time.monotonic()
     before = (time.time(), started)
     approve(plan, approved, provisioning, repo=repo)
-    phases, system_ids = [], {}
+    phases, system_ids, artifacts = [], {}, []
     digests = media_digests(provisioning)
-    target.refuse(digests["image"] != provisioning.guest_image_sha256 or digests["input"] != provisioning.input_image_sha256,
-                  "media SHA-256 differs from the pin")
+    target.refuse(digests["image"] != provisioning.guest_image_sha256 or digests["input"] != provisioning.input_image_sha256
+                  or digests["bios"] != provisioning.bios_sha256, "media SHA-256 differs from the pin")
+    guest = (plan.get("guest") or {}).get("provisioning") or {}
+    target.refuse(any(guest.get(key) != digests[name] for key, name in (("qemu_sha256", "qemu"),
+                                                                        ("qemu_img_sha256", "qemu_img"))),
+                  "QEMU or qemu-img differs from the approved plan")
     for phase, entry in zip(PHASES, plan["phases"], strict=True):
         deadline = min(started + OVERALL_SECONDS - CLEANUP_SECONDS, time.monotonic() + PHASE_SECONDS)
         argv = validate_argv(entry["argv"], provisioning, phase)
         root, evidence_path = _phase_paths(provisioning, phase)
         root.parent.mkdir(mode=0o700)
         owned = root.parent.stat()
-        process = None
+        process = qmp = None
         try:
             evidence = prepare_media(provisioning, phase)
+            ensure_blank_evidence(evidence)
             overlay_sha = file_digest(root)
             binding = phase_binding(phase, argv, digests, overlay_sha)
             request = launch_request(plan, phase, secrets.token_hex(12), time.time(), binding)
@@ -607,8 +660,11 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
             target.refuse(remaining <= 0, "phase deadline expired before QEMU start")
             process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL, cwd="/", env=TOOL_ENV)
+            drives = expected_drives(provisioning, phase)
+            qmp = qmp_witness.QmpWitness(str(qmp_path(provisioning, phase)), process.pid, drives)
+            qmp.open(alive=lambda: process.poll() is None)
             status = process.wait(timeout=max(0, deadline - time.monotonic()))
-            witness = witness_exit(process, status, evidence, request)
+            witness = witness_exit(process, status, evidence, request, qmp.finish(), drives)
             report = read_phase_evidence(process, evidence, request)
             # Re-derive the binding from the artifacts as they are now and from the canonical argv.
             current = media_digests(provisioning)
@@ -619,7 +675,10 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
             target.refuse(sysid in system_ids, "database cluster reused between phases")
             system_ids[sysid] = phase.name
             phases.append(report)
+            artifacts.append(artifact_record(current, overlay_sha, binding))
         finally:
+            if qmp is not None:
+                qmp.close()
             try:
                 if process is not None and process.poll() is None:
                     process.kill()
@@ -637,7 +696,8 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
             shutil.rmtree(root.parent)
             after = (time.time(), time.monotonic())
             drift = check_host_clock_integrity(before, after)
-    return {"phases": phases, "host_clock": {"before": before, "after": after, "drift_seconds": drift}}
+    require_two_phases([report["phase"] for report in phases])
+    return {"phases": phases, "artifacts": artifacts, "host_clock": {"before": before, "after": after, "drift_seconds": drift}}
 
 # Guest child and independent SQL oracle.
 

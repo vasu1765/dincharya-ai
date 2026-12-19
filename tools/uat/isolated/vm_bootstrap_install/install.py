@@ -34,6 +34,25 @@ MASKS = (
     "postgresql.service", "postgresql@.service", "swap.target", "sleep.target", "suspend.target",
     "hibernate.target", "hybrid-sleep.target", "systemd-user-sessions.service",
 )
+BOOTSTRAP_PYTHON = "/usr/bin/python3"
+GATE = str(ROOT / "bootstrap/tools/uat/isolated/vm_bootstrap_install/runtime_gate.py")
+# The only effective service commands: the trusted bootstrap verifies, then executes the pinned runtime.
+EXPECTED_EXEC = {
+    UNIT_NAMES[0]: {"ExecStart": [f"{BOOTSTRAP_PYTHON} -I -S -B {GATE} ready"]},
+    UNIT_NAMES[1]: {"ExecStart": [f"{BOOTSTRAP_PYTHON} -I -S -B {GATE} journey"],
+                    "ExecStopPost": [f"{BOOTSTRAP_PYTHON} -I -S -B {GATE} failure-cleanup"]},
+}
+# Unit load path of the system manager, highest precedence first (systemd.unit(5)).
+SYSTEMD_SEARCH = (
+    "/etc/systemd/system.control", "/run/systemd/system.control", "/run/systemd/transient",
+    "/run/systemd/generator.early", "/etc/systemd/system", "/etc/systemd/system.attached", "/run/systemd/system",
+    "/run/systemd/system.attached", "/run/systemd/generator", "/usr/local/lib/systemd/system",
+    "/usr/lib/systemd/system", "/lib/systemd/system", "/run/systemd/generator.late",
+)
+LIST_KEYS = frozenset(("ExecStart", "ExecStartPre", "ExecStartPost", "ExecStop", "ExecStopPost", "ExecReload",
+                       "ExecCondition", "Environment", "EnvironmentFile", "PassEnvironment", "UnsetEnvironment",
+                       "RestrictAddressFamilies", "CapabilityBoundingSet"))
+HARMLESS_EXTRA = frozenset(("TimeoutAbortSec",))  # shipped by systemd in service.d/10-timeout-abort.conf
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 HEX = re.compile(r"[0-9a-f]{64}")
 COPY_ID = re.compile(r"[0-9a-f]{32}")
@@ -240,6 +259,122 @@ def harden_guest():
     fstab.write_text("".join(sanitized))
 
 
+def parse_unit(text):
+    """Systemd unit syntax: comments, backslash continuations, sections, Key=Value in file order."""
+    entries, section, pending = [], None, ""
+    for raw in text.split("\n"):
+        line = pending + raw
+        pending = ""
+        if line.endswith("\\"):
+            pending = line[:-1] + " "
+            continue
+        line = line.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            continue
+        require(section is not None and "=" in line, "unit syntax unexpected")
+        key, value = line.split("=", 1)
+        entries.append((section, key.strip(), value.strip()))
+    return entries
+
+
+def merge_unit(*texts):
+    """Effective settings: list keys accumulate and an empty assignment resets them; others take the last value."""
+    merged = {}
+    for text in texts:
+        for section, key, value in parse_unit(text):
+            slot = merged.setdefault(section, {})
+            if key in LIST_KEYS:
+                if value == "":
+                    slot[key] = []
+                else:
+                    slot.setdefault(key, []).append(value)
+            else:
+                slot[key] = [value]
+    return merged
+
+
+def unit_dropin_directories(unit):
+    """Directories whose *.conf files apply to this unit: its own, each dashed prefix, and the type-wide one."""
+    stem, _, kind = unit.rpartition(".")
+    parts = stem.split("-")
+    names = [f"{unit}.d", f"{kind}.d"]
+    names += [f"{'-'.join(parts[:i])}-.{kind}.d" for i in range(len(parts) - 1, 0, -1)]
+    return names
+
+
+def effective_unit(root, unit):
+    """Fragment plus every drop-in in all systemd search paths, in precedence order; refuses a shadowing or
+    duplicate fragment (a higher-precedence copy replaces the reviewed one)."""
+    fragments = [at(root, d) / unit for d in SYSTEMD_SEARCH
+                 if (at(root, d) / unit).exists() or (at(root, d) / unit).is_symlink()]
+    expected = at(root, SYSTEMD) / unit
+    require(fragments == [expected] and expected.is_file() and not expected.is_symlink(),
+            "unit fragment missing, shadowed or duplicated in the systemd search path")
+    dropins = {}
+    for directory in reversed(SYSTEMD_SEARCH):  # lowest precedence first; a same-named higher one replaces it
+        for name in unit_dropin_directories(unit):
+            folder = at(root, directory) / name
+            if folder.is_dir():
+                for conf in folder.iterdir():
+                    require(conf.name.endswith(".conf") and conf.is_file() and not conf.is_symlink(),
+                            "unexpected drop-in entry")
+                    dropins[conf.name] = conf
+    texts = [expected.read_text()] + [dropins[name].read_text() for name in sorted(dropins)]
+    return merge_unit(*texts), merge_unit(texts[0]), sorted(str(p) for p in dropins.values())
+
+
+def check_effective_unit(root, unit):
+    """The effective ExecStart, ExecStopPost and Environment settings are exactly the reviewed ones."""
+    merged, own, dropins = effective_unit(root, unit)
+    service = merged.get("Service", {})
+    for key, value in EXPECTED_EXEC[unit].items():
+        require(service.get(key) == value, f"effective {key} differs from the reviewed command")
+    for key in ("ExecStartPre", "ExecStartPost", "ExecStop", "ExecReload", "ExecCondition", "Environment",
+                "EnvironmentFile", "PassEnvironment", "UnsetEnvironment"):
+        require(not service.get(key), f"effective {key} is set")
+    require(not any("LD_" in v for values in service.values() for v in values), "effective unit mentions LD_")
+    extra = {(section, key) for section, keys in merged.items() for key in keys
+             if keys[key] != own.get(section, {}).get(key)}
+    require(all(key in HARMLESS_EXTRA for _, key in extra), "a drop-in changes the effective unit")
+    return dropins
+
+
+def parse_show(text):
+    values = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        require(sep == "=" and key not in values, "systemctl show output malformed")
+        values[key] = value
+    return values
+
+
+def check_show(unit, text, root=Path("/")):
+    """``systemctl show -p FragmentPath,DropInPaths,Environment,EnvironmentFiles,ExecStart[,ExecStopPost]`` of the
+    live manager must agree with the reviewed command."""
+    values = parse_show(text)
+    require(values.get("FragmentPath") == str(SYSTEMD / unit), "loaded fragment is not the installed unit")
+    for key in ("Environment", "EnvironmentFiles", "PassEnvironment", "UnsetEnvironment", "ExecStartPre", "ExecStartPost"):
+        require(values.get(key, "") == "", f"loaded {key} is set")
+    require(all(Path(p).name.endswith("10-timeout-abort.conf") for p in values.get("DropInPaths", "").split()),
+            "loaded unit has drop-ins")
+    for key, want in EXPECTED_EXEC[unit].items():
+        calls = [part for part in re.findall(r"argv\[\]=([^;]*?) ;", values.get(key, ""))]
+        require([c.strip() for c in calls] == want, f"loaded {key} differs from the reviewed command")
+
+
+def check_bootstrap_python(path=BOOTSTRAP_PYTHON):
+    """The distribution interpreter that runs the gate: resolved, root-owned, not writable by anyone else."""
+    resolved = Path(path).resolve()
+    require(resolved.is_file() and os.access(resolved, os.X_OK), "bootstrap interpreter missing")
+    for item in (resolved, *resolved.parents):
+        info = item.stat()
+        require(info.st_uid == 0 and not info.st_mode & 0o022, "bootstrap interpreter ownership is unsafe")
+    return str(resolved), digest(resolved)
+
+
 def install(args):
     trusted_marker(args.copy_id)
     source = checked_manifest(args.source_manifest, args.source_manifest_sha256)
@@ -262,6 +397,11 @@ def install(args):
             runtime_inventory.check_unit_text((args.source / relative).read_text())
         except runtime_inventory.InventoryRefused as exc:
             raise Refused("unit source sets loader or other environment") from exc
+        merged = merge_unit((args.source / relative).read_text()).get("Service", {})
+        require(all(merged.get(k) == v for k, v in EXPECTED_EXEC[unit].items()),
+                "unit source command differs from the trusted-bootstrap command")
+    bootstrap_python, bootstrap_sha = check_bootstrap_python()
+    require("tools/uat/isolated/vm_bootstrap_install/runtime_gate.py" in source, "trusted bootstrap gate missing")
     installer_relative = (unit_root / "install.py").relative_to(args.source).as_posix()
     require(installer_relative in source and digest(Path(__file__)) == source[installer_relative],
             "running installer differs from reviewed source")
@@ -297,7 +437,8 @@ def install(args):
               "input_manifest_sha256": args.input_manifest_sha256, "runtime": runtime,
               "runtime_inventory_sha256": args.runtime_inventory_sha256,
               "unit_sha256": {unit: digest(SYSTEMD / unit) for unit in UNIT_NAMES},
-              "copy_id": args.copy_id, "python": str(args.python)}
+              "copy_id": args.copy_id, "python": str(args.python),
+              "bootstrap_python": bootstrap_python, "bootstrap_python_sha256": bootstrap_sha}
     (ROOT / "installation.json").write_text(json.dumps(report, sort_keys=True) + "\n")
     (ROOT / "installation.json").chmod(0o444)
     return report
@@ -339,13 +480,95 @@ def dpkg_owned(root):
     return owned
 
 
-def control_identifier(cluster):
-    """System identifier from the first eight bytes of global/pg_control (no PostgreSQL binary is run)."""
+PG_CONTROL_FILE_BYTES = 8192
+PG_CONTROL_VERSION = 1700                       # PostgreSQL 17
+CATALOG_VERSIONS = range(202406000, 202413000)  # 17.x catalog version numbers
+DB_STATES = range(0, 7)                         # DB_STARTUP .. DB_IN_PRODUCTION
+CLUSTER_DIRECTORIES = ("base", "global", "pg_wal", "pg_xact", "pg_multixact", "pg_subtrans", "pg_tblspc",
+                       "pg_twophase")
+CLUSTER_FILES = ("PG_VERSION", "postgresql.conf", "pg_hba.conf", "pg_ident.conf", "global/pg_control")
+
+
+def _crc32c_table():
+    table = []
+    for byte in range(256):
+        value = byte
+        for _ in range(8):
+            value = (value >> 1) ^ (0x82F63B78 if value & 1 else 0)
+        table.append(value)
+    return table
+
+
+_CRC_TABLE = _crc32c_table()
+
+
+def crc32c(data):
+    """CRC-32C (Castagnoli) exactly as PostgreSQL's COMP_CRC32C / FIN_CRC32C (check value 0xE3069283)."""
+    value = 0xFFFFFFFF
+    for byte in data:
+        value = _CRC_TABLE[(value ^ byte) & 0xFF] ^ (value >> 8)
+    return value ^ 0xFFFFFFFF
+
+
+def parse_pg_control(data):
+    """Validate genuine pg_control bytes and return the fields; refuses anything that is not a PG17 control file.
+
+    The file is exactly 8192 bytes; the ControlFileData struct ends in a CRC-32C over every preceding byte and is
+    followed only by zero padding. The CRC position depends on the struct size, so exactly one 4-byte aligned
+    offset must carry a matching CRC with nothing but zeros after it."""
+    require(isinstance(data, (bytes, bytearray)) and len(data) == PG_CONTROL_FILE_BYTES, "pg_control size differs")
+    candidates = [offset for offset in range(24, 1024, 4)
+                  if int.from_bytes(data[offset:offset + 4], sys.byteorder) == crc32c(data[:offset])
+                  and not any(data[offset + 4:])]
+    require(len(candidates) == 1, "pg_control CRC check failed")
+    control_version = int.from_bytes(data[8:12], sys.byteorder)
+    catalog_version = int.from_bytes(data[12:16], sys.byteorder)
+    state = int.from_bytes(data[16:20], sys.byteorder)
+    require(control_version == PG_CONTROL_VERSION, "pg_control version is not PostgreSQL 17")
+    require(catalog_version in CATALOG_VERSIONS, "catalog version is not PostgreSQL 17")
+    require(state in DB_STATES, "pg_control cluster state invalid")
+    return {"system_identifier": str(int.from_bytes(data[:8], sys.byteorder)), "pg_control_version": control_version,
+            "catalog_version_no": catalog_version, "state": state, "crc_offset": candidates[0],
+            "control_sha256": hashlib.sha256(bytes(data)).hexdigest()}
+
+
+def read_control(cluster):
+    """Authenticated control-file facts of one data directory; nothing is executed and no name is trusted."""
     control = Path(cluster) / "global" / "pg_control"
-    if not control.is_file():
+    require(control.is_file() and not control.is_symlink(), "pg_control missing")
+    return parse_pg_control(control.read_bytes())
+
+
+def check_cluster_structure(cluster):
+    """PG_VERSION says 17 and the data directory has the structure initdb creates (regular files, real dirs)."""
+    cluster = Path(cluster)
+    version = cluster / "PG_VERSION"
+    require(version.is_file() and not version.is_symlink() and version.read_text() == "17\n",
+            "PG_VERSION is not PostgreSQL 17")
+    for name in CLUSTER_DIRECTORIES:
+        path = cluster / name
+        require(path.is_dir() and not path.is_symlink(), "cluster directory structure differs")
+    for name in CLUSTER_FILES:
+        path = cluster / name
+        require(path.is_file() and not path.is_symlink(), "cluster file structure differs")
+    require((cluster / "base" / "1").is_dir() and not (cluster / "base" / "1").is_symlink(),
+            "template1 directory missing")
+
+
+def control_identifier(cluster):
+    """System identifier, but only from a CRC-verified PostgreSQL 17 pg_control; otherwise None."""
+    try:
+        return read_control(cluster)["system_identifier"]
+    except (Refused, OSError):
         return None
-    head = control.read_bytes()[:8]
-    return str(int.from_bytes(head, sys.byteorder)) if len(head) == 8 else None
+
+
+def _control_summary(cluster):
+    try:
+        info = read_control(cluster)
+    except (Refused, OSError):
+        return None
+    return {key: info[key] for key in ("pg_control_version", "catalog_version_no", "control_sha256")}
 
 
 def find_clusters(root):
@@ -366,7 +589,8 @@ def find_clusters(root):
             found.append({"path": "/" + here.relative_to(root).as_posix() if here != root else "/",
                           "pg_version": version.read_text(errors="replace").strip() if version.is_file() else None,
                           "postmaster_pid": pid_file.exists(), "pid_alive": alive,
-                          "system_identifier": control_identifier(here)})
+                          "system_identifier": control_identifier(here),
+                          "control": _control_summary(here)})
     return found
 
 
@@ -453,7 +677,7 @@ def _empty_directory(fd, device, depth=0):
             os.unlink(name, dir_fd=fd)  # a symbolic link is unlinked itself, never followed
 
 
-def remove_residual(cluster, system_id, copy_id, *, require_root=True, marker=MARKER, owner=0,
+def remove_residual(cluster, system_id, copy_id, control_sha256, *, require_root=True, marker=MARKER, owner=0,
                     guest_check=None, mountinfo=MOUNTINFO):
     """Remove one stopped cluster inside the exact owner-authorized disposable build copy only."""
     require(not require_root or os.geteuid() == 0, "root invocation required")
@@ -467,10 +691,13 @@ def remove_residual(cluster, system_id, copy_id, *, require_root=True, marker=MA
     protected = [Path(p) for p in ("/proc", "/sys", "/dev", "/boot", "/run", "/usr", "/etc", "/opt/pg17",
                                    "/opt/python312", str(ROOT))]
     require(not any(cluster.is_relative_to(p) for p in protected), "cluster path is protected")
-    require((cluster / "PG_VERSION").is_file() and (cluster / "global" / "pg_control").is_file(),
-            "not a PostgreSQL cluster")
+    require(isinstance(control_sha256, str) and HEX.fullmatch(control_sha256), "control file digest malformed")
+    check_cluster_structure(cluster)
     require(not (cluster / "postmaster.pid").exists(), "cluster appears to be running or has a stale pid file")
-    require(control_identifier(cluster) == system_id, "cluster system identifier differs from the owner value")
+    control = read_control(cluster)  # CRC, control and catalog version of a genuine PostgreSQL 17 pg_control
+    require(control["system_identifier"] == system_id, "cluster system identifier differs from the owner value")
+    require(control["control_sha256"] == control_sha256,
+            "cluster control file differs from the owner-recorded scan")
     require(not os.path.ismount(cluster), "cluster is a mount point")
     require(not any(Path(point) == cluster or Path(point).is_relative_to(cluster) for point in mount_points(mountinfo)),
             "a mount point lies at or below the cluster")
@@ -486,11 +713,12 @@ def remove_residual(cluster, system_id, copy_id, *, require_root=True, marker=MA
 
 
 RECORD_FIELDS = {"status", "runtime_sha256", "source_manifest_sha256", "input_manifest_sha256", "runtime",
-                 "runtime_inventory_sha256", "unit_sha256", "copy_id", "python"}
+                 "runtime_inventory_sha256", "unit_sha256", "copy_id", "python", "bootstrap_python",
+                 "bootstrap_python_sha256"}
 JOURNEY_LINK = str(SYSTEMD / UNIT_NAMES[1])
 
 
-def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None):
+def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None, show=None, bootstrap_check=None):
     """Post-install readback. Every check is read-only; the caller exits nonzero unless all pass."""
     root = Path(root)
     checks = {}
@@ -515,7 +743,9 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None):
                 and isinstance(value["python"], str) and value["python"].startswith("/opt/")
                 and isinstance(value["unit_sha256"], dict) and set(value["unit_sha256"]) == set(UNIT_NAMES)
                 and all(isinstance(value[k], str) and HEX.fullmatch(value[k])
-                        for k in ("source_manifest_sha256", "input_manifest_sha256", "runtime_inventory_sha256"))), None
+                        for k in ("source_manifest_sha256", "input_manifest_sha256", "runtime_inventory_sha256",
+                                  "bootstrap_python_sha256"))
+                and isinstance(value["bootstrap_python"], str)), None
     guarded("installation_record", installation)
     record_value = state.get("record", {})
 
@@ -534,10 +764,19 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None):
     guarded("unit_hashes", units)
 
     def unit_environment():
+        dropins = {}
         for unit in UNIT_NAMES:
             runtime_inventory.check_unit_text(at(root, SYSTEMD / unit).read_text())
-        return True, None
+            dropins[unit] = check_effective_unit(root, unit)  # fragment, every drop-in, exact commands
+            if show is not None:
+                check_show(unit, show(unit), root)
+        return True, dropins
     guarded("unit_environment", unit_environment)
+
+    def bootstrap_python():
+        path, sha = (bootstrap_check or check_bootstrap_python)()
+        return path == record_value["bootstrap_python"] and sha == record_value["bootstrap_python_sha256"], None
+    guarded("bootstrap_python", bootstrap_python)
 
     def enabled():
         wants = at(root, SYSTEMD) / "multi-user.target.wants"
@@ -580,7 +819,8 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None):
         dropin = at(root, "/etc/default/grub.d/99-dincharya-uat.cfg").read_text() == GRUB_DROPIN
         config = at(root, "/boot/grub/grub.cfg")
         lines = [l for l in config.read_text(errors="replace").splitlines() if l.lstrip().startswith("linux")]
-        return dropin and bool(lines) and all("no-kvmclock" in l for l in lines), None
+        # Exact whitespace-separated token, exactly once: no substring or prefix acceptance.
+        return dropin and bool(lines) and all(l.split().count("no-kvmclock") == 1 for l in lines), None
     guarded("grub_configuration", grub)
 
     def empty_state():
@@ -622,6 +862,12 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None):
     return {"ok": all(c["ok"] for c in checks.values()), "checks": checks}
 
 
+def systemctl_show(unit):
+    return run(["/usr/bin/systemctl", "show", "-p", "FragmentPath", "-p", "DropInPaths", "-p", "Environment",
+                "-p", "EnvironmentFiles", "-p", "PassEnvironment", "-p", "UnsetEnvironment", "-p", "ExecStartPre",
+                "-p", "ExecStart", "-p", "ExecStartPost", "-p", "ExecStopPost", unit])
+
+
 def add_install_arguments(parser):
     parser.add_argument("--copy-id", required=True)
     parser.add_argument("--source", type=Path, required=True)
@@ -643,6 +889,8 @@ def main(argv=None):
     cleaner.add_argument("--cluster", type=Path, required=True)
     cleaner.add_argument("--system-id", required=True)
     cleaner.add_argument("--copy-id", required=True)
+    cleaner.add_argument("--control-sha256", required=True,
+                         help="control_sha256 recorded for this cluster by the read-only residual scan")
     modes.add_parser("readback", help="post-install readback, nonzero exit on any deviation")
     inventory = modes.add_parser("inventory", help="owner-side runtime inventory generator (executes nothing)")
     inventory.add_argument("--root", action="append", required=True, type=Path)
@@ -653,11 +901,11 @@ def main(argv=None):
         elif args.mode == "residual":
             result = residual()
         elif args.mode == "remove-residual":
-            result = remove_residual(args.cluster, args.system_id, args.copy_id)
+            result = remove_residual(args.cluster, args.system_id, args.copy_id, args.control_sha256)
         elif args.mode == "inventory":
             result = runtime_inventory.build([str(path) for path in args.root])
         else:
-            result = readback()
+            result = readback(show=systemctl_show)
             print(json.dumps(result, sort_keys=True))
             return 0 if result["ok"] else 1
         print(json.dumps(result, sort_keys=True))

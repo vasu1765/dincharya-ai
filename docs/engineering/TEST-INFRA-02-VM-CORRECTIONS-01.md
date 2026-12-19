@@ -134,3 +134,11 @@ request constructors take `binding`.
 * Hashing all four artifacts again after each phase adds I/O to the 900 s budget; native timing is unmeasured.
 * Zeroing evidence is best effort; if the write fails the file is unlinked, and failure to do either refuses the run.
 * Native-only gates are unchanged: install, residual removal, readback, sealing and KVM/QEMU runs.
+
+## Superseded by TC03-C (independent review of this package)
+
+The independent review found V-1, V-2, V-3, V-4, V-6 and V-7 of this package still defective (V-5 accepted and
+unchanged). The corrections, reproduced failures and tests are in `docs/engineering/TC03-C-VM.md` (branch
+`development/m2-vm-corr2`). In particular the residual "nothing distinguishes a guest `poweroff` from a reset" above is
+closed by the QMP witness, the canonical argv now contains `-bios` and `-qmp`, `remove_residual` takes a
+`--control-sha256`, and the units start under a trusted bootstrap gate.

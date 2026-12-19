@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from qmp_fake import guest_pins, mock_process, stub_witness
 from tools.uat.isolated import target, timeshift as ts
 
 
@@ -30,21 +31,24 @@ class ProtectedArtifacts(TestCase):
 class OwnedCleanup(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        for name in ('qemu', 'qemu-img', 'base', 'input'):  # the run now fingerprints the exact host artifacts
+        for name in ('qemu', 'qemu-img', 'bios.bin', 'base', 'input'):  # the run now fingerprints the exact host artifacts
             (self.root / name).write_bytes(name.encode())
         self.provisioning = ts.Provisioning(qemu_binary=str(self.root / 'qemu'),
-            qemu_img=str(self.root / 'qemu-img'), guest_image=str(self.root / 'base'),
+            qemu_img=str(self.root / 'qemu-img'),
+            bios=str(self.root / 'bios.bin'), bios_sha256=ts.file_digest(self.root / 'bios.bin'), guest_image=str(self.root / 'base'),
             guest_image_sha256=ts.file_digest(self.root / 'base'),
             input_image=str(self.root / 'input'), input_image_sha256=ts.file_digest(self.root / 'input'),
             run_root=str(self.root / 'run'))
         Path(self.provisioning.run_root).mkdir()
         self.plan = {'phases': [{'argv': ts.qemu_argv(self.provisioning, phase)} for phase in ts.PHASES],
-                     **{key: 'a' * 64 for key in ts.INPUT_PINS}}
+                     **{key: 'a' * 64 for key in ts.INPUT_PINS},
+                'guest': guest_pins(self.provisioning)}
         self.enterContext(patch.object(ts, '_check_host_boundary'))
         self.enterContext(patch.object(ts, 'approve'))
         self.enterContext(patch.object(ts, 'prepare_media', side_effect=self.fake_media))
         self.read = self.enterContext(patch.object(ts, 'read_phase_evidence'))
-        self.process = Mock()
+        self.process = mock_process()
+        self.enterContext(patch.object(ts.qmp_witness, 'QmpWitness', side_effect=stub_witness()))
         self.enterContext(patch.object(ts.subprocess, 'Popen', return_value=self.process))
 
     def fake_media(self, provisioning, phase):

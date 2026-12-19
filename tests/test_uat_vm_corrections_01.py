@@ -9,12 +9,18 @@ from unittest.mock import Mock, patch
 
 from tools.uat.isolated import clock_qualification as cq, target, timeshift as ts, vm_bootstrap as vm
 from tools.uat.isolated.vm_bootstrap_install import install as installer, runtime_inventory as inv
-from test_uat_vm_clock_qualification import HOST, LOG, good, kmsg
+from test_uat_vm_clock_qualification import HOST, LOG, NONCE, good, kmsg
 from test_uat_vm_h03_08_09 import FakeClock, FakeRunner, SYSID, HOST_EPOCH
+from qmp_fake import stub_witness, mock_process, guest_pins
 import test_uat_vm_installer_ops as ops
 from test_uat_vm_installer_ops import COPY, cluster, write
 
 PHASE = ts.PHASE_BY_NAME['in-horizon']
+DRIVES = {'/r/root.qcow2': False, '/r/input.raw': True, '/r/evidence.raw': False}
+
+
+def QMP(process, events=('SHUTDOWN',), shutdown='guest-shutdown'):
+    return {'pid': process.pid, 'drives': dict(sorted(DRIVES.items())), 'shutdown': shutdown, 'events': list(events)}
 
 
 def zeros(path):
@@ -25,7 +31,7 @@ class Host(TestCase):
     """Real temp files for the host artifacts, fake QEMU and fake qemu-img."""
     def setUp(self):
         self.top = Path(self.enterContext(TemporaryDirectory())).resolve()
-        for name in ('qemu', 'qemu-img', 'image.img', 'input.raw'):
+        for name in ('qemu', 'qemu-img', 'bios.bin', 'image.img', 'input.raw'):
             (self.top / name).write_bytes(name.encode() * 10)
         self.run_root = self.top / 'run'
         self.run_root.mkdir(mode=0o700)
@@ -34,7 +40,8 @@ class Host(TestCase):
 
     def go(self, runner, **kw):
         runner.image = self.image
-        params = dict(qemu=str(self.top / 'qemu'), qemu_img=str(self.top / 'qemu-img'), image=self.image,
+        params = dict(qemu=str(self.top / 'qemu'), qemu_img=str(self.top / 'qemu-img'), bios=str(self.top / 'bios.bin'),
+                      bios_sha256=ts.file_digest(self.top / 'bios.bin'), image=self.image,
                       image_sha256=ts.file_digest(self.top / 'image.img'), input_image=str(self.top / 'input.raw'),
                       input_sha256=ts.file_digest(self.top / 'input.raw'), run_root=str(self.run_root),
                       runner=runner, boundary=lambda: None, artifact_check=lambda path: None, clock=self.clock)
@@ -59,22 +66,22 @@ class V1WitnessAndInvalidation(Host):
         path = self.top / 'e'
         path.write_bytes(b'x')
         for status, poll in ((0, 0),):
-            process = Mock()
+            process = mock_process()
             process.poll.return_value = poll
-            self.assertEqual(ts.witness_exit(process, status, path, request)['exit_status'], 0)
+            self.assertEqual(ts.witness_exit(process, status, path, request, QMP(process), DRIVES)['exit_status'], 0)
         for status, poll in ((1, 0), (-9, 0), (None, 0), (False, 0), (0.0, 0), (0, None), (0, -9), (0, 1)):
-            process = Mock()
+            process = mock_process()
             process.poll.return_value = poll
             with self.subTest(status=status, poll=poll), self.assertRaises(target.TargetRefused):
-                ts.witness_exit(process, status, path, request)
+                ts.witness_exit(process, status, path, request, QMP(process), DRIVES)
 
     def test_v1_evidence_changed_after_witnessed_exit_is_refused(self):
         request = {'phase': 'in-horizon', 'nonce': 'a' * 24, 'binding': 'd' * 64}
         path = self.top / 'e'
         path.write_bytes(b'x')
-        process = Mock()
+        process = mock_process()
         process.poll.return_value = 0
-        witness = ts.witness_exit(process, 0, path, request)
+        witness = ts.witness_exit(process, 0, path, request, QMP(process), DRIVES)
         self.assertEqual(ts.confirm_witness(witness, path, request, 'd' * 64), witness)
         path.write_bytes(b'y')
         with self.assertRaises(target.TargetRefused):
@@ -110,24 +117,31 @@ class V1WitnessAndInvalidation(Host):
     def test_v1_run_guests_zeroes_retained_evidence_on_unconfirmed_exit_and_after_failure(self):
         root = self.top
         provisioning = ts.Provisioning(qemu_binary=str(root / 'qemu'), qemu_img=str(root / 'qemu-img'),
+                                       bios=str(root / 'bios.bin'), bios_sha256=ts.file_digest(root / 'bios.bin'),
                                        guest_image=self.image, guest_image_sha256=ts.file_digest(root / 'image.img'),
                                        input_image=str(root / 'input.raw'),
                                        input_image_sha256=ts.file_digest(root / 'input.raw'),
                                        run_root=str(self.run_root))
         plan = {'phases': [{'argv': ts.qemu_argv(provisioning, p)} for p in ts.PHASES],
-                **{key: 'a' * 64 for key in ts.INPUT_PINS}}
+                **{key: 'a' * 64 for key in ts.INPUT_PINS},
+                'guest': guest_pins(provisioning)}
 
         def fake_media(_, phase):
             overlay, evidence = ts._phase_paths(provisioning, phase)
             overlay.write_bytes(b'overlay')
-            evidence.write_bytes(b'\x01' * ts.EVIDENCE_BYTES)  # stands in for sealed evidence
+            evidence.write_bytes(bytes(ts.EVIDENCE_BYTES))
             return evidence
-        process = Mock()
+
+        def boot(*_, **__):
+            ts._phase_paths(provisioning, ts.PHASES[0])[1].write_bytes(b'\x01' * ts.EVIDENCE_BYTES)  # sealed evidence
+            return process
+        process = mock_process()
         process.poll.return_value = None
         process.wait.side_effect = [subprocess.TimeoutExpired('qemu', 1), -9]
         with patch.object(ts, '_check_host_boundary'), patch.object(ts, 'approve'), \
+                patch.object(ts.qmp_witness, 'QmpWitness', side_effect=stub_witness()), \
                 patch.object(ts, 'prepare_media', side_effect=fake_media), \
-                patch.object(ts.subprocess, 'Popen', return_value=process):
+                patch.object(ts.subprocess, 'Popen', side_effect=boot):
             with self.assertRaisesRegex(target.TargetRefused, 'exit could not be verified'):
                 ts.run_guests(plan, 'x', provisioning)
         self.assertTrue(zeros(ts._phase_paths(provisioning, ts.PHASES[0])[1]))
@@ -152,7 +166,7 @@ class V1WitnessAndInvalidation(Host):
 class V3StrictClockFields(TestCase):
     def refused(self, value=None, log=LOG, **kw):
         with self.assertRaises(cq.Unqualified):
-            cq.check('in-horizon', value or good(), kw.get('before', HOST[0]), kw.get('after', HOST[1]), 90, log)
+            cq.check('in-horizon', value or good(), kw.get('before', HOST[0]), kw.get('after', HOST[1]), 90, log, nonce=NONCE)
 
     def test_v3_exact_json_types_and_key_sets(self):
         t = good()['guest_realtime']
@@ -188,11 +202,11 @@ class V3StrictClockFields(TestCase):
             with self.subTest(name):
                 self.refused(log=log)
         ok = LOG.replace('boot message 5', 'boot message 5\n SUBSYSTEM=acpi\n DEVICE=+x')
-        self.assertTrue(cq.check('in-horizon', good(), *HOST, 90, ok)['qualified'])
+        self.assertTrue(cq.check('in-horizon', good(), *HOST, 90, ok, nonce=NONCE)['qualified'])
 
     def test_v3_unicode_separator_inside_a_message_is_data_not_a_record_break(self):
         text = LOG.replace('boot message 5', 'boot\u2028message\x0c5\x85')
-        self.assertEqual(cq.analyze_kernel_log(text)['records'], 30)
+        self.assertEqual(cq.analyze_kernel_log(text, 'in-horizon', NONCE)['records'], 31)
 
 
 class V4BindingAndPhaseIdentity(Host):
@@ -214,7 +228,7 @@ class V4BindingAndPhaseIdentity(Host):
             ts.read_launch_request(path)
 
     def test_v4_phase_binding_changes_with_argv_media_overlay_and_phase(self):
-        digests = {'qemu': 'a' * 64, 'qemu_img': 'b' * 64, 'image': 'c' * 64, 'input': 'd' * 64}
+        digests = {'qemu': 'a' * 64, 'qemu_img': 'b' * 64, 'bios': '1' * 64, 'image': 'c' * 64, 'input': 'd' * 64}
         base = ts.phase_binding(PHASE, ['q', '-x'], digests, 'e' * 64)
         self.assertEqual(base, ts.phase_binding(PHASE, ['q', '-x'], digests, 'e' * 64))
         variants = [ts.phase_binding(PHASE, ['q', '-y'], digests, 'e' * 64),
@@ -226,7 +240,7 @@ class V4BindingAndPhaseIdentity(Host):
             ts.phase_binding(PHASE, ['q'], {'qemu': 'a' * 64}, 'e' * 64)
 
     def test_v4_media_changed_while_the_guest_ran_is_refused(self):
-        for name in ('input.raw', 'image.img', 'qemu', 'qemu-img'):
+        for name in ('input.raw', 'image.img', 'qemu', 'qemu-img', 'bios.bin'):
             with self.subTest(name):
                 self.setUp()
                 path = self.top / name
@@ -238,11 +252,11 @@ class V4BindingAndPhaseIdentity(Host):
     def test_v4_non_canonical_argv_refused_before_any_media_is_created(self):
         runner = self.runner()
         real = cq.sealed_qemu_argv
-        with patch.object(cq, 'sealed_qemu_argv', side_effect=lambda *a: real(*a) + ['-enable-kvm']):
+        with patch.object(cq, 'sealed_qemu_argv', side_effect=lambda *a, **k: real(*a, **k) + ['-enable-kvm']):
             with self.assertRaisesRegex(cq.Unqualified, 'canonical'):
                 self.go(runner)
         self.assertEqual((runner.tools, runner.started), ([], []))
-        with patch.object(cq, 'sealed_qemu_argv', side_effect=lambda *a: [x.replace('driftfix=none', 'driftfix=slew') for x in real(*a)]):
+        with patch.object(cq, 'sealed_qemu_argv', side_effect=lambda *a, **k: [x.replace('driftfix=none', 'driftfix=slew') for x in real(*a, **k)]):
             with self.assertRaisesRegex(cq.Unqualified, 'canonical'):
                 self.go(runner)
 
@@ -250,7 +264,7 @@ class V4BindingAndPhaseIdentity(Host):
         checked = []
         runner = self.runner()
         self.go(runner, artifact_check=lambda path: checked.append(path.name))
-        self.assertEqual(sorted(checked), ['image.img', 'input.raw', 'qemu', 'qemu-img'])
+        self.assertEqual(sorted(checked), ['bios.bin', 'image.img', 'input.raw', 'qemu', 'qemu-img'])
         os.link(self.top / 'qemu', self.top / 'qemu-alias')
         with self.assertRaises(cq.Unqualified):
             self.setUp_run_root_clean() or self.go(self.runner())
@@ -261,12 +275,14 @@ class V4BindingAndPhaseIdentity(Host):
 
     def test_v4_run_guests_refuses_media_not_matching_the_pins_before_boot(self):
         provisioning = ts.Provisioning(qemu_binary=str(self.top / 'qemu'), qemu_img=str(self.top / 'qemu-img'),
+                                       bios=str(self.top / 'bios.bin'), bios_sha256=ts.file_digest(self.top / 'bios.bin'),
                                        guest_image=self.image, guest_image_sha256='0' * 64,
                                        input_image=str(self.top / 'input.raw'),
                                        input_image_sha256=ts.file_digest(self.top / 'input.raw'),
                                        run_root=str(self.run_root))
         plan = {'phases': [{'argv': ts.qemu_argv(provisioning, p)} for p in ts.PHASES],
-                **{key: 'a' * 64 for key in ts.INPUT_PINS}}
+                **{key: 'a' * 64 for key in ts.INPUT_PINS},
+                'guest': guest_pins(provisioning)}
         with patch.object(ts, '_check_host_boundary'), patch.object(ts, 'approve'), \
                 patch.object(ts.subprocess, 'Popen') as popen:
             with self.assertRaises(target.TargetRefused):
@@ -278,7 +294,8 @@ class SameClusterRunner(FakeRunner):
     def guest(self, evidence, argv):
         request = ts.read_launch_request(evidence)
         ts.record_cluster(evidence, request, SYSID)
-        report = cq.guest_report(request, SYSID, good(request['phase']), self.kernel)
+        report = cq.guest_report(request, SYSID, good(request['phase']),
+                                 self.kernel or kmsg(phase=request['phase'], nonce=request['nonce']))
         ts.record_report(evidence, report)
         ts.record_seal(evidence, request, SYSID, report)
 
@@ -299,22 +316,25 @@ class V5DistinctClusters(Host):
     def test_v5_run_guests_refuses_a_reused_cluster_between_phases(self):
         root = self.top
         provisioning = ts.Provisioning(qemu_binary=str(root / 'qemu'), qemu_img=str(root / 'qemu-img'),
+                                       bios=str(root / 'bios.bin'), bios_sha256=ts.file_digest(root / 'bios.bin'),
                                        guest_image=self.image, guest_image_sha256=ts.file_digest(root / 'image.img'),
                                        input_image=str(root / 'input.raw'),
                                        input_image_sha256=ts.file_digest(root / 'input.raw'),
                                        run_root=str(self.run_root))
         plan = {'phases': [{'argv': ts.qemu_argv(provisioning, p)} for p in ts.PHASES],
-                **{key: 'a' * 64 for key in ts.INPUT_PINS}}
+                **{key: 'a' * 64 for key in ts.INPUT_PINS},
+                'guest': guest_pins(provisioning)}
 
         def fake_media(_, phase):
             overlay, evidence = ts._phase_paths(provisioning, phase)
             overlay.write_bytes(b'overlay')
             evidence.write_bytes(bytes(ts.EVIDENCE_BYTES))
             return evidence
-        process = Mock()
+        process = mock_process()
         process.wait.return_value = 0
         process.poll.return_value = 0
         with patch.object(ts, '_check_host_boundary'), patch.object(ts, 'approve'), patch.object(ts, '_check_chain'), \
+                patch.object(ts.qmp_witness, 'QmpWitness', side_effect=stub_witness()), \
                 patch.object(ts, 'prepare_media', side_effect=fake_media), \
                 patch.object(ts, 'read_phase_evidence', side_effect=lambda *a: {'system_identifier': SYSID}), \
                 patch.object(ts, 'confirm_witness'), patch.object(ts.subprocess, 'Popen', return_value=process) as popen:
@@ -338,7 +358,8 @@ class V6ResidualScope(TestCase):
     def remove(self, copy_id=COPY, **kw):
         params = dict(require_root=False, marker=self.marker, owner=os.getuid(), guest_check=lambda: None,
                       mountinfo=self.mountinfo) | kw
-        return installer.remove_residual(self.cluster, str(1234567890123456789), copy_id, **params)
+        return installer.remove_residual(self.cluster, str(1234567890123456789), copy_id,
+                                         ops.control_sha(self.root, '/var/lib/postgresql/17/main'), **params)
 
     def test_v6_marker_must_exist_be_trusted_and_bind_the_copy_id(self):
         self.marker.chmod(0o644)
@@ -382,7 +403,7 @@ class V6ResidualScope(TestCase):
         self.assertEqual(self.remove()['removed'], str(self.cluster))
 
     def test_v6_filesystem_crossing_is_refused_before_anything_is_deleted(self):
-        (self.cluster / 'base').mkdir()
+        (self.cluster / 'base').mkdir(exist_ok=True)
         (self.cluster / 'base' / 'f').write_text('x')
         device = self.cluster.lstat().st_dev
         with self.assertRaises(installer.Refused):
@@ -519,18 +540,8 @@ class V2Coverage(TestCase):
         with self.assertRaises(inv.InventoryRefused):
             self.check()
 
-    def test_v2_ready_phase_runs_the_coverage_check(self):
-        backend = vm.GuestBackend()
-        backend.begin(60)
-        with TemporaryDirectory() as tmp, patch.object(vm, 'INSTALL', Path(tmp)), \
-                patch.object(vm.runtime_inventory, 'load', return_value={}), \
-                patch.object(vm.runtime_inventory, 'verify'), \
-                patch.object(vm.runtime_inventory, 'check_coverage',
-                             side_effect=inv.InventoryRefused('uncovered')) as coverage:
-            (Path(tmp) / 'installation.json').write_text(json.dumps({'runtime_inventory_sha256': 'a' * 64}))
-            with self.assertRaises(vm.BootstrapBlocked):
-                backend.runtime()
-        coverage.assert_called_once()
+    # test_v2_ready_phase_runs_the_coverage_check moved to the trusted bootstrap gate (test_uat_vm_tc03c.py):
+    # the coverage check now runs in runtime_gate.verify_runtime, before the runtime is executed.
 
     def test_v2_pin_rows_need_exact_string_types(self):
         row = {'type': 'file', 'uid': 0, 'gid': 0, 'mode': '0644', 'sha256': 'a' * 64, 'size': 1, 'nlink': 1}

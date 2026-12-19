@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
+from qmp_fake import guest_pins, mock_process, stub_witness
 from tools.uat.isolated import target, timeshift as ts, vm_bootstrap as vm
 
 SYSID = '1234567890123456789'
@@ -94,16 +95,18 @@ class HostSealAcceptance(TestCase):
 class RunGuestsRefusals(TestCase):
     def test_h03_06_run_guests_requires_exit_before_sealed_read_and_keeps_no_partial_set(self):
         root = Path(self.enterContext(TemporaryDirectory()))
-        for name in ('qemu', 'qemu-img', 'base', 'input'):
+        for name in ('qemu', 'qemu-img', 'bios.bin', 'base', 'input'):
             (root / name).write_bytes(name.encode())
         provisioning = ts.Provisioning(qemu_binary=str(root / 'qemu'), qemu_img=str(root / 'qemu-img'),
+ bios=str(root / 'bios.bin'), bios_sha256=ts.file_digest(root / 'bios.bin'),
                                        guest_image=str(root / 'base'), guest_image_sha256=ts.file_digest(root / 'base'),
                                        input_image=str(root / 'input'), input_image_sha256=ts.file_digest(root / 'input'),
                                        run_root=str(root / 'run'))
         Path(provisioning.run_root).mkdir()
         plan = {'phases': [{'argv': ts.qemu_argv(provisioning, p)} for p in ts.PHASES],
-                **{key: 'a' * 64 for key in ts.INPUT_PINS}}
-        process = Mock()
+                **{key: 'a' * 64 for key in ts.INPUT_PINS},
+                'guest': guest_pins(provisioning)}
+        process = mock_process()
         process.wait.return_value = -9
         process.poll.return_value = -9
 
@@ -114,6 +117,7 @@ class RunGuestsRefusals(TestCase):
             return evidence
         with patch.object(ts, '_check_host_boundary'), patch.object(ts, 'approve'), \
                 patch.object(ts, 'prepare_media', side_effect=fake_media), \
+                patch.object(ts.qmp_witness, 'QmpWitness', side_effect=stub_witness()), \
                 patch.object(ts.subprocess, 'Popen', return_value=process) as popen:
             with self.assertRaises(target.TargetRefused):
                 ts.run_guests(plan, 'x', provisioning)

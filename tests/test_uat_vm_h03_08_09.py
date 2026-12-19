@@ -8,14 +8,15 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from tools.uat.isolated import clock_qualification as cq, target, timeshift as ts, vm_bootstrap as vm
-from test_uat_vm_clock_qualification import HOST, LOG, base, good, kmsg
+from test_uat_vm_clock_qualification import HOST, LOG, NONCE, base, good, kmsg
+from qmp_fake import FakeQemuQmp, CLEAN
 
 SYSID = '1234567890123456789'
 HOST_EPOCH = 1_797_000_000.0
 
 
 def check(value=None, log=LOG, **kw):
-    return cq.check('in-horizon', value or good(), kw.get('before', HOST[0]), kw.get('after', HOST[1]), 90, log)
+    return cq.check('in-horizon', value or good(), kw.get('before', HOST[0]), kw.get('after', HOST[1]), 90, log, nonce=NONCE)
 
 
 class ClockRules(TestCase):
@@ -64,7 +65,7 @@ class ClockRules(TestCase):
             with self.subTest(name):
                 self.refused(log=log)
         with self.assertRaises(TypeError):
-            cq.check('in-horizon', good(), *HOST, 90)  # the log can no longer be omitted
+            cq.check('in-horizon', good(), *HOST, 90, nonce=NONCE)  # the log can no longer be omitted
 
     def test_h03_08_watchdog_unstable_and_skew_lines_refused_not_suppressed(self):
         for text in ('clocksource: timekeeping watchdog on CPU1: Marking clocksource tsc as unstable',
@@ -84,17 +85,18 @@ class Safety(TestCase):
                 with self.assertRaises(cq.Unqualified):
                     cq.qemu_argv('/usr/bin/qemu', bad, 'in-horizon')
                 with self.assertRaises(cq.Unqualified):
-                    cq.sealed_qemu_argv('/usr/bin/qemu', '/o.qcow2', '/i.raw', bad, 'in-horizon')
+                    cq.sealed_qemu_argv('/usr/bin/qemu', '/o.qcow2', '/i.raw', bad, 'in-horizon', qmp='/q.sock', bios='/b.bin')
         with self.assertRaises(cq.Unqualified):
-            cq.sealed_qemu_argv('/q', '/same', '/same', '/e', 'in-horizon')
+            cq.sealed_qemu_argv('/q', '/same', '/same', '/e', 'in-horizon', qmp='/q.sock', bios='/b.bin')
 
     def test_h03_09_sealed_argv_matches_the_timeshift_drive_layout(self):
-        argv = cq.sealed_qemu_argv('/usr/bin/qemu', '/r/root.qcow2', '/in.raw', '/r/e.raw', 'in-horizon')
+        argv = cq.sealed_qemu_argv('/usr/bin/qemu', '/r/root.qcow2', '/in.raw', '/r/e.raw', 'in-horizon',
+                                   qmp='/r/in-horizon/qmp.sock', bios='/bios.bin')
         self.assertEqual([a for a in argv if a.startswith('if=virtio')],
                          ['if=virtio,index=0,format=qcow2,file=/r/root.qcow2',
                           'if=virtio,index=1,format=raw,readonly=on,file=/in.raw',
                           'if=virtio,index=2,format=raw,file=/r/e.raw'])
-        provisioning = ts.Provisioning(qemu_binary='/usr/bin/qemu', guest_image='/base.img', input_image='/in.raw',
+        provisioning = ts.Provisioning(qemu_binary='/usr/bin/qemu', bios='/bios.bin', guest_image='/base.img', input_image='/in.raw',
                                        run_root='/r')
         phase = ts.PHASE_BY_NAME['in-horizon']
         want = ts.qemu_argv(provisioning, phase)
@@ -133,8 +135,10 @@ class FakeClock:
 
 class FakeRunner:
     """Stands in for qemu-img and QEMU; the 'guest' writes sealed evidence unless told otherwise."""
-    def __init__(self, clock, *, seal=True, code=0, hang=False, kernel=LOG, sample=None, reaped=True, info=None):
+    def __init__(self, clock, *, seal=True, code=0, hang=False, kernel=None, sample=None, reaped=True, info=None,
+                 qmp_events=None, qmp_drives=None):
         self.clock, self.seal, self.code, self.hang, self.kernel = clock, seal, code, hang, kernel
+        self.qmp_events, self.qmp_drives, self.servers = qmp_events, qmp_drives, []
         self.sample, self.reaped, self.info = sample, reaped, info
         self.tools, self.started = [], []
 
@@ -149,12 +153,20 @@ class FakeRunner:
              'full-backing-filename': self.image, 'backing-filename-format': 'qcow2'},
             {'filename': self.image, 'format': 'qcow2'}])
 
+    def qmp(self, path, process, drives):
+        return ts.qmp_witness.QmpWitness(path, process.pid, drives).open()
+
     def start(self, argv):
         self.started.append(argv)
         evidence = next(a for a in argv if 'index=2' in a).split('file=')[1]
         runner = self
         process = Mock()
+        process.pid = os.getpid()
         state = {'done': False}
+        qmp_path = next(a for a in argv if a.startswith('unix:')).split(':', 1)[1].split(',')[0]
+        drives = {a.split('file=')[1]: 'readonly=on' in a for a in argv if a.startswith('if=virtio')}
+        server = FakeQemuQmp(qmp_path, runner.qmp_drives or drives, runner.qmp_events)
+        runner.servers.append(server)
 
         def wait(timeout=None):
             if runner.hang and not state.get('killed'):
@@ -163,9 +175,15 @@ class FakeRunner:
                 runner.guest(evidence, argv)
             runner.clock.t += 90
             state['done'] = True
+            server.release()
             return runner.code
         process.wait.side_effect = wait
-        process.kill.side_effect = lambda: state.update(killed=True)
+
+        def kill():
+            state.update(killed=True)
+            server.events = []
+            server.release()
+        process.kill.side_effect = kill
         process.poll.side_effect = lambda: (runner.code if state['done'] else None) if not runner.hang else \
             (-9 if state.get('killed') and runner.reaped else None)
         return process
@@ -177,7 +195,8 @@ class FakeRunner:
         # RTC base for this phase is argv's -rtc value; the sample must be consistent with it.
         ts.record_cluster(evidence, request, SYSID if phase == 'in-horizon' else '2234567890123456789')
         sysid = SYSID if phase == 'in-horizon' else '2234567890123456789'
-        report = cq.guest_report(request, sysid, sample, self.kernel)
+        kernel = self.kernel if self.kernel is not None else kmsg(phase=phase, nonce=request['nonce'])
+        report = cq.guest_report(request, sysid, sample, kernel)
         ts.record_report(evidence, report)
         if self.seal:
             ts.record_seal(evidence, request, sysid, report)
@@ -186,7 +205,7 @@ class FakeRunner:
 class AutomatedRun(TestCase):
     def setUp(self):
         self.top = Path(self.enterContext(TemporaryDirectory())).resolve()
-        for name in ('qemu', 'qemu-img', 'image.img', 'input.raw'):
+        for name in ('qemu', 'qemu-img', 'bios.bin', 'image.img', 'input.raw'):
             (self.top / name).write_bytes(name.encode() * 10)
         self.run_root = self.top / 'run'
         self.run_root.mkdir(mode=0o700)
@@ -195,7 +214,8 @@ class AutomatedRun(TestCase):
 
     def go(self, runner, **kw):
         runner.image = self.image
-        params = dict(qemu=str(self.top / 'qemu'), qemu_img=str(self.top / 'qemu-img'), image=self.image,
+        params = dict(qemu=str(self.top / 'qemu'), qemu_img=str(self.top / 'qemu-img'), bios=str(self.top / 'bios.bin'),
+                      bios_sha256=ts.file_digest(self.top / 'bios.bin'), image=self.image,
                       image_sha256=ts.file_digest(self.top / 'image.img'), input_image=str(self.top / 'input.raw'),
                       input_sha256=ts.file_digest(self.top / 'input.raw'), run_root=str(self.run_root),
                       runner=runner, boundary=lambda: None, artifact_check=lambda path: None, clock=self.clock)
