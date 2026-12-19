@@ -3,7 +3,7 @@
 Nothing here opens a network connection, imports Telethon, or reads a credential value. The factory only checks that this
 role's credential files were staged (private regular files, by name and mode) and then asks the injected adapters module for
 the collaborators. When the adapters module or any staged file is absent the factory returns None and `guest_main.main`
-exits 69, exactly as before. Telethon is imported lazily, and only by the (not yet existing) native adapters module.
+exits 69, exactly as before. Telethon is imported lazily, and only inside `TelethonUserClient.connect` (never by the adapters module itself).
 """
 
 import importlib
@@ -62,13 +62,19 @@ def build_handler(role, adapters, *, stage_dir=STAGE_DIR, wall=time.time, monoto
     if role == "app":
         parts = adapters.app(stage_dir)
         require(type(parts) is dict and set(parts) == APP_COMPONENTS, "incomplete application guest adapters")
+        hook = getattr(adapters, "teardown", None)
+        stop = getattr(parts["process"], "stop", None) or (lambda: False)
         controller = WorkerFaultController(parts["witness"], parts["process"], parts["cluster"],
                                            parts["reservations"], parts["fencer"], mono=monotonic, wall=wall)
         return AppAgent(reader=HandoffStatusReader(parts["reader"], controller), worker=controller,
-                        wall=wall, monotonic=monotonic)
+                        wall=wall, monotonic=monotonic,
+                        teardown=(lambda: hook("app", stage_dir, stop)) if callable(hook) else None)
     adapter = adapters.client(stage_dir)
     require(isinstance(adapter, UserClientAdapter), "client guest adapter has the wrong interface")
-    return agent_client.ClientAgent(adapter, bot_username=BOT_USERNAME, wall=wall, monotonic=monotonic)
+    hook = getattr(adapters, "teardown", None)
+    return agent_client.ClientAgent(adapter, bot_username=BOT_USERNAME, wall=wall, monotonic=monotonic,
+                                    teardown=(lambda: hook("client", stage_dir, adapter.disconnect))
+                                    if callable(hook) else None)
 
 
 def handler_for(role, *, stage_dir=STAGE_DIR, loader=load_adapters, wall=time.time, monotonic=time.monotonic):
@@ -80,5 +86,5 @@ def handler_for(role, *, stage_dir=STAGE_DIR, loader=load_adapters, wall=time.ti
         return None
     try:
         return build_handler(role, adapters, stage_dir=stage_dir, wall=wall, monotonic=monotonic)
-    except Refused:
+    except (Refused, OSError, ImportError):
         return None

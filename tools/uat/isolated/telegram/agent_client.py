@@ -37,8 +37,8 @@ def fact_to_row(fact):
 
 
 class ClientAgent:
-    def __init__(self, adapter, *, bot_username=None, wall=time.time, monotonic=time.monotonic):
-        self.adapter, self.bot_username = adapter, bot_username
+    def __init__(self, adapter, *, bot_username=None, wall=time.time, monotonic=time.monotonic, teardown=None):
+        self.adapter, self.bot_username, self.teardown = adapter, bot_username, teardown
         self.wall, self.monotonic = wall, monotonic
         self.spent = set()
 
@@ -87,6 +87,12 @@ class ClientAgent:
         if user.is_bot or not bot.is_bot or bot.username != self.bot_username:
             raise DriverRefused("dedicated roles differ")
         return {"user_id": user.id, "bot_id": bot.id, "bot_username": bot.username}
+
+    def _teardown(self, args, timeout):
+        """G-1: the injected witness disconnects the client and reports credential-free removal evidence."""
+        if self.teardown is None:
+            raise DriverRefused("no teardown witness")
+        return self.teardown()
 
     def _clock(self, args, timeout):
         return {"wall": float(self.wall()), "mono": float(self.monotonic())}
