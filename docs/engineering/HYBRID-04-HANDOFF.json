@@ -1,0 +1,230 @@
+{
+  "base": "13238f5a7a25209cbb4f7c2801a31457e979d0a2",
+  "branch": "development/m2-vm-bootstrap-01",
+  "files": [
+    {
+      "added": 2,
+      "path": "docs/ACTIVE_TASKS.md",
+      "removed": 0,
+      "sha256": "20dcee5ba2858427f4d7f9c07d72466adf74a302adc32bcb296a89e7d94af657",
+      "status": "modified"
+    },
+    {
+      "added": 2,
+      "path": "docs/AGENT_CONTEXT.md",
+      "removed": 0,
+      "sha256": "6842e93c17dc8f47e3eecaf75fd3c537f1c7fc80215a3dad5fe342360fbe46a0",
+      "status": "modified"
+    },
+    {
+      "added": 2,
+      "path": "docs/HANDOFF.md",
+      "removed": 0,
+      "sha256": "64c136965583fe57409e460eec17f92e66c87bbc2741eccc224f04e4b326b504",
+      "status": "modified"
+    },
+    {
+      "added": 257,
+      "path": "docs/engineering/HYBRID-04.md",
+      "removed": 0,
+      "sha256": "b99594c9f4b87173618f392d62535507ca2305b16c0c97a175c6a72b013075ee",
+      "status": "new"
+    },
+    {
+      "added": 76,
+      "path": "docs/engineering/TEST-INFRA-02-VM.md",
+      "removed": 0,
+      "sha256": "c9a09d6fabb6ce9700d9fdd4588c61e5e6fea3ce1c261e231f1e71e1b674e3d6",
+      "status": "new"
+    },
+    {
+      "added": 263,
+      "path": "docs/engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md",
+      "removed": 0,
+      "sha256": "fc5d8da2301cc19afc2172fe42d5a637e9d001638ab9e5680a3c2e23864b633c",
+      "status": "new"
+    },
+    {
+      "added": 119,
+      "path": "docs/engineering/TEST-INFRA-COMPLETION-02-REVIEW.md",
+      "removed": 0,
+      "sha256": "c00f90a5c01f5a68373fe21aa6635661bf3d1118deb0f17e402712fa1e0d3366",
+      "status": "new"
+    },
+    {
+      "added": 12,
+      "path": "tests/fixtures/hybrid_fake_cli/fake_claude.py",
+      "removed": 0,
+      "sha256": "0ae4829ca4bf18325092f796df3d9a00895a3cc51459fe8fcdb809fc43c265b9",
+      "status": "modified"
+    },
+    {
+      "added": 12,
+      "path": "tests/fixtures/hybrid_fake_cli/fake_codex.py",
+      "removed": 0,
+      "sha256": "cec809d3cb489145f1cab6582ef739890cd4626f6c9219405180702e794d590c",
+      "status": "modified"
+    },
+    {
+      "added": 167,
+      "path": "tests/test_hybrid_coordinator.py",
+      "removed": 12,
+      "sha256": "b595e05b881bb71c60f02e1ea0a39aaa0a400b656d6e37bfd080eb8e390edb67",
+      "status": "modified"
+    },
+    {
+      "added": 585,
+      "path": "tests/test_hybrid_launchers.py",
+      "removed": 68,
+      "sha256": "3a59953eff5c7828cfa80f3c58f256ed96c0a7e1abea9baa5ef6dbe0a02b7f1c",
+      "status": "modified"
+    },
+    {
+      "added": 11,
+      "path": "tests/test_hybrid_owner_qualification.py",
+      "removed": 2,
+      "sha256": "8893ae1e0545c7a513ac5c63ab896cfca47cfc632698edb8be264f42d7b114d4",
+      "status": "modified"
+    },
+    {
+      "added": 1,
+      "path": "tests/test_uat_timeshift.py",
+      "removed": 0,
+      "sha256": "1ae86b0af1dfcee0062984eb77c0e727171b184e4ce56a219c81e0c90defb712",
+      "status": "modified"
+    },
+    {
+      "added": 3,
+      "path": "tests/test_uat_vm_bootstrap.py",
+      "removed": 2,
+      "sha256": "38a58d65eb64af1483fe5031b635fdcba08bf7cb348000187b7fff22a8910867",
+      "status": "modified"
+    },
+    {
+      "added": 19,
+      "path": "tests/test_uat_vm_clock_qualification.py",
+      "removed": 6,
+      "sha256": "8071a1063bcf094a5cee219e4d19e88f816380dd9f8d1949c1a326fc43cd2d06",
+      "status": "modified"
+    },
+    {
+      "added": 178,
+      "path": "tests/test_uat_vm_h03_06.py",
+      "removed": 0,
+      "sha256": "93459985e3ff99c39110fc46e2db9562ba8cfbeb76e1cfd561a5eae9d571e19b",
+      "status": "new"
+    },
+    {
+      "added": 277,
+      "path": "tests/test_uat_vm_h03_07.py",
+      "removed": 0,
+      "sha256": "2ae146ea31cf0e7fb6e5fcf29b52f03352b83585555ddd88c9ec057331f47ab0",
+      "status": "new"
+    },
+    {
+      "added": 364,
+      "path": "tests/test_uat_vm_h03_08_09.py",
+      "removed": 0,
+      "sha256": "f0bb20e9bc87cad98aeac5b7402267c6227f07ac2fee67d61106ac0b41d89f82",
+      "status": "new"
+    },
+    {
+      "added": 220,
+      "path": "tests/test_uat_vm_installer_ops.py",
+      "removed": 0,
+      "sha256": "097a426efe9714d1031388b59c05fab0a2c413f6a784d77d573eb62837f165d7",
+      "status": "new"
+    },
+    {
+      "added": 107,
+      "path": "tools/hybrid/dincharya_hybrid.py",
+      "removed": 38,
+      "sha256": "cc581014c9fee354909690fcb38267bb2fa6f795584109f14250c290dea10640",
+      "status": "modified"
+    },
+    {
+      "added": 30,
+      "path": "tools/hybrid/launchers/agent_launcher.py",
+      "removed": 6,
+      "sha256": "9867ed41a65fcef32e7081143307dfe77377952782bfd97c25e8fc6289563e91",
+      "status": "modified"
+    },
+    {
+      "added": 657,
+      "path": "tools/hybrid/launchers/hybrid_sandbox.py",
+      "removed": 121,
+      "sha256": "fbce7ee90f48546859b384e9e3e8ad8dcd9a1fbe31f5bc9edc0420bbea9c904f",
+      "status": "modified"
+    },
+    {
+      "added": 46,
+      "path": "tools/hybrid/launchers/make_policy.py",
+      "removed": 13,
+      "sha256": "204a28c82d73609b890f18fcf5e48e23447f204488e5eff36e413b754098910e",
+      "status": "modified"
+    },
+    {
+      "added": 66,
+      "path": "tools/hybrid/launchers/test_launcher.py",
+      "removed": 30,
+      "sha256": "7517a775387d1f06522356cd56a23143cc8207680dacc0510ed891c8a243e87c",
+      "status": "modified"
+    },
+    {
+      "added": 16,
+      "path": "tools/hybrid/owner_qualification.py",
+      "removed": 2,
+      "sha256": "204dd2a86e8e9fc2a8fce0bd4c766e58f87256c309cd89a033172b05ecd1df61",
+      "status": "modified"
+    },
+    {
+      "added": 22,
+      "path": "tools/uat/isolated/NATIVE-TIMESHIFT.md",
+      "removed": 10,
+      "sha256": "212c548081fbf6a440a72b2ba40dde69a0d15e9578c69342ecefe7180bfefa34",
+      "status": "modified"
+    },
+    {
+      "added": 326,
+      "path": "tools/uat/isolated/clock_qualification.py",
+      "removed": 50,
+      "sha256": "92fd4f32e4677101b45969a18b8f604162f143d583eb3f0f7d282091a721805a",
+      "status": "modified"
+    },
+    {
+      "added": 46,
+      "path": "tools/uat/isolated/timeshift.py",
+      "removed": 4,
+      "sha256": "7e3b0a65cf8c0313659049f6e62b2503b8bd229e740e2ac2bcbce8aa058f5561",
+      "status": "modified"
+    },
+    {
+      "added": 53,
+      "path": "tools/uat/isolated/vm_bootstrap.py",
+      "removed": 10,
+      "sha256": "02b6c159c21fa1e2fbc90d632acc24e7961acbc92fb5ed122197f85931ba6a04",
+      "status": "modified"
+    },
+    {
+      "added": 91,
+      "path": "tools/uat/isolated/vm_bootstrap_install/README.md",
+      "removed": 34,
+      "sha256": "8473a9c90ddf26076f6a4b714b27548d768328977c975bd6cec4eae24a58b3e8",
+      "status": "modified"
+    },
+    {
+      "added": 290,
+      "path": "tools/uat/isolated/vm_bootstrap_install/install.py",
+      "removed": 8,
+      "sha256": "40aff9dd06fd21b2e17c392d8a06f37068af36e0b607bc28973fdc549239b059",
+      "status": "modified"
+    },
+    {
+      "added": 287,
+      "path": "tools/uat/isolated/vm_bootstrap_install/runtime_inventory.py",
+      "removed": 0,
+      "sha256": "f4c9c62ba6c712839d4b3c7c4a07f7240e417924b2efe06363e1f4e3f90f219b",
+      "status": "new"
+    }
+  ]
+}
