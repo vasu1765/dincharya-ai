@@ -1,0 +1,34 @@
+# Independent review cycles and remaining budget (as of TEST-INFRA-TARGETED-CORRECTIONS-03)
+
+Recorded before any further independent review, as the Project Director's TC-03 directive requires.
+
+The **round 2** consolidated Codex review consumed the single authorized consolidated review allocation. Its
+sanitized verbatim record is [reviews/TEST-INFRA-COMPLETION-02-CODEX-REVIEW-ROUND2.md](reviews/TEST-INFRA-COMPLETION-02-CODEX-REVIEW-ROUND2.md).
+
+TC-03 authorizes targeted source corrections and deterministic verification only. It grants no automatic further
+review allocation for any package. Every next independent review needs a new allocation from the Project Director's
+disposition.
+
+## Rounds
+
+| Round | Scope | Source |
+| --- | --- | --- |
+| Round 1 | The first consolidated Codex review of HYBRID-04, TEST-INFRA-02-VM, LUNAR-SUCCESSOR-01 and WORKER-RECOVERY-OFFLINE-01 | Director disposition only. The raw reviewer text was not committed. |
+| Round 2 | The consolidated Codex review at handoff commit `4652c67`, manifest `f781038b…bdbd62` | Verbatim record linked above |
+
+## Cycles per package
+
+| Package | Independent review cycles consumed (this workstream) | Last verdict | Remaining allocation |
+| --- | --- | --- | --- |
+| HYBRID (02 to 04) coordinator | HYBRID-03 cross-review of the Codex handoff; round 1 Codex (HYBRID-04) | CHANGES REQUIRED | **Exhausted.** Parked; no remediation cycle authorized. |
+| TEST-INFRA-02-VM (and corrections) | Round 1 (package); round 2 (VM-CORRECTIONS-01 `9bf3a88`) | CHANGES REQUIRED (V-5 accepted) | **Consumed.** TC-03 corrections are source plus deterministic verification only. |
+| VM-INTEGRITY-01 | Round 2 (`bc47372`) | CHANGES REQUIRED | **Consumed.** Same restriction. |
+| Telegram L2R native (`5bd121a..70ec901`) | Round 2 | CHANGES REQUIRED (T-01 to T-09) | **Consumed.** "Remaining authorized budget" is the Director's to state. No automatic review. |
+| G-1 evidence contract | Round 2 | CHANGES REQUIRED; substitution not adopted | **Consumed.** |
+| LUNAR-SUCCESSOR (01 to 03) | Round 1 (astronomical qualification PASSED); round 2 (`6d70b1c` CHANGES REQUIRED for review enforcement only; `9fac720` record ACCEPT) | Partial | **Consumed.** The LUNAR-SUCCESSOR-03 candidate awaits a Director disposition. The window closes 2027-01-02T18:30Z. |
+| Lunar into L2R | Round 2 | ACCEPT (lunar source scope) | Closed |
+| WORKER-RECOVERY (01 to 03) | Round 1 (W-01 to W-04 raised); round 2 (`8cd683f`) | CHANGES REQUIRED (W-01 accepted) | **Consumed.** |
+| R-1 history reconciliation | Round 2 (`0d6b87b`) | ACCEPT | Closed. The owner decides on the push. |
+
+Earlier review cycles on the L1/L2 packages (for example, the PR #53 L2R cycles) follow their own ledgers under
+`docs/evidence/l1l2/`. They are not recounted here.

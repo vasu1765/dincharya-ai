@@ -1,0 +1,22 @@
+[Unit]
+Description=Dincharya disposable guest readiness
+After=local-fs.target systemd-udev-trigger.service
+Before=dincharya-uat-journey.service systemd-user-sessions.service getty.target
+OnFailure=poweroff.target
+OnFailureJobMode=replace-irreversibly
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/
+ExecStart=/usr/bin/python3 -I -S -B /opt/dincharya-uat/bootstrap/tools/uat/isolated/vm_bootstrap_install/runtime_gate.py ready
+TimeoutStartSec=60
+TimeoutStopSec=15
+RemainAfterExit=yes
+Restart=no
+KillMode=control-group
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL
+StandardOutput=null
+StandardError=null

@@ -1,18 +1,23 @@
 # Dincharya AI roadmap
 
+## Owner-launched engineering coordination
+
+The [HYBRID-02 source checkpoint](engineering/HYBRID-02.md) provides the owner
+coordinator, deterministic probes and owner qualification driver. All 99
+focused source-only tests pass. External agent containment, external
+test isolation and actual reviewer inspection are separate qualification steps.
+TEST-INFRA-01 guest, host and installer source is implemented. The remaining M2 engineering assignments await scoped review and qualification.
+Native acceptance and M3 retain their existing gates.
+
 ## OD-22 testing before Milestone 2 exit
 
-The [Panchang closure candidate](M2_PANCHANG_CLOSURE_ENGINEERING.md) has scoped
-ordinary lunar acceptance at `545f8e5`. [Package C](evidence/l1l2/C-handoff.md)
-prepares the integrated civil and lunar regression, including two additional
-Gregorian cases. Cycle 1 records the reviewed-artifact delta for owner
-re-adoption before release. Level 1 still requires authorized integrated native,
-positive in-horizon Adhika and worker verification. Level 2 dedicated
-automated Telegram and Level 3 targeted personal operations remain mandatory
-before M2 exit. M3 follows owner acceptance of all three levels.
-The [I-1 handoff](evidence/l1l2/I1-handoff.md) records the shared final schema
-and template pins for the civil, lunar and worker plans. The worker archive
-and restores each require an exact native grant.
+G2 and G3 passed on the frozen `ed534b5` functional candidate. The
+[OD-26 final regression checkpoint](evidence/l1l2/OD26-REGRESSION.md) carries
+the new C-5 checks and exact rendered plans. Level 1 still requires worker
+acceptance after the [G4 startup and scratch-cleanup failure](evidence/l1l2/native/README.md#od-26-worker-batch),
+final integrated native evidence and positive in-horizon Adhika.
+Level 2 dedicated automated Telegram and Level 3 targeted personal
+operations remain mandatory. M3 follows owner acceptance of all three levels.
 
 ## Gregorian recurrence before Milestone 2 exit
 

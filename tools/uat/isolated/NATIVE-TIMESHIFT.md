@@ -84,9 +84,10 @@ owner's build record. Blank hash fields keep the build unqualified.
    image and make both pinned files and their parent directories root-owned
    and read-only to the run account. Under the same ownership protect the
    executables, trusted bootstrap, and launch/approval record.
-4. Create a dedicated `dincharya-uat-vm` system account with no login, no
-   writable home and no persistent `kvm` group membership. Use one owner
-   controlled transient system service with `User=dincharya-uat-vm`,
+4. Map the generic `dincharya-uat-vm` role to the existing dedicated host
+   identity `dincharya-vm-time`. Independently verify the actual account has no
+   login, no writable home and no persistent `kvm` group membership. Use one
+   owner-controlled transient system service with `User=dincharya-vm-time`,
    `SupplementaryGroups=kvm`, `DevicePolicy=closed`,
    `DeviceAllow=/dev/kvm rw`, `PrivateNetwork=yes`,
    `RestrictAddressFamilies=AF_UNIX`, `NoNewPrivileges=yes`,
@@ -112,7 +113,12 @@ owner's build record. Blank hash fields keep the build unqualified.
 
 Run phases serially and without retries through `timeshift.run_guests`.
 Each phase in the approved canonical argv has exactly three virtio drives
-in this order. Monitor, serial, parallel, display and NIC are disabled.
+in this order. Monitor, serial, parallel, display and NIC are disabled. The only host channel is a private
+`-qmp unix:<phase dir>/qmp.sock,server=on,wait=off` (TC03-C V-1): the host binds it to the QEMU pid (`SO_PEERCRED`)
+and to the three media (`query-block`), and accepts a phase only if exactly one
+`SHUTDOWN {"guest": true, "reason": "guest-shutdown"}` event was seen and no reset, panic, host-initiated or other
+event. The firmware is explicit (`-bios`, pinned `bios_sha256`); the binding covers QEMU, qemu-img, firmware,
+image, input, overlay and the blank evidence medium, and the final result lists every hash.
 
 | Guest drive | Host backing | Use |
 | --- | --- | --- |
@@ -120,7 +126,10 @@ in this order. Monitor, serial, parallel, display and NIC are disabled.
 | `/dev/vdb` | Pinned raw input with `readonly=on` | Mount in the guest only with `ro,noload,nodev,nosuid,noexec` |
 | `/dev/vdc` | Fresh zero-filled 65,536-byte raw image dedicated to this phase | Unmounted launch request, control-file witness and result frames |
 
-Install the reviewed first-boot service in the base. Run a boot-ready unit
+Use the [guest build-copy installer](vm_bootstrap_install/README.md) after
+independent changed-path review and explicit provisioning authorization. The
+new guest implementation is `vm_bootstrap.py`. Install the reviewed first-boot
+services in the separate build copy. Run a boot-ready unit
 with a 60-second guest monotonic job deadline and poweroff on failure, then
 a journey unit with a 300-second start deadline, both ordered before normal
 login targets. The journey unit follows this contract.
@@ -143,7 +152,11 @@ login targets. The journey unit follows this contract.
 3. Call `run_guest_child('/dev/vdc', system_identifier)` from the candidate
    in a normal Python process with assertions enabled. It checks the witness
    and flushes the sanitized report. Stop PostgreSQL with a 15-second timeout and
-   request guest poweroff only after the report is flushed. Make timeouts
+   request guest poweroff only after the report is flushed. The child writes
+   its report to a private staging frame; the trusted guest bootstrap validates
+   the staged report, verifies clean PostgreSQL shutdown, then publishes the
+   final raw frame and checks readback. Failed or timed-out units invalidate
+   that frame. Make timeouts
    and failures end the attempt without re-entry. The host independently
    caps each phase from media preparation through QEMU exit at 420 seconds,
    shortens that cap to preserve 60 seconds for cleanup, and checks the
@@ -151,16 +164,42 @@ login targets. The journey unit follows this contract.
    kills and reaps only the recorded QEMU process. Unverified exit requires
    attended containment and retains the owned phase media.
 
-The evidence image has three fixed frames at byte offsets 0, 4096 and 8192.
-The first two are 4096 bytes each. The report frame is 57,344 bytes. Each
-frame contains a four-byte big-endian length, that many ASCII JSON bytes,
-and zero padding. The host writes the launch frame before boot and reads
-the exact-size image directly only after verified QEMU exit. Acceptance
-checks phase, nonce, control-file witness and report
-cluster ID, fixture and migration pins, complete case results, clean child
-closure, and a recomputed clock proof. Teardown deletes only created phase
-media after exit, then verifies host clock integrity. The owner retains the
-grant and the sanitized result outside the scratch directory.
+The evidence image has four fixed frames at byte offsets 0, 4096, 8192 and 61440
+(65,536 bytes in total). The request and witness frames are 4096 bytes each, the report
+frame is 49,152 bytes and the completion seal is 4096 bytes. Each frame contains a
+four-byte big-endian length, that many ASCII JSON bytes, and zero padding. The host writes
+the launch frame before boot. The trusted guest bootstrap writes the seal last: only after
+PostgreSQL has stopped with the control-file state `shut down`, the report has been
+published and read back. The seal binds phase, nonce, cluster system identifier, the SHA-256
+of the canonical report and `postgres_state: shut down`. Failure cleanup, a flush mismatch or
+a failed poweroff request zeroes both the report and the seal.
 
-The installed service, machine-specific pins, and integration with the trusted
-OD-09 launcher await native provisioning and independent review.
+CORRECTIONS-01: the launch frame (and the clock-qualification frame) also carries `binding`, the SHA-256 of
+the canonical argv, the SHA-256 of QEMU, qemu-img, the guest image and the input image, the freshly created
+overlay's SHA-256, the phase name and its RTC base. The seal additionally carries `request_sha256`, so the
+guest-sealed record covers the binding. After QEMU exits the host witnesses completion independently of the
+seal (the `wait()` status and process state must both be exactly 0 and the evidence bytes are fingerprinted),
+recomputes the binding from the artifacts as they are then, requires equality, and requires the evidence to
+be byte-identical to the witnessed bytes. Evidence is single use: after consumption, and on any failure,
+timeout or kill, the host overwrites it with zeros (also in media retained after an unconfirmed exit). A
+repeated cluster system identifier between phases is refused by both host drivers. See
+`docs/engineering/TEST-INFRA-02-VM-CORRECTIONS-01.md`.
+
+The host reads the exact-size image directly only after QEMU has exited by itself with status 0
+before the phase deadline (a killed, timed-out or nonzero process is never read). It accepts
+nothing without a seal that matches the report bytes it reads, so a guest killed after
+publishing, a missing ExecStopPost, or an OnFailure poweroff all yield refused evidence. It
+checks phase, nonce, control-file witness and report cluster ID, fixture and migration pins,
+complete case results, clean child closure, and a recomputed clock proof. All phases must be
+sealed; any single refusal ends the attempt. Teardown deletes only created phase media after
+exit, then verifies host clock integrity. Both phases are mandatory (`run_guests` and `clock_qualification.py run`
+refuse single or missing phases). The owner retains the grant and the sanitized result
+outside the scratch directory.
+
+The seal is written by the guest, so it protects against partial, stale and failed-journey
+evidence, not against a malicious guest. That trust boundary is the sealed, hash-pinned image.
+
+The guest services, installer and host ownership/cleanup checks have source-only
+validation. Machine-specific pins, independent review, exact image hashes,
+clock-watchdog investigation, installed-service readback and integration with
+the trusted OD-09 launcher remain open.

@@ -1,5 +1,25 @@
 # Active task register
 
+## HYBRID-02 and TEST-INFRA-01
+
+TC-03 targeted corrections (Claude, 19 Dec 2026): round-2 Codex review persisted verbatim ([record](engineering/reviews/TEST-INFRA-COMPLETION-02-CODEX-REVIEW-ROUND2.md)); budgets in [REVIEW-BUDGETS](engineering/REVIEW-BUDGETS.md). Candidates for Director disposition (no automatic review): lunar successor-03 `bcad599` (approval digest `efe3a600…`, priority, NOT adopted), Telegram `development/m2-l2r-tc03` @ `1dfa8b7` (T-01..T-09 corrected; **NOT source-complete: T-05 product blocker**), G-1 contract corrected (not adopted), VM `development/m2-vm-corr2` @ `2efbfc5`, worker `development/m2-worker-recovery-03` @ `a6cfbce`. See the [candidates brief](engineering/TEST-INFRA-COMPLETION-02-REVIEW.md) and the refreshed [owner procedure](engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md).
+
+TEST-INFRA-COMPLETION-02 round 2 (Claude, 19 Dec 2026): Telegram L2R native source is complete and fenced (exit 65) on `development/m2-tic02-l2r-final` @ `70ec901`; the G-1 evidence contract is proposed, not adopted. Unattended orchestration is parked ([DEFERRED-ORCHESTRATION](engineering/DEFERRED-ORCHESTRATION.md)). The VM corrections, lunar successor-02 (candidate `6d70b1c`, approval digest `90aa0c4e…`, NOT adopted) and worker-recovery-02 are on their own branches. Use the refreshed [owner procedure](engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md) and the [round-2 review package](engineering/TEST-INFRA-COMPLETION-02-REVIEW.md). Source-complete only; nothing has been reviewed in round 2, qualified or run natively.
+
+TEST-INFRA-COMPLETION-02 (Claude, 19 Dec 2026): HYBRID-03 findings remediated in [HYBRID-04](engineering/HYBRID-04.md) (autonomous dispatch stays blocked; see the H03-01 limitation), VM findings H03-06..09 in [TEST-INFRA-02-VM](engineering/TEST-INFRA-02-VM.md), L2R on branch `development/m2-tic02-l2r-integration`, lunar successor and worker readiness on their own branches. Use the single [owner procedure](engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md) and the [consolidated review brief](engineering/TEST-INFRA-COMPLETION-02-REVIEW.md). Source-complete only; the frozen lunar plan expired at 2026-12-19 18:30 UTC and must not be run.
+
+HYBRID-03 (Claude, 19 Dec 2026): independent review of the Codex handoff (custody commit `47e31ec`), owner bubblewrap launchers, coordinator/guest fixes, clock qualification tool and the single owner procedure are in [HYBRID-03](engineering/HYBRID-03.md). Real-boundary offline evidence includes two full coordinator runs; Codex consolidated review, launcher install and native steps remain owner-gated. The lunar plan window closes 2026-12-19 18:30 UTC.
+
+The [HYBRID-02 qualification procedure](engineering/HYBRID-02.md) accompanies the
+executable source under `tools/hybrid/`, deterministic boundary probe payload
+and exact owner-operated qualification/commit driver. All 99 focused tests pass. The
+owner-launched coordinator prepares isolated worktrees, scopes commits, verifies
+external test receipts and requires commit-bound independent Claude review.
+External containment and actual inspection qualification remain pending. The
+[VM bootstrap package](engineering/M2-VM-BOOTSTRAP-01.md) now has guest, host
+and installer source. The prepared runtime is preserved and native execution
+remains separately gated.
+
 ## M2-L1-L2 integration item I-1
 
 The [I-1 handoff](evidence/l1l2/I1-handoff.md) records offline implementation

@@ -15,6 +15,7 @@ from dincharya.preference_review import PreferenceSnapshot
 from tools.uat.isolated import lunar_fixture, target, timeshift as ts
 
 from test_m2_context_safe import make_review
+from qmp_fake import stub_witness
 
 CANDIDATE = "c" * 40
 IN, OUT = ts.PHASE_BY_NAME["in-horizon"], ts.PHASE_BY_NAME["out-of-horizon"]
@@ -48,16 +49,19 @@ class PhaseWindows(TestCase):
 class PlanAndMedia(TestCase):
     def setUp(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
-        qemu, img, base, inputs, scratch = (directory / s for s in ("qemu", "qemu-img", "base", "input.raw", "run"))
-        for path in (qemu, img, base, inputs):
+        qemu, img, base, inputs, scratch, bios = (directory / s for s in ("qemu", "qemu-img", "base", "input.raw", "run", "bios.bin"))
+        for path in (qemu, img, base, inputs, bios):
             path.write_bytes(path.name.encode())
             path.chmod(0o700)
         scratch.mkdir(mode=0o700)
         self.pins = dict(qemu_binary=str(qemu), qemu_img=str(img), qemu_version="8.2.2",
+                         bios=str(bios), bios_sha256=ts.file_digest(bios),
                          guest_image=str(base), guest_image_sha256=ts.file_digest(base),
                          input_image=str(inputs), input_image_sha256=ts.file_digest(inputs), run_root=str(scratch))
         self.provisioning = ts.Provisioning(**self.pins)
         self.kvm = self.enterContext(patch.object(ts, "_check_kvm"))
+        self.enterContext(patch.object(ts, "_check_host_boundary"))
+        self.enterContext(patch.object(ts, "protected_artifact"))
         self.tool = self.enterContext(patch.object(ts, "_tool", side_effect=self.fake_tool))
 
     def fake_tool(self, argv):
@@ -188,15 +192,16 @@ class PlanAndMedia(TestCase):
     def test_runner_reaps_on_timeout_cleans_owned_media_and_does_not_retry(self):
         plan, digest = ts.render_plan(CANDIDATE, ts.probe(self.provisioning))
         process = Mock()
-        process.poll.return_value = None
+        process.poll.side_effect = [None, -9]
         process.wait.side_effect = [subprocess.TimeoutExpired("mock-qemu", 1), -9]
 
         with (patch.object(ts, "_check_host_boundary") as boundary,
+              patch.object(ts.qmp_witness, "QmpWitness", side_effect=stub_witness()),
               patch.object(ts.subprocess, "Popen", return_value=process) as popen,
               patch.object(ts, "read_phase_evidence") as read):
             with self.assertRaises(subprocess.TimeoutExpired):
                 ts.run_guests(plan, digest, self.provisioning)
-        boundary.assert_called_once()
+        self.assertEqual(boundary.call_count, 2)
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0], ts.qemu_argv(self.provisioning, OUT))
         self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
@@ -211,6 +216,7 @@ class PlanAndMedia(TestCase):
         process.poll.return_value = None
         process.wait.side_effect = subprocess.TimeoutExpired("mock-qemu", 1)
         with (patch.object(ts, "_check_host_boundary"),
+              patch.object(ts.qmp_witness, "QmpWitness", side_effect=stub_witness()),
               patch.object(ts.subprocess, "Popen", return_value=process),
               patch.object(ts, "read_phase_evidence") as read):
             with self.assertRaises(subprocess.TimeoutExpired):
@@ -224,7 +230,7 @@ class PlanAndMedia(TestCase):
 class EvidenceAndClocks(TestCase):
     def setUp(self):
         self.plan, _ = ts.render_plan(CANDIDATE)
-        self.request = ts.launch_request(self.plan, IN, NONCE, HOST)
+        self.request = ts.launch_request(self.plan, IN, NONCE, HOST, 'd' * 64)
         self.proof = ts.check_clock_agreement(IN, clocks(), HOST)
         self.report = {"profile": ts.PROFILE, "phase": IN.name, "nonce": NONCE, "system_identifier": SYSID,
                        "child_cleanup": "closed", "evidence": "real-persistence-guest-clock",
@@ -271,6 +277,7 @@ class EvidenceAndClocks(TestCase):
             self.assertEqual(ts.read_launch_request(evidence), self.request)
             ts.record_cluster(evidence, self.request, SYSID)
             ts.record_report(evidence, self.report)
+            ts.record_seal(evidence, self.request, SYSID, self.report)
             process = Mock()
             for code in (None, -9, 1):
                 process.poll.return_value = code

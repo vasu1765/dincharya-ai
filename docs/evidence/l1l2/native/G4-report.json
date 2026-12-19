@@ -1,0 +1,404 @@
+{
+  "log": [
+    {
+      "step": "source-export",
+      "ok": true
+    },
+    {
+      "step": "worker-openssl-version",
+      "ok": true
+    },
+    {
+      "step": "daemon-check",
+      "ok": true
+    },
+    {
+      "step": "image-check-pg",
+      "ok": true
+    },
+    {
+      "step": "image-check-app",
+      "ok": true
+    },
+    {
+      "step": "inventory-before",
+      "ok": true
+    },
+    {
+      "step": "start-postgres",
+      "ok": false,
+      "detail": "command failed rc=124"
+    },
+    {
+      "step": "wait-ready",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "socket-check",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "identity-check",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0001_civil.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0002_daily.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0003_recovery.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0004_recording_budget.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0005_daily_release.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0006_feedback.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0007_delhi_lunar_coverage.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0008_agenda_and_rules.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0009_monthly_dashami.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0010_model_usage.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0011_duration.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0012_generic_lunar.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0013_preferences.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0014_lunar_lookup.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0015_lunar_members.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0016_qualified_lunar.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0017_lunar_scope_hardening.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0018_lunar_grant_versions.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0019_journal_operations.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0020_authority_restore_fence.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0021_synthetic_journal_delivery.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0022_recovery_withdrawal_tombstones.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0023_reviewed_delivery_recovery.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0024_reviewed_recovery_activation.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0025_journal_callback_replay.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0026_recovery_runtime_boundary.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0027_agenda_parameter_scope.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0028_lunar_algorithm_evidence.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0029_operational_backup_read_scope.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0030_planned_cutover.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0031_pre_activation_key_replacement.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-base-0032_lunar_shared_forecast_and_grant_abort.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-0033_one_off_confirmation_reminders.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_00_restore_validator.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_01_objects.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_02_enumerator.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_03_materializer_and_planner.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_04_journal.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_05_guard_and_activation.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_06_lock_order.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_07_offer_lifecycle.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_08_ordinary_decision.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0034_09_privileges.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_00_candidate_enumeration.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_01_occurrence_review_inbox.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_02_review_notice.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_03_occurrence_decision.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_04_skip_recovery_archive.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_05_lunar_approval.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_06_pause_resume_modify.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_07_gateway_actions.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_08_initial_lunar_approval.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-release-e0035_09_held_batch_dismissal.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "migrate-lunar-e0037_00_lunar_profile_windows.sql",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "router-function-check",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "worker-archive-recipient",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "worker-archive-encrypt",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "worker-archive-decrypt",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "worker-archive-toc",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "worker-archive-restore",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "start-app",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "harness-civil-worker",
+      "ok": false,
+      "detail": "not-run"
+    },
+    {
+      "step": "owned-cleanup",
+      "ok": true
+    }
+  ],
+  "harness": null,
+  "scope": "native civil-worker batch 1",
+  "execution": "attended",
+  "source_sha256": "737813ec5f95f89ede0fb5c791c616e9448c0f1ed4bcc3b4e26063c918c7649f",
+  "rendered_digest": "578f72ce96be8e76eefc6c549ff523a65f4b6dcfdde1222a3d73b75e607e9fcd",
+  "worker_openssl_version": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+  "inventory_before": {
+    "container": [],
+    "volume": [],
+    "network": []
+  },
+  "cleanup": {
+    "ledger": {
+      "pg": "1d5603b0634953eda88e305b58512c87b82f0eec011a31cd315b22a34aec2cf2"
+    },
+    "removed": [
+      "1d5603b0634953eda88e305b58512c87b82f0eec011a31cd315b22a34aec2cf2"
+    ],
+    "errors": [],
+    "after": {
+      "container": [],
+      "volume": [],
+      "network": []
+    },
+    "uncertain_creation": false,
+    "clean": true
+  },
+  "host_cleanup": "failed",
+  "exit": 1,
+  "candidate": "ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d",
+  "nonce": "1fa213e04104f9ced3c0066f",
+  "production": "UNVERIFIED"
+}

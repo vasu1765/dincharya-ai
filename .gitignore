@@ -58,3 +58,6 @@ __pycache__/
 htmlcov/
 *.log
 node_modules/
+# Orkestra local state (never commit) + build artifacts
+.orkestra/
+*.pyc
