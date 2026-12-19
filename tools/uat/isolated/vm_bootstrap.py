@@ -19,7 +19,8 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     __package__ = "tools.uat.isolated"
 
-from . import environment, pgharness, target, timeshift
+from . import clock_qualification, environment, pgharness, target, timeshift
+from .vm_bootstrap_install import runtime_inventory
 
 INSTALL = Path('/opt/dincharya-uat')
 TRUSTED = INSTALL / 'bootstrap'
@@ -134,6 +135,18 @@ class GuestBackend:
     def source(self):
         self.source_inventory = verify_export(TRUSTED, INSTALL / 'source-manifest.json')
 
+    def runtime(self):
+        """Re-verify the pinned runtime inventory (no runtime binary is executed) within the ready budget."""
+        try:
+            record = json.loads((INSTALL / 'installation.json').read_text(),
+                                object_pairs_hook=timeshift._unique_fields)
+            pin = record.get('runtime_inventory_sha256') if isinstance(record, dict) else None
+            require(isinstance(pin, str) and timeshift.DIGEST.fullmatch(pin), 'runtime inventory pin missing')
+            inventory = runtime_inventory.load(INSTALL / 'runtime-inventory.json', pin)
+            runtime_inventory.verify(inventory, deadline=self.deadline)
+        except (runtime_inventory.InventoryRefused, OSError, ValueError, target.TargetRefused) as exc:
+            raise BootstrapBlocked('runtime inventory verification failed') from exc
+
     def mount(self):
         require(not INPUT.is_mount() and INPUT.is_dir() and not any(INPUT.iterdir()) and
                 not any(re.fullmatch(r'/dev/vdb[0-9]*', right.split()[1]) for _, right in _mount_rows()),
@@ -160,6 +173,8 @@ class GuestBackend:
             handle.seek(timeshift.CONTROL_BYTES)
             require(handle.read(timeshift.EVIDENCE_BYTES - timeshift.CONTROL_BYTES) ==
                     bytes(timeshift.EVIDENCE_BYTES - timeshift.CONTROL_BYTES), 'evidence already used')
+        if request.get('operation') == timeshift.CLOCK_OPERATION:
+            return request, None  # infrastructure-only: no fixtures, migrations or Adhika cases
         _, _, migrations = timeshift.guest_inputs(request, repo=INPUT)
         require(len(migrations) == 56 and len({item['path'] for item in migrations}) == 56,
                 'migration count differs')
@@ -216,6 +231,17 @@ class GuestBackend:
         require(self.psql('-c', "SELECT current_setting('listen_addresses')='' AND current_setting('server_encoding')='UTF8' AND NOT EXISTS(SELECT FROM pg_namespace WHERE nspname NOT IN ('pg_catalog','information_schema','public','pg_toast')) AND NOT EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)") == 't',
                 'database not fresh or socket-only')
 
+    def clock_sample(self, sysid):
+        """Clock-qualification operation: SQL and Python clocks inside the fresh socket-only cluster."""
+        row = self.psql('-c', "SELECT system_identifier::text || '|' || extract(epoch FROM clock_timestamp())::text "
+                              "FROM pg_control_system()", database='postgres')
+        identifier, _, epoch = row.partition('|')
+        require(identifier == sysid, 'clock sample cluster identity differs')
+        return clock_qualification.sample(postgres=float(epoch))
+
+    def clock_report(self, request, sysid, value):
+        return clock_qualification.guest_report(request, sysid, value, clock_qualification.read_kmsg())
+
     def migrate(self, migrations):
         for row in migrations:
             relative = Path(row['path'])
@@ -243,8 +269,7 @@ class GuestBackend:
             require(timeshift._read_frame(staged, 0, timeshift.CONTROL_BYTES) == request, 'staged request differs')
             require(timeshift._read_frame(staged, timeshift.CONTROL_BYTES, timeshift.CONTROL_BYTES) ==
                     timeshift._cluster_witness(request, sysid), 'staged cluster witness differs')
-            report = timeshift._read_frame(staged, 2 * timeshift.CONTROL_BYTES,
-                                          timeshift.EVIDENCE_BYTES - 2 * timeshift.CONTROL_BYTES)
+            report = timeshift._read_frame(staged, timeshift.REPORT_OFFSET, timeshift.REPORT_BYTES)
         return timeshift.validate_report(report, request, sysid)
 
     def stop(self):
@@ -261,17 +286,27 @@ class GuestBackend:
         try:
             timeshift.record_report(EVIDENCE, report)
             with EVIDENCE.open('rb') as raw:
-                require(timeshift._read_frame(raw, 2 * timeshift.CONTROL_BYTES,
-                                             timeshift.EVIDENCE_BYTES - 2 * timeshift.CONTROL_BYTES) == report,
+                require(timeshift._read_frame(raw, timeshift.REPORT_OFFSET, timeshift.REPORT_BYTES) == report,
                         'report flush readback differs')
         except Exception:
             self.invalidate()
             raise
 
+    def seal(self, request, sysid, report):
+        """Completion seal, written only after clean PostgreSQL stop and report readback."""
+        try:
+            timeshift.record_seal(EVIDENCE, request, sysid, report)
+            require(timeshift.read_seal(EVIDENCE) == timeshift.seal_frame(request, sysid, report),
+                    'seal flush readback differs')
+        except Exception:
+            self.invalidate()
+            raise
+
     def invalidate(self):
+        """Zero the report and the completion seal (everything after the control frames)."""
         with EVIDENCE.open('r+b') as raw:
-            raw.seek(2 * timeshift.CONTROL_BYTES)
-            raw.write(bytes(timeshift.EVIDENCE_BYTES - 2 * timeshift.CONTROL_BYTES))
+            raw.seek(timeshift.REPORT_OFFSET)
+            raw.write(bytes(timeshift.EVIDENCE_BYTES - timeshift.REPORT_OFFSET))
             raw.flush()
             os.fsync(raw.fileno())
 
@@ -284,6 +319,7 @@ def ready(backend):
     backend.boundary()
     backend.claim_ready()
     backend.source()
+    backend.runtime()
     backend.mount()
     backend.inputs()
     backend.ready_complete()
@@ -298,14 +334,21 @@ def journey(backend):
     request, migrations = backend.inputs()
     sysid = backend.init()
     backend.record_cluster(request, sysid)
+    clock = request.get('operation') == timeshift.CLOCK_OPERATION
     try:
         backend.start()
-        backend.database(sysid)
-        backend.migrate(migrations)
-        report = backend.child(request, sysid)
+        if clock:
+            value = backend.clock_sample(sysid)
+        else:
+            backend.database(sysid)
+            backend.migrate(migrations)
+            report = backend.child(request, sysid)
     finally:
         backend.stop()
+    if clock:
+        report = backend.clock_report(request, sysid, value)
     backend.publish(report)
+    backend.seal(request, sysid, report)
     try:
         backend.poweroff()
     except Exception:

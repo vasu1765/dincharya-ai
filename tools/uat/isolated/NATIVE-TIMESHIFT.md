@@ -159,16 +159,28 @@ login targets. The journey unit follows this contract.
    kills and reaps only the recorded QEMU process. Unverified exit requires
    attended containment and retains the owned phase media.
 
-The evidence image has three fixed frames at byte offsets 0, 4096 and 8192.
-The first two are 4096 bytes each. The report frame is 57,344 bytes. Each
-frame contains a four-byte big-endian length, that many ASCII JSON bytes,
-and zero padding. The host writes the launch frame before boot and reads
-the exact-size image directly only after verified QEMU exit. Acceptance
-checks phase, nonce, control-file witness and report
-cluster ID, fixture and migration pins, complete case results, clean child
-closure, and a recomputed clock proof. Teardown deletes only created phase
-media after exit, then verifies host clock integrity. The owner retains the
-grant and the sanitized result outside the scratch directory.
+The evidence image has four fixed frames at byte offsets 0, 4096, 8192 and 61440
+(65,536 bytes in total). The request and witness frames are 4096 bytes each, the report
+frame is 49,152 bytes and the completion seal is 4096 bytes. Each frame contains a
+four-byte big-endian length, that many ASCII JSON bytes, and zero padding. The host writes
+the launch frame before boot. The trusted guest bootstrap writes the seal last: only after
+PostgreSQL has stopped with the control-file state `shut down`, the report has been
+published and read back. The seal binds phase, nonce, cluster system identifier, the SHA-256
+of the canonical report and `postgres_state: shut down`. Failure cleanup, a flush mismatch or
+a failed poweroff request zeroes both the report and the seal.
+
+The host reads the exact-size image directly only after QEMU has exited by itself with status 0
+before the phase deadline (a killed, timed-out or nonzero process is never read). It accepts
+nothing without a seal that matches the report bytes it reads, so a guest killed after
+publishing, a missing ExecStopPost, or an OnFailure poweroff all yield refused evidence. It
+checks phase, nonce, control-file witness and report cluster ID, fixture and migration pins,
+complete case results, clean child closure, and a recomputed clock proof. All phases must be
+sealed; any single refusal ends the attempt. Teardown deletes only created phase media after
+exit, then verifies host clock integrity. The owner retains the grant and the sanitized result
+outside the scratch directory.
+
+The seal is written by the guest, so it protects against partial, stale and failed-journey
+evidence, not against a malicious guest. That trust boundary is the sealed, hash-pinned image.
 
 The guest services, installer and host ownership/cleanup checks have source-only
 validation. Machine-specific pins, independent review, exact image hashes,

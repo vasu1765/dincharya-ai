@@ -13,9 +13,20 @@ def base(phase):
 
 def good(phase='in-horizon', offset=40.0):
     t = base(phase) + offset
-    return {'protocol': 1, 'guest_realtime': t, 'guest_rtc': int(t), 'application': t + 0.01,
-            'guest_monotonic': offset + 5, 'rtc_name': 'rtc_cmos', 'clocksource': 'tsc',
-            'available_clocksources': ['tsc', 'hpet', 'acpi_pm'], 'no_kvmclock': True}
+    return {'protocol': 2, 'guest_realtime': t, 'guest_rtc': int(t), 'application': t + 0.01, 'postgres': t + 0.02,
+            'guest_monotonic': offset + 5, 'guest_monotonic_end': offset + 5.5, 'rtc_name': 'rtc_cmos',
+            'clocksource': 'tsc', 'available_clocksources': ['tsc', 'hpet', 'acpi_pm'], 'no_kvmclock': True,
+            'cpu_flags': ['constant_tsc', 'hypervisor', 'nonstop_tsc', 'tsc']}
+
+
+def kmsg(extra=(), count=30):
+    lines = ['6,0,0,-;Linux version 6.1.0 (debian)', '6,1,5,-;Command line: root=/dev/vda1 no-kvmclock']
+    lines += [f'6,{i},{i * 10},-;boot message {i}' for i in range(2, count)]
+    lines += [f'6,{count + i},{(count + i) * 10},-;{text}' for i, text in enumerate(extra)]
+    return '\n'.join(lines) + '\n'
+
+
+LOG = kmsg()
 
 
 HOST = ((1_797_000_000.0, 100.0), (1_797_000_120.0, 220.0))
@@ -30,7 +41,7 @@ class PhaseMirror(TestCase):
 
 class Check(TestCase):
     def test_qualified_record(self):
-        record = cq.check('in-horizon', good(), *HOST, boot_seconds=90)
+        record = cq.check('in-horizon', good(), *HOST, boot_seconds=90, kernel_log=LOG)
         self.assertTrue(record['qualified'])
         self.assertEqual(record['clocksource'], 'tsc')
         self.assertGreater(record['host_separation_days'], 300)
@@ -46,13 +57,13 @@ class Check(TestCase):
             'extra field': (dict(good(), extra=1), {}),
             'non-finite': (dict(good(), application=float('nan')), {}),
             'wrong phase': (good('out-of-horizon'), {}),
-            'watchdog': (good(), {'kernel_messages': 'clocksource: timekeeping watchdog on CPU1: Marking clocksource tsc as unstable'}),
+            'watchdog': (good(), {'kernel_messages': kmsg(['clocksource: timekeeping watchdog on CPU1: Marking clocksource tsc as unstable'])}),
             'host stepped': (good(), {'host_after': (1_797_000_200.0, 220.0)}),
         }
         for name, (value, extra) in cases.items():
             with self.subTest(name), self.assertRaises(cq.Unqualified):
                 cq.check('in-horizon', value, extra.get('host_before', HOST[0]), extra.get('host_after', HOST[1]),
-                         90, extra.get('kernel_messages', ''))
+                         90, extra.get('kernel_messages', LOG))
 
     def test_argv_is_nicless_kvm_with_phase_rtc(self):
         argv = cq.qemu_argv('/usr/bin/qemu-system-x86_64', '/owner/overlay.qcow2', 'out-of-horizon')
@@ -77,7 +88,9 @@ class Sample(TestCase):
             (source / 'available_clocksource').write_text('tsc hpet acpi_pm\n')
             (root / 'proc').mkdir()
             (root / 'proc/cmdline').write_text('BOOT_IMAGE=/vmlinuz root=/dev/vda1 ro no-kvmclock\n')
+            (root / 'proc/cpuinfo').write_text('processor\t: 0\nflags\t\t: fpu tsc constant_tsc nonstop_tsc hypervisor\n')
             value = cq.sample(root)
         self.assertEqual(value['guest_rtc'], 1943058600)
         self.assertTrue(value['no_kvmclock'])
+        self.assertEqual(value['cpu_flags'], ['constant_tsc', 'hypervisor', 'nonstop_tsc', 'tsc'])
         self.assertEqual(value['clocksource'], 'tsc')

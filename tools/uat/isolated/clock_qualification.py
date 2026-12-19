@@ -1,54 +1,62 @@
-"""TEST-INFRA-01 future-date clock infrastructure qualification (owner-operated, read-only).
+"""TEST-INFRA clock qualification for the future-date VM (owner-operated, read-only).
 
-This is not Adhika acceptance and consumes no OD-09 grant. It runs on a
-throwaway qcow2 overlay of the preserved prepared runtime (never the sealed
-image and never the original), booted KVM-only with no NIC at each phase's
-RTC base. Inside the guest, ``sample`` prints one JSON line of clock evidence.
-On the host, ``check`` validates that line against the reviewed phase and the
-host realtime/monotonic pairs recorded around the boot. Standard library only;
-the guest command performs no writes and needs no network.
+This is not Adhika acceptance and consumes no OD-09 grant. Two modes:
 
-  guest:  python3 -I -B clock_qualification.py sample
+* Automated (preferred): ``run`` verifies the sealed image SHA-256, creates a fresh qcow2
+  overlay with ``qemu-img`` (never pre-existing, removed afterwards), writes a
+  ``clock-qualification`` launch frame and boots the SAME sealed vm_bootstrap journey
+  without login at each phase RTC base. The guest samples SQL/Python/realtime/RTC/monotonic
+  clocks, clocksource, CPU flags and the complete kernel log, stops PostgreSQL cleanly and
+  publishes a sealed report that the host accepts only under the timeshift H03-06 rules.
+* Attended: guest ``sample`` and host ``check`` remain usable on a throwaway overlay.
+
+  host:   python3 -B -m tools.uat.isolated.clock_qualification run --qemu Q --qemu-img I \
+              --image IMG --image-sha256 H --input-image INP --input-sha256 H --run-root DIR
+  guest:  python3 -I -B clock_qualification.py sample [--psql-socket DIR]
   host:   python3 -B -m tools.uat.isolated.clock_qualification check --phase in-horizon \
-              --sample SAMPLE.json --host-before R0 M0 --host-after R1 M1 --boot-seconds S
-          python3 -B -m tools.uat.isolated.clock_qualification argv --phase in-horizon \
-              --qemu Q --overlay OVERLAY.qcow2
+              --sample SAMPLE.json --kernel-log LOG.txt --host-before R0 M0 --host-after R1 M1 \
+              --boot-seconds S
+
+All QEMU and qemu-img calls go through an injectable runner and never through a shell.
 """
 import argparse
+import base64
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
+import shutil
+import stat
+import subprocess
 import sys
 import time
+import zlib
 
-# Mirrors timeshift.PHASES (RTC base, half-open IST window). The host check
-# imports timeshift when available and asserts these values are identical.
+# Mirrors timeshift.PHASES (RTC base, half-open IST window); a test asserts identity.
 PHASE_RTC = {'out-of-horizon': '2030-07-15T03:30:00', 'in-horizon': '2031-08-03T03:30:00'}
+PROTOCOL = 2
+OPERATION = 'clock-qualification'
 TOLERANCE_SECONDS = 2.0
 BOOT_ALLOWANCE_SECONDS = 600
-WATCHDOG = re.compile(r'clocksource.*(unstable|watchdog|skew)|timekeeping watchdog', re.IGNORECASE)
-
-
-def sample(root=Path('/')):
-    """Guest side. Reads kernel, RTC and Python clocks plus clocksource state."""
-    realtime = time.clock_gettime(time.CLOCK_REALTIME)
-    rtc = int((root / 'sys/class/rtc/rtc0/since_epoch').read_text().strip())
-    application = datetime.now(timezone.utc).timestamp()
-    monotonic = time.clock_gettime(time.CLOCK_MONOTONIC)
-    source = root / 'sys/devices/system/clocksource/clocksource0'
-    cmdline = (root / 'proc/cmdline').read_text().split()
-    return {'protocol': 1, 'guest_realtime': realtime, 'guest_rtc': rtc, 'application': application,
-            'guest_monotonic': monotonic,
-            'rtc_name': (root / 'sys/class/rtc/rtc0/name').read_text().strip(),
-            'clocksource': (source / 'current_clocksource').read_text().strip(),
-            'available_clocksources': (source / 'available_clocksource').read_text().split(),
-            'no_kvmclock': 'no-kvmclock' in cmdline}
-
-
-def _finite(value):
-    return type(value) in (int, float) and math.isfinite(value)
+PHASE_SECONDS = 420
+OVERALL_SECONDS = 900
+TOOL_SECONDS = 30
+MIN_KERNEL_RECORDS = 20
+MAX_LOG_BYTES = 4 * 1024 * 1024
+REQUIRED_TSC_FLAGS = ('constant_tsc', 'nonstop_tsc')
+TSC_FLAGS = frozenset(REQUIRED_TSC_FLAGS) | {'tsc', 'tsc_reliable', 'tsc_known_freq', 'hypervisor'}
+SAMPLE_FIELDS = {'protocol', 'guest_realtime', 'guest_rtc', 'application', 'postgres', 'guest_monotonic',
+                 'guest_monotonic_end', 'rtc_name', 'clocksource', 'available_clocksources', 'no_kvmclock',
+                 'cpu_flags'}
+SAFE_PATH = re.compile(r'/[A-Za-z0-9_./-]+')
+DIGEST = re.compile(r'[0-9a-f]{64}')
+WATCHDOG = re.compile(
+    r'clocksource.*(unstable|watchdog|skew|insane|marking)|timekeeping watchdog|'
+    r'(tsc|clock\w*).*(unstable|skew)|marking (tsc|clocksource)', re.IGNORECASE)
+KMSG = re.compile(r'(\d+),(\d+),(\d+),([^;]*);(.*)')
 
 
 class Unqualified(RuntimeError):
@@ -60,29 +68,115 @@ def require(condition, reason):
         raise Unqualified(reason)
 
 
-def check(phase, value, host_before, host_after, boot_seconds, kernel_messages=''):
+def safe_path(value, what='path'):
+    """Absolute literal path: no ',' (QEMU option delimiter), control characters, '..' or aliases."""
+    require(isinstance(value, str) and SAFE_PATH.fullmatch(value) and os.path.normpath(value) == value
+            and '..' not in Path(value).parts, f'unsafe {what}')
+    return value
+
+
+def _finite(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+# Guest side.
+
+def read_kmsg(path='/dev/kmsg'):
+    """Complete kernel ring buffer from the first record; /dev/kmsg yields one record per read."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    chunks = []
+    try:
+        while True:
+            try:
+                data = os.read(fd, 65536)
+            except BlockingIOError:
+                break
+            if not data:
+                break
+            chunks.append(data)
+    finally:
+        os.close(fd)
+    return b''.join(chunks).decode('utf-8', 'replace')
+
+
+def sample(root=Path('/'), postgres=None):
+    """Guest side. Reads kernel, RTC and Python clocks plus clocksource state; no writes."""
+    realtime = time.clock_gettime(time.CLOCK_REALTIME)
+    rtc = int((root / 'sys/class/rtc/rtc0/since_epoch').read_text().strip())
+    application = datetime.now(timezone.utc).timestamp()
+    monotonic = time.clock_gettime(time.CLOCK_MONOTONIC)
+    source = root / 'sys/devices/system/clocksource/clocksource0'
+    cmdline = (root / 'proc/cmdline').read_text().split()
+    flags = set()
+    for line in (root / 'proc/cpuinfo').read_text().splitlines():
+        if line.startswith('flags'):
+            flags = set(line.split(':', 1)[1].split())
+            break
+    return {'protocol': PROTOCOL, 'guest_realtime': realtime, 'guest_rtc': rtc, 'application': application,
+            'postgres': postgres, 'guest_monotonic': monotonic,
+            'guest_monotonic_end': time.clock_gettime(time.CLOCK_MONOTONIC),
+            'rtc_name': (root / 'sys/class/rtc/rtc0/name').read_text().strip(),
+            'clocksource': (source / 'current_clocksource').read_text().strip(),
+            'available_clocksources': (source / 'available_clocksource').read_text().split(),
+            'no_kvmclock': 'no-kvmclock' in cmdline, 'cpu_flags': sorted(flags & TSC_FLAGS)}
+
+
+def guest_report(request, system_identifier, value, kernel_log):
+    """Sealed-journey report body. The log is carried whole (compressed) so the host can judge it."""
+    raw = kernel_log.encode('utf-8')
+    return {'operation': OPERATION, 'phase': request['phase'], 'nonce': request['nonce'],
+            'system_identifier': system_identifier, 'sample': value,
+            'kernel_log_z': base64.b64encode(zlib.compress(raw, 9)).decode('ascii'),
+            'kernel_log_sha256': hashlib.sha256(raw).hexdigest(), 'kernel_log_bytes': len(raw)}
+
+
+# Host side: judgement.
+
+def analyze_kernel_log(text):
+    """Require the complete log from boot start and reject watchdog/unstable/skew evidence."""
+    require(isinstance(text, str) and text.strip(), 'kernel log missing or empty')
+    expected, records, watchdog = 0, [], 0
+    for line in text.splitlines():
+        if not line or line[0] == ' ':
+            continue  # blank line or dictionary continuation of the preceding record
+        match = KMSG.fullmatch(line)
+        require(match is not None, 'kernel log record malformed')
+        require(int(match[2]) == expected, 'kernel log truncated or discontinuous')
+        expected += 1
+        records.append(match[5])
+        if WATCHDOG.search(match[5]):
+            watchdog += 1
+    require(len(records) >= MIN_KERNEL_RECORDS, 'kernel log too short')
+    require(records[0].startswith('Linux version'), 'kernel log does not start at boot')
+    require(any('Command line:' in r or 'Kernel command line' in r for r in records), 'kernel command line missing')
+    require(watchdog == 0, 'clocksource watchdog warnings present')
+    return {'records': len(records), 'watchdog_lines': watchdog}
+
+
+def check(phase, value, host_before, host_after, boot_seconds, kernel_log):
     """Host side. Returns a sanitized qualification record or raises Unqualified."""
     require(phase in PHASE_RTC, 'unknown phase')
-    require(type(value) is dict and set(value) == {
-        'protocol', 'guest_realtime', 'guest_rtc', 'application', 'guest_monotonic', 'rtc_name',
-        'clocksource', 'available_clocksources', 'no_kvmclock'}, 'sample fields')
-    require(value['protocol'] == 1 and all(_finite(value[k]) for k in (
-        'guest_realtime', 'guest_rtc', 'application', 'guest_monotonic')), 'sample values')
+    require(type(value) is dict and set(value) == SAMPLE_FIELDS, 'sample fields')
+    require(value['protocol'] == PROTOCOL and all(_finite(value[k]) for k in (
+        'guest_realtime', 'guest_rtc', 'application', 'postgres', 'guest_monotonic', 'guest_monotonic_end')),
+        'sample values')
     require(_finite(boot_seconds) and 0 < boot_seconds <= BOOT_ALLOWANCE_SECONDS, 'boot duration')
     base = datetime.fromisoformat(PHASE_RTC[phase]).replace(tzinfo=timezone.utc).timestamp()
-    clocks = (value['guest_realtime'], value['guest_rtc'], value['application'])
+    clocks = (value['guest_realtime'], value['guest_rtc'], value['application'], value['postgres'])
     spread = max(clocks) - min(clocks)
-    require(spread <= TOLERANCE_SECONDS, 'guest clocks disagree')
-    # The emulated RTC started at the phase base; the guest cannot be earlier
-    # than it, and not later than the host-observed boot duration plus tolerance.
+    require(spread <= TOLERANCE_SECONDS, 'guest clocks (SQL, Python, realtime, RTC) disagree')
     elapsed = value['guest_realtime'] - base
     require(-TOLERANCE_SECONDS <= elapsed <= boot_seconds + TOLERANCE_SECONDS,
             'guest realtime inconsistent with RTC base and boot duration')
-    require(value['guest_monotonic'] <= boot_seconds + TOLERANCE_SECONDS, 'guest monotonic exceeds boot')
-    require(value['no_kvmclock'] and value['clocksource'] != 'kvm-clock', 'kvm paravirtual clock active')
+    require(0 < value['guest_monotonic'] <= value['guest_monotonic_end'], 'guest monotonic clock not strictly positive and monotonic')
+    require(value['guest_monotonic_end'] <= boot_seconds + TOLERANCE_SECONDS, 'guest monotonic exceeds boot')
+    require(value['no_kvmclock'], 'no-kvmclock not on the kernel command line')
+    require(isinstance(value['available_clocksources'], list) and value['clocksource'] == 'tsc'
+            and 'tsc' in value['available_clocksources'], 'clocksource is not exactly tsc and available')
+    require(isinstance(value['cpu_flags'], list) and all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
+            'constant_tsc/nonstop_tsc CPU flags missing')
     require(value['rtc_name'] in ('rtc_cmos', 'rtc-cmos'), 'rtc0 is not the emulated CMOS RTC')
-    watchdog = len([line for line in kernel_messages.splitlines() if WATCHDOG.search(line)])
-    require(watchdog == 0, 'clocksource watchdog warnings present')
+    log = analyze_kernel_log(kernel_log)
     (real0, mono0), (real1, mono1) = host_before, host_after
     require(all(_finite(x) for x in (real0, mono0, real1, mono1)), 'host clock pairs')
     drift = abs((real1 - real0) - (mono1 - mono0))
@@ -92,26 +186,195 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_messages='
     require(separation_days >= 300, 'guest clock not separated from host')
     return {'phase': phase, 'spread_seconds': round(spread, 6), 'elapsed_from_rtc_base': round(elapsed, 3),
             'clocksource': value['clocksource'], 'host_drift_seconds': round(drift, 3),
-            'host_separation_days': round(separation_days, 1), 'watchdog_lines': watchdog, 'qualified': True}
+            'host_separation_days': round(separation_days, 1), 'kernel_records': log['records'],
+            'watchdog_lines': log['watchdog_lines'], 'qualified': True}
 
+
+def validate_report(report, request, system_identifier):
+    """Binding and log integrity of a sealed clock-qualification report. Returns (sample, kernel_log)."""
+    require(type(report) is dict and set(report) == {'operation', 'phase', 'nonce', 'system_identifier', 'sample',
+                                                     'kernel_log_z', 'kernel_log_sha256', 'kernel_log_bytes'},
+            'report fields')
+    require(report['operation'] == OPERATION == request.get('operation') and report['phase'] == request['phase']
+            and report['nonce'] == request['nonce'] and report['system_identifier'] == system_identifier,
+            'report binding differs')
+    require(isinstance(report['kernel_log_z'], str) and isinstance(report['kernel_log_sha256'], str)
+            and type(report['kernel_log_bytes']) is int, 'kernel log fields')
+    try:
+        engine = zlib.decompressobj()
+        raw = engine.decompress(base64.b64decode(report['kernel_log_z'], validate=True), MAX_LOG_BYTES)
+        require(not engine.unconsumed_tail and engine.eof, 'kernel log truncated or oversized')
+    except (ValueError, zlib.error) as exc:
+        raise Unqualified('kernel log undecodable') from exc
+    require(len(raw) == report['kernel_log_bytes'] and raw and
+            hashlib.sha256(raw).hexdigest() == report['kernel_log_sha256'], 'kernel log digest differs')
+    return report['sample'], raw.decode('utf-8', 'replace')
+
+
+# Host side: media and QEMU.
 
 def qemu_argv(qemu, overlay, phase):
-    """Attended serial-console variant of timeshift.qemu_argv: same machine, CPU, RTC; no NIC, no extra drives."""
-    require(phase in PHASE_RTC and Path(qemu).is_absolute() and Path(overlay).is_absolute(), 'argv inputs')
+    """Attended serial-console variant: same machine, CPU, RTC; no NIC, one drive."""
+    require(phase in PHASE_RTC, 'unknown phase')
+    safe_path(qemu, 'qemu path')
+    safe_path(overlay, 'overlay path')
     return [qemu, '-nodefaults', '-no-user-config', '-no-reboot', '-machine', 'q35', '-accel', 'kvm',
             '-cpu', 'host', '-smp', '2', '-m', '2048', '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
             '-nic', 'none', '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-parallel', 'none',
             '-drive', f'if=virtio,index=0,format=qcow2,file={overlay}']
 
 
+def sealed_qemu_argv(qemu, overlay, input_image, evidence, phase):
+    """Canonical sealed-image invocation (identical drive layout and RTC to timeshift.qemu_argv)."""
+    require(phase in PHASE_RTC, 'unknown phase')
+    paths = [safe_path(p, 'drive path') for p in (overlay, input_image, evidence)]
+    require(len(set(paths)) == 3, 'drive paths must be distinct')
+    safe_path(qemu, 'qemu path')
+    return [qemu, '-nodefaults', '-no-user-config', '-no-reboot', '-machine', 'q35', '-accel', 'kvm',
+            '-cpu', 'host', '-smp', '2', '-m', '2048', '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
+            '-nic', 'none', '-display', 'none', '-monitor', 'none', '-serial', 'none', '-parallel', 'none',
+            '-drive', f'if=virtio,index=0,format=qcow2,file={paths[0]}',
+            '-drive', f'if=virtio,index=1,format=raw,readonly=on,file={paths[1]}',
+            '-drive', f'if=virtio,index=2,format=raw,file={paths[2]}']
+
+
+def check_overlay_chain(info_json, overlay, image):
+    """Parse ``qemu-img info --output=json --backing-chain``: exactly overlay -> exact standalone image."""
+    try:
+        chain = json.loads(info_json)
+    except ValueError as exc:
+        raise Unqualified('qemu-img info output is not JSON') from exc
+    require(isinstance(chain, list) and len(chain) == 2 and all(isinstance(e, dict) for e in chain),
+            'unexpected qcow2 backing chain')
+    top, base = chain
+    require([top.get('filename'), base.get('filename')] == [overlay, image]
+            and top.get('format') == 'qcow2' and base.get('format') == 'qcow2', 'unexpected qcow2 chain files')
+    require(top.get('backing-filename') == image and top.get('full-backing-filename') == image
+            and top.get('backing-filename-format') == 'qcow2', 'overlay backing path or format differs')
+    for entry in chain:
+        details = (entry.get('format-specific') or {}).get('data') or {}
+        require('data-file' not in details and not details.get('corrupt', False), 'unexpected qcow2 metadata')
+    require(not any(k in base for k in ('backing-filename', 'full-backing-filename', 'backing-filename-format')),
+            'sealed image must be standalone')
+    return True
+
+
+class SubprocessRunner:
+    """Production runner. Tests inject a fake with the same two methods."""
+    env = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}
+
+    def tool(self, argv, timeout=TOOL_SECONDS):
+        try:
+            return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=timeout,
+                                  stdin=subprocess.DEVNULL, cwd='/', env=self.env).stdout
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise Unqualified('host tool failed: ' + Path(argv[0]).name) from exc
+
+    def start(self, argv):
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, cwd='/', env=self.env)
+
+
+def _regular(path, what):
+    safe_path(path, what)
+    info = os.lstat(path)
+    require(stat.S_ISREG(info.st_mode), f'{what} must be a regular file')
+    return info
+
+
+def _import_timeshift():
+    from . import timeshift  # lazy: the guest `sample` path must stay standard-library only
+    return timeshift
+
+
+def run(*, qemu, qemu_img, image, image_sha256, input_image, input_sha256, run_root, phases=None,
+        runner=None, boundary=None, artifact_check=None, clock=time):
+    """Automated qualification of the sealed image; serial phases, no retries, own media only."""
+    ts = _import_timeshift()
+    runner = runner or SubprocessRunner()
+    (boundary or ts._check_host_boundary)()
+    artifact_check = artifact_check or ts.protected_artifact
+    phases = list(phases or PHASE_RTC)
+    require(all(p in PHASE_RTC for p in phases) and len(set(phases)) == len(phases), 'unknown phase')
+    for tool, label in ((qemu, 'qemu'), (qemu_img, 'qemu-img')):
+        _regular(tool, label)
+    image_info, input_info = _regular(image, 'image'), _regular(input_image, 'input image')
+    require(os.path.samestat(image_info, input_info) is False, 'image and input must be distinct files')
+    for path, pin, info in ((image, image_sha256, image_info), (input_image, input_sha256, input_info)):
+        require(isinstance(pin, str) and DIGEST.fullmatch(pin), 'media SHA-256 pin malformed')
+        artifact_check(Path(path))
+        require(info.st_nlink == 1, 'media must have one filesystem link')
+        require(ts.file_digest(Path(path)) == pin, 'media SHA-256 differs from the pin')
+    root = safe_path(run_root, 'run root')
+    info = os.lstat(root)
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077
+            and not any(Path(root).iterdir()), 'run root must be an empty private directory owned by the launcher')
+    started = clock.monotonic()
+    records = []
+    for name in phases:
+        records.append(_run_phase(ts, name, qemu, qemu_img, image, input_image, root, runner, clock, started))
+    return records
+
+
+def _run_phase(ts, name, qemu, qemu_img, image, input_image, root, runner, clock, started):
+    phase = ts.PHASE_BY_NAME[name]
+    directory = os.path.join(root, name)
+    overlay, evidence = os.path.join(directory, 'root.qcow2'), os.path.join(directory, 'evidence.raw')
+    os.mkdir(directory, 0o700)
+    owned = os.lstat(directory)
+    process = None
+    try:
+        require(not os.path.lexists(overlay), 'overlay already exists')
+        argv = sealed_qemu_argv(qemu, overlay, input_image, evidence, name)
+        runner.tool([qemu_img, 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', image, overlay])
+        check_overlay_chain(runner.tool([qemu_img, 'info', '--output=json', '--backing-chain', overlay]),
+                            overlay, image)
+        with open(evidence, 'xb') as handle:
+            handle.truncate(ts.EVIDENCE_BYTES)
+        request = ts.clock_launch_request(phase, os.urandom(12).hex(), clock.time())
+        with open(evidence, 'r+b') as handle:
+            ts._write_frame(handle, 0, ts.CONTROL_BYTES, request)
+        deadline = min(started + OVERALL_SECONDS - 60, clock.monotonic() + PHASE_SECONDS)
+        require(deadline > clock.monotonic(), 'deadline expired before QEMU start')
+        before = (clock.time(), clock.monotonic())
+        process = runner.start(argv)
+        try:
+            process.wait(timeout=max(0, deadline - clock.monotonic()))
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            process.wait(timeout=15)
+            raise Unqualified('QEMU did not exit by itself within the deadline') from exc
+        after = (clock.time(), clock.monotonic())
+        report, sysid = ts.read_sealed_evidence(process, evidence, request)
+        value, log = validate_report(report, request, sysid)
+        return check(name, value, before, after, after[1] - before[1], log) | {'system_identifier': sysid}
+    finally:
+        if process is not None and process.poll() is None:
+            pass  # uncertain exit: retain owned media for attended containment
+        else:
+            current = os.lstat(directory)
+            if stat.S_ISDIR(current.st_mode) and (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
+                shutil.rmtree(directory)
+
+
+def sql_epoch(socket_dir, runner=None):
+    """Guest attended helper: PostgreSQL clock_timestamp as epoch seconds over the Unix socket."""
+    runner = runner or SubprocessRunner()
+    safe_path(socket_dir, 'socket directory')
+    out = runner.tool(['/opt/pg17/bin/psql', '-X', '-At', '-w', '-U', 'postgres', '-h', socket_dir, '-d', 'postgres',
+                       '-c', 'SELECT extract(epoch FROM clock_timestamp())'])
+    return float(out.strip())
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     modes = parser.add_subparsers(dest='mode', required=True)
-    modes.add_parser('sample')
+    sampler = modes.add_parser('sample')
+    sampler.add_argument('--psql-socket', help='socket directory of the local PostgreSQL for the SQL clock')
     checker = modes.add_parser('check')
     checker.add_argument('--phase', required=True, choices=sorted(PHASE_RTC))
     checker.add_argument('--sample', required=True, type=Path)
-    checker.add_argument('--kernel-messages', type=Path, help='guest dmesg text copied from the console')
+    checker.add_argument('--kernel-log', required=True, type=Path, help='complete /dev/kmsg text from boot start')
     checker.add_argument('--host-before', nargs=2, type=float, required=True, metavar=('REALTIME', 'MONOTONIC'))
     checker.add_argument('--host-after', nargs=2, type=float, required=True, metavar=('REALTIME', 'MONOTONIC'))
     checker.add_argument('--boot-seconds', type=float, required=True)
@@ -119,18 +382,31 @@ def main(argv=None):
     argv_mode.add_argument('--phase', required=True, choices=sorted(PHASE_RTC))
     argv_mode.add_argument('--qemu', required=True)
     argv_mode.add_argument('--overlay', required=True)
+    runner = modes.add_parser('run')
+    for flag in ('qemu', 'qemu-img', 'image', 'image-sha256', 'input-image', 'input-sha256', 'run-root'):
+        runner.add_argument('--' + flag, required=True)
+    runner.add_argument('--phase', action='append', choices=sorted(PHASE_RTC))
     args = parser.parse_args(argv)
     try:
         if args.mode == 'sample':
-            print(json.dumps(sample(), sort_keys=True))
+            postgres = sql_epoch(args.psql_socket) if args.psql_socket else None
+            print(json.dumps(sample(postgres=postgres), sort_keys=True))
         elif args.mode == 'argv':
             print(json.dumps(qemu_argv(args.qemu, args.overlay, args.phase)))
+        elif args.mode == 'run':
+            print(json.dumps(run(qemu=args.qemu, qemu_img=args.qemu_img, image=args.image,
+                                 image_sha256=args.image_sha256, input_image=args.input_image,
+                                 input_sha256=args.input_sha256, run_root=args.run_root, phases=args.phase),
+                             sort_keys=True))
         else:
-            messages = args.kernel_messages.read_text() if args.kernel_messages else ''
             print(json.dumps(check(args.phase, json.loads(args.sample.read_text()), args.host_before,
-                                   args.host_after, args.boot_seconds, messages), sort_keys=True))
+                                   args.host_after, args.boot_seconds, args.kernel_log.read_text()),
+                             sort_keys=True))
     except (Unqualified, OSError, ValueError) as exc:
         print('UNQUALIFIED: ' + (str(exc) if isinstance(exc, Unqualified) else 'input error'), file=sys.stderr)
+        return 1
+    except Exception as exc:  # target.TargetRefused from host-boundary and evidence checks
+        print('UNQUALIFIED: ' + type(exc).__name__ + ': ' + str(exc), file=sys.stderr)
         return 1
     return 0
 

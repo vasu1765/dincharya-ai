@@ -23,7 +23,7 @@ class JourneyTests(TestCase):
     def test_readiness_ordered_and_bounded(self):
         vm.ready(self.backend)
         self.assertEqual(self.backend.mock_calls, [call.begin(60), call.boundary(), call.claim_ready(),
-                         call.source(), call.mount(), call.inputs(), call.ready_complete()])
+                         call.source(), call.runtime(), call.mount(), call.inputs(), call.ready_complete()])
 
     def test_missing_input_never_marks_ready(self):
         self.backend.inputs.side_effect = vm.BootstrapBlocked('missing input')
@@ -38,7 +38,8 @@ class JourneyTests(TestCase):
                          call.record_cluster(self.request, self.backend.init.return_value), call.start(),
                          call.database(self.backend.init.return_value), call.migrate(self.migrations),
                          call.child(self.request, self.backend.init.return_value), call.stop(),
-                         call.publish(self.report), call.poweroff()])
+                         call.publish(self.report),
+                         call.seal(self.request, self.backend.init.return_value, self.report), call.poweroff()])
 
     def test_consumed_attempt_fails_before_init(self):
         self.backend.claim_journey.side_effect = vm.BootstrapBlocked('consumed')
