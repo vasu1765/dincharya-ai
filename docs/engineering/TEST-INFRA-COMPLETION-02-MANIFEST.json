@@ -1,0 +1,173 @@
+{
+ "cycle": "TEST-INFRA-COMPLETION-02 round 2",
+ "frozen_reviewed": {
+  "hybrid-04": "99118c6c95e1da9b2b9ab4f71f6c4ae84d0bb5fc",
+  "lunar-successor-01": "2a7d77d2291a91effdc9ff65db6a2ac214c3c464",
+  "lunar-successor-02-candidate": "6d70b1cb8ac7eb81d6e3a74f535665b048d8c799"
+ },
+ "packages": {
+  "handoff-line": {
+   "base": "99118c6c95e1da9b2b9ab4f71f6c4ae84d0bb5fc",
+   "branch": "development/m2-tic02-handoff",
+   "files": {
+    "docs/ACTIVE_TASKS.md": "3bfdd51dedcc6e4d8cfa652e2079a4254f5594c3",
+    "docs/AGENT_CONTEXT.md": "38f7e2f531e9affa84579788dca4054d3e1bab2a",
+    "docs/HANDOFF.md": "f3774159f4cd441a40141e5ff718db1cabcbdf25",
+    "docs/engineering/DEFERRED-ORCHESTRATION.md": "734af887109ff305c7296a95a4b1c5ebf89542ee",
+    "docs/engineering/TEST-INFRA-02-VM-CORRECTIONS-01.md": "c1897bc7c4a3b397196b508c7355d9c3dbf52c00",
+    "docs/engineering/TEST-INFRA-02-VM.md": "ad6ac7250060b7a806d1587c6927479439792246",
+    "docs/engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md": "367a2459b48119e2578ddcff774fcca6d7402d9c",
+    "docs/engineering/TEST-INFRA-COMPLETION-02-REVIEW.md": "7eae205de16478216131282a79c95ec761fd14b7",
+    "docs/engineering/VM-INTEGRITY-01.md": "dbe36b343970a91c4f30be4f4c192b9c2b377982",
+    "tests/test_uat_timeshift.py": "cc37265b85f2d4df3d1634c99f456dc8e9736505",
+    "tests/test_uat_vm_corrections_01.py": "892f0bb5006ce20b6ee0d7f17b870fde89290f01",
+    "tests/test_uat_vm_h03_06.py": "f7f2f93511312a9d76ac0640098d67fb05eb0b35",
+    "tests/test_uat_vm_h03_07.py": "dbf6f43d3910d3f0446d01404f1e9333bd0d3eb3",
+    "tests/test_uat_vm_h03_08_09.py": "28293a5ec7a89ad4e847547327a1ed35c404123c",
+    "tests/test_uat_vm_host.py": "470912e6e403e2afb49f2411f5dca83437f94947",
+    "tests/test_uat_vm_installer_ops.py": "7e3aae5ca5bb0c5d2b1efda004dd7b5b4c20dded",
+    "tests/test_uat_vm_integrity_01.py": "885ee3d54f83052b80d1c03fe28370a8411f729e",
+    "tools/uat/isolated/NATIVE-TIMESHIFT.md": "8450ee6d76cfeaf233755c688e28f3b66a845bce",
+    "tools/uat/isolated/clock_qualification.py": "fa28af13294a98f7ea69daf3ba2be6fecc6b589e",
+    "tools/uat/isolated/timeshift.py": "01eb9cacf1df5413ebef21c3988d087180f77d7b",
+    "tools/uat/isolated/timeshift_bootstrap.py": "f601a1fc0ef9e3ced2212f0d181e7471d83d7f86",
+    "tools/uat/isolated/vm_bootstrap.py": "47074ba0bfa552b2c595f67fba67537e07aa0311",
+    "tools/uat/isolated/vm_bootstrap_install/README.md": "987a6c5e91d1a3b46469f24b6b3061f63092a5d9",
+    "tools/uat/isolated/vm_bootstrap_install/install.py": "bf31f2ae46525d07f1b62641561330a786251348",
+    "tools/uat/isolated/vm_bootstrap_install/runtime_inventory.py": "98cf89ca54fd140592141a70f671a0da0c0f5b84"
+   },
+   "head": "a3c822b7f34353d885ddb03020e69c6a8818a790"
+  },
+  "l2r-native-complete": {
+   "base": "5bd121a141042eca14160070ba3d63b4827fa844",
+   "branch": "development/m2-tic02-l2r-final",
+   "files": {
+    "docs/M2_L1_L2_COMPLETION_LEDGER.md": "a615132f33391b42348ccab1a9b320a30e6244ab",
+    "docs/engineering/L2R-G1-EVIDENCE-CONTRACT.md": "aa3189d5122fc99051a6ecc58f9cd6ebe68a8797",
+    "docs/engineering/L2R-GUEST-ADAPTERS-01.md": "408093f3c194b5810979806a8cf69c20084bcb61",
+    "docs/engineering/L2R-GUEST-COMPLETE-02.md": "80aef1aafd499464a5d81bfcd98170e97cbc81d9",
+    "docs/engineering/L2R-HOST-COMPLETE-02.md": "e099c50ab06b99aba63f243231d084fbeff46583",
+    "docs/engineering/L2R-NATIVE-ADAPTER-01.md": "b1a1c567be30de2951ca4e71d902946159bfb348",
+    "docs/engineering/L2R-NATIVE-COMPLETE-03.md": "7b73f6248b68182fb4d61896ce851804b8e7c4a1",
+    "docs/engineering/L2R-SUPERVISOR-01.md": "2da828ed057c40b9d6b8cd42f1baf546ecf32aa2",
+    "docs/engineering/LUNAR-L2R-INTEGRATION-01.md": "bc8ffb4d006227fd9804e66e28d99567b055799b",
+    "docs/evidence/l1l2/LUNAR-SUCCESSOR-01.md": "ff62d9b014d4632b6fee1b98ee586c3ed0690ddc",
+    "docs/evidence/l1l2/LUNAR-SUCCESSOR-02.md": "adbefe62c054f0e2869c6cbdadef54ed366a135d",
+    "docs/evidence/lunar-functional/independent-review-overlap-successor.json": "329fa1efe48ea267bfa61bc0e16956426318b7f3",
+    "docs/evidence/lunar-functional/review-pins.json": "82c1fb870b25150847a160697b093c903ae67f22",
+    "docs/evidence/lunar-successor/compare_overlap.py": "ee1834ea5f3fd30a88468f12f58b54080716324f",
+    "tests/prepare_lunar_functional_fixtures.py": "869a812306d779970f9924772cf84a4668bc2a4c",
+    "tests/test_l1l2_corrections.py": "2be86c6bc1daee4bcba07c839af1e13ce726c8ca",
+    "tests/test_uat_l2r_guest_adapters.py": "8bf3aa6e26876961213c14a8e99a8899145fb8c9",
+    "tests/test_uat_l2r_guest_complete.py": "35c230f877484be555486873212d3bd59bc98a58",
+    "tests/test_uat_l2r_host_complete.py": "afa87f4fe0b1042f0fc25953e17c5655e5ce0df8",
+    "tests/test_uat_l2r_native_adapter.py": "c742cd1e49edca176dd2d1ee53ad7e5b4c7a99f7",
+    "tests/test_uat_l2r_native_completeness.py": "6c1ca472752a0cc744554747f63e7ac6829fdbab",
+    "tests/test_uat_l2r_native_graph.py": "bff54237d94cc165bdc41e98069cb2a508894725",
+    "tests/test_uat_l2r_oracle.py": "e93d331076d1f725bf8a7cfd4af99cfd3dfeacf3",
+    "tests/test_uat_l2r_provisioning.py": "ccb3526465d30bce8b4c9a535f09f418293ca0e3",
+    "tests/test_uat_l2r_supervisor.py": "68f5a22d71b2d695883c8f8ecd341e02a4404ad9",
+    "tests/test_uat_l2r_vm.py": "62ffbb23c964bc0f40d08d85e02498f19cde8d5a",
+    "tests/test_uat_lunar_functional.py": "18378647d7d762821ad2b039a45cd9c50e5ee2b3",
+    "tools/uat/isolated/NATIVE-LUNAR.md": "2de004394b9a65307767e97c1dbe99add7cd3960",
+    "tools/uat/isolated/NATIVE-TELEGRAM.md": "4918fccc1b106f1d4dfd984c7d6caa60fe007731",
+    "tools/uat/isolated/fixtures/lunar/index.json": "49459eac7df946351cf95a3d6b470c0eccfbc2b8",
+    "tools/uat/isolated/fixtures/lunar/negative/overlap.profile": "083effd3f8b78f078303645c467bfb5800ecfb53",
+    "tools/uat/isolated/fixtures/lunar/negative/overlap.qualification": "94fe842be9d98720ed8550bce09b747afeb7b744",
+    "tools/uat/isolated/lunar_fixture.py": "f94f35ab2d5ddf6b0f6b132a2c5c30ab503b66b5",
+    "tools/uat/isolated/native_functional.py": "e4e81b69ea1e35a9bd21737f11ec34a119d20592",
+    "tools/uat/isolated/native_lunar.py": "290e08e66966c50ed9100951f93c6eeefc20c8bc",
+    "tools/uat/isolated/telegram/agent_client.py": "be288b66f813812fb8e6b1dbdf686642b04c5f44",
+    "tools/uat/isolated/telegram/l2r_protocol.py": "c7e2942eedfc588909ac3d5e895c926d2bf053f1",
+    "tools/uat/isolated/telegram/vm_native.py": "69656420862b9dcc67fb256a9625fc6860816df2",
+    "tools/uat/isolated/telegram/vmhost.py": "32c11b7eef8d0c38afe53e019e962d6a5892605c",
+    "tools/uat/isolated/vm/app_agent.py": "44ba324da0c70654a9fab73f992ee9657d3cc7af",
+    "tools/uat/isolated/vm/botapi_forwarder.py": "679dbee99066e068c0152c059b1521cdd4302d86",
+    "tools/uat/isolated/vm/channel.py": "811b97d38a438056c743357ddb05c1c40079c787",
+    "tools/uat/isolated/vm/cleanup.py": "ab90232f2c1cead2450d8ba7309727219a78a8fe",
+    "tools/uat/isolated/vm/credential_removal.py": "c2a2e31c8d88183d943f21eb4d27618983dbadc2",
+    "tools/uat/isolated/vm/guest_adapters.py": "78bf97cf10cd6234cca2a71b3b8802d790dad498",
+    "tools/uat/isolated/vm/guest_guard.py": "9a11acad93a5249efbc7e1fe03fe4d4a5e8421cc",
+    "tools/uat/isolated/vm/guest_main.py": "84a11176c066d97583c27dcf69608c6c43cf6462",
+    "tools/uat/isolated/vm/guest_native.py": "a8b53a1df47c39d6f0f66bbdd1536c3769240153",
+    "tools/uat/isolated/vm/guest_witness.py": "09a18b316edc15c245c4ebe07912f63b6ae31656",
+    "tools/uat/isolated/vm/host_witness.py": "89368cef37f2b8177dd52f74227ec0f41ece3c4d",
+    "tools/uat/isolated/vm/plan.py": "f2fcfa46a941f1cc3267a69963f53d7d6f1be3a5",
+    "tools/uat/isolated/vm/provision.py": "56be4941ab19e597be1e44f24ce0293438a14969",
+    "tools/uat/isolated/vm/supervisor.py": "9c4746fd6685d1d1326fd44564e2493480e241a3"
+   },
+   "head": "70ec901499da90e3aeb5088b338b61fc968eef16"
+  },
+  "lunar-successor-02": {
+   "base": "2a7d77d2291a91effdc9ff65db6a2ac214c3c464",
+   "branch": "development/m2-lunar-successor-02",
+   "files": {
+    "docs/evidence/l1l2/LUNAR-SUCCESSOR-02.md": "adbefe62c054f0e2869c6cbdadef54ed366a135d",
+    "docs/evidence/lunar-functional/independent-review-overlap-successor.json": "329fa1efe48ea267bfa61bc0e16956426318b7f3",
+    "docs/evidence/lunar-functional/review-pins.json": "82c1fb870b25150847a160697b093c903ae67f22",
+    "tests/prepare_lunar_functional_fixtures.py": "869a812306d779970f9924772cf84a4668bc2a4c",
+    "tests/test_uat_lunar_functional.py": "18378647d7d762821ad2b039a45cd9c50e5ee2b3",
+    "tools/uat/isolated/lunar_fixture.py": "99cdc972fbec8a594e6204606cba65161e3148fb"
+   },
+   "head": "9fac720b0541dad4bb74ac228add0bc7a24c65a7"
+  },
+  "r1-reconciliation": {
+   "base": "99118c6c95e1da9b2b9ab4f71f6c4ae84d0bb5fc",
+   "branch": "development/m2-vm-bootstrap-01-reconcile",
+   "files": {
+    "tools/uat/isolated/timeshift_bootstrap.py": "f601a1fc0ef9e3ced2212f0d181e7471d83d7f86"
+   },
+   "head": "0d6b87bcbeccf75b0eaf8556eeab97bb9258f0f8"
+  },
+  "vm-corrections-01": {
+   "base": "9bc2288e0acefcd8e733dbfee0bbefaa12044ba8",
+   "branch": "development/m2-tic02-vm-corrections",
+   "files": {
+    "docs/engineering/TEST-INFRA-02-VM-CORRECTIONS-01.md": "c1897bc7c4a3b397196b508c7355d9c3dbf52c00",
+    "docs/engineering/TEST-INFRA-02-VM.md": "ad6ac7250060b7a806d1587c6927479439792246",
+    "tests/test_uat_timeshift.py": "cc37265b85f2d4df3d1634c99f456dc8e9736505",
+    "tests/test_uat_vm_corrections_01.py": "892f0bb5006ce20b6ee0d7f17b870fde89290f01",
+    "tests/test_uat_vm_h03_06.py": "f7f2f93511312a9d76ac0640098d67fb05eb0b35",
+    "tests/test_uat_vm_h03_07.py": "dbf6f43d3910d3f0446d01404f1e9333bd0d3eb3",
+    "tests/test_uat_vm_h03_08_09.py": "28293a5ec7a89ad4e847547327a1ed35c404123c",
+    "tests/test_uat_vm_host.py": "470912e6e403e2afb49f2411f5dca83437f94947",
+    "tests/test_uat_vm_installer_ops.py": "7e3aae5ca5bb0c5d2b1efda004dd7b5b4c20dded",
+    "tools/uat/isolated/NATIVE-TIMESHIFT.md": "8450ee6d76cfeaf233755c688e28f3b66a845bce",
+    "tools/uat/isolated/clock_qualification.py": "fa28af13294a98f7ea69daf3ba2be6fecc6b589e",
+    "tools/uat/isolated/timeshift.py": "01eb9cacf1df5413ebef21c3988d087180f77d7b",
+    "tools/uat/isolated/vm_bootstrap.py": "47074ba0bfa552b2c595f67fba67537e07aa0311",
+    "tools/uat/isolated/vm_bootstrap_install/README.md": "987a6c5e91d1a3b46469f24b6b3061f63092a5d9",
+    "tools/uat/isolated/vm_bootstrap_install/install.py": "bf31f2ae46525d07f1b62641561330a786251348",
+    "tools/uat/isolated/vm_bootstrap_install/runtime_inventory.py": "98cf89ca54fd140592141a70f671a0da0c0f5b84"
+   },
+   "head": "9bf3a88acfe32536cf048a10354d5d985154c53b"
+  },
+  "vm-integrity-01": {
+   "base": "99118c6c95e1da9b2b9ab4f71f6c4ae84d0bb5fc",
+   "branch": "development/m2-tic02-vm-integrity",
+   "files": {
+    "docs/engineering/TEST-INFRA-02-VM.md": "ef0440f80dea7b32b3ab954f3ab80c9f6b62a2d4",
+    "docs/engineering/VM-INTEGRITY-01.md": "dbe36b343970a91c4f30be4f4c192b9c2b377982",
+    "tests/test_uat_vm_h03_07.py": "0fb2abc1c0bb6e206963427f841e74f72280bcea",
+    "tests/test_uat_vm_installer_ops.py": "6dbd5602715c556c7136938130afeee83a91f5d6",
+    "tests/test_uat_vm_integrity_01.py": "885ee3d54f83052b80d1c03fe28370a8411f729e",
+    "tools/uat/isolated/vm_bootstrap_install/README.md": "683aa7f120314a2b1ceb07423a89d021220b977c",
+    "tools/uat/isolated/vm_bootstrap_install/install.py": "88c521497bb30e6bea6da5c5fa3af1d4ee01f119",
+    "tools/uat/isolated/vm_bootstrap_install/runtime_inventory.py": "350b0dc6dd01caee698cbd029b726410738abc12"
+   },
+   "head": "bc47372bee7bdd20a4318a8b097de356b8ce3d72"
+  },
+  "worker-recovery-offline-02": {
+   "base": "659402ec2b243d711369c5373f34125002048f39",
+   "branch": "development/m2-worker-recovery-02",
+   "files": {
+    "docs/evidence/l1l2/WORKER-RECOVERY-OFFLINE-02.md": "d31386f3d05c109a38fe90e8cbdf87796808e780",
+    "tests/test_uat_native_worker.py": "5d6c0738d296e5958c526289cec8a808e6be6957",
+    "tests/test_uat_worker_restart.py": "904a25d0cf202768b65387cbf25e092ba1b51e3a",
+    "tools/uat/isolated/native_worker_restart.py": "b8cf13e4426b6e84a137713de54e551965d1dd56"
+   },
+   "head": "8cd683f2de3d92a81950e88706b55394a004fedd"
+  }
+ },
+ "version": 1
+}
