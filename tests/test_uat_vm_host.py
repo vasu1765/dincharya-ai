@@ -30,9 +30,13 @@ class ProtectedArtifacts(TestCase):
 class OwnedCleanup(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+        for name in ('qemu', 'qemu-img', 'base', 'input'):  # the run now fingerprints the exact host artifacts
+            (self.root / name).write_bytes(name.encode())
         self.provisioning = ts.Provisioning(qemu_binary=str(self.root / 'qemu'),
             qemu_img=str(self.root / 'qemu-img'), guest_image=str(self.root / 'base'),
-            input_image=str(self.root / 'input'), run_root=str(self.root / 'run'))
+            guest_image_sha256=ts.file_digest(self.root / 'base'),
+            input_image=str(self.root / 'input'), input_image_sha256=ts.file_digest(self.root / 'input'),
+            run_root=str(self.root / 'run'))
         Path(self.provisioning.run_root).mkdir()
         self.plan = {'phases': [{'argv': ts.qemu_argv(self.provisioning, phase)} for phase in ts.PHASES],
                      **{key: 'a' * 64 for key in ts.INPUT_PINS}}

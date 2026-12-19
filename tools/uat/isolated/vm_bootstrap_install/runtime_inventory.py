@@ -81,7 +81,8 @@ def load(path, expected_sha256):
 
 def _pin_row_ok(row, keys):
     return (isinstance(row, dict) and set(row) == keys and type(row["uid"]) is int and type(row["gid"]) is int
-            and MODE.fullmatch(str(row["mode"])) and HEX.fullmatch(str(row["sha256"]))
+            and type(row["mode"]) is str and MODE.fullmatch(row["mode"])
+            and type(row["sha256"]) is str and HEX.fullmatch(row["sha256"])
             and type(row["size"]) is int and row["size"] >= 0 and type(row["nlink"]) is int and row["nlink"] >= 1)
 
 
@@ -96,7 +97,7 @@ def check_schema(manifest, *, prefix=REQUIRED_PREFIX):
     require(not any(a != b and (b + "/").startswith(a + "/") for a in roots for b in roots),
             "inventory roots overlap")
     require(isinstance(entries, dict) and entries and isinstance(libs, dict)
-            and all(isinstance(k, str) and "/" not in k and HEX.fullmatch(str(v)) for k, v in libs.items()),
+            and all(isinstance(k, str) and "/" not in k and type(v) is str and HEX.fullmatch(v) for k, v in libs.items()),
             "inventory entries invalid")
     for name, row in entries.items():
         require(isinstance(name, str) and os.path.normpath(name) == name and
@@ -106,9 +107,10 @@ def check_schema(manifest, *, prefix=REQUIRED_PREFIX):
         base = {"type", "uid", "gid"} | ({"mode"} if row["type"] != "link" else set())
         extra = {"dir": set(), "file": FILE_FIELDS, "link": {"target"}}[row["type"]]
         require(set(row) == base | extra and type(row["uid"]) is int and type(row["gid"]) is int
-                and (row["type"] == "link" or MODE.fullmatch(str(row["mode"]))), "inventory entry fields invalid")
+                and (row["type"] == "link" or (type(row["mode"]) is str and MODE.fullmatch(row["mode"]))),
+                "inventory entry fields invalid")
         if row["type"] == "file":
-            require(HEX.fullmatch(str(row["sha256"])) and type(row["size"]) is int and row["size"] >= 0
+            require(type(row["sha256"]) is str and HEX.fullmatch(row["sha256"]) and type(row["size"]) is int and row["size"] >= 0
                     and all(type(row[k]) is int and row[k] >= 0 for k in ("dev", "ino"))
                     and type(row["nlink"]) is int and row["nlink"] >= 1, "inventory file pin invalid")
         if row["type"] == "link":
@@ -128,12 +130,30 @@ def check_schema(manifest, *, prefix=REQUIRED_PREFIX):
     external = manifest["external"]
     require(isinstance(external, dict) and set(external) == {"files", "scopes"}
             and isinstance(external["files"], dict) and isinstance(external["scopes"], list)
-            and all(isinstance(k, str) and k.startswith("/") and os.path.normpath(k) == k and HEX.fullmatch(str(v))
+            and all(isinstance(k, str) and k.startswith("/") and os.path.normpath(k) == k and type(v) is str
+                    and HEX.fullmatch(v)
                     for k, v in external["files"].items())
             and all(isinstance(s, list) and len(s) == 3 and isinstance(s[0], str) and s[0].startswith("/")
                     and isinstance(s[1], str) and type(s[2]) is bool for s in external["scopes"]),
             "inventory external pins invalid")
     return manifest
+
+
+PG_BIN = "/opt/pg17/bin"
+PG_TOOLS = ("initdb", "pg_ctl", "pg_controldata", "psql", "createdb", "postgres")
+
+
+def check_coverage(manifest, python, *, pg_bin=PG_BIN, tools=PG_TOOLS):
+    """Every runtime binary the guest will execute must resolve to a regular file inside the pinned inventory.
+    The inventory is verified over its own roots only, so an interpreter or PostgreSQL tool that resolves
+    elsewhere (or whose roots are not those of the pinned set) would otherwise run without any pin."""
+    entries = manifest["entries"]
+    for name, path in [("interpreter", str(python))] + [(t, os.path.join(pg_bin, t)) for t in tools]:
+        real = os.path.realpath(path)
+        row = entries.get(real)
+        require(row is not None and row["type"] == "file" and _within(real, manifest["roots"])
+                and os.path.isfile(real)
+                and int(row["mode"], 8) & 0o111, f"{name} is not covered by the pinned runtime inventory")
 
 
 def check_environment(env, *, init_environ=PROC_INIT_ENVIRON):

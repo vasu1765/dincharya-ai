@@ -100,12 +100,16 @@ python3 -B install.py residual > residual.json   # clusters, unlocked passwords,
 explicit owner decision, using the system identifier recorded in the v3 evidence:
 
 ```bash
-python3 -B install.py remove-residual --cluster /path/to/cluster --system-id 1234567890123456789
+python3 -B install.py remove-residual --cluster /path/to/cluster --system-id 1234567890123456789 --copy-id <32 hex>
 ```
 
-It refuses a symlinked or protected path, a directory that is not a cluster, a cluster with a
-`postmaster.pid` and any control-file identifier that differs from the supplied value. Re-run
-`residual` afterwards.
+It runs only inside the owner-authorized disposable build copy: the root-owned, mode 0600 marker
+`/etc/dincharya-uat-build-copy.json` must carry exactly the supplied `--copy-id` (the same marker `install`
+requires), the guest must be a QEMU/KVM VM with only `lo`. It refuses a symlinked or protected path, a
+directory that is not a cluster, a cluster with a `postmaster.pid`, any control-file identifier that differs
+from the supplied value, any mount point (from `/proc/self/mountinfo`) at or below the cluster, and any entry
+below it on another filesystem (checked before anything is deleted). Removal is descriptor based with
+`O_NOFOLLOW`: symbolic links are unlinked, never followed. Re-run `residual` afterwards.
 
 ### 3. Install and hardening
 

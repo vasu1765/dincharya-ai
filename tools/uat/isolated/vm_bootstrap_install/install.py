@@ -102,16 +102,26 @@ def verify_tree(root, manifest):
     require(actual == set(manifest), "source tree incomplete")
 
 
-def trusted_marker(copy_id, marker=MARKER):
-    require(os.geteuid() == 0 and COPY_ID.fullmatch(copy_id), "root build-copy invocation required")
+def check_marker(copy_id, marker=MARKER, owner=0):
+    """Root-owned, mode 0600, regular, non-symlink marker whose exact content binds this build copy id."""
+    require(isinstance(copy_id, str) and COPY_ID.fullmatch(copy_id), "build-copy id malformed")
     require(marker.is_file() and not marker.is_symlink()
-            and marker.stat().st_uid == 0 and stat.S_IMODE(marker.stat().st_mode) == 0o600,
+            and marker.stat().st_uid == owner and stat.S_IMODE(marker.stat().st_mode) == 0o600,
             "owner build-copy marker missing or unsafe")
     value = json.loads(marker.read_text(), object_pairs_hook=pairs_unique)
     require(value == {"copy_id": copy_id, "runtime_sha256": RUNTIME_SHA, "purpose": "disposable-build-copy"},
             "build-copy marker differs")
+
+
+def check_disposable_guest():
     require(run(["/usr/bin/systemd-detect-virt", "--vm"]) in ("kvm", "qemu"), "disposable VM required")
     require({path.name for path in Path("/sys/class/net").iterdir()} == {"lo"}, "guest has a network device")
+
+
+def trusted_marker(copy_id, marker=MARKER):
+    require(os.geteuid() == 0, "root build-copy invocation required")
+    check_marker(copy_id, marker)
+    check_disposable_guest()
     require(not ROOT.exists(), "bootstrap already installed or partial installer present")
 
 
@@ -134,6 +144,7 @@ def runtime_probe(interpreter, inventory):
     """Verify the whole pinned runtime inventory BEFORE executing any runtime binary."""
     try:
         runtime_inventory.verify(inventory)
+        runtime_inventory.check_coverage(inventory, interpreter)
     except (runtime_inventory.InventoryRefused, OSError) as exc:
         raise Refused("prepared runtime inventory differs") from exc
     _interpreter_checks(interpreter, inventory)
@@ -286,7 +297,7 @@ def install(args):
               "input_manifest_sha256": args.input_manifest_sha256, "runtime": runtime,
               "runtime_inventory_sha256": args.runtime_inventory_sha256,
               "unit_sha256": {unit: digest(SYSTEMD / unit) for unit in UNIT_NAMES},
-              "copy_id": args.copy_id}
+              "copy_id": args.copy_id, "python": str(args.python)}
     (ROOT / "installation.json").write_text(json.dumps(report, sort_keys=True) + "\n")
     (ROOT / "installation.json").chmod(0o444)
     return report
@@ -398,9 +409,56 @@ def residual(root=Path("/")):
     return report
 
 
-def remove_residual(cluster, system_id, *, require_root=True):
-    """Remove one stopped cluster whose control-file identifier equals the owner-supplied value."""
+MOUNTINFO = Path("/proc/self/mountinfo")
+MAX_DEPTH = 64
+
+
+def mount_points(mountinfo=MOUNTINFO):
+    """Mount points from mountinfo (field 5, octal escapes decoded)."""
+    points = []
+    for line in Path(mountinfo).read_text().splitlines():
+        fields = line.split(" ")
+        require(len(fields) > 5, "mountinfo malformed")
+        points.append(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4]))
+    return points
+
+
+def _check_same_filesystem(top, device, depth=0):
+    """Dry run: every entry below top is on the cluster's filesystem; symlinks are never followed."""
+    require(depth <= MAX_DEPTH, "cluster tree too deep")
+    with os.scandir(top) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            require(info.st_dev == device, "cluster tree crosses a filesystem boundary")
+            if stat.S_ISDIR(info.st_mode):
+                _check_same_filesystem(entry.path, device, depth + 1)
+
+
+def _empty_directory(fd, device, depth=0):
+    require(depth <= MAX_DEPTH and os.fstat(fd).st_dev == device, "cluster tree crosses a filesystem boundary")
+    with os.scandir(fd) as entries:
+        children = [(entry.name, entry.stat(follow_symlinks=False)) for entry in entries]
+    for name, info in children:
+        require(info.st_dev == device, "cluster tree crosses a filesystem boundary")
+        if stat.S_ISDIR(info.st_mode):
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+            try:
+                require(os.fstat(child).st_dev == device and os.fstat(child).st_ino == info.st_ino,
+                        "cluster entry changed during removal")
+                _empty_directory(child, device, depth + 1)
+            finally:
+                os.close(child)
+            os.rmdir(name, dir_fd=fd)
+        else:
+            os.unlink(name, dir_fd=fd)  # a symbolic link is unlinked itself, never followed
+
+
+def remove_residual(cluster, system_id, copy_id, *, require_root=True, marker=MARKER, owner=0,
+                    guest_check=None, mountinfo=MOUNTINFO):
+    """Remove one stopped cluster inside the exact owner-authorized disposable build copy only."""
     require(not require_root or os.geteuid() == 0, "root invocation required")
+    check_marker(copy_id, marker, owner)  # trusted build marker bound to the copy id
+    (guest_check or check_disposable_guest)()
     require(isinstance(system_id, str) and SYSTEM_ID.fullmatch(system_id), "system identifier malformed")
     cluster = Path(cluster)
     require(cluster.is_absolute() and str(cluster) == os.path.normpath(str(cluster)) and len(cluster.parts) >= 3
@@ -414,11 +472,25 @@ def remove_residual(cluster, system_id, *, require_root=True):
     require(not (cluster / "postmaster.pid").exists(), "cluster appears to be running or has a stale pid file")
     require(control_identifier(cluster) == system_id, "cluster system identifier differs from the owner value")
     require(not os.path.ismount(cluster), "cluster is a mount point")
-    shutil.rmtree(cluster)
+    require(not any(Path(point) == cluster or Path(point).is_relative_to(cluster) for point in mount_points(mountinfo)),
+            "a mount point lies at or below the cluster")
+    device = cluster.lstat().st_dev
+    _check_same_filesystem(cluster, device)
+    fd = os.open(cluster, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        _empty_directory(fd, device)
+    finally:
+        os.close(fd)
+    os.rmdir(cluster)
     return {"removed": str(cluster), "system_identifier": system_id}
 
 
-def readback(root=Path("/"), *, verify_runtime=None, owner=0):
+RECORD_FIELDS = {"status", "runtime_sha256", "source_manifest_sha256", "input_manifest_sha256", "runtime",
+                 "runtime_inventory_sha256", "unit_sha256", "copy_id", "python"}
+JOURNEY_LINK = str(SYSTEMD / UNIT_NAMES[1])
+
+
+def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None):
     """Post-install readback. Every check is read-only; the caller exits nonzero unless all pass."""
     root = Path(root)
     checks = {}
@@ -437,8 +509,13 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0):
     def installation():
         state["record"] = json.loads((install_root / "installation.json").read_text(), object_pairs_hook=pairs_unique)
         value = state["record"]
-        return (value.get("status") == "installed-not-executed" and value.get("runtime_sha256") == RUNTIME_SHA
-                and bool(COPY_ID.fullmatch(value.get("copy_id", ""))), None)
+        return (type(value) is dict and set(value) == RECORD_FIELDS
+                and value["status"] == "installed-not-executed" and value["runtime_sha256"] == RUNTIME_SHA
+                and isinstance(value["copy_id"], str) and bool(COPY_ID.fullmatch(value["copy_id"]))
+                and isinstance(value["python"], str) and value["python"].startswith("/opt/")
+                and isinstance(value["unit_sha256"], dict) and set(value["unit_sha256"]) == set(UNIT_NAMES)
+                and all(isinstance(value[k], str) and HEX.fullmatch(value[k])
+                        for k in ("source_manifest_sha256", "input_manifest_sha256", "runtime_inventory_sha256"))), None
     guarded("installation_record", installation)
     record_value = state.get("record", {})
 
@@ -465,7 +542,12 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0):
     def enabled():
         wants = at(root, SYSTEMD) / "multi-user.target.wants"
         journey, ready = wants / UNIT_NAMES[1], wants / UNIT_NAMES[0]
-        return journey.is_symlink() and not ready.exists() and not ready.is_symlink(), None
+        # The enabled symlink must be a symlink to exactly the installed journey unit, and no other
+        # target may pull in either unit (the ready unit runs only as the journey's dependency).
+        others = [p for pattern in ("*.wants", "*.requires") for d in at(root, SYSTEMD).glob(pattern)
+                  for p in d.iterdir() if p.name in UNIT_NAMES and p != journey]
+        return (journey.is_symlink() and os.readlink(journey) == JOURNEY_LINK
+                and not ready.exists() and not ready.is_symlink() and not others), None
     guarded("enabled_state", enabled)
 
     def masked():
@@ -515,10 +597,26 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0):
         return True, None
     guarded("bootstrap_source_tree", tree)
 
+    def manifests():
+        source = checked_manifest(install_root / "source-manifest.json", record_value["source_manifest_sha256"])
+        inputs = checked_manifest(install_root / "input-manifest.json", record_value["input_manifest_sha256"])
+        modes = {stat.S_IMODE((install_root / name).lstat().st_mode) for name in
+                 ("source-manifest.json", "input-manifest.json", "runtime-inventory.json", "installation.json")}
+        return (modes == {0o444} and "tools/uat/isolated/timeshift.py" in inputs
+                and all(inputs.get(name) == pin for name, pin in source.items())), None
+    guarded("installed_manifests", manifests)
+
+    def interpreter():
+        link = install_root / "runtime-python"
+        return link.is_symlink() and os.readlink(link) == record_value["python"], None
+    guarded("runtime_python_link", interpreter)
+
     def runtime():
         pin = record_value["runtime_inventory_sha256"]
         inventory = runtime_inventory.load(install_root / "runtime-inventory.json", pin)
         (verify_runtime or runtime_inventory.verify)(inventory)
+        # The interpreter and PostgreSQL tools the guest executes must be files inside the pinned inventory.
+        (coverage or runtime_inventory.check_coverage)(inventory, install_root / "runtime-python")
         return True, {"runtime_inventory_sha256": pin}
     guarded("runtime_inventory", runtime)
     return {"ok": all(c["ok"] for c in checks.values()), "checks": checks}
@@ -544,6 +642,7 @@ def main(argv=None):
     cleaner = modes.add_parser("remove-residual")
     cleaner.add_argument("--cluster", type=Path, required=True)
     cleaner.add_argument("--system-id", required=True)
+    cleaner.add_argument("--copy-id", required=True)
     modes.add_parser("readback", help="post-install readback, nonzero exit on any deviation")
     inventory = modes.add_parser("inventory", help="owner-side runtime inventory generator (executes nothing)")
     inventory.add_argument("--root", action="append", required=True, type=Path)
@@ -554,7 +653,7 @@ def main(argv=None):
         elif args.mode == "residual":
             result = residual()
         elif args.mode == "remove-residual":
-            result = remove_residual(args.cluster, args.system_id)
+            result = remove_residual(args.cluster, args.system_id, args.copy_id)
         elif args.mode == "inventory":
             result = runtime_inventory.build([str(path) for path in args.root])
         else:

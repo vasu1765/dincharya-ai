@@ -74,3 +74,10 @@ Owner generation and review of the runtime inventory; independent hash of the bu
 readback and sealing; the sealed image hash; native KVM/QEMU runs of `clock_qualification.py run` (TSC availability and watchdog
 behavior on the real host); `ld.so.cache`, dlopen and hard-link coverage were formerly non-goals and are now in inventory schema version 2 (VM-INTEGRITY-01; native-only residuals listed there); integration with the OD-09
 launcher and exact authorizations; independent review of this package. Acer remains under STOP.
+
+## 7. Corrections
+
+The independent review required changes (V-1 to V-7). They are specified and tested in
+`docs/engineering/TEST-INFRA-02-VM-CORRECTIONS-01.md`. Contract changes to this document's text: the launch frames
+carry a `binding` field and the seal a `request_sha256` field; `remove-residual` requires `--copy-id`; `readback`
+adds `installed_manifests` and `runtime_python_link`; `installation.json` records `python`.

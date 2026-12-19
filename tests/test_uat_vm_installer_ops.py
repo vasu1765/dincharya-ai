@@ -10,11 +10,14 @@ from unittest.mock import Mock, patch
 from tools.uat.isolated.vm_bootstrap_install import install as installer
 
 SYSID = 1234567890123456789
+COPY = "a" * 32
 
 
 def write(root, path, text="", mode=None):
     target = Path(root) / path.lstrip("/")
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        target.unlink()  # installed files are read-only; a test rewrite replaces them
     target.write_text(text)
     if mode is not None:
         target.chmod(mode)
@@ -86,9 +89,13 @@ class RemoveResidual(TestCase):
         cluster(self.root, str(self.cluster.relative_to(self.root).as_posix()))
         self.other = self.root / "srv/other"
         cluster(self.root, "/srv/other", sysid=77)
+        self.marker = write(self.root, "/marker.json", json.dumps(
+            {"copy_id": COPY, "runtime_sha256": installer.RUNTIME_SHA, "purpose": "disposable-build-copy"}), 0o600)
+        self.mountinfo = write(self.root, "/mountinfo", "1 0 8:1 / / rw - ext4 /dev/vda1 rw\n")
 
-    def remove(self, path=None, sysid=str(SYSID)):
-        return installer.remove_residual(path or self.cluster, sysid, require_root=False)
+    def remove(self, path=None, sysid=str(SYSID), copy_id=COPY, **kw):
+        return installer.remove_residual(path or self.cluster, sysid, copy_id, require_root=False, marker=self.marker,
+                                         owner=os.getuid(), guest_check=lambda: None, mountinfo=self.mountinfo, **kw)
 
     def test_installer_remove_residual_matching_identifier_removes_only_that_cluster(self):
         self.assertEqual(self.remove()["removed"], str(self.cluster))
@@ -116,7 +123,7 @@ class RemoveResidual(TestCase):
 
     def test_installer_remove_residual_requires_root_by_default(self):
         with patch.object(installer.os, "geteuid", return_value=1000), self.assertRaises(installer.Refused):
-            installer.remove_residual(self.cluster, str(SYSID))
+            installer.remove_residual(self.cluster, str(SYSID), COPY)
         self.assertTrue(self.cluster.exists())
 
 
@@ -134,12 +141,16 @@ class Readback(TestCase):
             units[name] = installer.digest(unit)
         source = {p.relative_to(base / "bootstrap").as_posix(): installer.digest(p)
                   for p in (base / "bootstrap").rglob("*") if p.is_file()}
-        manifest = write(self.root, "/opt/dincharya-uat/source-manifest.json", json.dumps(source))
-        inventory = write(self.root, "/opt/dincharya-uat/runtime-inventory.json", "{}")
+        manifest = write(self.root, "/opt/dincharya-uat/source-manifest.json", json.dumps(source), 0o444)
+        inputs = write(self.root, "/opt/dincharya-uat/input-manifest.json",
+                       json.dumps(source | {"tools/uat/isolated/timeshift.py": "c" * 64}), 0o444)
+        inventory = write(self.root, "/opt/dincharya-uat/runtime-inventory.json", "{}", 0o444)
         record = {"status": "installed-not-executed", "runtime_sha256": installer.RUNTIME_SHA, "copy_id": "a" * 32,
                   "unit_sha256": units, "source_manifest_sha256": installer.digest(manifest),
+                  "input_manifest_sha256": installer.digest(inputs), "runtime": {}, "python": "/opt/venv/bin/python",
                   "runtime_inventory_sha256": installer.digest(inventory)}
-        write(self.root, "/opt/dincharya-uat/installation.json", json.dumps(record))
+        write(self.root, "/opt/dincharya-uat/installation.json", json.dumps(record), 0o444)
+        (base / "runtime-python").symlink_to("/opt/venv/bin/python")
         wants = self.root / "etc/systemd/system/multi-user.target.wants"
         wants.mkdir(parents=True)
         (wants / installer.UNIT_NAMES[1]).symlink_to(f"/etc/systemd/system/{installer.UNIT_NAMES[1]}")
@@ -154,7 +165,7 @@ class Readback(TestCase):
         (self.root / "var/lib/dincharya-uat").mkdir(parents=True)
         (self.root / "mnt/dincharya-uat-input").mkdir(parents=True)
         (self.root / "var/lib/dpkg/info").mkdir(parents=True)
-        self.verify = Mock()
+        self.verify, self.coverage = Mock(), Mock()
         loader = patch.object(installer.runtime_inventory, "load", side_effect=self.fake_load)
         self.enterContext(loader)
 
@@ -165,7 +176,7 @@ class Readback(TestCase):
         return {}
 
     def run_readback(self):
-        return installer.readback(self.root, verify_runtime=self.verify, owner=self.uid)
+        return installer.readback(self.root, verify_runtime=self.verify, owner=self.uid, coverage=self.coverage)
 
     def failed(self, result):
         return sorted(name for name, check in result["checks"].items() if not check["ok"])

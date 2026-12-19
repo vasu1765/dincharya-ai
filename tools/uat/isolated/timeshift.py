@@ -380,12 +380,13 @@ def _unique_fields(pairs):
     return fields
 
 
-def clock_launch_request(phase, nonce, host_epoch):
-    return {"operation": CLOCK_OPERATION, "phase": phase.name, "nonce": nonce, "host_epoch": host_epoch}
+def clock_launch_request(phase, nonce, host_epoch, binding):
+    return {"operation": CLOCK_OPERATION, "phase": phase.name, "nonce": nonce, "host_epoch": host_epoch,
+            "binding": binding}
 
 
-def launch_request(plan, phase, nonce, host_epoch):
-    return {"phase": phase.name, "nonce": nonce, "host_epoch": host_epoch,
+def launch_request(plan, phase, nonce, host_epoch, binding):
+    return {"phase": phase.name, "nonce": nonce, "host_epoch": host_epoch, "binding": binding,
             **{key: plan[key] for key in INPUT_PINS}}
 
 
@@ -394,13 +395,15 @@ def read_launch_request(device):
         request = _read_frame(handle, 0, CONTROL_BYTES)
     if request.get("operation") is not None:
         # Distinct infrastructure-only operation: never runs Adhika cases and carries no input pins.
-        target.refuse(set(request) != {"operation", "phase", "nonce", "host_epoch"}
+        target.refuse(set(request) != {"operation", "phase", "nonce", "host_epoch", "binding"}
+                      or not isinstance(request["binding"], str) or not DIGEST.fullmatch(request["binding"])
                       or request["operation"] != CLOCK_OPERATION or request["phase"] not in PHASE_BY_NAME
                       or not isinstance(request["nonce"], str) or not target.NONCE.fullmatch(request["nonce"]),
                       "unexpected guest launch request")
         _utc_epoch(request["host_epoch"])
         return request
-    target.refuse(set(request) != {"phase", "nonce", "host_epoch", *INPUT_PINS}
+    target.refuse(set(request) != {"phase", "nonce", "host_epoch", "binding", *INPUT_PINS}
+                  or not isinstance(request["binding"], str) or not DIGEST.fullmatch(request["binding"])
                   or not isinstance(request["phase"], str) or request["phase"] not in PHASE_BY_NAME
                   or not isinstance(request["nonce"], str) or not target.NONCE.fullmatch(request["nonce"])
                   or any(not isinstance(request[key], str) or not DIGEST.fullmatch(request[key]) for key in INPUT_PINS),
@@ -430,7 +433,8 @@ def seal_frame(request, system_identifier, report):
     """Completion seal. Written by the trusted guest only after PostgreSQL has stopped
     cleanly and the published report has been read back; it binds the exact report bytes."""
     return _cluster_witness(request, system_identifier) | {
-        "report_sha256": plan_digest(report), "postgres_state": "shut down", "seal": "complete"}
+        "request_sha256": plan_digest(request), "report_sha256": plan_digest(report),
+        "postgres_state": "shut down", "seal": "complete"}
 
 
 def record_seal(device, request, system_identifier, report):
@@ -491,6 +495,74 @@ def read_sealed_evidence(process, evidence, request):
     return report, sysid
 
 
+def media_digests(provisioning):
+    """SHA-256 of the exact host artifacts a phase depends on (QEMU, qemu-img, guest image, input image)."""
+    return {name: file_digest(regular_file(value)) for name, value in (
+        ("qemu", provisioning.qemu_binary), ("qemu_img", provisioning.qemu_img),
+        ("image", provisioning.guest_image), ("input", provisioning.input_image))}
+
+
+def phase_binding(phase, argv, digests, overlay_sha256):
+    """Digest of everything a phase boots with. The host writes it into the launch request, the guest
+    seal binds the request, and the host recomputes it from the artifacts after QEMU exits."""
+    target.refuse(type(argv) is not list or set(digests) != {"qemu", "qemu_img", "image", "input"}
+                  or not all(isinstance(v, str) and DIGEST.fullmatch(v) for v in (*digests.values(), overlay_sha256)),
+                  "phase binding inputs invalid")
+    return plan_digest({"phase": phase.name, "rtc_base": phase.rtc_base.isoformat(), "argv": argv,
+                        "media": dict(sorted(digests.items())), "overlay_sha256": overlay_sha256,
+                        "evidence_bytes": EVIDENCE_BYTES})
+
+
+def witness_exit(process, status, evidence, request):
+    """Host-side witness of guest completion, independent of the guest's seal: the exit status returned by
+    wait() and the process state must both be exactly zero, and the final evidence bytes are fingerprinted."""
+    target.refuse(type(status) is not int or status != 0 or process.poll() != 0,
+                  "QEMU exit was not independently witnessed as a clean self-exit")
+    return {"phase": request["phase"], "nonce": request["nonce"], "binding": request["binding"],
+            "exit_status": 0, "evidence_sha256": file_digest(regular_file(str(evidence)))}
+
+
+def confirm_witness(witness, evidence, request, expected_binding):
+    """Refuse unless the evidence is byte-identical to the witnessed bytes and the binding recomputed from the
+    actual artifacts equals the one the guest sealed."""
+    target.refuse(witness.get("exit_status") != 0 or witness.get("nonce") != request["nonce"]
+                  or witness.get("phase") != request["phase"]
+                  or witness.get("binding") != request["binding"] or request["binding"] != expected_binding
+                  or file_digest(regular_file(str(evidence))) != witness.get("evidence_sha256"),
+                  "evidence or phase binding changed after the witnessed exit")
+    return witness
+
+
+def invalidate_evidence(evidence, owned):
+    """Evidence is single-use: after consumption or on any failure, destroy it so it cannot be accepted later.
+    Only inside the directory this run created (identity ``owned`` from its lstat); never through a symlink."""
+    path = Path(evidence)
+    try:
+        parent = path.parent.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(parent.st_mode) or (parent.st_dev, parent.st_ino) != (owned.st_dev, owned.st_ino):
+        return False
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise target.TargetRefused("evidence could not be invalidated") from exc
+    try:
+        info = os.fstat(fd)
+        target.refuse(not stat.S_ISREG(info.st_mode), "evidence is not a regular file")
+        zeros = memoryview(bytes(info.st_size))
+        while zeros:
+            zeros = zeros[os.write(fd, zeros):]
+        os.fsync(fd)
+    except OSError as exc:
+        raise target.TargetRefused("evidence could not be invalidated") from exc
+    finally:
+        os.close(fd)
+    return True
+
+
 def read_phase_evidence(process, evidence, request):
     """Parse raw evidence only after a self-exited QEMU and a verified completion seal."""
     report, sysid = read_sealed_evidence(process, evidence, request)
@@ -513,33 +585,48 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
     started = time.monotonic()
     before = (time.time(), started)
     approve(plan, approved, provisioning, repo=repo)
-    phases, system_ids = [], set()
+    phases, system_ids = [], {}
+    digests = media_digests(provisioning)
+    target.refuse(digests["image"] != provisioning.guest_image_sha256 or digests["input"] != provisioning.input_image_sha256,
+                  "media SHA-256 differs from the pin")
     for phase, entry in zip(PHASES, plan["phases"], strict=True):
         deadline = min(started + OVERALL_SECONDS - CLEANUP_SECONDS, time.monotonic() + PHASE_SECONDS)
         argv = validate_argv(entry["argv"], provisioning, phase)
-        root, _ = _phase_paths(provisioning, phase)
+        root, evidence_path = _phase_paths(provisioning, phase)
         root.parent.mkdir(mode=0o700)
         owned = root.parent.stat()
         process = None
         try:
             evidence = prepare_media(provisioning, phase)
-            request = launch_request(plan, phase, secrets.token_hex(12), time.time())
+            overlay_sha = file_digest(root)
+            binding = phase_binding(phase, argv, digests, overlay_sha)
+            request = launch_request(plan, phase, secrets.token_hex(12), time.time(), binding)
             with evidence.open("r+b") as handle:
                 _write_frame(handle, 0, CONTROL_BYTES, request)
             remaining = deadline - time.monotonic()
             target.refuse(remaining <= 0, "phase deadline expired before QEMU start")
             process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL, cwd="/", env=TOOL_ENV)
-            process.wait(timeout=max(0, deadline - time.monotonic()))
+            status = process.wait(timeout=max(0, deadline - time.monotonic()))
+            witness = witness_exit(process, status, evidence, request)
             report = read_phase_evidence(process, evidence, request)
+            # Re-derive the binding from the artifacts as they are now and from the canonical argv.
+            current = media_digests(provisioning)
+            _check_chain(provisioning, root, overlay=True)
+            confirm_witness(witness, evidence, request,
+                            phase_binding(phase, qemu_argv(provisioning, phase), current, overlay_sha))
             sysid = report["system_identifier"]
             target.refuse(sysid in system_ids, "database cluster reused between phases")
-            system_ids.add(sysid)
+            system_ids[sysid] = phase.name
             phases.append(report)
         finally:
-            if process is not None and process.poll() is None:
-                process.kill()
-                process.wait(timeout=max(0, started + OVERALL_SECONDS - time.monotonic()))
+            try:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=max(0, started + OVERALL_SECONDS - time.monotonic()))
+            finally:
+                # Evidence is single-use: consumed above or invalid. Never leave sealed bytes behind.
+                invalidate_evidence(evidence_path, owned)
             # A successful wait must correspond to a reaped process. Retain
             # owned media on any uncertain exit or directory replacement.
             target.refuse(process is not None and process.poll() is None, "QEMU exit could not be verified")

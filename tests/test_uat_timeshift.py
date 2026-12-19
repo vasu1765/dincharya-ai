@@ -226,7 +226,7 @@ class PlanAndMedia(TestCase):
 class EvidenceAndClocks(TestCase):
     def setUp(self):
         self.plan, _ = ts.render_plan(CANDIDATE)
-        self.request = ts.launch_request(self.plan, IN, NONCE, HOST)
+        self.request = ts.launch_request(self.plan, IN, NONCE, HOST, 'd' * 64)
         self.proof = ts.check_clock_agreement(IN, clocks(), HOST)
         self.report = {"profile": ts.PROFILE, "phase": IN.name, "nonce": NONCE, "system_identifier": SYSID,
                        "child_cleanup": "closed", "evidence": "real-persistence-guest-clock",
