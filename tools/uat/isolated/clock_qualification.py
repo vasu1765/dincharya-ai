@@ -185,7 +185,10 @@ def analyze_kernel_log(text, phase, nonce):
     require(len(records) >= MIN_KERNEL_RECORDS, 'kernel log too short')
     require(records[0].startswith('Linux version'), 'kernel log does not start at boot')
     lines = [m[1] for m in (CMDLINE.fullmatch(r) for r in records) if m]
-    require(len(lines) == 1, 'kernel command line missing or repeated')
+    # Real kernels emit both "Command line:" and "Kernel command line:"; accept one record of each kind, identical.
+    kinds = [r.split(':', 1)[0] for r in records if CMDLINE.fullmatch(r)]
+    require(lines and len(kinds) == len(set(kinds)) and len(set(lines)) == 1,
+            'kernel command line missing, repeated or inconsistent')
     tokens = lines[0].split()
     require(tokens.count('no-kvmclock') == 1, 'no-kvmclock missing from the kernel command line')
     require(all(t == 'clocksource=tsc' for t in tokens if t.startswith('clocksource=')),
@@ -463,6 +466,8 @@ def _run_phase(ts, name, provisioning, digests, runner, clock, started):
     finally:
         if witness is not None:
             witness.close()
+        # Reap the guest first (bounded); only then may the disposable media go.
+        ts.reap_process(process)
         current = os.lstat(directory)
         if stat.S_ISDIR(current.st_mode) and (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
             # Consumed or failed evidence can never be accepted afterwards, even when the media is retained.
