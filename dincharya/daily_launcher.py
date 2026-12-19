@@ -59,7 +59,8 @@ def provision(root, custody_root, config_sha256, revision, host, *, clock=time.t
             data=private_bytes(custody_root,role+".key",1024).decode("utf-8").strip()
             if not data or any(ch.isspace() for ch in data):
                 raise InvalidTransition("Invalid database credential file")
-            settings={"host":"db","port":5432,"dbname":"dincharya_personal_candidate","user":role,
+            from dincharya.daily_live import pg_settings
+            settings={**pg_settings(),"user":role,
                       "autocommit":True,"connect_timeout":3,
                       "options":"-c statement_timeout=5000 -c lock_timeout=2000"}
             settings["password"]=data

@@ -21,6 +21,18 @@ from dincharya.attended_gateway import Gateway, Session, dispatch_sdk_update, id
 from dincharya.lunar_service import sign
 
 RELAY = "http://relay:5678/webhook/m2g-lunar"
+ECHO_BIND = ("0.0.0.0", 8080)
+
+
+def relay_settings(environ=None):
+    """Relay URL and echo listener; DINCHARYA_RELAY_URL / DINCHARYA_RELAY_ECHO ("host:port") override for test runs."""
+    environ = os.environ if environ is None else environ
+    url = environ.get("DINCHARYA_RELAY_URL") or RELAY
+    echo = environ.get("DINCHARYA_RELAY_ECHO")
+    if echo:
+        host, _, port = echo.rpartition(":")
+        return url, (host, int(port))
+    return url, ECHO_BIND
 from dincharya.attended_connect import PROXY, upstream
 
 
@@ -187,7 +199,8 @@ def signed_route(key, client):
 
         def handle_error(self,*args):
             pass
-    server=QuietServer(("0.0.0.0",8080),Handler)
+    relay_url,echo_bind=relay_settings()
+    server=QuietServer(echo_bind,Handler)
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     @operation_diagnostic("signed_relay")
@@ -196,7 +209,7 @@ def signed_route(key, client):
         with lock:
             pending,received=value,False
         try:
-            r=client.post(RELAY,json=value,headers={"x-dincharya-signature":sig})
+            r=client.post(relay_url,json=value,headers={"x-dincharya-signature":sig})
             r.raise_for_status()
             with lock:
                 if r.json()!={"status":"accepted"} or not received:

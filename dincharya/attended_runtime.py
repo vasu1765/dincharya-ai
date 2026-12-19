@@ -37,6 +37,14 @@ def telegram_tls():
     return ctx, checksum.hex()
 
 
+def telegram_test_tls(ca_file):
+    """Test-run trust: only the named CA file, with normal certificate and hostname verification."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_verify_locations(cafile=str(ca_file))
+    return ctx
+
+
 def verify_wheel(wheel):
     if wheel.name != WHEEL or hashlib.sha256(wheel.read_bytes()).hexdigest() != WHEEL_SHA:
         raise ValueError("Unexpected astronomy overlay")

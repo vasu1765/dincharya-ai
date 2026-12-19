@@ -48,7 +48,8 @@ class WorkerInvocation(unittest.TestCase):
         module = self.module()
         self.assertNotEqual(module, "dincharya.personal_service")
         source = product(module.split(".")[1])
-        self.assertIn("https://api.telegram.org/bot", source)          # a real Bot API client
+        self.assertIn('TELEGRAM_API="https://api.telegram.org"', source)
+        self.assertIn('api_base+"/bot"', source)          # a real Bot API client
         self.assertNotIn("fixture.invalid", source)
         self.assertEqual(module, guest_adapters.WORKER_MARKER)
 
@@ -112,20 +113,12 @@ class SocketOnlyPostgres(unittest.TestCase):
         self.assertEqual(files["/etc/hosts"].split()[:2], ["127.0.0.1", "localhost"])
         self.assertNotIn(" db", files["/etc/hosts"].replace("\n", " "))
 
-    def test_known_product_blocker_the_live_worker_hardcodes_a_tcp_host_and_password_files(self):
-        """PRODUCT-CHANGE-REQUIRED (not modified here): `daily_live.run` connects with host='db' and a password file.
-        This pins the fact; when the product changes, this test fails and the socket-only contract must be re-reviewed."""
-        tree = ast.parse(product("daily_live"))
-        hosts, secrets_read = [], []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "dict":
-                for keyword in node.keywords:
-                    if keyword.arg == "host" and isinstance(keyword.value, ast.Constant):
-                        hosts.append(keyword.value.value)
-            if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "pass" + "word":
-                secrets_read.append(node.slice.value)
-        self.assertEqual(hosts, ["db"])
-        self.assertTrue(secrets_read)
+    def test_live_worker_connection_target_is_configurable_with_unchanged_defaults(self):
+        """The former hardcoded host is now `pg_settings()` (DINCHARYA_PG_HOST/PORT/DBNAME); a directory host is a unix socket."""
+        source = product("daily_live")
+        self.assertIn("**pg_settings()", source)
+        self.assertNotIn('host="db"', source)
+        self.assertEqual(importlib.import_module("dincharya.daily_live").pg_settings({})["host"], "db")
 
 
 def synthetic_identity(directory, name):

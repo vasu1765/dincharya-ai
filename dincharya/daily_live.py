@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 import hashlib
 import httpx
 import json
+import os
 from pathlib import Path
 from os.path import lexists
 from uuid import UUID
@@ -23,6 +24,25 @@ from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
 from dincharya.personal_service import deliver_due
+
+
+TELEGRAM_API="https://api.telegram.org"
+
+
+def telegram_settings(environ=None):
+    """(API base, CA file or None). DINCHARYA_TELEGRAM_API_BASE and DINCHARYA_TELEGRAM_CA_FILE are for test runs only."""
+    environ=os.environ if environ is None else environ
+    base=(environ.get("DINCHARYA_TELEGRAM_API_BASE") or TELEGRAM_API).rstrip("/")
+    if not base.startswith("https://"):
+        raise ValueError("Telegram API base must be https")
+    return base,environ.get("DINCHARYA_TELEGRAM_CA_FILE") or None
+
+
+def pg_settings(environ=None):
+    """Connection target; DINCHARYA_PG_HOST (a directory means a unix socket), _PORT and _DBNAME override for test runs."""
+    environ=os.environ if environ is None else environ
+    return dict(host=environ.get("DINCHARYA_PG_HOST") or "db",port=int(environ.get("DINCHARYA_PG_PORT") or 5432),
+                dbname=environ.get("DINCHARYA_PG_DBNAME") or "dincharya_personal_candidate")
 
 
 @dataclass(frozen=True)
@@ -98,11 +118,11 @@ class ExpiredCallback(Exception):
 
 
 class DailyTelegram:
-    def __init__(self,client,token,approval,gate,stopped):
+    def __init__(self,client,token,approval,gate,stopped,api_base=TELEGRAM_API):
         if not re.fullmatch(str(approval.bot)+r":[A-Za-z0-9_-]{20,}",token):
             raise ValueError("Bot token identity mismatch")
         self.client,self.approval=client,approval
-        self.base="https://api.telegram.org/bot"+token+"/"
+        self.base=api_base+"/bot"+token+"/"
         self.gate,self.stopped=gate,stopped
         self.callback_id=None
         self.verified=False
@@ -1466,7 +1486,7 @@ def run(root,revision,host,*,recovery=None):
         raise RuntimeError("Release stopped")
     with ExitStack() as stack:
         def connect(role):
-            connection=dict(host="db",dbname="dincharya_personal_candidate",user=role,autocommit=True,
+            connection=dict(**pg_settings(),user=role,autocommit=True,
                             connect_timeout=3,options="-c statement_timeout=5000 -c lock_timeout=2000")
             connection["password"]=(root/(role+".key")).read_text().strip()
             return stack.enter_context(psycopg.connect(**connection))
@@ -1491,14 +1511,19 @@ def run(root,revision,host,*,recovery=None):
         if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
             raise RuntimeError("Release requires inspection")
         key=(root/"relay.key").read_text().strip()
-        tls,_=telegram_tls()
+        api_base,ca_file=telegram_settings()
+        if ca_file:
+            from dincharya.attended_runtime import telegram_test_tls
+            tls=telegram_test_tls(ca_file)
+        else:
+            tls,_=telegram_tls()
         verify_wheel(root/WHEEL)
         with (root/"de440s.bsp").open("rb") as kernel:
             if hashlib.file_digest(kernel,"sha256").hexdigest()!=KERNEL_SHA:
                 raise ValueError("Ephemeris identity mismatch")
         def client(transport):
             return stack.enter_context(httpx.Client(transport=transport,timeout=4,trust_env=False,follow_redirects=False))
-        tg=DailyTelegram(client(telegram_transport(tls,"laptop-beta")),(root/"bot.key").read_text().strip(),a,gate,stopped)
+        tg=DailyTelegram(client(telegram_transport(tls,"laptop-beta")),(root/"bot.key").read_text().strip(),a,gate,stopped,api_base)
         review=LiveReview(gateway,key,a,tg,
             lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily"),
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
