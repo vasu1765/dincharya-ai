@@ -1,0 +1,257 @@
+.F.FF.FF..FFFFFFFFFE..E.
+======================================================================
+ERROR: test_w03_rejected_outcome_returns_to_pending_with_backoff_then_dead_on_the_fifth_attempt (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_rejected_outcome_returns_to_pending_with_backoff_then_dead_on_the_fifth_attempt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1645, in test_w03_rejected_outcome_returns_to_pending_with_backoff_then_dead_on_the_fifth_attempt
+    self.assertEqual(self.call(model, "worker", "journal_test_finish(...)", (operation,)).fetchone(), (True,))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1074, in execute
+    slot = self.find(reservation["rule"], reservation["starts"], reservation["minutes"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 584, in find
+    return next(slot for slot in self.rows["slot"].values()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 586, in <genexpr>
+    and datetime.fromisoformat(slot["starts"]) == datetime.fromisoformat(starts))
+                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: fromisoformat: argument must be str
+
+======================================================================
+ERROR: test_w03_uuid_arguments_are_canonical_so_case_does_not_change_binding_or_arbitration (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_uuid_arguments_are_canonical_so_case_does_not_change_binding_or_arbitration)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1666, in test_w03_uuid_arguments_are_canonical_so_case_does_not_change_binding_or_arbitration
+    upper = self.call(model, "attestor", "attest_recovery_receipt(...)",
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1078, in execute
+    return self.attest(role, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1112, in attest
+    self.deny()
+  File "<repo>/tests/test_uat_native_worker.py", line 1044, in deny
+    raise error
+test_uat_native_worker.ExpiryFakeSqlError
+
+======================================================================
+FAIL: test_w01_w02_expiry_sweep_logs_one_uncertain_attempt_for_the_expired_lease (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w01_w02_expiry_sweep_logs_one_uncertain_attempt_for_the_expired_lease)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1575, in test_w01_w02_expiry_sweep_logs_one_uncertain_attempt_for_the_expired_lease
+    self.assertEqual(len(model.rows["attempt"]), before + 1)
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_w02_claim_after_fence_is_refused_even_when_no_slot_is_uncertain (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w02_claim_after_fence_is_refused_even_when_no_slot_is_uncertain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1549, in test_w02_claim_after_fence_is_refused_even_when_no_slot_is_uncertain
+    with self.assertRaises(FakeSqlError) as caught:
+AssertionError: FakeSqlError not raised
+
+======================================================================
+FAIL: test_w02_fence_disables_future_occurrences_and_logs_the_closed_attempt (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w02_fence_disables_future_occurrences_and_logs_the_closed_attempt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1563, in test_w02_fence_disables_future_occurrences_and_logs_the_closed_attempt
+    self.assertTrue(all(not model.rows["occurrence"][i]["enabled"] for i in future))
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_w02_outcome_attestation_requires_the_enabled_reservation_epoch (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w02_outcome_attestation_requires_the_enabled_reservation_epoch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1589, in test_w02_outcome_attestation_requires_the_enabled_reservation_epoch
+    with self.assertRaises(FakeSqlError) as unknown:  # no reservation row at all
+AssertionError: FakeSqlError not raised
+
+======================================================================
+FAIL: test_w02_quarantine_marks_only_the_exact_live_lease_and_logs_the_attempt (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w02_quarantine_marks_only_the_exact_live_lease_and_logs_the_attempt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1676, in test_w02_quarantine_marks_only_the_exact_live_lease_and_logs_the_attempt
+    self.assertEqual(self.call(model, "worker", "journal_test_quarantine(...)", (str(uuid4()), lease)).fetchone(), (False,))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 649, in execute
+    raise AssertionError(f"unexpected worker fake SQL: {sql}")
+AssertionError: unexpected worker fake SQL: SELECT beta.journal_test_quarantine(...)
+
+======================================================================
+FAIL: test_w03_finish_at_or_after_the_deadline_returns_false_and_settles_nothing (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_finish_at_or_after_the_deadline_returns_false_and_settles_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1635, in test_w03_finish_at_or_after_the_deadline_returns_false_and_settles_nothing
+    self.assertEqual(self.call(model, "worker", "journal_test_finish(...)", (operation,)).fetchone(), (False,))
+AssertionError: Tuples differ: (True,) != (False,)
+
+First differing element 0:
+True
+False
+
+- (True,)
++ (False,)
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [unknown verdict]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1615, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    with self.subTest(label), self.assertRaises(error):
+AssertionError: CheckViolation not raised
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [sent without message]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1616, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [sent with zero message]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1616, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [sent without chat]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1616, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [rejected with a chat]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1616, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [uncertain with a message]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1616, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts) [bad receipt digest]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1616, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_uat_native_worker.py", line 1618, in test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts
+    self.attest_outcome(model, row, operation, "sent", owner + 1, 5)
+  File "<repo>/tests/test_uat_native_worker.py", line 1540, in attest_outcome
+    return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1362, in call
+    return model.execute(role, f"SELECT beta.{name}", params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 1083, in execute
+    return super().execute(role, sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests/test_uat_native_worker.py", line 636, in execute
+    assert self.rows[worker.OUTCOME].setdefault(operation, row) == row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.591s
+
+FAILED (failures=14, errors=2)

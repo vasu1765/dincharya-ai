@@ -1,0 +1,54 @@
+FFFFFF
+======================================================================
+FAIL: test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check) [invalid-hash]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "", line 1696, in test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check
+    with self.subTest(label), self.assertRaises(CheckViolation):
+AssertionError: CheckViolation not raised
+
+======================================================================
+FAIL: test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check) [uppercase]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "", line 1696, in test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check
+    with self.subTest(label), self.assertRaises(CheckViolation):
+AssertionError: CheckViolation not raised
+
+======================================================================
+FAIL: test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check) [short]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "", line 1696, in test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check
+    with self.subTest(label), self.assertRaises(CheckViolation):
+AssertionError: CheckViolation not raised
+
+======================================================================
+FAIL: test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check) [long]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "", line 1696, in test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check
+    with self.subTest(label), self.assertRaises(CheckViolation):
+AssertionError: CheckViolation not raised
+
+======================================================================
+FAIL: test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check) [empty]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "", line 1696, in test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check
+    with self.subTest(label), self.assertRaises(CheckViolation):
+AssertionError: CheckViolation not raised
+
+======================================================================
+FAIL: test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check (test_uat_native_worker.ExpiredLeaseRecoveryTests.test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "", line 1698, in test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check
+    self.assertEqual(model.rows[worker.RESERVATION], {})
+AssertionError: {'4a7f5582-78bc-4bd8-89d1-368eca44acda': {[334 chars]sh'}} != {}
+Diff is 697 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.016s
+
+FAILED (failures=6)
