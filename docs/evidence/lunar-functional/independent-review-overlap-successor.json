@@ -1,0 +1,22 @@
+{
+  "reviewer": "Codex (independent cross-provider review)",
+  "reviewed_commit": "2a7d77d2291a91effdc9ff65db6a2ac214c3c464",
+  "reviewed_work": "LUNAR-SUCCESSOR-01",
+  "source": "Project Director disposition of the independent review. The reviewer's raw report is not available in the repository; this record transcribes only the facts the disposition stated.",
+  "fixture_index_sha256": "72236b1a885923dfc84923b9dcb6e5d753a66e28b5e12c8787b164d9de61fad8",
+  "overlap": {
+    "verdict": "QUALIFIED",
+    "profile_sha256": "1037a332691955c30258e4c1a3822e324adaf7f782d5c482023d9d0fed1aeb70",
+    "qualification_sha256": "8aaed93a82a071508668666fa56732d063c0c5fd5a9f897d1e50d3440222469e",
+    "window": ["2026-12-21", "2027-02-01"],
+    "findings": [
+      "Source and astronomical qualification passed: 16 of 16 focused tests; seven public astronomy assets verified; 42 independently calculated dates; 73 matching publisher observations.",
+      "Krishna Ekadashi 2027-01-03. Shukla Ekadashi 2027-01-19.",
+      "Conflict partner 2027-01-03 at 14:30 IST.",
+      "SQL withheld count one."
+    ]
+  },
+  "native_authorization": "not granted",
+  "adoption": "not granted",
+  "overall": "QUALIFIED"
+}

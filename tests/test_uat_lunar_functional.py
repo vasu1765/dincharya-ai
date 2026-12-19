@@ -284,3 +284,74 @@ class LunarRemediationTests(TestCase):
             with self.subTest(key=key), patch.dict(evidence, {key: invalid}):
                 with self.assertRaises(target.TargetRefused):
                     verify()
+
+
+class ReviewReferenceEnforcementTests(TestCase):
+    REPO = Path(__file__).resolve().parents[1]
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        for name in ("independent-review.json", "independent-review-overlap-successor.json"):
+            target_path = self.repo / "docs/evidence/lunar-functional" / name
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_bytes((self.REPO / "docs/evidence/lunar-functional" / name).read_bytes())
+        self.pins = json.loads((self.REPO / lunar_fixture.REVIEW_PINS).read_bytes())
+
+    def load(self, **changes):
+        return lunar_fixture.review_pins(json.dumps(self.pins | changes).encode(), self.repo)
+
+    def overlap(self):
+        return self.pins["overlap_review"]
+
+    def test_committed_pins_are_accepted(self):
+        self.assertEqual(self.load()["overlap_review"], self.overlap())
+        self.assertEqual(lunar_fixture.review_pins((self.REPO / lunar_fixture.REVIEW_PINS).read_bytes(), self.REPO),
+                         self.pins)
+
+    def test_placeholder_or_pending_reference_is_refused(self):
+        for text in ("docs/evidence/l1l2/LUNAR-SUCCESSOR-01.md #independent-qualification PENDING review",
+                     self.overlap() + " PENDING", "PLACEHOLDER", " "):
+            with self.subTest(text=text), self.assertRaises(target.TargetRefused):
+                self.load(overlap_review=text)
+
+    def test_unqualified_verdict_is_refused(self):
+        with self.assertRaises(target.TargetRefused):
+            self.load(overlap_review=self.overlap().replace("#overlap QUALIFIED", "#overlap PASS"))
+        with self.assertRaises(target.TargetRefused):
+            self.load(guard_review=self.pins["guard_review"].replace("#guard PASS", "#guard QUALIFIED"))
+
+    def test_record_verdict_must_match(self):
+        path = self.repo / "docs/evidence/lunar-functional/independent-review-overlap-successor.json"
+        record = json.loads(path.read_bytes())
+        record["overlap"]["verdict"] = "REJECTED"
+        raw = json.dumps(record).encode()
+        path.write_bytes(raw)
+        text = self.overlap().replace(self.overlap().split()[2], sha256(raw).hexdigest())
+        with self.assertRaises(target.TargetRefused):
+            self.load(overlap_review=text)
+
+    def test_missing_referenced_file_is_refused(self):
+        (self.repo / "docs/evidence/lunar-functional/independent-review-overlap-successor.json").unlink()
+        with self.assertRaises(target.TargetRefused):
+            self.load()
+
+    def test_digest_mismatch_is_refused(self):
+        path = self.repo / "docs/evidence/lunar-functional/independent-review-overlap-successor.json"
+        path.write_bytes(path.read_bytes() + b" ")
+        with self.assertRaises(target.TargetRefused):
+            self.load()
+
+    def test_absent_anchor_is_refused(self):
+        with self.assertRaises(target.TargetRefused):
+            self.load(overlap_review=self.overlap().replace("#overlap", "#nothere"))
+
+    def test_overlap_record_must_bind_pinned_qualification(self):
+        with self.assertRaises(target.TargetRefused):
+            self.load(overlap_qualification_sha256="0" * 64)
+
+    def test_load_and_fixture_preparation_use_the_enforcing_loader(self):
+        with self.assertRaises(target.TargetRefused):
+            lunar_fixture.load(self.repo, review_raw=json.dumps(self.pins | {"overlap_review": "PENDING"}).encode(),
+                               manifest={"fixture_index": "x"})
