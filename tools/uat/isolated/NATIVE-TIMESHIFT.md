@@ -84,9 +84,10 @@ owner's build record. Blank hash fields keep the build unqualified.
    image and make both pinned files and their parent directories root-owned
    and read-only to the run account. Under the same ownership protect the
    executables, trusted bootstrap, and launch/approval record.
-4. Create a dedicated `dincharya-uat-vm` system account with no login, no
-   writable home and no persistent `kvm` group membership. Use one owner
-   controlled transient system service with `User=dincharya-uat-vm`,
+4. Map the generic `dincharya-uat-vm` role to the existing dedicated host
+   identity `dincharya-vm-time`. Independently verify the actual account has no
+   login, no writable home and no persistent `kvm` group membership. Use one
+   owner-controlled transient system service with `User=dincharya-vm-time`,
    `SupplementaryGroups=kvm`, `DevicePolicy=closed`,
    `DeviceAllow=/dev/kvm rw`, `PrivateNetwork=yes`,
    `RestrictAddressFamilies=AF_UNIX`, `NoNewPrivileges=yes`,
@@ -120,7 +121,10 @@ in this order. Monitor, serial, parallel, display and NIC are disabled.
 | `/dev/vdb` | Pinned raw input with `readonly=on` | Mount in the guest only with `ro,noload,nodev,nosuid,noexec` |
 | `/dev/vdc` | Fresh zero-filled 65,536-byte raw image dedicated to this phase | Unmounted launch request, control-file witness and result frames |
 
-Install the reviewed first-boot service in the base. Run a boot-ready unit
+Use the [guest build-copy installer](vm_bootstrap_install/README.md) after
+independent changed-path review and explicit provisioning authorization. The
+new guest implementation is `vm_bootstrap.py`. Install the reviewed first-boot
+services in the separate build copy. Run a boot-ready unit
 with a 60-second guest monotonic job deadline and poweroff on failure, then
 a journey unit with a 300-second start deadline, both ordered before normal
 login targets. The journey unit follows this contract.
@@ -143,7 +147,11 @@ login targets. The journey unit follows this contract.
 3. Call `run_guest_child('/dev/vdc', system_identifier)` from the candidate
    in a normal Python process with assertions enabled. It checks the witness
    and flushes the sanitized report. Stop PostgreSQL with a 15-second timeout and
-   request guest poweroff only after the report is flushed. Make timeouts
+   request guest poweroff only after the report is flushed. The child writes
+   its report to a private staging frame; the trusted guest bootstrap validates
+   the staged report, verifies clean PostgreSQL shutdown, then publishes the
+   final raw frame and checks readback. Failed or timed-out units invalidate
+   that frame. Make timeouts
    and failures end the attempt without re-entry. The host independently
    caps each phase from media preparation through QEMU exit at 420 seconds,
    shortens that cap to preserve 60 seconds for cleanup, and checks the
@@ -162,5 +170,7 @@ closure, and a recomputed clock proof. Teardown deletes only created phase
 media after exit, then verifies host clock integrity. The owner retains the
 grant and the sanitized result outside the scratch directory.
 
-The installed service, machine-specific pins, and integration with the trusted
-OD-09 launcher await native provisioning and independent review.
+The guest services, installer and host ownership/cleanup checks have source-only
+validation. Machine-specific pins, independent review, exact image hashes,
+clock-watchdog investigation, installed-service readback and integration with
+the trusted OD-09 launcher remain open.

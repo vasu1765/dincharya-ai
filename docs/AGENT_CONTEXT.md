@@ -1,5 +1,14 @@
 # Compact agent context
 
+## HYBRID-02 coordinator checkpoint
+
+[HYBRID-02](engineering/HYBRID-02.md) implements the Director's owner-launched
+coordinator architecture with separate external agent and verification adapters.
+The final handoff has 41 HYBRID mocked tests, five legacy self-tests, 32 VM
+mocked tests and 21 timeshift tests passing. TEST-INFRA-01 source is complete
+within the changed-path scope. Owner qualification, independent review and
+actual VM provisioning remain pending. The Windows HYBRID-01 original is preserved.
+
 ## Integrated Level 1 and Level 2 engineering
 
 [Package C](evidence/l1l2/C-handoff.md) records the deterministic civil parser

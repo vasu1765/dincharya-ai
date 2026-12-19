@@ -1,5 +1,14 @@
 # Dincharya AI roadmap
 
+## Owner-launched engineering coordination
+
+The [HYBRID-02 source checkpoint](engineering/HYBRID-02.md) provides the owner
+coordinator, deterministic probes and owner qualification driver. All 99
+focused source-only tests pass. External agent containment, external
+test isolation and actual reviewer inspection are separate qualification steps.
+TEST-INFRA-01 guest, host and installer source is implemented. The remaining M2 engineering assignments await scoped review and qualification.
+Native acceptance and M3 retain their existing gates.
+
 ## OD-22 testing before Milestone 2 exit
 
 G2 and G3 passed on the frozen `ed534b5` functional candidate. The

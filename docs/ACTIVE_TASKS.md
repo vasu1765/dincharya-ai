@@ -1,5 +1,17 @@
 # Active task register
 
+## HYBRID-02 and TEST-INFRA-01
+
+The [HYBRID-02 qualification procedure](engineering/HYBRID-02.md) accompanies the
+executable source under `tools/hybrid/`, deterministic boundary probe payload
+and exact owner-operated qualification/commit driver. All 99 focused tests pass. The
+owner-launched coordinator prepares isolated worktrees, scopes commits, verifies
+external test receipts and requires commit-bound independent Claude review.
+External containment and actual inspection qualification remain pending. The
+[VM bootstrap package](engineering/M2-VM-BOOTSTRAP-01.md) now has guest, host
+and installer source. The prepared runtime is preserved and native execution
+remains separately gated.
+
 ## M2-L1-L2 integration item I-1
 
 The [I-1 handoff](evidence/l1l2/I1-handoff.md) records offline implementation

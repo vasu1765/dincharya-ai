@@ -1,5 +1,34 @@
 # M2-VM-BOOTSTRAP-01 / M2-L1-FINAL-01
 
+## Engineering checkpoint — 19 December 2026
+
+The Director's owner-launched HYBRID-02 architecture and its automated
+[qualification handoff](HYBRID-02.md) are ready for owner operation. VM bootstrap
+source work proceeded in parallel, without QEMU, PostgreSQL, guest installation
+or native acceptance. The focused source suites passed 41 HYBRID tests, five
+retained self-tests, 32 VM guest/installer/host tests and 21 existing timeshift
+tests using the existing `~/venvs/m2-context-safe` interpreter (99 total).
+
+- `tools/uat/isolated/vm_bootstrap.py` implements 60-second readiness, a consumed
+  journey marker, sealed source/input equality, protected raw media, the fresh
+  PostgreSQL 17.11 backend, migration digest validation, router check, staged
+  child frame, clean stop, report readback, failure invalidation and poweroff.
+- [Owner installer](../../tools/uat/isolated/vm_bootstrap_install/README.md)
+  supplies the deterministic guest build-copy installer and ordered systemd
+  units. It checks actual prepared-runtime version pins and both inventories,
+  configures guest hardening, and enables the journey for a later authorized
+  boot. No service or VM has been started.
+- `timeshift.py` now enforces the host identity mapping `dincharya-vm-time`,
+  root-owned protected executables/media and all parents, and verified QEMU exit
+  and owned-directory identity before cleanup. Phase time windows, migration
+  bytes, case manifest, guard, and exact external grant remain preserved.
+
+Independent review, verified owner test/agent launchers, actual prepared image
+and build provenance, exact venv path, guest service/device/mount readback,
+clock-watchdog investigation and the separate owner provisioning/execution
+approvals remain open. The prepared VM is unchanged. A source-only pass cannot
+establish native mount, systemd, PostgreSQL, KVM or RTC behaviour.
+
 Director assignment, 2026-12-15 IST. Engineering only; no native execution grant. Base PR52 c00015559cc4b79d293541a25a27cf2efd8dae38. Preserve PR52 and PR53; do not merge, rebase or overwrite owner work. Claude developer, Codex independent reviewer, subject to subscription availability and existing OD-20/26 limits. Reconcile local unpushed changes before integration. No paid inference.
 
 ## Runtime checkpoint
@@ -15,3 +44,28 @@ Read docs/evidence/l1l2/OD26-REGRESSION.md. Preserve frozen 1993a7b0f120fc62501b
 
 ## Deliverables and gate
 Draft changes on isolated branch/worktree, reviewable commits, tests with exact commands and counts, findings and disposition, immutable source/export hashes, proposed owner provisioning plan and separate execution plan. Review independently cross-provider, within remaining approved cycle budget. No production migrations, live bot, personal data, startup, merge, or native acceptance. If quota or deadline blocks progress report exact blocker and retain work; do not substitute same-provider review or silently widen grants.
+
+## Remaining M2 engineering dispatch queue
+
+The [completion ledger](../M2_L1_L2_COMPLETION_LEDGER.md) and
+[OD-26 regression record](../evidence/l1l2/OD26-REGRESSION.md) control the exact
+existing evidence. Use separate owner-approved package files with a verified
+40-character base, disjoint explicit writable paths, immutable test inputs and
+bounded focused test commands. Codex subscription implementation and Claude
+Sonnet subscription review are the default qualified coordinator pair. Use the
+subscription default model and economy of scope, reserving a second cycle only
+for actual findings or deterministic test failures. Confirm allowance before
+any dispatch; never use a paid fallback or silently reopen consumed budgets.
+
+| Package | Exact starting checkpoint / scope | Focused verification and next gate |
+| --- | --- | --- |
+| TEST-INFRA-01 | Owner-adopted commit of this handoff. Review guest bootstrap, installer, `timeshift.py` and their changed tests. | Guest/installer/host mocked suite and existing timeshift tests; independent review of exact source, runtime and sealed artifacts before provisioning. Two review cycles maximum within existing budget. |
+| M2-L1-FINAL-01 | Frozen `1993a7b0f120fc62501b74446e1f1d5af0d03cc8`. Retain historical export and 56-file chain. | Changed-path civil/lunar and re-adoption checks; preserve 22 civil and 13 lunar expectations. Owner re-adoption and exact grants. If lunar start is outside the pinned window, a separately qualified successor pack is required. |
+| M2 worker recovery | Reconcile OD-27 owner-reported retry/G5/G6 at `ed534b5` against the remote ledger before selecting changes. Autonomous recovery after lease expiry is unverified. | Targeted `test_uat_native_worker.py` and `test_reminder_worker.py`; exact archive and recovery evidence, never repeat consumed grants. Read-only reconciliation first, then scope any changed files. |
+| L2R remaining remediation | Draft PR #53 cycle-1 `39e26aba1b060f61a2766bda67d24c107fa135ea`. Preserve joint framed adapter and independent SQL/journal oracle. | Guest-service provisioning, fault/recovery backend and cleanup aggregation; focused isolated Telegram tests and consolidated independent review. Two remaining remediation cycles total. No real Telegram or native dispatch under this source assignment. |
+| Authorization and L3 | Package E and targeted personal operations remain dependent on completed Level 1/2 engineering and exact owner decisions. | Review existing grant broker and release/custody gates; no broad automatic broker, personal data access or activation. M3 remains gated on complete M2 acceptance. |
+
+These assignments are checkpointed for later exact-path package authoring after
+reconciliation of the active branches and owner acceptance. The reviewed base
+and immutable test contract must be selected before dispatch; no authorization
+or current remote closure is inferred from the historical local ledger.

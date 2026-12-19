@@ -58,6 +58,8 @@ class PlanAndMedia(TestCase):
                          input_image=str(inputs), input_image_sha256=ts.file_digest(inputs), run_root=str(scratch))
         self.provisioning = ts.Provisioning(**self.pins)
         self.kvm = self.enterContext(patch.object(ts, "_check_kvm"))
+        self.enterContext(patch.object(ts, "_check_host_boundary"))
+        self.enterContext(patch.object(ts, "protected_artifact"))
         self.tool = self.enterContext(patch.object(ts, "_tool", side_effect=self.fake_tool))
 
     def fake_tool(self, argv):
@@ -188,7 +190,7 @@ class PlanAndMedia(TestCase):
     def test_runner_reaps_on_timeout_cleans_owned_media_and_does_not_retry(self):
         plan, digest = ts.render_plan(CANDIDATE, ts.probe(self.provisioning))
         process = Mock()
-        process.poll.return_value = None
+        process.poll.side_effect = [None, -9]
         process.wait.side_effect = [subprocess.TimeoutExpired("mock-qemu", 1), -9]
 
         with (patch.object(ts, "_check_host_boundary") as boundary,
@@ -196,7 +198,7 @@ class PlanAndMedia(TestCase):
               patch.object(ts, "read_phase_evidence") as read):
             with self.assertRaises(subprocess.TimeoutExpired):
                 ts.run_guests(plan, digest, self.provisioning)
-        boundary.assert_called_once()
+        self.assertEqual(boundary.call_count, 2)
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0], ts.qemu_argv(self.provisioning, OUT))
         self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.DEVNULL)

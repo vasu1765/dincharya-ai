@@ -43,7 +43,7 @@ CPUS = 2
 MANIFEST = "tools/uat/isolated/timeshift-adhika-manifest.json"
 INPUT_PINS = ("fixture_index_sha256", "case_manifest_sha256", "migration_chain_sha256")
 TOOL_ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
-RUN_ACCOUNT = "dincharya-uat-vm"
+RUN_ACCOUNT = "dincharya-vm-time"  # Existing host identity mapped from the generic runbook account.
 OVERALL_SECONDS = 900
 PHASE_SECONDS = 420
 CHILD_SECONDS = 300
@@ -120,6 +120,17 @@ def regular_file(value):
     return path
 
 
+def protected_artifact(path):
+    """Pin artifacts outside the launch account's writable filesystem."""
+    info = path.stat()
+    target.refuse(info.st_uid != 0 or info.st_mode & 0o022 or os.access(path, os.W_OK),
+                  "artifact must be root-owned and read-only to the launch account")
+    for parent in path.parents:
+        info = parent.stat()
+        target.refuse(info.st_uid != 0 or info.st_mode & 0o022 or os.access(parent, os.W_OK),
+                      "artifact parent is writable or not root-owned")
+
+
 def file_digest(path):
     with path.open("rb") as handle:
         return file_sha256(handle, "sha256").hexdigest()
@@ -142,9 +153,11 @@ def _check_kvm():
 def probe(provisioning):
     """Run under the attended account's actual KVM and filesystem restrictions."""
     target.refuse(not isinstance(provisioning, Provisioning), "exact provisioning inputs required")
+    _check_host_boundary()
     qemu = regular_file(provisioning.qemu_binary)
     image_tool = regular_file(provisioning.qemu_img)
     for binary, label in ((qemu, "QEMU emulator"), (image_tool, "qemu-img")):
+        protected_artifact(binary)
         target.refuse(not os.access(binary, os.X_OK), f"{label} is not executable")
         version_output = _tool([str(binary), "--version"])
         match = re.match(rf"{label} version ([0-9]+\.[0-9]+\.[0-9]+)(?=[\s(]|$)", version_output)
@@ -154,6 +167,8 @@ def probe(provisioning):
     inputs = regular_file(provisioning.input_image)
     target.refuse(base.samefile(inputs), "guest base and input must be distinct files")
     for path, pin in ((base, provisioning.guest_image_sha256), (inputs, provisioning.input_image_sha256)):
+        protected_artifact(path)
+        target.refuse(path.stat().st_nlink != 1, "media must have one filesystem link")
         target.refuse(not DIGEST.fullmatch(pin or "") or file_digest(path) != pin, "media SHA-256 differs")
     root = local_path(provisioning.run_root)
     target.refuse(not root.is_dir() or root.stat().st_uid != os.geteuid() or root.stat().st_mode & 0o077
@@ -462,6 +477,7 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
         argv = validate_argv(entry["argv"], provisioning, phase)
         root, _ = _phase_paths(provisioning, phase)
         root.parent.mkdir(mode=0o700)
+        owned = root.parent.stat()
         process = None
         try:
             evidence = prepare_media(provisioning, phase)
@@ -482,7 +498,13 @@ def run_guests(plan, approved, provisioning, *, repo=REPO):
             if process is not None and process.poll() is None:
                 process.kill()
                 process.wait(timeout=max(0, started + OVERALL_SECONDS - time.monotonic()))
-            # Preserve owned media for attended containment if exit could not be verified.
+            # A successful wait must correspond to a reaped process. Retain
+            # owned media on any uncertain exit or directory replacement.
+            target.refuse(process is not None and process.poll() is None, "QEMU exit could not be verified")
+            current = root.parent.lstat()
+            target.refuse(not stat.S_ISDIR(current.st_mode) or
+                          (current.st_dev, current.st_ino) != (owned.st_dev, owned.st_ino),
+                          "owned phase directory changed before cleanup")
             shutil.rmtree(root.parent)
             after = (time.time(), time.monotonic())
             drift = check_host_clock_integrity(before, after)

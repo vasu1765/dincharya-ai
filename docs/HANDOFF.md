@@ -1,5 +1,17 @@
 # Dincharya AI — handoff
 
+## HYBRID-02 source checkpoint — 19 December 2026
+
+The Director separated owner-launched coordination from sandboxed agents.
+`tools/hybrid/dincharya_hybrid.py` is the executable candidate and
+the HYBRID and VM source-focused suites contain 99 passing tests in total. The
+[consolidated qualification procedure](engineering/HYBRID-02.md) defines the
+external launcher contracts and synthetic owner-run qualification. Initial
+Claude authentication passed but its one actual inspection probe timed out;
+local DNS resolution checks failed within this coding-agent sandbox. No further
+inference probe, native run, production credential access, push or merge was
+performed. TEST-INFRA-01 source is implemented; owner qualification, review and native provisioning remain open.
+
 ## M2-L1-L2-COMPLETION-01
 
 The [package ledger](M2_L1_L2_COMPLETION_LEDGER.md) is the resumption point for
