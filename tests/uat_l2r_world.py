@@ -408,6 +408,8 @@ class WorldProcess:
         self.world = world
 
     def current(self):
+        if self.world.dead_worker:           # TC03-A2 T-07b: a killed worker is no longer a current instance
+            raise l2r_protocol.GuestOutcome("refused")
         return dict(WORKER)
 
     def kill(self, pid, start_ticks):

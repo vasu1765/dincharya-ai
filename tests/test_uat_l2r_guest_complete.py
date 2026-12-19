@@ -286,7 +286,9 @@ class RealWitnessBridge(unittest.TestCase):
     """The bridge in front of the REAL `GuestTransportWitness`, over a socketpair with SO_PEERCRED."""
 
     def setUp(self):
-        reserved = {"operation": ga.OPERATION, "attempt": 1, "lease_token": ga.LEASE}
+        from hashlib import sha256
+        reserved = {"operation": ga.OPERATION, "attempt": 1, "lease_token": ga.LEASE,
+                    "transport": {"chat_id": 55, "text_sha256": sha256(b"hello").hexdigest()}}     # TC03-A2 T-07a intent
         self.witness = guest_adapters.GuestTransportWitness(lambda rule: reserved, wall=lambda: 42.0)
         self.witness.arm(ga.RULE)
 
@@ -340,6 +342,11 @@ class RealWitnessBridge(unittest.TestCase):
 
 
 # --- guard ---------------------------------------------------------------------------------------------------------------
+class BoundPeer:
+    def check(self, pid):
+        return True
+
+
 class GuardTree(ga.Tree):
     def setUp(self):
         super().setUp()
@@ -367,7 +374,8 @@ class GuardTree(ga.Tree):
 
     def guard(self, role="app", *, agent_uid=None, **over):
         args = dict(stage_dir=self.stage, agent_uid=os.getuid() if agent_uid is None else agent_uid, consumer_uids=(),
-                    runner=self.runner, proc_root=self.proc, teardown_roots=self.roots, sleep=lambda _s: None)
+                    runner=self.runner, proc_root=self.proc, teardown_roots=self.roots, sleep=lambda _s: None,
+                    peer_binding=BoundPeer())      # the invocation binding is covered by tests/test_tc03_a2.py
         return guest_guard.Guard(role, **(args | over))
 
 
@@ -405,16 +413,22 @@ class GuardCommands(GuardTree):
         self.assertEqual(self.ask(guard, {"cmd": "worker-state"})["result"], {"active": True, "pid": 4242, "start_ticks": 777})
 
     def test_kill_needs_the_exact_leased_instance_and_proves_death(self):
-        guard = self.guard()
-        self.ask(guard, {"cmd": "start-worker"})
-        self.calls.clear()
-        for pid, ticks in ((1, 777), (4242, 1)):
-            self.assertEqual(self.ask(guard, {"cmd": "kill-worker", "pid": pid, "start_ticks": ticks})["ok"], False)
-        self.assertNotIn("kill", [call[1] for call in self.calls])
-        reply = self.ask(guard, {"cmd": "kill-worker", "pid": 4242, "start_ticks": 777})
+        """TC03-A2 T-06a: the kill goes through a pidfd of the exact process, never `systemctl kill`; the real-process
+        behaviour is in tests/test_tc03_a2.py, here the guard's request handling is exercised on a real child."""
+        import subprocess
+        import sys
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(lambda: (child.kill(), child.wait()))
+        ticks = guest_guard.start_ticks("/proc", child.pid)
+        guard = self.guard(proc_root="/proc")
+        self.state = {"MainPID": str(child.pid), "ActiveState": "active"}
+        for pid, wrong in ((1, ticks), (child.pid, ticks + 1)):
+            self.assertEqual(self.ask(guard, {"cmd": "kill-worker", "pid": pid, "start_ticks": wrong})["ok"], False)
+        self.assertIsNone(child.poll())
+        reply = self.ask(guard, {"cmd": "kill-worker", "pid": child.pid, "start_ticks": ticks})
         self.assertEqual(reply, {"ok": True, "result": {"gone": True}})
-        self.assertIn([guest_guard.SYSTEMCTL, "kill", "--kill-whom=main", "--signal=SIGKILL", guest_guard.WORKER_UNIT],
-                      self.calls)
+        self.assertNotIn("kill", [call[1] for call in self.calls])
+        self.assertEqual(child.wait(5), -9)
 
     def test_stop_reports_only_a_positively_inactive_unit(self):
         guard = self.guard()
@@ -869,7 +883,7 @@ class Provisioning(unittest.TestCase):
             service = files["/etc/systemd/system/dincharya-l2-guard@.service"].content
             for needle in ("User=root", "PrivateNetwork=yes", "IPAddressDeny=any", "RestrictAddressFamilies=AF_UNIX",
                            "StandardInput=socket", "NoNewPrivileges=yes", f"ReadWritePaths={provision.STAGE_DIR}",
-                           f"--role {role}", "CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE"):
+                           f"--role {role}", "CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_KILL CAP_SYS_PTRACE"):
                 self.assertIn(needle, service)
             self.assertNotIn("IPAddressAllow", service)
             launcher = files[f"{provision.GUEST_ROOT}/bin/l2r-guard"].content
@@ -901,7 +915,9 @@ class Provisioning(unittest.TestCase):
         client = provisioned("client")
         self.assertFalse([p for p in client if "botapi" in p])
         self.assertEqual(provision.guest_enable("client"), ["dincharya-l2-agent.service", "dincharya-l2-credential-stage.service",
-                                                          "dincharya-l2-guard.socket"])
+                                                          "dincharya-l2-guard.socket", "var-tmp.mount",
+                                                          "var-lib-dincharya\\x2dl2.mount", "var-log.mount",
+                                                          "dincharya-l2-rootro.service"])      # TC03-A2 B-3 persistence units
         self.assertIn("dincharya-l2-botapi.service", provision.guest_enable("app"))
 
     def test_no_credential_shaped_value_in_any_provisioned_content(self):

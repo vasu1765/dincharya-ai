@@ -164,6 +164,9 @@ class OperationGraph(unittest.TestCase):
             for spec in files.values():
                 for match in re.finditer(r"Exec(?:Start|StartPre)=(\S+)", spec.content):
                     binary = match.group(1)
+                    if binary == "/usr/bin/mount":       # the one reviewed system utility (read-only root, TC03-A2 B-3)
+                        self.assertIn(f"{binary} -o remount,ro /", spec.content)
+                        continue
                     seen.add(binary.rsplit("/", 1)[1])
                     self.assertIn(binary, files, f"{binary} is not installed by guest_files({role})")
                     launcher = files[binary]

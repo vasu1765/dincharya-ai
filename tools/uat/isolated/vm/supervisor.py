@@ -37,7 +37,7 @@ from typing import Protocol
 from . import (COMMON_LOCK, ENVIRONMENT, PORT, ROLES, STORE, Refused, canonical, decode, digest, finite, hex_value,
                public_ipv4, require)
 from . import admission as adm
-from . import cleanup, connector, plan, probe, provision
+from . import cleanup, connector, plan, probe, proc_identity, provision
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_GUEST_FAILED, EXIT_DEADLINE = 0, 64, 70, 71, 72
 _ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
@@ -449,8 +449,10 @@ class ProbeGuest:
                 try:
                     if Path(self.roots.proc, entry, "cmdline").read_bytes() == want:
                         found.append(int(entry))
-                except OSError:
+                except FileNotFoundError:
                     continue
+                except OSError:
+                    raise Refused("a process command line is unreadable; probe guest absence is unverified") from None
         return found
 
     def stop(self):
@@ -682,19 +684,13 @@ def _bpf(text):
 
 
 def _scan_gone(roots, nonce):
-    marker = nonce.encode()
-    for entry in os.listdir(roots.proc):
-        if entry.isdecimal():
-            try:
-                argv = Path(roots.proc, entry, "cmdline").read_bytes().split(b"\0")[:-1]
-            except FileNotFoundError:
-                continue
-            except OSError:
-                return False
-            name = argv[0].decode("utf-8", "replace") if argv else ""
-            if marker in b"\0".join(argv) and (name == plan.CONNECTOR or name.endswith("/qemu-system-x86_64")):
-                return False
-    return True
+    """No connector or QEMU of this nonce remains. Interpreter-backed launchers are identified by their script path, and a
+    process table entry that cannot be read is `unverified`, never gone."""
+    try:
+        classes, unverified = proc_identity.scan(roots.proc, nonce, connector=plan.CONNECTOR, launcher=plan.LAUNCHER)
+    except OSError:
+        return False
+    return not unverified and not classes["connector"] and not classes["qemu"]
 
 
 def probe_main(nonce, spec_digest, *, runner, roots, clock, sleep, out):
@@ -833,18 +829,16 @@ def attest_main(nonce, role, *, runner, roots, clock, out):
         state = provision.parse_show(text)
         require(state["ControlGroup"].startswith("/system.slice/dincharya-l2-"), "role cgroup readback differs")
         group = Path(roots.cgroup, state["ControlGroup"].lstrip("/"))
-        try:
-            pids = [int(x) for path, _, files in os.walk(group) if "cgroup.procs" in files
-                    for x in Path(path, "cgroup.procs").read_text().split()]
-        except (OSError, ValueError):
-            pids = ["unreadable"]
+        pids, unreadable = proc_identity.cgroup_members(group)
+        if unreadable:
+            members_ok = False                   # an unreadable subtree is unverified membership, never empty
         for pid in pids:
             try:
-                first = Path(roots.proc, str(pid), "cmdline").read_bytes().split(b"\0")[0].decode("utf-8", "replace")
+                argv = proc_identity.split(Path(roots.proc, str(pid), "cmdline").read_bytes())
             except (OSError, ValueError):
                 members_ok = False
                 continue
-            members_ok = members_ok and first == plan.LAUNCHER
+            members_ok = members_ok and proc_identity.is_program(argv, plan.LAUNCHER)
     result = {"guest_swap_disabled": bool(base_ok and chain_ok), "probe_guests_gone": bool(gone and members_ok)}
     out.write(canonical(result).decode("ascii") + "\n")
 

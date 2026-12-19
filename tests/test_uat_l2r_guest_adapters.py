@@ -545,7 +545,8 @@ class WorkerAndWitness(AppConfigTree):
         worker.start()
         reservation = {"database": DATABASE, "slot": 5, "attempt": 1, "operation": OPERATION, "lease_token": LEASE,
                        "lease": {"slot": 5, "attempts": 1, "state": "sending", "attempt_rows": 1, "attempt_tokens": [LEASE],
-                                 "operations": [OPERATION], "reservations": 1, "reservation_ops": [OPERATION]}}
+                                 "operations": [OPERATION], "reservations": 1, "reservation_ops": [OPERATION]},
+                       "transport": {"chat_id": base.USER, "text_sha256": __import__("hashlib").sha256(b"reminder text").hexdigest()}}
         witness = guest_adapters.GuestTransportWitness(lambda rule: reservation, wall=self.clock)
         cluster = type("C", (), {"identity": lambda s: {"system_id": DATABASE, "postmaster_pid": 11,
                                                          "postmaster_start_ticks": 5}})()

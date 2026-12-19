@@ -70,9 +70,12 @@ def valid_wipe(record, name):
 
 def mount_table(path):
     """[(mountpoint, fstype, options, super_options)] from a mountinfo file; raises OSError/ValueError if unreadable."""
-    rows = []
     with open(path, "rb") as stream:
-        text = stream.read(1 << 20).decode("utf-8", "replace")
+        return parse_mountinfo(stream.read(1 << 20).decode("utf-8", "replace"))
+
+
+def parse_mountinfo(text):
+    rows = []
     for line in text.splitlines():
         head, _, tail = line.partition(" - ")
         fields, rest = head.split(), tail.split()

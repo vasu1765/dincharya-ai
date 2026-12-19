@@ -92,7 +92,7 @@ class OfflineJourney:
         failing bare `finish` did. Adapters without it keep the bare `recovery.finish`."""
         record_cleanup = getattr(ops, "cleanup_record", None)
         if record_cleanup is None:
-            recovery.finish(readback, media)
+            recovery.finish(readback, media)       # no combined evidence exists: removes media, refuses, fence stays open
             return
         record = record_cleanup(recovery, media, readback, run=run)
         require(type(record) is dict and record.get("status") == "clean" and record.get("recovery_closed") is True,

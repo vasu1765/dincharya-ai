@@ -40,6 +40,12 @@ class Clock:
         self.now += seconds
 
 
+def installed_launchers(path):
+    """The installed launcher bytes: exactly the rendered ones (TC03-A2 T-08b binds them by digest)."""
+    modules = provision.HOST_LAUNCHERS
+    return provision.host_launcher(modules[path]).encode() if path in modules else b""
+
+
 class FakeHost:
     """Simulates the narrow systemctl/git/findmnt/swapon/launcher surface the adapter uses."""
 
@@ -64,7 +70,10 @@ class FakeHost:
                      "IPAddressAllow": f"{PINS[role]}/32", "RestrictAddressFamilies": "AF_UNIX AF_INET",
                      "TasksMax": "64", "MemoryMax": str(2 * 1024**3), "MemorySwapMax": "0", "LimitNOFILE": "256",
                      "LimitNPROC": "64", "LimitCORE": "0", "FreezerState": "running",
-                     "ExecStart": f"{{ path={plan.LAUNCHER} ; argv[]={plan.LAUNCHER} --role {role} --run x }}"}
+                     "ExecStart": f"{{ path={plan.LAUNCHER} ; argv[]={plan.LAUNCHER} --role {role} --run {NONCE} }}",
+                     "ExecStartPre": "", "ExecStartPost": "", "ExecStop": "", "ExecStopPost": "", "ExecReload": "",
+                     "ExecCondition": "", "Environment": "", "EnvironmentFiles": "", "DropInPaths": "",
+                     "FragmentPath": f"/etc/systemd/system/dincharya-l2-{role}@.service"}
         return base
 
     def run(self, argv, *, timeout, env):
@@ -210,7 +219,7 @@ class Base(unittest.TestCase):
                        role_ids={"uids": dict.fromkeys(ROLES, self.uid), "gids": dict.fromkeys(ROLES, self.gid)},
                        repo=self.path / "repo", store_root=str(self.path), monotonic=self.clock, sleep=self.clock.sleep,
                        secret_factory=lambda: RUN_SECRET, chown=lambda p, u, g: self.chowned.append((str(p), u, g)),
-                       owner_sources_opener=Mock(), read_bytes=lambda path: b"", cgroup_root=str(self.cgroup),
+                       owner_sources_opener=Mock(), read_bytes=installed_launchers, cgroup_root=str(self.cgroup),
                        proc_root=str(self.proc), dial=dial)
         options.update(overrides)
         return vm_native.NativeVmOps(self.host, **options)

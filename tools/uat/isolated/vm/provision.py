@@ -230,8 +230,37 @@ def _ip_set(value):
     return {item for item in value.split()}
 
 
+def parse_exec(value):
+    """The one command of a `systemctl show` ExecStart-like property as `(path, argv)`. Zero or several commands, a missing
+    `path` or `argv[]`, or a path that is not `argv[0]` is a refusal. Arguments never contain a space in the reviewed units."""
+    blocks = re.findall(r"\{([^{}]*)\}", value)
+    require(len(blocks) == 1 and value.strip().startswith("{") and value.strip().endswith("}"),
+            "exactly one effective command is required")
+    fields = {}
+    for part in blocks[0].strip().split(" ; "):
+        key, sep, item = part.strip().partition("=")
+        require(sep == "=" and key and key not in fields, "ambiguous effective command")
+        fields[key] = item
+    require("path" in fields and "argv[]" in fields, "effective command omits path or argv")
+    argv = fields["argv[]"].split()
+    require(argv and argv[0] == fields["path"], "effective command path differs from argv[0]")
+    return fields["path"], argv
+
+
+def verify_effective_unit(state, *, fragment, argv):
+    """The effective configuration of one unit: its complete ExecStart argv, no other command hooks, an empty environment,
+    no environment file and no drop-in, and the exact fragment the installer wrote."""
+    for key in ("ExecStartPre", "ExecStartPost", "ExecStop", "ExecStopPost", "ExecReload", "ExecCondition"):
+        require(state.get(key, "").strip() == "", f"unreviewed {key}")
+    require("ExecStart" in state and parse_exec(state["ExecStart"])[1] == list(argv), "unexpected ExecStart argv")
+    for key in ("Environment", "EnvironmentFiles", "DropInPaths"):
+        require(key in state and state[key].strip() == "", f"unit {key} is not empty")
+    require(state.get("FragmentPath") == fragment, "unit fragment differs from the installed plan")
+
+
 def verify_unit_readback(role, show, pins):
-    """Compare `systemctl show` for the instantiated role unit with the reviewed plan. Fail closed."""
+    """Compare `systemctl show` for the instantiated role unit with the reviewed plan. Fail closed. The effective ExecStart is
+    the complete reviewed argv (supervisor, role, this instance), not a substring."""
     require(role in ROLES, "invalid role")
     state = parse_show(show) if isinstance(show, str) else None
     require(state is not None, "systemctl readback required")
@@ -256,7 +285,10 @@ def verify_unit_readback(role, show, pins):
     for key, limit in ROLE_LIMITS.items():
         require(get(key) == str(limit), f"unit {key} differs from plan")
     require(get("LimitCORE") in ("0", "0:0") or get("LimitCORE") == "0", "core dumps not disabled")
-    require(get("ExecStart").find(f"--role {role}") != -1, "unexpected ExecStart")
+    unit = re.fullmatch(rf"dincharya-l2-{role}@([0-9a-f]{{32}})\.service", get("Id"))
+    require(unit is not None, "unit instance differs")
+    verify_effective_unit(state, fragment=f"/etc/systemd/system/dincharya-l2-{role}@.service",
+                          argv=[LAUNCHER, "--role", role, "--run", unit.group(1)])
     return {"role": role, "verified": sorted({*ROLE_LIMITS, "IPAddressAllow", "IPAddressDeny", "User",
                                                "NoNewPrivileges", "CapabilityBoundingSet", "ProtectSystem"})}
 
@@ -410,7 +442,7 @@ def guard_units(role):
     service = _service([
         "[Unit]", f"Description=Dincharya L2 {role} privileged guard", "[Service]",
         "Type=exec", "User=root", "StandardInput=socket", "StandardOutput=null", "StandardError=null",
-        "NoNewPrivileges=yes", "CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE",
+        "NoNewPrivileges=yes", "CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_KILL CAP_SYS_PTRACE",
         "AmbientCapabilities=", "ProtectSystem=strict", "ProtectHome=yes", f"ReadWritePaths={STAGE_DIR}",
         "PrivateTmp=no", "PrivateNetwork=yes", "IPAddressDeny=any", "RestrictAddressFamilies=AF_UNIX",
         "DevicePolicy=closed", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
@@ -440,10 +472,74 @@ def botapi_units(config):
     return socket_unit, service
 
 
+# The G-1 guest witness (`guest_witness.GuestTeardown`) accepts a root file system that is read-only or memory-backed and
+# persistent roots that are memory-backed, read-only or absent; the guest image provides exactly that (TC03-A2, B-3):
+# memory file systems for every persistent root and a read-only root, read back from the mount table.
+PERSISTENT_ROOTS = ("/var/tmp", "/var/lib/dincharya-l2", "/var/log")      # guest_witness.PERSISTENT_ROOTS (asserted equal)
+ROOT_RO_UNIT = "dincharya-l2-rootro.service"
+
+
+def mount_unit_name(path):
+    """The systemd mount unit name of an absolute path (`systemd-escape --path --suffix=mount`): '/' -> '-', '-' -> '\\x2d'."""
+    require(isinstance(path, str) and re.fullmatch(r"/[A-Za-z0-9_/.-]+", path) is not None and ".." not in path, "invalid mount path")
+    return path.strip("/").replace("-", "\\x2d").replace("/", "-") + ".mount"
+
+
+def persistence_units():
+    files = []
+    for path in PERSISTENT_ROOTS:
+        files.append(FileSpec(f"/etc/systemd/system/{mount_unit_name(path)}", 0o644, "root", "root", _service([
+            "[Unit]", f"Description=Dincharya L2 memory-backed {path}", "DefaultDependencies=no",
+            "Conflicts=umount.target", "Before=local-fs.target umount.target", "[Mount]", "What=tmpfs", f"Where={path}",
+            "Type=tmpfs", "Options=mode=0755,nosuid,nodev,noexec,size=16M", "[Install]", "WantedBy=local-fs.target"])))
+    files.append(FileSpec(f"/etc/systemd/system/{ROOT_RO_UNIT}", 0o644, "root", "root", _service([
+        "[Unit]", "Description=Dincharya L2 read-only root file system", "After=local-fs.target systemd-tmpfiles-setup.service",
+        "Before=dincharya-l2-credential-stage.service dincharya-l2-agent.service", "[Service]", "Type=oneshot",
+        "RemainAfterExit=yes", "ExecStart=/usr/bin/mount -o remount,ro /", "[Install]", "WantedBy=multi-user.target"])))
+    return files
+
+
 def guest_enable(role):
-    """Units the installer enables: the agent, the stage unit, the guard socket and (application) the forwarder."""
-    units = ["dincharya-l2-agent.service", "dincharya-l2-credential-stage.service", "dincharya-l2-guard.socket"]
+    """Units the installer enables: the agent, the stage unit, the guard socket and (application) the forwarder, plus the
+    memory-backed persistent roots and the read-only root."""
+    units = ["dincharya-l2-agent.service", "dincharya-l2-credential-stage.service", "dincharya-l2-guard.socket",
+             *[mount_unit_name(path) for path in PERSISTENT_ROOTS], ROOT_RO_UNIT]
     return units + (["dincharya-l2-botapi.socket", "dincharya-l2-botapi.service"] if role == "app" else [])
+
+
+def run_names(role, config):
+    """The names under `/run` the provisioned units create (relative), derived from the rendered unit text and constants."""
+    names = {STAGE_DIR.removeprefix("/run/"), GUARD_SOCKET.removeprefix("/run/")}
+    for spec in guest_files(role, config):
+        if spec.path.endswith(".service") and "dincharya-l2-" in spec.path:
+            names |= {line.partition("=")[2] for line in spec.content.splitlines() if line.startswith("RuntimeDirectory=")}
+    if role == "app":
+        names |= {BRIDGE_PATH.removeprefix("/run/"), CA_PATH.removeprefix("/run/")}
+    return names
+
+
+def verify_g1_image(role, config, mountinfo):
+    """Read back that the image satisfies the G-1 guest witness: every `/run` name the units create is in the witness
+    allow-list (and the list holds nothing the role does not provide), persistent roots are their own memory file systems,
+    and the root file system is read-only or memory-backed. `mountinfo` is the text of `/proc/self/mountinfo`."""
+    from .guest_witness import MEMORY_FS, RUN_ALLOW, mount_of, parse_mountinfo
+    require(isinstance(mountinfo, str), "mount readback required")
+    provided = run_names(role, config)
+    require(provided <= RUN_ALLOW, "the image creates a /run entry the G-1 witness does not explain")
+    expected_allow = {"dincharya-l2-guard.sock", "dincharya-l2-credential"} | (
+        {"dincharya-l2-agent", "dincharya-l2-agent/witness.sock", "dincharya-l2-botapi", "dincharya-l2-botapi/ca.pem"}
+        if role == "app" else set())
+    require(provided == expected_allow, "the image does not provide the names the G-1 witness allows")
+    try:
+        table = parse_mountinfo(mountinfo)
+    except ValueError:
+        raise Refused("mount readback is malformed") from None
+    for path in PERSISTENT_ROOTS:
+        row = mount_of(table, path)
+        require(row is not None and row[0] == path and row[1] in MEMORY_FS, f"{path} is not its own memory file system")
+    root = mount_of(table, "/")
+    require(root is not None and (root[1] in MEMORY_FS or "ro" in root[2]), "the root file system is writable and persistent")
+    return True
 
 
 def guest_files(role, config, worker_revision=None):
@@ -488,7 +584,7 @@ def guest_files(role, config, worker_revision=None):
         "[Install]", "WantedBy=multi-user.target",
     ])
     guard_socket, guard_service = guard_units(role)
-    files = [
+    files = [*persistence_units(),
         FileSpec(GUEST_CONFIG, 0o644, "root", "root", canonical(base).decode("ascii") + "\n"),
         FileSpec(f"{GUEST_ROOT}/bin/l2r-agent", 0o755, "root", "root", _launcher()),
         FileSpec("/etc/systemd/system/dincharya-l2-agent.service", 0o644, "root", "root", agent),
@@ -642,6 +738,18 @@ def host_launcher(module, source=HOST_SOURCE):
     return ("#!/usr/bin/python3 -I\n" + _path_preamble(source) +
             "import runpy\n"
             f"runpy.run_module('{module}', run_name='__main__', alter_sys=True)\n")
+
+
+def verify_installed_launchers(read, source=HOST_SOURCE):
+    """The installed launcher bytes are exactly the rendered ones (digest equality, per path). `read(path) -> bytes`."""
+    for path, module in sorted(HOST_LAUNCHERS.items()):
+        try:
+            installed = read(path)
+        except OSError:
+            raise Refused("installed launcher is unreadable") from None
+        require(type(installed) is bytes and sha256(installed).digest() == sha256(
+            host_launcher(module, source).encode("utf-8")).digest(), "installed launcher differs from the rendered plan")
+    return True
 
 
 def host_files(config, source=HOST_SOURCE):

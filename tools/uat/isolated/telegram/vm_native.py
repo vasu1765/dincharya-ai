@@ -24,7 +24,7 @@ from typing import Protocol
 from . import vmhost
 from .config import BOT_USERNAME
 from ..vm import ENVIRONMENT, ROLES, STORE, Refused, canonical, decode, digest, finite, hex_value, require
-from ..vm import cleanup, credential_removal, custody, guest_main, host_witness, plan, probe, provision, supervisor
+from ..vm import cleanup, credential_removal, custody, guest_main, host_witness, plan, proc_identity, probe, provision, supervisor
 from ..vm.admission import endpoint_pins
 from ..vm.channel import unix_dialer
 
@@ -37,7 +37,9 @@ SHOW_UNIT = ("Id", "InvocationID", "ActiveState", "ControlGroup", "Job", "Restar
              "ProtectHome", "DevicePolicy", "KillMode", "NoNewPrivileges", "PrivateTmp", "PrivateMounts",
              "RestrictSUIDSGID", "LockPersonality", "CapabilityBoundingSet", "AmbientCapabilities", "IPAddressDeny",
              "IPAddressAllow", "RestrictAddressFamilies", "TasksMax", "MemoryMax", "MemorySwapMax", "LimitNOFILE",
-             "LimitNPROC", "LimitCORE", "ExecStart")
+             "LimitNPROC", "LimitCORE", "ExecStart", "ExecStartPre", "ExecStartPost", "ExecStop",
+             "ExecStopPost", "ExecReload", "ExecCondition", "Environment", "EnvironmentFiles", "DropInPaths",
+             "FragmentPath")
 SHOW_STATE = ("Id", "InvocationID", "ActiveState", "ControlGroup", "Job", "Restart")
 
 
@@ -102,16 +104,19 @@ class NativeVmOps(vmhost.NativeOps):
         if not group:
             return []
         base = Path(self.cgroup_root) / group.lstrip("/")
-        found = []
-        for path, _, files in os.walk(base):
-            if "cgroup.procs" in files:
-                found += [int(x) for x in Path(path, "cgroup.procs").read_text().split()]
-        return sorted(found)
+        found, unreadable = proc_identity.cgroup_members(base)
+        require(not unreadable, "cgroup membership could not be fully read")      # unverified, never an empty or partial set
+        return found
 
-    def _cmdline(self, pid):
+    def _cmdline(self, pid, strict=False):
+        """The argv bytes, or None when the process has exited. With `strict`, an entry that cannot be read for any other
+        reason refuses (unverified is not absent)."""
         try:
             return Path(self.proc_root, str(pid), "cmdline").read_bytes().split(b"\0")[:-1]
+        except FileNotFoundError:
+            return None
         except OSError:
+            require(not strict, "a process command line is unreadable; absence is unverified")
             return None
 
     # ---- OfflineJourney surface ----------------------------------------------------------------------------------
@@ -236,7 +241,9 @@ class NativeVmOps(vmhost.NativeOps):
         artifact with a witness per role. Anything else refuses and the media stay."""
         nonce = self.admission.nonce
         for entry in os.listdir(self.proc_root):
-            argv = self._cmdline(int(entry)) if entry.isdecimal() else None
+            if not entry.isdecimal():
+                continue
+            argv = self._cmdline(int(entry), strict=True)
             require(not (argv and nonce.encode() in b"\0".join(argv) and
                          f"/{plan.PROBE_DIR}/".encode() in b"\0".join(argv)), "a probe guest process is still running")
         witnesses = {}
@@ -344,6 +351,7 @@ class NativeVmOps(vmhost.NativeOps):
         invocations, pins, binding = dict(proof.invocations), self._pins(admission), admission.binding
         require(admission.invocations(invocations) == self.invocations, "invocations differ from the reservation")
         provision.validate_credential_separation(admission.nonce, bundle=binding["bundle"], pins=pins)
+        provision.verify_installed_launchers(self._read)        # the launchers the units execute are the rendered ones
         for role in ROLES:
             unit, invocation = invocations[role]
             text, state = self._show(unit, SHOW_UNIT, end)
@@ -356,7 +364,7 @@ class NativeVmOps(vmhost.NativeOps):
                 argvs[pid] = [part.decode("utf-8", "strict") for part in (self._cmdline(pid) or [])]
             qemu = [pid for pid, argv in argvs.items() if argv[:1] == [want[0]]]
             require(len(qemu) == 1 and argvs[qemu[0]] == want, "live QEMU invocation differs")
-            require(all(argv and argv[0] in (plan.CONNECTOR, plan.LAUNCHER) for pid, argv in argvs.items()
+            require(all(proc_identity.program(argv) in (plan.CONNECTOR, plan.LAUNCHER) for pid, argv in argvs.items()
                         if pid != qemu[0]), "unexpected process in the role cgroup")
             self.pids[role] = qemu[0]
         return True
@@ -450,7 +458,10 @@ class NativeVmOps(vmhost.NativeOps):
                 try:
                     links = [os.readlink(f"{self.proc_root}/{entry}/fd/{fd}")
                              for fd in os.listdir(f"{self.proc_root}/{entry}/fd")]
+                except FileNotFoundError:
+                    continue                      # exited (or that descriptor closed meanwhile)
                 except OSError:
+                    found.append(-int(entry))     # an unreadable descriptor table is an UNVERIFIED holder, never none
                     continue
                 found += [int(entry)] if any(link.startswith(prefix) for link in links) else []
         return found
@@ -559,13 +570,11 @@ class NativeVmOps(vmhost.NativeOps):
                                             execute=lambda argv: self._exec(argv, self.admission.deadline))
         except Exception:
             bundle = policy = None
-        qemu = plan.artifact_paths(self.admission.binding["bundle"])["qemu"]
-        connectors, emulators = [], []
-        for entry in os.listdir(self.proc_root):
-            argv = self._cmdline(int(entry)) if entry.isdecimal() else None
-            if argv and nonce.encode() in b"\0".join(argv):
-                name = argv[0].decode("utf-8", "replace")
-                (connectors if name == plan.CONNECTOR else emulators if name == qemu else []).append(int(entry))
+        classes, unverified = proc_identity.scan(self.proc_root, nonce, connector=plan.CONNECTOR, launcher=plan.LAUNCHER)
+        # interpreter-backed connectors are identified by their script path; an unreadable process table entry is an
+        # UNVERIFIED process (counted as still present), never an absent one
+        connectors = [*classes["connector"], *([-1] if unverified else [])]
+        emulators = classes["qemu"]
         for role in ROLES:
             members = readback[role]["recursive_members"] if type(readback.get(role)) is dict else ["unknown"]
             marker = plan.runtime_path(nonce, role).encode()

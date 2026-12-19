@@ -82,6 +82,17 @@ class WorkerFaultController:
                              "transport_handoff": True, "settlement_barrier_held": True, "durable_settlement": False}
         return dict(self.last_handoff)
 
+    def _worker_confirmed_dead(self):
+        """The kill result said gone AND the exact leased instance is no longer the current worker."""
+        if self.killed is None or self.killed.get("gone") is not True or self.last_handoff is None:
+            return False
+        try:
+            current = self.process.current()
+        except GuestOutcome:
+            return True                               # no live worker instance
+        return (current["pid"], current["start_ticks"]) != (self.last_handoff["worker_pid"],
+                                                              self.last_handoff["worker_start_ticks"])
+
     def held_send(self):
         return self.witness.sent_fact() if self.rule is not None else None
 
@@ -112,8 +123,8 @@ class WorkerFaultController:
                     "durable_settlement": settled, "witness": {"events": events, "cluster": self.cluster.identity()}}
         if command == "recover":
             if (self.killed is None or self.recovered or self.last_handoff is None
-                    or args["rule"] != self.last_handoff["rule"]):
-                raise GuestOutcome("refused")
+                    or args["rule"] != self.last_handoff["rule"] or not self._worker_confirmed_dead()):
+                raise GuestOutcome("refused")        # the barrier is never released for a worker not CONFIRMED dead
             self.recovered = True
             self.witness.release()
             fenced = self.fencer.quarantine(self.last_handoff)

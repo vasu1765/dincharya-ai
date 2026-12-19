@@ -193,8 +193,9 @@ class EvidenceReader:
 class SnapshotReservations:
     """The exact reserved slot, attempt, operation and lease token of a rule, from the independent SQL snapshot."""
 
-    def __init__(self, reader, cluster, *, monotonic=time.monotonic):
+    def __init__(self, reader, cluster, *, monotonic=time.monotonic, intent=None):
         self.reader, self.cluster, self.monotonic = reader, cluster, monotonic
+        self.intent = intent          # (rule, journal reservation row) -> {"chat_id", "text_sha256"} | None (native-qualified)
 
     def reservation(self, rule):
         snapshot = self.reader.snapshot(self.monotonic() + SNAPSHOT_WINDOW_S)
@@ -206,8 +207,10 @@ class SnapshotReservations:
         if slot["attempts"] < 1 or len(lease["operations"]) != 1:
             return None
         row = next(r for r in snapshot["delivery_reservation"] if r["operation"] == lease["operations"][0])
+        transport = self.intent(rule, row) if self.intent is not None else None
         return {"database": self.cluster.identity()["system_id"], "slot": slot["id"], "attempt": slot["attempts"],
-                "operation": row["operation"], "lease_token": row["lease"], "lease": lease}
+                "operation": row["operation"], "lease_token": row["lease"], "lease": lease,
+                "intent_sha256": row["intent_sha256"], "transport": transport}
 
 
 # --- transport witness ----------------------------------------------------------------------------------------------------
@@ -216,8 +219,8 @@ class GuestTransportWitness:
 
     The byte-level wrapper (a TLS-terminating forwarder in front of the worker's Bot API stream) calls
     `observe_request` before forwarding a send, then `observe_response` at the first upstream response byte; a True
-    return means WITHHOLD the response from the worker until `released` becomes True. Only the single send of the armed
-    reminder (one with an exact reservation) is held; every other send is recorded and forwarded. The wrapper itself is
+    return means WITHHOLD the response from the worker until `released` becomes True. Only the single send that is the
+    armed reminder itself (exact reservation AND its case-specific chat id and text digest) is held; every other send is recorded and forwarded. The wrapper itself is
     native-only and not part of this module.
     """
 
@@ -249,10 +252,21 @@ class GuestTransportWitness:
             self._events.append(event)
             return dict(event)
 
+    @staticmethod
+    def _is_intended(reserved, method, chat_id, digest):
+        """The send is THE armed notification only if its transport identity equals the reservation's case-specific intent
+        (chat id and exact text digest of the occurrence). A reservation that exists but carries no intent, or any other
+        send, is never the armed one: it is forwarded and recorded, not held."""
+        intent = reserved.get("transport") if type(reserved) is dict else None
+        return (type(intent) is dict and set(intent) == {"chat_id", "text_sha256"} and method == "sendMessage"
+                and type(chat_id) is int and chat_id == intent["chat_id"] and digest == intent["text_sha256"]
+                and type(reserved.get("operation")) is str and type(reserved.get("lease_token")) is str)
+
     def observe_request(self, method, chat_id, text):
-        """Called before forwarding a send. Armed and reserved: `send-begin`."""
+        """Called before forwarding a send. Armed, reserved AND intended (chat, exact text of this occurrence): `send-begin`."""
         digest = sha256(text.encode("utf-8")).hexdigest()
-        armed = self.rule is not None and self.held is None and not self.released and self.identity(self.rule) is not None
+        reserved = self.identity(self.rule) if self.rule is not None and self.held is None and not self.released else None
+        armed = reserved is not None and self._is_intended(reserved, method, chat_id, digest)
         if armed:
             self.record("send-begin", pid=0, start_ticks=0, wall=self.wall())
         self.pending = {"method": method, "chat_id": chat_id, "text_sha256": digest, "armed": armed}
@@ -391,8 +405,15 @@ class GuardedWorker:
     def alive(self):
         if self.identity is None:
             return False
+        return not self._absent()
+
+    def _absent(self):
+        """True only when the exact instance is positively gone (no such process, or the pid now belongs to another start).
+        An unreadable /proc entry is NOT absence."""
         try:
-            return start_ticks(self.proc_root, self.identity[0]) == self.identity[1]
+            return start_ticks(self.proc_root, self.identity[0]) != self.identity[1]
+        except (FileNotFoundError, ProcessLookupError):
+            return True
         except (OSError, ValueError, IndexError):
             return False
 
@@ -409,7 +430,7 @@ class GuardedWorker:
             gone = self.guard.call("kill-worker", pid=pid, start_ticks=ticks).get("gone") is True
         except GuardError:
             return {"gone": False, "wall": wall}
-        gone = gone and not os.path.exists(f"{self.proc_root}/{pid}/stat")
+        gone = gone and self._absent()      # the guard confirmed the exit through the pidfd; the readback must agree
         self.killed = self.killed or gone
         return {"gone": gone, "wall": wall}
 
@@ -620,12 +641,13 @@ class Adapters:
     def __init__(self, *, runner=subprocess_runner, spawn=subprocess.Popen, kill=os.kill, connect_worker=None,
                  config_path=GUEST_CONFIG, proc_root="/proc", wall=time.time, monotonic=time.monotonic,
                  worker_argv=WORKER_ARGV, journal_check=None, getpwnam=None, teardown_roots=None, guard=None,
-                 bridge_factory=None, probe_net=None):
+                 bridge_factory=None, probe_net=None, transport_intent=None):
         self.runner, self.spawn, self.kill, self.connect_worker = runner, spawn, kill, connect_worker
         self.config_path, self.proc_root, self.wall, self.monotonic = config_path, proc_root, wall, monotonic
         self.worker_argv, self.journal_check, self.getpwnam = worker_argv, journal_check, getpwnam
         self.teardown_roots = dict(teardown_roots or {})
         self.guard, self.bridge_factory, self.probe_net = guard, bridge_factory, probe_net
+        self.transport_intent = transport_intent       # None: no send is ever held (fail closed; needs native qualification)
         self.process = self.bridge = None
 
     def app(self, stage_dir):
@@ -637,7 +659,7 @@ class Adapters:
             process = ReminderWorker(self.worker_argv, spawn=self.spawn, kill=self.kill, proc_root=self.proc_root,
                                      wall=self.wall)
         self.process = process
-        reservations = SnapshotReservations(None, cluster, monotonic=self.monotonic)
+        reservations = SnapshotReservations(None, cluster, monotonic=self.monotonic, intent=self.transport_intent)
         witness = GuestTransportWitness(lambda rule: reservations.reservation(rule), wall=self.wall)
         reader = EvidenceReader(config, self.runner, cluster, process, witness, journal_check=self.journal_check,
                                 monotonic=self.monotonic)

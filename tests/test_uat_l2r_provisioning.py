@@ -173,7 +173,11 @@ def show_for(role, cfg=None, **overrides):
         "CapabilityBoundingSet": "", "AmbientCapabilities": "", "IPAddressDeny": "0.0.0.0/0 ::/0",
         "IPAddressAllow": pins[role], "RestrictAddressFamilies": "AF_UNIX AF_INET",
         "TasksMax": "64", "MemoryMax": str(2 * 1024**3), "MemorySwapMax": "0", "LimitNOFILE": "256",
-        "LimitNPROC": "64", "LimitCORE": "0", "ExecStart": f"{{ path=/x ; argv[]=/x --role {role} --run %i }}",
+        "LimitNPROC": "64", "LimitCORE": "0",
+        "Id": f"dincharya-l2-{role}@{'5' * 32}.service",
+        "ExecStart": f"{{ path={plan.LAUNCHER} ; argv[]={plan.LAUNCHER} --role {role} --run {'5' * 32} }}",
+        "Environment": "", "EnvironmentFiles": "", "DropInPaths": "",
+        "FragmentPath": f"/etc/systemd/system/dincharya-l2-{role}@.service",
     }
     state.update(overrides)
     return "\n".join(f"{k}={v}" for k, v in state.items() if v is not None) + "\n"
@@ -482,7 +486,7 @@ class VerifiedCleanup(Storage):
         with self.locked() as store:
             recovery, media = self.prepared(store)
             record = cleanup.cleanup_profile(recovery, media, run="main", readback=stopped(self.ids),
-                                             process=self.witnesses())
+                                             process=self.witnesses(), evidence=lambda: True)    # TC03-A2: evidence is mandatory
             self.assertEqual(record["status"], "clean")
             self.assertTrue(record["recovery_closed"])
             for role in ROLES:
@@ -556,6 +560,12 @@ class VerifiedCleanup(Storage):
             with self.assertRaises(Refused):
                 cleanup.startup_gate(store, runtime)
             record = cleanup.owner_confirm_cleanup(store, runtime, NONCE, stopped(self.ids), self.witnesses(), uid=self.uid)
+            # TC03-A2 T-09: an interrupted run has no live guest, so the owner path alone can never close the fence
+            self.assertEqual(record["status"], "owner-confirmed-interrupted")
+            with self.assertRaises(Refused):
+                cleanup.startup_gate(store, runtime)
+            record = cleanup.owner_confirm_cleanup(store, runtime, NONCE, stopped(self.ids), self.witnesses(), uid=self.uid,
+                                                   evidence=lambda: True)
             self.assertEqual(record["status"], "clean")
             self.assertEqual(sum(map(len, cleanup.startup_gate(store, runtime).values())), 0)
             os.mkdir("junk", dir_fd=runtime)

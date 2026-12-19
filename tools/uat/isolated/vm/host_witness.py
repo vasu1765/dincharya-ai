@@ -23,7 +23,7 @@ from pathlib import Path
 import stat
 
 from . import ROLES, canonical, hex_value
-from . import plan, provision
+from . import plan, proc_identity, provision
 
 VERSION = 1
 WITNESSES = ("processes", "overlays", "temp_storage", "snapshots", "credential_media", "persistent_copies")
@@ -196,9 +196,8 @@ def _processes(nonce, units, policy, readback):
         scanned += 1
         if marker in b"\0".join(argv):
             # interpreter-backed processes expose the interpreter as argv[0]; the script path is a later element
-            names = [part.decode("utf-8", "replace") for part in argv[:4]]
-            kind = ("connector" if plan.CONNECTOR in names else "supervisor" if plan.LAUNCHER in names else
-                    "qemu" if any(n.endswith("/qemu-system-x86_64") for n in names[:1]) else "other")
+            kind = proc_identity.kind([part.decode("utf-8", "replace") for part in argv],
+                                      connector=plan.CONNECTOR, launcher=plan.LAUNCHER)
             classes[kind].append(int(entry))
         try:
             names = os.listdir(base / "fd")

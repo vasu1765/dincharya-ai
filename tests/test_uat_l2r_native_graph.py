@@ -226,7 +226,8 @@ class GraphBase(na.Base):
         self.adapters = Adapters(runner=self.psql, guard=self.guard, config_path=str(self.path / "agent.json"),
                                  proc_root=str(self.gproc), wall=self.wall, monotonic=lambda: 5.0,
                                  bridge_factory=lambda witness: self.bridges.append(witness) or "bridge",
-                                 connect_worker=lambda: self.journal(), probe_net=Net())
+                                 connect_worker=lambda: self.journal(), probe_net=Net(),
+                                 transport_intent=lambda rule, row: {"chat_id": USER, "text_sha256": __import__("hashlib").sha256(b"reminder").hexdigest()})
         self.adapters.user = self.user
         self.handlers = {role: Recorder(role, guest_native.build_handler(role, self.adapters, stage_dir=str(self.stage),
                                                                          wall=self.wall, monotonic=lambda: 5.0),
@@ -293,7 +294,8 @@ class GraphBase(na.Base):
                        role_ids={"uids": dict.fromkeys(ROLES, self.uid), "gids": dict.fromkeys(ROLES, self.gid)},
                        repo=self.path / "repo", store_root=str(self.path), monotonic=self.clock, sleep=self.clock.sleep,
                        secret_factory=lambda: na.RUN_SECRET, chown=lambda p, u, g: self.chowned.append((str(p), u, g)),
-                       owner_sources_opener=self.opener, read_bytes=lambda path: self.deny_raw,
+                       owner_sources_opener=self.opener, read_bytes=lambda path: (provision.host_launcher(provision.HOST_LAUNCHERS[path]).encode()
+                                                                if path in provision.HOST_LAUNCHERS else self.deny_raw),
                        cgroup_root=str(self.cgroup), proc_root=str(self.proc), dial=self.dial)
         ops = Ops(self.host, **options)
         ops.log = self.ops_log

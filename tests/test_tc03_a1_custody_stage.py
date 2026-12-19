@@ -111,7 +111,7 @@ class MediaBeforeCredentials(unittest.TestCase):
         ops.stop.return_value = stopped(self.ids)
 
         def record(recovery, media, readback, *, run):
-            recovery.finish(readback, media)
+            recovery.finish(readback, media, lambda: True)
             return {"status": "clean", "recovery_closed": True, "profile": run}
 
         ops.cleanup_record.side_effect = record
@@ -215,6 +215,8 @@ class StageArgumentsMatchTheParsers(unittest.TestCase):
                         with patch.object(fwd, "generate_identity") as gen:
                             self.assertEqual(fwd.main(args, environ={}), 0 if args == ["prepare"] else 64)
                             self.assertEqual(gen.call_count, 1 if args == ["prepare"] else 0)
+                    elif program == "/usr/bin/mount":        # the reviewed read-only-root unit (TC03-A2 B-3)
+                        self.assertEqual(args, ["-o", "remount,ro", "/"])
                     else:
                         self.fail(f"unclassified guest ExecStart {line}")
 

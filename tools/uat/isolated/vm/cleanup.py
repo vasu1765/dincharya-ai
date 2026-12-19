@@ -84,22 +84,22 @@ class Recovery:
         return opening, units
 
     def finish(self, readback, media, evidence=None):
-        """Remove the media, then close the fence. `evidence` (G-1, TC03-B) is a callable evaluated AFTER the media are
-        gone and BEFORE the closing record is written: the host witnesses need the removed state, and closure must never
-        precede complete credential-removal evidence. It must return exactly True; anything else (or an exception) leaves
-        the fence open with the media already removed."""
+        """Remove the media, then close the fence. `evidence` (G-1, TC03-B; mandatory since TC03-A2) is a callable evaluated
+        AFTER the media are gone and BEFORE the closing record is written: the host witnesses need the removed state, and
+        closure must never precede complete credential-removal evidence. It must return exactly True; anything else, an
+        exception, or NO evidence callable at all leaves the fence open with the media already removed. There is no path
+        that closes the fence without the combined host and guest evidence."""
         opening, units = self.witnesses()
         require(media.nonce == self.nonce, "cleanup media belongs to another run")
         verify_stopped(units, readback)
         with child_directory(self.store.root, "recovery", self.store.uid) as root:
             require(f"{self.nonce}.closed" not in os.listdir(root), "VM cleanup already closed")
             media.remove()
-            if evidence is not None:
-                try:
-                    complete = evidence() is True
-                except Exception:
-                    complete = False
-                require(complete, EVIDENCE_INCOMPLETE)
+            try:
+                complete = evidence is not None and evidence() is True
+            except Exception:
+                complete = False
+            require(complete, EVIDENCE_INCOMPLETE)
             create_record(root, f"{self.nonce}.closed", _closing(opening, units))
 
 
@@ -393,6 +393,22 @@ def cleanup_profile(recovery, media, *, run, readback, process, evidence=None):
     return record
 
 
+def owner_confirm_cleanup(store, runtime_fd, nonce, readback, process, *, uid=0, evidence=None):
+    """Owner-run confirmation for one unresolved run whose unit witness was recorded.
+
+    An interrupted run has no live guest to produce the combined host and guest credential-removal evidence, so this path
+    can never close the recovery fence by itself. With the units stopped and every process witness holding it removes the
+    media and returns status `owner-confirmed-interrupted` with `recovery_closed` False: the run stays unresolved and
+    admission stays blocked. The fence closes only when the owner supplies `evidence`, a callable returning exactly True
+    after the same complete combined credential-removal evaluation a normal run needs."""
+    recovery = Recovery(store, nonce)
+    media = RunMedia(runtime_fd, nonce, uid=uid)
+    record = cleanup_profile(recovery, media, run="interrupted", readback=readback, process=process, evidence=evidence)
+    if record["status"] == "uncertain" and record["reasons"] == ["credential removal evidence incomplete"]:
+        record["status"] = "owner-confirmed-interrupted"
+    return record
+
+
 def scan_residue(store, runtime_fd):
     """Interrupted-run detection. Call under the cross-profile lock before any admission."""
     unresolved = set()
@@ -417,10 +433,3 @@ def startup_gate(store, runtime_fd):
     require(not any(found.values()), "interrupted run residue; owner-confirmed cleanup required")
     require_clear(store)
     return found
-
-
-def owner_confirm_cleanup(store, runtime_fd, nonce, readback, process, *, uid=0):
-    """Owner-run confirmation for one unresolved run whose unit witness was recorded."""
-    recovery = Recovery(store, nonce)
-    media = RunMedia(runtime_fd, nonce, uid=uid)
-    return cleanup_profile(recovery, media, run="interrupted", readback=readback, process=process)

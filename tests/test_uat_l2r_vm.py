@@ -352,7 +352,7 @@ class OwnerStorage(unittest.TestCase):
             with self.assertRaises(Refused):
                 cleanup.require_clear(store)
             self.assertTrue(all(path.exists() for path in paths))
-            recovery.finish(stopped(self.ids), media)
+            recovery.finish(stopped(self.ids), media, lambda: True)      # TC03-A2: the combined evidence is mandatory
             self.assertTrue(all(not path.exists() for path in paths))
             cleanup.require_clear(store)
 
@@ -383,7 +383,7 @@ class OwnerStorage(unittest.TestCase):
         """The journey now closes through `ops.cleanup_record`; the mock does what the native one does at its core:
         the real `Recovery.finish` (media removal and the recovery fence), then a clean structured record."""
         def record(recovery, media, readback, *, run):
-            recovery.finish(readback, media)
+            recovery.finish(readback, media, lambda: True)
             return {"status": "clean", "recovery_closed": True, "profile": run}
         ops.cleanup_record.side_effect = record
 

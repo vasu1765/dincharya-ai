@@ -168,15 +168,26 @@ class TelethonUserClient(UserClientAdapter):
         return [self._row(m) for m in self._run(self.client.get_messages(self.peer, ids=list(ids)), timeout)]
 
     def disconnect(self):
+        """True ONLY after the connection is verified closed: the Telethon client reports `is_connected() is False` and the
+        event loop is closed. A client that never connected has nothing to close. Any failure (a raising disconnect, a
+        client that still reports itself connected, a loop that will not close) returns False and keeps the handles so the
+        teardown can retry; it never reports an unproven closure."""
         try:
             if self.client is not None:
+                if self.loop is None:
+                    return False
                 self._run(self.client.disconnect(), 10)
-        except Exception:
-            pass
-        finally:
+                if self.client.is_connected() is not False:
+                    return False
             if self.loop is not None:
                 self.loop.close()
+                if not self.loop.is_closed():
+                    return False
                 self.loop = None
+            self.client = None
+            return True
+        except Exception:
+            return False
 
 
 @dataclass(frozen=True)
