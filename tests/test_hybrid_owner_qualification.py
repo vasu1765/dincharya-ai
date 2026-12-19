@@ -99,6 +99,9 @@ class HandoffTests(TestCase):
         value, paths = owner.verify_handoff(self.root, self.pin)
         self.assertEqual(value, self.value)
         self.assertEqual(set(paths), {'candidate.py', owner.MANIFEST})
+        for name in ('docs/engineering/../HANDOFF.json', 'HYBRID-03-HANDOFF.json', 'docs/engineering/x.json'):
+            with self.assertRaises(Stop):
+                owner.verify_handoff(self.root, self.pin, name)
         self.source.write_text('modified\n')
         with self.assertRaises(Stop):
             owner.verify_handoff(self.root, self.pin)

@@ -110,24 +110,70 @@ class GitTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.work = self.root / 'work'
         self.work.mkdir()
+        (self.work / '.git').write_bytes(b'gitdir: /owner/repo/.git/worktrees/work\n')
         self.workspace = hybrid.GitWorkspace(Mock(), self.root, self.work)
+        self.workspace.pointer = (self.work / '.git').read_bytes()
         self.workspace.git = Mock()
         self.workspace.head = Mock(return_value=BASE)
         self.workspace.status = Mock(return_value='')
 
+    def admin(self):
+        common = self.root / 'repo.git'
+        (common / 'worktrees' / 'work').mkdir(parents=True)
+        return common
+
     def test_prepares_exact_detached_worktree(self):
-        self.workspace.git.side_effect = [BASE + '\n', '', 'contract_test.py\0']
+        common = self.admin()
+        self.workspace.pointer = None
+        self.workspace.git.side_effect = [BASE + '\n', '', str(common / 'worktrees/work') + '\n',
+                                          str(common) + '\n', 'contract_test.py\0']
         self.workspace.prepare(BASE, ('contract_test.py',))
         self.workspace.git.assert_any_call(self.root, 'worktree', 'add', '--detach', str(self.work), BASE)
+        self.assertEqual(self.workspace.git_dir, common / 'worktrees/work')
+        self.assertEqual(self.workspace.pointer, (self.work / '.git').read_bytes())
+
+    def test_unexpected_worktree_admin_location_stops(self):
+        common = self.admin()
+        self.workspace.git.side_effect = [BASE + '\n', '', '/elsewhere/worktrees/work\n', str(common) + '\n']
+        with self.assertRaisesRegex(hybrid.Stop, 'worktree metadata location'):
+            self.workspace.prepare(BASE, ('contract_test.py',))
+
+    def test_rewritten_git_pointer_stops_before_any_git_use(self):
+        (self.work / '.git').write_bytes(b'gitdir: /agent/controlled\n')
+        for action in (lambda: self.workspace.assert_clean(BASE),
+                       lambda: self.workspace.commit(BASE, PATHS, 'PKG')):
+            with self.assertRaisesRegex(hybrid.Stop, 'pointer changed'):
+                action()
+        (self.work / '.git').unlink()
+        (self.work / '.git').symlink_to(self.root)
+        with self.assertRaisesRegex(hybrid.Stop, 'pointer changed'):
+            self.workspace.assert_clean(BASE)
+        self.workspace.git.assert_not_called()
+
+    def test_pinned_worktree_uses_explicit_git_dir(self):
+        process = Mock()
+        process.run.return_value = ('', '')
+        workspace = hybrid.GitWorkspace(process, self.root, self.work, '/usr/bin/git')
+        workspace.pointer = (self.work / '.git').read_bytes()
+        workspace.git_dir = self.root / 'repo.git/worktrees/work'
+        workspace.git(self.work, 'status')
+        argv = process.run.call_args.args[0]
+        self.assertEqual(argv[:5], ['/usr/bin/git', '--git-dir', str(workspace.git_dir), '--work-tree',
+                                    str(self.work)])
+        workspace.git(self.root, 'status')
+        self.assertNotIn('--git-dir', process.run.call_args.args[0])
 
     def test_wrong_base_stops_before_worktree_creation(self):
+        self.workspace.pointer = None
         self.workspace.git.return_value = FIRST
         with self.assertRaises(hybrid.Stop):
             self.workspace.prepare(BASE, ('contract_test.py',))
         self.assertEqual(self.workspace.git.call_count, 1)
 
     def test_missing_protected_input_stops_before_dispatch(self):
-        self.workspace.git.side_effect = [BASE + '\n', '', '']
+        common = self.admin()
+        self.workspace.git.side_effect = [BASE + '\n', '', str(common / 'worktrees/work') + '\n',
+                                          str(common) + '\n', '']
         with self.assertRaisesRegex(hybrid.Stop, 'verification input missing'):
             self.workspace.prepare(BASE, ('contract_test.py',))
 
@@ -204,6 +250,41 @@ class GitTests(unittest.TestCase):
                                           f'100644 blob {BASE}\t{PATHS[0]}\0']
         with self.assertRaisesRegex(hybrid.Stop, 'committed blob'):
             self.workspace.binding(BASE, FIRST, PATHS, self.root / 'snapshot')
+
+
+class LauncherTrustTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.launcher = self.root / 'launcher'
+        self.launcher.write_text('#!/bin/sh\n')
+        self.launcher.chmod(0o755)
+
+    def test_writable_ancestor_refused(self):
+        self.assertEqual(hybrid.launcher_path(str(self.launcher)), str(self.launcher))
+        self.root.chmod(0o777)
+        try:
+            with self.assertRaisesRegex(hybrid.Stop, 'trusted executable'):
+                hybrid.launcher_path(str(self.launcher))
+        finally:
+            self.root.chmod(0o700)
+
+    def test_launcher_replaced_after_pinning_never_invoked(self):
+        digest = hybrid.hash_bytes(self.launcher.read_bytes())
+        process = Mock()
+        process.run.return_value = ('{}', '')
+        agents = hybrid.Agents(process, str(self.launcher), digest)
+        tests = hybrid.IsolatedTests(process, str(self.launcher), digest)
+        agents.invoke('implement', self.root, 5, ['codex', '--version'])
+        tests.request(self.root, {'protocol': 1}, 5)
+        self.assertEqual(process.run.call_count, 2)
+        self.launcher.write_text('#!/bin/sh\nexit 0\n')
+        for action in (lambda: agents.invoke('implement', self.root, 5, ['codex', '--version']),
+                       lambda: tests.request(self.root, {'protocol': 1}, 5)):
+            with self.assertRaisesRegex(hybrid.Stop, 'launcher bytes changed'):
+                action()
+        self.assertEqual(process.run.call_count, 2)
 
 
 class AdapterTests(unittest.TestCase):
@@ -357,6 +438,17 @@ class CoordinatorTests(unittest.TestCase):
         directory.mkdir()
         (directory / 'binding.json').write_text(json.dumps(binding(commit)))
         return binding(commit)
+
+    def test_unexpected_exception_still_records_blocked_evidence(self):
+        self.agents.capability.side_effect = TypeError('launcher returned a list: /private/path')
+        with self.assertRaisesRegex(hybrid.Stop, 'stopped at agent-capability'):
+            self.coordinator.run(package())
+        evidence = json.loads((self.root / 'evidence.json').read_text())
+        self.assertEqual(evidence['status'], 'blocked')
+        self.assertEqual(evidence['events'][-1], {'stage': 'blocked', 'at': 'agent-capability',
+                                                  'reason': 'contract or local failure'})
+        self.assertNotIn('/private/path', (self.root / 'evidence.json').read_text())
+        self.agents.implement.assert_not_called()
 
     def test_success_review_is_bound_and_evidence_sanitized(self):
         self.assertEqual(self.coordinator.run(package()), FIRST)

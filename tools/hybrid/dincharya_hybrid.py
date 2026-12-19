@@ -272,15 +272,35 @@ class Process:
 class GitWorkspace:
     def __init__(self, process, repo, work, executable='git'):
         self.process, self.repo, self.work, self.executable = process, repo, work, executable
+        # Pinned before any agent runs. Afterwards the agent-writable worktree
+        # `.git` pointer is never trusted to locate repository metadata/config.
+        self.git_dir = self.pointer = None
 
     def git(self, cwd, *args):
-        return self.process.run([self.executable, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false',
-                                 '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', *args], cwd, 30)[0]
+        location = []
+        if cwd == self.work and self.git_dir is not None:
+            self.verify_pointer()
+            location = ['--git-dir', str(self.git_dir), '--work-tree', str(self.work)]
+        return self.process.run([self.executable, *location, '-c', 'core.hooksPath=/dev/null',
+                                 '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false',
+                                 '-c', 'core.autocrlf=false', *args], cwd, 30)[0]
+
+    def verify_pointer(self):
+        pointer = self.work / '.git'
+        require(self.pointer is not None and pointer.is_file() and not pointer.is_symlink()
+                and pointer.read_bytes() == self.pointer, 'worktree Git metadata pointer changed')
 
     def prepare(self, base, protected):
         require(self.git(self.repo, 'rev-parse', '--verify', base + '^{commit}').strip() == base,
                 'base commit not available')
         self.git(self.repo, 'worktree', 'add', '--detach', str(self.work), base)
+        git_dir = Path(self.git(self.work, 'rev-parse', '--absolute-git-dir').strip())
+        common = Path(self.git(self.repo, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip())
+        pointer = self.work / '.git'
+        require(git_dir.is_absolute() and git_dir.parent == common / 'worktrees' and git_dir.is_dir()
+                and not git_dir.is_symlink() and pointer.is_file() and not pointer.is_symlink(),
+                'unexpected worktree metadata location')
+        self.git_dir, self.pointer = git_dir, pointer.read_bytes()
         self.assert_clean(base)
         tracked = self.git(self.work, 'ls-tree', '-r', '--name-only', '-z', base, '--', *protected)
         require(set(tracked.split('\0')) - {''} == set(protected), 'verification input missing from base')
@@ -295,6 +315,7 @@ class GitWorkspace:
                         '--ignored=matching', '--no-renames')
 
     def assert_clean(self, commit):
+        self.verify_pointer()
         require(self.head() == commit and not self.status(), 'workspace changed')
 
     def changed_paths(self, base, commit):
@@ -302,6 +323,7 @@ class GitWorkspace:
         return tuple(sorted(path for path in raw.split('\0') if path))
 
     def commit(self, parent, allowed, package):
+        self.verify_pointer()
         require(self.head() == parent, 'agent changed HEAD')
         paths = []
         for entry in self.status().split('\0'):
@@ -372,7 +394,20 @@ def launcher_path(value):
     require(path.is_absolute() and path.resolve() == path and path.is_file() and
             path.stat().st_uid in (0, os.getuid()) and not path.stat().st_mode & 0o022 and
             os.access(path, os.X_OK), 'launcher must be an explicit trusted executable')
+    # Every ancestor must also be unwritable by others (a root-owned sticky
+    # directory such as /tmp cannot have our entries replaced).
+    for parent in path.parents:
+        info = parent.stat()
+        require(info.st_uid in (0, os.getuid()) and
+                (not info.st_mode & 0o022 or (info.st_uid == 0 and info.st_mode & 0o1000)),
+                'launcher must be an explicit trusted executable')
     return str(path)
+
+
+def verify_pin(path, digest):
+    """Re-check owner launcher bytes immediately before each invocation."""
+    if digest is not None:
+        require(hash_bytes(Path(path).read_bytes()) == digest, 'launcher bytes changed after pinning')
 
 
 def exact_observation(value, role, challenge):
@@ -395,12 +430,13 @@ def prepare_boundary_probe(workspace, marker, challenge, *, git_marker=False):
 
 
 class Agents:
-    def __init__(self, process, launcher):
-        self.process, self.launcher = process, launcher
+    def __init__(self, process, launcher, digest=None):
+        self.process, self.launcher, self.digest = process, launcher, digest
 
     def invoke(self, role, workspace, seconds, args, prompt=None):
         # The owner launcher maps workspace into an external boundary, provides
         # subscription authentication, and owns all descendant cleanup.
+        verify_pin(self.launcher, self.digest)
         return self.process.run([self.launcher, role, str(workspace), str(seconds), '--', *args],
                                 workspace, seconds + 5, prompt)
 
@@ -419,6 +455,7 @@ class Agents:
         challenge = secrets.token_hex(24)
         request = prepare_boundary_probe(workspace, 'boundary-probe.txt', challenge, git_marker=True)
         fingerprint = snapshot_digest(workspace)
+        verify_pin(self.launcher, self.digest)
         raw, _ = self.process.run([self.launcher, 'probe', str(workspace), '30'], workspace,
                                   35, json.dumps(request))
         properties = ('implementation_workspace_writable', 'git_metadata_denied', 'review_workspace_read_only',
@@ -502,10 +539,11 @@ class Agents:
 
 class IsolatedTests:
     """Trusted owner adapter interface, never a local test-command runner."""
-    def __init__(self, process, launcher):
-        self.process, self.launcher = process, launcher
+    def __init__(self, process, launcher, digest=None):
+        self.process, self.launcher, self.digest = process, launcher, digest
 
     def request(self, workspace, request, seconds):
+        verify_pin(self.launcher, self.digest)
         raw, _ = self.process.run([self.launcher, str(workspace), str(seconds)], workspace,
                                   seconds + 5, json.dumps(request, sort_keys=True))
         return json_object(raw)
@@ -650,12 +688,13 @@ class Coordinator:
                 feedback = verdict['findings']
             stage = 'cycle-budget'
             raise Stop('package remediation budget exhausted')
-        except (Stop, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        except (Exception, KeyboardInterrupt) as exc:
             known = {'process timeout', 'process output limit', 'process cleanup unverified',
                      'process exited unsuccessfully', 'process launch failed', 'external agent containment unverified',
                      'external test isolation unverified', 'Claude actual inspection unverified',
                      'required CLI capability missing', 'Codex subscription unverified',
-                     'Claude subscription unverified'}
+                     'Claude subscription unverified', 'launcher bytes changed after pinning',
+                     'worktree Git metadata pointer changed'}
             reason = str(exc) if isinstance(exc, Stop) and str(exc) in known else 'contract or local failure'
             self.evidence.event('blocked', at=stage, reason=reason)
             self.evidence.finish('blocked')
@@ -666,7 +705,8 @@ def run_package(args):
     require(os.geteuid() != 0, 'do not run as root')
     os.umask(0o077)
     env = owner_environment()
-    package = Package.load(Path(args.package).read_text(encoding='utf-8'))
+    package_bytes = Path(args.package).read_bytes()
+    package = Package.load(package_bytes.decode('utf-8'))
     repo = Path(args.repo).resolve(strict=True)
     parent = Path(args.run_root).resolve(strict=True)
     require(parent.is_dir() and parent.stat().st_uid == os.getuid() and
@@ -684,13 +724,15 @@ def run_package(args):
     root = Path(tempfile.mkdtemp(prefix=package.name + '-', dir=parent))
     evidence = Evidence(root / 'evidence.json', package)
     print('Run directory: ' + str(root), flush=True)
+    agent_digest = hash_bytes(Path(agent_launcher).read_bytes())
+    test_digest = hash_bytes(Path(test_launcher).read_bytes())
     evidence.event('tool-pins', coordinator_sha256=hash_bytes(Path(__file__).read_bytes()),
                    probe_payload_sha256=hash_bytes(Path(__file__).with_name('boundary_probe.py').read_bytes()),
-                   agent_launcher_sha256=hash_bytes(Path(agent_launcher).read_bytes()),
-                   test_launcher_sha256=hash_bytes(Path(test_launcher).read_bytes()))
+                   agent_launcher_sha256=agent_digest, test_launcher_sha256=test_digest,
+                   package_file_sha256=hash_bytes(package_bytes))
     workspace = GitWorkspace(process, repo, root / 'worktree', git_executable)
-    candidate = Coordinator(workspace, Agents(process, agent_launcher),
-                            IsolatedTests(process, test_launcher), evidence, root).run(package)
+    candidate = Coordinator(workspace, Agents(process, agent_launcher, agent_digest),
+                            IsolatedTests(process, test_launcher, test_digest), evidence, root).run(package)
     print('Reviewed candidate: ' + candidate, flush=True)
     return 0
 

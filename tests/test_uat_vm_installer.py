@@ -107,3 +107,31 @@ class InstallerTests(TestCase):
                 installer.install(args)
             runtime.assert_not_called()
             self.assertFalse((self.root / "destination").exists())
+
+
+class PostgresTree(TestCase):
+    def setUp(self):
+        self.top = Path(self.enterContext(TemporaryDirectory())).resolve() / "pg17"
+        (self.top / "bin").mkdir(parents=True, mode=0o755)
+        self.top.chmod(0o755)
+        self.binary = self.top / "bin" / "pg_controldata"
+        self.binary.write_text("#!/bin/sh\n")
+        self.binary.chmod(0o755)
+        self.uid = installer.os.getuid()
+
+    def test_owned_unwritable_tree_accepted(self):
+        installer.root_owned_tree(self.top, owner=self.uid)
+
+    def test_writable_setuid_or_escaping_entries_refused(self):
+        for mode in (0o775, 0o757, 0o4755, 0o2755):
+            self.binary.chmod(mode)
+            with self.subTest(mode=oct(mode)), self.assertRaises(installer.Refused):
+                installer.root_owned_tree(self.top, owner=self.uid)
+        self.binary.chmod(0o755)
+        (self.top / "bin" / "escape").symlink_to("/etc")
+        with self.assertRaises(installer.Refused):
+            installer.root_owned_tree(self.top, owner=self.uid)
+
+    def test_foreign_owner_refused(self):
+        with self.assertRaises(installer.Refused):
+            installer.root_owned_tree(self.top, owner=self.uid + 1)

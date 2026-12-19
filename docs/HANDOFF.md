@@ -1,5 +1,7 @@
 # Dincharya AI — handoff
 
+HYBRID-03 (Claude, 19 Dec 2026): independent review of the Codex handoff (custody commit `47e31ec`), owner bubblewrap launchers, coordinator/guest fixes, clock qualification tool and the single owner procedure are in [HYBRID-03](engineering/HYBRID-03.md). Real-boundary offline evidence includes two full coordinator runs; Codex consolidated review, launcher install and native steps remain owner-gated. The lunar plan window closes 2026-12-19 18:30 UTC.
+
 ## HYBRID-02 source checkpoint — 19 December 2026
 
 The Director separated owner-launched coordination from sandboxed agents.

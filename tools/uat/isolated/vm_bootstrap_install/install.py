@@ -125,9 +125,29 @@ def runtime_probe(interpreter):
     result = json.loads(run([str(interpreter), "-I", "-B", "-c", code]))
     require(result == {"python": [3, 12, 3], "psycopg_impl": "binary", "packages": WHEELS},
             "prepared runtime versions differ")
+    root_owned_tree(Path("/opt/pg17"))
     require(run(["/opt/pg17/bin/postgres", "--version"]) == "postgres (PostgreSQL) 17.11",
             "prepared PostgreSQL version differs")
     return result
+
+
+def root_owned_tree(top, owner=0):
+    """The journey trusts PostgreSQL tool output (control file state): no other identity may alter it."""
+    require(top.is_dir() and not top.is_symlink() and top.resolve() == top, "prepared PostgreSQL tree missing")
+    for path in top.parents:
+        info = path.stat()
+        require(info.st_uid in (0, owner) and (not info.st_mode & 0o022 or
+                                               (info.st_uid == 0 and info.st_mode & stat.S_ISVTX)),
+                "prepared PostgreSQL ownership is unsafe")
+    info = top.stat()
+    require(info.st_uid == owner and not info.st_mode & 0o022, "prepared PostgreSQL ownership is unsafe")
+    for entry in top.rglob("*"):
+        info = entry.lstat()
+        require(info.st_uid == owner and (stat.S_ISLNK(info.st_mode) or not info.st_mode & 0o022)
+                and not info.st_mode & (stat.S_ISUID | stat.S_ISGID), "prepared PostgreSQL ownership is unsafe")
+        if stat.S_ISLNK(info.st_mode):
+            require(entry.resolve().is_relative_to(top) or entry.resolve().is_relative_to("/usr"),
+                    "prepared PostgreSQL link escapes its tree")
 
 
 def remove_guest_ssh(accounts):

@@ -183,6 +183,29 @@ class BackendTests(TestCase):
                 self.assertEqual(vm.main(['failure-cleanup']), 0)
                 backend.assert_not_called()
 
+    def test_failure_cleanup_does_not_depend_on_boot_boundary(self):
+        with TemporaryDirectory() as directory:
+            marker = Path(directory) / 'consumed'
+            marker.touch()
+            with patch.object(vm, 'CONSUMED', marker), patch.dict(vm.os.environ, {'SERVICE_RESULT': 'exit-code'}), \
+                    patch.object(vm.GuestBackend, 'boundary', side_effect=vm.BootstrapBlocked('nic appeared')) as boundary, \
+                    patch.object(vm.GuestBackend, 'evidence_device') as device, \
+                    patch.object(vm.GuestBackend, 'invalidate') as invalidate:
+                self.assertEqual(vm.main(['failure-cleanup']), 0)
+            boundary.assert_not_called()
+            device.assert_called_once()
+            invalidate.assert_called_once()
+
+    def test_failure_cleanup_refuses_unidentified_evidence_device(self):
+        with TemporaryDirectory() as directory:
+            marker = Path(directory) / 'consumed'
+            marker.touch()
+            with patch.object(vm, 'CONSUMED', marker), patch.dict(vm.os.environ, {'SERVICE_RESULT': 'timeout'}), \
+                    patch.object(vm.GuestBackend, 'evidence_device', side_effect=vm.BootstrapBlocked('device')), \
+                    patch.object(vm.GuestBackend, 'invalidate') as invalidate:
+                self.assertEqual(vm.main(['failure-cleanup']), 1)
+            invalidate.assert_not_called()
+
     def test_mounted_candidate_must_match_sealed_source_before_launch(self):
         backend = vm.GuestBackend()
         backend.source_inventory = {'dincharya/application.py': 'a' * 64}

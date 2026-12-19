@@ -102,6 +102,16 @@ class GuestBackend:
                                 timeout=remaining, check=True)
         return result.stdout.decode('utf-8').strip()
 
+    def evidence_device(self):
+        """Minimal identity check sufficient to zero the report region safely."""
+        require(os.geteuid() == 0 and Path(__file__).resolve().is_relative_to(TRUSTED),
+                'sealed guest root required')
+        device = _block_device('vdc')
+        require((device / 'ro').read_text().strip() == '0' and
+                (device / 'size').read_text().strip() == str(timeshift.EVIDENCE_BYTES // 512) and
+                not any(re.fullmatch(r'/dev/vdc[0-9]*', right.split()[1]) for _, right in _mount_rows()),
+                'evidence device differs or is mounted')
+
     def boundary(self):
         require(os.geteuid() == 0 and Path(__file__).resolve().is_relative_to(TRUSTED),
                 'sealed guest root required')
@@ -312,11 +322,13 @@ def main(argv):
             journey(GuestBackend())
         elif argv == ['failure-cleanup']:
             # systemd ExecStopPost runs after failed/timed-out journey, including
-            # a kill between final frame flush and the poweroff request.
+            # a kill between final frame flush and the poweroff request. It
+            # depends only on the evidence device identity, never on the boot
+            # boundary whose violation may itself be the cause of failure.
             require(os.environ.get('SERVICE_RESULT'), 'systemd service result required')
             if os.environ['SERVICE_RESULT'] != 'success' and CONSUMED.is_file():
                 backend = GuestBackend()
-                backend.boundary()
+                backend.evidence_device()
                 backend.invalidate()
         elif len(argv) == 2 and argv[0] == 'child':
             require(Path(__file__).resolve().is_relative_to(TRUSTED) and

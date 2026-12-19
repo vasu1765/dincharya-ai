@@ -17,6 +17,7 @@ else:
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = 'docs/engineering/HYBRID-02-HANDOFF.json'
+MANIFEST_NAME = re.compile(r'docs/engineering/HYBRID-0[2-9]-HANDOFF\.json')
 HASH = re.compile(r'[0-9a-f]{64}')
 
 
@@ -39,9 +40,10 @@ def git(repo, *argv):
                    repo, capture=True)
 
 
-def verify_handoff(repo, manifest_sha256):
+def verify_handoff(repo, manifest_sha256, manifest=MANIFEST):
     require(HASH.fullmatch(manifest_sha256), 'exact handoff manifest SHA-256 required')
-    raw = (repo / MANIFEST).read_bytes()
+    require(MANIFEST_NAME.fullmatch(manifest), 'unexpected handoff manifest path')
+    raw = (repo / manifest).read_bytes()
     require(digest(raw) == manifest_sha256, 'handoff manifest hash differs')
     value = exact_keys(json_object(raw), ('base', 'branch', 'files'))
     require(type(value['base']) is str and re.fullmatch(r'[0-9a-f]{40}', value['base']) and
@@ -51,7 +53,7 @@ def verify_handoff(repo, manifest_sha256):
     for file in value['files']:
         exact_keys(file, ('path', 'status', 'sha256', 'added', 'removed'))
         name = file['path']
-        require(type(name) is str and name not in paths and name != MANIFEST and
+        require(type(name) is str and name not in paths and name != manifest and
                 re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_./-]*', name) and
                 not Path(name).is_absolute() and '..' not in Path(name).parts and
                 Path(name).as_posix() == name and not any(part.startswith('.') for part in Path(name).parts),
@@ -62,7 +64,7 @@ def verify_handoff(repo, manifest_sha256):
                 type(file['sha256']) is str and HASH.fullmatch(file['sha256']) and
                 digest(path.read_bytes()) == file['sha256'], 'handoff file missing or hash differs')
         paths[name] = file['sha256']
-    paths[MANIFEST] = manifest_sha256
+    paths[manifest] = manifest_sha256
     return value, paths
 
 
@@ -164,6 +166,7 @@ def commit_source(repo, value, paths, message):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest-sha256', required=True)
+    parser.add_argument('--manifest', default=MANIFEST, help='docs/engineering/HYBRID-0N-HANDOFF.json')
     modes = parser.add_subparsers(dest='mode', required=True)
     modes.add_parser('verify')
     qualification = modes.add_parser('qualify')
@@ -174,7 +177,7 @@ def main():
     commit.add_argument('--message', required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    value, paths = verify_handoff(REPO, args.manifest_sha256)
+    value, paths = verify_handoff(REPO, args.manifest_sha256, args.manifest)
     print(f'PASS: {len(paths)} exact handoff files', flush=True)
     if args.mode == 'qualify':
         offline(REPO)
