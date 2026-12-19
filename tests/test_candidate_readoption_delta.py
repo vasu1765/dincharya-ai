@@ -12,7 +12,7 @@ from test_release_readoption import ADOPTION, ROOT
 DISPOSITION = "docs/evidence/m2-source-disposition.json"
 ADOPTED_RECORD = "docs/m2-release-readoption.json"
 DELTA = "docs/evidence/l1l2/candidate-readoption-delta.json"
-CANDIDATE_READOPTION_DELTA_SHA256 = "7ac46c84a346928f92e1773a49f8647d4df8214182e80e256d6a5d0373e116a4"
+CANDIDATE_READOPTION_DELTA_SHA256 = "1611d3464c80024fd5c6ebea9fda95a26f9356df0f5070d52efa99c1bbca94b2"
 
 
 def sha256(body):

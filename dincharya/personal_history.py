@@ -2,6 +2,7 @@
 from pathlib import Path
 from subprocess import TimeoutExpired
 import subprocess
+import os
 import sys
 import sysconfig
 import json
@@ -14,6 +15,14 @@ def child(command, **options):
         raise TimeoutError("Calendar calculation timed out") from None
 
 
+def _child_env():
+    """Fixed child environment; DINCHARYA_ASTRO_SITE (test runs) names an extra site-packages directory."""
+    env={"TZ":"UTC","OPENBLAS_NUM_THREADS":"1"}
+    if os.environ.get("DINCHARYA_ASTRO_SITE"):
+        env["DINCHARYA_ASTRO_SITE"]=os.environ["DINCHARYA_ASTRO_SITE"]
+    return env
+
+
 def lookup(question,detailed,kernel,wheel,*,structured=False):
     from dincharya.attended_runtime import verify_wheel
     verify_wheel(wheel)
@@ -21,7 +30,7 @@ def lookup(question,detailed,kernel,wheel,*,structured=False):
         return {"text":"Please give one Delhi date and optional local time.","context":None} if structured else "Please give one Delhi date and optional local time."
     r=child([sys.executable,"-I","-S","-B",str(Path(__file__).resolve()),str(wheel),
                       str(kernel),("structured-" if structured else "")+("detail" if detailed else "brief")],input=question,text=True,
-                     env={"TZ":"UTC","OPENBLAS_NUM_THREADS":"1"},cwd="/",timeout=30,capture_output=True,close_fds=True)
+                     env=_child_env(),cwd="/",timeout=30,capture_output=True,close_fds=True)
     if r.returncode or not 0<len(r.stdout)<=4096:
         raise RuntimeError("Historical calculation unavailable")
     return json.loads(r.stdout) if structured else r.stdout
@@ -32,7 +41,7 @@ def anniversary(rule,year,kernel,wheel,*,diagnostics=False):
     verify_wheel(wheel)
     result=child([sys.executable,"-I","-S","-B",str(Path(__file__).resolve()),str(wheel),str(kernel),
                            ("guarded-assessment" if diagnostics else "guarded-anniversary")],input=json.dumps(dict(rule=rule,year=year)),text=True,
-                          env={"TZ":"UTC","OPENBLAS_NUM_THREADS":"1"},cwd="/",timeout=45,capture_output=True,close_fds=True)
+                          env=_child_env(),cwd="/",timeout=45,capture_output=True,close_fds=True)
     if result.returncode or not 0<len(result.stdout)<=4096:
         raise RuntimeError("Lunar calculation unavailable")
     return json.loads(result.stdout)
@@ -45,6 +54,8 @@ if __name__=="__main__":
         raise SystemExit(2)
     sys.path[:0]=[wheel,str(Path(__file__).resolve().parents[1])]
     sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
+    if os.environ.get("DINCHARYA_ASTRO_SITE"):
+        sys.path.append(os.environ["DINCHARYA_ASTRO_SITE"])
     from dincharya.daily_review import concise
     from dincharya.historical_panchang import HistoricalPanchang, historical_text, label
     from dincharya.lunar_intent import Clarify

@@ -3,6 +3,16 @@
   "base_adopted_record_sha256": "94854f482b6fbbbd39c666f4ab42ae0cb0cf306f7eb60713746a1b5c2e279eee",
   "rows": [
     {
+      "path": "dincharya/attended_operator.py",
+      "prior_adopted_sha256": "d8b0f18ea8eeff9b041f26931b2e78d0af3942d5862e84177fa766e893cde023",
+      "candidate_sha256": "2f79a6e05424e7ae6886455185156334545c9501aa7555d6752a74fd4348e401"
+    },
+    {
+      "path": "dincharya/attended_runtime.py",
+      "prior_adopted_sha256": "59b793529c776789b310892c14ce82519db99324235e53c5dfb3818f3b897307",
+      "candidate_sha256": "8a4b6492ad00f7932d6128360189fede000b3be4af91b534b448be5e50f202fa"
+    },
+    {
       "path": "dincharya/beta_preview.py",
       "prior_adopted_sha256": "53b7373efa9ae8d05bc047bce71ed9e655147acc0f6016aed228578e3762b13c",
       "candidate_sha256": "eb29f6089032d5ec9b14a1eff85f82ba058b7fbb3a8e2cfc639273f4be110b99"

@@ -26,6 +26,14 @@ class Settings(unittest.TestCase):
         self.assertEqual(pg_settings(env), dict(host="/tmp/sock", port=5999, dbname="scratch"))
         self.assertEqual(relay_settings(env), ("http://127.0.0.1:1/hook", ("127.0.0.1", 18080)))
 
+    def test_astro_site_reaches_the_child_environment_only_when_set(self):
+        from unittest.mock import patch
+        from dincharya.personal_history import _child_env
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(_child_env(), {"TZ": "UTC", "OPENBLAS_NUM_THREADS": "1"})
+        with patch.dict("os.environ", {"DINCHARYA_ASTRO_SITE": "/x"}, clear=True):
+            self.assertEqual(_child_env()["DINCHARYA_ASTRO_SITE"], "/x")
+
     def test_plain_http_telegram_base_refused(self):
         with self.assertRaises(ValueError):
             telegram_settings({"DINCHARYA_TELEGRAM_API_BASE": "http://localhost:1"})

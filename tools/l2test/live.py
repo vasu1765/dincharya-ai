@@ -1,0 +1,138 @@
+"""Live mode (owner-run, never run by an agent): the same real worker and cases against the real Bot API.
+
+A dedicated test bot (token in <credentials>/bot.key) and a dedicated test Telegram account driven by Telethon
+(<credentials>/telethon.json: api_id, api_hash, string_session). Needs `pip install telethon`. The worker connects to
+api.telegram.org with ordinary certificate verification (the venv's certifi bundle). Fault injection and the
+unauthorized-user case need the local endpoint and are skipped."""
+import asyncio
+import json
+from pathlib import Path
+import threading
+import time
+
+from . import stage as stg
+from .cases import CASES, ISOLATED
+
+LIVE_SKIP = {"L2-FOREIGN-ACTOR", "L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME"}
+
+
+def read_private(path):
+    path = Path(path)
+    if path.stat().st_mode & 0o077:
+        raise SystemExit(f"{path}: must be mode 0600")
+    return path.read_text().strip()
+
+
+class LiveApi:
+    """Same surface as BotApi, backed by a Telethon user session that talks to the real bot."""
+
+    def __init__(self, creds, token, bot_username):
+        from telethon import TelegramClient, events
+        from telethon.sessions import StringSession
+        self.token, self.base = token, None
+        self.cond = threading.Condition()
+        self.log, self.messages, self.last_poll, self.on_kill = [], {}, time.time(), None
+        self.loop = asyncio.new_event_loop()
+        threading.Thread(target=self.loop.run_forever, daemon=True).start()
+        self.client = TelegramClient(StringSession(creds["string_session"]), creds["api_id"], creds["api_hash"], loop=self.loop)
+        self.call(self.client.start())
+        self.me = self.call(self.client.get_me())
+        self.bot = self.call(self.client.get_entity(bot_username))
+
+        async def on_message(event, edited=False):
+            if event.sender_id != self.bot.id:
+                return
+            markup = [[{"text": b.text, "callback_data": (b.data or b"").decode()} for b in row]
+                      for row in (event.message.buttons or [])]
+            body = {"text": event.message.message}
+            if markup:
+                body["reply_markup"] = {"inline_keyboard": markup}
+            self.record("editMessageText" if edited else "sendMessage", body, event.message.id)
+
+        self.client.add_event_handler(on_message, events.NewMessage(chats=self.bot))
+        self.client.add_event_handler(lambda e: on_message(e, True), events.MessageEdited(chats=self.bot))
+
+    def call(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(60)
+
+    def record(self, method, body, message_id):
+        with self.cond:
+            self.log.append(dict(seq=len(self.log), t=time.time(), method=method, body=body, outcome="ok",
+                                 result={"message_id": message_id}))
+            self.messages[message_id] = body
+            self.cond.notify_all()
+
+    def user_send(self, text, user=None):
+        self.call(self.client.send_message(self.bot, text))
+
+    def user_press(self, message_id, data, user=None):
+        from telethon import functions
+        self.call(self.client(functions.messages.GetBotCallbackAnswerRequest(
+            peer=self.bot, msg_id=message_id, data=data.encode())))
+
+    def add_fault(self, *a, **k):
+        raise NotImplementedError("fault injection needs the local endpoint")
+
+    def close(self):
+        self.call(self.client.disconnect())
+        self.loop.call_soon_threadsafe(self.loop.stop)
+
+    mark = lambda self: len(self.log)
+
+    def since(self, mark, methods=("sendMessage", "editMessageText", "answerCallbackQuery")):
+        with self.cond:
+            return [e for e in self.log[mark:] if e["method"] in methods]
+
+    def wait_for(self, mark, predicate, timeout):
+        deadline = time.monotonic() + timeout
+        with self.cond:
+            while True:
+                for e in self.log[mark:]:
+                    if predicate(e):
+                        return e
+                if time.monotonic() >= deadline:
+                    return None
+                self.cond.wait(0.5)
+
+    def sent_texts(self, mark=0):
+        return [e["body"]["text"] for e in self.since(mark, ("sendMessage",))]
+
+
+def main(args):
+    try:
+        import telethon  # noqa: F401
+        import certifi
+    except ImportError:
+        raise SystemExit("live mode needs telethon: pip install telethon")
+    if not args.credentials:
+        raise SystemExit("--credentials DIR is required (bot.key and telethon.json, mode 0600)")
+    from .runner import Env
+    token = read_private(args.credentials / "bot.key")
+    creds = json.loads(read_private(args.credentials / "telethon.json"))
+    bot_username = creds["bot_username"]
+    stg.BOT, stg.BOT_USERNAME = int(token.split(":")[0]), bot_username
+    results = []
+    env = Env(keep_on_failure=args.keep_on_failure, live=dict(token=token, ca=certifi.where()))
+    try:
+        api = LiveApi(creds, token, bot_username)
+        stg.OWNER = api.me.id
+        env.up(api=api)
+        env.boot()
+        for name, fn in CASES:
+            if args.case and name not in args.case:
+                continue
+            if name in LIVE_SKIP:
+                print(f"SKIP  {name} (needs the local endpoint)")
+                continue
+            t0 = time.monotonic()
+            try:
+                fn(env)
+                results.append((name, "PASS"))
+            except Exception as exc:
+                env.failed = True
+                results.append((name, "FAIL"))
+                print(f"FAIL  {name}: {type(exc).__name__}: {exc}")
+            print(f"{results[-1][1]:5} {name} {time.monotonic() - t0:6.1f}s", flush=True)
+    finally:
+        env.close()
+    return 0 if all(r[1] == "PASS" for r in results) else 1
