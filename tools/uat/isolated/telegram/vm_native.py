@@ -512,12 +512,12 @@ class _GuestStack:
                                             "witnesses": {}}, dict(self.ops.guest_teardowns))
 
     def stop(self):
-        state = self._status()["app"]
-        try:
+        try:     # the last moment the client guest can answer; teardown of the app guest stops its worker afterwards
             self.ops.final_identity = bool(self.ops._identity(self.ops.guest, self.ops.admission, self.deadline))
         except Exception:
             self.ops.final_identity = False
         self._teardown("app")
+        state = self._status()["app"]       # read AFTER the typed teardown stopped the worker, never before it
         return {"application": "stopped" if state in ("stopped", "killed") else state,
                 "postflight": "resolved" if state in ("stopped", "killed") else "unresolved", "secrets": "unverified"}
 

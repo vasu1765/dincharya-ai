@@ -17,8 +17,9 @@ import unittest
 from unittest.mock import patch
 
 from tools.uat.isolated.telegram import vm_native, vmhost
-from tools.uat.isolated.vm import (COMMON_LOCK, ENVIRONMENT, ROLES, Refused, admission, canonical, cleanup, connector,
-                                   digest, guest_main, host_witness, plan, probe, provision, supervisor)
+from tools.uat.isolated.vm import (COMMON_LOCK, ENVIRONMENT, ROLES, Refused, admission, canonical, channel, cleanup,
+                                   connector, digest, guest_adapters, guest_main, guest_native, host_witness, plan, probe,
+                                   provision, supervisor)
 from tests import test_uat_l2r_native_adapter as native
 from tests.test_uat_l2r_vm import NONCE, PINS, admitted, invocations, stopped
 
@@ -325,6 +326,117 @@ class RoleSupervisor(Base):
         self.assertEqual(sorted(call[0][0] for call in self.runner.calls).count(plan.CONNECTOR), 6)
         self.assertGreaterEqual(max(call[3] for call in self.runner.calls), 1.0)
 
+    # ---- production wiring of the typed guest probe (the probe guest's OWN channel) ---------------------------------
+    class Stream:
+        """One stream of the probe guest's own channel: frames go to the REAL dispatcher of the REAL probe-only agent."""
+
+        def __init__(self, dispatcher):
+            self.dispatcher, self.reply, self.closed = dispatcher, bytearray(), False
+
+        def settimeout(self, value):
+            pass
+
+        def sendall(self, frame):
+            self.reply.extend(self.dispatcher.exchange(frame))
+
+        def recv(self, cap):
+            chunk = bytes(self.reply[:cap])
+            del self.reply[:cap]
+            return chunk
+
+        def close(self):
+            self.closed = True
+
+    def probe_guest(self, role, *, key=None, net=None, booted=True):
+        """A credential-free guest (empty stage directory, the real `GuestProbe`) served by `ProbeOnlyAgent` behind the
+        real `GuestDispatcher`, keyed from this role's `binding.json` exactly like the guest imports it."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=self.path)))
+        (root / "stage").mkdir()
+        (root / "proc" / "1").mkdir(parents=True)
+        (root / "proc" / "1" / "comm").write_text("systemd\n" if booted else "init\n")
+        (root / "proc" / "uptime").write_text("12.5 3.0\n")
+        guest = guest_adapters.GuestProbe(role, root / "stage", net=net or FakeNet("denied"), proc_root=str(root / "proc"),
+                                          run_systemd=str(root), environ={})
+        document = json.loads((self.control(role) / "binding.json").read_text())
+        frames = channel.Frames(bytes.fromhex(document["key"]) if key is None else key, NONCE, role)
+        agent = guest_native.ProbeOnlyAgent(role, guest.run, wall=lambda: 1.0, monotonic=lambda: 2.0)
+        dispatcher = channel.GuestDispatcher(frames, agent)
+
+        def dial(nonce, called, timeout):
+            return self.Stream(dispatcher)
+
+        return dial
+
+    def wired_fragment(self, role="app", *, guest=None, binding=True):
+        """Run the real role supervisor with NO injected probe environment (the production path); `guest(role)` builds the
+        dialer of the probe guest once the binding exists. Returns (exit code, fragment, roles dialed)."""
+        self.prepare(role, launch=False, binding=binding)
+        request = {"version": 1, "role": role, "nonce": NONCE, "spec": "e" * 64, "pin": PINS[role],
+                   "cross_pin": PINS["app" if role == "client" else "client"]}
+        (self.control(role) / "probe-request.json").write_bytes(canonical(request))
+        (self.control(role) / "probe-request.json").chmod(0o600)
+        argv = plan.qemu_argv(role, nonce=NONCE, bundle=self.bundle, pin=PINS[role])
+        state, dialed = {"fragment": None}, []
+        build = (guest or self.probe_guest) if binding else None
+        inner = build(role) if build else None
+
+        def dial(nonce, called, timeout):
+            dialed.append(called)
+            if inner is None:
+                raise AssertionError("a guest was dialed without a binding")
+            return inner(nonce, called, timeout)
+
+        class Env(supervisor.HostProbeEnv):      # only the host-unit measurements are faked; the guest hook is production's
+            def __init__(self, **kwargs):
+                super().__init__(net=FakeNet(), kvm=lambda: 12, sockets=lambda: [], slot_owner=UID, env={}, **kwargs)
+
+        def sleep(seconds):
+            path = self.control(role) / "probe-role.json"
+            if path.exists() and state["fragment"] is None:
+                state["fragment"] = json.loads(path.read_text())
+                self.write_launch(role, argv)
+            self.clock.sleep(seconds)
+
+        with patch.object(supervisor, "HostProbeEnv", Env), patch.object(supervisor, "control_dial", lambda r, u: dial):
+            code = self.run_role(role, sleep=sleep)
+        return code, state["fragment"], dialed
+
+    def test_production_probe_path_proves_guest_facts_only_from_the_typed_probe_result(self):
+        for role in ROLES:
+            with self.subTest(role=role):
+                self.setUp()
+                code, fragment, dialed = self.wired_fragment(role)
+                self.assertEqual(code, supervisor.EXIT_OK)
+                self.assertEqual(dialed, [role])                           # one stream, the probe guest's own
+                self.assertTrue(fragment["booted"] and fragment["credentials_absent"])
+                self.assertEqual(fragment["denials"]["guest"], dict.fromkeys(supervisor.DENIALS, "verified-denied"))
+                self.assertEqual(fragment["denials"]["host-unit"], dict.fromkeys(supervisor.DENIALS, "verified-denied"))
+
+    def test_every_missing_or_unproven_guest_fact_stays_unproven_so_probe_refuses(self):
+        def unreachable(role):
+            def dial(nonce, called, timeout):
+                raise OSError("no control socket")
+            return dial
+
+        refused = {"booted": False, "credentials_absent": False}
+        cases = {"no binding": dict(binding=False),
+                 "no probe guest": dict(guest=unreachable),
+                 "guest keyed differently": dict(guest=lambda role: self.probe_guest(role, key=bytes(range(1, 33))))}
+        for name, kwargs in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                code, fragment, _ = self.wired_fragment(**kwargs)
+                # without a binding the later launch is refused too; otherwise the supervisor launches and `--probe` judges
+                self.assertEqual(code, supervisor.EXIT_REFUSED if name == "no binding" else supervisor.EXIT_OK)
+                self.assertEqual({k: fragment[k] for k in refused}, refused)
+                self.assertEqual(fragment["denials"]["guest"], dict.fromkeys(supervisor.DENIALS, "unproven"))
+        # a guest that answers but proves less: only what it denied with evidence is verified-denied
+        self.setUp()
+        _, fragment, _ = self.wired_fragment(guest=lambda role: self.probe_guest(role, booted=False,
+                                                                                 net=FakeNet("unknown")))
+        self.assertFalse(fragment["booted"])
+        self.assertEqual(fragment["denials"]["guest"], dict.fromkeys(supervisor.DENIALS, "unproven"))
+
     def test_probe_denials_need_positive_evidence_and_guest_facts_default_to_unproven(self):
         env = supervisor.HostProbeEnv(net=FakeNet("reached"), env={"HTTP_PROXY": "x"})
         self.assertTrue(all(v == "unproven" for v in env.denials("app", PINS["app"], PINS["client"]).values()))
@@ -417,6 +529,20 @@ class Coordinator(Base):
         for role in ROLES:                                         # fragments and requests are removed after reading
             self.assertEqual(sorted(p.name for p in self.control(role).iterdir()), [])
         self.assertEqual(report["roles"]["app"]["bpf"], {"ingress": 14, "egress": 15})
+
+    def test_probe_refuses_the_fragments_the_production_role_path_writes_without_guest_proof(self):
+        unproven = {"booted": False, "credentials_absent": False,
+                    "denials": {"guest": dict.fromkeys(supervisor.DENIALS, "unproven"),
+                                "host-unit": dict.fromkeys(supervisor.DENIALS, "verified-denied")}}
+        one_denial = {"denials": {"guest": {**dict.fromkeys(supervisor.DENIALS, "verified-denied"), "dns": "unproven"},
+                                  "host-unit": dict.fromkeys(supervisor.DENIALS, "verified-denied")}}
+        for name, change in {"nothing proven": unproven, "one guest-link denial unproven": one_denial}.items():
+            with self.subTest(name):
+                self.setUp()
+                fragments = self.good_fragments()
+                fragments = {role: dict(value, **change) for role, value in fragments.items()}
+                self.assertEqual(self.run_probe(fragments), supervisor.EXIT_REFUSED)
+                self.assertEqual(self.out.getvalue(), "")
 
     def test_probe_is_refused_for_every_deviation(self):
         base = self.good_fragments()

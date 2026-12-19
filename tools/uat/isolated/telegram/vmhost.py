@@ -85,6 +85,20 @@ class OfflineJourney:
     def _check_deadline(self, deadline):
         require(self.monotonic() < deadline, "Profile B phase deadline elapsed")
 
+    def _close(self, ops, recovery, media, readback, run):
+        """Final cleanup. An adapter that implements `cleanup_record` (the native one) returns the structured
+        `cleanup.cleanup_profile` record, which attaches the host witnesses and the credential-removal join and calls
+        `recovery.finish` itself only when every witness holds; anything but a clean record refuses, exactly as a
+        failing bare `finish` did. Adapters without it keep the bare `recovery.finish`."""
+        record_cleanup = getattr(ops, "cleanup_record", None)
+        if record_cleanup is None:
+            recovery.finish(readback, media)
+            return
+        record = record_cleanup(recovery, media, readback, run=run)
+        require(type(record) is dict and record.get("status") == "clean" and record.get("recovery_closed") is True,
+                "cleanup record is not clean; the recovery fence stays open")
+        self.cleanup = record
+
     def run(self, store, admission, manifest_raw, clocks: Clocks):
         manifest = load_budgets(manifest_raw)
         require(clocks.monotonic is self.monotonic, "a single host monotonic clock is required")
@@ -142,7 +156,7 @@ class OfflineJourney:
                             require(ops.collect_evidence(media, admission, admission.deadline) is True,
                                     "sanitized guest evidence collection unproven")
                     finally:
-                        recovery.finish(readback, media)
+                        self._close(ops, recovery, media, readback, binding["run"])
         self._check_deadline(admission.deadline)
         return result
 

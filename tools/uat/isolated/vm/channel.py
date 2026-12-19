@@ -89,11 +89,18 @@ def unix_dialer(role_uids):
 class GuestPort:
     """Own a serial call stream per role. An ambiguous exchange burns the stream."""
 
-    def __init__(self, *, nonce, key, dial, validator: Validator, deadline, monotonic=time.monotonic):
+    def __init__(self, *, nonce, key, dial, validator: Validator, deadline, monotonic=time.monotonic, derived=None):
+        """`key` is the per-run secret (coordinator). A role supervisor that only holds its delivered, role-derived key
+        (`binding.json`) passes `key=None` and `derived={role: key}`; only those roles can then be called."""
         require(finite(deadline), "finite run deadline required")
         self._nonce, self._dial, self._validator = nonce, dial, validator
         self._deadline, self._clock = deadline, monotonic
-        self._frames = {role: Frames(role_key(key, nonce, role), nonce, role) for role in ROLES}
+        if derived is None:
+            self._frames = {role: Frames(role_key(key, nonce, role), nonce, role) for role in ROLES}
+        else:
+            require(key is None and type(derived) is dict and derived and set(derived) <= set(ROLES),
+                    "invalid derived channel keys")
+            self._frames = {role: Frames(value, nonce, role) for role, value in derived.items()}
         self._locks = {role: threading.Lock() for role in ROLES}
         self._streams = {}
         self._sequences = dict.fromkeys(ROLES, 1)
@@ -105,7 +112,7 @@ class GuestPort:
         return left
 
     def call(self, role, command, args, deadline) -> dict:
-        require(role in ROLES and finite(deadline), "invalid control role or deadline")
+        require(role in ROLES and role in self._frames and finite(deadline), "invalid control role or deadline")
         now = self._clock()
         require(finite(now), "invalid monotonic clock")
         deadline = min(deadline, self._deadline, now + ENVIRONMENT["rpc_seconds"])

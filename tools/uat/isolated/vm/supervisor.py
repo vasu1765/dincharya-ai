@@ -27,6 +27,7 @@ from pathlib import Path
 import re
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -383,6 +384,8 @@ def role_main(role, nonce, *, runner, roots, clock, sleep, probe_env):
     begin = clock()
     end = begin + roots.seconds
     directory = _control_fd(roots, nonce, role, uid=uid)
+    if probe_env is None:      # production: the probe guest's own channel supplies the guest-originated facts
+        probe_env = wired_probe_env(directory, roots, role, nonce, uid=uid, clock=clock)
     try:
         probed = False
         while True:
@@ -679,6 +682,64 @@ def attest_main(nonce, role, *, runner, roots, clock, out):
     out.write(canonical(result).decode("ascii") + "\n")
 
 
+# ---- the probe guest's own channel ---------------------------------------------------------------------------------
+def control_dial(roots, uid):
+    """Dial this role's own `control/agent.sock` (created by its QEMU, which runs as the same role user as this
+    supervisor). The peer must be that user; this is the probe guest's channel, never the coordinator's."""
+    def dial(nonce, role, timeout):
+        stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            stream.settimeout(timeout)
+            stream.connect(f"{roots.runtime}/{nonce}/{role}/control/agent.sock")
+            _, peer, _ = struct.unpack("3i", stream.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            require(peer == uid, "probe control peer UID differs")
+            return stream
+        except BaseException:
+            stream.close()
+            raise
+    return dial
+
+
+def probe_channel_call(directory, roots, role, nonce, *, uid, clock, dial=None):
+    """`call(role, command, args)` for `typed_guest_probe`, over a separate authenticated stream to the probe guest.
+
+    The key is the role-derived key of this role's own `binding.json` (the same file the guest imported); the channel
+    classes are the coordinator's (`channel.GuestPort`, `ChannelValidator`), so framing, sequence numbers and the typed
+    result validation are identical. One call, then the stream is closed. A missing or malformed binding, a missing
+    socket or any channel failure raises, which `typed_guest_probe` turns into None (everything stays unproven)."""
+    from ..telegram.l2r_protocol import ChannelValidator
+    from . import channel
+
+    raw = _read_private(directory, "binding.json", uid=uid, limit=BINDING_LIMIT)
+    require(raw is not None, "run binding is absent")
+    try:
+        value = json.loads(raw.decode("ascii"))
+    except (UnicodeError, ValueError):
+        raise Refused("run binding is not JSON") from None
+    require(type(value) is dict and set(value) == BINDING_FIELDS and value["version"] == 1 and value["role"] == role
+            and value["nonce"] == nonce and hex_value(value["key"], 64), "run binding fields differ")
+    deadline = clock() + ENVIRONMENT["rpc_seconds"]
+    port = channel.GuestPort(nonce=nonce, key=None, derived={role: bytes.fromhex(value["key"])},
+                             dial=dial or control_dial(roots, uid), validator=ChannelValidator(), deadline=deadline,
+                             monotonic=clock)
+
+    def call(call_role, command, args):
+        require(call_role == role, "probe channel is bound to one role")
+        try:
+            return port.call(role, command, args, deadline)
+        finally:
+            port.close()
+
+    return call
+
+
+def wired_probe_env(directory, roots, role, nonce, *, uid, clock, dial=None):
+    """The production `HostProbeEnv`: guest facts come from the typed probe over the probe guest's own channel."""
+    return HostProbeEnv(guest_probe=typed_guest_probe(
+        lambda call_role, command, args: probe_channel_call(directory, roots, role, nonce, uid=uid, clock=clock,
+                                                            dial=dial)(call_role, command, args)))
+
+
 # ---- typed guest probe ---------------------------------------------------------------------------------------------
 def typed_guest_probe(call):
     """Build a `HostProbeEnv(guest_probe=...)` from the typed ("<role>", "probe") guest command.
@@ -746,7 +807,7 @@ def main(argv, *, runner, roots=None, clock=time.monotonic, sleep=time.sleep, ou
     try:
         if mode == "role":
             return role_main(params["role"], params["nonce"], runner=runner, roots=roots, clock=clock, sleep=sleep,
-                             probe_env=probe_env or HostProbeEnv())
+                             probe_env=probe_env)
         if mode == "probe":
             probe_main(params["nonce"], params["spec"], runner=runner, roots=roots, clock=clock, sleep=sleep, out=out)
         elif mode == "attest":

@@ -372,6 +372,15 @@ class OwnerStorage(unittest.TestCase):
                 cleanup.require_clear(store)
         self.assertEqual(outside.read_bytes(), b"retain")
 
+    @staticmethod
+    def cleanup_through(ops):
+        """The journey now closes through `ops.cleanup_record`; the mock does what the native one does at its core:
+        the real `Recovery.finish` (media removal and the recovery fence), then a clean structured record."""
+        def record(recovery, media, readback, *, run):
+            recovery.finish(readback, media)
+            return {"status": "clean", "recovery_closed": True, "profile": run}
+        ops.cleanup_record.side_effect = record
+
     def test_orchestrator_orders_probe_custody_live_drive_and_teardown(self):
         media = self.media()
         guest = Mock()
@@ -384,6 +393,7 @@ class OwnerStorage(unittest.TestCase):
         ops.preflight.return_value = ops.postflight.return_value = ops.collect_evidence.return_value = True
         ops.guest_utc.return_value = WALL
         ops.stop.return_value = stopped(self.ids)
+        self.cleanup_through(ops)
         clock = lambda: 21
         clocks = fault.Clocks(clock, sample=lambda: fault.HostSample(WALL, clock(), clock()))
         def oracle_drive(adapter, *args):
@@ -401,7 +411,7 @@ class OwnerStorage(unittest.TestCase):
                          ["media", "reserve_units", "probe", "inject", "inject", "boot", "verify_live",
                           "boot().call", "guest_utc", "boot().call", "guest_utc", "preflight", "oracle_drive",
                           "boot().call", "guest_utc", "boot().call", "guest_utc", "postflight",
-                          "boot().close", "stop", "collect_evidence"])
+                          "boot().close", "stop", "collect_evidence", "cleanup_record"])
         guest.close.assert_called_once()
 
     def test_orchestrator_probe_failure_prevents_credential_access_and_live_boot(self):
@@ -410,6 +420,7 @@ class OwnerStorage(unittest.TestCase):
         ops.reserve_units.return_value = self.ids
         ops.probe.return_value = {}
         ops.stop.return_value = stopped(self.ids)
+        self.cleanup_through(ops)
         clock = lambda: 21
         clocks = fault.Clocks(clock, sample=lambda: fault.HostSample(WALL, clock(), clock()))
         with self.locked() as store, patch.object(vmhost, "inject") as inject:
