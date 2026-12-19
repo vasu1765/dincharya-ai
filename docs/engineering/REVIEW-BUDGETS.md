@@ -43,3 +43,22 @@ Earlier review cycles on the L1/L2 packages (for example, the PR #53 L2R cycles)
 | Telegram L2R VM stack | Superseded as the active path by D26 | Parked, fence unchanged; see `D26-SIMPLIFICATION.md` |
 
 Accepted packages are not re-reviewed. Further independent review is risk-based and focused (D26).
+
+## PERSONAL-L2R review (Codex, 19 December 2026, under D26)
+
+**Accepted:** the simplified D26 testing architecture, the T-05 product changes, the VM cleanup correction
+(VM-03-01), the offline worker recovery implementation (WORKER-RECOVERY-04), the lunar successor and the bounded
+asyncio diagnostic.
+
+Blocking findings, corrected on `development/m2-personal-l2r` (details in `PERSONAL-L2R-FINAL.md`):
+
+| Finding | Defect | Correction |
+| --- | --- | --- |
+| L2-01 | The readiness check used in-container TCP, which `pg_hba` trusts, so a wrong password passed | `Postgres.authenticated()` connects from the host with the generated password; other `psql` calls use the local socket (`90eef80`) |
+| L2-02 | `LiveApi.last_poll` started at `time.time()`, so readiness passed with no worker contact | Readiness requires the worker's own `getMe` and `getUpdates` offline, or a bot reply to a probe live (`90eef80`) |
+| L2-03 | Kill-after-send passed on any startup exception | Asserts the specific inspection reason, `recording_ready()` false, identical attempt, reservation, slot and journal rows, and no resend (`90eef80`) |
+| L2-04 | `docker rm -f` results were ignored | Return code checked and removal verified; failure prints `CLEANUP-FAILED` and exits 1 (`90eef80`) |
+| L2-05 | The procedure omitted `UAT_ISOLATED_ALLOW=disposable-only` | `docs/QUALIFICATION.md` rewritten; every command checked against its parser |
+
+Accepted, unchanged packages are not re-reviewed.
+
