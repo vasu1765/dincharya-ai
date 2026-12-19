@@ -352,8 +352,14 @@ class CivilFunctional(CivilSmoke):
 
     def yearly(self):
         day = self.day + timedelta(days=self.day.month == 2 and self.day.day == 29)
-        spec = Schedule("UAT Checkpoint", self.local_start(18, day=day), "yearly")
-        return self.approve(self.draft(f"Schedule UAT Checkpoint every year on {day:%m-%d} at 18:00; none", spec))
+        title = "UAT Diwali Checkpoint"
+        spec = Schedule(title, self.local_start(18, day=day), "yearly")
+        draft = self.draft(f"Schedule {title} every year on {day:%m-%d} at 18:00; none", spec)
+        assert "(Gregorian calendar)" in self.h.recorder.messages[draft.origin]["text"]
+        proof = self.approve(draft)
+        message, reply = self.read_reply("/rules", substep="literal-gregorian-rule-list")
+        assert any(title in line and "(Gregorian calendar)" in line for line in reply["text"].splitlines())
+        return proof | {"gregorian_preview": draft.origin, "gregorian_rule_list": message}
 
     def monthly(self):
         first_day = self.today if self.now.astimezone(IST).time()<time(9) else self.day
@@ -661,9 +667,30 @@ class CivilFunctional(CivilSmoke):
         changed = self.draft("Replace with Schedule UAT Changed tomorrow at 07:45 for 45 minutes; at start",
                              spec, target_rule=original, action="replace")
         replacement = self.approve(changed, previous=original, previous_proof=prior, outcome="replaced")
-        cancel = self.draft(f"/cancel {changed.rule}", spec, target_rule=changed, action="cancel")
-        removal = self.approve(cancel, previous=changed, previous_proof=replacement, outcome="removed")
-        return {"original": prior, "replacement": replacement, "cancellation": removal}
+        def select_replacement(substep):
+            origin, button = self.rule_control(changed.rule, "modify")
+            req, message, reply = self.exchange(("sendMessage",), data=button, origin=origin)
+            self.receipt(self.delta({"ui_call": 1}, substep=substep), message, "sendMessage", request=req)
+            assert "Replace with Schedule" in reply["text"] and not controls(reply)
+
+        select_replacement("select-observance-modify")
+        heads = self.journal_heads()
+        withheld, reply = self.read_reply("Replace with Schedule Holi parana every day at 07:45",
+                                         substep="replacement-observance-fence")
+        assert "reviewed tradition" in reply["text"] and not controls(reply)
+        assert self.journal_heads() == heads
+        select_replacement("select-gregorian-modify")
+        day = self.day + timedelta(days=self.day.month == 2 and self.day.day == 29)
+        gregorian_spec = Schedule("UAT Diwali Changed", self.local_start(7, 45, day), "yearly", 45, (0,))
+        selected = self.draft(f"Replace with Schedule UAT Diwali Changed every year on {day:%m-%d} "
+                              "at 07:45 for 45 minutes; at start", gregorian_spec,
+                              target_rule=changed, action="replace")
+        assert "(Gregorian calendar)" in self.h.recorder.messages[selected.origin]["text"]
+        gregorian = self.approve(selected, previous=changed, previous_proof=replacement, outcome="replaced")
+        cancel = self.draft(f"/cancel {selected.rule}", gregorian_spec, target_rule=selected, action="cancel")
+        removal = self.approve(cancel, previous=selected, previous_proof=gregorian, outcome="removed")
+        return {"original": prior, "replacement": replacement, "gregorian_replacement": gregorian,
+                "observance_refusal": withheld, "cancellation": removal}
 
     def transition(self, draft, proof, action, revision):
         origin, token = self.rule_control(draft.rule, action, paused=action == "resume")
@@ -743,7 +770,8 @@ class CivilFunctional(CivilSmoke):
         self.check_draft(proposal, request, spec)
         if gregorian:
             assert proposal["gregorian"]["interval"]==9 and proposal["gregorian"]["count"]==3
-            assert f"Every 9 days, anchored {self.day}, for 3 scheduled occurrences" in reply["text"]
+            summary = f"Every 9 days, anchored {self.day}, for 3 scheduled occurrences (Gregorian calendar)"
+            assert reply["text"].startswith(summary + "\n\nConflicts: Page 1 of 1 (1 total)"), "Gregorian conflict heading differs"
         rule = proposal["id"]
         (pref,) = rows["proposal_preference"]
         _fields(pref, proposal=rule, epoch=self.h.epoch, revision=0)

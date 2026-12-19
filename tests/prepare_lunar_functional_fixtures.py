@@ -53,8 +53,8 @@ def projector(kernel, wheels):
 
 
 def overlap_bundle(engine):
-    first = date(2026, 12, 12)
-    return engine.prepare(rule(11, "purnimanta"), first, date(2027, 2, 1), as_of=first)
+    first, end = map(date.fromisoformat, fixture.OVERLAP)
+    return engine.prepare(rule(11, "purnimanta"), first, end, as_of=first)
 
 
 def prepare_overlap(assets, output):

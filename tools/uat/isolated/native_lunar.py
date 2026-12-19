@@ -235,9 +235,9 @@ class LunarFunctional(CivilFunctional):
         self.reject_monthly("Shukla ", kind="Adhika")
         proofs = {}
         for paksha, convention, pin, days, hour in (
-            ("Shukla ", "Purnimanta", self.shukla, fixture.INCIDENT_SHUKLA, 6),
-            ("Krishna ", "Purnimanta", self.krishna, fixture.INCIDENT_KRISHNA, 6),
-            ("Shukla ", "Amanta", self.amanta, fixture.INCIDENT_SHUKLA, 8),
+            ("Shukla ", "Purnimanta", self.shukla, fixture.MATERIALIZED_SHUKLA, 6),
+            ("Krishna ", "Purnimanta", self.krishna, fixture.MATERIALIZED_KRISHNA, 6),
+            ("Shukla ", "Amanta", self.amanta, fixture.MATERIALIZED_SHUKLA, 8),
         ):
             self.ask_monthly(paksha, clock=f"{hour} AM", convention=convention)
             draft = self.calendar_draft("automatic future occurrences", self.spec("uat-m yoga", days, hour, 60, (15,)),
@@ -252,16 +252,16 @@ class LunarFunctional(CivilFunctional):
 
     def pair_spec(self, hour, automatic, convention="Purnimanta"):
         self.ask_monthly(clock=time(hour).strftime("%I:%M %p"), at_start=True, convention=convention)
-        days = fixture.INCIDENT_SHUKLA + fixture.INCIDENT_KRISHNA
+        days = fixture.MATERIALIZED_SHUKLA + fixture.MATERIALIZED_KRISHNA
         if not automatic:
-            days = (fixture.INCIDENT_SHUKLA[0], fixture.INCIDENT_KRISHNA[0])
+            days = (fixture.MATERIALIZED_SHUKLA[0], fixture.MATERIALIZED_KRISHNA[0])
         return self.spec("uat-m yoga", days, hour, 60, (0, 15))
 
     def pair_draft(self, hour, automatic):
         spec = self.pair_spec(hour, automatic)
         return self.calendar_draft("automatic future occurrences" if automatic else "first",
             spec, profiles=(self.shukla, self.krishna), automatic=automatic,
-            contains=("Shukla: 20 Dec 2026", "Krishna: 03 Jan 2027",
+            contains=("Shukla: 19 Jan 2027", "Krishna: 03 Jan 2027",
                       "Common coverage 04 Dec 2026 through 15 Mar 2027 · 1 withheld", BEFORE, "60 min", "15 min before"))
 
     def pair(self):
@@ -342,8 +342,10 @@ class LunarFunctional(CivilFunctional):
 
     def conflict_override(self):
         # The partner is civil. A lunar keyword in its title routes the duration request to clarification.
-        partner_spec = Schedule("UAT Overlap Partner", self.local_start(14, 30, date(2026, 12, 20)), duration=15)
-        partner = self.draft(f"Schedule {partner_spec.title} on 2026-12-20 at 14:30 for 15 minutes; none",
+        # The partner shares the earliest future paired occurrence (Krishna, spec.start), the only overlapped start.
+        day = min(map(date.fromisoformat, fixture.MATERIALIZED_SHUKLA + fixture.MATERIALIZED_KRISHNA))
+        partner_spec = Schedule("UAT Overlap Partner", self.local_start(14, 30, day), duration=15)
+        partner = self.draft(f"Schedule {partner_spec.title} on {day.isoformat()} at 14:30 for 15 minutes; none",
                              partner_spec, substep="lunar-override-partner-preview")
         prior = self.approve(partner, substep="lunar-override-partner-confirm")
         spec = self.pair_spec(14, True)
@@ -438,7 +440,7 @@ class LunarFunctional(CivilFunctional):
         krishna = self.publication("incident/amanta-26")
         spec = self.pair_spec(16, True, "Amanta")
         draft = self.calendar_draft("automatic future occurrences", spec, profiles=(self.amanta, krishna),
-                                    contains=("Shukla: 20 Dec 2026", "Krishna: 03 Jan 2027", BEFORE))
+                                    contains=("Shukla: 19 Jan 2027", "Krishna: 03 Jan 2027", BEFORE))
         reason = sha256(b"disposable lunar functional withdrawal").hexdigest()
         assert self.publisher.withdraw(krishna, reason) is True
         rows = self.delta({"lunar_profile_withdrawal": 1, **JOURNAL_ROWS}, substep="withdraw-one-pair-member")
