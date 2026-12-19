@@ -15,7 +15,7 @@ each with a concrete counterexample.
 | L2R provisioning (C1) | `development/m2-tic02-l2r-provision` | `39e26aba..3097c7f` | `docs/engineering/TEST-INFRA-02-L2R-PROVISIONING.md` |
 | L2R fault and acceptance (C2) | `development/m2-tic02-l2r-fault` | `39e26aba..c40a0a3` | `docs/engineering/TEST-INFRA-02-L2R-ACCEPTANCE.md` |
 | L2R integration | `development/m2-tic02-l2r-integration` | `39e26aba..5bd121a` (merges C1 and C2, then I-1..I-4) | `docs/engineering/TEST-INFRA-02-L2R-INTEGRATION.md` |
-| L2R native adapter | `development/m2-tic02-l2r-native` | `5bd121a..<head>` | `docs/engineering/L2R-NATIVE-ADAPTER-01.md` |
+| L2R native adapter | `development/m2-tic02-l2r-native` | `5bd121a..eb16c24` | `docs/engineering/L2R-NATIVE-ADAPTER-01.md` |
 | LUNAR-SUCCESSOR-01 | `development/m2-lunar-successor-01` | `1993a7b..2a7d77d` | `docs/evidence/l1l2/LUNAR-SUCCESSOR-01.md` |
 | WORKER-RECOVERY-OFFLINE-01 | `development/m2-worker-recovery-01` | `1993a7b..659402e` | `docs/evidence/l1l2/WORKER-RECOVERY-OFFLINE-01.md` |
 
@@ -92,6 +92,23 @@ unprivileged bubblewrap is unavailable. Record whether they ran.
    journal marker against the original O-series findings.
 6. Native adapter: does the exit-65 fence hold? Is every native step
    fail-closed with media retained?
+7. Native adapter G-1 (disclosed, held fail-closed). The typed app-guest
+   schema has no stop or secret-removal witness. `_GuestStack.stop()` therefore
+   reports `secrets: unverified` and teardown `uncertain`, so `e2e.cleanup_ok`
+   keeps every native run INCOMPLETE. Proposed resolution, for review before
+   any change: in the VM profile, take `secrets: removed` and teardown `clean`
+   only from the host `cleanup_profile` record after the credential media are
+   zeroized, and wire `ops.cleanup_record` into the journey after
+   `recovery.finish`. That is part of the single fence-lifting change. Accept
+   or reject the evidence substitution.
+8. Native adapter design choices to judge:
+   - role units start with `systemctl start` on the installed templates, not
+     `systemd-run`;
+   - the host hands the validated QEMU argv to the supervisor through a
+     private `control/launch.json`;
+   - the supervisor (`LAUNCHER --role`), its `--probe`, `--attest-storage`
+     and `--database-id` modes, and the native `guest_adapters` module do not
+     exist yet.
 
 **LUNAR-SUCCESSOR-01**
 1. Independently qualify the regenerated overlap profile. The author's
