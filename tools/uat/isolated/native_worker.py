@@ -126,7 +126,8 @@ class WorkerHarness(pgharness.PgHarness):
             path.mkdir(mode=0o700)
         _atomic_write(parked, "STOP", b"")
         _atomic_write(archives, f"{self.archive_sha256}.cms", self.archive)
-        self.journal = self.stack.enter_context(SegmentedJournal.create(root / "journal", token_bytes(32),
+        self.journal_path, self.journal_key = root / "journal", token_bytes(32)
+        self.journal = self.stack.enter_context(SegmentedJournal.create(self.journal_path, self.journal_key,
                                                                         authority_epoch=epoch))
         _atomic_write(tip_path, "head.json", canonical(self.journal.head))
         _atomic_write(tip_path, "custody.lock", b"")
@@ -571,6 +572,12 @@ class CivilWorker(CivilFunctional):
         return proof | {"fault": FAULTS["WORKER-INTERRUPTED"], "restart_transport_calls": 0,
                         "message": message, "receipt_sha256": digest, "reconciliation": "harness-exact-live-lease-finish", "lease_still_live": True}
 
+    def restart_custody(self):
+        """W-04: real worker process kill and respawn against the SAME cluster, after WORKER-UNKNOWN left a slot uncertain."""
+        from . import restart_adapters
+
+        return restart_adapters.run_restart(self)
+
     def pre_send(self):
         return self.fencing_case("WORKER-PRE-SEND", NotAccepted, before_request=True)
 
@@ -639,6 +646,10 @@ PROFILES = {
     ),
     environment.WORKER_PRE_SEND_MODE: BIND_AND_MISSED + (("WORKER-PRE-SEND", CivilWorker.pre_send, "pass"),),
     environment.WORKER_UNKNOWN_MODE: BIND_AND_MISSED + (("WORKER-UNKNOWN", CivilWorker.unknown_outcome, "pass"),),
+    environment.WORKER_RESTART_MODE: BIND_AND_MISSED + (
+        ("WORKER-UNKNOWN", CivilWorker.unknown_outcome, "pass"),
+        ("WORKER-RESTART", CivilWorker.restart_custody, "pass"),
+    ),
 }
 
 
@@ -656,6 +667,10 @@ def validate_proof(case, proof, archive_pin, raw_pin, history_pin):
         "WORKER-INTERRUPTED": {"state": "sent", "attempt": 1, "restart_transport_calls": 0,
                                "reconciliation": "harness-exact-live-lease-finish", "lease_still_live": True},
         "WORKER-UNKNOWN": fenced | {"transport_calls": 1},
+        "WORKER-RESTART": {"state": "uncertain", "restart_transport_calls": 0, "worker_killed": True,
+                           "worker_pid_replaced": True, "backend_replaced": True, "journal_head_matches_tip": True,
+                           "receipt_custody_unchanged": True, "no_resend": True,
+                           "reconciliation": "held-without-positive-receipt"},
     }[case]
     if case in FAULTS:
         commitments["fault"] = FAULTS[case]
@@ -670,6 +685,7 @@ def validate_proof(case, proof, archive_pin, raw_pin, history_pin):
         "WORKER-PRE-SEND": ("rule operation lease", "", "slot"),
         "WORKER-INTERRUPTED": ("rule operation lease", "receipt_sha256", "slot message"),
         "WORKER-UNKNOWN": ("rule operation lease", "", "slot attempted_message"),
+        "WORKER-RESTART": ("", "", "killed_pid respawned_pid"),
     }[case]
     uuids, digests, numbers = (names.split() for names in fields)
     for names, pattern in ((uuids, r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"), (digests, r"[0-9a-f]{64}")):

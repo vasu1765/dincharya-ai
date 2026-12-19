@@ -168,11 +168,13 @@ class ApprovalTests(unittest.TestCase):
             with self.assertRaisesRegex(HarnessBlocked, "already consumed"):
                 restart.run_native(self.approved(), marker, CANDIDATE, SYSTEM, ARGV, factory)
 
-    def test_module_is_not_an_entry_point_not_imported_by_the_launcher_and_not_collected(self):
+    def test_module_is_not_an_entry_point_only_lazily_imported_by_the_launcher_and_not_collected(self):
         self.assertFalse(hasattr(restart, "main"))
         self.assertNotIn("__main__", Path(restart.__file__).read_text().split('"""', 2)[2])
         launcher = (Path(restart.__file__).parent / "__main__.py").read_text()
-        self.assertNotIn("native_worker_restart", launcher)
+        # 04: the launcher imports it lazily, only inside the restart-mode consumption branch.
+        self.assertEqual(launcher.count("native_worker_restart"), 1)
+        self.assertIn("if plan_mode == environment.WORKER_RESTART_MODE:", launcher)
         self.assertNotIn("native_worker_restart", (Path(environment.__file__)).read_text())
         self.assertFalse(Path(restart.__file__).name.startswith("test"))
 

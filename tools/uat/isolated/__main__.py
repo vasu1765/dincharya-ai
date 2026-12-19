@@ -28,8 +28,17 @@ def _scratch():
     return Path(tempfile.mkdtemp(prefix="uat-iso-", dir="/tmp"))
 
 
+def consumed_dir(env=os.environ):
+    """Private host directory for single-use approval markers (`UAT_ISOLATED_CONSUMED_DIR`, default under HOME)."""
+    path = Path(env.get("UAT_ISOLATED_CONSUMED_DIR") or Path.home() / ".dincharya-uat-consumed")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tgt.refuse(path.is_symlink() or path.stat().st_mode & 0o077 or path.stat().st_uid != os.getuid(),
+               "consumption directory is not private")
+    return path
+
+
 def native_run(candidate, plan_mode, repo=environment.REPO, *, worker_archive=None, worker_pins=None,
-               worker_source_out=None):
+               worker_source_out=None, consumed=None):
     deadline = environment.Deadline()
     env = os.environ
     if (plan_mode not in environment.NATIVE_MODES or env.get(environment.ALLOW_ENV) != environment.ALLOW_VALUE
@@ -46,6 +55,16 @@ def native_run(candidate, plan_mode, repo=environment.REPO, *, worker_archive=No
     if plan_mode in environment.WORKER_MODES and worker_archive is None:
         print("refused: native worker requires a reviewed synthetic archive", file=sys.stderr)
         return environment.EXIT_REFUSED
+    if plan_mode == environment.WORKER_RESTART_MODE:
+        # Single use: the approval digest is consumed (O_EXCL) before Docker or any other side effect.
+        from .lifecycle import HarnessBlocked
+        from .native_worker_restart import consume_approval
+
+        try:
+            consume_approval(env, consumed or consumed_dir(env), plan, candidate)
+        except (HarnessBlocked, tgt.TargetRefused, OSError) as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return environment.EXIT_REFUSED
     if plan_mode == environment.LUNAR_MODE:
         from datetime import datetime
         from zoneinfo import ZoneInfo

@@ -1,5 +1,6 @@
 """Focused application security/SDK checks. No PostgreSQL or external API calls."""
 import asyncio
+import faulthandler
 import importlib.util
 import json
 import os
@@ -93,6 +94,27 @@ class ApplicationSecurityTests(unittest.TestCase):
    with self.assertRaises(ValueError):read_private(path)
 
 
+WATCHDOG_S=int(os.environ.get('DINCHARYA_LUNAR_WATCHDOG_S','300'))
+TEARDOWN_S=float(os.environ.get('DINCHARYA_LUNAR_TEARDOWN_TIMEOUT_S','0'))  # opt-in: >0 turns a stuck teardown into a failure
+
+def setUpModule():
+ # Diagnostic only: prints every thread stack to stderr if the module stalls; never kills or skips anything.
+ faulthandler.dump_traceback_later(WATCHDOG_S,repeat=False,exit=False)
+
+def tearDownModule():
+ faulthandler.cancel_dump_traceback_later()
+
+def task_dump():
+ """Coroutine stacks and cancelled state of every task on the running loop, plus all thread stacks."""
+ import io,threading,traceback
+ out=io.StringIO()
+ for task in asyncio.all_tasks():
+  out.write(f'TASK {task.get_name()} done={task.done()} cancelled={task.cancelled()} cancelling={task.cancelling()}\n')
+  for frame in task.get_stack():out.write(''.join(traceback.format_stack(frame)))
+ for ident,frame in sys._current_frames().items():
+  out.write(f'THREAD {ident} {[t.name for t in threading.enumerate() if t.ident==ident]}\n'+''.join(traceback.format_stack(frame)))
+ return out.getvalue()
+
 @unittest.skipUnless(AVAILABLE,'Optional acceptance SDK/driver unavailable')
 class GatewaySDKTests(unittest.IsolatedAsyncioTestCase):
  async def asyncSetUp(self):
@@ -101,7 +123,13 @@ class GatewaySDKTests(unittest.IsolatedAsyncioTestCase):
   self.commands=Mock();self.ticks=Mock();self.commands.call.return_value={'reply':'synthetic preview'}
   self.app,self.wire=build(self.commands,self.ticks,interval=60);await self.app.initialize()
  async def asyncTearDown(self):
-  await self.app.shutdown();sys.path.remove(str(ROOT/'tests/integration'))
+  try:
+   if TEARDOWN_S>0:
+    try:await asyncio.wait_for(self.app.shutdown(),TEARDOWN_S)
+    except asyncio.TimeoutError:
+     self.fail(f'application shutdown exceeded {TEARDOWN_S}s\\n'+task_dump())
+   else:await self.app.shutdown()
+  finally:sys.path.remove(str(ROOT/'tests/integration'))
  async def send(self,text,**who):
   from m2g_bot import update
   await self.app.process_update(update(self.app,text,10,**who))
