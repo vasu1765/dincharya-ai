@@ -24,13 +24,30 @@ def write(root, path, text="", mode=None):
     return target
 
 
+def pg_control_bytes(sysid=SYSID, state=1, control_version=1700, catalog=202406281, crc_at=296, fill=0x5A):
+    """Real pg_control layout: system identifier, versions, state, deterministic body, CRC-32C, zero padding."""
+    body = bytearray(sysid.to_bytes(8, installer.sys.byteorder) + control_version.to_bytes(4, installer.sys.byteorder)
+                     + catalog.to_bytes(4, installer.sys.byteorder) + state.to_bytes(4, installer.sys.byteorder))
+    body += bytes((fill + i) % 251 + 1 for i in range(crc_at - len(body)))
+    data = bytes(body) + installer.crc32c(bytes(body)).to_bytes(4, installer.sys.byteorder)
+    return data + bytes(installer.PG_CONTROL_FILE_BYTES - len(data))
+
+
 def cluster(root, path, sysid=SYSID, pid=False):
     write(root, path + "/PG_VERSION", "17\n")
-    control = Path(root) / path.lstrip("/") / "global" / "pg_control"
-    control.parent.mkdir(parents=True, exist_ok=True)
-    control.write_bytes(sysid.to_bytes(8, installer.sys.byteorder) + bytes(64))
+    top = Path(root) / path.lstrip("/")
+    for name in installer.CLUSTER_DIRECTORIES + ("base/1",):
+        (top / name).mkdir(parents=True, exist_ok=True)
+    for name in installer.CLUSTER_FILES:
+        if name not in ("PG_VERSION", "global/pg_control"):
+            write(root, path + "/" + name, "")
+    (top / "global" / "pg_control").write_bytes(pg_control_bytes(sysid))
     if pid:
         write(root, path + "/postmaster.pid", f"{os.getpid()}\n")
+
+
+def control_sha(root, path):
+    return installer.hashlib.sha256((Path(root) / path.lstrip("/") / "global" / "pg_control").read_bytes()).hexdigest()
 
 
 class Residual(TestCase):
@@ -87,6 +104,7 @@ class RemoveResidual(TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.cluster = self.root / "var/lib/postgresql/17/main"
         cluster(self.root, str(self.cluster.relative_to(self.root).as_posix()))
+        self.control = control_sha(self.root, "/var/lib/postgresql/17/main")
         self.other = self.root / "srv/other"
         cluster(self.root, "/srv/other", sysid=77)
         self.marker = write(self.root, "/marker.json", json.dumps(
@@ -94,7 +112,8 @@ class RemoveResidual(TestCase):
         self.mountinfo = write(self.root, "/mountinfo", "1 0 8:1 / / rw - ext4 /dev/vda1 rw\n")
 
     def remove(self, path=None, sysid=str(SYSID), copy_id=COPY, **kw):
-        return installer.remove_residual(path or self.cluster, sysid, copy_id, require_root=False, marker=self.marker,
+        return installer.remove_residual(path or self.cluster, sysid, copy_id,
+                                         kw.pop('control', self.control), require_root=False, marker=self.marker,
                                          owner=os.getuid(), guest_check=lambda: None, mountinfo=self.mountinfo, **kw)
 
     def test_installer_remove_residual_matching_identifier_removes_only_that_cluster(self):
@@ -123,7 +142,7 @@ class RemoveResidual(TestCase):
 
     def test_installer_remove_residual_requires_root_by_default(self):
         with patch.object(installer.os, "geteuid", return_value=1000), self.assertRaises(installer.Refused):
-            installer.remove_residual(self.cluster, str(SYSID), COPY)
+            installer.remove_residual(self.cluster, str(SYSID), COPY, 'a' * 64)
         self.assertTrue(self.cluster.exists())
 
 
@@ -135,7 +154,7 @@ class Readback(TestCase):
         write(self.root, "/opt/dincharya-uat/bootstrap/tools/uat/isolated/vm_bootstrap.py", "x")
         units = {}
         for name in installer.UNIT_NAMES:
-            data = f"[Unit]\nDescription={name}\n"
+            data = (Path(installer.__file__).parent / name).read_text()
             write(self.root, f"/opt/dincharya-uat/bootstrap/tools/uat/isolated/vm_bootstrap_install/{name}", data)
             unit = write(self.root, f"/etc/systemd/system/{name}", data, 0o644)
             units[name] = installer.digest(unit)
@@ -148,7 +167,8 @@ class Readback(TestCase):
         record = {"status": "installed-not-executed", "runtime_sha256": installer.RUNTIME_SHA, "copy_id": "a" * 32,
                   "unit_sha256": units, "source_manifest_sha256": installer.digest(manifest),
                   "input_manifest_sha256": installer.digest(inputs), "runtime": {}, "python": "/opt/venv/bin/python",
-                  "runtime_inventory_sha256": installer.digest(inventory)}
+                  "runtime_inventory_sha256": installer.digest(inventory),
+                  "bootstrap_python": "/usr/bin/python3.12", "bootstrap_python_sha256": "e" * 64}
         write(self.root, "/opt/dincharya-uat/installation.json", json.dumps(record), 0o444)
         (base / "runtime-python").symlink_to("/opt/venv/bin/python")
         wants = self.root / "etc/systemd/system/multi-user.target.wants"
@@ -176,7 +196,8 @@ class Readback(TestCase):
         return {}
 
     def run_readback(self):
-        return installer.readback(self.root, verify_runtime=self.verify, owner=self.uid, coverage=self.coverage)
+        return installer.readback(self.root, verify_runtime=self.verify, owner=self.uid, coverage=self.coverage,
+                                  bootstrap_check=lambda: ("/usr/bin/python3.12", "e" * 64))
 
     def failed(self, result):
         return sorted(name for name, check in result["checks"].items() if not check["ok"])

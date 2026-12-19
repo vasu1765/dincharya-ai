@@ -282,25 +282,26 @@ class BootVerification(TestCase):
         self.assertEqual([c[0] for c in backend.mock_calls],
                          ["begin", "boundary", "claim_ready", "source", "runtime", "mount", "inputs", "ready_complete"])
 
-    def test_h03_07_backend_runtime_refuses_hash_or_tree_mismatch(self):
+    def test_h03_07_backend_runtime_requires_the_gate_attestation_and_never_verifies_itself(self):
+        # TC03-C V-2: the runtime interpreter does not verify the runtime; the trusted gate did, and attested it.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            inventory = root / "runtime-inventory.json"
-            inventory.write_text("{}")
-            record = root / "installation.json"
-            record.write_text(json.dumps({"runtime_inventory_sha256": "a" * 64}))
+            pin = "a" * 64
+            (root / "installation.json").write_text(json.dumps({"runtime_inventory_sha256": pin}))
+            boot = root / "boot_id"
+            boot.write_text("boot-1\n")
+            attestation = root / "dincharya-uat-gate-ready.json"
             backend = vm.GuestBackend()
             backend.begin(60)
-            with patch.object(vm, "INSTALL", root), patch.object(vm.runtime_inventory, "verify") as verify, \
-                    patch.object(vm.runtime_inventory, "check_coverage"):
-                with self.assertRaises(vm.BootstrapBlocked):
+            with patch.object(vm, "INSTALL", root), patch.object(vm, "GATE_RUN", root), patch.object(vm, "BOOT_ID", boot):
+                with self.assertRaises(vm.BootstrapBlocked):  # no attestation: the gate did not run
                     backend.runtime()
-                verify.assert_not_called()
-                record.write_text(json.dumps({"runtime_inventory_sha256": inv.file_sha256(inventory)}))
-                with patch.object(vm.runtime_inventory, "check_schema", return_value={"ok": 1}):
-                    backend.runtime()
-                verify.assert_called_once()
-                verify.side_effect = inv.InventoryRefused("changed")
-                with patch.object(vm.runtime_inventory, "check_schema", return_value={"ok": 1}), \
-                        self.assertRaises(vm.BootstrapBlocked):
-                    backend.runtime()
+                good = {"mode": "ready", "runtime_inventory_sha256": pin, "boot_id": "boot-1"}
+                for bad in (good | {"mode": "journey"}, good | {"runtime_inventory_sha256": "b" * 64},
+                            good | {"boot_id": "boot-0"}, good | {"extra": 1}):
+                    attestation.write_text(json.dumps(bad))
+                    with self.subTest(bad=bad), self.assertRaises(vm.BootstrapBlocked):
+                        backend.runtime()
+                attestation.write_text(json.dumps(good))
+                backend.runtime()
+        self.assertFalse(hasattr(vm, "runtime_inventory"))  # the verifier is not even importable by the runtime side

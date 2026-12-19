@@ -100,14 +100,18 @@ python3 -B install.py residual > residual.json   # clusters, unlocked passwords,
 explicit owner decision, using the system identifier recorded in the v3 evidence:
 
 ```bash
-python3 -B install.py remove-residual --cluster /path/to/cluster --system-id 1234567890123456789 --copy-id <32 hex>
+python3 -B install.py remove-residual --cluster /path/to/cluster --system-id 1234567890123456789 --copy-id <32 hex> \
+    --control-sha256 <control_sha256 from the residual scan>
 ```
 
 It runs only inside the owner-authorized disposable build copy: the root-owned, mode 0600 marker
 `/etc/dincharya-uat-build-copy.json` must carry exactly the supplied `--copy-id` (the same marker `install`
 requires), the guest must be a QEMU/KVM VM with only `lo`. It refuses a symlinked or protected path, a
-directory that is not a cluster, a cluster with a `postmaster.pid`, any control-file identifier that differs
-from the supplied value, any mount point (from `/proc/self/mountinfo`) at or below the cluster, and any entry
+directory that is not a PostgreSQL 17 data directory (TC03-C V-6: `PG_VERSION` is `17`, the initdb directory and
+file structure is present, `global/pg_control` is exactly 8192 bytes with a valid CRC-32C, pg_control version 1700,
+a 17.x catalog version and a valid state, zero padding), a cluster with a `postmaster.pid`, any authenticated
+system identifier that differs from the supplied value, a control file whose SHA-256 differs from the
+`control_sha256` the read-only `residual` scan recorded for that cluster, any mount point (from `/proc/self/mountinfo`) at or below the cluster, and any entry
 below it on another filesystem (checked before anything is deleted). Removal is descriptor based with
 `O_NOFOLLOW`: symbolic links are unlinked, never followed. Re-run `residual` afterwards.
 
@@ -158,7 +162,9 @@ runtime inventory re-verified from `installation.json`. Retain `readback.json` w
    and not group/world-writable, one hard link, so `timeshift.protected_artifact` accepts it
    (`chown root:root IMAGE; chmod 0644 IMAGE`; same for the input image).
 4. Use the SHA-256 from step 2 as `--image-sha256` for `clock_qualification.py run` and the
-   time-shift plan. Never boot the sealed image itself: every boot uses a fresh overlay.
+   time-shift plan. The firmware (`-bios`, the reviewed SeaBIOS image) is likewise a root-owned, one-link,
+   hash-pinned artifact (`--bios`, `--bios-sha256`). `clock_qualification.py run` always runs both phases
+   (there is no `--phase`). Never boot the sealed image itself: every boot uses a fresh overlay.
 
 ### Rollback
 
@@ -168,3 +174,16 @@ never modify the preserved runtime. Restore by creating a NEW owner-controlled c
 independently reverified original runtime under a new approved provisioning attempt (re-verify the
 original image hash first). Do not delete historical failed image copies. A successful installation
 is only a provisioning candidate; no future-date boot or native acceptance is authorized by it.
+
+## TC03-C corrections (V-1 to V-7)
+
+* Units start under the distribution interpreter (`/usr/bin/python3 -I -S -B .../runtime_gate.py <mode>`), never under
+  `runtime-python`. The gate verifies the recorded bootstrap interpreter hash, the pinned source manifest, the full
+  runtime inventory and its coverage, writes a one-shot attestation under `/run`, and only then `execve`s the runtime
+  with a fixed environment. `failure-cleanup` zeroes the evidence without any runtime.
+* Readback evaluates the effective systemd configuration: exactly one fragment in `/etc/systemd/system`, every
+  drop-in in every search path (including prefix and type-wide directories), exact `ExecStart`/`ExecStopPost`, no
+  `Environment*`, and (live, via `systemctl show`) the loaded fragment, drop-ins and commands.
+* `no-kvmclock` is an exact kernel command line token (GRUB lines and the guest kernel log); the kernel log is
+  bracketed by sequence 0 (`Linux version`) and a nonce-bound end sentinel written by the guest.
+* See `docs/engineering/TC03-C-VM.md`.

@@ -87,8 +87,13 @@ def _string_list(value, *, allowed=None):
 
 # Guest side.
 
-def read_kmsg(path='/dev/kmsg'):
-    """Complete kernel ring buffer from the first record; /dev/kmsg yields one record per read."""
+def sentinel_text(phase, nonce):
+    return f'dincharya-uat: kmsg-end phase={phase} nonce={nonce}'
+
+
+def read_kmsg(path='/dev/kmsg', sentinel=None):
+    """Complete kernel ring buffer from the first record; /dev/kmsg yields one record per read.
+    With ``sentinel`` the read ends at the record carrying that exact message (never beyond it)."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     chunks = []
     try:
@@ -100,9 +105,22 @@ def read_kmsg(path='/dev/kmsg'):
             if not data:
                 break
             chunks.append(data)
+            if sentinel is not None and data.split(b'\n', 1)[0].endswith((';' + sentinel).encode()):
+                break
     finally:
         os.close(fd)
     return b''.join(chunks).decode('utf-8', 'replace')
+
+
+def collect_kernel_log(request, path='/dev/kmsg'):
+    """Guest: emit an end sentinel bound to this phase and nonce, then read the whole log up to it."""
+    sentinel = sentinel_text(request['phase'], request['nonce'])
+    fd = os.open(path, os.O_WRONLY)
+    try:
+        os.write(fd, ('<6>' + sentinel + '\n').encode())
+    finally:
+        os.close(fd)
+    return read_kmsg(path, sentinel)
 
 
 def sample(root=Path('/'), postgres=None):
@@ -138,12 +156,19 @@ def guest_report(request, system_identifier, value, kernel_log):
 
 # Host side: judgement.
 
-def analyze_kernel_log(text):
-    """Require the complete log from boot start and reject watchdog/unstable/skew evidence."""
+CMDLINE = re.compile(r'(?:Kernel command line|Command line): (.*)')
+SWITCH = re.compile(r'clocksource: Switched to clocksource (\S+)$')
+SENTINEL = re.compile(r'dincharya-uat: kmsg-end phase=(\S+) nonce=([0-9a-f]{12,24})')
+
+
+def analyze_kernel_log(text, phase, nonce):
+    """Require the complete log from boot start to this run's end sentinel and reject watchdog/unstable/skew
+    evidence. Boundaries: sequence 0 is the 'Linux version' boot record; the last record is the guest's sentinel
+    carrying this phase and nonce, so a log cut anywhere before it (dropping later warnings) cannot qualify."""
     require(isinstance(text, str) and text.strip(), 'kernel log missing or empty')
     # Records are newline-terminated; a final record without its newline is a truncated log.
     require(text.endswith('\n'), 'kernel log ends inside a record')
-    expected, records, watchdog = 0, [], 0
+    expected, records, watchdog, stamp = 0, [], 0, -1
     for line in text.split('\n')[:-1]:  # never str.splitlines(): it also splits on U+2028, \x0c, \x85
         if line.startswith(' '):
             require(records, 'kernel log continuation before the first record')
@@ -151,18 +176,32 @@ def analyze_kernel_log(text):
         match = KMSG.fullmatch(line)
         require(match is not None, 'kernel log record malformed')
         require(int(match[2]) == expected, 'kernel log truncated or discontinuous')
+        require(int(match[3]) >= stamp, 'kernel log timestamps go backwards')
+        stamp = int(match[3])
         expected += 1
         records.append(match[5])
         if WATCHDOG.search(match[5]):
             watchdog += 1
     require(len(records) >= MIN_KERNEL_RECORDS, 'kernel log too short')
     require(records[0].startswith('Linux version'), 'kernel log does not start at boot')
-    require(any('Command line:' in r or 'Kernel command line' in r for r in records), 'kernel command line missing')
+    lines = [m[1] for m in (CMDLINE.fullmatch(r) for r in records) if m]
+    require(len(lines) == 1, 'kernel command line missing or repeated')
+    tokens = lines[0].split()
+    require(tokens.count('no-kvmclock') == 1, 'no-kvmclock missing from the kernel command line')
+    require(all(t == 'clocksource=tsc' for t in tokens if t.startswith('clocksource=')),
+            'conflicting clocksource= on the kernel command line')
+    end = SENTINEL.fullmatch(records[-1])
+    require(end is not None and end[1] == phase and end[2] == nonce
+            and sum(1 for r in records if r.startswith('dincharya-uat: kmsg-end')) == 1,
+            'kernel log lacks its end sentinel (truncated)')
+    switches = [m[1] for m in (SWITCH.fullmatch(r) for r in records) if m]
+    require(all(name != 'kvm-clock' for name in switches) and (not switches or switches[-1] == 'tsc'),
+            'kernel log does not end on the tsc clocksource')
     require(watchdog == 0, 'clocksource watchdog warnings present')
     return {'records': len(records), 'watchdog_lines': watchdog}
 
 
-def check(phase, value, host_before, host_after, boot_seconds, kernel_log):
+def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce):
     """Host side. Returns a sanitized qualification record or raises Unqualified."""
     require(phase in PHASE_RTC, 'unknown phase')
     require(type(value) is dict and set(value) == SAMPLE_FIELDS, 'sample fields')
@@ -187,7 +226,7 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log):
     require(all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
             'constant_tsc/nonstop_tsc CPU flags missing')
     require(value['rtc_name'] in ('rtc_cmos', 'rtc-cmos'), 'rtc0 is not the emulated CMOS RTC')
-    log = analyze_kernel_log(kernel_log)
+    log = analyze_kernel_log(kernel_log, phase, nonce)
     require(all(type(pair) in (tuple, list) and len(pair) == 2 for pair in (host_before, host_after)), 'host clock pairs')
     (real0, mono0), (real1, mono1) = host_before, host_after
     require(all(_finite(x) for x in (real0, mono0, real1, mono1)), 'host clock pairs')
@@ -236,15 +275,20 @@ def qemu_argv(qemu, overlay, phase):
             '-drive', f'if=virtio,index=0,format=qcow2,file={overlay}']
 
 
-def sealed_qemu_argv(qemu, overlay, input_image, evidence, phase):
+def sealed_qemu_argv(qemu, overlay, input_image, evidence, phase, *, qmp, bios):
     """Canonical sealed-image invocation (identical drive layout and RTC to timeshift.qemu_argv)."""
     require(phase in PHASE_RTC, 'unknown phase')
     paths = [safe_path(p, 'drive path') for p in (overlay, input_image, evidence)]
     require(len(set(paths)) == 3, 'drive paths must be distinct')
     safe_path(qemu, 'qemu path')
+    safe_path(bios, 'firmware path')
+    safe_path(qmp, 'qmp socket path')
+    require(len(qmp.encode()) <= 100, 'qmp socket path too long')
     return [qemu, '-nodefaults', '-no-user-config', '-no-reboot', '-machine', 'q35', '-accel', 'kvm',
-            '-cpu', 'host', '-smp', '2', '-m', '2048', '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
-            '-nic', 'none', '-display', 'none', '-monitor', 'none', '-serial', 'none', '-parallel', 'none',
+            '-cpu', 'host', '-smp', '2', '-m', '2048', '-bios', bios,
+            '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
+            '-nic', 'none', '-display', 'none', '-monitor', 'none', '-qmp', f'unix:{qmp},server=on,wait=off',
+            '-serial', 'none', '-parallel', 'none',
             '-drive', f'if=virtio,index=0,format=qcow2,file={paths[0]}',
             '-drive', f'if=virtio,index=1,format=raw,readonly=on,file={paths[1]}',
             '-drive', f'if=virtio,index=2,format=raw,file={paths[2]}']
@@ -282,6 +326,11 @@ class SubprocessRunner:
         except (OSError, subprocess.SubprocessError) as exc:
             raise Unqualified('host tool failed: ' + Path(argv[0]).name) from exc
 
+    def qmp(self, path, process, drives):
+        """Open the private QMP witness bound to this exact process and its three media."""
+        return _import_timeshift().qmp_witness.QmpWitness(path, process.pid, drives).open(
+            alive=lambda: process.poll() is None)
+
     def start(self, argv):
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, cwd='/', env=self.env)
@@ -299,19 +348,38 @@ def _import_timeshift():
     return timeshift
 
 
-def run(*, qemu, qemu_img, image, image_sha256, input_image, input_sha256, run_root, phases=None,
-        runner=None, boundary=None, artifact_check=None, clock=time):
-    """Automated qualification of the sealed image; serial phases, no retries, own media only."""
+def qualification_verdict(records):
+    """Both phases are mandatory: a single phase, a missing phase or a repeated cluster never qualifies."""
+    require(type(records) is list and [r.get('phase') if type(r) is dict else None for r in records] ==
+            list(PHASE_RTC), 'both phases are mandatory and in order')
+    require(all(r.get('qualified') is True for r in records), 'a phase is not qualified')
+    require(len({r.get('system_identifier') for r in records}) == len(records), 'database cluster reused between phases')
+    for record in records:
+        artifacts = record.get('artifacts')
+        require(type(artifacts) is dict and set(artifacts) == set(_import_timeshift().ARTIFACTS)
+                and all(type(v) is str and DIGEST.fullmatch(v) for v in artifacts.values())
+                and all(type(record.get(k)) is str and DIGEST.fullmatch(record[k])
+                        for k in ('overlay_sha256', 'evidence_blank_sha256', 'binding')),
+                'qualification evidence omits artifact hashes')
+        require(record.get('shutdown') == 'guest-shutdown', 'qualification evidence lacks the guest shutdown event')
+    return records
+
+
+def run(*, qemu, qemu_img, bios, bios_sha256, image, image_sha256, input_image, input_sha256, run_root,
+        phases=None, runner=None, boundary=None, artifact_check=None, clock=time):
+    """Automated qualification of the sealed image; both phases serial, no retries, own media only."""
     ts = _import_timeshift()
     runner = runner or SubprocessRunner()
     (boundary or ts._check_host_boundary)()
     artifact_check = artifact_check or ts.protected_artifact
-    phases = list(phases or PHASE_RTC)
-    require(all(p in PHASE_RTC for p in phases) and len(set(phases)) == len(phases), 'unknown phase')
-    for tool, label in ((qemu, 'qemu'), (qemu_img, 'qemu-img')):
+    require(phases is None or list(phases) == list(PHASE_RTC), 'both phases are mandatory and in order')
+    phases = list(PHASE_RTC)
+    for tool, label in ((qemu, 'qemu'), (qemu_img, 'qemu-img'), (bios, 'firmware')):
         info = _regular(tool, label)
         artifact_check(Path(tool))
         require(info.st_nlink == 1, f'{label} must have one filesystem link')
+    require(isinstance(bios_sha256, str) and DIGEST.fullmatch(bios_sha256)
+            and ts.file_digest(Path(bios)) == bios_sha256, 'firmware SHA-256 differs from the pin')
     image_info, input_info = _regular(image, 'image'), _regular(input_image, 'input image')
     require(os.path.samestat(image_info, input_info) is False, 'image and input must be distinct files')
     for path, pin, info in ((image, image_sha256, image_info), (input_image, input_sha256, input_info)):
@@ -323,10 +391,12 @@ def run(*, qemu, qemu_img, image, image_sha256, input_image, input_sha256, run_r
     info = os.lstat(root)
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077
             and not any(Path(root).iterdir()), 'run root must be an empty private directory owned by the launcher')
-    provisioning = ts.Provisioning(qemu_binary=qemu, qemu_img=qemu_img, guest_image=image, guest_image_sha256=image_sha256,
+    provisioning = ts.Provisioning(qemu_binary=qemu, qemu_img=qemu_img, bios=bios, bios_sha256=bios_sha256,
+                                   guest_image=image, guest_image_sha256=image_sha256,
                                    input_image=input_image, input_image_sha256=input_sha256, run_root=root)
     digests = ts.media_digests(provisioning)
-    require(digests['image'] == image_sha256 and digests['input'] == input_sha256, 'media SHA-256 differs from the pin')
+    require(digests['image'] == image_sha256 and digests['input'] == input_sha256 and digests['bios'] == bios_sha256,
+            'media SHA-256 differs from the pin')
     started = clock.monotonic()
     records, identities = [], {}
     for name in phases:
@@ -335,7 +405,7 @@ def run(*, qemu, qemu_img, image, image_sha256, input_image, input_sha256, run_r
         require(record['system_identifier'] not in identities, 'database cluster reused between phases')
         identities[record['system_identifier']] = name
         records.append(record)
-    return records
+    return qualification_verdict(records)
 
 
 def _run_phase(ts, name, provisioning, digests, runner, clock, started):
@@ -344,12 +414,13 @@ def _run_phase(ts, name, provisioning, digests, runner, clock, started):
                                           provisioning.guest_image, provisioning.input_image)
     directory = os.path.join(provisioning.run_root, name)
     overlay, evidence = os.path.join(directory, 'root.qcow2'), os.path.join(directory, 'evidence.raw')
+    qmp = os.path.join(directory, 'qmp.sock')
     os.mkdir(directory, 0o700)
     owned = os.lstat(directory)
-    process = None
+    process = witness = None
     try:
         require(not os.path.lexists(overlay), 'overlay already exists')
-        argv = sealed_qemu_argv(qemu, overlay, input_image, evidence, name)
+        argv = sealed_qemu_argv(qemu, overlay, input_image, evidence, name, qmp=qmp, bios=provisioning.bios)
         try:
             ts.validate_argv(argv, provisioning, phase)  # exactly the canonical timeshift invocation
         except Exception as exc:
@@ -360,14 +431,17 @@ def _run_phase(ts, name, provisioning, digests, runner, clock, started):
         overlay_sha = ts.file_digest(Path(overlay))
         with open(evidence, 'xb') as handle:
             handle.truncate(ts.EVIDENCE_BYTES)
-        request = ts.clock_launch_request(phase, os.urandom(12).hex(), clock.time(),
-                                          ts.phase_binding(phase, argv, digests, overlay_sha))
+        ts.ensure_blank_evidence(evidence)
+        binding = ts.phase_binding(phase, argv, digests, overlay_sha)
+        request = ts.clock_launch_request(phase, os.urandom(12).hex(), clock.time(), binding)
         with open(evidence, 'r+b') as handle:
             ts._write_frame(handle, 0, ts.CONTROL_BYTES, request)
         deadline = min(started + OVERALL_SECONDS - 60, clock.monotonic() + PHASE_SECONDS)
         require(deadline > clock.monotonic(), 'deadline expired before QEMU start')
         before = (clock.time(), clock.monotonic())
         process = runner.start(argv)
+        drives = ts.expected_drives(provisioning, phase)
+        witness = runner.qmp(qmp, process, drives)
         try:
             status = process.wait(timeout=max(0, deadline - clock.monotonic()))
         except subprocess.TimeoutExpired as exc:
@@ -375,15 +449,20 @@ def _run_phase(ts, name, provisioning, digests, runner, clock, started):
             process.wait(timeout=15)
             raise Unqualified('QEMU did not exit by itself within the deadline') from exc
         after = (clock.time(), clock.monotonic())
-        witness = ts.witness_exit(process, status, evidence, request)
+        shutdown = witness.finish()
+        exit_witness = ts.witness_exit(process, status, evidence, request, shutdown, drives)
         report, sysid = ts.read_sealed_evidence(process, evidence, request)
         value, log = validate_report(report, request, sysid)
-        result = check(name, value, before, after, after[1] - before[1], log) | {'system_identifier': sysid}
+        result = check(name, value, before, after, after[1] - before[1], log, nonce=request['nonce']) | {
+            'system_identifier': sysid, 'shutdown': shutdown['shutdown'],
+            'qmp_events': shutdown['events']}
         # Recompute the binding from the artifacts as they are now; the guest sealed the request carrying it.
-        ts.confirm_witness(witness, evidence, request,
-                           ts.phase_binding(phase, argv, ts.media_digests(provisioning), overlay_sha))
-        return result
+        current = ts.media_digests(provisioning)
+        ts.confirm_witness(exit_witness, evidence, request, ts.phase_binding(phase, argv, current, overlay_sha))
+        return result | ts.artifact_record(current, overlay_sha, binding)
     finally:
+        if witness is not None:
+            witness.close()
         current = os.lstat(directory)
         if stat.S_ISDIR(current.st_mode) and (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
             # Consumed or failed evidence can never be accepted afterwards, even when the media is retained.
@@ -413,14 +492,16 @@ def main(argv=None):
     checker.add_argument('--host-before', nargs=2, type=float, required=True, metavar=('REALTIME', 'MONOTONIC'))
     checker.add_argument('--host-after', nargs=2, type=float, required=True, metavar=('REALTIME', 'MONOTONIC'))
     checker.add_argument('--boot-seconds', type=float, required=True)
+    checker.add_argument('--nonce', required=True, help='nonce of the end sentinel record in the kernel log')
     argv_mode = modes.add_parser('argv')
     argv_mode.add_argument('--phase', required=True, choices=sorted(PHASE_RTC))
     argv_mode.add_argument('--qemu', required=True)
     argv_mode.add_argument('--overlay', required=True)
     runner = modes.add_parser('run')
-    for flag in ('qemu', 'qemu-img', 'image', 'image-sha256', 'input-image', 'input-sha256', 'run-root'):
+    for flag in ('qemu', 'qemu-img', 'bios', 'bios-sha256', 'image', 'image-sha256', 'input-image', 'input-sha256',
+                 'run-root'):
         runner.add_argument('--' + flag, required=True)
-    runner.add_argument('--phase', action='append', choices=sorted(PHASE_RTC))
+    # No --phase: both phases are mandatory in one run.
     args = parser.parse_args(argv)
     try:
         if args.mode == 'sample':
@@ -429,13 +510,15 @@ def main(argv=None):
         elif args.mode == 'argv':
             print(json.dumps(qemu_argv(args.qemu, args.overlay, args.phase)))
         elif args.mode == 'run':
-            print(json.dumps(run(qemu=args.qemu, qemu_img=args.qemu_img, image=args.image,
+            print(json.dumps(run(qemu=args.qemu, qemu_img=args.qemu_img, bios=args.bios,
+                                 bios_sha256=args.bios_sha256, image=args.image,
                                  image_sha256=args.image_sha256, input_image=args.input_image,
-                                 input_sha256=args.input_sha256, run_root=args.run_root, phases=args.phase),
+                                 input_sha256=args.input_sha256, run_root=args.run_root),
                              sort_keys=True))
         else:
             print(json.dumps(check(args.phase, json.loads(args.sample.read_text()), args.host_before,
-                                   args.host_after, args.boot_seconds, args.kernel_log.read_text()),
+                                   args.host_after, args.boot_seconds, args.kernel_log.read_text(),
+                                   nonce=args.nonce),
                              sort_keys=True))
     except (Unqualified, OSError, ValueError) as exc:
         print('UNQUALIFIED: ' + (str(exc) if isinstance(exc, Unqualified) else 'input error'), file=sys.stderr)

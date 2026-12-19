@@ -20,7 +20,6 @@ if __package__ in (None, ""):
     __package__ = "tools.uat.isolated"
 
 from . import clock_qualification, environment, pgharness, target, timeshift
-from .vm_bootstrap_install import runtime_inventory
 
 INSTALL = Path('/opt/dincharya-uat')
 TRUSTED = INSTALL / 'bootstrap'
@@ -35,6 +34,8 @@ CONSUMED = STATE / 'consumed'
 PG = Path('/opt/pg17/bin')
 SOCKET = Path('/var/run/postgresql')
 ENV = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C', 'HOME': '/nonexistent'}
+GATE_RUN = Path('/run')
+BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 READY_SECONDS = 60
 JOURNEY_SECONDS = 300
 STOP_SECONDS = 15
@@ -136,17 +137,21 @@ class GuestBackend:
         self.source_inventory = verify_export(TRUSTED, INSTALL / 'source-manifest.json')
 
     def runtime(self):
-        """Re-verify the pinned runtime inventory (no runtime binary is executed) within the ready budget."""
+        """The inventory was verified by the trusted bootstrap gate (distribution Python, ``-I -S``) BEFORE this
+        interpreter was executed. Nothing is verified here: a verifier running under the runtime it checks proves
+        nothing. This only requires the gate's one-shot attestation for this boot and this exact pin."""
         try:
             record = json.loads((INSTALL / 'installation.json').read_text(),
                                 object_pairs_hook=timeshift._unique_fields)
             pin = record.get('runtime_inventory_sha256') if isinstance(record, dict) else None
             require(isinstance(pin, str) and timeshift.DIGEST.fullmatch(pin), 'runtime inventory pin missing')
-            inventory = runtime_inventory.load(INSTALL / 'runtime-inventory.json', pin)
-            runtime_inventory.verify(inventory, deadline=self.deadline)
-            runtime_inventory.check_coverage(inventory, INSTALL / 'runtime-python', pg_bin=str(PG))
-        except (runtime_inventory.InventoryRefused, OSError, ValueError, target.TargetRefused) as exc:
-            raise BootstrapBlocked('runtime inventory verification failed') from exc
+            attestation = json.loads((GATE_RUN / 'dincharya-uat-gate-ready.json').read_text(),
+                                     object_pairs_hook=timeshift._unique_fields)
+            require(attestation == {'mode': 'ready', 'runtime_inventory_sha256': pin,
+                                    'boot_id': BOOT_ID.read_text().strip()},
+                    'runtime gate attestation differs')
+        except (OSError, ValueError, target.TargetRefused) as exc:
+            raise BootstrapBlocked('runtime gate attestation missing or differs') from exc
 
     def mount(self):
         require(not INPUT.is_mount() and INPUT.is_dir() and not any(INPUT.iterdir()) and
@@ -241,7 +246,7 @@ class GuestBackend:
         return clock_qualification.sample(postgres=float(epoch))
 
     def clock_report(self, request, sysid, value):
-        return clock_qualification.guest_report(request, sysid, value, clock_qualification.read_kmsg())
+        return clock_qualification.guest_report(request, sysid, value, clock_qualification.collect_kernel_log(request))
 
     def migrate(self, migrations):
         for row in migrations:

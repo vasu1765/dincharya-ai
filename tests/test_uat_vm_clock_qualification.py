@@ -19,10 +19,16 @@ def good(phase='in-horizon', offset=40.0):
             'cpu_flags': ['constant_tsc', 'hypervisor', 'nonstop_tsc', 'tsc']}
 
 
-def kmsg(extra=(), count=30):
-    lines = ['6,0,0,-;Linux version 6.1.0 (debian)', '6,1,5,-;Command line: root=/dev/vda1 no-kvmclock']
+NONCE = 'a' * 24
+
+
+def kmsg(extra=(), count=30, phase='in-horizon', nonce=NONCE, cmdline='root=/dev/vda1 no-kvmclock', end=True):
+    lines = ['6,0,0,-;Linux version 6.1.0 (debian)', f'6,1,5,-;Command line: {cmdline}']
     lines += [f'6,{i},{i * 10},-;boot message {i}' for i in range(2, count)]
     lines += [f'6,{count + i},{(count + i) * 10},-;{text}' for i, text in enumerate(extra)]
+    if end:
+        n = count + len(extra)
+        lines.append(f'14,{n},{n * 10},-;dincharya-uat: kmsg-end phase={phase} nonce={nonce}')
     return '\n'.join(lines) + '\n'
 
 
@@ -41,7 +47,7 @@ class PhaseMirror(TestCase):
 
 class Check(TestCase):
     def test_qualified_record(self):
-        record = cq.check('in-horizon', good(), *HOST, boot_seconds=90, kernel_log=LOG)
+        record = cq.check('in-horizon', good(), *HOST, boot_seconds=90, kernel_log=LOG, nonce=NONCE)
         self.assertTrue(record['qualified'])
         self.assertEqual(record['clocksource'], 'tsc')
         self.assertGreater(record['host_separation_days'], 300)
@@ -63,7 +69,7 @@ class Check(TestCase):
         for name, (value, extra) in cases.items():
             with self.subTest(name), self.assertRaises(cq.Unqualified):
                 cq.check('in-horizon', value, extra.get('host_before', HOST[0]), extra.get('host_after', HOST[1]),
-                         90, extra.get('kernel_messages', LOG))
+                         90, extra.get('kernel_messages', LOG), nonce=NONCE)
 
     def test_argv_is_nicless_kvm_with_phase_rtc(self):
         argv = cq.qemu_argv('/usr/bin/qemu-system-x86_64', '/owner/overlay.qcow2', 'out-of-horizon')

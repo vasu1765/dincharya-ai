@@ -113,7 +113,12 @@ owner's build record. Blank hash fields keep the build unqualified.
 
 Run phases serially and without retries through `timeshift.run_guests`.
 Each phase in the approved canonical argv has exactly three virtio drives
-in this order. Monitor, serial, parallel, display and NIC are disabled.
+in this order. Monitor, serial, parallel, display and NIC are disabled. The only host channel is a private
+`-qmp unix:<phase dir>/qmp.sock,server=on,wait=off` (TC03-C V-1): the host binds it to the QEMU pid (`SO_PEERCRED`)
+and to the three media (`query-block`), and accepts a phase only if exactly one
+`SHUTDOWN {"guest": true, "reason": "guest-shutdown"}` event was seen and no reset, panic, host-initiated or other
+event. The firmware is explicit (`-bios`, pinned `bios_sha256`); the binding covers QEMU, qemu-img, firmware,
+image, input, overlay and the blank evidence medium, and the final result lists every hash.
 
 | Guest drive | Host backing | Use |
 | --- | --- | --- |
@@ -187,7 +192,8 @@ publishing, a missing ExecStopPost, or an OnFailure poweroff all yield refused e
 checks phase, nonce, control-file witness and report cluster ID, fixture and migration pins,
 complete case results, clean child closure, and a recomputed clock proof. All phases must be
 sealed; any single refusal ends the attempt. Teardown deletes only created phase media after
-exit, then verifies host clock integrity. The owner retains the grant and the sanitized result
+exit, then verifies host clock integrity. Both phases are mandatory (`run_guests` and `clock_qualification.py run`
+refuse single or missing phases). The owner retains the grant and the sanitized result
 outside the scratch directory.
 
 The seal is written by the guest, so it protects against partial, stale and failed-journey

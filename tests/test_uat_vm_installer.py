@@ -1,5 +1,6 @@
 """Mocked guest installer tests; no system commands are executed."""
 import json
+import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -72,15 +73,16 @@ class InstallerTests(TestCase):
         self.assertIn("TimeoutStartSec=300", journey)
         self.assertIn("Requires=dincharya-uat-ready.service", journey)
         self.assertIn("After=dincharya-uat-ready.service", journey)
-        self.assertIn("vm_bootstrap.py failure-cleanup", journey)
+        self.assertIn("runtime_gate.py failure-cleanup", journey)
         for unit, command in ((ready, "ready"), (journey, "journey")):
             self.assertIn("OnFailure=poweroff.target", unit)
             self.assertIn("Before=", unit)
             self.assertIn("Restart=no", unit)
             self.assertIn("KillMode=control-group", unit)
             self.assertIn("NoNewPrivileges=yes", unit)
-            self.assertIn(" -I -B ", unit)
-            self.assertIn("vm_bootstrap.py " + command, unit)
+            self.assertIn("ExecStart=/usr/bin/python3 -I -S -B ", unit)  # trusted bootstrap, never the runtime
+            self.assertNotIn("runtime-python", unit)
+            self.assertIn("runtime_gate.py " + command, unit)
 
     def test_source_input_mismatch_stops_before_runtime_probe(self):
         source = {"tools/uat/isolated/vm_bootstrap.py": "a" * 64}
@@ -118,6 +120,17 @@ class PostgresTree(TestCase):
         self.binary.write_text("#!/bin/sh\n")
         self.binary.chmod(0o755)
         self.uid = installer.os.getuid()
+        # Precondition, not a weakened check: root_owned_tree requires every ancestor to be owned by root or the
+        # tree owner and not writable by others (root-owned sticky directories excepted). Under a user-namespace
+        # uid mapping the temporary directory's ancestors can belong to an unmapped uid, in which case ancestor
+        # ownership cannot be established and the outcome of these tests would be vacuous: skip, explicitly.
+        for ancestor in self.top.parents:
+            info = ancestor.stat()
+            established = info.st_uid in (0, self.uid) and (not info.st_mode & 0o022 or
+                                                            (info.st_uid == 0 and info.st_mode & stat.S_ISVTX))
+            if not established:
+                self.skipTest(f"ancestor ownership cannot be established here: {ancestor} is uid {info.st_uid}, "
+                              f"mode {oct(info.st_mode & 0o7777)}")
 
     def test_owned_unwritable_tree_accepted(self):
         installer.root_owned_tree(self.top, owner=self.uid)
