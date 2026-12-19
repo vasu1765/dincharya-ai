@@ -81,7 +81,7 @@ app guest receives only the bot token is unchanged.
 
 ```
 V=$HOME/venvs/m2-context-safe/bin/python
-PYTHONDONTWRITEBYTECODE=1 $V -B -m unittest discover -s tests -p 'test_uat_l2r*.py'                 # 184 OK
+PYTHONDONTWRITEBYTECODE=1 $V -B -m unittest discover -s tests -p 'test_uat_l2r*.py'                 # 178 OK
 PYTHONDONTWRITEBYTECODE=1 $V -B -m unittest discover -s tests -p 'test_uat_isolated_telegram*.py'   # 128 OK
 ```
 
