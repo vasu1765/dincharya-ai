@@ -1,8 +1,9 @@
 """W-04 (WORKER-RECOVERY-OFFLINE-02): native-gated worker process restart, journal reopen and receipt custody probe.
 
 PREPARED, NOT EXECUTED. Nothing in the offline suite starts a process, opens PostgreSQL or touches Docker.
-`run_native` refuses before any side effect unless the separate exact owner grant digest is presented and has not been
-consumed. This module adds no settlement authority: it observes that a real worker restart neither resends nor
+`run_native` refuses before any side effect unless the STANDARD OD-09 approval is presented (UAT_ISOLATED_ALLOW and
+UAT_ISOLATED_PLAN_SHA256 equal to `environment.approval_digest(plan, candidate)`, checked by `environment.gate`) and that
+approval digest has not been consumed (single-use, recorded O_EXCL before any side effect). This module adds no settlement authority: it observes that a real worker restart neither resends nor
 reconciles an uncertain slot, that the journal reopens at the independently held tip, and that receipt custody is
 unchanged and still authenticates. Reviewed recovery stays in `ReviewedPostgresReceipt`.
 
@@ -21,13 +22,12 @@ import os
 from pathlib import Path
 from time import monotonic, sleep
 
-from dincharya.authority_journal import canonical
 from dincharya.segmented_journal import SegmentedJournal
 
+from . import environment
 from .lifecycle import HarnessBlocked
 
 MODE = "worker-restart-custody"
-GRANT_ENV = "DINCHARYA_WORKER_RESTART_GRANT"
 OWNERSHIP_WAIT_S = 10
 LOCK_SQL = """SELECT pid FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
               AND locktype='advisory' AND classid=943821 AND objid=2 AND objsubid=2 AND granted"""
@@ -38,30 +38,27 @@ class RestartMismatch(AssertionError):
     """A restart changed state it must preserve."""
 
 
-def plan_digest(argv):
-    """Digest of the exact reviewed child command and ordered steps. The grant binds it."""
-    return sha256(canonical({"mode": MODE, "steps": list(PLAN_STEPS), "argv": list(argv)})).hexdigest()
+def build_plan(system_id, argv):
+    """The plan template the owner approves: the reviewed child command, ordered steps and one cluster identity.
+    Its approval digest is the standard `environment.approval_digest(plan, candidate)`; there is no other grant."""
+    return {"mode": MODE, "steps": list(PLAN_STEPS), "system": str(system_id), "argv": list(argv)}
 
 
-def grant_digest(candidate, system_id, argv):
-    """What the owner approves: one candidate commit, one cluster identity, one reviewed child command."""
-    if not (isinstance(candidate, str) and len(candidate) == 40 and set(candidate) <= set("0123456789abcdef")):
-        raise HarnessBlocked("candidate must be a 40-hex commit")
-    return sha256(canonical({"grant": MODE, "candidate": candidate, "system": str(system_id),
-                             "plan": plan_digest(argv)})).hexdigest()
+def consume_approval(environ, marker_dir, plan, candidate):
+    """Standard two-factor OD-09 gate, then single-use consumption BEFORE any side effect.
 
-
-def consume_grant(environ, marker_dir, candidate, system_id, argv):
-    """Refuse unless the exact digest is presented and unused; record consumption BEFORE any side effect."""
-    expected = grant_digest(candidate, system_id, argv)
-    if environ.get(GRANT_ENV) != expected:
-        raise HarnessBlocked("separate exact owner grant for worker restart custody is absent or does not match")
-    marker = Path(marker_dir) / f"{expected}.consumed"
+    Same gate as the native plans (`environment.gate`). The consumed marker is named by the approval digest and created
+    O_EXCL, so one digest can never start a second run, also after an interrupted attempt."""
+    reason = environment.gate(environ, plan, candidate)
+    if reason:
+        raise HarnessBlocked(f"worker restart refused: {reason}")
+    digest = environment.approval_digest(plan, candidate)
+    marker = Path(marker_dir) / f"{digest}.consumed"
     try:
-        os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
     except FileExistsError:
-        raise HarnessBlocked("worker restart grant was already consumed") from None
-    return expected
+        raise HarnessBlocked("worker restart approval digest was already consumed") from None
+    return digest
 
 
 def file_digests(root):
@@ -154,7 +151,7 @@ class WorkerRestartProbe:
 
 
 def run_native(environ, marker_dir, candidate, system_id, argv, probe_factory):
-    """Entry point reserved for the separately granted native session. Never called by the offline suite."""
-    consume_grant(environ, marker_dir, candidate, system_id, argv)
+    """Entry point reserved for the exactly approved native session. Never called by the offline suite."""
+    consume_approval(environ, marker_dir, build_plan(system_id, argv), candidate)
     probe, journal, worker = probe_factory()
     return probe.run(journal, worker)

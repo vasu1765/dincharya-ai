@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from dincharya.authority_journal import InvalidTransition
 from dincharya.beta_preview import preview
@@ -979,6 +979,69 @@ class CheckViolation(FakeSqlError):
 
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
+MIGRATIONS = Path(__file__).parent.parent / "database" / "personal"
+
+
+def table_ddl(migration, table):
+    """Parse the real CREATE TABLE text: unique keys, hex64 columns, BETWEEN ranges and foreign keys.
+
+    The recovery model takes its key and CHECK definitions from this parse, not from hand-copied assumptions."""
+    text = (MIGRATIONS / migration).read_text()
+    start = text.index(f"CREATE TABLE beta.{table}")
+    first = text.index("(", start)
+    depth, parts, current = 0, [], ""
+    for char in text[first:]:
+        if char == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                break
+        if char == "," and depth == 1:
+            parts.append(current)
+            current = ""
+        else:
+            current += char
+    parts.append(current)
+    unique, hexes, ranges, refs = [], [], {}, {}
+    for part in (" ".join(p.split()) for p in parts):
+        table_level = re.match(r"UNIQUE ?\(([^)]*)\)", part)
+        column = re.match(r"(\w+) ", part)
+        if table_level:
+            unique.append(tuple(c.strip() for c in table_level.group(1).split(",")))
+        elif column and not part.startswith(("CHECK", "FOREIGN")):
+            if "PRIMARY KEY" in part or re.search(r"\bUNIQUE\b", part):
+                unique.append((column.group(1),))
+            if "REFERENCES" in part:
+                refs[column.group(1)] = re.search(r"REFERENCES beta\.(\w+)", part).group(1)
+        for col in re.findall(r"CHECK ?\((\w+) ?~ ?'\^\[0-9a-f\]\{64\}\$'\)", part):
+            hexes.append(col)
+        for col, lo, hi in re.findall(r"CHECK ?\((\w+) BETWEEN (\d+) AND (\d+)\)", part):
+            ranges[col] = (int(lo), int(hi))
+    return dict(unique=unique, hex=hexes, ranges=ranges, refs=refs)
+
+
+DDL = {"reservation": table_ddl("0021_synthetic_journal_delivery.sql", "journal_delivery_reservation"),
+       "outcome": table_ddl("0021_synthetic_journal_delivery.sql", "journal_delivery_outcome"),
+       "evidence": table_ddl("0023_reviewed_delivery_recovery.sql", "recovered_delivery_evidence"),
+       "permit": table_ddl("0023_reviewed_delivery_recovery.sql", "recovered_delivery_permit"),
+       "resolution": table_ddl("0023_reviewed_delivery_recovery.sql", "recovered_delivery_resolution"),
+       "slot": table_ddl("0001_civil.sql", "slot")}
+
+
+class ForeignKeyViolation(FakeSqlError):
+    sqlstate = "23503"
+
+
+class NoDataFound(FakeSqlError):
+    sqlstate = "P0002"  # SELECT ... INTO STRICT found no row
+
+
+def canonical_uuid(value):
+    """uuid parameters are parsed by PostgreSQL, so case and braces never change identity or the binding text."""
+    return str(UUID(str(value)))
 
 
 def instant(value):
@@ -994,13 +1057,17 @@ def canonical_instant(value):
     return instant(value).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+NORMAL = {"starts": instant, "operation": canonical_uuid, "epoch": canonical_uuid, "rule": canonical_uuid,
+          "lease": canonical_uuid, "permit": canonical_uuid}
+
+
 class RecoveryPersistence(WorkerPersistence):
     """WorkerPersistence plus the reviewed lease-expiry sweep and receipt-permit SQL contract.
 
-    Modelled from database/personal/0004 (recording_claim), 0017, 0020 (fence_restore), 0021 (journal wrappers and
-    their unique keys) and 0023 (attest/review/apply recovery receipt and its unique keys). The W-01..W-03 test
-    classes and SourcePinTests pin the guards this model relies on. No database is opened; native confirmation
-    needs a separate exact grant.
+    Modelled from database/personal/0004 (recording_claim), 0003/0004 (readiness), 0001 (finish, attempt trigger),
+    0020 (fence_restore), 0021 (journal wrappers) and 0023 (attest/review/apply recovery receipt). Unique keys, hex
+    CHECKs and BETWEEN ranges are parsed from the migration text (`DDL`). The W test classes and SourcePinTests pin the
+    remaining hand-modelled guards. No database is opened; native confirmation needs a separate exact grant.
     """
 
     def __init__(self, profile):
@@ -1009,9 +1076,44 @@ class RecoveryPersistence(WorkerPersistence):
         self.authority_epoch = self.h.epoch
         self.fences = {}  # 0020 recovery_epoch_fence: renewed epoch -> prior epoch
         self.evidence, self.permits, self.resolutions, self.sql_log, self.order = {}, {}, {}, [], []
+        self.resolution_rows = []
+
+    def ready(self):
+        """0004 recording_ready(): beta.health().enabled AND uncertain=0 (0003 health). A fenced epoch is never ready."""
+        return self.authority_enabled and super().ready()
+
+    def row_key(self, row, columns):
+        return tuple(NORMAL.get(c, lambda v: v)(row[c]) if row.get(c) is not None else None for c in columns)
+
+    def unique_conflict(self, table, row, others):
+        for key in DDL[table]["unique"]:
+            mine = self.row_key(row, key)
+            if None not in mine and any(mine == self.row_key(o, key) for o in others if all(c in o for c in key)):
+                return True
+        return False
+
+    def check(self, table, row):
+        """Column CHECKs parsed from the migration: hex64 text and BETWEEN ranges."""
+        for column in DDL[table]["hex"]:
+            if not HEX64.fullmatch(str(row[column])):
+                self.deny(CheckViolation)
+        for column, (low, high) in DDL[table]["ranges"].items():
+            if column in row and not low <= row[column] <= high:
+                self.deny(CheckViolation)
+
+    def close_sending(self, slot, state):
+        """0001 log_closed_attempt: sending -> anything inserts attempt(token=OLD.lease, outcome=NEW.state)."""
+        token = slot["lease"]
+        if token in self.rows["attempt"]:
+            self.deny(UniqueViolation)  # attempt.token PRIMARY KEY
+        slot["state"] = state
+        self.rows["attempt"][token] = dict(token=token, slot_id=slot["id"], outcome=state, chat=slot["chat"],
+                                           message=slot["message"])
+        slot.update(lease=None, deadline=None)
 
     def fence_restore(self):
-        """0020 beta.fence_restore: new disabled epoch, fence row, open sends uncertain, pending cancelled.
+        """0020 beta.fence_restore: new disabled epoch, fence row, open sends uncertain, pending cancelled,
+        future occurrences disabled.
 
         The journal is then presented under the renewed epoch, because the reviewed Python reads the epoch
         for the SQL calls from the verified journal head."""
@@ -1020,9 +1122,12 @@ class RecoveryPersistence(WorkerPersistence):
         self.authority_enabled, self.authority_epoch = False, renewed
         for slot in self.rows["slot"].values():
             if slot["state"] == "sending":
-                slot.update(state="uncertain", lease=None, deadline=None)
+                self.close_sending(slot, "uncertain")
             elif slot["state"] == "pending":
                 slot["state"] = "cancelled"
+        for occurrence in self.rows["occurrence"].values():
+            if occurrence["enabled"] and datetime.fromisoformat(occurrence["starts"]) > self.now:
+                occurrence["enabled"] = False
         journal, hold = self.h.journal, self.h.journal.hold_authority_tip
 
         @contextmanager
@@ -1035,8 +1140,9 @@ class RecoveryPersistence(WorkerPersistence):
 
     def binding(self, e):
         """0023 recovery_receipt_binding: concat_ws('|', ..., canonical UTC microsecond starts, ...)."""
-        text = "|".join(str(v) for v in (e["operation"], e["epoch"], e["rule"], canonical_instant(e["starts"]),
-                                         e["minutes"], e["tip"], e["outcome_sha"], e["receipt_sha"], e["chat"],
+        text = "|".join(str(v) for v in (canonical_uuid(e["operation"]), canonical_uuid(e["epoch"]),
+                                         canonical_uuid(e["rule"]), canonical_instant(e["starts"]), e["minutes"],
+                                         e["journal_tip"], e["outcome_sha256"], e["receipt_sha256"], e["chat"],
                                          e["message"]))
         return sha256(("recovery-receipt-v1|" + text).encode()).hexdigest()
 
@@ -1061,19 +1167,19 @@ class RecoveryPersistence(WorkerPersistence):
             swept = False
             for slot in self.rows["slot"].values():
                 if slot["state"] == "sending" and datetime.fromisoformat(slot["deadline"]) <= self.now:
-                    slot.update(state="uncertain", lease=None, deadline=None)
+                    self.close_sending(slot, "uncertain")
                     swept = True
             if swept:
                 return cursor()  # no error and no claim on the sweeping call; the next call is fenced
             self.order.append("claim")
         elif "beta.journal_test_reserve" in sql:
             return self.reserve(role, params)
+        elif "beta.journal_test_attest_outcome" in sql:
+            return self.attest_outcome(role, params)
         elif "beta.journal_test_finish" in sql:
-            (operation,) = params
-            reservation = self.rows[worker.RESERVATION][operation]
-            slot = self.find(reservation["rule"], reservation["starts"], reservation["minutes"])
-            if slot["state"] != "sending" or slot["lease"] != reservation["lease"]:
-                self.deny()  # 0021: SELECT ... STRICT requires s.lease=r.lease
+            return self.finish(role, params)
+        elif "beta.journal_test_quarantine" in sql:
+            return self.quarantine(role, params)
         elif "beta.attest_recovery_receipt" in sql:
             return self.attest(role, params)
         elif "beta.review_recovery_receipt" in sql:
@@ -1083,43 +1189,101 @@ class RecoveryPersistence(WorkerPersistence):
         return super().execute(role, sql, params)
 
     def slot_at(self, rule, starts, minutes):
-        return next((s for s in self.rows["slot"].values() if self.rule(s["occurrence"]) == str(rule)
+        return next((s for s in self.rows["slot"].values() if self.rule(s["occurrence"]) == canonical_uuid(rule)
                      and s["minutes"] == minutes and instant(s["starts"]) == instant(starts)), None)
 
     def reserve(self, role, params):
-        """0021 journal_test_reserve: false unless the exact live lease; ON CONFLICT DO NOTHING on every unique key."""
+        """0021 journal_test_reserve: false unless the exact live lease; then CHECKs; ON CONFLICT DO NOTHING on every key."""
         assert role == "attestor"
         operation, epoch, rule, starts, minutes, lease, attempt, digest = params
         slot = self.slot_at(rule, starts, minutes)
-        live = (slot is not None and self.authority_enabled and epoch == self.authority_epoch
-                and (slot["lease"], slot["attempts"], slot["state"]) == (lease, attempt, "sending")
+        live = (slot is not None and self.authority_enabled and canonical_uuid(epoch) == self.authority_epoch
+                and (slot["lease"], slot["attempts"], slot["state"]) == (canonical_uuid(lease), attempt, "sending")
                 and datetime.fromisoformat(slot["deadline"]) > self.now)
         if not live:
             return cursor((False,))
-        keys = lambda r: (r["operation"], r["lease"], r["intent_sha256"],
-                          (r["rule"], instant(r["starts"]), r["minutes"], r["attempt"]))
         row = dict(operation=operation, epoch=epoch, rule=rule, starts=starts, minutes=minutes, lease=lease,
                    attempt=attempt, intent_sha256=digest)
-        for other in self.rows[worker.RESERVATION].values():
-            if any(a == b for a, b in zip(keys(row), keys(other))):
-                return cursor((False,))
-        self.rows[worker.RESERVATION][operation] = row
+        self.check("reservation", row)  # CHECKs run before the conflict arbitration
+        if self.unique_conflict("reservation", row, self.rows[worker.RESERVATION].values()):
+            return cursor((False,))
+        self.rows[worker.RESERVATION][canonical_uuid(operation)] = dict(
+            row, operation=canonical_uuid(operation), epoch=canonical_uuid(epoch), rule=canonical_uuid(rule),
+            lease=canonical_uuid(lease))
         return cursor((True,))
+
+    def attest_outcome(self, role, params):
+        """0021 journal_test_attest_outcome: enabled authority at the reservation epoch, CHECKs, FK, idempotent insert."""
+        assert role == "attestor"
+        operation, epoch, verdict, receipt, chat, message = params
+        operation, epoch = canonical_uuid(operation), canonical_uuid(epoch)
+        reservation = self.rows[worker.RESERVATION].get(operation)
+        if not (reservation and self.authority_enabled and reservation["epoch"] == epoch == self.authority_epoch):
+            self.deny()  # 'exact journal delivery reservation required'
+        row = dict(operation=operation, outcome=verdict, receipt_sha256=receipt, chat=chat, message=message)
+        self.check("outcome", row)
+        sent = verdict == "sent" and chat is not None and message is not None and message > 0
+        unsent = verdict in ("rejected", "uncertain") and chat is None and message is None
+        if verdict not in ("sent", "rejected", "uncertain") or not (sent or unsent):
+            self.deny(CheckViolation)
+        if operation not in self.rows[worker.OUTCOME]:  # ON CONFLICT DO NOTHING (operation PRIMARY KEY)
+            if chat is not None and chat != self.h.owner:
+                self.deny(ForeignKeyViolation)  # chat REFERENCES authority(recipient)
+            self.rows[worker.OUTCOME][operation] = row
+        if self.rows[worker.OUTCOME][operation] != row:
+            raise FakeSqlError  # 'conflicting durable delivery outcome', no ERRCODE: P0001
+        return cursor((None,))
+
+    def finish(self, role, params):
+        """0021 journal_test_finish -> 0001 finish."""
+        assert role == "worker"
+        (operation,) = params
+        operation = canonical_uuid(operation)
+        reservation, outcome = self.rows[worker.RESERVATION].get(operation), self.rows[worker.OUTCOME].get(operation)
+        slot = (self.slot_at(reservation["rule"], reservation["starts"], reservation["minutes"])
+                if reservation and outcome else None)
+        if not (slot and self.authority_enabled and reservation["epoch"] == self.authority_epoch
+                and slot["attempts"] == reservation["attempt"] and slot["lease"] == reservation["lease"]):
+            self.deny(NoDataFound)  # SELECT ... INTO STRICT, a.enabled, s.lease=r.lease
+        if slot["state"] != "sending" or not self.now < datetime.fromisoformat(slot["deadline"]):
+            return cursor((False,))  # 0001:207 UPDATE ... AND state='sending' AND deadline>clock_timestamp()
+        verdict, retry = outcome["outcome"], None
+        if verdict == "rejected":  # not_accepted
+            state = "dead" if slot["attempts"] >= 5 else "pending"
+            retry = None if state == "dead" else (self.now + timedelta(seconds=30 * (1 << (slot["attempts"] - 1)))).isoformat()
+        else:
+            state = verdict
+        paired = dict(chat=outcome["chat"], message=outcome["message"])
+        if self.unique_conflict("slot", paired, [s for s in self.rows["slot"].values() if s is not slot]):
+            self.deny(UniqueViolation)
+        slot.update(retry_after=retry, **paired)
+        self.close_sending(slot, state)
+        return cursor((True,))
+
+    def quarantine(self, role, params):
+        """0021 journal_test_quarantine: exact live lease, EXISTS(authority WHERE epoch=ep) (enabled or not)."""
+        assert role == "worker"
+        epoch, lease = (canonical_uuid(v) for v in params)
+        found = False
+        for slot in self.rows["slot"].values():
+            if slot["state"] == "sending" and slot["lease"] == lease and epoch == self.authority_epoch:
+                self.close_sending(slot, "uncertain")
+                found = True
+        return cursor((found,))
 
     def attest(self, role, params):
         op, epoch, rule, starts, minutes, tip, outcome_sha, receipt_sha, chat, message = params
+        op, epoch, rule = canonical_uuid(op), canonical_uuid(epoch), canonical_uuid(rule)
         if role != "attestor" or not self.fenced_disabled(epoch) or chat != self.h.owner:
             self.deny()
-        if (not all(HEX64.fullmatch(v) for v in (tip, outcome_sha, receipt_sha)) or not 0 <= minutes <= 10080
-                or message <= 0):
+        row = dict(operation=op, epoch=epoch, rule=rule, starts=instant(starts), minutes=minutes, journal_tip=tip,
+                   outcome_sha256=outcome_sha, receipt_sha256=receipt_sha, chat=chat, message=message)
+        self.check("evidence", row)
+        if message <= 0:
             self.deny(CheckViolation)
-        row = dict(operation=op, epoch=epoch, rule=rule, starts=instant(starts), minutes=minutes, tip=tip,
-                   outcome_sha=outcome_sha, receipt_sha=receipt_sha, chat=chat, message=message)
         if op not in self.evidence:  # INSERT ... ON CONFLICT(operation) DO NOTHING; other keys still raise
-            for other in self.evidence.values():
-                if (other["rule"], other["starts"], other["minutes"]) == (rule, row["starts"], minutes) \
-                        or other["outcome_sha"] == outcome_sha:
-                    self.deny(UniqueViolation)
+            if self.unique_conflict("evidence", row, self.evidence.values()):
+                self.deny(UniqueViolation)
             self.evidence[op] = row
         if self.evidence[op] != row:
             self.deny()  # 'conflicting recovered delivery evidence'
@@ -1127,35 +1291,40 @@ class RecoveryPersistence(WorkerPersistence):
 
     def review(self, role, params):
         permit, op, epoch, binding, review, expires = params
+        permit, op, epoch = canonical_uuid(permit), canonical_uuid(op), canonical_uuid(epoch)
         e = self.evidence.get(op)
         if (role != "operator" or e is None or self.authority_enabled or epoch != self.authority_epoch
                 or e["epoch"] != epoch or not self.now < expires <= self.now + timedelta(hours=1)
                 or self.binding(e) != binding or op in self.resolutions):
             self.deny()
-        if not HEX64.fullmatch(review):
-            self.deny(CheckViolation)
-        if permit in self.permits or any(p["review"] == review for p in self.permits.values()):
+        row = dict(permit=permit, operation=op, review_sha256=review, binding_sha256=binding, expires=expires)
+        self.check("permit", row)
+        if self.unique_conflict("permit", row, self.permits.values()):
             self.deny(UniqueViolation)  # permit PK and review_sha256 UNIQUE
-        self.permits[permit] = dict(operation=op, binding=binding, expires=expires, review=review)
+        self.permits[permit] = row
         return cursor((None,))
 
     def apply(self, role, params):
         permit, op, epoch, rule, starts, minutes, tip, receipt_sha = params
+        permit, op, epoch, rule = canonical_uuid(permit), canonical_uuid(op), canonical_uuid(epoch), canonical_uuid(rule)
         p, e = self.permits.get(permit), self.evidence.get(op)
         if (role != "operator" or p is None or e is None or p["operation"] != op or self.authority_enabled
                 or epoch != self.authority_epoch or e["epoch"] != epoch
-                or (e["rule"], e["starts"], e["minutes"], e["tip"], e["receipt_sha"])
+                or (e["rule"], e["starts"], e["minutes"], e["journal_tip"], e["receipt_sha256"])
                 != (rule, instant(starts), minutes, tip, receipt_sha)
-                or self.binding(e) != p["binding"] or p["expires"] <= self.now or op in self.resolutions):
+                or self.binding(e) != p["binding_sha256"] or p["expires"] <= self.now or op in self.resolutions):
             self.deny()
         slot = self.slot_at(rule, starts, minutes)
         if slot is None or slot["state"] not in ("cancelled", "uncertain"):
             self.deny()
-        if slot["id"] in self.resolutions.values() or any(
-                (s["chat"], s["message"]) == (e["chat"], e["message"]) for s in self.rows["slot"].values()):
-            self.deny(UniqueViolation)  # resolution.slot UNIQUE, slot UNIQUE(chat,message)
+        resolution = dict(permit=permit, operation=op, slot=slot["id"])
+        paired = dict(chat=e["chat"], message=e["message"])
+        if (self.unique_conflict("resolution", resolution, self.resolution_rows) or self.unique_conflict(
+                "slot", paired, [s for s in self.rows["slot"].values() if s is not slot])):
+            self.deny(UniqueViolation)  # resolution permit/operation/slot UNIQUE, slot UNIQUE(chat,message)
+        self.resolution_rows.append(resolution)
         self.resolutions[op] = slot["id"]
-        slot.update(state="sent", chat=e["chat"], message=e["message"], lease=None, deadline=None)
+        slot.update(state="sent", lease=None, deadline=None, **paired)  # uncertain/cancelled -> sent: no attempt row
         return cursor((True,))
 
 
@@ -1234,7 +1403,8 @@ class ExpiredLeaseRecoveryTests(unittest.TestCase):
         with self.assertRaises(FakeSqlError):
             delivery.store.finish(seen["claim"], operation, "sent", evidence_digest(seen["evidence"]), seen["evidence"])
         self.assertEqual(model.rows["slot"][8]["state"], "uncertain")
-        self.assertEqual(len(model.rows["attempt"]), 1)  # only the earlier WORKER-DUE attempt
+        # the earlier WORKER-DUE attempt plus the sweep's own 'uncertain' row (0001 log_closed_attempt on sending->uncertain)
+        self.assertEqual(sorted(a["outcome"] for a in model.rows["attempt"].values()), ["sent", "uncertain"])
 
     def test_live_authority_refuses_receipt_attestation_so_recovery_is_not_autonomous(self):
         model = self.model()
@@ -1458,12 +1628,12 @@ class ExpiredLeaseRecoveryTests(unittest.TestCase):
         with self.assertRaises(UniqueViolation):  # evidence UNIQUE(rule,starts,minutes), by instant (0023:19)
             attest(str(uuid4()), "5" * 64, starts=other_zone)
         with self.assertRaises(UniqueViolation):  # evidence outcome_sha256 UNIQUE (0023:15)
-            attest(str(uuid4()), model.evidence[operation]["outcome_sha"], rule_=str(uuid4()))
+            attest(str(uuid4()), model.evidence[operation]["outcome_sha256"], rule_=str(uuid4()))
         self.assertEqual(len(model.evidence), 1)
         e = model.evidence[operation]
         again = self.call(model, "attestor", "attest_recovery_receipt(...)",  # idempotent, even re-expressed in IST
-                          (operation, e["epoch"], e["rule"], other_zone, e["minutes"], e["tip"], e["outcome_sha"],
-                           e["receipt_sha"], e["chat"], e["message"]))
+                          (operation, e["epoch"], e["rule"], other_zone, e["minutes"], e["journal_tip"], e["outcome_sha256"],
+                           e["receipt_sha256"], e["chat"], e["message"]))
         with self.assertRaises(FakeSqlError):  # same operation with different content is a conflict, not a key error
             attest(operation, "6" * 64)
         self.assertEqual(again.fetchone()[0], binding)
@@ -1519,6 +1689,227 @@ class ExpiredLeaseRecoveryTests(unittest.TestCase):
         model.now += timedelta(seconds=1)  # the same lease at its deadline is no longer reservable (0021:64)
         self.assertFalse(reserve(str(uuid4()), lease_=str(uuid4())))
 
+    # ---- WORKER-RECOVERY-OFFLINE-03: counterexamples re-derived from the migration SQL text -------------------------
+
+    def claimed(self, model):
+        """Claim slot 2 through the 0004/0021 claim path as the worker. Returns (claim row, operation)."""
+        model.now = model.first
+        row = self.call(model, "worker", "journal_test_claim()", ()).fetchone()
+        self.assertIsNotNone(row)
+        return row
+
+    def reserved(self, model, row, digest=None):
+        epoch, rule, starts, minutes, lease, attempt = row
+        operation = str(uuid4())
+        self.assertEqual(self.call(model, "attestor", "journal_test_reserve(...)",
+                                   (operation, epoch, rule, starts, minutes, lease, attempt,
+                                    digest or sha256(operation.encode()).hexdigest())).fetchone(), (True,))
+        return operation
+
+    def attest_outcome(self, model, row, operation, verdict, chat, message, *, epoch=None, receipt="a" * 64):
+        return self.call(model, "attestor", "journal_test_attest_outcome(...)",
+                         (operation, epoch or row[0], verdict, receipt, chat, message))
+
+    def test_w02_claim_after_fence_is_refused_even_when_no_slot_is_uncertain(self):
+        # 0004:28 recording_ready() -> beta.health().enabled; 0020:36 fence_restore sets enabled=false.
+        model = self.model()
+        model.fence_restore()
+        self.assertFalse(any(s["state"] == "uncertain" for s in model.rows["slot"].values()))
+        for _ in range(2):
+            with self.assertRaises(FakeSqlError) as caught:
+                self.call(model, "worker", "journal_test_claim()", ())
+            self.assertEqual(caught.exception.sqlstate, "P0001")
+        self.assertFalse(model.ready())
+        self.assertEqual(model.rows["attempt"].keys() & {s["lease"] for s in model.rows["slot"].values()}, set())
+
+    def test_w02_fence_disables_future_occurrences_and_logs_the_closed_attempt(self):
+        # 0020:40 occurrence.enabled=false for future starts; 0001:191-198 log_closed_attempt fires on sending->uncertain.
+        model = self.model()
+        row = self.claimed(model)
+        lease = row[4]
+        future = {i for i, o in model.rows["occurrence"].items() if datetime.fromisoformat(o["starts"]) > model.now}
+        self.assertTrue(future)
+        model.fence_restore()
+        self.assertTrue(all(not model.rows["occurrence"][i]["enabled"] for i in future))
+        self.assertEqual(model.rows["attempt"][lease]["outcome"], "uncertain")
+        self.assertEqual((model.rows["attempt"][lease]["chat"], model.rows["attempt"][lease]["message"]), (None, None))
+
+    def test_w01_w02_expiry_sweep_logs_one_uncertain_attempt_for_the_expired_lease(self):
+        # 0001:191-198 trigger WHEN OLD.state='sending' AND NEW.state<>'sending' inserts attempt(token=OLD.lease).
+        model = self.model()
+        seen = self.expired_interruption(model)
+        lease, before = model.rows[worker.RESERVATION][seen["reservation"]["operation"]]["lease"], len(model.rows["attempt"])
+        self.assertNotIn(lease, model.rows["attempt"])
+        model.restart()
+        model.suite.tick(lambda *args: self.fail("the sweeping claim must not send"))
+        self.assertEqual(len(model.rows["attempt"]), before + 1)
+        self.assertEqual((model.rows["attempt"][lease]["slot_id"], model.rows["attempt"][lease]["outcome"]), (8, "uncertain"))
+        with self.assertRaises(FakeSqlError):
+            model.suite.tick(lambda *args: self.fail("fenced"))
+        self.assertEqual(len(model.rows["attempt"]), before + 1)
+
+    def test_w02_outcome_attestation_requires_the_enabled_reservation_epoch(self):
+        # 0021:77-80 requires reservation JOIN authority ON a.epoch=r.epoch WHERE a.enabled; after 0020 neither holds.
+        model = self.model()
+        row = self.claimed(model)
+        operation = self.reserved(model, row)
+        self.attest_outcome(model, row, operation, "sent", model.h.owner, 41)
+        outcomes = deepcopy(model.rows[worker.OUTCOME])
+        with self.assertRaises(FakeSqlError) as unknown:  # no reservation row at all
+            self.attest_outcome(model, row, str(uuid4()), "uncertain", None, None)
+        self.assertEqual(unknown.exception.sqlstate, "42501")
+        with self.assertRaises(FakeSqlError) as wrong:  # live authority, other epoch
+            self.attest_outcome(model, row, operation, "sent", model.h.owner, 41, epoch=str(uuid4()))
+        self.assertEqual(wrong.exception.sqlstate, "42501")
+        renewed = model.fence_restore()
+        for epoch in (row[0], renewed):  # reservation epoch is superseded; renewed epoch has no reservation and is disabled
+            with self.assertRaises(FakeSqlError) as fenced:
+                self.attest_outcome(model, row, operation, "sent", model.h.owner, 41, epoch=epoch)
+            self.assertEqual(fenced.exception.sqlstate, "42501")
+        self.assertEqual(model.rows[worker.OUTCOME], outcomes)
+
+    def test_w03_outcome_checks_foreign_key_and_conflict_are_sql_errors_not_python_asserts(self):
+        # 0021:20-30: outcome IN (sent,rejected,uncertain); receipt hex64; chat REFERENCES authority(recipient);
+        # sent <=> chat and message>0; ON CONFLICT DO NOTHING then 'conflicting durable delivery outcome' (P0001).
+        model = self.model()
+        row = self.claimed(model)
+        operation, owner = self.reserved(model, row), model.h.owner
+        for label, args, error in (("unknown verdict", ("accepted", None, None), CheckViolation),
+                                   ("sent without message", ("sent", owner, None), CheckViolation),
+                                   ("sent with zero message", ("sent", owner, 0), CheckViolation),
+                                   ("sent without chat", ("sent", None, 5), CheckViolation),
+                                   ("rejected with a chat", ("rejected", owner, 5), CheckViolation),
+                                   ("uncertain with a message", ("uncertain", None, 5), CheckViolation),
+                                   ("bad receipt digest", ("sent", owner, 5, "XYZ"), CheckViolation)):
+            with self.subTest(label), self.assertRaises(error):
+                self.attest_outcome(model, row, operation, *args[:3], **({"receipt": args[3]} if len(args) > 3 else {}))
+        with self.assertRaises(FakeSqlError) as foreign:  # chat REFERENCES authority(recipient)
+            self.attest_outcome(model, row, operation, "sent", owner + 1, 5)
+        self.assertEqual(foreign.exception.sqlstate, "23503")
+        self.assertEqual(model.rows[worker.OUTCOME], {})
+        self.attest_outcome(model, row, operation, "sent", owner, 5)
+        self.attest_outcome(model, row, operation, "sent", owner, 5)  # identical retry is idempotent
+        with self.assertRaises(FakeSqlError) as conflict:
+            self.attest_outcome(model, row, operation, "uncertain", None, None)
+        self.assertEqual(conflict.exception.sqlstate, "P0001")
+        self.assertEqual(len(model.rows[worker.OUTCOME]), 1)
+
+    def test_w03_finish_at_or_after_the_deadline_returns_false_and_settles_nothing(self):
+        # 0021:96 journal_test_finish calls 0001:199 finish, whose UPDATE requires deadline>clock_timestamp() (0001:207).
+        model = self.model()
+        seen = self.expired_interruption(model)  # lease intact, state sending, now == deadline, not yet swept
+        slot, operation = model.rows["slot"][8], seen["reservation"]["operation"]
+        self.assertEqual((slot["state"], model.now), ("sending", datetime.fromisoformat(slot["deadline"])))
+        attempts = deepcopy(model.rows["attempt"])
+        self.assertEqual(self.call(model, "worker", "journal_test_finish(...)", (operation,)).fetchone(), (False,))
+        self.assertEqual((slot["state"], slot["chat"], slot["message"]), ("sending", None, None))
+        self.assertEqual(model.rows["attempt"], attempts)
+
+    def test_w03_rejected_outcome_returns_to_pending_with_backoff_then_dead_on_the_fifth_attempt(self):
+        # 0001:204-206: not_accepted -> pending (attempts<5) with retry_after=now+30*2^(attempts-1)s, else dead; chat/message NULL.
+        model = self.model()
+        row = self.claimed(model)
+        operation = self.reserved(model, row)
+        self.attest_outcome(model, row, operation, "rejected", None, None)
+        self.assertEqual(self.call(model, "worker", "journal_test_finish(...)", (operation,)).fetchone(), (True,))
+        slot = model.rows["slot"][2]
+        self.assertEqual((slot["state"], slot["lease"], slot["chat"], slot["message"], slot["attempts"]),
+                         ("pending", None, None, None, 1))
+        self.assertEqual(datetime.fromisoformat(slot["retry_after"]), model.now + timedelta(seconds=30))
+        self.assertEqual(model.rows["attempt"][row[4]]["outcome"], "pending")
+        slot.update(attempts=5, state="sending", lease=(lease := str(uuid4())),
+                    deadline=(model.now + timedelta(minutes=1)).isoformat())
+        second = self.reserved(model, (row[0], row[1], row[2], row[3], lease, 5))
+        self.attest_outcome(model, row, second, "rejected", None, None)
+        self.assertEqual(self.call(model, "worker", "journal_test_finish(...)", (second,)).fetchone(), (True,))
+        self.assertEqual((slot["state"], slot["retry_after"]), ("dead", None))
+
+    def test_w03_uuid_arguments_are_canonical_so_case_does_not_change_binding_or_arbitration(self):
+        # uuid parameters are parsed, not compared as text: 0023:44-46 hashes the lowercase canonical text.
+        model = self.model()
+        self.expired_interruption(model)
+        epoch = model.fence_restore()
+        op, rule = str(uuid4()), str(uuid4())
+        args = lambda o, e, r: (o, e, r, "2026-12-13T06:00:00+00:00", 0, "1" * 64, "2" * 64, "3" * 64, model.h.owner, 5)
+        lower = self.call(model, "attestor", "attest_recovery_receipt(...)", args(op, epoch, rule)).fetchone()[0]
+        upper = self.call(model, "attestor", "attest_recovery_receipt(...)",
+                          args(op.upper(), epoch.upper(), rule.upper())).fetchone()[0]
+        self.assertEqual(upper, lower)
+        self.assertEqual(list(model.evidence), [op])
+
+    def test_w02_quarantine_marks_only_the_exact_live_lease_and_logs_the_attempt(self):
+        # 0021:105-116: UPDATE ... WHERE state='sending' AND lease=lease_arg AND EXISTS(authority WHERE epoch=ep); FOUND.
+        model = self.model()
+        row = self.claimed(model)
+        lease = row[4]
+        self.assertEqual(self.call(model, "worker", "journal_test_quarantine(...)", (str(uuid4()), lease)).fetchone(), (False,))
+        self.assertEqual(self.call(model, "worker", "journal_test_quarantine(...)", (row[0], str(uuid4()))).fetchone(), (False,))
+        self.assertEqual(model.rows["slot"][2]["state"], "sending")
+        self.assertEqual(self.call(model, "worker", "journal_test_quarantine(...)", (row[0], lease)).fetchone(), (True,))
+        self.assertEqual((model.rows["slot"][2]["state"], model.rows["slot"][2]["lease"]), ("uncertain", None))
+        self.assertEqual(model.rows["attempt"][lease]["outcome"], "uncertain")
+        self.assertEqual(self.call(model, "worker", "journal_test_quarantine(...)", (row[0], lease)).fetchone(), (False,))
+        self.assertFalse(model.ready())
+
+    def test_w03_reserve_refuses_invalid_intent_hash_and_every_other_0021_check(self):
+        # Reviewer W-03: the model accepted intent_sha256="invalid-hash". 0021:17 CHECK(intent_sha256~'^[0-9a-f]{64}$'),
+        # 0021:15 minutes BETWEEN 0 AND 10080, 0021:16 attempt BETWEEN 1 AND 5. The live-lease guard (0021:64) still comes first.
+        model = self.model()
+        row = self.claimed(model)
+        epoch, rule, starts, minutes, lease, attempt = row
+        base = [str(uuid4()), epoch, rule, starts, minutes, lease, attempt, "a" * 64]
+        for label, index, bad in (("invalid-hash", 7, "invalid-hash"), ("uppercase", 7, "A" * 64),
+                                  ("short", 7, "a" * 63), ("long", 7, "a" * 65), ("empty", 7, "")):
+            params = list(base)
+            params[index] = bad
+            with self.subTest(label), self.assertRaises(CheckViolation):
+                self.call(model, "attestor", "journal_test_reserve(...)", tuple(params))
+        self.assertEqual(model.rows[worker.RESERVATION], {})
+        slot = model.rows["slot"][2]
+        slot["attempts"] = 6  # an attempt number outside 1..5 is refused by CHECK, not silently stored
+        with self.assertRaises(CheckViolation):
+            self.call(model, "attestor", "journal_test_reserve(...)", (base[0], epoch, rule, starts, minutes, lease, 6, "a" * 64))
+        slot["attempts"] = attempt
+        # a non-live lease still returns false before any CHECK is evaluated (0021:64 precedes the INSERT)
+        self.assertEqual(self.call(model, "attestor", "journal_test_reserve(...)",
+                                   (base[0], epoch, rule, starts, minutes, str(uuid4()), attempt, "invalid-hash")).fetchone(),
+                         (False,))
+        self.assertEqual(self.call(model, "attestor", "journal_test_reserve(...)", tuple(base)).fetchone(), (True,))
+
+    def test_w03_outcome_and_evidence_hex_columns_and_ranges_follow_the_migration_text(self):
+        # Every hex64 column and BETWEEN range in 0021/0023 is parsed from the SQL; each one refuses a malformed value.
+        self.assertEqual(
+            {name: sorted(ddl["hex"]) for name, ddl in DDL.items()},
+            {"reservation": ["intent_sha256"], "outcome": ["receipt_sha256"],
+             "evidence": ["journal_tip", "outcome_sha256", "receipt_sha256"],
+             "permit": ["binding_sha256", "review_sha256"], "resolution": [], "slot": []})
+        self.assertEqual((DDL["reservation"]["ranges"], DDL["evidence"]["ranges"]),
+                         ({"minutes": (0, 10080), "attempt": (1, 5)}, {"minutes": (0, 10080)}))
+        model = self.model()
+        row = self.claimed(model)
+        operation = self.reserved(model, row)
+        with self.assertRaises(CheckViolation):
+            self.attest_outcome(model, row, operation, "sent", model.h.owner, 5, receipt="invalid-hash")
+        epoch = model.fence_restore()
+        good = [str(uuid4()), epoch, str(uuid4()), "2026-12-13T06:00:00+00:00", 0, "1" * 64, "2" * 64, "3" * 64,
+                model.h.owner, 5]
+        for index in (5, 6, 7):
+            params = list(good)
+            params[index] = "invalid-hash"
+            with self.assertRaises(CheckViolation):
+                self.call(model, "attestor", "attest_recovery_receipt(...)", tuple(params))
+        for index, bad in ((4, -1), (4, 10081), (9, 0), (9, -3)):
+            params = list(good)
+            params[index] = bad
+            with self.assertRaises(CheckViolation):
+                self.call(model, "attestor", "attest_recovery_receipt(...)", tuple(params))
+        self.assertEqual(model.evidence, {})
+        binding = self.call(model, "attestor", "attest_recovery_receipt(...)", tuple(good)).fetchone()[0]
+        with self.assertRaises(CheckViolation):  # permit review_sha256 CHECK (0023:24)
+            self.call(model, "operator", "review_recovery_receipt(...)",
+                      (str(uuid4()), good[0], epoch, binding, "invalid-hash", model.now + timedelta(minutes=5)))
+        self.assertEqual(model.permits, {})
+
 
 class SourcePinTests(unittest.TestCase):
     """The recovery model above relies on these exact reviewed SQL guards; fail if they drift."""
@@ -1565,3 +1956,35 @@ class SourcePinTests(unittest.TestCase):
                      "UNIQUE(rule,starts,minutes,attempt)", "s.deadline>clock_timestamp()", "ON CONFLICT DO NOTHING"):
             self.assertIn(text, reservation)
         self.assertIn("UNIQUE(occurrence,minutes), UNIQUE(chat,message)", self.sql("0001_civil.sql"))
+
+    def test_w02_w03_pins_for_readiness_attempt_log_finish_deadline_outcome_checks_and_parsed_ddl(self):
+        civil = self.sql("0001_civil.sql")
+        for text in ("WHEN (OLD.state='sending' AND NEW.state<>'sending') EXECUTE FUNCTION beta.log_attempt()",
+                     "WHERE id=slot_id AND lease=token AND state='sending' AND deadline>clock_timestamp()",
+                     "CASE WHEN attempts>=5 THEN 'dead' ELSE 'pending' END",
+                     "now()+make_interval(secs=>30*(1<<(attempts-1)))"):
+            self.assertIn(text, civil)
+        self.assertIn("SELECT coalesce((SELECT a.enabled FROM beta.authority a),false)", self.sql("0003_recovery.sql"))
+        self.assertIn("beta.owned('personal_worker') AND h.enabled AND h.poller AND h.worker",
+                      self.sql("0004_recording_budget.sql"))
+        journal = self.sql("0021_synthetic_journal_delivery.sql")
+        for text in ("outcome text NOT NULL CHECK(outcome IN ('sent','rejected','uncertain'))",
+                     "chat bigint REFERENCES beta.authority(recipient)",
+                     "CHECK((outcome='sent' AND chat IS NOT NULL AND message IS NOT NULL AND message>0)",
+                     "OR (outcome<>'sent' AND chat IS NULL AND message IS NULL))",
+                     "WHERE a.enabled AND r.epoch=ep AND r.operation=op",
+                     "RAISE EXCEPTION 'conflicting durable delivery outcome'",
+                     "SELECT FROM beta.authority a WHERE a.epoch=ep",
+                     "CASE WHEN target.outcome='rejected' THEN 'not_accepted'"):
+            self.assertIn(text, journal)
+        self.assertIn("UPDATE beta.occurrence SET enabled=false WHERE enabled AND starts>clock_timestamp()",
+                      self.sql("0020_authority_restore_fence.sql"))
+        # the parser must really read the DDL (an empty parse would make every model constraint vacuous)
+        self.assertEqual(sorted(DDL["reservation"]["unique"]),
+                         sorted([("operation",), ("lease",), ("intent_sha256",), ("rule", "starts", "minutes", "attempt")]))
+        self.assertEqual(sorted(DDL["evidence"]["unique"]),
+                         sorted([("operation",), ("outcome_sha256",), ("rule", "starts", "minutes")]))
+        self.assertEqual(sorted(DDL["permit"]["unique"]), [("permit",), ("review_sha256",)])
+        self.assertEqual(sorted(DDL["resolution"]["unique"]), [("operation",), ("permit",), ("slot",)])
+        self.assertIn(("chat", "message"), DDL["slot"]["unique"])
+

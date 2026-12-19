@@ -14,7 +14,7 @@ from dincharya.authority_journal import _atomic_write, canonical
 from dincharya.journal_delivery import Claim
 from dincharya.operational_custody import FileHeadCustody, FileReceiptCustody
 from dincharya.segmented_journal import SegmentedJournal
-from tools.uat.isolated import native_worker_restart as restart
+from tools.uat.isolated import environment, native_worker_restart as restart
 from tools.uat.isolated.lifecycle import HarnessBlocked
 
 CANDIDATE, SYSTEM, ARGV = "a" * 40, "1234567890123", ("worker", "--synthetic")
@@ -102,25 +102,47 @@ class Fixture:
         return worker
 
 
-class GrantTests(unittest.TestCase):
-    def grant(self, **override):
-        values = dict(candidate=CANDIDATE, system_id=SYSTEM, argv=ARGV) | override
-        return restart.grant_digest(**values)
+class ApprovalTests(unittest.TestCase):
+    """The restart probe uses the STANDARD OD-09 gate and a single-use consumed marker; there is no other authorization."""
 
-    def test_absent_wrong_or_differently_bound_grant_refuses_before_any_side_effect(self):
+    def approved(self, candidate=CANDIDATE, **override):
+        plan = restart.build_plan(**(dict(system_id=SYSTEM, argv=ARGV) | override))
+        return {environment.ALLOW_ENV: environment.ALLOW_VALUE,
+                environment.GATE_ENV: environment.approval_digest(plan, candidate)}
+
+    def test_no_separate_grant_mechanism_remains(self):
+        source = Path(restart.__file__).read_text()
+        for name in ("GRANT_ENV", "DINCHARYA_WORKER_RESTART_GRANT", "grant_digest", "consume_grant"):
+            self.assertNotIn(name, source)
+            self.assertFalse(hasattr(restart, name))
+        self.assertEqual(restart.environment, environment)
+
+    def test_refused_without_the_exact_plan_approval_before_any_side_effect(self):
         with TemporaryDirectory() as marker:
             built = []
-            for label, environ in (("absent", {}), ("garbage", {restart.GRANT_ENV: "0" * 64}),
-                                   ("other candidate", {restart.GRANT_ENV: self.grant(candidate="b" * 40)}),
-                                   ("other cluster", {restart.GRANT_ENV: self.grant(system_id="999")}),
-                                   ("other command", {restart.GRANT_ENV: self.grant(argv=("worker", "--live"))})):
+            good = self.approved()
+            other_cluster = self.approved(system_id="999")
+            other_command = self.approved(argv=("worker", "--live"))
+            cases = (("absent", {}),
+                     ("allow only", {environment.ALLOW_ENV: environment.ALLOW_VALUE}),
+                     ("digest only", {environment.GATE_ENV: good[environment.GATE_ENV]}),
+                     ("garbage", good | {environment.GATE_ENV: "0" * 64}),
+                     ("wrong allow value", good | {environment.ALLOW_ENV: "yes"}),
+                     ("other cluster", other_cluster), ("other command", other_command))
+            for label, environ in cases:
                 with self.subTest(label), self.assertRaises(HarnessBlocked):
                     restart.run_native(environ, marker, CANDIDATE, SYSTEM, ARGV, lambda: built.append(1))
+            # an approval for another candidate commit is refused too
+            with self.assertRaises(HarnessBlocked):
+                restart.run_native(self.approved(candidate="b" * 40), marker, CANDIDATE, SYSTEM, ARGV,
+                                   lambda: built.append(1))
+            with self.assertRaises(HarnessBlocked):
+                restart.run_native(good, marker, "main", SYSTEM, ARGV, lambda: built.append(1))
             self.assertEqual((built, list(Path(marker).iterdir())), ([], []))
 
-    def test_grant_is_consumed_before_the_first_side_effect_and_never_repeats(self):
+    def test_approval_is_single_use_consumed_before_the_first_side_effect(self):
         with TemporaryDirectory() as marker:
-            environ, built = {restart.GRANT_ENV: self.grant()}, []
+            environ, built = self.approved(), []
 
             def factory():
                 built.append(1)
@@ -128,16 +150,37 @@ class GrantTests(unittest.TestCase):
 
             with self.assertRaises(RuntimeError):
                 restart.run_native(environ, marker, CANDIDATE, SYSTEM, ARGV, factory)
-            self.assertEqual([p.name for p in Path(marker).iterdir()], [f"{self.grant()}.consumed"])
+            digest = environment.approval_digest(restart.build_plan(SYSTEM, ARGV), CANDIDATE)
+            self.assertEqual([p.name for p in Path(marker).iterdir()], [f"{digest}.consumed"])
             with self.assertRaisesRegex(HarnessBlocked, "already consumed"):
                 restart.run_native(environ, marker, CANDIDATE, SYSTEM, ARGV, factory)
             self.assertEqual(built, [1])
 
-    def test_malformed_candidate_is_refused_and_module_has_no_entry_point(self):
-        with self.assertRaises(HarnessBlocked):
-            restart.grant_digest("main", SYSTEM, ARGV)
+    def test_a_successful_run_also_consumes_and_cannot_repeat(self):
+        fixture = Fixture(self)
+        with TemporaryDirectory() as marker:
+            def factory():
+                probe = fixture.probe()
+                return probe, fixture.journal, fixture.kill_hook(FakeWorker(111))
+
+            restart.run_native(self.approved(), marker, CANDIDATE, SYSTEM, ARGV, factory)
+            fixture.reopened = None
+            with self.assertRaisesRegex(HarnessBlocked, "already consumed"):
+                restart.run_native(self.approved(), marker, CANDIDATE, SYSTEM, ARGV, factory)
+
+    def test_module_is_not_an_entry_point_not_imported_by_the_launcher_and_not_collected(self):
         self.assertFalse(hasattr(restart, "main"))
         self.assertNotIn("__main__", Path(restart.__file__).read_text().split('"""', 2)[2])
+        launcher = (Path(restart.__file__).parent / "__main__.py").read_text()
+        self.assertNotIn("native_worker_restart", launcher)
+        self.assertNotIn("native_worker_restart", (Path(environment.__file__)).read_text())
+        self.assertFalse(Path(restart.__file__).name.startswith("test"))
+
+    def test_the_probe_logic_never_spawns_or_opens_anything_by_itself(self):
+        # Every real side effect is an injected collaborator; the module imports no process or database API.
+        source = Path(restart.__file__).read_text()
+        for forbidden in ("subprocess", "psycopg", "socket", "os.system", "Popen"):
+            self.assertNotIn(forbidden, source)
 
 
 class RestartProbeTests(unittest.TestCase):
