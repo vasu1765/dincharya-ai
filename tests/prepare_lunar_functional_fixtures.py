@@ -90,7 +90,7 @@ def prepare(assets, incident_dir, forecast_dir, approved_incident, reviewed_guar
     if output.exists() or output.is_symlink():
         raise ValueError("fixture destination must be absent")
     kernel, wheels = public_assets(assets)
-    reviewed = fixture.review_pins(fixture.read(REPO, fixture.REVIEW_PINS))
+    reviewed = fixture.review_pins(fixture.read(REPO, fixture.REVIEW_PINS), REPO)
     incident_raw = approved_incident.read_bytes()
     guard_raw = reviewed_guard.read_bytes()
     if (fixture.digest(incident_raw) != reviewed["incident_inventory_sha256"]

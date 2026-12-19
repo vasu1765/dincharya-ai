@@ -75,7 +75,32 @@ def plan_inputs(repo):
     return inputs | {"fixture_index_sha256": digest(raw), "calendar_review_pins_sha256": digest(review_raw)}
 
 
-def review_pins(raw):
+REVIEW_REFERENCE = re.compile(r"(?P<path>\S+) sha256 (?P<digest>[0-9a-f]{64}) #(?P<anchor>[a-z_]+) (?P<verdict>[A-Z]+)(?: .*)?", re.S)
+REQUIRED_VERDICTS = {"incident_review": "QUALIFIED", "guard_review": "PASS", "overlap_review": "QUALIFIED"}
+
+
+def check_review_reference(repo, name, text, record):
+    """Refuse placeholder, unqualified, missing, altered or anchorless review references."""
+    match = REVIEW_REFERENCE.fullmatch(text.strip())
+    refuse(match is None or re.search(r"PENDING|PLACEHOLDER|TODO|TBD", text, re.I),
+           f"{name} must be an exact qualified review reference, not a placeholder")
+    path, want = match["path"], REQUIRED_VERDICTS[name]
+    try:
+        raw = read(repo, path)
+    except (FileNotFoundError, NotADirectoryError):
+        refuse(True, f"{name} referenced review record is missing")
+    refuse(digest(raw) != match["digest"], f"{name} referenced review record differs from its pinned digest")
+    review = json.loads(raw)
+    anchor = review.get(match["anchor"]) if isinstance(review, dict) else None
+    refuse(not isinstance(anchor, dict), f"{name} anchor is absent from the referenced review record")
+    refuse(match["verdict"] != want or anchor.get("verdict") != want,
+           f"{name} review is not {want}")
+    if name == "overlap_review":
+        refuse(anchor.get("qualification_sha256") != record["overlap_qualification_sha256"],
+               "overlap review does not bind the pinned overlap qualification")
+
+
+def review_pins(raw, repo):
     record = json.loads(raw)
     fields = {"version", "incident_inventory_sha256", "guard_expectation_sha256", "overlap_qualification_sha256",
               "incident_review", "guard_review", "overlap_review"}
@@ -85,6 +110,8 @@ def review_pins(raw):
            or any(not isinstance(record[name], str) or not record[name].strip()
                   for name in ("incident_review", "guard_review", "overlap_review")),
            "independent lunar review source invalid")
+    for name in REQUIRED_VERDICTS:
+        check_review_reference(repo, name, record[name], record)
     return record
 
 
@@ -106,7 +133,7 @@ def check_historical(repo, historical):
 
 def load(repo, manifest=None, *, review_raw=None):
     manifest = manifest or load_manifest(repo)
-    review = review_pins(review_raw if review_raw is not None else read(repo, REVIEW_PINS))
+    review = review_pins(review_raw if review_raw is not None else read(repo, REVIEW_PINS), repo)
     index_path = Path(manifest["fixture_index"])
     raw = read(repo, index_path)
     index = json.loads(raw)
