@@ -1,0 +1,220 @@
+"""Installer residual scan, residual removal and post-install readback against a fake root (no commands)."""
+import json
+import os
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from tools.uat.isolated.vm_bootstrap_install import install as installer
+
+SYSID = 1234567890123456789
+
+
+def write(root, path, text="", mode=None):
+    target = Path(root) / path.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+    if mode is not None:
+        target.chmod(mode)
+    return target
+
+
+def cluster(root, path, sysid=SYSID, pid=False):
+    write(root, path + "/PG_VERSION", "17\n")
+    control = Path(root) / path.lstrip("/") / "global" / "pg_control"
+    control.parent.mkdir(parents=True, exist_ok=True)
+    control.write_bytes(sysid.to_bytes(8, installer.sys.byteorder) + bytes(64))
+    if pid:
+        write(root, path + "/postmaster.pid", f"{os.getpid()}\n")
+
+
+class Residual(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        write(self.root, "/etc/passwd", "root:x:0:0:r:/root:/bin/bash\npostgres:x:100:100::/nonexistent:/usr/sbin/nologin\n"
+                                        "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n")
+        write(self.root, "/etc/shadow", "root:!:1:::::\npostgres:*:1:::::\nubuntu:!:1:::::\n")
+        (self.root / "var/lib/dpkg/info").mkdir(parents=True)
+        write(self.root, "/var/lib/dpkg/info/sudo.list", "/etc/sudoers.d/README\n")
+        write(self.root, "/var/lib/dpkg/info/cron.list", "/etc/cron.d/e2scrub_all\n/etc/cron.d/.placeholder\n")
+        write(self.root, "/etc/sudoers.d/README", "doc")
+        write(self.root, "/etc/cron.d/e2scrub_all", "x")
+        write(self.root, "/etc/cron.d/.placeholder", "x")
+
+    def test_installer_residual_clean_base_reports_clean(self):
+        report = installer.residual(self.root)
+        self.assertTrue(report["clean"], report)
+
+    def test_installer_residual_finds_clusters_and_credentials(self):
+        cluster(self.root, "/var/lib/postgresql/17/main", pid=True)
+        cluster(self.root, "/srv/old", sysid=42)
+        write(self.root, "/etc/shadow", "root:$6$abc:1:::::\nubuntu:!:1:::::\nempty::1:::::\npostgres:*:1:::::\n")
+        write(self.root, "/home/ubuntu/.ssh/authorized_keys", "ssh-ed25519 AAAA")
+        write(self.root, "/etc/ssh/ssh_host_ed25519_key", "k")
+        write(self.root, "/etc/sudoers.d/90-cloud-init-users", "ubuntu ALL=(ALL) NOPASSWD:ALL")
+        write(self.root, "/etc/cron.d/custom", "* * * * * root x")
+        write(self.root, "/etc/systemd/system/mine.timer", "[Timer]")
+        write(self.root, "/var/spool/cron/crontabs/root", "x")
+        report = installer.residual(self.root)
+        self.assertFalse(report["clean"])
+        found = {c["path"]: c for c in report["clusters"]}
+        self.assertEqual(set(found), {"/var/lib/postgresql/17/main", "/srv/old"})
+        self.assertEqual(found["/var/lib/postgresql/17/main"]["system_identifier"], str(SYSID))
+        self.assertTrue(found["/var/lib/postgresql/17/main"]["pid_alive"])
+        self.assertEqual(report["unlocked_accounts"], ["empty", "root"])
+        self.assertEqual(report["authorized_keys"], ["/home/ubuntu/.ssh/authorized_keys"])
+        self.assertEqual(report["ssh_host_keys"], ["/etc/ssh/ssh_host_ed25519_key"])
+        self.assertEqual(report["sudoers_d"], ["/etc/sudoers.d/90-cloud-init-users"])
+        self.assertEqual(report["scheduled_jobs"], ["/etc/cron.d/custom", "/etc/systemd/system/mine.timer",
+                                                    "/var/spool/cron/crontabs/root"])
+        json.dumps(report)
+
+    def test_installer_residual_scan_does_not_write_or_execute(self):
+        before = sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
+        with patch.object(installer.subprocess, "run") as run:
+            installer.residual(self.root)
+        run.assert_not_called()
+        self.assertEqual(before, sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*")))
+
+
+class RemoveResidual(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.cluster = self.root / "var/lib/postgresql/17/main"
+        cluster(self.root, str(self.cluster.relative_to(self.root).as_posix()))
+        self.other = self.root / "srv/other"
+        cluster(self.root, "/srv/other", sysid=77)
+
+    def remove(self, path=None, sysid=str(SYSID)):
+        return installer.remove_residual(path or self.cluster, sysid, require_root=False)
+
+    def test_installer_remove_residual_matching_identifier_removes_only_that_cluster(self):
+        self.assertEqual(self.remove()["removed"], str(self.cluster))
+        self.assertFalse(self.cluster.exists())
+        self.assertTrue(self.other.exists())
+
+    def test_installer_remove_residual_refusals_leave_cluster(self):
+        (self.cluster / "postmaster.pid").write_text("1\n")
+        for name, call in (("running", lambda: self.remove()),):
+            with self.subTest(name), self.assertRaises(installer.Refused):
+                call()
+        (self.cluster / "postmaster.pid").unlink()
+        for sysid in ("1234567890123456788", "abc", "", "12"):
+            with self.subTest(sysid=sysid), self.assertRaises(installer.Refused):
+                self.remove(sysid=sysid)
+        link = self.root / "link"
+        link.symlink_to(self.cluster)
+        for path in (link, self.root / "missing", Path("relative/main"), Path("/etc"), Path("/proc/1")):
+            with self.subTest(path=str(path)), self.assertRaises(installer.Refused):
+                self.remove(path)
+        (self.cluster / "global/pg_control").unlink()
+        with self.assertRaises(installer.Refused):
+            self.remove()
+        self.assertTrue(self.cluster.exists())
+
+    def test_installer_remove_residual_requires_root_by_default(self):
+        with patch.object(installer.os, "geteuid", return_value=1000), self.assertRaises(installer.Refused):
+            installer.remove_residual(self.cluster, str(SYSID))
+        self.assertTrue(self.cluster.exists())
+
+
+class Readback(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.uid = os.getuid()
+        base = self.root / "opt/dincharya-uat"
+        write(self.root, "/opt/dincharya-uat/bootstrap/tools/uat/isolated/vm_bootstrap.py", "x")
+        units = {}
+        for name in installer.UNIT_NAMES:
+            data = f"[Unit]\nDescription={name}\n"
+            write(self.root, f"/opt/dincharya-uat/bootstrap/tools/uat/isolated/vm_bootstrap_install/{name}", data)
+            unit = write(self.root, f"/etc/systemd/system/{name}", data, 0o644)
+            units[name] = installer.digest(unit)
+        source = {p.relative_to(base / "bootstrap").as_posix(): installer.digest(p)
+                  for p in (base / "bootstrap").rglob("*") if p.is_file()}
+        manifest = write(self.root, "/opt/dincharya-uat/source-manifest.json", json.dumps(source))
+        inventory = write(self.root, "/opt/dincharya-uat/runtime-inventory.json", "{}")
+        record = {"status": "installed-not-executed", "runtime_sha256": installer.RUNTIME_SHA, "copy_id": "a" * 32,
+                  "unit_sha256": units, "source_manifest_sha256": installer.digest(manifest),
+                  "runtime_inventory_sha256": installer.digest(inventory)}
+        write(self.root, "/opt/dincharya-uat/installation.json", json.dumps(record))
+        wants = self.root / "etc/systemd/system/multi-user.target.wants"
+        wants.mkdir(parents=True)
+        (wants / installer.UNIT_NAMES[1]).symlink_to(f"/etc/systemd/system/{installer.UNIT_NAMES[1]}")
+        for name in installer.MASKS:
+            (self.root / "etc/systemd/system" / name).symlink_to("/dev/null")
+        write(self.root, "/proc/swaps", "Filename Type Size Used Priority\n")
+        write(self.root, "/etc/fstab", "UUID=x / ext4 defaults 0 1\n# dincharya-uat disabled /swap none swap sw 0 0\n")
+        write(self.root, "/etc/passwd", "root:x:0:0:r:/root:/bin/bash\npostgres:x:100:100::/nonexistent:/usr/sbin/nologin\n")
+        write(self.root, "/etc/shadow", "root:!:1:::::\npostgres:*:1:::::\n")
+        write(self.root, "/etc/default/grub.d/99-dincharya-uat.cfg", installer.GRUB_DROPIN)
+        write(self.root, "/boot/grub/grub.cfg", "menuentry 'x' {\n  linux /vmlinuz root=/dev/vda1 ro no-kvmclock\n}\n")
+        (self.root / "var/lib/dincharya-uat").mkdir(parents=True)
+        (self.root / "mnt/dincharya-uat-input").mkdir(parents=True)
+        (self.root / "var/lib/dpkg/info").mkdir(parents=True)
+        self.verify = Mock()
+        loader = patch.object(installer.runtime_inventory, "load", side_effect=self.fake_load)
+        self.enterContext(loader)
+
+    def fake_load(self, path, pin):
+        # Real hash pin semantics, schema validation is covered by the H03-07 tests.
+        if installer.runtime_inventory.file_sha256(path) != pin:
+            raise installer.runtime_inventory.InventoryRefused("hash differs")
+        return {}
+
+    def run_readback(self):
+        return installer.readback(self.root, verify_runtime=self.verify, owner=self.uid)
+
+    def failed(self, result):
+        return sorted(name for name, check in result["checks"].items() if not check["ok"])
+
+    def test_installer_readback_clean_install_passes(self):
+        result = self.run_readback()
+        self.assertEqual(self.failed(result), [])
+        self.assertTrue(result["ok"])
+        self.verify.assert_called_once()
+
+    def mutations(self):
+        base = self.root
+        return {
+            "unit_hashes": lambda: (base / "etc/systemd/system" / installer.UNIT_NAMES[0]).write_text("tampered"),
+            "enabled_state": lambda: (base / "etc/systemd/system/multi-user.target.wants" / installer.UNIT_NAMES[1]).unlink(),
+            "masked_units": lambda: (base / "etc/systemd/system/ssh.service").unlink(),
+            "swap": lambda: write(base, "/proc/swaps", "h\n/swap file 1 0 -2\n"),
+            "ssh_keys_absent": lambda: write(base, "/etc/ssh/ssh_host_rsa_key", "k"),
+            "passwords_locked": lambda: write(base, "/etc/shadow", "root:$6$x:1:::::\npostgres:*:1:::::\n"),
+            "no_residual_clusters": lambda: cluster(base, "/var/lib/postgresql/17/main"),
+            "no_foreign_sudoers_or_schedules": lambda: write(base, "/etc/sudoers.d/90-x", "x"),
+            "grub_configuration": lambda: write(base, "/boot/grub/grub.cfg", "  linux /vmlinuz ro\n"),
+            "empty_state_directories": lambda: write(base, "/var/lib/dincharya-uat/ready", "x"),
+            "bootstrap_source_tree": lambda: write(base, "/opt/dincharya-uat/bootstrap/extra.py", "x"),
+            "installation_record": lambda: write(base, "/opt/dincharya-uat/installation.json", "{}"),
+        }
+
+    def test_installer_readback_each_deviation_fails_its_check(self):
+        for name in self.mutations():
+            with self.subTest(name):
+                self.setUp()
+                self.mutations()[name]()
+                result = self.run_readback()
+                self.assertFalse(result["ok"])
+                self.assertIn(name, self.failed(result))
+
+    def test_installer_readback_runtime_inventory_failure_and_unpinned_swap_fstab(self):
+        self.verify.side_effect = installer.runtime_inventory.InventoryRefused("changed")
+        self.assertIn("runtime_inventory", self.failed(self.run_readback()))
+        self.setUp()
+        write(self.root, "/etc/fstab", "/swapfile none swap sw 0 0\n")
+        self.assertIn("swap", self.failed(self.run_readback()))
+        self.setUp()
+        write(self.root, "/opt/dincharya-uat/runtime-inventory.json", "{\"x\":1}")
+        self.assertIn("runtime_inventory", self.failed(self.run_readback()))
+
+    def test_installer_readback_cli_exits_nonzero_on_deviation(self):
+        with patch.object(installer, "readback", return_value={"ok": False, "checks": {}}), \
+                patch("builtins.print"):
+            self.assertEqual(installer.main(["readback"]), 1)
+        with patch.object(installer, "readback", return_value={"ok": True, "checks": {}}), patch("builtins.print"):
+            self.assertEqual(installer.main(["readback"]), 0)

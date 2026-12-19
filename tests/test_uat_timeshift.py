@@ -273,6 +273,7 @@ class EvidenceAndClocks(TestCase):
             self.assertEqual(ts.read_launch_request(evidence), self.request)
             ts.record_cluster(evidence, self.request, SYSID)
             ts.record_report(evidence, self.report)
+            ts.record_seal(evidence, self.request, SYSID, self.report)
             process = Mock()
             for code in (None, -9, 1):
                 process.poll.return_value = code

@@ -12,6 +12,12 @@ import stat
 import subprocess
 import sys
 
+try:  # imported as a package by tests; run as a plain script by the owner
+    from . import runtime_inventory
+except ImportError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import runtime_inventory
+
 RUNTIME_SHA = "ca9989dc7db1ac09397a79e58d326ab616c205c89592053aec88761196fe80ab"
 ROOT = Path("/opt/dincharya-uat")
 MARKER = Path("/etc/dincharya-uat-build-copy.json")
@@ -109,14 +115,28 @@ def trusted_marker(copy_id, marker=MARKER):
     require(not ROOT.exists(), "bootstrap already installed or partial installer present")
 
 
-def runtime_probe(interpreter):
+def _interpreter_checks(interpreter, inventory):
+    """Path and ownership checks by stat only; nothing is executed."""
     require(interpreter.is_absolute() and interpreter.is_file()
             and interpreter.parent.parent.is_relative_to("/opt"), "prepared /opt interpreter required")
-    require(interpreter.resolve().is_relative_to("/opt"), "interpreter escapes /opt")
-    for root in (interpreter, interpreter.resolve()):
+    resolved = interpreter.resolve()
+    require(resolved.is_relative_to("/opt"), "interpreter escapes /opt")
+    roots = inventory.get("roots", [])
+    require(any(interpreter.is_relative_to(r) for r in roots) and any(resolved.is_relative_to(r) for r in roots),
+            "interpreter is outside the pinned runtime inventory")
+    for root in (interpreter, resolved):
         for path in (root, *root.parents):
             info = path.stat()
             require(info.st_uid == 0 and not info.st_mode & 0o022, "prepared interpreter ownership is unsafe")
+
+
+def runtime_probe(interpreter, inventory):
+    """Verify the whole pinned runtime inventory BEFORE executing any runtime binary."""
+    try:
+        runtime_inventory.verify(inventory)
+    except (runtime_inventory.InventoryRefused, OSError) as exc:
+        raise Refused("prepared runtime inventory differs") from exc
+    _interpreter_checks(interpreter, inventory)
     code = ("import json,sys,importlib.metadata as m; "
             "import psycopg; "
             "print(json.dumps({'python':list(sys.version_info[:3]),"
@@ -218,7 +238,11 @@ def install(args):
             "tools/uat/isolated/timeshift.py" in inputs, "bootstrap or input source missing")
     require(all(inputs.get(name) == pin for name, pin in source.items()),
             "mounted candidate manifest differs from bootstrap source")
-    runtime = runtime_probe(args.python)
+    try:
+        inventory = runtime_inventory.load(args.runtime_inventory, args.runtime_inventory_sha256)
+    except (runtime_inventory.InventoryRefused, OSError, ValueError) as exc:
+        raise Refused("runtime inventory missing or differs from its pin") from exc
+    runtime = runtime_probe(args.python, inventory)
     unit_root = args.source / "tools/uat/isolated/vm_bootstrap_install"
     for unit in UNIT_NAMES:
         relative = (unit_root / unit).relative_to(args.source).as_posix()
@@ -236,6 +260,10 @@ def install(args):
         destination.chmod(0o444)
     verify_tree(bootstrap, source)
     (ROOT / "runtime-python").symlink_to(args.python)
+    shutil.copyfile(args.runtime_inventory, ROOT / "runtime-inventory.json")
+    (ROOT / "runtime-inventory.json").chmod(0o444)
+    require(digest(ROOT / "runtime-inventory.json") == args.runtime_inventory_sha256,
+            "installed runtime inventory bytes differ")
     for name, original, pin in (("input-manifest.json", args.input_manifest, args.input_manifest_sha256),
                                 ("source-manifest.json", args.source_manifest, args.source_manifest_sha256)):
         destination = ROOT / name
@@ -252,6 +280,7 @@ def install(args):
     report = {"status": "installed-not-executed", "runtime_sha256": RUNTIME_SHA,
               "source_manifest_sha256": args.source_manifest_sha256,
               "input_manifest_sha256": args.input_manifest_sha256, "runtime": runtime,
+              "runtime_inventory_sha256": args.runtime_inventory_sha256,
               "unit_sha256": {unit: digest(SYSTEMD / unit) for unit in UNIT_NAMES},
               "copy_id": args.copy_id}
     (ROOT / "installation.json").write_text(json.dumps(report, sort_keys=True) + "\n")
@@ -259,18 +288,271 @@ def install(args):
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+# Read-only residual scan, residual removal and post-install readback (owner-run, root).
+
+SYSTEM_ID = re.compile(r"[0-9]{10,25}")
+SKIP_TOP = ("proc", "sys", "dev")
+GRUB_DROPIN = 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT no-kvmclock"\n'
+
+
+def at(root, path):
+    return Path(root) / str(path).lstrip("/")
+
+
+def accounts(root):
+    """Parse passwd and shadow text only; nothing is executed."""
+    users, shadow = [], {}
+    for line in at(root, "/etc/passwd").read_text().splitlines():
+        fields = line.split(":")
+        if len(fields) >= 7:
+            users.append({"name": fields[0], "uid": int(fields[2]), "home": fields[5], "shell": fields[6]})
+    shadow_file = at(root, "/etc/shadow")
+    if shadow_file.exists():
+        for line in shadow_file.read_text().splitlines():
+            fields = line.split(":")
+            if len(fields) >= 2:
+                shadow[fields[0]] = fields[1]
+    return users, shadow
+
+
+def dpkg_owned(root):
+    owned = set()
+    info = at(root, "/var/lib/dpkg/info")
+    if info.is_dir():
+        for listing in info.glob("*.list"):
+            owned.update(line.strip() for line in listing.read_text(errors="replace").splitlines())
+    return owned
+
+
+def control_identifier(cluster):
+    """System identifier from the first eight bytes of global/pg_control (no PostgreSQL binary is run)."""
+    control = Path(cluster) / "global" / "pg_control"
+    if not control.is_file():
+        return None
+    head = control.read_bytes()[:8]
+    return str(int.from_bytes(head, sys.byteorder)) if len(head) == 8 else None
+
+
+def find_clusters(root):
+    root = Path(root)
+    device = root.stat().st_dev
+    found = []
+    for current, dirs, files in os.walk(root, followlinks=False):
+        here = Path(current)
+        dirs[:] = sorted(d for d in dirs if not (here == root and d in SKIP_TOP)
+                         and not (here / d).is_symlink() and (here / d).stat().st_dev == device)
+        if "PG_VERSION" in files or "postmaster.pid" in files or (here / "global" / "pg_control").is_file():
+            pid_file = here / "postmaster.pid"
+            alive = None
+            if pid_file.is_file():
+                text = pid_file.read_text(errors="replace").split()
+                alive = bool(text and text[0].isdigit() and Path("/proc", text[0]).exists())
+            version = here / "PG_VERSION"
+            found.append({"path": "/" + here.relative_to(root).as_posix() if here != root else "/",
+                          "pg_version": version.read_text(errors="replace").strip() if version.is_file() else None,
+                          "postmaster_pid": pid_file.exists(), "pid_alive": alive,
+                          "system_identifier": control_identifier(here)})
+    return found
+
+
+def residual(root=Path("/")):
+    """Pre-install, read-only scan. Any non-empty section means the base is not clean."""
+    root = Path(root)
+    users, shadow = accounts(root)
+    owned = dpkg_owned(root)
+
+    def foreign(paths):
+        return sorted(p for p in paths if "/" + p.relative_to(root).as_posix() not in owned)
+
+    def listing(pattern_dir, pattern="*"):
+        directory = at(root, pattern_dir)
+        return [p for p in directory.glob(pattern) if p.is_file() or p.is_symlink()] if directory.is_dir() else []
+    homes = {Path(u["home"]) for u in users if u["home"].startswith("/") and u["home"] != "/"} | {Path("/root")}
+    keys, ssh_dirs = [], []
+    for home in sorted(homes):
+        ssh = at(root, home) / ".ssh"
+        if ssh.is_dir() or ssh.is_symlink():
+            ssh_dirs.append("/" + ssh.relative_to(root).as_posix())
+            keys += ["/" + p.relative_to(root).as_posix() for p in sorted(ssh.glob("authorized_keys*"))]
+    scheduled = [p for d in ("/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly",
+                             "/etc/cron.monthly", "/var/spool/cron/crontabs", "/var/spool/cron/atjobs",
+                             "/var/spool/at", "/var/spool/cron/atspool") for p in listing(d)]
+    timers = [p for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")
+              if at(root, d).is_dir() for p in at(root, d).rglob("*.timer")]
+    for home in sorted(homes):
+        timers += list(at(root, home).glob(".config/systemd/user/*.timer"))
+    report = {
+        "clusters": find_clusters(root),
+        "unlocked_accounts": sorted(name for name, value in shadow.items()
+                                    if not value.startswith(("!", "*"))),
+        "authorized_keys": keys, "ssh_directories": ssh_dirs,
+        "ssh_host_keys": sorted("/" + p.relative_to(root).as_posix() for p in at(root, "/etc/ssh").glob("ssh_host_*")),
+        "sudoers_d": ["/" + p.relative_to(root).as_posix() for p in foreign(listing("/etc/sudoers.d"))],
+        "scheduled_jobs": ["/" + p.relative_to(root).as_posix() for p in foreign(scheduled + timers)],
+    }
+    report["clean"] = not any(report[k] for k in report if k != "clean")
+    return report
+
+
+def remove_residual(cluster, system_id, *, require_root=True):
+    """Remove one stopped cluster whose control-file identifier equals the owner-supplied value."""
+    require(not require_root or os.geteuid() == 0, "root invocation required")
+    require(isinstance(system_id, str) and SYSTEM_ID.fullmatch(system_id), "system identifier malformed")
+    cluster = Path(cluster)
+    require(cluster.is_absolute() and str(cluster) == os.path.normpath(str(cluster)) and len(cluster.parts) >= 3
+            and cluster.resolve() == cluster and not cluster.is_symlink() and cluster.is_dir(),
+            "cluster path must be a real normalized directory")
+    protected = [Path(p) for p in ("/proc", "/sys", "/dev", "/boot", "/run", "/usr", "/etc", "/opt/pg17",
+                                   "/opt/python312", str(ROOT))]
+    require(not any(cluster.is_relative_to(p) for p in protected), "cluster path is protected")
+    require((cluster / "PG_VERSION").is_file() and (cluster / "global" / "pg_control").is_file(),
+            "not a PostgreSQL cluster")
+    require(not (cluster / "postmaster.pid").exists(), "cluster appears to be running or has a stale pid file")
+    require(control_identifier(cluster) == system_id, "cluster system identifier differs from the owner value")
+    require(not os.path.ismount(cluster), "cluster is a mount point")
+    shutil.rmtree(cluster)
+    return {"removed": str(cluster), "system_identifier": system_id}
+
+
+def readback(root=Path("/"), *, verify_runtime=None, owner=0):
+    """Post-install readback. Every check is read-only; the caller exits nonzero unless all pass."""
+    root = Path(root)
+    checks = {}
+
+    def record(name, ok, detail=None):
+        checks[name] = {"ok": bool(ok)} | ({"detail": detail} if detail is not None else {})
+
+    def guarded(name, function):
+        try:
+            record(name, *function())
+        except (Refused, OSError, ValueError, KeyError, runtime_inventory.InventoryRefused) as exc:
+            record(name, False, type(exc).__name__ + ": " + str(exc)[:120])
+    install_root = at(root, ROOT)
+    state = {}
+
+    def installation():
+        state["record"] = json.loads((install_root / "installation.json").read_text(), object_pairs_hook=pairs_unique)
+        value = state["record"]
+        return (value.get("status") == "installed-not-executed" and value.get("runtime_sha256") == RUNTIME_SHA
+                and bool(COPY_ID.fullmatch(value.get("copy_id", ""))), None)
+    guarded("installation_record", installation)
+    record_value = state.get("record", {})
+
+    def units():
+        bad = []
+        for unit in UNIT_NAMES:
+            path = at(root, SYSTEMD / unit)
+            info = path.lstat()
+            if (path.is_symlink() or digest(path) != record_value["unit_sha256"][unit] or info.st_uid != owner
+                    or stat.S_IMODE(info.st_mode) != 0o644):
+                bad.append(unit)
+            source = install_root / "bootstrap/tools/uat/isolated/vm_bootstrap_install" / unit
+            if digest(source) != digest(path):
+                bad.append(unit + ":source")
+        return not bad, {"unit_sha256": record_value["unit_sha256"], "bad": bad}
+    guarded("unit_hashes", units)
+
+    def enabled():
+        wants = at(root, SYSTEMD) / "multi-user.target.wants"
+        journey, ready = wants / UNIT_NAMES[1], wants / UNIT_NAMES[0]
+        return journey.is_symlink() and not ready.exists() and not ready.is_symlink(), None
+    guarded("enabled_state", enabled)
+
+    def masked():
+        bad = [name for name in MASKS if not (at(root, SYSTEMD) / name).is_symlink()
+               or os.readlink(at(root, SYSTEMD) / name) != "/dev/null"]
+        return not bad, bad
+    guarded("masked_units", masked)
+
+    def swap():
+        fstab = at(root, "/etc/fstab").read_text().splitlines()
+        active = [l for l in fstab if l.split() and not l.split()[0].startswith("#") and len(l.split()) >= 3
+                  and l.split()[2] == "swap"]
+        return len(at(root, "/proc/swaps").read_text().splitlines()) == 1 and not active, None
+    guarded("swap", swap)
+
+    scan = {}
+
+    def scanned():
+        scan.update(residual(root))
+        return True, None
+    guarded("residual_scan", scanned)
+    record("ssh_keys_absent", bool(scan) and not (scan["authorized_keys"] or scan["ssh_directories"]
+                                                  or scan["ssh_host_keys"]))
+    record("passwords_locked", bool(scan) and not scan["unlocked_accounts"], scan.get("unlocked_accounts"))
+    record("no_residual_clusters", bool(scan) and not scan["clusters"], scan.get("clusters"))
+    record("no_foreign_sudoers_or_schedules", bool(scan) and not (scan["sudoers_d"] or scan["scheduled_jobs"]),
+           {k: scan.get(k) for k in ("sudoers_d", "scheduled_jobs")})
+
+    def grub():
+        dropin = at(root, "/etc/default/grub.d/99-dincharya-uat.cfg").read_text() == GRUB_DROPIN
+        config = at(root, "/boot/grub/grub.cfg")
+        lines = [l for l in config.read_text(errors="replace").splitlines() if l.lstrip().startswith("linux")]
+        return dropin and bool(lines) and all("no-kvmclock" in l for l in lines), None
+    guarded("grub_configuration", grub)
+
+    def empty_state():
+        paths = [at(root, p) for p in ("/var/lib/dincharya-uat", "/mnt/dincharya-uat-input")]
+        postgresql = at(root, "/var/lib/postgresql")
+        return (all(p.is_dir() and not any(p.iterdir()) for p in paths)
+                and (not postgresql.exists() or not any(postgresql.iterdir()))), None
+    guarded("empty_state_directories", empty_state)
+
+    def tree():
+        pin = record_value["source_manifest_sha256"]
+        manifest = checked_manifest(install_root / "source-manifest.json", pin)
+        verify_tree(install_root / "bootstrap", manifest)
+        return True, None
+    guarded("bootstrap_source_tree", tree)
+
+    def runtime():
+        pin = record_value["runtime_inventory_sha256"]
+        inventory = runtime_inventory.load(install_root / "runtime-inventory.json", pin)
+        (verify_runtime or runtime_inventory.verify)(inventory)
+        return True, {"runtime_inventory_sha256": pin}
+    guarded("runtime_inventory", runtime)
+    return {"ok": all(c["ok"] for c in checks.values()), "checks": checks}
+
+
+def add_install_arguments(parser):
     parser.add_argument("--copy-id", required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--source-manifest", type=Path, required=True)
     parser.add_argument("--source-manifest-sha256", required=True)
     parser.add_argument("--input-manifest", type=Path, required=True)
     parser.add_argument("--input-manifest-sha256", required=True)
+    parser.add_argument("--runtime-inventory", type=Path, required=True)
+    parser.add_argument("--runtime-inventory-sha256", required=True)
     parser.add_argument("--python", type=Path, required=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    add_install_arguments(modes.add_parser("install"))
+    modes.add_parser("residual", help="read-only pre-install scan, JSON on stdout")
+    cleaner = modes.add_parser("remove-residual")
+    cleaner.add_argument("--cluster", type=Path, required=True)
+    cleaner.add_argument("--system-id", required=True)
+    modes.add_parser("readback", help="post-install readback, nonzero exit on any deviation")
+    inventory = modes.add_parser("inventory", help="owner-side runtime inventory generator (executes nothing)")
+    inventory.add_argument("--root", action="append", required=True, type=Path)
+    args = parser.parse_args(argv)
     try:
-        print(json.dumps(install(parser.parse_args()), sort_keys=True))
-    except (Refused, OSError, ValueError):
+        if args.mode == "install":
+            result = install(args)
+        elif args.mode == "residual":
+            result = residual()
+        elif args.mode == "remove-residual":
+            result = remove_residual(args.cluster, args.system_id)
+        elif args.mode == "inventory":
+            result = runtime_inventory.build([str(path) for path in args.root])
+        else:
+            result = readback()
+            print(json.dumps(result, sort_keys=True))
+            return 0 if result["ok"] else 1
+        print(json.dumps(result, sort_keys=True))
+    except (Refused, runtime_inventory.InventoryRefused, OSError, ValueError):
         print("BLOCKED: guest installer failed; retain build copy for owner disposition", file=sys.stderr)
         return 1
     return 0

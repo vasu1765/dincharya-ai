@@ -50,6 +50,11 @@ CHILD_SECONDS = 300
 CLEANUP_SECONDS = 60
 CONTROL_BYTES = 4096
 EVIDENCE_BYTES = 65536
+# Fixed evidence frames: request, cluster witness, report, completion seal.
+REPORT_OFFSET = 2 * CONTROL_BYTES
+SEAL_OFFSET = EVIDENCE_BYTES - CONTROL_BYTES
+REPORT_BYTES = SEAL_OFFSET - REPORT_OFFSET
+CLOCK_OPERATION = "clock-qualification"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
@@ -375,6 +380,10 @@ def _unique_fields(pairs):
     return fields
 
 
+def clock_launch_request(phase, nonce, host_epoch):
+    return {"operation": CLOCK_OPERATION, "phase": phase.name, "nonce": nonce, "host_epoch": host_epoch}
+
+
 def launch_request(plan, phase, nonce, host_epoch):
     return {"phase": phase.name, "nonce": nonce, "host_epoch": host_epoch,
             **{key: plan[key] for key in INPUT_PINS}}
@@ -383,6 +392,14 @@ def launch_request(plan, phase, nonce, host_epoch):
 def read_launch_request(device):
     with Path(device).open("rb") as handle:
         request = _read_frame(handle, 0, CONTROL_BYTES)
+    if request.get("operation") is not None:
+        # Distinct infrastructure-only operation: never runs Adhika cases and carries no input pins.
+        target.refuse(set(request) != {"operation", "phase", "nonce", "host_epoch"}
+                      or request["operation"] != CLOCK_OPERATION or request["phase"] not in PHASE_BY_NAME
+                      or not isinstance(request["nonce"], str) or not target.NONCE.fullmatch(request["nonce"]),
+                      "unexpected guest launch request")
+        _utc_epoch(request["host_epoch"])
+        return request
     target.refuse(set(request) != {"phase", "nonce", "host_epoch", *INPUT_PINS}
                   or not isinstance(request["phase"], str) or request["phase"] not in PHASE_BY_NAME
                   or not isinstance(request["nonce"], str) or not target.NONCE.fullmatch(request["nonce"])
@@ -406,7 +423,24 @@ def record_cluster(device, request, system_identifier):
 
 def record_report(device, report):
     with Path(device).open("r+b") as handle:
-        _write_frame(handle, 2 * CONTROL_BYTES, EVIDENCE_BYTES - 2 * CONTROL_BYTES, report)
+        _write_frame(handle, REPORT_OFFSET, REPORT_BYTES, report)
+
+
+def seal_frame(request, system_identifier, report):
+    """Completion seal. Written by the trusted guest only after PostgreSQL has stopped
+    cleanly and the published report has been read back; it binds the exact report bytes."""
+    return _cluster_witness(request, system_identifier) | {
+        "report_sha256": plan_digest(report), "postgres_state": "shut down", "seal": "complete"}
+
+
+def record_seal(device, request, system_identifier, report):
+    with Path(device).open("r+b") as handle:
+        _write_frame(handle, SEAL_OFFSET, CONTROL_BYTES, seal_frame(request, system_identifier, report))
+
+
+def read_seal(device):
+    with Path(device).open("rb") as handle:
+        return _read_frame(handle, SEAL_OFFSET, CONTROL_BYTES)
 
 
 def run_guest_child(device, system_identifier, *, repo=REPO):
@@ -441,8 +475,8 @@ def validate_report(report, request, system_identifier):
     return report
 
 
-def read_phase_evidence(process, evidence, request):
-    """Parse raw evidence only after reaping a successful QEMU process."""
+def read_sealed_evidence(process, evidence, request):
+    """Return (report, system_identifier) only for a self-exited QEMU and a complete sealed set."""
     target.refuse(process.poll() != 0, "QEMU has not exited successfully")
     path = regular_file(str(evidence))
     with path.open("rb") as handle:
@@ -451,7 +485,15 @@ def read_phase_evidence(process, evidence, request):
         witness = _read_frame(handle, CONTROL_BYTES, CONTROL_BYTES)
         sysid = witness.get("system_identifier")
         target.refuse(witness != _cluster_witness(request, sysid), "cluster witness binding differs")
-        report = _read_frame(handle, 2 * CONTROL_BYTES, EVIDENCE_BYTES - 2 * CONTROL_BYTES)
+        report = _read_frame(handle, REPORT_OFFSET, REPORT_BYTES)
+        seal = _read_frame(handle, SEAL_OFFSET, CONTROL_BYTES)
+    target.refuse(seal != seal_frame(request, sysid, report), "evidence is unsealed or the seal differs from the report")
+    return report, sysid
+
+
+def read_phase_evidence(process, evidence, request):
+    """Parse raw evidence only after a self-exited QEMU and a verified completion seal."""
+    report, sysid = read_sealed_evidence(process, evidence, request)
     return validate_report(report, request, sysid)
 
 
