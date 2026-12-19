@@ -100,6 +100,9 @@ class WorkerFaultController:
         if command == "arm-fault":
             if args["kind"] != "kill-application" or self.rule is not None:
                 raise GuestOutcome("refused")        # pause and egress faults are host controls; one fault per run
+            establish = getattr(self.reservations, "establish", None)
+            if establish is not None:
+                establish(args["rule"], chat=args.get("chat"))              # the exact intended notification, derived BEFORE injection; refuses
             self.rule = args["rule"]
             self.witness.arm(self.rule)
             return {"verified": True, "lease": None, "armed_mono": self.mono()}

@@ -85,6 +85,7 @@ class AppConfig:
     socket_dir: str
     database: str
     bot_api_host: str
+    bot_id: int | None = None
 
 
 def load_app_config(path=GUEST_CONFIG):
@@ -95,9 +96,10 @@ def load_app_config(path=GUEST_CONFIG):
     require(type(value) is dict and set(value) == APP_CONFIG_KEYS and value["role"] == "app" and value["version"] == 1
             and all(isinstance(value[k], str) and value[k] for k in
                     ("evidence_login", "evidence_socket_dir", "evidence_database", "bot_api_host"))
-            and value["evidence_socket_dir"].startswith("/"), "guest configuration differs")
+            and value["evidence_socket_dir"].startswith("/")
+            and type(value["bot_id"]) is int and 0 < value["bot_id"] < 2**52, "guest configuration differs")
     return AppConfig(value["evidence_login"], value["evidence_socket_dir"], value["evidence_database"],
-                     value["bot_api_host"])
+                     value["bot_api_host"], value["bot_id"])
 
 
 # --- Cluster ----------------------------------------------------------------------------------------------------------
@@ -197,6 +199,13 @@ class SnapshotReservations:
         self.reader, self.cluster, self.monotonic = reader, cluster, monotonic
         self.intent = intent          # (rule, journal reservation row) -> {"chat_id", "text_sha256"} | None (native-qualified)
 
+    def establish(self, rule, chat=None):
+        """Arm time, BEFORE fault injection: bind the exact intended notification of the rule. A source that needs the
+        snapshot derives it now and refuses (GuestOutcome) unless every field is exact; an injected plain callable has
+        nothing to establish."""
+        if self.intent is not None and hasattr(self.intent, "establish"):
+            self.intent.establish(rule, self.reader.snapshot(self.monotonic() + SNAPSHOT_WINDOW_S), chat=chat)
+
     def reservation(self, rule):
         snapshot = self.reader.snapshot(self.monotonic() + SNAPSHOT_WINDOW_S)
         try:
@@ -207,7 +216,10 @@ class SnapshotReservations:
         if slot["attempts"] < 1 or len(lease["operations"]) != 1:
             return None
         row = next(r for r in snapshot["delivery_reservation"] if r["operation"] == lease["operations"][0])
-        transport = self.intent(rule, row) if self.intent is not None else None
+        transport = None
+        if self.intent is not None:
+            transport = (self.intent(rule, row, snapshot) if getattr(self.intent, "needs_snapshot", False)
+                         else self.intent(rule, row))
         return {"database": self.cluster.identity()["system_id"], "slot": slot["id"], "attempt": slot["attempts"],
                 "operation": row["operation"], "lease_token": row["lease"], "lease": lease,
                 "intent_sha256": row["intent_sha256"], "transport": transport}
@@ -641,13 +653,14 @@ class Adapters:
     def __init__(self, *, runner=subprocess_runner, spawn=subprocess.Popen, kill=os.kill, connect_worker=None,
                  config_path=GUEST_CONFIG, proc_root="/proc", wall=time.time, monotonic=time.monotonic,
                  worker_argv=WORKER_ARGV, journal_check=None, getpwnam=None, teardown_roots=None, guard=None,
-                 bridge_factory=None, probe_net=None, transport_intent=None):
+                 bridge_factory=None, probe_net=None, transport_intent=None, transport_intent_factory=None):
         self.runner, self.spawn, self.kill, self.connect_worker = runner, spawn, kill, connect_worker
         self.config_path, self.proc_root, self.wall, self.monotonic = config_path, proc_root, wall, monotonic
         self.worker_argv, self.journal_check, self.getpwnam = worker_argv, journal_check, getpwnam
         self.teardown_roots = dict(teardown_roots or {})
         self.guard, self.bridge_factory, self.probe_net = guard, bridge_factory, probe_net
         self.transport_intent = transport_intent       # None: no send is ever held (fail closed; needs native qualification)
+        self.transport_intent_factory = transport_intent_factory   # config -> production intent source (when none injected)
         self.process = self.bridge = None
 
     def app(self, stage_dir):
@@ -659,7 +672,10 @@ class Adapters:
             process = ReminderWorker(self.worker_argv, spawn=self.spawn, kill=self.kill, proc_root=self.proc_root,
                                      wall=self.wall)
         self.process = process
-        reservations = SnapshotReservations(None, cluster, monotonic=self.monotonic, intent=self.transport_intent)
+        intent = self.transport_intent
+        if intent is None and self.transport_intent_factory is not None:
+            intent = self.transport_intent_factory(config)
+        reservations = SnapshotReservations(None, cluster, monotonic=self.monotonic, intent=intent)
         witness = GuestTransportWitness(lambda rule: reservations.reservation(rule), wall=self.wall)
         reader = EvidenceReader(config, self.runner, cluster, process, witness, journal_check=self.journal_check,
                                 monotonic=self.monotonic)
@@ -698,4 +714,9 @@ def serve_witness_bridge(witness, *, path=BRIDGE_PATH, getpwnam=None):
     return BridgeServer(witness, uid).start(listen_unix(path))
 
 
-ADAPTERS = Adapters(guard=GuardClient(), bridge_factory=serve_witness_bridge)
+def _production_intent(config):
+    from .transport_intent import ProductionTransportIntent
+    return ProductionTransportIntent.from_config(config)
+
+
+ADAPTERS = Adapters(guard=GuardClient(), bridge_factory=serve_witness_bridge, transport_intent_factory=_production_intent)

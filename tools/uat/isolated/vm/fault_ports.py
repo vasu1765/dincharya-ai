@@ -47,7 +47,8 @@ class VmFaults:
         deadline = min(now() + ENVIRONMENT["lease_wait_seconds"], deadline,
                        self.ports.deadline - ENVIRONMENT["unknown_observation_seconds"]
                        - ENVIRONMENT["post_recovery_observation_seconds"] - 2 * ENVIRONMENT["rpc_seconds"])
-        armed = self._app("arm-fault", {"kind": kind, "rule": rule}, deadline)
+        chat = record["identities"]["test_user_id"]     # the owner record's synthetic test-user chat (cross-checked by the guest)
+        armed = self._app("arm-fault", {"kind": kind, "rule": rule, "chat": chat}, deadline)
         if armed["verified"] is not True:
             raise receipts.Inconclusive("settlement barrier was not armed")
         while True:

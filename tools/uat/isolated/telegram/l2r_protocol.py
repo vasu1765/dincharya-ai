@@ -93,7 +93,9 @@ def _args_snapshot(args):
 
 
 def _args_arm(args):
-    _keys(args, ("kind",), ("rule",))
+    _keys(args, ("kind",), ("rule", "chat"))
+    refuse("chat" in args and (args["kind"] != "kill-application" or type(args["chat"]) is not int
+                               or not 0 < args["chat"] < 2**52), "arm-fault: chat belongs to the kill-application arm only")
     refuse(args["kind"] not in FAULT_KINDS, "arm-fault: unreviewed or wrong kind")
     if args["kind"] != "pause-application":
         refuse(not isinstance(args.get("rule"), str) or not UUID.fullmatch(args["rule"]), "arm-fault needs the rule id")

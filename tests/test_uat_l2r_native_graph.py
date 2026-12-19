@@ -227,7 +227,7 @@ class GraphBase(na.Base):
                                  proc_root=str(self.gproc), wall=self.wall, monotonic=lambda: 5.0,
                                  bridge_factory=lambda witness: self.bridges.append(witness) or "bridge",
                                  connect_worker=lambda: self.journal(), probe_net=Net(),
-                                 transport_intent=lambda rule, row: {"chat_id": USER, "text_sha256": __import__("hashlib").sha256(b"reminder").hexdigest()})
+                                 transport_intent_factory=guest_adapters._production_intent)
         self.adapters.user = self.user
         self.handlers = {role: Recorder(role, guest_native.build_handler(role, self.adapters, stage_dir=str(self.stage),
                                                                          wall=self.wall, monotonic=lambda: 5.0),
@@ -334,7 +334,8 @@ class GraphBase(na.Base):
         self.assertEqual(call("app", "snapshot-sql", {"statement": "snapshot"})["value"]["cursor"], 7)
         self.assertEqual(call("app", "snapshot-sql", {"statement": "routes"})["value"],
                          {"conflict_router": True, "gregorian": True})
-        self.assertTrue(call("app", "arm-fault", {"kind": "kill-application", "rule": RULE})["verified"])
+        with self.assertRaises(userclient.DriverRefused):      # the production source derives no exact identity: arming refused
+            call("app", "arm-fault", {"kind": "kill-application", "rule": RULE, "chat": USER})
         with self.assertRaises(userclient.DriverRefused):      # no transport handoff exists: refused, never guessed
             call("app", "kill-worker", {"rule": RULE})
         with self.assertRaises(userclient.DriverRefused):
@@ -538,6 +539,22 @@ class Journal:
         self.closed = True
 
 
+UNKNOWN_TITLE = "L2 drum t7777"
+UNKNOWN_TEXT = f"{UNKNOWN_TITLE} \u00b7 10 Dec 2026, 05:30 PM IST"       # the product worker's text for 2026-12-10 12:00 UTC
+
+
+def unknown_pending_snapshot():
+    """The snapshot at arm time: the confirmed rule, its conversation with the test user, one pending slot, no reservation."""
+    snap = snapshot_with_reservation()
+    snap["slot"][0].update(state="pending", attempts=0)
+    snap["attempt"], snap["delivery_reservation"] = [], []
+    snap["proposal"] = [{"id": FAULT_RULE, "request_id": 9, "title": UNKNOWN_TITLE, "state": "active", "frequency": "once",
+                         "starts": "2026-12-10", "at_time": "17:30:00", "offsets": [0], "revision": 1}]
+    snap["ui_call"] = [{"id": 1, "proposal": FAULT_RULE, "reply_update": 10, "method": "sendMessage", "state": "received",
+                        "chat": USER, "message": 5}]
+    return snap
+
+
 class FaultGraph(GraphBase):
     """The two fault profiles through the native graph: a REAL transport handoff on the REAL `GuestTransportWitness` (a fake
     forwarder bridge produces the request and first-byte-response events), the REAL `AppAgent`/`WorkerFaultController`
@@ -573,7 +590,7 @@ class FaultGraph(GraphBase):
 
     # ---- fault-unknown: arm, real handoff, kill the exact worker, same-cluster recovery, no resend ------------------------
     def drive_unknown(self, ports, manifest, repo, *, clocks, sleep):
-        self.psql.snapshot = snapshot_with_reservation()
+        self.psql.snapshot = unknown_pending_snapshot()          # armed from the pending slot, as the production source requires
         faults, fired = ports.faults, []
         original = faults.sleep
 
@@ -582,7 +599,12 @@ class FaultGraph(GraphBase):
             if not fired:
                 fired.append(True)
                 witness = self.bridges[0]
-                witness.observe_request("sendMessage", USER, "reminder")
+                self.psql.snapshot = snapshot_with_reservation()             # the worker reserved the send
+                self.psql.snapshot["slot"][0]["state"] = "sending"
+                # an unrelated send (same chat, other text) is forwarded, never held
+                witness.observe_request("sendMessage", USER, "unrelated")
+                self.assertFalse(witness.observe_response(76, float(WALL)))
+                witness.observe_request("sendMessage", USER, UNKNOWN_TEXT)
                 self.assertTrue(witness.observe_response(77, float(WALL)))      # True = WITHHOLD (settlement barrier)
             original(seconds)
 
@@ -610,8 +632,9 @@ class FaultGraph(GraphBase):
         witness = self.bridges[0]
         self.assertEqual(self.guard.calls.count("start-worker"), 1)
         self.assertEqual([e["kind"] for e in witness.events()], [*fault_barrier.ORDER, "barrier-released"])
-        self.assertEqual(witness.sent_facts(), [])
+        self.assertEqual([f["message_id"] for f in witness.sent_facts()], [76])      # only the unrelated send was forwarded
         self.assertEqual(witness.sent_fact()["message_id"], 77)
+        self.assertEqual(witness.sent_fact()["text_sha256"], sha256(UNKNOWN_TEXT.encode()).hexdigest())
         self.assertEqual(self.user.sends, [])
         self.assertEqual([call[0] for call in self.journal_calls][-1], "SELECT beta.journal_test_quarantine(%s,%s)")
         self.assertTrue(all(("journal_delivery_reservation" in c[0] or "journal_test_quarantine" in c[0])
