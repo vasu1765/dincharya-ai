@@ -2,6 +2,8 @@
 
 ## HYBRID-02 and TEST-INFRA-01
 
+TEST-INFRA-COMPLETION-02 (Claude, 19 Dec 2026): HYBRID-03 findings remediated in [HYBRID-04](engineering/HYBRID-04.md) (autonomous dispatch stays blocked; see the H03-01 limitation), VM findings H03-06..09 in [TEST-INFRA-02-VM](engineering/TEST-INFRA-02-VM.md), L2R on branch `development/m2-tic02-l2r-integration`, lunar successor and worker readiness on their own branches. Use the single [owner procedure](engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md) and the [consolidated review brief](engineering/TEST-INFRA-COMPLETION-02-REVIEW.md). Source-complete only; the frozen lunar plan expired at 2026-12-19 18:30 UTC and must not be run.
+
 HYBRID-03 (Claude, 19 Dec 2026): independent review of the Codex handoff (custody commit `47e31ec`), owner bubblewrap launchers, coordinator/guest fixes, clock qualification tool and the single owner procedure are in [HYBRID-03](engineering/HYBRID-03.md). Real-boundary offline evidence includes two full coordinator runs; Codex consolidated review, launcher install and native steps remain owner-gated. The lunar plan window closes 2026-12-19 18:30 UTC.
 
 The [HYBRID-02 qualification procedure](engineering/HYBRID-02.md) accompanies the
