@@ -139,16 +139,32 @@ def read_device(path, limit):
         os.close(fd)
 
 
-def stage_main(argv, *, device=CREDENTIAL_DEVICE, stage_dir=STAGE_DIRECTORY, chown=os.chown, getpwuid=None):
-    """`stage --role ROLE --owner UID`: run once as root by the stage unit; prints and logs nothing."""
+# The reviewed credential consumer account of each role (`provision.guest_files` renders it into the stage unit's ExecStart;
+# systemd cannot expand another account's UID, so the unit names the account and the root stage process resolves it).
+STAGE_CONSUMERS = {"app": "dincharya-l2-worker", "client": "dincharya-l2-agent"}
+
+
+def stage_main(argv, *, device=CREDENTIAL_DEVICE, stage_dir=STAGE_DIRECTORY, chown=os.chown, getpwuid=None,
+               getpwnam=None):
+    """`stage --role ROLE --owner OWNER`: run once as root by the stage unit; prints and logs nothing.
+
+    OWNER is a numeric UID (1..2**31-1) or exactly the reviewed consumer account of ROLE (`STAGE_CONSUMERS`), resolved here."""
     if (len(argv) != 5 or argv[1] != "--role" or argv[2] not in ROLES or argv[3] != "--owner"
-            or not argv[4].isascii() or not argv[4].isdigit() or not 0 < int(argv[4]) < 2**31):
+            or not argv[4].isascii() or not (argv[4].isdigit() and 0 < int(argv[4]) < 2**31
+                                             or argv[4] == STAGE_CONSUMERS[argv[2]])):
         return 64
     import pwd
 
-    role, uid = argv[2], int(argv[4])
+    role = argv[2]
     try:
-        gid = (getpwuid or pwd.getpwuid)(uid).pw_gid
+        if argv[4].isdigit():
+            uid = int(argv[4])
+            gid = (getpwuid or pwd.getpwuid)(uid).pw_gid
+        else:
+            entry = (getpwnam or pwd.getpwnam)(argv[4])
+            uid, gid = entry.pw_uid, entry.pw_gid
+            if not 0 < uid < 2**31:
+                return 64
         data = read_device(device, CREDENTIAL_DISK_BYTES)
         directory = os.open(stage_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except (KeyError, OSError):

@@ -119,6 +119,9 @@ class OfflineJourney:
             report = ops.probe(spec, probe_end)
             self._check_deadline(probe_end)
             proof = verify_probes(admission, invocations, report, now=self.monotonic())
+            # The real overlay and evidence media exist (and are readable by the storage attestation) before any credential
+            # medium is populated; boot only consumes them.
+            ops.prepare_media(admission, min(end, self.monotonic() + ENVIRONMENT["boot_seconds"]))
             for role in ROLES:
                 inject(admission, recovery, media, invocations, proof, ops.owner_sources, ops.verify_storage,
                        role=role, now=self.monotonic())

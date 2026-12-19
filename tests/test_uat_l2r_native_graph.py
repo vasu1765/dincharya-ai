@@ -455,8 +455,10 @@ class Graph(GraphBase):
 
     def test_a_refused_probe_keeps_its_media_until_the_final_removal_and_never_reaches_the_real_boot(self):
         self.host.fail = {(plan.LAUNCHER, "--probe")}
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception) as caught:
             self.run_graph()
+        if isinstance(caught.exception, unittest.SkipTest):      # a genuinely socket-less sandbox: skip, never mask
+            raise caught.exception
         self.assertNotIn("boot", self.ops_log)
         self.assertEqual(self.ops_log[:3], ["media", "reserve_units", "probe"])
         self.assertEqual(self.journey.cleanup["probe_witness"].keys(), set(ROLES))      # removed only by the final cleanup

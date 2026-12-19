@@ -44,8 +44,8 @@ from .guest_witness import GuardedTeardown, GuestTeardown, consumer_uids
 GUEST_CONFIG = "/etc/dincharya-l2/agent.json"         # provision.GUEST_CONFIG (asserted equal by the offline tests)
 AGENT_USER, WORKER_USER = "dincharya-l2-agent", "dincharya-l2-worker"
 PSQL = "/usr/bin/psql"
-WORKER_ARGV = ("/usr/bin/python3", "-I", "-B", "-m", "dincharya.personal_service", "--recorded")
-WORKER_MARKER = "dincharya.personal_service"
+from .provision import (WORKER_ARGV, WORKER_MARKER, WORKER_MODULE, WORKER_ROOT, WORKER_TOKEN_FILE,  # noqa: F401
+                        worker_argv)
 WORKER_LOGIN = "personal_worker"
 POSTGRES_PORT = "5432"
 KILL_WAIT_S = 10.0

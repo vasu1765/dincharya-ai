@@ -183,13 +183,14 @@ class OperationGraph(unittest.TestCase):
             self.assertIn(binary, rendered, f"{binary} is not rendered by host_files")
             launcher = rendered[binary]
             self.assertEqual((launcher.mode, launcher.owner, launcher.group), (0o755, "root", "root"))
-            self.assertTrue(launcher.content.startswith("#!/usr/bin/python3 -I -B\n"))      # reviewed interpreter, isolated
+            self.assertTrue(launcher.content.startswith("#!/usr/bin/python3 -I\n"))      # one shebang argument (TC03-A1 T-01)
             module = re.search(r"runpy\.run_module\('([\w.]+)', run_name='__main__'", launcher.content).group(1)
             self.assertEqual(module, provision.HOST_LAUNCHERS[binary])
             loaded = importlib.import_module(module)
             self.assertTrue(callable(loaded.main), module)
             self.assertTrue((ROOT / (module.replace(".", "/") + ".py")).is_file())
-            self.assertIn(f"sys.path[:] = ['{provision.HOST_SOURCE}']", launcher.content)
+            self.assertIn(f", '{provision.HOST_SOURCE}')", launcher.content)           # inserted, never `sys.path[:] =`
+            self.assertNotIn("sys.path[:]", launcher.content)
         self.assertEqual(set(provision.HOST_LAUNCHERS), {plan.LAUNCHER, plan.CONNECTOR})
         self.assertEqual(provision.HOST_LAUNCHERS[plan.LAUNCHER], "tools.uat.isolated.telegram.vmhost")
         for argv in (qemu for role in ROLES for qemu in plan.qemu_argv(role, nonce="a" * 32, bundle="b" * 64, pin=PINS[role])

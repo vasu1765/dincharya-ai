@@ -52,6 +52,21 @@ def _copy(source, destination, length):
         view[:] = b"\x00" * len(view)
 
 
+MEDIA_MODE = 0o660
+
+
+def require_prepared_media(directory):
+    """The real disposable overlay and evidence medium must exist (fresh regular files, role group mode, one link) before any
+    credential medium is populated or attested: storage attestation reads the overlay's backing chain."""
+    for name in (MEDIA[0], MEDIA[2]):
+        try:
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except OSError:
+            raise Refused("disposable media not prepared") from None
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == MEDIA_MODE
+                and info.st_size > 0, "disposable media not prepared")
+
+
 def inject(admission, recovery, media, invocations, proof, open_owner_sources, verify_storage, *, role, now):
     """The owner adapter opens descriptors lazily and qualifies storage by fd."""
     require(role in ROLES and media.nonce == recovery.nonce == admission.nonce, "credential role or nonce differs")
@@ -62,6 +77,7 @@ def inject(admission, recovery, media, invocations, proof, open_owner_sources, v
     directory = media.open_role(role)
     try:
         media.verify_role(role, directory)
+        require_prepared_media(directory)
         require(os.fstat(directory).st_mode & stat.S_ISGID, "credential directory lacks role group")
         # This check must attest the same mount, no swap and dumps on the host
         # and guests, and no snapshots or other credential media export paths.
