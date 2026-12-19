@@ -351,6 +351,35 @@ class ReviewReferenceEnforcementTests(TestCase):
         with self.assertRaises(target.TargetRefused):
             self.load(overlap_qualification_sha256="0" * 64)
 
+    def test_substituted_references_are_refused(self):
+        pins = self.pins
+        inc, gd, ov = pins["incident_review"], pins["guard_review"], pins["overlap_review"]
+        main_digest = inc.split()[2]
+        main_path = inc.split()[0]
+        substitutions = {
+            "overlap_review": [
+                inc,  # incident record and anchor
+                gd,  # guard reference reused for overlap
+                f"{main_path} sha256 {main_digest} #overlap PASS",  # wrong record, overlap anchor, different digest
+                ov.replace("#overlap", "#overlap_extra"),
+            ],
+            "guard_review": [gd.replace("#guard PASS", "#overlap PASS"), ov],
+            "incident_review": [gd, ov],
+        }
+        for name, texts in substitutions.items():
+            for text in texts:
+                with self.subTest(name=name, text=text[:90]), self.assertRaises(target.TargetRefused):
+                    self.load(**{name: text})
+
+    def test_each_review_must_bind_its_own_pinned_artifact_digest(self):
+        for name in ("incident_inventory_sha256", "guard_expectation_sha256", "overlap_qualification_sha256"):
+            for bad in ("0" * 64, "a" * 63, "g" * 64, "A" * 64, self.pins[name][:-1] + ("0" if self.pins[name][-1] != "0" else "1")):
+                with self.subTest(name=name, bad=bad), self.assertRaises(target.TargetRefused):
+                    self.load(**{name: bad})
+        other = self.pins["guard_expectation_sha256"]
+        with self.assertRaises(target.TargetRefused):
+            self.load(incident_inventory_sha256=other)
+
     def test_load_and_fixture_preparation_use_the_enforcing_loader(self):
         with self.assertRaises(target.TargetRefused):
             lunar_fixture.load(self.repo, review_raw=json.dumps(self.pins | {"overlap_review": "PENDING"}).encode(),
