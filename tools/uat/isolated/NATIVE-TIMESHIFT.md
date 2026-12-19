@@ -169,6 +169,17 @@ published and read back. The seal binds phase, nonce, cluster system identifier,
 of the canonical report and `postgres_state: shut down`. Failure cleanup, a flush mismatch or
 a failed poweroff request zeroes both the report and the seal.
 
+CORRECTIONS-01: the launch frame (and the clock-qualification frame) also carries `binding`, the SHA-256 of
+the canonical argv, the SHA-256 of QEMU, qemu-img, the guest image and the input image, the freshly created
+overlay's SHA-256, the phase name and its RTC base. The seal additionally carries `request_sha256`, so the
+guest-sealed record covers the binding. After QEMU exits the host witnesses completion independently of the
+seal (the `wait()` status and process state must both be exactly 0 and the evidence bytes are fingerprinted),
+recomputes the binding from the artifacts as they are then, requires equality, and requires the evidence to
+be byte-identical to the witnessed bytes. Evidence is single use: after consumption, and on any failure,
+timeout or kill, the host overwrites it with zeros (also in media retained after an unconfirmed exit). A
+repeated cluster system identifier between phases is refused by both host drivers. See
+`docs/engineering/TEST-INFRA-02-VM-CORRECTIONS-01.md`.
+
 The host reads the exact-size image directly only after QEMU has exited by itself with status 0
 before the phase deadline (a killed, timed-out or nonzero process is never read). It accepts
 nothing without a seal that matches the report bytes it reads, so a guest killed after

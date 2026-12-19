@@ -295,7 +295,7 @@ class AutomatedRun(TestCase):
                 self.assertEqual(list(self.run_root.iterdir()), [])
 
     def test_h03_08_report_log_digest_tamper_refused(self):
-        request = ts.clock_launch_request(ts.PHASE_BY_NAME['in-horizon'], 'a' * 24, HOST_EPOCH)
+        request = ts.clock_launch_request(ts.PHASE_BY_NAME['in-horizon'], 'a' * 24, HOST_EPOCH, 'd' * 64)
         report = cq.guest_report(request, SYSID, good(), LOG)
         self.assertEqual(cq.validate_report(report, request, SYSID)[1], LOG)
         for change in ({'kernel_log_sha256': 'b' * 64}, {'kernel_log_bytes': 3}, {'nonce': 'c' * 24},
@@ -307,7 +307,7 @@ class AutomatedRun(TestCase):
 class GuestOperation(TestCase):
     def setUp(self):
         self.backend = Mock(spec=vm.GuestBackend)
-        self.request = ts.clock_launch_request(ts.PHASE_BY_NAME['in-horizon'], 'a' * 24, HOST_EPOCH)
+        self.request = ts.clock_launch_request(ts.PHASE_BY_NAME['in-horizon'], 'a' * 24, HOST_EPOCH, 'd' * 64)
         self.backend.inputs.return_value = (self.request, None)
         self.backend.init.return_value = SYSID
 

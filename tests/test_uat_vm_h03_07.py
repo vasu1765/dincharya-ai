@@ -244,7 +244,7 @@ class InstallerOrdering(TestCase):
         interpreter = Mock(spec=Path)
         with patch.object(installer.runtime_inventory, "verify", calls.verify), \
                 patch.object(installer, "run", calls.run) as run, patch.object(installer, "_interpreter_checks"), \
-                patch.object(installer, "root_owned_tree"):
+                patch.object(installer, "root_owned_tree"), patch.object(installer.runtime_inventory, "check_coverage"):
             run.side_effect = [json.dumps({"python": [3, 12, 3], "psycopg_impl": "binary",
                                            "packages": installer.WHEELS}), "postgres (PostgreSQL) 17.11"]
             installer.runtime_probe(interpreter, {"stub": True})
@@ -291,7 +291,8 @@ class BootVerification(TestCase):
             record.write_text(json.dumps({"runtime_inventory_sha256": "a" * 64}))
             backend = vm.GuestBackend()
             backend.begin(60)
-            with patch.object(vm, "INSTALL", root), patch.object(vm.runtime_inventory, "verify") as verify:
+            with patch.object(vm, "INSTALL", root), patch.object(vm.runtime_inventory, "verify") as verify, \
+                    patch.object(vm.runtime_inventory, "check_coverage"):
                 with self.assertRaises(vm.BootstrapBlocked):
                     backend.runtime()
                 verify.assert_not_called()

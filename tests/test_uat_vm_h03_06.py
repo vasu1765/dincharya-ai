@@ -10,7 +10,7 @@ from tools.uat.isolated import target, timeshift as ts, vm_bootstrap as vm
 SYSID = '1234567890123456789'
 NONCE = 'a' * 24
 PINS = {key: 'b' * 64 for key in ts.INPUT_PINS}
-REQUEST = {'phase': 'in-horizon', 'nonce': NONCE, 'host_epoch': 1_797_000_000.0, **PINS}
+REQUEST = {'phase': 'in-horizon', 'nonce': NONCE, 'host_epoch': 1_797_000_000.0, 'binding': 'd' * 64, **PINS}
 REPORT = {'phase': 'in-horizon', 'nonce': NONCE, 'system_identifier': SYSID, 'note': 'synthetic'}
 
 
@@ -94,8 +94,11 @@ class HostSealAcceptance(TestCase):
 class RunGuestsRefusals(TestCase):
     def test_h03_06_run_guests_requires_exit_before_sealed_read_and_keeps_no_partial_set(self):
         root = Path(self.enterContext(TemporaryDirectory()))
+        for name in ('qemu', 'qemu-img', 'base', 'input'):
+            (root / name).write_bytes(name.encode())
         provisioning = ts.Provisioning(qemu_binary=str(root / 'qemu'), qemu_img=str(root / 'qemu-img'),
-                                       guest_image=str(root / 'base'), input_image=str(root / 'input'),
+                                       guest_image=str(root / 'base'), guest_image_sha256=ts.file_digest(root / 'base'),
+                                       input_image=str(root / 'input'), input_image_sha256=ts.file_digest(root / 'input'),
                                        run_root=str(root / 'run'))
         Path(provisioning.run_root).mkdir()
         plan = {'phases': [{'argv': ts.qemu_argv(provisioning, p)} for p in ts.PHASES],

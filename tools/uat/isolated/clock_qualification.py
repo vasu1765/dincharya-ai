@@ -56,7 +56,7 @@ DIGEST = re.compile(r'[0-9a-f]{64}')
 WATCHDOG = re.compile(
     r'clocksource.*(unstable|watchdog|skew|insane|marking)|timekeeping watchdog|'
     r'(tsc|clock\w*).*(unstable|skew)|marking (tsc|clocksource)', re.IGNORECASE)
-KMSG = re.compile(r'(\d+),(\d+),(\d+),([^;]*);(.*)')
+KMSG = re.compile(r'(0|[1-9][0-9]*),(0|[1-9][0-9]*),(0|[1-9][0-9]*),([-a-z]*);(.*)')
 
 
 class Unqualified(RuntimeError):
@@ -76,7 +76,13 @@ def safe_path(value, what='path'):
 
 
 def _finite(value):
+    """Exact JSON number types only: a bool is not an int here."""
     return type(value) in (int, float) and math.isfinite(value)
+
+
+def _string_list(value, *, allowed=None):
+    return (type(value) is list and all(type(item) is str and item for item in value)
+            and len(set(value)) == len(value) and (allowed is None or set(value) <= allowed))
 
 
 # Guest side.
@@ -135,10 +141,13 @@ def guest_report(request, system_identifier, value, kernel_log):
 def analyze_kernel_log(text):
     """Require the complete log from boot start and reject watchdog/unstable/skew evidence."""
     require(isinstance(text, str) and text.strip(), 'kernel log missing or empty')
+    # Records are newline-terminated; a final record without its newline is a truncated log.
+    require(text.endswith('\n'), 'kernel log ends inside a record')
     expected, records, watchdog = 0, [], 0
-    for line in text.splitlines():
-        if not line or line[0] == ' ':
-            continue  # blank line or dictionary continuation of the preceding record
+    for line in text.split('\n')[:-1]:  # never str.splitlines(): it also splits on U+2028, \x0c, \x85
+        if line.startswith(' '):
+            require(records, 'kernel log continuation before the first record')
+            continue  # dictionary continuation of the preceding record
         match = KMSG.fullmatch(line)
         require(match is not None, 'kernel log record malformed')
         require(int(match[2]) == expected, 'kernel log truncated or discontinuous')
@@ -157,9 +166,12 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log):
     """Host side. Returns a sanitized qualification record or raises Unqualified."""
     require(phase in PHASE_RTC, 'unknown phase')
     require(type(value) is dict and set(value) == SAMPLE_FIELDS, 'sample fields')
-    require(value['protocol'] == PROTOCOL and all(_finite(value[k]) for k in (
-        'guest_realtime', 'guest_rtc', 'application', 'postgres', 'guest_monotonic', 'guest_monotonic_end')),
-        'sample values')
+    require(type(value['protocol']) is int and value['protocol'] == PROTOCOL and all(_finite(value[k]) for k in (
+        'guest_realtime', 'application', 'postgres', 'guest_monotonic', 'guest_monotonic_end'))
+        and type(value['guest_rtc']) is int, 'sample values')
+    require(value['no_kvmclock'] is True and type(value['rtc_name']) is str and type(value['clocksource']) is str
+            and _string_list(value['available_clocksources']) and _string_list(value['cpu_flags'], allowed=TSC_FLAGS),
+            'sample field types')
     require(_finite(boot_seconds) and 0 < boot_seconds <= BOOT_ALLOWANCE_SECONDS, 'boot duration')
     base = datetime.fromisoformat(PHASE_RTC[phase]).replace(tzinfo=timezone.utc).timestamp()
     clocks = (value['guest_realtime'], value['guest_rtc'], value['application'], value['postgres'])
@@ -170,13 +182,13 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log):
             'guest realtime inconsistent with RTC base and boot duration')
     require(0 < value['guest_monotonic'] <= value['guest_monotonic_end'], 'guest monotonic clock not strictly positive and monotonic')
     require(value['guest_monotonic_end'] <= boot_seconds + TOLERANCE_SECONDS, 'guest monotonic exceeds boot')
-    require(value['no_kvmclock'], 'no-kvmclock not on the kernel command line')
-    require(isinstance(value['available_clocksources'], list) and value['clocksource'] == 'tsc'
+    require(value['clocksource'] == 'tsc'
             and 'tsc' in value['available_clocksources'], 'clocksource is not exactly tsc and available')
-    require(isinstance(value['cpu_flags'], list) and all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
+    require(all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
             'constant_tsc/nonstop_tsc CPU flags missing')
     require(value['rtc_name'] in ('rtc_cmos', 'rtc-cmos'), 'rtc0 is not the emulated CMOS RTC')
     log = analyze_kernel_log(kernel_log)
+    require(all(type(pair) in (tuple, list) and len(pair) == 2 for pair in (host_before, host_after)), 'host clock pairs')
     (real0, mono0), (real1, mono1) = host_before, host_after
     require(all(_finite(x) for x in (real0, mono0, real1, mono1)), 'host clock pairs')
     drift = abs((real1 - real0) - (mono1 - mono0))
@@ -297,7 +309,9 @@ def run(*, qemu, qemu_img, image, image_sha256, input_image, input_sha256, run_r
     phases = list(phases or PHASE_RTC)
     require(all(p in PHASE_RTC for p in phases) and len(set(phases)) == len(phases), 'unknown phase')
     for tool, label in ((qemu, 'qemu'), (qemu_img, 'qemu-img')):
-        _regular(tool, label)
+        info = _regular(tool, label)
+        artifact_check(Path(tool))
+        require(info.st_nlink == 1, f'{label} must have one filesystem link')
     image_info, input_info = _regular(image, 'image'), _regular(input_image, 'input image')
     require(os.path.samestat(image_info, input_info) is False, 'image and input must be distinct files')
     for path, pin, info in ((image, image_sha256, image_info), (input_image, input_sha256, input_info)):
@@ -309,16 +323,26 @@ def run(*, qemu, qemu_img, image, image_sha256, input_image, input_sha256, run_r
     info = os.lstat(root)
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077
             and not any(Path(root).iterdir()), 'run root must be an empty private directory owned by the launcher')
+    provisioning = ts.Provisioning(qemu_binary=qemu, qemu_img=qemu_img, guest_image=image, guest_image_sha256=image_sha256,
+                                   input_image=input_image, input_image_sha256=input_sha256, run_root=root)
+    digests = ts.media_digests(provisioning)
+    require(digests['image'] == image_sha256 and digests['input'] == input_sha256, 'media SHA-256 differs from the pin')
     started = clock.monotonic()
-    records = []
+    records, identities = [], {}
     for name in phases:
-        records.append(_run_phase(ts, name, qemu, qemu_img, image, input_image, root, runner, clock, started))
+        record = _run_phase(ts, name, provisioning, digests, runner, clock, started)
+        # Each phase boots a fresh cluster; a repeated system identifier means a reused or replayed database.
+        require(record['system_identifier'] not in identities, 'database cluster reused between phases')
+        identities[record['system_identifier']] = name
+        records.append(record)
     return records
 
 
-def _run_phase(ts, name, qemu, qemu_img, image, input_image, root, runner, clock, started):
+def _run_phase(ts, name, provisioning, digests, runner, clock, started):
     phase = ts.PHASE_BY_NAME[name]
-    directory = os.path.join(root, name)
+    qemu, qemu_img, image, input_image = (provisioning.qemu_binary, provisioning.qemu_img,
+                                          provisioning.guest_image, provisioning.input_image)
+    directory = os.path.join(provisioning.run_root, name)
     overlay, evidence = os.path.join(directory, 'root.qcow2'), os.path.join(directory, 'evidence.raw')
     os.mkdir(directory, 0o700)
     owned = os.lstat(directory)
@@ -326,12 +350,18 @@ def _run_phase(ts, name, qemu, qemu_img, image, input_image, root, runner, clock
     try:
         require(not os.path.lexists(overlay), 'overlay already exists')
         argv = sealed_qemu_argv(qemu, overlay, input_image, evidence, name)
+        try:
+            ts.validate_argv(argv, provisioning, phase)  # exactly the canonical timeshift invocation
+        except Exception as exc:
+            raise Unqualified('QEMU argv differs from the canonical phase command') from exc
         runner.tool([qemu_img, 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', image, overlay])
         check_overlay_chain(runner.tool([qemu_img, 'info', '--output=json', '--backing-chain', overlay]),
                             overlay, image)
+        overlay_sha = ts.file_digest(Path(overlay))
         with open(evidence, 'xb') as handle:
             handle.truncate(ts.EVIDENCE_BYTES)
-        request = ts.clock_launch_request(phase, os.urandom(12).hex(), clock.time())
+        request = ts.clock_launch_request(phase, os.urandom(12).hex(), clock.time(),
+                                          ts.phase_binding(phase, argv, digests, overlay_sha))
         with open(evidence, 'r+b') as handle:
             ts._write_frame(handle, 0, ts.CONTROL_BYTES, request)
         deadline = min(started + OVERALL_SECONDS - 60, clock.monotonic() + PHASE_SECONDS)
@@ -339,21 +369,26 @@ def _run_phase(ts, name, qemu, qemu_img, image, input_image, root, runner, clock
         before = (clock.time(), clock.monotonic())
         process = runner.start(argv)
         try:
-            process.wait(timeout=max(0, deadline - clock.monotonic()))
+            status = process.wait(timeout=max(0, deadline - clock.monotonic()))
         except subprocess.TimeoutExpired as exc:
             process.kill()
             process.wait(timeout=15)
             raise Unqualified('QEMU did not exit by itself within the deadline') from exc
         after = (clock.time(), clock.monotonic())
+        witness = ts.witness_exit(process, status, evidence, request)
         report, sysid = ts.read_sealed_evidence(process, evidence, request)
         value, log = validate_report(report, request, sysid)
-        return check(name, value, before, after, after[1] - before[1], log) | {'system_identifier': sysid}
+        result = check(name, value, before, after, after[1] - before[1], log) | {'system_identifier': sysid}
+        # Recompute the binding from the artifacts as they are now; the guest sealed the request carrying it.
+        ts.confirm_witness(witness, evidence, request,
+                           ts.phase_binding(phase, argv, ts.media_digests(provisioning), overlay_sha))
+        return result
     finally:
-        if process is not None and process.poll() is None:
-            pass  # uncertain exit: retain owned media for attended containment
-        else:
-            current = os.lstat(directory)
-            if stat.S_ISDIR(current.st_mode) and (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
+        current = os.lstat(directory)
+        if stat.S_ISDIR(current.st_mode) and (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
+            # Consumed or failed evidence can never be accepted afterwards, even when the media is retained.
+            ts.invalidate_evidence(evidence, owned)
+            if process is None or process.poll() is not None:
                 shutil.rmtree(directory)
 
 

@@ -144,6 +144,7 @@ class GuestBackend:
             require(isinstance(pin, str) and timeshift.DIGEST.fullmatch(pin), 'runtime inventory pin missing')
             inventory = runtime_inventory.load(INSTALL / 'runtime-inventory.json', pin)
             runtime_inventory.verify(inventory, deadline=self.deadline)
+            runtime_inventory.check_coverage(inventory, INSTALL / 'runtime-python', pg_bin=str(PG))
         except (runtime_inventory.InventoryRefused, OSError, ValueError, target.TargetRefused) as exc:
             raise BootstrapBlocked('runtime inventory verification failed') from exc
 
