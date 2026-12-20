@@ -19,11 +19,18 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.mode == "live":
         from tools.l2test import live
-        return live.main(args)
+        cases = live.selection(args.case)
+        return run_cases(cases, args, **live.prepare(args))
     cases = [c for c in CASES if not args.case or c[0] in args.case]
     unknown = set(args.case or ()) - {c[0] for c in CASES}
     if unknown:
         p.error("unknown case id(s): " + ", ".join(sorted(unknown)))
+    return run_cases(cases, args)
+
+
+def run_cases(cases, args, live=None, api_factory=None):
+    """Shared by local and live runs. Exit 0 all passed; 1 any FAIL or CLEANUP-FAILED; 3 nothing failed but a case
+    was NOT-RUN (a missing or expired fixture)."""
     results, runnable = [], []
     for case in cases:
         reason = PRECHECKS[case[0]]() if case[0] in PRECHECKS else None
@@ -35,7 +42,7 @@ def main(argv=None):
     shared = [c for c in runnable if c[0] not in ISOLATED]
     groups = ([shared] if shared else []) + [[c] for c in runnable if c[0] in ISOLATED]
     for group in groups:
-        results += run_group(group, args)
+        results += run_group(group, args, live=live, api_factory=api_factory)
     passed = sum(r[1] == "PASS" for r in results)
     failed = sum(r[1] in ("FAIL", "CLEANUP-FAILED") for r in results)
     notrun = sum(r[1] == "NOT-RUN" for r in results)
@@ -45,11 +52,12 @@ def main(argv=None):
     return 3 if notrun else 0   # 3: nothing failed but the run is INCOMPLETE (a case was NOT-RUN)
 
 
-def run_group(group, args):
-    env = Env(keep_on_failure=args.keep_on_failure, **ENV_OPTIONS.get(group[0][0], {}) if len(group) == 1 else {})
+def run_group(group, args, live=None, api_factory=None):
+    options = ENV_OPTIONS.get(group[0][0], {}) if len(group) == 1 else {}
+    env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
     results = []
     try:
-        env.up()
+        env.up(api=api_factory() if api_factory else None)
         env.boot()
         for name, fn in group:
             t0 = time.monotonic()

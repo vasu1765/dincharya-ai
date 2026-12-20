@@ -1,5 +1,7 @@
 # Dincharya AI — handoff
 
+PERSONAL-L2R live closure (Claude, 19 Dec 2026): Codex accepted `544b4d5`. Three live-dispatch defects are corrected: 18 live cases, lunar fixture provisioning, cleanup exit. See [REVIEW-BUDGETS](engineering/REVIEW-BUDGETS.md#personal-l2r-live-integration-closure-codex-acceptance-of-544b4d5-19-december-2026).
+
 PERSONAL-L2R final (Claude, 19 Dec 2026): Codex accepted the D26 architecture, T-05, VM-03-01, worker recovery, the lunar successor and the asyncio diagnostic. L2-01 to L2-05 are corrected; the harness passes 23/23 with the real worker. See [REVIEW-BUDGETS](engineering/REVIEW-BUDGETS.md#personal-l2r-review-codex-19-december-2026-under-d26) and [QUALIFICATION](QUALIFICATION.md).
 
 D26 personal-use line (Claude, 19 Dec 2026): branch `development/m2-personal-l2r` integrates every TC-03 candidate, the T-05 product settings, the Docker Telegram harness `scripts/l2test.py` (real worker), VM-03-01, WORKER-RECOVERY-04 and the lunar acceptance record. Owner procedure: [QUALIFICATION](QUALIFICATION.md); active-requirement revision: [D26-SIMPLIFICATION](engineering/D26-SIMPLIFICATION.md).

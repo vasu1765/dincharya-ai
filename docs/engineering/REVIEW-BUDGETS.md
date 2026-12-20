@@ -62,3 +62,17 @@ Blocking findings, corrected on `development/m2-personal-l2r` (details in `PERSO
 
 Accepted, unchanged packages are not re-reviewed.
 
+## PERSONAL-L2R live integration closure (Codex acceptance of `544b4d5`, 19 December 2026)
+
+Codex accepted the local harness corrections at `544b4d5325fc0789846984129816b510ccd02a9b`. These bounded live
+integration corrections follow; no further comprehensive review was requested.
+
+| Defect, reproduced on `544b4d5` through the old live entry point with fakes | Correction |
+| --- | --- |
+| Live selected 20 cases, including L2-SLOW-DUPLICATES and L2-DISCONNECT-RESTORE | `live.LIVE_SKIP` has 5 local-only cases, so exactly 18 run live; requesting a local-only case live is refused |
+| L2-LUNAR-SCHEDULE ran in the shared live environment with no lunar fixture (`lunar=()`) and no precheck | Live uses the shared dispatcher (`scripts/l2test.py run_cases`): the fixture precheck (missing or expired means NOT-RUN, exit 3) and its own environment with the accepted fixture published |
+| Live exited 0 after a container cleanup failure | The shared dispatcher reports CLEANUP-FAILED and exits 1 |
+
+Regression tests: `tests/test_l2_live_dispatch.py`. The Telegram adapter and Docker are fakes at their boundaries;
+the dispatcher is the real code.
+

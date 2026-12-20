@@ -11,15 +11,17 @@ Run from the branch `development/m2-personal-l2r`:
 
 ```bash
 cd /path/to/checkout && V=$HOME/venvs/m2-context-safe/bin/python && export PYTHONDONTWRITEBYTECODE=1
-FINAL=$(git rev-parse HEAD)                                   # the commit you are qualifying
-LUNAR=bcad59944d917bb855b020ae893835f67549866b                # accepted lunar successor
+FINAL="$(git rev-parse HEAD)"                                 # the commit you are qualifying
+LUNAR="bcad59944d917bb855b020ae893835f67549866b"              # accepted lunar successor
+LUNAR_DIGEST="efe3a600457ec6cbe5d886c2719ed59b906ae4aec9d840e7a07038e2900fcee8"
+CIVIL_DIGEST="295c41e98c5beeb3443ebec1cd7abbce1f63d8eb31aa4e3f27b26647b3e247d7"
 ```
 
 ## 1. Automated local qualification (no credentials; about 20 minutes)
 
 ```bash
 $V -B scripts/run-tests.py --timeout 3000 -q                  # exit 0 = all passed; 1 = failures; 2 = timeout
-$V -B scripts/l2test.py --keep-on-failure                     # exit 0 = 23/23; 1 = a FAIL or CLEANUP-FAILED; 3 = NOT-RUN
+$V -B scripts/l2test.py --keep-on-failure                     # exit 0 = 23/23; 1 = a FAIL or CLEANUP-FAILED; 3 = a NOT-RUN case
 docker ps -a --filter name=dincharya-l2test --format '{{.Names}}'   # must print nothing
 ```
 
@@ -60,8 +62,17 @@ Do this only after step 1 passes. Never use the production bot or a personal acc
    ```
 
 3. **Run the automated live journey.** The real worker reaches `api.telegram.org` with normal certificate
-   verification, and the database is still a disposable container. The fault cases, the foreign user and the slow
-   endpoint need the local endpoint, so they already passed in step 1 and are skipped here.
+   verification, and the database is still a disposable container.
+   - **Live (18 cases):** L2-BIND, L2-LOOKUP-CIVIL, L2-LOOKUP-PANCHANG, L2-CIVIL-DAILY-APPROVE, L2-CIVIL-WEEKLY-REJECT,
+     L2-CIVIL-YEARLY-APPROVE, L2-CIVIL-MONTHLY-APPROVE, L2-PREFERENCE-OFFSETS, L2-CLARIFY, L2-PAUSE-RESUME,
+     L2-MODIFY-CANCEL, L2-DUPLICATE-CALLBACK, L2-STALE-CALLBACK, L2-CONFLICT-OVERRIDE, L2-LUNAR-WITHHELD,
+     L2-REMINDER-DELIVERY, L2-CRASH-BEFORE-SEND-RESTART and L2-LUNAR-SCHEDULE.
+   - **Local-only (5 cases, step 1):** L2-FOREIGN-ACTOR, L2-FAULT-KILL-AFTER-SEND, L2-FAULT-UNKNOWN-OUTCOME,
+     L2-SLOW-DUPLICATES and L2-DISCONNECT-RESTORE. They need the local endpoint; asking for one live is refused.
+   - L2-LUNAR-SCHEDULE runs in its own disposable database, with the accepted lunar fixture published. Once the
+     reviewed forecast has too few dates left (after 17 February 2027) it reports NOT-RUN and the run exits 3,
+     never 0.
+   - Exit codes are the same as step 1. A cleanup failure exits 1.
 
    ```bash
    $V -B scripts/l2test.py --mode live --credentials ~/.config/dincharya-l2 --keep-on-failure
@@ -83,21 +94,19 @@ The gate requires both `UAT_ISOLATED_ALLOW=disposable-only` and `UAT_ISOLATED_PL
 2. Render the plan and run it:
 
    ```bash
-   $V -B -m tools.uat.isolated --repo . --candidate $LUNAR --plan-mode lunar-functional plan
-   # approval_digest must be efe3a600457ec6cbe5d886c2719ed59b906ae4aec9d840e7a07038e2900fcee8
-   UAT_ISOLATED_ALLOW=disposable-only \
-   UAT_ISOLATED_PLAN_SHA256=efe3a600457ec6cbe5d886c2719ed59b906ae4aec9d840e7a07038e2900fcee8 \
-     $V -B -m tools.uat.isolated --repo . --candidate $LUNAR native-lunar-functional
+   $V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" --plan-mode lunar-functional plan
+   # approval_digest must equal $LUNAR_DIGEST
+   UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$LUNAR_DIGEST" \
+     $V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" native-lunar-functional
    ```
 
 ### 3b. Civil
 
 ```bash
-$V -B -m tools.uat.isolated --repo . --candidate $LUNAR --plan-mode civil-functional plan
-# approval_digest must be 295c41e98c5beeb3443ebec1cd7abbce1f63d8eb31aa4e3f27b26647b3e247d7
-UAT_ISOLATED_ALLOW=disposable-only \
-UAT_ISOLATED_PLAN_SHA256=295c41e98c5beeb3443ebec1cd7abbce1f63d8eb31aa4e3f27b26647b3e247d7 \
-  $V -B -m tools.uat.isolated --repo . --candidate $LUNAR native-civil-functional
+$V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" --plan-mode civil-functional plan
+# approval_digest must equal $CIVIL_DIGEST
+UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$CIVIL_DIGEST" \
+  $V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" native-civil-functional
 ```
 
 ### 3c. Worker recovery (restart on the same cluster)
@@ -106,10 +115,13 @@ The restart profile exists only from this branch, so its candidate is `$FINAL`. 
 worker dump and its two digests. A plan rendered without them reports `BLOCKED`.
 
 ```bash
-$V -B -m tools.uat.isolated --repo . --candidate $FINAL --plan-mode civil-worker-restart \
-  --worker-archive-sha256 "$DUMP_SHA" --worker-history-sha256 "$HISTORY_SHA" plan     # note approval_digest
-UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256=<approval_digest> \
-  $V -B -m tools.uat.isolated --repo . --candidate $FINAL native-civil-worker-restart \
+DUMP="/path/to/reviewed-synthetic-worker.dump"; DUMP_SHA="<64 hex>"; HISTORY_SHA="<64 hex>"   # yours
+$V -B -m tools.uat.isolated --repo . --candidate "$FINAL" --plan-mode civil-worker-restart \
+  --worker-archive-sha256 "$DUMP_SHA" --worker-history-sha256 "$HISTORY_SHA" plan | tee restart-plan.json
+RESTART_DIGEST="$($V -c 'import json,sys; print(json.load(sys.stdin)["approval_digest"])' < restart-plan.json)"
+echo "$RESTART_DIGEST"                                         # review the plan, then grant exactly this digest
+UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$RESTART_DIGEST" \
+  $V -B -m tools.uat.isolated --repo . --candidate "$FINAL" native-civil-worker-restart \
   --worker-archive "$DUMP" --worker-archive-sha256 "$DUMP_SHA" --worker-history-sha256 "$HISTORY_SHA"
 ```
 
@@ -124,20 +136,29 @@ distribution packages are trusted.
 
 1. **Build the VM**, in its root console:
 
+   First set the variables, which come from your build record: `reviewed_source`, `prepared_venv`, `inventory`,
+   `copy_id`, `source_manifest`, `source_manifest_sha256`, `input_manifest`, `input_manifest_sha256` and
+   `prepared_venv_python`.
+
    ```bash
-   python3 -B install.py inventory --root /opt/python312 --root "$prepared_venv" --root /opt/pg17 > "$inventory"
-   python3 -B install.py residual > residual.json      # clean: true required
-   # only if residual.json lists a cluster:
-   python3 -B install.py remove-residual --cluster <dir> --system-id <id> --copy-id <32 hex> --control-sha256 <from residual.json>
-   python3 -B install.py install --copy-id … --source … --source-manifest … --source-manifest-sha256 … \
-     --input-manifest … --input-manifest-sha256 … --runtime-inventory "$inventory" --runtime-inventory-sha256 … --python …
-   python3 -B install.py readback > readback.json      # exit 0 required
+   I="$reviewed_source/tools/uat/isolated/vm_bootstrap_install/install.py"
+   python3 -B "$I" inventory --root /opt/python312 --root "$prepared_venv" --root /opt/pg17 > "$inventory"
+   inventory_sha256="$(sha256sum "$inventory" | cut -d' ' -f1)"
+   python3 -B "$I" residual > residual.json            # "clean": true required
+   # only if residual.json lists a cluster (CLUSTER, SYSTEM_ID and CONTROL_SHA from its clusters[] entry):
+   python3 -B "$I" remove-residual --cluster "$CLUSTER" --system-id "$SYSTEM_ID" --copy-id "$copy_id" --control-sha256 "$CONTROL_SHA"
+   python3 -B "$I" install --copy-id "$copy_id" --source "$reviewed_source" \
+     --source-manifest "$source_manifest" --source-manifest-sha256 "$source_manifest_sha256" \
+     --input-manifest "$input_manifest" --input-manifest-sha256 "$input_manifest_sha256" \
+     --runtime-inventory "$inventory" --runtime-inventory-sha256 "$inventory_sha256" --python "$prepared_venv_python"
+   python3 -B "$I" readback > readback.json            # exit 0 required
    ```
 
 2. **Seal it** per README §5: power off, confirm qcow2 with no backing file, record the SHA-256.
 3. **Run the clock check on the host.** Both phases always run.
 
    ```bash
+   # QEMU, QEMU_IMG, BIOS, SEALED, INPUT: absolute paths; *_SHA: their SHA-256; EMPTY_PRIVATE_DIR: a new 0700 directory
    $V -B -m tools.uat.isolated.clock_qualification run --qemu "$QEMU" --qemu-img "$QEMU_IMG" \
      --bios "$BIOS" --bios-sha256 "$BIOS_SHA" --image "$SEALED" --image-sha256 "$SEALED_SHA" \
      --input-image "$INPUT" --input-sha256 "$INPUT_SHA" --run-root "$EMPTY_PRIVATE_DIR"

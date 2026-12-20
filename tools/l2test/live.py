@@ -2,8 +2,10 @@
 
 A dedicated test bot (token in <credentials>/bot.key) and a dedicated test Telegram account driven by Telethon
 (<credentials>/telethon.json: api_id, api_hash, string_session). Needs `pip install telethon`. The worker connects to
-api.telegram.org with ordinary certificate verification (the venv's certifi bundle). Fault injection and the
-unauthorized-user case need the local endpoint and are skipped."""
+api.telegram.org with ordinary certificate verification (the venv's certifi bundle). Dispatch is shared with the
+local run (scripts/l2test.py run_cases): the same prechecks, per-case environments (the reviewed lunar fixture for
+L2-LUNAR-SCHEDULE) and exit accounting, cleanup failures included. 18 of the 23 cases run live; LIVE_SKIP lists
+the 5 local-only ones."""
 import asyncio
 import json
 from pathlib import Path
@@ -13,7 +15,20 @@ import time
 from . import stage as stg
 from .cases import CASES, ISOLATED
 
-LIVE_SKIP = {"L2-FOREIGN-ACTOR", "L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME"}
+# Local-only: they need the local endpoint (a second sender, injected kills and lost answers, delayed answers, a
+# closed listener). Every other case runs live: exactly 18 of the 23.
+LIVE_SKIP = ("L2-FOREIGN-ACTOR", "L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-SLOW-DUPLICATES",
+             "L2-DISCONNECT-RESTORE")
+
+
+def selection(only=None):
+    """The live case list, in suite order. A requested local-only or unknown id is an error, never silently dropped."""
+    names = [name for name, _ in CASES]
+    bad = sorted(set(only or ()) - set(names))
+    local = sorted(set(only or ()) & set(LIVE_SKIP))
+    if bad or local:
+        raise SystemExit("not available live: " + ", ".join(bad + local))
+    return [c for c in CASES if c[0] not in LIVE_SKIP and (not only or c[0] in only)]
 
 
 def read_private(path):
@@ -109,41 +124,26 @@ class LiveApi:
         return [e["body"]["text"] for e in self.since(mark, ("sendMessage",))]
 
 
-def main(args):
-    try:
-        import telethon  # noqa: F401
-        import certifi
-    except ImportError:
-        raise SystemExit("live mode needs telethon: pip install telethon")
+def prepare(args, api_class=None):
+    """Read the owner's dedicated test credentials and return the Env/api options for scripts/l2test.py's dispatcher,
+    which applies the same fixture prechecks, per-case environment options (the reviewed lunar fixture for
+    L2-LUNAR-SCHEDULE), grouping and cleanup accounting as the local run. Each environment gets its own session."""
+    api_class = api_class or LiveApi
+    if api_class is LiveApi:
+        try:
+            import telethon  # noqa: F401
+        except ImportError:
+            raise SystemExit("live mode needs telethon: pip install telethon")
     if not args.credentials:
         raise SystemExit("--credentials DIR is required (bot.key and telethon.json, mode 0600)")
-    from .runner import Env
+    import certifi
     token = read_private(args.credentials / "bot.key")
     creds = json.loads(read_private(args.credentials / "telethon.json"))
     bot_username = creds["bot_username"]
     stg.BOT, stg.BOT_USERNAME = int(token.split(":")[0]), bot_username
-    results = []
-    env = Env(keep_on_failure=args.keep_on_failure, live=dict(token=token, ca=certifi.where()))
+    probe = api_class(creds, token, bot_username)
     try:
-        api = LiveApi(creds, token, bot_username)
-        stg.OWNER = api.me.id
-        env.up(api=api)
-        env.boot()
-        for name, fn in CASES:
-            if args.case and name not in args.case:
-                continue
-            if name in LIVE_SKIP:
-                print(f"SKIP  {name} (needs the local endpoint)")
-                continue
-            t0 = time.monotonic()
-            try:
-                fn(env)
-                results.append((name, "PASS"))
-            except Exception as exc:
-                env.failed = True
-                results.append((name, "FAIL"))
-                print(f"FAIL  {name}: {type(exc).__name__}: {exc}")
-            print(f"{results[-1][1]:5} {name} {time.monotonic() - t0:6.1f}s", flush=True)
+        stg.OWNER = probe.me.id
     finally:
-        env.close()
-    return 0 if all(r[1] == "PASS" for r in results) else 1
+        probe.close()
+    return dict(live=dict(token=token, ca=certifi.where()), api_factory=lambda: api_class(creds, token, bot_username))
