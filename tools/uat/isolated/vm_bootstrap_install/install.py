@@ -868,7 +868,7 @@ def systemctl_show(unit):
                 "-p", "ExecStart", "-p", "ExecStartPost", "-p", "ExecStopPost", unit])
 
 
-def add_install_arguments(parser):
+def add_install_arguments(parser, *, generate=False):
     parser.add_argument("--copy-id", required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--source-manifest", type=Path, required=True)
@@ -876,14 +876,32 @@ def add_install_arguments(parser):
     parser.add_argument("--input-manifest", type=Path, required=True)
     parser.add_argument("--input-manifest-sha256", required=True)
     parser.add_argument("--runtime-inventory", type=Path, required=True)
-    parser.add_argument("--runtime-inventory-sha256", required=True)
+    if not generate:
+        parser.add_argument("--runtime-inventory-sha256", required=True)
     parser.add_argument("--python", type=Path, required=True)
+
+
+def provision(args):
+    """One attended command on a marked disposable guest. Stop before install on cluster residue."""
+    trusted_marker(args.copy_id)
+    scan = residual()
+    require(not scan["clusters"] and not scan["sudoers_d"] and not scan["scheduled_jobs"],
+            "unresolved guest residues")
+    inventory = runtime_inventory.build(["/opt/python312", "/opt/pg17", str(args.python.parent.parent)])
+    with args.runtime_inventory.open("x") as output:
+        json.dump(inventory, output, sort_keys=True)
+    args.runtime_inventory_sha256 = digest(args.runtime_inventory)
+    record = install(args)
+    checks = readback(show=systemctl_show)
+    require(checks["ok"], "guest installation readback failed")
+    return {"installation": record, "readback": checks}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
     add_install_arguments(modes.add_parser("install"))
+    add_install_arguments(modes.add_parser("provision"), generate=True)
     modes.add_parser("residual", help="read-only pre-install scan, JSON on stdout")
     cleaner = modes.add_parser("remove-residual")
     cleaner.add_argument("--cluster", type=Path, required=True)
@@ -898,6 +916,8 @@ def main(argv=None):
     try:
         if args.mode == "install":
             result = install(args)
+        elif args.mode == "provision":
+            result = provision(args)
         elif args.mode == "residual":
             result = residual()
         elif args.mode == "remove-residual":

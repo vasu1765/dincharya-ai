@@ -221,6 +221,8 @@ def qemu_argv(provisioning, phase):
     firmware = local_path(provisioning.bios)
     socket_path = qmp_path(provisioning, phase)
     rtc = phase.rtc_base.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    if phase.name == "normal":
+        rtc = "utc"
     return [
         str(binary), "-nodefaults", "-no-user-config", "-no-reboot",
         "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-smp", str(CPUS), "-m", str(MEMORY_MIB),
@@ -423,7 +425,8 @@ def read_launch_request(device):
         # Distinct infrastructure-only operation: never runs Adhika cases and carries no input pins.
         target.refuse(set(request) != {"operation", "phase", "nonce", "host_epoch", "binding"}
                       or not isinstance(request["binding"], str) or not DIGEST.fullmatch(request["binding"])
-                      or request["operation"] != CLOCK_OPERATION or request["phase"] not in PHASE_BY_NAME
+                      or request["operation"] != CLOCK_OPERATION
+                      or request["phase"] not in ("normal", *PHASE_BY_NAME)
                       or not isinstance(request["nonce"], str) or not target.NONCE.fullmatch(request["nonce"]),
                       "unexpected guest launch request")
         _utc_epoch(request["host_epoch"])

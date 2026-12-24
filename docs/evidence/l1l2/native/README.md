@@ -48,3 +48,54 @@ journal, receipt, recovery or no-resend result was produced. The expected G4
 interruption case would demonstrate a restart with no resend followed by
 explicit harness-assisted finish of a still-live lease. G5 and G6 remain
 conservative uncertain-delivery quarantine cases.
+
+## OD-27 controlled continuation
+
+Governance `042af0b71218d54200dc865a82c6436324578557` authorized G4 invocation
+#2 and the sequential use of the two unused OD-26 fault grants. Attended
+preflight found the original G4 scratch path and container absent. The
+command-scoped run verified the pinned daemon and images, the qualified
+archive and history, and the Git blobs in a fresh read-only export of
+`ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d`. All three rendered plans matched
+their recorded approval digests. The original OD-26 G4 failure remains a
+separate historical result. Its startup timeout remained unexplained and
+did not recur in the OD-27 batch.
+
+| Grant | Started (UTC, 14 Dec 2026) | Elapsed | Exit | Mandatory outcomes and consumption |
+| --- | --- | ---: | ---: | --- |
+| [G4 invocation #2](OD27-G4-2-report.json) | 13:34:08.911 | 172.160 s | 0 | 6/6 passed. Fresh OD-27 invocation consumed. |
+| [G5](OD27-G5-report.json) | 13:37:01.336 | 119.665 s | 0 | 3/3 passed. Existing OD-26 grant consumed. |
+| [G6](OD27-G6-report.json) | 13:39:01.300 | 119.712 s | 0 | 3/3 passed. Existing OD-26 grant consumed. |
+
+All 56 migrations, verified CMS encryption and decryption, TOC verification,
+and archive restore passed on each fresh PostgreSQL cluster. In every run,
+`WORKER-BIND` verified the qualified archive and restored history, the
+parked planned cutover with both runtime sessions closed at commit, and
+then the runtime binding. The harness checked the cutover journal and
+independently observed the SQL release, epoch and progress rows.
+`WORKER-MISSED` passed in each run. The archived slot was cancelled beyond
+the 300-second lookback without a transport call.
+
+| Additional case | Verified evidence |
+| --- | --- |
+| G4 `WORKER-DUE` | Early no-send, due claim and reservation, one synthetic send at attempt 1, authenticated journal outcome and matching positive receipt and SQL finish. The future slot stayed pending. |
+| G4 `WORKER-DUPLICATE` | Repeat tick made zero transport calls. The competing worker was denied its lease. |
+| G4 `WORKER-CANCELLED-STALE` | Both cancelled and superseded due slots stayed cancelled with zero transport calls. |
+| G4 `WORKER-INTERRUPTED` | Interruption after durable sent evidence and before SQL finish. A reopened worker sent nothing. The harness authenticated the receipt and explicitly finished the exact still-live lease. |
+| G5 `WORKER-PRE-SEND` | Fault before any request. The SQL and journal reservation stayed quarantined as uncertain at attempt 1, with readiness false, no positive receipt, and zero transport calls before or after reopening. |
+| G6 `WORKER-UNKNOWN` | Fault after one synthetic request. The SQL and journal reservation stayed quarantined as uncertain at attempt 1, with readiness false, no positive receipt, and zero further calls after reopening. |
+
+For each profile, child sessions closed, both invocation-owned container IDs
+were removed, scoped container/volume/network listings were empty, and the
+launcher removed the run root. Independent host Docker inventories and
+scratch-root inventories matched their baselines between every invocation
+and after G6. [Readback, full pins, and report digests](OD27-readback.json).
+
+The evidence covers actual PostgreSQL, planned cutover and released worker
+behavior with synthetic transport. G4's final finish was harness-assisted.
+The fault profiles tested conservative quarantine and fencing, leaving
+positive reconciliation unavailable without an authenticated sent receipt.
+Recovery after lease expiry and live Telegram delivery remain outside this
+batch. This result applies to the frozen candidate.
+
+For the two outstanding profiles see [FINAL-01 worker](../../../engineering/FINAL-01-WORKER.md).

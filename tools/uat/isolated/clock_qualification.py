@@ -206,7 +206,7 @@ def analyze_kernel_log(text, phase, nonce):
 
 def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce):
     """Host side. Returns a sanitized qualification record or raises Unqualified."""
-    require(phase in PHASE_RTC, 'unknown phase')
+    require(phase == 'normal' or phase in PHASE_RTC, 'unknown phase')
     require(type(value) is dict and set(value) == SAMPLE_FIELDS, 'sample fields')
     require(type(value['protocol']) is int and value['protocol'] == PROTOCOL and all(_finite(value[k]) for k in (
         'guest_realtime', 'application', 'postgres', 'guest_monotonic', 'guest_monotonic_end'))
@@ -215,7 +215,12 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, no
             and _string_list(value['available_clocksources']) and _string_list(value['cpu_flags'], allowed=TSC_FLAGS),
             'sample field types')
     require(_finite(boot_seconds) and 0 < boot_seconds <= BOOT_ALLOWANCE_SECONDS, 'boot duration')
-    base = datetime.fromisoformat(PHASE_RTC[phase]).replace(tzinfo=timezone.utc).timestamp()
+    if phase == 'normal':
+        require(type(host_before) in (tuple, list) and len(host_before) == 2 and _finite(host_before[0]),
+                'normal clock needs the host launch epoch')
+        base = host_before[0]
+    else:
+        base = datetime.fromisoformat(PHASE_RTC[phase]).replace(tzinfo=timezone.utc).timestamp()
     clocks = (value['guest_realtime'], value['guest_rtc'], value['application'], value['postgres'])
     spread = max(clocks) - min(clocks)
     require(spread <= TOLERANCE_SECONDS, 'guest clocks (SQL, Python, realtime, RTC) disagree')
@@ -237,7 +242,11 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, no
     require(mono1 >= mono0 and drift <= TOLERANCE_SECONDS, 'host realtime clock changed')
     require(mono1 - mono0 >= boot_seconds, 'boot duration exceeds host interval')
     separation_days = abs(value['guest_realtime'] - real0) / 86400
-    require(separation_days >= 300, 'guest clock not separated from host')
+    if phase == 'normal':
+        require(real0 - TOLERANCE_SECONDS <= min(clocks) <= max(clocks) <= real1 + TOLERANCE_SECONDS,
+                'normal guest clocks outside host boot interval')
+    else:
+        require(separation_days >= 300, 'guest clock not separated from host')
     return {'phase': phase, 'spread_seconds': round(spread, 6), 'elapsed_from_rtc_base': round(elapsed, 3),
             'clocksource': value['clocksource'], 'host_drift_seconds': round(drift, 3),
             'host_separation_days': round(separation_days, 1), 'kernel_records': log['records'],
@@ -351,10 +360,10 @@ def _import_timeshift():
     return timeshift
 
 
-def qualification_verdict(records):
+def qualification_verdict(records, *, include_normal=False):
     """Both phases are mandatory: a single phase, a missing phase or a repeated cluster never qualifies."""
     require(type(records) is list and [r.get('phase') if type(r) is dict else None for r in records] ==
-            list(PHASE_RTC), 'both phases are mandatory and in order')
+            (['normal', *PHASE_RTC] if include_normal else list(PHASE_RTC)), 'required phases missing or out of order')
     require(all(r.get('qualified') is True for r in records), 'a phase is not qualified')
     require(len({r.get('system_identifier') for r in records}) == len(records), 'database cluster reused between phases')
     for record in records:
@@ -369,14 +378,14 @@ def qualification_verdict(records):
 
 
 def run(*, qemu, qemu_img, bios, bios_sha256, image, image_sha256, input_image, input_sha256, run_root,
-        phases=None, runner=None, boundary=None, artifact_check=None, clock=time):
+        phases=None, runner=None, boundary=None, artifact_check=None, clock=time, include_normal=False):
     """Automated qualification of the sealed image; both phases serial, no retries, own media only."""
     ts = _import_timeshift()
     runner = runner or SubprocessRunner()
     (boundary or ts._check_host_boundary)()
     artifact_check = artifact_check or ts.protected_artifact
     require(phases is None or list(phases) == list(PHASE_RTC), 'both phases are mandatory and in order')
-    phases = list(PHASE_RTC)
+    phases = ['normal', *PHASE_RTC] if include_normal else list(PHASE_RTC)
     for tool, label in ((qemu, 'qemu'), (qemu_img, 'qemu-img'), (bios, 'firmware')):
         info = _regular(tool, label)
         artifact_check(Path(tool))
@@ -408,11 +417,15 @@ def run(*, qemu, qemu_img, bios, bios_sha256, image, image_sha256, input_image, 
         require(record['system_identifier'] not in identities, 'database cluster reused between phases')
         identities[record['system_identifier']] = name
         records.append(record)
-    return qualification_verdict(records)
+    return qualification_verdict(records, include_normal=include_normal)
 
 
 def _run_phase(ts, name, provisioning, digests, runner, clock, started):
-    phase = ts.PHASE_BY_NAME[name]
+    if name == 'normal':
+        # Infrastructure only. This phase has no calendar window or application cases.
+        phase = ts.Phase(name, datetime.fromtimestamp(clock.time(), timezone.utc), (), ())
+    else:
+        phase = ts.PHASE_BY_NAME[name]
     qemu, qemu_img, image, input_image = (provisioning.qemu_binary, provisioning.qemu_img,
                                           provisioning.guest_image, provisioning.input_image)
     directory = os.path.join(provisioning.run_root, name)
@@ -423,7 +436,10 @@ def _run_phase(ts, name, provisioning, digests, runner, clock, started):
     process = witness = None
     try:
         require(not os.path.lexists(overlay), 'overlay already exists')
-        argv = sealed_qemu_argv(qemu, overlay, input_image, evidence, name, qmp=qmp, bios=provisioning.bios)
+        if name == 'normal':
+            argv = ts.qemu_argv(provisioning, phase)
+        else:
+            argv = sealed_qemu_argv(qemu, overlay, input_image, evidence, name, qmp=qmp, bios=provisioning.bios)
         try:
             ts.validate_argv(argv, provisioning, phase)  # exactly the canonical timeshift invocation
         except Exception as exc:
@@ -506,6 +522,7 @@ def main(argv=None):
     for flag in ('qemu', 'qemu-img', 'bios', 'bios-sha256', 'image', 'image-sha256', 'input-image', 'input-sha256',
                  'run-root'):
         runner.add_argument('--' + flag, required=True)
+    runner.add_argument('--include-normal', action='store_true', help='boot at current UTC before both shifted boots')
     # No --phase: both phases are mandatory in one run.
     args = parser.parse_args(argv)
     try:
@@ -518,7 +535,8 @@ def main(argv=None):
             print(json.dumps(run(qemu=args.qemu, qemu_img=args.qemu_img, bios=args.bios,
                                  bios_sha256=args.bios_sha256, image=args.image,
                                  image_sha256=args.image_sha256, input_image=args.input_image,
-                                 input_sha256=args.input_sha256, run_root=args.run_root),
+                                 input_sha256=args.input_sha256, run_root=args.run_root,
+                                 include_normal=args.include_normal),
                              sort_keys=True))
         else:
             print(json.dumps(check(args.phase, json.loads(args.sample.read_text()), args.host_before,
