@@ -107,4 +107,4 @@ and DISCONNECT-RESTORE.
 Local endpoint, `scripts/l2test.py`: **23/23 passed, exit 0**, no container or run directory left. Offline suite, `-m unittest discover -s tests`: 2417 tests, OK
 (skipped 10).
 
-Candidate revision: CANDIDATE (local commit on `development/m2-personal-l2r`; not pushed).
+Candidate revision: `0e120a6a3ea8f66c3299807d32fdd47cd67f0ad9` on `development/m2-personal-l2r` (local, not pushed). The commit that follows records only this revision and the review brief.
