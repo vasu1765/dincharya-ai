@@ -1,0 +1,448 @@
+{
+ "log": [
+  {
+   "step": "source-export",
+   "ok": true
+  },
+  {
+   "step": "worker-openssl-version",
+   "ok": true
+  },
+  {
+   "step": "daemon-check",
+   "ok": true
+  },
+  {
+   "step": "image-check-pg",
+   "ok": true
+  },
+  {
+   "step": "image-check-app",
+   "ok": true
+  },
+  {
+   "step": "inventory-before",
+   "ok": true
+  },
+  {
+   "step": "start-postgres",
+   "ok": true
+  },
+  {
+   "step": "wait-ready",
+   "ok": true
+  },
+  {
+   "step": "socket-check",
+   "ok": true
+  },
+  {
+   "step": "identity-check",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0001_civil.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0002_daily.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0003_recovery.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0004_recording_budget.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0005_daily_release.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0006_feedback.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0007_delhi_lunar_coverage.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0008_agenda_and_rules.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0009_monthly_dashami.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0010_model_usage.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0011_duration.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0012_generic_lunar.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0013_preferences.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0014_lunar_lookup.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0015_lunar_members.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0016_qualified_lunar.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0017_lunar_scope_hardening.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0018_lunar_grant_versions.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0019_journal_operations.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0020_authority_restore_fence.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0021_synthetic_journal_delivery.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0022_recovery_withdrawal_tombstones.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0023_reviewed_delivery_recovery.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0024_reviewed_recovery_activation.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0025_journal_callback_replay.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0026_recovery_runtime_boundary.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0027_agenda_parameter_scope.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0028_lunar_algorithm_evidence.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0029_operational_backup_read_scope.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0030_planned_cutover.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0031_pre_activation_key_replacement.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-base-0032_lunar_shared_forecast_and_grant_abort.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-0033_one_off_confirmation_reminders.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_00_restore_validator.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_01_objects.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_02_enumerator.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_03_materializer_and_planner.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_04_journal.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_05_guard_and_activation.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_06_lock_order.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_07_offer_lifecycle.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_08_ordinary_decision.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0034_09_privileges.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_00_candidate_enumeration.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_01_occurrence_review_inbox.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_02_review_notice.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_03_occurrence_decision.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_04_skip_recovery_archive.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_05_lunar_approval.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_06_pause_resume_modify.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_07_gateway_actions.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_08_initial_lunar_approval.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-release-e0035_09_held_batch_dismissal.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-gregorian-e0036_00_gregorian_recurrence.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-gregorian-e0036_01_occurrence_exceptions.sql",
+   "ok": true
+  },
+  {
+   "step": "migrate-lunar-e0037_00_lunar_profile_windows.sql",
+   "ok": true
+  },
+  {
+   "step": "router-function-check",
+   "ok": true
+  },
+  {
+   "step": "worker-archive-recipient",
+   "ok": true
+  },
+  {
+   "step": "worker-archive-encrypt",
+   "ok": true
+  },
+  {
+   "step": "worker-archive-decrypt",
+   "ok": true
+  },
+  {
+   "step": "worker-archive-toc",
+   "ok": true
+  },
+  {
+   "step": "worker-archive-restore",
+   "ok": true
+  },
+  {
+   "step": "start-app",
+   "ok": true
+  },
+  {
+   "step": "harness-civil-worker",
+   "ok": true
+  },
+  {
+   "step": "owned-cleanup",
+   "ok": true
+  }
+ ],
+ "harness": {
+  "profile": "civil-worker",
+  "evidence": "real-persistence",
+  "nonce": "8dec9b944085753084970e64",
+  "system_identifier": "7719152524863946805",
+  "deferred": {
+   "telegram-delivery": "not-run",
+   "calendar-qualification-and-publication": "not-run"
+  },
+  "results": [
+   {
+    "id": "WORKER-BIND",
+    "outcome": "pass",
+    "reason": "",
+    "proof": {
+     "epoch": "8aac5f5b-b9e1-4bdd-af63-95d80e3656cf",
+     "operation": "6b587b2d-beae-4a8e-9da1-f1558faecca9",
+     "approval_sha256": "6b47951f5fd08ee56d5cb4a4bae241b98e0bd9826a3178f042e885b335be17f1",
+     "archive_sha256": "104afd725bb646ba98010c417f9dc3101f030c541d24410f5375c47d44c9e7ec",
+     "raw_archive_sha256": "f1ea975527902754173addf712c5dd128cf741b0f663bd9c3c7c5cf5fbab7f4b",
+     "history_sha256": "1df79f0c4e55d12b82023a17eae50b8a8ef66d2a37aee57b12f6e0bb93c94c7f",
+     "plan_sha256": "e795ed1a9792b141f4107eece897722b1d087b777d83beedb9d71395c8e533af",
+     "runtime_sessions_closed_at_commit": true
+    }
+   },
+   {
+    "id": "WORKER-MISSED",
+    "outcome": "pass",
+    "reason": "",
+    "proof": {
+     "slot": 1,
+     "rule": "1d06e29d-5122-41c1-b914-bbd8422d082f",
+     "occurrence": 1,
+     "state": "cancelled",
+     "lookback_seconds": 300,
+     "transport_calls": 0
+    }
+   },
+   {
+    "id": "WORKER-DUE",
+    "outcome": "pass",
+    "reason": "",
+    "proof": {
+     "slot": 3,
+     "rule": "dfa22830-f060-42a4-80ae-687077357679",
+     "operation": "0cc56c80-a7b1-4d7d-8d42-da6ac12f699f",
+     "lease": "55d45094-7c77-4fd3-af66-37af603245f8",
+     "state": "sent",
+     "attempt": 1,
+     "early_no_send": true,
+     "transport": "synthetic-in-memory",
+     "message": 50000,
+     "receipt_sha256": "92abdc46822005f1ccd9dbc1a52ba1900b7349c735c87838b3468d2a367a7836",
+     "future_slot": 2
+    }
+   },
+   {
+    "id": "WORKER-DUPLICATE",
+    "outcome": "pass",
+    "reason": "",
+    "proof": {
+     "slot": 3,
+     "operation": "0cc56c80-a7b1-4d7d-8d42-da6ac12f699f",
+     "transport_calls": 0,
+     "competing_worker_lease_denied": true
+    }
+   },
+   {
+    "id": "WORKER-CANCELLED-STALE",
+    "outcome": "pass",
+    "reason": "",
+    "proof": {
+     "cancelled_rule": "b3ee5321-0cac-41d6-81a8-34f1f7410ab3",
+     "cancelled_slot": 4,
+     "stale_rule": "6b762d60-f3ad-4b70-87af-1b482d856c2f",
+     "stale_slot": 5,
+     "replacement_rule": "9e86db21-9ced-4256-9c2f-79530b2a3a1a",
+     "transport_calls": 0
+    }
+   },
+   {
+    "id": "WORKER-INTERRUPTED",
+    "outcome": "pass",
+    "reason": "",
+    "proof": {
+     "slot": 7,
+     "rule": "fb84fd48-bddc-4b84-be24-171f77bda9bc",
+     "operation": "99ab10d1-b075-461f-b04e-6d6890d1cc15",
+     "lease": "8ae64eee-09ed-4fd3-a216-682afc790cba",
+     "state": "sent",
+     "attempt": 1,
+     "fault": "fault-injected-before-sql-finish",
+     "restart_transport_calls": 0,
+     "message": 50001,
+     "receipt_sha256": "56e86671eef575b4745492df2f24fa3f789a11e3341358990c70ed8fffcae988",
+     "reconciliation": "harness-exact-live-lease-finish",
+     "lease_still_live": true
+    }
+   }
+  ],
+  "child_cleanup": "closed",
+  "counts": {
+   "pass": 6,
+   "expected-clarification": 0,
+   "unsupported": 0,
+   "fail": 0,
+   "blocked": 0,
+   "not-run": 0
+  }
+ },
+ "scope": "native civil-worker batch 1",
+ "execution": "attended",
+ "source_sha256": "737813ec5f95f89ede0fb5c791c616e9448c0f1ed4bcc3b4e26063c918c7649f",
+ "rendered_digest": "a964c4c7939a92c912e56a2e389bf873ce9ed1a32c30bc34139b955166e70bba",
+ "worker_openssl_version": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+ "inventory_before": {
+  "container": [],
+  "volume": [],
+  "network": []
+ },
+ "system_identifier": "7719152524863946805",
+ "cleanup": {
+  "ledger": {
+   "pg": "1f2de04bbcac108d56f87c2f1c02071b080601d04891fd733cdb3011f8482d96",
+   "app": "c9613b4805ca695475e1bbebbc3e40268dc17466530fa2156edd8f35ad93e7b0"
+  },
+  "removed": [
+   "c9613b4805ca695475e1bbebbc3e40268dc17466530fa2156edd8f35ad93e7b0",
+   "1f2de04bbcac108d56f87c2f1c02071b080601d04891fd733cdb3011f8482d96"
+  ],
+  "errors": [],
+  "after": {
+   "container": [],
+   "volume": [],
+   "network": []
+  },
+  "uncertain_creation": false,
+  "clean": true
+ },
+ "host_cleanup": "removed",
+ "exit": 0,
+ "candidate": "ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d",
+ "nonce": "8dec9b944085753084970e64",
+ "production": "UNVERIFIED"
+}

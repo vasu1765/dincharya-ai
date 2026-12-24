@@ -143,7 +143,9 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(children[0].process.returncode, -signal.SIGKILL)
         self.assertIsNotNone(children[1].process.returncode)  # cleaned up, no stray process
         self.assertEqual((proof["killed_pid"], proof["respawned_pid"]), (children[0].pid, children[1].pid))
-        native_worker.validate_proof("WORKER-RESTART", proof, None, None, None)
+        # Process evidence alone cannot qualify an actual post-reopen claim.
+        with self.assertRaisesRegex(Exception, "worker proof commitments differ"):
+            native_worker.validate_proof("WORKER-RESTART", proof, None, None, None)
 
 
 class WiringTests(unittest.TestCase):
@@ -165,7 +167,7 @@ class WiringTests(unittest.TestCase):
                             environment.approval_digest(environment.build_plan(mode=environment.WORKER_UNKNOWN_MODE, **PINS), CAND))
 
     def test_restart_proof_commitments_are_enforced(self):
-        proof = {"state": "uncertain", "restart_transport_calls": 0, "worker_killed": True, "worker_pid_replaced": True,
+        proof = {"state": "uncertain", "post_reopen_tick_fenced": True, "restart_transport_calls": 0, "worker_killed": True, "worker_pid_replaced": True,
                  "backend_replaced": True, "journal_head_matches_tip": True, "receipt_custody_unchanged": True,
                  "no_resend": True, "reconciliation": "held-without-positive-receipt", "killed_pid": 5, "respawned_pid": 6}
         native_worker.validate_proof("WORKER-RESTART", proof, None, None, None)

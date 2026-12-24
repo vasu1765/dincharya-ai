@@ -835,6 +835,61 @@ class WorkerCaseTests(unittest.TestCase):
             rows.append(dict(id=ident, outcome=expected, reason="", proof=case(suite)))
         return rows
 
+    def test_restart_requires_fenced_product_tick_after_journal_reopen(self):
+        from tools.uat.isolated import restart_adapters
+
+        model = self.model(env.WORKER_RESTART_MODE)
+        h = model.h
+        h.open_worker = model.restart
+        original = h.journal
+        with patch.object(restart_adapters, "run_restart", return_value={}), \
+                patch.object(restart_adapters, "wait_released"):
+            report = self.execute_cases(model)
+        self.assertIsNot(h.journal, original)
+        self.assertIs(h.journal, h.custody.journal)
+        self.assertTrue(report[-1]["proof"]["post_reopen_tick_fenced"])
+        self.assertEqual(model.rows["slot"][9]["state"], "uncertain")
+        self.assertEqual(len(model.suite.reminders.calls), 1)
+
+    def test_native_expiry_profile_reopens_custody_sweeps_and_settles_without_replay(self):
+        model = RecoveryPersistence(env.WORKER_EXPIRY_MODE)
+        h = model.h
+        self.addCleanup(h.close)
+        h.worker_session = Mock()
+        h.gateway = Mock()
+        h.open_worker = model.restart
+        h.archive_checkpoint = sha256(worker.record_bytes(
+            h.journal.checkpoint(str(uuid4()), HISTORY, h.archive_sha256))).hexdigest()
+        original = h.journal
+
+        def admin(statement, args=()):
+            if statement == "SELECT beta.fence_restore()":
+                model.fence_restore()
+                return cursor()
+            if statement == "SELECT epoch,enabled FROM beta.authority":
+                return cursor((model.authority_epoch, model.authority_enabled))
+            if "beta.recovered_delivery_resolution" in statement:
+                permit, operation = args
+                self.assertEqual(model.resolution_rows, [dict(permit=permit, operation=operation, slot=9)])
+                row = model.rows["slot"][9]
+                values = tuple(row[k] for k in ("state", "chat", "message", "attempts", "lease", "deadline"))
+                return SimpleNamespace(fetchall=lambda: [values])
+            raise AssertionError(statement)
+
+        h.admin = SimpleNamespace(execute=admin)
+        report = self.execute_cases(model)
+        proof = report[-1]["proof"]
+        self.assertIsNot(h.journal, original)
+        self.assertIs(h.journal, h.custody.journal)
+        self.assertEqual((model.restarts, len(model.suite.reminders.calls)), (1, 1))
+        self.assertEqual(model.rows["attempt"][proof["lease"]]["outcome"], "uncertain")
+        self.assertEqual(model.rows["slot"][9]["state"], "sent")
+        worker.validate_proof("WORKER-EXPIRY", proof, None, None, None)
+        for key, bad in (("expired_lease_quarantined", False), ("restart_transport_calls", 1),
+                         ("receipt_sha256", ""), ("permit", ""), ("attempt", 2)):
+            with self.subTest(key=key), self.assertRaises(Exception):
+                worker.validate_proof("WORKER-EXPIRY", proof | {key: bad}, None, None, None)
+
     def test_every_case_matches_sql_journal_transport_and_receipt_contract(self):
         for profile, sends, receipts in ((env.WORKER_MODE, 2, 2), (env.WORKER_PRE_SEND_MODE, 0, 0),
                                          (env.WORKER_UNKNOWN_MODE, 1, 0)):

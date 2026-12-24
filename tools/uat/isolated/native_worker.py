@@ -1,4 +1,5 @@
 """Real-persistence Level 1 worker cases with synthetic-only transport."""
+from dataclasses import replace
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -197,6 +198,8 @@ class WorkerHarness(pgharness.PgHarness):
             baseline, restore = self.restore_evidence(backup)
             self.epoch = baseline["epoch"]
             parked, archives = self.create_custody(self.epoch)
+            checkpoint = self.journal.checkpoint(str(uuid4()), self.history_sha256, self.archive_sha256)
+            self.archive_checkpoint = sha256(record_bytes(checkpoint)).hexdigest()
             self.bind_stage = "worker-planned-cutover"
             evidence = self.commit_cutover(baseline, restore, parked, archives, reviewer, executor)
 
@@ -249,6 +252,13 @@ class WorkerHarness(pgharness.PgHarness):
             sleep(0.05)
         self.open_worker()
         assert self.worker.execute("SELECT pg_backend_pid()").fetchone()[0] != previous
+
+    def reopen_custody(self):
+        self.journal.close()
+        self.journal = self.stack.enter_context(SegmentedJournal.open(
+            self.journal_path, self.journal_key, trusted_head=self.tip.read()))
+        self.journal.bind_tip_custodian(self.tip)
+        self.custody = replace(self.custody, journal=self.journal)
 
     def ready(self):
         row = self.worker.execute("SELECT beta.recording_ready()").fetchone()
@@ -349,6 +359,8 @@ class CivilWorker(CivilFunctional):
         self.due = due
         self.interrupt_due = due + timedelta(minutes=1)
         last_due = self.interrupt_due if self.profile == environment.WORKER_MODE else due
+        if self.profile == environment.WORKER_EXPIRY_MODE:
+            last_due = due + timedelta(minutes=2)
         self.h.require_budget((last_due - self.now).total_seconds() + FINISH_BUDGET)
         if due.date() != self.today or (due + timedelta(minutes=10)).date() != self.today:
             raise lifecycle.HarnessBlocked("worker fixture needs time before the IST date boundary")
@@ -480,10 +492,14 @@ class CivilWorker(CivilFunctional):
         assert {path.name for path in self.h.receipts.root.iterdir()} == {
             f"{operation}.json" for operation in self.saved_receipts}
 
-    def finish(self, slot_id, reservation, outcome, receipt_sha, *, message=None, attested=False):
+    def finish(self, slot_id, reservation, outcome, receipt_sha, *, message=None, attested=False, sent_message=None):
         state = outcome
         chat = self.h.owner if message is not None else None
-        expected = self.outcome(reservation, outcome, receipt_sha, chat, message)
+        if sent_message is not None:
+            assert attested and outcome == "uncertain" and message is None
+            expected = self.outcome(reservation, "sent", receipt_sha, self.h.owner, sent_message)
+        else:
+            expected = self.outcome(reservation, outcome, receipt_sha, chat, message)
         additions = {"attempt": 1}
         if not attested:
             additions[OUTCOME] = 1
@@ -576,7 +592,96 @@ class CivilWorker(CivilFunctional):
         """W-04: real worker process kill and respawn against the SAME cluster, after WORKER-UNKNOWN left a slot uncertain."""
         from . import restart_adapters
 
-        return restart_adapters.run_restart(self)
+        proof = restart_adapters.run_restart(self)
+        restart_adapters.wait_released(self.h.admin)
+        self.h.reopen_custody()
+        self.h.open_worker()
+        self.check_quarantine()
+        return proof | {"post_reopen_tick_fenced": True}
+
+    def check_quarantine(self):
+        assert not self.h.ready()
+        head, _ = self.journal_heads()
+        calls = []
+        try:
+            self.tick(lambda *args: calls.append(args))
+        except Exception as exc:
+            assert getattr(exc, "sqlstate", None) == "P0001", "restart did not hit recording inspection"
+        else:
+            raise AssertionError("worker claim succeeded in uncertain state")
+        assert not calls and self.journal_heads()[0] == head
+        self.delta({}, substep="worker-reopened-quarantine")
+        self.check_receipt_inventory()
+
+    def expiry(self):
+        """Expire an interrupted synthetic send, then settle only the authenticated paired receipt."""
+        self.prepare()
+        self.wait_for_due(self.due, 130)
+        seen = {}
+        worker = InterruptBeforeFinish(self.h.worker)
+        try:
+            self.recorded_tick(self.fenced, seen, connection=worker, due=self.due)
+        except FinishInterrupted:
+            pass
+        else:
+            raise AssertionError("worker did not interrupt before SQL finish")
+        reservation, message = seen["reservation"], seen["message"]
+        operation = reservation["operation"]
+        assert worker.operation == operation and len(self.reminders.calls) == 1
+        _, original = self.authenticate_sent(reservation, message)
+        digest = evidence_digest(original)
+        expected = self.outcome(reservation, "sent", digest, self.h.owner, message)
+        (attested,) = self.delta({OUTCOME: 1}, substep="worker-expiry-before-finish")[OUTCOME]
+        _fields(attested, **expected)
+        head, _ = self.journal_heads()
+        deadline = datetime.fromisoformat(self.state["slot"][self.fenced]["deadline"])
+        self.h.worker_session.close()
+        self.h.reopen_custody()
+        assert self.journal_heads()[0] == head
+        self.h.wait_until(deadline, 125)
+        self.h.open_worker()
+        _, evidence = self.authenticate_sent(reservation, message)
+        assert evidence == original and self.h.database_now() >= deadline and self.h.ready()
+        calls = []
+        self.tick(lambda *args: calls.append(args))
+        assert not calls and self.journal_heads()[0] == head
+        proof = self.finish(self.fenced, reservation, "uncertain", digest, attested=True,
+                            sent_message=message)
+        self.check_quarantine()
+        permit = self.settle_receipt(operation, evidence, message)
+        return proof | {"state": "sent", "expired_lease_quarantined": True,
+                        "receipt_sha256": digest, "permit": permit, "message": message,
+                        "transport_calls": 1, "restart_transport_calls": 0,
+                        "reconciliation": "reviewed-receipt-disabled-epoch"}
+
+    def settle_receipt(self, operation, evidence, message):
+        # Exercise the reviewed recovery port on this synthetic, disabled cluster only.
+        h = self.h
+        h.worker_session.close()
+        h.gateway.close()
+        h.admin.execute("SELECT beta.fence_restore()")
+        epoch, enabled = h.admin.execute("SELECT epoch,enabled FROM beta.authority").fetchone()
+        assert not enabled and str(epoch) != h.epoch
+        h.journal.renew_epoch(str(epoch), h.archive_sha256, h.archive_checkpoint)
+        reviewer = ReviewedPostgresReceipt(h.journal, h.attestor, h.operator)
+        driver = JournalDelivery(h.journal, PostgresJournalDelivery(h.attestor, h.worker),
+                                 lambda *_: None, h.receipts)
+        binding = reviewer.attest(driver, operation, evidence)
+        permit = str(uuid4())
+        review = sha256(canonical(dict(operation=operation, binding=binding, synthetic=True))).hexdigest()
+        reviewer.review(permit, operation, binding, review, h.database_now() + timedelta(minutes=5))
+        assert reviewer.consume(permit, driver, operation, evidence) is True
+        assert h.admin.execute(
+            "SELECT s.state,s.chat,s.message,s.attempts,s.lease,s.deadline FROM beta.slot s "
+            "JOIN beta.recovered_delivery_resolution r ON s.id=r.slot "
+            "WHERE r.permit=%s AND r.operation=%s", (permit, operation)).fetchall() == [
+                ("sent", h.owner, message, 1, None, None)]
+        final = self.snapshot()
+        assert final["attempt"] == self.state["attempt"] and final[RESERVATION] == self.state[RESERVATION]
+        assert final[OUTCOME] == self.state[OUTCOME] and len(self.reminders.calls) == 1
+        assert h.journal.head == h.tip.read() and h.journal.head["authority_epoch"] == str(epoch)
+        self.check_receipt_inventory()
+        return permit
 
     def pre_send(self):
         return self.fencing_case("WORKER-PRE-SEND", NotAccepted, before_request=True)
@@ -606,14 +711,8 @@ class CivilWorker(CivilFunctional):
         before, _ = self.journal_heads()
         previous = (self.message, list(self.reminders.calls))
         self.h.restart_worker()
-        assert not self.h.ready()
+        self.check_quarantine()
         calls = []
-        try:
-            self.tick(lambda *args: calls.append(args))
-        except Exception as exc:
-            assert getattr(exc, "sqlstate", None) == "P0001", "restart did not hit recording inspection"
-        else:
-            raise AssertionError("worker claim succeeded in uncertain state")
         store = PostgresJournalDelivery(self.h.attestor, self.h.worker)
         delivery = JournalDelivery(self.h.journal, store, lambda *args: calls.append(args), self.h.receipts)
         try:
@@ -646,6 +745,7 @@ PROFILES = {
     ),
     environment.WORKER_PRE_SEND_MODE: BIND_AND_MISSED + (("WORKER-PRE-SEND", CivilWorker.pre_send, "pass"),),
     environment.WORKER_UNKNOWN_MODE: BIND_AND_MISSED + (("WORKER-UNKNOWN", CivilWorker.unknown_outcome, "pass"),),
+    environment.WORKER_EXPIRY_MODE: BIND_AND_MISSED + (("WORKER-EXPIRY", CivilWorker.expiry, "pass"),),
     environment.WORKER_RESTART_MODE: BIND_AND_MISSED + (
         ("WORKER-UNKNOWN", CivilWorker.unknown_outcome, "pass"),
         ("WORKER-RESTART", CivilWorker.restart_custody, "pass"),
@@ -667,7 +767,10 @@ def validate_proof(case, proof, archive_pin, raw_pin, history_pin):
         "WORKER-INTERRUPTED": {"state": "sent", "attempt": 1, "restart_transport_calls": 0,
                                "reconciliation": "harness-exact-live-lease-finish", "lease_still_live": True},
         "WORKER-UNKNOWN": fenced | {"transport_calls": 1},
-        "WORKER-RESTART": {"state": "uncertain", "restart_transport_calls": 0, "worker_killed": True,
+        "WORKER-EXPIRY": {"state": "sent", "attempt": 1, "expired_lease_quarantined": True,
+                          "transport_calls": 1, "restart_transport_calls": 0,
+                          "reconciliation": "reviewed-receipt-disabled-epoch"},
+        "WORKER-RESTART": {"state": "uncertain", "post_reopen_tick_fenced": True, "restart_transport_calls": 0, "worker_killed": True,
                            "worker_pid_replaced": True, "backend_replaced": True, "journal_head_matches_tip": True,
                            "receipt_custody_unchanged": True, "no_resend": True,
                            "reconciliation": "held-without-positive-receipt"},
@@ -685,6 +788,7 @@ def validate_proof(case, proof, archive_pin, raw_pin, history_pin):
         "WORKER-PRE-SEND": ("rule operation lease", "", "slot"),
         "WORKER-INTERRUPTED": ("rule operation lease", "receipt_sha256", "slot message"),
         "WORKER-UNKNOWN": ("rule operation lease", "", "slot attempted_message"),
+        "WORKER-EXPIRY": ("rule operation lease permit", "receipt_sha256", "slot message"),
         "WORKER-RESTART": ("", "", "killed_pid respawned_pid"),
     }[case]
     uuids, digests, numbers = (names.split() for names in fields)

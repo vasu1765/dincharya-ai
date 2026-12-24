@@ -55,7 +55,7 @@ def native_run(candidate, plan_mode, repo=environment.REPO, *, worker_archive=No
     if plan_mode in environment.WORKER_MODES and worker_archive is None:
         print("refused: native worker requires a reviewed synthetic archive", file=sys.stderr)
         return environment.EXIT_REFUSED
-    if plan_mode == environment.WORKER_RESTART_MODE:
+    if plan_mode in (environment.WORKER_RESTART_MODE, environment.WORKER_EXPIRY_MODE):
         # Single use: the approval digest is consumed (O_EXCL) before Docker or any other side effect.
         from .lifecycle import HarnessBlocked
         from .native_worker_restart import consume_approval

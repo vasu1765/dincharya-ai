@@ -174,7 +174,7 @@ class ApprovalTests(unittest.TestCase):
         launcher = (Path(restart.__file__).parent / "__main__.py").read_text()
         # 04: the launcher imports it lazily, only inside the restart-mode consumption branch.
         self.assertEqual(launcher.count("native_worker_restart"), 1)
-        self.assertIn("if plan_mode == environment.WORKER_RESTART_MODE:", launcher)
+        self.assertIn("if plan_mode in (environment.WORKER_RESTART_MODE, environment.WORKER_EXPIRY_MODE):", launcher)
         self.assertNotIn("native_worker_restart", (Path(environment.__file__)).read_text())
         self.assertFalse(Path(restart.__file__).name.startswith("test"))
 

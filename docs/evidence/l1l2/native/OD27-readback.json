@@ -1,0 +1,103 @@
+{
+  "governance": "042af0b71218d54200dc865a82c6436324578557",
+  "candidate": "ed534b5e9bf195b4b9b6c5ad29a94a437f390a0d",
+  "source_sha256": "737813ec5f95f89ede0fb5c791c616e9448c0f1ed4bcc3b4e26063c918c7649f",
+  "archive_sha256": "f1ea975527902754173addf712c5dd128cf741b0f663bd9c3c7c5cf5fbab7f4b",
+  "history_sha256": "1df79f0c4e55d12b82023a17eae50b8a8ef66d2a37aee57b12f6e0bb93c94c7f",
+  "pins": {
+    "pg_image": "sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f",
+    "app_image": "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca",
+    "daemon_id": "44c1ef83-c50e-4ecc-8f19-4b112bc40f29"
+  },
+  "original_g4_scratch_absent": true,
+  "independent_inventory_sha256": "6f339dced8a70186a68e61d15a2abaadc492bfd281d07c7e04c259fde731ebff",
+  "runs": [
+    {
+      "gate": "G4-2",
+      "approval_sha256": "5a7f7bf28df25328c2a7a272d51acefbdfb5e96111f3328408fb62dc9fc9f3c4",
+      "template_sha256": "6deaed2eb399d0e1109fdb4fb3cfe2afcc308e929fcba3f57746189722bba91b",
+      "rendered_sha256": "a964c4c7939a92c912e56a2e389bf873ce9ed1a32c30bc34139b955166e70bba",
+      "migration_chain_sha256": "5044109f812c3f26e1cdf5837ddf5c1feb6b45fd3fb25fb420bf81770d16efa9",
+      "started_utc": "2026-12-14T13:34:08.911+00:00",
+      "report": "OD27-G4-2-report.json",
+      "report_sha256": "83a1809e15fca5b18fa44737dbc0b57d2664a0edef892383eb2aae9761b106e9",
+      "grant_consumed": true,
+      "cluster_system_identifier": "7719152524863946805",
+      "cases": {
+        "WORKER-BIND": "pass",
+        "WORKER-MISSED": "pass",
+        "WORKER-DUE": "pass",
+        "WORKER-DUPLICATE": "pass",
+        "WORKER-CANCELLED-STALE": "pass",
+        "WORKER-INTERRUPTED": "pass"
+      },
+      "removed_container_ids": [
+        "c9613b4805ca695475e1bbebbc3e40268dc17466530fa2156edd8f35ad93e7b0",
+        "1f2de04bbcac108d56f87c2f1c02071b080601d04891fd733cdb3011f8482d96"
+      ],
+      "scoped_inventory_empty": true,
+      "host_root_removed": true,
+      "child_sessions_closed": true,
+      "exit": 0,
+      "elapsed_s": 172.16,
+      "inventory_unchanged": true,
+      "scratch_unchanged": true
+    },
+    {
+      "gate": "G5",
+      "approval_sha256": "b37208a08360f56a14164e25f1dbccb462bbc25668bf2426588414c215267868",
+      "template_sha256": "ca62489fe18e2c45c151b26cd957bb780df0666946c3ce916872e7ff049334ac",
+      "rendered_sha256": "85b5a2da05ea0e96b5fcdf81dc21eb8f4099e7b33fbb49e7f07525db5b3dc5f0",
+      "migration_chain_sha256": "5044109f812c3f26e1cdf5837ddf5c1feb6b45fd3fb25fb420bf81770d16efa9",
+      "started_utc": "2026-12-14T13:37:01.336+00:00",
+      "report": "OD27-G5-report.json",
+      "report_sha256": "adb0c3a6e9cb415c76f69b709537d5d6b9d94719f07284b73da43e186f452323",
+      "grant_consumed": true,
+      "cluster_system_identifier": "7719153262141161513",
+      "cases": {
+        "WORKER-BIND": "pass",
+        "WORKER-MISSED": "pass",
+        "WORKER-PRE-SEND": "pass"
+      },
+      "removed_container_ids": [
+        "96a35f4c05349b85e399b69bbd31e0c8fe80629395942582b5440a7c7c6b6ddc",
+        "83b9911188e8ad99e1967d46e8a330211da686cf2d9acf3cf9638cf4f1fe12c1"
+      ],
+      "scoped_inventory_empty": true,
+      "host_root_removed": true,
+      "child_sessions_closed": true,
+      "exit": 0,
+      "elapsed_s": 119.665,
+      "inventory_unchanged": true,
+      "scratch_unchanged": true
+    },
+    {
+      "gate": "G6",
+      "approval_sha256": "d9cec2862ee7e2bca14da1903a566a7b6d16317c6d690bfe0a9035a1132bbe23",
+      "template_sha256": "5c2cb07dfee9adb0528be26d9cf344a14dfa07680504b169370590fce5a74131",
+      "rendered_sha256": "4151033ccfb4b275c30cd92cb0dbba16fbc3e7bf14ae4f6d238e48af6de1b624",
+      "migration_chain_sha256": "5044109f812c3f26e1cdf5837ddf5c1feb6b45fd3fb25fb420bf81770d16efa9",
+      "started_utc": "2026-12-14T13:39:01.300+00:00",
+      "report": "OD27-G6-report.json",
+      "report_sha256": "d28e3186bee6ca371590bcc679a632abb3e955efa53ba71ee387e1bfcd42be22",
+      "grant_consumed": true,
+      "cluster_system_identifier": "7719153777154412585",
+      "cases": {
+        "WORKER-BIND": "pass",
+        "WORKER-MISSED": "pass",
+        "WORKER-UNKNOWN": "pass"
+      },
+      "removed_container_ids": [
+        "6e49e990fcbe4091d7e697667b10bacd89750cb2f9f4bb6325b5cf61ca2d9218",
+        "eb14c2b5519855f22fa9dac679092abaf571c1c52495624f3f470a4ee7788490"
+      ],
+      "scoped_inventory_empty": true,
+      "host_root_removed": true,
+      "child_sessions_closed": true,
+      "exit": 0,
+      "elapsed_s": 119.712,
+      "inventory_unchanged": true,
+      "scratch_unchanged": true
+    }
+  ]
+}
