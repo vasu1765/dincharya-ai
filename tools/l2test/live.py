@@ -7,6 +7,7 @@ local run (scripts/l2test.py run_cases): the same prechecks, per-case environmen
 L2-LUNAR-SCHEDULE) and exit accounting, cleanup failures included. 18 of the 23 cases run live; LIVE_SKIP lists
 the 5 local-only ones."""
 import asyncio
+import concurrent.futures
 import json
 from pathlib import Path
 import threading
@@ -38,8 +39,22 @@ def read_private(path):
     return path.read_text().strip()
 
 
+class SessionNotAuthorized(RuntimeError):
+    """Raised inside the loop (SystemExit there would stop the loop thread instead of resolving the call)."""
+
+
 class LiveApi:
-    """Same surface as BotApi, backed by a Telethon user session that talks to the real bot."""
+    """Same surface as BotApi, backed by a Telethon user session that talks to the real bot.
+
+    Telethon (1.x) has no usable `loop=` argument: a client binds to whichever event loop is *running in the calling
+    thread*, and several of its methods (`start`, `disconnect`, `connect` on some paths) are plain functions that run
+    synchronously on that thread's loop when no loop is running there. Every Telethon call is therefore *created and
+    awaited inside* the harness's single background loop (`run`), never constructed on the caller's thread; that
+    includes constructing the client itself, registering handlers and disconnecting."""
+
+    CALL_TIMEOUT = 60
+    quiet = 3.0   # settle(): live updates (edits after a callback answer) arrive with real network latency
+    same_message_ids = False   # the user's message ids are not the bot's (each private-chat side has its own box)
 
     def __init__(self, creds, token, bot_username):
         from telethon import TelegramClient, events
@@ -47,25 +62,64 @@ class LiveApi:
         self.token, self.base = token, None
         self.cond = threading.Condition()
         self.log, self.messages, self.on_kill, self._probed = [], {}, None, 0.0
+        self.client, self._closed, self._pending = None, False, set()
         self.loop = asyncio.new_event_loop()
-        threading.Thread(target=self.loop.run_forever, daemon=True).start()
-        self.client = TelegramClient(StringSession(creds["string_session"]), creds["api_id"], creds["api_hash"], loop=self.loop)
-        self.call(self.client.start())
-        self.me = self.call(self.client.get_me())
-        self.bot = self.call(self.client.get_entity(bot_username))
+        self._thread = threading.Thread(target=self.loop.run_forever, name="l2test-telethon", daemon=True)
+        self._thread.start()
+        try:
+            async def connect():
+                client = TelegramClient(StringSession(creds["string_session"]), int(creds["api_id"]), creds["api_hash"])
+                self.client = client
+                await client.connect()
+                # Never client.start(): it prompts for a phone number and code on stdin. The owner authenticated this
+                # session once with scripts/l2-live-setup.py; an unauthorized session is an owner action, not a retry.
+                if not await client.is_user_authorized():
+                    raise SessionNotAuthorized()
+                me = await client.get_me()
+                bot = await client.get_entity(bot_username)
 
-        async def on_message(event, edited=False):
-            if event.sender_id != self.bot.id:
-                return
-            markup = [[{"text": b.text, "callback_data": (b.data or b"").decode()} for b in row]
-                      for row in (event.message.buttons or [])]
-            body = {"text": event.message.message}
-            if markup:
-                body["reply_markup"] = {"inline_keyboard": markup}
-            self.record("editMessageText" if edited else "sendMessage", body, event.message.id)
+                async def on_new(event):
+                    await self._on_message(event, edited=False)
 
-        self.client.add_event_handler(on_message, events.NewMessage(chats=self.bot))
-        self.client.add_event_handler(lambda e: on_message(e, True), events.MessageEdited(chats=self.bot))
+                async def on_edit(event):
+                    await self._on_message(event, edited=True)
+
+                client.add_event_handler(on_new, events.NewMessage(chats=bot))
+                client.add_event_handler(on_edit, events.MessageEdited(chats=bot))
+                return me, bot
+
+            try:
+                self.me, self.bot = self.run(connect)
+            except SessionNotAuthorized:
+                raise SystemExit("the dedicated Telethon session is not authorized: rerun scripts/l2-live-setup.py") from None
+        except BaseException:
+            self.close()
+            raise
+
+    async def _on_message(self, event, edited):
+        if event.sender_id != self.bot.id:
+            return
+        markup = [[{"text": b.text, "callback_data": (b.data or b"").decode()} for b in row]
+                  for row in (event.message.buttons or [])]
+        body = {"text": event.message.message}
+        if markup:
+            body["reply_markup"] = {"inline_keyboard": markup}
+        self.record("editMessageText" if edited else "sendMessage", body, event.message.id)
+
+    def run(self, factory, timeout=None):
+        """Run `factory()` (a zero-argument callable returning an awaitable) inside the background loop and return its
+        result. The awaitable is created on the loop thread, so Telethon sees the running loop."""
+        if self._closed or not self._thread.is_alive():
+            raise RuntimeError("the Telethon loop is closed")
+
+        async def runner():
+            return await factory()
+        future = asyncio.run_coroutine_threadsafe(runner(), self.loop)
+        try:
+            return future.result(timeout or self.CALL_TIMEOUT)
+        except BaseException:
+            future.cancel()
+            raise
 
     def worker_ready(self, since):
         """The worker is observed answering: a probe message is sent (at most every 10 s) and ready means a bot message
@@ -78,30 +132,84 @@ class LiveApi:
             self.user_send("/help")
         return False
 
-    def call(self, coro):
-        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(60)
-
     def record(self, method, body, message_id):
         with self.cond:
             self.log.append(dict(seq=len(self.log), t=time.time(), method=method, body=body, outcome="ok",
-                                 result={"message_id": message_id}))
-            self.messages[message_id] = body
+                                 result={"message_id": message_id} if message_id is not None else True))
+            if message_id is not None:
+                self.messages[message_id] = body
             self.cond.notify_all()
 
     def user_send(self, text, user=None):
-        self.call(self.client.send_message(self.bot, text))
+        self.run(lambda: self.client.send_message(self.bot, text))
+
+    PRESS_WAIT = 2.5   # an immediate answer or platform refusal arrives within this; the rest finishes in the loop
 
     def user_press(self, message_id, data, user=None):
-        from telethon import functions
-        self.call(self.client(functions.messages.GetBotCallbackAnswerRequest(
-            peer=self.bot, msg_id=message_id, data=data.encode())))
+        """Press an inline button as the test user.
+
+        Telegram itself refuses a press on a control the bot has already removed (MESSAGE_ID_INVALID / DATA_INVALID):
+        such a press never reaches the bot. That is recorded as `callbackRefused` only when the bot's latest recorded
+        version of the message really no longer carries this control; any other refusal is raised. The bot's
+        answerCallbackQuery is recorded when Telegram returns it; the worker acknowledges a first press by editing the
+        message and does not answer it, so Telegram's own callback timeout completes in the background
+        (`callbackTimeout`) instead of blocking the case."""
+        from telethon import errors, functions
+        request = functions.messages.GetBotCallbackAnswerRequest(peer=self.bot, msg_id=message_id, data=data.encode())
+
+        async def press():
+            try:
+                answer = await self.client(request)
+            except errors.BotResponseTimeoutError:
+                self.record("callbackTimeout", {"text": "", "callback_data": data}, None)
+                return None
+            self.record("answerCallbackQuery", {"text": answer.message or "", "show_alert": bool(answer.alert),
+                                                "callback_data": data}, None)
+            return answer
+
+        if self._closed:
+            raise RuntimeError("the Telethon loop is closed")
+        future = asyncio.run_coroutine_threadsafe(press(), self.loop)
+        self._pending.add(future)
+        future.add_done_callback(self._pending.discard)
+        try:
+            future.result(self.PRESS_WAIT)
+        except concurrent.futures.TimeoutError:
+            return   # still waiting for Telegram's answer or timeout; recorded by the loop when it completes
+        except (errors.MessageIdInvalidError, errors.DataInvalidError) as exc:
+            with self.cond:
+                current = self.messages.get(message_id, {})
+            controls = [b.get("callback_data") for row in (current.get("reply_markup") or {}).get("inline_keyboard", [])
+                        for b in row]
+            if message_id not in self.messages or data in controls:
+                raise
+            self.record("callbackRefused", {"text": "", "callback_data": data, "reason": type(exc).__name__}, None)
 
     def add_fault(self, *a, **k):
         raise NotImplementedError("fault injection needs the local endpoint")
 
     def close(self):
-        self.call(self.client.disconnect())
-        self.loop.call_soon_threadsafe(self.loop.stop)
+        """Disconnect inside the loop (Telethon's disconnect() is synchronous on a thread with no running loop), then
+        stop and close the loop. Idempotent; a failed disconnect still stops the loop and is re-raised."""
+        if self._closed:
+            return
+        error = None
+        try:
+            for future in list(self._pending):   # presses still waiting for Telegram's callback timeout
+                future.cancel()
+            if self.client is not None and self._thread.is_alive():
+                self.run(lambda: self.client.disconnect(), timeout=30)
+        except BaseException as exc:
+            error = exc
+        finally:
+            self._closed = True
+            if self._thread.is_alive():
+                self.loop.call_soon_threadsafe(self.loop.stop)
+                self._thread.join(10)
+            if not self._thread.is_alive() and not self.loop.is_closed():
+                self.loop.close()
+        if error is not None:
+            raise error
 
     mark = lambda self: len(self.log)
 

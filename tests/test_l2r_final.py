@@ -41,8 +41,12 @@ class ReadinessNeedsRealCommunication(unittest.TestCase):   # L2-02
         class Client:
             def __init__(self, *a, **k):
                 pass
-            async def start(self):
+            def start(self):  # real Telethon start() is not a coroutine and prompts interactively: never used
+                raise AssertionError("LiveApi must not call client.start()")
+            async def connect(self):
                 pass
+            async def is_user_authorized(self):
+                return True
             async def get_me(self):
                 return types.SimpleNamespace(id=1)
             async def get_entity(self, name):

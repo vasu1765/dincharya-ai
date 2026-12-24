@@ -10,6 +10,7 @@ import secrets
 import time
 from zoneinfo import ZoneInfo
 
+from . import stage as stg
 from .stage import OTHER
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -33,8 +34,11 @@ def tag():
 
 
 # -- driver helpers -------------------------------------------------------------------------------------------
-def settle(env, mark, timeout=20, quiet=0.8, want=1):
-    """Entries sent after `mark`, once at least `want` exist and traffic has been quiet for `quiet` seconds."""
+def settle(env, mark, timeout=20, quiet=None, want=1):
+    """Entries sent after `mark`, once at least `want` exist and traffic has been quiet for `quiet` seconds. The quiet
+    window defaults to the transport's own (`api.quiet`): live Telegram delivers an edit as a separate update after
+    the callback answer, so it needs a longer window than the local endpoint."""
+    quiet = getattr(env.api, "quiet", 0.8) if quiet is None else quiet
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         entries = env.api.since(mark)
@@ -305,7 +309,16 @@ def reminder_delivery(env):
     n = len([x for x in env.api.sent_texts(mark) if f"L2 bell {t} · " in x])
     check(n == 1, f"reminder delivered {n} times")
     st = env.q("SELECT s.state,s.chat,s.message FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))
-    check(len(st) == 1 and st[0][0] == "sent" and st[0][2] == got["result"]["message_id"], f"slot row {st}")
+    check(len(st) == 1 and st[0][0] == "sent", f"slot row {st}")
+    if getattr(env.api, "same_message_ids", True):
+        # local endpoint: the delivered message id is the bot's id, so the slot binds to exactly the observed message
+        check(st[0][2] == got["result"]["message_id"], f"slot row {st}")
+    else:
+        # live: the user's id differs from the bot's; the slot binds to the test user's chat and to the journal's sent
+        # outcome for the same bot-side message (exactly one delivery observed above)
+        check(st[0][1] == stg.OWNER and st[0][2] > 0, f"slot row {st} not bound to the test user {stg.OWNER}")
+        check(env.q("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent' AND chat=%s AND message=%s",
+                    (st[0][1], st[0][2]))[0][0] == 1, f"no journal sent outcome for slot message {st}")
     check(env.q("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent'")[0][0] >= 1, "no journal sent outcome")
     check(env.proc.poll() is None, "worker exited")
 
