@@ -65,6 +65,8 @@ def run_group(group, args, live=None, api_factory=None):
                 if env.proc.poll() is not None:
                     env.restart(kill=False)
                 fn(env)
+                if live:
+                    env.api.finish_presses()
                 results.append((name, "PASS", time.monotonic() - t0, ""))
             except NotRun as exc:
                 results.append((name, "NOT-RUN", time.monotonic() - t0, str(exc)))

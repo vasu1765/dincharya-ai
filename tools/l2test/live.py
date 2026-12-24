@@ -155,11 +155,21 @@ class LiveApi:
         message and does not answer it, so Telegram's own callback timeout completes in the background
         (`callbackTimeout`) instead of blocking the case."""
         from telethon import errors, functions
-        request = functions.messages.GetBotCallbackAnswerRequest(peer=self.bot, msg_id=message_id, data=data.encode())
 
         async def press():
+            request = functions.messages.GetBotCallbackAnswerRequest(peer=self.bot, msg_id=message_id, data=data.encode())
             try:
                 answer = await self.client(request)
+            except (errors.MessageIdInvalidError, errors.DataInvalidError) as exc:
+                with self.cond:
+                    current = self.messages.get(message_id)
+                if current is None:
+                    raise
+                controls = (current.get("reply_markup") or {}).get("inline_keyboard", [])
+                if any(b.get("callback_data") == data for row in controls for b in row):
+                    raise
+                self.record("callbackRefused", {"text": "", "callback_data": data, "reason": type(exc).__name__}, None)
+                return None
             except errors.BotResponseTimeoutError:
                 self.record("callbackTimeout", {"text": "", "callback_data": data}, None)
                 return None
@@ -170,20 +180,24 @@ class LiveApi:
         if self._closed:
             raise RuntimeError("the Telethon loop is closed")
         future = asyncio.run_coroutine_threadsafe(press(), self.loop)
-        self._pending.add(future)
-        future.add_done_callback(self._pending.discard)
-        try:
-            future.result(self.PRESS_WAIT)
-        except concurrent.futures.TimeoutError:
-            return   # still waiting for Telegram's answer or timeout; recorded by the loop when it completes
-        except (errors.MessageIdInvalidError, errors.DataInvalidError) as exc:
-            with self.cond:
-                current = self.messages.get(message_id, {})
-            controls = [b.get("callback_data") for row in (current.get("reply_markup") or {}).get("inline_keyboard", [])
-                        for b in row]
-            if message_id not in self.messages or data in controls:
-                raise
-            self.record("callbackRefused", {"text": "", "callback_data": data, "reason": type(exc).__name__}, None)
+        done, pending = concurrent.futures.wait([future], timeout=self.PRESS_WAIT)
+        if done:
+            future.result()
+        else:
+            self._pending.update(pending)
+
+    def finish_presses(self):
+        """Observe delayed RPC failures before the case can pass. Only the driver owns _pending."""
+        if not self._pending:
+            return
+        done, pending = concurrent.futures.wait(self._pending, timeout=self.CALL_TIMEOUT)
+        self._pending.clear()
+        for future in pending:
+            future.cancel()
+        for future in done:
+            future.result()
+        if pending:
+            raise TimeoutError("Telegram callback request did not finish")
 
     def add_fault(self, *a, **k):
         raise NotImplementedError("fault injection needs the local endpoint")

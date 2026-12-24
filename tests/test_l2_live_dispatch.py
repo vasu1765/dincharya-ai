@@ -42,6 +42,9 @@ class FakeApi:
     def close(self):
         self.closed = True
 
+    def finish_presses(self):
+        pass
+
 
 class FakeEnv:
     """Stands in for runner.Env at the Docker boundary; records what the dispatcher asked for."""
@@ -131,6 +134,11 @@ class LiveDispatch(unittest.TestCase):
         self.assertEqual(self.run_live(precheck=lambda: "the reviewed forecast has 0 selected day(s) ahead"), 3)
         self.assertFalse(any("L2-LUNAR-SCHEDULE" in env.ran for env in FakeEnv.built))
         self.assertTrue(all(env.lunar == () for env in FakeEnv.built))
+
+    def test_delayed_rpc_failure_prevents_a_live_pass(self):
+        with mock.patch.object(FakeApi, "finish_presses", side_effect=RuntimeError("late request failure")):
+            self.assertEqual(self.run_live(), 1)
+        self.assertTrue(all(env.failed for env in FakeEnv.built))
 
     def test_cleanup_failure_makes_the_live_run_fail(self):
         FakeEnv.fail_cleanup = True

@@ -181,6 +181,31 @@ class LiveApiOnTheBackgroundLoop(unittest.TestCase):
         api.loop.call_soon_threadsafe(release.set)
         self.assertIsNotNone(api.wait_for(0, lambda e: e["method"] == "callbackTimeout", 5))
 
+    def test_late_refusal_checks_the_controls_before_the_case_passes(self):
+        api = self.open()
+        api.PRESS_WAIT = 0
+        for visible in (True, False):
+            release = asyncio.Event()
+
+            async def slow_refusal(request):
+                await asyncio.wait_for(release.wait(), 5)
+                raise errors.DataInvalidError(request)
+
+            self.callback = slow_refusal
+            api.record("sendMessage", {"reply_markup": {"inline_keyboard": [
+                [{"callback_data": "confirm/abc"}]]}}, 41)
+            if not visible:
+                api.record("editMessageText", {"text": "Confirmed"}, 41)
+            api.user_press(41, "confirm/abc")
+            api.loop.call_soon_threadsafe(release.set)
+            if visible:
+                with self.assertRaises(errors.DataInvalidError):
+                    api.finish_presses()
+            else:
+                api.finish_presses()
+                self.assertEqual(api.log[-1]["method"], "callbackRefused")
+            self.assertFalse(api._pending)
+
     def test_close_cancels_a_press_still_waiting(self):
         api = self.open()
         self.callback = lambda request: asyncio.sleep(30)
