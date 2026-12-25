@@ -51,6 +51,10 @@ INSTALLER = "tools/uat/isolated/vm_bootstrap_install/install.py"
 # installer's own residue scan, runtime tree modes, the kernel command line and GRUB settings, and unit links that a
 # mask would meet. Never fails the command (each part ends with `|| true`).
 SURVEY = ("{ echo SURVEY-BEGIN; "
+          "printf 'TSC constant_tsc=%s nonstop_tsc=%s clocksource=%s\\n' "
+          "\"$(grep -m1 '^flags' /proc/cpuinfo | grep -cw constant_tsc)\" "
+          "\"$(grep -m1 '^flags' /proc/cpuinfo | grep -cw nonstop_tsc)\" "
+          "\"$(cat /sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null)\" || true; "
           "/usr/bin/python3 -I -S -B $INSTALLER residual | /usr/bin/python3 -I -S -c "
           "'import json,sys; r=json.load(sys.stdin); print(json.dumps({k: len(v) if isinstance(v, list) else v "
           "for k, v in r.items()}, sort_keys=True)); print(json.dumps({k: r[k] for k in (\"sudoers_d\", "
@@ -199,6 +203,10 @@ def judge_build(captured, begin, rc_marker):
     require(returned is None or returned.group(1) == b"0", "provision-guest.sh failed in the guest; see build-serial.txt")
     require(b"reboot: Restarting system" not in captured, "the guest reset instead of powering off")
     require(b"reboot: Power down" in captured, "the guest did not report its own power-down")
+    # The acceptance boots use the same -cpu host,+invtsc; clock qualification requires nonstop_tsc. Checked here,
+    # before any grant exists, instead of discovering it by spending the clock grant.
+    require(re.search(rb"^TSC constant_tsc=1 nonstop_tsc=1 ", captured, re.M),
+            "the guest has no invariant TSC (nonstop_tsc) under -cpu host,+invtsc: this host cannot qualify the clock")
     return parse_provision(captured, begin)
 
 
@@ -243,7 +251,7 @@ def service_argv(unit, properties, argv, *, setenv=(), pipe=True):
 
 def build_boot(unit, copy, stage_raw):
     return service_argv(unit, (*BUILD, "ReadWritePaths=" + str(copy)), [
-        QEMU, "-machine", "q35,accel=kvm", "-cpu", "host,-kvmclock", "-m", "2048", "-smp", "2", "-nic", "none",
+        QEMU, "-machine", "q35,accel=kvm", "-cpu", "host,-kvmclock,+invtsc", "-m", "2048", "-smp", "2", "-nic", "none",
         "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot", "-rtc", "base=utc,clock=vm",
         "-drive", f"file={copy},format=qcow2,if=virtio", "-drive", f"file={stage_raw},format=raw,if=virtio,readonly=on",
         "-boot", "c"])

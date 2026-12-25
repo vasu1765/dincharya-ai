@@ -156,8 +156,10 @@ class BuildVerdict(unittest.TestCase):
     BEGIN, RC = "DCAB_" + "4" * 24, "DCAR_" + "5" * 24
     OK = {"installation": {"status": "installed-not-executed"}, "readback": {"ok": True}}
 
-    def captured(self, *tail):
-        return (self.BEGIN.encode() + b"\r\n" + json.dumps(self.OK).encode() + b"\r\n" + b"".join(tail))
+    TSC = b"SURVEY-BEGIN\r\nTSC constant_tsc=1 nonstop_tsc=1 clocksource=tsc\r\n"
+
+    def captured(self, *tail, tsc=TSC):
+        return (self.BEGIN.encode() + b"\r\n" + tsc + json.dumps(self.OK).encode() + b"\r\n" + b"".join(tail))
 
     def test_json_rc0_and_guest_power_down_pass(self):
         out = self.captured(b"\r\n" + self.RC.encode() + b":0\r\n", b"[ 9.1] reboot: Power down\r\n")
@@ -173,6 +175,15 @@ class BuildVerdict(unittest.TestCase):
         out = self.captured(self.RC.encode() + b":1\r\n", b"reboot: Power down\r\n")
         with self.assertRaisesRegex(final02.Stop, "failed in the guest"):
             final02.judge_build(out, self.BEGIN, self.RC)
+
+    def test_a_guest_without_invariant_tsc_stops_before_any_grant(self):
+        for tsc in (b"TSC constant_tsc=1 nonstop_tsc=0 clocksource=tsc\r\n", b"", b"xTSC constant_tsc=1 nonstop_tsc=1 \r\n"):
+            with self.subTest(tsc):
+                with self.assertRaisesRegex(final02.Stop, "invariant TSC"):
+                    final02.judge_build(self.captured(b"reboot: Power down\r\n", tsc=tsc), self.BEGIN, self.RC)
+
+    def test_the_tsc_survey_line_is_printed_first(self):
+        self.assertLess(final02.SURVEY.index("TSC constant_tsc"), final02.SURVEY.index("residual"))
 
     def test_missing_power_down_is_refused(self):
         with self.assertRaisesRegex(final02.Stop, "power-down"):
@@ -238,7 +249,7 @@ class Boundaries(unittest.TestCase):
         self.assertIn("--property=ReadWritePaths=/s/build/copy.qcow2", argv)
         self.assertIn("none", argv[argv.index("-nic") + 1])
         self.assertIn("file=/s/build/stage.raw,format=raw,if=virtio,readonly=on", argv)
-        self.assertIn("host,-kvmclock", argv)
+        self.assertIn("host,-kvmclock,+invtsc", argv)  # same invariant TSC as the acceptance boots
 
     def test_execute_refuses_grants_other_than_the_rendered_digests(self):
         state = dict(self.STATE, step="plans-rendered", plans={"clock_digest": "a" * 64, "adhika_digest": "b" * 64})

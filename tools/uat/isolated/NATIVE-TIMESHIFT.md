@@ -171,8 +171,13 @@ four-byte big-endian length, that many ASCII JSON bytes, and zero padding. The h
 the launch frame before boot. The trusted guest bootstrap writes the seal last: only after
 PostgreSQL has stopped with the control-file state `shut down`, the report has been
 published and read back. The seal binds phase, nonce, cluster system identifier, the SHA-256
-of the canonical report and `postgres_state: shut down`. Failure cleanup, a flush mismatch or
-a failed poweroff request zeroes both the report and the seal.
+of the canonical report and `postgres_state: shut down`. Failure cleanup or a flush mismatch
+zeroes both the report and the seal. FINAL-02: the guest no longer requests poweroff from
+inside the running journey (that stopped the unit with SIGTERM and erased a sealed run);
+the journey unit's `SuccessAction=poweroff` powers off after a clean exit and ExecStopPost.
+If that shutdown does not happen (or a timeout, signal or reset happens after the seal),
+the host refuses the phase: it requires exactly one guest-initiated QMP `SHUTDOWN`, and its
+run cleanup zeroes the evidence in every case.
 
 CORRECTIONS-01: the launch frame (and the clock-qualification frame) also carries `binding`, the SHA-256 of
 the canonical argv, the SHA-256 of QEMU, qemu-img, the guest image and the input image, the freshly created

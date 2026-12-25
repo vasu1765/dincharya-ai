@@ -664,13 +664,12 @@ def residual(root=Path("/")):
     scheduled = [p for d in ("/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly",
                              "/etc/cron.monthly", "/var/spool/cron/crontabs", "/var/spool/cron/atjobs",
                              "/var/spool/at", "/var/spool/cron/atspool") for p in listing(d)]
-    timers = [p for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")
-              if at(root, d).is_dir() for p in at(root, d).rglob("*.timer")]
-    # Local schedule overrides of any timer (drop-ins) are foreign unless a package ships them.
-    overrides = [p for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")
-                 if at(root, d).is_dir() for p in at(root, d).rglob("*.timer.d/*.conf")]
-    for home in sorted(homes):
-        timers += list(at(root, home).glob(".config/systemd/user/*.timer"))
+    unit_roots = [at(root, d) for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")]
+    unit_roots += [at(root, home) / ".config/systemd/user" for home in sorted(homes)]
+    unit_roots = [d for d in unit_roots if d.is_dir() and not d.is_symlink()]
+    timers = [p for d in unit_roots for p in d.rglob("*.timer") if not p.is_dir()]
+    # Local schedule overrides of any timer (per-unit and type-wide drop-ins) are foreign unless a package ships them.
+    overrides = [p for d in unit_roots for pattern in ("*.timer.d/*.conf", "timer.d/*.conf") for p in d.rglob(pattern)]
     report = {
         "clusters": find_clusters(root),
         "unlocked_accounts": sorted(name for name, value in shadow.items()

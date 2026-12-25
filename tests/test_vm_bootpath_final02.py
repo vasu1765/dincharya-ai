@@ -94,6 +94,25 @@ class ServiceBudget(unittest.TestCase):
         self.assertAlmostEqual(backend.deadline - time.monotonic(), 240, delta=1)
 
 
+class HostShutdownWitness(unittest.TestCase):
+    """Without the guest's own poweroff request, a sealed report whose shutdown then fails (no SuccessAction, a
+    hang, a reset) is refused by the host: exactly one guest-initiated QMP SHUTDOWN is required."""
+    def test_sealed_evidence_without_one_guest_shutdown_is_refused(self):
+        drives = {"/r/root.qcow2": False, "/r/input.raw": True, "/r/evidence.raw": False}
+        process = mock.Mock(pid=4242)
+        process.poll.return_value = 0
+        request = {"phase": "in-horizon", "nonce": "n" * 24, "binding": "b" * 64}
+        good = {"pid": 4242, "drives": dict(sorted(drives.items())), "shutdown": "guest-shutdown", "events": ["SHUTDOWN"]}
+        evidence = Path(tempfile.mkdtemp()) / "evidence.raw"
+        self.addCleanup(shutil.rmtree, evidence.parent)
+        evidence.write_bytes(b"sealed" + bytes(100))
+        self.assertEqual(timeshift.witness_exit(process, 0, evidence, request, good, drives)["exit_status"], 0)
+        for qmp in (None, {}, good | {"shutdown": None, "events": []}, good | {"shutdown": "guest-reset"},
+                    good | {"shutdown": "host-qmp-quit"}, good | {"events": ["SHUTDOWN", "SHUTDOWN"]}):
+            with self.subTest(qmp), self.assertRaises(vm.target.TargetRefused):
+                timeshift.witness_exit(process, 0, evidence, request, qmp, drives)
+
+
 class ClockChecks(unittest.TestCase):
     def test_sysfs_rtc_name_with_device_is_the_cmos_rtc(self):
         """B4: name_show prints '<driver> <device>' (this host: 'rtc_cmos PNP0B00:00')."""
