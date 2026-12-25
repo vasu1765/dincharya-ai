@@ -30,7 +30,32 @@ cp -- "$archive" "$tmp/ciphertext"
 [[ $(sha256sum < "$tmp/ciphertext" | cut -d' ' -f1) == "$digest" ]]
 openssl cms -decrypt -binary -inform DER -in "$tmp/ciphertext" -recip "$cert" -inkey "$key" -out "$tmp/dump"
 docker exec -i "$id" pg_restore -l < "$tmp/dump" >/dev/null
-sql -c 'BEGIN; CREATE ROLE personal_executor NOLOGIN; CREATE ROLE personal_gateway NOLOGIN; CREATE ROLE personal_worker NOLOGIN; CREATE ROLE personal_operator NOLOGIN; CREATE ROLE personal_observer NOLOGIN; CREATE ROLE personal_backup NOLOGIN; CREATE ROLE personal_lunar_publisher NOLOGIN; CREATE ROLE personal_lunar_reviewer NOLOGIN; COMMIT'
+# Every NOLOGIN role a current archive references, from the reviewed release restore (restore-rem01-rollback.py ROLES),
+# read as a literal without executing that module. One list for both restore paths.
+roles=$(python3 -I -S -B - "$(dirname -- "$(readlink -f -- "$0")")/restore-rem01-rollback.py" <<'PY'
+import ast, re, sys
+tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+found = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+         and [getattr(t, "id", None) for t in n.targets] == ["ROLES"]]
+roles, = found
+assert type(roles) is tuple and roles and len(set(roles)) == len(roles)
+assert all(re.fullmatch(r"personal_[a-z_]{1,40}", r) for r in roles)
+print(" ".join(roles))
+PY
+)
+create="BEGIN;"; for role in $roles; do create+=" CREATE ROLE $role NOLOGIN;"; done
+sql -c "$create COMMIT"
 docker exec -i "$id" pg_restore -e -1 -U postgres -d dincharya_personal_candidate < "$tmp/dump"
-sql -c 'BEGIN; REVOKE ALL ON DATABASE dincharya_personal_candidate FROM PUBLIC; SELECT beta.fence_restore(); COMMIT'
+# An archive with the e0034 restore validator refuses a bare fence: validate (no violations) against this archive digest
+# and a fresh recovery operation, fence through the validated wrapper, then validate again. Older archives keep the
+# historical fence.
+if [[ $(sql -c "SELECT to_regprocedure('e0034_restore.fence_with_validation(name,text,uuid,name)') IS NOT NULL") == t ]]; then
+  operation=$(sql -c 'SELECT gen_random_uuid()')
+  [[ $operation =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+  [[ $(sql -c "SELECT e0034_restore.record_validation('beta','pre_fence','$digest','$operation',current_database())") == 0 ]]
+  sql -c "BEGIN; REVOKE ALL ON DATABASE dincharya_personal_candidate FROM PUBLIC; SELECT e0034_restore.fence_with_validation('beta','$digest','$operation',current_database()); COMMIT"
+  [[ $(sql -c "SELECT e0034_restore.record_validation('beta','post_fence','$digest','$operation',current_database())") == 0 ]]
+else
+  sql -c 'BEGIN; REVOKE ALL ON DATABASE dincharya_personal_candidate FROM PUBLIC; SELECT beta.fence_restore(); COMMIT'
+fi
 [[ $(sql -c 'SELECT count(*) FROM beta.authority WHERE enabled') == 0 ]]

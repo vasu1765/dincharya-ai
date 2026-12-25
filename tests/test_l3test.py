@@ -67,11 +67,12 @@ class Rehearsal(unittest.TestCase):
         with self.assertRaises(ValueError):
             l3.parse_health(json.dumps(dict(row, extra=1)))
 
-    def test_cases_cover_the_six_scenarios_and_map_to_final01_rows(self):
+    def test_cases_cover_the_seven_scenarios_and_map_to_final01_rows(self):
         ids = [c[0] for c in l3.CASES]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {"L3-LAPTOP-DEPLOY", "L3-REBOOT-RECOVERY", "L3-PERSISTENT-DB",
-                                    "L3-MISSED-REMINDERS", "L3-DUPLICATE-WORKER", "L3-BACKUP-RESTORE"})
+                                    "L3-MISSED-REMINDERS", "L3-DUPLICATE-WORKER", "L3-BACKUP-RESTORE",
+                                    "L3-DAILY-RESTORE"})   # BL-16: the release daily-restore.sh
         plan = (REPO / "docs/engineering/FINAL-01.md").read_text()
         for _, fn, rows, _ in l3.CASES:
             self.assertTrue(fn.__doc__)
@@ -86,7 +87,7 @@ class Rehearsal(unittest.TestCase):
                 mock.patch.object(l3, "L3Env", side_effect=AssertionError("no environment without Docker")):
             code = l3.run(l3.CASES, out=lambda *a, **k: lines.append(a[0]))
         self.assertEqual(code, 3)
-        self.assertTrue(lines[-1].startswith("0/6 passed, 0 failed, 6 not run"))
+        self.assertTrue(lines[-1].startswith("0/7 passed, 0 failed, 7 not run"))
 
     def test_leftovers_of_this_run_fail_and_other_runs_are_only_noted(self):
         class FakeEnv:

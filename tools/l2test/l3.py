@@ -550,6 +550,78 @@ def backup_restore(env):
                                                    "history_equal")}
 
 
+RESTORE_IMAGE = "sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f"   # daily-restore.sh pin
+
+
+def plain_recipient(directory):
+    """A synthetic CMS recipient whose key has no passphrase: daily-restore.sh passes none to openssl."""
+    d = private_dir(directory)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(d / "recovery.pem"),
+                    "-out", str(d / "recipient.pem"), "-subj", "/CN=l3test-daily-restore", "-days", "2"],
+                   check=True, capture_output=True, timeout=60)
+    for name in ("recovery.pem", "recipient.pem"):
+        os.chmod(d / name, 0o600)
+    return d / "recipient.pem", d / "recovery.pem"
+
+
+def daily_restore(env):
+    """BL-16: the release scripts/daily-restore.sh restores a current-schema archive (the daily-backup payload,
+    sealed to a throwaway recipient) into a new labelled, networkless, tmpfs-only PG17 target. It creates every
+    archive role, fences only through the e0034 validated wrapper bound to the archive digest, and leaves authority
+    disabled with clean pre- and post-fence validation. The target is removed."""
+    t = tag()
+    c.approve(env, f"Schedule L3 restore {t} every day at 7:20 AM; 10 minutes before")
+    c.reminder_delivery(env)     # a sent slot, attempt and journal outcome are part of the archive
+    env.stop_worker()
+    work = private_dir(env.run_dir / "daily-restore")
+    certificate, key = plain_recipient(work / "recipient")
+    spool = private_dir(work / "spool")
+    out = payload_backup(env.pg.name, spool, certificate, sha256(certificate.read_bytes()).hexdigest())
+    digest = json.loads(out.decode().strip().splitlines()[-1])["ciphertext_sha256"]
+    archive = spool / rehearse_module()["_ciphertext"](spool, digest)
+    source = psql_text(env.pg.name, "SELECT (SELECT count(*) FROM beta.proposal)||'|'||(SELECT count(*) FROM "
+                       "beta.occurrence)||'|'||(SELECT count(*) FROM beta.recovery_epoch_fence)||'|'||"
+                       "(SELECT enabled::text FROM beta.authority)")
+    rules, occurrences, fences, enabled = source.split("|")
+    check(enabled == "true" and int(rules) > 0, f"the archived database is not an enabled, populated one: {source}")
+    name = f"{PREFIX}restore-{t.lower()}"
+    target = subprocess.run(
+        ["docker", "run", "-d", "--pull", "never", "--name", name, "--network", "none",
+         "--tmpfs", "/var/lib/postgresql/data", "--label", "org.dincharya.restore=daily-isolated",
+         "--label", f"{LABEL}=1", "-e", "POSTGRES_PASS" + "WORD=" + secrets.token_hex(16),
+         "-e", "POSTGRES_DB=" + pgmod.DB, RESTORE_IMAGE],
+        check=True, capture_output=True, text=True, timeout=120).stdout.strip()
+    try:
+        for _ in range(80):
+            probe = subprocess.run(["docker", "exec", target, "psql", "-XqAt", "-U", "postgres", "-d", pgmod.DB,
+                                    "-c", "SELECT 1"], capture_output=True, text=True, timeout=30)
+            comm = subprocess.run(["docker", "exec", target, "cat", "/proc/1/comm"], capture_output=True, text=True)
+            if probe.returncode == 0 and comm.stdout.strip() == "postgres":
+                break
+            time.sleep(0.5)
+        else:
+            raise Fail("restore target PostgreSQL did not become ready")
+        run = subprocess.run(["bash", str(REPO / "scripts/daily-restore.sh"), target, str(archive), digest,
+                              str(certificate), str(key)], capture_output=True, text=True, timeout=900, cwd=REPO,
+                             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+        check(run.returncode == 0, f"daily-restore.sh exited {run.returncode}: {run.stderr[-600:]}")
+        restored = psql_text(target, "SELECT (SELECT count(*) FROM beta.proposal)||'|'||(SELECT count(*) FROM "
+                             "beta.occurrence)||'|'||(SELECT count(*) FROM beta.recovery_epoch_fence)||'|'||"
+                             "(SELECT enabled::text FROM beta.authority)||'|'||(SELECT count(*) FROM beta.occurrence "
+                             "WHERE enabled AND starts>clock_timestamp())")
+        r_rules, r_occurrences, r_fences, r_enabled, future = restored.split("|")
+        stages = psql_text(target, "SELECT string_agg(stage||':'||violation_count, ',' ORDER BY id) FROM "
+                           f"e0034_restore.validation_run WHERE archive_sha256='{digest}'")
+        check((r_rules, r_occurrences) == (rules, occurrences), f"restored rows differ: {source} -> {restored}")
+        check(r_enabled == "false" and future == "0" and int(r_fences) == int(fences) + 1,
+              f"authority not fenced exactly once: {restored}")
+        check(stages == "pre_fence:0,post_fence:0", f"validation evidence differs: {stages}")
+        env.shared["daily_restore"] = dict(archive_sha256=digest, rules=int(rules), occurrences=int(occurrences),
+                                           fences_after=int(r_fences), validation=stages)
+    finally:
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
+
+
 # id, function, FINAL-01 Level 3 rows, needs a clean-checkout export
 CASES = [
     ("L3-LAPTOP-DEPLOY", laptop_deploy, ("OPS-01", "REM-08"), True),
@@ -558,6 +630,7 @@ CASES = [
     ("L3-MISSED-REMINDERS", missed_reminders, ("REM-08", "OPS-01", "OPS-05"), False),
     ("L3-DUPLICATE-WORKER", duplicate_worker, ("OPS-02",), False),
     ("L3-BACKUP-RESTORE", backup_restore, ("OPS-04",), False),
+    ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
 ]
 
 

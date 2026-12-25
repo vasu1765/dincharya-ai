@@ -31,6 +31,7 @@ The suite reuses existing code instead of building a second framework:
 | `L3-PERSISTENT-DB` | OPS-05, OPS-04 | The database crashes under a running worker (`docker kill` and `docker start`), then restarts cleanly (`docker restart`). | The data is on the named volume. The worker stops fail-closed (non-zero exit) when the database disappears. The catalog digest of every beta function, the chain markers, every table's row count and digest, and every sequence position are identical across the clean restart. Both rules stay active with both slots. The restarted worker lists both rules on `/rules`. |
 | `L3-MISSED-REMINDERS` | REM-08, OPS-01, OPS-05 | The worker is down across two due reminders of one rule (6 minutes before, and at start) and restarts 40 s after the start. | While down, `daily-health.sh` reports the overdue reminder (pending ≥ 1, `oldest_due_seconds` ≥ 20, worker false). After restart the slots are `[cancelled (0 attempts), sent (1 attempt)]`, there is exactly one Telegram delivery and a journal `sent` outcome. |
 | `L3-DUPLICATE-WORKER` | OPS-02 | A second worker with identical configuration starts twice: once while idle, and once 3 s before a reminder is due. | Both duplicates exit non-zero without reaching the Bot API (no `getMe`). The first worker keeps running with poller and worker ownership, delivers exactly once (slot `sent`, 1 attempt, at most 1 attempt row) and still serves `/help`. |
+| `L3-DAILY-RESTORE` | OPS-04 | Parked database with rules and a delivered reminder, sealed with the `daily-backup.sh --spool` payload to a throwaway recipient. The release `scripts/daily-restore.sh` restores it into a new networkless tmpfs PG17 target labelled `org.dincharya.restore=daily-isolated`. | The proposal and occurrence counts equal the source. Authority is disabled with exactly one new epoch fence and no future enabled occurrence. Pre- and post-fence validation for the archive digest have no violations. The target is removed. |
 | `L3-BACKUP-RESTORE` | OPS-04 | Parked database (worker stopped, STOP present) with rules and a delivered reminder. It is backed up and sealed with the `daily-backup.sh --spool` payload, then restored by the release `verify_restore` into a networkless tmpfs scratch. | Capture (as `personal_backup`, REPEATABLE READ) is unchanged across the backup. The restored columns, every table's rows and sequences equal the capture, and the cutover baseline history is equal. The restore scratch is removed. |
 
 ### Product behavior these cases establish
@@ -145,15 +146,17 @@ inspection path in [M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md) applies.
 
 ## Findings
 
-1. **`scripts/daily-restore.sh` cannot restore a current-schema archive.** Found by a disposable probe; not fixed.
-   - **Cause:** it creates only 8 of the 12 archive roles. `pg_restore -e -1` therefore stops at
-     `role "personal_journal_attestor" does not exist`. Behind that, it calls the bare `beta.fence_restore()`, which
-     the e0034 guard refuses. That second gap is already recorded as G7 / O-RESTORE-1 in
-     `database/experimental/stage1/archive_lifecycle/CONTRACT_GAPS.md`.
-   - **Why not fixed here:** the script is pinned in `docs/daily-release.sha256`. The reviewed release restore
-     verification (`rehearse-release-migration.py verify-restore`, used here) has the full role list and passes.
-   - **Owner decision needed:** retire `daily-restore.sh`, or update it with the full role list and the validated
-     fence and refresh the release manifest. Until then, use only the `verify-restore` path for OPS-04.
+1. **`scripts/daily-restore.sh` could not restore a current-schema archive (BL-16). Repaired.**
+   - **Cause:** it created only 8 of the 12 archive roles, so `pg_restore -e -1` stopped at
+     `role "personal_journal_attestor" does not exist`. Behind that, its bare `beta.fence_restore()` is refused by the
+     e0034 guard (G7 / O-RESTORE-1 in `database/experimental/stage1/archive_lifecycle/CONTRACT_GAPS.md`).
+   - **Owner decision:** retain and repair.
+   - **Repair:** the script reads `ROLES` from the reviewed `scripts/restore-rem01-rollback.py`, the same list
+     `verify-restore` uses, so it keeps no duplicate. It fences through `e0034_restore.fence_with_validation`, bound to
+     the ciphertext digest and a fresh operation id. Pre- and post-fence validation must both be clean. The historical
+     fence remains only for an archive without the validator. `tests/test_daily_restore.py` covers the role list, the
+     sequence, the fallback, refusals and a tampered list. `L3-DAILY-RESTORE` runs the real script against a disposable
+     target. The `docs/daily-release.sha256` entry is refreshed.
 2. **The release tool needs umask 077, and its `main()` sets it.** A library caller must set it too. Otherwise
    `verify_restore` stages the recovery files group-readable, and the decrypt refuses them. `backup_and_verify` sets
    umask 077 around the call. This is not a product defect.
