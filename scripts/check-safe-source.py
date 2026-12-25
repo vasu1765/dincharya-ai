@@ -18,8 +18,7 @@ def check_path(value):
             or relative.name in {'PREPARED', 'workflows.candidate.json', 'manifest.json'}
             or '.private.' in relative.name
             or any(part in relative.name.lower() for part in ('workflow-input', 'workflow-provenance', 'encryption-key'))
-            or relative.suffix not in {'.py', '.js', '.sh', '.md', '.yaml', '.yml', '.json', '.sql', '.txt',
-                                       '.sha256'}):
+            or relative.suffix not in {'.py', '.js', '.sh', '.md', '.yaml', '.yml', '.json', '.sql', '.txt'}):
         # .gitignore is the sole extensionless source exception.
         if relative != Path('.gitignore'):
             raise Rejected('FORBIDDEN_SCAN_PATH')
