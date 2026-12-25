@@ -186,6 +186,7 @@ volumes, no restore scratches. `docker ps -a --filter name=dincharya-l3test-`,
 `/tmp/l3test-*` directory remained. An earlier full run on the pre-commit tree also passed 6/6.
 
 **BL-16 run:** `L3-DAILY-RESTORE` passed from the committed tree at `479f7b2` in 105.8 s, on 25 December 2026.
+After the review corrections at `9ec8ce5` it passed again in 104.7 s with an empty inventory.
 2 proposals and 401 occurrences were restored by the release `daily-restore.sh`. Authority is disabled with one new
 epoch fence. Validation for the archive digest recorded `pre_fence:0,post_fence:0`. The scoped inventory afterwards
 was empty.
