@@ -292,11 +292,17 @@ def _search_dirs(info, origin):
     return dirs + [expand(p) for p in info["runpath"]]
 
 
-def _lookup(name, origin, info, system_dirs, cache_map):
-    """glibc order: RPATH (without RUNPATH), RUNPATH, ld.so.cache, default directories."""
+class _Unresolved(InventoryRefused):
+    """A dependency that no search path reaches (deferrable only outside any loading chain)."""
+
+
+def _lookup(name, origin, info, system_dirs, cache_map, inherited=()):
+    """glibc order: RPATH, then (without RUNPATH) the RPATHs inherited from the loading chain, RUNPATH, ld.so.cache,
+    default directories. An object with RUNPATH searches only its RUNPATH among these paths."""
     if name.startswith("/"):
         return os.path.normpath(name) if os.path.lexists(name) else None
-    for directory in _search_dirs(info, origin):
+    dirs = _search_dirs(info, origin) + ([] if info["runpath"] else list(inherited))
+    for directory in dirs:
         if os.path.lexists(os.path.join(directory, name)):
             return os.path.join(directory, name)
     for candidate in cache_map.get(name, ()):
@@ -309,46 +315,65 @@ def _lookup(name, origin, info, system_dirs, cache_map):
 
 
 def _closure(entries, roots, system_dirs, cache_map, infos, pins, collect):
-    """Resolve DT_NEEDED/PT_INTERP of every in-root ELF and, transitively, of every system library."""
-    hashes, seen = {}, set()
-    work = [(path, info) for path, info in infos.items() if info is not None]
-    while work:
-        file, info = work.pop()
+    """Resolve DT_NEEDED/PT_INTERP of every in-root ELF and, transitively, of its dependencies, as glibc does: each
+    dependency is searched with its requester's paths plus the DT_RPATHs inherited from the chain that loaded it.
+
+    A library that resolves only through an inherited DT_RPATH (an auditwheel ".libs" member, e.g. psycopg-binary's
+    libssl needing its bundled libcrypto through libpq's $ORIGIN) cannot be loaded on its own. Its refusal without a
+    loading chain is deferred, and it is accepted only if another inventoried object loads it and every dependency
+    resolves in every such chain. Any refusal inside a chain is final."""
+    hashes, parsed = {}, {}
+    deferred, chained = {}, set()
+    stack = [(path, info, (), True) for path, info in infos.items() if info is not None]
+    visited = set()
+    while stack:
+        file, info, inherited, top = stack.pop()
+        if (file, inherited) in visited:
+            continue
+        visited.add((file, inherited))
         origin = os.path.dirname(file)
+        passed = tuple(([] if info["runpath"] else _search_dirs(info, origin)) + list(inherited))
         requests = list(info["needed"]) + ([info["interp"]] if info["interp"] else [])
-        for name in requests:
-            found = _lookup(name, origin, info, system_dirs, cache_map)
-            sibling = os.path.join(origin, name)
-            if found is None and "/" not in name and _within(sibling, roots) \
-                    and entries.get(sibling, {}).get("type") in ("file", "link"):
-                # A bundled-library group (an auditwheel ".libs" directory): the extension module loads every member
-                # through its own RPATH and glibc reuses the loaded SONAME, so a member's sibling dependency is the
-                # in-root sibling. It is already inventoried and pinned like every other in-root file.
-                found = sibling
-            require(found is not None, f"unresolved shared library dependency: {name} (needed by {file})")
-            found = os.path.normpath(found)
-            if _within(found, roots):
-                require(entries.get(found, {}).get("type") in ("file", "link")
-                        and _within(os.path.realpath(found), roots), "dependency escapes verified trees")
+        try:
+            for name in requests:
+                found = _lookup(name, origin, info, system_dirs, cache_map, inherited)
+                if found is None:
+                    raise _Unresolved(f"unresolved shared library dependency: {name} (needed by {file})")
+                found = os.path.normpath(found)
+                if _within(found, roots):
+                    real = os.path.realpath(found)
+                    require(entries.get(found, {}).get("type") in ("file", "link") and _within(real, roots),
+                            "dependency escapes verified trees")
+                    if infos.get(real) is not None and name != info["interp"]:
+                        stack.append((real, infos[real], passed, False))
+                    continue
+                require(os.path.dirname(found) in system_dirs or name.startswith("/"),
+                        f"dependency outside trusted directories: {found}")
+                real = os.path.realpath(found)
+                require(not _within(real, roots) and os.path.isfile(real), "dependency target invalid")
+                if real not in hashes:
+                    if not collect:
+                        require(os.stat(real).st_nlink == 1, "system library has additional hard links")
+                    parsed[real] = parse_elf(real)
+                    hashes[real] = file_sha256(real)
+                key = os.path.basename(name)
+                if collect:
+                    require(pins.setdefault(key, hashes[real]) == hashes[real], "conflicting system library names")
+                else:
+                    require(pins.get(key) == hashes[real], "system library not pinned or differs")
+                if parsed[real] is not None:
+                    stack.append((found, parsed[real], passed, False))
+        except _Unresolved as exc:
+            # Only a missing dependency outside any loading chain is deferred; every integrity refusal is final.
+            if top:
+                deferred[file] = exc
                 continue
-            require(os.path.dirname(found) in system_dirs or name.startswith("/"),
-                    f"dependency outside trusted directories: {found}")
-            real = os.path.realpath(found)
-            require(not _within(real, roots) and os.path.isfile(real), "dependency target invalid")
-            if real not in hashes:
-                hashes[real] = file_sha256(real)
-                if not collect:
-                    require(os.stat(real).st_nlink == 1, "system library has additional hard links")
-            key = os.path.basename(name)
-            if collect:
-                require(pins.setdefault(key, hashes[real]) == hashes[real], "conflicting system library names")
-            else:
-                require(pins.get(key) == hashes[real], "system library not pinned or differs")
-            if real not in seen:
-                seen.add(real)
-                sinfo = parse_elf(real)
-                if sinfo is not None:
-                    work.append((found, sinfo))
+            raise
+        if not top and _within(file, roots):
+            chained.add(file)
+    for file in sorted(deferred):
+        if file not in chained:
+            raise deferred[file]
 
 
 def _walk(root, deadline):

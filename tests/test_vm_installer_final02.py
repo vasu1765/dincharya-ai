@@ -271,6 +271,18 @@ class MaskOverPackageAliases(unittest.TestCase):
         self.assertLess(source.index("    clear_mask_targets()\n"), source.index('run(["/usr/bin/systemctl", "mask", *MASKS])'))
 
 
+class AccountLocking(unittest.TestCase):
+    def test_an_unlocked_system_account_with_a_nologin_shell_is_locked(self):
+        """Review finding: hardening skipped it, so the passwords_locked readback could never pass."""
+        entry = lambda name, uid, shell: mock.Mock(pw_name=name, pw_uid=uid, pw_shell=shell)
+        entries = [entry("root", 0, "/bin/bash"), entry("daemon", 1, "/usr/sbin/nologin"),
+                   entry("svc", 120, "/usr/sbin/nologin"), entry("uatadmin", 1000, "/bin/bash"),
+                   entry("postgres", 110, "/usr/sbin/nologin"), entry("games", 5, "/bin/sh")]
+        shadow = {"root": "$y$x", "daemon": "*", "svc": "$6$set", "uatadmin": "$y$y", "postgres": "!", "games": "*"}
+        self.assertEqual(install.accounts_to_lock(entries, shadow), ["root", "svc", "uatadmin", "postgres", "games"])
+        self.assertIn("accounts_to_lock(accounts, parse_accounts(Path(\"/\"))[1])", Path(install.__file__).read_text())
+
+
 class CommandDiagnostics(unittest.TestCase):
     def test_failed_command_names_its_operation_and_status(self):
         with mock.patch.object(install.subprocess, "run",
@@ -371,5 +383,28 @@ class InventoryOfAPreparedRuntime(unittest.TestCase):
         for path in libs.glob("libcrypto*"):
             path.unlink()
         with self.assertRaisesRegex(runtime_inventory.InventoryRefused,
-                                    r"unresolved shared library dependency: libcrypto\S+ \(needed by \S+libssl"):
+                                    r"unresolved shared library dependency: libcrypto\S+ \(needed by \S+psycopg_binary"):
             runtime_inventory.build(roots, prefix="")
+
+    def test_a_sibling_reachable_through_no_loading_chain_is_refused(self):
+        """Review finding: the libraries are accepted only because the extension module's RPATH chain loads them.
+        Without the extension module nothing loads libssl with an RPATH that reaches libcrypto."""
+        roots, libs = self.wheel()
+        for module in (Path(roots[0]) / "psycopg_binary").glob("_psycopg*.so"):
+            module.unlink()
+        for library in libs.glob("libpq-*"):
+            library.unlink()
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused,
+                                    r"unresolved shared library dependency: \S+ \(needed by \S+psycopg_binary\.libs/"):
+            runtime_inventory.build(roots, prefix="")
+
+    def test_the_loading_chain_rpath_is_what_resolves_the_sibling(self):
+        roots, libs = self.wheel()
+        info = runtime_inventory.parse_elf(next(libs.glob("libssl-*")))
+        self.assertEqual((info["rpath"], info["runpath"]), ([], []))   # libssl has no search path of its own
+        crypto = next(n for n in info["needed"] if n.startswith("libcrypto"))
+        self.assertIsNone(runtime_inventory._lookup(crypto, str(libs), info, (), {}))
+        self.assertEqual(runtime_inventory._lookup(crypto, str(libs), info, (), {}, inherited=(str(libs),)),
+                         str(libs / crypto))
+        runpath = dict(info, runpath=["/nowhere"])                       # RUNPATH ends inheritance
+        self.assertIsNone(runtime_inventory._lookup(crypto, str(libs), runpath, (), {}, inherited=(str(libs),)))

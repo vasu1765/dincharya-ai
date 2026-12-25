@@ -264,10 +264,8 @@ def harden_guest():
     run(["/usr/bin/systemctl", "mask", *MASKS])
     run(["/usr/sbin/swapoff", "-a"])
     require(len(Path("/proc/swaps").read_text().splitlines()) == 1, "guest swap remains active")
-    for account in accounts:
-        if (account.pw_uid == 0 or account.pw_uid >= 1000 or account.pw_name == "postgres"
-                or account.pw_shell not in ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false")):
-            run(["/usr/sbin/usermod", "--password", "!", "--shell", "/usr/sbin/nologin", account.pw_name])
+    for name in accounts_to_lock(accounts, parse_accounts(Path("/"))[1]):
+        run(["/usr/sbin/usermod", "--password", "!", "--shell", "/usr/sbin/nologin", name])
     remove_guest_ssh(accounts)
     grub = Path(GRUB_DROPIN_PATH)
     grub.parent.mkdir(mode=0o755, exist_ok=True)
@@ -509,6 +507,18 @@ def accounts(root):
             if len(fields) >= 2:
                 shadow[fields[0]] = fields[1]
     return users, shadow
+
+
+parse_accounts = accounts   # harden_guest has a local `accounts` (pwd entries)
+
+
+def accounts_to_lock(entries, shadow):
+    """Root, people, postgres, any login shell, and every account with a usable password whatever its shell
+    (the readback requires all locked)."""
+    unlocked = {name for name, value in shadow.items() if not value.startswith(("!", "*"))}
+    return [a.pw_name for a in entries
+            if a.pw_uid == 0 or a.pw_uid >= 1000 or a.pw_name == "postgres" or a.pw_name in unlocked
+            or a.pw_shell not in ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false")]
 
 
 def dpkg_owned(root):
