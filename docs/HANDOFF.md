@@ -1,6 +1,7 @@
 # Dincharya AI — handoff
 
 [FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
+FINAL-02 (25 Dec 2026): the VM path is automated in [FINAL-02-VM](engineering/FINAL-02-VM.md) and waits on the owner's two host commands (host password, guest credentials, exact digests).
 Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
 Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
 

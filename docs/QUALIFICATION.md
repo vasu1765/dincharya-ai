@@ -143,7 +143,8 @@ G4 retry, G5 and G6 have already passed. Restart and natural lease expiry are di
 
 ## 4. Future-date VM qualification
 
-Follow the [prepared runtime procedure](engineering/FINAL-01-VM.md) on a copy. One staged job
+Run the two owner commands in [FINAL-02-VM](engineering/FINAL-02-VM.md) (`scripts/vm-final02.py prepare`, then
+`execute` with the two printed digests); they automate the [prepared runtime procedure](engineering/FINAL-01-VM.md) on a copy. One staged job
 installs and reads back the guest services. Once sealed, `vm plans` renders the two grants
 together. `vm clock` requires normal and two shifted boots. `vm run` requires successful
 clock results on those media and an exact acceptance grant. Verify each phase's SQL,

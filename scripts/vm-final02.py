@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""M2-FINAL-02 owner-attended future-date VM qualification (extends the v3 runtime automation).
+
+    python3 -B scripts/vm-final02.py prepare
+        Verify the retained v3 runtime, build one standalone disposable copy, install the reviewed guest bootstrap
+        through the existing provision-guest.sh (guest credentials typed locally, never stored), seal the image and
+        the read-only input, and render both exact approval digests with `vm plans` inside the dedicated service.
+
+    python3 -B scripts/vm-final02.py execute --clock-grant <sha256> --adhika-grant <sha256>
+        After the owner approves both digests: one clock qualification (normal, July 2030, August 2031), then one
+        positive Adhika acceptance (two boots), each consuming its single-use grant, then the cleanup readback.
+
+    python3 -B scripts/vm-final02.py status
+        Print the recorded state (paths, pins, digests, results) without privilege.
+
+Run as the normal WSL user from a clean checkout. `sudo -v` asks for the host password; every privileged step is
+`sudo -n`. The host clock, the production horizon and the preserved runtime are never changed. Any failure stops
+and retains the disposable copy for inspection; no step is retried and no grant is reused.
+"""
+import argparse
+import datetime
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+REPO = Path(__file__).resolve().parent.parent
+CANDIDATE = "c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a"   # FINAL VM candidate in FINAL-01-GRANTS / FINAL-01-VM
+EVIDENCE_HOME = Path.home() / "dincharya-vm-build" / "evidence"
+STAGE_HOME = Path("/var/lib/dincharya-vm-build")
+RUNTIME = STAGE_HOME / "auto-20261214T214420Z-e033e9f0" / "runtime.qcow2"
+RUNTIME_SHA = "ca9989dc7db1ac09397a79e58d326ab616c205c89592053aec88761196fe80ab"
+ACCOUNT = "dincharya-vm-time"
+QEMU, QEMU_IMG, QEMU_VERSION = "/usr/bin/qemu-system-x86_64", "/usr/bin/qemu-img", "8.2.2"
+QEMU_SHA = "774bfda7b6e41beece5b3abff3568b08b268e0df126eb3b301c1d533a25f2510"      # v3 pins
+QEMU_IMG_SHA = "2009372c8d815295cb54d3866cf55b045433e478fef971475b863ac3dbfb9682"
+BIOS = "/usr/share/seabios/bios-256k.bin"
+VENV_PYTHON = "/opt/dincharya-timeshift-venv/bin/python"
+PROVISION = "tools/uat/isolated/vm_bootstrap_install/provision-guest.sh"
+HEX = re.compile(r"[0-9a-f]{64}")
+# The dedicated launcher boundary of NATIVE-TIMESHIFT.md step 4 (the probe re-checks uid, capabilities, NoNewPrivs and
+# a loopback-only namespace). Write access is limited to the empty run root and the private grant ledger.
+SERVICE = ("User=" + ACCOUNT, "SupplementaryGroups=kvm", "DevicePolicy=closed", "DeviceAllow=/dev/kvm rw",
+           "PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX", "NoNewPrivileges=yes", "CapabilityBoundingSet=",
+           "ProtectClock=yes", "IPAddressDeny=any", "ProtectHome=yes", "ProtectSystem=strict", "PrivateTmp=yes",
+           "KillMode=control-group", "RuntimeMaxSec=900", "TimeoutStopSec=5s", "SendSIGKILL=yes", "MemoryMax=4G")
+BUILD = ("User=" + ACCOUNT, "SupplementaryGroups=kvm", "NoNewPrivileges=yes", "PrivateNetwork=yes",
+         "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "DevicePolicy=closed", "DeviceAllow=/dev/kvm rw",
+         "MemoryMax=3G", "RuntimeMaxSec=900s", "TimeoutStopSec=5s", "KillMode=control-group", "ProtectClock=yes",
+         "RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any", "CapabilityBoundingSet=")
+
+
+class Stop(RuntimeError):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise Stop(message)
+
+
+def sha(path):
+    with open(path, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def run(argv, **kw):
+    return subprocess.run([str(a) for a in argv], check=True, **kw)
+
+
+def out(argv, **kw):
+    return run(argv, stdout=subprocess.PIPE, text=True, **kw).stdout.strip()
+
+
+def sudo(*argv, **kw):
+    return run(["sudo", "-n", *argv], **kw)
+
+
+def sudo_out(*argv):
+    return out(["sudo", "-n", *argv])
+
+
+def sudo_sha(path):
+    return sudo_out("sha256sum", path).split()[0]
+
+
+# -- unprivileged staging --------------------------------------------------------------------------------------
+def tree_manifest(root):
+    """README procedure: every relative POSIX regular-file path -> SHA-256; links and nonregular files refused."""
+    root = Path(root).resolve(strict=True)
+    entries = {}
+    for path in sorted(root.rglob("*")):
+        require(not path.is_symlink(), f"symlink in reviewed tree: {path.relative_to(root)}")
+        if path.is_dir():
+            continue
+        require(path.is_file() and path.stat().st_nlink == 1, f"nonregular or linked file: {path.relative_to(root)}")
+        entries[path.relative_to(root).as_posix()] = sha(path)
+    require(entries, "empty reviewed tree")
+    return json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+
+
+def export_candidate(repo, candidate, destination):
+    """The exact committed tree (no working-tree bytes): `git archive` of the full candidate commit."""
+    found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", candidate + "^{commit}"],
+                           capture_output=True, text=True)
+    require(found.returncode == 0 and found.stdout.strip() == candidate, "candidate commit missing")
+    destination.mkdir(mode=0o700)
+    archive = subprocess.Popen(["git", "-C", str(repo), "archive", "--format=tar", candidate], stdout=subprocess.PIPE)
+    with archive.stdout:
+        run(["tar", "-x", "--no-same-owner", "-C", destination], stdin=archive.stdout)
+    require(archive.wait() == 0, "git archive failed")
+
+
+def ext4_image(path, source, label, size_mib):
+    with open(path, "xb") as handle:
+        handle.truncate(size_mib * 1024 * 1024)
+    run(["mkfs.ext4", "-q", "-F", "-L", label, "-d", source, path])
+
+
+def stage_inputs(work, candidate, repo=REPO):
+    """Build the provisioning staging disk (source/, source.json, input.json) and the acceptance input disk (the
+    export itself). The bootstrap source and the guest input are the same reviewed export, so input.json equals
+    source.json and the installer's `inputs ⊇ source` binding holds exactly."""
+    export = work / "export"
+    export_candidate(repo, candidate, export)
+    manifest = tree_manifest(export)
+    stage = work / "stage-tree"
+    stage.mkdir(mode=0o700)
+    shutil.copytree(export, stage / "source")
+    for name in ("source.json", "input.json"):
+        (stage / name).write_bytes(manifest)
+    ext4_image(work / "stage.raw", stage, "DCA_STAGE", 128)
+    ext4_image(work / "input.raw", export, "DCA_INPUT", 96)
+    digest = hashlib.sha256(manifest).hexdigest()
+    return {"manifest_sha256": digest, "files": len(json.loads(manifest)),
+            "stage_raw_sha256": sha(work / "stage.raw"), "input_raw_sha256": sha(work / "input.raw")}
+
+
+def marker_json(copy_id):
+    """Exact content check_marker() accepts."""
+    require(re.fullmatch(r"[0-9a-f]{32}", copy_id), "copy id malformed")
+    return json.dumps({"copy_id": copy_id, "runtime_sha256": RUNTIME_SHA, "purpose": "disposable-build-copy"})
+
+
+def guest_command(copy_id, manifest_sha, begin, rc_marker):
+    """One root shell line on the build copy: owner marker, provision-guest.sh copied from the read-only staging
+    disk to /run, then the reviewed one-shot installer, which prints its JSON and powers the guest off on success.
+    The markers are split so the echoed command line never matches them."""
+    require(HEX.fullmatch(manifest_sha), "manifest digest malformed")
+    marker = marker_json(copy_id)
+    return ("umask 077; dmesg -n 1; printf '\\n%s%s\\n' '" + begin[:10] + "' '" + begin[10:] + "'; "
+            "test -x /usr/bin/python3 && test -x " + VENV_PYTHON + " && "
+            "printf '%s' '" + marker + "' > /etc/dincharya-uat-build-copy.json && "
+            "chmod 0600 /etc/dincharya-uat-build-copy.json && M=$(mktemp -d) && "
+            "mount -o ro,noload,nodev,nosuid,noexec /dev/vdb \"$M\" && "
+            "cp \"$M/source/" + PROVISION + "\" /run/provision-guest.sh && umount \"$M\" && rmdir \"$M\" && "
+            "/bin/sh /run/provision-guest.sh " + copy_id + " " + manifest_sha + " " + manifest_sha + "; "
+            "rc=$?; printf '\\n%s%s:%s\\n' '" + rc_marker[:10] + "' '" + rc_marker[10:] + "' \"$rc\"")
+
+
+def parse_provision(serial, begin):
+    """The installer's single JSON line after the begin marker; requires readback.ok and an uninstalled journey."""
+    text = serial.decode("utf-8", "replace")
+    tail = text.split(begin, 1)
+    require(len(tail) == 2, "provisioning never started")
+    match = re.search(r"^\{\"installation\":.*\}\s*$", tail[1], re.M)
+    require(match, "installer JSON missing from the serial console")
+    result = json.loads(match.group(0).strip())
+    require(result.get("readback", {}).get("ok") is True, "guest readback failed")
+    require(result["installation"].get("status") == "installed-not-executed", "unexpected installation status")
+    return result
+
+
+# -- privileged host steps -------------------------------------------------------------------------------------
+def no_qemu():
+    for argv in (["pgrep", "-x", "qemu-system-x86"], ["pgrep", "-f", "^/usr/bin/qemu-system-x86_64"]):
+        require(subprocess.run(argv, stdout=subprocess.DEVNULL).returncode == 1, "a QEMU process is running")
+
+
+def standalone(image):
+    chain = json.loads(sudo_out(QEMU_IMG, "info", "--output=json", "--backing-chain", image))
+    require(len(chain) == 1 and chain[0].get("format") == "qcow2"
+            and not any(k in chain[0] for k in ("backing-filename", "full-backing-filename"))
+            and "data-file" not in chain[0].get("format-specific", {}).get("data", {}), "image is not standalone qcow2")
+
+
+def service_argv(unit, properties, argv, *, setenv=(), pipe=True):
+    return ["sudo", "-n", "systemd-run", "--unit=" + unit, "--wait", "--collect", "--quiet",
+            *(["--pipe"] if pipe else []), *[f"--property={p}" for p in properties],
+            *[f"--setenv={e}" for e in setenv], *argv]
+
+
+def build_boot(unit, copy, stage_raw):
+    return service_argv(unit, (*BUILD, "ReadWritePaths=" + str(copy)), [
+        QEMU, "-machine", "q35,accel=kvm", "-cpu", "host,-kvmclock", "-m", "2048", "-smp", "2", "-nic", "none",
+        "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot", "-rtc", "base=utc,clock=vm",
+        "-drive", f"file={copy},format=qcow2,if=virtio", "-drive", f"file={stage_raw},format=raw,if=virtio,readonly=on",
+        "-boot", "c"])
+
+
+class Serial:
+    def __init__(self, proc):
+        self.proc, self.buf = proc, b""
+
+    def expect(self, pattern, timeout):
+        deadline = time.monotonic() + timeout
+        while True:
+            match = re.search(pattern, self.buf)
+            if match:
+                before, self.buf = self.buf[:match.end()], self.buf[match.end():]
+                return before
+            require(time.monotonic() < deadline, "guest serial step timed out")
+            if select.select([self.proc.stdout], [], [], 1)[0]:
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
+                require(chunk, "guest serial stream ended")
+                self.buf += chunk
+                require(len(self.buf) < 8 * 1024 * 1024, "serial output limit")
+
+    def send(self, line):
+        self.proc.stdin.write((line + "\n").encode())
+        self.proc.stdin.flush()
+
+    def until_exit(self, failure, seconds):
+        """Collect serial output until QEMU exits (the installer powers the guest off on success). A nonzero
+        status line matching `failure` means the installer returned with an error: stop waiting at once.
+        Returns everything after the last expect()."""
+        deadline = time.monotonic() + seconds
+        while True:
+            returned = re.search(failure, self.buf)
+            if returned and returned.group(1) != b"0":
+                return self.buf
+            ready = select.select([self.proc.stdout], [], [], 1)[0]
+            chunk = os.read(self.proc.stdout.fileno(), 65536) if ready else b""
+            if ready and not chunk:
+                return self.buf          # serial closed: QEMU exited after the guest poweroff
+            self.buf += chunk
+            require(len(self.buf) < 8 * 1024 * 1024, "serial output limit")
+            require(time.monotonic() < deadline, "guest provisioning timed out")
+
+
+def contain(unit):
+    subprocess.run(["sudo", "-n", "systemctl", "stop", unit], timeout=20, check=False)
+    state = subprocess.run(["sudo", "-n", "systemctl", "show", unit, "-p", "LoadState", "-p", "ActiveState"],
+                           capture_output=True, text=True, check=False)
+    print("Containment readback:", state.stdout.strip().replace("\n", " "), file=sys.stderr)
+
+
+def vm(state, mode, *, grant=None):
+    """One launcher call inside the dedicated service; returns its JSON."""
+    unit = f"dincharya-vm-final02-{mode}-{state['tag'].lower()}"
+    env = ["UAT_ISOLATED_CONSUMED_DIR=" + state["consumed"], "PYTHONDONTWRITEBYTECODE=1", "LC_ALL=C.UTF-8"]
+    if grant:
+        env += ["UAT_ISOLATED_ALLOW=disposable-only", "UAT_ISOLATED_PLAN_SHA256=" + grant]
+    props = (*SERVICE, "WorkingDirectory=" + state["checkout"],
+             "ReadWritePaths=" + state["run_root"] + " " + state["consumed"])
+    argv = service_argv(unit, props, ["/usr/bin/python3", "-B", "-m", "tools.uat.isolated.vm_qualification", mode,
+                                      "--candidate", state["candidate"], "--media", state["media"]], setenv=env)
+    done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1000)
+    (Path(state["evidence"]) / f"vm-{mode}.stderr.txt").write_text(done.stderr)
+    require(done.returncode == 0, f"vm {mode} failed (exit {done.returncode}): {done.stderr.strip()[-300:]}")
+    (Path(state["evidence"]) / f"vm-{mode}.json").write_text(done.stdout)
+    return json.loads(done.stdout)
+
+
+def save(state):
+    path = Path(state["evidence"]) / "state.json"
+    path.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
+
+
+def load_state(path=None):
+    if path is None:
+        candidates = sorted(EVIDENCE_HOME.glob("final02-*/state.json"))
+        require(candidates, "no FINAL-02 state; run prepare first")
+        path = candidates[-1]
+    return json.loads(Path(path).read_text())
+
+
+def preflight():
+    os.umask(0o077)
+    require(os.geteuid() != 0, "run as the normal WSL user, not root")
+    require("microsoft" in Path("/proc/sys/kernel/osrelease").read_text().lower(), "expected the Acer WSL host")
+    require(sha(QEMU) == QEMU_SHA and sha(QEMU_IMG) == QEMU_IMG_SHA, "QEMU executable differs from the v3 pins")
+    require(out([QEMU, "--version"]).startswith(f"QEMU emulator version {QEMU_VERSION}"), "QEMU version differs")
+    require(Path(BIOS).is_file() and not Path(BIOS).is_symlink() and os.stat(BIOS).st_nlink == 1, "firmware missing")
+
+
+def prepare(args):
+    preflight()
+    require(not out(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"]), "checkout has changes")
+    tag = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+    evidence = EVIDENCE_HOME / ("final02-" + tag)
+    evidence.mkdir(parents=True)
+    stage = STAGE_HOME / ("final02-" + tag)
+    state = {"tag": tag, "candidate": CANDIDATE, "evidence": str(evidence), "stage": str(stage),
+             "checkout": str(stage / "checkout"), "run_root": str(stage / "run"), "consumed": str(stage / "consumed"),
+             "media": str(stage / "media.json"), "step": "staging"}
+    save(state)
+    print("Evidence:", evidence, flush=True)
+    with tempfile.TemporaryDirectory(dir=evidence) as tmp:
+        work = Path(tmp)
+        state["inputs"] = stage_inputs(work, CANDIDATE)
+        print("Staged the reviewed export:", state["inputs"]["files"], "files, manifest",
+              state["inputs"]["manifest_sha256"], flush=True)
+        print("Host sudo authorization is required for the disposable copy, its boot and sealing.", flush=True)
+        run(["sudo", "-v"])
+        no_qemu()
+        standalone(RUNTIME)
+        require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained v3 runtime differs from its recorded SHA-256")
+        sudo("install", "-d", "-m", "0750", "-o", "root", "-g", ACCOUNT, stage)
+        sudo("install", "-d", "-m", "0750", "-o", "root", "-g", ACCOUNT, stage / "build")
+        copy, stage_raw = stage / "build" / "copy.qcow2", stage / "build" / "stage.raw"
+        sudo(QEMU_IMG, "convert", "-O", "qcow2", RUNTIME, copy)
+        standalone(copy)
+        sudo("chown", f"{ACCOUNT}:{ACCOUNT}", copy)
+        sudo("chmod", "0600", copy)
+        sudo("install", "-m", "0440", "-o", "root", "-g", ACCOUNT, work / "stage.raw", stage_raw)
+        require(sudo_sha(stage_raw) == state["inputs"]["stage_raw_sha256"], "staging disk copy differs")
+        require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained runtime changed")
+        state["step"] = "copied"
+        save(state)
+        state["provision"] = provision_copy(state, copy, stage_raw, evidence)
+        state["step"] = "provisioned"
+        save(state)
+        seal(state, copy, work / "input.raw")
+    run(["sudo", "-v"])
+    state["plans"] = render_plans(state)
+    state["step"] = "plans-rendered"
+    save(state)
+    packet(state)
+
+
+def provision_copy(state, copy, stage_raw, evidence):
+    copy_id = secrets.token_hex(16)
+    begin, rc_marker = "DCAB_" + secrets.token_hex(12), "DCAR_" + secrets.token_hex(12)
+    print("The preserved runtime is unchanged. Enter the guest credentials locally (not saved).", flush=True)
+    user_pw = getpass.getpass("Debian uatadmin password: ")
+    root_pw = getpass.getpass("Debian root password: ")
+    require(all(v and "\n" not in v and "\r" not in v for v in (user_pw, root_pw)), "invalid password input")
+    run(["sudo", "-v"])
+    unit = "dincharya-vm-final02-build-" + state["tag"].lower()
+    proc = subprocess.Popen(build_boot(unit, copy, stage_raw), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, bufsize=0)
+    log = evidence / "build-serial.txt"
+    serial = Serial(proc)
+    authenticated = False
+    try:
+        print("Booting the disposable copy (no network) ...", flush=True)
+        serial.expect(rb"dincharya-uat login:\s*", 240)
+        serial.send("uatadmin")
+        serial.expect(rb"Password:\s*", 30)
+        serial.send(user_pw)
+        user_pw = None
+        serial.expect(rb"uatadmin@dincharya-uat:[^\r\n]*\$\s*", 60)
+        serial.send("su -")
+        serial.expect(rb"Password:\s*", 30)
+        serial.send(root_pw)
+        root_pw = None
+        serial.expect(rb"root@dincharya-uat:[^\r\n]*#\s*", 60)
+        authenticated = True
+        print("Installing the reviewed guest bootstrap (provision-guest.sh) ...", flush=True)
+        serial.send(guest_command(copy_id, state["inputs"]["manifest_sha256"], begin, rc_marker))
+        serial.expect(re.escape(begin.encode()), 120)
+        captured = begin.encode() + serial.until_exit(re.escape(rc_marker.encode()) + rb":([0-9]+)", 900)
+        log.write_bytes(captured)
+        returned = re.search(re.escape(rc_marker.encode()) + rb":([0-9]+)", captured)
+        require(returned is None or returned.group(1) == b"0",
+                "provision-guest.sh failed in the guest; see build-serial.txt")
+        require(proc.wait(timeout=30) == 0, "build boot did not end with a clean guest poweroff")
+        result = parse_provision(captured, begin)
+    except BaseException:
+        user_pw = root_pw = None
+        if authenticated or serial.buf:
+            log.write_bytes(serial.buf[-262144:])
+        print("STOP: the disposable copy is retained for inspection:", copy, file=sys.stderr)
+        if proc.poll() is None and authenticated:
+            try:                       # the installer returned: power the guest off from its own shell first
+                serial.send("sync; poweroff")
+                proc.wait(timeout=90)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if proc.poll() is None:
+            contain(unit)
+        raise
+    (evidence / "provision.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
+    print("PASS guest installation and readback; guest powered itself off.", flush=True)
+    return {"copy_id": copy_id, "installation": result["installation"],
+            "readback_ok": result["readback"]["ok"]}
+
+
+def seal(state, copy, input_raw):
+    run(["sudo", "-v"])               # the provisioning boot may have outlived the sudo timestamp
+    stage = Path(state["stage"])
+    sealed = stage / "sealed"
+    standalone(copy)
+    sudo("install", "-d", "-m", "0755", "-o", "root", "-g", "root", sealed)
+    guest = sealed / "guest.qcow2"
+    sudo("mv", "-n", copy, guest)
+    sudo("chown", "root:root", guest)
+    sudo("chmod", "0644", guest)
+    sudo("install", "-m", "0644", "-o", "root", "-g", "root", input_raw, sealed / "input.raw")
+    standalone(guest)
+    pins = {"guest_image_sha256": sudo_sha(guest), "input_image_sha256": sudo_sha(sealed / "input.raw"),
+            "bios_sha256": sha(BIOS)}
+    require(pins["input_image_sha256"] == state["inputs"]["input_raw_sha256"], "sealed input differs")
+    require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained runtime changed")
+    # Root-owned clean checkout of exactly the candidate (the launcher refuses anything else).
+    clone = Path(state["evidence"]) / "checkout-src"
+    run(["git", "clone", "--quiet", "--no-local", "--no-checkout", REPO, clone])
+    run(["git", "-C", clone, "-c", "advice.detachedHead=false", "checkout", "--quiet", CANDIDATE])
+    sudo("cp", "-r", "--no-preserve=ownership", clone, state["checkout"])
+    shutil.rmtree(clone)
+    sudo("chown", "-R", "root:root", state["checkout"])
+    sudo("chmod", "-R", "go-w", state["checkout"])
+    sudo("chmod", "0755", state["checkout"])
+    for directory in (state["run_root"], state["consumed"]):
+        sudo("install", "-d", "-m", "0700", "-o", ACCOUNT, "-g", ACCOUNT, directory)
+    media = {"qemu_binary": QEMU, "qemu_version": QEMU_VERSION, "qemu_img": QEMU_IMG, "bios": BIOS,
+             "bios_sha256": pins["bios_sha256"], "guest_image": str(guest),
+             "guest_image_sha256": pins["guest_image_sha256"], "input_image": str(sealed / "input.raw"),
+             "input_image_sha256": pins["input_image_sha256"], "run_root": state["run_root"]}
+    local = Path(state["evidence"]) / "media.json"
+    local.write_text(json.dumps(media, indent=1, sort_keys=True) + "\n")
+    sudo("install", "-m", "0644", "-o", "root", "-g", "root", local, state["media"])
+    state["sealed"] = pins | {"guest_image": str(guest), "input_image": str(sealed / "input.raw")}
+    save(state)
+    print("Sealed guest", pins["guest_image_sha256"], "input", pins["input_image_sha256"], flush=True)
+
+
+def render_plans(state):
+    result = vm(state, "plans")
+    clock, acceptance = result["clock"], result["acceptance"]
+    require(acceptance["plan"]["status"] == "ready", "Adhika plan is blocked")
+    return {"clock_digest": clock["approval_digest"], "adhika_digest": acceptance["approval_digest"]}
+
+
+def packet(state):
+    text = (f"FINAL-02 owner approval packet\n\ncandidate {state['candidate']}\n"
+            f"sealed guest image sha256 {state['sealed']['guest_image_sha256']}\n"
+            f"sealed input image sha256 {state['sealed']['input_image_sha256']}\n"
+            f"firmware sha256 {state['sealed']['bios_sha256']}\n\n"
+            f"CLOCK_GRANT  {state['plans']['clock_digest']}  (one clock qualification: normal, 2030-07, 2031-08)\n"
+            f"ADHIKA_GRANT {state['plans']['adhika_digest']}  (one positive Adhika acceptance: two boots)\n\n"
+            "After approval:\n  python3 -B scripts/vm-final02.py execute --clock-grant <CLOCK_GRANT> "
+            "--adhika-grant <ADHIKA_GRANT>\n")
+    (Path(state["evidence"]) / "APPROVAL-PACKET.txt").write_text(text)
+    print("\n" + text)
+
+
+def cleanup_readback(state):
+    leftovers = sudo_out("find", state["run_root"], "-mindepth", "1", "-printf", "%P\\n")
+    no_qemu()
+    units = subprocess.run(["systemctl", "list-units", "--all", "--no-legend", "dincharya-vm-final02-*"],
+                           capture_output=True, text=True).stdout.strip()
+    sealed_ok = (sudo_sha(state["sealed"]["guest_image"]) == state["sealed"]["guest_image_sha256"]
+                 and sudo_sha(state["sealed"]["input_image"]) == state["sealed"]["input_image_sha256"])
+    consumed = sorted(sudo_out("ls", state["consumed"]).split())
+    result = {"run_root_empty": not leftovers, "qemu_processes": 0, "transient_units": units or None,
+              "sealed_media_unchanged": sealed_ok, "runtime_unchanged": sudo_sha(RUNTIME) == RUNTIME_SHA,
+              "consumed": consumed}
+    require(result["run_root_empty"] and not units and sealed_ok and result["runtime_unchanged"], f"cleanup {result}")
+    return result
+
+
+def summarize_clock(records):
+    keys = ("phase", "system_identifier", "spread_seconds", "elapsed_from_rtc_base", "clocksource",
+            "host_drift_seconds", "host_separation_days", "watchdog_lines", "shutdown", "qualified")
+    return [{k: row.get(k) for k in keys} for row in records]
+
+
+def execute(args):
+    preflight()
+    state = load_state(args.state)
+    require(state.get("step") in ("plans-rendered", "clock-passed"), f"unexpected step {state.get('step')}")
+    require(args.clock_grant == state["plans"]["clock_digest"], "clock grant is not the rendered clock digest")
+    require(args.adhika_grant == state["plans"]["adhika_digest"], "Adhika grant is not the rendered Adhika digest")
+    run(["sudo", "-v"])
+    no_qemu()
+    if state["step"] == "plans-rendered":
+        print("Clock qualification (3 serial boots) ...", flush=True)
+        clock = vm(state, "clock", grant=args.clock_grant)
+        state["clock"] = {"digest": clock["clock_digest"], "phases": summarize_clock(clock["records"])}
+        state["step"] = "clock-passed"
+        save(state)
+        print("PASS clock qualification", flush=True)
+    run(["sudo", "-v"])               # each launcher call can outlive the sudo timestamp
+    plan = vm(state, "plan")
+    require(plan["approval_digest"] == args.adhika_grant, "the Adhika plan changed after the clock receipt")
+    print("Positive Adhika acceptance (2 serial boots) ...", flush=True)
+    state["step"] = "adhika-started"
+    save(state)
+    report = vm(state, "run", grant=args.adhika_grant)
+    state["adhika"] = {"digest": report["approval_digest"], "report": report["report"]}
+    state["step"] = "adhika-passed"
+    save(state)
+    run(["sudo", "-v"])
+    state["cleanup"] = cleanup_readback(state)
+    state["step"] = "complete"
+    save(state)
+    print("PASS clock qualification, positive Adhika acceptance and cleanup. Evidence:", state["evidence"])
+
+
+def status(args):
+    print(json.dumps(load_state(args.state), indent=1, sort_keys=True))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="mode", required=True)
+    sub.add_parser("prepare")
+    ex = sub.add_parser("execute")
+    ex.add_argument("--clock-grant", required=True)
+    ex.add_argument("--adhika-grant", required=True)
+    for p in (ex, sub.add_parser("status")):
+        p.add_argument("--state", type=Path, help="state.json (default: newest FINAL-02 evidence)")
+    args = parser.parse_args(argv)
+    try:
+        {"prepare": prepare, "execute": execute, "status": status}[args.mode](args)
+    except (Stop, subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+        print("STOP:", type(error).__name__, error, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("STOP: interrupted; inspect transient units and retained media before any new attempt", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
