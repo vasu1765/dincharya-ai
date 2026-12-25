@@ -4,7 +4,7 @@ Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civ
 acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
 stays under STOP.
 
-**Current VM candidate: `ab9a32d5e45054ac66448c016731b4a60015c73a`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
+**Current VM candidate: `f12e122564ee8746f1750796c28e08e4835f6151`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
 `c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
 `provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
 directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
@@ -155,6 +155,26 @@ A focused Codex re-check of `715dee9..82f63bb` returned **ACCEPT**. All six find
 introduced no new defect. Codex confirmed that Linux 6.1 prints `reboot: Power down` at emergency priority, which
 `dmesg -n 1` still allows. One residual remains: if the serial console loses that last line, a successful installation
 would be refused. That fails safe; the copy is kept and a new copy would be needed.
+
+## Attempt 2 (25 Dec 2026, 05:29 UTC): stopped in the guest installer, nothing consumed
+
+`prepare` with candidate `ab9a32d`. Evidence: `~/dincharya-vm-build/evidence/final02-20261225T052952Z-4c30875b`;
+the copy is kept at `/var/lib/dincharya-vm-build/final02-20261225T052952Z-4c30875b/build/copy.qcow2`. No grant exists.
+
+The bounded survey worked as intended. The host passed the pre-grant TSC check (`constant_tsc=1 nonstop_tsc=1`,
+clocksource `tsc`). The residue scan found no clusters, sudoers or schedules. The runtime trees are present (the venv
+`0700`, as expected). The kernel command line has `no-kvmclock` once. The installer named its refusal:
+`InventoryRefused: unsupported ELF program header table`.
+
+| Stage | Defect | Correction (`f12e122`) |
+| --- | --- | --- |
+| Inventory build | CPython installs relocatable objects (`config-3.12-x86_64-linux-gnu/python.o`: `ET_REL`, no program headers). The parser required program headers on every ELF file. | A relocatable object with no program headers is inventoried and hashed as data; the loader never maps one. Executables and shared objects keep the strict checks. Refusals now name the file. |
+| Inventory closure (next in line; found by a host smoke test) | psycopg-binary 3.2.13's bundled `libssl` names its bundled `libcrypto` sibling and has no RPATH of its own. glibc resolves it by reusing the SONAME the extension already loaded through its RPATH. The closure resolves each in-root ELF on its own and refused. | A dependency that resolves nowhere else but names an inventoried file in the requester's own directory is that file. It is pinned like every other in-root file; a missing sibling is still refused. |
+| GRUB hardening (next in line; seen in the survey) | The runtime already ships `/etc/default/grub.d/99-dincharya-uat.cfg` (`no-kvmclock`, `console=ttyS0`). The installer required that path to be absent. | The installer's drop-in is `grub.d/zz-dincharya-uat.cfg`, sourced after every other drop-in under C, C.UTF-8 and en_US.UTF-8. It strips and resets the token, so the exactly-once readback holds; the existing file and its console are kept. |
+
+A host smoke test now builds an inventory over the host CPython 3.12 stdlib (including `python.o` and `lib-dynload`),
+the pinned psycopg-binary wheel and `dist-packages`: 14,637 entries in 2.9 s. Before the change it was refused at both
+inventory points. The survey also reports entry counts for the state directories that hardening requires to be empty.
 
 ## Offline verification
 
