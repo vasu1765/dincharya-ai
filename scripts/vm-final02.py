@@ -6,6 +6,10 @@
         through the existing provision-guest.sh (guest credentials typed locally, never stored), seal the image and
         the read-only input, and render both exact approval digests with `vm plans` inside the dedicated service.
 
+    python3 -B scripts/vm-final02.py resume-plans
+        For an attempt that sealed its media but stopped before the plans (state step `provisioned`): verify the sealed
+        media, candidate and runtime again, rebuild the service checkout and render both approval digests.
+
     python3 -B scripts/vm-final02.py execute --clock-grant <sha256> --adhika-grant <sha256>
         After the owner approves both digests: one clock qualification (normal, July 2030, August 2031), then one
         positive Adhika acceptance (two boots), each consuming its single-use grant, then the cleanup readback.
@@ -462,15 +466,7 @@ def seal(state, copy, input_raw):
             "bios_sha256": sha(BIOS)}
     require(pins["input_image_sha256"] == state["inputs"]["input_raw_sha256"], "sealed input differs")
     require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained runtime changed")
-    # Root-owned clean checkout of exactly the candidate (the launcher refuses anything else).
-    clone = Path(state["evidence"]) / "checkout-src"
-    run(["git", "clone", "--quiet", "--no-local", "--no-checkout", REPO, clone])
-    run(["git", "-C", clone, "-c", "advice.detachedHead=false", "checkout", "--quiet", CANDIDATE])
-    sudo("cp", "-r", "--no-preserve=ownership,mode", clone, state["checkout"])
-    shutil.rmtree(clone)
-    sudo("chown", "-R", "root:root", state["checkout"])
-    # Readable by the launch account, writable by nobody but root (the clone was made under umask 077).
-    sudo("chmod", "-R", "u=rwX,go=rX", state["checkout"])
+    service_checkout(state)
     for directory in (state["run_root"], state["consumed"]):
         sudo("install", "-d", "-m", "0700", "-o", ACCOUNT, "-g", ACCOUNT, directory)
     media = {"qemu_binary": QEMU, "qemu_version": QEMU_VERSION, "qemu_img": QEMU_IMG, "bios": BIOS,
@@ -483,6 +479,71 @@ def seal(state, copy, input_raw):
     state["sealed"] = pins | {"guest_image": str(guest), "input_image": str(sealed / "input.raw")}
     save(state)
     print("Sealed guest", pins["guest_image_sha256"], "input", pins["input_image_sha256"], flush=True)
+
+
+def service_checkout(state):
+    """Root-owned clean checkout of exactly the candidate (the launcher refuses anything else).
+
+    Attempt 3: `cp --no-preserve=mode` created every file 0644, so git saw the 29 tracked executables as modified and
+    the launcher refused the checkout (TargetRefused before any plan). The copy now keeps the mode bits (the clone was
+    made under umask 077, so executables are 0700) and chmod u=rwX,go=rX turns them into 0755 and the rest into 0644.
+    The result is checked as root, exactly as the launcher will check it, before the launcher is called."""
+    clone = Path(state["evidence"]) / "checkout-src"
+    run(["git", "clone", "--quiet", "--no-local", "--no-checkout", REPO, clone])
+    run(["git", "-C", clone, "-c", "advice.detachedHead=false", "checkout", "--quiet", state["candidate"]])
+    sudo("cp", "-r", "--no-preserve=ownership", clone, state["checkout"])
+    shutil.rmtree(clone)
+    sudo("chown", "-R", "root:root", state["checkout"])
+    # Readable by the launch account, writable by nobody but root.
+    sudo("chmod", "-R", "u=rwX,go=rX", state["checkout"])
+    git = ["git", "--no-replace-objects", "--no-optional-locks", "-C", state["checkout"]]
+    require(sudo_out(*git, "rev-parse", "HEAD").strip() == state["candidate"], "service checkout is not the candidate")
+    dirty = sudo_out(*git, "status", "--porcelain", "--untracked-files=all").splitlines()
+    require(not dirty, f"service checkout is not clean: {len(dirty)} paths differ")
+
+
+def resume_plans(args):
+    """Render the two approval digests from an already sealed attempt (state step `provisioned`) without repeating the
+    copy, provisioning or sealing. The sealed media, candidate and retained runtime are verified again; the earlier
+    service checkout is kept aside as evidence and rebuilt; no grant exists yet, so the grant ledger must be empty."""
+    preflight()
+    require(not out(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"]), "checkout has changes")
+    state = load_state(args.state)
+    require(state.get("step") == "provisioned" and "plans" not in state and "sealed" in state,
+            f"resume-plans needs a sealed attempt without plans (step {state.get('step')})")
+    require(state["candidate"] == CANDIDATE, "the sealed attempt was built for another candidate")
+    sealed, stage = state["sealed"], Path(state["stage"])
+    require(sealed["guest_image"] == str(stage / "sealed" / "guest.qcow2")
+            and sealed["input_image"] == str(stage / "sealed" / "input.raw"), "sealed media paths differ")
+    print("Host sudo authorization is required to verify the sealed media and rebuild the service checkout.",
+          flush=True)
+    run(["sudo", "-v"])
+    no_qemu()
+    standalone(sealed["guest_image"])
+    require(sudo_sha(sealed["guest_image"]) == sealed["guest_image_sha256"], "sealed guest image differs")
+    require(sudo_sha(sealed["input_image"]) == sealed["input_image_sha256"] == state["inputs"]["input_raw_sha256"],
+            "sealed input image differs")
+    require(sha(BIOS) == sealed["bios_sha256"], "firmware differs")
+    require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained runtime changed")
+    media = json.loads(sudo_out("cat", state["media"]))
+    local = json.loads((Path(state["evidence"]) / "media.json").read_text())
+    require(media == local and media["guest_image_sha256"] == sealed["guest_image_sha256"]
+            and media["input_image_sha256"] == sealed["input_image_sha256"]
+            and media["bios_sha256"] == sealed["bios_sha256"] and media["run_root"] == state["run_root"],
+            "installed media record differs from the sealed state")
+    for directory in (state["run_root"], state["consumed"]):
+        require(not sudo_out("ls", "-A", directory).strip(), f"{directory} is not empty")
+    kept = f"{state['checkout']}.refused-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+    sudo("mv", "-n", "-T", state["checkout"], kept)
+    state.setdefault("refused_checkouts", []).append(kept)
+    save(state)
+    service_checkout(state)
+    print("Service checkout rebuilt and verified clean at", state["candidate"], flush=True)
+    run(["sudo", "-v"])
+    state["plans"] = render_plans(state)
+    state["step"] = "plans-rendered"
+    save(state)
+    packet(state)
 
 
 def render_plans(state):
@@ -566,14 +627,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("prepare")
+    resume = sub.add_parser("resume-plans", help="render the approval digests from a sealed attempt (step provisioned)")
     ex = sub.add_parser("execute")
     ex.add_argument("--clock-grant", required=True)
     ex.add_argument("--adhika-grant", required=True)
-    for p in (ex, sub.add_parser("status")):
+    for p in (ex, resume, sub.add_parser("status")):
         p.add_argument("--state", type=Path, help="state.json (default: newest FINAL-02 evidence)")
     args = parser.parse_args(argv)
     try:
-        {"prepare": prepare, "execute": execute, "status": status}[args.mode](args)
+        {"prepare": prepare, "execute": execute, "status": status, "resume-plans": resume_plans}[args.mode](args)
     except (Stop, subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
         print("STOP:", type(error).__name__, error, file=sys.stderr)
         return 1

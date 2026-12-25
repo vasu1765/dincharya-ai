@@ -261,5 +261,147 @@ class Boundaries(unittest.TestCase):
         run.assert_not_called()
 
 
+
+def _local_sudo(rewrite=None):
+    """Run what would be `sudo -n ...` as the test user (chown to root is skipped)."""
+    def sudo(*argv, **kw):
+        argv = [str(a) for a in argv]
+        if argv[0] == "chown":
+            return
+        if rewrite:
+            argv = rewrite(argv)
+        subprocess.run(argv, check=True, capture_output=True)
+
+    def sudo_out(*argv):
+        return subprocess.run([str(a) for a in argv], check=True, capture_output=True, text=True).stdout
+    return sudo, sudo_out
+
+
+@unittest.skipUnless(shutil.which("git"), "git required")
+class ServiceCheckout(unittest.TestCase):
+    """Attempt 3 stopped at `vm plans` with TargetRefused: the copied checkout lost its executable bits."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (repo / "tool.sh").write_text("#!/bin/sh\n")
+        (repo / "tool.sh").chmod(0o755)
+        (repo / "data.txt").write_text("x\n")
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "c"], check=True)
+        self.candidate = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        (self.tmp / "ev").mkdir()
+        self.state = {"evidence": str(self.tmp / "ev"), "checkout": str(self.tmp / "stage-checkout"),
+                      "candidate": self.candidate}
+        self.repo = repo
+
+    def build(self, rewrite=None):
+        sudo, sudo_out = _local_sudo(rewrite)
+        old = os.umask(0o077)
+        try:
+            with mock.patch.object(final02, "REPO", self.repo), mock.patch.object(final02, "sudo", sudo), \
+                    mock.patch.object(final02, "sudo_out", sudo_out):
+                final02.service_checkout(self.state)
+        finally:
+            os.umask(old)
+
+    def test_the_checkout_keeps_executable_bits_and_is_clean_at_the_candidate(self):
+        self.build()
+        checkout = Path(self.state["checkout"])
+        self.assertEqual(oct((checkout / "tool.sh").stat().st_mode & 0o777), "0o755")
+        self.assertEqual(oct((checkout / "data.txt").stat().st_mode & 0o777), "0o644")
+        status = subprocess.run(["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"],
+                                capture_output=True, text=True).stdout
+        self.assertEqual(status, "")
+        self.assertFalse((self.tmp / "ev" / "checkout-src").exists())
+
+    def test_the_attempt_3_copy_is_refused_before_the_launcher(self):
+        def attempt3(argv):
+            return [("--no-preserve=ownership,mode" if a == "--no-preserve=ownership" else a) for a in argv]
+        with self.assertRaisesRegex(final02.Stop, "service checkout is not clean: 1 paths differ"):
+            self.build(rewrite=attempt3)
+
+
+class ResumePlans(unittest.TestCase):
+    SEALED = {"guest_image": "/s/sealed/guest.qcow2", "input_image": "/s/sealed/input.raw",
+              "guest_image_sha256": "a" * 64, "input_image_sha256": "b" * 64, "bios_sha256": "c" * 64}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.media = {"guest_image_sha256": "a" * 64, "input_image_sha256": "b" * 64, "bios_sha256": "c" * 64,
+                      "run_root": "/s/run", "guest_image": "/s/sealed/guest.qcow2"}
+        (self.tmp / "media.json").write_text(json.dumps(self.media))
+        self.state = {"step": "provisioned", "candidate": final02.CANDIDATE, "stage": "/s", "sealed": dict(self.SEALED),
+                      "inputs": {"input_raw_sha256": "b" * 64}, "media": "/s/media.json", "run_root": "/s/run",
+                      "consumed": "/s/consumed", "checkout": "/s/checkout", "evidence": str(self.tmp),
+                      "tag": "20261225T061627Z-fd7e7ac9"}
+        self.calls = []
+
+    def resume(self, state=None, shas=None, listing="", media=None):
+        shas = shas or {"/s/sealed/guest.qcow2": "a" * 64, "/s/sealed/input.raw": "b" * 64,
+                        str(final02.RUNTIME): final02.RUNTIME_SHA}
+        state = state or self.state
+
+        def sudo_out(*argv):
+            if argv[0] == "cat":
+                return json.dumps(media or self.media)
+            if argv[0] == "ls":
+                return listing
+            raise AssertionError(argv)
+        patches = [mock.patch.object(final02, name, side_effect=fn) for name, fn in (
+            ("sudo_sha", lambda path: shas[str(path)]), ("sudo_out", sudo_out),
+            ("sudo", lambda *a: self.calls.append(("sudo",) + tuple(map(str, a)))),
+            ("service_checkout", lambda st: self.calls.append(("checkout",))),
+            ("render_plans", lambda st: self.calls.append(("plans",)) or {"clock_digest": "1" * 64,
+                                                                          "adhika_digest": "2" * 64}),
+            ("packet", lambda st: self.calls.append(("packet",))))]
+        patches += [mock.patch.object(final02, n) for n in ("preflight", "no_qemu", "standalone", "run", "save")]
+        patches += [mock.patch.object(final02, "out", return_value=""),
+                    mock.patch.object(final02, "sha", return_value="c" * 64),
+                    mock.patch.object(final02, "load_state", return_value=state)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        final02.resume_plans(mock.Mock(state=None))
+        return state
+
+    def test_resume_verifies_keeps_the_refused_checkout_and_renders_both_digests(self):
+        state = self.resume()
+        self.assertEqual([c[0] if c[0] != "sudo" else c[1] for c in self.calls], ["mv", "checkout", "plans", "packet"])
+        self.assertEqual(self.calls[0][1:4], ("mv", "-n", "-T"))
+        self.assertTrue(self.calls[0][5].startswith("/s/checkout.refused-"))
+        self.assertEqual(state["step"], "plans-rendered")
+        self.assertEqual(state["plans"], {"clock_digest": "1" * 64, "adhika_digest": "2" * 64})
+
+    def test_resume_refuses_anything_but_a_sealed_attempt_of_this_candidate(self):
+        for change in ({"step": "plans-rendered"}, {"step": "copied"}, {"candidate": "0" * 40},
+                       {"plans": {}}, {"sealed": dict(self.SEALED, guest_image="/elsewhere/guest.qcow2")}):
+            with self.subTest(change), self.assertRaises(final02.Stop):
+                self.resume(state=dict(self.state, **change))
+        self.assertEqual(self.calls, [])
+
+    def test_resume_refuses_changed_media_runtime_or_a_used_ledger(self):
+        bad = [dict(shas={"/s/sealed/guest.qcow2": "f" * 64, "/s/sealed/input.raw": "b" * 64,
+                          str(final02.RUNTIME): final02.RUNTIME_SHA}),
+               dict(shas={"/s/sealed/guest.qcow2": "a" * 64, "/s/sealed/input.raw": "f" * 64,
+                          str(final02.RUNTIME): final02.RUNTIME_SHA}),
+               dict(shas={"/s/sealed/guest.qcow2": "a" * 64, "/s/sealed/input.raw": "b" * 64,
+                          str(final02.RUNTIME): "f" * 64}),
+               dict(media=dict(self.media, guest_image_sha256="f" * 64)),
+               dict(listing="x.consumed\n")]
+        for kw in bad:
+            with self.subTest(kw):
+                self.calls.clear()
+                with self.assertRaises(final02.Stop):
+                    self.resume(state=json.loads(json.dumps(self.state)), **kw)
+                self.assertNotIn(("plans",), self.calls)
+                self.assertFalse(any(c[:2] == ("sudo", "mv") for c in self.calls))
+
+
 if __name__ == "__main__":
     unittest.main()

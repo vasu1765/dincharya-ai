@@ -212,3 +212,34 @@ inventory points. The survey also reports entry counts for the state directories
 
 `tests/test_vm_installer_final02.py` (17 tests) and `tests/test_vm_bootpath_final02.py` (10 tests) cover attempt 1, the
 review corrections and the boot-path audit. `test_uat_vm_final.py` still passes. No offline result qualifies real KVM.
+
+## Attempt 3 (25 December 2026, evidence `final02-20261225T061627Z-fd7e7ac9`)
+
+**Outcome:** guest installation, readback, shutdown and sealing passed. Sealed guest
+`e60c0717afdc32d2cfd9aac92ab3c8590ff6d8dfd18263ca9396fd8e3635e69e`, input
+`58659479423a035e65740ca2cd666d824d2b48c098f72f37ea64d165b7453dbb`, candidate `07f717d`. `vm plans` then stopped
+with `VM qualification blocked: TargetRefused`. No grant was rendered, claimed or consumed.
+
+**Exact condition:** `vm_qualification.candidate_checkout` → `_clean_checkout` refused, with "the launcher must run from
+a clean checkout of exactly the candidate commit". `seal()` copied the service checkout with
+`cp -r --no-preserve=ownership,mode`, which created every file without execute bits. `git status` therefore reported
+all 29 tracked executables (mode 100755) as modified. A local reproduction of the same commands gives 29 dirty paths.
+The launcher prints only the exception class; its fixed text came from the reproduction.
+
+**Correction (host automation only; the candidate, sealed media and evidence are unchanged):**
+- `service_checkout()` keeps the mode bits (`--no-preserve=ownership`); `chmod -R u=rwX,go=rX` then gives 0755 for
+  executables and 0644 for the rest.
+- Before the launcher is called, it checks as root that `HEAD` is the candidate and `git status` is empty.
+- `resume-plans` renders the digests from the sealed attempt without repeating the copy, provisioning or sealing. It
+  requires step `provisioned`, no plans, the same candidate and the sealed paths. It re-verifies the guest and input
+  SHA-256, the firmware, the retained runtime and the installed media record. It also requires an empty run root and
+  grant ledger. It keeps the refused checkout as `checkout.refused-<time>`, rebuilds and verifies the checkout, then
+  renders both digests through the unchanged `vm plans`.
+
+**Offline prediction:** both digests come only from the candidate tree, the media record and the pinned QEMU hashes.
+Computed from two clean checkouts of `07f717d` in different locations, they agree:
+- clock `bd4fbeddd4d8d9f3544d503516ba019f714879c470d88905c8a1d5759f133930`
+- Adhika `f6d1d5167b51dc359cc57f6ab008c26149946dbdd50d7ce23dce0c32ad26434f`
+
+The authoritative digests are the ones `resume-plans` prints from the service. A mismatch stops the attempt.
+
