@@ -1,0 +1,286 @@
+"""Level 3 operational acceptance harness: offline checks only (the Docker rehearsal is run by scripts/l3test.py)."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from tools.l2test import l3, l3attended as att, pg
+
+REPO = Path(__file__).resolve().parents[1]
+HEX = "a" * 64
+REV = "b" * 40
+
+
+class Rehearsal(unittest.TestCase):
+    def test_backup_payload_matches_the_daily_backup_script(self):
+        lines = [l.strip() for l in (REPO / "scripts/daily-backup.sh").read_text().splitlines()]
+        tail = [l for l in lines if l and not l.startswith("#")][-3:]
+        self.assertEqual(tuple(tail), l3.BACKUP_PAYLOAD)
+
+    def test_persistent_server_keeps_data_on_its_own_named_volume_and_port(self):
+        server = l3.PersistentPostgres()
+        args = server.run_args()
+        self.assertTrue(server.name.startswith(l3.PREFIX) and server.volume == server.name + "-data")
+        self.assertNotIn("--rm", args)
+        self.assertNotIn("--tmpfs", args)
+        self.assertIn(f"type=volume,src={server.volume},dst=/var/lib/postgresql/data", args)
+        self.assertIn(f"127.0.0.1:{server.host_port}:5432", args)
+        self.assertIn(f"{l3.LABEL}={server.name}", args)
+        self.assertEqual(args[args.index("--pull") + 1], "never")
+        self.assertIn(pg.IMAGE, args)
+
+    def fake_docker(self, volume_left=False):
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            rc, out = 0, ""
+            if argv[1:3] == ["volume", "inspect"]:
+                rc = 0 if volume_left else 1
+            return subprocess.CompletedProcess(argv, rc, out, "")
+        return run, calls
+
+    def test_cleanup_removes_exactly_the_container_and_its_volume(self):
+        server = l3.PersistentPostgres()
+        server.started = server.volume_created = True
+        server.volumes = [server.volume]
+        run, calls = self.fake_docker()
+        server.remove(run=run, settle=0)
+        self.assertIn(["docker", "rm", "-f", server.name], calls)
+        self.assertIn(["docker", "volume", "rm", "-f", server.volume], calls)
+        self.assertFalse(any(len(c) > 2 and c[1] in ("system", "prune") for c in calls))
+
+    def test_cleanup_failure_is_reported(self):
+        server = l3.PersistentPostgres()
+        server.started = server.volume_created = True
+        run, _ = self.fake_docker(volume_left=True)
+        with self.assertRaises(pg.CleanupError):
+            server.remove(run=run, settle=0)
+
+    def test_health_parsing_is_exact(self):
+        row = dict(enabled=True, poller=True, worker=False, pending=1, uncertain=0, ui_unsettled=0, oldest_due_seconds=30)
+        self.assertEqual(l3.parse_health("noise\n" + json.dumps(row)), row)
+        with self.assertRaises(ValueError):
+            l3.parse_health(json.dumps(dict(row, extra=1)))
+
+    def test_cases_cover_the_six_scenarios_and_map_to_final01_rows(self):
+        ids = [c[0] for c in l3.CASES]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(set(ids), {"L3-LAPTOP-DEPLOY", "L3-REBOOT-RECOVERY", "L3-PERSISTENT-DB",
+                                    "L3-MISSED-REMINDERS", "L3-DUPLICATE-WORKER", "L3-BACKUP-RESTORE"})
+        plan = (REPO / "docs/engineering/FINAL-01.md").read_text()
+        for _, fn, rows, _ in l3.CASES:
+            self.assertTrue(fn.__doc__)
+            for row in rows:
+                self.assertIn(row.split("-")[0], ("OPS", "REM"))
+                self.assertIn(row, plan.replace("OPS-01/02", "OPS-01 OPS-02"))
+        self.assertEqual([c[3] for c in l3.CASES].count(True), 1)   # only the deployment case exports a checkout
+
+    def test_without_docker_every_case_is_not_run(self):
+        lines = []
+        with mock.patch.object(l3.pgmod, "docker_ready", return_value="docker unavailable (test)"), \
+                mock.patch.object(l3, "L3Env", side_effect=AssertionError("no environment without Docker")):
+            code = l3.run(l3.CASES, out=lambda *a, **k: lines.append(a[0]))
+        self.assertEqual(code, 3)
+        self.assertTrue(lines[-1].startswith("0/6 passed, 0 failed, 6 not run"))
+
+    def test_leftovers_of_this_run_fail_and_other_runs_are_only_noted(self):
+        class FakeEnv:
+            def __init__(self, keep_on_failure=False):
+                self.pg = mock.Mock(name="pg")
+                self.pg.name, self.pg.volume = "dincharya-l3test-mine", "dincharya-l3test-mine-data"
+                self.shared, self.cleanup_error, self.failed = {}, None, False
+            up = boot = close = lambda self: None
+
+        case = [("L3-X", lambda env: None, ("OPS-05",), False)]
+        for left, code in ((["dincharya-l3test-mine"], 1), (["dincharya-l3test-other"], 0), ([], 0)):
+            with self.subTest(left=left), mock.patch.object(l3.pgmod, "docker_ready", return_value=None), \
+                    mock.patch.object(l3, "L3Env", FakeEnv), mock.patch.object(
+                        l3, "scoped_inventory", return_value=dict(containers=left, volumes=[], restore_scratches=[])):
+                self.assertEqual(l3.run(case, out=lambda *a, **k: None), code)
+
+    def test_backup_and_verify_binds_the_capture_to_the_restore_plan(self):
+        state = (({"slot": ["id"]}, {"slot": [1, "d"]}, {"seq": "1"}), {"history_sha256": HEX})
+        seen = {}
+
+        def reader(container, role):
+            self.assertEqual(role, "personal_backup")
+            return lambda statement: "t" if statement in ("SCHEMA", "SENDING") else json.dumps(state[1])
+
+        def verify_restore(plan, output, passphrase):
+            seen["plan"], seen["passphrase"] = plan, passphrase
+            record = (Path(plan["archive_root"]) / f"{plan['archive_sha256']}.capture.json").read_bytes()
+            seen["record"] = json.loads(record)
+            self.assertEqual(sha256(record).hexdigest(), plan["capture_sha256"])
+            return dict(inventory_equal=True, history_equal=True, tables=60, rows=3)
+
+        R = dict(reader=reader, SCHEMA_RELEASE="SCHEMA", SENDING="SENDING", inventory=lambda live: state[0],
+                 _ciphertext=lambda root, digest: None, SCOPE_RELEASE="parked release capture",
+                 verify_restore=verify_restore)
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            os.chmod(d, 0o700)
+            (d / "cert.pem").write_bytes(b"cert")
+            (d / "key.pem").write_bytes(b"key")
+            out = l3.backup_and_verify("c1", d / "work", d / "op", lambda *a: b'{"ciphertext_sha256":"%s"}' % HEX.encode(),
+                                       REV, (d / "cert.pem", d / "key.pem", b"pw"), rehearse=R)
+        self.assertEqual(out["archive_sha256"], HEX)
+        self.assertEqual(seen["passphrase"], b"pw")
+        self.assertEqual(seen["record"]["scope"], "parked release capture")
+        self.assertEqual(seen["record"]["fingerprints"], {"slot": [1, "d"]})
+        self.assertEqual(seen["plan"]["recipient_sha256"], sha256(b"cert").hexdigest())
+        self.assertLessEqual(seen["plan"]["expires"] - seen["plan"]["opens"], 7200)
+
+    def test_backup_refuses_a_database_that_changed_during_the_archive(self):
+        counter = iter(range(10))
+        R = dict(reader=lambda c, r: (lambda s: "t" if s in ("S", "N") else "{}"), SCHEMA_RELEASE="S", SENDING="N",
+                 inventory=lambda live: ({}, {"slot": [next(counter), "x"]}, {}), _ciphertext=lambda *a: None,
+                 SCOPE_RELEASE="x", verify_restore=lambda *a: self.fail("restore after a changed capture"))
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            os.chmod(d, 0o700)
+            (d / "c").write_bytes(b"c")
+            with self.assertRaises(l3.Fail):
+                l3.backup_and_verify("c1", d / "w", d, lambda *a: b'{"ciphertext_sha256":"%s"}' % HEX.encode(), REV,
+                                     (d / "c", d / "c", b"p"), rehearse=R)
+
+
+class Attended(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        os.chmod(self.dir, 0o700)
+        self.config = dict(revision=REV, env_file="/home/o/env", custody_sha256=HEX, operator_root=str(self.dir / "root"),
+                           db_container=HEX, recipient_pem="/home/o/r.pem", recipient_sha256=HEX,
+                           recovery_key="/home/o/k.pem", recovery_key_sha256=HEX, evidence=str(self.dir / "ev"),
+                           probe_title="L3 probe")
+        self.config_path = self.write("config.json", json.dumps(self.config).encode())
+        self.probe = dict(head=REV, clean=True, host="daemon-1")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, data, mode=0o600):
+        path = self.dir / name
+        path.write_bytes(data)
+        os.chmod(path, mode)
+        return path
+
+    def plan(self, now=1000):
+        raw = att.render(self.config_path, 2, now=now, probe=self.probe)
+        return self.write("plan.json", raw), sha256(raw).hexdigest(), raw
+
+    def test_plan_is_deterministic_and_lists_every_step_with_its_rows(self):
+        _, digest, raw = self.plan()
+        self.assertEqual(raw, att.render(self.config_path, 2, now=1000, probe=self.probe))
+        plan = json.loads(raw)
+        self.assertEqual([s["id"] for s in plan["steps"]], att.ORDER)
+        rows = {r for s in plan["steps"] for r in s["rows"]}
+        self.assertEqual(rows, {"OPS-01", "OPS-02", "OPS-04", "OPS-05", "REM-08"})
+        self.assertIn("scripts/daily-host.sh " + REV, json.dumps(plan))
+        self.assertEqual(plan["expires"] - plan["opens"], 7200)
+        self.assertEqual(set(att.TABLE), set(att.ORDER))
+
+    def test_approved_plan_verifies(self):
+        path, digest, _ = self.plan()
+        plan, got = att.verify(path, digest, now=1500, probe=self.probe)
+        self.assertEqual((got, plan["config"]), (digest, self.config))
+
+    def test_refusals(self):
+        path, digest, _ = self.plan()
+        cases = [
+            (None, {}, "owner approval required"),
+            ("0" * 64, {}, "does not match"),
+            (digest, dict(now=1000 + 7200), "outside the approved window"),
+            (digest, dict(probe=dict(self.probe, clean=False)), "checkout differs"),
+            (digest, dict(probe=dict(self.probe, head="c" * 40)), "checkout differs"),
+            (digest, dict(probe=dict(self.probe, host="other")), "Docker daemon differs"),
+        ]
+        for approval, kw, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(att.Refused, reason):
+                    att.verify(path, approval, **{"now": 1500, "probe": self.probe, **kw})
+        self.write("config.json", json.dumps(dict(self.config, probe_title="L3 other")).encode())
+        with self.assertRaisesRegex(att.Refused, "configuration changed"):
+            att.verify(path, digest, now=1500, probe=self.probe)
+
+    def test_run_without_approval_executes_nothing(self):
+        path, _, _ = self.plan(now=None)
+        out = []
+        with mock.patch.dict(os.environ, {att.APPROVAL_ENV: ""}), \
+                mock.patch.object(att, "execute", side_effect=AssertionError("executed without approval")):
+            self.assertEqual(att.main_run(path, None, out=lambda m, **k: out.append(m)), 3)
+            self.assertEqual(att.main_run(path, "f" * 64, out=lambda m, **k: out.append(m)), 3)
+        self.assertTrue(all(line.startswith("REFUSED (not run)") for line in out))
+        self.assertFalse((self.dir / "ev").exists())
+
+    def test_configuration_must_be_private_and_exact(self):
+        self.write("loose.json", json.dumps(self.config).encode(), mode=0o644)
+        with self.assertRaisesRegex(att.Refused, "owner-only"):
+            att.load_config(self.dir / "loose.json")
+        self.write("short.json", json.dumps({k: v for k, v in self.config.items() if k != "evidence"}).encode())
+        with self.assertRaisesRegex(att.Refused, "fields"):
+            att.load_config(self.dir / "short.json")
+        self.write("rel.json", json.dumps(dict(self.config, env_file="env")).encode())
+        with self.assertRaisesRegex(att.Refused, "absolute"):
+            att.load_config(self.dir / "rel.json")
+
+    def context(self):
+        _, digest, raw = self.plan()
+        (self.dir / "root").mkdir(mode=0o700, exist_ok=True)
+        ctx = att.Context(json.loads(raw), digest, out=lambda *a, **k: None)
+        ctx.boot = lambda: self.boot
+        return ctx
+
+    def table(self, calls, fail=None):
+        def step(name):
+            def fn(ctx, progress=None):
+                calls.append(name)
+                if name == fail:
+                    raise RuntimeError("boom")
+                if name == "A2-PERSISTENCE-BASELINE":
+                    return dict(boot_id=ctx.boot())
+                if name == "A3-REBOOT":
+                    return att.a3_reboot(ctx, progress)
+                return {}
+            return fn
+        return {name: step(name) for name in att.ORDER}
+
+    def test_execution_pauses_for_a_real_reboot_and_resumes(self):
+        self.boot, calls = "boot-1", []
+        ctx = self.context()
+        self.assertEqual(att.execute(ctx, self.table(calls)), 3)
+        self.assertEqual(calls, att.ORDER[:4])
+        self.assertEqual(att.execute(self.context(), self.table(calls)), 3)   # same boot: still paused
+        self.boot = "boot-2"
+        self.assertEqual(att.execute(self.context(), self.table(calls)), 0)
+        self.assertEqual(calls[-6:], att.ORDER[3:])
+        report = json.loads((self.dir / "ev" / "l3-attended-report.json").read_text())
+        self.assertEqual(report["steps"]["A3-REBOOT"]["boot_id_after"], "boot-2")
+
+    def test_failure_recreates_stop_and_resume_restarts_from_a5(self):
+        self.boot, calls = "boot-1", []
+        progress = dict(plan_sha256=None, done=att.ORDER[:6], results={"A2-PERSISTENCE-BASELINE": {"boot_id": "x"}})
+        ctx = self.context()
+        progress["plan_sha256"] = ctx.digest
+        ctx.save(progress)
+        self.assertEqual(att.execute(ctx, self.table(calls, fail="A7-DELIVERY-MISSED")), 1)
+        self.assertEqual(calls, ["A5-START", "A6-DUPLICATE-WORKER", "A7-DELIVERY-MISSED"])
+        self.assertTrue((self.dir / "root" / "STOP").exists())
+        saved = json.loads((self.dir / "ev" / "progress.json").read_text())
+        self.assertEqual(saved["results"]["A7-DELIVERY-MISSED"]["status"], "FAIL")
+
+    def test_evidence_of_another_plan_is_refused(self):
+        self.boot = "b"
+        ctx = self.context()
+        ctx.save(dict(plan_sha256="0" * 64, done=[], results={}))
+        with self.assertRaisesRegex(att.Refused, "different plan"):
+            att.execute(ctx, self.table([]))
+
+
+if __name__ == "__main__":
+    unittest.main()
