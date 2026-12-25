@@ -384,7 +384,9 @@ def install():
 
     def traced_run_phase(*args, **kwargs):
         seen["phase"] = args[1] if len(args) > 1 else kwargs.get("name")
-        return run_phase(*args, **kwargs)
+        result = run_phase(*args, **kwargs)
+        del seen["phase"]                   # named only when the refusal comes from inside a phase
+        return result
 
     def traced_check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce):
         try:

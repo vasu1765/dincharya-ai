@@ -302,7 +302,7 @@ therefore change the guest source manifest and force a rebuild.
     - boot seconds, host interval and drift;
     - kernel-log size, record count, first and last records, malformed headers, and the first sequence gap;
     - up to 60 clock-related records of at most 200 characters.
-  - Two tracing wrappers record the phase name and the `check` inputs. Arguments, results and exceptions pass through
+  - Two tracing wrappers record the phase name, which is cleared when a phase returns, and the `check` inputs. Arguments, results and exceptions pass through
     unchanged.
   - Offline tests pin that the launched modules are byte-identical to `07f717d`, and that the candidate calls both
     traced functions through module globals.

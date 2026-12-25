@@ -589,6 +589,16 @@ class DiagnosingLauncher(unittest.TestCase):
         self.assertEqual(observation["host"], {"interval": 40.0, "launch_epoch": 1798000000.0, "drift": 0.0})
         self.assertEqual(observation["kernel"]["records"], 26)
 
+    def test_a_refusal_after_a_qualified_phase_names_no_phase_and_carries_no_observation(self):
+        def after_phase(mode, candidate, provisioning):
+            cq._run_phase(None, self.PHASE)
+            ttarget.refuse(True, "clock media differ")
+        code, out, err = self.launch(self.sample(), _kernel_log(self.PHASE, self.NONCE), invoke=after_phase)
+        f = self.fields(err)
+        self.assertEqual((code, out, f["reason"]), (1, "", "clock media differ"))
+        self.assertNotIn("phase", f)
+        self.assertNotIn("observation", f)
+
     def test_a_watchdog_refusal_carries_the_kernel_clock_lines(self):
         line = "clocksource: timekeeping watchdog on CPU1: Marking clocksource 'tsc' as unstable because the skew is too large:"
         code, _, err = self.launch(self.sample(), _kernel_log(self.PHASE, self.NONCE, extra=[line]))
