@@ -4,7 +4,7 @@ Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civ
 acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
 stays under STOP.
 
-**Current VM candidate: `f12e122564ee8746f1750796c28e08e4835f6151`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
+**Current VM candidate: `111122d4ee4a69f90077a027deab801678883ddc`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
 `c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
 `provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
 directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
@@ -171,6 +171,15 @@ clocksource `tsc`). The residue scan found no clusters, sudoers or schedules. Th
 | Inventory build | CPython installs relocatable objects (`config-3.12-x86_64-linux-gnu/python.o`: `ET_REL`, no program headers). The parser required program headers on every ELF file. | A relocatable object with no program headers is inventoried and hashed as data; the loader never maps one. Executables and shared objects keep the strict checks. Refusals now name the file. |
 | Inventory closure (next in line; found by a host smoke test) | psycopg-binary 3.2.13's bundled `libssl` names its bundled `libcrypto` sibling and has no RPATH of its own. glibc resolves it by reusing the SONAME the extension already loaded through its RPATH. The closure resolves each in-root ELF on its own and refused. | A dependency that resolves nowhere else but names an inventoried file in the requester's own directory is that file. It is pinned like every other in-root file; a missing sibling is still refused. |
 | GRUB hardening (next in line; seen in the survey) | The runtime already ships `/etc/default/grub.d/99-dincharya-uat.cfg` (`no-kvmclock`, `console=ttyS0`). The installer required that path to be absent. | The installer's drop-in is `grub.d/zz-dincharya-uat.cfg`, sourced after every other drop-in under C, C.UTF-8 and en_US.UTF-8. It strips and resets the token, so the exactly-once readback holds; the existing file and its console are kept. |
+
+Codex review of `f12e122` (CHANGES-REQUIRED) found the first closure change too loose: it accepted any same-named
+sibling without evidence that glibc would load it. `111122d` replaces it with glibc's search order. That is the
+requester's RPATH, then the DT_RPATHs inherited from the chain that loaded it (none after a RUNPATH), then RUNPATH,
+the cache and the defaults. A library unresolvable on its own is accepted only if another inventoried object loads it
+and it resolves in every such chain. Only an unresolved dependency is ever deferred; every integrity refusal stays final.
+For psycopg-binary, libssl reaches libcrypto through libpq's `$ORIGIN`. Hardening now also locks every account
+with a usable password whatever its shell, which the passwords readback requires. Codex confirmed the ELF, GRUB
+(`LC_ALL=C` glob order) and survey changes.
 
 A host smoke test now builds an inventory over the host CPython 3.12 stdlib (including `python.o` and `lib-dynload`),
 the pinned psycopg-binary wheel and `dist-packages`: 14,637 entries in 2.9 s. Before the change it was refused at both
