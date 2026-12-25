@@ -61,7 +61,7 @@ The suite reuses existing code instead of building a second framework:
 ```bash
 cd /home/vasu1765/dincharya-final02-l3          # any clean checkout of the branch
 V=$HOME/venvs/m2-context-safe/bin/python; export PYTHONDONTWRITEBYTECODE=1
-$V -B scripts/l3test.py rehearsal --keep-on-failure --report /tmp/l3-report.json   # all six, about 16 minutes
+$V -B scripts/l3test.py rehearsal --keep-on-failure --report /tmp/l3-report.json   # all six, about 18 minutes
 $V -B scripts/l3test.py rehearsal --case L3-BACKUP-RESTORE                        # one case
 docker ps -a --filter name=dincharya-l3test- --format '{{.Names}}'               # must print nothing
 docker volume ls -q --filter name=dincharya-l3test-                              # must print nothing
@@ -162,4 +162,30 @@ inspection path in [M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md) applies.
 
 ## Rehearsal results
 
-See the results section appended at the final run below.
+**Recorded run:** 25 December 2026, from the committed tree at `af34b57`. `L3-LAPTOP-DEPLOY` exported that commit.
+
+```bash
+$V -B scripts/l3test.py rehearsal --keep-on-failure --report /tmp/l3final.json    # exit 0
+```
+
+| Case | Result | Seconds | Observed |
+| --- | --- | --- | --- |
+| L3-LAPTOP-DEPLOY | PASS | 103.1 | 56 migrations from the export; health enabled, poller and worker true, pending, uncertain and unsettled 0 after one delivery |
+| L3-REBOOT-RECOVERY | PASS | 186.3 | State, catalog and journal unchanged across the reboot; delivered once after it |
+| L3-PERSISTENT-DB | PASS | 30.1 | Worker exit 1 (`psycopg.OperationalError`) on the crash; 69 tables, 469 rows, 236 beta functions and chain markers identical across the restart |
+| L3-MISSED-REMINDERS | PASS | 489.5 | While down, health showed worker false, pending 1, oldest due 25 s. The reminder 400 s overdue was cancelled; the one 40.5 s overdue was sent once |
+| L3-DUPLICATE-WORKER | PASS | 141.0 | Both duplicates refused with `dincharya.authority_journal.WriterLocked` |
+| L3-BACKUP-RESTORE | PASS | 118.7 | 69 tables and 871 rows restored; inventory equal and history equal |
+
+The summary was `6/6 passed, 0 failed, 0 not run`. The scoped inventory afterwards was empty: no containers, no
+volumes, no restore scratches. `docker ps -a --filter name=dincharya-l3test-`,
+`docker volume ls -q --filter name=dincharya-l3test-` and the restore-label filter all printed nothing, and no
+`/tmp/l3test-*` directory remained. An earlier full run on the pre-commit tree also passed 6/6.
+
+**Offline regression:** `scripts/run-tests.py --timeout 480 -q` ran 2,425 tests: OK, 10 skipped, exit 0. That count
+includes the 18 tests in `tests/test_l3test.py`.
+
+**Attended smoke check (synthetic configuration):**
+- `attended plan` rendered the plan and printed its digest (exit 0).
+- `attended run` with no approval and with a wrong digest each printed `REFUSED (not run)` and exited 3.
+- No evidence directory was created and nothing was executed.
