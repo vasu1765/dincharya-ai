@@ -132,7 +132,11 @@ provisioning step cannot reveal. Each would have consumed a grant.
 | Re-check of `347b617`: `~/.local/share/systemd/user` was not scanned, and a linked user unit directory was skipped. | Both user unit paths of every home are scanned; a linked unit directory is itself reported as foreign (`ab9a32d`). (1) and (3) were confirmed closed and the candidate pin correct. |
 | SuccessAction semantics, the stat field and `CLOCK_BOOTTIME`, the direct identity switch, the venv link and record agreement, the RTC word, `CAP_SYS_PTRACE` | Confirmed correct. |
 
-`tests/test_vm_bootpath_final02.py` fails on `a61ed6d` and passes on the corrected candidate. Existing tests were changed
+`tests/test_vm_bootpath_final02.py` fails on `a61ed6d` and passes on the corrected candidate.
+
+A final focused Codex re-check of `ab9a32d` returned **ACCEPT**. The user-schedule gap is closed with no false
+positive for empty or absent user directories. The L3 merge touched no VM path, and `CANDIDATE` names the commit
+containing every VM fix. The full offline suite at `ddbddbd` ran 2,479 tests: OK, 10 skipped. Existing tests were changed
 only where they encoded the old poweroff, `runuser` or link behaviour, each with an equivalent assertion.
 
 ## Review disposition (Codex, read-only, on `715dee9`)
