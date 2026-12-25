@@ -4,7 +4,7 @@ Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civ
 acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
 stays under STOP.
 
-**VM candidate (first successor) `33023687c6130c2cef1cbb84a0682c5133ed6786`, now superseded by `0959113`, below.** It was the minimal successor to the reviewed FINAL
+**Current VM candidate: `347b6178e36b166f9ea5fe49cdde79d0e3403833`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
 `c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
 `provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
 directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
@@ -96,6 +96,44 @@ blocker matches the immediate refusal. Candidate **`09591130b58cad976378cb6d877e
 The next `prepare` makes a new copy from the re-verified original and leaves attempt 1's copy in place. Nothing is
 repeated beyond `prepare` itself.
 
+### Review of the corrections (Codex, `0959113`: CHANGES-REQUIRED, fixed in `a61ed6d`)
+
+| Finding | Correction |
+| --- | --- |
+| The ownership exemption applied to cron, at and sudoers too. An unowned `/etc/cron.daily/true → /usr/bin/true` passed. Local `.timer.d` schedule overrides were never scanned. | The exemption now covers only a same-named absolute link in `timers.target.wants` to a package-owned timer unit directly under `/lib` or `/usr/lib/systemd/system`. Cron, at and sudoers keep the plain ownership rule. Unowned `*.timer.d/*.conf` overrides are foreign. |
+| Mask cleanup accepted dangling, unowned or `../` targets. | It removes only a direct link to a package-owned unit file. |
+| `share_runtime` could change the mode of a multiply linked file reached from outside the trees. | It refuses a private multiply linked file. |
+| GRUB loops expanded wildcards. | `set -f` inside each substitution, with a test. |
+| Diagnostics printed whole readback rows; the survey printed raw kernel and GRUB values; command and inventory failures hid their cause. | Only failed check names are printed. The survey prints counts, schedule paths and `no-kvmclock`/`console=`/`clocksource=` tokens, bounded to 6,000 bytes, and never aborts the chain (tested under `sh -e`). Failed commands report their operation and exit status. The inventory refusal keeps its reason. |
+
+### Boot-path audit before any grant (fixed in `8a8830b`)
+
+A read-only audit of every boot-time stage (gate, journey, child, units, clock checks) found defects that the
+provisioning step cannot reveal. Each would have consumed a grant.
+
+| | Defect | Effect | Correction |
+| --- | --- | --- | --- |
+| B1 | The gate and the child started `/opt/dincharya-uat/runtime-python`, a link outside the venv. Python looks for `pyvenv.cfg` next to the path it was started from, so the venv was ignored (reproduced with Python 3.12). | The Adhika child cannot import psycopg. The clock run passes; the Adhika grant is lost. | Both start the interpreter the link names (one level), which the gate also matches against the installation record before it attests. |
+| B2 | The gate reads `/proc/1/environ`. PID 1's capabilities exceed the units' bounding set, so the kernel's ptrace access check refuses. | Every boot fails at readiness. | Both units bound `CAP_SYS_PTRACE`. |
+| B3 | The journey ran `systemctl --no-block poweroff` from inside its own running oneshot. The shutdown transaction stops the unit with SIGTERM, so the result is `signal`, and `failure-cleanup` zeroes the sealed report. | Every successful run is erased. | The in-script request is removed; the journey unit has `SuccessAction=poweroff`. |
+| B4 | sysfs prints the RTC name as `<driver> <device>` (this host: `rtc_cmos PNP0B00:00`). | Clock qualification always fails. | The driver word is compared. |
+| B5 | QEMU's migratable `host` model hides `invtsc`, so the guest never reports `nonstop_tsc`. | Clock qualification always fails. | `-cpu host,+invtsc` in every guest command line (the plan digests change). |
+| P1 | `runuser` opens a PAM session whose audit record needs `CAP_AUDIT_WRITE`. | Possibly every PostgreSQL command fails. | A direct uid/gid switch with no supplementary groups; no privilege added. |
+| P2 | The unit timeout runs from ExecStart, but the guest deadlines started after the gate. | A slow run could be killed and erased. | Deadlines count from process start (`/proc/self/stat`). |
+| P3 | Informational watchdog lines (skipped or retried check) matched the instability pattern. | A false clock failure. | Those two exact forms are exempt; instability lines are still refused. |
+
+### Review of `8a8830b` (Codex: CHANGES-REQUIRED, fixed in the next commit)
+
+| Finding | Disposition |
+| --- | --- |
+| The poweroff-failure tests became success-path tests, so a failed shutdown after the seal is no longer covered. | The host-side guarantee already existed. A regression now shows `witness_exit` refuses sealed evidence without exactly one guest-initiated QMP shutdown. NATIVE-TIMESHIFT.md states the new guest guarantee. |
+| The timer scan missed nested user timers, user drop-ins and type-wide `timer.d` drop-ins. | Every unit root, including each home's `~/.config/systemd/user`, is scanned recursively for `*.timer`, `*.timer.d/*.conf` and `timer.d/*.conf`. |
+| `+invtsc` without `enforce` lets QEMU start with the feature filtered, which costs the clock grant. | Not adopted: `enforce` would also refuse on any unrelated filtered `host` feature under nested Hyper-V. The provisioning boot now uses the same `+invtsc`, and `prepare` refuses before sealing, before any grant exists, unless the guest reports `constant_tsc` and `nonstop_tsc`. |
+| SuccessAction semantics, the stat field and `CLOCK_BOOTTIME`, the direct identity switch, the venv link and record agreement, the RTC word, `CAP_SYS_PTRACE` | Confirmed correct. |
+
+`tests/test_vm_bootpath_final02.py` fails on `a61ed6d` and passes on the corrected candidate. Existing tests were changed
+only where they encoded the old poweroff, `runuser` or link behaviour, each with an equivalent assertion.
+
 ## Review disposition (Codex, read-only, on `715dee9`)
 
 | Finding | Disposition |
@@ -130,4 +168,5 @@ would be refused. That fails safe; the copy is kept and a new copy would be need
 - serial evidence without the login exchange;
 - the installer running under umask 022.
 
-`test_uat_vm_final.py` still passes. No offline result qualifies real KVM.
+`tests/test_vm_installer_final02.py` (17 tests) and `tests/test_vm_bootpath_final02.py` (10 tests) cover attempt 1, the
+review corrections and the boot-path audit. `test_uat_vm_final.py` still passes. No offline result qualifies real KVM.

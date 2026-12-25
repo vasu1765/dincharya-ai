@@ -34,7 +34,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parent.parent
-CANDIDATE = "09591130b58cad976378cb6d877e053211b9947c"   # FINAL-02 successor: installer corrections (FINAL-02-VM)
+CANDIDATE = "347b6178e36b166f9ea5fe49cdde79d0e3403833"   # FINAL-02: installer, review and boot-path corrections (FINAL-02-VM)
 EVIDENCE_HOME = Path.home() / "dincharya-vm-build" / "evidence"
 STAGE_HOME = Path("/var/lib/dincharya-vm-build")
 RUNTIME = STAGE_HOME / "auto-20261214T214420Z-e033e9f0" / "runtime.qcow2"
