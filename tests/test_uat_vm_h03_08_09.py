@@ -336,7 +336,7 @@ class GuestOperation(TestCase):
         names = [c[0] for c in self.backend.mock_calls]
         for forbidden in ('database', 'migrate', 'child'):
             self.assertNotIn(forbidden, names)
-        self.assertEqual(names[-7:], ['start', 'clock_sample', 'stop', 'clock_report', 'publish', 'seal', 'poweroff'])
+        self.assertEqual(names[-6:], ['start', 'clock_sample', 'stop', 'clock_report', 'publish', 'seal'])
 
     def test_h03_08_stop_failure_prevents_clock_report(self):
         self.backend.stop.side_effect = vm.BootstrapBlocked('x')

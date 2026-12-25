@@ -17,6 +17,6 @@ Restart=no
 KillMode=control-group
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
-CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL CAP_SYS_PTRACE
 StandardOutput=null
 StandardError=null

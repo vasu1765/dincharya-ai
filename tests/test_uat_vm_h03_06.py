@@ -136,7 +136,7 @@ class GuestSealing(TestCase):
     def test_h03_06_seal_written_only_after_stop_and_report_readback_then_poweroff(self):
         vm.journey(self.backend)
         names = [c[0] for c in self.backend.mock_calls]
-        self.assertEqual(names[-4:], ['stop', 'publish', 'seal', 'poweroff'])
+        self.assertEqual(names[-3:], ['stop', 'publish', 'seal'])  # power-off: unit SuccessAction
         self.backend.seal.assert_called_once_with(self.request, SYSID, {'report': 'synthetic'})
 
     def test_h03_06_no_seal_when_stop_or_publish_fails(self):
@@ -147,19 +147,18 @@ class GuestSealing(TestCase):
                 with self.assertRaises(vm.BootstrapBlocked):
                     vm.journey(self.backend)
                 self.backend.seal.assert_not_called()
-                self.backend.poweroff.assert_not_called()
 
     def test_h03_06_seal_failure_blocks_poweroff(self):
         self.backend.seal.side_effect = OSError()
         with self.assertRaises(OSError):
             vm.journey(self.backend)
-        self.backend.poweroff.assert_not_called()
+        # The error propagates (unit fails: OnFailure, not SuccessAction) and nothing runs after the seal attempt.
+        self.assertEqual([c[0] for c in self.backend.mock_calls][-1], 'seal')
 
-    def test_h03_06_poweroff_failure_invalidates_seal_and_report(self):
-        self.backend.poweroff.side_effect = OSError()
-        with self.assertRaises(OSError):
-            vm.journey(self.backend)
-        self.backend.invalidate.assert_called_once()
+    def test_h03_06_seal_is_the_last_guest_action(self):
+        vm.journey(self.backend)
+        self.assertEqual([c[0] for c in self.backend.mock_calls][-1], 'seal')
+        self.backend.invalidate.assert_not_called()
 
     def test_h03_06_invalidate_zeroes_report_and_seal_but_keeps_control_frames(self):
         with TemporaryDirectory() as tmp:

@@ -225,7 +225,7 @@ def qemu_argv(provisioning, phase):
         rtc = "utc"
     return [
         str(binary), "-nodefaults", "-no-user-config", "-no-reboot",
-        "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-smp", str(CPUS), "-m", str(MEMORY_MIB),
+        "-machine", "q35", "-accel", "kvm", "-cpu", "host,+invtsc", "-smp", str(CPUS), "-m", str(MEMORY_MIB),
         "-bios", str(firmware), "-rtc", f"base={rtc},clock=vm,driftfix=none", "-nic", "none",
         "-display", "none", "-monitor", "none",
         "-qmp", f"unix:{socket_path},server=on,wait=off", "-serial", "none", "-parallel", "none",

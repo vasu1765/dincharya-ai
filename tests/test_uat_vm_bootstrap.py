@@ -22,7 +22,7 @@ class JourneyTests(TestCase):
 
     def test_readiness_ordered_and_bounded(self):
         vm.ready(self.backend)
-        self.assertEqual(self.backend.mock_calls, [call.begin(60), call.boundary(), call.claim_ready(),
+        self.assertEqual(self.backend.mock_calls, [call.begin(55), call.boundary(), call.claim_ready(),
                          call.source(), call.runtime(), call.mount(), call.inputs(), call.ready_complete()])
 
     def test_missing_input_never_marks_ready(self):
@@ -39,7 +39,7 @@ class JourneyTests(TestCase):
                          call.database(self.backend.init.return_value), call.migrate(self.migrations),
                          call.child(self.request, self.backend.init.return_value), call.stop(),
                          call.publish(self.report),
-                         call.seal(self.request, self.backend.init.return_value, self.report), call.poweroff()])
+                         call.seal(self.request, self.backend.init.return_value, self.report)])
 
     def test_consumed_attempt_fails_before_init(self):
         self.backend.claim_journey.side_effect = vm.BootstrapBlocked('consumed')
@@ -63,7 +63,7 @@ class JourneyTests(TestCase):
                     vm.journey(self.backend)
                 self.backend.stop.assert_called_once()
                 self.backend.publish.assert_not_called()
-                self.backend.poweroff.assert_not_called()
+                self.backend.seal.assert_not_called()  # the raised error fails the unit: no SuccessAction poweroff
 
     def test_stop_failure_prevents_report_publication(self):
         self.backend.stop.side_effect = vm.BootstrapBlocked('unverified cleanup')
@@ -75,13 +75,20 @@ class JourneyTests(TestCase):
         self.backend.publish.side_effect = OSError()
         with self.assertRaises(OSError):
             vm.journey(self.backend)
-        self.backend.poweroff.assert_not_called()
+        self.backend.seal.assert_not_called()  # the raised error fails the unit: no SuccessAction poweroff
 
-    def test_poweroff_failure_invalidates_report(self):
-        self.backend.poweroff.side_effect = OSError()
-        with self.assertRaises(OSError):
-            vm.journey(self.backend)
-        self.backend.invalidate.assert_called_once()
+    def test_success_never_stops_its_own_unit(self):
+        """A poweroff requested from inside the running oneshot stops it with SIGTERM (result 'signal'), and
+        failure-cleanup would zero the sealed evidence. The unit's SuccessAction powers off after a clean exit."""
+        vm.journey(self.backend)
+        self.assertNotIn('poweroff', [c[0] for c in self.backend.mock_calls])
+        self.assertFalse(hasattr(vm.GuestBackend, 'poweroff'))
+        unit = (Path(vm.__file__).parent / 'vm_bootstrap_install/dincharya-uat-journey.service').read_text()
+        self.assertIn('\nSuccessAction=poweroff\n', unit)
+        self.assertIn('\nOnFailure=poweroff.target\n', unit)
+        self.assertIn('\nExecStopPost=', unit)
+        self.assertNotIn('RemainAfterExit', unit)
+        self.assertNotIn('systemctl', Path(vm.__file__).read_text().split('def journey', 1)[1].split('def main', 1)[0])
 
 
 class BackendTests(TestCase):
@@ -123,9 +130,14 @@ class BackendTests(TestCase):
     def test_postgres_command_uses_fixed_identity_and_bounded_timeout(self, execute):
         execute.return_value.stdout = b't\n'
         backend = vm.GuestBackend()
-        backend.begin(60)
-        self.assertEqual(backend.command(['/opt/pg17/bin/psql'], postgres=True, limit=10), 't')
-        self.assertEqual(execute.call_args.args[0], ['/usr/sbin/runuser', '-u', 'postgres', '--', '/opt/pg17/bin/psql'])
+        account = Mock(pw_uid=114, pw_gid=121)
+        with patch.object(vm, 'service_elapsed', return_value=0.0), patch.object(vm.pwd, 'getpwnam', return_value=account):
+            backend.begin(60)
+            self.assertEqual(backend.command(['/opt/pg17/bin/psql'], postgres=True, limit=10), 't')
+        # Direct uid/gid switch with no supplementary groups: no runuser/PAM session (no CAP_AUDIT_WRITE in the unit).
+        self.assertEqual(execute.call_args.args[0], ['/opt/pg17/bin/psql'])
+        self.assertEqual((execute.call_args.kwargs['user'], execute.call_args.kwargs['group'],
+                          execute.call_args.kwargs['extra_groups']), (114, 121, []))
         self.assertLessEqual(execute.call_args.kwargs['timeout'], 10)
         self.assertEqual(execute.call_args.kwargs['env'], vm.ENV)
 

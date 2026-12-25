@@ -163,6 +163,11 @@ class V2TrustedBootstrap(TestCase):
         self.record = {'source_manifest_sha256': gate.digest(self.install / 'source-manifest.json'),
                        'runtime_inventory_sha256': gate.digest(self.install / 'runtime-inventory.json'),
                        'bootstrap_python': str(self.python), 'bootstrap_python_sha256': gate.digest(self.python)}
+        self.venv_python = self.top / 'venv/bin/python'
+        self.venv_python.parent.mkdir(parents=True)
+        self.venv_python.write_bytes(b'venv interpreter')
+        (self.install / 'runtime-python').symlink_to(self.venv_python)
+        self.record['python'] = str(self.venv_python)
         (self.install / 'installation.json').write_text(json.dumps(self.record))
         self.run_dir = self.top / 'run'
         self.run_dir.mkdir()
@@ -179,7 +184,9 @@ class V2TrustedBootstrap(TestCase):
         self.build()
         self.run_gate()
         (runtime, argv, env), = [c.args for c in self.execve.call_args_list]
-        self.assertEqual(runtime, str(self.install / 'runtime-python'))
+        # The venv interpreter itself: started through the outside link, Python would ignore pyvenv.cfg.
+        self.assertEqual(runtime, str(self.venv_python))
+        self.assertEqual(argv[0], str(self.venv_python))
         self.assertEqual(argv[1:3], ['-I', '-B'])
         self.assertEqual(argv[-1], 'ready')
         self.assertEqual(env, gate.ENV)
@@ -189,6 +196,18 @@ class V2TrustedBootstrap(TestCase):
                                        'boot_id': 'boot-1'})
         with self.assertRaises(FileExistsError):  # one verified start per mode and boot
             self.run_gate()
+
+    def test_interpreter_link_differing_from_the_record_never_executes_or_attests(self):
+        for target in ('relative/python', 'other/python'):
+            with self.subTest(target):
+                self.build()
+                target = target if target.startswith('relative') else str(self.top / target)
+                (self.install / 'runtime-python').unlink()
+                (self.install / 'runtime-python').symlink_to(target)
+                with self.assertRaisesRegex(gate.GateRefused, 'runtime interpreter differs'):
+                    self.run_gate()
+                self.execve.assert_not_called()
+                self.assertEqual(list(self.run_dir.iterdir()), [])
 
     def test_inventory_or_coverage_failure_never_executes_the_runtime(self):
         for fail in ('verify', 'coverage'):

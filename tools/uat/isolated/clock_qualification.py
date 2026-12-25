@@ -53,6 +53,9 @@ SAMPLE_FIELDS = {'protocol', 'guest_realtime', 'guest_rtc', 'application', 'post
                  'cpu_flags'}
 SAFE_PATH = re.compile(r'/[A-Za-z0-9_./-]+')
 DIGEST = re.compile(r'[0-9a-f]{64}')
+# Informational watchdog lines that report a successful (retried) or skipped check, not instability.
+WATCHDOG_BENIGN = re.compile(r'clocksource: (Long readout interval, skipping watchdog check|'
+                             r'timekeeping watchdog on CPU\d+: \S+ retried \d+ times before success)')
 WATCHDOG = re.compile(
     r'clocksource.*(unstable|watchdog|skew|insane|marking)|timekeeping watchdog|'
     r'(tsc|clock\w*).*(unstable|skew)|marking (tsc|clocksource)', re.IGNORECASE)
@@ -180,7 +183,7 @@ def analyze_kernel_log(text, phase, nonce):
         stamp = int(match[3])
         expected += 1
         records.append(match[5])
-        if WATCHDOG.search(match[5]):
+        if WATCHDOG.search(match[5]) and not WATCHDOG_BENIGN.match(match[5]):
             watchdog += 1
     require(len(records) >= MIN_KERNEL_RECORDS, 'kernel log too short')
     require(records[0].startswith('Linux version'), 'kernel log does not start at boot')
@@ -233,7 +236,8 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, no
             and 'tsc' in value['available_clocksources'], 'clocksource is not exactly tsc and available')
     require(all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
             'constant_tsc/nonstop_tsc CPU flags missing')
-    require(value['rtc_name'] in ('rtc_cmos', 'rtc-cmos'), 'rtc0 is not the emulated CMOS RTC')
+    # sysfs prints '<driver> <device>' (e.g. 'rtc_cmos 00:00'); the driver identifies the emulated CMOS RTC.
+    require(value['rtc_name'].split()[:1] in (['rtc_cmos'], ['rtc-cmos']), 'rtc0 is not the emulated CMOS RTC')
     log = analyze_kernel_log(kernel_log, phase, nonce)
     require(all(type(pair) in (tuple, list) and len(pair) == 2 for pair in (host_before, host_after)), 'host clock pairs')
     (real0, mono0), (real1, mono1) = host_before, host_after
@@ -282,7 +286,7 @@ def qemu_argv(qemu, overlay, phase):
     safe_path(qemu, 'qemu path')
     safe_path(overlay, 'overlay path')
     return [qemu, '-nodefaults', '-no-user-config', '-no-reboot', '-machine', 'q35', '-accel', 'kvm',
-            '-cpu', 'host', '-smp', '2', '-m', '2048', '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
+            '-cpu', 'host,+invtsc', '-smp', '2', '-m', '2048', '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
             '-nic', 'none', '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-parallel', 'none',
             '-drive', f'if=virtio,index=0,format=qcow2,file={overlay}']
 
@@ -297,7 +301,7 @@ def sealed_qemu_argv(qemu, overlay, input_image, evidence, phase, *, qmp, bios):
     safe_path(qmp, 'qmp socket path')
     require(len(qmp.encode()) <= 100, 'qmp socket path too long')
     return [qemu, '-nodefaults', '-no-user-config', '-no-reboot', '-machine', 'q35', '-accel', 'kvm',
-            '-cpu', 'host', '-smp', '2', '-m', '2048', '-bios', bios,
+            '-cpu', 'host,+invtsc', '-smp', '2', '-m', '2048', '-bios', bios,
             '-rtc', f'base={PHASE_RTC[phase]},clock=vm,driftfix=none',
             '-nic', 'none', '-display', 'none', '-monitor', 'none', '-qmp', f'unix:{qmp},server=on,wait=off',
             '-serial', 'none', '-parallel', 'none',

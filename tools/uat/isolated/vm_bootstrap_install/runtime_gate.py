@@ -137,8 +137,14 @@ def gate(mode, *, install=INSTALL, execve=os.execve, **kwargs):
     inventory_module = verify_bootstrap(record, install, interpreter=kwargs.get("interpreter"),
                                         gate_file=kwargs.get("gate_file"))
     verify_runtime(record, install, inventory_module)
+    # Python finds pyvenv.cfg next to the path it was started from: start the venv interpreter the link names
+    # (one level, as pinned in the record), never the link outside the venv, or the venv packages are not used.
+    try:
+        runtime = os.readlink(Path(install, "runtime-python"))
+    except OSError as exc:
+        raise GateRefused("runtime interpreter link missing") from exc
+    require(os.path.isabs(runtime) and runtime == record.get("python"), "runtime interpreter differs from the record")
     attest(mode, record, **kwargs.get("attest", {}))
-    runtime = str(Path(install, "runtime-python"))
     script = str(Path(install, "bootstrap/tools/uat/isolated/vm_bootstrap.py"))
     execve(runtime, [runtime, "-I", "-B", script, mode], dict(ENV))
 

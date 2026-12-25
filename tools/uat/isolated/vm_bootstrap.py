@@ -85,6 +85,21 @@ def _mount_rows():
     return [line.split(' - ', 1) for line in Path('/proc/self/mountinfo').read_text().splitlines()]
 
 
+def service_elapsed(stat_path='/proc/self/stat'):
+    """Seconds since this process (the unit's ExecStart, before the gate's execve) started."""
+    fields = Path(stat_path).read_text().rsplit(')', 1)[1].split()
+    return max(0.0, time.clock_gettime(time.CLOCK_BOOTTIME) - int(fields[19]) / os.sysconf('SC_CLK_TCK'))
+
+
+def runtime_interpreter(link=None):
+    """The venv interpreter the installed link names (one level). Started through the link itself, Python would
+    not find pyvenv.cfg and the child would run without the pinned packages."""
+    target = os.readlink(link or INSTALL / 'runtime-python')
+    require(os.path.isabs(target) and (Path(target).parent.parent / 'pyvenv.cfg').is_file(),
+            'runtime interpreter is not the pinned venv')
+    return target
+
+
 class GuestBackend:
     """The only interface that changes guest state; all commands have deadlines."""
     def __init__(self):
@@ -92,16 +107,20 @@ class GuestBackend:
         self.source_inventory = None
 
     def begin(self, seconds):
-        self.deadline = time.monotonic() + seconds
+        # The unit timeout runs from ExecStart, which the gate (same process, execve) already spent part of.
+        self.deadline = time.monotonic() + seconds - service_elapsed()
 
     def command(self, argv, *, limit=30, data=None, postgres=False, cleanup=False):
         remaining = limit if cleanup else min(limit, self.deadline - time.monotonic())
         require(remaining > 0, 'guest deadline expired')
+        # Drop to postgres directly (no PAM session: the units have no CAP_AUDIT_WRITE for runuser's audit record).
+        identity = {}
         if postgres:
-            argv = ['/usr/sbin/runuser', '-u', 'postgres', '--', *argv]
+            account = pwd.getpwnam('postgres')
+            identity = {'user': account.pw_uid, 'group': account.pw_gid, 'extra_groups': []}
         result = subprocess.run(argv, input=data, stdin=subprocess.DEVNULL if data is None else None,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd='/', env=ENV,
-                                timeout=remaining, check=True)
+                                timeout=remaining, check=True, **identity)
         return result.stdout.decode('utf-8').strip()
 
     def evidence_device(self):
@@ -268,7 +287,7 @@ class GuestBackend:
             os.fsync(staged.fileno())
         STAGED.chmod(0o600)
         os.chown(STAGED, account.pw_uid, account.pw_gid)
-        self.command([str(INSTALL / 'runtime-python'), '-I', '-B', str(Path(__file__).resolve()), 'child', sysid],
+        self.command([runtime_interpreter(), '-I', '-B', str(Path(__file__).resolve()), 'child', sysid],
                      postgres=True, limit=timeshift.CHILD_SECONDS)
         with STAGED.open('rb') as staged:
             require(os.fstat(staged.fileno()).st_size == timeshift.EVIDENCE_BYTES, 'staged evidence size differs')
@@ -316,12 +335,9 @@ class GuestBackend:
             raw.flush()
             os.fsync(raw.fileno())
 
-    def poweroff(self):
-        self.command(['/usr/bin/systemctl', '--no-block', 'poweroff'], limit=5, cleanup=True)
-
 
 def ready(backend):
-    backend.begin(READY_SECONDS)
+    backend.begin(READY_SECONDS - 5)
     backend.boundary()
     backend.claim_ready()
     backend.source()
@@ -355,11 +371,8 @@ def journey(backend):
         report = backend.clock_report(request, sysid, value)
     backend.publish(report)
     backend.seal(request, sysid, report)
-    try:
-        backend.poweroff()
-    except Exception:
-        backend.invalidate()
-        raise
+    # Power-off follows from the unit's SuccessAction=poweroff once this process has exited cleanly. Requesting it
+    # here would stop this still-running unit (SIGTERM), and failure-cleanup would then zero the sealed evidence.
 
 
 def main(argv):
