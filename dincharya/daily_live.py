@@ -7,7 +7,6 @@ from datetime import date, datetime, timedelta, timezone
 import hashlib
 import httpx
 import json
-import os
 from pathlib import Path
 from os.path import lexists
 from uuid import UUID
@@ -27,11 +26,15 @@ from dincharya.personal_service import deliver_due
 
 
 TELEGRAM_API="https://api.telegram.org"
+# Test-run overrides. The release entry point reads none from its environment; only the L2/L3 harness launcher
+# (tools/l2test/runner.LAUNCHER) sets this mapping before calling main(), so an ambient variable cannot redirect the
+# bot token, the trust bundle or the database target of a release process.
+TEST_ENVIRON=None
 
 
 def telegram_settings(environ=None):
     """(API base, CA file or None). DINCHARYA_TELEGRAM_API_BASE and DINCHARYA_TELEGRAM_CA_FILE are for test runs only."""
-    environ=os.environ if environ is None else environ
+    environ=(TEST_ENVIRON or {}) if environ is None else environ
     base=(environ.get("DINCHARYA_TELEGRAM_API_BASE") or TELEGRAM_API).rstrip("/")
     if not base.startswith("https://"):
         raise ValueError("Telegram API base must be https")
@@ -39,10 +42,14 @@ def telegram_settings(environ=None):
 
 
 def pg_settings(environ=None):
-    """Connection target; DINCHARYA_PG_HOST (a directory means a unix socket), _PORT and _DBNAME override for test runs."""
-    environ=os.environ if environ is None else environ
-    return dict(host=environ.get("DINCHARYA_PG_HOST") or "db",port=int(environ.get("DINCHARYA_PG_PORT") or 5432),
-                dbname=environ.get("DINCHARYA_PG_DBNAME") or "dincharya_personal_candidate")
+    """Connection target; DINCHARYA_PG_HOST (a directory means a unix socket), _PORT and _DBNAME override for test runs.
+    Without an override the port is left to libpq, exactly as before the overrides existed."""
+    environ=(TEST_ENVIRON or {}) if environ is None else environ
+    settings=dict(host=environ.get("DINCHARYA_PG_HOST") or "db",
+                  dbname=environ.get("DINCHARYA_PG_DBNAME") or "dincharya_personal_candidate")
+    if environ.get("DINCHARYA_PG_PORT"):
+        settings["port"]=int(environ["DINCHARYA_PG_PORT"])
+    return settings
 
 
 @dataclass(frozen=True)

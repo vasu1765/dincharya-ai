@@ -14,7 +14,7 @@ from dincharya.daily_live import DailyTelegram, pg_settings, telegram_settings
 class Settings(unittest.TestCase):
     def test_defaults_unchanged(self):
         self.assertEqual(telegram_settings({}), ("https://api.telegram.org", None))
-        self.assertEqual(pg_settings({}), dict(host="db", port=5432, dbname="dincharya_personal_candidate"))
+        self.assertEqual(pg_settings({}), dict(host="db", dbname="dincharya_personal_candidate"))   # port left to libpq
         self.assertEqual(relay_settings({}), (RELAY, ECHO_BIND))
         self.assertEqual((RELAY, ECHO_BIND), ("http://relay:5678/webhook/m2g-lunar", ("0.0.0.0", 8080)))
 
@@ -25,6 +25,36 @@ class Settings(unittest.TestCase):
         self.assertEqual(telegram_settings(env), ("https://localhost:9443", "/x/ca.pem"))
         self.assertEqual(pg_settings(env), dict(host="/tmp/sock", port=5999, dbname="scratch"))
         self.assertEqual(relay_settings(env), ("http://127.0.0.1:1/hook", ("127.0.0.1", 18080)))
+
+    def test_the_release_process_ignores_ambient_overrides(self):
+        """Review of 2fec9f8: only the harness launcher (TEST_ENVIRON) may redirect the bot token, trust or database."""
+        from unittest.mock import patch
+        import dincharya.daily_live as live
+        ambient = {"DINCHARYA_TELEGRAM_API_BASE": "https://elsewhere.invalid", "DINCHARYA_TELEGRAM_CA_FILE": "/x/ca.pem",
+                   "DINCHARYA_PG_HOST": "elsewhere.invalid", "DINCHARYA_PG_PORT": "1", "DINCHARYA_PG_DBNAME": "other"}
+        with patch.dict("os.environ", ambient), patch.object(live, "TEST_ENVIRON", None):
+            self.assertEqual(live.telegram_settings(), ("https://api.telegram.org", None))
+            self.assertEqual(live.pg_settings(), dict(host="db", dbname="dincharya_personal_candidate"))
+        with patch.object(live, "TEST_ENVIRON", ambient):
+            self.assertEqual(live.pg_settings(), dict(host="elsewhere.invalid", port=1, dbname="other"))
+        self.assertNotIn("os.environ", Path(live.__file__).read_text())
+
+    def test_the_launcher_refuses_ambient_overrides_and_keeps_its_release_target(self):
+        """Review of 2fec9f8: DINCHARYA_PG_* bypassed provision()'s ambient-PG refusal."""
+        source = (Path(__file__).resolve().parents[1] / "dincharya/daily_launcher.py").read_text()
+        self.assertIn('if any(name.startswith(("PG","DINCHARYA_PG_")) for name in os.environ):', source)
+        self.assertIn('settings={"port":5432,**pg_settings(),"user":role,', source)
+        import dincharya.daily_live as live
+        from unittest.mock import patch
+        with patch.object(live, "TEST_ENVIRON", None):
+            self.assertEqual({"port": 5432, **live.pg_settings()},
+                             dict(host="db", port=5432, dbname="dincharya_personal_candidate"))   # pinned target
+
+    def test_only_the_harness_launcher_sets_test_overrides(self):
+        from tools.l2test import runner
+        self.assertIn('daily_live.TEST_ENVIRON = {k: v for k, v in os.environ.items() if k.startswith("DINCHARYA_")}',
+                      runner.LAUNCHER)
+        self.assertIn('if k.startswith("DINCHARYA_PG_")]:\n    del os.environ[name]', runner.LAUNCHER)
 
     def test_astro_site_reaches_the_child_environment_only_when_set(self):
         from unittest.mock import patch

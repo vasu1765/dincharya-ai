@@ -21,6 +21,11 @@
       "path": "dincharya/recurring_intent.py",
       "prior_adopted_sha256": "0877a5be7ea12efdda2d68080ef32882e0455f9acc7ccd39f4a78b0e563e5599",
       "candidate_sha256": "c1bb526de5d9e562e615d3e82a1b88763eb64ba1b1b6c355f56d523cc81cb1b2"
+    },
+    {
+      "path": "scripts/check-safe-source.py",
+      "prior_adopted_sha256": "c4e22f78a1a829e85f477a250d5cff237b9cfa6930615bd0cb0100f5afda4c38",
+      "candidate_sha256": "a87379069b282717750bb03d559b63865d4aae8421059557c3916f864de09923"
     }
   ]
 }

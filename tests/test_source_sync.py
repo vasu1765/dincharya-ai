@@ -441,6 +441,25 @@ class HardenedPreparationTests(unittest.TestCase):
                     scanner.check_path(path)
                 reader.assert_not_called()
 
+    def test_safe_source_scanner_scans_checksum_manifests_instead_of_refusing_them(self):
+        """Release manifests (docs/*.sha256) were refused by suffix before their content was read; they are now
+        scanned like any other explicit text source, and the content rules still apply."""
+        from unittest.mock import patch
+        scanner_spec = importlib.util.spec_from_file_location('scanner', ROOT / 'scripts/check-safe-source.py')
+        scanner = importlib.util.module_from_spec(scanner_spec)
+        with patch.dict('sys.modules', {'source_sync': sync}):
+            scanner_spec.loader.exec_module(scanner)
+        scanner.check_path(ROOT / 'docs/daily-release.sha256')
+        with patch.object(scanner, 'scan_text', side_effect=sync.Rejected('SYNTHETIC')) as scan:
+            with self.assertRaises(sync.Rejected):
+                scanner.check_path(ROOT / 'docs/daily-release.sha256')
+        scan.assert_called_once()
+        for path in (ROOT / 'backups/x.sha256', ROOT / 'secrets/x.sha256', ROOT / '.env.sha256'):
+            with self.subTest(path=path), patch.object(scanner, 'read_input') as reader:
+                with self.assertRaises(sync.Rejected):
+                    scanner.check_path(path)
+                reader.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

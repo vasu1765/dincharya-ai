@@ -43,7 +43,7 @@ def provision(root, custody_root, config_sha256, revision, host, *, clock=time.t
     receipt_key=private_bytes(receipt_root,"receipt.key",32)
     if len(journal_key)!=32 or len(receipt_key)!=32 or journal_key==receipt_key:
         raise InvalidTransition("Separate journal and receipt keys are required")
-    if any(name.startswith("PG") for name in os.environ):
+    if any(name.startswith(("PG","DINCHARYA_PG_")) for name in os.environ):
         raise InvalidTransition("Ambient PostgreSQL settings are forbidden")
 
     tip=FileHeadCustody(tip_root)
@@ -59,8 +59,9 @@ def provision(root, custody_root, config_sha256, revision, host, *, clock=time.t
             data=private_bytes(custody_root,role+".key",1024).decode("utf-8").strip()
             if not data or any(ch.isspace() for ch in data):
                 raise InvalidTransition("Invalid database credential file")
+            # The release target; only the L2/L3 harness launcher overrides it, explicitly (daily_live.TEST_ENVIRON).
             from dincharya.daily_live import pg_settings
-            settings={**pg_settings(),"user":role,
+            settings={"port":5432,**pg_settings(),"user":role,
                       "autocommit":True,"connect_timeout":3,
                       "options":"-c statement_timeout=5000 -c lock_timeout=2000"}
             settings["password"]=data

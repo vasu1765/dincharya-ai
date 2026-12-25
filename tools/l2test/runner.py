@@ -29,8 +29,11 @@ def free_port():
 # "Daily release stopped: <class>" with the cause suppressed; the launcher only adds a CAUSE line from the exception that
 # main() chained, so acceptance can assert the specific reason instead of the generic text.
 LAUNCHER = """
-import sys
+import os, sys
 from dincharya import daily_live
+daily_live.TEST_ENVIRON = {k: v for k, v in os.environ.items() if k.startswith("DINCHARYA_")}
+for name in [k for k in os.environ if k.startswith("DINCHARYA_PG_")]:
+    del os.environ[name]   # explicit only: provision() refuses ambient PostgreSQL settings
 try:
     daily_live.main(sys.argv[1:])
 except SystemExit as exit_:
