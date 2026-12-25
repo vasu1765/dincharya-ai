@@ -531,3 +531,14 @@ class ClosureModel(unittest.TestCase):
         self.lib("r1/ext.so", needed=["libdincharya-fixture-s.so"])
         with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "outside trusted directories"):
             runtime_inventory.build([str(r) for r in self.roots], prefix="", system_dirs=(str(system),))
+
+    def test_a_missing_component_before_dotdot_is_unreachable(self):
+        """Re-check of 7ac67b4: "missing/.." is not traversable by the kernel, so it reaches nothing."""
+        self.lib("r1/libdincharya-fixture-m.so")
+        self.lib("r1/ext.so", needed=["libdincharya-fixture-m.so"], rpath="$ORIGIN/missing/..")
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "unresolved shared library dependency"):
+            self.build()
+        target = self.top / "r1/libdincharya-fixture-m.so"
+        info = dict(needed=[], rpath=[], runpath=[], interp=None)
+        self.assertIsNone(runtime_inventory._lookup(f"{self.top}/r1/missing/../{target.name}", "/", info, (), {}))
+        self.assertEqual(runtime_inventory._lookup(str(target), "/", info, (), {}), str(target))

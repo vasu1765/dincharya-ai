@@ -287,10 +287,19 @@ def _search_dirs(info, origin):
     def expand(raw):
         value = raw.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)
         require("$" not in value, "unsupported dynamic string token")
-        # The kernel resolves each symlink before a following "..": collapse ".." only through realpath.
-        return os.path.realpath(value)
+        return _reachable_dir(value)
     dirs = [] if info["runpath"] else [expand(p) for p in info["rpath"]]
-    return dirs + [expand(p) for p in info["runpath"]]
+    return [d for d in dirs + [expand(p) for p in info["runpath"]] if d is not None]
+
+
+def _reachable_dir(path):
+    """The directory the kernel reaches for `path` (each symlink resolved before a following ".."), or None when any
+    component is missing or not traversable: the loader then skips it, so the inventory must too."""
+    try:
+        real = os.path.realpath(path, strict=True)
+    except OSError:
+        return None
+    return real if os.path.isdir(real) else None
 
 
 class _Unresolved(InventoryRefused):
@@ -301,7 +310,10 @@ def _lookup(name, origin, info, system_dirs, cache_map, inherited=()):
     """glibc order: RPATH, then (without RUNPATH) the RPATHs inherited from the loading chain, RUNPATH, ld.so.cache,
     default directories. An object with RUNPATH searches only its RUNPATH among these paths."""
     if name.startswith("/"):
-        name = os.path.join(os.path.realpath(os.path.dirname(name)), os.path.basename(name))
+        directory = _reachable_dir(os.path.dirname(name))
+        if directory is None:
+            return None
+        name = os.path.join(directory, os.path.basename(name))
         return name if os.path.lexists(name) else None
     dirs = _search_dirs(info, origin) + ([] if info["runpath"] else list(inherited))
     for directory in dirs:
