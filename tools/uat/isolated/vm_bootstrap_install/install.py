@@ -269,7 +269,7 @@ def harden_guest():
                 or account.pw_shell not in ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false")):
             run(["/usr/sbin/usermod", "--password", "!", "--shell", "/usr/sbin/nologin", account.pw_name])
     remove_guest_ssh(accounts)
-    grub = Path("/etc/default/grub.d/99-dincharya-uat.cfg")
+    grub = Path(GRUB_DROPIN_PATH)
     grub.parent.mkdir(mode=0o755, exist_ok=True)
     require(grub.parent.is_dir() and not grub.parent.is_symlink() and not grub.exists(),
             "guest GRUB configuration unexpected")
@@ -473,6 +473,10 @@ def install(args):
 
 # Read-only residual scan, residual removal and post-install readback (owner-run, root).
 PACKAGE_UNIT_DIRS = ("/lib/systemd/system", "/usr/lib/systemd/system")
+# Sourced after every other drop-in (C and locale collation: letters after digits): the prepared runtime already
+# ships /etc/default/grub.d/99-dincharya-uat.cfg (no-kvmclock, console=ttyS0), which is kept. This file removes
+# every no-kvmclock token and sets it exactly once, whatever the earlier files contain.
+GRUB_DROPIN_PATH = "/etc/default/grub.d/zz-dincharya-uat.cfg"
 
 SYSTEM_ID = re.compile(r"[0-9]{10,25}")
 SKIP_TOP = ("proc", "sys", "dev")
@@ -871,7 +875,7 @@ def readback(root=Path("/"), *, verify_runtime=None, owner=0, coverage=None, sho
            {k: scan.get(k) for k in ("sudoers_d", "scheduled_jobs")})
 
     def grub():
-        dropin = at(root, "/etc/default/grub.d/99-dincharya-uat.cfg").read_text() == GRUB_DROPIN
+        dropin = at(root, GRUB_DROPIN_PATH).read_text() == GRUB_DROPIN
         config = at(root, "/boot/grub/grub.cfg")
         lines = [l for l in config.read_text(errors="replace").splitlines() if l.lstrip().startswith("linux")]
         # Exact whitespace-separated token, exactly once: no substring or prefix acceptance.

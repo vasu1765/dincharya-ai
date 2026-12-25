@@ -66,6 +66,8 @@ SURVEY = ("{ echo SURVEY-BEGIN; "
           "\"$(grep -o 'no-kvmclock' \"$f\" | wc -l)\" \"$(grep -o 'console=[^ \\\"]*' \"$f\" | tr '\\n' ,)\" "
           "\"$(grep -o 'clocksource=[^ \\\"]*' \"$f\" | tr '\\n' ,)\"; done || true; "
           "ls -ld /etc/default/grub.d 2>&1 || true; "
+          "for d in /var/lib/postgresql /var/lib/dincharya-uat /mnt/dincharya-uat-input; do "
+          "printf 'STATE %s entries=%s\\n' \"$d\" \"$(ls -A \"$d\" 2>/dev/null | wc -l)\"; done || true; "
           "for u in ssh.service sshd.service systemd-timesyncd.service networking.service; do "
           "ls -l /etc/systemd/system/$u 2>/dev/null || true; done; echo SURVEY-END; :; } 2>&1 | head -c 6000 && ")
 HEX = re.compile(r"[0-9a-f]{64}")

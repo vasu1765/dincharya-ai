@@ -13,7 +13,7 @@ import unittest
 from contextlib import redirect_stderr
 from unittest import mock
 
-from tools.uat.isolated.vm_bootstrap_install import install
+from tools.uat.isolated.vm_bootstrap_install import install, runtime_inventory
 
 
 def write(root, path, text="x"):
@@ -205,6 +205,33 @@ class GrubTokenExactlyOnce(unittest.TestCase):
         self.assertIn("quiet", normal.split())
         self.assertIn("console=ttyS0,115200n8", recovery.split())
 
+    def test_the_dropin_is_sourced_after_the_runtimes_own_dropins(self):
+        """Attempt 2: the prepared runtime ships grub.d/99-dincharya-uat.cfg (no-kvmclock, console=ttyS0) and
+        init-select.cfg. grub-mkconfig sources grub.d/*.cfg in glob order; ours must come last and keep the console."""
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        prior = {"99-dincharya-uat.cfg":
+                 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT no-kvmclock console=ttyS0,115200n8"\n',
+                 "init-select.cfg": '# init-select\n', "10-other.cfg": 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX no-kvmclock"\n'}
+        for name, text in prior.items():
+            (directory / name).write_text(text)
+        (directory / Path(install.GRUB_DROPIN_PATH).name).write_text(install.GRUB_DROPIN)
+        script = ('GRUB_CMDLINE_LINUX=""\nGRUB_CMDLINE_LINUX_DEFAULT="quiet"\n'
+                  f'for x in {directory}/*.cfg; do echo "SOURCED $(basename "$x")" >&2; . "$x"; done\n'
+                  'echo "linux /vmlinuz ro ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT}"\n'
+                  'echo "linux /vmlinuz ro single ${GRUB_CMDLINE_LINUX}"\n')
+        shell = shutil.which("dash") or "/bin/sh"
+        for collation in ("C", "C.UTF-8", "en_US.UTF-8"):
+            done = subprocess.run([shell, "-c", script], capture_output=True, text=True, check=True,
+                                  env={"PATH": "/usr/bin:/bin", "LC_ALL": collation})
+            order = [line.split()[1] for line in done.stderr.splitlines() if line.startswith("SOURCED ")]
+            self.assertEqual(order[-1], Path(install.GRUB_DROPIN_PATH).name, collation)
+            normal, recovery = done.stdout.splitlines()
+            for line in (normal, recovery):
+                self.assertEqual(line.split().count("no-kvmclock"), 1, (collation, line))
+            self.assertIn("console=ttyS0,115200n8", normal.split())
+        self.assertEqual(install.GRUB_DROPIN_PATH, "/etc/default/grub.d/zz-dincharya-uat.cfg")
+
     def test_harden_creates_a_missing_dropin_directory(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
@@ -286,3 +313,63 @@ class InstallerDiagnostics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InventoryOfAPreparedRuntime(unittest.TestCase):
+    """Attempt 2 stopped at `unsupported ELF program header table`: CPython installs relocatable objects
+    (config-3.12-*/python.o, ET_REL, no program headers). Behind it, psycopg-binary's bundled libssl names its
+    bundled libcrypto sibling without any RPATH of its own (glibc reuses the SONAME the extension already loaded)."""
+
+    def setUp(self):
+        self.top = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.top)
+
+    @staticmethod
+    def elf(e_type, phnum):
+        head = bytearray(64)
+        head[:6] = b"\x7fELF\x02\x01"
+        head[0x10:0x12] = e_type.to_bytes(2, "little")
+        head[0x36:0x3a] = (56 if phnum else 0).to_bytes(2, "little") + phnum.to_bytes(2, "little")
+        return bytes(head)
+
+    def test_a_relocatable_object_is_data_and_loadable_types_stay_strict(self):
+        obj = self.top / "python.o"
+        obj.write_bytes(self.elf(runtime_inventory.ET_REL, 0) + b"relocations")
+        self.assertIsNone(runtime_inventory.parse_elf(obj))
+        for e_type in (2, 3):  # ET_EXEC, ET_DYN without program headers
+            bad = self.top / f"bad{e_type}"
+            bad.write_bytes(self.elf(e_type, 0))
+            with self.assertRaisesRegex(runtime_inventory.InventoryRefused,
+                                        f"unsupported ELF program header table: {bad}$"):
+                runtime_inventory.parse_elf(bad)
+
+    def wheel(self):
+        import importlib.util
+        spec = importlib.util.find_spec("psycopg_binary")
+        if spec is None or not spec.submodule_search_locations:
+            self.skipTest("psycopg-binary is not installed in the test interpreter")
+        package = Path(list(spec.submodule_search_locations)[0])
+        libs = package.parent / "psycopg_binary.libs"
+        if not libs.is_dir():
+            self.skipTest("psycopg-binary has no bundled .libs directory")
+        roots = [self.top / name for name in ("a", "b", "c")]
+        for root in roots:
+            root.mkdir()
+        shutil.copytree(package, roots[0] / "psycopg_binary", symlinks=True)
+        shutil.copytree(libs, roots[0] / "psycopg_binary.libs", symlinks=True)
+        return [str(r) for r in roots], roots[0] / "psycopg_binary.libs"
+
+    def test_the_pinned_psycopg_binary_wheel_builds_and_its_bundled_siblings_are_pinned(self):
+        roots, libs = self.wheel()
+        manifest = runtime_inventory.build(roots, prefix="")
+        crypto = [p for p in manifest["entries"] if Path(p).parent == libs and Path(p).name.startswith("libcrypto")]
+        self.assertEqual(len(crypto), 1)
+        self.assertIn("sha256", manifest["entries"][crypto[0]])
+
+    def test_a_missing_bundled_sibling_is_still_refused(self):
+        roots, libs = self.wheel()
+        for path in libs.glob("libcrypto*"):
+            path.unlink()
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused,
+                                    r"unresolved shared library dependency: libcrypto\S+ \(needed by \S+libssl"):
+            runtime_inventory.build(roots, prefix="")

@@ -180,7 +180,7 @@ class Readback(TestCase):
         write(self.root, "/etc/fstab", "UUID=x / ext4 defaults 0 1\n# dincharya-uat disabled /swap none swap sw 0 0\n")
         write(self.root, "/etc/passwd", "root:x:0:0:r:/root:/bin/bash\npostgres:x:100:100::/nonexistent:/usr/sbin/nologin\n")
         write(self.root, "/etc/shadow", "root:!:1:::::\npostgres:*:1:::::\n")
-        write(self.root, "/etc/default/grub.d/99-dincharya-uat.cfg", installer.GRUB_DROPIN)
+        write(self.root, installer.GRUB_DROPIN_PATH, installer.GRUB_DROPIN)
         write(self.root, "/boot/grub/grub.cfg", "menuentry 'x' {\n  linux /vmlinuz root=/dev/vda1 ro no-kvmclock\n}\n")
         (self.root / "var/lib/dincharya-uat").mkdir(parents=True)
         (self.root / "mnt/dincharya-uat-input").mkdir(parents=True)

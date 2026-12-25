@@ -42,6 +42,7 @@ ENV_EXACT = frozenset(("GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES", "RESOL
                        "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONPLATLIBDIR", "PYTHONEXECUTABLE"))
 LINKER_REQUIRED = ("ld.so.cache", "ld.so.conf")
 CACHE_OLD, CACHE_NEW = b"ld.so-1.7.0", b"glibc-ld.so.cache1.1"
+ET_REL = 1
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
 DT_NULL, DT_NEEDED, DT_STRTAB, DT_RPATH, DT_RUNPATH = 0, 1, 5, 15, 29
 MAX_DYNAMIC = 4096
@@ -207,14 +208,26 @@ def parse_ld_cache(data):
 # Minimal ELF64 little-endian dynamic section reader.
 
 def parse_elf(path):
-    """Return None for non-ELF files, otherwise {'interp','needed','rpath','runpath'}."""
+    """Return None for non-ELF files and relocatable objects, otherwise {'interp','needed','rpath','runpath'}."""
+    try:
+        return _parse_elf(path)
+    except InventoryRefused as exc:
+        raise InventoryRefused(f"{exc}: {path}") from None
+
+
+def _parse_elf(path):
     with open(path, "rb") as handle:
         head = handle.read(64)
         if head[:4] != b"\x7fELF":
             return None
         require(len(head) == 64 and head[4] == 2 and head[5] == 1, "unsupported ELF class or endianness")
+        e_type, = struct.unpack_from("<H", head, 0x10)
         phoff, = struct.unpack_from("<Q", head, 0x20)
         phentsize, phnum = struct.unpack_from("<HH", head, 0x36)
+        if e_type == ET_REL and phnum == 0:
+            # A relocatable object (e.g. CPython's config-3.12-*/python.o) is never mapped by the loader: inventoried
+            # and hashed as data, with no program headers and no dependencies.
+            return None
         require(phentsize == 56 and 0 < phnum <= 256, "unsupported ELF program header table")
         handle.seek(phoff)
         table = handle.read(phentsize * phnum)
@@ -305,14 +318,21 @@ def _closure(entries, roots, system_dirs, cache_map, infos, pins, collect):
         requests = list(info["needed"]) + ([info["interp"]] if info["interp"] else [])
         for name in requests:
             found = _lookup(name, origin, info, system_dirs, cache_map)
-            require(found is not None, "unresolved shared library dependency")
+            sibling = os.path.join(origin, name)
+            if found is None and "/" not in name and _within(sibling, roots) \
+                    and entries.get(sibling, {}).get("type") in ("file", "link"):
+                # A bundled-library group (an auditwheel ".libs" directory): the extension module loads every member
+                # through its own RPATH and glibc reuses the loaded SONAME, so a member's sibling dependency is the
+                # in-root sibling. It is already inventoried and pinned like every other in-root file.
+                found = sibling
+            require(found is not None, f"unresolved shared library dependency: {name} (needed by {file})")
             found = os.path.normpath(found)
             if _within(found, roots):
                 require(entries.get(found, {}).get("type") in ("file", "link")
                         and _within(os.path.realpath(found), roots), "dependency escapes verified trees")
                 continue
             require(os.path.dirname(found) in system_dirs or name.startswith("/"),
-                    "dependency outside trusted directories")
+                    f"dependency outside trusted directories: {found}")
             real = os.path.realpath(found)
             require(not _within(real, roots) and os.path.isfile(real), "dependency target invalid")
             if real not in hashes:
@@ -362,7 +382,7 @@ def _row(path, lst):
         return {"type": "link", "uid": lst.st_uid, "gid": lst.st_gid, "target": os.readlink(path)}
     row = {"type": "dir" if stat.S_ISDIR(mode) else "file", "uid": lst.st_uid, "gid": lst.st_gid,
            "mode": format(stat.S_IMODE(mode), "04o")}
-    require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), "special file in runtime tree")
+    require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), f"special file in runtime tree: {path}")
     if stat.S_ISREG(mode):
         row |= {"sha256": file_sha256(path), "size": lst.st_size, "dev": lst.st_dev, "ino": lst.st_ino,
                 "nlink": lst.st_nlink}
