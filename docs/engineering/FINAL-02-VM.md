@@ -4,7 +4,7 @@ Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civ
 acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
 stays under STOP.
 
-**Current VM candidate: `111122d4ee4a69f90077a027deab801678883ddc`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
+**Current VM candidate: `27cf2803bb2ea4a5eb58fbd2ce5c6ac95032f86b`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
 `c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
 `provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
 directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
@@ -180,6 +180,11 @@ and it resolves in every such chain. Only an unresolved dependency is ever defer
 For psycopg-binary, libssl reaches libcrypto through libpq's `$ORIGIN`. Hardening now also locks every account
 with a usable password whatever its shell, which the passwords readback requires. Codex confirmed the ELF, GRUB
 (`LC_ALL=C` glob order) and survey changes.
+
+The re-check of `111122d` (CHANGES-REQUIRED) found three closure defects. Deferral depended on traversal order, RPATH
+cycles did not terminate, and `$ORIGIN` came from a symlink's target instead of the opened alias. Absolute requests
+also escaped the trusted-directory check. `27cf280` fixes all of them. Synthetic-ELF regressions fail or hang on
+`111122d`; the host psycopg/CPython inventory still builds.
 
 A host smoke test now builds an inventory over the host CPython 3.12 stdlib (including `python.o` and `lib-dynload`),
 the pinned psycopg-binary wheel and `dist-packages`: 14,637 entries in 2.9 s. Before the change it was refused at both
