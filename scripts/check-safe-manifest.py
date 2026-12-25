@@ -20,7 +20,12 @@ def check_manifest(value):
     if PROJECT not in resolved.parents or path.is_symlink():
         raise Rejected('SCAN_PATH_OUTSIDE_PROJECT')
     relative = resolved.relative_to(PROJECT)
-    if (relative.parts[0] != 'docs' or relative.suffix != '.sha256' or '.private.' in relative.name
+    # The archived scanner's directory and name exclusions, applied before anything is opened.
+    if (relative.parts[0] != 'docs' or relative.suffix != '.sha256'
+            or any(part in {'.git', '.venv', 'venv', 'backups', 'captures', 'private', 'secrets', 'credentials',
+                            'node_modules'} or part.startswith('baseline-') for part in relative.parts[:-1])
+            or relative.name.startswith('.env') or '.private.' in relative.name
+            or any(part in relative.name.lower() for part in ('workflow-input', 'workflow-provenance', 'encryption-key'))
             or not resolved.is_file()):
         raise Rejected('FORBIDDEN_SCAN_PATH')
     fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)   # same bounded read as read_input()
@@ -28,8 +33,10 @@ def check_manifest(value):
         text = read_fd(fd).decode('utf-8')
     finally:
         os.close(fd)
-    if not text.endswith('\n') or not all(LINE.fullmatch(line) for line in text[:-1].split('\n')):
-        raise Rejected('MALFORMED_MANIFEST')
+    lines = text[:-1].split('\n')
+    if (not text.endswith('\n') or not all(LINE.fullmatch(line) for line in lines)
+            or any(name.startswith('/') or '..' in name.split('/') for name in (line[66:] for line in lines))):
+        raise Rejected('MALFORMED_MANIFEST')   # relative repository paths only
     scan_text(text)
 
 

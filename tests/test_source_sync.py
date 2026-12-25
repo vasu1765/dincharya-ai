@@ -462,13 +462,16 @@ class HardenedPreparationTests(unittest.TestCase):
                 manifests.check_manifest(ROOT / 'docs/daily-release.sha256')
         scan.assert_called_once()
         for path in (ROOT / 'scripts/check-safe-source.py', ROOT / 'backups/x.sha256', ROOT / 'docs/x.private.sha256',
-                     ROOT / 'docs/missing.sha256', ROOT.parent / 'x.sha256'):
+                     ROOT / 'docs/missing.sha256', ROOT.parent / 'x.sha256', ROOT / 'docs/backups/x.sha256',
+                     ROOT / 'docs/private/x.sha256', ROOT / 'docs/.env.sha256', ROOT / 'docs/secrets/x.sha256',
+                     ROOT / 'docs/baseline-1/x.sha256', ROOT / 'docs/encryption-key.sha256'):
             with self.subTest(path=path), patch.object(manifests, 'read_fd') as reader:
                 with self.assertRaises((sync.Rejected, OSError)):
                     manifests.check_manifest(path)
                 reader.assert_not_called()
         with tempfile.TemporaryDirectory(dir=ROOT / 'docs') as tmp:
             for body in ('a' * 64 + '  docs/x\n', 'A' * 64 + '  docs/x\n', 'a' * 64 + ' docs/x\n', 'a' * 64 + '  docs/x',
+                         'a' * 64 + '  /tmp/x\n', 'a' * 64 + '  ../../x\n', 'a' * 64 + '  docs/../x\n',
                          'a' * 64 + '  docs/x\n' + 'b' * 64 + '  docs/ghp_' + 'Z' * 20 + '\n'):
                 path = Path(tmp) / 'case.sha256'
                 path.write_text(body)

@@ -52,9 +52,13 @@ So the change could never be re-adopted and would have kept the closeout failing
   manifests unread.
 - The new `scripts/check-safe-manifest.py` scans checksum manifests. It accepts only `docs/**/*.sha256` inside the
   project and refuses symlinks and `.private.` names.
+- It applies the archived scanner's directory and name exclusions (backups, private, secrets, `.env`, baselines,
+  key and workflow names) before opening anything.
 - It reads through the same bounded, no-follow `read_fd`.
-- It requires every line to be exactly `<64 hex>  <path>`, and it applies the unchanged `scan_text` rules to the
-  whole file.
+- It requires every line to be exactly `<64 hex>  <relative path>`, with no absolute path and no `..`, and it
+  applies the unchanged `scan_text` rules to the whole file.
+- Codex (CHANGES-REQUIRED on `d878f6d`) asked for the exclusions and the relative-path rule; both are in the next
+  commit.
 - `tests/test_source_sync.py` covers the archived refusal, the content scan and the refusals: paths, a malformed
   line, and a secret-shaped path.
 - All nine manifests pass.

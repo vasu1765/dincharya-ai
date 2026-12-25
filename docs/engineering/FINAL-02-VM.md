@@ -301,7 +301,10 @@ therefore change the guest source manifest and force a rebuild.
     - sample fields and their spread;
     - boot seconds, host interval and drift;
     - kernel-log size, record count, first and last records, malformed headers, and the first sequence gap;
-    - up to 60 clock-related records of at most 200 characters.
+    - up to 60 clock-related records, each cut to 200 characters plus an ellipsis. They include the kernel command
+      line and the run's random nonce, which are synthetic and carry no credential.
+    - Integers beyond ±10^18 and non-finite floats are shown as placeholders. The observation is best effort: if
+      building it fails, it reads `{"unavailable": <class>}` and the candidate's own refusal still propagates.
   - Two tracing wrappers record the phase name, which is cleared when a phase returns, and the `check` inputs. Arguments, results and exceptions pass through
     unchanged.
   - Offline tests pin that the launched modules are byte-identical to `07f717d`, and that the candidate calls both
@@ -327,6 +330,18 @@ therefore change the guest source manifest and force a rebuild.
 
 The authoritative values are the ones `renew-clock` prints from the service.
 
-If the next clock run is refused again, its reason, raising line, phase and observation name the cause. A guest-clock
+**What the diagnostics cover:**
+- Every refusal names its reason and raising line.
+- `phase:` appears only for a refusal from inside a phase.
+- `observation:` appears only for a refusal raised by `check`. A refusal in report validation, the exit witness or
+  the evidence reader carries its reason and line only.
+
+**Review (Codex, `a415651`):** CHANGES-REQUIRED for the FINAL-02 part. Corrected in the next commit:
+- An observation failure (for example an overflowing integer) could replace the refusal; it is now best effort.
+- Interrupted media writes could strand a renewal; both records are now staged and atomically renamed.
+- Whitespace-ambiguous `ls -A` listings are replaced by NUL-separated `find -printf '%P\0'` names.
+- The over-broad wording above is corrected.
+
+If the next clock run is refused again, these fields identify the cause. A guest-clock
 cause such as a TSC watchdog under nested KVM is a qualification result, not a tooling defect. It would be reported
 for an owner decision, never relaxed to pass.

@@ -123,6 +123,13 @@ def sudo_out(*argv):
     return out(["sudo", "-n", *argv])
 
 
+def sudo_names(directory):
+    """Entry names of a root-only directory, boundaries preserved (NUL-separated, nothing stripped)."""
+    listing = run(["sudo", "-n", "find", directory, "-mindepth", "1", "-maxdepth", "1", "-printf", "%P\\0"],
+                  stdout=subprocess.PIPE).stdout.decode("utf-8", "surrogateescape")
+    return sorted(listing.split("\0")[:-1])
+
+
 def sudo_sha(path):
     return sudo_out("sha256sum", path).split()[0]
 
@@ -325,7 +332,7 @@ def contain(unit):
 # observation of the guest sample and kernel log (synthetic VM data, no credentials). The two tracing wrappers pass
 # every argument, result and exception through unchanged.
 LAUNCHER = r'''
-import argparse, json, re, subprocess, sys, traceback
+import argparse, json, math, re, subprocess, sys, traceback
 from pathlib import Path
 from tools.uat.isolated import clock_qualification as clocks, target, timeshift as ts, vm_qualification as q
 
@@ -339,10 +346,12 @@ def short(text, limit):
 
 
 def plain(item):
-    if isinstance(item, bool) or item is None or isinstance(item, int):
+    if isinstance(item, bool) or item is None:
         return item
+    if isinstance(item, int):
+        return item if -10**18 < item < 10**18 else "out-of-range int"
     if isinstance(item, float):
-        return round(item, 6)
+        return round(item, 6) if math.isfinite(item) and abs(item) < 1e18 else repr(item)[:40]
     if isinstance(item, str):
         return short(item, 80)
     if isinstance(item, list):
@@ -361,15 +370,15 @@ def observe(value, host_before, host_after, boot_seconds, kernel_log):
     if type(value) is dict:
         sample = {key: plain(value.get(key)) for key in sorted(clocks.SAMPLE_FIELDS)}
         times = [value.get(k) for k in ("guest_realtime", "guest_rtc", "application", "postgres")]
-        if all(type(t) in (int, float) for t in times):
-            sample["spread"] = round(max(times) - min(times), 6)
+        if all(type(t) in (int, float) and abs(t) < 1e18 for t in times):
+            sample["spread"] = plain(float(max(times)) - float(min(times)))
         result["sample"] = sample
     else:
         result["sample"] = type(value).__name__
     text = kernel_log if isinstance(kernel_log, str) else ""
     heads = [line for line in text.split("\n") if line and not line.startswith(" ")]
     matches = [clocks.KMSG.fullmatch(line) for line in heads]
-    gaps = [i for i, m in enumerate(matches) if m and int(m[2]) != i]
+    gaps = [i for i, m in enumerate(matches) if m and (len(m[2]) > 18 or int(m[2]) != i)]
     relevant = [short(m[5], 200) for m in matches if m and PICK.search(m[5])]
     result["kernel"] = {
         "bytes": len(text), "records": len(heads), "ends_with_newline": text.endswith("\n"),
@@ -392,7 +401,10 @@ def install():
         try:
             return check(phase, value, host_before, host_after, boot_seconds, kernel_log, nonce=nonce)
         except clocks.Unqualified:
-            seen["observation"] = observe(value, host_before, host_after, boot_seconds, kernel_log)
+            try:      # best effort: the candidate's own refusal is always the one that propagates
+                seen["observation"] = observe(value, host_before, host_after, boot_seconds, kernel_log)
+            except Exception as error:
+                seen["observation"] = {"unavailable": type(error).__name__}
             raise
 
     clocks._run_phase, clocks.check = traced_run_phase, traced_check
@@ -769,12 +781,12 @@ def renew_clock(args):
     require(json.loads(sudo_out("cat", paths["media"])) in allowed
             and json.loads((Path(paths["evidence"]) / "media.json").read_text()) in allowed,
             "media record differs from the sealed state and pinned tools")
-    ledger = sorted(sudo_out("ls", "-A", paths["consumed"]).split())
+    ledger = sudo_names(paths["consumed"])
     require(ledger == sorted(digest + ".consumed" for digest in consumed),
             f"grant ledger is not exactly the consumed clock grants: {ledger}")
-    listing = sudo_out("ls", "-A", str(stage)).split()
+    listing = sudo_names(str(stage))
     for root in roots[:-1] if step == "renewing" else roots:
-        require(not sudo_out("ls", "-A", root).strip(), f"{root} is not empty")
+        require(not sudo_names(root), f"{root} is not empty")
     if step == "plans-rendered":
         fresh = str(stage / f"run-{len(renewals) + 2}")
         require(Path(fresh).name not in listing, "the next run root already exists")
@@ -792,12 +804,16 @@ def renew_clock(args):
         if (Path(paths["evidence"]) / name).exists() and not (kept / name).exists():
             os.replace(Path(paths["evidence"]) / name, kept / name)
     sudo("install", "-d", "-m", "0700", "-o", ACCOUNT, "-g", ACCOUNT, entry["run_root"])
-    require(not sudo_out("ls", "-A", entry["run_root"]).strip(), f"{entry['run_root']} is not empty")
+    require(not sudo_names(entry["run_root"]), f"{entry['run_root']} is not empty")
     state["run_root"] = entry["run_root"]
     media = expected_media(state)
+    # Both records are replaced atomically (staged beside their destination), so a retry always reads a complete one.
     local = Path(paths["evidence"]) / "media.json"
-    local.write_text(json.dumps(media, indent=1, sort_keys=True) + "\n")
-    sudo("install", "-m", "0644", "-o", "root", "-g", "root", local, paths["media"])
+    staged = local.with_name("media.json.partial")
+    staged.write_text(json.dumps(media, indent=1, sort_keys=True) + "\n")
+    os.replace(staged, local)
+    sudo("install", "-m", "0644", "-o", "root", "-g", "root", local, paths["media"] + ".next")
+    sudo("mv", "-f", "-T", paths["media"] + ".next", paths["media"])
     save(state)
     print("Fresh run root", entry["run_root"], "; consumed clock grants", len(consumed), flush=True)
     run(["sudo", "-v"])

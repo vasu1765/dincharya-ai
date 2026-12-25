@@ -540,6 +540,8 @@ class DiagnosingLauncher(unittest.TestCase):
             return cq.check(name, value, (now, 100.0), (now + 40.0, 140.0), 40.0, log, nonce=self.NONCE)
         cq._run_phase = run_phase
         vq.invoke = invoke or (lambda mode, candidate, provisioning: {"records": [cq._run_phase(None, self.PHASE)]})
+        self.ns["seen"].clear()           # one invoke per launcher process in service
+        cq._run_phase, cq.check = run_phase, self.originals[1]
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = self.ns["main"](["clock", "--candidate", "0" * 40, "--media", str(self.media)])
@@ -616,6 +618,26 @@ class DiagnosingLauncher(unittest.TestCase):
         self.assertEqual(f["reason"], "kernel log record malformed")
         self.assertEqual(json.loads(f["observation"])["kernel"]["malformed_headers"], ["6,5,5000,-,caller=T1"])
 
+    def test_a_failing_observation_never_replaces_the_candidate_refusal(self):
+        code, _, err = self.launch(self.sample(protocol="x", guest_rtc=10 ** 350), _kernel_log(self.PHASE, self.NONCE))
+        f = self.fields(err)
+        self.assertEqual((code, f["VM qualification blocked"], f["reason"]), (1, "Unqualified", "sample values"))
+        self.assertEqual(json.loads(f["observation"])["sample"]["guest_rtc"], "out-of-range int")
+        log = _kernel_log(self.PHASE, self.NONCE).replace("6,3,3000,-;", "6," + "9" * 4400 + ",3000,-;")
+        code, _, err = self.launch(self.sample(guest_rtc=0), log)          # refused before the log is parsed
+        f = self.fields(err)
+        self.assertEqual((code, f["VM qualification blocked"], f["reason"]), (1, "Unqualified",
+                                                                             "guest clocks (SQL, Python, realtime, RTC) disagree"))
+        self.assertEqual(json.loads(f["observation"])["kernel"]["first_sequence_gap"], 3)
+        code, _, err = self.launch(self.sample(), log)                     # the candidate's own ValueError, as before
+        self.assertEqual(self.fields(err)["VM qualification blocked"], "ValueError")
+        self.assertNotIn("observation", self.fields(err))
+        with mock.patch.dict(self.ns, {"observe": mock.Mock(side_effect=RecursionError)}):
+            code, _, err = self.launch(self.sample(guest_rtc=0), _kernel_log(self.PHASE, self.NONCE))
+        f = self.fields(err)
+        self.assertEqual((f["reason"], json.loads(f["observation"])), (
+            "guest clocks (SQL, Python, realtime, RTC) disagree", {"unavailable": "RecursionError"}))
+
     def test_the_observation_is_bounded(self):
         noisy = [f"tsc: noise {i} " + "x" * 400 for i in range(500)]
         _, _, err = self.launch(self.sample(rtc_name="r" * 500, cpu_flags=["f"] * 100),
@@ -684,8 +706,8 @@ class RenewClock(unittest.TestCase):
 
     def renew(self, state=None, ledger=None, dirs=None, units="", media=None, shas=None, plans=None, fail_render=False):
         state = json.loads(json.dumps(state or self.state))
-        dirs = dict({str(self.stage): "checkout\nconsumed\nrun\nsealed\n", state["run_root"]: ""}, **(dirs or {}))
-        ledger = self.C1 + ".consumed\n" if ledger is None else ledger
+        dirs = dict({str(self.stage): ["checkout", "consumed", "run", "sealed"], state["run_root"]: []}, **(dirs or {}))
+        ledger = [self.C1 + ".consumed"] if ledger is None else ledger
         (self.evidence / "media.json").write_text(json.dumps(media or final02.expected_media(state)))
         recorded = {"media": media or final02.expected_media(state)}
         shas = shas or {state["sealed"]["guest_image"]: "a" * 64, state["sealed"]["input_image"]: "b" * 64,
@@ -694,9 +716,10 @@ class RenewClock(unittest.TestCase):
         def sudo_out(*argv):
             if argv[0] == "cat":
                 return json.dumps(recorded["media"])
-            if argv[:2] == ("ls", "-A"):
-                return ledger if str(argv[2]) == state["consumed"] else dirs.get(str(argv[2]), "")
             raise AssertionError(argv)
+
+        def sudo_names(directory):
+            return sorted(ledger if str(directory) == state["consumed"] else dirs.get(str(directory), []))
 
         def sudo(*argv):
             self.calls.append(tuple(map(str, argv)))
@@ -713,7 +736,7 @@ class RenewClock(unittest.TestCase):
             return units if argv[0] == "systemctl" else ""
         patches = [mock.patch.object(final02, name, side_effect=fn) for name, fn in (
             ("sudo_sha", lambda path: shas[str(path)]), ("sudo_out", sudo_out), ("sudo", sudo), ("out", out),
-            ("render_plans", render), ("save", lambda st: self.saved.append(json.loads(json.dumps(st)))))]
+            ("sudo_names", sudo_names), ("render_plans", render), ("save", lambda st: self.saved.append(json.loads(json.dumps(st)))))]
         patches += [mock.patch.object(final02, n) for n in ("preflight", "no_qemu", "standalone", "run")]
         patches += [mock.patch.object(final02, "sha", return_value="c" * 64),
                     mock.patch.object(final02, "read_state", return_value=(self.evidence / "state.json", state))]
@@ -743,9 +766,12 @@ class RenewClock(unittest.TestCase):
         self.assertNotIn("plans", self.saved[0])
         self.assertEqual(self.calls[0], ("install", "-d", "-m", "0700", "-o", final02.ACCOUNT, "-g", final02.ACCOUNT,
                                          fresh))
-        self.assertEqual(self.calls[1][-1], self.state["media"])
+        # Each media record is replaced atomically: staged beside its destination, then renamed over it.
+        self.assertEqual(self.calls[1][-2:], (str(self.evidence / "media.json"), self.state["media"] + ".next"))
+        self.assertEqual(self.calls[2], ("mv", "-f", "-T", self.state["media"] + ".next", self.state["media"]))
+        self.assertFalse((self.evidence / "media.json.partial").exists())
         self.assertEqual(json.loads((self.evidence / "media.json").read_text())["run_root"], fresh)
-        self.assertEqual(self.calls[2], ("render", fresh))
+        self.assertEqual(self.calls[3], ("render", fresh))
         for name in ("vm-plans.json", "vm-clock.stderr.txt", "APPROVAL-PACKET.txt"):
             self.assertEqual((self.evidence / "renewal-1" / name).read_text(), name)
         text = (self.evidence / "APPROVAL-PACKET.txt").read_text()
@@ -758,15 +784,17 @@ class RenewClock(unittest.TestCase):
         self.assertEqual((self.calls, self.saved), ([], []))
 
     def test_the_ledger_must_hold_exactly_the_consumed_clock_grant(self):
-        self.refused("grant ledger", ledger="")                                           # never consumed: execute
-        self.refused("grant ledger", ledger=f"{self.C1}.consumed\n{self.C1}.clocks.json\n")  # a receipt exists
-        self.refused("grant ledger", ledger=f"{self.A1}.consumed\n{self.C1}.consumed\n")    # Adhika was used
-        self.refused("grant ledger", ledger=f"{'9' * 64}.consumed\n")
+        self.refused("grant ledger", ledger=[])                                            # never consumed: execute
+        self.refused("grant ledger", ledger=[f"{self.C1}.consumed", f"{self.C1}.clocks.json"])  # a receipt exists
+        self.refused("grant ledger", ledger=[f"{self.A1}.consumed", f"{self.C1}.consumed"])    # Adhika was used
+        self.refused("grant ledger", ledger=[f"{'9' * 64}.consumed"])
+        self.refused("grant ledger", ledger=[f" {self.C1}.consumed"])                     # padded marker name
 
     def test_a_remaining_guest_unit_or_media_and_any_change_to_the_sealed_inputs_are_refused(self):
         self.refused("transient unit", units="dincharya-vm-final02-clock-x.service loaded failed")
-        self.refused("is not empty", dirs={self.state["run_root"]: "out-of-horizon\n"})
-        self.refused("next run root already exists", dirs={str(self.stage): "run\nrun-2\n"})
+        self.refused("is not empty", dirs={self.state["run_root"]: ["out-of-horizon"]})
+        self.refused("is not empty", dirs={self.state["run_root"]: [" "]})                # a whitespace-only name
+        self.refused("next run root already exists", dirs={str(self.stage): ["run", "run-2"]})
         changed = dict(self.state["sealed"])
         self.refused("sealed guest image differs", shas={changed["guest_image"]: "0" * 64})
         self.refused("media record differs", media=dict(final02.expected_media(self.state), guest_image_sha256="0" * 64))
@@ -784,7 +812,7 @@ class RenewClock(unittest.TestCase):
         interrupted = self.saved[-1]
         self.assertEqual((interrupted["step"], interrupted["run_root"]), ("renewing", str(self.stage / "run-2")))
         self.calls, self.saved = [], []
-        state = self.renew(state=interrupted, dirs={str(self.stage): "run\nrun-2\n"})
+        state = self.renew(state=interrupted, dirs={str(self.stage): ["run", "run-2"]})
         self.assertEqual(len(state["clock_renewals"]), 1)
         self.assertEqual((state["step"], state["run_root"]), ("plans-rendered", str(self.stage / "run-2")))
         with self.assertRaisesRegex(final02.Stop, "repeat a consumed"):
@@ -801,9 +829,9 @@ class RenewClock(unittest.TestCase):
     def test_a_second_renewal_needs_both_consumed_grants_and_uses_the_next_run_root(self):
         first = self.renew()
         self.calls, self.saved = [], []
-        ledger = f"{self.C1}.consumed\n{self.C2}.consumed\n"
+        ledger = [f"{self.C1}.consumed", f"{self.C2}.consumed"]
         with self.assertRaisesRegex(final02.Stop, "grant ledger"):
-            self.renew(state=first, ledger=f"{self.C2}.consumed\n")
+            self.renew(state=first, ledger=[f"{self.C2}.consumed"])
         self.calls, self.saved = [], []
         second = self.renew(state=first, ledger=ledger, plans={"clock_digest": "5" * 64, "adhika_digest": "6" * 64})
         self.assertEqual(second["run_root"], str(self.stage / "run-3"))
