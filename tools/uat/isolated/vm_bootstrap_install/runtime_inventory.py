@@ -287,7 +287,8 @@ def _search_dirs(info, origin):
     def expand(raw):
         value = raw.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)
         require("$" not in value, "unsupported dynamic string token")
-        return os.path.normpath(value)
+        # The kernel resolves each symlink before a following "..": collapse ".." only through realpath.
+        return os.path.realpath(value)
     dirs = [] if info["runpath"] else [expand(p) for p in info["rpath"]]
     return dirs + [expand(p) for p in info["runpath"]]
 
@@ -300,7 +301,8 @@ def _lookup(name, origin, info, system_dirs, cache_map, inherited=()):
     """glibc order: RPATH, then (without RUNPATH) the RPATHs inherited from the loading chain, RUNPATH, ld.so.cache,
     default directories. An object with RUNPATH searches only its RUNPATH among these paths."""
     if name.startswith("/"):
-        return os.path.normpath(name) if os.path.lexists(name) else None
+        name = os.path.join(os.path.realpath(os.path.dirname(name)), os.path.basename(name))
+        return name if os.path.lexists(name) else None
     dirs = _search_dirs(info, origin) + ([] if info["runpath"] else list(inherited))
     for directory in dirs:
         if os.path.lexists(os.path.join(directory, name)):

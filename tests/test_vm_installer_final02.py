@@ -495,3 +495,39 @@ class ClosureModel(unittest.TestCase):
         self.lib("r1/ext.so", needed=[str(outside)])
         with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "outside trusted directories"):
             self.build()
+
+    def test_dotdot_after_a_symlink_follows_the_kernel_not_the_text(self):
+        """Re-check of 27cf280: "$ORIGIN/jump/.." with jump -> elsewhere must search elsewhere/.., not $ORIGIN."""
+        outside = self.top / "outside"
+        (outside / "deep").mkdir(parents=True)
+        self.lib("outside/libdincharya-fixture-m.so")                    # what the loader would open
+        self.lib("r1/ext.so", needed=["libdincharya-fixture-m.so"], rpath="$ORIGIN/jump/..")
+        os.symlink(outside / "deep", self.top / "r1/jump")
+        self.lib("r1/libdincharya-fixture-m.so")                         # textual collapse would pick this
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "outside trusted directories"):
+            self.build()
+
+    def test_verify_mode_closure_refuses_the_same_escapes(self):
+        """verify() runs _closure(..., manifest pins, collect=False) over the verified entries: same search model."""
+        self.lib("r1/ext.so", needed=["libdincharya-fixture-m.so"], rpath="$ORIGIN/jump/..")
+        (self.top / "r1/jump").mkdir()
+        self.lib("r1/libdincharya-fixture-m.so")
+        manifest = self.build()                                           # jump is a directory: resolves in r1
+        roots, entries = manifest["roots"], manifest["entries"]
+        infos = runtime_inventory._infos(entries)
+        runtime_inventory._closure(entries, roots, (), {}, infos, dict(manifest["system_libs"]), False)
+        (self.top / "outside/deep").mkdir(parents=True)
+        self.lib("outside/libdincharya-fixture-m.so")
+        (self.top / "r1/jump").rmdir()
+        os.symlink(self.top / "outside/deep", self.top / "r1/jump")        # same text, kernel now leaves the tree
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "outside trusted directories"):
+            runtime_inventory._closure(entries, roots, (), {}, infos, dict(manifest["system_libs"]), False)
+
+    def test_a_system_library_symlink_leaving_the_trusted_directories_is_refused(self):
+        system = self.top / "sys"
+        system.mkdir()
+        self.lib("elsewhere/libdincharya-fixture-s.so.1")
+        os.symlink(self.top / "elsewhere/libdincharya-fixture-s.so.1", system / "libdincharya-fixture-s.so")
+        self.lib("r1/ext.so", needed=["libdincharya-fixture-s.so"])
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "outside trusted directories"):
+            runtime_inventory.build([str(r) for r in self.roots], prefix="", system_dirs=(str(system),))
