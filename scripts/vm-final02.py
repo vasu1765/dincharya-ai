@@ -328,16 +328,24 @@ def vm(state, mode, *, grant=None):
 
 
 def save(state):
+    """Atomic: an interruption leaves either the previous or the new state.json, never a partial one."""
     path = Path(state["evidence"]) / "state.json"
-    path.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
+    partial = path.with_name("state.json.partial")
+    partial.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
+    os.replace(partial, path)
 
 
-def load_state(path=None):
+def read_state(path=None):
+    """(state file, state): the named file, or the newest attempt's."""
     if path is None:
         candidates = sorted(EVIDENCE_HOME.glob("final02-*/state.json"))
         require(candidates, "no FINAL-02 state; run prepare first")
         path = candidates[-1]
-    return json.loads(Path(path).read_text())
+    return Path(path), json.loads(Path(path).read_text())
+
+
+def load_state(path=None):
+    return read_state(path)[1]
 
 
 def preflight():
@@ -533,10 +541,10 @@ def resume_plans(args):
     A new service checkout is built and verified beside the earlier one, which is then kept aside as evidence."""
     preflight()
     require(not out(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"]), "checkout has changes")
-    state = load_state(args.state)
+    source, state = read_state(args.state)
     paths = attempt_paths(state.get("tag"))
     require(all(state.get(key) == value for key, value in paths.items()), "state paths differ from the attempt tag")
-    require(args.state is None or Path(args.state).resolve() == Path(paths["evidence"]) / "state.json",
+    require(source.resolve() == Path(paths["evidence"]) / "state.json",
             "state file is not inside its attempt's evidence directory")
     require(state.get("step") == "provisioned" and "plans" not in state and "sealed" in state,
             f"resume-plans needs a sealed attempt without plans (step {state.get('step')})")
@@ -561,14 +569,22 @@ def resume_plans(args):
     for directory in (paths["run_root"], paths["consumed"]):
         require(not sudo_out("ls", "-A", directory).strip(), f"{directory} is not empty")
     fresh = paths["checkout"] + ".next"
-    if sudo_out("ls", "-A", str(stage)).split().count("checkout.next"):
+    listing = sudo_out("ls", "-A", str(stage)).split()
+    if "checkout.next" in listing:
         sudo("rm", "-rf", "--one-file-system", fresh)      # left by an interrupted earlier resume (our own copy)
     service_checkout(state, fresh)
-    if "checkout" in sudo_out("ls", "-A", str(stage)).split():
+    # Reconcile with an interrupted earlier resume: keep only recorded backups that exist. The backup path is
+    # recorded (atomically) before the move, so an interruption never leaves a moved checkout unrecorded.
+    state["refused_checkouts"] = [kept for kept in state.get("refused_checkouts", [])
+                                  if Path(kept).parent == stage and Path(kept).name in listing]
+    if "checkout" in listing:
         kept = f"{paths['checkout']}.refused-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
-        sudo("mv", "-n", "-T", paths["checkout"], kept)
-        state.setdefault("refused_checkouts", []).append(kept)
+        require(Path(kept).name not in listing, "backup name already exists")
+        state["refused_checkouts"].append(kept)
         save(state)
+        sudo("mv", "-n", "-T", paths["checkout"], kept)
+    else:
+        require(state["refused_checkouts"], "service checkout missing without a recorded backup")
     sudo("mv", "-n", "-T", fresh, paths["checkout"])
     print("Service checkout rebuilt and verified clean at", state["candidate"], flush=True)
     run(["sudo", "-v"])

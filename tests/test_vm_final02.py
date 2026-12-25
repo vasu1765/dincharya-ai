@@ -343,10 +343,10 @@ class ResumePlans(unittest.TestCase):
         self.evidence = self.tmp / "ev"
         self.evidence.mkdir()
         self.media = final02.expected_media(self.state)
-        self.calls = []
+        self.calls, self.saved = [], []
 
     def resume(self, state=None, shas=None, ledger="", media=None, local=None, stage_listing="checkout\nsealed\n",
-               args_state=None, rebuild_fails=False):
+               source=None, rebuild_fails=False, interrupt_swap=False):
         state = json.loads(json.dumps(state or self.state))
         (self.evidence / "media.json").write_text(json.dumps(local or self.media))
         shas = shas or {self.state["sealed"]["guest_image"]: "a" * 64, self.state["sealed"]["input_image"]: "b" * 64,
@@ -362,21 +362,33 @@ class ResumePlans(unittest.TestCase):
 
         def sudo(*argv):
             self.calls.append(("sudo",) + tuple(map(str, argv)))
+            names = listing[str(self.stage)].split()
             if argv[:3] == ("mv", "-n", "-T") and str(argv[3]) == state["checkout"]:
-                listing[str(self.stage)] = listing[str(self.stage)].replace("checkout\n", "")
+                names = [n for n in names if n != "checkout"] + [Path(str(argv[4])).name]
+            elif argv[:3] == ("mv", "-n", "-T"):
+                if interrupt_swap:
+                    raise KeyboardInterrupt
+                names = [n for n in names if n != "checkout.next"] + ["checkout"]
+            elif argv[0] == "rm":
+                names = [n for n in names if n != "checkout.next"]
+            listing[str(self.stage)] = "".join(n + "\n" for n in names)
+        self.listing = listing
 
         real_evidence = self.evidence
         patches = [mock.patch.object(final02, name, side_effect=fn) for name, fn in (
             ("sudo_sha", lambda path: shas[str(path)]), ("sudo_out", sudo_out), ("sudo", sudo),
             ("service_checkout", lambda st, dest=None: self.calls.append(("checkout", dest)) or (
-                (_ for _ in ()).throw(final02.Stop("service checkout is not clean")) if rebuild_fails else None)),
+                (_ for _ in ()).throw(final02.Stop("service checkout is not clean")) if rebuild_fails else
+                listing.__setitem__(str(self.stage), listing[str(self.stage)] + "checkout.next\n"))),
+            ("save", lambda st: self.saved.append(json.loads(json.dumps(st)))),
             ("render_plans", lambda st: self.calls.append(("plans",)) or {"clock_digest": "1" * 64,
                                                                           "adhika_digest": "2" * 64}),
             ("packet", lambda st: self.calls.append(("packet",))))]
-        patches += [mock.patch.object(final02, n) for n in ("preflight", "no_qemu", "standalone", "run", "save")]
+        patches += [mock.patch.object(final02, n) for n in ("preflight", "no_qemu", "standalone", "run")]
         patches += [mock.patch.object(final02, "out", return_value=""),
                     mock.patch.object(final02, "sha", return_value="c" * 64),
-                    mock.patch.object(final02, "load_state", return_value=state),
+                    mock.patch.object(final02, "read_state", return_value=(
+                        source or Path(self.state["evidence"]) / "state.json", state)),
                     mock.patch.object(final02.Path, "read_text", autospec=True,
                                       side_effect=lambda self_, *a, **k: (real_evidence / "media.json").open().read()
                                       if self_.name == "media.json" else open(self_).read())]
@@ -384,7 +396,7 @@ class ResumePlans(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         try:
-            final02.resume_plans(mock.Mock(state=args_state))
+            final02.resume_plans(mock.Mock(state=None))
         finally:
             for patch in reversed(patches):
                 patch.stop()
@@ -404,11 +416,31 @@ class ResumePlans(unittest.TestCase):
         self.assertEqual(state["step"], "plans-rendered")
         self.assertEqual(state["plans"], {"clock_digest": "1" * 64, "adhika_digest": "2" * 64})
 
-    def test_an_interrupted_earlier_resume_is_recovered(self):
-        # a partial sibling is removed and rebuilt; a checkout already moved aside is not moved again
-        self.resume(stage_listing="checkout.next\nsealed\n")
-        self.assertEqual(self.names(), ["rm", "checkout", "mv", "plans", "packet"])
+    def test_a_partial_sibling_from_an_earlier_resume_is_removed_and_rebuilt(self):
+        self.resume(stage_listing="checkout\ncheckout.next\nsealed\n")
+        self.assertEqual(self.names(), ["rm", "checkout", "mv", "mv", "plans", "packet"])
         self.assertEqual(self.calls[0][1:], ("rm", "-rf", "--one-file-system", self.state["checkout"] + ".next"))
+
+    def test_an_interrupted_swap_is_recorded_before_the_move_and_recovered_from_the_persisted_state(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.resume(interrupt_swap=True)
+        persisted = self.saved[-1]
+        kept = persisted["refused_checkouts"]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(Path(kept[0]).parent, self.stage)
+        self.assertNotIn("plans", persisted)
+        listing = self.listing[str(self.stage)]
+        self.assertNotIn("checkout\n", listing.replace("checkout.next\n", ""))   # original moved, new not yet in place
+        self.calls.clear()
+        state = self.resume(state=persisted, stage_listing=listing)
+        self.assertEqual(self.names(), ["rm", "checkout", "mv", "plans", "packet"])   # original is not moved again
+        self.assertEqual(state["refused_checkouts"], kept)
+        self.assertEqual(state["step"], "plans-rendered")
+
+    def test_a_missing_checkout_without_a_recorded_backup_is_refused(self):
+        with self.assertRaisesRegex(final02.Stop, "without a recorded backup"):
+            self.resume(stage_listing="sealed\n")
+        self.assertNotIn(("plans",), self.calls)
 
     def test_a_failed_rebuild_leaves_the_original_checkout_in_place(self):
         with self.assertRaisesRegex(final02.Stop, "not clean"):
@@ -422,8 +454,10 @@ class ResumePlans(unittest.TestCase):
                        {"sealed": dict(self.state["sealed"], guest_image="/elsewhere/guest.qcow2")}):
             with self.subTest(change), self.assertRaises(final02.Stop):
                 self.resume(state=dict(self.state, **change))
-        with self.assertRaisesRegex(final02.Stop, "evidence directory"):
-            self.resume(args_state=self.tmp / "state.json")
+        for source in (self.tmp / "state.json",                      # named or newest: same check
+                       Path(final02.attempt_paths("20261225T052952Z-4c30875b")["evidence"]) / "state.json"):
+            with self.subTest(source=source), self.assertRaisesRegex(final02.Stop, "evidence directory"):
+                self.resume(source=source)
         self.assertEqual(self.calls, [])
 
     def test_resume_refuses_changed_media_tools_runtime_or_a_used_ledger(self):

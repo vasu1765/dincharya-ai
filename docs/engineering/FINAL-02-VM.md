@@ -239,7 +239,9 @@ The launcher prints only the exception class; its fixed text came from the repro
   as `checkout.refused-<time>`, and an interrupted earlier resume is recovered. The digests are then rendered
   through the unchanged `vm plans`.
 - Codex review of `9d4ce62` (CHANGES-REQUIRED) asked for the tag-derived paths, the full media record and the build
-  beside the old checkout. They are corrected in the next commit.
+  beside the old checkout. They are corrected in `18d9725`. Its re-check asked for the backup path to be recorded
+  before the move (with `state.json` now written atomically) and for the state-file location to be checked when no
+  `--state` is given. Both are corrected in the next commit.
 
 **Offline prediction:** both digests come only from the candidate tree, the media record and the pinned QEMU hashes.
 Computed from two clean checkouts of `07f717d` in different locations, they agree:
