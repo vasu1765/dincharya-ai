@@ -57,8 +57,9 @@ So the change could never be re-adopted and would have kept the closeout failing
 - It reads through the same bounded, no-follow `read_fd`.
 - It requires every line to be exactly `<64 hex>  <relative path>`, with no absolute path and no `..`, and it
   applies the unchanged `scan_text` rules to the whole file.
-- Codex (CHANGES-REQUIRED on `d878f6d`) asked for the exclusions and the relative-path rule; both are in the next
-  commit.
+- Codex (CHANGES-REQUIRED on `d878f6d`) asked for the exclusions and the relative-path rule. Both are in `7146650`,
+  and the re-check gave ACCEPT. The re-adoption record (§4) was accepted on its own, with every hash, blob and prior
+  independently confirmed.
 - `tests/test_source_sync.py` covers the archived refusal, the content scan and the refusals: paths, a malformed
   line, and a secret-shaped path.
 - All nine manifests pass.

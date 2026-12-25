@@ -333,14 +333,17 @@ The authoritative values are the ones `renew-clock` prints from the service.
 **What the diagnostics cover:**
 - Every refusal names its reason and raising line.
 - `phase:` appears only for a refusal from inside a phase.
-- `observation:` appears only for a refusal raised by `check`. A refusal in report validation, the exit witness or
-  the evidence reader carries its reason and line only.
+- `observation:` appears only when `check` refused in that phase. A refusal in report validation, the exit witness
+  or the evidence reader carries its reason and line only. If cleanup then raises its own refusal, that final
+  refusal is reported, exactly as the candidate does, alongside the earlier `check` observation.
 
 **Review (Codex, `a415651`):** CHANGES-REQUIRED for the FINAL-02 part. Corrected in the next commit:
 - An observation failure (for example an overflowing integer) could replace the refusal; it is now best effort.
 - Interrupted media writes could strand a renewal; both records are now staged and atomically renamed.
 - Whitespace-ambiguous `ls -A` listings are replaced by NUL-separated `find -printf '%P\0'` names.
 - The over-broad wording above is corrected.
+
+Re-check of `7146650`: ACCEPT, with one Low documentation edge case, recorded above.
 
 If the next clock run is refused again, these fields identify the cause. A guest-clock
 cause such as a TSC watchdog under nested KVM is a qualification result, not a tooling defect. It would be reported
