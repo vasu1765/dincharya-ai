@@ -115,9 +115,13 @@ def export_candidate(repo, candidate, destination):
     require(found.returncode == 0 and found.stdout.strip() == candidate, "candidate commit missing")
     destination.mkdir(mode=0o700)
     archive = subprocess.Popen(["git", "-C", str(repo), "archive", "--format=tar", candidate], stdout=subprocess.PIPE)
-    with archive.stdout:
-        run(["tar", "-x", "--no-same-owner", "-C", destination], stdin=archive.stdout)
+    with archive.stdout:   # umask 022: the guest's unprivileged PostgreSQL and child must be able to read the export
+        run(["tar", "-x", "--no-same-owner", "-C", destination], stdin=archive.stdout, preexec_fn=world_readable)
     require(archive.wait() == 0, "git archive failed")
+
+
+def world_readable():
+    os.umask(0o022)
 
 
 def ext4_image(path, source, label, size_mib):
@@ -416,11 +420,11 @@ def seal(state, copy, input_raw):
     clone = Path(state["evidence"]) / "checkout-src"
     run(["git", "clone", "--quiet", "--no-local", "--no-checkout", REPO, clone])
     run(["git", "-C", clone, "-c", "advice.detachedHead=false", "checkout", "--quiet", CANDIDATE])
-    sudo("cp", "-r", "--no-preserve=ownership", clone, state["checkout"])
+    sudo("cp", "-r", "--no-preserve=ownership,mode", clone, state["checkout"])
     shutil.rmtree(clone)
     sudo("chown", "-R", "root:root", state["checkout"])
-    sudo("chmod", "-R", "go-w", state["checkout"])
-    sudo("chmod", "0755", state["checkout"])
+    # Readable by the launch account, writable by nobody but root (the clone was made under umask 077).
+    sudo("chmod", "-R", "u=rwX,go=rX", state["checkout"])
     for directory in (state["run_root"], state["consumed"]):
         sudo("install", "-d", "-m", "0700", "-o", ACCOUNT, "-g", ACCOUNT, directory)
     media = {"qemu_binary": QEMU, "qemu_version": QEMU_VERSION, "qemu_img": QEMU_IMG, "bios": BIOS,

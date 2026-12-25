@@ -40,7 +40,11 @@ class Staging(unittest.TestCase):
                               check=True).stdout.strip()
         work = self.tmp / "work"
         work.mkdir()
-        result = final02.stage_inputs(work, head)
+        previous = os.umask(0o077)
+        try:
+            result = final02.stage_inputs(work, head)
+        finally:
+            os.umask(previous)
         tracked = subprocess.run(["git", "-C", str(REPO), "ls-tree", "-r", "--name-only", head],
                                  capture_output=True, text=True, check=True).stdout.split()
         manifest = json.loads((work / "stage-tree" / "source.json").read_bytes())
@@ -48,6 +52,8 @@ class Staging(unittest.TestCase):
         self.assertEqual((work / "stage-tree" / "source.json").read_bytes(),
                          (work / "stage-tree" / "input.json").read_bytes())
         self.assertEqual(result["files"], len(tracked))
+        modes = {p.stat().st_mode & 0o777 for p in (work / "export").rglob("*") if p.is_file()}
+        self.assertTrue(all(m & 0o044 == 0o044 and not m & 0o022 for m in modes), modes)   # despite umask 077
         self.assertIn("tools/uat/isolated/vm_bootstrap.py", manifest)
         self.assertIn("tools/uat/isolated/timeshift.py", manifest)
         self.assertIn(final02.PROVISION, manifest)
