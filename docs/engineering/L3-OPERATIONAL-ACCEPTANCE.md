@@ -191,6 +191,9 @@ After the review corrections at `9ec8ce5` it passed again in 104.7 s with an emp
 epoch fence. Validation for the archive digest recorded `pre_fence:0,post_fence:0`. The scoped inventory afterwards
 was empty.
 
+**Release revision run:** at `d8287df` (manifest reconciliation), all 7 cases passed with an empty scoped inventory.
+See [M2-RELEASE-ADOPTION-PACKET](M2-RELEASE-ADOPTION-PACKET.md).
+
 **Offline regression:** `scripts/run-tests.py --timeout 480 -q` ran 2,425 tests: OK, 10 skipped, exit 0. That count
 includes the 18 tests in `tests/test_l3test.py`.
 
