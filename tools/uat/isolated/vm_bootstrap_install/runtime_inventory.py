@@ -314,42 +314,49 @@ def _lookup(name, origin, info, system_dirs, cache_map, inherited=()):
     return None
 
 
+MAX_CLOSURE_VISITS = 200_000
+
+
 def _closure(entries, roots, system_dirs, cache_map, infos, pins, collect):
     """Resolve DT_NEEDED/PT_INTERP of every in-root ELF and, transitively, of its dependencies, as glibc does: each
-    dependency is searched with its requester's paths plus the DT_RPATHs inherited from the chain that loaded it.
+    dependency is searched with its requester's paths plus the DT_RPATHs inherited from the chain that loaded it, and
+    $ORIGIN is the directory of the path the loader opened (an alias, not its target).
 
     A library that resolves only through an inherited DT_RPATH (an auditwheel ".libs" member, e.g. psycopg-binary's
-    libssl needing its bundled libcrypto through libpq's $ORIGIN) cannot be loaded on its own. Its refusal without a
-    loading chain is deferred, and it is accepted only if another inventoried object loads it and every dependency
-    resolves in every such chain. Any refusal inside a chain is final."""
+    libssl needing its bundled libcrypto through libpq's $ORIGIN) cannot be loaded on its own. Only that refusal, and
+    only for the standalone analysis, is deferred: the library is accepted only if another inventoried object loads it
+    and every dependency resolves in every such chain. Any refusal inside a chain and every integrity refusal is final."""
     hashes, parsed = {}, {}
     deferred, chained = {}, set()
-    stack = [(path, info, (), True) for path, info in infos.items() if info is not None]
+    # (opened path, identity (real file), info, inherited RPATH dirs, standalone)
+    stack = [(path, os.path.realpath(path), info, (), True) for path, info in sorted(infos.items()) if info is not None]
     visited = set()
     while stack:
-        file, info, inherited, top = stack.pop()
-        if (file, inherited) in visited:
+        opened, identity, info, inherited, top = stack.pop()
+        if (opened, inherited, top) in visited:
             continue
-        visited.add((file, inherited))
-        origin = os.path.dirname(file)
-        passed = tuple(([] if info["runpath"] else _search_dirs(info, origin)) + list(inherited))
+        visited.add((opened, inherited, top))
+        require(len(visited) <= MAX_CLOSURE_VISITS, "shared library dependency graph too large")
+        origin = os.path.dirname(opened)
+        own = [] if info["runpath"] else _search_dirs(info, origin)
+        # Duplicates add nothing to the search order; dropping them keeps every chain (and RPATH cycles) finite.
+        passed = tuple(dict.fromkeys(own + list(inherited)))
         requests = list(info["needed"]) + ([info["interp"]] if info["interp"] else [])
         try:
             for name in requests:
                 found = _lookup(name, origin, info, system_dirs, cache_map, inherited)
                 if found is None:
-                    raise _Unresolved(f"unresolved shared library dependency: {name} (needed by {file})")
+                    raise _Unresolved(f"unresolved shared library dependency: {name} (needed by {opened})")
                 found = os.path.normpath(found)
+                real = os.path.realpath(found)
                 if _within(found, roots):
-                    real = os.path.realpath(found)
                     require(entries.get(found, {}).get("type") in ("file", "link") and _within(real, roots),
                             "dependency escapes verified trees")
                     if infos.get(real) is not None and name != info["interp"]:
-                        stack.append((real, infos[real], passed, False))
+                        stack.append((found, real, infos[real], passed, False))
                     continue
-                require(os.path.dirname(found) in system_dirs or name.startswith("/"),
+                require(os.path.dirname(found) in system_dirs and _within(real, system_dirs),
                         f"dependency outside trusted directories: {found}")
-                real = os.path.realpath(found)
                 require(not _within(real, roots) and os.path.isfile(real), "dependency target invalid")
                 if real not in hashes:
                     if not collect:
@@ -362,18 +369,17 @@ def _closure(entries, roots, system_dirs, cache_map, infos, pins, collect):
                 else:
                     require(pins.get(key) == hashes[real], "system library not pinned or differs")
                 if parsed[real] is not None:
-                    stack.append((found, parsed[real], passed, False))
+                    stack.append((found, real, parsed[real], passed, False))
         except _Unresolved as exc:
-            # Only a missing dependency outside any loading chain is deferred; every integrity refusal is final.
             if top:
-                deferred[file] = exc
+                deferred.setdefault(identity, exc)
                 continue
             raise
-        if not top and _within(file, roots):
-            chained.add(file)
-    for file in sorted(deferred):
-        if file not in chained:
-            raise deferred[file]
+        if not top and _within(opened, roots):
+            chained.add(identity)
+    for identity in sorted(deferred):
+        if identity not in chained:
+            raise deferred[identity]
 
 
 def _walk(root, deadline):

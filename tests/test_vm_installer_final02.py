@@ -408,3 +408,90 @@ class InventoryOfAPreparedRuntime(unittest.TestCase):
                          str(libs / crypto))
         runpath = dict(info, runpath=["/nowhere"])                       # RUNPATH ends inheritance
         self.assertIsNone(runtime_inventory._lookup(crypto, str(libs), runpath, (), {}, inherited=(str(libs),)))
+
+
+def tiny_elf(needed=(), rpath=None, runpath=None):
+    """A minimal ELF64 shared object: one PT_LOAD over the file, a PT_DYNAMIC with DT_NEEDED/DT_RPATH/DT_RUNPATH."""
+    import struct
+    strings, offsets = b"\0", {}
+    for text in list(needed) + [t for t in (rpath, runpath) if t]:
+        offsets[text] = len(strings)
+        strings += text.encode() + b"\0"
+    tags = [(1, offsets[n]) for n in needed]
+    tags += [(15, offsets[rpath])] if rpath else []
+    tags += [(29, offsets[runpath])] if runpath else []
+    dyn_off = 64 + 2 * 56
+    str_off = dyn_off + 16 * (len(tags) + 2)
+    tags += [(5, str_off), (0, 0)]
+    size = str_off + len(strings)
+    head = bytearray(64)
+    head[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<HHIQQQIHHHHHH", head, 0x10, 3, 62, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0, 0)
+    phdrs = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, size, size, 0x1000)
+    phdrs += struct.pack("<IIQQQQQQ", 2, 6, dyn_off, dyn_off, dyn_off, 16 * len(tags), 16 * len(tags), 8)
+    return bytes(head) + phdrs + b"".join(struct.pack("<qQ", t, v) for t, v in tags) + strings
+
+
+class ClosureModel(unittest.TestCase):
+    """Review of 111122d: order independence, finite RPATH cycles, $ORIGIN of the opened alias, absolute requests."""
+
+    def setUp(self):
+        self.top = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.top)
+        self.roots = [self.top / n for n in ("r1", "r2", "r3")]
+        for root in self.roots:
+            root.mkdir()
+
+    def lib(self, relative, **kw):
+        path = self.top / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(tiny_elf(**kw))
+        return path
+
+    def build(self):
+        return runtime_inventory.build([str(r) for r in self.roots], prefix="")
+
+    def test_a_chain_member_is_accepted_whatever_the_order(self):
+        for loader, member in (("r1/a_ext.so", "r1/libs/z_member.so"), ("r1/z_ext.so", "r1/libs/a_member.so")):
+            with self.subTest(loader):
+                shutil.rmtree(self.roots[0]); self.roots[0].mkdir()
+                name = Path(member).name
+                self.lib(loader, needed=[name], rpath="$ORIGIN/libs")
+                self.lib(member, needed=["libdincharya-fixture-dep.so"])                 # no search path of its own
+                self.lib("r1/libs/libdincharya-fixture-dep.so")
+                self.build()
+
+    def test_an_in_chain_refusal_is_never_suppressed_by_a_deferred_standalone_one(self):
+        """One loader's RPATH reaches the member's dependency; a second loader (RUNPATH: nothing inherited) loads the
+        same member, which then cannot resolve it. glibc fails that load, so the build must refuse in either order."""
+        names = (("r1/a_good.so", "r1/m_bad.so", "r1/libs/z_member.so"), ("r1/z_good.so", "r1/b_bad.so", "r1/libs/a_member.so"))
+        for good, bad, member in names:
+            with self.subTest(member):
+                shutil.rmtree(self.roots[0]); self.roots[0].mkdir()
+                name = Path(member).name
+                self.lib(good, needed=[name], rpath="$ORIGIN/libs")
+                self.lib(bad, needed=[name], runpath="$ORIGIN/libs")
+                self.lib(member, needed=["libdincharya-fixture-dep.so"])                 # no search path of its own
+                self.lib("r1/libs/libdincharya-fixture-dep.so")
+                with self.assertRaisesRegex(runtime_inventory.InventoryRefused,
+                                            r"unresolved shared library dependency: libdincharya-fixture-dep\.so"):
+                    self.build()
+
+    def test_rpath_cycles_terminate(self):
+        self.lib("r1/x/libdincharya-fixture-p.so", needed=["libdincharya-fixture-q.so"], rpath="$ORIGIN/../y:$ORIGIN/../x")
+        self.lib("r1/y/libdincharya-fixture-q.so", needed=["libdincharya-fixture-p.so"], rpath="$ORIGIN/../x:$ORIGIN/../y")
+        self.build()
+
+    def test_origin_is_the_directory_of_the_opened_alias(self):
+        self.lib("r1/ext.so", needed=["libdincharya-fixture-l.so"], runpath="$ORIGIN/a")       # RUNPATH: nothing is inherited
+        self.lib("r1/b/libdincharya-fixture-l.so.1", needed=["libdincharya-fixture-m.so"], rpath="$ORIGIN")   # target directory has no fixture-m
+        (self.top / "r1/a").mkdir()
+        os.symlink("../b/libdincharya-fixture-l.so.1", self.top / "r1/a/libdincharya-fixture-l.so")
+        self.lib("r1/a/libdincharya-fixture-m.so")                                         # glibc: $ORIGIN = r1/a (the alias)
+        self.build()
+
+    def test_an_absolute_request_outside_trusted_directories_is_refused(self):
+        outside = self.lib("elsewhere/libdincharya-fixture-evil.so")
+        self.lib("r1/ext.so", needed=[str(outside)])
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "outside trusted directories"):
+            self.build()
