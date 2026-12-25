@@ -24,9 +24,14 @@ RELAY = "http://relay:5678/webhook/m2g-lunar"
 ECHO_BIND = ("0.0.0.0", 8080)
 
 
+# Test-run overrides, set only by the L2/L3 harness launcher (tools/l2test/runner.LAUNCHER); a release process reads
+# none from its environment, so an ambient variable cannot redirect the signed relay request.
+TEST_ENVIRON = None
+
+
 def relay_settings(environ=None):
     """Relay URL and echo listener; DINCHARYA_RELAY_URL / DINCHARYA_RELAY_ECHO ("host:port") override for test runs."""
-    environ = os.environ if environ is None else environ
+    environ = (TEST_ENVIRON or {}) if environ is None else environ
     url = environ.get("DINCHARYA_RELAY_URL") or RELAY
     echo = environ.get("DINCHARYA_RELAY_ECHO")
     if echo:

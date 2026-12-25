@@ -5,7 +5,7 @@
     {
       "path": "dincharya/attended_operator.py",
       "prior_adopted_sha256": "d8b0f18ea8eeff9b041f26931b2e78d0af3942d5862e84177fa766e893cde023",
-      "candidate_sha256": "2f79a6e05424e7ae6886455185156334545c9501aa7555d6752a74fd4348e401"
+      "candidate_sha256": "f043e7464a9f1bed3c8b1290ce66eecd9d89cab1f3cb53e7f4f512d009b0d101"
     },
     {
       "path": "dincharya/attended_runtime.py",

@@ -31,7 +31,9 @@ def free_port():
 LAUNCHER = """
 import os, sys
 from dincharya import daily_live
+from dincharya import attended_operator, personal_history
 daily_live.TEST_ENVIRON = {k: v for k, v in os.environ.items() if k.startswith("DINCHARYA_")}
+attended_operator.TEST_ENVIRON = personal_history.TEST_ENVIRON = daily_live.TEST_ENVIRON
 for name in [k for k in os.environ if k.startswith("DINCHARYA_PG_")]:
     del os.environ[name]   # explicit only: provision() refuses ambient PostgreSQL settings
 try:

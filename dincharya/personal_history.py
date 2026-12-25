@@ -15,11 +15,17 @@ def child(command, **options):
         raise TimeoutError("Calendar calculation timed out") from None
 
 
+# Test-run override, set only by the L2/L3 harness launcher (tools/l2test/runner.LAUNCHER); a release process never
+# takes the extra site-packages directory from its own environment.
+TEST_ENVIRON=None
+
+
 def _child_env():
     """Fixed child environment; DINCHARYA_ASTRO_SITE (test runs) names an extra site-packages directory."""
     env={"TZ":"UTC","OPENBLAS_NUM_THREADS":"1"}
-    if os.environ.get("DINCHARYA_ASTRO_SITE"):
-        env["DINCHARYA_ASTRO_SITE"]=os.environ["DINCHARYA_ASTRO_SITE"]
+    site=(TEST_ENVIRON or {}).get("DINCHARYA_ASTRO_SITE")
+    if site:
+        env["DINCHARYA_ASTRO_SITE"]=site
     return env
 
 

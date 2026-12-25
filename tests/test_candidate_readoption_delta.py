@@ -12,7 +12,7 @@ from test_release_readoption import ADOPTION, ROOT
 DISPOSITION = "docs/evidence/m2-source-disposition.json"
 ADOPTED_RECORD = "docs/m2-release-readoption.json"
 DELTA = "docs/evidence/l1l2/candidate-readoption-delta.json"
-CANDIDATE_READOPTION_DELTA_SHA256 = "173ce56ec14aefd3072f9658891ae2a755ace4f894d5dad33f81b1f5445a67bf"
+CANDIDATE_READOPTION_DELTA_SHA256 = "64f2a73814386960c96bfa925acf5b6b0b1dc699ad230672b162c46e6eca809a"
 
 
 def sha256(body):
@@ -63,7 +63,10 @@ class CandidateReadoptionDeltaTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 copyfile(ROOT / name, target)
             self.verify_delta(worktree)
-            for name in ("scripts/check-safe-source.py", "dincharya/recurring_intent.py"):
+            listed = {row["path"] for row in json.loads((ROOT / DELTA).read_bytes())["rows"]}
+            unlisted = next(name for name in sorted(self.adopted_digests(ROOT)) if name not in listed
+                            and name.endswith(".py"))
+            for name in (unlisted, "dincharya/recurring_intent.py"):     # an unlisted and a listed adopted file
                 with self.subTest(path=name):
                     target = worktree / name
                     original = target.read_bytes()

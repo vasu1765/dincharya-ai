@@ -37,6 +37,12 @@ class Settings(unittest.TestCase):
             self.assertEqual(live.pg_settings(), dict(host="db", dbname="dincharya_personal_candidate"))
         with patch.object(live, "TEST_ENVIRON", ambient):
             self.assertEqual(live.pg_settings(), dict(host="elsewhere.invalid", port=1, dbname="other"))
+        import dincharya.attended_operator as operator
+        relay = {"DINCHARYA_RELAY_URL": "http://elsewhere.invalid/hook", "DINCHARYA_RELAY_ECHO": "0.0.0.0:1"}
+        with patch.dict("os.environ", relay), patch.object(operator, "TEST_ENVIRON", None):
+            self.assertEqual(operator.relay_settings(), (RELAY, ECHO_BIND))
+        with patch.object(operator, "TEST_ENVIRON", relay):
+            self.assertEqual(operator.relay_settings(), ("http://elsewhere.invalid/hook", ("0.0.0.0", 1)))
         self.assertNotIn("os.environ", Path(live.__file__).read_text())
 
     def test_the_launcher_refuses_ambient_overrides_and_keeps_its_release_target(self):
@@ -55,13 +61,23 @@ class Settings(unittest.TestCase):
         self.assertIn('daily_live.TEST_ENVIRON = {k: v for k, v in os.environ.items() if k.startswith("DINCHARYA_")}',
                       runner.LAUNCHER)
         self.assertIn('if k.startswith("DINCHARYA_PG_")]:\n    del os.environ[name]', runner.LAUNCHER)
+        self.assertIn("attended_operator.TEST_ENVIRON = personal_history.TEST_ENVIRON = daily_live.TEST_ENVIRON",
+                      runner.LAUNCHER)
+
+    def test_no_release_module_reads_a_test_override_from_its_environment(self):
+        root = Path(__file__).resolve().parents[1] / "dincharya"
+        for name in ("daily_live.py", "attended_operator.py", "personal_history.py", "daily_launcher.py"):
+            source = (root / name).read_text().split('\nif __name__=="__main__":')[0]   # child env: from _child_env
+            for override in ("DINCHARYA_TELEGRAM", "DINCHARYA_PG_", "DINCHARYA_RELAY", "DINCHARYA_ASTRO_SITE"):
+                self.assertNotRegex(source, r"os\.environ[^\n]*" + override, (name, override))
 
     def test_astro_site_reaches_the_child_environment_only_when_set(self):
         from unittest.mock import patch
         from dincharya.personal_history import _child_env
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertEqual(_child_env(), {"TZ": "UTC", "OPENBLAS_NUM_THREADS": "1"})
-        with patch.dict("os.environ", {"DINCHARYA_ASTRO_SITE": "/x"}, clear=True):
+        import dincharya.personal_history as history
+        with patch.dict("os.environ", {"DINCHARYA_ASTRO_SITE": "/ambient"}), patch.object(history, "TEST_ENVIRON", None):
+            self.assertEqual(_child_env(), {"TZ": "UTC", "OPENBLAS_NUM_THREADS": "1"})   # ambient is ignored
+        with patch.object(history, "TEST_ENVIRON", {"DINCHARYA_ASTRO_SITE": "/x"}):
             self.assertEqual(_child_env()["DINCHARYA_ASTRO_SITE"], "/x")
 
     def test_plain_http_telegram_base_refused(self):
