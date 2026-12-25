@@ -4,7 +4,7 @@ Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civ
 acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
 stays under STOP.
 
-**Current VM candidate: `347b6178e36b166f9ea5fe49cdde79d0e3403833`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
+**Current VM candidate: `ab9a32d5e45054ac66448c016731b4a60015c73a`** (attempt 1 corrections, two review rounds and the boot-path audit, all below). **The first successor `33023687c6130c2cef1cbb84a0682c5133ed6786` was superseded by `0959113`, which in turn was superseded.** It was the minimal successor to the reviewed FINAL
 `c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
 `provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
 directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
@@ -129,6 +129,7 @@ provisioning step cannot reveal. Each would have consumed a grant.
 | The poweroff-failure tests became success-path tests, so a failed shutdown after the seal is no longer covered. | The host-side guarantee already existed. A regression now shows `witness_exit` refuses sealed evidence without exactly one guest-initiated QMP shutdown. NATIVE-TIMESHIFT.md states the new guest guarantee. |
 | The timer scan missed nested user timers, user drop-ins and type-wide `timer.d` drop-ins. | Every unit root, including each home's `~/.config/systemd/user`, is scanned recursively for `*.timer`, `*.timer.d/*.conf` and `timer.d/*.conf`. |
 | `+invtsc` without `enforce` lets QEMU start with the feature filtered, which costs the clock grant. | Not adopted: `enforce` would also refuse on any unrelated filtered `host` feature under nested Hyper-V. The provisioning boot now uses the same `+invtsc`, and `prepare` refuses before sealing, before any grant exists, unless the guest reports `constant_tsc` and `nonstop_tsc`. |
+| Re-check of `347b617`: `~/.local/share/systemd/user` was not scanned, and a linked user unit directory was skipped. | Both user unit paths of every home are scanned; a linked unit directory is itself reported as foreign (`ab9a32d`). (1) and (3) were confirmed closed and the candidate pin correct. |
 | SuccessAction semantics, the stat field and `CLOCK_BOOTTIME`, the direct identity switch, the venv link and record agreement, the RTC word, `CAP_SYS_PTRACE` | Confirmed correct. |
 
 `tests/test_vm_bootpath_final02.py` fails on `a61ed6d` and passes on the corrected candidate. Existing tests were changed
