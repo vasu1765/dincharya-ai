@@ -49,7 +49,9 @@ docker exec -i "$id" pg_restore -e -1 -U postgres -d dincharya_personal_candidat
 # An archive with the e0034 restore validator refuses a bare fence: validate (no violations) against this archive digest
 # and a fresh recovery operation, fence through the validated wrapper, then validate again. Older archives keep the
 # historical fence.
-if [[ $(sql -c "SELECT to_regprocedure('e0034_restore.fence_with_validation(name,text,uuid,name)') IS NOT NULL") == t ]]; then
+validator=$(sql -c "SELECT to_regprocedure('e0034_restore.fence_with_validation(name,text,uuid,name)') IS NOT NULL")
+[[ $validator == t || $validator == f ]]
+if [[ $validator == t ]]; then
   operation=$(sql -c 'SELECT gen_random_uuid()')
   [[ $operation =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
   [[ $(sql -c "SELECT e0034_restore.record_validation('beta','pre_fence','$digest','$operation',current_database())") == 0 ]]

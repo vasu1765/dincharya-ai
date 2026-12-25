@@ -585,6 +585,7 @@ def daily_restore(env):
     rules, occurrences, fences, enabled = source.split("|")
     check(enabled == "true" and int(rules) > 0, f"the archived database is not an enabled, populated one: {source}")
     name = f"{PREFIX}restore-{t.lower()}"
+    env.resources.append(name)      # tracked by run(): a leftover target is this run's cleanup failure
     target = subprocess.run(
         ["docker", "run", "-d", "--pull", "never", "--name", name, "--network", "none",
          "--tmpfs", "/var/lib/postgresql/data", "--label", "org.dincharya.restore=daily-isolated",
@@ -619,7 +620,10 @@ def daily_restore(env):
         env.shared["daily_restore"] = dict(archive_sha256=digest, rules=int(rules), occurrences=int(occurrences),
                                            fences_after=int(r_fences), validation=stages)
     finally:
-        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
+        removed = subprocess.run(["docker", "rm", "-f", "-v", target], capture_output=True, text=True, timeout=60)
+        still = subprocess.run(["docker", "inspect", target], capture_output=True, timeout=60)
+        if removed.returncode or still.returncode == 0:
+            raise Fail(f"restore target {name} was not removed: {removed.stderr.strip()[-300:]}")
 
 
 # id, function, FINAL-01 Level 3 rows, needs a clean-checkout export
@@ -646,6 +650,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
             continue
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
+        env.resources = []
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:
@@ -664,6 +669,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
             raise
         finally:
             env.close()
+            created |= set(env.resources)
         entry = dict(id=cid, rows=list(rows), status=status, seconds=round(time.monotonic() - t0, 1), detail=detail,
                      observed=json.loads(json.dumps(env.shared, default=str)))
         results.append(entry)

@@ -42,6 +42,8 @@ if tool == "pg_restore":
 assert tool == "psql", args
 query = args[args.index("-c") + 1]
 open(log, "a").write("SQL " + query + "\n")
+if "to_regprocedure" in query and os.environ.get("FAKE_PROBE_EXIT"):
+    sys.exit(int(os.environ["FAKE_PROBE_EXIT"]))
 answers = [("pg_namespace", "0"), ("pg_class", "0"), ("to_regprocedure", os.environ.get("FAKE_VALIDATOR", "t")),
            ("gen_random_uuid", "%s"), ("'pre_fence'", os.environ.get("FAKE_PRE", "0")),
            ("'post_fence'", os.environ.get("FAKE_POST", "0")), ("beta.authority WHERE enabled", "0")]
@@ -78,6 +80,15 @@ class DailyRestore(unittest.TestCase):
             capture_output=True, text=True, timeout=60)
         return run, self.log.read_text().splitlines()
 
+
+    def test_a_failed_or_unclear_validator_probe_runs_no_fence(self):
+        """Review of 479f7b2: a failed probe inside [[ ]] reached the historical branch under set -e."""
+        for env in (dict(FAKE_PROBE_EXIT="2"), dict(FAKE_VALIDATOR=""), dict(FAKE_VALIDATOR="maybe")):
+            with self.subTest(env):
+                run, log = self.restore(**env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertFalse([line for line in log if "fence_restore" in line or "fence_with_validation(" in line
+                                  and "to_regprocedure" not in line or "record_validation" in line], log)
     def test_roles_are_the_reviewed_release_restore_roles(self):
         tree = ast.parse((ROOT / "scripts/restore-rem01-rollback.py").read_text())
         reviewed, = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)

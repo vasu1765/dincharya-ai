@@ -150,6 +150,34 @@ class Rehearsal(unittest.TestCase):
                                      (d / "c", d / "c", b"p"), rehearse=R)
 
 
+class CaseResources(unittest.TestCase):
+    """Review of 479f7b2: a container a case creates (the L3-DAILY-RESTORE target) is tracked as this run's own."""
+
+    def test_a_leftover_case_resource_is_this_runs_cleanup_failure(self):
+        class FakeEnv:
+            def __init__(self, keep_on_failure=False):
+                self.pg = mock.Mock(name="pg"); self.pg.name, self.pg.volume = "dincharya-l3test-pg", "dincharya-l3test-v"
+                self.shared, self.cleanup_error, self.failed = {}, None, False
+            up = boot = close = lambda self: None
+
+        def case(env):
+            env.resources.append("dincharya-l3test-restore-x")
+
+        lines = []
+        with mock.patch.object(l3.pgmod, "docker_ready", return_value=None), mock.patch.object(l3, "L3Env", FakeEnv), \
+                mock.patch.object(l3, "scoped_inventory", return_value=dict(
+                    containers=["dincharya-l3test-restore-x"], volumes=[], restore_scratches=[])):
+            code = l3.run([("L3-X", case, ("OPS-04",), False)], out=lambda *a, **k: lines.append(a[0]))
+        self.assertEqual(code, 1)
+        self.assertTrue(any(line.startswith("PASS  L3-X") for line in lines), lines)     # the case itself passed
+        self.assertIn("1/2 passed, 1 failed", lines[-1])                                 # + CLEANUP:inventory
+
+    def test_the_restore_case_checks_removal_by_id(self):
+        source = Path(l3.__file__).read_text()
+        self.assertIn('["docker", "rm", "-f", "-v", target]', source)
+        self.assertIn('raise Fail(f"restore target {name} was not removed', source)
+
+
 class Attended(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
