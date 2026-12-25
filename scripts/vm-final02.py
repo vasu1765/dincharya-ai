@@ -481,38 +481,67 @@ def seal(state, copy, input_raw):
     print("Sealed guest", pins["guest_image_sha256"], "input", pins["input_image_sha256"], flush=True)
 
 
-def service_checkout(state):
+def service_checkout(state, destination=None):
     """Root-owned clean checkout of exactly the candidate (the launcher refuses anything else).
 
     Attempt 3: `cp --no-preserve=mode` created every file 0644, so git saw the 29 tracked executables as modified and
     the launcher refused the checkout (TargetRefused before any plan). The copy now keeps the mode bits (the clone was
     made under umask 077, so executables are 0700) and chmod u=rwX,go=rX turns them into 0755 and the rest into 0644.
     The result is checked as root, exactly as the launcher will check it, before the launcher is called."""
+    destination = destination or state["checkout"]
     clone = Path(state["evidence"]) / "checkout-src"
+    if clone.exists():
+        shutil.rmtree(clone)          # a partial clone of an interrupted earlier call (user-owned evidence)
     run(["git", "clone", "--quiet", "--no-local", "--no-checkout", REPO, clone])
     run(["git", "-C", clone, "-c", "advice.detachedHead=false", "checkout", "--quiet", state["candidate"]])
-    sudo("cp", "-r", "--no-preserve=ownership", clone, state["checkout"])
+    sudo("cp", "-r", "--no-preserve=ownership", clone, destination)
     shutil.rmtree(clone)
-    sudo("chown", "-R", "root:root", state["checkout"])
+    sudo("chown", "-R", "root:root", destination)
     # Readable by the launch account, writable by nobody but root.
-    sudo("chmod", "-R", "u=rwX,go=rX", state["checkout"])
-    git = ["git", "--no-replace-objects", "--no-optional-locks", "-C", state["checkout"]]
+    sudo("chmod", "-R", "u=rwX,go=rX", destination)
+    git = ["git", "--no-replace-objects", "--no-optional-locks", "-C", str(destination)]
     require(sudo_out(*git, "rev-parse", "HEAD").strip() == state["candidate"], "service checkout is not the candidate")
     dirty = sudo_out(*git, "status", "--porcelain", "--untracked-files=all").splitlines()
     require(not dirty, f"service checkout is not clean: {len(dirty)} paths differ")
 
 
+TAG = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}")
+
+
+def attempt_paths(tag):
+    """Every path of one attempt, derived from its tag exactly as prepare() derives them."""
+    require(isinstance(tag, str) and TAG.fullmatch(tag), "attempt tag is malformed")
+    stage = STAGE_HOME / ("final02-" + tag)
+    return {"evidence": str(EVIDENCE_HOME / ("final02-" + tag)), "stage": str(stage),
+            "checkout": str(stage / "checkout"), "run_root": str(stage / "run"), "consumed": str(stage / "consumed"),
+            "media": str(stage / "media.json")}
+
+
+def expected_media(state):
+    """The media record seal() writes, rebuilt from the pinned tools and the sealed state."""
+    stage, sealed = Path(state["stage"]), state["sealed"]
+    return {"qemu_binary": QEMU, "qemu_version": QEMU_VERSION, "qemu_img": QEMU_IMG, "bios": BIOS,
+            "bios_sha256": sealed["bios_sha256"], "guest_image": str(stage / "sealed" / "guest.qcow2"),
+            "guest_image_sha256": sealed["guest_image_sha256"], "input_image": str(stage / "sealed" / "input.raw"),
+            "input_image_sha256": sealed["input_image_sha256"], "run_root": state["run_root"]}
+
+
 def resume_plans(args):
     """Render the two approval digests from an already sealed attempt (state step `provisioned`) without repeating the
-    copy, provisioning or sealing. The sealed media, candidate and retained runtime are verified again; the earlier
-    service checkout is kept aside as evidence and rebuilt; no grant exists yet, so the grant ledger must be empty."""
+    copy, provisioning or sealing. Every path is derived from the attempt tag; the sealed media, the full media record,
+    the candidate and the retained runtime are verified again; no grant exists yet, so the grant ledger must be empty.
+    A new service checkout is built and verified beside the earlier one, which is then kept aside as evidence."""
     preflight()
     require(not out(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"]), "checkout has changes")
     state = load_state(args.state)
+    paths = attempt_paths(state.get("tag"))
+    require(all(state.get(key) == value for key, value in paths.items()), "state paths differ from the attempt tag")
+    require(args.state is None or Path(args.state).resolve() == Path(paths["evidence"]) / "state.json",
+            "state file is not inside its attempt's evidence directory")
     require(state.get("step") == "provisioned" and "plans" not in state and "sealed" in state,
             f"resume-plans needs a sealed attempt without plans (step {state.get('step')})")
     require(state["candidate"] == CANDIDATE, "the sealed attempt was built for another candidate")
-    sealed, stage = state["sealed"], Path(state["stage"])
+    sealed, stage = state["sealed"], Path(paths["stage"])
     require(sealed["guest_image"] == str(stage / "sealed" / "guest.qcow2")
             and sealed["input_image"] == str(stage / "sealed" / "input.raw"), "sealed media paths differ")
     print("Host sudo authorization is required to verify the sealed media and rebuild the service checkout.",
@@ -525,19 +554,22 @@ def resume_plans(args):
             "sealed input image differs")
     require(sha(BIOS) == sealed["bios_sha256"], "firmware differs")
     require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained runtime changed")
-    media = json.loads(sudo_out("cat", state["media"]))
-    local = json.loads((Path(state["evidence"]) / "media.json").read_text())
-    require(media == local and media["guest_image_sha256"] == sealed["guest_image_sha256"]
-            and media["input_image_sha256"] == sealed["input_image_sha256"]
-            and media["bios_sha256"] == sealed["bios_sha256"] and media["run_root"] == state["run_root"],
-            "installed media record differs from the sealed state")
-    for directory in (state["run_root"], state["consumed"]):
+    expected = expected_media(state)
+    require(json.loads(sudo_out("cat", paths["media"])) == expected
+            and json.loads((Path(paths["evidence"]) / "media.json").read_text()) == expected,
+            "media record differs from the sealed state and pinned tools")
+    for directory in (paths["run_root"], paths["consumed"]):
         require(not sudo_out("ls", "-A", directory).strip(), f"{directory} is not empty")
-    kept = f"{state['checkout']}.refused-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
-    sudo("mv", "-n", "-T", state["checkout"], kept)
-    state.setdefault("refused_checkouts", []).append(kept)
-    save(state)
-    service_checkout(state)
+    fresh = paths["checkout"] + ".next"
+    if sudo_out("ls", "-A", str(stage)).split().count("checkout.next"):
+        sudo("rm", "-rf", "--one-file-system", fresh)      # left by an interrupted earlier resume (our own copy)
+    service_checkout(state, fresh)
+    if "checkout" in sudo_out("ls", "-A", str(stage)).split():
+        kept = f"{paths['checkout']}.refused-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+        sudo("mv", "-n", "-T", paths["checkout"], kept)
+        state.setdefault("refused_checkouts", []).append(kept)
+        save(state)
+    sudo("mv", "-n", "-T", fresh, paths["checkout"])
     print("Service checkout rebuilt and verified clean at", state["candidate"], flush=True)
     run(["sudo", "-v"])
     state["plans"] = render_plans(state)

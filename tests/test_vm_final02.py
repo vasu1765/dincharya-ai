@@ -327,81 +327,124 @@ class ServiceCheckout(unittest.TestCase):
 
 
 class ResumePlans(unittest.TestCase):
-    SEALED = {"guest_image": "/s/sealed/guest.qcow2", "input_image": "/s/sealed/input.raw",
-              "guest_image_sha256": "a" * 64, "input_image_sha256": "b" * 64, "bios_sha256": "c" * 64}
+    TAG = "20261225T061627Z-fd7e7ac9"
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        self.media = {"guest_image_sha256": "a" * 64, "input_image_sha256": "b" * 64, "bios_sha256": "c" * 64,
-                      "run_root": "/s/run", "guest_image": "/s/sealed/guest.qcow2"}
-        (self.tmp / "media.json").write_text(json.dumps(self.media))
-        self.state = {"step": "provisioned", "candidate": final02.CANDIDATE, "stage": "/s", "sealed": dict(self.SEALED),
-                      "inputs": {"input_raw_sha256": "b" * 64}, "media": "/s/media.json", "run_root": "/s/run",
-                      "consumed": "/s/consumed", "checkout": "/s/checkout", "evidence": str(self.tmp),
-                      "tag": "20261225T061627Z-fd7e7ac9"}
+        paths = final02.attempt_paths(self.TAG)
+        stage = Path(paths["stage"])
+        self.stage = stage
+        self.state = dict(paths, tag=self.TAG, step="provisioned", candidate=final02.CANDIDATE,
+                          inputs={"input_raw_sha256": "b" * 64},
+                          sealed={"guest_image": str(stage / "sealed/guest.qcow2"),
+                                  "input_image": str(stage / "sealed/input.raw"), "guest_image_sha256": "a" * 64,
+                                  "input_image_sha256": "b" * 64, "bios_sha256": "c" * 64})
+        self.evidence = self.tmp / "ev"
+        self.evidence.mkdir()
+        self.media = final02.expected_media(self.state)
         self.calls = []
 
-    def resume(self, state=None, shas=None, listing="", media=None):
-        shas = shas or {"/s/sealed/guest.qcow2": "a" * 64, "/s/sealed/input.raw": "b" * 64,
+    def resume(self, state=None, shas=None, ledger="", media=None, local=None, stage_listing="checkout\nsealed\n",
+               args_state=None, rebuild_fails=False):
+        state = json.loads(json.dumps(state or self.state))
+        (self.evidence / "media.json").write_text(json.dumps(local or self.media))
+        shas = shas or {self.state["sealed"]["guest_image"]: "a" * 64, self.state["sealed"]["input_image"]: "b" * 64,
                         str(final02.RUNTIME): final02.RUNTIME_SHA}
-        state = state or self.state
+        listing = {str(self.stage): stage_listing}
 
         def sudo_out(*argv):
             if argv[0] == "cat":
                 return json.dumps(media or self.media)
             if argv[0] == "ls":
-                return listing
+                return listing.get(str(argv[2]), ledger)
             raise AssertionError(argv)
+
+        def sudo(*argv):
+            self.calls.append(("sudo",) + tuple(map(str, argv)))
+            if argv[:3] == ("mv", "-n", "-T") and str(argv[3]) == state["checkout"]:
+                listing[str(self.stage)] = listing[str(self.stage)].replace("checkout\n", "")
+
+        real_evidence = self.evidence
         patches = [mock.patch.object(final02, name, side_effect=fn) for name, fn in (
-            ("sudo_sha", lambda path: shas[str(path)]), ("sudo_out", sudo_out),
-            ("sudo", lambda *a: self.calls.append(("sudo",) + tuple(map(str, a)))),
-            ("service_checkout", lambda st: self.calls.append(("checkout",))),
+            ("sudo_sha", lambda path: shas[str(path)]), ("sudo_out", sudo_out), ("sudo", sudo),
+            ("service_checkout", lambda st, dest=None: self.calls.append(("checkout", dest)) or (
+                (_ for _ in ()).throw(final02.Stop("service checkout is not clean")) if rebuild_fails else None)),
             ("render_plans", lambda st: self.calls.append(("plans",)) or {"clock_digest": "1" * 64,
                                                                           "adhika_digest": "2" * 64}),
             ("packet", lambda st: self.calls.append(("packet",))))]
         patches += [mock.patch.object(final02, n) for n in ("preflight", "no_qemu", "standalone", "run", "save")]
         patches += [mock.patch.object(final02, "out", return_value=""),
                     mock.patch.object(final02, "sha", return_value="c" * 64),
-                    mock.patch.object(final02, "load_state", return_value=state)]
+                    mock.patch.object(final02, "load_state", return_value=state),
+                    mock.patch.object(final02.Path, "read_text", autospec=True,
+                                      side_effect=lambda self_, *a, **k: (real_evidence / "media.json").open().read()
+                                      if self_.name == "media.json" else open(self_).read())]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        final02.resume_plans(mock.Mock(state=None))
+        try:
+            final02.resume_plans(mock.Mock(state=args_state))
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
         return state
 
-    def test_resume_verifies_keeps_the_refused_checkout_and_renders_both_digests(self):
+    def names(self):
+        return [c[1] if c[0] == "sudo" else c[0] for c in self.calls]
+
+    def test_resume_builds_beside_then_swaps_keeps_the_refused_checkout_and_renders_both_digests(self):
         state = self.resume()
-        self.assertEqual([c[0] if c[0] != "sudo" else c[1] for c in self.calls], ["mv", "checkout", "plans", "packet"])
-        self.assertEqual(self.calls[0][1:4], ("mv", "-n", "-T"))
-        self.assertTrue(self.calls[0][5].startswith("/s/checkout.refused-"))
+        fresh = self.state["checkout"] + ".next"
+        self.assertEqual(self.names(), ["checkout", "mv", "mv", "plans", "packet"])
+        self.assertEqual(self.calls[0], ("checkout", fresh))
+        self.assertEqual(self.calls[1][1:5], ("mv", "-n", "-T", self.state["checkout"]))
+        self.assertTrue(self.calls[1][5].startswith(self.state["checkout"] + ".refused-"))
+        self.assertEqual(self.calls[2][1:], ("mv", "-n", "-T", fresh, self.state["checkout"]))
         self.assertEqual(state["step"], "plans-rendered")
         self.assertEqual(state["plans"], {"clock_digest": "1" * 64, "adhika_digest": "2" * 64})
 
+    def test_an_interrupted_earlier_resume_is_recovered(self):
+        # a partial sibling is removed and rebuilt; a checkout already moved aside is not moved again
+        self.resume(stage_listing="checkout.next\nsealed\n")
+        self.assertEqual(self.names(), ["rm", "checkout", "mv", "plans", "packet"])
+        self.assertEqual(self.calls[0][1:], ("rm", "-rf", "--one-file-system", self.state["checkout"] + ".next"))
+
+    def test_a_failed_rebuild_leaves_the_original_checkout_in_place(self):
+        with self.assertRaisesRegex(final02.Stop, "not clean"):
+            self.resume(rebuild_fails=True)
+        self.assertEqual(self.names(), ["checkout"])            # nothing moved, no plans
+
     def test_resume_refuses_anything_but_a_sealed_attempt_of_this_candidate(self):
-        for change in ({"step": "plans-rendered"}, {"step": "copied"}, {"candidate": "0" * 40},
-                       {"plans": {}}, {"sealed": dict(self.SEALED, guest_image="/elsewhere/guest.qcow2")}):
+        other = final02.attempt_paths("20261225T052952Z-4c30875b")
+        for change in ({"step": "plans-rendered"}, {"step": "copied"}, {"candidate": "0" * 40}, {"plans": {}},
+                       {"consumed": other["consumed"]}, {"checkout": other["checkout"]}, {"tag": "../x"},
+                       {"sealed": dict(self.state["sealed"], guest_image="/elsewhere/guest.qcow2")}):
             with self.subTest(change), self.assertRaises(final02.Stop):
                 self.resume(state=dict(self.state, **change))
+        with self.assertRaisesRegex(final02.Stop, "evidence directory"):
+            self.resume(args_state=self.tmp / "state.json")
         self.assertEqual(self.calls, [])
 
-    def test_resume_refuses_changed_media_runtime_or_a_used_ledger(self):
-        bad = [dict(shas={"/s/sealed/guest.qcow2": "f" * 64, "/s/sealed/input.raw": "b" * 64,
-                          str(final02.RUNTIME): final02.RUNTIME_SHA}),
-               dict(shas={"/s/sealed/guest.qcow2": "a" * 64, "/s/sealed/input.raw": "f" * 64,
-                          str(final02.RUNTIME): final02.RUNTIME_SHA}),
-               dict(shas={"/s/sealed/guest.qcow2": "a" * 64, "/s/sealed/input.raw": "b" * 64,
-                          str(final02.RUNTIME): "f" * 64}),
+    def test_resume_refuses_changed_media_tools_runtime_or_a_used_ledger(self):
+        sealed = self.state["sealed"]
+        good = {sealed["guest_image"]: "a" * 64, sealed["input_image"]: "b" * 64,
+                str(final02.RUNTIME): final02.RUNTIME_SHA}
+        bad = [dict(shas=dict(good, **{sealed["guest_image"]: "f" * 64})),
+               dict(shas=dict(good, **{sealed["input_image"]: "f" * 64})),
+               dict(shas=dict(good, **{str(final02.RUNTIME): "f" * 64})),
                dict(media=dict(self.media, guest_image_sha256="f" * 64)),
-               dict(listing="x.consumed\n")]
+               dict(media=dict(self.media, qemu_binary="/tmp/qemu-system-x86_64")),
+               dict(local=dict(self.media, qemu_img="/tmp/qemu-img")),
+               dict(media={k: v for k, v in self.media.items() if k != "bios"}),
+               dict(ledger="x.consumed\n")]
         for kw in bad:
             with self.subTest(kw):
                 self.calls.clear()
                 with self.assertRaises(final02.Stop):
-                    self.resume(state=json.loads(json.dumps(self.state)), **kw)
+                    self.resume(**kw)
                 self.assertNotIn(("plans",), self.calls)
                 self.assertFalse(any(c[:2] == ("sudo", "mv") for c in self.calls))
-
 
 if __name__ == "__main__":
     unittest.main()

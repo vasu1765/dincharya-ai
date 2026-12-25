@@ -232,9 +232,14 @@ The launcher prints only the exception class; its fixed text came from the repro
 - Before the launcher is called, it checks as root that `HEAD` is the candidate and `git status` is empty.
 - `resume-plans` renders the digests from the sealed attempt without repeating the copy, provisioning or sealing. It
   requires step `provisioned`, no plans, the same candidate and the sealed paths. It re-verifies the guest and input
-  SHA-256, the firmware, the retained runtime and the installed media record. It also requires an empty run root and
-  grant ledger. It keeps the refused checkout as `checkout.refused-<time>`, rebuilds and verifies the checkout, then
-  renders both digests through the unchanged `vm plans`.
+  SHA-256, the firmware and the retained runtime. It also requires an empty run root and grant ledger. It derives
+  every attempt path from the validated tag, as `prepare` does, and refuses a `state.json` that disagrees. The full
+  installed and evidence media records must equal the one rebuilt from the pinned tools and the sealed state. The new
+  checkout is built and verified beside the old one (`checkout.next`) before the swap. The refused checkout is kept
+  as `checkout.refused-<time>`, and an interrupted earlier resume is recovered. The digests are then rendered
+  through the unchanged `vm plans`.
+- Codex review of `9d4ce62` (CHANGES-REQUIRED) asked for the tag-derived paths, the full media record and the build
+  beside the old checkout. They are corrected in the next commit.
 
 **Offline prediction:** both digests come only from the candidate tree, the media record and the pinned QEMU hashes.
 Computed from two clean checkouts of `07f717d` in different locations, they agree:
