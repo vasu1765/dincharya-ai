@@ -359,6 +359,27 @@ def plain(item):
     return type(item).__name__
 
 
+def timestamp_reversals(matches):
+    """Summarize adjacent printk records in original order, including non-clock messages."""
+    count = largest = 0
+    first = previous = None
+    for index, match in enumerate(matches):
+        if not match or len(match[2]) > 18 or int(match[2]) != index or len(match[3]) > 18:
+            previous = None
+            continue
+        stamp = int(match[3])  # /dev/kmsg timestamps are microseconds
+        if previous is not None and stamp < previous:
+            count += 1
+            delta = previous - stamp
+            largest = max(largest, delta)
+            if first is None:
+                first = {"seq": index, "usec": stamp, "previous_seq": index - 1,
+                         "previous_usec": previous, "backward_us": delta,
+                         "previous_message": short(matches[index - 1][5], 120), "message": short(match[5], 120)}
+        previous = stamp
+    return {"count": count, "largest_us": largest, "first": first}
+
+
 def observe(value, host_before, host_after, boot_seconds, kernel_log):
     result = {"boot_seconds": plain(boot_seconds)}
     try:
@@ -384,11 +405,76 @@ def observe(value, host_before, host_after, boot_seconds, kernel_log):
         "bytes": len(text), "records": len(heads), "ends_with_newline": text.endswith("\n"),
         "first": short(heads[0], 120) if heads else None, "last": short(heads[-1], 160) if heads else None,
         "malformed_headers": [short(h.split(";", 1)[0], 60) for h, m in zip(heads, matches) if not m][:5],
-        "first_sequence_gap": gaps[0] if gaps else None, "relevant_total": len(relevant), "relevant": relevant[:60]}
+        "first_sequence_gap": gaps[0] if gaps else None, "timestamp_reversals": timestamp_reversals(matches),
+        "relevant_total": len(relevant), "relevant": relevant[:60]}
     return result
 
 
-def install():
+def diagnostic_plan(candidate, media):
+    return {"profile": "FINAL-03-printk-diagnostic", "candidate": candidate, "media": vars(media),
+            "phase": "normal", "vcpu_order": [2, 1], "retries": 0, "clock_receipt": False}
+
+
+def single_vcpu():
+    """One host-side topology for all five boots, explicitly bound into both fresh plans.
+
+    The sealed implementation already renders and validates acceptance argv from ts.CPUS.
+    Its shifted qualification renderer spells the same count as a literal. Adapt that
+    copy too, then let the existing canonical argv check independently compare them.
+    This service process handles just one invocation. The checkout and media stay sealed.
+    """
+    if ts.CPUS != 2:
+        raise ValueError("unexpected baseline VM topology")
+    baseline_clock = q.clock_plan
+    baseline_argv = clocks.sealed_qemu_argv
+
+    def clock_plan(candidate, media):
+        return dict(baseline_clock(candidate, media), cpus=1)
+
+    def sealed_argv(*args, **kwargs):
+        argv = baseline_argv(*args, **kwargs)
+        index = argv.index("-smp") + 1
+        if argv.count("-smp") != 1 or argv[index] != "2":
+            raise ValueError("unexpected sealed VM topology")
+        argv[index] = "1"
+        return argv
+
+    ts.CPUS = 1
+    q.clock_plan = clock_plan
+    clocks.sealed_qemu_argv = sealed_argv
+
+
+def diagnose(candidate, media):
+    # No application run, acceptance marker, qualification receipt or grant retry.
+    import time
+    q.candidate_checkout(candidate)
+    ts._check_host_boundary()
+    digest = ts.plan_digest(diagnostic_plan(candidate, media))
+    ledger = q.consumed_dir()
+    q.claim(digest, ledger)
+    results = []
+    for cpus in (2, 1):
+        if cpus == 1:
+            single_vcpu()
+        ts.probe(media)
+        seen.clear()
+        try:
+            record = clocks._run_phase(ts, "normal", media, ts.media_digests(media),
+                                       clocks.SubprocessRunner(), time, time.monotonic())
+            result = {"checks": "normal completed", "shutdown": record["shutdown"]}
+        except clocks.Unqualified as error:
+            # Stop on equipment or shutdown errors. A sampled clock refusal is a probe result.
+            if not seen.get("sample_refused") or "kernel" not in seen.get("observation", {}):
+                raise
+            result = {"checks": "refused", "reason": short(str(error), 240)}
+        target.refuse(any(Path(media.run_root).iterdir()), "diagnostic retained media")
+        row = dict(result, cpus=cpus, observation=seen["observation"])
+        print("diagnostic: " + json.dumps(row, sort_keys=True), file=sys.stderr, flush=True)
+        results.append(row)
+    return {"diagnostic_digest": digest, "observations": results, "acceptance": False}
+
+
+def install(diagnostic=False):
     run_phase, check = clocks._run_phase, clocks.check
 
     def traced_run_phase(*args, **kwargs):
@@ -399,8 +485,12 @@ def install():
 
     def traced_check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce):
         try:
-            return check(phase, value, host_before, host_after, boot_seconds, kernel_log, nonce=nonce)
+            result = check(phase, value, host_before, host_after, boot_seconds, kernel_log, nonce=nonce)
+            if diagnostic:
+                seen["observation"] = observe(value, host_before, host_after, boot_seconds, kernel_log)
+            return result
         except clocks.Unqualified:
+            seen["sample_refused"] = True
             try:      # best effort: the candidate's own refusal is always the one that propagates
                 seen["observation"] = observe(value, host_before, host_after, boot_seconds, kernel_log)
             except Exception as error:
@@ -419,14 +509,23 @@ def raised_at(error):
 
 def main(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("plans", "clock-plan", "clock", "plan", "run"))
+    parser.add_argument("mode", choices=("plans", "clock-plan", "clock", "plan", "run", "diagnose"))
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--media", required=True, type=Path)
+    parser.add_argument("--single-vcpu", action="store_true")
     args = parser.parse_args(argv)
-    install()
+    install(diagnostic=args.mode == "diagnose")
     try:
+        if args.single_vcpu:
+            single_vcpu()
         media = json.loads(args.media.read_text())
-        print(json.dumps(q.invoke(args.mode, args.candidate, ts.Provisioning(**media)), sort_keys=True))
+        provisioning = ts.Provisioning(**media)
+        if args.mode == "diagnose":
+            target.refuse(args.single_vcpu, "probe requires the approved pair")
+            result = diagnose(args.candidate, provisioning)
+        else:
+            result = q.invoke(args.mode, args.candidate, provisioning)
+        print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError, TypeError, target.TargetRefused, clocks.Unqualified, subprocess.SubprocessError) as error:
         print("VM qualification blocked: " + type(error).__name__, file=sys.stderr)
         print("reason: " + short(str(error), 300), file=sys.stderr)
@@ -452,11 +551,14 @@ def vm(state, mode, *, grant=None):
         env += ["UAT_ISOLATED_ALLOW=disposable-only", "UAT_ISOLATED_PLAN_SHA256=" + grant]
     props = (*SERVICE, "WorkingDirectory=" + state["checkout"],
              "ReadWritePaths=" + state["run_root"] + " " + state["consumed"])
-    argv = service_argv(unit, props, ["/usr/bin/python3", "-B", "-c", LAUNCHER, mode,
-                                      "--candidate", state["candidate"], "--media", state["media"]], setenv=env)
+    command = ["/usr/bin/python3", "-B", "-c", LAUNCHER, mode,
+               "--candidate", state["candidate"], "--media", state["media"]]
+    if state.get("single_vcpu"):
+        command.append("--single-vcpu")
+    argv = service_argv(unit, props, command, setenv=env)
     done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1000)
     (Path(state["evidence"]) / f"vm-{mode}.stderr.txt").write_text(done.stderr)
-    summary = " | ".join(line for line in done.stderr.strip().splitlines() if not line.startswith("observation: "))
+    summary = " | ".join(line for line in done.stderr.strip().splitlines() if not line.startswith(("observation: ", "diagnostic: ")))
     require(done.returncode == 0, f"vm {mode} failed (exit {done.returncode}): {summary[-600:]}"
             + (f" (observation in vm-{mode}.stderr.txt)" if "observation: " in done.stderr else ""))
     (Path(state["evidence"]) / f"vm-{mode}.json").write_text(done.stdout)
@@ -748,10 +850,13 @@ def renew_clock(args):
     require(source.resolve() == Path(paths["evidence"]) / "state.json",
             "state file is not inside its attempt's evidence directory")
     require(state.get("candidate") == CANDIDATE, "the sealed attempt was built for another candidate")
+    single = getattr(args, "single_vcpu", False) is True
+    step = state.get("step")
+    if step == "renewing":
+        require(single == state.get("single_vcpu", False), "resume with the recorded CPU selection")
     renewals = state.setdefault("clock_renewals", [])
     stage = Path(paths["stage"])
     roots = [paths["run_root"]] + [entry["run_root"] for entry in renewals]
-    step = state.get("step")
     require(step in ("plans-rendered", "renewing") and "clock" not in state and "sealed" in state,
             f"renew-clock needs a sealed attempt whose clock qualification failed (step {step})")
     if step == "plans-rendered":
@@ -782,7 +887,11 @@ def renew_clock(args):
             and json.loads((Path(paths["evidence"]) / "media.json").read_text()) in allowed,
             "media record differs from the sealed state and pinned tools")
     ledger = sudo_names(paths["consumed"])
-    require(ledger == sorted(digest + ".consumed" for digest in consumed),
+    diagnostics = state.get("diagnostics", [])
+    if diagnostics:
+        probe_root = str(stage / "run-2")
+        require(diagnostics == [probe_digest(dict(state, run_root=probe_root))], "unrecognized probe marker")
+    require(ledger == sorted(digest + ".consumed" for digest in consumed + diagnostics),
             f"grant ledger is not exactly the consumed clock grants: {ledger}")
     listing = sudo_names(str(stage))
     for root in roots[:-1] if step == "renewing" else roots:
@@ -794,6 +903,7 @@ def renew_clock(args):
                          "superseded_adhika_digest": state["plans"]["adhika_digest"],
                          "previous_run_root": state["run_root"], "run_root": fresh, "ledger": ledger,
                          "renewed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        state["single_vcpu"] = single
         del state["plans"]
         state["step"] = "renewing"
         save(state)
@@ -835,7 +945,9 @@ def render_plans(state):
 
 
 def packet(state):
+    cpus = 1 if state.get("single_vcpu") else 2
     text = (f"FINAL-02 owner approval packet\n\ncandidate {state['candidate']}\n"
+            f"virtual CPUs per boot: {cpus} (all five boots)\n"
             f"sealed guest image sha256 {state['sealed']['guest_image_sha256']}\n"
             f"sealed input image sha256 {state['sealed']['input_image_sha256']}\n"
             f"firmware sha256 {state['sealed']['bios_sha256']}\n\n"
@@ -904,6 +1016,61 @@ def execute(args):
     print("PASS clock qualification, positive Adhika acceptance and cleanup. Evidence:", state["evidence"])
 
 
+def probe_digest(state):
+    # Same canonical JSON as the native isolated host.
+    scope = {"profile": "FINAL-03-printk-diagnostic", "candidate": state["candidate"],
+             "media": expected_media(state), "phase": "normal", "vcpu_order": [2, 1],
+             "retries": 0, "clock_receipt": False}
+    return hashlib.sha256(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def diagnose(args):
+    source, state = read_state(args.state)
+    paths = attempt_paths(state["tag"])
+    require(source.resolve() == Path(paths["evidence"]) / "state.json" and
+            all(state.get(k) == v for k, v in paths.items() if k != "run_root"), "unexpected probe paths")
+    previous = state.get("clock_renewals", [])
+    require(state["candidate"] == CANDIDATE and state["step"] == "plans-rendered" and len(previous) == 1
+            and state["run_root"] == str(Path(paths["stage"]) / "run-2") and "clock" not in state
+            and not state.get("single_vcpu"), "diagnosis requires the refused two-CPU renewal")
+    digest = probe_digest(state)
+    if not args.probe_grant:
+        print("Normal only, 2 then 1 vCPU, no receipt. PROBE_GRANT", digest)
+        return
+    require(not out(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"]), "checkout has changes")
+    preflight()
+    require(args.probe_grant == digest and not state.get("diagnostics"), "wrong or spent probe grant")
+    run(["sudo", "-v"])
+    grants = sorted([previous[0]["consumed_clock_digest"], state["plans"]["clock_digest"]])
+    require(json.loads(sudo_out("cat", state["media"])) == expected_media(state), "diagnostic media differ")
+    sealed = state["sealed"]
+    require(sealed["guest_image"] == str(Path(paths["stage"]) / "sealed/guest.qcow2")
+            and sealed["input_image"] == str(Path(paths["stage"]) / "sealed/input.raw")
+            and sha(BIOS) == sealed["bios_sha256"], "probe seal paths or BIOS differ")
+    before = cleanup_readback(state)
+    require(sudo_names(state["consumed"]) == before["consumed"] == [x + ".consumed" for x in grants]
+            and not sudo_names(paths["run_root"]), "check the two spent clocks and both run roots")
+    state["before_probe"] = before
+    save(state)
+    try:
+        result = vm(state, "diagnose", grant=digest)
+        require(result.get("diagnostic_digest") == digest and result.get("acceptance") is False
+                and [r["cpus"] for r in result["observations"]] == [2, 1], "diagnostic evidence differs")
+        for row in result["observations"]:
+            print(row["cpus"], "vCPUs:", row["checks"], row.get("reason", ""),
+                  json.dumps(row["observation"]["kernel"]["timestamp_reversals"]))
+    finally:
+        run(["sudo", "-v"])
+        after = cleanup_readback(state)
+        if digest + ".consumed" in after["consumed"]:
+            state["diagnostics"] = [digest]
+        state["after_probe"] = after
+        save(state)
+        require(after["consumed"] == sorted(before["consumed"] + [digest + ".consumed"]),
+                "probe ledger differs: inspect before proceeding")
+        print("Probe cleanup and consumption verified.")
+
+
 def status(args):
     print(json.dumps(load_state(args.state), indent=1, sort_keys=True))
 
@@ -917,12 +1084,16 @@ def main(argv=None):
     ex.add_argument("--clock-grant", required=True)
     ex.add_argument("--adhika-grant", required=True)
     renew = sub.add_parser("renew-clock", help="fresh run root and digests after a consumed, failed clock grant")
-    for p in (ex, resume, renew, sub.add_parser("status")):
+    renew.add_argument("--single-vcpu", action="store_true",
+                       help="request one virtual CPU for all five boots in the new plan pair")
+    diag = sub.add_parser("diagnose", help="normal-only clock comparison, no qualification receipt")
+    diag.add_argument("--probe-grant", help="single-use digest, omit to preview offline")
+    for p in (ex, resume, renew, diag, sub.add_parser("status")):
         p.add_argument("--state", type=Path, help="state.json (default: newest FINAL-02 evidence)")
     args = parser.parse_args(argv)
     try:
         {"prepare": prepare, "execute": execute, "status": status, "resume-plans": resume_plans,
-         "renew-clock": renew_clock}[args.mode](args)
+         "renew-clock": renew_clock, "diagnose": diagnose}[args.mode](args)
     except (Stop, subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
         print("STOP:", type(error).__name__, error, file=sys.stderr)
         return 1

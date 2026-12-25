@@ -1,5 +1,6 @@
 """Offline checks of the FINAL-02 owner automation (scripts/vm-final02.py). Nothing here boots, uses sudo or KVM."""
 import contextlib
+from tools.uat.isolated import timeshift as ts
 import datetime
 import importlib.util
 import io
@@ -611,6 +612,31 @@ class DiagnosingLauncher(unittest.TestCase):
         self.assertIn(line, kernel["relevant"])
         self.assertEqual(kernel["relevant"][0], "Linux version 6.1.0-test (synthetic)")
         self.assertIsNone(kernel["first_sequence_gap"])
+        self.assertEqual(kernel["timestamp_reversals"], {"count": 0, "largest_us": 0, "first": None})
+
+    def test_timestamp_refusal_reports_the_first_pair_and_largest_drop_without_reordering(self):
+        log = _kernel_log(self.PHASE, self.NONCE).replace("6,4,4000,-;", "6,4,2960,-;")
+        log = log.replace("6,5,5000,-;", "6,5,2700,-;")
+        code, out, err = self.launch(self.sample(), log)
+        fields = self.fields(err)
+        self.assertEqual((code, out, fields["reason"]), (1, "", "kernel log timestamps go backwards"))
+        kernel = json.loads(fields["observation"])["kernel"]
+        self.assertIsNone(kernel["first_sequence_gap"])
+        self.assertEqual(kernel["timestamp_reversals"], {
+            "count": 2, "largest_us": 260,
+            "first": {"previous_seq": 3, "previous_usec": 3000, "seq": 4, "usec": 2960,
+                      "backward_us": 40, "previous_message": "filler record 0", "message": "filler record 1"}})
+
+    def test_reversal_diagnostic_bounds_messages_and_preserves_invalid_stamp_refusals(self):
+        log = _kernel_log(self.PHASE, self.NONCE).replace("6,4,4000,-;", "6,4,2960,-;")
+        log = log.replace("filler record 1\n", "x" * 600 + "\n")
+        _, _, err = self.launch(self.sample(), log)
+        first = json.loads(self.fields(err)["observation"])["kernel"]["timestamp_reversals"]["first"]
+        self.assertEqual(first["message"], "x" * 120 + "...")
+        log = log.replace("6,4,2960,-;", "6,4," + "9" * 4400 + ",-;")
+        _, _, err = self.launch(self.sample(guest_rtc=0), log)
+        self.assertEqual(self.fields(err)["reason"], "guest clocks (SQL, Python, realtime, RTC) disagree")
+        self.assertLess(len(err), 2000)
 
     def test_an_unexpected_record_header_is_shown_without_the_message(self):
         code, _, err = self.launch(self.sample(), _kernel_log(self.PHASE, self.NONCE, header="6,5,5000,-,caller=T1"))
@@ -704,7 +730,7 @@ class RenewClock(unittest.TestCase):
             (self.evidence / name).write_text(name)
         self.calls, self.saved = [], []
 
-    def renew(self, state=None, ledger=None, dirs=None, units="", media=None, shas=None, plans=None, fail_render=False):
+    def renew(self, state=None, ledger=None, dirs=None, units="", media=None, shas=None, plans=None, fail_render=False, single=False):
         state = json.loads(json.dumps(state or self.state))
         dirs = dict({str(self.stage): ["checkout", "consumed", "run", "sealed"], state["run_root"]: []}, **(dirs or {}))
         ledger = [self.C1 + ".consumed"] if ledger is None else ledger
@@ -743,7 +769,7 @@ class RenewClock(unittest.TestCase):
         for patch in patches:
             patch.start()
         try:
-            final02.renew_clock(mock.Mock(state=None))
+            final02.renew_clock(mock.Mock(state=None, single_vcpu=single))
         finally:
             for patch in reversed(patches):
                 patch.stop()
@@ -782,6 +808,16 @@ class RenewClock(unittest.TestCase):
         with self.assertRaisesRegex(final02.Stop, pattern):
             self.renew(**kw)
         self.assertEqual((self.calls, self.saved), ([], []))
+
+    def test_single_cpu_survives_interrupted_renewal_and_requires_the_same_option(self):
+        with self.assertRaisesRegex(final02.Stop, "vm plans failed"):
+            self.renew(single=True, fail_render=True)
+        interrupted = self.saved[-1]
+        self.assertIs(interrupted["single_vcpu"], True)
+        with self.assertRaisesRegex(final02.Stop, "recorded CPU selection"):
+            self.renew(state=interrupted)
+        result = self.renew(state=interrupted, single=True)
+        self.assertTrue(result["single_vcpu"])
 
     def test_the_ledger_must_hold_exactly_the_consumed_clock_grant(self):
         self.refused("grant ledger", ledger=[])                                            # never consumed: execute
@@ -836,3 +872,73 @@ class RenewClock(unittest.TestCase):
         second = self.renew(state=first, ledger=ledger, plans={"clock_digest": "5" * 64, "adhika_digest": "6" * 64})
         self.assertEqual(second["run_root"], str(self.stage / "run-3"))
         self.assertEqual([e["consumed_clock_digest"] for e in second["clock_renewals"]], [self.C1, self.C2])
+
+
+class ClockDiagnosis(unittest.TestCase):
+    def setUp(self):
+        self.ns = {"__name__": "diagnostic"}
+        exec(final02.LAUNCHER, self.ns)
+        for module, name in ((ts, "CPUS"), (vq, "clock_plan"), (cq, "sealed_qemu_argv"),
+                             (cq, "check"), (cq, "_run_phase")):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+        self.tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.media = ts.Provisioning(qemu_binary="/qemu", qemu_img="/qemu-img", bios="/firmware",
+                                     guest_image="/base", input_image="/input", run_root=self.tmp)
+
+    def test_single_cpu_changes_both_plan_bindings_and_all_commands_without_modifying_checks(self):
+        revision = final02.CANDIDATE
+        pair = vq.clock_plan(revision, self.media)
+        flags = cq.check
+        probed = ts._Probed(self.media, "2" * 64, "3" * 64)
+        # Render the real migration and fixture plan with synthetic media.
+        _, acceptance = ts.render_plan(revision, probed)
+        self.ns["single_vcpu"]()
+        single, revised = ts.render_plan(revision, probed)
+        self.assertNotEqual(acceptance, revised)
+        self.assertEqual(single["guest"]["cpus"], 1)
+        self.assertIs(cq.check, flags)
+        self.assertNotEqual(ts.plan_digest(pair), ts.plan_digest(vq.clock_plan(revision, self.media)))
+        self.assertEqual(vq.clock_plan(revision, self.media)["cpus"], 1)
+        for phase in ts.PHASES:
+            argv = ts.qemu_argv(self.media, phase)
+            base = Path(self.tmp) / phase.name
+            command = cq.sealed_qemu_argv("/qemu", str(base / "root.qcow2"), "/input",
+                                           str(base / "evidence.raw"), phase.name,
+                                           qmp=str(base / "qmp.sock"), bios="/firmware")
+            self.assertEqual(command, argv)
+            self.assertEqual(argv[argv.index("-smp") + 1], "1")
+            self.assertEqual(argv[argv.index("-accel") + 1], "kvm")
+
+    def test_probe_consumes_only_its_own_digest_and_never_constructs_a_receipt(self):
+        revision = final02.CANDIDATE
+        spec = self.ns["diagnostic_plan"](revision, self.media)
+        digest = ts.plan_digest(spec)
+        with mock.patch.object(final02, "expected_media", return_value=vars(self.media)):
+            self.assertEqual(final02.probe_digest({"candidate": revision}), digest)
+        root = Path(self.tmp)
+        scratch = root / "scratch"
+        scratch.mkdir()
+        self.media = ts.Provisioning(run_root=str(scratch))
+        digest = ts.plan_digest(self.ns["diagnostic_plan"](revision, self.media))
+        seen = self.ns["seen"]
+        order = []
+
+        def boot(module, name, *rest):
+            self.assertTrue((root / (digest + ".consumed")).exists())
+            order.append((name, module.CPUS))
+            seen.update(sample_refused=True, observation={"kernel": {"timestamp_reversals": {}}})
+            if len(order) == 1:
+                raise cq.Unqualified("kernel log timestamps go backwards")
+            return {"shutdown": "guest-shutdown"}
+
+        with mock.patch.object(vq, "candidate_checkout"), mock.patch.object(ts, "_check_host_boundary"), \
+                mock.patch.object(vq, "consumed_dir", return_value=root), mock.patch.object(ts, "probe"), \
+                mock.patch.object(ts, "media_digests", return_value={}), mock.patch.object(cq, "_run_phase", boot), \
+                mock.patch.dict(os.environ, {vq.environment.ALLOW_ENV: vq.environment.ALLOW_VALUE,
+                                             vq.environment.GATE_ENV: digest}), contextlib.redirect_stderr(io.StringIO()):
+            result = self.ns["diagnose"](revision, self.media)
+            self.assertFalse(result["acceptance"])
+            with self.assertRaises(FileExistsError):
+                self.ns["diagnose"](revision, self.media)
+        self.assertEqual(order, [("normal", 2), ("normal", 1)])
+        self.assertFalse(list(root.glob("*.clocks.json")))
