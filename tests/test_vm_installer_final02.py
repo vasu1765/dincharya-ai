@@ -542,3 +542,16 @@ class ClosureModel(unittest.TestCase):
         info = dict(needed=[], rpath=[], runpath=[], interp=None)
         self.assertIsNone(runtime_inventory._lookup(f"{self.top}/r1/missing/../{target.name}", "/", info, (), {}))
         self.assertEqual(runtime_inventory._lookup(str(target), "/", info, (), {}), str(target))
+
+    def test_a_regular_file_before_dotdot_is_unreachable(self):
+        """Re-check of e7beedf: realpath collapses "file/.." although the kernel refuses it (ENOTDIR)."""
+        self.lib("r1/libdincharya-fixture-m.so")
+        (self.top / "r1/plain").write_text("not a directory")
+        self.lib("r1/ext.so", needed=["libdincharya-fixture-m.so"], rpath="$ORIGIN/plain/..")
+        with self.assertRaisesRegex(runtime_inventory.InventoryRefused, "unresolved shared library dependency"):
+            self.build()
+        info = dict(needed=[], rpath=[], runpath=[], interp=None)
+        self.assertIsNone(runtime_inventory._lookup(f"{self.top}/r1/plain/../libdincharya-fixture-m.so", "/", info, (), {}))
+        manifest_free = dict(needed=["libdincharya-fixture-m.so"], rpath=[f"{self.top}/r1/plain/.."], runpath=[],
+                             interp=None)
+        self.assertIsNone(runtime_inventory._lookup("libdincharya-fixture-m.so", "/", manifest_free, (), {}))

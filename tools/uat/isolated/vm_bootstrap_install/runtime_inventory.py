@@ -295,6 +295,8 @@ def _search_dirs(info, origin):
 def _reachable_dir(path):
     """The directory the kernel reaches for `path` (each symlink resolved before a following ".."), or None when any
     component is missing or not traversable: the loader then skips it, so the inventory must too."""
+    if not os.path.isdir(path):      # the kernel's own traversal of the raw path (refuses missing/.., file/..)
+        return None
     try:
         real = os.path.realpath(path, strict=True)
     except OSError:
