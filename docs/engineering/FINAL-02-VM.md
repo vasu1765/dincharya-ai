@@ -250,3 +250,83 @@ Computed from two clean checkouts of `07f717d` in different locations, they agre
 
 The authoritative digests are the ones `resume-plans` prints from the service. A mismatch stops the attempt.
 
+
+## Attempt 3 execution (25 December 2026, 07:26 UTC): clock qualification stopped, clock grant consumed
+
+`resume-plans` rendered exactly the predicted digests. `execute` then stopped at the first launcher call:
+`STOP: vm clock failed (exit 1): VM qualification blocked: Unqualified`.
+
+**Retained evidence, read without privilege:**
+
+| Item | Finding |
+|---|---|
+| Transient unit `dincharya-vm-final02-clock-…` | Started 07:26:11 and exited 1 at 07:26:52 (41 s wall, 43.5 s CPU including QEMU). It was collected afterwards, and no FINAL-02 unit remains. |
+| QEMU | No process remains. |
+| Host clock | No time-change entry was logged around the run. |
+| Pre-boot checks of `run()` | QEMU, qemu-img and the firmware each have one link and are root-owned. The run root is created as `dincharya-vm-time`, 0700. The `normal` argv is consistent with the canonical command. |
+| State | `plans-rendered` (not saved as `clock-passed`). The Adhika launcher was never called. |
+| `vm-clock.stderr.txt` | One line, the exception class. |
+
+**The failing phase and assertion cannot be determined from the retained evidence.** That is itself the
+demonstrated defect:
+- `vm_qualification.main` prints only `type(error).__name__`.
+- `_run_phase` invalidates the phase's evidence disk and deletes its directory in `finally`, by design.
+- The sealed QEMU argv sets `-serial none`.
+
+The failure is one of: guest clock or clocksource, kernel-log checks, the SQL/Python agreement, boot or shutdown
+witness, or host interval. It happened in or before the first (`normal`) or second boot. Nothing retained
+distinguishes these. A broader offline audit cannot replace the missing native data, so none was undertaken.
+
+**Grants.**
+- The clock grant `bd4fbedd…` was consumed (`claim` writes its marker before any boot). Without a receipt it can never
+  run again: a second claim fails on the existing marker.
+- The Adhika grant `f6d1d516…` was never claimed. It cannot be used, because `vm plan`/`vm run` need the clock receipt
+  `bd4fbedd….clocks.json`, which can no longer be created.
+- Both stay recorded as superseded; nothing reuses them.
+- The ledger and run-root readback need root. `renew-clock` performs it and refuses unless the ledger holds exactly
+  `bd4fbedd….consumed` (no receipt, no Adhika marker) and the run root is empty.
+
+**Correction (host automation only; the candidate `07f717d`, sealed media and service checkout are reused):**
+
+The guest's input is the whole `git archive` of the candidate. Any change to the candidate's launcher would
+therefore change the guest source manifest and force a rebuild.
+
+- **Diagnosing launcher.** `vm()` runs the candidate's own code from the same verified checkout through
+  `python3 -B -c LAUNCHER`, which follows the candidate's main. It keeps the same choices, the same `invoke(...)`
+  call and JSON output, and the same exception classes. Every `invoke` still verifies the checkout clean at the
+  candidate.
+  - On a refusal it also prints `reason:`, `raised at:` (file:line and function, skipping the `require`/`refuse`
+    helpers), and `phase:`.
+  - For a clock-check refusal it prints a bounded `observation:`:
+    - sample fields and their spread;
+    - boot seconds, host interval and drift;
+    - kernel-log size, record count, first and last records, malformed headers, and the first sequence gap;
+    - up to 60 clock-related records of at most 200 characters.
+  - Two tracing wrappers record the phase name and the `check` inputs. Arguments, results and exceptions pass through
+    unchanged.
+  - Offline tests pin that the launched modules are byte-identical to `07f717d`, and that the candidate calls both
+    traced functions through module globals.
+  - The STOP line now carries the reason and phase. The observation stays in `vm-clock.stderr.txt`.
+- **`renew-clock`.** Allowed only from step `plans-rendered`, or from an interrupted `renewing` with no clock
+  receipt, for this candidate and attempt. It verifies:
+  - that no QEMU process or FINAL-02 unit remains;
+  - the sealed guest and input SHA-256, the firmware, the runtime and the media record;
+  - that the ledger is exactly the consumed clock grants;
+  - that every earlier run root is empty.
+
+  It then records the renewal (the consumed clock digest, the superseded Adhika digest and the run roots) before any
+  privileged change. It moves the failed run's evidence files to `renewal-<n>/` and creates
+  `<stage>/run-<n>` (`dincharya-vm-time`, 0700). It installs the media record with the new run root and renders
+  two new digests through `vm plans`. A digest equal to a consumed or superseded one is refused. The approval packet
+  lists the superseded grants. Nothing is installed, provisioned or sealed again.
+
+**Predicted renewed digests:** computed offline from `07f717d` with the same method, which reproduces
+`bd4fbedd…`/`f6d1d516…` exactly for `run`. For `<stage>/run-2`:
+- clock `ef8503a192191d8c6c67ebcb6c7847a3816ebc280c3930fb92cc756ab1b0cfb2`
+- Adhika `071c5d840f1734cba612f28c1f6d0c386b4f4224cea3899f6176cef927a20b52`
+
+The authoritative values are the ones `renew-clock` prints from the service.
+
+If the next clock run is refused again, its reason, raising line, phase and observation name the cause. A guest-clock
+cause such as a TSC watchdog under nested KVM is a qualification result, not a tooling defect. It would be reported
+for an owner decision, never relaxed to pass.

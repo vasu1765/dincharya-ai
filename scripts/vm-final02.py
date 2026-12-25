@@ -14,6 +14,12 @@
         After the owner approves both digests: one clock qualification (normal, July 2030, August 2031), then one
         positive Adhika acceptance (two boots), each consuming its single-use grant, then the cleanup readback.
 
+    python3 -B scripts/vm-final02.py renew-clock
+        After a clock qualification that consumed its grant and failed (state step `plans-rendered`): verify that no
+        guest or unit remains, the run roots are empty, the ledger holds exactly the consumed clock grants, and the
+        sealed media are unchanged; then give the next qualification a fresh run root and render two new digests.
+        Nothing is installed, provisioned or sealed again; the consumed grant is never reused.
+
     python3 -B scripts/vm-final02.py status
         Print the recorded state (paths, pins, digests, results) without privilege.
 
@@ -310,6 +316,120 @@ def contain(unit):
     print("Containment readback:", state.stdout.strip().replace("\n", " "), file=sys.stderr)
 
 
+# The candidate's own launcher (`-m tools.uat.isolated.vm_qualification`) reports a refusal by its class name only, and
+# each clock phase invalidates its evidence disk and deletes its directory, so the attempt-3 clock run ("blocked:
+# Unqualified") left nothing that names the failing phase or assertion. Changing the candidate would change the
+# guest's source export and force a rebuild, so this launcher runs the candidate's own code from the same verified
+# checkout: the same argument parsing, the same `invoke` call and output, the same exception classes. On a refusal it
+# also prints the reason, the line that raised it, the clock phase, and for a clock-check refusal a bounded
+# observation of the guest sample and kernel log (synthetic VM data, no credentials). The two tracing wrappers pass
+# every argument, result and exception through unchanged.
+LAUNCHER = r'''
+import argparse, json, re, subprocess, sys, traceback
+from pathlib import Path
+from tools.uat.isolated import clock_qualification as clocks, target, timeshift as ts, vm_qualification as q
+
+PICK = re.compile(r"clocksource|tsc|watchdog|timekeeping|command line|linux version|kvm|hpet|rtc|unstable|skew|"
+                  r"dincharya-uat", re.IGNORECASE)
+seen = {}
+
+
+def short(text, limit):
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def plain(item):
+    if isinstance(item, bool) or item is None or isinstance(item, int):
+        return item
+    if isinstance(item, float):
+        return round(item, 6)
+    if isinstance(item, str):
+        return short(item, 80)
+    if isinstance(item, list):
+        return [short(str(x), 40) for x in item[:16]]
+    return type(item).__name__
+
+
+def observe(value, host_before, host_after, boot_seconds, kernel_log):
+    result = {"boot_seconds": plain(boot_seconds)}
+    try:
+        (real0, mono0), (real1, mono1) = host_before, host_after
+        result["host"] = {"interval": round(mono1 - mono0, 3), "launch_epoch": round(real0, 3),
+                          "drift": round(abs((real1 - real0) - (mono1 - mono0)), 3)}
+    except (TypeError, ValueError):
+        result["host"] = None
+    if type(value) is dict:
+        sample = {key: plain(value.get(key)) for key in sorted(clocks.SAMPLE_FIELDS)}
+        times = [value.get(k) for k in ("guest_realtime", "guest_rtc", "application", "postgres")]
+        if all(type(t) in (int, float) for t in times):
+            sample["spread"] = round(max(times) - min(times), 6)
+        result["sample"] = sample
+    else:
+        result["sample"] = type(value).__name__
+    text = kernel_log if isinstance(kernel_log, str) else ""
+    heads = [line for line in text.split("\n") if line and not line.startswith(" ")]
+    matches = [clocks.KMSG.fullmatch(line) for line in heads]
+    gaps = [i for i, m in enumerate(matches) if m and int(m[2]) != i]
+    relevant = [short(m[5], 200) for m in matches if m and PICK.search(m[5])]
+    result["kernel"] = {
+        "bytes": len(text), "records": len(heads), "ends_with_newline": text.endswith("\n"),
+        "first": short(heads[0], 120) if heads else None, "last": short(heads[-1], 160) if heads else None,
+        "malformed_headers": [short(h.split(";", 1)[0], 60) for h, m in zip(heads, matches) if not m][:5],
+        "first_sequence_gap": gaps[0] if gaps else None, "relevant_total": len(relevant), "relevant": relevant[:60]}
+    return result
+
+
+def install():
+    run_phase, check = clocks._run_phase, clocks.check
+
+    def traced_run_phase(*args, **kwargs):
+        seen["phase"] = args[1] if len(args) > 1 else kwargs.get("name")
+        return run_phase(*args, **kwargs)
+
+    def traced_check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce):
+        try:
+            return check(phase, value, host_before, host_after, boot_seconds, kernel_log, nonce=nonce)
+        except clocks.Unqualified:
+            seen["observation"] = observe(value, host_before, host_after, boot_seconds, kernel_log)
+            raise
+
+    clocks._run_phase, clocks.check = traced_run_phase, traced_check
+
+
+def raised_at(error):
+    for frame in reversed(traceback.extract_tb(error.__traceback__)):
+        if frame.name not in ("require", "refuse"):
+            return f"{Path(frame.filename).name}:{frame.lineno} in {frame.name}"
+    return None
+
+
+def main(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=("plans", "clock-plan", "clock", "plan", "run"))
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--media", required=True, type=Path)
+    args = parser.parse_args(argv)
+    install()
+    try:
+        media = json.loads(args.media.read_text())
+        print(json.dumps(q.invoke(args.mode, args.candidate, ts.Provisioning(**media)), sort_keys=True))
+    except (OSError, ValueError, TypeError, target.TargetRefused, clocks.Unqualified, subprocess.SubprocessError) as error:
+        print("VM qualification blocked: " + type(error).__name__, file=sys.stderr)
+        print("reason: " + short(str(error), 300), file=sys.stderr)
+        print("raised at: " + str(raised_at(error)), file=sys.stderr)
+        if "phase" in seen:
+            print("phase: " + str(seen["phase"]), file=sys.stderr)
+        if "observation" in seen:
+            print("observation: " + json.dumps(seen["observation"], sort_keys=True), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
+
+
 def vm(state, mode, *, grant=None):
     """One launcher call inside the dedicated service; returns its JSON."""
     unit = f"dincharya-vm-final02-{mode}-{state['tag'].lower()}"
@@ -318,11 +438,13 @@ def vm(state, mode, *, grant=None):
         env += ["UAT_ISOLATED_ALLOW=disposable-only", "UAT_ISOLATED_PLAN_SHA256=" + grant]
     props = (*SERVICE, "WorkingDirectory=" + state["checkout"],
              "ReadWritePaths=" + state["run_root"] + " " + state["consumed"])
-    argv = service_argv(unit, props, ["/usr/bin/python3", "-B", "-m", "tools.uat.isolated.vm_qualification", mode,
+    argv = service_argv(unit, props, ["/usr/bin/python3", "-B", "-c", LAUNCHER, mode,
                                       "--candidate", state["candidate"], "--media", state["media"]], setenv=env)
     done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1000)
     (Path(state["evidence"]) / f"vm-{mode}.stderr.txt").write_text(done.stderr)
-    require(done.returncode == 0, f"vm {mode} failed (exit {done.returncode}): {done.stderr.strip()[-300:]}")
+    summary = " | ".join(line for line in done.stderr.strip().splitlines() if not line.startswith("observation: "))
+    require(done.returncode == 0, f"vm {mode} failed (exit {done.returncode}): {summary[-600:]}"
+            + (f" (observation in vm-{mode}.stderr.txt)" if "observation: " in done.stderr else ""))
     (Path(state["evidence"]) / f"vm-{mode}.json").write_text(done.stdout)
     return json.loads(done.stdout)
 
@@ -594,6 +716,99 @@ def resume_plans(args):
     packet(state)
 
 
+def renew_clock(args):
+    """A clock qualification whose exact grant was consumed without a receipt (a failed `execute`) can never run
+    again under that grant, and the Adhika digest rendered beside it is unusable because its clock receipt can never
+    exist. Without repeating installation, provisioning or sealing, this gives the next qualification a fresh, empty
+    run root -- a new provisioning record, hence new exact digests -- after verifying that no guest or unit remains,
+    that every earlier run root is empty, that the ledger holds exactly the consumed clock grants (no receipt, no
+    Adhika grant), and that the sealed media, firmware, runtime and media record are unchanged. The service checkout
+    is kept: every launcher call verifies it clean at the candidate. The failed run's evidence files are kept aside
+    and the superseded digests stay recorded in the state."""
+    preflight()
+    require(not out(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"]), "checkout has changes")
+    source, state = read_state(args.state)
+    paths = attempt_paths(state.get("tag"))
+    require(all(state.get(key) == value for key, value in paths.items() if key != "run_root"),
+            "state paths differ from the attempt tag")
+    require(source.resolve() == Path(paths["evidence"]) / "state.json",
+            "state file is not inside its attempt's evidence directory")
+    require(state.get("candidate") == CANDIDATE, "the sealed attempt was built for another candidate")
+    renewals = state.setdefault("clock_renewals", [])
+    stage = Path(paths["stage"])
+    roots = [paths["run_root"]] + [entry["run_root"] for entry in renewals]
+    step = state.get("step")
+    require(step in ("plans-rendered", "renewing") and "clock" not in state and "sealed" in state,
+            f"renew-clock needs a sealed attempt whose clock qualification failed (step {step})")
+    if step == "plans-rendered":
+        require(state["run_root"] == roots[-1] and "plans" in state, "run root differs from the renewal record")
+        consumed = [entry["consumed_clock_digest"] for entry in renewals] + [state["plans"]["clock_digest"]]
+    else:
+        require(renewals and "plans" not in state and state["run_root"] in roots[-2:],
+                "interrupted renewal record is inconsistent")
+        consumed = [entry["consumed_clock_digest"] for entry in renewals]
+    print("Host sudo authorization is required to read the grant ledger and verify the sealed media.", flush=True)
+    run(["sudo", "-v"])
+    no_qemu()
+    units = out(["systemctl", "list-units", "--all", "--no-legend", "--plain", "dincharya-vm-final02-*"])
+    require(not units, "a FINAL-02 transient unit is still present")
+    sealed = state["sealed"]
+    require(sealed["guest_image"] == str(stage / "sealed" / "guest.qcow2")
+            and sealed["input_image"] == str(stage / "sealed" / "input.raw"), "sealed media paths differ")
+    standalone(sealed["guest_image"])
+    require(sudo_sha(sealed["guest_image"]) == sealed["guest_image_sha256"], "sealed guest image differs")
+    require(sudo_sha(sealed["input_image"]) == sealed["input_image_sha256"] == state["inputs"]["input_raw_sha256"],
+            "sealed input image differs")
+    require(sha(BIOS) == sealed["bios_sha256"], "firmware differs")
+    require(sudo_sha(RUNTIME) == RUNTIME_SHA, "retained runtime changed")
+    # An interrupted renewal may already have written the record for its own new run root.
+    allowed = [expected_media(dict(state, run_root=root))
+               for root in ([state["run_root"]] + ([renewals[-1]["run_root"]] if step == "renewing" else []))]
+    require(json.loads(sudo_out("cat", paths["media"])) in allowed
+            and json.loads((Path(paths["evidence"]) / "media.json").read_text()) in allowed,
+            "media record differs from the sealed state and pinned tools")
+    ledger = sorted(sudo_out("ls", "-A", paths["consumed"]).split())
+    require(ledger == sorted(digest + ".consumed" for digest in consumed),
+            f"grant ledger is not exactly the consumed clock grants: {ledger}")
+    listing = sudo_out("ls", "-A", str(stage)).split()
+    for root in roots[:-1] if step == "renewing" else roots:
+        require(not sudo_out("ls", "-A", root).strip(), f"{root} is not empty")
+    if step == "plans-rendered":
+        fresh = str(stage / f"run-{len(renewals) + 2}")
+        require(Path(fresh).name not in listing, "the next run root already exists")
+        renewals.append({"consumed_clock_digest": state["plans"]["clock_digest"],
+                         "superseded_adhika_digest": state["plans"]["adhika_digest"],
+                         "previous_run_root": state["run_root"], "run_root": fresh, "ledger": ledger,
+                         "renewed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        del state["plans"]
+        state["step"] = "renewing"
+        save(state)
+    entry = renewals[-1]
+    kept = Path(paths["evidence"]) / f"renewal-{len(renewals)}"
+    kept.mkdir(exist_ok=True)
+    for name in ("vm-plans.json", "vm-plans.stderr.txt", "vm-clock.stderr.txt", "vm-clock.json", "APPROVAL-PACKET.txt"):
+        if (Path(paths["evidence"]) / name).exists() and not (kept / name).exists():
+            os.replace(Path(paths["evidence"]) / name, kept / name)
+    sudo("install", "-d", "-m", "0700", "-o", ACCOUNT, "-g", ACCOUNT, entry["run_root"])
+    require(not sudo_out("ls", "-A", entry["run_root"]).strip(), f"{entry['run_root']} is not empty")
+    state["run_root"] = entry["run_root"]
+    media = expected_media(state)
+    local = Path(paths["evidence"]) / "media.json"
+    local.write_text(json.dumps(media, indent=1, sort_keys=True) + "\n")
+    sudo("install", "-m", "0644", "-o", "root", "-g", "root", local, paths["media"])
+    save(state)
+    print("Fresh run root", entry["run_root"], "; consumed clock grants", len(consumed), flush=True)
+    run(["sudo", "-v"])
+    plans = render_plans(state)
+    require(plans["clock_digest"] not in consumed
+            and plans["adhika_digest"] not in [e["superseded_adhika_digest"] for e in renewals],
+            "renewed plans repeat a consumed or superseded digest")
+    state["plans"] = plans
+    state["step"] = "plans-rendered"
+    save(state)
+    packet(state)
+
+
 def render_plans(state):
     result = vm(state, "plans")
     clock, acceptance = result["clock"], result["acceptance"]
@@ -608,6 +823,10 @@ def packet(state):
             f"firmware sha256 {state['sealed']['bios_sha256']}\n\n"
             f"CLOCK_GRANT  {state['plans']['clock_digest']}  (one clock qualification: normal, 2030-07, 2031-08)\n"
             f"ADHIKA_GRANT {state['plans']['adhika_digest']}  (one positive Adhika acceptance: two boots)\n\n"
+            + "".join(f"Supersedes CLOCK_GRANT {e['consumed_clock_digest']} (consumed, no receipt) and ADHIKA_GRANT "
+                      f"{e['superseded_adhika_digest']} (never used; its clock receipt cannot exist)\n"
+                      for e in state.get("clock_renewals", []))
+            + ("\n" if state.get("clock_renewals") else "") +
             "After approval:\n  python3 -B scripts/vm-final02.py execute --clock-grant <CLOCK_GRANT> "
             "--adhika-grant <ADHIKA_GRANT>\n")
     (Path(state["evidence"]) / "APPROVAL-PACKET.txt").write_text(text)
@@ -679,11 +898,13 @@ def main(argv=None):
     ex = sub.add_parser("execute")
     ex.add_argument("--clock-grant", required=True)
     ex.add_argument("--adhika-grant", required=True)
-    for p in (ex, resume, sub.add_parser("status")):
+    renew = sub.add_parser("renew-clock", help="fresh run root and digests after a consumed, failed clock grant")
+    for p in (ex, resume, renew, sub.add_parser("status")):
         p.add_argument("--state", type=Path, help="state.json (default: newest FINAL-02 evidence)")
     args = parser.parse_args(argv)
     try:
-        {"prepare": prepare, "execute": execute, "status": status, "resume-plans": resume_plans}[args.mode](args)
+        {"prepare": prepare, "execute": execute, "status": status, "resume-plans": resume_plans,
+         "renew-clock": renew_clock}[args.mode](args)
     except (Stop, subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
         print("STOP:", type(error).__name__, error, file=sys.stderr)
         return 1
