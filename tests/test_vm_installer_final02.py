@@ -82,7 +82,12 @@ class DebianTimerEnablement(unittest.TestCase):
 
     def test_user_and_type_wide_timer_schedules_are_foreign(self):
         """Review finding: user-level timers below the top level, user drop-ins and type-wide timer.d drop-ins."""
-        write(self.root, "/etc/passwd", "uatadmin:x:1000:1000::/home/uatadmin:/bin/bash\n")
+        write(self.root, "/etc/passwd", "root:x:0:0::/root:/bin/bash\nuatadmin:x:1000:1000::/home/uatadmin:/bin/bash\n")
+        write(self.root, "/root/.local/share/systemd/user/timer.d/all.conf", "[Timer]")
+        write(self.root, "/home/uatadmin/.local/share/systemd/user/x.timer", "[Timer]")
+        (self.root / "elsewhere").mkdir()
+        (self.root / "root/.config/systemd").mkdir(parents=True)
+        os.symlink(self.root / "elsewhere", self.root / "root/.config/systemd/user")
         write(self.root, "/home/uatadmin/.config/systemd/user/apt-daily.timer.d/override.conf", "[Timer]")
         write(self.root, "/home/uatadmin/.config/systemd/user/timers.target.wants/mine.timer", "[Timer]")
         write(self.root, "/etc/systemd/system/timer.d/all.conf", "[Timer]")
@@ -90,7 +95,9 @@ class DebianTimerEnablement(unittest.TestCase):
         jobs = installer_residual(self.root)["scheduled_jobs"]
         for path in ("/home/uatadmin/.config/systemd/user/apt-daily.timer.d/override.conf",
                      "/home/uatadmin/.config/systemd/user/timers.target.wants/mine.timer",
-                     "/etc/systemd/system/timer.d/all.conf", "/etc/systemd/user/timer.d/all.conf"):
+                     "/etc/systemd/system/timer.d/all.conf", "/etc/systemd/user/timer.d/all.conf",
+                     "/root/.local/share/systemd/user/timer.d/all.conf",
+                     "/home/uatadmin/.local/share/systemd/user/x.timer", "/root/.config/systemd/user"):
             self.assertIn(path, jobs)
 
     def test_a_package_shipped_override_is_not_foreign(self):

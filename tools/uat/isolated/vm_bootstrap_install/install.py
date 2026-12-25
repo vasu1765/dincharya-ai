@@ -665,11 +665,15 @@ def residual(root=Path("/")):
                              "/etc/cron.monthly", "/var/spool/cron/crontabs", "/var/spool/cron/atjobs",
                              "/var/spool/at", "/var/spool/cron/atspool") for p in listing(d)]
     unit_roots = [at(root, d) for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")]
-    unit_roots += [at(root, home) / ".config/systemd/user" for home in sorted(homes)]
+    unit_roots += [at(root, home) / user for home in sorted(homes)
+                   for user in (".config/systemd/user", ".local/share/systemd/user")]
+    # A linked unit directory could hold schedules anywhere: it is itself foreign, never silently skipped.
+    linked_roots = [d for d in unit_roots if d.is_symlink()]
     unit_roots = [d for d in unit_roots if d.is_dir() and not d.is_symlink()]
     timers = [p for d in unit_roots for p in d.rglob("*.timer") if not p.is_dir()]
     # Local schedule overrides of any timer (per-unit and type-wide drop-ins) are foreign unless a package ships them.
     overrides = [p for d in unit_roots for pattern in ("*.timer.d/*.conf", "timer.d/*.conf") for p in d.rglob(pattern)]
+    overrides += linked_roots
     report = {
         "clusters": find_clusters(root),
         "unlocked_accounts": sorted(name for name, value in shadow.items()
