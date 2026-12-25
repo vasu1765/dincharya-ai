@@ -49,11 +49,7 @@ class Postgres:
         if reason:
             raise DockerUnavailable(reason)
         self.started = True  # from here on cleanup removes exactly this container name
-        subprocess.run(["docker", "run", "--rm", "-d", "--pull", "never", "--name", self.name,
-                        "-p", "127.0.0.1::5432", "--memory", "1g", "--tmpfs", "/var/lib/postgresql/data:rw,size=512m",
-                        "-e", "POSTGRES_PASS"+"WORD=" + self.admin_pw, "-e", "POSTGRES_DB=" + DB,
-                        IMAGE, "-c", "fsync=off", "-c", "max_connections=60"],
-                       check=True, capture_output=True, timeout=120)
+        subprocess.run(self.run_args(), check=True, capture_output=True, timeout=120)
         out = subprocess.run(["docker", "port", self.name, "5432/tcp"], check=True, capture_output=True, text=True).stdout
         self.port = int(out.split()[0].rsplit(":", 1)[1])
         mounts = subprocess.run(["docker", "inspect", "-f", "{{json .Mounts}}", self.name], capture_output=True, text=True)
@@ -64,6 +60,13 @@ class Postgres:
                 return self
             time.sleep(0.5)
         raise RuntimeError("PostgreSQL did not become ready")
+
+    def run_args(self):
+        """The `docker run` command of this disposable server (tmpfs data, ephemeral loopback port)."""
+        return ["docker", "run", "--rm", "-d", "--pull", "never", "--name", self.name,
+                "-p", "127.0.0.1::5432", "--memory", "1g", "--tmpfs", "/var/lib/postgresql/data:rw,size=512m",
+                "-e", "POSTGRES_PASS"+"WORD=" + self.admin_pw, "-e", "POSTGRES_DB=" + DB,
+                IMAGE, "-c", "fsync=off", "-c", "max_connections=60"]
 
     def authenticated(self, pw=None):
         """True once the final server accepts the generated administrator credential over TCP (scram-sha-256).
@@ -88,10 +91,13 @@ class Postgres:
         return run.stdout.decode()
 
     def migrate(self):
-        files = migration_files()
+        files = self.migration_files()
         for path in files:
             self.psql(path=path)
         return len(files)
+
+    def migration_files(self):
+        return migration_files()
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

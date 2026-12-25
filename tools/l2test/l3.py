@@ -1,0 +1,622 @@
+"""Level 3 operational acceptance: shared checks and the disposable rehearsal cases.
+
+The rehearsal reuses the L2 harness (runner.Env, stage provisioning, the local Bot API stand-in and the real
+`dincharya.daily_live` worker) on a PostgreSQL 17 container whose data directory is a named Docker volume, so the
+database survives container restarts exactly like the laptop's persistent volume. Backup and restoration reuse the
+release tooling in scripts/rehearse-release-migration.py (inventory, capture record shape and `verify_restore`).
+See docs/engineering/L3-OPERATIONAL-ACCEPTANCE.md."""
+from datetime import datetime, timedelta
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+
+from . import cases as c, pg as pgmod, stage as stg
+from .runner import Env, free_port
+
+REPO = pgmod.REPO
+PREFIX = "dincharya-l3test-"
+LABEL = "org.dincharya.l3test"
+RESTORE_LABEL = "org.dincharya.attended-maintenance-restore"   # the release restore scratch label (verify_restore)
+IST = c.IST
+Fail, check, tag = c.Fail, c.check, c.tag
+
+# The payload of `scripts/daily-backup.sh --spool` (its last three commands). The rehearsal runs exactly these against
+# the disposable container; the script's production identity pins (image, compose project labels) are exercised in
+# attended mode only. tests/test_l3test.py fails if the script's payload lines drift from these.
+BACKUP_PAYLOAD = (
+    'docker exec "$id" pg_dump -U personal_backup -Fc dincharya_personal_candidate > "$tmp/dump"',
+    'docker exec -i "$id" pg_restore -l < "$tmp/dump" >/dev/null',
+    'PYTHONPATH=. python3 -B -m dincharya.beta_archive "$dest" "$cert" "$pin" < "$tmp/dump"',
+)
+
+
+def rehearse_module(repo=REPO):
+    """scripts/rehearse-release-migration.py as a namespace (inventory, reader, verify_restore, ...)."""
+    from tools.uat.isolated.environment import rehearsal
+    return rehearsal(repo)
+
+
+def canonical(value):
+    from dincharya.authority_journal import canonical as _canonical
+    return _canonical(value)
+
+
+# -- persistent disposable PostgreSQL ------------------------------------------------------------------------------
+class PersistentPostgres(pgmod.Postgres):
+    """The L2 disposable server with a named data volume and a fixed loopback port, so `docker restart`, `docker kill` +
+    `docker start` keep both the data and the address the worker was configured with."""
+
+    def __init__(self, source=None):
+        super().__init__()
+        self.name = PREFIX + secrets.token_hex(4)
+        self.volume = self.name + "-data"
+        self.host_port = free_port()
+        self.source = Path(source) if source else None
+        self.volume_created = False
+        self.applied = 0
+
+    def run_args(self):
+        return ["docker", "run", "-d", "--pull", "never", "--name", self.name, "--label", f"{LABEL}={self.name}",
+                "-p", f"127.0.0.1:{self.host_port}:5432", "--memory", "1g",
+                "--mount", f"type=volume,src={self.volume},dst=/var/lib/postgresql/data",
+                "-e", "POSTGRES_PASS"+"WORD=" + self.admin_pw, "-e", "POSTGRES_DB=" + pgmod.DB,
+                pgmod.IMAGE, "-c", "max_connections=60"]
+
+    def start(self):
+        reason = pgmod.docker_ready()
+        if reason:
+            raise pgmod.DockerUnavailable(reason)
+        self.volume_created = True   # from here on cleanup removes exactly this volume name
+        subprocess.run(["docker", "volume", "create", "--label", f"{LABEL}={self.name}", self.volume],
+                       check=True, capture_output=True, timeout=60)
+        return super().start()
+
+    def migration_files(self):
+        if self.source is None:
+            return super().migration_files()
+        from tools.uat.isolated.environment import migration_phases   # validates every pin of the exported checkout
+        return [self.source / path for _, files in migration_phases(self.source, final_schema=True) for path, _ in files]
+
+    def migrate(self):
+        self.applied = super().migrate()
+        return self.applied
+
+    def wait_ready(self, timeout=90):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.authenticated():
+                return
+            time.sleep(0.5)
+        raise RuntimeError("PostgreSQL did not come back")
+
+    def docker(self, *args, timeout=120):
+        return subprocess.run(["docker", *args], check=True, capture_output=True, text=True, timeout=timeout).stdout
+
+    def restart(self):
+        """Clean restart (`docker restart`: SIGTERM, then start) of the same container and volume."""
+        self.docker("restart", "-t", "30", self.name)
+        self.wait_ready()
+
+    def crash(self):
+        """Unclean stop (`docker kill`: SIGKILL, crash recovery on start) of the same container and volume."""
+        self.docker("kill", self.name)
+        self.docker("start", self.name)
+        self.wait_ready()
+
+    def data_mounts(self):
+        mounts = json.loads(self.docker("inspect", "-f", "{{json .Mounts}}", self.name) or "[]")
+        return [(m.get("Type"), m.get("Name"), m.get("Destination")) for m in mounts]
+
+    def remove(self, run=subprocess.run, settle=10):
+        problems = []
+        self.volumes = []   # the one volume is expected here and removed below, by exact name
+        try:
+            super().remove(run=run, settle=settle)
+        except pgmod.CleanupError as exc:
+            problems.append(str(exc))
+        if self.volume_created:
+            self.volume_created = False
+            removal = run(["docker", "volume", "rm", "-f", self.volume], capture_output=True, text=True, timeout=60)
+            left = run(["docker", "volume", "inspect", self.volume], capture_output=True, text=True, timeout=30)
+            if left.returncode == 0:
+                problems.append(f"volume {self.volume} still present; docker volume rm rc={removal.returncode}: "
+                                f"{(removal.stderr or '').strip()[-300:]}")
+        if problems:
+            raise pgmod.CleanupError("; ".join(problems))
+
+
+def psql_text(container, statement, role="postgres", timeout=120):
+    """Run SQL in the container over its local socket; unaligned tuples-only text output."""
+    run = subprocess.run(["docker", "exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", role,
+                          "-d", pgmod.DB], input=statement.encode(), capture_output=True, timeout=timeout)
+    if run.returncode:
+        raise RuntimeError(f"psql as {role} failed: {run.stderr.decode(errors='replace')[-400:]}")
+    return run.stdout.decode().strip()
+
+
+HEALTH_KEYS = ("enabled", "poller", "worker", "pending", "uncertain", "ui_unsettled", "oldest_due_seconds")
+
+
+def health(container, script):
+    """scripts/daily-health.sh, unchanged, inside the database container (as personal_observer over the socket)."""
+    with open(script, "rb") as handle:
+        run = subprocess.run(["docker", "exec", "-i", container, "bash", "-s"], stdin=handle, capture_output=True,
+                             timeout=60)
+    if run.returncode:
+        raise RuntimeError("daily-health.sh failed: " + run.stderr.decode(errors="replace")[-300:])
+    return parse_health(run.stdout.decode())
+
+
+def parse_health(text):
+    value = json.loads(text.strip().splitlines()[-1])
+    if set(value) != set(HEALTH_KEYS):
+        raise ValueError(f"unexpected health fields {sorted(value)}")
+    return value
+
+
+CATALOG = ("SELECT count(*)||'|'||md5(coalesce(string_agg(pg_get_functiondef(p.oid),E'\\n' ORDER BY "
+           "p.oid::regprocedure::text COLLATE \"C\"),'')) FROM pg_proc p WHERE p.pronamespace='beta'::regnamespace "
+           "AND p.prokind IN ('f','p');")
+# Objects introduced late in each phase of the pinned 56-file chain (base 0032, release, Gregorian e0036_00 and
+# e0036_01, lunar e0037_00): their presence reads the chain back from the catalog.
+def _function(name):
+    return f"(SELECT min(oid) FROM pg_proc WHERE pronamespace='beta'::regnamespace AND proname='{name}')"
+
+
+CHAIN_MARKERS = ("to_regclass('beta.journal_grant_abort')", "to_regclass('beta.occurrence_dismissal_prompt')",
+                 _function("gregorian_dates"), "to_regclass('beta.gregorian_occurrence_edit')",
+                 _function("lunar_window_first"))
+
+
+def catalog(container):
+    """Schema readback: the beta function definitions and table layout (from the release tooling's inventory)."""
+    functions = psql_text(container, CATALOG)
+    markers = psql_text(container, "SELECT " + " AND ".join(f"{m} IS NOT NULL" for m in CHAIN_MARKERS) + ";")
+    return dict(functions=functions, chain_markers=markers == "t")
+
+
+def database_state(container, rehearse=None):
+    """Catalog plus every beta table's row count and digest and every sequence position (as the release capture)."""
+    rehearse = rehearse or rehearse_module()
+    columns, fingerprints, sequences = rehearse["inventory"](lambda s: psql_text(container, s))
+    return dict(catalog=catalog(container), columns=columns, fingerprints=fingerprints, sequences=sequences)
+
+
+def summarize(state):
+    return dict(tables=len(state["fingerprints"]), rows=sum(n for n, _ in state["fingerprints"].values()),
+                functions=int(state["catalog"]["functions"].split("|")[0]), chain=state["catalog"]["chain_markers"])
+
+
+# -- backup and restoration (shared by both modes) -----------------------------------------------------------------
+def private_dir(path):
+    return stg.private_dir(path)
+
+
+def throwaway_recipient(directory):
+    """A synthetic CMS recipient: certificate, passphrase-protected key and the passphrase (rehearsal only)."""
+    d = private_dir(directory)
+    passphrase = secrets.token_hex(16).encode()
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", str(d / "recovery.pem"),
+                    "-out", str(d / "recipient.pem"), "-subj", "/CN=l3test-recipient", "-days", "2",
+                    "-passout", "stdin"], input=passphrase + b"\n", check=True, capture_output=True, timeout=60)
+    for name in ("recovery.pem", "recipient.pem"):
+        os.chmod(d / name, 0o600)
+    return d / "recipient.pem", d / "recovery.pem", passphrase
+
+
+def payload_backup(container, spool, certificate, pin, repo=REPO):
+    """BACKUP_PAYLOAD against a disposable container: plaintext only in a /dev/shm temp dir, sealed by beta_archive."""
+    with tempfile.TemporaryDirectory(prefix="dincharya-daily.", dir="/dev/shm") as tmp:
+        dump = Path(tmp) / "dump"
+        with dump.open("xb") as sink:
+            subprocess.run(["docker", "exec", container, "pg_dump", "-U", "personal_backup", "-Fc", pgmod.DB],
+                           stdout=sink, stderr=subprocess.PIPE, check=True, timeout=600)
+        with dump.open("rb") as source:
+            subprocess.run(["docker", "exec", "-i", container, "pg_restore", "-l"], stdin=source,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=600)
+        with dump.open("rb") as source:
+            out = subprocess.run([sys.executable, "-B", "-m", "dincharya.beta_archive", str(spool), str(certificate), pin],
+                                 stdin=source, capture_output=True, check=True, timeout=600, cwd=repo,
+                                 env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(repo),
+                                      "PYTHONDONTWRITEBYTECODE": "1"}).stdout
+    return out
+
+
+def backup_and_verify(container, work, operator_root, backup, revision, recipient, rehearse=None):
+    """Capture (as the release `capture --schema release`), back up, and restore-verify (the release `verify_restore`).
+
+    `backup(container, spool, certificate, pin) -> stdout` produces the ciphertext; `recipient` is
+    (certificate, recovery key, passphrase). Requires STOP in `operator_root` (the parked state). Returns the
+    verification record plus the archive digest; raises on any inequality."""
+    R = rehearse or rehearse_module()
+    certificate, key, passphrase = recipient
+    private_dir(work)
+    spool, output = private_dir(Path(work) / "spool"), private_dir(Path(work) / "verification")
+    pin = sha256(Path(certificate).read_bytes()).hexdigest()
+    live = R["reader"](container, "personal_backup")
+    check(live(R["SCHEMA_RELEASE"]) == "t", "database is not at the release schema")
+    check(live(R["SENDING"]) == "t", "a delivery attempt is in flight; back up a parked database")
+
+    def state():
+        return R["inventory"](live), json.loads(live("SELECT beta.cutover_baseline();"))
+
+    (columns, fingerprints, sequences), baseline = first = state()
+    out = backup(container, spool, certificate, pin)
+    digest = json.loads(out.decode().strip().splitlines()[-1])["ciphertext_sha256"]
+    R["_ciphertext"](spool, digest)
+    check(state() == first, "database changed during the backup")
+    record = canonical(dict(scope=R["SCOPE_RELEASE"], revision=revision, container=container, archive_sha256=digest,
+                            captured_ns=time.time_ns(), columns=columns, fingerprints=fingerprints,
+                            sequences=sequences, baseline=baseline))
+    stg.private_file(spool / f"{digest}.capture.json", record)
+    now = int(time.time())
+    plan = dict(scope="l3 restore verification", revision=revision, opens=now - 1, expires=now + 1800,
+                operator_root=str(operator_root), archive_root=str(spool), archive_sha256=digest,
+                capture_sha256=sha256(record).hexdigest(), recipient_pem=str(certificate), recipient_sha256=pin,
+                recovery_key=str(key), recovery_key_sha256=sha256(Path(key).read_bytes()).hexdigest())
+    previous = os.umask(0o077)   # as the release tool's main(): every staged recovery file is owner-only
+    try:
+        result = R["verify_restore"](plan, output, passphrase)
+    finally:
+        os.umask(previous)
+    check(result["inventory_equal"] and result["history_equal"], f"restore verification failed: {result}")
+    return dict(result, archive_sha256=digest, capture_sha256=plan["capture_sha256"])
+
+
+def scoped_inventory():
+    """Docker resources that only this suite creates: L3 containers and volumes, and release restore scratches."""
+    def ids(*args):
+        run = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=30)
+        if run.returncode:
+            raise RuntimeError("docker inventory failed: " + run.stderr.strip()[-200:])
+        return sorted(run.stdout.split())
+    return dict(containers=ids("ps", "-a", "--format", "{{.Names}}", "--filter", f"name={PREFIX}"),
+                volumes=ids("volume", "ls", "-q", "--filter", f"name={PREFIX}"),
+                restore_scratches=ids("ps", "-a", "-q", "--filter", f"label={RESTORE_LABEL}"))
+
+
+# -- rehearsal environment -----------------------------------------------------------------------------------------
+class L3Env(Env):
+    def __init__(self, keep_on_failure=False, base_dir=None):
+        super().__init__(keep_on_failure=keep_on_failure, base_dir=base_dir, pg=PersistentPostgres(), prefix="l3test-")
+        self.extra = []   # duplicate worker processes and the like, stopped before the database is removed
+
+    def export(self, revision):
+        """A clean checkout of `revision` (git archive), as a fresh laptop install would have; the worker runs from it."""
+        target = private_dir(self.run_dir / "checkout")
+        archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", revision], capture_output=True,
+                                 check=True, timeout=120).stdout
+        subprocess.run(["tar", "-x", "-C", str(target)], input=archive, check=True, timeout=120)
+        commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", revision + "^{commit}"], capture_output=True,
+                                text=True, check=True).stdout.strip()
+        self.source = target
+        self.pg.source = target
+        return commit
+
+    def up(self, api=None):
+        super().up(api)
+        # The disposable database mirrors the laptop's provisioning of the read-only operational roles.
+        self.admin.execute("ALTER ROLE personal_observer LOGIN")
+        self.admin.execute("ALTER ROLE personal_backup LOGIN")
+        return self
+
+    def db_restart(self):
+        self.pg.restart()
+        self.reconnect()
+
+    def db_crash(self):
+        self.pg.crash()
+        self.reconnect()
+
+    def reconnect(self):
+        try:
+            self.admin.close()
+        except Exception:
+            pass
+        self.admin = self.pg.connect()
+
+    def health(self):
+        return health(self.pg.name, self.source / "scripts" / "daily-health.sh")
+
+    def log_cause(self, name):
+        path = self.run_dir / name
+        lines = [l for l in path.read_text(errors="replace").splitlines() if l.startswith("CAUSE ")] if path.exists() else []
+        return lines[-1][6:] if lines else None
+
+    def close(self):
+        for proc in self.extra:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(10)
+            except Exception:
+                pass
+        super().close()
+
+
+# -- helpers -------------------------------------------------------------------------------------------------------
+def sleep_until(instant):
+    time.sleep(max(0.0, (instant - datetime.now(IST)).total_seconds()))
+
+
+def slots(env, pid):
+    return env.q("SELECT s.state,s.due,s.attempts,s.chat,s.message FROM beta.slot s JOIN beta.occurrence o "
+                 "ON o.id=s.occurrence WHERE o.rule=%s ORDER BY s.due,s.id", (pid,))
+
+
+def wait_delivery(env, mark, text, timeout):
+    return env.api.wait_for(mark, lambda e: e["method"] == "sendMessage" and text in e["body"].get("text", ""), timeout)
+
+
+def deliveries(env, text):
+    return len([x for x in env.api.sent_texts() if text in x])
+
+
+def wait_exit(proc, timeout=40):
+    try:
+        return proc.wait(timeout)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def sent_outcome(env, chat, message):
+    return env.q("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent' AND chat=%s AND message=%s",
+                 (chat, message))[0][0]
+
+
+def rule_rows(env, pid):
+    return [list(map(str, r)) for r in env.q(
+        "SELECT p.state,p.revision,o.starts,o.enabled,s.state,s.due,s.attempts FROM beta.proposal p "
+        "JOIN beta.occurrence o ON o.rule=p.id JOIN beta.slot s ON s.occurrence=o.id WHERE p.id=%s ORDER BY s.due",
+        (pid,))]
+
+
+# -- cases ---------------------------------------------------------------------------------------------------------
+def laptop_deploy(env):
+    """Clean-checkout install and start: the pinned migration chain from the export, the worker running from the
+    export, daily-health.sh readback, one real delivery bound to its slot and journal outcome, no duplicate."""
+    check(env.pg.applied == 56, f"{env.pg.applied} migrations applied from the clean checkout, expected 56")
+    check(Path(os.readlink(f"/proc/{env.proc.pid}/cwd")) == env.source, "worker is not running from the clean checkout")
+    h = env.health()
+    check(h["enabled"] and h["poller"] and h["worker"] and h["uncertain"] == 0 and h["ui_unsettled"] == 0,
+          f"health after start: {h}")
+    check(catalog(env.pg.name)["chain_markers"], "the release, Gregorian and lunar chain objects are not all present")
+    c.bind(env)
+    c.reminder_delivery(env)      # REM-08 / OPS-01: one delivery, slot 'sent' bound to the message, journal 'sent'
+    after = env.health()
+    check(after["pending"] == 0 and after["uncertain"] == 0 and after["worker"], f"health after delivery: {after}")
+    env.shared["deploy"] = dict(revision=env.shared.get("revision"), migrations=env.pg.applied, health=after)
+
+
+def reboot_recovery(env):
+    """Host reboot: worker SIGKILLed and the database container restarted on its volume at the same time. State,
+    catalog and journal are intact, no ownership survives, and the restarted worker delivers the reminder that was
+    scheduled before the reboot exactly once."""
+    t = tag()
+    due = c.next_minute_due(100)
+    pid, _ = c.approve(env, f"Schedule L3 reboot {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    before = dict(rule=rule_rows(env, pid), ops=c.journal_operations(env), catalog=catalog(env.pg.name),
+                  books=c.bookkeeping(env))
+    check(before["rule"] and before["rule"][0][4] == "pending", f"rule before reboot: {before['rule']}")
+    env.kill_worker()
+    env.db_restart()
+    after = dict(rule=rule_rows(env, pid), ops=c.journal_operations(env), catalog=catalog(env.pg.name),
+                 books=c.bookkeeping(env))
+    for key in ("rule", "ops", "catalog"):
+        check(after[key] == before[key], f"{key} changed across the reboot: {before[key]!r} -> {after[key]!r}")
+    for table in ("slot", "attempt", "journal_delivery_reservation", "journal_delivery_outcome", "journal_operation"):
+        check(after["books"][table] == before["books"][table], f"beta.{table} changed across the reboot")
+    h = env.health()
+    check(not h["poller"] and not h["worker"], f"ownership survived the reboot: {h}")
+    check(c.sent_count(env, t) == 0, "delivered before the worker came back")
+    check((due - datetime.now(IST)).total_seconds() > 10, "reboot took too long for the scheduled due time")
+    mark = env.api.mark()
+    env._t0 = time.time()
+    env.start_worker()
+    env.wait_ready()
+    got = wait_delivery(env, mark, f"L3 reboot {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    check(got, "reminder not delivered after the reboot; log: " + env.worker_log(tail=600))
+    time.sleep(8)
+    check(c.sent_count(env, t) == 1, f"delivered {c.sent_count(env, t)} times")
+    rows = slots(env, pid)
+    check([r[0] for r in rows] == ["sent"] and rows[0][2] == 1, f"slot after reboot: {rows}")
+    check(sent_outcome(env, rows[0][3], rows[0][4]) == 1, "no journal 'sent' outcome for the delivered message")
+    h = env.health()
+    check(h["poller"] and h["worker"] and h["uncertain"] == 0 and env.proc.poll() is None, f"health: {h}")
+    env.shared["reboot"] = dict(journal_operations=after["ops"], delivered=1)
+
+
+def persistent_database(env):
+    """Data and schema survive an unclean database crash under a running worker (which stops fail-closed) and a clean
+    restart: identical catalog, row digests and sequences; the named volume is the data directory; the restarted
+    worker serves the rules created before."""
+    t = tag()
+    daily, _ = c.approve(env, f"Schedule L3 keep {t} every day at 6:30 AM; none")
+    once, _ = c.approve(env, f"Schedule L3 once {t} tomorrow at 6 AM; 15 minutes before and at start")
+    check(("volume", env.pg.volume, "/var/lib/postgresql/data") in env.pg.data_mounts(), "data is not on the named volume")
+    env.db_crash()
+    code = wait_exit(env.proc, 60)
+    check(code not in (None, 0), f"worker did not stop fail-closed when the database crashed (exit {code})")
+    cause = env.worker_cause()
+    first = database_state(env.pg.name)
+    env.db_restart()
+    second = database_state(env.pg.name)
+    check(first == second, "database changed across a clean restart: " + json.dumps(
+        {k: first[k] != second[k] for k in first}))
+    check(first["catalog"]["chain_markers"], "migration chain objects missing after restart")
+    for pid in (daily, once):
+        check(c.rule(env, pid)[0] == "active", f"rule {pid} not active after restart")
+    check(len(slots(env, once)) == 2, "the two reminder slots did not persist")
+    env.restart(kill=False)
+    listing = c.say(env, "/rules")
+    check(any(f"L3 keep {t}" in x for x in c.texts(listing)) and any(f"L3 once {t}" in x for x in c.texts(listing)),
+          "rules created before the restart are not listed: %r" % c.texts(listing))
+    h = env.health()
+    check(h["poller"] and h["worker"] and h["uncertain"] == 0, f"health: {h}")
+    env.shared["persistence"] = dict(crash_exit=code, crash_cause=(cause or "").split(":")[0], **summarize(first))
+
+
+def missed_reminders(env):
+    """Worker down across two due reminders of one rule (6 minutes before, at start). Product policy (beta.claim with
+    authority.lookback = 5 minutes): a reminder overdue by more than the lookback is cancelled and never sent; one
+    within it is sent late, exactly once. While the worker is down, daily-health.sh reports the overdue reminder."""
+    t = tag()
+    start = c.next_minute_due(55) + timedelta(minutes=6)
+    pid, _ = c.approve(env, f"Schedule L3 missed {t} on {start:%Y-%m-%d} at {start:%H:%M}; 6 minutes before and at start")
+    rows = slots(env, pid)
+    early, late = start - timedelta(minutes=6), start
+    check([(r[0], r[1].astimezone(IST)) for r in rows] == [("pending", early), ("pending", late)], f"slots: {rows}")
+    check((early - datetime.now(IST)).total_seconds() > 10, "no time left to stop the worker before the first reminder")
+    env.kill_worker()
+    sleep_until(early + timedelta(seconds=25))
+    report = env.health()
+    check(not report["worker"] and report["pending"] >= 1 and report["oldest_due_seconds"] >= 20,
+          f"health does not report the overdue reminder while the worker is down: {report}")
+    sleep_until(late + timedelta(seconds=40))
+    mark = env.api.mark()
+    env._t0 = time.time()
+    env.start_worker()
+    env.wait_ready()
+    got = wait_delivery(env, mark, f"L3 missed {t} · ", 60)
+    check(got, "the reminder within the lookback was not delivered; log: " + env.worker_log(tail=600))
+    time.sleep(8)
+    check(deliveries(env, f"L3 missed {t} · ") == 1, f"delivered {deliveries(env, f'L3 missed {t} · ')} times")
+    rows = slots(env, pid)
+    check([(r[0], r[2]) for r in rows] == [("cancelled", 0), ("sent", 1)], f"slots after restart: {rows}")
+    check(sent_outcome(env, rows[1][3], rows[1][4]) == 1, "no journal 'sent' outcome for the late delivery")
+    h = env.health()
+    check(h["pending"] == 0 and h["uncertain"] == 0 and h["worker"], f"health after restart: {h}")
+    late_by = (got["t"] - late.timestamp())
+    env.shared["missed"] = dict(report_while_down={k: report[k] for k in ("worker", "pending", "oldest_due_seconds")},
+                                cancelled_overdue_seconds=int((late - early).total_seconds()) + 40,
+                                delivered_late_seconds=round(late_by, 1))
+
+
+def duplicate_worker(env):
+    """A second worker with the same configuration, started once while idle and once seconds before a reminder is
+    due, is refused before any Telegram call; the first worker keeps ownership and delivers exactly once."""
+    t = tag()
+    due = c.next_minute_due(75)
+    pid, _ = c.approve(env, f"Schedule L3 twin {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    first, causes = env.proc, []
+    for n, when in ((1, None), (2, due - timedelta(seconds=3))):
+        if when:
+            sleep_until(when)
+        getme = env.api.last_getme
+        dup = env.spawn_worker(f"duplicate{n}.log")
+        env.extra.append(dup)
+        code = wait_exit(dup, 60)
+        check(code not in (None, 0), f"duplicate worker {n} was not refused (exit {code})")
+        causes.append((env.log_cause(f"duplicate{n}.log") or "").split(":")[0])
+        check(first.poll() is None, f"the first worker stopped after duplicate {n}")
+        check(env.api.last_getme == getme, f"duplicate worker {n} reached the Bot API")
+        h = env.health()
+        check(h["poller"] and h["worker"], f"ownership lost after duplicate {n}: {h}")
+    got = wait_delivery(env, 0, f"L3 twin {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    check(got, "reminder not delivered by the owning worker")
+    time.sleep(8)
+    check(c.sent_count(env, t) == 1, f"delivered {c.sent_count(env, t)} times")
+    rows = slots(env, pid)
+    check([(r[0], r[2]) for r in rows] == [("sent", 1)], f"slot: {rows}")
+    check(env.q("SELECT count(*) FROM beta.attempt a JOIN beta.slot s ON s.id=a.slot_id JOIN beta.occurrence o "
+                "ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0] <= 1, "more than one recorded attempt")
+    reply = c.say(env, "/help")    # the owning worker still serves commands (a past once rule is no longer listed)
+    check(c.texts(reply) and "Schedule" in c.texts(reply)[0] and first.poll() is None, "first worker stopped serving")
+    env.shared["duplicate"] = dict(refusals=causes)
+
+
+def backup_restore(env):
+    """Parked database (worker stopped, STOP present) backed up with the daily-backup payload, sealed to a throwaway
+    recipient, then restored by the release `verify_restore` into a networkless tmpfs scratch: every beta table's rows,
+    the sequences and the cutover baseline history equal the capture; the scratch is removed."""
+    t = tag()
+    c.approve(env, f"Schedule L3 backup {t} every day at 7:15 AM; 10 minutes before")
+    c.reminder_delivery(env)     # a sent slot, attempt and journal outcome are part of the archive
+    env.stop_worker()
+    operator = private_dir(env.run_dir / "operator")
+    stg.private_file(operator / "STOP", b"")
+    before = scoped_inventory()["restore_scratches"]
+    result = backup_and_verify(env.pg.name, env.run_dir / "backup", operator, payload_backup, stg.REVISION,
+                               throwaway_recipient(env.run_dir / "recipient"))
+    check(result["tables"] > 50 and result["rows"] > 0, f"implausible inventory: {result}")
+    check(scoped_inventory()["restore_scratches"] == before, "the restore scratch was not removed")
+    env.shared["backup"] = {k: result[k] for k in ("archive_sha256", "tables", "rows", "inventory_equal",
+                                                   "history_equal")}
+
+
+# id, function, FINAL-01 Level 3 rows, needs a clean-checkout export
+CASES = [
+    ("L3-LAPTOP-DEPLOY", laptop_deploy, ("OPS-01", "REM-08"), True),
+    ("L3-REBOOT-RECOVERY", reboot_recovery, ("OPS-05",), False),
+    ("L3-PERSISTENT-DB", persistent_database, ("OPS-05", "OPS-04"), False),
+    ("L3-MISSED-REMINDERS", missed_reminders, ("REM-08", "OPS-01", "OPS-05"), False),
+    ("L3-DUPLICATE-WORKER", duplicate_worker, ("OPS-02",), False),
+    ("L3-BACKUP-RESTORE", backup_restore, ("OPS-04",), False),
+]
+
+
+def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print):
+    """Each case in a fresh environment. Exit 0 all passed; 1 any FAIL or CLEANUP-FAILED; 3 none failed but a case was
+    NOT-RUN (Docker or the local postgres:17 image unavailable)."""
+    results, created = [], set()
+    reason = pgmod.docker_ready()
+    for cid, fn, rows, export in selected:
+        if reason:
+            results.append(dict(id=cid, rows=list(rows), status="NOT-RUN", seconds=0.0, detail=reason))
+            out(f"NOT-RUN {cid}: {reason}", flush=True)
+            continue
+        t0 = time.monotonic()
+        env = L3Env(keep_on_failure=keep_on_failure)
+        created |= {env.pg.name, env.pg.volume}
+        status, detail = "PASS", ""
+        try:
+            if export:
+                env.shared["revision"] = env.export(revision)
+            env.up()
+            env.boot()
+            fn(env)
+        except pgmod.DockerUnavailable as exc:
+            status, detail = "NOT-RUN", str(exc)
+        except Exception as exc:
+            env.failed = True
+            status, detail = "FAIL", f"{type(exc).__name__}: {exc}"
+        except BaseException:
+            env.failed = True
+            raise
+        finally:
+            env.close()
+        entry = dict(id=cid, rows=list(rows), status=status, seconds=round(time.monotonic() - t0, 1), detail=detail,
+                     observed=json.loads(json.dumps(env.shared, default=str)))
+        results.append(entry)
+        out(f"{status:5} {cid} {entry['seconds']:6.1f}s {detail}", flush=True)
+        if env.cleanup_error:
+            results.append(dict(id="CLEANUP:" + cid, rows=[], status="CLEANUP-FAILED", seconds=0.0,
+                                detail=env.cleanup_error))
+            out(f"CLEANUP-FAILED {env.pg.name}: {env.cleanup_error}", flush=True)
+    leftovers = None
+    if not reason:
+        leftovers = scoped_inventory()
+        # This run's own containers and volumes, and any release restore scratch, must be gone. Other
+        # dincharya-l3test resources (a concurrent run) are reported but are not this run's failure.
+        own = sorted(set(leftovers["containers"] + leftovers["volumes"]) & created) + leftovers["restore_scratches"]
+        if own:
+            results.append(dict(id="CLEANUP:inventory", rows=[], status="CLEANUP-FAILED", seconds=0.0,
+                                detail=f"resources of this run remain: {own}"))
+        elif any(leftovers.values()):
+            out(f"note: other {PREFIX}* resources present (not created by this run): {leftovers}", flush=True)
+    passed = sum(r["status"] == "PASS" for r in results)
+    failed = sum(r["status"] in ("FAIL", "CLEANUP-FAILED") for r in results)
+    notrun = sum(r["status"] == "NOT-RUN" for r in results)
+    out(f"{passed}/{len(results)} passed, {failed} failed, {notrun} not run; scoped inventory after: {leftovers}",
+        flush=True)
+    code = 1 if failed else 3 if notrun else 0
+    if report:
+        Path(report).write_text(json.dumps(dict(mode="rehearsal", exit=code, results=results,
+                                                scoped_inventory_after=leftovers), indent=1) + "\n")
+    return code

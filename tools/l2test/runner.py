@@ -74,12 +74,14 @@ class Relay:
 
 
 class Env:
-    def __init__(self, keep_on_failure=False, base_dir=None, live=None, lunar=()):
+    def __init__(self, keep_on_failure=False, base_dir=None, live=None, lunar=(), pg=None, source=None,
+                 prefix="l2test-"):
         self.live, self.lunar = live, tuple(lunar)
         self.keep, self.failed = keep_on_failure, False
-        self.run_dir = Path(tempfile.mkdtemp(prefix="l2test-", dir=base_dir)).resolve()
+        self.run_dir = Path(tempfile.mkdtemp(prefix=prefix, dir=base_dir)).resolve()
         os.chmod(self.run_dir, 0o700)
-        self.pg = pgmod.Postgres()
+        self.pg = pg or pgmod.Postgres()
+        self.source = Path(source or REPO)   # the checkout the worker runs from (the repository by default)
         self.api = self.relay = self.stage = None
         self.proc = None
         self.shared = {}
@@ -114,7 +116,7 @@ class Env:
 
     # -- the real worker --------------------------------------------------------------------------------------
     def worker_env(self):
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.run_dir), "PYTHONPATH": str(REPO),
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.run_dir), "PYTHONPATH": str(self.source),
                "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC",
                "DINCHARYA_TELEGRAM_CA_FILE": str(self.ca),
                "DINCHARYA_RELAY_URL": self.relay.url, "DINCHARYA_RELAY_ECHO": f"127.0.0.1:{self.echo_port}"}
@@ -125,14 +127,18 @@ class Env:
         env.update(self.pg.env())
         return env
 
+    def spawn_worker(self, log_name):
+        """One more real worker process with the exact production arguments, logging to `log_name` in the run dir."""
+        with open(self.run_dir / log_name, "wb") as out:
+            return subprocess.Popen(
+                [sys.executable, "-B", "-c", LAUNCHER, "--authorized-root", str(self.stage.root),
+                 "--revision", stg.REVISION, "--host", stg.HOST, "--custody-root", str(self.stage.custody),
+                 "--custody-sha256", self.stage.launch_sha],
+                env=self.worker_env(), cwd=self.source, stdout=out, stderr=subprocess.STDOUT)
+
     def start_worker(self):
         self.runs += 1
-        out = open(self.run_dir / f"worker{self.runs}.log", "wb")
-        self.proc = subprocess.Popen(
-            [sys.executable, "-B", "-c", LAUNCHER, "--authorized-root", str(self.stage.root),
-             "--revision", stg.REVISION, "--host", stg.HOST, "--custody-root", str(self.stage.custody),
-             "--custody-sha256", self.stage.launch_sha],
-            env=self.worker_env(), cwd=REPO, stdout=out, stderr=subprocess.STDOUT)
+        self.proc = self.spawn_worker(f"worker{self.runs}.log")
         return self.proc
 
     def worker_log(self, n=None, tail=4000):
