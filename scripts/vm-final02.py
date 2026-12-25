@@ -34,7 +34,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parent.parent
-CANDIDATE = "c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a"   # FINAL VM candidate in FINAL-01-GRANTS / FINAL-01-VM
+CANDIDATE = "33023687c6130c2cef1cbb84a0682c5133ed6786"   # c1dc089 successor: provision-guest.sh umask (FINAL-02-VM)
 EVIDENCE_HOME = Path.home() / "dincharya-vm-build" / "evidence"
 STAGE_HOME = Path("/var/lib/dincharya-vm-build")
 RUNTIME = STAGE_HOME / "auto-20261214T214420Z-e033e9f0" / "runtime.qcow2"
@@ -169,6 +169,24 @@ def guest_command(copy_id, manifest_sha, begin, rc_marker):
             "cp \"$M/source/" + PROVISION + "\" /run/provision-guest.sh && umount \"$M\" && rmdir \"$M\" && "
             "/bin/sh /run/provision-guest.sh " + copy_id + " " + manifest_sha + " " + manifest_sha + "; "
             "rc=$?; printf '\\n%s%s:%s\\n' '" + rc_marker[:10] + "' '" + rc_marker[10:] + "' \"$rc\"")
+
+
+def judge_build(captured, begin, rc_marker):
+    """Verdict on the serial bytes after the begin marker. The installer prints its JSON before unmount, sync and
+    poweroff, so the JSON alone is not enough: the guest kernel must also report its own power-down (a reset after the
+    JSON also ends QEMU with status 0 under -no-reboot), and any status line must be 0."""
+    returned = re.search(re.escape(rc_marker.encode()) + rb":([0-9]+)", captured)
+    require(returned is None or returned.group(1) == b"0", "provision-guest.sh failed in the guest; see build-serial.txt")
+    require(b"reboot: Restarting system" not in captured, "the guest reset instead of powering off")
+    require(b"reboot: Power down" in captured, "the guest did not report its own power-down")
+    return parse_provision(captured, begin)
+
+
+def evidence_bytes(buffer, begin):
+    """Only serial output from the begin marker on is kept: nothing typed during login (a prompt that echoes after a
+    console reset could otherwise put a password into the log)."""
+    index = buffer.find(begin.encode())
+    return buffer[index:] if index >= 0 else b"(no serial output kept: provisioning never started)\n"
 
 
 def parse_provision(serial, begin):
@@ -373,17 +391,15 @@ def provision_copy(state, copy, stage_raw, evidence):
         print("Installing the reviewed guest bootstrap (provision-guest.sh) ...", flush=True)
         serial.send(guest_command(copy_id, state["inputs"]["manifest_sha256"], begin, rc_marker))
         serial.expect(re.escape(begin.encode()), 120)
-        captured = begin.encode() + serial.until_exit(re.escape(rc_marker.encode()) + rb":([0-9]+)", 900)
+        serial.buf = begin.encode() + serial.buf     # keep the marker so failure evidence starts here
+        captured = serial.until_exit(re.escape(rc_marker.encode()) + rb":([0-9]+)", 900)
         log.write_bytes(captured)
-        returned = re.search(re.escape(rc_marker.encode()) + rb":([0-9]+)", captured)
-        require(returned is None or returned.group(1) == b"0",
-                "provision-guest.sh failed in the guest; see build-serial.txt")
+        result = judge_build(captured, begin, rc_marker)
         require(proc.wait(timeout=30) == 0, "build boot did not end with a clean guest poweroff")
-        result = parse_provision(captured, begin)
     except BaseException:
         user_pw = root_pw = None
-        if authenticated or serial.buf:
-            log.write_bytes(serial.buf[-262144:])
+        if not log.exists():
+            log.write_bytes(evidence_bytes(serial.buf, begin)[-262144:])
         print("STOP: the disposable copy is retained for inspection:", copy, file=sys.stderr)
         if proc.poll() is None and authenticated:
             try:                       # the installer returned: power the guest off from its own shell first
@@ -462,8 +478,8 @@ def packet(state):
 def cleanup_readback(state):
     leftovers = sudo_out("find", state["run_root"], "-mindepth", "1", "-printf", "%P\\n")
     no_qemu()
-    units = subprocess.run(["systemctl", "list-units", "--all", "--no-legend", "dincharya-vm-final02-*"],
-                           capture_output=True, text=True).stdout.strip()
+    units = subprocess.run(["systemctl", "list-units", "--all", "--no-legend", "--plain", "dincharya-vm-final02-*"],
+                           capture_output=True, text=True, check=True).stdout.strip()
     sealed_ok = (sudo_sha(state["sealed"]["guest_image"]) == state["sealed"]["guest_image_sha256"]
                  and sudo_sha(state["sealed"]["input_image"]) == state["sealed"]["input_image_sha256"])
     consumed = sorted(sudo_out("ls", state["consumed"]).split())

@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -127,6 +128,53 @@ class ProvisionOutput(unittest.TestCase):
             final02.parse_provision(b"no marker", self.BEGIN)
         with self.assertRaises(final02.Stop):
             final02.parse_provision(self.BEGIN.encode() + b"\r\nBLOCKED: guest installer failed\r\n", self.BEGIN)
+
+
+class BuildVerdict(unittest.TestCase):
+    BEGIN, RC = "DCAB_" + "4" * 24, "DCAR_" + "5" * 24
+    OK = {"installation": {"status": "installed-not-executed"}, "readback": {"ok": True}}
+
+    def captured(self, *tail):
+        return (self.BEGIN.encode() + b"\r\n" + json.dumps(self.OK).encode() + b"\r\n" + b"".join(tail))
+
+    def test_json_rc0_and_guest_power_down_pass(self):
+        out = self.captured(b"\r\n" + self.RC.encode() + b":0\r\n", b"[ 9.1] reboot: Power down\r\n")
+        self.assertEqual(final02.judge_build(out, self.BEGIN, self.RC), self.OK)
+        self.assertEqual(final02.judge_build(self.captured(b"reboot: Power down\r\n"), self.BEGIN, self.RC), self.OK)
+
+    def test_reset_after_valid_json_is_refused(self):
+        out = self.captured(b"reboot: Restarting system\r\n")
+        with self.assertRaisesRegex(final02.Stop, "reset"):
+            final02.judge_build(out, self.BEGIN, self.RC)
+
+    def test_late_nonzero_status_is_refused_even_with_valid_json(self):
+        out = self.captured(self.RC.encode() + b":1\r\n", b"reboot: Power down\r\n")
+        with self.assertRaisesRegex(final02.Stop, "failed in the guest"):
+            final02.judge_build(out, self.BEGIN, self.RC)
+
+    def test_missing_power_down_is_refused(self):
+        with self.assertRaisesRegex(final02.Stop, "power-down"):
+            final02.judge_build(self.captured(), self.BEGIN, self.RC)
+
+    def test_serial_evidence_never_includes_the_login_exchange(self):
+        login = b"dincharya-uat login: uatadmin\r\nPassword: s3cret-echoed\r\n"
+        kept = final02.evidence_bytes(login + self.BEGIN.encode() + b" rest", self.BEGIN)
+        self.assertTrue(kept.startswith(self.BEGIN.encode()))
+        self.assertNotIn(b"s3cret", kept)
+        self.assertNotIn(b"s3cret", final02.evidence_bytes(login, self.BEGIN))
+
+    def test_until_exit_stops_on_a_nonzero_status_and_returns_at_eof(self):
+        read_fd, write_fd = os.pipe()
+        proc = mock.Mock(stdout=os.fdopen(read_fd, "rb", buffering=0))
+        os.write(write_fd, b"x " + self.RC.encode() + b":2\n")
+        serial = final02.Serial(proc)
+        pattern = re.escape(self.RC.encode()) + rb":([0-9]+)"
+        self.assertIn(b":2", serial.until_exit(pattern, 5))
+        os.write(write_fd, b"more")
+        os.close(write_fd)
+        serial = final02.Serial(proc)
+        self.assertEqual(serial.until_exit(pattern, 5), b"more")
+        proc.stdout.close()
 
 
 class Boundaries(unittest.TestCase):

@@ -1,9 +1,18 @@
 # M2-FINAL-02 · Future-date VM qualification and positive Adhika acceptance
 
 Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civil, lunar, worker recovery and Telegram
-acceptance are complete and are not repeated. The VM candidate stays the reviewed FINAL
-`c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a`, as named in the [owner packet](FINAL-01-GRANTS.md). No clock or Adhika
-grant has been issued or consumed. Production stays under STOP.
+acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
+stays under STOP.
+
+**VM candidate `33023687c6130c2cef1cbb84a0682c5133ed6786`.** This is the minimal successor to the reviewed FINAL
+`c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
+`provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
+directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
+unreadable to the guest's `postgres` child. The script never ran, so nothing was consumed. The successor sets
+`umask 022` before the installer line, and `tests/test_vm_provision_guest.py` reproduces the refusal. Relative to
+`c1dc089` it changes no application, database, migration or calendar file. Its only other runtime change is the
+already reviewed recovery correction `496fabe` in `native_worker.py`, which the guest does not use. The owner
+re-adopts the candidate together with the two digests, because the plans and the protected checkout both bind it.
 
 ## Host access on 25 December 2026
 
@@ -63,9 +72,21 @@ If step 1 stops, nothing is consumed: the copy is kept and a new attempt needs a
 [installer README](../../tools/uat/isolated/vm_bootstrap_install/README.md)). If step 2 stops, the grant that was
 started is consumed and is not reused.
 
+## Review disposition (Codex, read-only, on `715dee9`)
+
+| Finding | Disposition |
+| --- | --- |
+| Installer under `umask 077` refuses its own 0755 directories, and the bootstrap tree is unreadable to `postgres` | Fixed at source in candidate `3302368`, with a regression test. |
+| Acceptance input extracted under `umask 077` is unreadable to the guest child | Fixed in `9ff36e3`: export under `umask 022`, with a test. |
+| Root-owned checkout cloned under `umask 077` is unreadable to the launch account | Fixed in `9ff36e3`: recursive `u=rwX,go=rX`. |
+| JSON plus QEMU exit 0 could accept a reset after the JSON | `judge_build` now requires the guest kernel's `reboot: Power down`, refuses `Restarting system` and any nonzero status line. Tests cover both cases. |
+| Failure log could include an echoed password | Serial evidence is kept only from the begin marker on, including on failure, with a test. |
+| Cleanup accepted a failed `systemctl list-units` as zero units | The command must now exit 0. |
+| Sealed layout, grant single use, plan recheck, systemd-run syntax | OK. |
+
 ## Offline verification
 
-`tests/test_vm_final02.py` (12 tests) covers:
+`tests/test_vm_final02.py` (18 tests) and `tests/test_vm_provision_guest.py` (2 tests) cover:
 
 - manifest parity with the README procedure, and refusal of links;
 - the export of exactly the candidate's tracked files;
@@ -75,6 +96,9 @@ started is consumed and is not reused.
 - provisioning JSON parsing that refuses a failed readback;
 - the launcher service boundary and the grant environment;
 - a networkless build boot;
-- refusal of grants other than the rendered digests.
+- refusal of grants other than the rendered digests;
+- the build verdict: reset after valid JSON, a late nonzero status and a missing power-down are all refused;
+- serial evidence without the login exchange;
+- the installer running under umask 022.
 
 `test_uat_vm_final.py` still passes. No offline result qualifies real KVM.
