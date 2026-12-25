@@ -50,13 +50,20 @@ INSTALLER = "tools/uat/isolated/vm_bootstrap_install/install.py"
 # Read-only guest survey printed before installation, so any stop is diagnosable from the serial evidence: the
 # installer's own residue scan, runtime tree modes, the kernel command line and GRUB settings, and unit links that a
 # mask would meet. Never fails the command (each part ends with `|| true`).
-SURVEY = ("{ echo SURVEY-BEGIN; /usr/bin/python3 -I -S -B $INSTALLER residual || true; "
-          "stat -c '%a %U %n' /opt/python312 /opt/pg17 /opt/dincharya-timeshift-venv "
+SURVEY = ("{ echo SURVEY-BEGIN; "
+          "/usr/bin/python3 -I -S -B $INSTALLER residual | /usr/bin/python3 -I -S -c "
+          "'import json,sys; r=json.load(sys.stdin); print(json.dumps({k: len(v) if isinstance(v, list) else v "
+          "for k, v in r.items()}, sort_keys=True)); print(json.dumps({k: r[k] for k in (\"sudoers_d\", "
+          "\"scheduled_jobs\")}, sort_keys=True))' || true; "
+          "stat -c '%a %U %n' /opt /opt/python312 /opt/pg17 /opt/dincharya-timeshift-venv "
           "/opt/dincharya-timeshift-venv/bin /opt/dincharya-timeshift-venv/lib || true; "
-          "cat /proc/cmdline; grep -h '^GRUB_CMDLINE' /etc/default/grub /etc/default/grub.d/*.cfg 2>/dev/null || true; "
+          "for f in /proc/cmdline /etc/default/grub /etc/default/grub.d/*.cfg; do "
+          "[ -r \"$f\" ] && printf '%s no-kvmclock=%s console=%s clocksource=%s\\n' \"$f\" "
+          "\"$(grep -o 'no-kvmclock' \"$f\" | wc -l)\" \"$(grep -o 'console=[^ \\\"]*' \"$f\" | tr '\\n' ,)\" "
+          "\"$(grep -o 'clocksource=[^ \\\"]*' \"$f\" | tr '\\n' ,)\"; done || true; "
           "ls -ld /etc/default/grub.d 2>&1 || true; "
           "for u in ssh.service sshd.service systemd-timesyncd.service networking.service; do "
-          "ls -l /etc/systemd/system/$u 2>/dev/null || true; done; echo SURVEY-END; } && ")
+          "ls -l /etc/systemd/system/$u 2>/dev/null || true; done; echo SURVEY-END; :; } 2>&1 | head -c 6000 && ")
 HEX = re.compile(r"[0-9a-f]{64}")
 # The dedicated launcher boundary of NATIVE-TIMESHIFT.md step 4 (the probe re-checks uid, capabilities, NoNewPrivs and
 # a loopback-only namespace). Write access is limited to the empty run root and the private grant ledger.

@@ -107,6 +107,28 @@ class GuestCommand(unittest.TestCase):
         self.assertNotIn("provision-guest", done.stdout)
 
 
+class Survey(unittest.TestCase):
+    def test_survey_is_bounded_never_aborts_and_prints_counts_not_values(self):
+        script = final02.SURVEY.replace("$INSTALLER", "/nonexistent/install.py").removesuffix(" && ")
+        done = subprocess.run(["sh", "-e", "-c", script + "; echo CHAIN-CONTINUES"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("SURVEY-END", done.stdout)
+        self.assertIn("CHAIN-CONTINUES", done.stdout)
+        self.assertIn("head -c 6000", final02.SURVEY)
+        self.assertRegex(done.stdout, r"/proc/cmdline no-kvmclock=\d+ ")
+
+    def test_residue_summary_prints_counts_and_schedule_paths_only(self):
+        summary = final02.SURVEY.split("| /usr/bin/python3 -I -S -c ", 1)[1].split(" || true;", 1)[0]
+        report = {"clusters": [{"path": "/x", "system_identifier": "1"}], "unlocked_accounts": ["someone"],
+                  "authorized_keys": [], "ssh_directories": [], "ssh_host_keys": ["/etc/ssh/k"],
+                  "sudoers_d": [], "scheduled_jobs": ["/etc/cron.d/x"], "clean": False}
+        done = subprocess.run(["sh", "-c", "/usr/bin/python3 -I -S -c " + summary], input=json.dumps(report),
+                              capture_output=True, text=True, check=True)
+        self.assertNotIn("someone", done.stdout)
+        self.assertIn('"unlocked_accounts": 1', done.stdout)
+        self.assertIn('"scheduled_jobs": ["/etc/cron.d/x"]', done.stdout)
+
+
 class ProvisionOutput(unittest.TestCase):
     BEGIN = "DCAB_" + "3" * 24
 

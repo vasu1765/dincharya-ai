@@ -64,6 +64,27 @@ class DebianTimerEnablement(unittest.TestCase):
             "/etc/systemd/system/mine.timer", "/etc/systemd/system/timers.target.wants/evil.timer",
             "/etc/systemd/system/timers.target.wants/other.timer", "/etc/systemd/system/timers.target.wants/rel.timer"])
 
+    def test_the_exception_covers_only_timer_enablement_links(self):
+        """Review finding: an unowned cron link to a packaged file, a package timer linked outside
+        timers.target.wants, and a local schedule override of a package timer must all stay foreign."""
+        write(self.root, "/var/lib/dpkg/info/coreutils.list", "/usr/bin/true\n")
+        write(self.root, "/usr/bin/true", "elf")
+        link(self.root, "/etc/cron.daily/true", "/usr/bin/true")
+        link(self.root, "/etc/systemd/system/multi-user.target.wants/apt-daily.timer",
+             "/lib/systemd/system/apt-daily.timer")
+        write(self.root, "/etc/systemd/system/apt-daily.timer.d/override.conf", "[Timer]\nOnCalendar=minutely")
+        link(self.root, "/etc/systemd/system/timers.target.wants/x.timer", "/lib/systemd/system/sub/../x.timer")
+        report = installer_residual(self.root)
+        self.assertEqual(report["scheduled_jobs"], [
+            "/etc/cron.daily/true", "/etc/systemd/system/apt-daily.timer.d/override.conf",
+            "/etc/systemd/system/multi-user.target.wants/apt-daily.timer",
+            "/etc/systemd/system/timers.target.wants/x.timer"])
+
+    def test_a_package_shipped_override_is_not_foreign(self):
+        write(self.root, "/var/lib/dpkg/info/pkg.list", "/etc/systemd/system/fstrim.timer.d/pkg.conf\n")
+        write(self.root, "/etc/systemd/system/fstrim.timer.d/pkg.conf", "[Timer]")
+        self.assertEqual(installer_residual(self.root)["scheduled_jobs"], [])
+
 
 def installer_residual(root):
     with mock.patch.object(install, "find_clusters", return_value=[]):
@@ -103,6 +124,11 @@ class RuntimeReadableByPostgres(unittest.TestCase):
         install.share_runtime([str(self.venv)], owner=os.getuid())      # idempotent
         self.assertEqual(modes, self.modes())
 
+    def test_never_changes_a_private_multiply_linked_file(self):
+        os.link(self.venv / "bin/activate", self.root / "outside")
+        with self.assertRaisesRegex(install.Refused, "multiply linked"):
+            install.share_runtime([str(self.venv)], owner=os.getuid())
+
     def test_refuses_group_writable_setuid_or_foreign_entries(self):
         (self.venv / "bin/tool").chmod(0o4755)
         with self.assertRaises(install.Refused):
@@ -141,6 +167,10 @@ class GrubTokenExactlyOnce(unittest.TestCase):
         shell = shutil.which("dash") or "/bin/sh"
         return subprocess.run([shell, "-c", script], capture_output=True, text=True, check=True).stdout.splitlines()
 
+    def test_wildcard_arguments_are_kept_literal(self):
+        normal, _ = self.lines("init=/bin/* no-kvmclock", "quiet")
+        self.assertIn("init=/bin/*", normal.split())
+
     def test_every_generated_line_has_the_token_exactly_once(self):
         cases = (("", "quiet"), ("no-kvmclock", "quiet"), ("console=ttyS0,115200n8", "quiet no-kvmclock"),
                  ("no-kvmclock console=ttyS0", "no-kvmclock quiet"), ("no-kvmclock no-kvmclock", ""))
@@ -167,24 +197,39 @@ class MaskOverPackageAliases(unittest.TestCase):
     """systemctl mask fails on an existing alias link such as an enabled openssh-server's sshd.service."""
 
     def test_package_aliases_are_removed_masks_kept_and_local_units_refused(self):
-        root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root)
-        os.symlink("/lib/systemd/system/ssh.service", root / "sshd.service")
-        os.symlink("/dev/null", root / "systemd-timesyncd.service")
-        install.clear_mask_targets(root)
-        self.assertFalse((root / "sshd.service").is_symlink())
-        self.assertEqual(os.readlink(root / "systemd-timesyncd.service"), "/dev/null")
-        os.symlink("/opt/evil.service", root / "ssh.service")
-        with self.assertRaisesRegex(install.Refused, "unexpected unit link"):
-            install.clear_mask_targets(root)
-        (root / "ssh.service").unlink()
-        (root / "chrony.service").write_text("[Service]")
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base)
+        units = base / "etc/systemd/system"
+        units.mkdir(parents=True)
+        write(base, "/lib/systemd/system/ssh.service", "[Service]")
+        write(base, "/lib/systemd/system/chrony.service", "[Service]")
+        write(base, "/var/lib/dpkg/info/openssh-server.list", "/lib/systemd/system/ssh.service\n")
+        os.symlink("/lib/systemd/system/ssh.service", units / "sshd.service")
+        os.symlink("/dev/null", units / "systemd-timesyncd.service")
+        install.clear_mask_targets(units, root=base)
+        self.assertFalse((units / "sshd.service").is_symlink())
+        self.assertEqual(os.readlink(units / "systemd-timesyncd.service"), "/dev/null")
+        for bad in ("/opt/evil.service", "/lib/systemd/system/chrony.service",          # outside / not package-owned
+                    "/lib/systemd/system/missing.service", "/lib/systemd/system/../systemd/system/ssh.service"):
+            os.symlink(bad, units / "ssh.service")
+            with self.assertRaisesRegex(install.Refused, "unexpected unit link"):
+                install.clear_mask_targets(units, root=base)
+            (units / "ssh.service").unlink()
+        (units / "chrony.service").write_text("[Service]")
         with self.assertRaisesRegex(install.Refused, "local unit file"):
-            install.clear_mask_targets(root)
+            install.clear_mask_targets(units, root=base)
 
     def test_harden_clears_before_masking(self):
         source = Path(install.__file__).read_text()
         self.assertLess(source.index("    clear_mask_targets()\n"), source.index('run(["/usr/bin/systemctl", "mask", *MASKS])'))
+
+
+class CommandDiagnostics(unittest.TestCase):
+    def test_failed_command_names_its_operation_and_status(self):
+        with mock.patch.object(install.subprocess, "run",
+                               side_effect=subprocess.CalledProcessError(5, ["/usr/bin/systemctl", "mask"])):
+            with self.assertRaisesRegex(install.Refused, r"guest command failed: systemctl mask \(exit 5\)"):
+                install.run(["/usr/bin/systemctl", "mask", "ssh.service"])
 
 
 class InstallerDiagnostics(unittest.TestCase):
@@ -215,7 +260,8 @@ class InstallerDiagnostics(unittest.TestCase):
                 mock.patch.object(install, "readback", return_value=checks), redirect_stderr(err):
             with self.assertRaises(install.Refused):
                 install.provision(args)
-        self.assertIn('READBACK FAILED: {"grub_configuration": {"ok": false}}', err.getvalue())
+        self.assertIn("READBACK FAILED: grub_configuration\n", err.getvalue())
+        self.assertNotIn("swap", err.getvalue())
 
 
 if __name__ == "__main__":

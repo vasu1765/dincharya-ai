@@ -77,6 +77,9 @@ def run(argv, timeout=30):
         output = subprocess.run(argv, env=ENV, cwd="/", stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 text=True, check=True, timeout=timeout).stdout
+    except subprocess.CalledProcessError as exc:
+        raise Refused(f"guest command failed: {Path(argv[0]).name} {' '.join(map(str, argv[1:2]))} "
+                      f"(exit {exc.returncode})") from exc
     except (OSError, subprocess.SubprocessError) as exc:
         raise Refused("guest command failed: " + Path(argv[0]).name) from exc
     return output.strip()
@@ -165,7 +168,7 @@ def runtime_probe(interpreter, inventory):
         runtime_inventory.verify(inventory)
         runtime_inventory.check_coverage(inventory, interpreter)
     except (runtime_inventory.InventoryRefused, OSError) as exc:
-        raise Refused("prepared runtime inventory differs") from exc
+        raise Refused("prepared runtime inventory differs: " + str(exc)[:160]) from exc
     _interpreter_checks(interpreter, inventory)
     code = ("import json,sys,importlib.metadata as m; "
             "import psycopg; "
@@ -217,10 +220,11 @@ def remove_guest_ssh(accounts):
             shutil.rmtree(path)
 
 
-def clear_mask_targets(systemd=SYSTEMD):
+def clear_mask_targets(systemd=SYSTEMD, root=Path("/")):
     """`systemctl mask` refuses a name that already has a link in /etc/systemd/system, e.g. the sshd.service alias an
     enabled Debian openssh-server leaves there. Remove only such package unit links (aliases or enablement links to a
     unit under /lib or /usr/lib/systemd/system); an existing mask stays; anything else is refused."""
+    owned = dpkg_owned(root)
     for name in MASKS:
         path = Path(systemd) / name
         if not path.is_symlink():
@@ -229,8 +233,11 @@ def clear_mask_targets(systemd=SYSTEMD):
         target = os.readlink(path)
         if target == "/dev/null":
             continue
-        require(target.startswith(("/lib/systemd/system/", "/usr/lib/systemd/system/")),
-                "unexpected unit link: " + name)
+        unit = Path(target)
+        forms = {target, target.removeprefix("/usr"), "/usr" + target}
+        require(str(unit.parent) in PACKAGE_UNIT_DIRS and ".." not in unit.parts
+                and at(root, target).is_file() and not at(root, target).is_symlink()
+                and any(form in owned for form in forms), "unexpected unit link: " + name)
         path.unlink()
 
 
@@ -465,6 +472,7 @@ def install(args):
 
 
 # Read-only residual scan, residual removal and post-install readback (owner-run, root).
+PACKAGE_UNIT_DIRS = ("/lib/systemd/system", "/usr/lib/systemd/system")
 
 SYSTEM_ID = re.compile(r"[0-9]{10,25}")
 SKIP_TOP = ("proc", "sys", "dev")
@@ -472,9 +480,9 @@ SKIP_TOP = ("proc", "sys", "dev")
 # either variable; recovery entries use GRUB_CMDLINE_LINUX only. Remove every existing token from both variables and add
 # it to GRUB_CMDLINE_LINUX exactly once, so every generated linux line has it exactly once.
 GRUB_DROPIN = (
-    'GRUB_CMDLINE_LINUX_DEFAULT="$(for t in $GRUB_CMDLINE_LINUX_DEFAULT; do [ "$t" = no-kvmclock ] || '
+    'GRUB_CMDLINE_LINUX_DEFAULT="$(set -f; for t in $GRUB_CMDLINE_LINUX_DEFAULT; do [ "$t" = no-kvmclock ] || '
     'printf \'%s \' "$t"; done)"\n'
-    'GRUB_CMDLINE_LINUX="$(for t in $GRUB_CMDLINE_LINUX; do [ "$t" = no-kvmclock ] || '
+    'GRUB_CMDLINE_LINUX="$(set -f; for t in $GRUB_CMDLINE_LINUX; do [ "$t" = no-kvmclock ] || '
     'printf \'%s \' "$t"; done)no-kvmclock"\n'
 )
 
@@ -628,19 +636,20 @@ def residual(root=Path("/")):
     users, shadow = accounts(root)
     owned = dpkg_owned(root)
 
-    def package_unit(path):
-        """A unit enablement symlink (deb-systemd-helper, e.g. timers.target.wants/apt-daily.timer) whose target is a
-        unit file a package owns. The link itself is in no dpkg list, but it schedules nothing a package did not."""
-        if not path.is_symlink():
+    def package_timer(path):
+        """Only a deb-systemd-helper enablement link: a same-named absolute link in timers.target.wants to a timer unit
+        directly under /lib or /usr/lib/systemd/system that a package owns. The link itself is in no dpkg list, but it
+        schedules nothing a package did not. Cron, at and sudoers keep the plain ownership rule."""
+        if not path.is_symlink() or path.parent.name != "timers.target.wants" or not path.name.endswith(".timer"):
             return False
         target = os.readlink(path)
-        if not target.startswith("/") or Path(target).name != path.name:
+        if Path(target).name != path.name or str(Path(target).parent) not in PACKAGE_UNIT_DIRS:
             return False
         forms = {target, target.removeprefix("/usr"), "/usr" + target}
-        return any(form in owned for form in forms) and at(root, target).is_file()
+        return any(form in owned for form in forms) and at(root, target).is_file() and not at(root, target).is_symlink()
 
-    def foreign(paths):
-        return sorted(p for p in paths if "/" + p.relative_to(root).as_posix() not in owned and not package_unit(p))
+    def foreign(paths, allow=lambda path: False):
+        return sorted(p for p in paths if "/" + p.relative_to(root).as_posix() not in owned and not allow(p))
 
     def listing(pattern_dir, pattern="*"):
         directory = at(root, pattern_dir)
@@ -657,6 +666,9 @@ def residual(root=Path("/")):
                              "/var/spool/at", "/var/spool/cron/atspool") for p in listing(d)]
     timers = [p for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")
               if at(root, d).is_dir() for p in at(root, d).rglob("*.timer")]
+    # Local schedule overrides of any timer (drop-ins) are foreign unless a package ships them.
+    overrides = [p for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/etc/systemd/user")
+                 if at(root, d).is_dir() for p in at(root, d).rglob("*.timer.d/*.conf")]
     for home in sorted(homes):
         timers += list(at(root, home).glob(".config/systemd/user/*.timer"))
     report = {
@@ -666,7 +678,8 @@ def residual(root=Path("/")):
         "authorized_keys": keys, "ssh_directories": ssh_dirs,
         "ssh_host_keys": sorted("/" + p.relative_to(root).as_posix() for p in at(root, "/etc/ssh").glob("ssh_host_*")),
         "sudoers_d": ["/" + p.relative_to(root).as_posix() for p in foreign(listing("/etc/sudoers.d"))],
-        "scheduled_jobs": ["/" + p.relative_to(root).as_posix() for p in foreign(scheduled + timers)],
+        "scheduled_jobs": sorted("/" + p.relative_to(root).as_posix()
+                                 for p in foreign(scheduled + overrides) + foreign(timers, package_timer)),
     }
     report["clean"] = not any(report[k] for k in report if k != "clean")
     return report
@@ -938,6 +951,8 @@ def share_runtime(roots, owner=0):
             if stat.S_ISDIR(info.st_mode) or info.st_mode & 0o100:
                 mode |= 0o011
             if mode != stat.S_IMODE(info.st_mode):
+                # A hard link may lead outside the runtime trees: never change such a file's mode.
+                require(stat.S_ISDIR(info.st_mode) or info.st_nlink == 1, "multiply linked runtime file is private")
                 path.chmod(mode)
 
 
@@ -957,8 +972,8 @@ def provision(args):
     checks = readback(show=systemctl_show)
     if not checks["ok"]:
         rows = checks.get("checks", {})
-        failed = {name: check for name, check in rows.items() if not check.get("ok")}
-        print("READBACK FAILED: " + json.dumps(failed, sort_keys=True), file=sys.stderr)
+        print("READBACK FAILED: " + ",".join(sorted(name for name, check in rows.items() if not check.get("ok"))),
+              file=sys.stderr)
     require(checks["ok"], "guest installation readback failed")
     return {"installation": record, "readback": checks}
 
