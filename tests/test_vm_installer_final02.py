@@ -1,0 +1,222 @@
+"""FINAL-02 guest installer corrections, reproduced offline against a Debian 12 shaped tree.
+
+The first attended preparation stopped in provision-guest.sh with the installer's generic BLOCKED line. Inspection of
+every stage against a standard Debian 12 runtime prepared by the v3 automation found these blockers."""
+import io
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from unittest import mock
+
+from tools.uat.isolated.vm_bootstrap_install import install
+
+
+def write(root, path, text="x"):
+    target = Path(root) / path.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+    return target
+
+
+def link(root, path, destination):
+    target = Path(root) / path.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(destination, target)
+
+
+class DebianTimerEnablement(unittest.TestCase):
+    """Blocker 1: deb-systemd-helper enable symlinks are in no dpkg list and were reported as foreign schedules."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        write(self.root, "/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
+        write(self.root, "/etc/shadow", "root:!:1:::::\n")
+        units = ["/lib/systemd/system/apt-daily.timer", "/lib/systemd/system/logrotate.timer",
+                 "/usr/lib/systemd/system/fstrim.timer"]
+        write(self.root, "/var/lib/dpkg/info/apt.list", units[0] + "\n")
+        write(self.root, "/var/lib/dpkg/info/logrotate.list", units[1] + "\n")
+        write(self.root, "/var/lib/dpkg/info/util-linux.list", "/lib/systemd/system/fstrim.timer\n")
+        for unit in units:
+            write(self.root, unit, "[Timer]")
+        for name, target in (("apt-daily.timer", units[0]), ("logrotate.timer", units[1]),
+                             ("fstrim.timer", "/usr/lib/systemd/system/fstrim.timer")):
+            link(self.root, "/etc/systemd/system/timers.target.wants/" + name, target)
+
+    def test_package_timer_enablement_is_not_foreign(self):
+        report = installer_residual(self.root)
+        self.assertEqual(report["scheduled_jobs"], [])
+        self.assertTrue(report["clean"], report)
+
+    def test_unowned_timers_and_renamed_links_are_still_foreign(self):
+        write(self.root, "/etc/systemd/system/mine.timer", "[Timer]")
+        write(self.root, "/opt/x/evil.timer", "[Timer]")
+        link(self.root, "/etc/systemd/system/timers.target.wants/evil.timer", "/opt/x/evil.timer")
+        link(self.root, "/etc/systemd/system/timers.target.wants/other.timer", "/lib/systemd/system/apt-daily.timer")
+        link(self.root, "/etc/systemd/system/timers.target.wants/rel.timer", "../../../../lib/systemd/system/rel.timer")
+        report = installer_residual(self.root)
+        self.assertEqual(report["scheduled_jobs"], [
+            "/etc/systemd/system/mine.timer", "/etc/systemd/system/timers.target.wants/evil.timer",
+            "/etc/systemd/system/timers.target.wants/other.timer", "/etc/systemd/system/timers.target.wants/rel.timer"])
+
+
+def installer_residual(root):
+    with mock.patch.object(install, "find_clusters", return_value=[]):
+        return install.residual(root)
+
+
+class RuntimeReadableByPostgres(unittest.TestCase):
+    """Blocker 2: the v3 venv was created under umask 077; the journey runs it as the postgres user."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.venv = self.root / "venv"
+        (self.venv / "bin").mkdir(parents=True)
+        (self.venv / "lib/site-packages/psycopg").mkdir(parents=True)
+        (self.venv / "lib/site-packages/psycopg/__init__.py").write_text("")
+        (self.venv / "bin/activate").write_text("")
+        (self.venv / "bin/tool").write_text("#!/bin/sh\n")
+        os.symlink("/usr/bin/python3", self.venv / "bin/python")
+        for path in self.venv.rglob("*"):
+            if not path.is_symlink():
+                path.chmod(0o700 if path.is_dir() or path.name == "tool" else 0o600)
+        self.venv.chmod(0o700)
+
+    def modes(self):
+        return {p.relative_to(self.venv).as_posix(): stat.S_IMODE(p.lstat().st_mode)
+                for p in self.venv.rglob("*") if not p.is_symlink()}
+
+    def test_private_runtime_becomes_readable_without_any_write_bit(self):
+        install.share_runtime([str(self.venv)], owner=os.getuid())
+        modes = self.modes()
+        self.assertEqual(modes["lib/site-packages/psycopg/__init__.py"], 0o644)
+        self.assertEqual(modes["bin/tool"], 0o755)
+        self.assertEqual(modes["lib/site-packages"], 0o755)
+        self.assertEqual(stat.S_IMODE(self.venv.stat().st_mode), 0o755)
+        self.assertFalse(any(m & 0o022 for m in modes.values()))
+        install.share_runtime([str(self.venv)], owner=os.getuid())      # idempotent
+        self.assertEqual(modes, self.modes())
+
+    def test_refuses_group_writable_setuid_or_foreign_entries(self):
+        (self.venv / "bin/tool").chmod(0o4755)
+        with self.assertRaises(install.Refused):
+            install.share_runtime([str(self.venv)], owner=os.getuid())
+        (self.venv / "bin/tool").chmod(0o775)
+        with self.assertRaises(install.Refused):
+            install.share_runtime([str(self.venv)], owner=os.getuid())
+        with self.assertRaises(install.Refused):
+            install.share_runtime([str(self.venv)], owner=os.getuid() + 1)
+
+    def test_provision_shares_the_runtime_before_pinning_the_inventory(self):
+        order = []
+        args = mock.Mock(copy_id="ab" * 16, python=Path("/opt/dincharya-timeshift-venv/bin/python"),
+                         runtime_inventory=self.root / "inventory.json")
+        with mock.patch.object(install, "trusted_marker"), \
+                mock.patch.object(install, "residual", return_value={"clusters": [], "sudoers_d": [],
+                                                                      "scheduled_jobs": []}), \
+                mock.patch.object(install, "share_runtime", side_effect=lambda r: order.append(("share", r))), \
+                mock.patch.object(install.runtime_inventory, "build",
+                                  side_effect=lambda r: order.append(("inventory", r)) or {}), \
+                mock.patch.object(install, "install", return_value={}), \
+                mock.patch.object(install, "readback", return_value={"ok": True, "checks": {}}):
+            install.provision(args)
+        roots = ["/opt/python312", "/opt/pg17", "/opt/dincharya-timeshift-venv"]
+        self.assertEqual(order, [("share", roots), ("inventory", roots)])
+
+
+class GrubTokenExactlyOnce(unittest.TestCase):
+    """Blocker 3: the prepared runtime already boots with no-kvmclock; appending it to _DEFAULT doubled it on normal
+    entries and missed recovery entries, so the exactly-once readback could never pass."""
+
+    def lines(self, linux, default):
+        script = (f'GRUB_CMDLINE_LINUX="{linux}"\nGRUB_CMDLINE_LINUX_DEFAULT="{default}"\n' + install.GRUB_DROPIN +
+                  'echo "linux /vmlinuz root=UUID=x ro ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT}"\n'
+                  'echo "linux /vmlinuz root=UUID=x ro single ${GRUB_CMDLINE_LINUX}"\n')
+        shell = shutil.which("dash") or "/bin/sh"
+        return subprocess.run([shell, "-c", script], capture_output=True, text=True, check=True).stdout.splitlines()
+
+    def test_every_generated_line_has_the_token_exactly_once(self):
+        cases = (("", "quiet"), ("no-kvmclock", "quiet"), ("console=ttyS0,115200n8", "quiet no-kvmclock"),
+                 ("no-kvmclock console=ttyS0", "no-kvmclock quiet"), ("no-kvmclock no-kvmclock", ""))
+        for linux, default in cases:
+            for line in self.lines(linux, default):
+                self.assertEqual(line.split().count("no-kvmclock"), 1, (linux, default, line))
+                self.assertNotIn("no-kvmclockx", line)
+
+    def test_other_tokens_are_preserved(self):
+        normal, recovery = self.lines("console=ttyS0,115200n8 no-kvmclock", "quiet")
+        self.assertIn("console=ttyS0,115200n8", normal.split())
+        self.assertIn("quiet", normal.split())
+        self.assertIn("console=ttyS0,115200n8", recovery.split())
+
+    def test_harden_creates_a_missing_dropin_directory(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        source = Path(install.__file__).read_text()
+        self.assertIn("grub.parent.mkdir(mode=0o755, exist_ok=True)", source)
+        self.assertIn("grub.write_text(GRUB_DROPIN)", source)
+
+
+class MaskOverPackageAliases(unittest.TestCase):
+    """systemctl mask fails on an existing alias link such as an enabled openssh-server's sshd.service."""
+
+    def test_package_aliases_are_removed_masks_kept_and_local_units_refused(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        os.symlink("/lib/systemd/system/ssh.service", root / "sshd.service")
+        os.symlink("/dev/null", root / "systemd-timesyncd.service")
+        install.clear_mask_targets(root)
+        self.assertFalse((root / "sshd.service").is_symlink())
+        self.assertEqual(os.readlink(root / "systemd-timesyncd.service"), "/dev/null")
+        os.symlink("/opt/evil.service", root / "ssh.service")
+        with self.assertRaisesRegex(install.Refused, "unexpected unit link"):
+            install.clear_mask_targets(root)
+        (root / "ssh.service").unlink()
+        (root / "chrony.service").write_text("[Service]")
+        with self.assertRaisesRegex(install.Refused, "local unit file"):
+            install.clear_mask_targets(root)
+
+    def test_harden_clears_before_masking(self):
+        source = Path(install.__file__).read_text()
+        self.assertLess(source.index("    clear_mask_targets()\n"), source.index('run(["/usr/bin/systemctl", "mask", *MASKS])'))
+
+
+class InstallerDiagnostics(unittest.TestCase):
+    """The first stop printed only BLOCKED. The fixed refusal text is now reported (no secrets: installer strings)."""
+
+    def test_refusal_reason_is_printed(self):
+        err = io.StringIO()
+        with mock.patch.object(install, "provision", side_effect=install.Refused("unresolved guest residues")), \
+                redirect_stderr(err):
+            code = install.main(["provision", "--copy-id", "ab" * 16, "--source", "/s", "--source-manifest", "/m",
+                                 "--source-manifest-sha256", "0" * 64, "--input-manifest", "/i",
+                                 "--input-manifest-sha256", "0" * 64, "--runtime-inventory", "/r", "--python", "/p"])
+        self.assertEqual(code, 1)
+        self.assertIn("BLOCKED: guest installer failed (Refused: unresolved guest residues)", err.getvalue())
+
+    def test_failed_readback_names_its_checks(self):
+        err = io.StringIO()
+        checks = {"ok": False, "checks": {"grub_configuration": {"ok": False}, "swap": {"ok": True}}}
+        args = mock.Mock(copy_id="ab" * 16, python=Path("/opt/v/bin/python"), runtime_inventory=Path("/nonexistent"))
+        with mock.patch.object(install, "trusted_marker"), \
+                mock.patch.object(install, "residual", return_value={"clusters": [], "sudoers_d": [],
+                                                                      "scheduled_jobs": []}), \
+                mock.patch.object(install, "share_runtime"), \
+                mock.patch.object(install.runtime_inventory, "build", return_value={}), \
+                mock.patch("builtins.open", mock.mock_open()), mock.patch.object(Path, "open", mock.mock_open()), \
+                mock.patch.object(install, "digest", return_value="0" * 64), \
+                mock.patch.object(install, "install", return_value={}), \
+                mock.patch.object(install, "readback", return_value=checks), redirect_stderr(err):
+            with self.assertRaises(install.Refused):
+                install.provision(args)
+        self.assertIn('READBACK FAILED: {"grub_configuration": {"ok": false}}', err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

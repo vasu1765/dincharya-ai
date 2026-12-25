@@ -217,6 +217,23 @@ def remove_guest_ssh(accounts):
             shutil.rmtree(path)
 
 
+def clear_mask_targets(systemd=SYSTEMD):
+    """`systemctl mask` refuses a name that already has a link in /etc/systemd/system, e.g. the sshd.service alias an
+    enabled Debian openssh-server leaves there. Remove only such package unit links (aliases or enablement links to a
+    unit under /lib or /usr/lib/systemd/system); an existing mask stays; anything else is refused."""
+    for name in MASKS:
+        path = Path(systemd) / name
+        if not path.is_symlink():
+            require(not path.exists(), "unexpected local unit file: " + name)
+            continue
+        target = os.readlink(path)
+        if target == "/dev/null":
+            continue
+        require(target.startswith(("/lib/systemd/system/", "/usr/lib/systemd/system/")),
+                "unexpected unit link: " + name)
+        path.unlink()
+
+
 def harden_guest():
     # Do not silently delete an unidentified database. A prepared base with any
     # unexplained test cluster is refused for attended rollback/disposal.
@@ -236,6 +253,7 @@ def harden_guest():
         accounts = pwd.getpwall()
     postgres = [account for account in accounts if account.pw_name == "postgres"]
     require(len(postgres) == 1 and postgres[0].pw_uid != 0, "dedicated PostgreSQL identity required")
+    clear_mask_targets()
     run(["/usr/bin/systemctl", "mask", *MASKS])
     run(["/usr/sbin/swapoff", "-a"])
     require(len(Path("/proc/swaps").read_text().splitlines()) == 1, "guest swap remains active")
@@ -245,8 +263,10 @@ def harden_guest():
             run(["/usr/sbin/usermod", "--password", "!", "--shell", "/usr/sbin/nologin", account.pw_name])
     remove_guest_ssh(accounts)
     grub = Path("/etc/default/grub.d/99-dincharya-uat.cfg")
-    require(grub.parent.is_dir() and not grub.exists(), "guest GRUB configuration unexpected")
-    grub.write_text('GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT no-kvmclock"\n')
+    grub.parent.mkdir(mode=0o755, exist_ok=True)
+    require(grub.parent.is_dir() and not grub.parent.is_symlink() and not grub.exists(),
+            "guest GRUB configuration unexpected")
+    grub.write_text(GRUB_DROPIN)
     run(["/usr/sbin/update-grub"], timeout=60)
     # Disable persistent swap even if there is a generator or fstab entry.
     fstab = Path("/etc/fstab")
@@ -448,7 +468,15 @@ def install(args):
 
 SYSTEM_ID = re.compile(r"[0-9]{10,25}")
 SKIP_TOP = ("proc", "sys", "dev")
-GRUB_DROPIN = 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT no-kvmclock"\n'
+# Sourced by grub-mkconfig (POSIX sh) after /etc/default/grub. The prepared runtime may already carry no-kvmclock in
+# either variable; recovery entries use GRUB_CMDLINE_LINUX only. Remove every existing token from both variables and add
+# it to GRUB_CMDLINE_LINUX exactly once, so every generated linux line has it exactly once.
+GRUB_DROPIN = (
+    'GRUB_CMDLINE_LINUX_DEFAULT="$(for t in $GRUB_CMDLINE_LINUX_DEFAULT; do [ "$t" = no-kvmclock ] || '
+    'printf \'%s \' "$t"; done)"\n'
+    'GRUB_CMDLINE_LINUX="$(for t in $GRUB_CMDLINE_LINUX; do [ "$t" = no-kvmclock ] || '
+    'printf \'%s \' "$t"; done)no-kvmclock"\n'
+)
 
 
 def at(root, path):
@@ -600,8 +628,19 @@ def residual(root=Path("/")):
     users, shadow = accounts(root)
     owned = dpkg_owned(root)
 
+    def package_unit(path):
+        """A unit enablement symlink (deb-systemd-helper, e.g. timers.target.wants/apt-daily.timer) whose target is a
+        unit file a package owns. The link itself is in no dpkg list, but it schedules nothing a package did not."""
+        if not path.is_symlink():
+            return False
+        target = os.readlink(path)
+        if not target.startswith("/") or Path(target).name != path.name:
+            return False
+        forms = {target, target.removeprefix("/usr"), "/usr" + target}
+        return any(form in owned for form in forms) and at(root, target).is_file()
+
     def foreign(paths):
-        return sorted(p for p in paths if "/" + p.relative_to(root).as_posix() not in owned)
+        return sorted(p for p in paths if "/" + p.relative_to(root).as_posix() not in owned and not package_unit(p))
 
     def listing(pattern_dir, pattern="*"):
         directory = at(root, pattern_dir)
@@ -881,18 +920,45 @@ def add_install_arguments(parser, *, generate=False):
     parser.add_argument("--python", type=Path, required=True)
 
 
+def share_runtime(roots, owner=0):
+    """The journey runs the runtime interpreter and PostgreSQL tools as the unprivileged postgres user. A runtime
+    prepared under a private umask (the v3 venv) is root-only, so grant read (and search/execute where the owner has
+    it) to group and others. Never adds write, setuid or setgid, and only to root-owned entries; done before the
+    inventory pins the final modes."""
+    for top in roots:
+        top = Path(top)
+        require(top.is_dir() and not top.is_symlink() and top.stat().st_uid == owner, "prepared runtime root missing")
+        for path in (top, *top.rglob("*")):
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                continue
+            require(info.st_uid == owner and not info.st_mode & (0o022 | stat.S_ISUID | stat.S_ISGID),
+                    "prepared runtime ownership is unsafe")
+            mode = stat.S_IMODE(info.st_mode) | 0o044
+            if stat.S_ISDIR(info.st_mode) or info.st_mode & 0o100:
+                mode |= 0o011
+            if mode != stat.S_IMODE(info.st_mode):
+                path.chmod(mode)
+
+
 def provision(args):
     """One attended command on a marked disposable guest. Stop before install on cluster residue."""
     trusted_marker(args.copy_id)
     scan = residual()
     require(not scan["clusters"] and not scan["sudoers_d"] and not scan["scheduled_jobs"],
             "unresolved guest residues")
-    inventory = runtime_inventory.build(["/opt/python312", "/opt/pg17", str(args.python.parent.parent)])
+    roots = ["/opt/python312", "/opt/pg17", str(args.python.parent.parent)]
+    share_runtime(roots)
+    inventory = runtime_inventory.build(roots)
     with args.runtime_inventory.open("x") as output:
         json.dump(inventory, output, sort_keys=True)
     args.runtime_inventory_sha256 = digest(args.runtime_inventory)
     record = install(args)
     checks = readback(show=systemctl_show)
+    if not checks["ok"]:
+        rows = checks.get("checks", {})
+        failed = {name: check for name, check in rows.items() if not check.get("ok")}
+        print("READBACK FAILED: " + json.dumps(failed, sort_keys=True), file=sys.stderr)
     require(checks["ok"], "guest installation readback failed")
     return {"installation": record, "readback": checks}
 
@@ -929,8 +995,10 @@ def main(argv=None):
             print(json.dumps(result, sort_keys=True))
             return 0 if result["ok"] else 1
         print(json.dumps(result, sort_keys=True))
-    except (Refused, runtime_inventory.InventoryRefused, OSError, ValueError):
-        print("BLOCKED: guest installer failed; retain build copy for owner disposition", file=sys.stderr)
+    except (Refused, runtime_inventory.InventoryRefused, OSError, ValueError) as exc:
+        # The refusal reasons are fixed installer text; OSError/ValueError carry only a class and a path.
+        print("BLOCKED: guest installer failed (" + type(exc).__name__ + ": " + str(exc)[:300] + "); "
+              "retain build copy for owner disposition", file=sys.stderr)
         return 1
     return 0
 

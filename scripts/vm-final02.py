@@ -46,6 +46,17 @@ QEMU_IMG_SHA = "2009372c8d815295cb54d3866cf55b045433e478fef971475b863ac3dbfb9682
 BIOS = "/usr/share/seabios/bios-256k.bin"
 VENV_PYTHON = "/opt/dincharya-timeshift-venv/bin/python"
 PROVISION = "tools/uat/isolated/vm_bootstrap_install/provision-guest.sh"
+INSTALLER = "tools/uat/isolated/vm_bootstrap_install/install.py"
+# Read-only guest survey printed before installation, so any stop is diagnosable from the serial evidence: the
+# installer's own residue scan, runtime tree modes, the kernel command line and GRUB settings, and unit links that a
+# mask would meet. Never fails the command (each part ends with `|| true`).
+SURVEY = ("{ echo SURVEY-BEGIN; /usr/bin/python3 -I -S -B $INSTALLER residual || true; "
+          "stat -c '%a %U %n' /opt/python312 /opt/pg17 /opt/dincharya-timeshift-venv "
+          "/opt/dincharya-timeshift-venv/bin /opt/dincharya-timeshift-venv/lib || true; "
+          "cat /proc/cmdline; grep -h '^GRUB_CMDLINE' /etc/default/grub /etc/default/grub.d/*.cfg 2>/dev/null || true; "
+          "ls -ld /etc/default/grub.d 2>&1 || true; "
+          "for u in ssh.service sshd.service systemd-timesyncd.service networking.service; do "
+          "ls -l /etc/systemd/system/$u 2>/dev/null || true; done; echo SURVEY-END; } && ")
 HEX = re.compile(r"[0-9a-f]{64}")
 # The dedicated launcher boundary of NATIVE-TIMESHIFT.md step 4 (the probe re-checks uid, capabilities, NoNewPrivs and
 # a loopback-only namespace). Write access is limited to the empty run root and the private grant ledger.
@@ -166,7 +177,9 @@ def guest_command(copy_id, manifest_sha, begin, rc_marker):
             "printf '%s' '" + marker + "' > /etc/dincharya-uat-build-copy.json && "
             "chmod 0600 /etc/dincharya-uat-build-copy.json && M=$(mktemp -d) && "
             "mount -o ro,noload,nodev,nosuid,noexec /dev/vdb \"$M\" && "
-            "cp \"$M/source/" + PROVISION + "\" /run/provision-guest.sh && umount \"$M\" && rmdir \"$M\" && "
+            "cp \"$M/source/" + PROVISION + "\" /run/provision-guest.sh && "
+            + SURVEY.replace("$INSTALLER", "\"$M/source/" + INSTALLER + "\"") +
+            "umount \"$M\" && rmdir \"$M\" && "
             "/bin/sh /run/provision-guest.sh " + copy_id + " " + manifest_sha + " " + manifest_sha + "; "
             "rc=$?; printf '\\n%s%s:%s\\n' '" + rc_marker[:10] + "' '" + rc_marker[10:] + "' \"$rc\"")
 

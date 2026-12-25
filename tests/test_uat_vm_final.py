@@ -134,6 +134,7 @@ class ProvisionGuest(TestCase):
                          runtime_inventory=Path(self.enterContext(TemporaryDirectory())) / 'inventory.json')
         scan = {'clusters': [{}], 'sudoers_d': [], 'scheduled_jobs': []}
         with patch.object(guest, 'trusted_marker') as marked, patch.object(guest, 'residual', return_value=scan), \
+                patch.object(guest, 'share_runtime') as shared, \
                 patch.object(guest.runtime_inventory, 'build', return_value={}) as inventory, \
                 patch.object(guest, 'install', return_value={'status': 'installed-not-executed'}) as install, \
                 patch.object(guest, 'readback', return_value={'ok': False}) as readback:
@@ -141,6 +142,7 @@ class ProvisionGuest(TestCase):
                 guest.provision(args)
             marked.assert_called_once_with(args.copy_id)
             inventory.assert_not_called()
+            shared.assert_not_called()
             install.assert_not_called()
             scan['clusters'] = []
             with self.assertRaises(guest.Refused):
