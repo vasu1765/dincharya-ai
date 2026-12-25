@@ -187,7 +187,7 @@ also escaped the trusted-directory check. `27cf280` fixes all of them. Synthetic
 `111122d`; the host psycopg/CPython inventory still builds. The next re-check found that a `..` after a symlinked RPATH component was
 collapsed textually. `7ac67b4` resolves search directories with realpath, so a symlink is resolved before `..`, as the
 kernel does. `e7beedf` makes that resolution strict, so a missing component before `..` reaches nothing. `07f717d` first checks the raw path with stat, the kernel's own traversal, so a regular file before `..` also
-reaches nothing.
+reaches nothing. **Codex re-check of `07f717d`: ACCEPT** (no material issue left in the closure; the pin matches).
 
 A host smoke test now builds an inventory over the host CPython 3.12 stdlib (including `python.o` and `lib-dynload`),
 the pinned psycopg-binary wheel and `dist-packages`: 14,637 entries in 2.9 s. Before the change it was refused at both

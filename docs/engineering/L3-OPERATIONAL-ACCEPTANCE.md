@@ -185,6 +185,11 @@ volumes, no restore scratches. `docker ps -a --filter name=dincharya-l3test-`,
 `docker volume ls -q --filter name=dincharya-l3test-` and the restore-label filter all printed nothing, and no
 `/tmp/l3test-*` directory remained. An earlier full run on the pre-commit tree also passed 6/6.
 
+**BL-16 run:** `L3-DAILY-RESTORE` passed from the committed tree at `479f7b2` in 105.8 s, on 25 December 2026.
+2 proposals and 401 occurrences were restored by the release `daily-restore.sh`. Authority is disabled with one new
+epoch fence. Validation for the archive digest recorded `pre_fence:0,post_fence:0`. The scoped inventory afterwards
+was empty.
+
 **Offline regression:** `scripts/run-tests.py --timeout 480 -q` ran 2,425 tests: OK, 10 skipped, exit 0. That count
 includes the 18 tests in `tests/test_l3test.py`.
 
