@@ -1,0 +1,62 @@
+# M2 outstanding functional backlog
+
+Documentation only. This file lists the open functional work and decisions left after [FINAL-01](FINAL-01.md),
+in priority order. Status per requirement is in the [reconciliation](M2-REQUIREMENTS-RECONCILIATION.md).
+Nothing here authorizes execution, publication or a change to personal data.
+
+Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is mandatory under separate authority.
+**P2** is deferred functional work. **P3** is documentation or traceability hygiene.
+"Proposed milestone" is a planning suggestion against the [commercial roadmap](../COMMERCIAL_MVP_ROADMAP.md), not a decision.
+
+## P0: blocks M2 exit (OD-22)
+
+| ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
+| --- | --- | --- | --- | --- | --- |
+| BL-01 | KVM host access for the prepared v3 image and `/dev/kvm`. On 24 December the session could not read the image or open the device. The provisioning grant exists, but no copy has been made. | [FINAL-01-VM](FINAL-01-VM.md) | High | Yes (precondition for BL-02) | M2 |
+| BL-02 | PAN-07 future-date run: seal and pin the copy. Run the three-boot clock qualification and the two-boot acceptance (ADH-TS-BIND, -OUT-OF-HORIZON, -ORDINARY-MISMATCH, -POSITIVE) under two new single-use grants. | [FINAL-01-VM](FINAL-01-VM.md), OD-23 | High | Yes | M2 |
+| BL-03 | L3 step 1: freeze the release revision and disposition delta. Check runtime configuration, migration order, annual inventory custody and the rollback point. Rehearse migration and verified restore on an isolated copy. | [FINAL-01 L3 plan](FINAL-01.md#level-3-attended-plan), [operational release](../M2_OPERATIONAL_RELEASE.md) | High | Yes | M2 |
+| BL-04 | L3 step 2: one intended personal delivery with receipt, slot, attempt and journal outcome. Check duplicate suppression and the inspection path for uncertain delivery (REM-08, OPS-01, OPS-02). | FINAL-01 L3 plan | High | Yes | M2 |
+| BL-05 | L3 step 3: actual attended 03:30 maintenance (OPS-03), daily backup with restore verification (OPS-04), recovery and journal continuity (OPS-05), signed-window expiry that fences delivery (OPS-06). Close with STOP and an inventory readback. | FINAL-01 L3 plan | High | Yes | M2 |
+| BL-06 | L3 step 4: owner Level 3 disposition, outstanding defects, rollback state, OPS-07 waiver record and owner acceptance of the integrated release. | FINAL-01 L3 plan, OD-19, OD-22 | High | Yes | M2 |
+| BL-07 | Release tooling first contact with real PostgreSQL (`capture`, A4, `migrate`, `verify-restore`, `custody`, publication). A defect costs an attempt, not data. Absorbed by BL-03. | TD-11 at `539712a` | Medium | Yes, through BL-03 | M2 |
+| BL-08 | Bring the personal database up to the 56-migration chain. According to the owner report, CP3 on 11 December applied 0033, e0034 and e0035. None of the documents read records a personal application of e0036 (Gregorian) or e0037 (lunar profile windows). This item also covers source re-adoption and a manifest refresh for the release revision, which FINAL-01 keeps separate from the test candidate. | TD-15, TD-17, [FINAL-01](FINAL-01.md), operational evidence at `539712a` | Medium | Yes, through BL-03 | M2 |
+
+## P1: owner decisions and mandatory publication
+
+| ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
+| --- | --- | --- | --- | --- | --- |
+| BL-10 | **C-4 policy.** A yearly rule with an explicit Gregorian month and day and a festival-named title currently creates a civil draft for that date. The owner should decide whether to keep this. A test pins the current behaviour. | [Matrix](../M2_L1_L2_REQUIREMENTS_MATRIX.md#owner-decision-pending), [C handoff](../evidence/l1l2/C-handoff.md), FINAL-01 "Real-case traceability" | Medium | Not listed as a gate. Recommend recording the decision at BL-06. | M2 decision. Any change in M3 shared parsing |
+| BL-11 | **Worker recorder exceptions.** The worker quarantines both a pre-request exception and a post-request exception with unknown delivery. Neither gets a positive receipt. Authenticated pre-send rejection with safe retry is outside the current candidate. | [Remaining gates](../M2_REMAINING_GATES.md) | Medium | Owner disposition needed. Recommend recording it at BL-06. | M2 decision. Any retry design in M5 reliability |
+| BL-12 | **Publication scope question.** PAN-04, PAN-07, PAN-09, PAN-10, SCH-07 and PAN-15 are mandatory (class I). FINAL-01 places them under separate release authority. The owner should confirm one of two exit conditions: real publication with a sanitized receipt, or the reviewed procedure with publication as a release-time step. | [Reconciliation D1, D11](M2-REQUIREMENTS-RECONCILIATION.md#discrepancies) | High | Depends on the owner answer | M2 |
+| BL-13 | **Real lunar publication** for the 2027 Delhi window: 60 rules, 544 selected and 48 withheld dates in the `4e4c60b` forecast. Then confirm recurrence on real rules and re-run the original PAN-15 Ekadashi requests. | [Register at `539712a`](https://github.com/vasu1765/dincharya-ai/blob/539712aa0fc1750beeda44e00ea0f15492d2cf2e/docs/governance/M2_FEEDBACK_REGISTER.md) | High | Per BL-12 | M2 release |
+| BL-14 | **PAN-13 sunrise and sunset in lookup replies.** Non-blocking unless the owner changes scope. Acceptance text exists in the register. | Register follow-ups | Low | No | M3 shared UX polish, or a separately approved M2 point release |
+| BL-15 | **Rolling coverage refresh.** Automatic forecast refresh beyond the published window is not in M2 (PAN-10). Coverage will run out without a refresh procedure. | Register PAN-10 | Medium | No | M5 reliability |
+
+## P2: deferred functional work
+
+| ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
+| --- | --- | --- | --- | --- | --- |
+| BL-20 | Broader natural language: NLP-01, NLP-02, NLP-07, REM-06, PREF-02 (DW-NLP-01). | Register class D | Medium | No | M4 |
+| BL-21 | Hindi and Hinglish beyond settings and buttons: NLP-04, NLP-05, TD-06. | Register class D | Medium | No | M4 |
+| BL-22 | 188 deferred UAT observations: 106 language, 26 multilingual, 34 intelligence, 22 usability. Not unique defects. | [Operational evidence at `539712a`](https://github.com/vasu1765/dincharya-ai/blob/539712aa0fc1750beeda44e00ea0f15492d2cf2e/docs/governance/M2_OPERATIONAL_EVIDENCE.md) | Medium | No | M4 corpus triage |
+| BL-23 | Presentation: UX-03, UX-04 (inline clarification options), UX-06, UX-07, UX-08, UX-09, SCH-02, SCH-09, PAN-08, PREF-05. | Register class D | Low to medium | No | M3 shared Telegram UX (reusable by Adhyayan) |
+| BL-24 | Guided onboarding: PREF-04. | Register class D | Low | No | M5/M6 |
+| BL-25 | Approval-text debt: duplicate `/held` prompt (TD-01). Generic one-off offset reason (TD-02). Titles containing `or` or declined words need rewording (TD-03, TD-04). Replacement preview lists the replaced rule as a clash (TD-05). Silent stale-callback denial (TD-14). | TD list at `539712a` | Low | No | M3 shared UX |
+| BL-26 | Defence in depth: lunar SQL approval functions do not re-check calendar eligibility (TD-07). Needs owner approval for the SQL change. | TD-07 | Low | No | M5 trust |
+| BL-27 | Publication recovery: no automated recovery for a pending publication without a marker, or for an expired unpublished grant (TD-08). | TD-08 | Low | No | M5 |
+| BL-28 | Observance and festival automation, Mahadvadashi, Parana/Hari Vasara, unsupported Kshaya. | OD-06, [owner exit decisions](../M2_OWNER_EXIT_DECISIONS.md) | n/a | No | Unscheduled; needs a new owner scope decision |
+
+## P3: documentation and traceability
+
+| ID | Item | Source | Blocks M2 exit | Proposed milestone |
+| --- | --- | --- | --- | --- |
+| BL-30 | Correct stale matrix text: SCH-05 pending note and "(candidate E2)" tags (D4), legacy `CIV-WORKER` name (D5). | Reconciliation | No | M2 |
+| BL-31 | Mark the "M2 engineering complete" statements in the commercial roadmap and remaining-gates file as superseded by OD-21/22/23 (D7). Also mark the stale ROADMAP OD-22 section (D8). | Reconciliation | No | M2 |
+| BL-32 | Optional: add L2 journeys for NLP-08, NLP-09/UX-10 (`/abort`), REM-02 and UX-01, which currently rest on historical evidence only (D6). | Reconciliation | No | M3 regression suite |
+
+## Top items blocking M2 exit
+
+1. BL-01 and BL-02: KVM host access, then the clock and positive Adhika runs (PAN-07).
+2. BL-03 to BL-06: the attended Level 3 sequence and owner acceptance under OD-22.
+3. BL-12: an owner answer on whether real publication is an exit condition or a release-time step. This decides
+   whether BL-13 joins the critical path.
