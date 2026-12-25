@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from dincharya.authority_journal import InvalidTransition
 from dincharya.daily_checkpoint import IST, SnapshotState, _identity, capture, retention, verify_replica
@@ -15,6 +15,9 @@ from test_segmented_journal import FileTip
 
 class CheckpointTests(TestCase):
     def setUp(self):
+        # Keep the synthetic scrub and capture on the same clock even if WSL resyncs.
+        # test_segmented_journal covers backward and expired readings separately.
+        self.enterContext(patch("dincharya.segmented_journal.time_ns", return_value=1_800_000_000_000_000_000))
         scratch=TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root=Path(scratch.name)

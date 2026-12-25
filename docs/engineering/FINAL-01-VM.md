@@ -7,13 +7,18 @@ Use the retained Debian 12.9 v3 runtime at `/var/lib/dincharya-vm-build/auto-202
 records the guest smoke test. Its prepared Python environment is
 `/opt/dincharya-timeshift-venv/bin/python`. On 24 December this checkout could
 read the retained build record, but the host denied access to the prepared image
-and lacked `/dev/kvm`. QEMU and qemu-img are installed. No privileged build,
+and the account lacked read/write access to the installed host KVM device. QEMU and qemu-img are installed. No privileged build,
 sealed-image verification, QEMU boot, native cluster or acceptance result was
 obtained here. Keep the original and quarantined copies in place.
 
+Host preflight confirmed `/dev/kvm` is installed and restricted to root and the kvm group.
+The existing service account owns group access to the build directory. This session cannot
+read the runtime or provision its authorized independent copy. The sealed media and boot
+approvals must be derived on that host. Use `c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a` as FINAL.
+
 ## One build operation
 
-After approval to provision the exact candidate on the KVM host, check the
+The one-copy provision scope is approved in [the owner packet](FINAL-01-GRANTS.md). Check the
 recorded runtime bytes with `sha256sum -c runtime-copy.sha256` from the retained
 v3 evidence directory. Stop on any discrepancy. Use `qemu-img convert -O qcow2 "$RUNTIME" "$NEW_COPY"`
 with a new unused path on the approved filesystem. Prepare the [disposable

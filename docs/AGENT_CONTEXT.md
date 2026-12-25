@@ -1,5 +1,9 @@
 # Compact agent context
 
+[FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
+Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
+Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
+
 D26 personal-use line (Claude, 19 Dec 2026): branch `development/m2-personal-l2r` integrates every TC-03 candidate, the T-05 product settings, the Docker Telegram harness `scripts/l2test.py` (real worker), VM-03-01, WORKER-RECOVERY-04 and the lunar acceptance record. Owner procedure: [QUALIFICATION](QUALIFICATION.md); active-requirement revision: [D26-SIMPLIFICATION](engineering/D26-SIMPLIFICATION.md).
 
 TC-03 targeted corrections (Claude, 19 Dec 2026): round-2 Codex review persisted verbatim ([record](engineering/reviews/TEST-INFRA-COMPLETION-02-CODEX-REVIEW-ROUND2.md)); budgets in [REVIEW-BUDGETS](engineering/REVIEW-BUDGETS.md). Candidates for Director disposition (no automatic review): lunar successor-03 `bcad599` (approval digest `efe3a600…`, priority, NOT adopted), Telegram `development/m2-l2r-tc03` @ `1dfa8b7` (T-01..T-09 corrected; **NOT source-complete: T-05 product blocker**), G-1 contract corrected (not adopted), VM `development/m2-vm-corr2` @ `2efbfc5`, worker `development/m2-worker-recovery-03` @ `a6cfbce`. See the [candidates brief](engineering/TEST-INFRA-COMPLETION-02-REVIEW.md) and the refreshed [owner procedure](engineering/TEST-INFRA-COMPLETION-02-OWNER-PROCEDURE.md).

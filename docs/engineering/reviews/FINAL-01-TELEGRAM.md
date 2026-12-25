@@ -1,7 +1,6 @@
 # FINAL-01 targeted Telegram review
 
-**CHANGES-REQUIRED on the reviewed live adapter.** The correction in this
-checkout needs Claude's independent review of delayed callback handling.
+**CHANGES-REQUIRED on the reviewed live adapter.** [Claude accepted the corrected adapter](FINAL-01-CLAUDE.md).
 The [qualification report](../PERSONAL-L2R-LIVE-QUALIFICATION.md) identifies
 the original source revision and the subsequent documentation-only checkpoint.
 Claude reported 18/18 real and 23/23 local, disposable cleanup and a successful
@@ -38,6 +37,18 @@ Claude reported 18/18 real and 23/23 local, disposable cleanup and a successful
 All 23 offline `test_l2_live*.py` tests passed with Telethon installed. This
 sandbox blocks socket creation. A standalone background asyncio loop also
 timed out waiting for a trivial cross-thread coroutine. The test driver used
-a periodic 5 ms loop wakeup in memory for this run. Native validation of the
-correction remains pending. Use [the focused procedure](../../QUALIFICATION.md)
-for the three live replay cases on a dedicated test identity.
+a periodic 5 ms loop wakeup in memory for this run.
+
+## Focused native acceptance
+
+The follow-up host checks at the integrated candidate passed all four local
+callback cases and all three approved Telegram cases. The local-only delay
+case drove repeated presses against the worker. The three shared cases exercised
+duplicate, stale and conflict replay with the dedicated account. The credential
+reader was the existing harness. No personal session was used. Both dispatchers
+returned zero, no case was omitted and the independent inventory showed zero
+remaining test containers. [Exact case IDs](../../evidence/l1l2/native/FINAL-01-results.json).
+
+**Disposition · ACCEPT** for the corrected delay path with the prior journey
+evidence retained at its original scope. The December targeted invocations
+are consumed. Session revocation remains an owner action.

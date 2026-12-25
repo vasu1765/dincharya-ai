@@ -1,0 +1,167 @@
+{
+  "lunar-functional": {
+    "candidate": "bcad59944d917bb855b020ae893835f67549866b",
+    "approval_digest": "efe3a600457ec6cbe5d886c2719ed59b906ae4aec9d840e7a07038e2900fcee8",
+    "exit": 0,
+    "child": "closed",
+    "clean": true,
+    "inventory": {
+      "container": [],
+      "volume": [],
+      "network": []
+    },
+    "host": "removed",
+    "outcomes": {
+      "LUN-BIND": "pass",
+      "LUN-NO-PUBLICATION": "pass",
+      "LUN-HISTORICAL-ANNUAL": "pass",
+      "LUN-COVERAGE-GAP": "pass",
+      "LUN-PAN15-SINGLE": "pass",
+      "LUN-PAN15-PAIR": "pass",
+      "LUN-ANNUAL-BASIS": "pass",
+      "LUN-ADHIKA-BOUND": "pass",
+      "LUN-WITHHELD": "pass",
+      "LUN-CONFLICT-OVERRIDE": "pass",
+      "LUN-LIFECYCLE": "pass",
+      "LUN-AMBIGUOUS": "pass",
+      "LUN-WITHDRAWN-PAIR": "pass"
+    }
+  },
+  "civil-functional": {
+    "candidate": "bcad59944d917bb855b020ae893835f67549866b",
+    "approval_digest": "295c41e98c5beeb3443ebec1cd7abbce1f63d8eb31aa4e3f27b26647b3e247d7",
+    "exit": 0,
+    "child": "closed",
+    "clean": true,
+    "inventory": {
+      "container": [],
+      "volume": [],
+      "network": []
+    },
+    "host": "removed",
+    "outcomes": {
+      "CIV-BIND": "pass",
+      "CIV-DAILY": "pass",
+      "CIV-WEEKLY": "pass",
+      "CIV-YEARLY": "pass",
+      "CIV-MONTHLY": "pass",
+      "CIV-GREGORIAN-INTERVAL": "pass",
+      "CIV-GREGORIAN-POLICY": "pass",
+      "CIV-GREGORIAN-UPGRADE": "pass",
+      "CIV-GREGORIAN-EXCEPTIONS": "pass",
+      "CIV-GREGORIAN-REPROJECTION": "pass",
+      "CIV-GREGORIAN-CONFLICT": "pass",
+      "CIV-RANGE-OFFSETS": "pass",
+      "CIV-RELATIVE-POINT": "pass",
+      "CIV-CLARIFY": "expected-clarification",
+      "CIV-MODIFY-CANCEL": "pass",
+      "CIV-PAUSE-RESUME": "pass",
+      "CIV-CALLBACKS": "pass",
+      "CIV-CONFLICT": "pass",
+      "CIV-CONFLICT-APPROVAL": "pass",
+      "CIV-STALE-APPROVAL": "pass",
+      "CIV-GREGORIAN-SKIP-INVALID": "pass",
+      "CIV-GREGORIAN-ORDINAL-WEEKDAY": "pass"
+    }
+  },
+  "civil-worker-restart": {
+    "candidate": "c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a",
+    "approval_digest": "a7e9e1072f7655fc7315696f549bc0da185c96f8f3eb629052015347256ccde8",
+    "exit": 0,
+    "child": "closed",
+    "clean": true,
+    "inventory": {
+      "container": [],
+      "volume": [],
+      "network": []
+    },
+    "host": "removed",
+    "outcomes": {
+      "WORKER-BIND": "pass",
+      "WORKER-MISSED": "pass",
+      "WORKER-UNKNOWN": "pass",
+      "WORKER-RESTART": "pass"
+    },
+    "verified": {
+      "restart_transport_calls": 0,
+      "worker_killed": true,
+      "backend_replaced": true,
+      "journal_head_matches_tip": true,
+      "receipt_custody_unchanged": true,
+      "no_resend": true,
+      "post_reopen_tick_fenced": true
+    }
+  },
+  "civil-worker-expiry-initial": {
+    "candidate": "c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a",
+    "approval_digest": "677e7bbad5d6dda03cfa2806797e5b3dc67d4fa4fa07083690a9117ac201d7fa",
+    "exit": 1,
+    "child": "closed",
+    "clean": true,
+    "inventory": {
+      "container": [],
+      "volume": [],
+      "network": []
+    },
+    "host": "removed",
+    "outcomes": {
+      "WORKER-BIND": "pass",
+      "WORKER-MISSED": "pass",
+      "WORKER-EXPIRY": "fail"
+    },
+    "failure": "DatabaseError"
+  },
+  "civil-worker-expiry": {
+    "candidate": "496fabe1d1e6153d8cd29b0effc678cdb35217b9",
+    "approval_digest": "1019db0cb3c5f701b8cb33a2e410aad2dd7bacad012ea0f31981718a92c33920",
+    "exit": 0,
+    "child": "closed",
+    "clean": true,
+    "inventory": {
+      "container": [],
+      "volume": [],
+      "network": []
+    },
+    "host": "removed",
+    "outcomes": {
+      "WORKER-BIND": "pass",
+      "WORKER-MISSED": "pass",
+      "WORKER-EXPIRY": "pass"
+    },
+    "verified": {
+      "attempt": 1,
+      "expired_lease_quarantined": true,
+      "transport_calls": 1,
+      "restart_transport_calls": 0
+    }
+  },
+  "telegram": {
+    "harness": "c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a",
+    "historical": {
+      "qualification_revision": "0e120a6a3ea8f66c3299807d32fdd47cd67f0ad9",
+      "local_pass": 23,
+      "live_pass": 18
+    },
+    "amendment_1": {
+      "local": {
+        "exit": 0,
+        "passed": [
+          "L2-DUPLICATE-CALLBACK",
+          "L2-STALE-CALLBACK",
+          "L2-CONFLICT-OVERRIDE",
+          "L2-SLOW-DUPLICATES"
+        ]
+      },
+      "live": {
+        "exit": 0,
+        "passed": [
+          "L2-DUPLICATE-CALLBACK",
+          "L2-STALE-CALLBACK",
+          "L2-CONFLICT-OVERRIDE"
+        ]
+      },
+      "remaining_containers": 0,
+      "credentials": "dedicated-test-only"
+    }
+  }
+}

@@ -14,16 +14,19 @@ Project Director disposition "TC-03 final dispositions", B: the independent Code
 No further astronomy research or review is required. The plan re-renders to the digest above from the candidate (see
 [LUNAR-SUCCESSOR-03](LUNAR-SUCCESSOR-03.md) for the command and the civil-functional digest).
 
-## Owner adoption (to be completed by the owner)
+## Owner adoption · completed
 
-Adoption is an owner decision. This record is prepared for it, but does not make it.
+The owner adopted the candidate and granted one lunar invocation through the consolidated request.
 
-- [ ] I adopt the lunar successor candidate `bcad59944d917bb855b020ae893835f67549866b` as the active lunar candidate.
-- [ ] I grant one lunar-functional execution with approval digest
+- [x] I adopt the lunar successor candidate `bcad59944d917bb855b020ae893835f67549866b` as the active lunar candidate.
+- [x] I grant one lunar-functional execution with approval digest
       `efe3a600457ec6cbe5d886c2719ed59b906ae4aec9d840e7a07038e2900fcee8`. The run must happen on an IST date in the
       window above, through the standard OD-09 gate, once only.
 
-Owner: ____________  Date (IST): ____________
+Owner adoption recorded by explicit approval in this assignment.
 
 Superseded and never granted: candidate `6d70b1c` (digest `90aa0c4e…`), and the frozen plan that expired at
 2026-12-19T18:30Z.
+
+
+Owner explicitly adopted successor 03 and approved the consolidated request on 24 December 2026 UTC. The [packet](../../engineering/FINAL-01-GRANTS.md) also grants civil separately. [Successor receipts](native/FINAL-01-results.json) consume both.

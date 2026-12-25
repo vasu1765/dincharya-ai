@@ -1,5 +1,9 @@
 # Dincharya AI — repository instructions
 
+[FINAL-01 acceptance ledger](docs/engineering/FINAL-01.md) supersedes the historical pending lists below.
+Use the [consumption record](docs/engineering/FINAL-01-GRANTS.md) before selecting any native task.
+Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
+
 ## Standing owner decision — personal-use engineering policy (19 December 2026)
 
 Dincharya AI is a strictly personal, single-user application; the owner is and

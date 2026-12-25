@@ -27,6 +27,11 @@ against its raw pin offline. Reuse the same dump and history. Keep the dump outs
 
 ## Repeatable commands
 
+The commands here describe the consumed initial plans for reproducibility. For the amended
+expiry profile, select its exact revision and only its approved mode in the
+[grant ledger](FINAL-01-GRANTS.md). Reusing the initial invocation is forbidden.
+
+
 Run at the clean, reviewed source on the disposable Docker host. Use the two
 separately approved plan digests once each, serially. Stop on any failure,
 unconfirmed exit or incomplete cleanup. Use the dedicated archive location
@@ -36,6 +41,7 @@ render plans and verify the retained file.
 ```bash
 set -eu
 REV=$(git rev-parse HEAD)
+test "$REV" = "c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a"
 V=$HOME/venvs/m2-context-safe/bin/python
 LEDGER=docs/evidence/l1l2/native/OD27-readback.json
 DUMP=${DUMP:-"$HOME/dincharya-l1l2-archive-review/civil-worker.pgcustom"}
@@ -63,4 +69,11 @@ UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="${EXPIRY_DIGEST:?}"
 
 Offline validation uses `python3 -B -m unittest discover -s tests -p 'test_uat_*worker*.py'`
 and `python3 -B -m unittest discover -s tests -p 'test_uat_restart_adapters.py'`.
-The persistence model and subprocess tests leave native acceptance pending.
+Read the current [native ledger](FINAL-01.md) for the one-use outcomes. The commands above reproduce the original plans offline only. The original grants are consumed.
+
+## Native disposition
+
+Restart passed all four cases. The first expiry invocation failed at the database boundary.
+The [independently reviewed amendment](reviews/FINAL-01-CLAUDE.md) applied the installed
+pre-fence validation port and passed all three cases, including reviewed settlement.
+All three grants are consumed. [Sanitized report](../evidence/l1l2/native/FINAL-01-results.json).

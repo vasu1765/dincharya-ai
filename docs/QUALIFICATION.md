@@ -7,17 +7,36 @@ This is the single owner procedure (personal-use policy D26). It replaces the st
 - Nothing here touches the personal database, its containers or the production bot.
 - Every command was checked against its argument parser at the commit named in the handoff.
 
+See [the current evidence and Level 3 plan](engineering/FINAL-01.md) and [the spent grants](engineering/FINAL-01-GRANTS.md).
+Plan rendering is offline. An old grant in the ledger cannot authorize another run.
+
 Run from the branch `development/m2-personal-l2r`:
 
 ```bash
 cd /path/to/checkout && V=$HOME/venvs/m2-context-safe/bin/python && export PYTHONDONTWRITEBYTECODE=1
-FINAL="$(git rev-parse HEAD)"                                 # the commit you are qualifying
+FINAL="c1dc089dfda69fa9d248b2bbe5935b20f79e1b8a"                                 # integrated test revision for the original grant
 LUNAR="bcad59944d917bb855b020ae893835f67549866b"              # accepted lunar successor
 LUNAR_DIGEST="efe3a600457ec6cbe5d886c2719ed59b906ae4aec9d840e7a07038e2900fcee8"
 CIVIL_DIGEST="295c41e98c5beeb3443ebec1cd7abbce1f63d8eb31aa4e3f27b26647b3e247d7"
 ```
 
 ## 1. Automated local qualification (no credentials; about 20 minutes)
+
+Reuse [the December Telegram results and targeted review](engineering/reviews/FINAL-01-TELEGRAM.md)
+for unchanged journeys. The commands below are for future authorized runs. For harness edits
+start with the offline checks, which use synthetic credentials and mocked network calls.
+
+```bash
+$V -B -m unittest discover -s tests -p 'test_l2_live*.py'
+```
+
+For a changed callback path, select the relevant journeys in a disposable environment.
+Omit the case filters for full qualification. Record the revision, mode, selected cases,
+exit status, counts and container cleanup. Keep failed-run diagnostics private.
+
+```bash
+$V -B scripts/l2test.py --case L2-DUPLICATE-CALLBACK --case L2-STALE-CALLBACK --case L2-CONFLICT-OVERRIDE --case L2-SLOW-DUPLICATES
+```
 
 ```bash
 $V -B scripts/run-tests.py --timeout 3000 -q                  # exit 0 = all passed; 1 = failures; 2 = timeout
@@ -46,7 +65,11 @@ docker ps -a --filter name=dincharya-l2test --format '{{.Names}}'   # must print
 
 ## 2. Live Telegram with dedicated test identities (once; about 15 minutes)
 
-Do this only after step 1 passes. Never use the production bot or a personal account.
+Owner-run after local qualification and exact live authorization. Never use the production bot or a personal account.
+With a valid dedicated session and bot, go directly to step 3. The script drives both
+the Telegram test user and the worker. The three replay journeys can encounter a
+removed button, which Telegram refuses before it reaches the worker. The local
+endpoint exercises worker handling of delivered duplicates and stale callbacks.
 
 1. **Create the test identities.**
    1. In BotFather, `/newbot` creates a test bot. Note its token and username.
@@ -76,7 +99,12 @@ Do this only after step 1 passes. Never use the production bot or a personal acc
 
    ```bash
    $V -B scripts/l2test.py --mode live --credentials ~/.config/dincharya-l2 --keep-on-failure
+   docker ps -a --filter name=dincharya-l2test --format '{{.Names}}'
    ```
+
+   For a targeted check, append repeatable `--case` arguments to the Python command.
+   The callback correction needs only `--case L2-DUPLICATE-CALLBACK --case L2-STALE-CALLBACK --case L2-CONFLICT-OVERRIDE`
+   for the live replay paths. Require 3/3, exit 0 and an empty container list.
 
 4. **Revoke.**
    1. In BotFather, `/revoke` the test bot token.
@@ -88,89 +116,38 @@ Do this only after step 1 passes. Never use the production bot or a personal acc
 The gate requires both `UAT_ISOLATED_ALLOW=disposable-only` and `UAT_ISOLATED_PLAN_SHA256` set to the plan's
 `approval_digest`. Always render the plan first and compare its digest.
 
-### 3a. Lunar successor: adoption and execution (IST dates 21 December 2026 to 2 January 2027 only)
+### 3a. Frozen functional successor
 
-1. Sign `docs/evidence/l1l2/LUNAR-SUCCESSOR-03-ACCEPTANCE.md`. That is the adoption.
-2. Render the plan and run it:
-
-   ```bash
-   $V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" --plan-mode lunar-functional plan
-   # approval_digest must equal $LUNAR_DIGEST
-   UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$LUNAR_DIGEST" \
-     $V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" native-lunar-functional
-   ```
-
-### 3b. Civil
+[FINAL-01 grants and consumption](engineering/FINAL-01-GRANTS.md) identify each revision.
+Run `$V -B scripts/qualify-l1.py` offline to check the frozen export, fixture bytes, case expectations,
+historical results and exact digests. The owner adopted successor 03 on 24 December 2026.
+After a fresh matching grant only, use the corresponding command once. The wrapper invokes the
+frozen launcher from the export and records single use. Save the returned JSON privately.
+Lunar starts only on IST dates 21 December 2026 through 2 January 2027 inclusive.
 
 ```bash
-$V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" --plan-mode civil-functional plan
-# approval_digest must equal $CIVIL_DIGEST
+UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$LUNAR_DIGEST" \
+  $V -B scripts/qualify-l1.py --run lunar-functional
 UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$CIVIL_DIGEST" \
-  $V -B -m tools.uat.isolated --repo . --candidate "$LUNAR" native-civil-functional
+  $V -B scripts/qualify-l1.py --run civil-functional
 ```
 
-### 3c. Worker recovery (restart on the same cluster)
+The [successor results](evidence/l1l2/native/FINAL-01-results.json) satisfy these two invocations.
+Both grants are spent. When the clock expires, keep those results as historical evidence.
 
-The restart profile exists only from this branch, so its candidate is `$FINAL`. It needs your reviewed synthetic
-worker dump and its two digests. A plan rendered without them reports `BLOCKED`.
+### 3b. Worker recovery on the same cluster
 
-```bash
-DUMP="/path/to/reviewed-synthetic-worker.dump"; DUMP_SHA="<64 hex>"; HISTORY_SHA="<64 hex>"   # yours
-$V -B -m tools.uat.isolated --repo . --candidate "$FINAL" --plan-mode civil-worker-restart \
-  --worker-archive-sha256 "$DUMP_SHA" --worker-history-sha256 "$HISTORY_SHA" plan | tee restart-plan.json
-RESTART_DIGEST="$($V -c 'import json,sys; print(json.load(sys.stdin)["approval_digest"])' < restart-plan.json)"
-echo "$RESTART_DIGEST"                                         # review the plan, then grant exactly this digest
-UAT_ISOLATED_ALLOW=disposable-only UAT_ISOLATED_PLAN_SHA256="$RESTART_DIGEST" \
-  $V -B -m tools.uat.isolated --repo . --candidate "$FINAL" native-civil-worker-restart \
-  --worker-archive "$DUMP" --worker-archive-sha256 "$DUMP_SHA" --worker-history-sha256 "$HISTORY_SHA"
-```
+Use the [worker commands](engineering/FINAL-01-WORKER.md) on the exact granted checkout.
+They read the independently qualified archive and history pins from the recovered OD-27 record.
+G4 retry, G5 and G6 have already passed. Restart and natural lease expiry are distinct profiles.
 
-- The same pattern runs `civil-worker`, `civil-worker-pre-send` and `civil-worker-unknown`.
-- Each digest runs once; the launcher records it as consumed.
-- OD-27 stays open until the G4-retry, G5 and G6 reports exist.
+## 4. Future-date VM qualification
 
-## 4. Future-date VM qualification (only for dates the real clock cannot reach)
-
-The exact arguments are in `tools/uat/isolated/vm_bootstrap_install/README.md`. Inside the disposable VM,
-distribution packages are trusted.
-
-1. **Build the VM**, in its root console:
-
-   First set the variables, which come from your build record: `reviewed_source`, `prepared_venv`, `inventory`,
-   `copy_id`, `source_manifest`, `source_manifest_sha256`, `input_manifest`, `input_manifest_sha256` and
-   `prepared_venv_python`.
-
-   ```bash
-   I="$reviewed_source/tools/uat/isolated/vm_bootstrap_install/install.py"
-   python3 -B "$I" inventory --root /opt/python312 --root "$prepared_venv" --root /opt/pg17 > "$inventory"
-   inventory_sha256="$(sha256sum "$inventory" | cut -d' ' -f1)"
-   python3 -B "$I" residual > residual.json            # "clean": true required
-   # only if residual.json lists a cluster (CLUSTER, SYSTEM_ID and CONTROL_SHA from its clusters[] entry):
-   python3 -B "$I" remove-residual --cluster "$CLUSTER" --system-id "$SYSTEM_ID" --copy-id "$copy_id" --control-sha256 "$CONTROL_SHA"
-   python3 -B "$I" install --copy-id "$copy_id" --source "$reviewed_source" \
-     --source-manifest "$source_manifest" --source-manifest-sha256 "$source_manifest_sha256" \
-     --input-manifest "$input_manifest" --input-manifest-sha256 "$input_manifest_sha256" \
-     --runtime-inventory "$inventory" --runtime-inventory-sha256 "$inventory_sha256" --python "$prepared_venv_python"
-   python3 -B "$I" readback > readback.json            # exit 0 required
-   ```
-
-2. **Seal it** per README §5: power off, confirm qcow2 with no backing file, record the SHA-256.
-3. **Run the clock check on the host.** Both phases always run.
-
-   ```bash
-   # QEMU, QEMU_IMG, BIOS, SEALED, INPUT: absolute paths; *_SHA: their SHA-256; EMPTY_PRIVATE_DIR: a new 0700 directory
-   $V -B -m tools.uat.isolated.clock_qualification run --qemu "$QEMU" --qemu-img "$QEMU_IMG" \
-     --bios "$BIOS" --bios-sha256 "$BIOS_SHA" --image "$SEALED" --image-sha256 "$SEALED_SHA" \
-     --input-image "$INPUT" --input-sha256 "$INPUT_SHA" --run-root "$EMPTY_PRIVATE_DIR"
-   ```
-
-PASS requires:
-- **Shutdown:** exactly one guest-initiated QMP shutdown per phase.
-- **Clock:** the `tsc` clocksource, and SQL, Python, realtime and RTC agreeing within 2 s.
-- **Clusters:** a different PostgreSQL cluster per phase.
-- **Kernel log:** complete, carrying `no-kvmclock`, with no watchdog line.
-
-A guest whose QMP handshake fails is reaped before its media are removed, and that phase fails.
+Follow the [prepared runtime procedure](engineering/FINAL-01-VM.md) on a copy. One staged job
+installs and reads back the guest services. Once sealed, `vm plans` renders the two grants
+together. `vm clock` requires normal and two shifted boots. `vm run` requires successful
+clock results on those media and an exact acceptance grant. Verify each phase's SQL,
+application and RTC agreement, distinct clusters, guest shutdown and scratch cleanup.
 
 ## 5. What to report
 

@@ -1,5 +1,9 @@
 # Dincharya AI roadmap
 
+[FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
+Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
+Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
+
 ## Owner-launched engineering coordination
 
 The [HYBRID-02 source checkpoint](engineering/HYBRID-02.md) provides the owner

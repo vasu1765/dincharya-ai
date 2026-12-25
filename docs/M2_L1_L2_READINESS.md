@@ -1,5 +1,9 @@
 # M2-L1-L2-COMPLETION-01 — consolidated readiness report
 
+[FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
+Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
+Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
+
 **OD-26 checkpoint, 14 Dec 2026.** Level 1 and Level 2 remain open.
 [G1–G3](evidence/l1l2/native/README.md) executed on the frozen candidate under
 OD-25. G4 was consumed and failed at PostgreSQL startup with residual host

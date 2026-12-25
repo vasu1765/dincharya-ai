@@ -1,5 +1,9 @@
 # Active task register
 
+[FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
+Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
+Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
+
 ## HYBRID-02 and TEST-INFRA-01
 
 D26 personal-use line (Claude, 19 Dec 2026): branch `development/m2-personal-l2r` integrates every TC-03 candidate, the T-05 product settings, the Docker Telegram harness `scripts/l2test.py` (real worker), VM-03-01, WORKER-RECOVERY-04 and the lunar acceptance record. Owner procedure: [QUALIFICATION](QUALIFICATION.md); active-requirement revision: [D26-SIMPLIFICATION](engineering/D26-SIMPLIFICATION.md).
