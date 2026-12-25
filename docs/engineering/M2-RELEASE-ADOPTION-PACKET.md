@@ -1,7 +1,7 @@
 # M2 release adoption packet
 
 **Date:** 25 December 2026. **Release revision:** `d8287df862415e07fa5f395a5532089a616ebd30` (manifest refresh).
-Later commits on this branch change documentation only. **Production:** under STOP. Nothing here is deployed,
+Later commits change documentation, the safe-source scanners and test tooling only (§2, §4). **Production:** under STOP. Nothing here is deployed,
 pushed, merged or activated.
 
 ## 1. Release manifest reconciliation
@@ -38,12 +38,27 @@ entries kept their order; only the six above changed, and nothing was added or r
 ## 2. Scanner false positive
 
 **Demonstrated:** `scripts/check-safe-source.py` refused every `*.sha256` checksum manifest by suffix, before reading
-it. The content scan of all nine manifests passes.
+it.
 
-**Correction (`aff11c8`):** `.sha256` is a permitted suffix, so manifests are now content-scanned.
-- The forbidden directories and names are still refused unread.
-- The content rules are unchanged.
-- `tests/test_source_sync.py` covers the scan, a content rejection and the refused paths.
+**First correction, superseded (`aff11c8`):** added `.sha256` to the permitted suffixes. That changed an artifact the
+owner package records as **archived** (`docs/m2-integrated-owner-decisions.json`):
+- `verify_closeout` requires the package bytes of all 72 artifacts, archived ones included.
+- `release_readoptions` accepts only `adopted` files.
+
+So the change could never be re-adopted and would have kept the closeout failing.
+
+**Correction (`d878f6d`):**
+- `check-safe-source.py` is restored byte-exactly to its package SHA-256 `c4e22f78…4c38`, so it again refuses
+  manifests unread.
+- The new `scripts/check-safe-manifest.py` scans checksum manifests. It accepts only `docs/**/*.sha256` inside the
+  project and refuses symlinks and `.private.` names.
+- It reads through the same bounded, no-follow `read_fd`.
+- It requires every line to be exactly `<64 hex>  <path>`, and it applies the unchanged `scan_text` rules to the
+  whole file.
+- `tests/test_source_sync.py` covers the archived refusal, the content scan and the refusals: paths, a malformed
+  line, and a secret-shaped path.
+- All nine manifests pass.
+- Neither script is in the release manifest, which is therefore unchanged by this correction.
 
 **Not changed:** the scanner also flags `dincharya/attended_operator.py:344`
 (a connection keyword argument whose value is read from the role's key file) as `POTENTIAL_SECRET`. That line is identical
@@ -60,47 +75,74 @@ that file stays required.
 | `tests/test_candidate_readoption_delta.py` (working tree equals the pinned pending delta) | pass |
 | `tests/test_release_rehearsal.py`, `tests/test_daily_restore.py` | pass |
 | Full offline suite at `1871a96` | 2,518 tests OK, 10 skipped |
-| `scripts/check-safe-source.py docs/*.sha256` | pass |
+| `scripts/check-safe-manifest.py docs/*.sha256 docs/evidence/*.sha256` (from `d878f6d`) | pass |
 | L3 rehearsal at `d8287df` (real worker, disposable PG17) | 7/7 passed, empty scoped inventory |
 
-## 4. Outstanding adoption requirements (owner)
+## 4. Source re-adoption (owner confirmation)
 
-1. **Source re-adoption of the pending delta.** `docs/evidence/l1l2/candidate-readoption-delta.json` (status
-   `pending-owner-readoption`, pinned digest `64f2a738…809a`) lists five adopted artifacts whose working-tree bytes
-   differ from the owner's record:
-   - `dincharya/attended_operator.py`
-   - `dincharya/attended_runtime.py`
-   - `dincharya/beta_preview.py` (Package C)
-   - `dincharya/recurring_intent.py` (Package C)
-   - `scripts/check-safe-source.py` (section 2)
+**Pending delta at `61b3619`** (`candidate-readoption-delta.json`, pinned `07c61fde…a7bb`): four adopted artifacts.
+Each hash below was checked against the working tree and against `git show 61b3619:<path>`.
 
-   Re-adoption appends these rows to `docs/m2-release-readoption.json` and repins `RELEASE_READOPTION_SHA256` in
-   `scripts/review-source-adoption.py`, as PR #40 did. It is the owner's decision; this packet does not perform it.
-2. **BL-16:** accepted (`9ec8ce5`, Codex ACCEPT). Nothing outstanding.
-3. **Release authorization:** the live rollout decision ([M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md)) and every
-   existing gate are unchanged. Merging, pushing and promotion remain owner actions.
+| Artifact | Owner record (prior) | Proposed (bytes at `61b3619`) | git blob | Changed by | Review evidence |
+| --- | --- | --- | --- | --- | --- |
+| `dincharya/attended_operator.py` | `d8b0f18e…e023` (adopted `77fe4c7`) | `f043e746…0101` | `0ecdc30e…c771` | `2fec9f8`, `1871a96` | Codex ACCEPT at `1871a96` (§1) |
+| `dincharya/attended_runtime.py` | `59b79352…7307` (adopted `e351872`) | `8a4b6492…02fa` | `ffd15c0c…e40d` | `2fec9f8` | Codex ACCEPT (§1) |
+| `dincharya/beta_preview.py` | `53b7373e…b13c` (adopted `0ad9f38`) | `eb29f608…0b99` | `6ff9a977…5e5c` | `dbaa2af` (Package C) | Claude reviews [AC cycle 1](../evidence/l1l2/AC-review-claude-cycle1.md) and [L1 final](../evidence/l1l2/L1-review-claude-cycle-final.md); bytes identical on PR #52 |
+| `dincharya/recurring_intent.py` | `f57ff4d7…679d` (PR #40 re-adopted `0877a5be…5599`) | `c1bb526d…b1b2` | `66560d6d…5a36` | `dbaa2af`…`0f7e62a` (Package C, C-5) | Codex C-5 cycles 0–3, [final](../evidence/l1l2/C5-review-codex-cycle3-final.md); docstring `6ec954a`; bytes identical on PR #52 |
+
+`scripts/check-safe-source.py` left the delta at `61b3619`, because it is back at its package bytes (§2).
+
+**Exact proposed record** (`docs/m2-release-readoption.json`): local branch `proposal/m2-final-readoption`. It is not
+applied to this branch.
+
+| Field | Value |
+| --- | --- |
+| `version`, `base_package_sha256` | `1`, `fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f` (unchanged) |
+| `accepted_revision` | `61b3619519f8485fc053f60f39134031fee30c07` |
+| `review` | `https://github.com/vasu1765/dincharya-ai/pull/52` (**owner choice**, see below) |
+| `readoptions` | 7 rows (below) |
+| Record SHA-256, pinned as `RELEASE_READOPTION_SHA256` | `36fc3f550ed83dd410fdd6af5b42eb7269886d42401eb134f65f1a261a4e3df7` |
+
+The seven rows:
+- **Three PR #40 rows, unchanged:** `historical_panchang.py`, `lunar_development.py` and `recurring.py`. Their bytes
+  at `61b3619` equal their re-adopted values.
+- **`recurring_intent.py`:** replaced with the C-5 bytes. Its prior stays the package value, as the validator requires.
+- **Four new rows:** the three other artifacts in the table above. Their reasons cite the commits and reviews in the
+  table.
+
+**What the proposal changes:**
+- the record;
+- the pin in `scripts/review-source-adoption.py`;
+- its release-manifest line (`405713dc…2e5b`; 327 entries, none added);
+- the delta, which becomes `rows: []` bound to the new record, with its test pin.
+
+**Verified on the proposal branch:**
+- `--verify-m2-closeout`: `PASS M2 owner disposition fc212939…885f artifacts=72 adopted_migrations=29`.
+- `regenerate-release-manifest.py --check` and `sha256sum -c` exit 0.
+- Re-adoption and delta tests pass.
+- Full suite: 2,533 tests ran, 10 skipped. Three tests failed only because the worktree sat under the hidden
+  `~/.claude` path; all three pass from an ordinary path.
+
+**Owner decisions:**
+1. **Confirm the record.** `review-source-adoption.py` allows one `review` URL and one `accepted_revision` for the
+   whole record:
+   - The PR #40 rows move under them. The PR #40 record stays in history at `4a53f00`.
+   - PR #52 carries the Package C bytes.
+   - The attended-module changes (`2fec9f8`, `1871a96`) were reviewed locally and were never pushed. Another PR URL,
+     for example one opened for this branch, changes only the record digest, which is then regenerated.
+2. **On confirmation:**
+   - The two proposal commits are rebased onto this branch's tip.
+   - That commit is the candidate revision `R` for [Level 3 attended execution](M2-L3-ATTENDED-APPROVAL-PACKET.md).
+   - Nothing is pushed or merged.
+
+**BL-16:** accepted (`9ec8ce5`, Codex ACCEPT); nothing outstanding. **Release authorization:** the live rollout
+decision ([M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md)) and every existing gate are unchanged.
 
 ## 5. Level 3 attended execution: preparation
 
-[L3-OPERATIONAL-ACCEPTANCE](L3-OPERATIONAL-ACCEPTANCE.md#attended-procedure-owner) has the procedure.
-
-**Prerequisites now met:**
-- Step A0's `sha256sum -c docs/daily-release.sha256` passes at the release revision.
-- The release worker cannot be redirected by an ambient `DINCHARYA_*` variable.
-- A1's restore path and `daily-restore.sh` (BL-16) are accepted.
-
-**Owner inputs (private, not in the repository):** the configuration file of step 1, which names the personal
-database container id, custody digest, operator root, CMS recipient and recovery key, and the evidence directory.
-Set `revision` to the commit at which this packet is recorded.
-
-**Owner steps:**
-1. Render: `attended plan --config … --out … --hours 4`.
-2. Approve the printed digest.
-3. Run: `attended run --plan … --approve <digest>`.
-4. Reboot at A3 and re-run the same command.
-5. Send the probe at A7 and confirm exactly one reminder.
-
-The attended run needs a fresh exact owner approval and has not been run.
+See the [L3 attended configuration and approval packet](M2-L3-ATTENDED-APPROVAL-PACKET.md). The run binds the
+post-confirmation revision `R`, and it reuses the rehearsal below without repeating it. The plan digest is the owner's
+separate execution approval. The run has not been executed.
 
 ## 6. L3 rehearsal at the release revision
 
