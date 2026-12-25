@@ -4,7 +4,7 @@ Continues [FINAL-01-VM](FINAL-01-VM.md) from the FINAL-01 handoff `26781d8`. Civ
 acceptance are complete and are not repeated. No clock or Adhika grant has been issued or consumed. Production
 stays under STOP.
 
-**VM candidate `33023687c6130c2cef1cbb84a0682c5133ed6786`.** This is the minimal successor to the reviewed FINAL
+**VM candidate (first successor) `33023687c6130c2cef1cbb84a0682c5133ed6786`, now superseded by `0959113`, below.** It was the minimal successor to the reviewed FINAL
 `c1dc089` that the [owner packet](FINAL-01-GRANTS.md) named for provisioning. Independent review found that
 `provision-guest.sh` ran the installer under `umask 077`. The installer's own `mkdir(0o755)` state and input
 directories would then come out `0700`, and its exact `0755` check would refuse them. The bootstrap tree would also be
@@ -71,6 +71,30 @@ session; `sudo` and `getpass` need a TTY.
 If step 1 stops, nothing is consumed: the copy is kept and a new attempt needs a new copy (rollback in the
 [installer README](../../tools/uat/isolated/vm_bootstrap_install/README.md)). If step 2 stops, the grant that was
 started is consumed and is not reused.
+
+## Attempt 1 (25 Dec 2026, 04:44 UTC): stopped in the guest installer, nothing consumed
+
+`prepare` verified and copied the runtime, booted the disposable copy and started `provision-guest.sh`. The installer
+exited 1 within a minute, printing only `BLOCKED: guest installer failed`. The automation powered the guest off. No
+QEMU process or transient unit remained. The disposable copy is kept, unchanged since the stop, at
+`/var/lib/dincharya-vm-build/final02-20261225T044422Z-ec68d2a7/build/copy.qcow2`. No image was sealed and no plan or
+grant was generated. The preserved runtime was re-verified before and after.
+
+The copy cannot be read without root, so every installer stage was checked against a standard Debian 12 runtime
+prepared the way the v3 automation prepared it. That found three blockers and a diagnostic gap. The first
+blocker matches the immediate refusal. Candidate **`09591130b58cad976378cb6d877e053211b9947c`** corrects all of them.
+`tests/test_vm_installer_final02.py` adds 12 tests, and all of them fail against the previous installer.
+
+| Stage | Defect | Correction |
+| --- | --- | --- |
+| Pre-install residue scan (`provision`, and again in readback) | Debian's timer enablement links (`timers.target.wants/apt-daily.timer` and similar, created by `deb-systemd-helper`) are in no dpkg list, so they were refused as foreign scheduled jobs. | A same-named absolute link to a dpkg-owned unit file is package enablement. Unowned timers, renamed or relative links and local units are still refused. |
+| Runtime readability (would have failed the **Adhika** run after its grant was consumed) | The v3 venv was built under `umask 077`. The journey runs the runtime interpreter as `postgres`, which could not import psycopg. The clock boot samples as root and would have passed. | Before the inventory pins modes, `share_runtime` grants read, and search or execute where the owner has it, on root-owned runtime entries. It never adds write, setuid or setgid, and refuses unsafe entries. |
+| GRUB readback | The runtime already boots with `no-kvmclock`. Appending it to `_DEFAULT` doubled it on normal entries and missed recovery entries, so the exactly-once readback could never pass. A missing `grub.d` was also refused. | The drop-in removes every existing token and sets it once in `GRUB_CMDLINE_LINUX`. Tested with dash across all base configurations. A missing `grub.d` is created. |
+| Hardening masks | `systemctl mask` fails on an existing package alias link, such as an enabled openssh-server's `sshd.service`. | Package unit links under `/lib` or `/usr/lib/systemd/system` are removed before masking. Existing masks are kept. Local units or other links are refused. |
+| Diagnostics | Only `BLOCKED` was printed. | The fixed refusal text and the names of failed readback checks are printed. Before installing, the automation also prints a read-only guest survey to the serial evidence: the residue scan, runtime modes, the kernel command line and GRUB settings, and the unit links a mask would meet. |
+
+The next `prepare` makes a new copy from the re-verified original and leaves attempt 1's copy in place. Nothing is
+repeated beyond `prepare` itself.
 
 ## Review disposition (Codex, read-only, on `715dee9`)
 

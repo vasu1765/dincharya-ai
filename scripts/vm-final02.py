@@ -34,7 +34,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parent.parent
-CANDIDATE = "33023687c6130c2cef1cbb84a0682c5133ed6786"   # c1dc089 successor: provision-guest.sh umask (FINAL-02-VM)
+CANDIDATE = "09591130b58cad976378cb6d877e053211b9947c"   # FINAL-02 successor: installer corrections (FINAL-02-VM)
 EVIDENCE_HOME = Path.home() / "dincharya-vm-build" / "evidence"
 STAGE_HOME = Path("/var/lib/dincharya-vm-build")
 RUNTIME = STAGE_HOME / "auto-20261214T214420Z-e033e9f0" / "runtime.qcow2"
