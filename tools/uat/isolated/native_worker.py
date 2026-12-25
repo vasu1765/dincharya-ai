@@ -659,10 +659,19 @@ class CivilWorker(CivilFunctional):
         h = self.h
         h.worker_session.close()
         h.gateway.close()
-        h.admin.execute("SELECT beta.fence_restore()")
+        # The installed e0034 guard requires a fresh validation bound to this
+        # database, archive and recovery operation, even on a synthetic cluster.
+        recovery = str(uuid4())
+        identity = (h.archive_sha256, recovery)
+        violations, = h.admin.execute(
+            "SELECT e0034_restore.record_validation('beta','pre_fence',%s,%s,current_database())",
+            identity).fetchone()
+        assert violations == 0, "worker pre-fence validation failed"
+        h.admin.execute(
+            "SELECT e0034_restore.fence_with_validation('beta',%s,%s,current_database())", identity)
         epoch, enabled = h.admin.execute("SELECT epoch,enabled FROM beta.authority").fetchone()
         assert not enabled and str(epoch) != h.epoch
-        h.journal.renew_epoch(str(epoch), h.archive_sha256, h.archive_checkpoint)
+        h.journal.renew_epoch(str(epoch), h.archive_sha256, h.archive_checkpoint, operation_id=recovery)
         reviewer = ReviewedPostgresReceipt(h.journal, h.attestor, h.operator)
         driver = JournalDelivery(h.journal, PostgresJournalDelivery(h.attestor, h.worker),
                                  lambda *_: None, h.receipts)

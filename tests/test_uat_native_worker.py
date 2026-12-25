@@ -851,6 +851,16 @@ class WorkerCaseTests(unittest.TestCase):
         self.assertEqual(model.rows["slot"][9]["state"], "uncertain")
         self.assertEqual(len(model.suite.reminders.calls), 1)
 
+    def test_expiry_refuses_invalid_archive_before_recovery_fence(self):
+        h = Mock()
+        h.archive_sha256 = ARCHIVE_DIGEST
+        h.admin.execute.return_value = cursor((1,))
+        with self.assertRaisesRegex(AssertionError, "pre-fence validation failed"):
+            worker.CivilWorker.settle_receipt(SimpleNamespace(h=h), str(uuid4()), None, 1)
+        self.assertEqual(h.admin.execute.call_count, 1)
+        self.assertIn("record_validation", h.admin.execute.call_args.args[0])
+        h.journal.renew_epoch.assert_not_called()
+
     def test_native_expiry_profile_reopens_custody_sweeps_and_settles_without_replay(self):
         model = RecoveryPersistence(env.WORKER_EXPIRY_MODE)
         h = model.h
@@ -862,8 +872,16 @@ class WorkerCaseTests(unittest.TestCase):
             h.journal.checkpoint(str(uuid4()), HISTORY, h.archive_sha256))).hexdigest()
         original = h.journal
 
+        validated = []
+
         def admin(statement, args=()):
-            if statement == "SELECT beta.fence_restore()":
+            if "e0034_restore.record_validation('beta','pre_fence',%s,%s,current_database())" in statement:
+                self.assertEqual(args[0], h.archive_sha256)
+                self.assertFalse(validated)
+                validated.append(args)
+                return cursor((0,))
+            if "e0034_restore.fence_with_validation('beta',%s,%s,current_database())" in statement:
+                self.assertEqual(validated, [args])
                 model.fence_restore()
                 return cursor()
             if statement == "SELECT epoch,enabled FROM beta.authority":
@@ -879,6 +897,7 @@ class WorkerCaseTests(unittest.TestCase):
         h.admin = SimpleNamespace(execute=admin)
         report = self.execute_cases(model)
         proof = report[-1]["proof"]
+        self.assertEqual(len(validated), 1)
         self.assertIsNot(h.journal, original)
         self.assertIs(h.journal, h.custody.journal)
         self.assertEqual((model.restarts, len(model.suite.reminders.calls)), (1, 1))
