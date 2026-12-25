@@ -84,6 +84,11 @@ started is consumed and is not reused.
 | Cleanup accepted a failed `systemctl list-units` as zero units | The command must now exit 0. |
 | Sealed layout, grant single use, plan recheck, systemd-run syntax | OK. |
 
+A focused Codex re-check of `715dee9..82f63bb` returned **ACCEPT**. All six findings are resolved and the fixes
+introduced no new defect. Codex confirmed that Linux 6.1 prints `reboot: Power down` at emergency priority, which
+`dmesg -n 1` still allows. One residual remains: if the serial console loses that last line, a successful installation
+would be refused. That fails safe; the copy is kept and a new copy would be needed.
+
 ## Offline verification
 
 `tests/test_vm_final02.py` (18 tests) and `tests/test_vm_provision_guest.py` (2 tests) cover:
