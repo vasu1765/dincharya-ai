@@ -446,6 +446,39 @@ def personas(env):
     persona(env, f"Text study {tag()}", ("Chapter 1", "Chapter 2", "Chapter 3"), "Sun", "9:05am", "no deadline, any level, no weekly limit, spiritual", ())
 
 
+def data_rules(env):
+    """Level 1: what the database itself refuses, whatever the gateway does."""
+    t, x = f"Data {tag()}", f"Rule {tag()}"
+    gid, other = make(env, t, x), make(env, f"Second {t}", f"Else {x}")
+    save(env, ask(env, f"/done {x} 5 min"), "Report saved")
+    topic = one(env, "SELECT id FROM adhyayan.topic WHERE goal=%s", gid)[0]
+
+    def refused(statement, *args, role=None):
+        try:
+            with env.admin.transaction():
+                if role:
+                    env.admin.execute(f"SET LOCAL ROLE {role}")
+                env.admin.execute(statement, args or None)
+        except Exception as error:
+            return type(error).__name__
+        raise AssertionError(f"accepted: {statement}")
+
+    refused("UPDATE adhyayan.progress_event SET minutes=9")
+    refused("DELETE FROM adhyayan.progress_event")
+    for table in ("goal", "topic", "progress_event", "review"):
+        for role in ("personal_gateway", "personal_worker"):
+            check(refused(f"SELECT * FROM adhyayan.{table}", role=role) == "InsufficientPrivilege", f"{role} reads {table}")
+    refused("INSERT INTO adhyayan.goal(owner_scope,title) VALUES('1','x')", role="personal_backup")
+    refused("INSERT INTO adhyayan.resource(owner_scope,goal,topic,kind,title) SELECT owner_scope,%s,%s,'book','x' FROM adhyayan.goal WHERE id=%s", other, topic, gid)
+    refused("INSERT INTO adhyayan.topic(owner_scope,goal,title,position) VALUES('1',%s,'x',9)", gid)      # another owner's scope
+    refused("SELECT adhyayan.load(1,1)", role="personal_gateway")
+    refused("SELECT adhyayan.history(1,1,NULL,5)", role="personal_gateway")
+    refused("SELECT adhyayan.draft(1,1,1,'report',%s,1,'{}')", gid, role="personal_gateway")
+    refused("SELECT adhyayan.open_session(%s,%s,now())", gid, gid, role="personal_gateway")
+    refused("SELECT adhyayan.goal_of(%s)", gid, role="personal_gateway")
+    check(len(events(env, gid)) == 1, "a refused statement changed data")
+
+
 def backup(env):
     """The nightly dump, made by the read-only backup role, restores every learning table with its rows and links."""
     t, x = f"Saved {tag()}", f"Kept {tag()}"
@@ -482,5 +515,5 @@ CASES = [
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
-    ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-BACKUP", backup),
+    ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup),
 ]
