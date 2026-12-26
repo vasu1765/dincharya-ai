@@ -57,7 +57,7 @@ def steps(config):
              action=f"Read only: git HEAD and clean tree; sha256sum -c docs/daily-release.sha256; /dev/shm is tmpfs; "
                     f"pinned personal database container {db} (image and compose labels) with no application container; "
                     f"STOP present in {root}; {health_command(db)}.",
-             checks=["revision and manifest exact", "parked: STOP present, poller and worker false",
+             checks=["revision and manifest exact", "last full journal scrub stays under 24 hours old for this whole window", "parked: STOP present, poller and worker false",
                      "host command uses the approved database and STOP directory"]),
         dict(id="A1-BACKUP-RESTORE", rows=["OPS-04"], actor="runner+owner",
              action="Owner enters the CMS recovery-key passphrase (hidden prompt, never stored). Read-only capture as "
@@ -82,7 +82,8 @@ def steps(config):
         dict(id="A5-START", rows=["OPS-01"], actor="owner+runner",
              action=f"Owner removes {root}/STOP. The runner starts `{start}` in the background (log in <evidence>) and "
                     f"polls {health_command(db)}.",
-             checks=["daily window ends within the plan", "enabled, poller and worker true within 180 s",
+             checks=["the seven-day daily approval is open and 20 minutes remain in it and in this plan's window",
+                     "a detached guard recreates STOP when this plan's window ends", "enabled, poller and worker true within 180 s",
                      "uncertain = 0"]),
         dict(id="A6-DUPLICATE-WORKER", rows=["OPS-02"], actor="runner",
              action=f"Starts a second `{start}` while the first runs.",
@@ -296,6 +297,14 @@ def check_target(ctx):
     db = subprocess.run(compose + ["ps", "-aq", "db"], cwd=REPO, capture_output=True, text=True,
                         check=True, timeout=60).stdout.strip()
     refuse(db != ctx.config["db_container"], "Compose database differs from the approved container")
+    return {v["target"]: v["source"] for v in mounts}
+
+
+def check_scrub(ctx, mounts):
+    """The runtime refuses a journal whose last full scrub is over 24 hours old. Find out before the reboot, not at A5."""
+    scrubbed = json.loads(private_file_bytes(Path(mounts["/run/daily-journal"]) / "segments.json", 1 << 22))["scrubbed_ns"]
+    refuse(ctx.plan["expires"] * 10**9 > scrubbed + 24 * 3600 * 10**9,
+           "the journal scrub expires inside this window; scrub again, then render a new plan")
 
 
 def check_window(ctx, remaining=0):
@@ -303,6 +312,9 @@ def check_window(ctx, remaining=0):
     from dincharya.daily_live import Approval
     refuse(not ctx.plan["opens"] <= time.time() < ctx.plan["expires"], "outside the approved window")
     raw = private_file_bytes(ctx.stop_file.parent / "approval.json")
+    opens = json.loads(raw)["start"]
+    refuse(type(opens) is int and time.time() < opens,
+           f"the daily approval opens at {datetime.fromtimestamp(opens, l3.IST):%H:%M} IST; run the same command after that")
     auth = Approval.read(raw, ctx.plan["revision"], ctx.plan["host"])
     refuse(auth.profile != "daily", "a daily approval is required")
     # A cutover accepts only seven-day approvals, so the approval outlasts this window. start_guard() parks the
@@ -312,7 +324,7 @@ def check_window(ctx, remaining=0):
 
 def a0_preflight(ctx):
     refuse(not os.path.lexists(ctx.stop_file), "STOP must be present before the attended run")
-    check_target(ctx)
+    check_scrub(ctx, check_target(ctx))
     ctx.R["parked_container"](ctx.config["db_container"])
     subprocess.run(["sha256sum", "--quiet", "-c", "docs/daily-release.sha256"], cwd=REPO, check=True,
                    capture_output=True, timeout=120)

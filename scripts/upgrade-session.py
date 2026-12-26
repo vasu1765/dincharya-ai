@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One owner-attended session that takes the parked e0035 personal database to this release, under one approved digest.
+"""One owner-attended session that takes the parked personal database to this release, under one approved digest.
 
   plan      read-only: render the canonical session plan from host pins and print its SHA-256 (nothing is started).
   run       execute exactly that plan, step by step; safe to rerun after an interruption.
@@ -8,7 +8,10 @@
 It adds no release logic. `capture`, `verify_restore`, `rehearse`, `scrub` and `migrate` are the functions of
 rehearse-release-migration.py, the cutover is daily-cutover.py in the pinned image, and every refusal of theirs stands.
 STOP stays in place throughout, no application or relay starts and nothing is sent to Telegram. The session ends with
-the release parked and the private Level 3 configuration written. See docs/engineering/M2-UPGRADE-SESSION.md."""
+the release parked and the private Level 3 configuration written. 
+There are two procedures: the e0035 migration (STEPS, completed on 26 December 2026) and the code-only release
+(CODE_STEPS), which has no migration, snapshot or rehearsal. `plan` renders the code-only one: it takes everything else
+from the completed session of the installed release. See docs/engineering/M2-UPGRADE-SESSION.md."""
 import argparse
 import fcntl
 import getpass
@@ -35,7 +38,7 @@ WEEK = 604800               # planned_cutover.py and migration 0030 accept only 
 APP = "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca"
 STATE = Path.home() / ".local/state/dincharya-personal"
 CHAIN = STATE / "m2-stage1/replacement-0031"
-INSTALLED = "b7bc8394036b"
+INSTALLED = "419323661ffb"
 STEPS = (
     ("PREFLIGHT", "Read only: exact clean revision, release manifest, source closeout, daemon, images, STOP, container, volumes."),
     ("START-DB", "docker start of the parked database only. It must be e0035, idle, with no uncertain delivery, at the journal's epoch."),
@@ -53,6 +56,16 @@ STEPS = (
 ORDER = [name for name, _ in STEPS]
 ROLLBACK = ("Only before CUTOVER starts: stop the database, keep the current volume as <snapshot>_failed, copy the snapshot "
             "back, require its digest and an inventory equal to the backup capture, then stop the database.")
+CODE_SCOPE = "personal code-only release session"
+CODE_TEXT = {
+    "START-DB": "docker start of the parked database only. It must already have this release's schema, be idle, with no uncertain "
+                "delivery, at the journal's epoch.",
+    "NEW-BACKUP": "Encrypted archive and capture of the unchanged database. A cutover accepts only an archive no earlier cutover used."}
+CODE_STEPS = tuple((name, CODE_TEXT.get(name, text)) for name, text in STEPS
+                   if name in ("PREFLIGHT", "START-DB", "SCRUB", "NEW-BACKUP", "NEW-RESTORE", "CUTOVER", "PARK"))
+CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the installed release as it is. After it, recovery is "
+                 "forward only: keep STOP and inspect.")
+PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK)}
 
 
 class Stop(Exception):
@@ -90,34 +103,41 @@ def release():
 
 # -- plan ----------------------------------------------------------------------------------------------------------
 def personal_target():
-    """The installed release's own locations and pins, from its December plans and custody (metadata and digests only)."""
-    prior = STATE / "m2-release"
-    pins = json.loads((prior / "verify-plan.json").read_bytes())
-    renewal = CHAIN / f"renewal-{INSTALLED}"
+    """The installed release's own locations and pins, from its completed session (metadata and digests only)."""
+    prior, renewal = STATE / f"m2-release-{INSTALLED}", CHAIN / f"renewal-{INSTALLED}"
+    state, pins = (json.loads(private_bytes(private_root(prior), name, 65536)) for name in ("progress.json", "l3-config.json"))
+    require(state["done"] == ORDER and pins["revision"][:12] == INSTALLED, "the installed release has no completed session")
+    approval = json.loads(private_bytes(private_root(pins["operator_root"]), "approval.json", 65536))
+    require(approval["revision"] == pins["revision"], "another release is installed")
     revision = run("git", "-C", str(REPO), "rev-parse", "HEAD")
     return dict(
-        container=json.loads((prior / "migration-plan.json").read_bytes())["container"],
-        volume="dincharya_personal_pg17", snapshot=f"dincharya_personal_pg17_pre_{revision[:12]}",
-        network="dincharya-personal_private", operator_root=str(STATE / "operator"),
-        journal=str(CHAIN / "journal-parent/authority"), tip=str(CHAIN / "tip"), receipts=str(STATE / "m2-stage1/receipts"),
-        custody_source=str(renewal / "launch-custody"),
+        container=pins["db_container"], volume="dincharya_personal_pg17", network="dincharya-personal_private",
+        operator_root=pins["operator_root"], journal=str(CHAIN / "journal-parent/authority"), tip=str(CHAIN / "tip"),
+        receipts=str(STATE / "m2-stage1/receipts"), custody_source=str(renewal / "launch-custody"),
         reviewer_passfile=str(STATE / "m2-stage1/reviewer/personal_cutover_reviewer.pgpass"),
         executor_passfile=str(STATE / "m2-stage1/executor/personal_cutover_executor.pgpass"),
-        bootstrap=str(STATE / "admin/pg-bootstrap"), migration=str(prior / "migration/migration.json"),
-        recipient_pem=pins["recipient_pem"], recipient_sha256=pins["recipient_sha256"],
-        recovery_key=pins["recovery_key"], recovery_key_sha256=pins["recovery_key_sha256"],
+        bootstrap=str(STATE / "admin/pg-bootstrap"), migration=state["results"]["MIGRATE"]["record"],
+        **{name: pins[name] for name in ("recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256")},
         work=str(STATE / f"m2-release-{revision[:12]}"), renewal=str(CHAIN / f"renewal-{revision[:12]}"))
 
 
-def render(target, hours, now=None):
+def changed_files():
+    """Every file that differs from the installed release, except documentation and tests. No database file may."""
+    names = run("git", "-C", str(REPO), "diff", "--name-only", INSTALLED, "HEAD", "--", ".", ":!docs", ":!tests", ":!*.md").splitlines()
+    require(not any(name.startswith("database/") for name in names), "this release changes the database; it is not code-only")
+    return names
+
+
+def render(target, hours, now=None, scope=SCOPE):
     opens = int(now or time.time())
     head = json.loads(private_bytes(private_root(target["tip"]), "head.json", 8192))
+    steps, rollback = PROCEDURES[scope]
     return canonical(dict(
-        version=1, scope=SCOPE, revision=run("git", "-C", str(REPO), "rev-parse", "HEAD"),
+        version=1, scope=scope, revision=run("git", "-C", str(REPO), "rev-parse", "HEAD"),
         host=run("docker", "info", "--format", "{{.ID}}"), opens=opens, expires=opens + int(hours * 3600), target=target,
         epoch=head["authority_epoch"], migration_sha256=sha256(Path(target["migration"]).read_bytes()).hexdigest(),
-        files=[[name, pin] for name, pin, _ in release()["STAGES"][1].chain(REPO)],
-        steps=[list(step) for step in STEPS], rollback=ROLLBACK))
+        files=changed_files() if scope == CODE_SCOPE else [[name, pin] for name, pin, _ in release()["STAGES"][1].chain(REPO)],
+        steps=[list(step) for step in steps], rollback=rollback))
 
 
 def approved(path, pin):
@@ -125,8 +145,9 @@ def approved(path, pin):
     raw = private_bytes(private_root(path.parent), path.name, 65536)
     plan = json.loads(raw)
     require(pin and sha256(raw).hexdigest() == pin and canonical(plan) == raw, "approval does not match this exact plan file")
-    require(plan["scope"] == SCOPE and plan["version"] == 1 and plan["steps"] == [list(s) for s in STEPS]
-            and plan["rollback"] == ROLLBACK, "plan steps differ from this revision's procedure")
+    steps, rollback = PROCEDURES.get(plan["scope"], ((), None))
+    require(rollback and plan["version"] == 1 and plan["steps"] == [list(s) for s in steps]
+            and plan["rollback"] == rollback, "plan steps differ from this revision's procedure")
     require(0 < plan["expires"] - plan["opens"] <= MAX_WINDOW and plan["opens"] <= time.time() < plan["expires"],
             "outside the approved window")
     return plan
@@ -141,6 +162,7 @@ class Session:
         self.unlock = unlock or (lambda: getpass.getpass("CMS recovery key passphrase: ").encode())
         self.passphrase, self.R = None, release()
         self.container, self.stage = self.t["container"], self.R["STAGES"][1]
+        self.code_only, self.order = plan["scope"] == CODE_SCOPE, [name for name, _ in plan["steps"]]
         self.work = Path(self.t["work"])
         self.work.mkdir(mode=0o700, exist_ok=True)
         private_root(self.work)
@@ -254,7 +276,7 @@ class Session:
                 "the database container uses another volume")
         require(sha256(Path(self.t["migration"]).read_bytes()).hexdigest() == self.plan["migration_sha256"],
                 "the installed migration record changed")
-        require("SNAPSHOT" in self.state["done"] or not volume_exists(self.t["snapshot"])
+        require(self.code_only or "SNAPSHOT" in self.state["done"] or not volume_exists(self.t["snapshot"])
                 or self.own_snapshot(), "the snapshot volume already exists")
         require(not Path(self.t["renewal"]).exists(), "the renewal directory already exists")
         for name in ("reviewer_passfile", "executor_passfile"):
@@ -274,7 +296,8 @@ class Session:
             health = json.loads(run("docker", "exec", "-i", self.container, "bash", "-s", data=script.read()))
         require(not health["poller"] and not health["worker"], "the personal runtime is running")
         require(health["uncertain"] == 0, "an uncertain delivery needs inspection first")
-        require(self.live(self.stage.schema) == "t", "the installed database is not at e0035")
+        schema = self.R["SCHEMA_CURRENT"] if self.code_only else self.stage.schema
+        require(self.live(schema) == "t", "the installed database does not have the expected schema")
         authority = json.loads(self.live(self.R["AUTHORITY"]))
         require(authority == {"epoch": self.plan["epoch"], "enabled": True}, "the live authority differs from the plan")
         return {k: health[k] for k in ("enabled", "pending", "uncertain", "ui_unsettled")}
@@ -331,7 +354,7 @@ class Session:
         return dict(record=str(output / "migration.json"), applied=[n for n, _ in done["applied"]], rows=done["rows"])
 
     def new_backup(self):
-        archive, rows = self.backup("new-backup", self.result("MIGRATE")["record"])
+        archive, rows = self.backup("new-backup", self.t["migration"] if self.code_only else self.result("MIGRATE")["record"])
         return dict(archive=archive, rows=rows)
 
     def new_restore(self):
@@ -457,7 +480,7 @@ class Session:
         require(not self.state.get("rolled_back"), "this session was rolled back; a new plan is required")
         require(not self.state.get("rolling_back"), "a rollback was interrupted; run rollback again")
         require(self.state["started"] != "MIGRATE", "the migration was interrupted or failed; inspect, then run rollback")
-        for step in ORDER:
+        for step in self.order:
             if step in self.state["done"]:
                 continue
             self.window()
@@ -522,8 +545,9 @@ def main(argv=None):
     if args.action == "plan":
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
-        raw = render(personal_target(), args.hours)
+        raw = render(personal_target(), args.hours, scope=CODE_SCOPE)
         private_file(args.out, raw)
+        print("Changed from the installed release:", *json.loads(raw)["files"], sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")
         return
     session = Session(approved(args.plan, args.approve), args.approve)
@@ -532,8 +556,8 @@ def main(argv=None):
         print("PASS rollback: the database equals its pre-migration backup and is stopped. STOP is in place.")
         return
     session.execute()
-    print("PASS upgrade session: the release is parked and STOP is in place.\nNext, render the Level 3 plan:\n  "
-          f"{sys.executable} -B scripts/l3test.py attended plan --config {session.result('PARK')['l3_config']} "
+    print("PASS upgrade session: the release is parked and STOP is in place.\nNext, on the day you do Level 3, render its plan:\n  "
+          f"cd {REPO} && {sys.executable} -B scripts/l3test.py attended plan --config {session.result('PARK')['l3_config']} "
           f"--out {session.work / 'l3-plan.json'} --hours 6")
 
 

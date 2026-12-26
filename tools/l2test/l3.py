@@ -639,14 +639,10 @@ def release_upgrade(env):
     env.shared.update(rows=migrated["rows"], tables=migrated["tables"], applied=[n for n, _ in migrated["applied"]])
 
 
-def upgrade_session(env):
-    """scripts/upgrade-session.py end to end on a disposable e0035 database: a migration that fails after its first file,
-    `rollback` to the snapshot, then a complete session (archive, restore proofs, rehearsal, snapshot, migration, journaled
-    cutover, parking). The real worker then delivers under the renewed seven-day approval."""
-    t, U = tag(), runpy.run_path(str(REPO / "scripts/upgrade-session.py"), run_name="l3_upgrade_session")
-    c.approve(env, f"Schedule L3 session {t} every day at 7:20 AM; 10 minutes before")
-    c.reminder_delivery(env)
-    env.stop_worker()
+def session_factory(env, installed_stage, scope):
+    """The disposable database as a parked installation. Returns the session script, its operator directory and a factory of
+    approved sessions whose only replaced parts are the production identities and the owner's answers."""
+    U = runpy.run_path(str(REPO / "scripts/upgrade-session.py"), run_name="l3_upgrade_session")
     work, stage = private_dir(env.run_dir / "session"), env.stage
     operator, source = private_dir(work / "operator"), private_dir(work / "custody-source")
     stg.private_file(operator / "STOP", b"")
@@ -660,8 +656,8 @@ def upgrade_session(env):
     R, network = rehearse_module(), env.pg.name + "-net"
     installed = work / "installed.json"
     stg.private_file(installed, canonical(dict(
-        scope=R["STAGES"][0].migration, changed_tables=[], defaults_violations=0, unvalidated_constraints=0,
-        router_attaches=True, applied=[[n, pin] for n, pin, _ in R["STAGES"][0].chain(REPO)])))
+        scope=R["STAGES"][installed_stage].migration, changed_tables=[], defaults_violations=0, unvalidated_constraints=0,
+        router_attaches=True, schema_complete=True, applied=[[n, pin] for n, pin, _ in R["STAGES"][installed_stage].chain(REPO)])))
     container = env.pg.docker("inspect", "-f", "{{.Id}}", env.pg.name).strip()
     env.pg.docker("network", "create", "--internal", network)
     env.networks.append(network)
@@ -679,7 +675,7 @@ def upgrade_session(env):
             work=str(work / f"run-{n}"), renewal=str(work / f"renewal-{n}"))
         env.resources += [target["snapshot"], target["snapshot"] + "_failed"]
         plan = work / f"plan-{n}.json"
-        raw = U["render"](target, 2)
+        raw = U["render"](target, 2, scope=U[scope])
         stg.private_file(plan, raw)
         digest, prompts = sha256(raw).hexdigest(), []
 
@@ -697,6 +693,33 @@ def upgrade_session(env):
         s.R["parked_container"] = s.R["capture"].__globals__["parked_container"]
         return s
 
+    return U, R, operator, container, session
+
+
+def resume_worker(env, done, approval):
+    """Start the real worker under the parked release. It runs on this host, so its launch names host paths; every other
+    byte is the session's own."""
+    stage, opens = env.stage, json.loads(approval)["start"]
+    env.reconnect()
+    (stage.root / "approval.json").write_bytes(approval)
+    launch = done.launch(approval, str(stage.journal), str(stage.tip), str(stage.receipts))
+    (stage.custody / "launch.json").write_bytes(launch)
+    stage.launch_sha = sha256(launch).hexdigest()
+    env.release = (done.plan["revision"], done.plan["host"])
+    while time.time() < opens + 2:
+        time.sleep(0.5)
+    env.boot()
+
+
+def upgrade_session(env):
+    """scripts/upgrade-session.py end to end on a disposable e0035 database: a migration that fails after its first file,
+    `rollback` to the snapshot, then a complete session (archive, restore proofs, rehearsal, snapshot, migration, journaled
+    cutover, parking). The real worker then delivers under the renewed seven-day approval."""
+    stage = env.stage
+    c.approve(env, f"Schedule L3 session {tag()} every day at 7:20 AM; 10 minutes before")
+    c.reminder_delivery(env)
+    env.stop_worker()
+    U, R, operator, container, session = session_factory(env, 0, "SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
@@ -792,23 +815,82 @@ def upgrade_session(env):
         launch = (renewal / "launch-custody/launch.json").read_bytes()
         check(config["custody_sha256"] == sha256(launch).hexdigest(), "the Level 3 configuration binds another launch")
         approval = (operator / "approval.json").read_bytes()
-        opens = json.loads(approval)["start"]
-        check(json.loads(approval)["end"] - opens == 604800, "the approval is not seven days")
+        check(json.loads(approval)["end"] - json.loads(approval)["start"] == 604800, "the approval is not seven days")
     finally:
         os.umask(previous)
-    env.reconnect()
-    # The worker process runs on this host, so its launch names host paths; every other byte is the session's own.
-    (stage.root / "approval.json").write_bytes(approval)
-    launch = done.launch(approval, str(stage.journal), str(stage.tip), str(stage.receipts))
-    (stage.custody / "launch.json").write_bytes(launch)
-    stage.launch_sha = sha256(launch).hexdigest()
-    env.release = (done.plan["revision"], done.plan["host"])
-    while time.time() < opens + 2:
-        time.sleep(0.5)
-    env.boot()
+    resume_worker(env, done, approval)
     c.reminder_delivery(env)
     env.shared["session"] = dict(rows=done.result("MIGRATE")["rows"], applied=done.result("MIGRATE")["applied"],
                                  rolled_back=True, steps=len(done.state["done"]))
+
+
+def new_device_number(stage):
+    """Leave the journal as a WSL restart does: signed stamps under another device number, everything else unchanged."""
+    from dincharya import segmented_journal as sj
+    key = (stage.custody / "journal.key").read_bytes()
+    manifest, _ = sj._read_manifest(stage.journal, key)
+    for stamp in [entry["stamp"] for entry in manifest["segments"]] + [manifest["index_stamp"]]:
+        stamp[0] += 32
+    sj._write_manifest(stage.journal, key, manifest)
+    return manifest["index_stamp"][0]
+
+
+def code_session(env):
+    """The code-only release session on a current-schema database, then the laptop restart of A3 to A5: the worker is
+    killed with a reminder pending, the disk gets another device number twice (before the session and before the worker
+    starts again), an interrupted cutover resumes, and the pending reminder arrives exactly once."""
+    stage, t = env.stage, tag()
+    due = c.next_minute_due(200)
+    pid, _ = c.approve(env, f"Schedule L3 code {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    env.kill_worker()
+    env.db_restart()
+    U, R, operator, container, session = session_factory(env, 1, "CODE_SCOPE")
+    new_device_number(stage)
+    previous = os.umask(0o077)
+    try:
+        live = R["reader"](container, "personal_backup")
+        before = R["inventory"](live)
+        done = session(1)
+        done.cutover.__globals__["LEAD"] = 60
+        tool, crash = done.cutover_tool, ["commit"]
+
+        def crashing(action, *extra):
+            out = tool(action, *extra)
+            if action in crash:
+                crash.remove(action)
+                raise KeyboardInterrupt
+            return out
+
+        done.cutover_tool = crashing
+        try:
+            done.execute()
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise Fail("the cutover fault did not happen")
+        done.execute()
+        check(done.state["done"] == [name for name, _ in U["CODE_STEPS"]] and done.prompts == ["cutover"],
+              f"steps {done.state['done']}, prompts {done.prompts}")
+        check((operator / "STOP").exists(), "the session removed STOP")
+        after = R["inventory"](live)
+        moved = sorted(name for name in after[1] if after[1][name] != before[1][name])
+        check(after[0] == before[0] and moved and all(name.startswith("cutover_") for name in moved),
+              f"the session changed other data: {moved}")
+        approval = (operator / "approval.json").read_bytes()
+    finally:
+        os.umask(previous)
+    recorded, mark = new_device_number(stage), env.api.mark()
+    env._t0 = time.time()
+    resume_worker(env, done, approval)
+    from dincharya import segmented_journal as sj
+    manifest, _ = sj._read_manifest(stage.journal, (stage.custody / "journal.key").read_bytes())
+    check(manifest["index_stamp"][0] == os.stat(stage.journal).st_dev != recorded, "the journal did not record the new device number")
+    got = wait_delivery(env, mark, f"L3 code {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    check(got, "reminder not delivered after the restart; log: " + env.worker_log(tail=600))
+    time.sleep(8)
+    rows = slots(env, pid)
+    check(c.sent_count(env, t) == 1 and [r[0] for r in rows] == ["sent"] and rows[0][2] == 1, f"slot after the restart: {rows}")
+    env.shared["code_session"] = dict(steps=done.state["done"], changed_tables=moved, device_changes=2, delivered=1)
 
 
 def daily_restore(env):
@@ -884,6 +966,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
 ]
 INSTALLED = {"L3-RELEASE-UPGRADE": 53, "L3-UPGRADE-SESSION": 53}   # through e0035_09, as the laptop's migration record lists
 

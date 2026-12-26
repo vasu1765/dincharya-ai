@@ -90,7 +90,7 @@ class Rehearsal(unittest.TestCase):
                 mock.patch.object(l3, "L3Env", side_effect=AssertionError("no environment without Docker")):
             code = l3.run(l3.CASES, out=lambda *a, **k: lines.append(a[0]))
         self.assertEqual(code, 3)
-        self.assertTrue(lines[-1].startswith("0/9 passed, 0 failed, 9 not run"))
+        self.assertTrue(lines[-1].startswith("0/10 passed, 0 failed, 10 not run"))
 
     def test_leftovers_of_this_run_fail_and_other_runs_are_only_noted(self):
         class FakeEnv:
@@ -265,6 +265,31 @@ class Attended(unittest.TestCase):
         approval(900)
         with self.assertRaisesRegex(att.Refused, "remaining"):
             att.check_window(ctx, 1200)
+        rule = json.loads((Path(self.config["operator_root"]) / "approval.json").read_bytes())
+        self.write("root/approval.json", json.dumps(dict(rule, start=now + 300, end=now + 300 + 604800)).encode())
+        with self.assertRaisesRegex(att.Refused, "approval opens at .* IST; run the same command after that"):
+            att.check_window(ctx, 1200)
+
+    def test_a5_text_matches_the_seven_day_approval_and_the_six_hour_window(self):
+        a5 = next(s for s in att.steps(self.config) if s["id"] == "A5-START")
+        self.assertFalse([c for c in a5["checks"] if "ends within the plan" in c])
+        self.assertIn("seven-day daily approval is open", a5["checks"][0])
+        self.assertEqual(att.MAX_WINDOW, 6 * 3600)
+
+    def test_a_journal_scrub_that_expires_inside_the_window_is_refused_before_the_reboot(self):
+        ctx, day = self.context(), 24 * 3600
+        journal = Path(self.config["operator_root"]).parent / "journal"
+        journal.mkdir(mode=0o700)
+        for age, accepted in ((0, True), (60, False)):
+            scrubbed = (ctx.plan["expires"] - day - age) * 10**9
+            path = journal / "segments.json"
+            path.write_text(json.dumps(dict(scrubbed_ns=scrubbed)))
+            path.chmod(0o600)
+            if accepted:
+                att.check_scrub(ctx, {"/run/daily-journal": str(journal)})
+            else:
+                with self.assertRaisesRegex(att.Refused, "scrub expires"):
+                    att.check_scrub(ctx, {"/run/daily-journal": str(journal)})
 
     def test_the_guard_parks_the_runtime_at_the_end_of_the_window_without_its_driver(self):
         ctx = self.context()

@@ -7,6 +7,7 @@ import runpy
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from dincharya.authority_journal import canonical
 
@@ -66,6 +67,33 @@ class UpgradeSession(unittest.TestCase):
         s.migrate = lambda: seen.append("MIGRATE") or {}
         s.execute()
         self.assertEqual(seen, U["ORDER"])
+
+    def test_a_code_only_plan_runs_without_any_migration_step(self):
+        steps = [list(s) for s in U["CODE_STEPS"]]
+        self.plan.update(scope=U["CODE_SCOPE"], steps=steps, rollback=U["CODE_ROLLBACK"])
+        self.assertEqual(self.approved()["scope"], U["CODE_SCOPE"])
+        with self.assertRaisesRegex(U["Stop"], "steps"):     # neither procedure accepts the other's steps
+            self.approved(scope=U["SCOPE"])
+        with self.assertRaisesRegex(U["Stop"], "steps"):
+            self.approved(scope="another")
+        seen, s = [], self.session()
+        s.start_db = lambda: None
+        for step, method in s.TABLE.items():
+            setattr(s, method, lambda step=step: seen.append(step) or {})
+        s.execute()
+        self.assertEqual(seen, ["PREFLIGHT", "START-DB", "SCRUB", "NEW-BACKUP", "NEW-RESTORE", "CUTOVER", "PARK"])
+        with self.assertRaisesRegex(U["Stop"], "nothing to roll back"):
+            s.rollback()
+
+    def test_a_database_change_is_never_code_only(self):
+        space = U["changed_files"].__globals__
+        for names, accepted in (("dincharya/a.py\nscripts/b.py", True), ("dincharya/a.py\ndatabase/x.sql", False)):
+            with mock.patch.dict(space, run=lambda *argv: names):
+                if accepted:
+                    self.assertEqual(U["changed_files"](), ["dincharya/a.py", "scripts/b.py"])
+                else:
+                    with self.assertRaisesRegex(U["Stop"], "not code-only"):
+                        U["changed_files"]()
 
     def test_a_started_migration_an_interrupted_rollback_and_missing_stop_all_refuse(self):
         s = self.session()
