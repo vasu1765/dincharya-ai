@@ -401,7 +401,7 @@ class SignedJourney(TestCase):
         out.publish_forecast, out.ask, out.text = Mock(return_value=self.pin), Mock(), Mock(return_value=ts.SINGLE)
         out.state = {"proposal": {}, "occurrence": {}}
         expected = [(self.pin, *ts.PROFILE_WINDOW, ts.TARGET_DAY)]
-        out.eligible_windows = Mock(side_effect=[expected, []])
+        out.eligible_windows = Mock(side_effect=[expected, [(self.pin, *ts.PROFILE_WINDOW, None)]])
         out.out_of_horizon()
         cutoff = datetime.combine(ts.PROFILE_WINDOW[0], ts.wall_time.min, ts.IST)
         self.assertEqual([call.args for call in out.eligible_windows.call_args_list], [(cutoff,), (OUT.rtc_base,)])

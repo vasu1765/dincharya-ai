@@ -771,7 +771,8 @@ class TimeShiftAdhika(LunarFunctional):
         phase_clock, = self.h.admin.execute("SELECT clock_timestamp()").fetchone()
         assert (TARGET_DAY - phase_clock.astimezone(IST).date()).days > HORIZON_DAYS
         assert self.eligible_windows(cutoff) == [(pin, *PROFILE_WINDOW, TARGET_DAY)]
-        assert self.eligible_windows(phase_clock) == []
+        # The 400-day horizon already reaches the window's first day but not the forecast: listed, with no selectable day.
+        assert self.eligible_windows(phase_clock) == [(pin, *PROFILE_WINDOW, None)]
         selected, = self.h.admin.execute("SELECT beta.lunar_window_first(%s,%s,%s,%s,%s)",
                                          (pin, *PROFILE_WINDOW, wall_time(9), phase_clock)).fetchone()
         assert selected is None

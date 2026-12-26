@@ -207,8 +207,11 @@ def analyze_kernel_log(text, phase, nonce):
     return {'records': len(records), 'watchdog_lines': watchdog}
 
 
-def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce):
-    """Host side. Returns a sanitized qualification record or raises Unqualified."""
+def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, nonce, emulated=False):
+    """Host side. Returns a sanitized qualification record or raises Unqualified.
+
+    ``emulated``: QEMU TCG with -icount. Its TSC, RTC and timers all derive from one counted virtual clock, and TCG cannot
+    advertise the hardware nonstop_tsc bit, so that one flag must be absent instead of present. Nothing else changes."""
     require(phase == 'normal' or phase in PHASE_RTC, 'unknown phase')
     require(type(value) is dict and set(value) == SAMPLE_FIELDS, 'sample fields')
     require(type(value['protocol']) is int and value['protocol'] == PROTOCOL and all(_finite(value[k]) for k in (
@@ -234,8 +237,12 @@ def check(phase, value, host_before, host_after, boot_seconds, kernel_log, *, no
     require(value['guest_monotonic_end'] <= boot_seconds + TOLERANCE_SECONDS, 'guest monotonic exceeds boot')
     require(value['clocksource'] == 'tsc'
             and 'tsc' in value['available_clocksources'], 'clocksource is not exactly tsc and available')
-    require(all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
-            'constant_tsc/nonstop_tsc CPU flags missing')
+    if emulated:
+        require('constant_tsc' in value['cpu_flags'] and 'nonstop_tsc' not in value['cpu_flags'],
+                'CPU flags are not those of the emulated guest')
+    else:
+        require(all(f in value['cpu_flags'] for f in REQUIRED_TSC_FLAGS),
+                'constant_tsc/nonstop_tsc CPU flags missing')
     # sysfs prints '<driver> <device>' (e.g. 'rtc_cmos 00:00'); the driver identifies the emulated CMOS RTC.
     require(value['rtc_name'].split()[:1] in (['rtc_cmos'], ['rtc-cmos']), 'rtc0 is not the emulated CMOS RTC')
     log = analyze_kernel_log(kernel_log, phase, nonce)
