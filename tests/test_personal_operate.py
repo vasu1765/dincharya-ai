@@ -320,6 +320,16 @@ class RestoreCheckTests(State):
         self.assertEqual(sum("restored failed" in x for x in it.told), 2)
         self.assertNotIn("problem", self.record())
 
+    def test_backups_are_private_whatever_the_login_shell_uses(self):
+        it, seen = object.__new__(M["Installation"]), []
+        it._restore_check = lambda *_: seen.append(os.umask(0o077))
+        previous = os.umask(0o022)
+        try:
+            it.restore_check()
+            self.assertEqual((seen, os.umask(0o022)), ([0o077], 0o022))
+        finally:
+            os.umask(previous)
+
     def test_a_failure_keeps_the_last_success(self):
         passed = T0 - 8 * 86400
         (self.state / "restore-check.json").write_text(json.dumps(dict(at=passed, passed=passed, rows=1, tables=1)))

@@ -250,6 +250,13 @@ class Installation:
     def restore_check(self, unlock=None, migration=None):
         """(rows, tables) of a new encrypted backup that restored into a disposable, networkless database exactly as the parked
         personal one is now. The recovery passphrase comes from Windows, as for a renewal. The backup is kept."""
+        previous = os.umask(0o077)              # the login shell's default is not private enough for the backup tools
+        try:
+            return self._restore_check(unlock, migration)
+        finally:
+            os.umask(previous)
+
+    def _restore_check(self, unlock, migration):
         if unlock is None:
             unlock = runpy.run_path("scripts/with-recovery-key.py", run_name="operate_unlock")["unwrap"]
         if migration is None:

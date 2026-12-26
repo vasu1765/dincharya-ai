@@ -13,7 +13,7 @@ REGISTRY = frozenset(("create", "modify", "cancel", "agenda", "upcoming",
                       "rules", "date", "panchang", "help", "status"))
 READ = {"/today": "agenda", "/tomorrow": "agenda", "/upcoming": "upcoming",
         "/rules": "rules", "/date": "date", "/panchang": "panchang",
-        "/help": "help", "/status": "status"}
+        "/help": "help", "/help lunar": "help", "/status": "status"}
 NEGATIVE = re.compile(r"\b(?:don't|dont|do not|never|not|cannot|can't|avoid|mat|nahin|nahi)\b|मत|नहीं", re.I)
 HYPOTHETICAL = re.compile(r"^(?:can|could|would|should|may|might|what if|if|is it possible|kya|क्या)\b", re.I)
 WRITE = re.compile(r"\b(?:schedule|book|create|add|cancel|delete|remove|modify|change|reschedule|remind)\b|"

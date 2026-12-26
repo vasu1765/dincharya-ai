@@ -62,10 +62,24 @@ class LunarIntent:
     same_date: bool = False
 
 
+UNREAD_LIMIT = re.compile(r"\b(?:until|till|ending|except|skip|starting(?!\s+at\b)|\d+\s*(?:times?|occurrences?))\b")
+BEFORE = re.compile(r"\b(?:before|early|earlier|prior|in advance|ahead|pehle)\b|पहले")
+
+
+def check_unread(raw, offsets):
+    """Refuse a limit or a reminder of a new request that was not understood, instead of leaving it out."""
+    if UNREAD_LIMIT.search(raw):
+        raise ValueError("Lunar schedules cannot have a start date, an end date, a count or exceptions yet, so nothing was saved. "
+                         "Send it again without that part. You can cancel the schedule at any time.")
+    if len(BEFORE.findall(raw)) > sum(1 for offset in offsets or () if offset):
+        raise ValueError("I couldn’t read the reminders. Write them together, such as 1 day before, 15 minutes before or none.")
+
+
 def parse(text, prior=None):
     if not isinstance(text,str) or len(text)>1000 or "\n" in text:
         return None
     raw = text.translate(DIGITS).casefold().strip()
+    raw = re.sub(r"(\d\s*)mins?\b",r"\1minutes",re.sub(r"(\d\s*)hrs?\b",r"\1hours",raw))
     action = identify_action(raw)
     if prior and action:
         raise NotAnAnswer("Please answer the current lunar scheduling question.", action.affirmative)
@@ -144,6 +158,8 @@ def parse(text, prior=None):
     if not title_match:
         title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
     title = title_match[1].strip() if title_match else None
+    if not prior:
+        check_unread(raw[:title_match.start(1)]+raw[title_match.end(1):] if title_match else raw, offsets)
     bare_title = False
     if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
         if not (tithis or pakshas or months or clock or frequency or duration_match or point or offsets is not None

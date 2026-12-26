@@ -143,10 +143,12 @@ class Choices:
         only the beginning of a numbered one, else None."""
         if not self.waits(text, now, 400):
             return None
-        said, found, begun = text.casefold().strip(" ."), [], False
+        said, found, begun = re.sub(r"(?<=\d)(?=[ap]m$)", " ", text.casefold().strip(" .")), [], False
         for name, answer in self.answers:
             m = NUMBERED.fullmatch(name)
-            names = [name, label(name)] + ([m[1], m[2], label(m[2])] if m else [])
+            half = re.fullmatch(r"\d{1,2} ([AP]M)", name)
+            # "yes" for "Yes, show me the preview", "tomorrow" for "Tomorrow, Fri, 4 Dec", "pm" for "6 PM"
+            names = [name, label(name)] + ([m[1], m[2], label(m[2])] if m else [name.split(",")[0]] + ([half[1]] if half else []))
             if said in (one.casefold().strip(" .") for one in names):
                 found.append(answer)
             begun = begun or m is not None and re.match(re.escape(said) + r"\b", m[2].casefold()) is not None
@@ -154,4 +156,6 @@ class Choices:
 
     def filled(self, text, now):
         """The complete requests that `text` may stand for inside the templates. The caller has to validate them."""
-        return [first + text.strip(" .") + last for first, last in self.templates] if self.waits(text, now, 60) else []
+        clock = re.match(r"\s*(?:\d|noon|midnight)", text, re.I)
+        return [first + text.strip(" .") + last for first, last in self.templates
+                if clock or not first.endswith(" at ")] if self.waits(text, now, 60) else []

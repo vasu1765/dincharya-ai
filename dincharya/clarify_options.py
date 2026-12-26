@@ -139,7 +139,7 @@ class Options:
             return None
         at = f"{m['hour']} {'AM' if m['period'].casefold() == 'subah' else 'PM'}"
         today = self.local.date()
-        return ("Kal can mean tomorrow or yesterday. Which day do you mean?",
+        return ("Kal can mean two days. Which day do you mean?",
                 [(f"{name}, {ui.day(today + timedelta(days=n), year=False)}", f"Schedule {m['title']} on {today + timedelta(days=n)} at {at}")
                  for name, n in (("Tomorrow", 1), ("Today", 0))])
 

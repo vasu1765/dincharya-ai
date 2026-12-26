@@ -463,6 +463,46 @@ class Reading(unittest.TestCase):
             self.assertEqual(delhi_sun.sun_times(None, None, near), {"sunrise_at": near[0], "sunset_at": None})
 
 
+class TypedAnswers(unittest.TestCase):
+    def test_short_answers_to_a_button_question(self):
+        for request, answer, day, hour in (("Schedule Yoga tomorrow at 6", "6pm", 4, 18), ("Schedule Yoga tomorrow at 6", "PM", 4, 18),
+                                           ("Can you schedule Yoga tomorrow at 7 PM?", "yes", 4, 19),
+                                           ("kal subah 6 baje yoga schedule karo", "tomorrow", 4, 6)):
+            with self.subTest(request=request, answer=answer):
+                review = live_review()
+                say(review, request)
+                self.assertEqual(say(review, answer, 2), "preview")
+                self.assertEqual(review.reserve_preview.call_args.args[3:5], (date(2026, 12, day), time(hour)))
+
+    def test_a_typed_day_does_not_enter_the_title(self):
+        review = live_review()
+        for number, text in enumerate(("Schedule Yoga for 45 minutes", "tomorrow", "6 PM"), 1):
+            say(review, text, number)
+        self.assertEqual(review.reserve_preview.call_args.args[1:5], ("Yoga", "once", date(2026, 12, 4), time(18)))
+
+
+class LunarWords(unittest.TestCase):
+    def test_a_question_about_a_lunar_word_is_answered(self):
+        for text in ("What is Purnimanta?", "What is a tithi?", "Explain Adhika", "/help lunar"):
+            with self.subTest(text=text):
+                review = live_review()
+                say(review, text)
+                self.assertIn("Lunar words, in short", review.asked[-1][0])
+
+    def test_nothing_in_a_lunar_request_is_left_out_silently(self):
+        from dincharya.lunar_natural import parse
+        request = "Schedule Puja every Shukla Ekadashi at 6 AM"
+        for tail in (" until 1 March 2027", " for 3 times", " starting 1 March", " except January", "; 1 day before; 15 minutes before", "; early"):
+            with self.subTest(tail=tail), self.assertRaisesRegex(ValueError, "cannot have|couldn’t read"):
+                parse(request + tail)
+        for tail, offsets in (("; 30 mins before", (30,)), ("; 2 hrs before", (120,)), ("; 1 day before, 15 minutes before", (1440, 15)),
+                              ("; none", ()), ("", None)):
+            with self.subTest(tail=tail):
+                self.assertEqual(tuple(sorted(parse(request + tail).offsets or ())), tuple(sorted(offsets or ())))
+        self.assertEqual(parse("Schedule Reading before bed every Ekadashi at 9 PM").title, "reading before bed")
+        self.assertEqual(parse("Schedule Puja every Ekadashi starting at 6 AM").clock, "06:00")
+
+
 class LeftoverDateWords(unittest.TestCase):
     """A date the parser reads only in part is refused, never saved as another date."""
 
