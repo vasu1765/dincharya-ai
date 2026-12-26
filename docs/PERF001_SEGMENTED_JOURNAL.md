@@ -27,6 +27,10 @@ Writes fence when the last full scrub is older than 24 hours. For offline
 rebuild after moving an exact archive, use the independently pinned head and
 full scrub before accepting new filesystem metadata.
 
+After a WSL restart the disk can have a new device number. When that one number is the only difference from the
+authenticated stamps, `open` with the independent head and `scrub` replay and authenticate the complete history, audit
+the index and record the new number (BL-17). Any other difference still fails closed. Entries, head and pin do not change.
+
 ## Focused verification
 
 55 recovery and journal tests passed, including three real SIGKILL boundaries

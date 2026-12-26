@@ -13,6 +13,7 @@ from dincharya.authority_journal import (
     TrustedHeadError, TrustedHeadRequired, _atomic_write, _digest_record, _read_json, canonical,
 )
 from dincharya.journal_replay_index import EMPTY_ROOT, ReplayIndex
+from dincharya import segmented_journal
 from dincharya.segmented_journal import INDEX, SCRUB_MAX_AGE_NS, SegmentedJournal, migrate_offline
 
 
@@ -172,6 +173,86 @@ class SegmentedTests(unittest.TestCase):
         SegmentedJournal.scrub(self.path,KEY,trusted_head=tip)
         with SegmentedJournal.open(self.path,KEY,trusted_head=tip) as writer:
             self.assertEqual(writer.operation(item["operation_id"]),(item,item))
+
+    def move(self, change=lambda number,stamp:stamp.__setitem__(0,stamp[0]+32)):
+        """Re-sign the manifest as if written under other file metadata. The real remount is in test_journal_restart."""
+        manifest, _ = segmented_journal._read_manifest(self.path,KEY)
+        for number,stamp in enumerate([e["stamp"] for e in manifest["segments"]]+[manifest["index_stamp"]]):
+            change(number,stamp)
+        segmented_journal._write_manifest(self.path,KEY,manifest)
+        return (self.path/segmented_journal.MANIFEST).read_bytes()
+
+    def test_new_device_number_is_replayed_and_recorded_only_with_the_independent_head(self):
+        with self.create() as writer:
+            checkpoint(writer)
+            tip = writer.head
+        segment = (self.path/"segment-00000000.log").read_bytes()
+        moved = self.move()
+        self.assertEqual(SegmentedJournal.read(self.path,KEY,trusted_head=tip).head,tip)
+        with self.assertRaises(AuthenticationError):
+            SegmentedJournal.open(self.path,KEY)
+        self.assertEqual((self.path/segmented_journal.MANIFEST).read_bytes(),moved)
+        # An interruption before the manifest is replaced changes nothing; the next start repeats the replay.
+        with patch.object(segmented_journal,"_write_manifest",side_effect=OSError), self.assertRaises(OSError):
+            SegmentedJournal.open(self.path,KEY,trusted_head=tip)
+        self.assertEqual((self.path/segmented_journal.MANIFEST).read_bytes(),moved)
+        with SegmentedJournal.open(self.path,KEY,trusted_head=tip) as writer:
+            writer.bind_tip_custodian(self.pin)
+            self.assertEqual(writer.head,tip)
+            checkpoint(writer)
+        self.assertEqual((self.path/"segment-00000000.log").read_bytes()[:len(segment)],segment)
+        self.move()
+        SegmentedJournal.scrub(self.path,KEY,trusted_head=self.pin.read())
+        with patch.object(SegmentedJournal,"_scrub_locked",side_effect=AssertionError("no replay is due")):
+            SegmentedJournal.open(self.path,KEY,trusted_head=self.pin.read()).close()
+
+    def test_any_other_difference_is_refused_with_or_without_a_new_device_number(self):
+        with self.create() as writer:
+            checkpoint(writer)
+            tip = writer.head
+        original = (self.path/segmented_journal.MANIFEST).read_bytes()
+
+        def other(field):
+            def change(number, stamp):
+                stamp[0] += 32
+                stamp[field] += 1
+            return change
+
+        def uneven(number, stamp):
+            stamp[0] += 32+number
+
+        for change in (other(1),other(3),other(4),uneven):
+            with self.subTest(change=change):
+                _atomic_write(self.path,segmented_journal.MANIFEST,original)
+                moved = self.move(change)
+                for action in (SegmentedJournal.open,SegmentedJournal.scrub):
+                    with self.assertRaises(AuthenticationError):
+                        action(self.path,KEY,trusted_head=tip)
+                self.assertEqual((self.path/segmented_journal.MANIFEST).read_bytes(),moved)
+
+    def test_altered_history_or_cache_behind_a_new_device_number_is_refused(self):
+        for name in ("segment-00000000.log",INDEX):
+            with self.subTest(name=name):
+                self.path, self.pin = self.root/("altered-"+name), FileTip(self.root/("custody-"+name))
+                with self.create() as writer:
+                    checkpoint(writer)
+                    tip = writer.head
+                if name == INDEX:
+                    with sqlite3.connect(self.path/INDEX) as cache:
+                        cache.execute("DELETE FROM bucket")
+                    cache.close()
+                else:
+                    with (self.path/name).open("r+b") as file:
+                        file.seek(200)
+                        file.write(b"!")
+                # Even an authenticated stamp for the altered file does not replace the full replay.
+                info = os.stat(self.path/name)
+                fresh = [info.st_dev+32,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns]
+                moved = self.move(lambda number,stamp:stamp.__setitem__(slice(None),
+                    fresh if number == (name == INDEX) else [stamp[0]+32,*stamp[1:]]))
+                with self.assertRaises(JournalError):
+                    SegmentedJournal.open(self.path,KEY,trusted_head=tip)
+                self.assertEqual((self.path/segmented_journal.MANIFEST).read_bytes(),moved)
 
     def test_failed_independent_advance_poisoned_until_review(self):
         with self.create() as writer:

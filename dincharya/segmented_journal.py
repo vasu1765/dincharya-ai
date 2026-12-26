@@ -136,6 +136,27 @@ def _validated_stamp(fd, entry, *, allow_relocated=False):
     return stamp
 
 
+def _device_moved(root, manifest):
+    """Whether one new device number is the only difference from the authenticated stamps, as after a WSL restart.
+
+    Inode, size and both times must still match for every file. The caller then replays the full history."""
+    recorded = [entry["stamp"] for entry in manifest["segments"]] + [manifest["index_stamp"]]
+    current = []
+    for number in range(len(manifest["segments"])):
+        fd = _open_segment(root,number,os.O_RDONLY)
+        try:
+            current.append(_stamp(fd))
+        finally:
+            os.close(fd)
+    try:
+        current.append(_file_stamp(root,INDEX))
+    except FileNotFoundError:
+        return False
+    moves = {(old[0],new[0]) for old,new in zip(recorded,current,strict=True)}
+    return (all(old[1:] == new[1:] for old,new in zip(recorded,current,strict=True))
+            and len(moves) == 1 and all(old != new for old,new in moves))
+
+
 def _active_hash(root, segments):
     segment = segments[-1]
     fd = _open_segment(root, len(segments)-1, os.O_RDONLY)
@@ -250,6 +271,10 @@ class SegmentedJournal(AuthorityJournal):
             if trusted_head is not None:
                 cls._compare_head(root,key,manifest["head"],trusted_head)
             _check_inventory(root,manifest["segments"])
+            if trusted_head is not None and _device_moved(root,manifest):
+                # Same files behind a new device number: authenticate and replay everything, then record it.
+                cls._scrub_locked(root,key,manifest)
+                manifest, stamp = _read_manifest(root,key)
             if _file_stamp(root,INDEX) != manifest["index_stamp"]:
                 raise AuthenticationError("Replay index file changed since verified publication")
             index = ReplayIndex(root/INDEX,bytes.fromhex(manifest["index_root"]))
@@ -434,7 +459,7 @@ class SegmentedJournal(AuthorityJournal):
                 cls._compare_head(root,key,head,trusted_head)
             _check_inventory(root,manifest["segments"])
             with _scratch_index() as (_,index):
-                records, _ = _scan(root,key,manifest,index,collect=True)
+                records, _ = _scan(root,key,manifest,index,collect=True,relocated=_device_moved(root,manifest))
             status = "trusted_tip_match" if trusted_head is not None else "authenticated_local"
             if trusted_checkpoint is not None:
                 anchor = cls._compare_checkpoint(root,key,head,records,trusted_checkpoint)
@@ -457,29 +482,35 @@ class SegmentedJournal(AuthorityJournal):
             manifest, _ = _read_manifest(root,key)
             cls._compare_head(root,key,manifest["head"],trusted_head)
             _check_inventory(root,manifest["segments"])
-            with _scratch_index(root) as (replacement,index):
-                _, stamps = _scan(root,key,manifest,index,relocated=rebuild)
-                if rebuild:
-                    index.close()
-                    # SQLite's rollback journal should never be retained when
-                    # replacing its cache. Require manual inspection if it is.
-                    if any(os.path.lexists(str(root/INDEX)+suffix) for suffix in ("-journal","-wal","-shm")):
-                        raise AuthenticationError("Interrupted replay cache needs manual inspection")
-                    os.replace(replacement,root/INDEX)
-                    _directory_sync(root)
-                else:
-                    existing = ReplayIndex(root/INDEX,index.root)
-                    try:
-                        existing.audit()
-                    finally:
-                        existing.close()
-            for entry, stamp in zip(manifest["segments"],stamps,strict=True):
-                entry["stamp"] = stamp
-            manifest["scrubbed_ns"] = time_ns()
-            manifest["index_stamp"] = _file_stamp(root,INDEX)
-            _write_manifest(root,key,manifest)
+            cls._scrub_locked(root,key,manifest,rebuild=rebuild)
         finally:
             os.close(lock_fd)
+
+    @staticmethod
+    def _scrub_locked(root, key, manifest, *, rebuild=False):
+        """Body of a scrub: the caller holds the writer lock and has compared the independent head."""
+        relocated = rebuild or _device_moved(root,manifest)
+        with _scratch_index(root) as (replacement,index):
+            _, stamps = _scan(root,key,manifest,index,relocated=relocated)
+            if rebuild:
+                index.close()
+                # SQLite's rollback journal should never be retained when
+                # replacing its cache. Require manual inspection if it is.
+                if any(os.path.lexists(str(root/INDEX)+suffix) for suffix in ("-journal","-wal","-shm")):
+                    raise AuthenticationError("Interrupted replay cache needs manual inspection")
+                os.replace(replacement,root/INDEX)
+                _directory_sync(root)
+            else:
+                existing = ReplayIndex(root/INDEX,index.root)
+                try:
+                    existing.audit()
+                finally:
+                    existing.close()
+        for entry, stamp in zip(manifest["segments"],stamps,strict=True):
+            entry["stamp"] = stamp
+        manifest["scrubbed_ns"] = time_ns()
+        manifest["index_stamp"] = _file_stamp(root,INDEX)
+        _write_manifest(root,key,manifest)
 
 
 def _build(root, key, genesis, records, expected=None):

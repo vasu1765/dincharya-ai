@@ -22,7 +22,7 @@ the application or relay, and sends nothing to Telegram.
 | CUTOVER | You type `cutover` after reading the window and digests. Journaled seven-day approval | **Release and journal change** |
 | PARK | Release export, launch custody, compose environment, approval file and Level 3 configuration | Private files; the old approval is kept |
 
-The recovery passphrase is asked for once per run, hidden, and never stored.
+The recovery passphrase is asked for once per run and hidden. [The launcher](#backup-restore-stops-with-invalidtransition) supplies it from Windows.
 
 ## If something stops
 
@@ -43,21 +43,26 @@ Delete the snapshot volume only after you accept Level 3. It holds the database 
 
 ### SCRUB stops with AuthenticationError after a WSL restart
 
-Seen on 26 December. The signed journal manifest records the disk's device number with each file. A WSL restart changed it from
-8:80 to 8:48, so the unchanged journal was refused. The key, trusted tip, file contents and all 563 entries verify. It is not a
-credential fault. From the development checkout, with the same approved plan:
+Seen on 26 December and repaired that day with `scripts/restamp-journal.py` (commit `8cc5ecd`). WSL gave the disk another device
+number, which the signed journal manifest records. Revision `4193236` still has this fault: **do not restart WSL, Windows or
+the laptop until Level 3 is finished.** The successor recovers by itself (BL-17).
+
+### BACKUP-RESTORE stops with InvalidTransition
+
+Seen on 26 December. The cause is `CMS decryption failed`: the typed passphrase was wrong. Nobody chose that passphrase. It is
+a random value sealed to the owner's Windows account (DPAPI) when the key was made. Run the same approved plan through the
+launcher, which supplies it without showing it. Any wrong guess is harmless: the step stops before a database is created.
 
 ```bash
-V=~/venvs/m2-context-safe/bin/python
-P=~/dincharya-m2-session/upgrade-plan.json
-D=9c9503bc13c238e818da392f73956361eb5d9fcc76c878231928e60a676f4f2c
-cd ~/dincharya-personal && $V -B scripts/restamp-journal.py --plan $P --approve $D      # type: restamp
-cd ~/dincharya-release-419323661ffb && $V -B scripts/upgrade-session.py run --plan $P --approve $D
+R=~/dincharya-release-419323661ffb
+cd ~/dincharya-personal && ~/venvs/m2-context-safe/bin/python -B scripts/with-recovery-key.py $R/scripts/upgrade-session.py run \
+  --plan ~/dincharya-m2-session/upgrade-plan.json --approve 9c9503bc13c238e818da392f73956361eb5d9fcc76c878231928e60a676f4f2c
 ```
 
-The first command refuses unless the device number is the only difference. It keeps a private copy, then uses the release's
-own `scrub(rebuild=True)`, which authenticates every entry before it rewrites the replay cache and the stamps. It changes no
-entry, key, head or tip. Do not restart WSL between this step and the end of Level 3: the runtime makes the same check.
+**Fallback.** A second recovery key exists in `~/.local/state/dincharya-personal/recovery-20261226`, with a backup taken at 09:45 UTC
+that restored completely (68 tables, 4,205 rows, equal history). Its passphrase is in `~/dincharya-recovery-passphrase.txt`. Plan
+`upgrade-plan-2.json`, digest `6c3b520cbaff4a5aa6ff1aebb99116a508f080a44e52f1d64f36e4cca698d85d`, runs the same upgrade with that key.
+It is **not approved** and is needed only if Windows does not release the old value. All earlier keys and archives are kept.
 
 ## Level 3
 
