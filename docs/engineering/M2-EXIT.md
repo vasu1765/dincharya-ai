@@ -59,39 +59,57 @@ Merging PR #54 stays a separate decision.
 
 ## Regular operation
 
-In a terminal that stays open:
+Once, in a terminal:
 
 ```bash
 cd ~/dincharya-personal
-~/venvs/m2-context-safe/bin/python -B scripts/personal-operate.py start
+~/venvs/m2-context-safe/bin/python -B scripts/personal-operate.py enable
 ```
 
-Typing `start` is the approval to lift STOP. `check` instead of `start` only shows the state.
+Typing `enable` is the approval to lift STOP until the approval ends or you run `disable`. The terminal can then be closed.
+Use the same line with another last word:
 
+| Word | Effect |
+| --- | --- |
+| `status` | Running or not and since when, last maintenance, end of the approval, last reason for stopping. Works without Docker. |
+| `disable` | Stops the bot, puts STOP back, removes the autostart. |
+| `renew` | The weekly renewal, below. The bot goes on by itself afterwards. |
+| `start` | The same operation in this terminal instead, until Ctrl+C. Run `disable` first if it is enabled. |
+| `check` | Read only: the installation and the database. |
+
+- **How it starts by itself:** `enable` puts a shortcut named Dincharya in your own Windows Startup folder. It needs no administrator rights. At each
+  Windows login it starts the bot inside WSL without a window, and keeps WSL awake. Docker Desktop must start at login too, as it does now.
 - **What it does:** runs the installed release. Every night at 03:30 IST it stops the runtime, makes an encrypted backup, checks the journal and starts
   again. If the last 03:30 run was missed, it does this before starting.
-- **Ctrl+C or closing the terminal** stops it and puts STOP back. If Windows or WSL is shut down, run the command again afterwards.
-- **While it is off** nothing is sent. Reminders more than five minutes late are cancelled, not sent later.
-- **Tested** with a fake installation, a real Ctrl+C on a stand-in process, and a read-only `check` here. `start` has not run on the personal
-  installation. Codex: ACCEPT after six corrections.
-- **It gives up and leaves STOP in place** if a delivery is uncertain or the runtime stops five times in a row.
-- **The approval ends on 2 January at 19:12 IST** and operation stops then. Renew it as below, before or after it ends.
-- Backups go to `daily-backups` in the release's private state folder and are not deleted automatically. Model use stays mock-only.
+- **After a reboot or power loss** it puts STOP back, waits up to an hour for Docker and the database, then goes on. It also waits for the
+  internet, and for Docker if that restarts.
+- **It stops and stays off** if a delivery is uncertain, the runtime stops five times in a row, maintenance fails, or STOP is put in place by hand.
+  A login does not try again. Read `status`, solve the cause, then run `enable`.
+- **While it is off, or the laptop sleeps,** nothing is sent. Reminders more than five minutes late are cancelled, not sent later.
+- **Before installing a release or any attended test,** run `disable`. Otherwise a login could lift STOP in between.
+- **The approval ends on 2 January at 19:12 IST** and operation stops then. `status` and the log warn during the last two days. The bot says nothing.
+  Option, not built: a Windows notification from the background run on those two days and when it stops by itself.
+- Backups go to `daily-backups` in the release's private state folder and are not deleted automatically. The background log is
+  `operation-background.log` in the private state folder. Model use stays mock-only.
+- **Tested** with a fake installation and clock, and with real processes around a stand-in runtime: a detached run outlives its shell, SIGTERM puts STOP
+  back, `disable` ends it, also after its supervisor was killed. A read-only `check` ran here. **Not tested:** the Windows shortcut (only parsed), a real
+  login or reboot, and any run on the personal installation. If Windows does not start it within 90 seconds, `enable` undoes itself.
+  After the first `enable`, close every terminal, wait ten minutes and look at `status`.
 
 ### Renewing the weekly approval
-
-Stop operation with Ctrl+C, then:
 
 ```bash
 cd ~/dincharya-personal
 ~/venvs/m2-context-safe/bin/python -B scripts/personal-operate.py renew
 ```
 
-- **Typing `renew` is the one approval.** It records a new seven-day approval for the same installed release. The passphrase comes from Windows.
+- **Typing `renew` is the one approval.** It stops the bot, then records a new seven-day approval for the same installed release. The passphrase comes
+  from Windows. Stop an operation started with `start` first, with Ctrl+C.
 - **What it does:** the installed release's own code-only session: journal check, encrypted backup, a restore test in a disposable database, the
   journaled cutover and new launch files. No migration, no change to reminders or settings, and nothing is sent.
-- **After it:** the new week starts ten minutes after the cutover. STOP stays in place; run `start`, which waits for the new week to open.
-- **If it is interrupted,** run `renew` again. It continues the same renewal. If its cutover began and 24 hours have passed, it stops for inspection.
+- **After it:** the new week starts ten minutes after the cutover. An enabled bot goes on by itself then, also if the old week had already ended.
+  Otherwise STOP stays in place; run `enable` or `start`.
+- **If it is interrupted,** run `renew` again. It continues the same renewal, and the bot stays stopped until then. If its cutover began and 24 hours have passed, it stops for inspection.
 - **Tested:** `L3-RENEWAL` ran two sessions in a row for one release on a disposable database, and a reminder then arrived once under the second
   approval. The choice of session, continuing and refusals have offline tests. On the personal installation only the paths were checked, read only.
   Codex: ACCEPT after four corrections.
