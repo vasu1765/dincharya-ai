@@ -1,7 +1,31 @@
 {
-  "accepted_revision": "10278209f6119ef4c1c02c834e89dd1d41a639c3",
+  "accepted_revision": "61b3619519f8485fc053f60f39134031fee30c07",
   "base_package_sha256": "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f",
   "readoptions": [
+    {
+      "blob": "0ecdc30e0c5991248ec7839558ee1081a73bc771",
+      "path": "dincharya/attended_operator.py",
+      "prior_sha256": "d8b0f18ea8eeff9b041f26931b2e78d0af3942d5862e84177fa766e893cde023",
+      "reason": "Re-adopt at the reconciled M2 release revision: test-run relay settings (2fec9f8) made explicit-only through TEST_ENVIRON (1871a96); targeted Codex review ACCEPT at 1871a96 (docs/engineering/M2-RELEASE-ADOPTION-PACKET.md section 1).",
+      "sha256": "f043e7464a9f1bed3c8b1290ce66eecd9d89cab1f3cb53e7f4f512d009b0d101",
+      "status": "adopted"
+    },
+    {
+      "blob": "ffd15c0c832187199c8b7c02bfe7c80bed78e40d",
+      "path": "dincharya/attended_runtime.py",
+      "prior_sha256": "59b793529c776789b310892c14ce82519db99324235e53c5dfb3818f3b897307",
+      "reason": "Re-adopt at the reconciled M2 release revision: telegram_test_tls used only by test runs (2fec9f8), default pinned trust unchanged; targeted Codex review ACCEPT at 1871a96 (docs/engineering/M2-RELEASE-ADOPTION-PACKET.md section 1).",
+      "sha256": "8a4b6492ad00f7932d6128360189fede000b3be4af91b534b448be5e50f202fa",
+      "status": "adopted"
+    },
+    {
+      "blob": "6ff9a977fc6297b5262117c8a401f14fc95f9e5c",
+      "path": "dincharya/beta_preview.py",
+      "prior_sha256": "53b7373efa9ae8d05bc047bce71ed9e655147acc0f6016aed228578e3762b13c",
+      "reason": "Re-adopt at the reconciled M2 release revision: Package C civil title routing dbaa2af (Claude reviews docs/evidence/l1l2/AC-review-claude-cycle1.md and L1-review-claude-cycle-final.md); identical bytes on PR #52.",
+      "sha256": "eb29f6089032d5ec9b14a1eff85f82ba058b7fbb3a8e2cfc639273f4be110b99",
+      "status": "adopted"
+    },
     {
       "blob": "91be4e70026f7ba299d56f2ebc3808c5f8a8135a",
       "path": "dincharya/historical_panchang.py",
@@ -27,14 +51,14 @@
       "status": "adopted"
     },
     {
-      "blob": "8a5c22c97f2370a4467d050dc542180d6bbbc158",
+      "blob": "66560d6d9f6f47e97c1a78d038213f073a7f5a36",
       "path": "dincharya/recurring_intent.py",
       "prior_sha256": "f57ff4d75583d350b9cd3d4918c106f37e3f9c40c88d180dfa711edfe568679d",
-      "reason": "Re-adopt at the accepted M2 feedback revision (PR #40, natively verified at 1027820); last changed in 5488efe.",
-      "sha256": "0877a5be7ea12efdda2d68080ef32882e0455f9acc7ccd39f4a78b0e563e5599",
+      "reason": "Re-adopt at the reconciled M2 release revision: Package C civil corrections dbaa2af..0f7e62a with C-5 closed after Codex cycles 0-3 (docs/evidence/l1l2/C5-review-codex-cycle3-final.md, docstring fix 6ec954a); identical bytes on PR #52.",
+      "sha256": "c1bb526de5d9e562e615d3e82a1b88763eb64ba1b1b6c355f56d523cc81cb1b2",
       "status": "adopted"
     }
   ],
-  "review": "https://github.com/vasu1765/dincharya-ai/pull/40",
+  "review": "https://github.com/vasu1765/dincharya-ai/pull/52",
   "version": 1
 }
