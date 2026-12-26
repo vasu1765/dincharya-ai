@@ -73,7 +73,8 @@ The owner deferred real lunar publication (BL-12, BL-13) to a separately approve
 
 - **Already published.** The local receipt of 11 December records 60 of 60 rules published at `b7bc8394`, from inventory
   `7d05fac7…`, in the authority epoch that is still current. That is the reviewed 2027 Delhi window, 16 March 2027 to
-  1 January 2028. The backlog had listed it as open. The database itself has not been read to confirm it.
+  1 January 2028. The backlog had listed it as open. A read-only count on
+  26 December found 120 published profiles in the personal database, so more than this window is present.
 - **Deferred.** Any other window, including Adhika profiles, a refresh after 1 January 2028, and the confirmation of
   PAN-04, PAN-09, PAN-10, PAN-15 and SCH-07 on real rules.
 - **Scheduling is not compromised.** Admission depends on the published profile, not on an approval date or epoch, and the
