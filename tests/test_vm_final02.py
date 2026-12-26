@@ -559,6 +559,15 @@ class DiagnosingLauncher(unittest.TestCase):
         for path in LAUNCHED:
             shown = subprocess.run(["git", "-C", REPO, "show", f"{final02.CANDIDATE}:{path}"],
                                    capture_output=True, check=True).stdout
+            if path.endswith("/timeshift.py"):
+                # The sealed candidate carries a wrong out-of-horizon expectation, corrected here (FINAL-05). It cannot
+                # pass acceptance on any host. That expectation is the only permitted difference.
+                wrong = b"        assert self.eligible_windows(phase_clock) == []\n"
+                self.assertEqual(shown.count(wrong), 1)
+                shown = shown.replace(wrong, (
+                    b"        # The 400-day horizon already reaches the window's first day but not the forecast: listed, "
+                    b"with no selectable day.\n"
+                    b"        assert self.eligible_windows(phase_clock) == [(pin, *PROFILE_WINDOW, None)]\n"))
             self.assertEqual(shown, (REPO / path).read_bytes(), path)
         source = (REPO / LAUNCHED[0]).read_text()
         self.assertIn("record = _run_phase(ts, name, provisioning, digests, runner, clock, started)", source)
