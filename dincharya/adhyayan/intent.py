@@ -18,13 +18,15 @@ class LearningRequest:
 
 
 _COMMAND = re.compile(
-    r"/(learn|topics|resource|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
+    r"/(learn|goals|goal|topics|topic|history|resource|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
 _MONTHS = "January February March April May June July August September October November December".split()
 _DAYS = {key.lower(): i for i, day in enumerate(WEEKDAYS) for key in (day, day[:3])}
 _CLOCK = r"(?:\d{1,2}(?::\d{2})?\s*[ap]m|\d{1,2}:\d{2})"
 _MINUTES = r"(?:min(?:ute)?s?|मिनट)"
 _PLAN_HELP = "Which days and time work? Try /plan Algebra Mon Wed 7pm 45 min."
 _GOAL_HELP = "What would you like to learn? Try /learn Algebra by 30 June 2028, beginner, 4 hours a week."
+_CHANGE_HELP = ("What should I change? Try /goal finish Algebra, /goal archive Algebra, /goal reopen Algebra, "
+                "/goal rename Algebra to Linear algebra, or /goal change Algebra by 30 July 2028, 3 hours a week.")
 _REPORT_HELP = (
     'Which topic did you study? Try /done Matrices 40 min. Put a name that ends in numbers in quotes: /done "Chapter 1/2" 40 min.')
 _SETTINGS_HELP = "Which setting would you like? Try /settings study 45 min, revision on."
@@ -78,7 +80,7 @@ def _date(raw, today):
     return result
 
 
-def _goal(raw, today):
+def _goal(raw, today, change=False):
     head, *options = re.split(r"\s*,\s*", raw)
     if head.lower().endswith(" no deadline"):
         head = head[:-len(" no deadline")]
@@ -111,9 +113,50 @@ def _goal(raw, today):
             raise Clarify("Which single value should I use? Try /learn Algebra, beginner, 4 hours a week.")
         given[name] = answer
     required = ("target_date", "skill_level", "weekly_minutes")
+    if change:
+        if not given or "domain_tag" in given:
+            raise Clarify(_CHANGE_HELP)
+        return LearningRequest("goal_change", dict(goal=_title(parts[0]), changes=given))
     fields = {key: given.get(key) for key in (*required, "domain_tag")}
     return LearningRequest("goal", dict(title=_title(parts[0]), **fields,
                                         missing=tuple(key for key in required if key not in given)))
+
+
+def _rename(raw):
+    """Every reading of "old to new": a title can contain "to" itself, and the existing titles decide."""
+    pairs = [(raw[:m.start()], _title(raw[m.end():])) for m in re.finditer(r"\s+to\s+", raw, re.I)]
+    if not pairs:
+        raise Clarify("What should it be called? Try rename Algebra to Linear algebra.")
+    return pairs
+
+
+def _readings(found):
+    return dict(found[0], readings=found) if len(found) > 1 else found[0]
+
+
+def _lifecycle(raw, today):
+    match = re.fullmatch(r"(finish|archive|reopen|rename|change)\s+(.+)", raw, re.I)
+    if not match:
+        if _word(raw) == "archived":
+            return LearningRequest("goals", dict(archived=True))
+        raise Clarify(_CHANGE_HELP)
+    verb = _word(match[1])
+    if verb == "change":
+        return _goal(match[2], today, change=True)
+    if verb == "rename":
+        return LearningRequest("goal_change", _readings(
+            [dict(goal=_title(old), changes={"title": new}) for old, new in _rename(match[2])]))
+    return LearningRequest("goal_change", dict(goal=_title(match[2]), changes={
+        "state": {"finish": "completed", "archive": "archived", "reopen": "active"}[verb]}))
+
+
+def _topic_change(raw):
+    match = re.fullmatch(r"(rename|reopen)\s+(.+)", raw, re.I)
+    if not match:
+        raise Clarify("What should I change? Try /topic rename Vectors to Vector spaces, or /topic reopen Vectors.")
+    if _word(match[1]) == "reopen":
+        return LearningRequest("topic_change", dict(**_topic(match[2]), changes={"state": "pending"}))
+    return LearningRequest("topic_change", _readings([dict(**_topic(old), changes={"title": new}) for old, new in _rename(match[2])]))
 
 
 def _topics(raw):
@@ -344,10 +387,19 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
         if not natural:
             return None
         name, value = natural
+        if name == "learn" and re.search(r"\d\s*(?:am|pm)\b|\d:\d\d", value, re.I):
+            raise Clarify("Is that a learning goal or a time in your calendar? For a goal, send /learn and what you want to learn. "
+                          "For the calendar, start with Schedule, for example: Schedule yoga tomorrow at 6 AM.")
     if len(text) > 1000 or not text.isprintable():
         raise Clarify("Could you use one line of up to 1000 characters? Try /learn Algebra.")
     if name == "learn":
-        return _goal(value, today) if value else LearningRequest("goals", {})
+        return _goal(value, today) if value else LearningRequest("goals", dict(archived=False))
+    if name in ("goal", "goals"):
+        return _lifecycle(value, today) if value else LearningRequest("goals", dict(archived=False))
+    if name == "topic":
+        return _topic_change(value)
+    if name == "history":
+        return LearningRequest("history", dict(goal=_title(value) if value else None))
     if name == "topics":
         return _topics(value)
     if name == "resource":

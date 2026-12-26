@@ -5,7 +5,7 @@ Deterministic and offline. Every existing entry keeps its position and its hash 
 order:
 - the runtime import closure of the existing entries plus the daily entry points, which includes the conflict
   override modules;
-- the 53 ordered release migrations and the separate Gregorian candidate suffix (each verified
+- the 53 ordered release migrations and the later Gregorian, lunar and learning packages (each verified
   against its pin), with the associated pin files;
 - the M2 completion regression and forecast evidence.
 
@@ -22,7 +22,10 @@ MANIFEST = ROOT / "docs/daily-release.sha256"
 ENTRY_POINTS = ("dincharya/daily_live.py", "dincharya/daily_launcher.py")
 PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = "database/experimental/unified/MANIFEST.sha256"
-GREGORIAN = "database/experimental/gregorian/MANIFEST.sha256"
+SUFFIX = {
+    "database/experimental/gregorian/MANIFEST.sha256": ["e0036_00_gregorian_recurrence.sql", "e0036_01_occurrence_exceptions.sql"],
+    "database/experimental/panchang/MANIFEST.sha256": ["e0037_00_lunar_profile_windows.sql"],
+    "database/experimental/adhyayan/MANIFEST.sha256": ["e0038_00_learning.sql", "e0038_01_preferences.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",
@@ -73,17 +76,17 @@ def pinned_migrations():
 
 
 def candidate_migrations():
-    directory = Path(GREGORIAN).parent
-    lines = [line.split("  ",1) for line in (ROOT/GREGORIAN).read_text().splitlines()]
-    expected = ["e0036_00_gregorian_recurrence.sql","e0036_01_occurrence_exceptions.sql"]
-    if len(lines)!=len(expected) or [pair[1] for pair in lines if len(pair)==2]!=expected:
-        raise SystemExit("Gregorian candidate migration ordering differs")
+    """The later migration packages, in order, each file present and matching its pin."""
     paths = []
-    for digest,name in lines:
-        path = (directory/name).as_posix()
-        if not (ROOT/path).is_file() or sha256(path)!=digest:
-            raise SystemExit(f"candidate migration missing or changed: {path}")
-        paths.append(path)
+    for manifest, expected in SUFFIX.items():
+        lines = [line.split("  ", 1) for line in (ROOT / manifest).read_text().splitlines()]
+        if [pair[-1] for pair in lines] != expected:
+            raise SystemExit(f"migration ordering differs: {manifest}")
+        for digest, name in lines:
+            path = (Path(manifest).parent / name).as_posix()
+            if not (ROOT / path).is_file() or sha256(path) != digest:
+                raise SystemExit(f"candidate migration missing or changed: {path}")
+            paths.append(path)
     return paths
 
 
@@ -131,7 +134,7 @@ def closure(start):
 def render():
     existing = [line.split("  ", 1)[1] for line in MANIFEST.read_text().splitlines()]
     python = [p for p in existing if p.endswith(".py") and p.split("/")[0] in ("dincharya", "prototypes")]
-    release = [*pinned_migrations(), *candidate_migrations(), PINS, UNIFIED, GREGORIAN, *EVIDENCE]
+    release = [*pinned_migrations(), *candidate_migrations(), PINS, UNIFIED, *SUFFIX, *EVIDENCE]
     added = (closure([*python, *ENTRY_POINTS]) | set(release)) - set(existing)
     paths = existing + sorted(added)
     for path in paths:

@@ -301,6 +301,59 @@ def done_button(env):
     ask(env, f"/progress {title}", "1 of 2 topics done", "20 min reported", "none planned")
 
 
+def lifecycle(env):
+    """Finish, archive, reopen, rename and change a goal; correct a topic; the history outlives all of it."""
+    t, n, x, y = f"Cycle {tag()}", tag(), f"Part {tag()}", f"Rest {tag()}"
+    gid = make(env, t, x, y)
+    state = lambda: one(env, "SELECT state,title,skill_level,weekly_minutes,target_date FROM adhyayan.goal WHERE id=%s", gid)
+    press(env, *plan(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions"))
+    ask(env, f"/goal finish {t}", f"/plan cancel {t}")                  # the calendar changes only by its own confirmation
+    press(env, *plan(env, f"/plan cancel {t}"))
+    save(env, ask(env, f"/goal change {t} by 30 June 2030, advanced, 3 hours a week", "Level: advanced · by 30 Jun 2030 · 180 min a week"), "180 min a week")
+    check(state()[2:4] == ("advanced", 180) and str(state()[4]) == "2030-06-30", f"goal {state()}")
+    save(env, ask(env, f"/goal change {t} no deadline"), "no deadline")
+    check(state()[2:] == ("advanced", 180, None), f"an absent field changed: {state()}")
+    save(env, ask(env, f"/done {x} 4/5"), "Report saved")
+    ask(env, f"/progress {t}", f"1. {x} · done · last score 4/5", f"2. {y} · not started")
+    first, second = ask(env, f"/goal finish {t}", "1 of 2 topics are still open"), ask(env, f"/goal archive {t}", "Its history stays")
+    save(env, first, f"{t} is now finished")
+    save(env, second, "Something changed")
+    ask(env, f"/topics {t}: More", f"/goal reopen {t}")
+    ask(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions", f"/goal reopen {t}")
+    ask(env, "/goal", f"{t} · 1 of 2 topics done · finished")
+    save(env, ask(env, f"/done {x} 5/5"), "Report saved")                # revision goes on after finishing
+    ask(env, f"I finished {t}", "is a goal, not a topic")
+    save(env, ask(env, f"/goal archive {t}"), "archived")
+    check(t not in ask(env, "/goal")["body"]["text"], "an archived goal is still listed")
+    ask(env, "/goal archived", t)
+    ask(env, f"/history {t}", "Done · 5/5", "Done · 4/5")
+    ask(env, f"/done {x} 10 min", "can't find a topic")
+    save(env, ask(env, f"/learn {t}, no deadline, any level, no weekly limit"), "Goal saved")     # the name is free again
+    ask(env, f"/goal reopen {t}", "already have a goal called")
+    save(env, ask(env, f"/goal rename {t} to New {n}"), f"New {n} is now active")
+    ask(env, f"/history New {n}", "No reports yet")
+    save(env, ask(env, f"/goal reopen {t}"), f"{t} is now active")
+    # A plan preview left open cannot become the plan of a goal that has ended, in either order.
+    gate = f"Gate {n}"
+    late = make(env, gate, f"Only {n}")
+    open_plan = plan(env, f"/plan {gate} Tue 3:05am 30 min for 5 sessions")
+    save(env, ask(env, f"/goal archive {gate}"), "archived")
+    press(env, *open_plan)
+    save(env, ask(env, f"/goal reopen {gate}"), "active")
+    open_plan, ending = plan(env, f"/plan {gate} Tue 3:05am 30 min for 5 sessions"), ask(env, f"/goal finish {gate}")
+    press(env, *open_plan)
+    save(env, ending, "Something changed")
+    check(active(env, late) and one(env, "SELECT state FROM adhyayan.goal WHERE id=%s", late) == ("active",), "a finished goal has a plan")
+    press(env, *plan(env, f"/plan cancel {gate}"))
+    save(env, ask(env, f"/topic rename {x} to {x} revised"), "Topic changed")
+    save(env, ask(env, f"/topic rename {x} revised to Guide to {x}"), "Topic changed")
+    save(env, ask(env, f"/topic rename Guide to {x} to {x} revised"), "Topic changed")
+    save(env, ask(env, f"/topic reopen {x} revised", "Earlier reports stay"), "Topic changed")
+    check(item(env, f"{x} revised")[2] == "pending" and len(events(env, gid)) == 2, "history or topic state")
+    save(env, ask(env, f"/done {x} revised 5 min"), "Report saved")
+    save(env, ask(env, f"/skip {y}"), f"/goal finish {t}")
+
+
 def two_reminders(env):
     """Both reminders of one session name the same topic, even when it was reported between them."""
     t, x, y = f"Twice {tag()}", f"One {tag()}", f"Two {tag()}"
@@ -408,6 +461,39 @@ def personas(env):
     persona(env, f"Text study {tag()}", ("Chapter 1", "Chapter 2", "Chapter 3"), "Sun", "9:05am", "no deadline, any level, no weekly limit, spiritual", ())
 
 
+def data_rules(env):
+    """Level 1: what the database itself refuses, whatever the gateway does."""
+    t, x = f"Data {tag()}", f"Rule {tag()}"
+    gid, other = make(env, t, x), make(env, f"Second {t}", f"Else {x}")
+    save(env, ask(env, f"/done {x} 5 min"), "Report saved")
+    topic = one(env, "SELECT id FROM adhyayan.topic WHERE goal=%s", gid)[0]
+
+    def refused(statement, *args, role=None):
+        try:
+            with env.admin.transaction():
+                if role:
+                    env.admin.execute(f"SET LOCAL ROLE {role}")
+                env.admin.execute(statement, args or None)
+        except Exception as error:
+            return type(error).__name__
+        raise AssertionError(f"accepted: {statement}")
+
+    refused("UPDATE adhyayan.progress_event SET minutes=9")
+    refused("DELETE FROM adhyayan.progress_event")
+    for table in ("goal", "topic", "progress_event", "review"):
+        for role in ("personal_gateway", "personal_worker"):
+            check(refused(f"SELECT * FROM adhyayan.{table}", role=role) == "InsufficientPrivilege", f"{role} reads {table}")
+    refused("INSERT INTO adhyayan.goal(owner_scope,title) VALUES('1','x')", role="personal_backup")
+    refused("INSERT INTO adhyayan.resource(owner_scope,goal,topic,kind,title) SELECT owner_scope,%s,%s,'book','x' FROM adhyayan.goal WHERE id=%s", other, topic, gid)
+    refused("INSERT INTO adhyayan.topic(owner_scope,goal,title,position) VALUES('1',%s,'x',9)", gid)      # another owner's scope
+    refused("SELECT adhyayan.load(1,1)", role="personal_gateway")
+    refused("SELECT adhyayan.history(1,1,NULL,5)", role="personal_gateway")
+    refused("SELECT adhyayan.draft(1,1,1,'report',%s,1,'{}')", gid, role="personal_gateway")
+    refused("SELECT adhyayan.open_session(%s,%s,now())", gid, gid, role="personal_gateway")
+    refused("SELECT adhyayan.goal_of(%s)", gid, role="personal_gateway")
+    check(len(events(env, gid)) == 1, "a refused statement changed data")
+
+
 def backup(env):
     """The nightly dump, made by the read-only backup role, restores every learning table with its rows and links."""
     t, x = f"Saved {tag()}", f"Kept {tag()}"
@@ -443,6 +529,6 @@ CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
-    ("L2-AD-EDGES", edges), ("L2-AD-RESTART", restart),
-    ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-BACKUP", backup),
+    ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
+    ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup),
 ]

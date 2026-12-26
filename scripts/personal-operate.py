@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 """Regular personal operation of the installed release. Owner-run; docs/engineering/M2-EXIT.md has the command.
 
-  check   read only: show whether operation can start, and until when.
-  start   after the owner types `start`: maintenance when due, then the runtime, until Ctrl+C or the approval ends.
-  renew   after the owner types `renew`: a new seven-day approval for the same release, with operation stopped. It is the
-          installed release's own code-only session (backup, verified restore, journaled cutover) with one approval.
-          Run it again to continue after an interruption.
+  enable  after the owner types `enable`: operation in the background, now and after every Windows login, until `disable`
+          or the approval ends. A shortcut in the owner's Windows Startup folder runs `run`; its windowless wslg.exe also
+          keeps WSL alive. No administrator rights and no service.
+  disable stop the operation, put STOP back and remove the shortcut.
+  status  read only, works without Docker: running or not, last maintenance, end of the approval, last reason for stopping.
+  check   read only: status of the installation and the database.
+  start   after the owner types `start`: the same operation in this terminal, until Ctrl+C or the approval ends.
+  renew   after the owner types `renew`: a new seven-day approval for the same release. It stops the operation first, and
+          an enabled operation goes on by itself afterwards. It is the installed release's own code-only session (backup,
+          verified restore, journaled cutover) with one approval. Run it again to continue after an interruption.
+  run     what the shortcut starts; does nothing unless enabled.
 
 It adds no release logic. The runtime is the installed release's daily-host.sh; maintenance is its encrypted backup and its
 journal scrub, without which the runtime stops itself after 24 hours. Maintenance runs at 03:30 IST with the runtime stopped.
-STOP is absent only while the runtime runs, and is put back however this program ends. An uncertain delivery ends operation:
-it is never retried."""
+STOP is absent only while the runtime runs, and is put back however this program ends; after a power loss `run` puts it back
+first. An uncertain delivery, five failures in a row or a STOP placed by someone else ends operation: the background run then
+stays off until the owner types `enable`. A shutdown, or Docker or the internet being away, does not."""
 from datetime import datetime, timedelta, timezone
 import fcntl
 from hashlib import sha256
@@ -18,7 +25,9 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -27,6 +36,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 STATE = Path.home() / ".local/state/dincharya-personal"
 DAY = 86400
 PAUSE, STABLE, MAX_FAILURES = 60, 600, 5
+DOCKER_WAIT = 3600          # Docker Desktop and the database after a login
 
 
 class Halt(Exception):
@@ -34,7 +44,66 @@ class Halt(Exception):
 
 
 def say(text):
-    print(f"{datetime.now(IST):%d %b %H:%M:%S} IST  {text}", flush=True)
+    try:
+        print(f"{datetime.now(IST):%d %b %H:%M:%S} IST  {text}", flush=True)
+    except OSError:                             # a closed terminal or a full disk must not decide about STOP
+        pass
+
+
+def when(moment):
+    return f"{datetime.fromtimestamp(moment, IST):%d %b %H:%M}"
+
+
+def read_json(name):
+    try:
+        return json.loads((STATE / name).read_bytes())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def write_json(name, value):
+    draft = STATE / (name + ".tmp")
+    with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
+        json.dump(value, out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(draft, STATE / name)
+
+
+def autostart():
+    """What the owner wants of the background run: on, renewing (it goes on afterwards), halted (needs `enable`), or off."""
+    return (read_json("autostart.json") or {}).get("state", "off")
+
+
+def set_autostart(state):
+    if state == "off":
+        (STATE / "autostart.json").unlink(missing_ok=True)
+    else:
+        write_json("autostart.json", dict(state=state))
+
+
+def put_stop(path):
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        pass
+
+
+def take_lock(seconds=3, stopping=False):
+    """The one operation lock, or None. `stopping` ends whoever holds it: every runtime and its supervisor obey STOP."""
+    lock = open(os.open(STATE / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
+    until = time.monotonic() + seconds
+    while True:
+        if stopping:                            # again each time: a launch may just have lifted it
+            put_stop(STATE / "operator/STOP")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock
+        except OSError:
+            if time.monotonic() >= until:
+                lock.close()
+                return None
+        time.sleep(0.5)
 
 
 def next_maintenance(now):
@@ -76,7 +145,22 @@ class Installation:
         os.chdir(self.release)
         sys.path[:0] = [str(self.release), str(self.release / "scripts")]
         self.tools = runpy.run_path("scripts/rehearse-release-migration.py", run_name="personal_operate")
-        self.child, self.stopping, self.lock = None, False, None
+        self.child, self.lock, self.background, self.asked, self.began = None, None, False, False, time.time()
+
+    @property
+    def stopping(self):
+        """A signal, or for the background run also `disable` or `renew` in another terminal."""
+        return self.asked or self.background and autostart() != "on"
+
+    def note(self, state, reason=None):
+        """For `status`. The last reason for stopping stays until the next one."""
+        last = read_json("operation-status.json") or {}
+        kept = dict(reason=reason, stopped=time.time()) if reason else {k: last.get(k) for k in ("reason", "stopped")}
+        try:
+            write_json("operation-status.json", dict(kept, state=state, at=time.time(), began=self.began,
+                                                     background=self.background, pid=os.getpid()))
+        except OSError:
+            pass
 
     def run(self, *command, **kw):
         return subprocess.run(command, check=True, capture_output=True, text=True, timeout=120, **kw).stdout.strip()
@@ -96,8 +180,41 @@ class Installation:
         for _ in range(40):
             if self.run("docker", "inspect", "-f", "{{.State.Health.Status}}", self.db) == "healthy":
                 return
+            if self.stopping:
+                raise Halt("stopped by you")
             time.sleep(3)
         raise Halt("the database did not become healthy")
+
+    def ready(self):
+        """Docker answers and the database is started and healthy."""
+        try:
+            self.start_db()
+            return True
+        except (Halt, OSError, subprocess.SubprocessError):     # Docker's command itself is absent until Docker Desktop runs
+            return False
+
+    def db_up(self):
+        """Without starting it. A restart of Docker leaves the database container stopped."""
+        try:
+            return self.run("docker", "inspect", "-f", "{{.State.Health.Status}}", self.db) == "healthy"
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def stop_leftover(self):
+        """An application container whose launcher is gone, for example after WSL ended without Docker. We hold the lock, so
+        nobody supervises it; it may not see STOP. It gets the ordinary signal to finish."""
+        left = self.run("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=dincharya-personal",
+                        "--filter", "label=com.docker.compose.service=operator").split()
+        if left:
+            say("Stopping a runtime left over from before.")
+            self.run("docker", "stop", "-t", "60", *left)
+
+    def online(self):
+        try:
+            socket.create_connection(("api.telegram.org", 443), 5).close()
+            return True
+        except OSError:
+            return False
 
     def health(self):
         with open("scripts/daily-health.sh", "rb") as script:
@@ -106,8 +223,7 @@ class Installation:
         return json.loads(out)
 
     def put_stop(self):
-        if not os.path.lexists(self.stop):
-            os.close(os.open(self.stop, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        put_stop(self.stop)
 
     def maintain(self):
         spool = self.work / "daily-backups"
@@ -132,10 +248,12 @@ def park(it):
     if it.child is not None:
         it.child.wait(120)
         it.child = None
-    for _ in range(20):
+    for attempt in range(20):
         health = it.health()
         if not (health["poller"] or health["worker"]):
             break
+        if attempt == 10:                       # it had half a minute to obey STOP
+            it.stop_leftover()
         time.sleep(3)
     else:
         raise Halt("a runtime is still running; STOP is in place")
@@ -146,14 +264,16 @@ def park(it):
 def renewal_target(it, tool, number):
     """Every location comes from the installed release's own sessions. Only the two output directories are new."""
     revision, config = it.config["revision"][:12], it.config
-    migrated = json.loads((STATE / f"m2-release-{tool['INSTALLED']}/progress.json").read_bytes())
+    # Release 902282c has no migration_record; its one migration was made by the session of the release before it.
+    migration = (tool["migration_record"]() if "migration_record" in tool else
+                 json.loads((STATE / f"m2-release-{tool['INSTALLED']}/progress.json").read_bytes())["results"]["MIGRATE"]["record"])
     base = STATE / "m2-stage1"
     return dict(
         container=it.db, volume="dincharya_personal_pg17", network="dincharya-personal_private", operator_root=str(it.root),
         journal=str(it.chain / "journal-parent/authority"), tip=str(it.chain / "tip"), receipts=str(base / "receipts"),
         custody_source=str(it.custody), reviewer_passfile=str(base / "reviewer/personal_cutover_reviewer.pgpass"),
         executor_passfile=str(base / "executor/personal_cutover_executor.pgpass"), bootstrap=str(STATE / "admin/pg-bootstrap"),
-        migration=migrated["results"]["MIGRATE"]["record"],
+        migration=migration,
         **{name: config[name] for name in ("recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256")},
         work=str(STATE / f"m2-release-{revision}-renewal-{number}"), renewal=str(it.chain / f"renewal-{revision}-{number}"))
 
@@ -186,26 +306,24 @@ def renewal_plan(it, tool, now):
     raise Halt("too many renewals of this release")
 
 
-def renew(it, unlock, ask=input, clock=time.time):
+def renew(it, unlock, clock=time.time):
     it.approval()                               # the checkout, the approval and the installed configuration agree
     it.put_stop()
     it.start_db()
     park(it)
     tool = runpy.run_path(str(it.release / "scripts/upgrade-session.py"), run_name="personal_renewal")
-    if ask("Renew the approval of this same release for seven days from today. This makes an encrypted backup, checks "
-           "that it restores, and records the renewal. It takes a few minutes. Nothing is sent. Type renew: ").strip() != "renew":
-        raise Halt("not renewed")
     path, digest = renewal_plan(it, tool, clock())
     session = tool["Session"](tool["approved"](path, digest), digest, ask=lambda text: (print(text.rsplit("\n", 1)[0]), "cutover")[1],
                               unlock=unlock)
     session.execute()
     end = json.loads((it.root / "approval.json").read_bytes())["end"]
-    say(f"Renewed until {datetime.fromtimestamp(end, IST):%d %b %Y %H:%M}. STOP is in place. Run start to continue.")
+    say(f"Renewed until {datetime.fromtimestamp(end, IST):%d %b %Y %H:%M}. STOP is in place.")
 
 
 def operate(it, clock=time.time, pause=time.sleep):
     opens, ends = it.approval()
     if clock() < opens <= clock() + 900:        # a renewal opens ten minutes after its cutover
+        it.note("waiting for the new approval to open")
         say(f"The new approval opens at {datetime.fromtimestamp(opens, IST):%H:%M}. Waiting.")
         while clock() < opens and not it.stopping:
             pause(1)
@@ -213,32 +331,47 @@ def operate(it, clock=time.time, pause=time.sleep):
         raise Halt("stopped by you")
     if not opens <= clock() < ends:
         raise Halt("the seven-day approval is not open; run renew")
-    failures = 0
+    failures, offline = 0, False
     it.put_stop()
     it.start_db()
     while True:
         park(it)
+        if it.stopping:
+            raise Halt("stopped by you")
         now = clock()
         if now >= ends:
-            return say("The seven-day approval has ended. Operation stopped; STOP is in place. Run renew, then start.")
+            return say("The seven-day approval has ended. Operation stopped; STOP is in place. Run renew.")
         # One check since the last 03:30 always lasts until the next one: the runtime's own limit is 24 hours.
         due = next_maintenance(now)
         if it.scrubbed() < due - DAY:
+            it.note("maintenance")
             it.maintain()
             say("Maintenance done: encrypted backup and journal check.")
         if it.stopping:
             raise Halt("stopped by you")
         if clock() >= min(due, ends):       # maintenance itself can pass a deadline
             continue
+        if not it.online():                     # the runtime ends without a connection; that is not a failure of it
+            if not offline:
+                it.note("waiting for the internet")
+                say("No internet connection. Waiting for it.")
+            offline = True
+            pause(15)
+            continue
+        offline = False
         it.stop.unlink()
         child, began = it.launch(), clock()
-        say(f"Running. Next maintenance {datetime.fromtimestamp(due, IST):%d %b %H:%M}. "
-            f"Approval ends {datetime.fromtimestamp(ends, IST):%d %b %H:%M}.")
+        it.note("running")
+        say(f"Running. Next maintenance {when(due)}. Approval ends {when(ends)}."
+            + (" That is in less than two days: run renew." if ends - now < 2 * DAY else ""))
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
             pause(1)
         if child.poll() is None or it.stopping or clock() >= min(due, ends):
             continue
+        if os.path.lexists(it.stop):            # not ours: only the owner or another command lifts it again
+            raise Halt("STOP was put in place")
         it.put_stop()
+        it.note("waiting after a failure")
         failures = 1 if clock() - began >= STABLE else failures + 1
         say(f"The runtime stopped by itself (exit {child.returncode}, attempt {failures} of {MAX_FAILURES}).")
         if failures >= MAX_FAILURES:
@@ -248,68 +381,276 @@ def operate(it, clock=time.time, pause=time.sleep):
             pause(1)
 
 
-def main(argv):
-    if argv not in (["check"], ["start"], ["renew"]):
-        sys.exit("usage: personal-operate.py check | start | renew")
-    helper = runpy.run_path(str(Path(__file__).resolve().with_name("with-recovery-key.py")), run_name="operate_unlock")
-    lock = None
-    if argv != ["check"]:                       # before the configuration is chosen: a renewal replaces it
-        lock = open(os.open(STATE / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
+def background(it, clock=time.time, pause=time.sleep):
+    """operate() for nobody watching. Returns why it ended when the next login may start it again; a Halt may not be retried."""
+    outages = 0
+    while True:
+        if clock() >= it.approval()[1]:
+            return "the approval has ended; run renew"
+        it.note("waiting for Docker and the database")
+        until = clock() + DOCKER_WAIT
+        while not it.ready():
+            if it.stopping:
+                raise Halt("stopped by you")
+            if clock() >= until:
+                return "Docker or the database did not start within an hour; the next login tries again, or run enable"
+            pause(10)
+        began = clock()
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            sys.exit("Operation is already running in another terminal.")
-    try:
-        it = Installation(renewing=argv == ["renew"])
-    except Halt as exc:
-        sys.exit(f"Stopped: {exc}.")
-    it.lock = lock
-    opens, ends = it.approval()
-    age = (time.time() - it.scrubbed()) / 3600
-    print(f"Release {it.config['revision'][:12]}. Approval {datetime.fromtimestamp(opens, IST):%d %b %H:%M} to "
-          f"{datetime.fromtimestamp(ends, IST):%d %b %Y %H:%M} IST. Last journal check {age:.1f} h ago. "
-          f"STOP {'present' if os.path.lexists(it.stop) else 'ABSENT'}.")
-    if argv == ["check"]:
-        print("Health:", it.health())
-        return 0
-    if argv == ["renew"]:
-        os.umask(0o077)
-        try:
-            renew(it, unlock=lambda: helper["unwrap"]().encode())
-            return 0
-        except KeyboardInterrupt:
-            say("Interrupted. STOP is in place. Run renew again to continue.")
-        except Exception as exc:                # the session's own refusals are safe to show; anything else is only named
-            known = isinstance(exc, (Halt, ValueError, RuntimeError)) or type(exc).__name__ == "Stop"
-            say(f"Stopped: {exc if known else type(exc).__name__}. STOP is in place. Run renew again to continue.")
-        return 1
-    if ends - time.time() < 2 * DAY:
-        print("The approval ends in less than two days. You can run renew first.")
-    if input("The bot will answer you and send your reminders until you press Ctrl+C. Type start: ").strip() != "start":
-        sys.exit("Not started.")
+            operate(it, clock, pause)
+            return "the approval has ended; run renew"
+        except Halt:
+            raise
+        except Exception as exc:                # Docker going away looks like this; anything else needs the owner
+            it.put_stop()
+            say(f"Interrupted: {type(exc).__name__}.")
+            again = clock() + PAUSE
+            while clock() < again and not it.stopping:
+                pause(1)
+            if it.stopping:
+                raise Halt("stopped by you") from None
+            outages = 1 if clock() - began >= STABLE else outages + 1
+            if it.db_up() or outages >= MAX_FAILURES:
+                raise Halt(f"unexpected {type(exc).__name__}; see operation.log") from None
 
+
+def supervise(it, work):
+    """Run the operation to its end, whatever ends it: STOP back, runtime gone, reason recorded."""
     def interrupted(*_):         # only a flag, so it can interrupt neither a launch nor putting STOP back
-        it.stopping = True
+        it.asked = True
 
     for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, interrupted)
+    reason, code = None, 1
     try:
-        operate(it)
-        return 0
+        reason, code = work(it) or "the approval has ended; run renew", 0
     except Halt as exc:
-        say(f"Stopped: {exc}.")
-        return 1
+        reason = str(exc)
     except Exception as exc:     # never print command lines or database output
-        say(f"Stopped: {type(exc).__name__}. See operation.log.")
-        return 1
+        reason = f"{type(exc).__name__}; see operation.log"
     finally:
         it.put_stop()
+        if code and it.stopping:
+            if it.background and reason == "stopped by you":
+                reason = "asked to stop (disable, renew, or a shutdown)"
+        elif code and autostart() == "on":      # the next login must not try this again
+            set_autostart("halted")
         if it.child is not None:
             try:
                 it.child.wait(120)
             except subprocess.TimeoutExpired:
-                say("The runtime is still closing. STOP is in place.")
-        say("STOP is in place.")
+                say("The runtime is still closing.")
+        it.note("stopped", reason or "interrupted")
+        say(f"Stopped: {reason}. STOP is in place.")
+    return code
+
+
+SHORTCUT = "$f = [Environment]::GetFolderPath('Startup') + '\\Dincharya.lnk'; "
+
+
+def windows(script):
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; " + script],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise Halt("Windows did not accept the Startup shortcut") from None
+
+
+def shortcut(program, distro):
+    """PowerShell that makes the per-user Startup shortcut. Same form as the Start menu entries WSL itself makes."""
+    target = f'-d {distro} --cd ~ -- {sys.executable} -B {program} run'
+    if "'" in target or len(target.split()) != 9:
+        raise Halt("a path or the WSL name is missing or contains a space or a quote")
+    return (SHORTCUT + "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($f); "
+            "$s.TargetPath = $env:ProgramFiles + '\\WSL\\wslg.exe'; if (-not (Test-Path $s.TargetPath)) { throw 'wslg.exe' }; "
+            f"$s.Arguments = '{target}'; $s.Description = 'Dincharya background operation'; $s.Save()")
+
+
+def go_on(wait=90):
+    """Switch the background run on and start it exactly as a login does. The caller has released the lock."""
+    program = STATE / "autostart/personal-operate.py"           # a copy: this checkout may change branch or go away
+    program.parent.mkdir(mode=0o700, exist_ok=True)
+    if Path(__file__).resolve() != program:
+        shutil.copyfile(__file__, program.with_suffix(".tmp"))
+        os.replace(program.with_suffix(".tmp"), program)
+    windows(shortcut(program, os.environ.get("WSL_DISTRO_NAME", "")))
+    began = time.time()
+    set_autostart("on")
+    windows(SHORTCUT + "Start-Process -FilePath $f")
+    while time.time() < began + wait:
+        if (read_json("operation-status.json") or {}).get("at", 0) >= began:
+            return
+        time.sleep(1)
+    raise Halt("Windows did not start the background run; run enable to try again")
+
+
+def enable(ask=input):
+    lock = take_lock()
+    if lock is None:
+        sys.exit("It is already running. status shows more; disable stops it.")
+    it = Installation()
+    opens, ends = it.approval()
+    if not opens - 900 <= time.time() < ends:
+        raise Halt("the seven-day approval is not open; run renew")
+    if ask(f"The bot will answer you and send your reminders in the background, now and after every Windows login, until you "
+           f"run disable or the approval ends ({when(ends)}). Type enable: ").strip() != "enable":
+        sys.exit("Not enabled.")
+    it.put_stop()
+    lock.close()
+    try:
+        go_on()
+    except BaseException:
+        disable()
+        raise
+    time.sleep(5)
+    return status()
+
+
+def disable():
+    set_autostart("off")                        # the background run sees this within a second
+    try:
+        windows(SHORTCUT + "if (Test-Path $f) { Remove-Item $f }")
+    except Halt:
+        print("The shortcut Dincharya in the Windows Startup folder could not be removed. It does nothing while this is off.")
+    print("Stopping. During maintenance this takes a few minutes.")
+    lock = take_lock(900, stopping=True)
+    if lock is None:
+        sys.exit("The operation has not ended yet. STOP is in place. Run disable again.")
+    set_autostart("off")                        # it may have recorded a halt meanwhile
+    it = Installation()
+    if it.db_up():
+        park(it)
+        print("Off. STOP is in place and no runtime is running.")
+    else:
+        print("Off. STOP is in place. The database is not running, so nothing was checked there.")
+    return 0
+
+
+def status():
+    lock, last, wanted = take_lock(0), read_json("operation-status.json") or {}, autostart()
+    if lock is None and last.get("state", "stopped") == "stopped":
+        print("Operation: not running; enable, disable or renew is at work.")
+    elif lock is None and not os.path.exists(f"/proc/{last.get('pid')}"):
+        print("Operation: a runtime is left over without its supervisor. Run disable, then enable.")
+    elif lock is None:
+        print(f"Operation: {last.get('state', 'running')}, started {when(last.get('began', time.time()))} "
+              f"{'in the background' if last.get('background') else 'in a terminal'}.")
+    else:
+        lock.close()
+        print("Operation: not running." + ("" if last.get("state", "stopped") == "stopped" else
+                                           " It ended without a normal stop, for example a power loss."))
+    print("Background: " + dict(on="on; starts at every Windows login.", off="off.",
+                                renewing="on hold: a renewal is running or was not finished. Run renew again, or enable.",
+                                halted="off after a problem. Look at the reason below, then run enable.")[wanted])
+    if last.get("reason"):
+        print(f"Last stop: {when(last['stopped'])}, {last['reason']}.")
+    it = Installation()
+    ends = it.approval()[1]
+    print(f"Last maintenance: {when(it.scrubbed())}. Approval ends {when(ends)}. STOP "
+          f"{'present' if os.path.lexists(it.stop) else 'absent'}.")
+    if ends - time.time() < 2 * DAY:
+        print("WARNING: the approval " + ("has ended" if ends <= time.time() else "ends in less than two days") + ". Run renew.")
+    return 0
+
+
+def run():
+    """The background run. Its output goes to operation-background.log in the private state folder."""
+    log = os.open(STATE / "operation-background.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    os.dup2(log, 1)
+    os.dup2(log, 2)
+    lock = take_lock()
+    if lock is None:
+        say("Not started: another operation, or a runtime it left, holds the lock.")
+        return 1
+    put_stop(STATE / "operator/STOP")           # after a power loss it can be absent
+    if autostart() != "on":
+        say(f"Not started: the background run is {autostart()}.")
+        return 0
+    try:
+        it = Installation()
+    except Exception as exc:
+        set_autostart("halted")
+        reason = str(exc) if isinstance(exc, Halt) else type(exc).__name__
+        write_json("operation-status.json", dict(state="stopped", at=time.time(), reason=reason, stopped=time.time()))
+        say(f"Stopped: {reason}.")
+        return 1
+    it.lock, it.background = lock, True
+    return supervise(it, background)
+
+
+def renewal(ask=input):
+    helper = runpy.run_path(str(Path(__file__).resolve().with_name("with-recovery-key.py")), run_name="operate_unlock")
+    resume = autostart() in ("on", "renewing")
+    if ask("Renew the approval of this same release for seven days from today. This stops the bot for some minutes, makes an "
+           "encrypted backup, checks that it restores, and records the renewal. Nothing is sent. "
+           + ("The background run then goes on by itself. " if resume else "") + "Type renew: ").strip() != "renew":
+        sys.exit("Not renewed.")
+    if resume:
+        set_autostart("renewing")
+    os.umask(0o077)
+    lock = take_lock(900 if resume else 3, stopping=resume)     # before the configuration is chosen: a renewal replaces it
+    if lock is None:
+        sys.exit("The operation has not ended yet. Run renew again." if resume else
+                 "Operation is running. Stop it with Ctrl+C in its terminal, or run disable, then renew.")
+    try:
+        renew(Installation(renewing=True), unlock=lambda: helper["unwrap"]().encode())
+    except KeyboardInterrupt:
+        say("Interrupted. STOP is in place. Run renew again to continue.")
+        return 1
+    except Exception as exc:                    # the session's own refusals are safe to show; anything else is only named
+        known = isinstance(exc, (Halt, ValueError, RuntimeError)) or type(exc).__name__ == "Stop"
+        say(f"Stopped: {exc if known else type(exc).__name__}. STOP is in place. Run renew again to continue.")
+        return 1
+    if not resume:
+        print("Run enable or start to continue.")
+    elif autostart() != "renewing":             # halted or disabled meanwhile
+        print("The background run stays off. See status.")
+    else:
+        lock.close()
+        go_on()
+        print("The background run goes on when the new approval opens, ten minutes after the renewal.")
+    return 0
+
+
+def start(ask=input):
+    lock = take_lock()
+    if lock is None:
+        sys.exit("Operation is already running. status shows where; disable stops it.")
+    it = Installation()
+    it.lock = lock
+    show(it)
+    if it.approval()[1] - time.time() < 2 * DAY:
+        print("The approval ends in less than two days. You can run renew first.")
+    if ask("The bot will answer you and send your reminders until you press Ctrl+C. Type start: ").strip() != "start":
+        sys.exit("Not started.")
+    return supervise(it, operate)
+
+
+def show(it):
+    opens, ends = it.approval()
+    age = (time.time() - it.scrubbed()) / 3600
+    print(f"Release {it.config['revision'][:12]}. Approval {when(opens)} to "
+          f"{datetime.fromtimestamp(ends, IST):%d %b %Y %H:%M} IST. Last journal check {age:.1f} h ago. "
+          f"STOP {'present' if os.path.lexists(it.stop) else 'ABSENT'}.")
+
+
+def check():
+    it = Installation()
+    show(it)
+    print("Health:", it.health())
+    return 0
+
+
+COMMANDS = dict(enable=enable, disable=disable, status=status, check=check, start=start, renew=renewal, run=run)
+
+
+def main(argv):
+    if len(argv) != 1 or argv[0] not in COMMANDS:
+        sys.exit("usage: personal-operate.py " + " | ".join(COMMANDS))
+    try:
+        return COMMANDS[argv[0]]()
+    except Halt as exc:
+        sys.exit(f"Stopped: {exc}.")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import re
 
 from dincharya.daily_queries import read_command
 from dincharya.feedback_intent import IST, civil_relative
-from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS
+from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS, TITLE
 from dincharya.recurring_intent import (CIVIL, CIVIL_SCHEDULE, WEEKDAY_CLAUSE, DefinitiveClarify, calendar_word_in_civil_title,
                                         check_title_residue, clock_text, notification, parse_recurring)
 
@@ -161,6 +161,16 @@ TIMEZONE = re.compile(r"(?<!\w)([A-Za-z_]+/[A-Za-z_]+|IST|UTC(?:[+-]\d{1,2}(?::\
 OBSERVANCE_WORDS = re.compile(r"ekadashi|janmashtami|diwali|holi|navami|shivaratri|स्मार्त|एकादशी|जन्माष्टमी|दिवाली", re.I)
 
 
+# "Schedule no meetings" and "mujhe yoga nahi karna" ask for nothing, so the words are not an activity title.
+REFUSAL = re.compile(r"^(?:please\s+)?(?:schedule|book|create|add)\s+(?:no|nothing|never)(?!\w)|"
+                     r"^(?:mujhe|मुझे)\s[^;]*(?<![\w\u0900-\u097f])(?:nahi|nahin|mat|नहीं|मत)(?![\w\u0900-\u097f])", re.I)
+REFUSED = "Nothing was drafted. Send the activity you want to schedule, or quote its title."
+
+
+def refuses(text):
+    return bool(REFUSAL.search(TITLE.sub('"quoted title"', text.strip())))
+
+
 def identify_action(text):
     actions = [name for name, pattern in ACTIONS.items() if pattern.search(text)]
     if not actions:
@@ -270,6 +280,8 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
     # Exact known read phrases retain priority over action keywords.
     if read_command(text):
         return _legacy_recognize(text, now, preferences)
+    if refuses(text):
+        return Recognition("clarify", "create", reason=REFUSED)
     action = identify_action(text)
     parameters = extract_parameters(text)
     if action and not action.affirmative:

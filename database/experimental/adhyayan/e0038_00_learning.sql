@@ -61,7 +61,7 @@ CREATE TABLE adhyayan.model_usage (
 );
 CREATE TABLE adhyayan.review (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), epoch uuid NOT NULL, owner_scope text NOT NULL, request bigint UNIQUE NOT NULL,
- action text NOT NULL CHECK(action IN ('goal','topics','resource','report')), body jsonb NOT NULL CHECK(octet_length(body::text)<=16384),
+ action text NOT NULL CHECK(action IN ('goal','topics','resource','report','change','topic')), body jsonb NOT NULL CHECK(octet_length(body::text)<=16384),
  goal uuid, goal_version integer, preview uuid UNIQUE NOT NULL REFERENCES beta.ui_call, expires timestamptz NOT NULL,
  outcome text CHECK(outcome IN ('applied','rejected','expired','stale')), CHECK((goal IS NULL)=(action='goal'))
 );
@@ -112,17 +112,28 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE who text:=adhyayan.scope(actor,bot_id);
 BEGIN
  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',g.id,'title',g.title,'domain_tag',g.domain_tag,'skill_level',g.skill_level,
-   'target_date',g.target_date,'weekly_minutes',g.weekly_minutes,'version',g.version,
+   'target_date',g.target_date,'weekly_minutes',g.weekly_minutes,'version',g.version,'state',g.state,
    'minutes',(SELECT coalesce(sum(e.minutes),0) FROM adhyayan.progress_event e WHERE e.goal=g.id),
    'topics',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'title',t.title,'position',t.position,'state',t.state,
-       'box',i.box,'due',i.due) ORDER BY t.position),'[]') FROM adhyayan.topic t LEFT JOIN adhyayan.revision_item i ON i.topic=t.id WHERE t.goal=g.id),
+       'box',i.box,'due',i.due,
+       'score',(SELECT e.score||'/'||e.out_of FROM adhyayan.progress_event e WHERE e.topic=t.id AND e.score IS NOT NULL ORDER BY e.id DESC LIMIT 1)) ORDER BY t.position),'[]') FROM adhyayan.topic t LEFT JOIN adhyayan.revision_item i ON i.topic=t.id WHERE t.goal=g.id),
    'resources',(SELECT coalesce(jsonb_agg(jsonb_build_object('topic',r.topic,'kind',r.kind,'title',r.title,'locator',r.locator) ORDER BY r.title,r.id),'[]')
        FROM adhyayan.resource r WHERE r.goal=g.id),
    'plan',(SELECT jsonb_build_object('rule',p.id,'revision',p.revision,'state',p.state,'clock',to_char(p.at_time,'HH24:MI'),
        'duration',p.duration_minutes,'gregorian',p.gregorian,
        'next',(SELECT min(o.starts) FROM beta.occurrence o WHERE o.rule=p.id AND o.enabled AND o.starts>now()))
      FROM beta.proposal p WHERE p.id=adhyayan.current_rule(g.id))
-   ) ORDER BY g.created,g.id),'[]') FROM adhyayan.goal g WHERE g.owner_scope=who AND g.state<>'archived');
+   ) ORDER BY g.created,g.id),'[]') FROM adhyayan.goal g WHERE g.owner_scope=who);
+END $$;
+
+-- The newest reports, oldest history kept in the table.
+CREATE FUNCTION adhyayan.history(actor bigint,bot_id bigint,goal_arg uuid,many integer) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE who text:=adhyayan.scope(actor,bot_id);
+BEGIN
+ RETURN (SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.id DESC),'[]') FROM (SELECT e.id,e.day,e.kind,e.minutes,e.score,e.out_of,t.title AS topic,g.title AS goal
+   FROM adhyayan.progress_event e JOIN adhyayan.topic t ON t.id=e.topic JOIN adhyayan.goal g ON g.id=e.goal
+   WHERE e.owner_scope=who AND (goal_arg IS NULL OR e.goal=goal_arg) ORDER BY e.id DESC LIMIT least(many,100)) v);
 END $$;
 
 CREATE FUNCTION adhyayan.draft(actor bigint,bot_id bigint,req bigint,action_arg text,goal_arg uuid,version_arg integer,body_arg jsonb)
@@ -158,6 +169,8 @@ BEGIN
    WHEN r.goal IS NOT NULL AND g.version<>r.goal_version THEN 'stale'
    WHEN r.action='goal' AND EXISTS(SELECT FROM adhyayan.goal x WHERE x.owner_scope=who AND x.state<>'archived' AND lower(x.title)=lower(b->>'title'))
      THEN 'stale'
+   WHEN b->>'state' IN ('completed','archived') AND EXISTS(SELECT FROM beta.proposal p WHERE p.id=adhyayan.current_rule(r.goal) AND p.state='active')
+     THEN 'stale'
    WHEN r.action='report' AND EXISTS(SELECT FROM adhyayan.progress_event e
      WHERE e.session=(b->>'session')::uuid OR e.attempt=(b->>'attempt')::uuid) THEN 'stale'
    ELSE 'applied' END;
@@ -174,6 +187,18 @@ BEGIN
    ELSIF r.action='resource' THEN
      INSERT INTO adhyayan.resource(owner_scope,goal,topic,kind,title,locator)
      VALUES(who,r.goal,(b->>'topic')::uuid,b->>'kind',b->>'title',b->>'locator');
+   ELSIF r.action='change' THEN       -- only the fields present in the preview change
+     UPDATE adhyayan.goal x SET state=CASE WHEN b?'state' THEN b->>'state' ELSE x.state END,
+       title=CASE WHEN b?'title' THEN b->>'title' ELSE x.title END,
+       skill_level=CASE WHEN b?'skill_level' THEN coalesce(b->>'skill_level','unspecified') ELSE x.skill_level END,
+       target_date=CASE WHEN b?'target_date' THEN (b->>'target_date')::date ELSE x.target_date END,
+       weekly_minutes=CASE WHEN b?'weekly_minutes' THEN (b->>'weekly_minutes')::integer ELSE x.weekly_minutes END WHERE x.id=r.goal;
+     -- An open plan preview of a goal that ends here can no longer be confirmed.
+     UPDATE beta.proposal p SET expires=clock_timestamp() FROM adhyayan.plan l WHERE b->>'state' IN ('completed','archived')
+       AND l.goal=r.goal AND p.id=l.proposal AND p.state='pending' AND p.expires>clock_timestamp();
+   ELSIF r.action='topic' THEN
+     UPDATE adhyayan.topic t SET title=CASE WHEN b?'title' THEN b->>'title' ELSE t.title END,
+       state=CASE WHEN b?'state' THEN b->>'state' ELSE t.state END WHERE t.id=(b->>'topic')::uuid AND t.goal=r.goal;
    ELSE
      topic_id:=(b->>'topic')::uuid;
      INSERT INTO adhyayan.progress_event(owner_scope,review,goal,topic,session,attempt,kind,minutes,score,out_of,day)
@@ -221,7 +246,7 @@ BEGIN
  topic_id:=adhyayan.next_topic(goal_id);
  IF topic_id IS NOT NULL THEN
    INSERT INTO adhyayan.session(owner_scope,rule,starts,goal,topic)
-   SELECT g.owner_scope,rule_arg,starts_arg,g.id,topic_id FROM adhyayan.goal g WHERE g.id=goal_id ON CONFLICT(rule,starts) DO NOTHING;
+   SELECT g.owner_scope,rule_arg,starts_arg,g.id,topic_id FROM adhyayan.goal g WHERE g.id=goal_id AND g.state='active' ON CONFLICT(rule,starts) DO NOTHING;
  END IF;
  RETURN QUERY SELECT s.id,t.title FROM adhyayan.session s JOIN adhyayan.topic t ON t.id=s.topic
  WHERE s.rule=rule_arg AND s.starts=starts_arg;
@@ -275,7 +300,7 @@ END $$;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA adhyayan FROM PUBLIC;
 GRANT USAGE ON SCHEMA adhyayan TO personal_gateway,personal_worker,personal_backup;
-GRANT EXECUTE ON FUNCTION adhyayan.load(bigint,bigint),adhyayan.draft(bigint,bigint,bigint,text,uuid,integer,jsonb),
+GRANT EXECUTE ON FUNCTION adhyayan.load(bigint,bigint),adhyayan.history(bigint,bigint,uuid,integer),adhyayan.draft(bigint,bigint,bigint,text,uuid,integer,jsonb),
  adhyayan.decide(bigint,bigint,uuid,bigint,boolean),adhyayan.link_plan(bigint,bigint,uuid,uuid,text),
  adhyayan.session_info(bigint,bigint,uuid),adhyayan.start_quiz(bigint,bigint,bigint,uuid,text,jsonb),
  adhyayan.answer_quiz(bigint,bigint,uuid,integer,integer),adhyayan.record_usage(bigint,bigint,bigint,text,text) TO personal_gateway;

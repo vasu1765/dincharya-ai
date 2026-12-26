@@ -119,6 +119,34 @@ class Text(unittest.TestCase):
         got = parse_learning("I finished Chapter 20 minutes", today).fields
         self.assertEqual((got["topic"], got["minutes"], got["longer"]), ("Chapter", 20, (("Chapter 20 minutes", ""),)))
 
+    def test_a_goal_sentence_with_a_clock_time_asks(self):
+        for text in ("I want to learn yoga tomorrow at 6 AM", "I want to learn yoga at 18:30"):
+            with self.assertRaisesRegex(Clarify, "calendar", msg=text):
+                parse_learning(text, NOW.date())
+        for text in ("mujhe yoga kal 6 baje seekhna hai", "मुझे योग सुबह ६ बजे सीखना है"):     # left to the calendar
+            self.assertIsNone(parse_learning(text, NOW.date()), text)
+        self.assertEqual(parse_learning("I want to learn Python 3 by 30 June 2028, any level, no weekly limit", NOW.date()).action, "goal")
+
+    def test_lifecycle_commands(self):
+        today = NOW.date()
+        for text, action, fields in (
+                ("/goal", "goals", dict(archived=False)), ("/goals", "goals", dict(archived=False)), ("/goal archived", "goals", dict(archived=True)),
+                ("/goal finish Algebra", "goal_change", dict(goal="Algebra", changes=dict(state="completed"))),
+                ("/goal reopen Algebra", "goal_change", dict(goal="Algebra", changes=dict(state="active"))),
+                ("/goal rename Algebra to Linear algebra", "goal_change", dict(goal="Algebra", changes=dict(title="Linear algebra"))),
+                ("/goal change Algebra by 30 July 2028, any level", "goal_change",
+                 dict(goal="Algebra", changes=dict(target_date=date(2028, 7, 30), skill_level=None))),
+                ("/topic rename Algebra / Vectors to Vector spaces", "topic_change", dict(goal="Algebra", topic="Vectors", changes=dict(title="Vector spaces"))),
+                ("/topic reopen Vectors", "topic_change", dict(goal=None, topic="Vectors", changes=dict(state="pending"))),
+                ("/history", "history", dict(goal=None)), ("/history Algebra", "history", dict(goal="Algebra"))):
+            got = parse_learning(text, today)
+            self.assertEqual((got.action, got.fields), (action, fields), text)
+        split = parse_learning("/topic rename Introduction to vectors to Vectors", today).fields["readings"]
+        self.assertEqual([(r["topic"], r["changes"]["title"]) for r in split], [("Introduction", "vectors to Vectors"), ("Introduction to vectors", "Vectors")])
+        for bad in ("/goal Algebra", "/goal finish", "/goal rename Algebra", "/goal change Algebra", "/goal change Algebra, career", "/topic Vectors"):
+            with self.assertRaises(Clarify, msg=bad):
+                parse_learning(bad, today)
+
     def test_minutes_answer_and_long_replies(self):
         self.assertEqual([gateway._minutes(x) for x in ("² min", "40", "40 min", "1441", "", "4 cats")], [-1, 40, 40, -1, -1, -1])
         for text in ("x" * 9000, "\n".join(["y" * 80] * 60), "z" * 9000 + "\nq"):

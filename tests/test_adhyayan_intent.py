@@ -28,7 +28,7 @@ class LearningIntentTests(unittest.TestCase):
                     "move matrices ho gaya", "what if I finished matrices", "I want to learn X and modify my rule"):
             with self.subTest(raw=raw):
                 self.assertIsNone(self.parse(raw))
-        self.assertEqual(self.parse("/LeArN"), LearningRequest("goals", {}))
+        self.assertEqual(self.parse("/LeArN"), LearningRequest("goals", dict(archived=False)))
         self.invalid("/learn " + "a" * 994, "/learn a\nb", "/learn a\n", "/learn " + "x"*81, "/quiz")
 
     def test_goal(self):

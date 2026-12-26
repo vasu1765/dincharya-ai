@@ -118,6 +118,7 @@ def _rule_text(raw):
 
 
 def parse_gregorian(text, today, now):
+    from dincharya.local_intent import REFUSED, refuses
     from dincharya.recurring_intent import civil_duration, clock_text, notification
 
     raw = text.translate(DIGITS).strip()
@@ -172,6 +173,8 @@ def parse_gregorian(text, today, now):
         raise Clarify("Give one start time in IST, such as at 09:00 or at 9 AM.")
     clock_raw = re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", match[2].strip(), flags=re.I)
     clock = clock_text(clock_raw)
+    if refuses(raw):
+        raise Clarify(REFUSED)
     title, interval, unit, raw_selectors = _rule_text(match[1])
     if not 1 <= len(title) <= 80 or not title.isprintable():
         raise Clarify("Give a short activity name.")
