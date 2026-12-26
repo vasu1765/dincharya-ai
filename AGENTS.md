@@ -1,7 +1,7 @@
 # Dincharya AI — repository instructions
 
 **Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](docs/engineering/M2-EXIT.md) has the evidence and the command for regular operation.
-Milestone 3 Adhyayan is assigned: branch `development/m3-adhyayan-01`, synthetic data only, [assignments](docs/engineering/M3-ADHYAYAN-ASSIGNMENTS.md).
+Milestone 3 Adhyayan is a complete candidate on `development/m3-adhyayan-01`; its installation and acceptance are [owner steps](docs/engineering/M3-RELEASE.md): [assignments](docs/engineering/M3-ADHYAYAN-ASSIGNMENTS.md).
 This replaces every older statement below that holds M3 or lists an open M2 gate. Merge, release installation and live operation stay owner actions.
 [FINAL-05](docs/engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](docs/engineering/FINAL-04.md), [FINAL-03](docs/engineering/FINAL-03.md), [FINAL-01 ledger](docs/engineering/FINAL-01.md) and its

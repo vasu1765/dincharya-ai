@@ -7,8 +7,8 @@ for all three journeys. This handoff proposes changes and fixtures. It provides 
 
 ## Status
 
-WP1 to WP7 are implemented on `development/m3-adhyayan-01`, and the WP8 and WP9 journeys run in one disposable suite. The learning schema is not part of
-any release, and learning is off by default. The personal installation is unchanged.
+WP1 to WP9 are complete on `development/m3-adhyayan-01`. The branch is the next release candidate: it also holds background operation, the shared Telegram
+wording and buttons, the lunar coverage check and the M4 corpus. It is not installed, and learning is off by default.
 
 | Work | State |
 | --- | --- |
@@ -38,7 +38,7 @@ any release, and learning is off by default. The personal installation is unchan
 | Finish, archive, reopen, rename, change, topic corrections, history | `L2-AD-LIFECYCLE` |
 | Repeated and old buttons, restart, foreign user, unusual text | `L2-AD-GOAL`, `L2-AD-REPORT`, `L2-AD-RESTART`, `L2-AD-FOREIGN-ACTOR`, `L2-AD-EDGES` |
 | Student, professional and spiritual learners; backup and restore | `L2-AD-PERSONAS`, `L2-AD-BACKUP` |
-| Milestone 2 unchanged with the schema installed and learning off | `scripts/l2test.py --learning`: the 23 Milestone 2 cases |
+| Milestone 2 unchanged with the schema installed and learning off | `scripts/l2test.py --learning`: the 23 Milestone 2 cases and `L2-LUNAR-PAN15` |
 
 Level 1 and Level 2 share this suite, because it already uses the real database and worker. The Level 1 names in
 [the specification](../M3_ADHYAYAN_SPEC.md#9-acceptance-levels-analogous-to-od-22) map as follows:
