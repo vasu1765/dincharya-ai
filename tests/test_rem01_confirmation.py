@@ -51,18 +51,18 @@ class ConfirmationRenderingTest(unittest.TestCase):
         from datetime import date, time as clock
         decision = ("active", "editMessageText", "t", "Walk", date(2027, 1, 2), clock(7))
         _, sent, _ = self.review(decision, [(0, "saved"), (60, "elapsed")])
-        self.assertEqual(sent[0][1]["text"], "Confirmed · Walk\n02 Jan 2027 · 07:00 AM IST\n"
-                                             "Reminders: at start\nAlready passed, not sent: 60 min before")
+        self.assertEqual(sent[0][1]["text"], "Confirmed · Walk\nSat, 2 Jan 2027, 7:00 AM (IST)\n"
+                                             "Reminders: at start\nToo late for this date, not sent: 1 hour before")
         _, sent, _ = self.review(decision, [(0, "elapsed"), (60, "elapsed")])
-        self.assertTrue(sent[0][1]["text"].endswith("\nReminders: none\nAlready passed, not sent: at start, 60 min before"))
+        self.assertTrue(sent[0][1]["text"].endswith("\nReminders: none\nToo late for this date, not sent: 1 hour before, at start"))
 
     def test_recurring_rules_and_rehearsal_schema_keep_existing_text(self):
         from datetime import date, time as clock
         decision = ("active", "editMessageText", "t", "Walk", date(2027, 1, 2), clock(7))
         _, sent, _ = self.review(decision, [])
-        self.assertEqual(sent[0][1]["text"], "Confirmed · Walk\n02 Jan 2027 · 07:00 AM IST")
+        self.assertEqual(sent[0][1]["text"], "Confirmed · Walk\nSat, 2 Jan 2027, 7:00 AM (IST)")
         _, sent, calls = self.review(decision, [(0, "saved")], personal=False)
-        self.assertEqual(sent[0][1]["text"], "Confirmed · Walk\n02 Jan 2027 · 07:00 AM IST")
+        self.assertEqual(sent[0][1]["text"], "Confirmed · Walk\nSat, 2 Jan 2027, 7:00 AM (IST)")
         self.assertFalse(any("ui_decision_reminders" in c for c in calls))
 
     def test_non_confirmation_outcomes_do_not_query_reminders(self):

@@ -293,7 +293,7 @@ class CompletionAgainstPostgresTest(unittest.TestCase):
 
     def test_invalid_time_and_duration_never_reach_the_database(self):
         self.assertEqual(self.observed["invalid_proposals"], 0)
-        self.assertIn("Give a duration from one minute to 24 hours.", self.observed["invalid"].values())
+        self.assertIn("Give a length from one minute to 24 hours.", self.observed["invalid"].values())
 
     def test_reminder_slots_consistent_across_recurrence(self):
         for name, frequency, offsets in (("daily", "daily", [0, 15]), ("weekly", "weekly", [60]),

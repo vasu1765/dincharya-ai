@@ -377,10 +377,10 @@ class SignedJourney(TestCase):
                                 ts.wall_time(9), [15], None))
         self.assertEqual(ts.TITLE, args[3])
         text = review.emit.call_args.args[2]["text"]
-        self.assertEqual(text, "uat adhika · lunar recurrence\nReviewed Adhika fixture\n"
-                               "25 Aug 2031 · 09:00 AM IST\nCalendar basis: reviewed astronomical calculation\n"
-                               "Automatic within this exact profile\nProfile ends 14 Oct 2031 · 0 withheld\n"
-                               "Reminders: 15 min before")
+        self.assertEqual(text, "uat adhika\nLunar schedule at 9:00 AM\nReviewed Adhika fixture\n"
+                               "First date: Mon, 25 Aug 2031, 9:00 AM (IST)\nReminders: 15 min before\n"
+                               "Later dates are scheduled automatically until 14 October 2031, when the checked dates end.\n"
+                               "Dates come from the reviewed astronomical calculation.")
 
     def test_exact_published_forecast_is_checked(self):
         suite = object.__new__(ts.TimeShiftAdhika.for_phase(IN))
@@ -437,7 +437,7 @@ class SignedJourney(TestCase):
                            "occurrence": "test-occurrence", "identity": ts.FORECAST_IDENTITY}}}
         self.assertEqual(suite.positive()["slot_due_ist"], "2031-08-25T08:45:00+05:30")
         self.assertEqual(suite.calendar_draft.call_args.args[1].offsets, (15,))
-        self.assertIn("25 Aug 2031 · 09:00 AM IST", suite.calendar_draft.call_args.kwargs["contains"])
+        self.assertIn("Mon, 25 Aug 2031, 9:00 AM (IST)", suite.calendar_draft.call_args.kwargs["contains"])
         slot["due"] = "2031-08-25T03:30:00+00:00"
         with self.assertRaises(AssertionError):
             suite.positive()

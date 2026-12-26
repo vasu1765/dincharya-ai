@@ -10,6 +10,7 @@ from dincharya.recurring_intent import clock_text, notification
 TITHI = {word: number for number, aliases in enumerate(TITHIS, 1) for word in aliases.split()}
 MONTH = {word: month for month, aliases in FIELDS["month"].items() for word in aliases.split()}
 PAKSHA = {word: name for name, aliases in FIELDS["paksha"].items() for word in aliases.split()}
+MONTH_ORDER = tuple(FIELDS["month"])
 WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद दिला|schedule karo)", re.I)
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
@@ -61,10 +62,61 @@ class LunarIntent:
     same_date: bool = False
 
 
+UNREAD_LIMIT = re.compile(
+    r"\b(?:until|till|tak|through|ending|except|skip|starting(?!\s+at\b)|times|occurrences?(?<!first occurrence)|"
+    r"(?:for|within|over)\s+(?:the\s+)?(?:next|first|coming|rest)|(?:for|within|over)\s+(?:[\w-]+\s+){1,4}(?:days?|weeks?|months?|years?)|"
+    r"from(?!\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|to|baje|बजे)\b)|"
+    r"january|february|march|april|june|july|august|september|october|november|december)\b|तक")
+BEFORE = re.compile(r"\b(?:before|early|earlier|prior|in advance|ahead|pehle)\b|पहले")
+AMOUNT = r"\d+\s*(?:minutes?|hours?|days?)"
+AND = r"\s*(?:,|and\b|&)\s*"
+REMINDERS = re.compile(rf"{AMOUNT}\s*before(?:{AND}(?:{AMOUNT}\s*before|at start))*")
+# An amount just before the first reminder belongs to it: "1 hour 30 minutes before", "15 and 5 minutes before".
+JOINED = re.compile(rf"(?:{AMOUNT}(?:{AND})?|\d+{AND}|\bat start{AND}|\b(?:half|quarter)\b[\w\s]*)\s*$")
+
+
+def reminder_offsets(raw, duration):
+    """The reminder times before the start, or None. Anything only half understood is refused."""
+    found = REMINDERS.search(raw)
+    if not found:
+        return None
+    lead = raw[:found.start()]
+    if duration and re.fullmatch(r"\s*[,;]\s*", lead[duration.end():]):
+        lead = ""                               # "for 1 hour, 15 minutes before": a length, then a reminder
+    offsets = tuple(notification(re.sub(AND, ", ", found[0])))
+    if JOINED.search(lead) or "at start" in raw and 0 not in offsets:
+        raise ValueError(UNREAD_REMINDERS)
+    return offsets
+
+
+UNREAD_REMINDERS = "I couldn’t read the reminders. Write them together, such as 1 day before, 15 minutes before or none."
+
+
+NUMBER_WORDS = ("one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
+                "nineteen|twenty|thirty|forty|fifty|sixty|hundred|half|quarter|couple|dozen")
+
+
+def check_unread(raw, offsets, *read):
+    """Refuse a limit or a reminder of a new request that was not understood, instead of leaving it out. Whatever the words,
+    every number and every unit of time has to be inside one of the parts already `read`."""
+    if UNREAD_LIMIT.search(raw):
+        raise ValueError("Lunar schedules cannot have a start date, an end date, a count or exceptions yet, so nothing was saved. "
+                         "Send it again without that part. You can cancel the schedule at any time.")
+    if len(BEFORE.findall(raw)) > sum(1 for offset in offsets or () if offset):
+        raise ValueError(UNREAD_REMINDERS)
+    rest = list(raw)
+    for found in filter(None, read):
+        rest[found.start():found.end()] = " " * (found.end()-found.start())
+    if re.search(rf"\d|\b(?:minutes?|hours?|days|weeks?|times?|cycles?|{NUMBER_WORDS})\b", "".join(rest)):
+        raise ValueError("I couldn’t read every number in this request, so nothing was saved. For example: Schedule Puja every Shukla "
+                         "Ekadashi at 6 AM for 1 hour; 1 day before, 15 minutes before.")
+
+
 def parse(text, prior=None):
     if not isinstance(text,str) or len(text)>1000 or "\n" in text:
         return None
     raw = text.translate(DIGITS).casefold().strip()
+    raw = re.sub(r"(\d\s*)mins?\b",r"\1minutes",re.sub(r"(\d\s*)hrs?\b",r"\1hours",raw))
     action = identify_action(raw)
     if prior and action:
         raise NotAnAnswer("Please answer the current lunar scheduling question.", action.affirmative)
@@ -79,9 +131,9 @@ def parse(text, prior=None):
     if ("location" in extra or "timezone" in extra
             or re.search(r"\bin\s+(?![0-9]|both\s+pakshas?\b)(?:[a-z]+|[\u0900-\u097f]+)",raw)):
 
-        raise ValueError("This location or timezone needs a separately qualified profile.")
+        raise ValueError("Lunar schedules work for Delhi and Indian Standard Time only. Please leave out the place or timezone.")
     if OBSERVANCE.search(raw) or OBSERVANCE_TRADITION.search(raw) or OBSERVANCE_WINDOWS.search(raw):
-        raise ValueError("Festival or fasting observance needs a separately reviewed tradition.")
+        raise ValueError("I can’t schedule a festival or fast by name, because traditions differ. Name the Tithi and a time instead, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
     intent = prior or LunarIntent()
     if len(tithis)>1:
         raise ValueError("Choose one Tithi.")
@@ -104,7 +156,7 @@ def parse(text, prior=None):
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
     # Alternatives and negation are never resolved by picking one value.
-    if re.search(r"\bor\b|\beither\b|/|(?<!\w)या(?!\w)",raw) or re.search(
+    if re.search(r"\bor\b|\beither\b|/|(?<![\w\u0900-\u097f])या(?![\w\u0900-\u097f])",raw) or re.search(
             r"\b(?:not|never|no)\b",re.sub(r"\b(?:don't|do not) remind\b|\bno reminders?\b","",raw)):
         raise ValueError("Give one answer.")
     clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
@@ -126,23 +178,27 @@ def parse(text, prior=None):
     if duration_match:
         amount=duration_match[1]
         duration=(1 if amount in ("one","ek","एक") else int(amount))*(60 if duration_match[2].startswith(("h","घ","g")) else 1)
-        if not 1<=duration<=1440: raise ValueError("Give a duration from 1 to 1440 minutes.")
+        if not 1<=duration<=1440: raise ValueError("Give a length from 1 minute to 24 hours.")
     point=bool(re.search(r"\bpoint\b",raw))
     if (point and (duration is not None or prior and prior.duration is not None)
             or duration is not None and prior and prior.point):
-        raise ValueError("Choose point or duration.")
+        raise ValueError("Choose either point (no length) or a length, not both.")
     offsets=None
     if re.search(r"don't remind|do not remind|no reminder|(?:^|;)\s*none(?:\s*;|$)|बिना याद|yaad mat",raw): offsets=()
     else:
-        before=re.search(r"(\d+\s*(?:minutes?|hours?|days?)\s*before(?:\s*,\s*(?:\d+\s*(?:minutes?|hours?|days?)\s*before|at start))*)",raw)
-        if before: offsets=tuple(notification(before[1]))
-        elif "at start" in raw: offsets=(0,)
+        offsets=reminder_offsets(raw,duration_match)
+        if offsets is None and "at start" in raw: offsets=(0,)
     if offsets is None and re.search(r"\bremind\b|याद दिला|yaad dilao",raw):
         offsets = (0,)
     title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)",raw)
     if not title_match:
         title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
     title = title_match[1].strip() if title_match else None
+    if not prior:
+        at, to = title_match.span(1) if title_match else (0, 0)
+        check_unread(raw[:at]+" "*(to-at)+raw[to:], offsets,
+                     clock or re.search(r"\bat\s+\d{1,2}(?::\d{2})?(?=\s*(?:$|[;,]|for\b))",raw),      # no AM or PM: asked next
+                     duration_match, REMINDERS.search(raw) if offsets else None)
     bare_title = False
     if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
         if not (tithis or pakshas or months or clock or frequency or duration_match or point or offsets is not None
@@ -169,7 +225,7 @@ def parse(text, prior=None):
             r"repeat\s+first",raw):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
-        raise ValueError("Choose one calendar policy for each field.")
+        raise ValueError("Choose one of Purnimanta or Amanta, and one of ordinary or Adhika.")
     if prior:
         # Only an explicit answer to the expected field continues the conversation.
         provided = {name for name, present in (
@@ -191,17 +247,43 @@ def parse(text, prior=None):
         same_date=same or intent.same_date)
 
 
+QUESTIONS = {
+    "title": "What activity should I schedule?",
+    "frequency": "Should this repeat every month or every year?",
+    "tithi": "Which Tithi (lunar day) should I use?",
+    "paksha": "Which Paksha? Shukla is the waxing half of the lunar month, Krishna the waning half.",
+    "clock": "What time should it start? Choose one, or type a time such as 5:30 AM.",
+    "month": "Which lunar month?",
+    "approval": "Should I schedule only the first date, or later dates automatically too?",
+}
+CLOCKS = tuple((text, text) for text in ("5 AM", "6 AM", "7 AM", "9 AM", "6 PM", "7 PM"))
+# (label, answer) for each question; the answers are the ones an owner can type.
+ANSWERS = {
+    "frequency": (("Every month", "monthly"), ("Every year", "every year")),
+    "tithi": tuple((name, name.casefold()) for name in ("Ekadashi", "Purnima", "Amavasya", "Chaturthi")),
+    "paksha": (("Shukla (waxing)", "shukla"), ("Krishna (waning)", "krishna"), ("Both", "both pakshas")),
+    "clock": CLOCKS,
+    "month": tuple((name.title(), name) for name in MONTH_ORDER),
+    "approval": (("First date only", "first only"), ("Later dates too", "automatic")),
+}
+
+
 def missing(intent):
-    for field, question in (("title","What activity should I schedule?"),
-                            ("frequency","Should this recur monthly or annually?"),
-                            ("tithi","Which Tithi should I use?"),
-                            ("paksha","Which Paksha should I use?"),
-                            ("clock","What time should I use?")):
-        if not getattr(intent,field): return question
-    if intent.frequency=="annual" and not intent.month:
-        return "Which lunar month should I use?"
-    if not intent.approval:
-        if intent.paksha == "both":
-            return "Approve the first occurrence in each Paksha only, or automatic future occurrences?"
-        return "Approve the first occurrence only, or automatic future occurrences?"
-    return None
+    """The next question, or None when only the calendar policy may still be open."""
+    field = expected_field(intent)
+    if field == "approval" and intent.paksha == "both":
+        return "Should I schedule only the first date in each Paksha, or later dates automatically too?"
+    return QUESTIONS.get(field)
+
+
+def policy_question(convention, kind):
+    """(question, options) for the calendar choices that are neither in the request nor in the settings."""
+    names = [convention] if convention else ["purnimanta", "amanta"]
+    kinds = [kind] if kind else ["ordinary", "adhika"]
+    parts = ([] if convention else ["Purnimanta months end at the full moon, Amanta months at the new moon."]) + (
+        [] if kind else ["Adhika is the extra lunar month of some years. Most schedules use ordinary months."])
+    return ("Choose Purnimanta or Amanta and ordinary or Adhika. " if not (convention or kind) else
+            "Choose ordinary or Adhika months. " if convention else "Choose Purnimanta or Amanta. ") + " ".join(parts) + (
+            "\nTo stop this question, save your choice in /settings."), [
+        (", ".join([name.title()] * (not convention) + [f"{k.title()} months"] * (not kind)), f"{name}; {k}")
+        for k in kinds for name in names]

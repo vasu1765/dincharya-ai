@@ -15,6 +15,11 @@ MAX_BYTES = 8192
 FIELDS = frozenset(("language", "location", "timezone", "lunar_convention",
                     "intercalation", "repeat_policy", "birth_basis",
                     "observance_preferences", "default_duration", "reminder_offsets"))
+# Version two adds the optional learning domain. A snapshot without these keys stays version one, byte for byte.
+STUDY_FIELDS = frozenset(("enabled_domains", "learning"))
+DOMAINS = frozenset(("adhyayan",))
+LEARNING_LIMITS = {"session_minutes": (5, 480), "max_sessions_per_day": (1, 6), "quiz_length": (1, 10),
+                   "up_percent": (1, 100), "reset_percent": (0, 99)}
 ENUMS = {
     "language": frozenset(("en", "hi", "hinglish")),
     "lunar_convention": frozenset(("amanta", "purnimanta")),
@@ -68,12 +73,55 @@ def _identifier(value):
     return type(value) is str and re.fullmatch(r"[a-z][a-z0-9_]{0,47}", value) is not None
 
 
+def _learning(value):
+    from dincharya.adhyayan.revision import RevisionPolicy
+    if not isinstance(value, Mapping):
+        raise InvalidPreference("invalid learning settings")
+    result = {}
+    for key, item in value.items():
+        if key in LEARNING_LIMITS:
+            low, high = LEARNING_LIMITS[key]
+            if type(item) is not int or not low <= item <= high:
+                raise InvalidPreference("invalid " + key)
+            result[key] = item
+        elif key == "revision_enabled" and type(item) is bool:
+            result[key] = item
+        elif key == "revision_intervals" and type(item) in (list, tuple):
+            result[key] = tuple(item)
+        elif key == "study_windows" and type(item) in (list, tuple) and len(item) <= 14:
+            windows = []
+            for window in item:
+                if type(window) not in (list, tuple) or len(window) != 3:
+                    raise InvalidPreference("invalid study window")
+                days, first, last = window
+                if (type(days) not in (list, tuple) or not days or list(days) != sorted(set(days))
+                        or any(type(n) is not int or not 0 <= n <= 6 for n in days)
+                        or any(type(t) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", t) for t in (first, last))
+                        or first >= last):
+                    raise InvalidPreference("invalid study window")
+                windows.append((tuple(days), first, last))
+            result[key] = tuple(windows)
+        else:
+            raise InvalidPreference("invalid learning settings")
+    try:
+        RevisionPolicy.from_settings(result)
+    except ValueError as exc:
+        raise InvalidPreference(str(exc)) from None
+    return MappingProxyType(result)
+
+
 def _validate(settings):
-    if not isinstance(settings, Mapping) or set(settings) - FIELDS:
+    if not isinstance(settings, Mapping) or set(settings) - FIELDS - STUDY_FIELDS:
         raise InvalidPreference("unknown settings")
     result = {}
     for key, value in settings.items():
-        if value is None:
+        if key == "learning":
+            result[key] = _learning(value)
+        elif key == "enabled_domains":
+            if type(value) not in (list, tuple) or list(value) != sorted(set(value) & DOMAINS):
+                raise InvalidPreference("invalid enabled_domains")
+            result[key] = tuple(value)
+        elif value is None:
             result[key] = None
         elif key in ENUMS:
             if type(value) is not str or value not in ENUMS[key]:
@@ -122,14 +170,16 @@ class PreferenceSnapshot:
     owner_scope: str
     settings: Mapping
 
-    def __init__(self, *, owner_scope, revision, settings, schema_version=VERSION):
-        if type(schema_version) is not int or schema_version != VERSION:
+    def __init__(self, *, owner_scope, revision, settings, schema_version=None):
+        validated = _validate(settings)
+        expected = VERSION + bool(STUDY_FIELDS & set(validated))
+        schema_version = expected if schema_version is None else schema_version
+        if type(schema_version) is not int or schema_version != expected:
             raise InvalidPreference("unsupported schema version")
         if type(revision) is not int or not 0 <= revision < 2**63:
             raise InvalidPreference("invalid revision")
         if type(owner_scope) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", owner_scope):
             raise InvalidPreference("invalid injected owner scope")
-        validated = _validate(settings)
         object.__setattr__(self, "schema_version", schema_version)
         object.__setattr__(self, "revision", revision)
         object.__setattr__(self, "owner_scope", owner_scope)

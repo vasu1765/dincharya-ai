@@ -651,6 +651,7 @@ def session_factory(env, installed_stage, scope):
     """The disposable database as a parked installation. Returns the session script, its operator directory and a factory of
     approved sessions whose only replaced parts are the production identities and the owner's answers."""
     U = runpy.run_path(str(REPO / "scripts/upgrade-session.py"), run_name="l3_upgrade_session")
+    U["render"].__globals__["changed_files"] = lambda *_: []     # the disposable approval names no real revision
     work, stage = private_dir(env.run_dir / "session"), env.stage
     operator, source = private_dir(work / "operator"), private_dir(work / "custody-source")
     stg.private_file(operator / "STOP", b"")
@@ -693,6 +694,8 @@ def session_factory(env, installed_stage, scope):
 
         s = U["Session"](U["approved"](plan, digest), digest, ask=answer, unlock=lambda: passphrase, out=lambda *a, **k: None)
         s.prompts = prompts
+        if installed_stage < 2 and scope != "LEARNING_SCOPE":       # without e0038_02 the database accepts only seven days
+            s.cutover.__globals__["LENGTH"] = 7 * 86400
         # Only the production identities are replaced: the container labels, the backup script's pins and the preflight.
         s.source_checks = lambda: None
         s.R["capture"].__globals__.update(
@@ -812,7 +815,7 @@ def upgrade_session(env):
         try:
             done.rollback()
         except U["Stop"] as exc:
-            check("cutover has started" in str(exc), str(exc))
+            check("the cutover started" in str(exc), str(exc))
         else:
             raise Fail("rollback was allowed after the cutover")
         renewal = Path(done.t["renewal"])
@@ -823,7 +826,7 @@ def upgrade_session(env):
         launch = (renewal / "launch-custody/launch.json").read_bytes()
         check(config["custody_sha256"] == sha256(launch).hexdigest(), "the Level 3 configuration binds another launch")
         approval = (operator / "approval.json").read_bytes()
-        check(json.loads(approval)["end"] - json.loads(approval)["start"] == 604800, "the approval is not seven days")
+        check(json.loads(approval)["end"] - json.loads(approval)["start"] == 7 * 86400, "the approval is not seven days")
     finally:
         os.umask(previous)
     resume_worker(env, done, approval)
@@ -841,6 +844,64 @@ def new_device_number(stage):
         stamp[0] += 32
     sj._write_manifest(stage.journal, key, manifest)
     return manifest["index_stamp"][0]
+
+
+def learning_upgrade(env):
+    """The upgrade that adds learning, on a disposable database at the installed schema with a stored preference and a pending
+    reminder: a failing second file and a rollback, then the complete session. Afterwards the pending reminder arrives, learning
+    is off until switched on, and the backup taken at the end of the session covers the learning tables."""
+    from . import study
+    stage, t = env.stage, tag()
+    entry = study.ask(env, "/settings set default_duration 30", "default_duration")
+    c.press(env, *study.button(entry, "pref/yes/"))
+    due = c.next_minute_due(330)
+    pid, _ = c.approve(env, f"Schedule L3 learning {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    env.stop_worker()
+    U, R, operator, container, session = session_factory(env, 1, "LEARNING_SCOPE")
+    previous = os.umask(0o077)
+    try:
+        live = R["reader"](container, "personal_backup")
+        before = R["inventory"](live)
+        failing = session(1)
+        real = failing.R["migrate"]
+        failing.R["migrate"] = lambda plan, chain, output: real(plan, [chain[0], (*chain[1][:2], b"SELECT 1/0;")], output)
+        namespace = real.__globals__
+        accept, namespace["read_rehearsal"] = namespace["read_rehearsal"], lambda plan, chain: None
+        try:
+            failing.execute()
+        except RuntimeError as exc:
+            check("1 earlier files are committed" in str(exc), f"unexpected migration failure: {exc}")
+        else:
+            raise Fail("the broken migration was not refused")
+        finally:
+            namespace["read_rehearsal"] = accept
+        failing.rollback()
+        failing.lock.close()
+        env.pg.docker("start", container)
+        env.pg.wait_ready()
+        check(R["inventory"](live) == before, "rollback did not restore the database")
+        done = session(2)
+        done.cutover.__globals__["LEAD"] = 45
+        done.execute()
+        after = R["inventory"](live)
+        check(all(after[1][name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
+        check("adhyayan.goal" in after[1] and "adhyayan.progress_event_id_seq" in after[2], "the inventory lacks the learning tables")
+        approval = (operator / "approval.json").read_bytes()
+    finally:
+        os.umask(previous)
+    mark = env.api.mark()
+    env._t0 = time.time()
+    resume_worker(env, done, approval)
+    got = wait_delivery(env, mark, f"L3 learning {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
+    time.sleep(3)
+    check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
+    study.ask(env, "/learn Anything", "Learning is off")
+    check(study.one(env, "SELECT schema_version,settings->>'default_duration' FROM beta.preference_revision ORDER BY revision DESC LIMIT 1") == (1, "30"),
+          "the stored preference changed")
+    gid = study.make(env, f"Upgraded {t}", "First topic")
+    study.save(env, study.ask(env, "/done First topic 5 min"), "Report saved")
+    check(len(study.events(env, gid)) == 1, "learning does not work after the upgrade")
 
 
 def code_session(env):
@@ -902,15 +963,38 @@ def code_session(env):
     env.shared["code_session"] = dict(steps=done.state["done"], changed_tables=moved, device_changes=2, delivered=1)
 
 
+def weekly_restore(env, session, R, operator, container):
+    """The weekly check of personal-operate.py on this parked database: every row comes back, a wrong passphrase fails, neither
+    changes the database, and no disposable database stays."""
+    O = runpy.run_path(str(REPO / "scripts/personal-operate.py"), run_name="l3_operate")
+    config = json.loads((session.work / "l3-config.json").read_bytes())
+    it = object.__new__(O["Installation"])
+    it.db, it.root, it.release, it.config = container, operator, REPO, config
+    it.work, it.tools = private_dir(env.run_dir / "weekly"), session.R
+    live = R["reader"](container, "personal_backup")
+    before, key = R["inventory"](live), session.pass_once().decode()
+    rows, tables = it.restore_check(lambda: key, session.t["migration"])
+    check(rows and tables == len(before[1]), f"the weekly check covered {rows} rows in {tables} tables")
+    try:
+        it.restore_check(lambda: "wrong", session.t["migration"])
+    except Exception:
+        pass
+    else:
+        raise Fail("a wrong passphrase passed the weekly check")
+    left = env.pg.docker("ps", "-aq", "--filter", f"label={R['LABEL']}").strip()
+    check(R["inventory"](live) == before and not left, "the weekly check changed the database or left a container")
+    return dict(rows=rows, tables=tables)
+
+
 def renewal(env):
     """`personal-operate.py renew`: a second code-only session at the same revision, taking its custody from the first one's
-    parked launch. The worker then delivers under the second approval, and an archive is never reused."""
+    parked launch. The worker then delivers under the second approval, and an archive is never reused. Between them the weekly restore check runs."""
     stage, t = env.stage, tag()
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.stop_worker()
     env.db_restart()
-    U, _, operator, _, session = session_factory(env, 1, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, 2, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
@@ -926,7 +1010,8 @@ def renewal(env):
         os.umask(previous)
     first, second = (json.loads(a) for a in approvals)
     check(first["revision"] == second["revision"] and second["start"] > first["start"]
-          and second["end"] - second["start"] == 604800 and archives[0] != archives[1], "the second approval is not a fresh week")
+          and second["end"] - second["start"] == 35 * 86400 and archives[0] != archives[1], "the second approval is not a fresh 35 days")
+    restores = weekly_restore(env, done, R, operator, container)
     mark = env.api.mark()
     env._t0 = time.time()
     resume_worker(env, done, approvals[1])
@@ -934,7 +1019,7 @@ def renewal(env):
           "reminder not delivered after the renewal; log: " + env.worker_log(tail=600))
     time.sleep(5)
     check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
-    env.shared["renewal"] = dict(sessions=2, delivered=1)
+    env.shared["renewal"] = dict(sessions=2, delivered=1, weekly_restore=restores)
 
 
 def daily_restore(env):
@@ -1010,6 +1095,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-LEARNING-UPGRADE", learning_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
@@ -1029,7 +1115,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed = INSTALLED.get(cid)
+        env.pg.installed, env.pg.learning = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed with the learning schema installed
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:

@@ -100,7 +100,7 @@ class FeedbackTest(unittest.TestCase):
         review.anniversary.return_value=dict(day="2027-11-23",rule="kartika-amanta-krishna-10",month_kind="ordinary")
         self.assertEqual(review.message(update,msg,NOW),"preview")
         text=review.emit.call_args.args[2]
-        self.assertIn("Māsa",text["text"])
+        self.assertIn("Kartika Krishna Dashami",text["text"])
         self.assertIn("confirm/",text["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
         statements=[call.args[0] for call in review.conn.execute.call_args_list]
         self.assertEqual([stmt.split("beta.")[1].split("(")[0] for stmt in statements],

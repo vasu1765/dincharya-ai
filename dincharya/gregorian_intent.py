@@ -45,7 +45,7 @@ def _read_date(value):
     try:
         return date.fromisoformat(value)
     except ValueError:
-        raise Clarify("Give a valid Gregorian date in YYYY-MM-DD form.") from None
+        raise Clarify("That date does not exist. Use a date such as 2027-01-15.") from None
 
 
 def _cadence(raw):
@@ -53,14 +53,14 @@ def _cadence(raw):
         return _ALIASES[raw]
     match = re.fullmatch(rf"every\s+(?:({_NUMBER})\s+)?(?:calendar\s+)?({_UNITS})s?",raw)
     if not match:
-        raise Clarify("Give one interval in days, weeks, calendar months or years.")
+        raise Clarify("Give one interval, such as every 2 weeks or every 3 months.")
     count, unit = match.groups()
     if count is None:
         return 1, unit
     if count in _NUMBERS:
         return _NUMBERS[count], unit
     if len(count) > 10:
-        raise Clarify("The recurrence interval is too large.")
+        raise Clarify("That interval is too long.")
     return int(count), unit
 
 
@@ -83,14 +83,14 @@ def _selectors(raw, unit):
             n = int(match[1])
             suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
             if match[2] and match[2] != suffix:
-                raise Clarify("Use valid calendar-day numbers.")
+                raise Clarify("Check the day of the month, such as 1st, 2nd or 15th.")
             days.append(n)
         elif match := re.fullmatch(r"(first|second|third|fourth|fifth|last) (\w+)", part):
             if match[2] not in _WEEKDAYS:
-                raise Clarify("Give an ordinal and a named weekday, such as fifth Friday.")
+                raise Clarify("Give a weekday name, such as fifth Friday.")
             ordinal.append((_ORDINALS[match[1]], _WEEKDAYS[match[2]]))
         else:
-            raise Clarify(f"Give selectors compatible with {unit} intervals, joined by commas or and.")
+            raise Clarify(f"I couldn’t read which days of the {unit} you mean. Join them with commas or and.")
     return dict(weekdays=tuple(weekdays), month_days=tuple(days), ordinal_weekdays=tuple(ordinal), last_day=last_day)
 
 
@@ -118,6 +118,7 @@ def _rule_text(raw):
 
 
 def parse_gregorian(text, today, now):
+    from dincharya.local_intent import REFUSED, refuses
     from dincharya.recurring_intent import civil_duration, clock_text, notification
 
     raw = text.translate(DIGITS).strip()
@@ -149,7 +150,7 @@ def parse_gregorian(text, today, now):
             remember("point", True)
             point = True
         elif re.search(r"\b(times?|occurrences?)\b", value):
-            raise Clarify("State the limit as a number of scheduled occurrences, for example for 5 occurrences.")
+            raise Clarify("Write the limit like this: for 5 occurrences.")
         else:
             remember("reminder clause", True)
             offsets = notification(re.sub(r"^(?:notify|remind me)\s+", "", value))
@@ -163,15 +164,17 @@ def parse_gregorian(text, today, now):
     for value in clauses:
         clause(value.casefold())
     if re.search(r"\bfor\s+[0-9]+\s+times\b", body, re.I):
-        raise Clarify("State the limit as a number of scheduled occurrences, for example for 5 occurrences.")
+        raise Clarify("Write the limit like this: for 5 occurrences.")
     body, duration = civil_duration(body)
     if point and duration is not None:
-        raise Clarify("Choose a point appointment or an explicit duration.")
+        raise Clarify("Choose either point (no length) or a length, not both.")
     match = re.fullmatch(rf"(.+?)\s+at\s+({_CLOCK})(?:\s+IST)?", body, re.I)
     if not match:
         raise Clarify("Give one start time in IST, such as at 09:00 or at 9 AM.")
     clock_raw = re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", match[2].strip(), flags=re.I)
     clock = clock_text(clock_raw)
+    if refuses(raw):
+        raise Clarify(REFUSED)
     title, interval, unit, raw_selectors = _rule_text(match[1])
     if not 1 <= len(title) <= 80 or not title.isprintable():
         raise Clarify("Give a short activity name.")
@@ -184,7 +187,7 @@ def parse_gregorian(text, today, now):
         raise Clarify(str(error)) from None
     first = rule.first(start)
     if first is None:
-        raise Clarify("The recurrence has no remaining future occurrence. Check its anchor and limit.")
+        raise Clarify("No future date is left in this repeat. Check its start date and its end.")
     activity = dict(title=title, timezone="Asia/Kolkata", start_time=clock, recurrence_rule={
         "calendar_system": "gregorian", "frequency": "gregorian", "interval_count": interval,
         "start_date": first.isoformat(), "gregorian": rule.as_payload(), "summary": rule.summary(),

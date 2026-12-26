@@ -90,7 +90,7 @@ class LongTitles(unittest.TestCase):
         self.gw, self.o, self.texts, un = serve(self.db)
         self.assertEqual(un, [])
         self.final = self.o.page_message_ids[self.o.page_count]
-        self.page = next(n for n, t in enumerate(self.texts, 1) if "name truncated" in t)
+        self.page = next(n for n, t in enumerate(self.texts, 1) if "name shortened" in t)
         self.ctx = dict(CTX, now=NOW)
 
     def test_summary_shortened_full_available_and_approval_gated(self):

@@ -85,51 +85,147 @@ class UpgradeSession(unittest.TestCase):
         with self.assertRaisesRegex(U["Stop"], "nothing to roll back"):
             s.rollback()
 
-    def test_the_code_only_target_is_bound_to_the_completed_installed_session(self):
-        space, old = U["personal_target"].__globals__, U["INSTALLED"]
-        work, custody = f"state/m2-release-{old}", f"chain/renewal-{old}/launch-custody"
-        for folder in (work, custody):
-            (self.dir / folder).mkdir(parents=True, mode=0o700)
-        revision = old + "0" * 28
-        approval, launch = canonical(dict(revision=revision)), b"{}"
-        self.write("operator/approval.json", approval)
-        self.write(custody + "/launch.json", launch)
-        record = self.write("migration.json", canonical(dict(revision=revision, database="personal")))
-        pins = dict(revision=revision, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p", recipient_sha256="q",
-                    recovery_key="r", recovery_key_sha256="s", custody_sha256=sha256(launch).hexdigest())
-        state = dict(done=U["ORDER"], results=dict(MIGRATE=dict(record=str(record)), PARK=dict(custody_sha256=pins["custody_sha256"]),
-                                                   CUTOVER=dict(approval_sha256=sha256(approval).hexdigest())))
-        files = {work + "/progress.json": canonical(state), work + "/l3-config.json": canonical(pins)}
+    def installed(self, suffix="", approval=b"now", record=None, **state):
+        """A completed session directory of the installed release (or of one of its renewals)."""
+        work, custody = self.dir / f"state/m2-release-{U['INSTALLED']}{suffix}", self.dir / f"chain/renewal{suffix}/launch-custody"
+        for folder in (work, custody, self.dir / "state/operator"):
+            folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        for folder in (self.dir / "state", self.dir / "chain", custody.parent):
+            folder.chmod(0o700)
+        launch = suffix.encode() + b"{}"
+        pins = dict(revision=U["INSTALLED"] + "0" * 28, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p",
+                    recipient_sha256="q", recovery_key="r", recovery_key_sha256="s", custody_sha256=sha256(launch).hexdigest(),
+                    env_file=str(custody.parent / "compose.env"))
+        progress = dict(done=["CUTOVER", "PARK"], results=dict(PARK=dict(custody_sha256=pins["custody_sha256"]),
+                                                               CUTOVER=dict(approval_sha256=sha256(approval).hexdigest())))
+        if record:
+            progress["done"].append("MIGRATE")
+            progress["results"]["MIGRATE"] = dict(record=str(record))
+        progress.update(state)
+        relative = work.relative_to(self.dir)
+        self.write(f"{relative}/progress.json", canonical(progress))
+        self.write(f"{relative}/l3-config.json", canonical(pins))
+        self.write(str((custody / "launch.json").relative_to(self.dir)), launch)
+        return work, custody
+
+    def test_the_target_comes_from_the_session_that_wrote_the_approval(self):
+        space = U["personal_target"].__globals__
+        old = self.write("old.json", canonical(dict(database="personal")))
         with mock.patch.dict(space, STATE=self.dir / "state", CHAIN=self.dir / "chain", run=lambda *argv: "b" * 40):
-            for name, changed, reason in (
-                    (None, None, None),
-                    (work + "/progress.json", canonical(dict(state, done=U["ORDER"][:-1])), "no completed session"),
-                    ("operator/approval.json", canonical(dict(revision=revision, other=1)), "differs from the completed"),
-                    (custody + "/launch.json", b"{ }", "differs from the completed"),
-                    ("migration.json", canonical(dict(revision="d" * 40, database="personal")), "migration record")):
-                with self.subTest(name=name):
-                    for path, data in files.items():
-                        self.write(path, data)
-                    self.write("operator/approval.json", approval)
-                    self.write(custody + "/launch.json", launch)
-                    if name is None:
-                        target = U["personal_target"]()
-                        self.assertEqual((target["migration"], target["custody_source"]), (str(record), str(self.dir / custody)))
-                        self.assertNotIn("snapshot", target)
-                        continue
-                    self.write(name, changed)
-                    with self.assertRaisesRegex(U["Stop"], reason):
-                        U["personal_target"]()
+            self.installed(approval=b"earlier", record=old)
+            _, custody = self.installed("-renewal-1")
+            self.write("state/operator/approval.json", b"now")
+            target = U["personal_target"]()
+            self.assertEqual((target["migration"], target["custody_source"]), (str(old), str(custody)))
+            newer = self.write("newer.json", canonical(dict(database="personal")))
+            os.utime(newer, (time.time() + 60,) * 2)
+            self.installed("-renewal-0", approval=b"other", record=newer)
+            self.assertEqual(U["migration_record"](), str(newer))
+            self.installed("-renewal-0", approval=b"other", record=newer, rolled_back=True)
+            self.assertEqual(U["migration_record"](), str(old))
+            self.installed("-renewal-1", done=["CUTOVER"])
+            with self.assertRaisesRegex(U["Stop"], "not complete"):
+                U["personal_target"]()
+            self.installed("-renewal-1")
+            self.write(str((custody / "launch.json").relative_to(self.dir)), b"{ }")
+            with self.assertRaisesRegex(U["Stop"], "launch differs"):
+                U["personal_target"]()
+            self.write("state/operator/approval.json", b"unknown")
+            with self.assertRaisesRegex(U["Stop"], "no completed session"):
+                U["personal_target"]()
+
+    def test_the_operation_lock_needs_a_stopped_bot(self):
+        with mock.patch.dict(U["operation_lock"].__globals__, STATE=self.dir):
+            held = U["operation_lock"]()
+            with self.assertRaisesRegex(U["Stop"], "is running"):
+                U["operation_lock"]()
+            held.close()
+            auto = self.write("autostart.json", b"{}")
+            with self.assertRaisesRegex(U["Stop"], "background run"):
+                U["operation_lock"]()
+            auto.unlink()
+            (self.dir / "operator/STOP").unlink()
+            with self.assertRaisesRegex(U["Stop"], "STOP is not in place"):
+                U["operation_lock"]()
+
+    def test_an_interrupted_upgrade_starts_again_until_its_cutover(self):
+        space, revision, made = U["next_attempt"].__globals__, "b" * 40, []
+
+        def target(number):
+            return dict(work=str(self.dir / f"m2-release-{'b' * 12}{f'-attempt-{number}' if number > 1 else ''}"))
+
+        def render(target, hours, scope, migrated):
+            made.append((scope == U["CODE_SCOPE"], migrated))
+            return b"{}"
+
+        def ends(number, done=(), started=None, **state):
+            work = Path(target(number)["work"])
+            self.write(f"{work.name}/progress.json", canonical(dict(state, done=list(done), started=started, results={})))
+            return work / "session-plan.json"
+
+        with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render):
+            plan = lambda: U["next_attempt"](revision)[0]
+            self.assertEqual(plan().parent.name, "m2-release-" + "b" * 12)
+            ends(1, ["BACKUP"])                                  # nothing changed yet: afresh, with the migration
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-2", (False, False)))
+            with self.assertRaisesRegex(U["Stop"], "nothing to roll back"):
+                U["rollback_plan"](revision)
+            second = ends(2, ["BACKUP"], "MIGRATE")
+            with self.assertRaisesRegex(U["Stop"], "run rollback, then upgrade"):
+                plan()
+            self.assertEqual(U["rollback_plan"](revision), second)
+            ends(2, ["BACKUP"], "MIGRATE", rolling_back=True)
+            with self.assertRaisesRegex(U["Stop"], "run rollback again"):
+                plan()
+            ends(2, ["BACKUP"], "MIGRATE", rolled_back=True)
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-3", (False, False)))
+            third = ends(3, ["BACKUP", "MIGRATE"])               # migrated: only the rest, from a new backup
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-4", (True, True)))
+            self.assertEqual(U["rollback_plan"](revision), third)
+            for done, started in (((), "CUTOVER"), (("CUTOVER",), None)):
+                fourth = ends(4, done, started)
+                self.assertEqual(U["next_attempt"](revision), (fourth, True))                 # the same plan goes on
+            ends(4, ["CUTOVER", "PARK"])
+            with self.assertRaisesRegex(U["Stop"], "already installed"):
+                plan()
+
+    def test_a_late_plan_is_accepted_only_to_finish_or_go_back(self):
+        old = dict(self.plan, opens=self.plan["opens"] - 9000, expires=self.plan["opens"] - 10)
+        raw = canonical(old)
+        path = self.write("plan.json", raw)
+        self.assertEqual(U["approved"](path, sha256(raw).hexdigest(), late=True)["opens"], old["opens"])
+        with self.assertRaisesRegex(U["Stop"], "window"):
+            U["approved"](path, sha256(raw).hexdigest())
+
+    def test_an_undone_cutover_leads_to_a_new_attempt(self):
+        plans, seen = iter([(self.write("one", b"1"), True), (self.write("two", b"2"), False)]), []
+
+        class Fake:
+            def __init__(self, plan, pin, **kw): self.plan, self.lock = plan, mock.Mock()
+            def window(self): seen.append("window")
+            def new_cutover(self): seen.append("cutover")
+            def execute(self): self.window(); self.new_cutover()
+
+        with mock.patch.dict(U["upgrade"].__globals__, next_attempt=lambda revision: next(plans), Session=Fake,
+                             approved=lambda path, pin, late: seen.append((path.name, late))), mock.patch("builtins.print"):
+            U["upgrade"](ask=lambda _: "upgrade")
+        self.assertEqual(seen, [("one", True), ("two", False), "window", "cutover"])
+
+    def test_upgrade_needs_the_word(self):
+        with mock.patch.dict(U["upgrade"].__globals__, next_attempt=lambda revision: self.fail("planned")), mock.patch("builtins.print"):
+            with self.assertRaisesRegex(U["Stop"], "not started"):
+                U["upgrade"](ask=lambda _: "yes")
 
     def test_a_database_change_is_never_code_only(self):
         space = U["changed_files"].__globals__
+        self.write("operator/approval.json", canonical(dict(revision="a" * 40)))
         for names, accepted in (("dincharya/a.py\nscripts/b.py", True), ("dincharya/a.py\ndatabase/x.sql", False)):
-            with mock.patch.dict(space, run=lambda *argv: names):
+            with mock.patch.dict(space, run=lambda *argv: names if "a" * 40 in argv else self.fail(argv)):
                 if accepted:
-                    self.assertEqual(U["changed_files"](), ["dincharya/a.py", "scripts/b.py"])
+                    self.assertEqual(U["changed_files"](self.dir / "operator"), ["dincharya/a.py", "scripts/b.py"])
                 else:
                     with self.assertRaisesRegex(U["Stop"], "not code-only"):
-                        U["changed_files"]()
+                        U["changed_files"](self.dir / "operator")
 
     def test_a_started_migration_an_interrupted_rollback_and_missing_stop_all_refuse(self):
         s = self.session()
@@ -150,7 +246,7 @@ class UpgradeSession(unittest.TestCase):
             s.rollback()
         s.state.update(done=["SNAPSHOT"], head=s.journal_head())
         self.write("tip/head.json", b'{"sequence":2}')
-        with self.assertRaisesRegex(U["Stop"], "cutover has started"):
+        with self.assertRaisesRegex(U["Stop"], "cutover started after"):
             s.rollback()
 
     def test_one_session_at_a_time_and_no_foreign_directory(self):

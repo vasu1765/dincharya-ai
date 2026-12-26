@@ -34,17 +34,15 @@ class ConflictDisclosureTests(unittest.TestCase):
         rows = [("Physio", start(17), start(17, 45), 45), ("Call", start(17), None, None)]
         review, result, body = previewed(rows)
         self.assertEqual(result, "preview")
-        self.assertIn("Conflict: overlaps 'Physio' at 17:00 (45 min).", body["text"])
-        self.assertIn("Conflict: overlaps 'Call' at 17:00 (duration unspecified).", body["text"])
-        self.assertIn("cannot be confirmed as drafted", body["text"])
-        self.assertIn("advisory", body["text"])
-        self.assertIn("confirmation is final", body["text"])
+        self.assertIn("Overlaps Physio at 5:00 PM (45 min)", body["text"])
+        self.assertIn("Overlaps Call at 5:00 PM\n", body["text"])
+        self.assertIn("can’t be saved at this time", body["text"])
         self.assertIn("Confirm", buttons(body))
 
     def test_no_overlap_has_no_conflict_line(self):
         rows = [("Lunch", start(12), start(13), 60)]
         _, _, body = previewed(rows)
-        self.assertNotIn("Conflict", body["text"])
+        self.assertNotIn("Overlaps", body["text"])
         self.assertEqual(buttons(body), ["Confirm", "Cancel"])
 
     def test_point_appointment_is_zero_length(self):
@@ -53,10 +51,10 @@ class ConflictDisclosureTests(unittest.TestCase):
         rows = [("Inside", start(16, 30), start(17, 30), 60), ("Ends", start(16), start(17), 60),
                 ("PointSame", start(17), None, None), ("PointLater", start(17, 1), None, None)]
         _, _, body = previewed(rows)
-        self.assertIn("'Inside'", body["text"])
-        self.assertIn("'PointSame'", body["text"])
-        self.assertNotIn("'Ends'", body["text"])
-        self.assertNotIn("'PointLater'", body["text"])
+        self.assertIn("Overlaps Inside", body["text"])
+        self.assertIn("Overlaps PointSame", body["text"])
+        self.assertNotIn("Ends at", body["text"])
+        self.assertNotIn("PointLater", body["text"])
 
     def test_adjacent_intervals_are_not_clashes(self):
         review = make_review()
@@ -72,16 +70,16 @@ class ConflictDisclosureTests(unittest.TestCase):
         rows = [("Tomorrow", other, other + timedelta(hours=1), 60),
                 ("Late", late, late + timedelta(minutes=45), 45)]
         _, _, body = previewed(rows)
-        self.assertNotIn("Conflict", body["text"])
+        self.assertNotIn("Overlaps", body["text"])
 
     def test_more_than_three_conflicts_are_counted(self):
         rows = [(f"A{i}", start(17), start(18), 60) for i in range(5)]
         _, _, body = previewed(rows)
-        self.assertEqual(body["text"].count("Conflict: overlaps"), 3)
+        self.assertEqual(body["text"].count("Overlaps "), 3)
         self.assertIn("and 2 more overlapping appointments", body["text"])
         rows = [(f"A{i}", start(17), start(18), 60) for i in range(4)]
         _, _, body = previewed(rows)
-        self.assertIn("and 1 more overlapping appointment.", body["text"])
+        self.assertIn("and 1 more overlapping appointment\n", body["text"])
 
     def test_exactly_three_conflicts_have_no_more_line(self):
         rows = [(f"A{i}", start(17), start(18), 60) for i in range(3)]
@@ -92,7 +90,7 @@ class ConflictDisclosureTests(unittest.TestCase):
         review, result, body = previewed(error=RuntimeError("db down"))
         self.assertIsNone(body)
         review.emit.assert_not_called()
-        self.assertIn("could not check availability", result)
+        self.assertIn("could not check that time for overlaps", result)
         self.assertNotIn("Confirm", result)
 
 

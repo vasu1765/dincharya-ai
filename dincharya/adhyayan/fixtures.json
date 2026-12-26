@@ -1,0 +1,716 @@
+{
+  "694ee659936abad7164da78aec59e6c3b9660a989170ed39f491b83786efb912": {
+    "text": "A vector describes a change. Walking three steps east and two north gives the displacement (3, 2). Adding displacements means adding their corresponding coordinates.",
+    "generated": true,
+    "sources": []
+  },
+  "3e7113b7f6d3dde8e15a60f75190adb3a2aba4f208d6bc56c5543766b60df35a": {
+    "items": [
+      {
+        "question": "What is (1, 2) + (3, 1)?",
+        "choices": [
+          "(4, 3)",
+          "(3, 2)",
+          "(4, 1)"
+        ],
+        "answer": 0,
+        "rationale": "Add the first coordinates, then the second."
+      },
+      {
+        "question": "Which vector points straight up on the usual xy-plane?",
+        "choices": [
+          "(2, 0)",
+          "(0, 2)"
+        ],
+        "answer": 1,
+        "rationale": "Only the y coordinate increases."
+      },
+      {
+        "question": "What is twice (3, -1)?",
+        "choices": [
+          "(3, -2)",
+          "(6, 1)",
+          "(6, -2)"
+        ],
+        "answer": 2,
+        "rationale": "Multiply both coordinates by two."
+      }
+    ],
+    "generated": true
+  },
+  "03b5ca9cc2f970cc63acec8b7b1f4cc98d04af017ce3abf86d9bb57743a8c1e8": {
+    "items": [
+      {
+        "question": "What is (1, 2) + (3, 1)?",
+        "choices": [
+          "(4, 3)",
+          "(3, 2)",
+          "(4, 1)"
+        ],
+        "answer": 0,
+        "rationale": "Add the first coordinates, then the second."
+      },
+      {
+        "question": "Which vector points straight up on the usual xy-plane?",
+        "choices": [
+          "(2, 0)",
+          "(0, 2)"
+        ],
+        "answer": 1,
+        "rationale": "Only the y coordinate increases."
+      },
+      {
+        "question": "What is twice (3, -1)?",
+        "choices": [
+          "(3, -2)",
+          "(6, 1)",
+          "(6, -2)"
+        ],
+        "answer": 2,
+        "rationale": "Multiply both coordinates by two."
+      },
+      {
+        "question": "Which displacement undoes (2, 3)?",
+        "choices": [
+          "(-2, -3)",
+          "(3, 2)"
+        ],
+        "answer": 0,
+        "rationale": "Opposite displacements sum to zero."
+      },
+      {
+        "question": "How long is (3, 4) in the Euclidean plane?",
+        "choices": [
+          "7",
+          "5",
+          "12"
+        ],
+        "answer": 1,
+        "rationale": "The square root of 9 + 16 is 5."
+      }
+    ],
+    "generated": true
+  },
+  "4b86f47f56d581198745ed96a2550bd8e55b609ffebfd3f40020a1996d4762f1": {
+    "text": "A vector describes a change. Walking three steps east and two north gives the displacement (3, 2). Adding displacements means adding their corresponding coordinates.",
+    "generated": true,
+    "sources": []
+  },
+  "cd0afbbd3d9e55563426ca6aa2d5ab3f1230b22b533b6551014fdd1d3012a27f": {
+    "items": [
+      {
+        "question": "What is (1, 2) + (3, 1)?",
+        "choices": [
+          "(4, 3)",
+          "(3, 2)",
+          "(4, 1)"
+        ],
+        "answer": 0,
+        "rationale": "Add the first coordinates, then the second."
+      },
+      {
+        "question": "Which vector points straight up on the usual xy-plane?",
+        "choices": [
+          "(2, 0)",
+          "(0, 2)"
+        ],
+        "answer": 1,
+        "rationale": "Only the y coordinate increases."
+      },
+      {
+        "question": "What is twice (3, -1)?",
+        "choices": [
+          "(3, -2)",
+          "(6, 1)",
+          "(6, -2)"
+        ],
+        "answer": 2,
+        "rationale": "Multiply both coordinates by two."
+      }
+    ],
+    "generated": true
+  },
+  "81e8fc17c176fa39a9f995e75451b24f0571b275135bdc07af3add32747211cb": {
+    "items": [
+      {
+        "question": "What is (1, 2) + (3, 1)?",
+        "choices": [
+          "(4, 3)",
+          "(3, 2)",
+          "(4, 1)"
+        ],
+        "answer": 0,
+        "rationale": "Add the first coordinates, then the second."
+      },
+      {
+        "question": "Which vector points straight up on the usual xy-plane?",
+        "choices": [
+          "(2, 0)",
+          "(0, 2)"
+        ],
+        "answer": 1,
+        "rationale": "Only the y coordinate increases."
+      },
+      {
+        "question": "What is twice (3, -1)?",
+        "choices": [
+          "(3, -2)",
+          "(6, 1)",
+          "(6, -2)"
+        ],
+        "answer": 2,
+        "rationale": "Multiply both coordinates by two."
+      },
+      {
+        "question": "Which displacement undoes (2, 3)?",
+        "choices": [
+          "(-2, -3)",
+          "(3, 2)"
+        ],
+        "answer": 0,
+        "rationale": "Opposite displacements sum to zero."
+      },
+      {
+        "question": "How long is (3, 4) in the Euclidean plane?",
+        "choices": [
+          "7",
+          "5",
+          "12"
+        ],
+        "answer": 1,
+        "rationale": "The square root of 9 + 16 is 5."
+      }
+    ],
+    "generated": true
+  },
+  "b1410a25cbbd70e2e8d849effda115b344c0a7e053486090b0006a013b791020": {
+    "text": "A matrix is a rectangular array. Its size is rows by columns. In a table with one row per day and one column per subject, the entry at row 2, column 1 gives the second day's value for the first subject.",
+    "generated": true,
+    "sources": []
+  },
+  "a7b02d0f99038a6ed1044932fdd69a9d55cb3f26c9105f4a5a800a32957a2358": {
+    "items": [
+      {
+        "question": "How many entries does a 2 by 3 matrix have?",
+        "choices": [
+          "5",
+          "6",
+          "9"
+        ],
+        "answer": 1,
+        "rationale": "Each of two rows contains three entries."
+      },
+      {
+        "question": "Which index comes first in a matrix entry?",
+        "choices": [
+          "Row",
+          "Column"
+        ],
+        "answer": 0,
+        "rationale": "The usual order is row, then column."
+      },
+      {
+        "question": "Which size can you add to a 3 by 2 matrix?",
+        "choices": [
+          "2 by 3",
+          "3 by 3",
+          "3 by 2"
+        ],
+        "answer": 2,
+        "rationale": "Corresponding positions must match."
+      }
+    ],
+    "generated": true
+  },
+  "9d1da85d7fdee261344229ee4fe18cac96999ebadae3b20146be99bff05b84d9": {
+    "items": [
+      {
+        "question": "How many entries does a 2 by 3 matrix have?",
+        "choices": [
+          "5",
+          "6",
+          "9"
+        ],
+        "answer": 1,
+        "rationale": "Each of two rows contains three entries."
+      },
+      {
+        "question": "Which index comes first in a matrix entry?",
+        "choices": [
+          "Row",
+          "Column"
+        ],
+        "answer": 0,
+        "rationale": "The usual order is row, then column."
+      },
+      {
+        "question": "Which size can you add to a 3 by 2 matrix?",
+        "choices": [
+          "2 by 3",
+          "3 by 3",
+          "3 by 2"
+        ],
+        "answer": 2,
+        "rationale": "Corresponding positions must match."
+      },
+      {
+        "question": "What size is the transpose of a 4 by 2 matrix?",
+        "choices": [
+          "2 by 4",
+          "4 by 2"
+        ],
+        "answer": 0,
+        "rationale": "Transposing exchanges rows and columns."
+      },
+      {
+        "question": "What is the top right entry in the 2 by 2 identity matrix?",
+        "choices": [
+          "1",
+          "0"
+        ],
+        "answer": 1,
+        "rationale": "Off-diagonal identity entries are zero."
+      }
+    ],
+    "generated": true
+  },
+  "9fb9b2fdac1f4124967b820c525e66e982ad22b7af7fb255c8418778651d033a": {
+    "text": "A matrix is a rectangular array. Its size is rows by columns. In a table with one row per day and one column per subject, the entry at row 2, column 1 gives the second day's value for the first subject.",
+    "generated": true,
+    "sources": []
+  },
+  "e46305e6133469bbaef4dd66872e5004a99940f097213be59c170bb28c598e02": {
+    "items": [
+      {
+        "question": "How many entries does a 2 by 3 matrix have?",
+        "choices": [
+          "5",
+          "6",
+          "9"
+        ],
+        "answer": 1,
+        "rationale": "Each of two rows contains three entries."
+      },
+      {
+        "question": "Which index comes first in a matrix entry?",
+        "choices": [
+          "Row",
+          "Column"
+        ],
+        "answer": 0,
+        "rationale": "The usual order is row, then column."
+      },
+      {
+        "question": "Which size can you add to a 3 by 2 matrix?",
+        "choices": [
+          "2 by 3",
+          "3 by 3",
+          "3 by 2"
+        ],
+        "answer": 2,
+        "rationale": "Corresponding positions must match."
+      }
+    ],
+    "generated": true
+  },
+  "bfb01dff085cad195be491e1c0bbc86e1181f7366c2496d0bc360418f39afcfa": {
+    "items": [
+      {
+        "question": "How many entries does a 2 by 3 matrix have?",
+        "choices": [
+          "5",
+          "6",
+          "9"
+        ],
+        "answer": 1,
+        "rationale": "Each of two rows contains three entries."
+      },
+      {
+        "question": "Which index comes first in a matrix entry?",
+        "choices": [
+          "Row",
+          "Column"
+        ],
+        "answer": 0,
+        "rationale": "The usual order is row, then column."
+      },
+      {
+        "question": "Which size can you add to a 3 by 2 matrix?",
+        "choices": [
+          "2 by 3",
+          "3 by 3",
+          "3 by 2"
+        ],
+        "answer": 2,
+        "rationale": "Corresponding positions must match."
+      },
+      {
+        "question": "What size is the transpose of a 4 by 2 matrix?",
+        "choices": [
+          "2 by 4",
+          "4 by 2"
+        ],
+        "answer": 0,
+        "rationale": "Transposing exchanges rows and columns."
+      },
+      {
+        "question": "What is the top right entry in the 2 by 2 identity matrix?",
+        "choices": [
+          "1",
+          "0"
+        ],
+        "answer": 1,
+        "rationale": "Off-diagonal identity entries are zero."
+      }
+    ],
+    "generated": true
+  },
+  "45b51f6df7a8102b34e40ee66980e1c8d66eaa911e337f415104800e463691cf": {
+    "text": "Describe what could go wrong, how likely it is and what the consequences would be. For example, a spare projector can reduce the disruption of a projector failure.",
+    "generated": true,
+    "sources": []
+  },
+  "6baf7d612ddb55d7fcc2a9d258dfb31d9a46a65a231d826d67d0932676b19cd5": {
+    "items": [
+      {
+        "question": "Which describes likelihood?",
+        "choices": [
+          "How often a delay occurs",
+          "Hours lost per delay"
+        ],
+        "answer": 0,
+        "rationale": "Frequency describes how often an event occurs."
+      },
+      {
+        "question": "What primarily reduces the impact of projector failure?",
+        "choices": [
+          "A longer presentation",
+          "A working spare"
+        ],
+        "answer": 1,
+        "rationale": "A spare lets the presentation continue."
+      },
+      {
+        "question": "Which estimate describes impact?",
+        "choices": [
+          "Once a year",
+          "Two hours lost"
+        ],
+        "answer": 1,
+        "rationale": "Time lost measures the consequence."
+      }
+    ],
+    "generated": true
+  },
+  "30b58b200179f3a00e1daeaead5491e36b50a11ea8ebb704078bee919882dc5c": {
+    "items": [
+      {
+        "question": "Which describes likelihood?",
+        "choices": [
+          "How often a delay occurs",
+          "Hours lost per delay"
+        ],
+        "answer": 0,
+        "rationale": "Frequency describes how often an event occurs."
+      },
+      {
+        "question": "What primarily reduces the impact of projector failure?",
+        "choices": [
+          "A longer presentation",
+          "A working spare"
+        ],
+        "answer": 1,
+        "rationale": "A spare lets the presentation continue."
+      },
+      {
+        "question": "Which estimate describes impact?",
+        "choices": [
+          "Once a year",
+          "Two hours lost"
+        ],
+        "answer": 1,
+        "rationale": "Time lost measures the consequence."
+      },
+      {
+        "question": "Which is an uncertain event?",
+        "choices": [
+          "A supplier may deliver late",
+          "Yesterday's delivery arrived"
+        ],
+        "answer": 0,
+        "rationale": "The future delivery is uncertain."
+      },
+      {
+        "question": "What helps evaluate a mitigation?",
+        "choices": [
+          "Its name",
+          "Risk remaining after the change"
+        ],
+        "answer": 1,
+        "rationale": "Remaining risk indicates what still needs attention."
+      }
+    ],
+    "generated": true
+  },
+  "15647944656d7ccf898deb999aeda42cada3664617d150fd11448ae9b7920a7d": {
+    "text": "Describe what could go wrong, how likely it is and what the consequences would be. For example, a spare projector can reduce the disruption of a projector failure.",
+    "generated": true,
+    "sources": []
+  },
+  "7fb04662ad0055590ae3e890ed483dddad11d651b52746b780ebbeb81ef87e2d": {
+    "items": [
+      {
+        "question": "Which describes likelihood?",
+        "choices": [
+          "How often a delay occurs",
+          "Hours lost per delay"
+        ],
+        "answer": 0,
+        "rationale": "Frequency describes how often an event occurs."
+      },
+      {
+        "question": "What primarily reduces the impact of projector failure?",
+        "choices": [
+          "A longer presentation",
+          "A working spare"
+        ],
+        "answer": 1,
+        "rationale": "A spare lets the presentation continue."
+      },
+      {
+        "question": "Which estimate describes impact?",
+        "choices": [
+          "Once a year",
+          "Two hours lost"
+        ],
+        "answer": 1,
+        "rationale": "Time lost measures the consequence."
+      }
+    ],
+    "generated": true
+  },
+  "7296710c60bcbd865a3f600f9917412d0f935b68652ac2f9d8f3bc086a258483": {
+    "items": [
+      {
+        "question": "Which describes likelihood?",
+        "choices": [
+          "How often a delay occurs",
+          "Hours lost per delay"
+        ],
+        "answer": 0,
+        "rationale": "Frequency describes how often an event occurs."
+      },
+      {
+        "question": "What primarily reduces the impact of projector failure?",
+        "choices": [
+          "A longer presentation",
+          "A working spare"
+        ],
+        "answer": 1,
+        "rationale": "A spare lets the presentation continue."
+      },
+      {
+        "question": "Which estimate describes impact?",
+        "choices": [
+          "Once a year",
+          "Two hours lost"
+        ],
+        "answer": 1,
+        "rationale": "Time lost measures the consequence."
+      },
+      {
+        "question": "Which is an uncertain event?",
+        "choices": [
+          "A supplier may deliver late",
+          "Yesterday's delivery arrived"
+        ],
+        "answer": 0,
+        "rationale": "The future delivery is uncertain."
+      },
+      {
+        "question": "What helps evaluate a mitigation?",
+        "choices": [
+          "Its name",
+          "Risk remaining after the change"
+        ],
+        "answer": 1,
+        "rationale": "Remaining risk indicates what still needs attention."
+      }
+    ],
+    "generated": true
+  },
+  "5bffb84d5a48fb0d9aea409c63969006bf06d1194cb7f92c43a8c339029be172": {
+    "text": "In the invented story The Quiet Map, Mira draws a route to a garden. A fallen tree blocks the bridge. She marks a detour through the market and reaches the garden.",
+    "generated": true,
+    "sources": []
+  },
+  "ba9262f8da0d2fad87b928c5944be0648dedbc0584bee8d9fdb8c1f81ba811df": {
+    "items": [
+      {
+        "question": "Who draws the map?",
+        "choices": [
+          "Mira",
+          "A gardener"
+        ],
+        "answer": 0,
+        "rationale": "Mira draws the route."
+      },
+      {
+        "question": "Where is Mira going?",
+        "choices": [
+          "The bridge",
+          "The garden"
+        ],
+        "answer": 1,
+        "rationale": "The garden is her destination."
+      },
+      {
+        "question": "What blocks the bridge?",
+        "choices": [
+          "A tree",
+          "A cart"
+        ],
+        "answer": 0,
+        "rationale": "A fallen tree blocks the route."
+      }
+    ],
+    "generated": true
+  },
+  "b751055c4ff157a8f35456d12f388d2d2605a8135ab9050f19dc3ecaa836ae22": {
+    "items": [
+      {
+        "question": "Who draws the map?",
+        "choices": [
+          "Mira",
+          "A gardener"
+        ],
+        "answer": 0,
+        "rationale": "Mira draws the route."
+      },
+      {
+        "question": "Where is Mira going?",
+        "choices": [
+          "The bridge",
+          "The garden"
+        ],
+        "answer": 1,
+        "rationale": "The garden is her destination."
+      },
+      {
+        "question": "What blocks the bridge?",
+        "choices": [
+          "A tree",
+          "A cart"
+        ],
+        "answer": 0,
+        "rationale": "A fallen tree blocks the route."
+      },
+      {
+        "question": "Where does the detour go?",
+        "choices": [
+          "Through a tunnel",
+          "Through the market"
+        ],
+        "answer": 1,
+        "rationale": "Mira marks a route through the market."
+      },
+      {
+        "question": "How does Mira respond to the obstacle?",
+        "choices": [
+          "She adapts her route",
+          "She turns back"
+        ],
+        "answer": 0,
+        "rationale": "She finds another way to her destination."
+      }
+    ],
+    "generated": true
+  },
+  "802bc76219a17241031105fec209187c5bf8082ec3a16c37edccc291d7e34fc6": {
+    "text": "In the invented story The Quiet Map, Mira draws a route to a garden. A fallen tree blocks the bridge. She marks a detour through the market and reaches the garden.",
+    "generated": true,
+    "sources": []
+  },
+  "5106146e96cda3526d1fe18b16c5f57a9fab6a4b020481c919b27cde395c8a75": {
+    "items": [
+      {
+        "question": "Who draws the map?",
+        "choices": [
+          "Mira",
+          "A gardener"
+        ],
+        "answer": 0,
+        "rationale": "Mira draws the route."
+      },
+      {
+        "question": "Where is Mira going?",
+        "choices": [
+          "The bridge",
+          "The garden"
+        ],
+        "answer": 1,
+        "rationale": "The garden is her destination."
+      },
+      {
+        "question": "What blocks the bridge?",
+        "choices": [
+          "A tree",
+          "A cart"
+        ],
+        "answer": 0,
+        "rationale": "A fallen tree blocks the route."
+      }
+    ],
+    "generated": true
+  },
+  "dd54eeec3bd0cd8a7140915188592bfa2b4d5e1e539c27c70fa9cd5a3c0d9429": {
+    "items": [
+      {
+        "question": "Who draws the map?",
+        "choices": [
+          "Mira",
+          "A gardener"
+        ],
+        "answer": 0,
+        "rationale": "Mira draws the route."
+      },
+      {
+        "question": "Where is Mira going?",
+        "choices": [
+          "The bridge",
+          "The garden"
+        ],
+        "answer": 1,
+        "rationale": "The garden is her destination."
+      },
+      {
+        "question": "What blocks the bridge?",
+        "choices": [
+          "A tree",
+          "A cart"
+        ],
+        "answer": 0,
+        "rationale": "A fallen tree blocks the route."
+      },
+      {
+        "question": "Where does the detour go?",
+        "choices": [
+          "Through a tunnel",
+          "Through the market"
+        ],
+        "answer": 1,
+        "rationale": "Mira marks a route through the market."
+      },
+      {
+        "question": "How does Mira respond to the obstacle?",
+        "choices": [
+          "She adapts her route",
+          "She turns back"
+        ],
+        "answer": 0,
+        "rationale": "She finds another way to her destination."
+      }
+    ],
+    "generated": true
+  }
+}

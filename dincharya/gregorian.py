@@ -3,6 +3,8 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from dincharya import telegram_ui as ui
+
 
 INTERVAL_LIMITS = {"day": 3660, "week": 520, "month": 120, "year": 100}
 MAX_COUNT = 10_000
@@ -26,7 +28,7 @@ class GregorianRecurrence:
 
     def __post_init__(self):
         if type(self.anchor) is not date or not 1 <= self.anchor.year <= 9999:
-            raise ValueError("Give an explicit Gregorian anchor date.")
+            raise ValueError("Give a valid start date.")
         if type(self.unit) is not str or self.unit not in INTERVAL_LIMITS:
             raise ValueError("Choose days, weeks, calendar months or years.")
         if type(self.interval) is not int or not 1 <= self.interval <= INTERVAL_LIMITS[self.unit]:
@@ -34,11 +36,11 @@ class GregorianRecurrence:
         if type(self.last_day) is not bool:
             raise ValueError("Choose last calendar day explicitly.")
         if self.until is not None and (type(self.until) is not date or self.until < self.anchor):
-            raise ValueError("The end date must be on or after the anchor.")
+            raise ValueError("The end date must be on or after the start date.")
         if self.count is not None and (type(self.count) is not int or not 1 <= self.count <= MAX_COUNT):
-            raise ValueError(f"The occurrence count must be between 1 and {MAX_COUNT}.")
+            raise ValueError(f"The number of times must be between 1 and {MAX_COUNT}.")
         if self.count is not None and self.until is not None:
-            raise ValueError("Give either an inclusive end date or an occurrence count.")
+            raise ValueError("Give either an end date or a number of times, not both.")
         for field, values, valid in (
             ("weekdays", self.weekdays, lambda x: type(x) is int and 0 <= x <= 6),
             ("month_days", self.month_days, lambda x: type(x) is int and 1 <= x <= 31),
@@ -47,22 +49,22 @@ class GregorianRecurrence:
                         and type(x[1]) is int and 0 <= x[1] <= 6)),
         ):
             if type(values) is not tuple or any(not valid(value) for value in values):
-                raise ValueError("Give valid, explicit recurrence selectors.")
+                raise ValueError("Give valid days for this repeat.")
             object.__setattr__(self, field, tuple(sorted(set(values))))
         monthly_selectors = bool(self.month_days or self.ordinal_weekdays or self.last_day)
         if (self.unit != "week" and self.weekdays) or (self.unit != "month" and monthly_selectors):
-            raise ValueError("Use weekday lists with weeks and calendar-day or ordinal selectors with months.")
+            raise ValueError("Use weekday names with weeks, and dates or phrases such as last Friday with months.")
         needs_policy = (
             self.unit == "month" and (any(day >= 29 for day in self.month_days)
                                       or (not monthly_selectors and self.anchor.day >= 29))
             or self.unit == "year" and (self.anchor.month, self.anchor.day) == (2, 29)
         )
         if needs_policy and self.invalid_date not in ("clamp", "skip"):
-            raise ValueError("Choose clamp to month end or skip invalid dates.")
+            raise ValueError("Some months or years don’t have that date. Add clamp to month end or skip invalid dates.")
         if not needs_policy and self.invalid_date is not None:
-            raise ValueError("A short-month policy only applies to a date that can be absent.")
+            raise ValueError("Clamp to month end and skip invalid dates only apply to a date some months don’t have.")
         if self.first() is None:
-            raise ValueError("The selectors and limits produce no representable occurrences.")
+            raise ValueError("No date matches this repeat before it ends.")
 
     def as_payload(self):
         return {
@@ -84,28 +86,32 @@ class GregorianRecurrence:
             value["count"],
         )
 
-    def summary(self):
-        cadence = f"Every {self.interval} {self.unit}{'s' if self.interval != 1 else ''}"
+    def summary(self, clock=None):
+        """The rule in plain words, such as "Every Mon, Wed and Fri at 7:00 PM, until 30 June 2028"."""
+        n, every = self.interval, "Every " + (f"{self.interval} " if self.interval > 1 else "")
+        days, extra = self.weekdays or (self.anchor.weekday(),), ""
         if self.unit == "week":
-            cadence += " on " + ", ".join(WEEKDAYS[i] for i in self.weekdays or (self.anchor.weekday(),))
+            names = (WEEKDAYS[days[0]] if len(days) == 1 else
+                     ui.words(WEEKDAYS[i][:3] for i in days))
+            cadence = (f"{every}weeks on {names}" if n > 1 else "Every day" if len(days) == 7 else
+                       "Every weekday (Mon to Fri)" if days == (0, 1, 2, 3, 4) else every + names)
+        else:
+            cadence = every + self.unit + ("s" if n > 1 else "")
         if self.unit == "month":
-            selectors = [f"day {n}" for n in self.month_days]
-            selectors.extend(f"{ORDINALS[n]} {WEEKDAYS[w]}" for n, w in self.ordinal_weekdays)
-            if self.last_day:
-                selectors.append("last calendar day")
-            cadence += " on " + ", ".join(selectors or [f"day {self.anchor.day}"])
+            selectors = [ui.nth(day) for day in self.month_days or
+                         (() if self.ordinal_weekdays or self.last_day else (self.anchor.day,))]
+            selectors.extend(f"{ORDINALS[k]} {WEEKDAYS[w]}" for k, w in self.ordinal_weekdays)
+            cadence += " on the " + ui.words(selectors + ["last day"] * self.last_day)
+            extra = {"clamp": ", or the last day of a shorter month", "skip": ", skipping months without that date"}.get(self.invalid_date, "")
         if self.unit == "year":
-            cadence += f" on {self.anchor:%m-%d}"
-        cadence += f", anchored {self.anchor.isoformat()}"
-        if self.unit == "week":
-            cadence += " (weeks start Monday)"
-        if self.invalid_date:
-            cadence += ", " + {"clamp": "clamp to month end", "skip": "skip invalid dates"}[self.invalid_date]
+            cadence += f" on {self.anchor.day} {self.anchor:%b}"
+            extra = {"clamp": ", or 28 Feb in other years", "skip": ", in leap years only"}.get(self.invalid_date, "")
+        text = cadence + (f" at {ui.clock(clock)}" if clock else "") + extra
+        if n > 1 or self.count:
+            text += f", from {ui.long_day(self.anchor)}"
         if self.until:
-            return f"{cadence}, through {self.until.isoformat()} inclusive"
-        if self.count:
-            return f"{cadence}, for {self.count} scheduled occurrence{'s' if self.count != 1 else ''}"
-        return f"{cadence}, no end date"
+            text += f", until {ui.long_day(self.until)}"
+        return text + (f", {self.count} time{'s' if self.count != 1 else ''} in total" if self.count else "")
 
     def _period(self, day):
         if self.unit == "day":

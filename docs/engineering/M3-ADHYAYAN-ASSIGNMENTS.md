@@ -5,6 +5,53 @@ release under OD-22, assigns M3 and answers A-1 through A-6. The [M3 specificati
 defines scope. The [commercial roadmap](../COMMERCIAL_MVP_ROADMAP.md) requires the same learning engine
 for all three journeys. This handoff proposes changes and fixtures. It provides no native or release authority.
 
+## Status
+
+WP1 to WP9 are complete on `development/m3-adhyayan-01`. The branch is the next release candidate: it also holds background operation, the shared Telegram
+wording and buttons, the lunar coverage check and the M4 corpus. It is not installed, and learning is off by default.
+
+| Work | State |
+| --- | --- |
+| WP1 schema, preferences v2 | `e0038_00_learning.sql`, `e0038_01_preferences.sql`. The review and session tables are in the first file. (`e0038_02` is the 35-day approval, D30.) |
+| WP2 allocator, revision | `plan.py`, `revision.py`. Intervals, pass and reset marks, quiz length and session limits are settings. |
+| WP3, WP5 text and mock content | `intent.py`, `contracts.py`, `fixtures.json`, written by Codex |
+| WP4, WP6, WP7 calendar, progress, Telegram | `gateway.py` and small hooks in the existing gateway and worker |
+| WP8, WP9 journeys | `scripts/l2test.py --suite study`: real PostgreSQL 17, real worker, local Bot API, invented data |
+| WP10 | Release upgrade ready: `scripts/upgrade-session.py upgrade`, tested by `L3-LEARNING-UPGRADE`. The owner's run is open: [M3 release](M3-RELEASE.md). |
+
+**Simpler than the draft, on purpose:**
+
+- Goals, topics, references and reports are ordinary rows with a preview, a version check and one confirmation. They have no authority-journal event;
+  plans and settings do ([D29](../DECISIONS.md)).
+- A plan is an ordinary weekly calendar rule linked to its goal. Whether it is active is read from the calendar, so changes made in `/rules` count.
+- Study windows and the daily session limit are shown in the preview. They do not block a plan.
+- A paused plan must be resumed before it can be moved or cancelled. This is the existing calendar behaviour.
+- A goal with an active or paused plan cannot be finished or archived until its plan is cancelled, so the calendar changes only by its own confirmation.
+
+| Journey | Cases |
+| --- | --- |
+| Opt-in, settings, v1 to v2 | `L2-AD-OPT-IN` |
+| Goal, topics, references | `L2-AD-GOAL`, `L2-AD-TOPICS-RESOURCES` |
+| Plan: approve, move, pause, resume, cancel, reject, conflict | `L2-AD-PLAN-APPROVE`, `L2-AD-PLAN-REJECT`, `L2-AD-PLAN-CONFLICT` |
+| Reminder with its topic, Done, Partly, Skip | `L2-AD-SESSION-REMINDER`, `L2-AD-DONE-BUTTON`, `L2-AD-TWO-REMINDERS` |
+| Report, revision, quiz, explanation | `L2-AD-REPORT`, `L2-AD-REVIEW-DUE`, `L2-AD-QUIZ` |
+| Finish, archive, reopen, rename, change, topic corrections, history | `L2-AD-LIFECYCLE` |
+| Repeated and old buttons, restart, foreign user, unusual text | `L2-AD-GOAL`, `L2-AD-REPORT`, `L2-AD-RESTART`, `L2-AD-FOREIGN-ACTOR`, `L2-AD-EDGES` |
+| Student, professional and spiritual learners; backup and restore | `L2-AD-PERSONAS`, `L2-AD-BACKUP` |
+| Milestone 2 unchanged with the schema installed and learning off | `scripts/l2test.py --learning`: the 23 Milestone 2 cases and `L2-LUNAR-PAN15` |
+
+Level 1 and Level 2 share this suite, because it already uses the real database and worker. The Level 1 names in
+[the specification](../M3_ADHYAYAN_SPEC.md#9-acceptance-levels-analogous-to-od-22) map as follows:
+
+| Level 1 case | Evidence |
+| --- | --- |
+| AD-BIND, AD-FOREIGN-SCOPE | `L2-AD-DATA-RULES`, `L2-AD-FOREIGN-ACTOR` |
+| AD-GOAL-CREATE, AD-TOPICS-RESOURCES | `L2-AD-GOAL`, `L2-AD-TOPICS-RESOURCES`, `L2-AD-LIFECYCLE` |
+| AD-PLAN-CONFIRM, -REJECT, -CONFLICT, -MODIFY-PAUSE-CANCEL | `L2-AD-PLAN-APPROVE`, `L2-AD-PLAN-REJECT`, `L2-AD-PLAN-CONFLICT` |
+| AD-PROGRESS, AD-QUIZ-MOCK, AD-EXPLAIN-MOCK, AD-STALE-REPLAY | `L2-AD-REPORT`, `L2-AD-QUIZ`, `L2-AD-EDGES` |
+| AD-REVISION (fixed clock), AD-NO-NETWORK | `tests/test_adhyayan_core.py`, `tests/test_adhyayan_contracts.py` |
+| AD-PREF-V2-UPGRADE | `L2-AD-OPT-IN`, `L3-LEARNING-UPGRADE` |
+
 ## Decision card for the M2 exit session
 
 The owner can select the six defaults together and name exceptions.

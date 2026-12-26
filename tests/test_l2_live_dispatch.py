@@ -16,7 +16,7 @@ from tools.l2test import stage as stg
 
 REPO = Path(__file__).resolve().parents[1]
 LOCAL_ONLY = ["L2-FOREIGN-ACTOR", "L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-SLOW-DUPLICATES",
-              "L2-DISCONNECT-RESTORE"]
+              "L2-DISCONNECT-RESTORE", "L2-LUNAR-PAN15"]
 LIVE_18 = ["L2-BIND", "L2-LOOKUP-CIVIL", "L2-LOOKUP-PANCHANG", "L2-CIVIL-DAILY-APPROVE", "L2-CIVIL-WEEKLY-REJECT",
            "L2-CIVIL-YEARLY-APPROVE", "L2-CIVIL-MONTHLY-APPROVE", "L2-PREFERENCE-OFFSETS", "L2-CLARIFY",
            "L2-PAUSE-RESUME", "L2-MODIFY-CANCEL", "L2-DUPLICATE-CALLBACK", "L2-STALE-CALLBACK", "L2-CONFLICT-OVERRIDE",
@@ -73,10 +73,10 @@ def stub_cases():
 
 
 class LiveSelection(unittest.TestCase):
-    def test_exactly_18_live_cases_and_5_local_only(self):
+    def test_exactly_18_live_cases_and_6_local_only(self):
         self.assertEqual([name for name, _ in live.selection()], LIVE_18)
         self.assertEqual(sorted(live.LIVE_SKIP), sorted(LOCAL_ONLY))
-        self.assertEqual(len(cases.CASES), 23)
+        self.assertEqual(len(cases.CASES), 24)
         self.assertEqual(sorted(LIVE_18 + LOCAL_ONLY), sorted(name for name, _ in cases.CASES))
 
     def test_requesting_a_local_only_or_unknown_case_live_is_refused(self):
@@ -151,13 +151,14 @@ class LiveDispatch(unittest.TestCase):
 
 
 class LocalDispatchUnchanged(unittest.TestCase):
-    def test_local_selection_still_has_all_23_and_cleanup_failure_fails(self):
+    def test_local_selection_still_has_all_24_and_cleanup_failure_fails(self):
         script = load_script()
         FakeEnv.built, FakeEnv.fail_cleanup = [], True
         args = argparse.Namespace(mode="offline", case=None, keep_on_failure=False, credentials=None)
-        with mock.patch.object(script, "Env", FakeEnv), mock.patch.dict(script.PRECHECKS, {"L2-LUNAR-SCHEDULE": lambda: None}):
+        with mock.patch.object(script, "Env", FakeEnv), mock.patch.dict(
+                script.PRECHECKS, {"L2-LUNAR-SCHEDULE": lambda: None, "L2-LUNAR-PAN15": lambda: None}):
             all_cases = stub_cases()
-            self.assertEqual(len(all_cases), 23)
+            self.assertEqual(len(all_cases), 24)
             self.assertEqual(script.run_cases(all_cases, args), 1)
         FakeEnv.fail_cleanup = False
         self.assertEqual(sorted(n for env in FakeEnv.built for n in env.ran), sorted(n for n, _ in cases.CASES))

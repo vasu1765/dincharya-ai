@@ -45,7 +45,7 @@ DATE_RESIDUE = re.compile(
     rf"(?<!\w)(?:{WEEKDAY}|today|tomorrow|yesterday|parso|परसों|day\s+after|"
     r"every|each|weekly|bi-?weekly|fortnightly|alternate|other|daily|yearly|annually|"
     r"har|हर|रोज़?|roz|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|"
-    r"\d{1,2}\s*[ap]m)(?!\w)|(?<!\w)(?:this|next|on)$", re.I)
+    r"\d{1,2}\s*[ap]m)(?!\w)|(?<!\w)(?:this|next|on|last|by|from|before|after)$", re.I)
 NOTIFICATION_EDIT = re.compile(
     r"(?:remind me|याद दिलाओ|yaad dilao)\s+(.+?)\s+(?:before|पहले|pehle)\s+(?:my |मेरी |meri )?(.+?)[.!।]?",
     re.I,
@@ -71,7 +71,7 @@ def notification(text):
             continue
         match = OFFSET.fullmatch(re.sub(r"\s+(?:before|in advance|ahead|early|पहले|pehle)$", "", part))
         if not match:
-            raise Clarify("Specify reminder offsets, at start, or none.")
+            raise Clarify("Give reminder times such as 15 minutes before, at start or none.")
         offset = int(match[1]) * UNIT[match[2][0]]
         if not 1 <= offset <= 10080:
             raise Clarify("Advance reminders must be 1 minute to 7 days before the activity.")
@@ -116,13 +116,13 @@ def civil_duration(raw):
             return hour * 60 + minute
         start, end = minutes(bounds[2]), minutes(bounds[3])
         if end <= start:
-            raise Clarify("For an overnight appointment, give a start time and elapsed duration.")
+            raise Clarify("For something that ends the next day, give a start time and a length, such as at 10 PM for 8 hours.")
         return f"{bounds[1]} at {start//60:02}:{start%60:02}", end - start
     if duration:
         amount = 1 if duration[1].casefold() in ("one", "ek", "एक") else int(duration[1])
         amount *= 60 if duration[2].casefold().startswith(("h", "घ", "g")) else 1
         if not 1 <= amount <= 1440:
-            raise Clarify("Give a duration from one minute to 24 hours.")
+            raise Clarify("Give a length from one minute to 24 hours.")
         return raw[:duration.start()], amount
     return raw, None
 
@@ -135,7 +135,7 @@ def check_title_residue(name):
     if unquoted.casefold() == "on":
         raise DefinitiveClarify("Give the activity title.")
     if DURATION_RESIDUE.search(unquoted):
-        raise DefinitiveClarify("Use 'for 15 minutes' for a duration. Quote those words if they belong in the title.")
+        raise DefinitiveClarify("Use 'for 15 minutes' for a length. Quote those words if they belong in the title.")
     if DATE_RESIDUE.search(unquoted):
         raise DefinitiveClarify("Give one activity, one date or recurrence, and one start time. Quote date words in the title.")
 
@@ -200,7 +200,8 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         seen.add(field)
     civil_title = allow_calendar_title and calendar_word_in_civil_title(raw)
     if civil_only and not civil_title and (LUNAR.search(raw) or CALENDAR_WORD.search(raw)):
-        raise Clarify("Lunar and festival scheduling is withheld in the personal beta.")
+        raise Clarify("A lunar or festival date in that wording is withheld. Name the Tithi and a time, "
+                      "for example Schedule Puja every Shukla Ekadashi at 6 AM.")
     if not civil_title and LUNAR.search(TITLE.sub("", raw)):
         from prototypes.panchang.recurrence import LunarRule
 
@@ -224,7 +225,8 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         raise Clarify("Manual review is available for lunar annual rules.")
     match = CIVIL_SCHEDULE.fullmatch(raw)
     if not match:
-        raise Clarify("Use a daily or weekly rule, every year on MM-DD, on YYYY-MM-DD, or an explicit annual lunar rule.")
+        raise Clarify("I couldn’t read the day and time. For example: Schedule Walk every day at 6:30 AM, or "
+                      "Schedule Dentist on 2027-01-15 at 5 PM.")
     if re.search(r"don't remind me", raw, re.I) and offsets:
         raise Clarify("The request gives conflicting reminder preferences.")
     name, day, at = match.groups()
@@ -244,7 +246,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         try:
             eligible = date.fromisoformat(day.split()[-1])
         except ValueError:
-            raise Clarify("Give a valid Gregorian date.") from None
+            raise Clarify("That date does not exist. Use a date such as 2027-01-15.") from None
         if eligible < start:
             raise Clarify("Give a future appointment time.")
         civil.update(frequency="once", start_date=eligible.isoformat())
@@ -253,7 +255,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         try:
             date(2000, month, month_day)
         except ValueError:
-            raise Clarify("Give a valid Gregorian month and day.") from None
+            raise Clarify("That month and day do not exist. Use MM-DD, such as 07-15.") from None
         for year in range(start.year, start.year + 9):
             try:
                 eligible = date(year, month, month_day)
@@ -265,6 +267,6 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
     desired = dict(title=title, timezone="Asia/Kolkata", start_time=clock, recurrence_rule=civil)
     if duration is not None:
         if date.fromisoformat(civil["start_date"]) > today + timedelta(days=400):
-            raise Clarify("The first duration block must fall within the 400-day scheduling horizon.")
+            raise Clarify("With a length, the first date must be within the next 400 days.")
         desired["duration_minutes"] = duration
     return mode, offsets, dict(kind="gregorian", desired=desired)

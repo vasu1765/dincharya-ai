@@ -49,7 +49,7 @@ class FakeHarness:
             state = {"cancel_rule": "cancelled", "pause": "paused", "resume": "active"}.get(verb)
             if state:
                 self.proposals[ident] = (state, self.proposals[ident][1])
-            return "Send the complete replacement" if verb == "modify" else "ok"
+            return "Send the new version in full" if verb == "modify" else "ok"
         return "denied"
 
     def command(self, text, now):
@@ -128,7 +128,7 @@ class H5Tests(unittest.TestCase):
 class H6Tests(unittest.TestCase):
     def update(self, mid, **kw):
         return {"chat_id": 1, "from_id": 9, "is_bot": True, "message_id": mid, "reply_to": 100, "date": 10.0,
-                "text": "Use a daily or weekly rule, every year on MM-DD", **kw}
+                "text": "I couldn’t read the day and time. For example", **kw}
 
     def test_unrecognised_text_never_resolves(self):
         c = logic.Correlator(1, 9)

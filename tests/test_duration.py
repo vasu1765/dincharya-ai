@@ -48,9 +48,9 @@ class DurationTest(TestCase):
             ("Point", NOW - timedelta(minutes=3), None, None),
             ("Block", ongoing, NOW + timedelta(hours=1), 120),
         ], NOW, "/today")
-        self.assertIn("Duration unspecified · Point · Time elapsed", text)
-        self.assertIn("120 min · Block · Ongoing", text)
+        self.assertRegex(text, r"(?m)^\d+:\d\d [AP]M · Point \(over\)$")      # no length is mentioned
+        self.assertIn("· Block (now)", text)
         midnight = datetime(2026, 12, 3, tzinfo=IST)
-        self.assertIn("03 Dec 01:00", agenda([
+        self.assertIn("11:30 PM to 1:00 AM next day · Overnight", agenda([
             ("Overnight", midnight - timedelta(minutes=30), midnight + timedelta(hours=1), 90),
         ], midnight, "/today"))

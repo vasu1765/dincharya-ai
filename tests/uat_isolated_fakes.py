@@ -193,7 +193,7 @@ class FakeHarness:
             self.rows[ident] = ("active", mid, self.rows[ident][2])
             return "preview"
         if verb == "modify":
-            return "Send the complete replacement"
+            return "Send the new version in full"
         return "denied"
 
     def rules(self, now):

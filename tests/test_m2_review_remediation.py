@@ -89,6 +89,7 @@ def disclosure(rows, *, text="Schedule dentist on 2026-12-10 at 11:30 PM for 120
     review = make_review()
     review.conn = Mock()
     review.conn.execute.return_value.fetchall.return_value = rows
+    review.active_rules = lambda: []          # the replaced schedule is not listed, so its own overlap stays named
     if target:
         review.rule_edit = (NOW.timestamp() + 300, uuid4(), 3)
         text = "Replace with " + text
@@ -128,27 +129,26 @@ class ConflictDisclosureRemediation(unittest.TestCase):
         review, _, body = disclosure(rows)
         agenda = [c.args[1] for c in review.conn.execute.call_args_list if "ui_agenda_v2" in c.args[0]]
         self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-10", "2026-12-11")])
-        self.assertIn("Conflict: overlaps 'Early flight' at 00:30 (30 min).", body)
+        self.assertIn("Overlaps Early flight at 12:30 AM (30 min)", body)
 
     def test_truncated_agenda_that_could_hide_a_clash_withholds_the_preview(self):
         rows = [(f"Item {n}", datetime(2026, 12, 10, 8, n, tzinfo=IST), None, None) for n in range(16)]
         review, result, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 5 PM")
         self.assertIsNone(body)
-        self.assertEqual(result, "I could not check availability for that time, so I have not prepared a confirmation. "
-                                 "Please try again.")
+        self.assertEqual(result, "I could not check that time for overlaps, so nothing was prepared. Please try again.")
         review.reserve_preview.assert_not_called()
 
     def test_truncated_agenda_entirely_after_the_proposal_is_complete(self):
         rows = [(f"Item {n}", datetime(2026, 12, 10, 18, n, tzinfo=IST), None, None) for n in range(16)]
         _, result, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 5 PM")
         self.assertEqual(result, "preview")
-        self.assertNotIn("Conflict", body)
+        self.assertNotIn("Overlaps", body)
 
     def test_replacement_discloses_that_a_match_may_be_the_replaced_rule(self):
         rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]
         _, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 5 PM", target=True)
-        self.assertIn("Conflict: overlaps 'Dentist' at 17:00", body)
-        self.assertIn("may be the rule being replaced", body)
+        self.assertIn("Overlaps Dentist at 5:00 PM", body)
+        self.assertIn("If that is the schedule you are replacing, you can confirm.", body)
 
 
 
@@ -188,26 +188,26 @@ class Cycle2Residuals(unittest.TestCase):
         review, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 12:30 AM")
         agenda = [c.args[1] for c in review.conn.execute.call_args_list if "ui_agenda_v2" in c.args[0]]
         self.assertEqual([(a[2].isoformat(), a[3].isoformat()) for a in agenda], [("2026-12-10", "2026-12-10")])
-        self.assertIn("Conflict: overlaps 'Late call' at 23:30 (120 min).", body)
+        self.assertIn("Overlaps Late call at 11:30 PM (2 hours)", body)
 
     def test_busy_previous_day_does_not_block_a_free_slot(self):
         # Codex narrow check: 20 preceding-day daytime rows must not fill the capped result (fails on b40e63a).
         busy = [(f"Item {n}", datetime(2026, 12, 9, 9, n, tzinfo=IST), None, None) for n in range(20)]
         _, result, body = agenda_disclosure(busy, "Schedule dentist on 2026-12-10 at 12:30 AM")
         self.assertEqual(result, "preview")
-        self.assertNotIn("Conflict", body)
+        self.assertNotIn("Overlaps", body)
 
     def test_busy_previous_day_still_discloses_an_overnight_block(self):
         busy = [(f"Item {n}", datetime(2026, 12, 9, 9, n, tzinfo=IST), None, None) for n in range(20)]
         late = ("Late call", datetime(2026, 12, 9, 23, 30, tzinfo=IST), datetime(2026, 12, 10, 1, 30, tzinfo=IST), 120)
         _, result, body = agenda_disclosure(busy + [late], "Schedule dentist on 2026-12-10 at 12:30 AM")
         self.assertEqual(result, "preview")
-        self.assertIn("Conflict: overlaps 'Late call' at 23:30 (120 min).", body)
+        self.assertIn("Overlaps Late call at 11:30 PM (2 hours)", body)
 
     def test_proposed_overnight_interval_discloses_a_next_day_clash(self):
         early = ("Early flight", datetime(2026, 12, 11, 0, 30, tzinfo=IST), datetime(2026, 12, 11, 1, 0, tzinfo=IST), 30)
         _, _, body = agenda_disclosure([early], "Schedule dentist on 2026-12-10 at 11:30 PM for 120 minutes")
-        self.assertIn("Conflict: overlaps 'Early flight' at 00:30 (30 min).", body)
+        self.assertIn("Overlaps Early flight at 12:30 AM (30 min)", body)
 
     def test_declined_approval_mode_is_not_selected(self):
         needs_mode = parse_lunar("Schedule yoga every Krishna Dashami at 7 AM")
@@ -241,8 +241,18 @@ class Cycle2Residuals(unittest.TestCase):
     def test_replacement_preview_does_not_claim_confirmation_is_impossible(self):
         rows = [("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None, None)]
         _, _, body = disclosure(rows, text="Schedule dentist on 2026-12-10 at 5 PM", target=True)
-        self.assertNotIn("cannot be confirmed as drafted", body)
-        self.assertIn("may be the rule being replaced", body)
+        self.assertNotIn("can’t be saved", body)
+
+    def test_the_replaced_schedule_is_not_its_own_overlap(self):
+        clash = ("Dentist", datetime(2026, 12, 10, 17, tzinfo=IST), None)
+        other = ("Call", datetime(2026, 12, 10, 17, tzinfo=IST), 30)
+        review = make_review()
+        review.conn = Mock()
+        review.conn.execute.return_value.fetchall.return_value = [
+            ("rule", 1, "Dentist", "daily", clash[1].date(), clash[1].time(), [], None, None, 1)]
+        self.assertEqual(review.without_replaced([clash, other], "rule"), ([other], True))
+        self.assertEqual(review.without_replaced([clash, clash], "rule"), ([clash], True))      # an equal second one stays
+        self.assertEqual(review.without_replaced([clash], "unknown"), ([clash], False))
 
 
 if __name__ == "__main__":

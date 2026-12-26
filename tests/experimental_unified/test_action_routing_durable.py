@@ -291,7 +291,7 @@ class ApplicationCallbackHookTests(unittest.TestCase):
         return q
 
     def app(self, router_obj):
-        app = SimpleNamespace(owner=OWNER, bot=BOT, conflict_router=router_obj, rule_actions={})
+        app = SimpleNamespace(owner=OWNER, bot=BOT, conflict_router=router_obj, rule_actions={}, notice=Mock())
         app.conflict_callback = lambda *a: LiveReview.conflict_callback(app, *a)
         app.callback = Mock(return_value="legacy")
         return app
@@ -319,7 +319,7 @@ class ApplicationCallbackHookTests(unittest.TestCase):
 
     def test_router_refusal_is_denied(self):
         routed = Mock()
-        routed.dispatch.return_value = SimpleNamespace(ok=False, state=None, action="approve")
+        routed.dispatch.return_value = SimpleNamespace(ok=False, state=None, action="approve", reason="stale")
         self.assertEqual(LiveReview.conflict_callback(self.app(routed), routed, 5001, self.callback()), "denied")
 
     def test_callback_update_dispatches_only_with_an_attached_router_and_valid_payload(self):
@@ -373,7 +373,7 @@ class ApplicationCallbackHookTests(unittest.TestCase):
         self.assertEqual(LiveReview.present_series_conflicts(app, RULE), (True, ORIGIN))
         first, second = gateway.send_page.call_args_list
         self.assertTrue(all(not value.startswith("approve|") for _, value in first.kwargs["buttons"]))
-        self.assertIn(("Approve conflict override", f"approve|{OFFER}|2"), second.kwargs["buttons"])
+        self.assertIn(("Save anyway", f"approve|{OFFER}|2"), second.kwargs["buttons"])
         self.assertEqual(LiveReview.present_series_conflicts(app, RULE), (True, ORIGIN))
         self.assertEqual(gateway.send_page.call_count, 2)
 

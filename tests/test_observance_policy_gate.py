@@ -27,13 +27,13 @@ class ObservanceBoundaryTests(unittest.TestCase):
                 text=f"Please book {title} tomorrow at 6 AM"
                 message={"text":text}
                 self.review.message({"update_id":4},message,self.now)
-                self.assertIn("reviewed tradition",self.review.reply.call_args.args[1])
+                self.assertIn("traditions differ",self.review.reply.call_args.args[1])
                 self.assertIsNone(self.review.model_candidate({"message":message},self.now))
         self.review.conn.execute.assert_not_called()
         self.review.natural_lunar_preview.assert_not_called()
 
     def test_occurrence_terms_do_not_hide_an_unsupported_parana_request(self):
-        with self.assertRaisesRegex(ValueError,"reviewed tradition"):
+        with self.assertRaisesRegex(ValueError,"traditions differ"):
             parse("Schedule Parana every Ekadashi at 6 AM")
         ordinary=parse("Schedule yoga every Ekadashi at 6 AM")
         self.assertEqual((ordinary.title,ordinary.paksha,ordinary.tithi),("yoga","both",11))
@@ -43,5 +43,5 @@ class ObservanceBoundaryTests(unittest.TestCase):
         recorded.reply=Mock()
         recorded.conn=Mock()
         recorded.message({"update_id":3},{"text":"Schedule Mahadvadashi tomorrow at 8 AM"},self.now)
-        self.assertIn("reviewed tradition",recorded.reply.call_args.args[1])
+        self.assertIn("traditions differ",recorded.reply.call_args.args[1])
         recorded.conn.execute.assert_not_called()

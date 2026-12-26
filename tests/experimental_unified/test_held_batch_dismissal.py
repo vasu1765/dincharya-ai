@@ -180,10 +180,10 @@ class HeldReviewRecoveryTests(unittest.TestCase):
         self.assertEqual(router.present_held_review(), REVIEW)
         owner, text, buttons = parts["transport"].sent[0]
         self.assertEqual(buttons, [("Dismiss", f"ovd|{REVIEW}")])
-        self.assertIn("Held schedule: Paired rule", text)
-        self.assertIn("01 Jan 2027, 15:30 IST (4 occurrences)", text)
-        self.assertIn("It does not approve, skip or schedule any occurrence.", text)
-        self.assertIn("a date has passed", text)
+        self.assertIn("On hold: Paired rule", text)
+        self.assertIn("Fri, 1 Jan 2027, 3:30 PM (IST), 4 dates", text)
+        self.assertIn("It does not approve, skip or schedule any date.", text)
+        self.assertIn("because it has passed", text)
         self.assertEqual(occurrence.events[:2], ["reserve_prompt", ("finish_prompt", DismissOccurrence.PROMPT[1], ORIGIN)])
 
     def test_dismissal_from_the_prompt_is_accepted_and_foreign_messages_are_refused(self):
@@ -217,7 +217,7 @@ class HeldReviewRecoveryTests(unittest.TestCase):
     def test_prompt_text_names_both_undecidable_reasons(self):
         start = datetime(2027, 3, 4, 4, 0, tzinfo=timezone.utc)
         self.assertIn("the conflict has cleared", dismissal_prompt_text("T", start, 1, "no_conflict"))
-        self.assertIn("(1 occurrence)", dismissal_prompt_text("T", start, 1, "no_conflict"))
+        self.assertIn("9:30 AM (IST), 1 date,", dismissal_prompt_text("T", start, 1, "no_conflict"))
 
 
 class PromptGatewayTests(unittest.TestCase):
@@ -257,20 +257,20 @@ class ScopeDisclosureTests(unittest.TestCase):
 
     def test_scope_names_every_start_and_the_permanent_effect_on_the_whole_batch(self):
         text = scope_text("paired", starts(4))
-        self.assertIn("This decision covers 4 occurrences:", text)
-        for start in ("01 Jan 2027, 09:00 IST", "16 Jan 2027, 09:00 IST", "31 Jan 2027, 09:00 IST", "15 Feb 2027, 09:00 IST"):
+        self.assertIn("This decision covers 4 dates:", text)
+        for start in ("Fri, 1 Jan 2027, 9:00 AM", "Sat, 16 Jan 2027, 9:00 AM", "Sun, 31 Jan 2027, 9:00 AM", "Mon, 15 Feb 2027, 9:00 AM"):
             self.assertIn(start, text)
-        self.assertIn("Approve schedules all 4 despite the conflict.", text)
-        self.assertIn("Skip permanently suppresses all 4: they will never be scheduled.", text)
-        self.assertIn("Skip permanently suppresses it: it will never be scheduled.", scope_text("generic", starts(1)))
-        self.assertIn("unless you later reinstate it", scope_text("civil", starts(1)))
+        self.assertIn("Approve schedules all 4 despite the overlap.", text)
+        self.assertIn("Skip leaves all 4 out for good: they will never be scheduled.", text)
+        self.assertIn("Skip leaves it out for good: it will never be scheduled.", scope_text("generic", starts(1)))
+        self.assertIn("It does not come back by itself.", scope_text("civil", starts(1)))
 
     def test_decision_message_carries_the_scope_and_fails_closed_without_it(self):
         router, parts = build()
         self.assertIsNotNone(router.present_offer(REVIEW))
         text = parts["transport"].sent[0][1]
-        self.assertIn("This decision covers 4 occurrences:", text)
-        self.assertIn("Skip permanently suppresses all 4", text)
+        self.assertIn("This decision covers 4 dates:", text)
+        self.assertIn("Skip leaves all 4 out for good", text)
         for scope in (None, ("paired", []), ("paired", starts(MAX_SCOPE_STARTS + 1)), RuntimeError("db")):
             occurrence = SpyOccurrence(reserve=ROW)
             occurrence.scope = (lambda offer, s=scope: (_ for _ in ()).throw(s)) if isinstance(scope, Exception) \

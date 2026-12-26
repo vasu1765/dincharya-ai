@@ -96,22 +96,30 @@ ADDED = ("to_regclass('beta.gregorian_occurrence_edit') IS {0} NULL",
          "to_regprocedure('beta.lunar_window_first(text,date,date,time,timestamptz)') IS {0} NULL")
 SCHEMA_E0035, SCHEMA_CURRENT = (SCHEMA_RELEASE.rstrip(";") + "".join(" AND " + a.format(n) for a in ADDED) + ";"
                                 for n in ("", "NOT"))
+LEARNING = (" AND to_regclass('adhyayan.goal') IS {0} NULL AND to_regprocedure('beta.valid_learning(jsonb)') IS {0} NULL"
+            " AND (SELECT prosrc LIKE '%3024000%' FROM pg_proc WHERE oid='beta.review_cutover(uuid,text,text,text)'::regprocedure)={1};")
+SCHEMA_E0037, SCHEMA_LEARNING = (SCHEMA_CURRENT.rstrip(";") + LEARNING.format(*n) for n in (("", "false"), ("NOT", "true")))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
+# Tables of the learning schema are named adhyayan.<table>; those of beta keep their bare names, as in earlier captures.
+NAMED = "CASE WHEN {0}='beta' THEN '' ELSE {0}||'.' END||"
 COLUMNS = (
-    "SELECT c.table_name||' '||string_agg(c.column_name,' ' ORDER BY c.ordinal_position)"
+    "SELECT " + NAMED.format("c.table_schema") + "c.table_name||' '||string_agg(c.column_name,' ' ORDER BY c.ordinal_position)"
     " FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema,table_name)"
-    " WHERE c.table_schema='beta' AND t.table_type='BASE TABLE' GROUP BY c.table_name;"
+    " WHERE c.table_schema IN ('beta','adhyayan') AND t.table_type='BASE TABLE' GROUP BY c.table_schema,c.table_name;"
 )
 SEQUENCES = (
-    "SELECT sequencename||'|'||CASE WHEN has_sequence_privilege(format('%I.%I',schemaname,sequencename),'SELECT')"
-    " THEN coalesce(last_value::text,'not called') ELSE 'denied' END FROM pg_sequences WHERE schemaname='beta';"
+    "SELECT " + NAMED.format("schemaname") + "sequencename||'|'||CASE WHEN has_sequence_privilege(format('%I.%I',schemaname,sequencename),'SELECT')"
+    " THEN coalesce(last_value::text,'not called') ELSE 'denied' END FROM pg_sequences WHERE schemaname IN ('beta','adhyayan');"
 )
 DEFAULTS = "SELECT count(*) FILTER (WHERE generation<>1 OR override_offer IS NOT NULL) FROM beta.occurrence;"
 # The installed release has legitimate later generations and offers; only the column e0036_00 adds must default.
 DEFAULTS_E0035 = "SELECT count(*) FROM beta.proposal WHERE gregorian IS NOT NULL;"
-UNVALIDATED = "SELECT count(*) FROM pg_constraint WHERE connamespace='beta'::regnamespace AND NOT convalidated;"
+# e0038 keeps every stored preference at version one and creates empty learning tables.
+DEFAULTS_E0037 = "SELECT (SELECT count(*) FROM beta.preference_revision WHERE schema_version<>1)+(SELECT count(*) FROM adhyayan.goal);"
+UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
+               " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
 SESSIONS = ("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'"
             " AND pid<>pg_backend_pid();")
@@ -153,19 +161,27 @@ def release_chain(checkout):
     return chain
 
 
-def current_chain(checkout):
-    """e0036_00, e0036_01, then e0037_00: the exact pinned bytes the installed e0035 release lacks."""
+def suffix_chain(checkout, directories, expected):
     chain = []
-    for directory in ("gregorian", "panchang"):
+    for directory in directories:
         root = checkout / "database/experimental" / directory
         for line in (root / "MANIFEST.sha256").read_text().splitlines():
             digest, name = line.split("  ", 1)
             data = (root / name).read_bytes()
             require(HEX.fullmatch(digest) and sha256(data).hexdigest() == digest, "pinned release migration")
             chain.append((name, digest, data))
-    require([name[:8] for name, _, _ in chain] == ["e0036_00", "e0036_01", "e0037_00"],
-            "current chain is e0036_00, e0036_01, e0037_00")
+    require([name[:8] for name, _, _ in chain] == expected, "the chain is " + ", ".join(expected))
     return chain
+
+
+def current_chain(checkout):
+    """The exact pinned bytes the e0035 release lacked."""
+    return suffix_chain(checkout, ("gregorian", "panchang"), ["e0036_00", "e0036_01", "e0037_00"])
+
+
+def learning_chain(checkout):
+    """The exact pinned bytes the installed Milestone 2 release lacks."""
+    return suffix_chain(checkout, ("adhyayan",), ["e0038_00", "e0038_01", "e0038_02"])
 
 
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
@@ -174,6 +190,8 @@ STAGES = (
     Stage(SCOPE, MIGRATE_SCOPE, SCOPE_0032, SCHEMA_0032, "0032", release_chain, DEFAULTS, SCHEMA_RELEASE),
     Stage("schema-e0035 migration rehearsal", "personal e0035 release migration", SCOPE_RELEASE, SCHEMA_E0035, "e0035",
           current_chain, DEFAULTS_E0035, SCHEMA_CURRENT),
+    Stage("schema-e0037 migration rehearsal", "personal e0037 release migration", SCOPE_RELEASE, SCHEMA_E0037, "e0037",
+          learning_chain, DEFAULTS_E0037, SCHEMA_LEARNING),
 )
 
 
@@ -187,11 +205,12 @@ def fingerprint_sql(columns):
     parts = []
     for table in sorted(columns):
         names = columns[table]
-        require(IDENTIFIER.fullmatch(table) and names and all(IDENTIFIER.fullmatch(c) for c in names),
+        schema, _, bare = table.rpartition(".")
+        require(schema in ("", "adhyayan") and IDENTIFIER.fullmatch(bare) and names and all(IDENTIFIER.fullmatch(c) for c in names),
                 "table and column identifiers")
         row = ",".join(f'"{c}"' for c in names)
         parts.append(f"SELECT '{table}',count(*),encode(sha256(convert_to(coalesce(string_agg(r,E'\\n' ORDER BY r COLLATE \"C\"),''),"
-                     f"'UTF8')),'hex') FROM (SELECT ROW({row})::text AS r FROM beta.\"{table}\") s")
+                     f"'UTF8')),'hex') FROM (SELECT ROW({row})::text AS r FROM {schema or 'beta'}.\"{bare}\") s")
     return "\nUNION ALL\n".join(parts) + ";"
 
 
@@ -335,7 +354,7 @@ def capture(container, spool, certificate, certificate_sha256, operator_root, ch
                 "passed production migration of the full release chain")
         migration_sha256 = sha256(raw).hexdigest()
     live = reader(container)
-    installed = SCHEMA_0032 if schema == "0032" else SCHEMA_E0035 if stage.name == "0032" else SCHEMA_CURRENT
+    installed = SCHEMA_0032 if schema == "0032" else {"0032": SCHEMA_E0035, "e0035": SCHEMA_CURRENT}.get(stage.name, stage.result)
     require(live(installed) == "t", f"parked database is PG17 schema {schema}")
     require(live(SENDING) == "t", "no delivery attempt is in flight")
 
@@ -402,11 +421,13 @@ def read_capture(plan, scope=SCOPE_0032):
 
 def remove_scratch(nonce, name, container):
     """Remove only the labelled scratch; retry until it is confirmed absent or report its exact identity."""
-    residual = [container or "unknown"]
+    residual, until = [container or "unknown"], time.monotonic() + 180      # also when Docker hangs
     for attempt in range(6):
+        if time.monotonic() > until:
+            break
         try:
-            found = set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}").decode().split())
-            found |= set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/{name}$").decode().split())
+            found = set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}", timeout=30).decode().split())
+            found |= set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/{name}$", timeout=30).decode().split())
         except subprocess.SubprocessError:
             time.sleep(1)
             continue
@@ -420,9 +441,9 @@ def remove_scratch(nonce, name, container):
             try:
                 require(HEX.fullmatch(disposable) and (container is None or disposable == container),
                         "cleanup container identity")
-                label = command("docker", "inspect", "-f", '{{ index .Config.Labels "' + LABEL + '" }}', disposable)
+                label = command("docker", "inspect", "-f", '{{ index .Config.Labels "' + LABEL + '" }}', disposable, timeout=30)
                 require(label.decode() == nonce, "cleanup container label")
-                command("docker", "rm", "-f", disposable)
+                command("docker", "rm", "-f", disposable, timeout=30)
             except (subprocess.SubprocessError, ValueError):
                 pass
         time.sleep(1)

@@ -5,7 +5,7 @@ import re
 
 from dincharya.daily_queries import read_command
 from dincharya.feedback_intent import IST, civil_relative
-from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS
+from dincharya.lunar_intent import Clarify, DIGITS, FIELDS, TITHIS, TITLE
 from dincharya.recurring_intent import (CIVIL, CIVIL_SCHEDULE, WEEKDAY_CLAUSE, DefinitiveClarify, calendar_word_in_civil_title,
                                         check_title_residue, clock_text, notification, parse_recurring)
 
@@ -13,7 +13,7 @@ REGISTRY = frozenset(("create", "modify", "cancel", "agenda", "upcoming",
                       "rules", "date", "panchang", "help", "status"))
 READ = {"/today": "agenda", "/tomorrow": "agenda", "/upcoming": "upcoming",
         "/rules": "rules", "/date": "date", "/panchang": "panchang",
-        "/help": "help", "/status": "status"}
+        "/help": "help", "/help lunar": "help", "/status": "status"}
 NEGATIVE = re.compile(r"\b(?:don't|dont|do not|never|not|cannot|can't|avoid|mat|nahin|nahi)\b|मत|नहीं", re.I)
 HYPOTHETICAL = re.compile(r"^(?:can|could|would|should|may|might|what if|if|is it possible|kya|क्या)\b", re.I)
 WRITE = re.compile(r"\b(?:schedule|book|create|add|cancel|delete|remove|modify|change|reschedule|remind)\b|"
@@ -123,7 +123,9 @@ def _legacy_recognize(text, now, preferences=None):
         when = " ".join(when.casefold().split())
         request = civil_relative(f"Schedule {title} {when} at {clock}; " +
                                  ("none" if not offsets else ", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets)), now)
-    except (ValueError, Clarify):
+    except Clarify as exc:
+        return Recognition("clarify", "create", reason=str(exc))        # the parser names what is wrong (TD-02)
+    except ValueError:
         return Recognition("clarify", "create", reason="invalid_date_time_or_offsets")
     explicit_date = re.search(r"\bon (\d{4}-\d{2}-\d{2}) at\b", request)
     if explicit_date:
@@ -159,6 +161,16 @@ DURATION = re.compile(r"(?:for|lasting|duration|के लिए|ke liye)\s+(one
 LOCATION = re.compile(r"(?:\bin\s+|\bat\s+|\bfrom\s+|में\s+)(new delhi|delhi|mumbai|bengaluru|kolkata|paris|london|दिल्ली|मुंबई)(?!\w)", re.I)
 TIMEZONE = re.compile(r"(?<!\w)([A-Za-z_]+/[A-Za-z_]+|IST|UTC(?:[+-]\d{1,2}(?::\d{2})?)?|GMT|EST|PST)(?!\w)", re.I)
 OBSERVANCE_WORDS = re.compile(r"ekadashi|janmashtami|diwali|holi|navami|shivaratri|स्मार्त|एकादशी|जन्माष्टमी|दिवाली", re.I)
+
+
+# "Schedule no meetings" and "mujhe yoga nahi karna" ask for nothing, so the words are not an activity title. A capital marks one: "No Spend Day".
+REFUSAL = re.compile(r"^(?:please\s+)?(?:schedule|book|create|add)\s+(?!(?-i:No\s+[A-Z][a-z]))(?:no|nothing|never)(?!\w)|"
+                     r"^(?:mujhe|मुझे)\s[^;]*(?<![\w\u0900-\u097f])(?:nahi|nahin|mat|नहीं|मत)(?![\w\u0900-\u097f])", re.I)
+REFUSED = "Nothing was drafted. Send the activity you want to schedule, or quote its title."
+
+
+def refuses(text):
+    return bool(REFUSAL.search(TITLE.sub('"quoted title"', text.strip())))
 
 
 def identify_action(text):
@@ -218,15 +230,15 @@ def validate_parameters(parameters):
 CLARIFICATIONS = {
     "non_affirmative_write": "Please state explicitly if you want to create or change a schedule.",
     "conflicting_actions": "Please request one action at a time.",
-    "duration_not_supported_by_backend": "Duration cannot yet be saved. Please request a start time without a duration.",
-    "invalid_duration": "Give a duration from one minute to 24 hours.",
-    "location_timezone_requires_review": "This location or timezone needs review. The current supported profile is Delhi, Asia/Kolkata.",
-    "lunar_qualification_required": "That lunar recurrence needs calendar qualification before scheduling.",
-    "ambiguous_kal": "Does kal mean today, tomorrow or yesterday? Please provide a date.",
-    "invalid_date_time_or_offsets": "Please check the date, time and reminder offsets.",
+    "duration_not_supported_by_backend": "A length can’t be saved here. Please give only a start time.",
+    "invalid_duration": "Give a length from one minute to 24 hours.",
+    "location_timezone_requires_review": "Only Delhi and Indian Standard Time are supported. Please leave out the place or timezone.",
+    "lunar_qualification_required": "I can’t schedule that lunar repeat from this wording. Name one Tithi and a time, for example Schedule Puja every Shukla Ekadashi at 6 AM.",
+    "ambiguous_kal": "Kal can mean tomorrow or yesterday. Please give a date.",
+    "invalid_date_time_or_offsets": "Please check the date, time and reminder times.",
     "invalid_time": "Please give a valid local time.",
     "missing_time": "What time should it start in IST? Include the activity and date in your reply.",
-    "select_owner_bound_rule": "Open /rules and choose the rule to modify or cancel.",
+    "select_owner_bound_rule": "Open /rules and choose the schedule to modify or cancel.",
     "unsupported_parameters": "Please clarify the extra scheduling details.",
     "unsupported_input_or_preferences": "Please send one short request using the current settings.",
 }
@@ -270,6 +282,8 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
     # Exact known read phrases retain priority over action keywords.
     if read_command(text):
         return _legacy_recognize(text, now, preferences)
+    if refuses(text):
+        return Recognition("clarify", "create", reason=REFUSED)
     action = identify_action(text)
     parameters = extract_parameters(text)
     if action and not action.affirmative:

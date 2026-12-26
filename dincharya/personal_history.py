@@ -62,7 +62,8 @@ if __name__=="__main__":
     sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
     if os.environ.get("DINCHARYA_ASTRO_SITE"):
         sys.path.append(os.environ["DINCHARYA_ASTRO_SITE"])
-    from dincharya.daily_review import concise
+    from dincharya.daily_review import concise, detailed_text
+    from dincharya.delhi_sun import sun_times
     from dincharya.historical_panchang import HistoricalPanchang, historical_text, label
     from dincharya.lunar_intent import Clarify
     from prototypes.panchang.astronomy import Unsupported
@@ -84,7 +85,8 @@ if __name__=="__main__":
         event=historical_text(question)
         reader=HistoricalPanchang(calendar)
         value=reader.read(event)
-        answer=reader.display(event,value) if mode.endswith("detail") else concise(event,value,label,
+        value.update(sun_times(kernel,event.day,value["dawns"]))
+        answer=detailed_text(reader,event,value) if mode.endswith("detail") else concise(event,value,label,
             devanagari=any("\u0900"<=c<="\u097f" for c in question))
         instant=event.clock is not None
         ordinal=value["interval"]["ordinal"] if instant else value["sunrise"]
@@ -98,5 +100,6 @@ if __name__=="__main__":
                         convention=convention,paksha="shukla" if ordinal<=15 else "krishna",
                         tithi=(ordinal-1)%15+1,birth_basis="instant" if instant else "sunrise")
     except (Clarify,Unsupported):
-        answer="Māsa, Paksha and Tithi withheld. Check the Delhi date and time or choose a time clear of a transition."
+        answer=("I can’t name the Tithi for that request. Check the date and time (Delhi, 1900 to 2100), "
+                "or choose a time further from a Tithi change.")
     sys.stdout.write(json.dumps(dict(text=answer,context=context)) if mode.startswith("structured") else answer)

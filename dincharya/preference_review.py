@@ -8,10 +8,34 @@ from dincharya.preferences import ENUMS, FIELDS, PreferenceSnapshot
 from dincharya.recurring_intent import notification
 
 LABELS = {
-    "en": ("Settings", "Unset", "Applies to new proposals.", "Confirm", "Reject"),
-    "hi": ("सेटिंग्स", "तय नहीं", "केवल नए प्रस्तावों पर लागू।", "पुष्टि", "अस्वीकार"),
-    "hinglish": ("Settings", "Set nahi hai", "Sirf naye proposals par lagu.", "Confirm", "Reject"),
+    "en": ("Settings", "not set", "Applies to new schedules only.", "Confirm", "Reject"),
+    "hi": ("सेटिंग्स", "तय नहीं", "केवल नए कार्यक्रमों पर लागू।", "पुष्टि", "अस्वीकार"),
+    "hinglish": ("Settings", "set nahi hai", "Sirf naye schedules par lagu.", "Confirm", "Reject"),
 }
+# field: (plain name, what it does, values in words, an example value, values offered as buttons)
+EXPLAIN = {
+    "reminder_offsets": ("Usual reminders", "When I remind you if a request doesn’t say.",
+                         "none, at start, or times before such as 15 minutes before, 1 hour before (up to 7 days, at most nine)",
+                         "1 hour before, 15 minutes before", ("none", "at start", "15 minutes before", "1 hour before")),
+    "default_duration": ("Usual length", "How long an activity lasts if a request doesn’t say.",
+                         "1 to 1440 minutes, or point for no length", "45", ("point", "30", "45", "60")),
+    "language": ("Language", "The language of settings and confirmation buttons.", "en, hi or hinglish", "hinglish", ("en", "hi", "hinglish")),
+    "lunar_convention": ("Lunar month names", "Purnimanta months end at the full moon, Amanta months at the new moon. "
+                         "It only changes the month name of Krishna dates.", "purnimanta or amanta", "purnimanta", ("purnimanta", "amanta")),
+    "intercalation": ("Extra lunar months", "Whether lunar schedules use ordinary months, the extra Adhika month, or both.",
+                      "ordinary, adhika or both", "ordinary", ("ordinary", "adhika", "both")),
+    "repeat_policy": ("Tithi on two days", "What to do when one Tithi is present at two sunrises.",
+                      "review (leave the date out), first (use the first day) or last (use the second day)", "first", ("review", "first", "last")),
+    "birth_basis": ("Lunar birthdays", "Which Tithi of the birth date counts: the one at the moment of birth, or the one at sunrise.",
+                    "instant or sunrise", "sunrise", ("instant", "sunrise")),
+    "observance_preferences": ("Festival traditions", "Reserved for later. It can’t be changed yet.", "", "", ()),
+    "location": ("Place", "The place used for sunrise and Tithi. Only Delhi is available.", "delhi", "delhi", ()),
+    "timezone": ("Timezone", "The timezone of every time I show. Only Indian Standard Time is available.", "Asia/Kolkata", "Asia/Kolkata", ()),
+}
+
+
+def name_of(field):
+    return EXPLAIN[field][0] if field in EXPLAIN else field
 
 
 def load_preferences(review, request=None):
@@ -23,7 +47,7 @@ def load_preferences(review, request=None):
 
 def change_value(settings, field, value):
     if field not in FIELDS:
-        raise Clarify("Choose a field shown in /settings.")
+        raise Clarify("I don’t know that setting. See the names in /settings.")
     updated = dict(settings)
     if value == "unset":
         updated.pop(field, None)
@@ -37,45 +61,83 @@ def change_value(settings, field, value):
     elif (field, value) in {("location", "delhi"), ("timezone", "Asia/Kolkata")}:
         updated[field] = value
     else:
-        raise Clarify("That value is unsupported. Reviewed scheduling location is Delhi, Asia/Kolkata.")
+        raise Clarify(f"I can’t use that value for {field}. Possible values: {EXPLAIN[field][2] or 'none yet'}.")
     return updated
 
 
-def display(value, unset):
+def display(value, unset, field=None):
     if value is None:
         return unset
     if isinstance(value, (list, tuple)):
         from dincharya.daily_queries import reminder_text
         return reminder_text(value)
+    if field == "default_duration":
+        return f"{value} min"
     return str(value)
 
 
-def settings_message(review, request, text):
+def shown(settings, field, unset):
+    """The saved value in words. A usual length can be saved as "no length"."""
+    if field == "default_duration" and field in settings and settings[field] is None:
+        return "point (no length)"
+    return display(settings.get(field), unset, field)
+
+
+def settings_lines(settings, unset):
+    return [f"{name_of(field)} ({field}) · {shown(settings,field,unset)}" for field in EXPLAIN if field != "observance_preferences"]
+
+
+def explain_setting(field, settings, unset):
+    """(what it does, its values and an example, value buttons)."""
+    name, purpose, values, example, choices = EXPLAIN[field]
+    lines = [f"{name} ({field})", purpose, f"Now: {shown(settings,field,unset)}"]
+    if values:
+        lines += [f"Values: {values}. unset clears it.", f"Example: /settings set {field} {example}"]
+    return "\n".join(lines), [(value, f"/settings set {field} {value}") for value in choices]
+
+
+def settings_message(review, request, text, now=None):
     snapshot = load_preferences(review, request if text.startswith("/settings set ") else None)
-    heading, unset, effect, confirm, reject = LABELS[snapshot.settings.get("language", "en")]
+    settings = snapshot.settings
+    heading, unset, effect, _, _ = LABELS[settings.get("language", "en")]
     if text == "/settings":
-        lines = [f"{heading} · r{snapshot.revision}", "Delhi · Asia/Kolkata"]
-        lines.extend(f"{field} · {display(snapshot.settings.get(field),unset)}" for field in sorted(FIELDS))
-        return review.reply(request, "\n".join(lines + ["/settings set FIELD VALUE · unset resets a field", effect]))
+        return review.reply(request, "\n".join([heading, *settings_lines(settings,unset), "", effect,
+            "Change one: /settings set FIELD VALUE, for example /settings set default_duration 45",
+            "What each one does: /settings help"]))
     parts = text.split(maxsplit=3)
+    if parts[1:] == ["help"]:
+        return review.reply(request, "\n".join(["What each setting does", *(
+            f"{name} ({field}): {purpose}" for field, (name, purpose, *_) in EXPLAIN.items() if field != "observance_preferences"),
+            "", "Send /settings and a name for its values and an example, such as /settings default_duration"]))
+    if len(parts) in (2, 3) and parts[-1] in EXPLAIN and (len(parts) == 2 or parts[1] == "set"):
+        answer, choices = explain_setting(parts[-1], settings, unset)
+        ask = getattr(review, "ask", None)
+        if choices and now is not None and ask is not None:
+            return ask(request, answer, [choices[n:n+2] for n in range(0,len(choices),2)], now)
+        return review.reply(request, answer)
     if len(parts) != 4 or parts[1] != "set":
-        return review.reply(request,"Use /settings set FIELD VALUE.")
+        return review.reply(request, "Use /settings set FIELD VALUE, for example /settings set default_duration 45. "
+                                     "/settings help explains every setting.")
     _, _, field, value = parts
     try:
-        values = change_value(snapshot.settings, field, value)
+        values = change_value(settings, field, value)
     except Clarify as exc:
-        return review.reply(request,str(exc))
+        return review.reply(request, str(exc))
+    return propose_settings(review, request, snapshot, values,
+        f"{heading}\n{name_of(field)} ({field}) · {shown(settings,field,unset)} → {shown(values,field,unset)}\n{effect}")
+
+
+def propose_settings(review, request, snapshot, values, text):
+    """Preview one complete new settings revision. Used by calendar and learning settings."""
+    _, _, _, confirm, reject = LABELS[snapshot.settings.get("language", "en")]
     desired = PreferenceSnapshot(owner_scope=snapshot.owner_scope, revision=snapshot.revision+1, settings=values)
     row = review.conn.execute(
         "SELECT * FROM beta.ui_draft_preference(%s,%s,%s,%s,%s::jsonb)",
         (review.owner,review.bot,request,snapshot.revision,desired.settings_json())).fetchone()
     if row is None:
-        return review.reply(request,"No change to review. Open /settings for current values.")
+        return review.reply(request,"That is already your setting. /settings shows all of them.")
     token,ticket = row
-    after = ("Point appointment" if field == "default_duration" and field in values and values[field] is None
-             else display(values.get(field),unset))
-    review.emit(ticket,"sendMessage",dict(chat_id=review.owner,
-        text=f"{heading} · r{snapshot.revision}\n{field} · {display(snapshot.settings.get(field),unset)} → {after}\n{effect}",
+    review.emit(ticket,"sendMessage",dict(chat_id=review.owner,text=text,
         reply_markup={"inline_keyboard":[[{"text":confirm,"callback_data":f"pref/yes/{token}"},
                                            {"text":reject,"callback_data":f"pref/no/{token}"}]]}))
     return "preview"
@@ -102,9 +164,24 @@ def settings_callback(review, request, query):
         outcome, = review.conn.execute("SELECT beta.ui_decide_preference(%s,%s,%s,%s,%s)",args).fetchone()
     if outcome is None:
         return "denied"
-    return review.reply(request, {
-        "applied":"Settings approved for new proposals.",
-        "rejected":"Settings change rejected.",
-        "expired":"Settings review expired.",
-        "stale":"Settings changed. Open /settings and review again.",
-    }[outcome])
+    text = {
+        "applied":"Settings approved and saved. They apply to new schedules.",
+        "rejected":"Change rejected. Your settings stay as they were.",
+        "expired":"This settings preview expired. Please send the change again.",
+        "stale":"Your settings changed since this preview. Open /settings and try again.",
+    }[outcome]
+    return review.reply(request, text + (saved_policy(review) if outcome == "applied" else ""))
+
+
+def saved_policy(review):
+    """Everything now in force. The change is already saved, so a failed read only shortens the reply."""
+    try:
+        settings = load_preferences(review).settings
+        unset = LABELS[settings.get("language","en")][1]
+        lines = ["", "", "Now in force", *settings_lines(settings,unset)]
+        if settings.get("learning") or settings.get("enabled_domains"):
+            from dincharya.adhyayan.gateway import DEFAULTS, _settings_text
+            lines += ["", _settings_text({**DEFAULTS, **settings.get("learning",{})}, "adhyayan" in settings.get("enabled_domains",()))]
+        return "\n".join(lines)
+    except Exception:
+        return " Open /settings to see them."

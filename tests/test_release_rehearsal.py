@@ -123,10 +123,13 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second = RUNNER["STAGES"]
-        scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration]
-        self.assertEqual(len(set(scopes)), 4)
-        self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second])
+        first, second, third = RUNNER["STAGES"]
+        scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration]
+        self.assertEqual(len(set(scopes)), 6)
+        self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third])
+        self.assertIn("adhyayan.goal') IS  NULL", third.schema)
+        self.assertIn("adhyayan.goal') IS NOT NULL", third.result)
+        self.assertEqual([name[:8] for name, _, _ in third.chain(ROOT)], ["e0038_00", "e0038_01", "e0038_02"])
         self.assertEqual(second.capture, RUNNER["SCOPE_RELEASE"])
         for name in ("gregorian_occurrence_edit", "gregorian_dates", "lunar_window_first"):
             self.assertRegex(second.schema, name + r"[^ ]* IS  NULL")

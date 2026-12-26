@@ -79,7 +79,7 @@ CLARIFY = (
     ("Schedule class tomorrow at 6 AM America/New_York", "location_timezone_requires_review"),
     ("Kal subah 7 baje yoga schedule karo", "ambiguous_kal"),
     ("Schedule yoga on 2026-02-30 at 6 AM", "invalid_date_time_or_offsets"),
-    ("Schedule yoga tomorrow at 27 PM", "invalid_date_time_or_offsets"),
+    ("Schedule yoga tomorrow at 27 PM", "Give a valid AM/PM time."),
     ("Schedule yoga every Ekadashi at 6 AM", "lunar_qualification_required"),
     ("Schedule yoga on lunar Chaitra Shukla Navami every year", "lunar_qualification_required"),
     ("Cancel my class", "select_owner_bound_rule"),

@@ -4,6 +4,7 @@ import hmac
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from dincharya import telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.beta_preview import preview
 from dincharya.lunar_service import sign
@@ -11,17 +12,18 @@ from dincharya.recurring_intent import gregorian_label
 
 IST = ZoneInfo("Asia/Kolkata")
 AGENDA_LIMIT = 16  # beta.ui_agenda_v2 returns at most 16 rows (0027)
-STATUS = {"kept":"Change declined · original kept","removed":"Future schedule cancelled","replaced":"Replacement confirmed", "active":"Confirmed", "cancelled":"Cancelled", "expired":"Preview expired",
-          "paused":"Paused", "conflict":"Time already occupied"}
-NOTICE = {"kept":"Original rule kept.","removed":"Future occurrences already cancelled.","replaced":"Replacement already confirmed.", "active":"Already confirmed. To change it, request a new review.",
-          "cancelled":"Already cancelled.", "expired":"This preview expired. Request a fresh one.",
-          "paused":"This schedule is paused.", "conflict":"Please choose another time."}
-STATUS.update(occurrence_skipped="Occurrence skipped", occurrence_moved="Occurrence moved")
-NOTICE.update(occurrence_skipped="This occurrence is skipped.", occurrence_moved="This occurrence has moved.")
+STATUS = {"kept":"Not changed","removed":"Future schedule cancelled","replaced":"Replacement confirmed","active":"Confirmed","cancelled":"Cancelled",
+          "expired":"Preview expired","paused":"Paused","conflict":"Not saved, that time is already taken",
+          "occurrence_skipped":"Skipped once","occurrence_moved":"Moved once"}
+NOTICE = {"kept":"Nothing was changed.","removed":"This schedule is already cancelled.","replaced":"This change is already confirmed.",
+          "active":"Already confirmed. To change it, open /rules.","cancelled":"Already cancelled.",
+          "expired":"This preview expired. Please send the request again.","paused":"This schedule is paused.",
+          "conflict":"That time is already taken. Please choose another time.",
+          "occurrence_skipped":"This date is skipped.","occurrence_moved":"This date has moved."}
 
 
 def when(day, clock):
-    return f"{day:%d %b %Y} · {clock:%I:%M %p} IST"
+    return ui.timing(day, clock)
 
 
 SAFE_UNSUPPORTED={"Historical location or calculation profile requires review",
@@ -40,12 +42,14 @@ def curated(error,fallback):
 
 
 def historical_reply(question, calendar, *, detailed=False):
+    from dincharya.delhi_sun import sun_times
     from dincharya.historical_panchang import HistoricalPanchang, historical_text, label
     event = historical_text(question)
     reader = HistoricalPanchang(calendar)
     value = reader.read(event)
+    value.update(sun_times(calendar.kernel,event.day,value["dawns"]))
     if detailed:
-        return reader.display(event,value)
+        return detailed_text(reader,event,value)
     return concise(event,value,label,devanagari=any("\u0900"<=c<="\u097f" for c in question))
 
 
@@ -56,12 +60,32 @@ def label_for_rule(rule):
 
 
 def month_text(months):
+    """The lunar month in both conventions, once when they agree."""
     def name(convention):
         value=months.get(convention)
-        if not value:
-            return "withheld"
-        return ("Adhika " if value["intercalation"]=="adhika" else "")+value["month"].title()
-    return f"Māsa: {name('purnimanta')} (Purnimanta) · {name('amanta')} (Amanta)"
+        return ("Adhika " if value["intercalation"]=="adhika" else "")+value["month"].title() if value else "uncertain"
+    purnimanta,amanta=name("purnimanta"),name("amanta")
+    if purnimanta==amanta:
+        return f"Lunar month: {purnimanta}"
+    return f"Lunar month: {purnimanta} (Purnimanta), {amanta} (Amanta)"
+
+
+def sun_text(value,words=("Sunrise","Sunset","not available")):
+    """Sunrise and sunset in Delhi. A time the calculation withholds is named, never estimated."""
+    def shown(name):
+        at=value.get(name)
+        if at is None:
+            return words[2]
+        at=(at+timedelta(seconds=30)).astimezone(IST)       # to the nearest minute
+        return ui.clock(at)+("" if at.utcoffset()==timedelta(hours=5,minutes=30) else f" (UTC{at:%:z})")
+    return f"{words[0]}: {shown('sunrise_at')} · {words[1]}: {shown('sunset_at')}"
+
+
+def detailed_text(reader,event,value):
+    """The detailed reply with the sun times under its date line."""
+    head,_,rest=reader.display(event,value).partition("\n")
+    rest=rest.replace("Sunrise Lunar month:","Lunar month at sunrise:").replace("Event Lunar month:","Lunar month at that time:")
+    return f"{head}\n{sun_text(value)}\n{rest}"
 
 
 def concise(event,value,label,*,devanagari=False):
@@ -71,47 +95,61 @@ def concise(event,value,label,*,devanagari=False):
         def label(n):
             name="पूर्णिमा" if n==15 else "अमावस्या" if n==30 else names[(n-1)%15]
             return ("शुक्ल" if n<=15 else "कृष्ण")+" "+name
-        sunrise=value["sunrise"]
-        lines=[f"{event.day:%d %b %Y} · नई दिल्ली (IST)",
-               "सूर्योदय पर: "+label(sunrise) if sunrise else "सूर्योदय के पास तिथि परिवर्तन है। तिथि अनिश्चित है।"]
-        lines.append(month_text(value.get("sunrise_months",{})))
-        if event.clock is not None:
-            lines.append(month_text(value.get("months",{})))
-            lines.append(f"{event.clock:%H:%M} पर: {label(value['interval']['ordinal'])}")
-        for row in value["transitions"]:
-            at=datetime.fromisoformat(row["at"]).astimezone(IST)
-            lines.append(f"{label(row['ordinal'])} · आरम्भ {at:%H:%M}")
-        return "\n".join(lines)
-    sunrise = value["sunrise"]
-    lines=[f"{event.day:%d %b %Y} · New Delhi (IST)",
-           f"At sunrise: {label(sunrise)}" if sunrise else "Sunrise tithi withheld: the transition is too close to sunrise."]
-    if "sunrise_months" in value:
+    sunrise=value["sunrise"]
+    if devanagari:
+        lines=[f"{ui.day(event.day)} · नई दिल्ली (IST)",sun_text(value,("सूर्योदय","सूर्यास्त","उपलब्ध नहीं")),
+               "सूर्योदय पर तिथि: "+label(sunrise) if sunrise else "सूर्योदय के पास तिथि परिवर्तन है। तिथि अनिश्चित है।"]
+    else:
+        lines=[f"{ui.day(event.day)} · New Delhi (IST)",sun_text(value),
+               f"Tithi at sunrise: {label(sunrise)}" if sunrise else
+               "Tithi at sunrise: uncertain. It changes too close to sunrise to name one."]
+    if value.get("sunrise_months"):
         lines.append(month_text(value["sunrise_months"]))
-    elif not sunrise:
-        lines.append("Māsa and Paksha withheld at sunrise.")
     if event.clock is not None:
-        lines.append("Event "+month_text(value.get("months",{})))
-        lines.append(f"At {event.clock:%I:%M %p}: {label(value['interval']['ordinal'])}")
+        tithi=label(value["interval"]["ordinal"])
+        lines.append(f"{ui.clock(event.clock)} पर तिथि: {tithi}" if devanagari else f"Tithi at {ui.clock(event.clock)}: {tithi}")
+        if value.get("months",{})!=value.get("sunrise_months"):
+            lines.append(month_text(value.get("months",{})))
     for row in value["transitions"]:
-        at=datetime.fromisoformat(row["at"]).astimezone(IST)
-        lines.append(f"{label(row['ordinal'])} begins at {at:%I:%M %p}.")
+        at=ui.clock(datetime.fromisoformat(row["at"]).astimezone(IST))
+        lines.append(f"{label(row['ordinal'])} · आरम्भ {at}" if devanagari else f"{label(row['ordinal'])} begins at {at}.")
     return "\n".join(lines)
 
 
-
 def reminder_notes(offsets):
-    return ", ".join("at start" if x==0 else f"{x} min before" for x in offsets) or "none"
+    return ui.reminders(offsets)
+
+
 def reviewed_time(day, clock, duration):
-    timing = when(day, clock)
-    if duration is None:
-        return timing
-    end = datetime.combine(day, clock) + timedelta(minutes=duration)
-    return f"{timing} to {end:%d %b %Y, %H:%M} IST · {duration} min"
+    return ui.timing(day, clock, duration)+(f" · {ui.length(duration)}" if duration else "")
+
+
+def recurrence_text(rule, day, clock):
+    """(how it repeats, its first dates). A one-off has neither."""
+    freq=rule["frequency"]
+    if freq=="once":
+        return "",[]
+    if freq=="gregorian":
+        from dincharya.gregorian import GregorianRecurrence
+        repeat=GregorianRecurrence.from_payload(rule["gregorian"])
+        text,dates=repeat.summary(clock),repeat.dates(day,day+timedelta(days=min(400,(datetime.max.date()-day).days)))[:3]
+    else:
+        text={"daily":"Every day","weekly":f"Every {day:%A}","yearly":f"Every year on {day.day} {day:%b}"}[freq]+f" at {ui.clock(clock)}"
+        step={"daily":1,"weekly":7}.get(freq)
+        dates=[day+timedelta(days=step*n) for n in range(3)] if step else [day]
+    return text+gregorian_label(freq),dates
+
+
+def endless(rule):
+    """True for a repeat without an end. An end date or a number of times is already part of the repeat text."""
+    bounds=rule.get("gregorian") or {}
+    return rule["frequency"]!="once" and not (bounds.get("until") or bounds.get("count"))
 
 
 class Review:
     database_identity=("dincharya_beta_rehearsal","daily_gateway","daily_gateway")
     decision_reminders=False
+    overlap_advice="It can’t be saved at this time. Choose another time or cancel."
 
     def __init__(self,conn,key,owner,bot,record,calendar=None):
         if (not conn.autocommit or not positive(owner) or not positive(bot) or owner==bot
@@ -143,17 +181,44 @@ class Review:
             raise RuntimeError("UI operation requires inspection")
         return message
 
+    def remember_recurrence(self,proposal,text):
+        """Keep how a previewed schedule repeats, so its confirmation can say it again. In memory only."""
+        known=self.__dict__.setdefault("recurrences",{})
+        known[str(proposal)]=text
+        while len(known)>64:
+            known.pop(next(iter(known)))
+
+    def recurrence_of(self,proposal):
+        return self.__dict__.get("recurrences",{}).get(str(proposal),"")
+
+    def decided_text(self,status,title,proposal,day,clock,duration):
+        """The edited preview: what happened, to which schedule, and when it starts."""
+        repeat=self.recurrence_of(proposal)
+        first=("First: " if repeat else "")+reviewed_time(day,clock,duration)
+        return "\n".join(line for line in (f"{STATUS[status]} · {title}",repeat,first) if line)
+
+    def without_replaced(self,clashes,rule):
+        """(overlaps, whether the schedule being replaced was left out). Only the live review can tell them apart."""
+        return clashes,False
+
     def acknowledge_replay(self,body):
         response=self.record("answerCallbackQuery",body)
         if response.get("ok") is not True or response.get("result") is not True:
             raise RuntimeError("Callback acknowledgement unavailable")
 
-    def reply(self,request,text):
-        if len(text.encode("utf-16-le"))>8000:
-            raise ValueError("Use a shorter response page")
+    def reply(self,request,text,rows=None):
+        """One answer. `rows` of (label, callback data) become buttons."""
+        text=ui.fit(text)           # a long answer is shortened with a note, never dropped
         ticket,=self.conn.execute("SELECT beta.ui_reply(%s,%s,%s)",(self.owner,self.bot,request)).fetchone()
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text))
+        body=dict(chat_id=self.owner,text=text)
+        if rows:
+            body["reply_markup"]=ui.keyboard(rows)
+        self.emit(ticket,"sendMessage",body)
         return text
+
+    def clarify(self,u,text,reason,now):
+        """Say what is missing. The live review adds known answers as buttons."""
+        return self.reply(u["update_id"],reason)
 
     def handle(self,envelope,signature,now):
         if (now.utcoffset() is None or not isinstance(envelope,dict) or set(envelope)!={"command","timestamp","nonce"}
@@ -199,21 +264,21 @@ class Review:
                     return reply(curated(error,"Please check the date, time and Delhi location."))
                 return reply(answer)
         try:
-            v=None
-            if getattr(self,"gregorian_recurrence",False):
+            v=u.get("schedule")         # a study plan arrives parsed
+            if v is None and getattr(self,"gregorian_recurrence",False):
                 from dincharya.gregorian_intent import gregorian_request, preview_gregorian
                 if gregorian_request(text):
                     v=preview_gregorian(u,self.owner,now)
             if v is None:
                 v=preview(u,self.owner,now,allow_calendar_title=daily)
         except (Clarify,ValueError) as error:
-            return reply(curated(error,"Please give an activity, date and time, or ask a Delhi tithi question."))
+            return self.clarify(u,text,curated(error,"Please give an activity, date and time, or ask a Delhi tithi question."),now)
         a=v["activity"]
         rule=a["recurrence_rule"]
         freq=rule["frequency"]
         extended = freq == "gregorian" and getattr(self,"gregorian_recurrence",False)
         if not extended and (freq not in ("once","daily","weekly","yearly") or rule.get("interval_count")!=1):
-            return reply("This recurrence needs a separate review.")
+            return reply("I can’t schedule that kind of repeat yet.")
         title=a["title"]
         if not isinstance(title,str) or not title.isprintable() or not 1<=len(title)<=80:
             return reply("Please give a short activity name.")
@@ -221,60 +286,64 @@ class Review:
         clock=datetime.strptime(a["start_time"],"%H:%M").time()
         offsets=v["offset_minutes"]
         if extended:
-            recurrence = rule["summary"]
             u = {**u, "gregorian": rule["gregorian"], "explicit_offsets": a["explicit_offsets"],
                  "explicit_point": a["explicit_point"] or u.get("explicit_point",False)}
-        else:
-            recurrence={"once":"Once","daily":"Daily","weekly":f"Every {day:%A}","yearly":f"Every year on {day:%d %b}"}[freq]
-        recurrence += gregorian_label(freq)
+        recurrence,dates=recurrence_text(rule,day,clock)
         duration = a.get("duration_minutes")
         if duration is not None and u.get("explicit_point"):
-            return reply("Choose either a point appointment or an explicit duration.")
+            return reply("Choose either point (no length) or a length, not both.")
         if getattr(self, "daily", False):
             u, duration, offsets = self.apply_civil_preferences(u,duration,offsets)
         if duration is not None and not getattr(self, "daily", False):
-            return reply("Duration needs the daily scheduling profile.")
+            return reply("A length can’t be saved here. Please give only a start time.")
         if duration is not None:
             if not extended and day > now.astimezone(IST).date() + timedelta(days=400):
-                return reply("Duration needs a start within the 400-day scheduling horizon.")
+                return reply("With a length, the first date must be within the next 400 days.")
             u = {**u, "duration_minutes": duration}
+        known=True
         try:
             outside_projection = extended and day > now.astimezone(IST).date()+timedelta(days=400)
             clashes=[] if outside_projection else self.overlaps(day,clock,duration)
+            if clashes and "change_target" in u:
+                clashes,known=self.without_replaced(clashes,u["change_target"])
         except Exception:
-            return reply("I could not check availability for that time, so I have not prepared a confirmation. Please try again.")
+            return reply("I could not check that time for overlaps, so nothing was prepared. Please try again.")
         try:
             row=self.reserve_preview(u,title,freq,day,clock,offsets)
         except Exception as error:
             if not extended or getattr(error,"sqlstate",None)!="P2001":
                 raise
-            return reply("The first occurrence changed before the preview could be saved. Send the schedule again.")
+            return reply("The first date passed before the preview was ready. Please send the request again.")
         if row is None:
             if "change_target" in u and getattr(self,"gregorian_recurrence",False):
-                return reply("Review the current rule in /rules. A rule with occurrence changes needs cancellation "
-                             "before you can create a replacement series.")
-            return reply("That rule is no longer active. Use /rules for the current list.")
+                return reply("That schedule can’t be replaced. It may have changed: open /rules and try again. "
+                             "If you skipped or moved one of its dates, cancel it and create a new one.")
+            return reply("That schedule is no longer active. Open /rules for the current list.")
         p,ticket,heading=row
-        notes=reminder_notes(offsets)
+        lines=[heading,recurrence or reviewed_time(day,clock,duration)]
+        if recurrence:
+            lines.append(f"First date{'s' if len(dates)>1 else ''}: {ui.days(dates)} (IST)")
+            if duration:
+                lines.append(f"Duration: {ui.length(duration)}, until {ui.ending(datetime.combine(day,clock),duration)}")
+        lines.append("Reminders: "+reminder_notes(offsets))
+        if endless(rule):
+            lines.append("Ends: no end date, repeats until you cancel it")
         if outside_projection:
-            notes += " · Slots will be projected when the first occurrence enters the 400-day window."
-        timing = reviewed_time(day, clock, duration)
+            lines.append("The first date is more than 400 days away. It appears in your agenda closer to the time.")
+        text="\n".join(lines)+u.get("preview_note","")
         confirm,cancel = ("Confirm","Cancel")
         if "preference_snapshot" in u:
             from dincharya.preference_review import LABELS
             _,_,_,confirm,cancel = LABELS[u["preference_snapshot"].settings.get("language","en")]
-        conflict="".join(f"\nConflict: overlaps '{t}' at {a:%H:%M} ({f'{d} min' if d is not None else 'duration unspecified'})."
-                         for t,a,d in clashes[:3])
-        if len(clashes)>3:
+        if clashes:
+            text+="".join(f"\nOverlaps {t} at {ui.clock(a)}"+(f" ({ui.length(d)})" if d else "") for t,a,d in clashes[:3])
             more=len(clashes)-3
-            conflict+=f"\nand {more} more overlapping appointment{'s' if more>1 else ''}."
-        if conflict and "change_target" in u:
-            conflict+=("\nA listed appointment may be the rule being replaced. Check each one before confirming."
-                       "\nThis check is advisory; confirmation is final.")
-        elif conflict:
-            conflict+=("\nThis appointment cannot be confirmed as drafted. Change the time or cancel."
-                       "\nThis check is advisory; confirmation is final.")
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}{conflict}",
+            if more>0:
+                text+=f"\nand {more} more overlapping appointment{'s' if more>1 else ''}"
+            text+="\n"+(self.overlap_advice if known else
+                        "If that is the schedule you are replacing, you can confirm. Otherwise choose another time.")
+        self.remember_recurrence(p,recurrence)
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
         return "preview"
@@ -343,7 +412,7 @@ class Review:
             return "denied"
         status,method,ticket,title,day,clock,*timing=row
         if method=="editMessageText":
-            text=f"{STATUS[status]} · {title}\n{reviewed_time(day,clock,timing[0] if timing else None)}"
+            text=self.decided_text(status,title,token,day,clock,timing[0] if timing else None)
             if status=="active" and self.decision_reminders:
                 text+=self.committed_reminders(token)
             body=dict(chat_id=self.owner,message_id=m["message_id"],text=text,reply_markup={"inline_keyboard":[]})
@@ -368,8 +437,8 @@ class Review:
         if not rows:
             return ""
         if rows[0][1]=="beyond_horizon":
-            return "\nReminders not scheduled yet (outside the projection horizon): "+reminder_notes(
-                [minutes for minutes,_ in rows])
+            return ("\nReminders: "+reminder_notes([minutes for minutes,_ in rows])
+                    +"\nThe first date is more than 400 days away. It appears in your agenda closer to the time.")
         text="\nReminders: "+reminder_notes([minutes for minutes,state in rows if state=="saved"])
         missed=[minutes for minutes,state in rows if state=="elapsed"]
-        return text+("\nAlready passed, not sent: "+reminder_notes(missed) if missed else "")
+        return text+("\nToo late for this date, not sent: "+reminder_notes(missed) if missed else "")

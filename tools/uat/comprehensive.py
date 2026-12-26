@@ -28,13 +28,13 @@ CATALOGUE = Path(__file__).with_name("comprehension") / "catalogue.json"
 LIVE = ("live-read", "live-preview", "live-conversation")
 SPACING, QUIET, MAX_TURN, MAX_SECONDS, OVERHEAD, LATE = 6, 4, 30, 4 * 3600, 120, 30
 FULL_EVERY = 25  # full history rescan cadence (audits)
-RESTART = "Nothing was drafted. Send one complete request to start again, or /abort."
+RESTART = "Nothing was drafted. Send one complete request to start again."
 ABORT_ACK = ("Cancelled the unfinished request. Nothing was changed or drafted. "
-             "Saved schedules and any confirmation already shown are unchanged.")
+             "Saved schedules and any preview already shown are unchanged.")
 # One detector for every release mutation outcome (daily_review.STATUS/NOTICE, preference_review, conflict override).
 MUTATION = re.compile(r"(?im)^(?:Confirmed\b|Replacement confirmed|Future schedule cancelled|Paused\s*(?:·|$)|Resumed\b"
-                      r"|Settings approved|The reviewed conflict override was applied|Already confirmed"
-                      r"|Replacement already confirmed|Future occurrences already cancelled|This schedule is paused)")
+                      r"|Settings approved|Saved at the same time as the overlapping|Already confirmed"
+                      r"|Replacement already confirmed|This change is already confirmed|This schedule is already cancelled|This schedule is paused)")
 CONFIRMED = MUTATION
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 TIME_TAIL = re.compile(r"\d{2} [A-Z][a-z]{2} \d{4} · \d{1,2}:\d{2} [AP]M IST.*")
@@ -44,7 +44,7 @@ TIME_LINE = re.compile(r"\d{2} [A-Z][a-z]{2} \d{4} · \d{1,2}:\d{2} [AP]M IST")
 PRIVATE_SHAPE = re.compile(SHAPES["agenda"] + "|" + SHAPES["rules"] + "|" + SHAPES["settings"]
                            + r"|(?i:conflict|overlaps|occupied|\bfree\b|available|appointment)", re.M)
 QUOTED = re.compile(r"['\"“”‘’«»]|overlaps|Conflict")
-NOTICE = {"cancelled": "Already cancelled.", "kept": "Original rule kept."}  # dincharya/daily_review.py
+NOTICE = {"cancelled": "Already cancelled.", "kept": "Nothing was changed."}  # dincharya/daily_review.py
 PUBLIC_READ = ("help", "status", "date", "tithi", "observance")
 SLASH = frozenset({"/help", "/status", "/date", "/settings", "/today", "/tomorrow", "/upcoming", "/rules",
                    "/panchang", "/observance", "/details", "/paused", "/abort", "/unknowncommand"})

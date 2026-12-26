@@ -1,6 +1,7 @@
 # M3 Adhyayan implementation specification
 
-**Status: assigned (D28, 26 December 2026).** Defaults A-1 to A-6 are approved, with configurable revision intervals and thresholds. The rest of this
+**Status: assigned (D28, 26 December 2026).** Defaults A-1 to A-6 are approved, with configurable revision intervals and thresholds.
+What is built, and where it is simpler than this draft, is in the [assignments](engineering/M3-ADHYAYAN-ASSIGNMENTS.md#status). The rest of this
 paragraph is the earlier hold. Under OD-22, M2 cannot close and M3 cannot begin until Levels 1, 2
 and 3 meet their mandatory scope and the owner accepts the integrated release. OD-01 (D01) also requires M2 to finish
 before any new domain. Current M2 state is in [FINAL-01](engineering/FINAL-01.md), which records HOLD. This document
@@ -48,8 +49,8 @@ Non-goals for M3:
   Keyword matching alone never authorizes a write.
 - **Mock-only models** (OD-02, `dincharya/model_mode.py`). Development and CI have no model network.
   `network_enabled()` stays false. A missing mock fixture produces an honest "not available" reply, never a fallback.
-- **Preview, confirm, journal.** Every write goes through a preview bound to a revision and an explicit confirmation,
-  then into the journal. Stale, replayed and foreign presses fail closed (SEC-01 to SEC-04).
+- **Preview, confirm.** Every write goes through a preview bound to a revision and an explicit confirmation. Calendar and settings changes
+  then go into the journal; learning records do not ([D29](DECISIONS.md)). Stale, replayed and foreign presses fail closed (SEC-01 to SEC-04).
 - **Personal now, tenant-aware by design** (D26, AGENTS.md roadmap). The application stays single-user. Interfaces
   still carry an explicit owner scope, so M5 can add an authenticated tenant boundary without redesign.
 - **Privacy.** Model context is minimal. Shared reference data is kept apart from user-owned data. Telegram is not

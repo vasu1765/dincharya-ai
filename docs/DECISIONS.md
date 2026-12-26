@@ -1,5 +1,25 @@
 # Development decisions
 
+## D30 — 35-day approvals, weekly restore check, date corrections (27 December 2026)
+
+- The owner approved approvals of 35 days. `e0038_02` lets the database accept exactly 7 or 35 days; releases and renewals now ask for 35.
+- Checking backups no longer depends on renewing: the background operation backs up every night and proves once a week that a backup restores.
+  A renewal still makes and checks its own backup, because the journaled cutover is bound to one.
+- The owner approved the date corrections of PR #59. `docs/m2-release-readoption.json` binds the new `recurring_intent.py`; the other 71 reviewed
+  files are unchanged. The record takes effect when the owner approves the release that contains it.
+
+## D29 — Learning data stays outside the authority journal (26 December 2026)
+
+Engineering decision, made on the owner's instruction to resolve this difference from the M3 specification without extra complexity.
+
+- **Journaled, unchanged:** everything that can cause a reminder or change what the assistant may do. A study plan and every change to it is an ordinary
+  calendar approval, and learning settings are an ordinary settings change. Both already go through the journal.
+- **Not journaled:** goals, topics, references, reports, quiz answers and revision dates. They can never send anything.
+- **Why nothing is lost:** the journal does not restore rows. It proves which approvals happened, so an old backup cannot repeat a send or revive an old
+  approval. After a restore, learning data returns to the backup, as calendar rows do, and older previews no longer work.
+- **What protects learning data instead:** a preview and one confirmation, a check that nothing changed since the preview, reports that cannot be edited
+  or deleted, and the nightly encrypted backup. Release sessions compare every learning row between the database and its restored backup.
+
 ## D28 — Milestone 2 accepted; Milestone 3 assigned (26 December 2026)
 
 - The owner formally accepts Milestone 2 at release `902282c` with the recommendations in [M2 exit](engineering/M2-EXIT.md). OD-22 is satisfied.

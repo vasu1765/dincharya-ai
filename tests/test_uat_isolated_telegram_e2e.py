@@ -928,9 +928,9 @@ class FakeWorld(userclient.UserClientAdapter):
         elif text == "/rules":
             rules = [p for p in self.db["proposal"] if p["state"] == "active"]
             if not rules:
-                self._ui(reply_update=update, message=self._bot("No active rules on this page."))
+                self._ui(reply_update=update, message=self._bot("You have no active schedules. To add one, send for example: Schedule Walk every day at 7 AM"))
             else:
-                lines, buttons = ["Active rules · page 1/1 · IST"], []
+                lines, buttons = ["Your schedules · page 1 of 1 (IST)"], []
                 for n, p in enumerate(rules, 1):
                     lines.append(f"{n}. {p['title']} · {p['frequency'].title()} at {p['at_time'][:5]} · Duration unspecified")
                     for action in ("modify", "cancel", "pause"):
@@ -986,7 +986,7 @@ class FakeWorld(userclient.UserClientAdapter):
         if p["state"] != "pending":
             if not any(c["proposal"] == pid and c["method"] == "answerCallbackQuery" for c in self.db["ui_call"]):
                 self._ui(proposal=pid, method="answerCallbackQuery", chat=None, message=None)
-            return {"active": "Already confirmed. To change it, request a new review.", "cancelled": "Already cancelled.",
+            return {"active": "Already confirmed. To change it, open /rules.", "cancelled": "Already cancelled.",
                     "expired": "This preview expired. Request a fresh one."}[p["state"]]
         change = next((c for c in self.db["ui_change"] if c["proposal"] == pid), None)
         if change and verb == "confirm":
@@ -1632,9 +1632,12 @@ class DispatcherReplay(unittest.TestCase):
     def fake_self(self, rows, sent):
         conn = SimpleNamespace(execute=lambda sql, args=(): SimpleNamespace(
             fetchall=lambda: rows, fetchone=lambda: ("ticket",)))
-        return SimpleNamespace(conn=conn, owner=USER, bot=BOT, conflict_router=object(),
+        from dincharya.daily_live import LiveReview
+        review = object.__new__(LiveReview)
+        review.__dict__.update(conn=conn, owner=USER, bot=BOT, conflict_router=object(),
                                emit=lambda ticket, method, body: sent.append(body) or 41,
-                               reply=lambda request, text: sent.append({"text": text}) or "reply")
+                               reply=lambda request, text, rows=None: sent.append({"text": text}) or "reply")
+        return review
 
     def buttons(self, body):
         return tuple((b["text"], b["callback_data"]) for row in body["reply_markup"]["inline_keyboard"] for b in row)
@@ -1646,7 +1649,7 @@ class DispatcherReplay(unittest.TestCase):
         rule = (str(uuid4()), 1, "call L2abcdef", "daily", now.date(), now.time(), [15, 0], now + timedelta(days=1), None, 1)
         lunar = (str(uuid4()), 1, "Vrat L2abcdef", "lunar shukla ekadashi", now.date(), now.time(), [], None, 60, 2)
         sent = []
-        daily_live.LiveReview.rule_page(self.fake_self([rule, lunar], sent), 77, 1, now)
+        daily_live.LiveReview.rules_command(self.fake_self([rule, lunar], sent), 77, "", 1, now)
         body = sent[-1]
         self.assertEqual(e2e.classify(body["text"], self.buttons(body), self.manifest), "rules-page")
         labels = [label for label, _ in self.buttons(body)]
@@ -1656,7 +1659,7 @@ class DispatcherReplay(unittest.TestCase):
         body = sent[-1]
         self.assertEqual(e2e.classify(body["text"], self.buttons(body), self.manifest), "paused-page")
         sent = []
-        daily_live.LiveReview.rule_page(self.fake_self([], sent), 79, 1, now)
+        daily_live.LiveReview.rules_command(self.fake_self([], sent), 79, "", 1, now)
         self.assertEqual(e2e.classify(sent[-1]["text"], (), self.manifest), "rules-read")
 
     def test_real_conflict_disclosure_page_classifies_structurally(self):
@@ -1668,10 +1671,10 @@ class DispatcherReplay(unittest.TestCase):
                               start + timedelta(minutes=15), (), (), "standup L2abcdef")
         (text,) = render_pages([entry])
         offer = str(uuid4())
-        last = (("Approve conflict override", make_callback("approve", offer, 1)),
-                ("Details", make_callback("inspect", offer, 1)), ("Keep schedules", make_callback("cancel", offer, 1)))
+        last = (("Save anyway", make_callback("approve", offer, 1)),
+                ("Details", make_callback("inspect", offer, 1)), ("Don’t save", make_callback("cancel", offer, 1)))
         self.assertEqual(e2e.classify(text, last, self.manifest), "conflict-preview")
-        for bad in (last[1:] + (("Approve conflict override", make_callback("approve", str(uuid4()), 1)),),
+        for bad in (last[1:] + (("Save anyway", make_callback("approve", str(uuid4()), 1)),),
                     (("Details", make_callback("approve", offer, 1)),) + last[1:],
                     last + (("Extra", "rule/" + str(uuid4())),)):
             self.assertEqual(e2e.classify(text, bad, self.manifest), "malformed-controls")
@@ -1681,7 +1684,7 @@ class DispatcherReplay(unittest.TestCase):
     def test_receipt_classes_match_application_literals(self):
         source = (ROOT / "dincharya/daily_review.py").read_text()
         for literal in ("Confirmed", "Cancelled", "Paused", "Replacement confirmed", "Future schedule cancelled",
-                        "Preview expired", "Already confirmed. To change it, request a new review.", "Already cancelled."):
+                        "Preview expired", "Already confirmed. To change it, open /rules.", "Already cancelled."):
             self.assertIn(f'"{literal}"', source)
 
 
@@ -2260,7 +2263,7 @@ class DispatcherReplayOfManifest(unittest.TestCase):
         first = parse(approve)
         self.assertEqual((first.title, first.tithi, first.paksha, first.clock, first.duration, first.offsets),
                          ("l2 orbit l2abcdef", 11, "shukla", "06:00", 60, (15,)))
-        self.assertIn("first occurrence only, or automatic", missing(first))
+        self.assertIn("only the first date, or later dates automatically", missing(first))
         answer = parse(e2e.render_text(steps["L2-LUNAR-SCHEDULE-APPROVE"][1]["text"], self.TAG, self.DUE), first)
         self.assertEqual((answer.approval, missing(answer)), ("auto", None))
         withheld = parse(e2e.render_text(steps["L2-LUNAR-WITHHELD"][0]["text"], self.TAG, self.DUE))

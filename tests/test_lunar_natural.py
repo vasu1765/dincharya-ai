@@ -19,7 +19,7 @@ class NaturalLunarTest(unittest.TestCase):
 
     def test_multi_turn_retains_values_and_requires_approval(self):
         original=parse("Schedule yoga every Krishna Dashami at 7 AM for one hour; 15 minutes before")
-        self.assertIn("first occurrence",missing(original))
+        self.assertIn("only the first date",missing(original))
         complete=parse("automatic",original)
         self.assertEqual((complete.duration,complete.offsets,complete.approval),(60,(15,),"auto"))
         self.assertIsNone(missing(complete))

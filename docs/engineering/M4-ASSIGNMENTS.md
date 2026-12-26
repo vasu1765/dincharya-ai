@@ -1,0 +1,96 @@
+# M4 work packages: understanding ordinary sentences
+
+**Not started.** M4 starts only after the owner accepts Milestone 3. Design: [M4 specification](../M4_INTELLIGENCE_SPEC.md), with the owner's seven
+decisions (D1 to D7 below) in its section 8. Where the two differ, this file and section 8 are right.
+
+**Who:** Claude implements and reviews every package. A second Claude session, which did not write the parser, writes the unseen sentences and does the
+review. Codex does one review of the whole of M4 before its release, not one per package.
+
+**Database:** no package needs a migration. If one seems to need it, stop and ask the owner.
+
+## Start point
+
+Measured on 26 December 2026 with `scripts/corpus-report.py` on the M3 candidate, before PR #59:
+
+- All 400 cases: 85 right, 307 ask, 8 wrong, 0 unsafe. With PR #59: 87 right, 4 wrong.
+- The 364 cases for M4: 73 right. Hindi 3 of 55, Hinglish 6 of 68.
+- The numbers in section 1 of the specification are older. Run `--update` once at the start of M4.
+
+## Order
+
+| | Package | Size | Needs | Decision | Can run at the same time as |
+| --- | --- | --- | --- | --- | --- |
+| WP0 | Unseen sentences and test suite | S | M3 accepted | none | everything |
+| WP1 | One entry point, clear refusals | M | M3 accepted | D7 | WP0 |
+| WP2 | Dates, times and words in three languages | L | WP1 | D1, D2, D3 | WP0, WP7 part a |
+| WP3 | Open question and last draft | M | WP2 | D3 | WP7 |
+| WP4 | Find and change saved schedules | M | WP3 | none | WP5, WP7 |
+| WP5 | Several items, learning sentences | S | WP3 | D4 | WP4, WP7 |
+| WP6 | Look at a model | S | WP5 | D5 | WP8 |
+| WP7 | Festival dates from a table | S | a: WP1, b: WP2 | D6 | WP2 to WP5 |
+| WP8 | Last fixes and release | M | WP4, WP5 | none | WP6 |
+
+Packages that run together use separate branches. Only one of them edits `daily_live.py` at a time. Merge WP4 before WP5.
+
+## Every package must pass
+
+- `tests/test_language_corpus.py`: nothing unsafe, no crash, no case worse than before.
+- The target below, and on its 20 unseen sentences the same percentage minus 10 points.
+- The offline tests, and the three existing real-database suites: `scripts/l2test.py --suite m2`, `study` and `ux`.
+- Its new `NL-` cases in `scripts/l2test.py --suite language`. These use the real worker and PostgreSQL with invented data.
+
+## Packages
+
+**WP0. Unseen sentences and test suite.** Write 20 invented sentences for each of WP1 to WP5 in `tests/corpus/unseen.json`. The author of the parser does not
+read them before the package is measured. Add the empty suite `tools/l2test/language.py` and a corpus-report option for the second file.
+
+**WP1. One entry point, clear refusals.** New `dincharya/intents.py` (the list of intents) and `dincharya/plain_text.py` (spelling, digits, negation, quotes,
+left-over words). Move the routing out of `daily_live.py`; the old parsers stay behind it. Edit `local_intent.py`, `recurring_intent.py`, `beta_preview.py`, `feedback_intent.py`.
+- Target: negation, quoted, confirm and out-of-scope, 43 of 50 right (12 today). No single message gives a wrong result.
+- Also correct the festival reply that says lunar scheduling is withheld.
+- `NL-REFUSE`, `NL-QUOTED-TITLE`, `NL-LEFT-OVER-WORD`. If D7 is not answered, `recurring_intent.py` waits and the rest goes on.
+
+**WP2. Dates, times and words.** New `dincharya/read_fields.py`: finds date, time, length and reminder anywhere in English, Hindi or Hinglish.
+Edit `local_intent.py`, `clarify_options.py`, `gregorian_intent.py`, `lunar_natural.py`, `daily_queries.py`, `historical_intent.py`, `preference_review.py`.
+- Target: create, datetime, reminder, read, settings, panchang and lunar, 146 of 182 right (40 today). Hindi and Hinglish each 75% of these.
+- D1: a kal or parso preview has the line "Kal = tomorrow". Test 11:30, 00:15 and 04:00 with a fixed clock.
+- `NL-HINDI-CREATE`, `NL-HINGLISH-REMINDER`, `NL-KAL`, `NL-CAN-YOU`, `NL-READ-DAY`.
+
+**WP3. Open question and last draft.** New `dincharya/conversation.py`, in memory only, 15 minutes. Edit `telegram_ui.py`, `daily_choices.py`, `daily_live.py`.
+Extend the answer buttons that M3 already has; do not build a second kind.
+- Target: incomplete, followup and edit-draft, 62 of 72 right (15 today).
+- A change withdraws the old draft first, then shows the new preview. Use the existing cancel path with the saved message number.
+- Typed answers such as "6pm", "PM", "yes" and "tomorrow" work since the M3 release. Keep them working for the new questions.
+- `NL-EDIT-DRAFT`, `NL-OLD-DRAFT-BUTTON`, `NL-ANSWER-TYPED`, `NL-RESTART-FORGETS`.
+
+**WP4. Find and change saved schedules.** New `dincharya/find_schedule.py`. Edit `daily_choices.py`, `daily_queries.py`. Use today's replacement, skip, move and
+free-time database functions.
+- Target: manage, question and hypothetical, 41 of 51 right (6 today). The corpus runner needs a few invented saved schedules for this.
+- `NL-MOVE-RULE`, `NL-SKIP-ONE-DAY`, `NL-TWO-MATCHES`, `NL-AM-I-FREE`, `NL-CANCEL-ALL-ASKS`.
+
+**WP5. Several items, learning sentences.** Edit `intents.py`, `conversation.py`, `adhyayan/intent.py`, `adhyayan/gateway.py`.
+- D4: one list with a button for each item, up to three. A button that was used does not close the others.
+  Do not try to prepare two previews for one message: `beta.proposal.request_id` is unique.
+- Target: several, 7 of 9 right (0 today); study, 9 of 10 (0 today). First change the corpus runner: it must press the item buttons, and it must run the study cases
+  with learning on. Today it runs them with learning off, so the study number says nothing yet.
+- `NL-TWO-ITEMS`, `NL-LEARN-OR-SCHEDULE`.
+
+**WP6. Look at a model.** List what still fails and say what a local model could fix. Stop there. Add nothing unless the owner asks for it. If he does, it must gain 10 points on
+the unseen sentences, with nothing unsafe and nothing worse.
+
+**WP7. Festival dates from a table.** Change `daily_observance.py` into one small table: festival, year, tradition, date and source. (a) "When is Diwali in 2027?".
+(b) "2 days before Diwali at 9 AM": one ordinary dated preview that names the festival date.
+- Target: 20 of the 25 festival cases. First update the cases that expect a refusal and now have a date. A year that is not in the table is refused.
+- `NL-FESTIVAL-DATE`, `NL-BEFORE-FESTIVAL`. This package may ship after M4.
+
+**WP8. Last fixes and release.** The targets above add up to 299 of 364, and M4 needs 310 (85%). So plan one round of fixes for about 11 cases.
+- M4 is ready when 310 of 364 are right, Hindi and Hinglish are each 80%, nothing is wrong or unsafe, and all four suites pass.
+- Then the one Codex review, its corrections, and the owner's short personal run in Telegram. The owner installs the release.
+
+## Do not build
+
+- A cloud or paid model, a confidence score, or a parser that learns from messages.
+- A second set of buttons, tables or approval steps. Confirm stays the only way to save.
+- Memory of conversations in the database, or a log of the owner's sentences.
+- Calculated festival dates, yearly festival reminders, fasting rules, or places other than Delhi.
+- New Python packages, or a rewrite of the lunar calculation.

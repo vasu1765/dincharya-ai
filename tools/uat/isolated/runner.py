@@ -137,11 +137,14 @@ def callback_binding_checks(now=None):
         record(name, got == "denied" and bool(calls) == decided and len(review.emit.mock_calls) == 0,
                f"reply={got!r} decide_calls={len(calls)}")
     rule = "00000000-0000-0000-0000-000000000001"
-    prompt = "Send the complete replacement starting with Replace with Schedule."
+    prompt = "Send the new version in full, starting with Replace with."
     for name, mutate, expect in (("exact", {}, prompt), ("wrong-message-id", {"mid": 7777}, "denied"),
                                  ("expired", {"expiry": now.timestamp() - 1}, "denied"),
                                  ("wrong-sender", {"sender": 999}, "denied"), ("unknown", {"data": "rule/unknown"}, "denied")):
         review, _ = offline.make_dispatcher()
+        review.conn.execute.side_effect = None                   # whether the schedule is lunar, and no listed schedule
+        review.conn.execute.return_value.fetchone.return_value = (False,)
+        review.conn.execute.return_value.fetchall.return_value = []
         review.rule_actions["rule/abc"] = (message, mutate.get("expiry", now.timestamp() + 600), "modify", rule, 1)
         got = call(review, query(mutate.get("data", "rule/abc"), mutate.get("sender", owner), mutate.get("mid", message)))
         ok = got.startswith(expect) if name == "exact" else got == expect

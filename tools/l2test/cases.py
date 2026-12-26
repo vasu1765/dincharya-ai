@@ -10,6 +10,8 @@ import secrets
 import time
 from zoneinfo import ZoneInfo
 
+from dincharya import telegram_ui as ui
+
 from . import stage as stg
 from .stage import OTHER
 
@@ -192,7 +194,8 @@ def preference_offsets(env):
 def clarify(env):
     t = tag()
     out = say(env, f"Schedule {t} on 2027-01-13")
-    check(texts(out) and not any(buttons(e) for e in out), "expected a clarification without controls")
+    check(texts(out) and not any(b["callback_data"].startswith("confirm/") for e in out for b in buttons(e)),
+          "expected a clarification without a confirmation")
     mid, confirm, cancel, pid, _ = preview(env, f"Schedule {t} on 2027-01-13 at 02:20; none; point")
     press(env, mid, cancel)
     check(rule(env, pid)[0] == "cancelled", "clarified draft not cancelled")
@@ -286,13 +289,13 @@ def lunar_withheld(env):
     before = env.q("SELECT count(*) FROM beta.proposal")[0][0]
     out = say(env, f"Schedule L2 Moon {tag()} every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; 15 minutes before",
               timeout=60)
-    check(out and "first occurrence" in " ".join(texts(out)), "no first-occurrence question: %r" % texts(out))
+    check(out and "only the first date" in " ".join(texts(out)), "no first-date question: %r" % texts(out))
     nxt = say(env, "automatic future occurrences", timeout=60)
-    check("No unique qualified lunar profile" in " ".join(texts(nxt)) and not any(buttons(e) for e in nxt),
+    check("no checked dates" in " ".join(texts(nxt)) and not any(buttons(e) for e in nxt),
           "automatic lunar rule not withheld: %r" % texts(nxt))
     say(env, "What was the tithi in Delhi on 2023-12-06?", timeout=40)
     tithi = say(env, "Remind me on this tithi every year at 7 AM", timeout=60)
-    check("No qualified future occurrence" in " ".join(texts(tithi)) and not any(buttons(e) for e in tithi),
+    check("No checked date is available" in " ".join(texts(tithi)) and not any(buttons(e) for e in tithi),
           "tithi-anniversary rule not withheld: %r" % texts(tithi))
     check(env.q("SELECT count(*) FROM beta.proposal")[0][0] == before, "withheld lunar request created a rule")
 
@@ -472,14 +475,14 @@ def conflict_override(env):
     mid = page["result"]["message_id"]
     ops = journal_operations(env)
     done = press(env, mid, f"approve|{offer}|1", timeout=30)
-    check(any("conflict override was applied" in x for x in texts(done)), "no override acknowledgement: %r" % texts(done))
+    check(any("Saved at the same time as the overlapping" in x for x in texts(done)), "no override acknowledgement: %r" % texts(done))
     check(rule(env, clash[0][0])[0] == "active" and len(occurrences(env, clash[0][0])) == 1, "override did not activate exactly one occurrence")
     check(env.q("SELECT state FROM beta.override_offer WHERE id=%s", (offer,)) == [("consumed",)], "offer not consumed")
     check(journal_operations(env) == ops + 1, "override did not record exactly one journal operation")
     # replay: no second effect
     again = press(env, mid, f"approve|{offer}|1", timeout=8)
     check(len(occurrences(env, clash[0][0])) == 1 and journal_operations(env) == ops + 1, "replayed approval changed state")
-    check(not any("override was applied" in x for x in texts(again)), "replayed approval re-applied the override")
+    check(not any("Saved at the same time" in x for x in texts(again)), "replayed approval re-applied the override")
     # declined path on a second overlapping request
     out = say(env, f"Schedule L2 second {t} tomorrow at 9:20 PM for 30 minutes; none")
     page2 = next((e for e in out if any(b["callback_data"].startswith("cancel|") for b in buttons(e))), None)
@@ -600,15 +603,15 @@ def lunar_schedule(env):
     t = tag()
     before_days = lunar_upcoming()
     out = say(env, f"Schedule L2 Moon {t} every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; 15 minutes before", timeout=60)
-    check(out and "first occurrence" in " ".join(texts(out)), "no first-occurrence question: %r" % texts(out))
+    check(out and "only the first date" in " ".join(texts(out)), "no first-date question: %r" % texts(out))
     out = say(env, "automatic future occurrences", timeout=60)
     page = next((e for e in out if e["method"] == "sendMessage" and buttons(e)), None)
     check(page, "no lunar preview with controls: %r" % texts(out))
     body = page["body"]["text"]
     after_days = lunar_upcoming()
     firsts = {before_days[0], after_days[0]}
-    shown = {d for d in firsts if datetime.fromisoformat(d).strftime("%d %b %Y") in body}
-    check(shown and "Automatic within this exact profile" in body and "reviewed astronomical calculation" in body,
+    shown = {d for d in firsts if ui.day(datetime.fromisoformat(d)) in body}
+    check(shown and "scheduled automatically until" in body and "reviewed astronomical calculation" in body,
           f"preview does not show the reviewed first occurrence {sorted(firsts)}: {body!r}")
     confirm = next(b["callback_data"] for b in buttons(page) if b["callback_data"].startswith("confirm/"))
     pid = confirm.split("/", 1)[1]
@@ -624,18 +627,111 @@ def lunar_schedule(env):
     slots = env.q("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0]
     check(slots == len(starts), f"{slots} slots for {len(starts)} occurrences")
     listing = say(env, "/rules")
-    check(any(t in x and "Lunar Monthly at 06:00" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
+    check(any(t in x and "Every lunar month at 6:00 AM" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
     cmid, cdata = rule_button(env, t, "Cancel")
     pv = press(env, cmid, cdata)
     press(env, *confirmation(pv))
     check(by_title(env, t)[0][1] == "cancelled" and not occurrences(env, pid), "lunar rule not cancelled")
 
 
+# -- PAN-15: the owner's Ekadashi requests of 12 December, with both adjacent calendar periods published ---------------
+PAN15 = tuple(f"{window}/purnimanta-{ordinal}" for window in ("incident", "forecast") for ordinal in (11, 26))
+
+
+def pan15_dates(now=None):
+    """(Shukla days, Krishna days, first covered day, end) still ahead at 06:00 IST in the earliest reviewed period where
+    both have one, read from the digest-verified files. None when neither period has a pair left."""
+    from tools.uat.isolated import lunar_fixture as fx
+    now = (now or datetime.now(IST)) + timedelta(seconds=30)
+    _, _, files = fx.load(Path(__file__).resolve().parents[2])
+    for shukla, krishna in (PAN15[:2], PAN15[2:]):
+        profiles = [json.loads(files[f"{name}.profile"]) for name in (shukla, krishna)]
+        ahead = [[d for d in fx.selected_days(p)
+                  if now < datetime.fromisoformat(d).replace(hour=6, tzinfo=IST) < now + timedelta(days=400)] for p in profiles]
+        if all(ahead):
+            return (*ahead, profiles[0]["first"], profiles[0]["end"])
+    return None
+
+
+def pan15_precheck(now=None):
+    return None if pan15_dates(now) else "the reviewed calendar files have no Shukla and Krishna Ekadashi pair ahead"
+
+
+def pan15_request(env, text):
+    """The two-message conversation; a calendar question is answered when no preference is saved. Returns the preview."""
+    out = say(env, text, timeout=60)
+    check(out and "later dates automatically too?" in " ".join(texts(out)), "no approval question: %r" % texts(out))
+    out = say(env, "automatic future occurrences", timeout=60)
+    if any("Choose Purnimanta or Amanta" in x for x in texts(out)):
+        out = say(env, "Purnimanta; ordinary", timeout=60)
+    page = next((e for e in out if e["method"] == "sendMessage" and buttons(e)), None)
+    check(page, "no preview: %r" % texts(out))
+    return page["result"]["message_id"], next(b["callback_data"] for b in buttons(page) if
+                                              b["callback_data"].startswith("confirm/")), page["body"]["text"]
+
+
+def pan15_journey(env):
+    """One request for every Ekadashi, then Shukla and Krishna separately. All dates come from the reviewed files."""
+    def created(mid, confirm, expected):
+        done = press(env, mid, confirm)
+        check(any("Confirmed" in x for x in texts(done)), "no confirmation: %r" % texts(done))
+        pid = confirm.split("/", 1)[1]
+        starts = [r[0].astimezone(IST) for r in occurrences(env, pid)]
+        check([f"{s:%Y-%m-%d %H:%M}" for s in starts] == [f"{d} 06:00" for d in sorted(expected)],
+              f"created {starts}, reviewed {sorted(expected)}")
+        return pid
+
+    def cancelled(title, pid):
+        press(env, *confirmation(press(env, *rule_button(env, title, "Cancel"))))
+        check(rule(env, pid)[0] == "cancelled" and not occurrences(env, pid), f"{title} not cancelled")
+
+    def day(text):
+        return ui.day(datetime.fromisoformat(text))
+
+    shukla, krishna, first, end = pan15_dates()
+    last = ui.long_day(datetime.fromisoformat(end) - timedelta(days=1))
+    mid, confirm, body = pan15_request(env, "Schedule UAT-M Yoga every Ekadashi at 6 AM for 1 hour")
+    for want in ("Shukla", "Krishna", day(shukla[0]), day(krishna[0]), f"scheduled automatically until {last}", "reviewed astronomical calculation"):
+        check(want in body, f"{want!r} not in the preview: {body!r}")
+    cancelled("uat-m yoga", created(mid, confirm, shukla + krishna))
+    rules = []
+    for name, dates in (("Shukla", shukla), ("Krishna", krishna)):
+        mid, confirm, body = pan15_request(
+            env, f"Schedule UAT-M {name} every {name} Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review")
+        for want in (day(dates[0]), f"scheduled automatically until {last}"):
+            check(want in body, f"{want!r} not in the {name} preview: {body!r}")
+        rules.append((f"uat-m {name.lower()}", created(mid, confirm, dates)))
+    for title, pid in rules:
+        cancelled(title, pid)
+
+
+def lunar_pan15(env):
+    pan15_journey(env)
+    # A rule ends with its period. The next period can be reserved now with the exact profile (LUNAR-PUBLICATION.md).
+    if pan15_dates()[2] == "2026-12-04":
+        out = say(env, f"/lunar-rule {env.lunar_pins[PAN15[2]]} auto 06:00 UAT-M Next; duration 60", timeout=60)
+        page = next((e for e in out if e["method"] == "sendMessage" and buttons(e)), None)
+        check(page and "18 Mar 2027" in page["body"]["text"] and "until 31 December 2027" in page["body"]["text"],
+              "no preview for the next period: %r" % texts(out))
+        press(env, page["result"]["message_id"], buttons(page)[0]["callback_data"])
+        check(len(occurrences(env, by_title(env, "UAT-M Next")[0][0])) == 10, "next period not reserved")
+    # The owner's read-only check, on a database that holds only these four of the 120 profiles.
+    import runpy
+    tool = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lunar-coverage.py"))
+    env.admin.execute("ALTER ROLE personal_backup LOGIN")
+    report = tool["read"](env.pg.name)
+    check([(w["first_day"], w["end_day"], w["rules"], w["reviewed"]) for w in report["windows"]]
+          == [("2026-12-04", "2027-03-16", 2, 2), ("2027-03-16", "2028-01-01", 2, 2)], f"coverage {report}")
+    check(tool["decide"](report, rules=2)[0] in ("valid", "refresh") and tool["decide"](report)[0] == "publish",
+          f"coverage verdict {tool['decide'](report, rules=2)}")
+
+
 # Cases that deliberately leave the database fenced for inspection run in their own fresh environment.
-ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-DISCONNECT-RESTORE", "L2-LUNAR-SCHEDULE")
+ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-DISCONNECT-RESTORE", "L2-LUNAR-SCHEDULE",
+            "L2-LUNAR-PAN15")
 # Per-case environment options and prechecks (a precheck returns None or the exact reason the case cannot run now).
-ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,))}
-PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck}
+ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,)), "L2-LUNAR-PAN15": dict(lunar=PAN15)}
+PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck, "L2-LUNAR-PAN15": pan15_precheck}
 # Order matters: shared rules first, then real-time reminder faults (each leaves the worker in its designed state).
 CASES = [
     ("L2-BIND", bind), ("L2-LOOKUP-CIVIL", lookup_civil), ("L2-LOOKUP-PANCHANG", lookup_panchang),
@@ -649,4 +745,5 @@ CASES = [
     ("L2-REMINDER-DELIVERY", reminder_delivery), ("L2-CRASH-BEFORE-SEND-RESTART", crash_before_send),
     ("L2-FAULT-KILL-AFTER-SEND", kill_after_send), ("L2-FAULT-UNKNOWN-OUTCOME", unknown_outcome),
     ("L2-DISCONNECT-RESTORE", disconnect_restore), ("L2-LUNAR-SCHEDULE", lunar_schedule),
+    ("L2-LUNAR-PAN15", lunar_pan15),
 ]

@@ -279,8 +279,8 @@ class CliTests(unittest.TestCase):
         from tools.uat.model import TRIAL
 
         shapes = [
-            "Schedule in IST. Usage", "Reminders due: 0 · Delivery uncertain: 0",
-            "11 Dec 2026 · IST\n08:00 · Private fixture title", "Settings · r1\nDelhi · Asia/Kolkata",
+            "Schedule in IST. Usage", "Reminders waiting to be sent: 0\nReminders that may not have arrived: 0",
+            "Today, Fri, 11 Dec 2026 (IST)\n8:00 AM · Private fixture title", "Settings\nUsual reminders (reminder_offsets) · 15 min before",
             "Friday, 11 December 2026 · IST", "Janmashtami · reviewed observance dates",
         ]
         with TemporaryDirectory() as tmp:

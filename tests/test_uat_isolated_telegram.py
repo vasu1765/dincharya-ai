@@ -56,7 +56,7 @@ class ConfigTests(unittest.TestCase):
 class LogicTests(unittest.TestCase):
     def update(self, mid, reply_to, **kw):
         return {"chat_id": 1, "from_id": 9, "is_bot": True, "message_id": mid, "reply_to": reply_to, "date": 1.5,
-                "text": "Use a daily or weekly rule, every year on MM-DD", **kw}
+                "text": "I couldn’t read the day and time. For example", **kw}
 
     def test_fresh_per_turn_correlation_and_no_unknown_reply_resolution(self):
         c = logic.Correlator(chat_id=1, bot_id=9)
@@ -92,7 +92,7 @@ class LogicTests(unittest.TestCase):
         u = str(uuid4())
         self.assertEqual(logic.classify_text("anything", [f"confirm/{u}", f"cancel/{u}"]), "preview")
         self.assertEqual(logic.classify_text("anything", [f"cancel/{u}"]), "malformed-controls")
-        self.assertEqual(logic.classify_text("Use a daily or weekly rule, every year on MM-DD"), "unknown")
+        self.assertEqual(logic.classify_text("I couldn’t read the day and time. For example"), "unknown")
         self.assertEqual(logic.classify_text("zzz nothing recognisable"), "unclassified")
 
     def test_ledger_tracks_edits_and_deletions(self):

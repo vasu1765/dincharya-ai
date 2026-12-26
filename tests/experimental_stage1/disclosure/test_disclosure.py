@@ -133,13 +133,13 @@ class Rendered(unittest.TestCase):
         e = cd.ConflictEntry(s, s + timedelta(minutes=60), "occ-x", 4,
                              s + timedelta(minutes=5), s + timedelta(minutes=95), (15, 120), (10, 30))
         txt = cd.render_pages([e])[0]
-        for needle in ("20 Dec 2026", "21 Dec 2026", "23:40", "00:40", "23:45", "01:15",
-                       "60 min", "90 min", "occ-x", "rev 4", "15, 120", "10, 30"):
+        for needle in ("Sun, 20 Dec 2026, 11:40 PM to 12:40 AM next day (1 hour)", "30 min before, 10 min before",
+                       "11:45 PM to 1:15 AM next day (1 hour 30 min)", "2 hours before, 15 min before"):
             self.assertIn(needle, txt)
 
     def test_same_day_single_date_form_and_title(self):
         txt = cd.render_pages([entry(0, title="Standup")])[0]
-        for n in ("09:00", "30 min", "Page 1 of 1", "Standup"):
+        for n in ("9:00 AM", "30 min", "Page 1 of 1", "overlaps Standup"):
             self.assertIn(n, txt)
 
     def test_unrenderable_pair_blocks_offer(self):
@@ -155,20 +155,20 @@ class Paging(unittest.TestCase):
         self.assertEqual([len(p) for p in pages], [10, 10, 5])
 
     def test_long_names_split_by_char_budget(self):
-        names = {i: "N" * 5000 for i in range(20)}
+        names = {i: f"occ-{i:03d}" + "N" * 5000 for i in range(20)}
         ents = [entry(i, title=names[i]) for i in range(20)]
         texts = cd.render_pages(ents, max_items=50)
         self.assertGreater(len(texts), 1)
         for t in texts:
             self.assertLessEqual(len(t), cd.PAGE_CHAR_BUDGET)
             self.assertLess(len(t), cd.TELEGRAM_TEXT_LIMIT)
-        self.assertIn("name truncated", texts[0])
+        self.assertIn("name shortened", texts[0])
         joined = "\n".join(texts)
         for i in range(20):
             self.assertIn(f"occ-{i:03d}", joined)
 
     def test_every_entry_appears_exactly_once(self):
-        texts = cd.render_pages([entry(i, title="x" * 150) for i in range(40)])
+        texts = cd.render_pages([entry(i, title=f"occ-{i:03d} " + "x" * 150) for i in range(40)])
         joined = "\n".join(texts)
         for i in range(40):
             self.assertEqual(joined.count(f"overlaps occ-{i:03d} "), 1)
