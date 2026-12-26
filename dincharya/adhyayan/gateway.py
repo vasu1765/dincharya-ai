@@ -201,7 +201,8 @@ class Study:
         if state == goal["state"]:
             raise Clarify(f"{title} is already {'active' if state == 'active' else 'finished'}.")
         if state in ("completed", "archived") and goal["plan"] and goal["plan"]["state"] in ("active", "paused"):
-            raise Clarify(f"{title} still has a study plan in your calendar. Send /plan cancel {title} first.")
+            raise Clarify(f"{title} still has a study plan in your calendar. Send " + (
+                f"/plan resume {title} and then " if goal["plan"]["state"] == "paused" else "") + f"/plan cancel {title} first.")
         if goal["state"] == "archived" or "title" in changes:
             if any(g["id"] != goal["id"] and g["state"] != "archived" and g["title"].casefold() == wanted.casefold() for g in goals):
                 raise Clarify(f"You already have a goal called {wanted}. Rename that one first.")

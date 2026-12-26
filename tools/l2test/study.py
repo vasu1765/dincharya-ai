@@ -309,7 +309,8 @@ def lifecycle(env):
     press(env, *plan(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions"))
     ask(env, f"/goal finish {t}", f"/plan cancel {t}")                  # the calendar changes only by its own confirmation
     press(env, *plan(env, f"/plan pause {t}"))
-    ask(env, f"/goal archive {t}", f"/plan cancel {t}")                 # a paused plan could be resumed later
+    ask(env, f"/goal archive {t}", f"/plan resume {t} and then /plan cancel {t}")     # a paused plan could be resumed later
+    press(env, *plan(env, f"/plan resume {t}"))
     press(env, *plan(env, f"/plan cancel {t}"))
     save(env, ask(env, f"/goal change {t} by 30 June 2030, advanced, 3 hours a week", "Level: advanced · by 30 Jun 2030 · 180 min a week"), "180 min a week")
     check(state()[2:4] == ("advanced", 180) and str(state()[4]) == "2030-06-30", f"goal {state()}")

@@ -54,7 +54,7 @@ class DefectsFoundByTheCorpusTests(unittest.TestCase):
         return report.World().say(text)
 
     def test_a_refusal_is_never_a_title(self):
-        for text in ("Schedule nothing tomorrow at 5 PM", "Schedule no meetings tomorrow at 5 PM", "Mujhe yoga nahi karna har din 6 am",
+        for text in ("Schedule nothing tomorrow at 5 PM", "Schedule Nothing tomorrow at 5 PM", "SCHEDULE NO MEETINGS TOMORROW AT 5 PM", "Schedule no meetings tomorrow at 5 PM", "Mujhe yoga nahi karna har din 6 am",
                      "Schedule no gym every 2 weeks on Monday at 7 AM", "मुझे योग नहीं हर दिन को 6:00 बजे"):
             with self.subTest(text=text):
                 seen = self.verdict(text)

@@ -162,7 +162,7 @@ OBSERVANCE_WORDS = re.compile(r"ekadashi|janmashtami|diwali|holi|navami|shivarat
 
 
 # "Schedule no meetings" and "mujhe yoga nahi karna" ask for nothing, so the words are not an activity title. A capital marks one: "No Spend Day".
-REFUSAL = re.compile(r"^(?:please\s+)?(?:schedule|book|create|add)\s+(?-i:no|nothing|never)(?!\w)|"
+REFUSAL = re.compile(r"^(?:please\s+)?(?:schedule|book|create|add)\s+(?!(?-i:No\s+[A-Z][a-z]))(?:no|nothing|never)(?!\w)|"
                      r"^(?:mujhe|मुझे)\s[^;]*(?<![\w\u0900-\u097f])(?:nahi|nahin|mat|नहीं|मत)(?![\w\u0900-\u097f])", re.I)
 REFUSED = "Nothing was drafted. Send the activity you want to schedule, or quote its title."
 
