@@ -75,6 +75,7 @@ class Rehearsal(unittest.TestCase):
                                     "L3-MISSED-REMINDERS", "L3-DUPLICATE-WORKER", "L3-BACKUP-RESTORE",
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
+                                    "L3-CODE-SESSION",     # a release without a migration, across a device-number change
                                     "L3-RELEASE-UPGRADE"})  # BL-08: the installed e0035 schema reaches this release
         plan = (REPO / "docs/engineering/FINAL-01.md").read_text()
         for _, fn, rows, _ in l3.CASES:
@@ -251,18 +252,19 @@ class Attended(unittest.TestCase):
     def test_a_seven_day_approval_is_accepted_but_the_attended_window_still_bounds_the_run(self):
         ctx = self.context()
         now = int(time.time())
-        def approval(seconds):
+        def approval(start, end):
             rule = dict(owner=11, bot=12, bot_username="l3_bot", revision=REV, host=ctx.plan["host"], profile="daily",
-                        start=now - 5, end=now + seconds, commands=[])
+                        start=start, end=end, commands=[])
             self.write("root/approval.json", json.dumps(rule).encode())
 
-        approval(2000)
-        att.check_window(ctx, 1200)
-        approval(604800 - 5)            # the only length a planned cutover accepts
+        approval(now - 5, now - 5 + 604800)     # the only length a planned cutover accepts
         att.check_window(ctx, 1200)
         with self.assertRaisesRegex(att.Refused, "remaining"):
             att.check_window(ctx, ctx.plan["expires"] - now + 1)
-        approval(900)
+        approval(now - 5, now + 2000)
+        with self.assertRaisesRegex(att.Refused, "seven-day"):
+            att.check_window(ctx, 1200)
+        approval(now + 900 - 604800, now + 900)
         with self.assertRaisesRegex(att.Refused, "remaining"):
             att.check_window(ctx, 1200)
         rule = json.loads((Path(self.config["operator_root"]) / "approval.json").read_bytes())

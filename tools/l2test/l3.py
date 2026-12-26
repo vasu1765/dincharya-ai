@@ -836,9 +836,10 @@ def new_device_number(stage):
 
 
 def code_session(env):
-    """The code-only release session on a current-schema database, then the laptop restart of A3 to A5: the worker is
-    killed with a reminder pending, the disk gets another device number twice (before the session and before the worker
-    starts again), an interrupted cutover resumes, and the pending reminder arrives exactly once."""
+    """The code-only release session on a current-schema database whose worker was killed with a reminder pending. The
+    journal carries another device number twice (simulated in its signed stamps): before the session and before the worker
+    starts under the new approval. An interrupted cutover resumes and the pending reminder arrives exactly once. The
+    attended A3 to A5 steps themselves run only on the laptop; tests/test_journal_restart.py does a real remount."""
     stage, t = env.stage, tag()
     due = c.next_minute_due(200)
     pid, _ = c.approve(env, f"Schedule L3 code {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")

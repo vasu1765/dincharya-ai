@@ -316,7 +316,7 @@ def check_window(ctx, remaining=0):
     refuse(type(opens) is int and time.time() < opens,
            f"the daily approval opens at {datetime.fromtimestamp(opens, l3.IST):%H:%M} IST; run the same command after that")
     auth = Approval.read(raw, ctx.plan["revision"], ctx.plan["host"])
-    refuse(auth.profile != "daily", "a daily approval is required")
+    refuse(auth.profile != "daily" or auth.end - auth.start != 604800, "a seven-day daily approval is required")
     # A cutover accepts only seven-day approvals, so the approval outlasts this window. start_guard() parks the
     # runtime at the end of the window even if this driver is killed.
     refuse(min(auth.end, ctx.plan["expires"]) <= time.time() + remaining, "insufficient attended time remaining")

@@ -85,6 +85,42 @@ class UpgradeSession(unittest.TestCase):
         with self.assertRaisesRegex(U["Stop"], "nothing to roll back"):
             s.rollback()
 
+    def test_the_code_only_target_is_bound_to_the_completed_installed_session(self):
+        space, old = U["personal_target"].__globals__, U["INSTALLED"]
+        work, custody = f"state/m2-release-{old}", f"chain/renewal-{old}/launch-custody"
+        for folder in (work, custody):
+            (self.dir / folder).mkdir(parents=True, mode=0o700)
+        revision = old + "0" * 28
+        approval, launch = canonical(dict(revision=revision)), b"{}"
+        self.write("operator/approval.json", approval)
+        self.write(custody + "/launch.json", launch)
+        record = self.write("migration.json", canonical(dict(revision=revision, database="personal")))
+        pins = dict(revision=revision, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p", recipient_sha256="q",
+                    recovery_key="r", recovery_key_sha256="s", custody_sha256=sha256(launch).hexdigest())
+        state = dict(done=U["ORDER"], results=dict(MIGRATE=dict(record=str(record)), PARK=dict(custody_sha256=pins["custody_sha256"]),
+                                                   CUTOVER=dict(approval_sha256=sha256(approval).hexdigest())))
+        files = {work + "/progress.json": canonical(state), work + "/l3-config.json": canonical(pins)}
+        with mock.patch.dict(space, STATE=self.dir / "state", CHAIN=self.dir / "chain", run=lambda *argv: "b" * 40):
+            for name, changed, reason in (
+                    (None, None, None),
+                    (work + "/progress.json", canonical(dict(state, done=U["ORDER"][:-1])), "no completed session"),
+                    ("operator/approval.json", canonical(dict(revision=revision, other=1)), "differs from the completed"),
+                    (custody + "/launch.json", b"{ }", "differs from the completed"),
+                    ("migration.json", canonical(dict(revision="d" * 40, database="personal")), "migration record")):
+                with self.subTest(name=name):
+                    for path, data in files.items():
+                        self.write(path, data)
+                    self.write("operator/approval.json", approval)
+                    self.write(custody + "/launch.json", launch)
+                    if name is None:
+                        target = U["personal_target"]()
+                        self.assertEqual((target["migration"], target["custody_source"]), (str(record), str(self.dir / custody)))
+                        self.assertNotIn("snapshot", target)
+                        continue
+                    self.write(name, changed)
+                    with self.assertRaisesRegex(U["Stop"], reason):
+                        U["personal_target"]()
+
     def test_a_database_change_is_never_code_only(self):
         space = U["changed_files"].__globals__
         for names, accepted in (("dincharya/a.py\nscripts/b.py", True), ("dincharya/a.py\ndatabase/x.sql", False)):

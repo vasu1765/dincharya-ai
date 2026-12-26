@@ -1,6 +1,37 @@
 # Personal database upgrade and Level 3 session
 
-**Prepared, not executed. STOP stays.** The live approval digests are in [FINAL-04](FINAL-04.md#owner-actions).
+**The database upgrade is complete (26 December 2026). STOP stays.** What remains is the short
+[code-only session](#code-only-session-bl-17) that installs the BL-17 journal correction, then Level 3.
+
+## Completed upgrade
+
+Revision `4193236`, plan `9c9503bc…`, all twelve steps, finished at 10:00 UTC. Checked afterwards from the live database and files.
+
+| Item | Result |
+| --- | --- |
+| Migrations | `e0036_00`, `e0036_01`, `e0037_00`. 4,205 rows unchanged |
+| Backup before | `ff5d3eef…`, restored and compared: 68 tables |
+| Backup after | `6f768290…`, restored and compared: 69 tables |
+| Snapshot | Volume `dincharya_personal_pg17_pre_419323661ffb`, kept. It can no longer be used for a rollback |
+| Cutover | Operation `c61ae661…`, daily approval 26 December 10:10 UTC to 2 January 10:10 UTC |
+| State | Parked, same authority epoch, no client session, no uncertain delivery, 28 pending slots |
+
+Its Level 3 plan `f177a3f1…` was **never run and must not be**: A3 reboots the laptop, and that release can refuse its own journal
+afterwards.
+
+## Code-only session (BL-17)
+
+`upgrade-session.py plan` now renders the code-only procedure: PREFLIGHT, START-DB, SCRUB, NEW-BACKUP, NEW-RESTORE, CUTOVER, PARK.
+You type one word, `cutover`. There is no migration, rehearsal, snapshot or rollback. It refuses if any file under `database/`
+differs from the installed release, or if the installed approval, launch file or migration record differs from the completed session.
+
+- **Why another backup:** a cutover accepts only an archive that no earlier cutover used and whose history equals the database
+  now. The first cutover added its own records, so `6f768290…` does not qualify. It takes seconds and changes no data.
+- **If it stops before CUTOVER:** the installed release is unchanged. Run the same command again.
+- **Proof:** the disposable case `L3-CODE-SESSION` runs the whole session, changes the journal's device number twice,
+  interrupts the cutover and requires one delivery of a reminder that was pending. Only `cutover_*` tables change.
+
+## The migration session
 
 `scripts/upgrade-session.py` runs the whole upgrade under one approved plan digest. It adds no release logic: it calls
 the reviewed release tool and `daily-cutover.py` in order and keeps their refusals. It never removes STOP, never starts
@@ -70,10 +101,20 @@ The session writes the Level 3 configuration and prints the command that renders
 because the plan binds the new custody digest and starts its window. Then run A0 to A8 as described in
 [L3-OPERATIONAL-ACCEPTANCE](L3-OPERATIONAL-ACCEPTANCE.md#attended-procedure-owner). Entering the printed digest is the approval.
 
-- A5 waits for the approval to open, ten minutes after the cutover step begins.
+- **A5 and the seven days.** The approval must be exactly seven days, the only length a cutover accepts, and open: it opens ten
+  minutes after the cutover step. Level 3 itself has its own window of at most six hours. A5 needs 20 minutes left in
+  both. An earlier plan text said that the daily window ends within the plan; that was wrong, the check was not.
+- **Do Level 3 within 18 hours of the session.** The runtime refuses a journal whose full scrub is over 24 hours old. A0 now refuses
+  before the reboot if that would happen inside the window. To scrub again, with STOP in place, from the release checkout:
+
+  ```bash
+  C=~/.local/state/dincharya-personal; J=$C/m2-stage1/replacement-0031
+  ~/venvs/m2-context-safe/bin/python -B scripts/rehearse-release-migration.py scrub --container $(docker inspect -f '{{.Id}}' dincharya-personal-db-1) \
+    --operator-root $C/operator --journal $J/journal-parent/authority --tip $J/tip --journal-custody $J/renewal-<revision>/launch-custody
+  ```
 - While STOP is off, the real bot also handles any other due reminder and any message sent to it. Reminders more than
   five minutes overdue are cancelled, not sent.
-- The approval lasts seven days, the only length a cutover accepts. The runner therefore starts a small guard process
+- The runner starts a small guard process
   that restores STOP at the end of the approved window, even if the terminal or runner dies.
 - STOP is in place at the end. The remaining days are not used without a new decision from you.
 

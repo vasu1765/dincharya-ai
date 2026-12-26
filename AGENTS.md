@@ -1,5 +1,8 @@
 # Dincharya AI — repository instructions
 
+The personal database runs the `4193236` schema since 26 December 2026. The BL-17 correction is installed with the
+[code-only session](docs/engineering/M2-UPGRADE-SESSION.md#code-only-session-bl-17), before Level 3. Do not run the Level 3 plan of `4193236`.
+
 [FINAL-05](docs/engineering/FINAL-05.md) retires nested KVM and holds the accepted PAN-07 result and the lunar publication deferral (D27).
 Run `scripts/adhika-future-date.py` for future-date regression.
 [FINAL-04 closure record](docs/engineering/FINAL-04.md) is the current status and the owner's next actions. Use revision

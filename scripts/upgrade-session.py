@@ -107,8 +107,14 @@ def personal_target():
     prior, renewal = STATE / f"m2-release-{INSTALLED}", CHAIN / f"renewal-{INSTALLED}"
     state, pins = (json.loads(private_bytes(private_root(prior), name, 65536)) for name in ("progress.json", "l3-config.json"))
     require(state["done"] == ORDER and pins["revision"][:12] == INSTALLED, "the installed release has no completed session")
-    approval = json.loads(private_bytes(private_root(pins["operator_root"]), "approval.json", 65536))
-    require(approval["revision"] == pins["revision"], "another release is installed")
+    approval = private_bytes(private_root(pins["operator_root"]), "approval.json", 65536)
+    launch = private_bytes(private_root(renewal / "launch-custody"), "launch.json", 8192)
+    require(json.loads(approval)["revision"] == pins["revision"]
+            and sha256(approval).hexdigest() == state["results"]["CUTOVER"]["approval_sha256"]
+            and sha256(launch).hexdigest() == state["results"]["PARK"]["custody_sha256"] == pins["custody_sha256"],
+            "the installed approval or launch differs from the completed session")
+    record = json.loads(Path(state["results"]["MIGRATE"]["record"]).read_bytes())
+    require((record["revision"], record["database"]) == (pins["revision"], "personal"), "the migration record is not the installed one")
     revision = run("git", "-C", str(REPO), "rev-parse", "HEAD")
     return dict(
         container=pins["db_container"], volume="dincharya_personal_pg17", network="dincharya-personal_private",
