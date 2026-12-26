@@ -5,11 +5,14 @@ complete request text it stands for, or a tuple naming an action. The caller dec
 can ask with buttons without any routing of its own. Questions live in memory: after a restart a button is unknown and
 says that the question has expired."""
 from datetime import datetime, time, timedelta
+import re
 import secrets
 
 TEXT_LIMIT = 4096          # Telegram counts UTF-16 units
 EXPIRED = "This question has expired. Please send the request again."
 ANSWERED = "You already answered this question."
+UNCLEAR = "Which one do you mean? Press its button, or type its number."
+NUMBERED = re.compile(r"(\d+)\. (.+)")
 
 
 # -- words -----------------------------------------------------------------------------------------------------------
@@ -132,10 +135,23 @@ class Choices:
         self.answered, self.token = token, None
         return self.answers[int(number)][1], None
 
-    def typed(self, text, now):
-        """Answers `text` may stand for: the option with that label, else the text inside each template."""
-        if not self.token or now >= self.expires or not 0 < len(text) <= 60 or text.startswith("/"):
-            return []
-        said = text.casefold().strip(" .")
-        named = [answer for name, answer in self.answers if name.casefold() == said]
-        return named or [first + text.strip(" .") + last for first, last in self.templates]
+    def waits(self, text, now, limit):
+        return bool(self.token) and now < self.expires and 0 < len(text) <= limit and not text.startswith("/")
+
+    def option(self, text, now):
+        """The answer of the one option that `text` names by its label or number, UNCLEAR when it fits several options or
+        only the beginning of a numbered one, else None."""
+        if not self.waits(text, now, 400):
+            return None
+        said, found, begun = text.casefold().strip(" ."), [], False
+        for name, answer in self.answers:
+            m = NUMBERED.fullmatch(name)
+            names = [name, label(name)] + ([m[1], m[2], label(m[2])] if m else [])
+            if said in (one.casefold().strip(" .") for one in names):
+                found.append(answer)
+            begun = begun or m is not None and re.match(re.escape(said) + r"\b", m[2].casefold()) is not None
+        return found[0] if len(found) == 1 else UNCLEAR if found or begun else None
+
+    def filled(self, text, now):
+        """The complete requests that `text` may stand for inside the templates. The caller has to validate them."""
+        return [first + text.strip(" .") + last for first, last in self.templates] if self.waits(text, now, 60) else []

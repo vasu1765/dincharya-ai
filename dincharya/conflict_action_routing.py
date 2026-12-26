@@ -207,14 +207,17 @@ class ActionRouter:
         """The newest delivered dismissal prompt of a review."""
         return max(self._dismissal_prompts.get(review, ()), default=None)
 
-    def present_transition(self, rule_id, action, token, *, expected_revision=None):
-        """Preview, send once with a single button, remember (preview, origin) under the caller's token."""
+    def present_transition(self, rule_id, action, token, *, expected_revision=None, about=("", "")):
+        """Preview, send once with a single button, remember (preview, origin) under the caller's token. `about` holds the
+        title and what tells the schedule from others with that title."""
         preview = self.transitions.preview(rule_id, action)
         if expected_revision is not None and preview.revision != expected_revision:
             return None
+        title, details = about
+        text = f"{action.capitalize()} {title or 'this schedule'}? Its dates and reminders " + (
+            "stop until you resume it." if action == "pause" else "start again.") + (f"\n{details}" if details else "")
         try:
-            sent = self.transport.send(self.owner, ("Pause this schedule? Its dates and reminders stop until you resume it." if action == "pause"
-                                                    else "Resume this schedule? Its dates and reminders start again."),
+            sent = self.transport.send(self.owner, text,
                                        [(action.capitalize(), make_action_data(action, token))])
         except Exception:
             return None
