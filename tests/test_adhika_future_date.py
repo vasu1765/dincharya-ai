@@ -1,8 +1,10 @@
 """Offline checks of scripts/adhika-future-date.py and the emulated clock rule. No guest or container is started."""
+import json
 from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.test_uat_vm_clock_qualification import NONCE, good, kmsg
 from tools.uat.isolated import clock_qualification as clocks
@@ -12,23 +14,36 @@ VALUES = {"phase": "in-horizon", "nonce": NONCE, "epoch": "1.5", "binding": "0" 
 
 
 class FutureDate(unittest.TestCase):
-    def check(self, value, log=None, **options):
-        return clocks.check("in-horizon", value, (1798000000.0, 10.0), (1798000100.0, 110.0), 100.0, log or kmsg(),
-                            nonce=NONCE, **options)
+    def judge(self, sample, log=None):
+        """One finished 'normal-shaped' in-horizon boot; the application report is stubbed, the clock checks are real."""
+        log = log or kmsg()
+        request = {key: VALUES[key] for key in ("phase", "nonce", "binding")} | {"host_epoch": 1.5}
+        clock = dict(request, operation="clock-qualification")
+        pins = dict(fixture_index_sha256="a", case_manifest_sha256="b", migration_chain_sha256="c")
+        result = {"system_identifier": "1", "clock_report": clocks.guest_report(clock, "1", sample, log),
+                  "request": dict(request, **pins), "report": {}}
+        ts = SCRIPT["ts"]
+        with mock.patch.object(clocks, "REQUIRED_TSC_FLAGS", SCRIPT["EMULATED_TSC_FLAGS"]), \
+             mock.patch.object(ts, "_fixture_index", return_value=("a",)), mock.patch.object(ts, "_case_manifest", return_value="b"), \
+             mock.patch.object(ts, "_migration_chain"), mock.patch.object(ts, "plan_digest", return_value="c"), \
+             mock.patch.object(ts, "validate_report", return_value={"results": ["cases"]}):
+            return SCRIPT["judge"]("in-horizon", VALUES, SCRIPT["MARK"] + json.dumps(result),
+                                   (1798000000.0, 10.0), (1798000100.0, 110.0), 0)
 
     def test_emulation_changes_only_the_flag_that_tcg_cannot_provide(self):
         hardware = good()
         emulated = dict(hardware, cpu_flags=sorted(set(hardware["cpu_flags"]) - {"nonstop_tsc"}))
-        self.assertTrue(self.check(emulated, emulated=True)["qualified"])
-        for value, options in ((emulated, {}), (hardware, {"emulated": True}),
-                               (dict(emulated, clocksource="hpet"), {"emulated": True}),
-                               (dict(emulated, postgres=emulated["postgres"] + 3), {"emulated": True})):
-            with self.subTest(options=options), self.assertRaises(clocks.Unqualified):
-                self.check(value, **options)
+        self.assertEqual(self.judge(emulated)["cases"], ["cases"])
+        with self.assertRaisesRegex(ValueError, "emulated guest"):
+            self.judge(hardware)
+        for changed in (dict(emulated, cpu_flags=["tsc"]), dict(emulated, clocksource="hpet"),
+                        dict(emulated, postgres=emulated["postgres"] + 3)):
+            with self.subTest(changed=changed), self.assertRaises(clocks.Unqualified):
+                self.judge(changed)
         lines = kmsg().split("\n")
-        lines[5], lines[6] = (lines[5].replace(lines[5].split(",")[2], "999999999", 1), lines[6])
-        with self.assertRaises(clocks.Unqualified):
-            self.check(emulated, "\n".join(lines), emulated=True)
+        lines[5] = lines[5].replace(lines[5].split(",")[2], "999999999", 1)
+        with self.assertRaisesRegex(clocks.Unqualified, "backwards"):
+            self.judge(emulated, "\n".join(lines))
 
     def test_guest_is_emulated_and_has_no_network_disk_or_monitor(self):
         for phase in SCRIPT["PHASES"]:

@@ -31,6 +31,9 @@ KERNEL = Path.home() / "dincharya-vm-build/images/vmlinuz"
 POSTGRES = "sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f"
 PYTHON = "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca"
 MARK = "ADHIKA-GUEST "
+# With -icount the TSC, RTC and timers all derive from one counted virtual clock. TCG cannot advertise the hardware
+# nonstop_tsc bit, so that single requirement is replaced by its absence. Every other clock check is unchanged.
+EMULATED_TSC_FLAGS = ("constant_tsc",)
 PHASES = ("normal", "out-of-horizon", "in-horizon")
 SKIP = ("usr/share/doc/*", "usr/share/man/*", "usr/share/locale/*", "usr/lib/x86_64-linux-gnu/libLLVM*",
         "usr/lib/postgresql/17/lib/bitcode", "dev/*")
@@ -136,8 +139,10 @@ def judge(phase, values, console, before, after, status):
     expected = {"phase": phase, "nonce": values["nonce"], "host_epoch": float(values["epoch"]), "binding": values["binding"]}
     clock_request, sysid = dict(expected, operation=ts.CLOCK_OPERATION), result["system_identifier"]
     sample, log = clocks.validate_report(result["clock_report"], clock_request, sysid)
+    if "nonstop_tsc" in sample.get("cpu_flags", ()):
+        raise ValueError("CPU flags are not those of the emulated guest")
     record = {"system_identifier": sysid, "clock": clocks.check(phase, sample, before, after, after[1] - before[1], log,
-                                                               nonce=values["nonce"], emulated=True)}
+                                                               nonce=values["nonce"])}
     if phase != "normal":
         request = dict(expected, fixture_index_sha256=ts._fixture_index(REPO)[0], case_manifest_sha256=ts._case_manifest(REPO),
                        migration_chain_sha256=ts.plan_digest(ts._migration_chain(REPO)))
@@ -177,6 +182,7 @@ def main():
         parser.error("a clean checkout is required")
     revision = out("git", "-C", REPO, "rev-parse", "HEAD")
     directory.mkdir(mode=0o700)
+    clocks.REQUIRED_TSC_FLAGS = EMULATED_TSC_FLAGS      # this process only judges emulated guests
     with tempfile.TemporaryDirectory(prefix="adhika-") as work:
         image = build(Path(work), revision)
         inputs = {"revision": revision, "postgres_image": POSTGRES, "python_image": PYTHON}
