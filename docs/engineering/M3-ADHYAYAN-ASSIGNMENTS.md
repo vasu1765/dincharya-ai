@@ -1,6 +1,6 @@
 # Adhyayan implementation assignments
 
-**Design only · HELD at WP0.** Start from the accepted M2 revision after the owner accepts the integrated
+**WP0 passed on 26 December 2026 (D28).** All six defaults are approved; A-2 values are settings. Original gate text: start from the accepted M2 revision after the owner accepts the integrated
 release under OD-22, assigns M3 and answers A-1 through A-6. The [M3 specification](../M3_ADHYAYAN_SPEC.md)
 defines scope. The [commercial roadmap](../COMMERCIAL_MVP_ROADMAP.md) requires the same learning engine
 for all three journeys. This handoff proposes changes and fixtures. It provides no native or release authority.

@@ -1,5 +1,15 @@
 # Development decisions
 
+## D28 — Milestone 2 accepted; Milestone 3 assigned (26 December 2026)
+
+- The owner formally accepts Milestone 2 at release `902282c` with the recommendations in [M2 exit](engineering/M2-EXIT.md). OD-22 is satisfied.
+- Accepted limitations: maintenance has not run at 03:30 (OPS-03) and the signed approval's expiry has not been observed (OPS-06). Record both when
+  regular operation shows them. The remaining seven-day observation is waived (OPS-07, OD-19).
+- BL-10 keeps ordinary yearly rules for festival-named fixed dates. BL-11 keeps failed sends on hold for inspection, with no resend.
+- M3 Adhyayan is assigned on a separate branch with synthetic data and the existing test tools. Defaults A-1 to A-6 are approved. For A-2 the revision
+  intervals and score thresholds are settings, with the approved values as defaults.
+- D26 continues to apply. Merging to `main`, installing a release and starting regular operation remain separate owner actions.
+
 ## D27 — PAN-07 evidence and lunar publication scope (26 December 2026)
 
 - The owner accepts the QEMU TCG method and the passing result at `87f7a985089f81f8f8590f54114e41d0b99561b7` as the OD-23

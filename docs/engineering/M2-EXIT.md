@@ -1,7 +1,7 @@
 # M2 exit
 
-State on 26 December 2026, 22:00 IST. All three acceptance levels have run. **M2 is ready for the owner's decision and is not yet accepted.**
-Production is under STOP.
+**The owner accepted Milestone 2 on 26 December 2026** with the recommendations, limitations and waiver below, and the six M3 defaults
+([D28](../DECISIONS.md)). Production is under STOP until the owner starts regular operation.
 
 ## Evidence
 
@@ -29,6 +29,8 @@ This closes REM-08, OPS-01, OPS-02, OPS-04 and OPS-05. The test tool's wait is c
 
 ## Owner decisions
 
+All recommendations in this table were accepted.
+
 | Item | Position | Recommendation |
 | --- | --- | --- |
 | OPS-03, 03:30 maintenance | The same backup and journal check ran on the real database on 11 December at 22:47 IST and on 26 December at 19:01 IST. Neither ran at 03:30. | Accept M2 without it. The first night of regular operation runs it at 03:30; record that. |
@@ -36,7 +38,7 @@ This closes REM-08, OPS-01, OPS-02, OPS-04 and OPS-05. The test tool's wait is c
 | OPS-07, seven-day observation | OD-19 waived the remaining elapsed days. | Record the waiver. |
 | BL-10, festival-named yearly rule with an explicit date | It creates an ordinary rule for that date. A test pins this. | Keep. |
 | BL-11, send failures | The worker holds any failed send for inspection and never resends it. | Keep. Consider safe retry in M5. |
-| M2 | | Accept. |
+| M2 | All three levels passed. | Accept. |
 
 An earlier version of this page recommended accepting the 3/3 profile for OPS-06. That was wrong; see D9 in the reconciliation.
 
@@ -45,7 +47,7 @@ An earlier version of this page recommended accepting the 3/3 profile for OPS-06
 | | Default | In plain words |
 | --- | --- | --- |
 | A-1 | One calendar rule per study plan | All study days of a plan share one start time and length |
-| A-2 | Fixed revision steps `leitner.v1` | Review after 1, 3, 7, 14, 30 and 60 days. 80% or more moves up, 50% to below 80% stays, below 50% starts again |
+| A-2 | Fixed revision steps `leitner.v1` | Review after 1, 3, 7, 14, 30 and 60 days. 80% or more moves up, 50% to below 80% stays, below 50% starts again. The owner made these values settings |
 | A-3 | A separate `adhyayan` schema | Learning data stays apart from the calendar tables |
 | A-4 | Preferences version 2 | Adds optional study settings. Existing settings keep working and learning is off until enabled |
 | A-5 | Three invented test learners | Student, professional and optional spiritual study use the same code |
@@ -57,7 +59,7 @@ Merging PR #54 stays a separate decision.
 
 ## Regular operation
 
-After M2 is accepted, in a terminal that stays open:
+In a terminal that stays open:
 
 ```bash
 cd ~/dincharya-personal
@@ -71,7 +73,7 @@ Typing `start` is the approval to lift STOP. `check` instead of `start` only sho
 - **Ctrl+C or closing the terminal** stops it and puts STOP back. If Windows or WSL is shut down, run the command again afterwards.
 - **While it is off** nothing is sent. Reminders more than five minutes late are cancelled, not sent later.
 - **Tested** with a fake installation, a real Ctrl+C on a stand-in process, and a read-only `check` here. `start` has not run on the personal
-  installation. Codex asked for changes twice. All six findings are fixed and tested, and there was no third review.
+  installation. Codex: ACCEPT after six corrections.
 - **It gives up and leaves STOP in place** if a delivery is uncertain or the runtime stops five times in a row.
 - **The approval ends on 2 January at 19:12 IST** and operation stops then. Only seven-day approvals exist, so each further week needs a short
   code-only session with one new approval (BL-19).

@@ -1,7 +1,8 @@
 # Dincharya AI — repository instructions
 
-[M2 exit](docs/engineering/M2-EXIT.md) is the current status: release `902282c` is installed, Levels 1 to 3 have passed, and the owner's M2 decision is
-open. Production stays under STOP and M3 implementation stays held until the owner accepts M2.
+**Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](docs/engineering/M2-EXIT.md) has the evidence and the command for regular operation.
+Milestone 3 Adhyayan is assigned: branch `development/m3-adhyayan-01`, synthetic data only, [assignments](docs/engineering/M3-ADHYAYAN-ASSIGNMENTS.md).
+This replaces every older statement below that holds M3 or lists an open M2 gate. Merge, release installation and live operation stay owner actions.
 [FINAL-05](docs/engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](docs/engineering/FINAL-04.md), [FINAL-03](docs/engineering/FINAL-03.md), [FINAL-01 ledger](docs/engineering/FINAL-01.md) and its
 [consumption record](docs/engineering/FINAL-01-GRANTS.md). Read them as history.

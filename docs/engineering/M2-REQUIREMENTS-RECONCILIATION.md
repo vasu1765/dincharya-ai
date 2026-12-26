@@ -1,7 +1,7 @@
 # M2 requirements reconciliation
 
-**Update, 26 December 2026.** Level 3 passed at `902282c`. Current totals across all 70 rows: **ACCEPTED 43, DEFERRED 24, OWNER 3** (OPS-03, OPS-06 and
-OPS-07). The [M2 exit page](M2-EXIT.md) holds the evidence and those decisions. The counts and discrepancies below describe the state at `26781d8`.
+**Update, 26 December 2026.** Level 3 passed at `902282c`. Current totals across all 70 rows: **ACCEPTED 43, DEFERRED 24, ACCEPTED WITH LIMITATION 3** (OPS-03,
+OPS-06 and OPS-07). The owner accepted M2 on that basis (D28). The [M2 exit page](M2-EXIT.md) holds the evidence. The counts and discrepancies below describe the state at `26781d8`.
 Against that state, REM-08, OPS-01, OPS-02, OPS-04, OPS-05 and PAN-07 moved to ACCEPTED. PAN-04, PAN-09, PAN-10, PAN-15 and SCH-07 moved to DEFERRED
 under D27, because further lunar publication is a separate release step.
 
@@ -30,7 +30,7 @@ Sources read:
 | OPEN-L3 | Needs owner-attended Level 3 operation on the personal deployment, as set out in the [FINAL-01 L3 plan](FINAL-01.md#level-3-attended-plan). |
 | PUBLICATION-GATED | Synthetic boundary passed. Closing it needs a reviewed real calendar publication and evidence on real rules, under separate release authority. |
 | DEFERRED | Deferred by an owner decision. Does not block M2 exit. |
-| OWNER | Waits only for the owner's disposition on the M2 exit page. |
+| ACCEPTED WITH LIMITATION | The owner accepted M2 without this observation, or waived it (D28). |
 
 Case abbreviations: **S03** means the frozen successor at `bcad599`, run under FINAL-01 (civil 22, lunar 13).
 **L2** means the D26 Telegram journeys: 18 live and 23 local at `0e120a6`, plus the focused callback replays at `c1dc089`
@@ -63,7 +63,7 @@ PUBLICATION-GATED 5 (6 counting PAN-07), OPEN-L3 8, DEFERRED 19.** The differenc
 | PAN-07 Adhika | ACCEPTED | 4/4 in the emulated guest at `87f7a98`. KVM is retired. [FINAL-05](FINAL-05.md) | Closed under D27. |
 | L2 Telegram | ACCEPTED (dedicated test identities) | 18/18 live and 23/23 local at `0e120a6`. Delayed-error correction: 4/4 local and 3/3 live at `c1dc089`. [Telegram review](reviews/FINAL-01-TELEGRAM.md) | Closed for test identities. Personal delivery is an L3 item (REM-08, OPS-01/02). |
 | Real lunar operation | DEFERRED (D27) | Synthetic publication and refusal cases in S03. The CP6 publication receipt was never supplied to documentation ([operational evidence at `539712a`](https://github.com/vasu1765/dincharya-ai/blob/539712aa0fc1750beeda44e00ea0f15492d2cf2e/docs/governance/M2_OPERATIONAL_EVIDENCE.md)). | Reviewed real inventory and publication under separate authority, with a sanitized receipt (counts, horizon, outcome). |
-| Level 3 | ACCEPTED steps A0 to A8 | Passed at `902282c` on 26 December. [M2 exit](M2-EXIT.md#evidence). | Owner acceptance under OD-22. |
+| Level 3 | ACCEPTED steps A0 to A8 | Passed at `902282c` on 26 December. [M2 exit](M2-EXIT.md#evidence). | Accepted (D28). |
 
 ## Register rows
 
@@ -131,11 +131,11 @@ PUBLICATION-GATED 5 (6 counting PAN-07), OPEN-L3 8, DEFERRED 19.** The differenc
 | SEC-04 | Context isolation | R | ACCEPTED | E3. S03 CIV-CALLBACKS, LUN-PAN15-PAIR. Stale context covered historically | Closed |
 | OPS-01 | Actual delivery | M | ACCEPTED | E3. As REM-08 L3: Passed at `902282c` on 26 December. [M2 exit](M2-EXIT.md#evidence). | Closed |
 | OPS-02 | Duplicate prevention | M | ACCEPTED | E3. Restart: zero resend. Expiry: one transport call. L2-DUPLICATE-CALLBACK, L2-CRASH-BEFORE-SEND-RESTART L3: Passed at `902282c` on 26 December. [M2 exit](M2-EXIT.md#evidence). | Closed |
-| OPS-03 | Actual attended 03:30 maintenance | M | OWNER | E2 test-clock rehearsal. One attended maintenance was owner-reported on 11 December. Attended runs on 11 and 26 December, not at 03:30. | Owner decision on [M2 exit](M2-EXIT.md#owner-decisions) |
+| OPS-03 | Actual attended 03:30 maintenance | M | ACCEPTED WITH LIMITATION | E2 test-clock rehearsal. One attended maintenance was owner-reported on 11 December. Attended runs on 11 and 26 December, not at 03:30. | D28. See [M2 exit](M2-EXIT.md#owner-decisions) |
 | OPS-04 | Backup continuity | M | ACCEPTED | E3 synthetic. CP4 E4 scoped restore (owner report) L3: Passed at `902282c` on 26 December. [M2 exit](M2-EXIT.md#evidence). | Closed |
 | OPS-05 | Availability/recovery | M | ACCEPTED | E3 synthetic. Restart 4/4 L3: Passed at `902282c` on 26 December. [M2 exit](M2-EXIT.md#evidence). | Closed |
-| OPS-06 | Expiry | M | OWNER | E2. The synthetic worker expiry covers a database lease, not the signed activation window (D9). | Owner decision on [M2 exit](M2-EXIT.md#owner-decisions). Observable on 2 January |
-| OPS-07 | Observed seven-day acceptance | M | OWNER | E0. OD-19 waived the elapsed observation only. | Owner records the waiver with the M2 decision |
+| OPS-06 | Expiry | M | ACCEPTED WITH LIMITATION | E2. The synthetic worker expiry covers a database lease, not the signed activation window (D9). | D28. See [M2 exit](M2-EXIT.md#owner-decisions) |
+| OPS-07 | Observed seven-day acceptance | M | ACCEPTED WITH LIMITATION | E0. OD-19 waived the elapsed observation only. | D28. See [M2 exit](M2-EXIT.md#owner-decisions) |
 | PAN-13 | Sunrise and sunset in lookup replies | follow-up | DEFERRED | E0. Non-blocking by register text | Owner scope choice ([backlog](M2-FUNCTIONAL-BACKLOG.md)) |
 | PAN-14 | Annual search past an elapsed occurrence | follow-up | ACCEPTED | E3. PR #51. S03 LUN-HISTORICAL-ANNUAL, LUN-ANNUAL-BASIS | Closed |
 | PAN-15 | Single and paired monthly lunar coverage | follow-up | DEFERRED | E3 synthetic. S03 LUN-NO-PUBLICATION, LUN-COVERAGE-GAP, LUN-PAN15-SINGLE, LUN-PAN15-PAIR, LUN-AMBIGUOUS, LUN-WITHDRAWN-PAIR | D27: separately approved lunar publication step |

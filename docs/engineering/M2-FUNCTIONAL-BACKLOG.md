@@ -1,6 +1,6 @@
 # M2 outstanding functional backlog
 
-[M2 exit](M2-EXIT.md) is the current status. BL-03 to BL-08 are complete except the owner's decision there. M3 implementation stays held until M2 is accepted.
+**M2 is accepted (D28), so P0 is closed.** Items below are carried forward to the milestone in their last column. The "Blocks M2 exit" column is history.
 
 Documentation only. This file lists the open functional work and decisions left after [FINAL-01](FINAL-01.md),
 in priority order. Status per requirement is in the [reconciliation](M2-REQUIREMENTS-RECONCILIATION.md).
@@ -10,7 +10,7 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 **P2** is deferred functional work. **P3** is documentation or traceability hygiene.
 "Proposed milestone" is a planning suggestion against the [commercial roadmap](../COMMERCIAL_MVP_ROADMAP.md), not a decision.
 
-## P0: blocks M2 exit (OD-22)
+## P0: closed with M2 acceptance (OD-22)
 
 | ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
 | --- | --- | --- | --- | --- | --- |
@@ -27,8 +27,8 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 
 | ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
 | --- | --- | --- | --- | --- | --- |
-| BL-10 | **C-4 policy.** A yearly rule with an explicit Gregorian month and day and a festival-named title currently creates a civil draft for that date. The owner should decide whether to keep this. A test pins the current behaviour. | [Matrix](../M2_L1_L2_REQUIREMENTS_MATRIX.md#owner-decision-pending), [C handoff](../evidence/l1l2/C-handoff.md), FINAL-01 "Real-case traceability" | Medium | Not listed as a gate. Recommend recording the decision at BL-06. | M2 decision. Any change in M3 shared parsing |
-| BL-11 | **Worker recorder exceptions.** The worker quarantines both a pre-request exception and a post-request exception with unknown delivery. Neither gets a positive receipt. Authenticated pre-send rejection with safe retry is outside the current candidate. | [Remaining gates](../M2_REMAINING_GATES.md) | Medium | Owner disposition needed. Recommend recording it at BL-06. | M2 decision. Any retry design in M5 reliability |
+| BL-10 | **Decided (D28): keep.** **C-4 policy.** A yearly rule with an explicit Gregorian month and day and a festival-named title currently creates a civil draft for that date. The owner should decide whether to keep this. A test pins the current behaviour. | [Matrix](../M2_L1_L2_REQUIREMENTS_MATRIX.md#owner-decision-pending), [C handoff](../evidence/l1l2/C-handoff.md), FINAL-01 "Real-case traceability" | Medium | Not listed as a gate. Recommend recording the decision at BL-06. | M2 decision. Any change in M3 shared parsing |
+| BL-11 | **Decided (D28): keep on hold, no resend.** **Worker recorder exceptions.** The worker quarantines both a pre-request exception and a post-request exception with unknown delivery. Neither gets a positive receipt. Authenticated pre-send rejection with safe retry is outside the current candidate. | [Remaining gates](../M2_REMAINING_GATES.md) | Medium | Owner disposition needed. Recommend recording it at BL-06. | M2 decision. Any retry design in M5 reliability |
 | BL-12 | **Decided (D27): a separately approved release step, not an exit condition.** PAN-04, PAN-07, PAN-09, PAN-10, SCH-07 and PAN-15 are mandatory (class I). FINAL-01 places them under separate release authority. The owner should confirm one of two exit conditions: real publication with a sanitized receipt, or the reviewed procedure with publication as a release-time step. | [Reconciliation D1, D11](M2-REQUIREMENTS-RECONCILIATION.md#discrepancies) | High | Depends on the owner answer | M2 |
 | BL-13 | **Deferred (D27). A receipt of 11 December records this window as published, 60 of 60.** Real lunar publication for the 2027 Delhi window: 60 rules, 544 selected and 48 withheld dates in the `4e4c60b` forecast. Then confirm recurrence on real rules and re-run the original PAN-15 Ekadashi requests. | [Register at `539712a`](https://github.com/vasu1765/dincharya-ai/blob/539712aa0fc1750beeda44e00ea0f15492d2cf2e/docs/governance/M2_FEEDBACK_REGISTER.md) | High | Per BL-12 | M2 release |
 | BL-14 | **PAN-13 sunrise and sunset in lookup replies.** Non-blocking unless the owner changes scope. Acceptance text exists in the register. | Register follow-ups | Low | No | M3 shared UX polish, or a separately approved M2 point release |
