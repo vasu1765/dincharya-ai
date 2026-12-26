@@ -55,6 +55,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from dincharya import conflict_sql_digest
+from dincharya import telegram_ui as ui
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DIGEST_VERSION = "dincharya.conflict-set.v1"
@@ -141,33 +142,24 @@ def digest(entries):
 
 def _span(s, e):
     s, e = _ist(s), _ist(e)
-    if s.date() == e.date():
-        return f"{s:%d %b %Y} {s:%H:%M}-{e:%H:%M}"
-    return f"{s:%d %b %Y} {s:%H:%M} - {e:%d %b %Y} {e:%H:%M}"
+    minutes = _mins(s, e)
+    return f"{ui.day(s)}, {ui.clock(s)}" + (f" to {ui.ending(s, minutes)} ({ui.length(minutes)})" if minutes else "")
 
 
 def _mins(s, e):
     return int((e - s).total_seconds() // 60)
 
 
-def _offs(o):
-    return ", ".join(str(x) for x in sorted(o)) + " min before" if o else "none"
-
-
 def _title(t):
     if len(t) > MAX_TITLE_CHARS:
-        return t[:MAX_TITLE_CHARS] + "...[name truncated]"
+        return t[:MAX_TITLE_CHARS] + "… (name shortened)"
     return t
 
 
 def render_entry(e, full=False):
-    name = f" \"{e.existing_title if full else _title(e.existing_title)}\"" if e.existing_title else ""
-    return (f"- Proposed {_span(e.proposed_start, e.proposed_end)} ({_mins(e.proposed_start, e.proposed_end)} min), "
-            f"reminders: {_offs(e.proposed_offsets)}\n"
-            f"  overlaps {e.existing_id}{name} (rev {e.existing_revision}) "
-            f"{_span(e.existing_start, e.existing_end)} ({_mins(e.existing_start, e.existing_end)} min), "
-            f"reminders: {', '.join(str(x) for x in sorted(e.existing_offsets)) or 'none'}"
-            f"{' min before' if e.existing_offsets else ''}")
+    name = (e.existing_title if full else _title(e.existing_title)) or "another activity"
+    return (f"- {_span(e.proposed_start, e.proposed_end)}, reminders: {ui.reminders(e.proposed_offsets)}\n"
+            f"  overlaps {name}: {_span(e.existing_start, e.existing_end)}, reminders: {ui.reminders(e.existing_offsets)}")
 
 
 def render_full_entry(e):
@@ -293,7 +285,7 @@ def render_pages(entries, **limits):
     pages = paginate(entries, **limits)
     total, out = len(entries), []
     for i, grp in enumerate(pages, 1):
-        text = "\n".join([f"Conflicts: Page {i} of {len(pages)} ({total} total)"] + [render_entry(e) for e in grp])
+        text = "\n".join([f"Conflicts: Page {i} of {len(pages)} ({total} total), times in IST"] + [render_entry(e) for e in grp])
         if _message_units(text) > min(TELEGRAM_TEXT_LIMIT, limits.get("max_chars", PAGE_CHAR_BUDGET)):
             raise NotRenderable("rendered page exceeds budget")
         out.append(text)
@@ -554,6 +546,8 @@ class Gateway:
         o = self._live(offer_id, owner_id, bot_id, origin, now)
         self.check_binding(o, page, message_id)
         groups = self._current_groups(o)
+        if len(groups) != o.page_count:             # offered by a version that divided the pages differently
+            raise ApprovalRefused("page layout changed since preview; re-preview required")
         chunks = render_inspection(groups[page - 1], page, len(groups))
         if hasattr(self.repo, "fetch_frozen"):
             for chunk in chunks:

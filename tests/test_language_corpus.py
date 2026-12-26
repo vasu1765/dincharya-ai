@@ -68,7 +68,7 @@ class DefectsFoundByTheCorpusTests(unittest.TestCase):
                 self.assertEqual([d["title"] for d in self.verdict(text)["did"]], [title])
 
     def test_amavasya_is_not_read_as_the_hindi_word_for_or(self):
-        self.assertIn("Approve the first occurrence", self.verdict("हर अमावस्या सुबह 6 बजे ध्यान करना है")["reply"])
+        self.assertIn("only the first date", self.verdict("हर अमावस्या सुबह 6 बजे ध्यान करना है")["reply"])
         self.assertEqual(self.verdict("हर अमावस्या या पूर्णिमा सुबह 6 बजे ध्यान करना है")["did"], [])
 
 

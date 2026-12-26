@@ -49,7 +49,7 @@ class FakeHarness:
             state = {"cancel_rule": "cancelled", "pause": "paused", "resume": "active"}.get(verb)
             if state:
                 self.proposals[ident] = (state, self.proposals[ident][1])
-            return "Send the complete replacement" if verb == "modify" else "ok"
+            return "Send the new version in full" if verb == "modify" else "ok"
         return "denied"
 
     def command(self, text, now):

@@ -33,7 +33,7 @@ class ReviewNoticeTests(unittest.TestCase):
         self.assertIn("reserve_occurrence_review_notice", events[0][0])
         self.assertEqual(events[0][1], (9001, 9002))
         self.assertEqual(events[1][0], 9001)
-        self.assertIn("2 occurrences withheld", events[1][1])
+        self.assertIn("on hold. So is 1 more date.", events[1][1])
         self.assertIn("finish_occurrence_review_notice", events[2][0])
         self.assertEqual(events[2][1], (9001, 9002, "ticket", 123))
 

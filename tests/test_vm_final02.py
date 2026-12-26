@@ -561,13 +561,18 @@ class DiagnosingLauncher(unittest.TestCase):
                                    capture_output=True, check=True).stdout
             if path.endswith("/timeshift.py"):
                 # The sealed candidate carries a wrong out-of-horizon expectation, corrected here (FINAL-05). It cannot
-                # pass acceptance on any host. That expectation is the only permitted difference.
+                # pass acceptance on any host. That expectation and two bot sentences are the only permitted differences.
                 wrong = b"        assert self.eligible_windows(phase_clock) == []\n"
                 self.assertEqual(shown.count(wrong), 1)
                 shown = shown.replace(wrong, (
                     b"        # The 400-day horizon already reaches the window's first day but not the forecast: listed, "
                     b"with no selectable day.\n"
                     b"        assert self.eligible_windows(phase_clock) == [(pin, *PROFILE_WINDOW, None)]\n"))
+                for old, new in (("Approve the first occurrence only, or automatic future occurrences?",
+                                  "Should I schedule only the first date, or later dates automatically too?"),
+                                 ("25 Aug 2031 · 09:00 AM IST", "Mon, 25 Aug 2031, 9:00 AM (IST)")):
+                    self.assertEqual(shown.count(old.encode()), 1)
+                    shown = shown.replace(old.encode(), new.encode())
             self.assertEqual(shown, (REPO / path).read_bytes(), path)
         source = (REPO / LAUNCHED[0]).read_text()
         self.assertIn("record = _run_phase(ts, name, provisioning, digests, runner, clock, started)", source)

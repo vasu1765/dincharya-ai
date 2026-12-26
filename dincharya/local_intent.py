@@ -123,7 +123,9 @@ def _legacy_recognize(text, now, preferences=None):
         when = " ".join(when.casefold().split())
         request = civil_relative(f"Schedule {title} {when} at {clock}; " +
                                  ("none" if not offsets else ", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets)), now)
-    except (ValueError, Clarify):
+    except Clarify as exc:
+        return Recognition("clarify", "create", reason=str(exc))        # the parser names what is wrong (TD-02)
+    except ValueError:
         return Recognition("clarify", "create", reason="invalid_date_time_or_offsets")
     explicit_date = re.search(r"\bon (\d{4}-\d{2}-\d{2}) at\b", request)
     if explicit_date:
@@ -228,15 +230,15 @@ def validate_parameters(parameters):
 CLARIFICATIONS = {
     "non_affirmative_write": "Please state explicitly if you want to create or change a schedule.",
     "conflicting_actions": "Please request one action at a time.",
-    "duration_not_supported_by_backend": "Duration cannot yet be saved. Please request a start time without a duration.",
-    "invalid_duration": "Give a duration from one minute to 24 hours.",
-    "location_timezone_requires_review": "This location or timezone needs review. The current supported profile is Delhi, Asia/Kolkata.",
-    "lunar_qualification_required": "That lunar recurrence needs calendar qualification before scheduling.",
-    "ambiguous_kal": "Does kal mean today, tomorrow or yesterday? Please provide a date.",
-    "invalid_date_time_or_offsets": "Please check the date, time and reminder offsets.",
+    "duration_not_supported_by_backend": "A length can’t be saved here. Please give only a start time.",
+    "invalid_duration": "Give a length from one minute to 24 hours.",
+    "location_timezone_requires_review": "Only Delhi and Indian Standard Time are supported. Please leave out the place or timezone.",
+    "lunar_qualification_required": "I can’t schedule that lunar repeat from this wording. Name one Tithi and a time, for example Schedule Puja every Shukla Ekadashi at 6 AM.",
+    "ambiguous_kal": "Kal can mean tomorrow or yesterday. Please give a date.",
+    "invalid_date_time_or_offsets": "Please check the date, time and reminder times.",
     "invalid_time": "Please give a valid local time.",
     "missing_time": "What time should it start in IST? Include the activity and date in your reply.",
-    "select_owner_bound_rule": "Open /rules and choose the rule to modify or cancel.",
+    "select_owner_bound_rule": "Open /rules and choose the schedule to modify or cancel.",
     "unsupported_parameters": "Please clarify the extra scheduling details.",
     "unsupported_input_or_preferences": "Please send one short request using the current settings.",
 }

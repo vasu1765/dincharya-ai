@@ -46,7 +46,7 @@ class CalendarArithmeticTests(unittest.TestCase):
         rule=GregorianRecurrence(d("2028-02-29"),"year",28,invalid_date="skip")
         self.assertEqual(rule.dates(d("2029-01-01"),d("2030-01-01")),())
         self.assertEqual(rule.first(d("2029-01-01")),d("2056-02-29"))
-        with self.assertRaisesRegex(ValueError,"no representable"):
+        with self.assertRaisesRegex(ValueError,"No date matches"):
             GregorianRecurrence(d("2000-02-01"),"month",12,month_days=(31,),invalid_date="skip")
         with self.assertRaisesRegex(ValueError,"at most 401"):
             rule.dates(d("2029-01-01"),d("2031-01-01"))
@@ -108,10 +108,10 @@ class DeterministicIntakeTests(unittest.TestCase):
     def test_clarification_and_legacy_boundaries(self):
         for text,expected in (("Schedule review bimonthly at 09:00","twice per month"),
             ("Schedule review monthly on day 31 at 09:00","clamp to month end"),
-            ("Schedule yoga every 2 weeks on day 15 at 09:00","calendar-day"),
+            ("Schedule yoga every 2 weeks on day 15 at 09:00","weekday names with weeks"),
             ("Schedule yoga every 0 days at 09:00","interval must be"),
-            ("Schedule review monthly at 09:00 for 5 times","scheduled occurrences"),
-            ("Schedule review monthly at 09:00; until 2027-09-01; for 2 occurrences","either an inclusive end date")):
+            ("Schedule review monthly at 09:00 for 5 times","for 5 occurrences"),
+            ("Schedule review monthly at 09:00; until 2027-09-01; for 2 occurrences","either an end date")):
             with self.subTest(text=text), self.assertRaisesRegex(Clarify,expected):
                 self.parse(text)
         for text in ("Schedule review every Friday at 09:00","Schedule review every year on 02-29 at 09:00",

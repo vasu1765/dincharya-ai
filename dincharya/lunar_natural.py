@@ -10,6 +10,7 @@ from dincharya.recurring_intent import clock_text, notification
 TITHI = {word: number for number, aliases in enumerate(TITHIS, 1) for word in aliases.split()}
 MONTH = {word: month for month, aliases in FIELDS["month"].items() for word in aliases.split()}
 PAKSHA = {word: name for name, aliases in FIELDS["paksha"].items() for word in aliases.split()}
+MONTH_ORDER = tuple(FIELDS["month"])
 WRITE = re.compile(r"(?:schedule|remind|book|करना है|याद दिला|schedule karo)", re.I)
 OBSERVANCE = re.compile(r"\b(?:festival|vrat|fast|iskcon|observance)\b|व्रत|उपवास|त्योहार", re.I)
 
@@ -79,9 +80,9 @@ def parse(text, prior=None):
     if ("location" in extra or "timezone" in extra
             or re.search(r"\bin\s+(?![0-9]|both\s+pakshas?\b)(?:[a-z]+|[\u0900-\u097f]+)",raw)):
 
-        raise ValueError("This location or timezone needs a separately qualified profile.")
+        raise ValueError("Lunar schedules work for Delhi and Indian Standard Time only. Please leave out the place or timezone.")
     if OBSERVANCE.search(raw) or OBSERVANCE_TRADITION.search(raw) or OBSERVANCE_WINDOWS.search(raw):
-        raise ValueError("Festival or fasting observance needs a separately reviewed tradition.")
+        raise ValueError("I can’t schedule a festival or fast by name, because traditions differ. Name the Tithi and a time instead, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
     intent = prior or LunarIntent()
     if len(tithis)>1:
         raise ValueError("Choose one Tithi.")
@@ -126,11 +127,11 @@ def parse(text, prior=None):
     if duration_match:
         amount=duration_match[1]
         duration=(1 if amount in ("one","ek","एक") else int(amount))*(60 if duration_match[2].startswith(("h","घ","g")) else 1)
-        if not 1<=duration<=1440: raise ValueError("Give a duration from 1 to 1440 minutes.")
+        if not 1<=duration<=1440: raise ValueError("Give a length from 1 minute to 24 hours.")
     point=bool(re.search(r"\bpoint\b",raw))
     if (point and (duration is not None or prior and prior.duration is not None)
             or duration is not None and prior and prior.point):
-        raise ValueError("Choose point or duration.")
+        raise ValueError("Choose either point (no length) or a length, not both.")
     offsets=None
     if re.search(r"don't remind|do not remind|no reminder|(?:^|;)\s*none(?:\s*;|$)|बिना याद|yaad mat",raw): offsets=()
     else:
@@ -169,7 +170,7 @@ def parse(text, prior=None):
             r"repeat\s+first",raw):
         repeats.discard("first")
     if len(conventions)>1 or len(kinds)>1 or len(repeats)>1:
-        raise ValueError("Choose one calendar policy for each field.")
+        raise ValueError("Choose one of Purnimanta or Amanta, and one of ordinary or Adhika.")
     if prior:
         # Only an explicit answer to the expected field continues the conversation.
         provided = {name for name, present in (
@@ -191,17 +192,43 @@ def parse(text, prior=None):
         same_date=same or intent.same_date)
 
 
+QUESTIONS = {
+    "title": "What activity should I schedule?",
+    "frequency": "Should this repeat every month or every year?",
+    "tithi": "Which Tithi (lunar day) should I use?",
+    "paksha": "Which Paksha? Shukla is the waxing half of the lunar month, Krishna the waning half.",
+    "clock": "What time should it start? Choose one, or type a time such as 5:30 AM.",
+    "month": "Which lunar month?",
+    "approval": "Should I schedule only the first date, or later dates automatically too?",
+}
+CLOCKS = tuple((text, text) for text in ("5 AM", "6 AM", "7 AM", "9 AM", "6 PM", "7 PM"))
+# (label, answer) for each question; the answers are the ones an owner can type.
+ANSWERS = {
+    "frequency": (("Every month", "monthly"), ("Every year", "every year")),
+    "tithi": tuple((name, name.casefold()) for name in ("Ekadashi", "Purnima", "Amavasya", "Chaturthi")),
+    "paksha": (("Shukla (waxing)", "shukla"), ("Krishna (waning)", "krishna"), ("Both", "both pakshas")),
+    "clock": CLOCKS,
+    "month": tuple((name.title(), name) for name in MONTH_ORDER),
+    "approval": (("First date only", "first only"), ("Later dates too", "automatic")),
+}
+
+
 def missing(intent):
-    for field, question in (("title","What activity should I schedule?"),
-                            ("frequency","Should this recur monthly or annually?"),
-                            ("tithi","Which Tithi should I use?"),
-                            ("paksha","Which Paksha should I use?"),
-                            ("clock","What time should I use?")):
-        if not getattr(intent,field): return question
-    if intent.frequency=="annual" and not intent.month:
-        return "Which lunar month should I use?"
-    if not intent.approval:
-        if intent.paksha == "both":
-            return "Approve the first occurrence in each Paksha only, or automatic future occurrences?"
-        return "Approve the first occurrence only, or automatic future occurrences?"
-    return None
+    """The next question, or None when only the calendar policy may still be open."""
+    field = expected_field(intent)
+    if field == "approval" and intent.paksha == "both":
+        return "Should I schedule only the first date in each Paksha, or later dates automatically too?"
+    return QUESTIONS.get(field)
+
+
+def policy_question(convention, kind):
+    """(question, options) for the calendar choices that are neither in the request nor in the settings."""
+    names = [convention] if convention else ["purnimanta", "amanta"]
+    kinds = [kind] if kind else ["ordinary", "adhika"]
+    parts = ([] if convention else ["Purnimanta months end at the full moon, Amanta months at the new moon."]) + (
+        [] if kind else ["Adhika is the extra lunar month of some years. Most schedules use ordinary months."])
+    return ("Choose Purnimanta or Amanta and ordinary or Adhika. " if not (convention or kind) else
+            "Choose ordinary or Adhika months. " if convention else "Choose Purnimanta or Amanta. ") + " ".join(parts) + (
+            "\nTo stop this question, save your choice in /settings."), [
+        (", ".join([name.title()] * (not convention) + [f"{k.title()} months"] * (not kind)), f"{name}; {k}")
+        for k in kinds for name in names]

@@ -28,8 +28,8 @@ HORIZON_DAYS = 400
 ADHIKA_PROFILE = "annual/adhika"
 REQUEST = "Schedule {} every year on Shukla Saptami Bhadrapada at 9 AM; Amanta; {}; review; 15 minutes before"
 TITLE = "uat adhika"
-CLARIFICATION = "Approve the first occurrence only, or automatic future occurrences?"
-PREVIEW_TIME = "25 Aug 2031 · 09:00 AM IST"
+CLARIFICATION = "Should I schedule only the first date, or later dates automatically too?"
+PREVIEW_TIME = "Mon, 25 Aug 2031, 9:00 AM (IST)"
 OFFSET_MINUTES = 15
 FORECAST_IDENTITY = {"version": 2, "convention": "amanta", "month": "bhadrapada",
                      "intercalation": "adhika", "lunation_cycle": 391, "paksha": "shukla", "tithi": 7}

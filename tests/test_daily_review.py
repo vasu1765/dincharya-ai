@@ -43,7 +43,7 @@ class DailyTests(unittest.TestCase):
             self.assertIn("Already confirmed",self.submit(callback_query=self.callback(act)))
         edit,notice=self.call.call_args_list
         self.assertEqual(edit.args[1]["reply_markup"],{"inline_keyboard":[]})
-        self.assertIn("06 May 2027",edit.args[1]["text"])
+        self.assertIn("6 May 2027",edit.args[1]["text"])
         self.assertEqual(notice.args[0],"answerCallbackQuery")
 
         self.db.reset_mock()
@@ -55,7 +55,7 @@ class DailyTests(unittest.TestCase):
         journal.decide.assert_called_once_with(101,902,self.token,9,True)
         self.call.assert_called_once_with("answerCallbackQuery",{
             "callback_query_id":"fixture",
-            "text":"Already confirmed. To change it, request a new review.",
+            "text":"Already confirmed. To change it, open /rules.",
         })
         self.db.execute.assert_not_called()
 
@@ -110,10 +110,11 @@ class DailyTests(unittest.TestCase):
         event=SimpleNamespace(day=date(2023,12,6),clock=None)
         value={"sunrise":24,"transitions":[{"ordinal":24,"at":"2023-12-05T19:07:00+00:00"}]}
         answer=concise(event,value,lambda _: "Krishna Navami")
-        self.assertEqual(answer,"06 Dec 2023 · New Delhi (IST)\nAt sunrise: Krishna Navami\nKrishna Navami begins at 12:37 AM.")
+        self.assertEqual(answer,"Wed, 6 Dec 2023 · New Delhi (IST)\nSunrise: not available · Sunset: not available\n"
+                         "Tithi at sunrise: Krishna Navami\nKrishna Navami begins at 12:37 AM.")
         self.assertIn("कृष्ण नवमी",concise(event,value,str,devanagari=True))
         value["sunrise"]=None
-        self.assertIn("withheld",concise(event,value,str))
+        self.assertIn("Tithi at sunrise: uncertain",concise(event,value,str))
 
     def test_annual_preview_includes_approval_scope_and_offsets(self):
         self.rows((self.token,uuid4()),(True,))
@@ -122,7 +123,7 @@ class DailyTests(unittest.TestCase):
            "text":"Schedule Practice every year on 05-16 at 09:30; 15 minutes"}
         self.assertEqual(self.submit(message=m),"preview")
         body=self.call.call_args.args[1]
-        self.assertIn("Every year on 16 May (Gregorian calendar)",body["text"])
+        self.assertIn("Every year on 16 May at 9:30 AM (Gregorian calendar)",body["text"])
         self.assertIn("15 min before",body["text"])
         self.assertIn(str(self.token),body["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
 

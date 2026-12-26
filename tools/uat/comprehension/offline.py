@@ -24,13 +24,13 @@ GENERIC = "Use a daily or weekly rule, every year on MM-DD"
 CLASS_PATTERNS = (  # first match wins; replies of the release dispatcher (daily_live.py, local_intent.py ...)
     ("read", r"^Schedule in IST\.|reviewed observance dates|^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2} [A-Za-z]+ \d{4} · IST$"),
     ("aborted", r"^Cancelled the unfinished request|^Nothing was drafted\. Send one complete request"),
-    ("unknown", r"^Use a daily or weekly rule, every year on MM-DD|^Please give an activity, date and time, or ask"),
-    ("unsupported", r"needs a reviewed tradition|I can’t process|withheld in the personal beta|separate review"
-                    r"|Cancel the existing lunar rule|^Open /rules and choose the rule to modify or cancel"),
-    ("withheld", r"(?i)withheld|No unique qualified|needs review|awaiting validation|needs calendar qualification|need a reviewed Delhi observance source"),
-    ("refusal", r"^Please check the date, time and reminder offsets|^Choose either|^Use a rule ID|^Use /cancel|^Open /rules and choose Modify|^Send one short text|^Use /settings set"
-                r"|^Give each lunar policy|^Request this year|^Give one earlier|invalid|must be|cannot be"),
-    ("clarify", r"(?i)^(?:what|which|choose|give one|include|please|use |first ask|for monthly lunar|how long)|\?\s*$"
+    ("unknown", r"^Use a daily or weekly rule, every year on MM-DD|^Please give an activity, date and time, or ask|^I couldn’t read the day and time"),
+    ("unsupported", r"needs a reviewed tradition|I can’t (?:process|schedule|use|find)|withheld in the personal beta|A lunar schedule can’t be changed"
+                    r"|To switch to a lunar schedule|^Open /rules and choose the (?:rule|schedule) to modify or cancel"),
+    ("withheld", r"(?i)withheld|No unique qualified|needs review|awaiting validation|needs calendar qualification|need a reviewed Delhi observance source|^Only Delhi and Indian|work for Delhi and Indian|uncertain|no checked dates"),
+    ("refusal", r"^Please check the date, time and reminder (?:offsets|times)|^Choose either|^Use /cancel|^Open /rules and choose Modify|^Send one short text|^Use /settings set"
+                r"|^Give each lunar choice|^Say this year|^Give the date and time of a past|^Write it like this|invalid|must be|cannot be"),
+    ("clarify", r"(?i)^(?:what|which|choose|give one|include|please|use |first ask|to repeat a tithi|how long|does |do you|is that|is this|should i|kal can)|\?\s*$"
                 r"|^Please state explicitly"),
 )
 PREVIEW_CLASSES = ("preview", "replacement")
@@ -56,6 +56,7 @@ def make_dispatcher():
     review.context = review.pending_intent = review.pending_lunar_natural = review.rule_edit = None
     review.rule_actions = {}
     review.store = {}
+    review.record = Mock(return_value={"ok": True, "result": True})     # notices on old buttons
     review.reply = Mock(side_effect=lambda request, text: text)
     review.journal_application = Mock()
 

@@ -225,6 +225,7 @@ class StaleCallbackTests(unittest.TestCase):
             with self.subTest(label):
                 review = make_review()
                 review.pending_lunar_natural = (LATER, parse(LUNAR_REQUEST))
+                review.record = Mock(return_value={"ok": True, "result": True})
                 review.rule_actions = {"rule/token": (77, expiry, "modify", "rule-1", 3)}
                 before = dict(review.rule_actions)
                 self.assertEqual(review.callback_update(5, self.callback(message_id, token), NOW), "denied")
@@ -232,9 +233,12 @@ class StaleCallbackTests(unittest.TestCase):
                 self.assertIsNotNone(review.pending_lunar_natural)
                 self.assertEqual(review.rule_actions, before)
                 review.conn.execute.assert_not_called()
+                review.record.assert_called_once_with("answerCallbackQuery", {
+                    "callback_query_id": "cb", "text": "This list is out of date. Open /rules again."})
 
     def test_token_is_single_use(self):
         review = make_review()
+        review.record = Mock(return_value={"ok": True, "result": True})
         review.rule_actions = {"rule/token": (77, LATER, "modify", "rule-1", 3)}
         review.callback_update(5, self.callback(), NOW)
         self.assertEqual(review.callback_update(6, self.callback(), NOW), "denied")

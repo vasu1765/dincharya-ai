@@ -14,6 +14,7 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from dincharya import conflict_disclosure_receipt as disclosure
+from dincharya import telegram_ui as ui
 from dincharya.conflict_occurrence_decision import OccurrenceRefused, PreviewReceipt
 from dincharya.conflict_rule_transition import TransitionRefused
 
@@ -28,31 +29,32 @@ _IST = ZoneInfo("Asia/Kolkata")
 
 
 _DISMISS_REASON = {"no_conflict": "the conflict has cleared",
-                   "candidate_unavailable": "part of the batch is no longer available (for example, a date has passed)"}
+                   "candidate_unavailable": "at least one of its dates is no longer available, for example because it has passed"}
 
 
 def dismissal_prompt_text(title, start, count, reason):
     """What Dismiss does, disclosed before it can be chosen."""
-    n = f"{count} occurrence{'s' if count != 1 else ''}"
-    return (f"Held schedule: {title}\n"
-            f"The conflict review from {start.astimezone(_IST):%d %b %Y, %H:%M} IST ({n}) can no longer be decided: "
-            f"{_DISMISS_REASON.get(reason, reason)}.\n"
-            "Dismiss closes this review only. It does not approve, skip or schedule any occurrence. Future occurrences are "
-            "checked again for conflicts, and you will be asked again if a conflict remains.")
+    n = f"{count} date{'s' if count != 1 else ''}"
+    start = start.astimezone(_IST)
+    return (f"On hold: {title}\n"
+            f"The conflict question from {ui.day(start)}, {ui.clock(start)} (IST), {n}, can no longer be answered: "
+            f"{_DISMISS_REASON.get(reason, 'it is out of date')}.\n"
+            "Dismiss only closes the question. It does not approve, skip or schedule any date. Later dates are checked "
+            "again, and I ask again if one still overlaps.")
 
 
 def scope_text(path, starts):
     """The complete scope of one decision: every start it covers and what Approve and Skip do to ALL of them."""
     n = len(starts)
-    noun = "occurrence" if n == 1 else f"{n} occurrences"
+    noun = "1 date" if n == 1 else f"{n} dates"
     lines = [f"This decision covers {noun}:"]
-    lines += [f"• {start.astimezone(_IST):%d %b %Y, %H:%M} IST" for start in starts]
+    lines += [f"• {ui.day(start)}, {ui.clock(start)} (IST)" for start in (s.astimezone(_IST) for s in starts)]
     every = "it" if n == 1 else f"all {n}"
-    lines.append(f"Approve schedules {every} despite the conflict.")
+    lines.append(f"Approve schedules {every} despite the overlap.")
     if path in ("generic", "paired"):
-        lines.append(f"Skip permanently suppresses {every}: {'it' if n == 1 else 'they'} will never be scheduled.")
+        lines.append(f"Skip leaves {every} out for good: {'it' if n == 1 else 'they'} will never be scheduled.")
     else:
-        lines.append(f"Skip permanently suppresses {every} unless you later reinstate {'it' if n == 1 else 'them'}.")
+        lines.append(f"Skip leaves {every} out. {'It does' if n == 1 else 'They do'} not come back by {'itself' if n == 1 else 'themselves'}.")
     return "\n".join(lines)
 
 
@@ -165,7 +167,7 @@ class ActionRouter:
         if scope is None or not scope[1] or len(scope[1]) > MAX_SCOPE_STARTS:
             return None
         self._attempted.add(offer)
-        text = (f"Scheduling conflict: {pairs} overlapping activit{'y' if pairs == 1 else 'ies'} withheld\n"
+        text = (f"Scheduling conflict: {pairs} overlap{'' if pairs == 1 else 's'} to decide\n"
                 + scope_text(*scope))
         try:
             sent = self.transport.send(self.owner, text, [("Approve", make_action_data("approve", offer)),
@@ -201,13 +203,18 @@ class ActionRouter:
         self._dismissal_prompts.setdefault(review, set()).add(origin)
         return review
 
+    def dismissal_message(self, review):
+        """The newest delivered dismissal prompt of a review."""
+        return max(self._dismissal_prompts.get(review, ()), default=None)
+
     def present_transition(self, rule_id, action, token, *, expected_revision=None):
         """Preview, send once with a single button, remember (preview, origin) under the caller's token."""
         preview = self.transitions.preview(rule_id, action)
         if expected_revision is not None and preview.revision != expected_revision:
             return None
         try:
-            sent = self.transport.send(self.owner, f"Confirm {action} of this schedule",
+            sent = self.transport.send(self.owner, ("Pause this schedule? Its dates and reminders stop until you resume it." if action == "pause"
+                                                    else "Resume this schedule? Its dates and reminders start again."),
                                        [(action.capitalize(), make_action_data(action, token))])
         except Exception:
             return None

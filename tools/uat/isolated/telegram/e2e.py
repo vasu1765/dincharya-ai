@@ -58,8 +58,8 @@ RUN_BOUNDS = {"messages": 40, "callbacks": 30, "max_cases": 24, "max_wait_s": 10
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 RULE_DATA = re.compile(rf"rule/{UUID}")
 CONFLICT_DATA = re.compile(r"(approve|cancel|inspect|page)\|([A-Za-z0-9_-]{1,40})\|([1-9][0-9]{0,3})")
-CONFLICT_HEAD = re.compile(r"Conflicts: Page ([1-9][0-9]*) of ([1-9][0-9]*) \(([1-9][0-9]*) total\)(?:\n|$)")
-CONFLICT_LABELS = {"Details": "inspect", "Keep schedules": "cancel", "Approve conflict override": "approve"}
+CONFLICT_HEAD = re.compile(r"Conflicts: Page ([1-9][0-9]*) of ([1-9][0-9]*) \(([1-9][0-9]*) total\)(?:, times in IST)?(?:\n|$)")
+CONFLICT_LABELS = {"Details": "inspect", "Don’t save": "cancel", "Save anyway": "approve"}
 
 
 class PlanRefused(tgt.TargetRefused):
@@ -485,9 +485,9 @@ def gate(env, plan, now, **values):
 # --- classification -----------------------------------------------------------------------------------------------
 def classify(text, buttons, manifest):
     """Reply class from text AND controls. Controls are recognised only in the exact shapes the application emits:
-    a Confirm/Cancel pair on one proposal (preview), a rule page (`Active rules · page`, `rule/<uuid>` controls
+    a Confirm/Cancel pair on one proposal (preview), a rule page (`Your schedules · page`, `rule/<uuid>` controls
     labelled Modify/Cancel/Pause n), the paused page (`Resume <title>`), or a conflict disclosure page
-    (`Conflicts: Page i of N`, Details/Keep schedules and, on the last page only, Approve conflict override)."""
+    (`Conflicts: Page i of N`, Details/Don’t save and, on the last page only, Save anyway)."""
     text = text or ""
     if buttons:
         labels, datas = [b[0] for b in buttons], [b[1] for b in buttons]
@@ -496,10 +496,10 @@ def classify(text, buttons, manifest):
         if logic.exact_pair(datas):
             return "preview"
         if all(RULE_DATA.fullmatch(d) for d in datas):
-            if text.startswith("Active rules · page ") and all(
+            if re.match(r"Your schedules(?: matching .+)? · page ", text) and all(
                     re.fullmatch(r"(Modify|Cancel|Pause) [1-9][0-9]*", label) for label in labels):
                 return "rules-page"
-            if re.match(r"Paused civil schedules(?:\n|$)", text) and all(
+            if re.match(r"Paused schedules(?:\n|$)", text) and all(
                     label.startswith("Resume ") and len(label) > 7 for label in labels):
                 return "paused-page"
         lines = text.splitlines()
@@ -512,13 +512,15 @@ def classify(text, buttons, manifest):
         parsed = [CONFLICT_DATA.fullmatch(d) for d in datas]
         if head and all(parsed):
             page, pages = int(head.group(1)), int(head.group(2))
-            want = {"Details", "Keep schedules"} | ({"Approve conflict override"} if page == pages else set())
+            want = {"Details", "Don’t save"} | ({"Save anyway"} if page == pages else set())
             if (page <= pages and set(labels) == want and len(labels) == len(want)
                     and len({p.group(2) for p in parsed}) == 1
                     and all(int(p.group(3)) == page and CONFLICT_LABELS.get(label) == p.group(1)
                             for label, p in zip(labels, parsed))):
                 return "conflict-preview"
         return "malformed-controls"
+    if re.search(manifest["receipt_classes"]["lunar-first-occurrence"], text):
+        return "lunar-first-occurrence"      # it is also a question, so it is named before the general classes
     base = logic.classify_text(text, ())
     if base != "unclassified":
         return base
@@ -1233,7 +1235,7 @@ class Executor:
                      "none" if step.get("mode") == "wrong-origin" else "accept" if spec == "confirm" else "reject"))
         if spec == "conflict-approve":
             refuse(entry["kind"] != "conflict-preview", "conflict approval needs a captured conflict disclosure")
-            hits = [d for label, d in row.buttons if label == "Approve conflict override"]
+            hits = [d for label, d in row.buttons if label == "Save anyway"]
             refuse(len(hits) != 1, "conflict approval control is not unique")
             return row, hits[0], ("offer", entry["offer"])
         refuse(entry["kind"] not in ("rules-page", "paused-page"), "label controls need a rule page")

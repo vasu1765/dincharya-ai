@@ -102,9 +102,9 @@ class ManifestWorld(base.FakeWorld):
             rules = [p for p in self.db["proposal"] if p["state"] == ("paused" if paused else "active")
                      and p["id"] not in {c["proposal"] for c in self.db["ui_change"] if c["action"] != "replace"}]
             if not rules:
-                self._ui(reply_update=update, message=self._bot("No paused rules." if paused else "No active rules on this page."))
+                self._ui(reply_update=update, message=self._bot("No paused rules." if paused else "You have no active schedules."))
             else:
-                lines, buttons = (["Paused civil schedules"] if paused else ["Active rules · page 1/1 · IST"]), []
+                lines, buttons = (["Paused schedules"] if paused else ["Your schedules · page 1 of 1 (IST)"]), []
                 for n, p in enumerate(rules, 1):
                     lines.append(f"{n}. {p['title']} · {p['frequency'].title()} at {p['at_time'][:5]} · Duration unspecified")
                     for action in (("resume",) if paused else ("modify", "cancel", "pause")):
@@ -114,11 +114,11 @@ class ManifestWorld(base.FakeWorld):
                 self._ui(reply_update=update, message=self._bot("\n".join(lines), buttons))
         elif text.startswith("What was the tithi"):
             self._ui(reply_update=update, message=self._bot(
-                "Wednesday, 06 December 2023 · New Delhi (IST)\nAt sunrise: Shukla Tritiya"))
+                "Wed, 6 Dec 2023 · New Delhi (IST)\nSunrise: 7:00 AM · Sunset: 5:24 PM\nTithi at sunrise: Krishna Navami"))
         elif text == "automatic future occurrences":
             req = self.pending_lunar
             if "Moon" in req["title"]:
-                self._ui(reply_update=update, message=self._bot("Sunrise tithi withheld: needs calendar qualification."))
+                self._ui(reply_update=update, message=self._bot("I have no checked dates for that lunar schedule, so nothing was saved."))
             else:
                 self._preview(req, update)
         elif text.startswith("Replace with "):
@@ -130,7 +130,7 @@ class ManifestWorld(base.FakeWorld):
                 self._ui(reply_update=update, message=self._bot("What time should it start?"))
             elif req["lunar"]:
                 self.pending_lunar = req
-                self._ui(reply_update=update, message=self._bot(f"The first occurrence is {self.lunar_first}."))
+                self._ui(reply_update=update, message=self._bot(f"Should I schedule only the first date ({self.lunar_first}), or later dates automatically too?"))
             else:
                 self._preview(req, update)
         self.cursor = update + 1
@@ -159,8 +159,8 @@ class ManifestWorld(base.FakeWorld):
             oid = self.offers_made
             mid = self._bot(f"Conflicts: Page 1 of 1 (1 total)\n\n{req['title']} on {when:%Y-%m-%d} at {when:%H:%M} IST "
                             f"overlaps {conflicting[0]['title']}.",
-                            (("Details", f"inspect|{oid}|1"), ("Keep schedules", f"cancel|{oid}|1"),
-                             ("Approve conflict override", f"approve|{oid}|1")))
+                            (("Details", f"inspect|{oid}|1"), ("Don’t save", f"cancel|{oid}|1"),
+                             ("Save anyway", f"approve|{oid}|1")))
             self._ui(proposal=pid, message=mid)
             self.db["offer"].append({"id": oid, "proposal": pid, "preview_call": self.db["ui_call"][-1]["id"],
                                      "state": "offered", "digest": sha256(f"offer-{oid}".encode()).hexdigest(),
@@ -235,7 +235,7 @@ class ManifestWorld(base.FakeWorld):
                 offer["state"] = "consumed"
                 self._marker(p["id"], "confirm", "active", offer=offer)
                 self._activate(p)
-                self._edit(message_id, p["id"], "Confirmed", p["title"], text="The reviewed conflict override was applied.")
+                self._edit(message_id, p["id"], "Confirmed", p["title"], text="Saved at the same time as the overlapping dates you reviewed.")
             return None
         if data.startswith("rule/"):
             action, target = self.tokens[data]
@@ -245,7 +245,7 @@ class ManifestWorld(base.FakeWorld):
 
                 def prompt():
                     self._ui(reply_update=update, message=self._bot(
-                        "Send the complete replacement starting with Replace with Schedule ..."))
+                        "Send the new version in full, starting with Replace with. For example: Replace with Schedule ..."))
                 self.queue.append((self.clock.wall + 0.5, prompt))
                 return None
             pid = str(uuid4())
@@ -270,7 +270,7 @@ class ManifestWorld(base.FakeWorld):
         if p["state"] != "pending":
             if not any(c["proposal"] == pid and c["method"] == "answerCallbackQuery" for c in self.db["ui_call"]):
                 self._ui(proposal=pid, method="answerCallbackQuery", chat=None, message=None)
-            return {"active": "Already confirmed. To change it, request a new review.", "cancelled": "Already cancelled.",
+            return {"active": "Already confirmed. To change it, open /rules.", "cancelled": "Already cancelled.",
                     "expired": "This preview expired. Request a fresh one."}[p["state"]]
         change = next((c for c in self.db["ui_change"] if c["proposal"] == pid), None)
         if verb == "cancel" or change is None:

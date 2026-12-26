@@ -129,7 +129,7 @@ def check_exact_datetime(text, date_iso, time_24h):
     from datetime import date, time
     d, t = date.fromisoformat(date_iso), time.fromisoformat(time_24h)
     dates = {d.isoformat(), f"{d.day:02d} {d.strftime('%B')} {d.year}", f"{d.day} {d.strftime('%B')} {d.year}",
-             f"{d.day:02d} {d.strftime('%b')} {d.year}"}
+             f"{d.day:02d} {d.strftime('%b')} {d.year}", f"{d.day} {d.strftime('%b')} {d.year}"}
     date_ok = any(re.search(rf"(?<![0-9A-Za-z]){re.escape(x)}(?![0-9A-Za-z])", text) for x in dates)
     want = t.hour * 60 + t.minute
     times = [minutes(int(h), int(m), p) for h, m, p in TIME_TOKEN.findall(text)]

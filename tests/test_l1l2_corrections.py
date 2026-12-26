@@ -146,7 +146,7 @@ class SignedCivilCorrectionsTests(TestCase):
             with self.subTest(title=name):
                 review = self.send(f"Schedule {name} on 2026-12-20 at 6:00")
                 review.reply.assert_called_once()
-                self.assertIn("reviewed tradition", review.reply.call_args.args[1])
+                self.assertIn("traditions differ", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
                 review.natural_lunar_preview.assert_not_called()
         for name in ("smartphone", "smartwatch"):
@@ -178,7 +178,7 @@ class SignedCivilCorrectionsTests(TestCase):
                 review = self.send(text)
                 (_, method, payload), _ = review.emit.call_args
                 self.assertEqual(method, "sendMessage")
-                self.assertIn("Every year on 20 Oct (Gregorian calendar)", payload["text"])
+                self.assertIn("Every year on 20 Oct at 6:00 PM (Gregorian calendar)", payload["text"])
         review = self.send("Schedule Diwali cleanup on the 5th of every month at 9 AM", gregorian=True)
         self.assertIn("(Gregorian calendar)", review.emit.call_args.args[2]["text"])
         review = self.send("Schedule Lunar Robotics club every Monday at 18:00; none")
@@ -218,6 +218,8 @@ class SignedCivilCorrectionsTests(TestCase):
         self.assertEqual(review.legacy_conflict_heading(proposal), "")
         review.gregorian_recurrence = True
         review.gregorian_summary = Mock(return_value="Every 1 year on 10-20, anchored 2027-10-20, no end date")
+        self.assertEqual(review.conflict_heading(proposal), preview)      # the full preview wins over the repeat text
+        review.preview_headings = {}                                      # after a restart
         self.assertEqual(review.conflict_heading(proposal),
                          "Every 1 year on 10-20, anchored 2027-10-20, no end date (Gregorian calendar)")
 
@@ -229,7 +231,7 @@ class SignedCivilCorrectionsTests(TestCase):
         self.assertIn("through 2030-12-31 inclusive (Gregorian calendar)", say(review, f"/rule {rule}"))
         review.gregorian_summary.assert_called_once_with(rule)
         review.gregorian_summary = Mock(return_value="")
-        self.assertEqual(say(review, f"/rule {uuid4()}"), "No Gregorian rule with that ID is active.")
+        self.assertEqual(say(review, f"/rule {uuid4()}"), "No active schedule with that ID has more details. Open /rules.")
 
     def test_recorded_rule_list_fits_the_reply_guard_and_keeps_labels(self):
         from dincharya.personal_recorded import recorded_rule_list
@@ -249,8 +251,8 @@ class SignedCivilCorrectionsTests(TestCase):
         self.assertEqual(recorded_rule_list(short), f"Active rules (up to 25)\nPractice · yearly (Gregorian calendar) · {short[0][0]}")
 
     def test_guided_replacement_applies_the_observance_fence_and_accepts_civil_recurrences(self):
-        for text, refused in (("Replace with Schedule Holi parana every day at 18:00", "reviewed tradition"),
-                              ("Replace with Schedule Ekadashi fast every day at 18:00", "reviewed tradition")):
+        for text, refused in (("Replace with Schedule Holi parana every day at 18:00", "traditions differ"),
+                              ("Replace with Schedule Ekadashi fast every day at 18:00", "traditions differ")):
             with self.subTest(text=text):
                 review = make_review()
                 review.rule_edit = (NOW.timestamp() + 600, uuid4(), 3)

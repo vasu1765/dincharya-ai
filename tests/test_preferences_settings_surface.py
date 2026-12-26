@@ -86,16 +86,16 @@ class SettingsScreenTest(unittest.TestCase):
                 heading, unset, effect, _, _ = LABELS[lang]
                 text = self.render(lang)
                 self.assertTrue(text.startswith(heading))
-                self.assertIn("language · " + lang, text)
-                self.assertIn("repeat_policy · first", text)
-                self.assertIn("default_duration · 45", text)
-                self.assertIn("birth_basis · " + unset, text)
-                self.assertIn("lunar_convention · " + unset, text)
-                self.assertNotIn("repeat_policy · " + unset, text)
-                self.assertTrue(text.endswith(effect))
+                self.assertIn("(language) · " + lang, text)
+                self.assertIn("(repeat_policy) · first", text)
+                self.assertIn("(default_duration) · 45 min", text)
+                self.assertIn("(birth_basis) · " + unset, text)
+                self.assertIn("(lunar_convention) · " + unset, text)
+                self.assertNotIn("(repeat_policy) · " + unset, text)
+                self.assertIn(effect, text)
                 self.assertIn("/settings set FIELD VALUE", text)
-                for field in FIELDS:
-                    self.assertIn(field + " · ", text)  # English field names by design
+                for field in FIELDS - {"observance_preferences"}:      # reserved, cannot be set yet
+                    self.assertIn(f"({field}) · ", text)  # English field names by design
 
     def test_labels_non_empty_and_translation_status(self):
         for lang in ("hi", "hinglish"):
@@ -126,7 +126,8 @@ class CallbackOutcomeTest(unittest.TestCase):
             messages[outcome] = text
             decides = [c for c in review.calls if "ui_decide_preference" in c]
             self.assertEqual(len(decides), 1)
-            self.assertEqual(len(review.calls), 1)  # only the decision call; no other write
+            # An applied change reads the saved settings back; nothing else is written.
+            self.assertEqual(review.calls[1:], ["SELECT * FROM beta.ui_preferences(%s,%s,%s)"] if outcome == "applied" else [])
         self.assertEqual(len(set(messages.values())), 4)
         self.assertIn("approved", messages["applied"])
         self.assertIn("changed", messages["stale"])

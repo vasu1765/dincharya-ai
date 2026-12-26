@@ -20,9 +20,9 @@ REPO = Path(__file__).resolve().parents[3]
 HISTORICAL = "What was the Tithi on 7 December 2023 at 4:30 AM in Delhi?"
 BASIS_LOOKUP = "What was the Tithi on 10 January 2026{} in Delhi?"
 ANNIVERSARY = "Remind me \"{}\" {} at {} AM; Purnimanta; ordinary; review"
-SINGLE = "No unique qualified lunar profile is available for this rule. No schedule was proposed."
-PAIR = "No unique compatible coverage for both Pakshas. No schedule was proposed."
-BEFORE = "Calendar basis: reviewed astronomical calculation"
+SINGLE = PAIR = ("I have no checked dates for that lunar schedule, so nothing was saved. Try the other month naming "
+                 "(Purnimanta or Amanta), ordinary months, or one Paksha.")
+BEFORE = "Dates come from the reviewed astronomical calculation."
 LUNAR_TABLES = {
     "lunar_schedule": "rule", "lunar_generic_rule": "rule", "lunar_rule_member": ("rule", "position"),
     "lunar_generic_occurrence": lambda row: (row["rule"], row["profile"], row["identity"]["lunation_cycle"]),
@@ -72,7 +72,7 @@ class LunarFunctional(CivilFunctional):
                     kind="ordinary", tithi="Ekadashi", at_start=False):
         clause = "15 minutes before, at start" if at_start else "15 minutes before"
         question = f"Schedule {title} every {paksha}{tithi} at {clock} for 1 hour; {convention}; {kind}; review; {clause}"
-        assert "first occurrence" in self.text(question).lower()
+        assert "only the first date" in self.text(question).lower()
 
     def reject_monthly(self, paksha="", **options):
         self.ask_monthly(paksha, **options)
@@ -311,7 +311,7 @@ class LunarFunctional(CivilFunctional):
             FROM beta.lunar_lookup_windows('annual',7,'bhadrapada','amanta','adhika','review','explicit_rule',%s) w""",
             (time(9), datetime(2031,8,1,tzinfo=IST), datetime(2031,8,1,tzinfo=IST))).fetchall()
         assert matches_at == [(pin, date(2031, 8, 25))]
-        assert "first occurrence" in self.text(
+        assert "only the first date" in self.text(
             "Schedule UAT Adhika every year on Shukla Saptami Bhadrapada at 9 AM; Amanta; Adhika; review").lower()
         assert self.text("automatic future occurrences") == SINGLE
         return {"profile": pin, "bounded_selected_date": "2031-08-25"}
@@ -384,7 +384,7 @@ class LunarFunctional(CivilFunctional):
             "override_pair": {(offer["id"], 1): {"new_occurrence": occurrence, "new_generation": 1}},
         }, substep="lunar-override-confirm")
         self.receipt(rows, origin, "editMessageText", proposal=draft.rule)
-        assert result["text"].endswith("The reviewed conflict override was applied.") and not controls(result)
+        assert result["text"].endswith("Saved at the same time as the overlapping dates you reviewed.") and not controls(result)
         (intent,) = rows["journal_intent"]
         (marker,) = rows["journal_operation"]
         delivery = after["override_disclosure_delivery"][offer["id"]]["state"]

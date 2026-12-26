@@ -852,7 +852,7 @@ class CivilFunctional(CivilSmoke):
             assert not controls(reply), "finished edit still exposes approval controls"
             timing = reviewed_time(draft.spec.start.date(), draft.spec.start.time(), draft.spec.duration)
             acknowledged = reply["text"] == (f"Confirmed · {draft.spec.title}\n{timing}\n"
-                                              "The reviewed conflict override was applied.")
+                                              "Saved at the same time as the overlapping dates you reviewed.")
         else:
             _fields(edit, epoch=self.h.epoch, proposal=draft.rule, method="editMessageText", state="reserved",
                     chat=None, message=None, reply_update=None)

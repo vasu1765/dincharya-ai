@@ -22,7 +22,7 @@ NOISE = ("scratch that", "changed my mind", "hold on", "let me think", "disable 
 
 def approval_question():
     intent = parse(LUNAR_REQUEST)
-    assert missing(intent).startswith("Approve the first occurrence only")
+    assert missing(intent).startswith("Should I schedule only the first date")
     return intent
 
 
@@ -102,7 +102,7 @@ class NothingElseSelectsAMode(unittest.TestCase):
             with self.subTest(tail=tail):
                 intent = parse(LUNAR_REQUEST + tail)
                 self.assertIsNone(intent.approval)
-                self.assertTrue(missing(intent).startswith("Approve the first occurrence only"))
+                self.assertTrue(missing(intent).startswith("Should I schedule only the first date"))
 
     def test_other_questions_never_select_a_mode(self):
         needs_clock = parse("Schedule yoga every Krishna Dashami")
@@ -150,7 +150,7 @@ class DispatcherClarifiesWithoutDrafting(unittest.TestCase):
         say(review, LUNAR_REQUEST + "; automatic")
         intent = review.natural_lunar_preview.call_args.args[1]
         self.assertIsNone(intent.approval)
-        self.assertEqual(missing(intent), "Approve the first occurrence only, or automatic future occurrences?")
+        self.assertEqual(missing(intent), "Should I schedule only the first date, or later dates automatically too?")
 
 
 if __name__ == "__main__":

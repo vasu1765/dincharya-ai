@@ -432,8 +432,8 @@ class ApprovalCaseTests(unittest.TestCase):
         suite.delta.assert_called_with({}, substep="conflict-replay")
 
     def test_conflict_case_requires_acknowledgement_text_and_received_edit_on_the_final_page(self):
-        text = ("Confirmed · UAT Conflict\n13 Dec 2026 · 08:00 PM IST to 13 Dec 2026, 20:30 IST · 30 min\n"
-                "The reviewed conflict override was applied.")
+        text = ("Confirmed · UAT Conflict\nSun, 13 Dec 2026, 8:00 PM to 8:30 PM (IST) · 30 min\n"
+                "Saved at the same time as the overlapping dates you reviewed.")
         suite = self.conflict_approval_fixture(text=text)
         proof = suite.conflict_approval()
         self.assertEqual((proof["ui_edit"], proof["ui_edit_state"], proof["ui_edit_message"],
@@ -640,8 +640,8 @@ class ReleasedDispatcherTests(unittest.TestCase):
                     owner_id=101, bot_id=102, origin="chat:101")
                 f.review.record.assert_called_once_with("editMessageText", {
                     "chat_id": 101, "message_id": f.page["message_id"], "reply_markup": {"inline_keyboard": []},
-                    "text": f"{heading} · UAT Conflict\n13 Dec 2026 · 08:00 PM IST to 13 Dec 2026, 20:30 IST · 30 min"
-                            "\nThe reviewed conflict override was applied.",
+                    "text": f"{heading} · UAT Conflict\nSun, 13 Dec 2026, 8:00 PM to 8:30 PM (IST) · 30 min"
+                            "\nSaved at the same time as the overlapping dates you reviewed.",
                 })
                 f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
                                                               (101, 102, f.ticket, True, f.page["message_id"]))

@@ -41,12 +41,12 @@ ABOUT = {
     "time": r"what time|start time|local time|a time such|HH:MM|morning or (?:the )?evening|\bAM\b|valid time|one time",
     "date": r"which (?:day|date)|what (?:day|date)|a date|the date|valid Gregorian|future date|kal mean|Parso|one date",
     "kal": r"\bkal\b|parso",
-    "activity": r"what activity|which activity|activity title|the activity|activity name",
-    "duration": r"duration|24 hours|elapsed",
-    "offsets": r"reminder offsets|Advance reminders|nine distinct|reminder time",
+    "activity": r"what activity|which activity|activity title|the activity|activity name|call it",
+    "duration": r"duration|24 hours|elapsed|\blength\b|how long",
+    "offsets": r"reminder offsets|Advance reminders|nine distinct|reminder time|remind you",
     "past": r"future|already passed|past",
-    "approval": r"first occurrence.*automatic", "month": r"lunar month", "paksha": r"paksha", "tithi": r"tithi",
-    "frequency": r"monthly or annually|how often", "which": r"which (?:one|rule|appointment)|choose the rule|open /rules",
+    "approval": r"first date.*automatic", "month": r"lunar month", "paksha": r"paksha", "tithi": r"tithi",
+    "frequency": r"every month or every year|how often", "which": r"which (?:one|rule|appointment)|choose the (?:rule|schedule)|open /rules",
     "place": r"location|timezone|Delhi", "scope": r"can(?:’|')?t help|outside|unavailable|not supported",
     "festival": r"tradition|festival|observance", "button": r"button|Confirm", "one": r"one (?:action|activity|request|answer)",
     "context": r"first ask|ask for (?:one|the)|/panchang", "nothing": r"if you want to|nothing was (?:changed|drafted)|state explicitly",
@@ -59,12 +59,13 @@ class World:
 
     def __init__(self):
         from dincharya.daily_live import LiveReview
+        from dincharya.telegram_ui import Choices
         r = self.review = object.__new__(LiveReview)
         r.__dict__.update(daily=True, calendar=None, gregorian_recurrence=True, conflict_router=None, study=None, owner=101, bot=102,
-                          context=None, pending_intent=None, pending_lunar_natural=None, rule_edit=None, rule_actions={},
+                          context=None, pending_intent=None, pending_lunar_natural=None, rule_edit=None, rule_actions={}, choices=Choices(),
                           journal_application=Mock(), conn=Mock(), decision_reminders=False)
         r.conn.execute.side_effect = self.sql
-        r.reply = lambda request, text: self.replies.append(text) or text
+        r.reply = lambda request, text, rows=None: self.replies.append(text) or text
         r.emit = lambda *args: None
         r.overlaps = lambda *args: []
         r.reserve_preview = self.civil
@@ -74,6 +75,7 @@ class World:
         r.generic_lunar_reply = lambda *args, **kwargs: "preview"
         r.lunar_preview = r.monthly_dashami_preview = self.lunar_event
         r.generic_lunar_preview = lambda request, text: self.did.append({"kind": "lunar_monthly"}) or "preview"
+        r.rules_command = r.paused_rule_page = lambda *args: self.did.append({"kind": "rules"}) or "rules"
         self.sent = 0
 
     def say(self, text):
@@ -102,7 +104,7 @@ class World:
             if "ui_status" in statement:
                 row, self.did = (0, 0, 0), [{"kind": "status"}]
         elif "rule_page" in statement or "paused" in statement:
-            self.did.append({"kind": "rules"})
+            pass                                          # no schedules; also read to find one by its name
         elif "ui_preferences" in statement:
             row = ("corpus", 1, dict(SETTINGS))
         elif "ui_draft_preference" in statement:
@@ -194,7 +196,7 @@ def judge(case, seen):
         wanted = expect.get("items") or [expect]
         reached = drafts or did                           # looking up a date on the way to a draft is not the answer
         if not reached and wanted[0]["kind"] in ("help", "gregorian_date", "settings", "observance", "aborted"):
-            pattern = {"help": r"^Schedule in IST\.", "gregorian_date": r"^\w+day, \d\d \w+ \d{4} · IST", "settings": r"^Settings · r1",
+            pattern = {"help": r"^Schedule in IST\.", "gregorian_date": r"^\w+day, \d\d \w+ \d{4} · IST", "settings": r"^Settings\nUsual",
                        "observance": r"reviewed observance dates", "aborted": r"^Cancelled the unfinished"}[wanted[0]["kind"]]
             if re.search(pattern, reply):
                 return "right", wanted[0]["kind"]

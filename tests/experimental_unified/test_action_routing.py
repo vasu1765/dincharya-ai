@@ -211,8 +211,8 @@ class DecisionRoutingTests(unittest.TestCase):
         result = router.route(update(make_action_data("inspect", OFFER)))
         self.assertTrue(result.ok)
         # B4: the first page is the complete scope; the frozen conflict disclosure follows.
-        self.assertTrue(result.texts[0].startswith("This decision covers 4 occurrences:"))
-        self.assertIn("Skip permanently suppresses all 4", result.texts[0])
+        self.assertTrue(result.texts[0].startswith("This decision covers 4 dates:"))
+        self.assertIn("Skip leaves all 4 out for good", result.texts[0])
         self.assertIn("Dentist", result.texts[1])
         self.assertEqual(parts["gateway"].calls, ["SELECT * FROM beta.occurrence_offer_disclosure(%s,%s,%s)"])
         self.assertFalse(any(e[0] == "decide" for e in parts["occurrence"].events))

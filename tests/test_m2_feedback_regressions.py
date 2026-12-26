@@ -44,7 +44,7 @@ class SuggestedSyntaxRoundTrip(unittest.TestCase):
 
     def test_anniversary_rejects_a_disagreeing_month_type(self):
         review, out = dispatch(f"{EVENT} Remind me every year at 7 AM; adhika")
-        self.assertEqual(out, "The event does not match the preferred month type.")
+        self.assertEqual(out, "The lunar month of that event does not match your choice of ordinary or Adhika.")
         review.lunar_preview.assert_not_called()
 
     def test_contextual_hint(self):
@@ -56,7 +56,7 @@ class SuggestedSyntaxRoundTrip(unittest.TestCase):
 
     def test_clock_question_example_answer(self):
         review, out = dispatch("Remind me every year", context=True)
-        self.assertEqual(out, "What time in IST should I use? For example, at 7 AM.")
+        self.assertEqual(out, "What time should it start? Choose one, or type a time such as at 5:30 PM.")
         review.reply.reset_mock()
         snapshot = PreferenceSnapshot(owner_scope="1", revision=1, settings={})
         with patch("dincharya.preference_review.load_preferences", return_value=snapshot):

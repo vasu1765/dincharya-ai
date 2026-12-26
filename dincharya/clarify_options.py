@@ -174,7 +174,7 @@ class Options:
         except Clarify:
             return None
         minutes = (end - start) % 1440 or 1440
-        return ("Does this end the next day?",
+        return ("The end is before the start time. Does it end the next day?",
                 [(f"Yes, {ui.length(minutes)}", f"{core[:m.start()]} at {start // 60:02}:{start % 60:02} for {minutes} minutes{tail}")])
 
     def bad_length(self, core, tail):
@@ -238,6 +238,7 @@ class Options:
         base = schedule_command(core)
         m = TIMED.fullmatch(base)
         head, rest = (m[1], " " + m[2]) if m else (base, "")
+        head = re.sub(r"\s+(?:some ?time(?:\s+(?:soon|later))?|soon|later)$", "", head, flags=re.I)
         title = re.sub(r"^schedule\s+", "", head, flags=re.I)
         plain = _unquoted(title)
         if (not 1 <= len(title.split()) <= 6 or SAYS_WHEN.search(plain) or not re.fullmatch(r'["“”\w][\w \'’"“”&.\-]*', title)
