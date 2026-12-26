@@ -21,6 +21,7 @@ until you type `enable`.
 - **Stopped or interrupted:** run `upgrade` again. Before the renewal it starts afresh with a new backup; after that it finishes the same renewal.
 - **It says the migration failed:** run `$P -B scripts/upgrade-session.py rollback`, which puts the earlier database back, then `upgrade` again or stay on
   the earlier release. If the bot was used after the change, rollback refuses, because it would lose that use; `upgrade` finishes instead.
+- The bot does not start while a failed migration waits for its rollback.
 - From now on run `personal-operate.py` from this release folder. The copy in `~/dincharya-personal` works again once that checkout has this release.
 - The copy of the old database is a Docker volume named `dincharya_personal_pg17_pre_<revision>`. Remove it when you are satisfied.
 

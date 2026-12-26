@@ -109,7 +109,7 @@ cd ~/dincharya-personal
   journaled cutover and new launch files. No migration, no change to reminders or settings, and nothing is sent.
 - **After it:** the new week starts ten minutes after the cutover. An enabled bot goes on by itself then, also if the old week had already ended.
   Otherwise STOP stays in place; run `enable` or `start`.
-- **If it is interrupted,** run `renew` again. It continues the same renewal, and the bot stays stopped until then. If its cutover began and 24 hours have passed, it stops for inspection.
+- **If it is interrupted,** run `renew` again. It finishes a cutover that had begun, however late, or makes a new renewal. The bot stays stopped until then.
 - **Tested:** `L3-RENEWAL` ran two sessions in a row for one release on a disposable database, and a reminder then arrived once under the second
   approval. The choice of session, continuing and refusals have offline tests. On the personal installation only the paths were checked, read only.
   Codex: ACCEPT after four corrections.

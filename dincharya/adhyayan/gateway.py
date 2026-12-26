@@ -200,8 +200,9 @@ class Study:
         title, wanted = goal["title"], changes.get("title", goal["title"])
         if state == goal["state"]:
             raise Clarify(f"{title} is already {'active' if state == 'active' else 'finished'}.")
-        if state in ("completed", "archived") and goal["plan"] and goal["plan"]["state"] == "active":
-            raise Clarify(f"{title} still has a study plan in your calendar. Send /plan cancel {title} first.")
+        if state in ("completed", "archived") and goal["plan"] and goal["plan"]["state"] in ("active", "paused"):
+            raise Clarify(f"{title} still has a study plan in your calendar. Send " + (
+                f"/plan resume {title} and then " if goal["plan"]["state"] == "paused" else "") + f"/plan cancel {title} first.")
         if goal["state"] == "archived" or "title" in changes:
             if any(g["id"] != goal["id"] and g["state"] != "archived" and g["title"].casefold() == wanted.casefold() for g in goals):
                 raise Clarify(f"You already have a goal called {wanted}. Rename that one first.")
@@ -211,8 +212,6 @@ class Study:
                                  + "Its history stays, and its topics still come up in /review.",
                     "archived": f"Archive {title}? It leaves your lists and /review. Its history stays, and /goal reopen {title} brings it back.",
                     "active": f"Reopen {title}?"}[state]
-            if goal["plan"] and state != "active":
-                text += " Its study plan stays paused in /rules."
         elif "title" in changes:
             text = f"Rename {title} to {wanted}?" + (" Its calendar title stays the same until you change the plan." if goal["plan"] else "")
         else:

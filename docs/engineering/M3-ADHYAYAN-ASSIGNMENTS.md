@@ -26,7 +26,7 @@ any release, and learning is off by default. The personal installation is unchan
 - A plan is an ordinary weekly calendar rule linked to its goal. Whether it is active is read from the calendar, so changes made in `/rules` count.
 - Study windows and the daily session limit are shown in the preview. They do not block a plan.
 - A paused plan must be resumed before it can be moved or cancelled. This is the existing calendar behaviour.
-- A goal with an active plan cannot be finished or archived until its plan is cancelled, so the calendar changes only by its own confirmation.
+- A goal with an active or paused plan cannot be finished or archived until its plan is cancelled, so the calendar changes only by its own confirmation.
 
 | Journey | Cases |
 | --- | --- |
