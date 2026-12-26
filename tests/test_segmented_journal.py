@@ -191,6 +191,8 @@ class SegmentedTests(unittest.TestCase):
         self.assertEqual(SegmentedJournal.read(self.path,KEY,trusted_head=tip).head,tip)
         with self.assertRaises(AuthenticationError):
             SegmentedJournal.open(self.path,KEY)
+        with patch.object(segmented_journal,"_file_stamp",side_effect=PermissionError):
+            self.assertFalse(segmented_journal._device_moved(self.path,segmented_journal._read_manifest(self.path,KEY)[0]))
         self.assertEqual((self.path/segmented_journal.MANIFEST).read_bytes(),moved)
         # An interruption before the manifest is replaced changes nothing; the next start repeats the replay.
         with patch.object(segmented_journal,"_write_manifest",side_effect=OSError), self.assertRaises(OSError):

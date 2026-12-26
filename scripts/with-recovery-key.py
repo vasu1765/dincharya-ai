@@ -12,6 +12,7 @@ import runpy
 import subprocess
 import sys
 
+PROMPT = "CMS recovery key passphrase: "
 UNWRAP = Path.home() / "dincharya-native-evidence/m2-release-session/dpapi-unwrap.sh"
 
 
@@ -21,14 +22,15 @@ def main(argv, unwrap=UNWRAP):
     typed = getpass.getpass
 
     def answer(prompt="Password: ", stream=None):
-        if "CMS recovery key" not in prompt:
+        if prompt != PROMPT:
             return typed(prompt, stream)
         done = subprocess.run(["bash", str(unwrap)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               timeout=60)
-        if done.returncode or not done.stdout:
+        value = done.stdout.decode().rstrip("\r\n")
+        if done.returncode or not value:
             raise RuntimeError("Windows did not release the recovery passphrase")
         print(prompt + "supplied by Windows")
-        return done.stdout.decode()
+        return value
 
     getpass.getpass = answer
     script = Path(argv[0]).resolve(strict=True)

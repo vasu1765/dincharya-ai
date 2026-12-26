@@ -150,8 +150,8 @@ def _device_moved(root, manifest):
             os.close(fd)
     try:
         current.append(_file_stamp(root,INDEX))
-    except FileNotFoundError:
-        return False
+    except OSError:
+        return False                    # a missing or unusable cache is not a move; the caller's own checks decide
     moves = {(old[0],new[0]) for old,new in zip(recorded,current,strict=True)}
     return (all(old[1:] == new[1:] for old,new in zip(recorded,current,strict=True))
             and len(moves) == 1 and all(old != new for old,new in moves))
