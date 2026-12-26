@@ -164,7 +164,7 @@ class UpgradeSession(unittest.TestCase):
             return work / "session-plan.json"
 
         with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render):
-            plan = lambda: U["next_attempt"](revision)
+            plan = lambda: U["next_attempt"](revision)[0]
             self.assertEqual(plan().parent.name, "m2-release-" + "b" * 12)
             ends(1, ["BACKUP"])                                  # nothing changed yet: afresh, with the migration
             self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-2", (False, False)))
@@ -184,7 +184,7 @@ class UpgradeSession(unittest.TestCase):
             self.assertEqual(U["rollback_plan"](revision), third)
             for done, started in (((), "CUTOVER"), (("CUTOVER",), None)):
                 fourth = ends(4, done, started)
-                self.assertEqual(plan(), fourth)                 # the same plan goes on
+                self.assertEqual(U["next_attempt"](revision), (fourth, True))                 # the same plan goes on
             ends(4, ["CUTOVER", "PARK"])
             with self.assertRaisesRegex(U["Stop"], "already installed"):
                 plan()
@@ -196,6 +196,20 @@ class UpgradeSession(unittest.TestCase):
         self.assertEqual(U["approved"](path, sha256(raw).hexdigest(), late=True)["opens"], old["opens"])
         with self.assertRaisesRegex(U["Stop"], "window"):
             U["approved"](path, sha256(raw).hexdigest())
+
+    def test_an_undone_cutover_leads_to_a_new_attempt(self):
+        plans, seen = iter([(self.write("one", b"1"), True), (self.write("two", b"2"), False)]), []
+
+        class Fake:
+            def __init__(self, plan, pin, **kw): self.plan, self.lock = plan, mock.Mock()
+            def window(self): seen.append("window")
+            def new_cutover(self): seen.append("cutover")
+            def execute(self): self.window(); self.new_cutover()
+
+        with mock.patch.dict(U["upgrade"].__globals__, next_attempt=lambda revision: next(plans), Session=Fake,
+                             approved=lambda path, pin, late: seen.append((path.name, late))), mock.patch("builtins.print"):
+            U["upgrade"](ask=lambda _: "upgrade")
+        self.assertEqual(seen, [("one", True), ("two", False), "window", "cutover"])
 
     def test_upgrade_needs_the_word(self):
         with mock.patch.dict(U["upgrade"].__globals__, next_attempt=lambda revision: self.fail("planned")), mock.patch("builtins.print"):

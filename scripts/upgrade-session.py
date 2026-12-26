@@ -192,6 +192,14 @@ def approved(path, pin, late=False):
 
 
 # -- session -------------------------------------------------------------------------------------------------------
+class Again(Exception):
+    """An interrupted cutover was undone; make a new attempt."""
+
+
+def again():
+    raise Again
+
+
 class Session:
     """`ask`, `unlock`, `source_checks` and entries of `R` are the only seams the disposable rehearsal replaces."""
 
@@ -521,8 +529,7 @@ class Session:
         for step in self.order:
             if step in self.state["done"]:
                 continue
-            if step != "PARK":                           # the cutover is done: only local files are left
-                self.window()
+            self.window()
             if self.state["done"] and step not in ("START-DB", "SNAPSHOT"):
                 self.start_db()                          # a resumed session after a host restart
             self.out(f"-- {step}", flush=True)
@@ -593,7 +600,7 @@ def attempts(revision):
 
 
 def next_attempt(revision):
-    """The plan to run now. Before the cutover an interrupted attempt is not continued: the bot may have been used since, so
+    """(the plan to run now, whether its cutover already began). Before the cutover an interrupted attempt is not continued: the bot may have been used since, so
     a new one starts with a new backup, without the migration if that was applied. From the cutover on the same one goes on."""
     earlier, migrated = list(attempts(revision)), False
     for _, path, state in earlier:
@@ -604,14 +611,14 @@ def next_attempt(revision):
         require(not state.get("rolling_back"), "a rollback was interrupted; run rollback again")
         require(state["started"] != "MIGRATE", "the migration was interrupted or failed; run rollback, then upgrade again")
         if state["started"] == "CUTOVER" or "CUTOVER" in state["done"]:
-            return path
+            return path, True
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     raw = render(target, 72, scope=CODE_SCOPE if migrated else LEARNING_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
-    return work / "session-plan.json"
+    return work / "session-plan.json", False
 
 
 def rollback_plan(revision):
@@ -630,12 +637,19 @@ def upgrade(ask=input, unlock=None):
           "database, applies the change and checks that every existing row is the same. It stops at the first problem.\n"
           "Nothing is sent. It takes about ten minutes.")
     require(ask("Type upgrade to continue: ").strip() == "upgrade", "not started")
-    path = next_attempt(revision)
-    pin = sha256(path.read_bytes()).hexdigest()
-    session = Session(approved(path, pin, late=True), pin, unlock=unlock,
-                      ask=lambda text: (print(text.rsplit("\n", 1)[0]), text.rsplit("Type ", 1)[1].split()[0])[1])
-    session.execute()
-    return session
+    for _ in range(3):
+        path, begun = next_attempt(revision)
+        pin = sha256(path.read_bytes()).hexdigest()
+        session = Session(approved(path, pin, late=begun), pin, unlock=unlock,
+                          ask=lambda text: (print(text.rsplit("\n", 1)[0]), text.rsplit("Type ", 1)[1].split()[0])[1])
+        if begun:                               # settle the recorded cutover at any time, but start no other from an old backup
+            session.window, session.new_cutover = lambda: None, again
+        try:
+            session.execute()
+            return session
+        except Again:
+            session.lock.close()
+    raise Stop("the upgrade could not be finished")
 
 
 def main(argv=None):

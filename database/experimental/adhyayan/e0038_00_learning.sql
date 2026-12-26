@@ -162,14 +162,14 @@ BEGIN
  SELECT * INTO r FROM adhyayan.review x WHERE x.id=review_arg AND x.owner_scope=who AND x.epoch=beta.ui_owner(actor,bot_id) FOR UPDATE;
  IF NOT FOUND OR accept IS NULL OR NOT EXISTS(SELECT FROM beta.ui_call u WHERE u.id=r.preview AND u.method='sendMessage'
     AND u.state='received' AND u.chat=actor AND u.message=origin) THEN RETURN; END IF;
- IF r.outcome IS NOT NULL THEN RETURN QUERY SELECT r.outcome,true,r.action,r.goal; RETURN; END IF;
+ IF r.outcome IS NOT NULL THEN RETURN QUERY SELECT r.outcome,true,r.action,coalesce(r.goal,CASE WHEN r.outcome='applied' THEN r.id END); RETURN; END IF;
  b:=r.body;
  IF r.goal IS NOT NULL THEN SELECT * INTO STRICT g FROM adhyayan.goal x WHERE x.id=r.goal FOR UPDATE; END IF;
  result:=CASE WHEN r.expires<=clock_timestamp() THEN 'expired' WHEN NOT accept THEN 'rejected'
    WHEN r.goal IS NOT NULL AND g.version<>r.goal_version THEN 'stale'
    WHEN r.action='goal' AND EXISTS(SELECT FROM adhyayan.goal x WHERE x.owner_scope=who AND x.state<>'archived' AND lower(x.title)=lower(b->>'title'))
      THEN 'stale'
-   WHEN b->>'state' IN ('completed','archived') AND EXISTS(SELECT FROM beta.proposal p WHERE p.id=adhyayan.current_rule(r.goal) AND p.state='active')
+   WHEN b->>'state' IN ('completed','archived') AND EXISTS(SELECT FROM beta.proposal p WHERE p.id=adhyayan.current_rule(r.goal) AND p.state IN ('active','paused'))
      THEN 'stale'
    WHEN r.action='report' AND EXISTS(SELECT FROM adhyayan.progress_event e
      WHERE e.session=(b->>'session')::uuid OR e.attempt=(b->>'attempt')::uuid) THEN 'stale'
