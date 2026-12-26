@@ -63,7 +63,8 @@ class DefectsFoundByTheCorpusTests(unittest.TestCase):
     def test_similar_titles_still_work(self):
         for text, title in (('Schedule "No sugar day" tomorrow at 5 PM', "No sugar day"), ("Schedule Notary visit tomorrow at 5 PM", "Notary visit"),
                             ("मुझे सम्मति पत्र हर दिन को 6:00 बजे", "सम्मति पत्र"), ("Remind me not to eat sugar every 2 days at 7 AM", "not to eat sugar"),
-                            ("mujhe yoga har din 6 am; yaad mat dilao", "yoga")):
+                            ("mujhe yoga har din 6 am; yaad mat dilao", "yoga"),
+                            ("Schedule No Spend Day every Monday at 9 am", "No Spend Day"), ("Book No Frills tomorrow at 8 am", "No Frills")):
             with self.subTest(text=text):
                 self.assertEqual([d["title"] for d in self.verdict(text)["did"]], [title])
 
