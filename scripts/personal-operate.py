@@ -43,8 +43,9 @@ def next_maintenance(now):
     return (due if due > local else due + timedelta(days=1)).timestamp()
 
 
-def current_session(revision):
-    """(work directory, configuration) of the session that wrote the approval now in force: the release or a renewal."""
+def current_session(revision, renewing=False):
+    """(work directory, configuration) of the session that wrote the approval now in force: the release or a renewal.
+    A renewal interrupted in its last step has written the approval but not its configuration; only `renew` goes on then."""
     pin = sha256((STATE / "operator/approval.json").read_bytes()).hexdigest()
     for work in sorted(STATE.glob(f"m2-release-{revision[:12]}*")):
         if (work / "l3-config.json").exists():
@@ -52,15 +53,22 @@ def current_session(revision):
             launch = Path(config["env_file"]).parent / "launch-custody/launch.json"
             if json.loads(launch.read_bytes())["approval_sha256"] == pin:
                 return work, config
+    for progress in STATE.glob(f"m2-release-{revision[:12]}-renewal-*/progress.json"):
+        done = json.loads(progress.read_bytes())["done"]
+        if "CUTOVER" in done and "PARK" not in done:
+            if renewing:                        # the unfinished plan already holds every location
+                work = STATE / f"m2-release-{revision[:12]}"
+                return work, json.loads((work / "l3-config.json").read_bytes())
+            raise Halt("a renewal was interrupted; run renew again to finish it")
     raise Halt("no completed release or renewal session matches the approval")
 
 
 class Installation:
     """The installed release, from the configuration its own release session wrote."""
 
-    def __init__(self):
+    def __init__(self, renewing=False):
         revision = json.loads((STATE / "operator/approval.json").read_bytes())["revision"]
-        self.work, self.config = current_session(revision)
+        self.work, self.config = current_session(revision, renewing)
         self.release = Path.home() / f"dincharya-release-{revision[:12]}"
         self.root, self.db = Path(self.config["operator_root"]), self.config["db_container"]
         self.stop, self.chain = self.root / "STOP", STATE / "m2-stage1/replacement-0031"
@@ -170,8 +178,10 @@ def renewal_plan(it, tool, now):
             continue
         raw = tool["render"](renewal_target(it, tool, number), 24, scope=tool["CODE_SCOPE"])
         work.mkdir(mode=0o700)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+        draft = work / "renewal-plan.tmp"
+        with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
             out.write(raw)
+        os.replace(draft, path)                 # an interruption leaves a complete plan or none
         return path, sha256(raw).hexdigest()
     raise Halt("too many renewals of this release")
 
@@ -243,7 +253,7 @@ def main(argv):
         sys.exit("usage: personal-operate.py check | start | renew")
     helper = runpy.run_path(str(Path(__file__).resolve().with_name("with-recovery-key.py")), run_name="operate_unlock")
     try:
-        it = Installation()
+        it = Installation(renewing=argv == ["renew"])
     except Halt as exc:
         sys.exit(f"Stopped: {exc}.")
     opens, ends = it.approval()
@@ -254,7 +264,7 @@ def main(argv):
     if argv == ["check"]:
         print("Health:", it.health())
         return 0
-    lock = it.lock = open(os.open(it.work / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
+    lock = it.lock = open(os.open(STATE / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:

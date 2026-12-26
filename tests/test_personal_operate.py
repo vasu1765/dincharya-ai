@@ -224,6 +224,26 @@ class RenewalTests(unittest.TestCase):
         with self.assertRaises(Halt):
             M["current_session"](self.REV)
 
+    def test_a_renewal_interrupted_while_parking_can_only_be_continued(self):
+        self.it.root.mkdir()
+        (self.it.root / "approval.json").write_bytes(b"new")       # written by PARK before its own configuration
+        base, launch = self.state / f"m2-release-{self.REV[:12]}", self.state / "first/launch-custody"
+        launch.mkdir(parents=True)
+        (launch / "launch.json").write_text(json.dumps(dict(approval_sha256=sha256(b"old").hexdigest())))
+        base.mkdir()
+        (base / "l3-config.json").write_text(json.dumps(dict(env_file=str(launch.parent / "compose.env"))))
+        path = self.plan()[0]
+        self.progress(1, ["CUTOVER"], "PARK")
+        with self.assertRaisesRegex(Halt, "run renew again"):
+            M["current_session"](self.REV)
+        self.assertEqual(M["current_session"](self.REV, True)[0], base)
+        self.assertEqual(self.plan(T0 + 60)[0], path)
+
+    def test_an_interrupted_plan_file_does_not_block_the_next_renewal(self):
+        self.work(1).mkdir()
+        (self.work(1) / "renewal-plan.tmp").write_text("")
+        self.assertEqual(self.plan()[0].parent, self.work(2))
+
     def test_renew_needs_the_typed_word(self):
         log = []
         it = types.SimpleNamespace(release=self.state, approval=lambda: log.append("approval"), put_stop=lambda: log.append("stop"),
