@@ -4,8 +4,8 @@ A dedicated test bot (token in <credentials>/bot.key) and a dedicated test Teleg
 (<credentials>/telethon.json: api_id, api_hash, string_session). Needs `pip install telethon`. The worker connects to
 api.telegram.org with ordinary certificate verification (the venv's certifi bundle). Dispatch is shared with the
 local run (scripts/l2test.py run_cases): the same prechecks, per-case environments (the reviewed lunar fixture for
-L2-LUNAR-SCHEDULE) and exit accounting, cleanup failures included. 18 of the 23 cases run live; LIVE_SKIP lists
-the 5 local-only ones."""
+L2-LUNAR-SCHEDULE) and exit accounting, cleanup failures included. 18 of the 24 cases run live; LIVE_SKIP lists
+the 6 local-only ones."""
 import asyncio
 import concurrent.futures
 import json
@@ -17,9 +17,10 @@ from . import stage as stg
 from .cases import CASES, ISOLATED
 
 # Local-only: they need the local endpoint (a second sender, injected kills and lost answers, delayed answers, a
-# closed listener). Every other case runs live: exactly 18 of the 23.
+# closed listener), or the owner checks the same requests on the installed release (PAN-15).
+# Every other case runs live: exactly 18 of the 24.
 LIVE_SKIP = ("L2-FOREIGN-ACTOR", "L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-SLOW-DUPLICATES",
-             "L2-DISCONNECT-RESTORE")
+             "L2-DISCONNECT-RESTORE", "L2-LUNAR-PAN15")
 
 
 def selection(only=None):

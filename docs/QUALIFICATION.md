@@ -40,7 +40,7 @@ $V -B scripts/l2test.py --case L2-DUPLICATE-CALLBACK --case L2-STALE-CALLBACK --
 
 ```bash
 $V -B scripts/run-tests.py --timeout 3000 -q                  # exit 0 = all passed; 1 = failures; 2 = timeout
-$V -B scripts/l2test.py --keep-on-failure                     # exit 0 = 23/23; 1 = a FAIL or CLEANUP-FAILED; 3 = a NOT-RUN case
+$V -B scripts/l2test.py --keep-on-failure                     # exit 0 = 24/24; 1 = a FAIL or CLEANUP-FAILED; 3 = a NOT-RUN case
 docker ps -a --filter name=dincharya-l2test --format '{{.Names}}'   # must print nothing
 ```
 
@@ -96,8 +96,8 @@ endpoint exercises worker handling of delivered duplicates and stale callbacks.
      L2-CIVIL-YEARLY-APPROVE, L2-CIVIL-MONTHLY-APPROVE, L2-PREFERENCE-OFFSETS, L2-CLARIFY, L2-PAUSE-RESUME,
      L2-MODIFY-CANCEL, L2-DUPLICATE-CALLBACK, L2-STALE-CALLBACK, L2-CONFLICT-OVERRIDE, L2-LUNAR-WITHHELD,
      L2-REMINDER-DELIVERY, L2-CRASH-BEFORE-SEND-RESTART and L2-LUNAR-SCHEDULE.
-   - **Local-only (5 cases, step 1):** L2-FOREIGN-ACTOR, L2-FAULT-KILL-AFTER-SEND, L2-FAULT-UNKNOWN-OUTCOME,
-     L2-SLOW-DUPLICATES and L2-DISCONNECT-RESTORE. They need the local endpoint; asking for one live is refused.
+   - **Local-only (6 cases, step 1):** L2-FOREIGN-ACTOR, L2-FAULT-KILL-AFTER-SEND, L2-FAULT-UNKNOWN-OUTCOME,
+     L2-SLOW-DUPLICATES, L2-DISCONNECT-RESTORE and [L2-LUNAR-PAN15](engineering/LUNAR-PUBLICATION.md). Asking for one live is refused.
    - L2-LUNAR-SCHEDULE runs in its own disposable database, with the accepted lunar fixture published. Once the
      reviewed forecast has too few dates left (after 17 February 2027) it reports NOT-RUN and the run exits 3,
      never 0.
