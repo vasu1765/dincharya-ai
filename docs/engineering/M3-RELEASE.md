@@ -29,7 +29,7 @@ until you type `enable`.
 
 | # | You send | You should see |
 | --- | --- | --- |
-| 1 | `/today` and `/rules` | Your schedules as before |
+| 1 | `/today` and `/rules` | The same schedules, in the new layout |
 | 2 | `/learn Test` | "Learning is off" |
 | 3 | `/settings study on`, then Save | Learning settings, on |
 | 4 | `/learn` with a real goal, then Save | The goal, after any questions |
