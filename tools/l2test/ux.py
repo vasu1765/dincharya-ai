@@ -156,6 +156,58 @@ def sun(env):
     check(re.search(r"Sunrise: \d:\d\d AM · Sunset: \d:\d\d PM", today), f"today {today!r}")
 
 
+def clause_kept(env):
+    """A limit after a semicolon is asked about and saved, not left out."""
+    t = tag()
+    entry = ask(env, f"Schedule Yoga {t} every 2 weeks on Friday at 4:10 AM; for 3 times", "for 3 times")
+    shown = one(tap(env, entry, "Yes, for 3 times"))
+    press(env, *confirmation([shown]))
+    check(len(occurrences(env, by_title(env, t)[0][0])) == 3, f"dates {occurrences(env, by_title(env, t)[0][0])}")
+
+
+def same_name(env):
+    """Two schedules with one title and time: numbered, told apart by their length, and named again before confirming."""
+    t = tag()
+    for length in ("30 minutes", "60 minutes"):
+        entry = one(say(env, f"Schedule Tea {t} on {'Monday' if length[0] == '3' else 'Tuesday'} at 3:15 AM for {length}; none"))
+        press(env, *confirmation([entry]))
+    entry = ask(env, f"Cancel Tea {t}", f"1. Tea {t}", f"2. Tea {t}", "30 min", "1 hour")
+    number = next(b["text"][0] for b in buttons(entry) if b["text"][0] + ". " in entry["body"]["text"]
+                  and "1 hour" in entry["body"]["text"].split(b["text"][0] + ". ")[1].split("\n")[1])
+    ask(env, f"Tea {t}", ui.UNCLEAR)
+    shown = ask(env, number, f"Cancel Tea {t}?", "1 hour")
+    press(env, *confirmation([shown]))
+    left = ask(env, f"/rules tea {t}", "30 min")["body"]["text"]
+    check("1 hour" not in left, f"the wrong schedule was cancelled: {left!r}")
+
+
+def reminder_words(env):
+    """The full title wins; words that may mean only the reminders are asked about before anything is drafted."""
+    t = tag()
+    approve(env, f"Schedule Gita {t} every day at 6 AM; 15 minutes before")
+    approve(env, f'Schedule "Gita {t} Reminder" every day at 9 PM; none')
+    before = proposals(env)
+    shown = ask(env, f"Cancel Gita {t} Reminder", f"Cancel Gita {t} Reminder?", "9:00 PM")
+    press(env, shown["result"]["message_id"], next(b["callback_data"] for b in buttons(shown) if b["callback_data"].startswith("cancel/")))
+    entry = ask(env, f"Stop Gita {t} reminders", "only the reminders")
+    check(proposals(env) == before + 1, "a question drafted a change")
+    entry = one(tap(env, entry, "Only the reminders"))
+    check(f"Changing: Gita {t}\n" in entry["body"]["text"] and proposals(env) == before + 1, f"{entry['body']['text']!r}")
+
+
+def modify_new_request(env):
+    """A new request while a replacement waits for its time is handled as a new request."""
+    t = tag()
+    approve(env, f"Schedule Sitar {t} every day at 8 PM; none")
+    rule_id = by_title(env, t)[0][0]
+    ask(env, f"/modify {rule_id} Schedule Sitar {t} tomorrow", "What time should it start?")
+    entry = ask(env, "I want to learn Algebra")
+    check("Sitar" not in entry["body"]["text"] and not any(b["callback_data"].startswith("confirm/") for b in buttons(entry)),
+          f"swallowed: {entry['body']['text']!r}")
+    ask(env, "5:30 PM")                                     # the question is closed
+    check(len(by_title(env, t)) == 1, "a replacement was drafted")
+
+
 def settings_help(env):
     entry = ask(env, "/settings", "Usual reminders")
     ask(env, "/settings help", "Purnimanta", "Amanta", "Adhika")
@@ -168,4 +220,6 @@ def settings_help(env):
 
 CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
          ("UX-CLARIFY-OLD", clarify_old), ("UX-CLARIFY-OTHER", clarify_other), ("UX-CONFIRMATION", confirmation_text),
-         ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help)]
+         ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help),
+         ("UX-CLAUSE-KEPT", clause_kept), ("UX-SAME-NAME", same_name), ("UX-REMINDER-WORDS", reminder_words),
+         ("UX-MODIFY-NEW-REQUEST", modify_new_request)]

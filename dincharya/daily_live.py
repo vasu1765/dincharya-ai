@@ -487,6 +487,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         choices=getattr(self,"choices",None)
         if choices is not None and self.daily:
             answer=self.typed_answer(text,now)
+            if answer is ui.UNCLEAR:
+                return reply(answer)                    # the question stays open
             if answer is not None or not (text.split(maxsplit=1)[:1] and text.split(maxsplit=1)[0].casefold() in READ_ONLY_COMMANDS
                                           or read_command(text)):
                 choices.close()
@@ -541,11 +543,18 @@ class LiveReview(AnswerButtons,PersonalReview):
         if calendar_title:
             self.pending_lunar_natural = None
         if not text.startswith("/") and getattr(self,"daily",True) and not (legacy_followup or calendar_title):
-            from dincharya.lunar_natural import NotAnAnswer, parse as parse_lunar
+            from dincharya.lunar_natural import NotAnAnswer, expected_field, parse as parse_lunar
             pending = self.pending_lunar_natural
             if pending and pending[0]<=now.timestamp():
                 self.pending_lunar_natural=None
                 pending=None
+            if pending and getattr(self,"study",None) is not None and expected_field(pending[1])=="title":
+                # Any words could be a title, so a complete learning request is recognised first.
+                self.pending_lunar_natural=None
+                studied=self.study.message(u,m,text,now)
+                if studied is not None:
+                    return studied
+                self.pending_lunar_natural=pending
             try:
                 existing_read = (read_command(text) or panchang_question(text,now,remembered_context)) if pending else None
                 try:
@@ -553,7 +562,6 @@ class LiveReview(AnswerButtons,PersonalReview):
                 except NotAnAnswer as exc:
                     self.pending_lunar_natural=None
                     if not exc.fresh:
-                        from dincharya.lunar_natural import expected_field
                         hour=re.fullmatch(r"(?:at )?(\d{1,2})",text,re.I)
                         if hour and 1<=int(hour[1])<=12 and expected_field(pending[1])=="clock":
                             self.pending_lunar_natural=pending
@@ -741,7 +749,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             if incomplete and remembered and remembered.get("basis"):
                 self.pending_intent=(now.timestamp()+900,("clock",incomplete[1]))
                 return self.ask(request,"What time should it start? Choose one, or type a time such as at 5:30 PM.",
-                    ui.rows_of([(at,("clock",incomplete[1],at)) for at in ("6 AM","7 AM","9 AM","5 PM","7 PM","9 PM")],3),now)
+                    ui.rows_of([(at,("clock",incomplete[1],at,day.year)) for at in ("6 AM","7 AM","9 AM","5 PM","7 PM","9 PM")],3),now)
             history_prefix=HISTORICAL_START.match(lower)
             if history_prefix and LUNAR_FOLLOW.search(text) and "every month" in lower:
                 return reply("To repeat a Tithi every month, first ask for that date’s Tithi, then say Remind me on this tithi every month at 7 AM.")
@@ -1108,11 +1116,13 @@ class LiveReview(AnswerButtons,PersonalReview):
     def rule_operation(self,request,operation,rule,revision):
         """Preview pausing, resuming or cancelling one rule."""
         router=getattr(self,"conflict_router",None)
+        about,details=self.about(operation,rule)
         if operation in ("pause","resume") and router is not None:
             from dincharya.conflict_rule_transition import TransitionRefused
             from uuid import uuid4
             try:
-                preview=router.present_transition(str(rule),operation,str(uuid4()),expected_revision=revision)
+                preview=router.present_transition(str(rule),operation,str(uuid4()),expected_revision=revision,
+                                                 about=(about or "",details))
             except TransitionRefused:
                 preview=None
             if preview is None:
@@ -1122,7 +1132,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         if row is None:
             return self.reply(request,"That schedule changed in the meantime. Open /rules again.")
         proposal,ticket,title=row
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"Cancel {title}? Its future dates and reminders stop.",
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"Cancel {title}? Its future dates and reminders stop."+(f"\n{details}" if details else ""),
             reply_markup={"inline_keyboard":[[{"text":"Confirm","callback_data":f"confirm/{proposal}"},
                                               {"text":"Keep it","callback_data":f"cancel/{proposal}"}]]}))
         return "preview"

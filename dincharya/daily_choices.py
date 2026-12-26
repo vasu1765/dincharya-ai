@@ -1,5 +1,6 @@
 """Answer buttons, schedule lookup by name and schedule lists of the live review. A chosen answer is handled like the
 same words typed by the owner; every change still goes through its own preview and confirmation."""
+from collections import Counter
 from datetime import timedelta
 import re
 
@@ -13,8 +14,10 @@ ANSWER = re.compile(
     r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december|"
     r"\d{1,4}(?:[:/.-]\d{1,2}){0,2}(?:am|pm|st|nd|rd|th)?)(?:[\s,]+|$))+", re.I)
 NAMED = re.compile(r"(?:please\s+)?(cancel|delete|remove|stop|modify|change|edit|pause|resume)\s+"
-                   r"(?!(?:my\s+|the\s+)?(?:it|that|this|them|default|usual)\b)(?:my\s+|the\s+)?[\"“]?(.{1,80}?)[\"”]?"
-                   r"(?:\s+(?:schedule|rule|reminders?|series|appointments?))?\s*[.!]?", re.I)
+                   r"(?!(?:my\s+|the\s+)?(?:it|that|this|them|default|usual)\b)(.{1,110}?)\s*[.!]?", re.I)
+GENERIC = r"(?:schedules?|rules?|reminders?|series|appointments?)"
+# "Yoga schedule" and "reminders for Yoga": the name, and the word that may or may not belong to it.
+WITH_KIND = (re.compile(rf"(.+?)\s+({GENERIC})", re.I), re.compile(r"(?P<kind>reminders?)\s+(?:for|of|about)\s+(?P<name>.+)", re.I))
 OPERATION = {"delete": "cancel", "remove": "cancel", "stop": "cancel", "change": "modify", "edit": "modify"}
 KINDS = ("once", "daily", "weekly", "monthly", "yearly", "lunar")
 RULE_PAGES = 17                 # the most pages the calendar serves
@@ -58,16 +61,13 @@ class AnswerButtons:
         study = getattr(self, "study", None)
         if choices is None or not isinstance(text, str) or study is not None and study._waiting(now):
             return None
+        answer = choices.option(text, now.timestamp())
+        if answer is not None or not ANSWER.fullmatch(text.strip(" .")):
+            return answer
         from dincharya.clarify_options import Options
-        options = None
-        for answer in choices.typed(text, now.timestamp()):
-            if not isinstance(answer, str) or answer.startswith("/") or any(answer == value for _, value in choices.answers):
-                return answer
-            options = options or Options(now, getattr(self, "gregorian_recurrence", False))
-            body = re.sub(r"^(?:replace with |/modify \S+ )", "", answer, flags=re.I)
-            if ANSWER.fullmatch(text.strip(" .")) and options.usable(body, 0):
-                return answer
-        return None
+        options = Options(now, getattr(self, "gregorian_recurrence", False))
+        return next((answer for answer in choices.filled(text, now.timestamp())
+                     if options.usable(re.sub(r"^(?:replace with |/modify \S+ )", "", answer, flags=re.I), 0)), None)
 
     def answer_button(self, request, q, now):
         """A pressed answer. Old, repeated and unknown buttons only say so."""
@@ -87,12 +87,15 @@ class AnswerButtons:
             kind, *rest = answer
             if kind == "rule":
                 return self.rule_choice(request, *rest, now)
+            if kind == "named":
+                return self.choose(request, *rest, now) or self.reply(request, "That schedule changed in the meantime. Open /rules again.")
             if kind == "lunar":
                 self.pending_lunar_natural, answer = (now.timestamp() + 900, rest[0]), rest[1]
             else:                                                       # the time of a lunar follow-up
-                if self.model_context(now) is None:
+                period, answer, year = rest                             # "this year" is the year of the question
+                if self.model_context(now) is None or year != now.astimezone(IST).year:
                     return self.reply(request, ui.EXPIRED)
-                self.pending_intent, answer = (now.timestamp() + 900, ("clock", rest[0])), rest[1]
+                self.pending_intent = (now.timestamp() + 900, ("clock", period))
         m = {**m, "text": answer}
         return self.message({"update_id": request, "message": m}, m, now)
 
@@ -123,40 +126,84 @@ class AnswerButtons:
         return found
 
     def named_schedule(self, request, text, now):
-        """"Cancel Yoga": the preview for the one schedule with that name, or buttons when several match."""
+        """"Cancel Yoga": the preview for the one schedule with that name, or buttons when the words fit several."""
         m = NAMED.fullmatch(text)
         if not m:
             return None
-        verb = m[1].casefold()
+        verb, said = m[1].casefold(), re.sub(r"^(?:my|the)\s+", "", m[2], flags=re.I)
         operation = OPERATION.get(verb, verb)
         if operation in ("pause", "resume") and getattr(self, "conflict_router", None) is None:
             return None
-        if operation == "resume":
-            rows = [(title, title, rule, revision) for rule, revision, title in self.paused_rules()]
-        else:
-            rows = [(row[2], f"{row[2]}, {self.repeat_text(row)}", row[0], row[1]) for row in self.active_rules() if named(row[2], m[2])]
-        rows = [row for row in rows if named(row[0], m[2])]
-        exact = [row for row in rows if row[0].casefold() == m[2].casefold()]
-        rows = exact or rows
-        if not rows:
-            if operation in ("cancel", "modify"):
-                return None                     # the ordinary guidance also covers dates, reminders and rule ids
-            return self.reply(request, f"I can’t find {'a paused' if operation == 'resume' else 'an active'} schedule called {m[2]}. "
-                              + ("See /rules paused." if operation == "resume" else "See /rules."))
-        if len(rows) == 1:
-            return self.rule_choice(request, operation, *rows[0][2:], now)
-        more = "" if len(rows) <= 10 else f" Showing 10 of {len(rows)}; /rules {m[2]} lists all."
-        return self.ask(request, f"Which one do you want to {operation}?{more}",
-                        [[(name, ("rule", operation, rule, revision))] for _, name, rule, revision in rows[:10]], now)
+        exact = self.known(operation, lambda title: plain(title) in (plain(m[2]), plain(said)))
+        if exact:
+            return self.pick(request, operation, exact, said, False, now)
+        quoted = re.fullmatch(r"[\"“].+[\"”]", said)
+        if not quoted and re.fullmatch(rf"(?:all\s+)?{GENERIC}", said, re.I):
+            return None                         # names no schedule
+        before, after = (None, None) if quoted else (pattern.fullmatch(said) for pattern in WITH_KIND)
+        name, kind = (after["name"], after["kind"]) if after else before.groups() if before else (said, "")
+        only_reminders = kind.casefold().startswith("reminder")
+        if only_reminders and operation in ("cancel", "pause"):
+            titles = [title for title, *_ in self.known(operation, lambda title: named(title, name), brief=True)]
+            if any(not re.search(r"\breminders?\b", title, re.I) for title in titles):
+                shown = ui.label(plain(name, False))
+                return self.ask(request, f"Do you mean only the reminders of {shown}, or the whole schedule?",
+                                [[("Only the reminders", ("named", "modify", name, True))],
+                                 [(f"{operation.capitalize()} the whole schedule", ("named", operation, name, False))]], now)
+        return self.choose(request, operation, name, only_reminders, now)
 
-    def rule_choice(self, request, operation, rule, revision, now):
+    def choose(self, request, operation, name, only_reminders, now):
+        rows = (self.known(operation, lambda title: plain(title) == plain(name))
+                or self.known(operation, lambda title: named(title, name)))
+        if not rows and operation in ("cancel", "modify"):
+            return None                         # the ordinary guidance also covers dates, reminders and rule ids
+        if not rows:
+            return self.reply(request, f"I can’t find {'a paused' if operation == 'resume' else 'an active'} schedule called {plain(name, False)}. "
+                              + ("See /rules paused." if operation == "resume" else "See /rules."))
+        return self.pick(request, operation, rows, name, only_reminders, now)
+
+    def pick(self, request, operation, rows, name, only_reminders, now):
+        """Go on with the one schedule, or ask which. The numbered list says what tells the schedules apart."""
+        if len(rows) == 1:
+            return self.rule_choice(request, operation, *rows[0][2:], now, only_reminders)
+        shown = rows[:10]
+        more = "" if len(rows) <= 10 else f"\nShowing 10 of {len(rows)}. /rules {plain(name, False)} lists all."
+        listed = "\n".join(f"{n}. {title}" + (f"\n{details}" if details else "") for n, (title, details, *_) in enumerate(shown, 1))
+        return self.ask(request, ui.fit(f"Which one do you want to {operation}?{more}\n\n{listed}"),
+                        [[(f"{n}. " + ", ".join(filter(None, (title, details))), ("rule", operation, rule, revision))]
+                         for n, (title, details, rule, revision) in enumerate(shown, 1)], now)
+
+    def known(self, operation, wanted, *, brief=False):
+        """(title, details, rule, revision) of the schedules that `operation` can change and whose title is wanted. Equal
+        ones also show the start of their ID."""
+        if operation == "resume":
+            found = [(title, "" if brief or not getattr(self, "gregorian_recurrence", False) else self.gregorian_summary(rule), rule, revision)
+                     for rule, revision, title in self.paused_rules() if wanted(title)]
+        else:
+            found = [(row[2], "" if brief else self.details(row), row[0], row[1]) for row in self.active_rules() if wanted(row[2])]
+        same = Counter((plain(title), details) for title, details, *_ in found)
+        return [(title, details if same[plain(title), details] == 1 else " · ".join(filter(None, (details, f"ID {str(rule)[:8]}"))), rule, revision)
+                for title, details, rule, revision in found]
+
+    def about(self, operation, rule):
+        """(title, details) of one schedule, with the same details as in a list of schedules with its title."""
+        rows = [(row[2], row[0]) for row in self.active_rules()] if operation != "resume" else [(row[2], row[0]) for row in self.paused_rules()]
+        title = next((title for title, key in rows if str(key) == str(rule)), None)
+        if title is None:
+            return None, ""
+        return next(row[:2] for row in self.known(operation, lambda other: plain(other) == plain(title)) if str(row[2]) == str(rule))
+
+    def rule_choice(self, request, operation, rule, revision, now, only_reminders=False):
         """Start changing one schedule. Nothing changes before its preview is confirmed."""
         if operation == "modify":
             if self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)", (self.owner, self.bot, rule)).fetchone() == (True,):
                 return self.reply(request, "A lunar schedule can’t be changed. Cancel it in /rules, then send the new one.")
             self.pending_lunar_natural = self.pending_intent = None
+            title, details = self.about(operation, rule)
             result = self.reply(request, "Send the new version in full, starting with Replace with. For example: "
-                                "Replace with Schedule Yoga every day at 7 AM. You see a preview first.")
+                                "Replace with Schedule Yoga every day at 7 AM"
+                                + ("; none\nThe part after ; sets the reminders, and none means no reminders." if only_reminders else ".")
+                                + " You see a preview first." + (f"\n\nChanging: {title}\n{details}" if title else ""))
             self.rule_edit = (now.timestamp() + 300, rule, revision)
             return result
         return self.rule_operation(request, operation, rule, revision)
@@ -172,6 +219,13 @@ class AnswerButtons:
         words = {"daily": "Every day", "weekly": f"Every {day:%A}", "yearly": f"Every year on {day.day} {day:%b}", "lunar once": "One lunar date",
                  "lunar monthly": "Every lunar month", "lunar annual": "Every lunar year"}.get(freq, freq.capitalize())
         return f"{words} at {ui.clock(clock)}"
+
+    def details(self, row):
+        """Everything that tells one listed schedule from another with the same title."""
+        *_, offsets, upcoming, duration, _ = row
+        return " · ".join([ui.label(self.repeat_text(row), 160)] + ([ui.length(duration)] if duration else [])
+                          + ([f"Next: {ui.day(upcoming.astimezone(IST))}"] if upcoming and row[3] != "once" else [])
+                          + [f"Reminders: {ui.reminders(offsets)}"])
 
     def kinds(self, row):
         """The filter words that fit one listed schedule."""
@@ -218,3 +272,9 @@ def named(title, words):
     have = set(re.findall(r"[\w\u0900-\u097f]+", title.casefold()))
     want = set(re.findall(r"[\w\u0900-\u097f]+", words.casefold()))
     return bool(want) and want <= have
+
+
+def plain(title, fold=True):
+    """A title as it is compared: without quotes, capitals and closing punctuation."""
+    text = " ".join(re.sub(r"[\"“”]", " ", title).split()).strip(" .!") or title
+    return text.casefold() if fold else text
