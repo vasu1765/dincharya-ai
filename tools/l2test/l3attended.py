@@ -82,7 +82,7 @@ def steps(config):
         dict(id="A5-START", rows=["OPS-01"], actor="owner+runner",
              action=f"Owner removes {root}/STOP. The runner starts `{start}` in the background (log in <evidence>) and "
                     f"polls {health_command(db)}.",
-             checks=["the seven-day daily approval is open and 20 minutes remain in it and in this plan's window",
+             checks=["the daily approval is open and 20 minutes remain in it and in this plan's window",
                      "a detached guard recreates STOP when this plan's window ends", "enabled, poller and worker true within 180 s",
                      "uncertain = 0"]),
         dict(id="A6-DUPLICATE-WORKER", rows=["OPS-02"], actor="runner",
@@ -310,14 +310,15 @@ def check_scrub(ctx, mounts):
 def check_window(ctx, remaining=0):
     """A delayed owner response must never release STOP outside the attended scope."""
     from dincharya.daily_live import Approval
+    from dincharya.planned_cutover import APPROVAL_SECONDS
     refuse(not ctx.plan["opens"] <= time.time() < ctx.plan["expires"], "outside the approved window")
     raw = private_file_bytes(ctx.stop_file.parent / "approval.json")
     opens = json.loads(raw)["start"]
     refuse(type(opens) is int and time.time() < opens,
            f"the daily approval opens at {datetime.fromtimestamp(opens, l3.IST):%H:%M} IST; run the same command after that")
     auth = Approval.read(raw, ctx.plan["revision"], ctx.plan["host"])
-    refuse(auth.profile != "daily" or auth.end - auth.start != 604800, "a seven-day daily approval is required")
-    # A cutover accepts only seven-day approvals, so the approval outlasts this window. start_guard() parks the
+    refuse(auth.profile != "daily" or auth.end - auth.start not in APPROVAL_SECONDS, "a daily approval of 7 or 35 days is required")
+    # A daily approval outlasts this window. start_guard() parks the
     # runtime at the end of the window even if this driver is killed.
     refuse(min(auth.end, ctx.plan["expires"]) <= time.time() + remaining, "insufficient attended time remaining")
 

@@ -36,19 +36,7 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 | BL-17 | **Journal recovery after a WSL restart.** WSL can give the disk another device number, which the signed journal manifest records. Revision `4193236` then refuses the unchanged journal. The successor replays and authenticates the whole history on start, only if the trusted head matches and the device number is the only difference, then records the new number. | `tests/test_journal_restart.py` kills a worker and remounts for real; [upgrade session](M2-UPGRADE-SESSION.md) | High | Owner, 26 December: fix before M2 closes. **Installed** at `902282c` on 26 December by the [code-only session](M2-UPGRADE-SESSION.md#code-only-session-bl-17) | M2 |
 | BL-15 | **Rolling coverage refresh.** Automatic forecast refresh beyond the published window is not in M2 (PAN-10). Coverage will run out without a refresh procedure. Due by 2 November 2027; [outline](LUNAR-PUBLICATION.md#bl-15-outline-before-the-calendar-runs-out). | Register PAN-10 | Medium | No | M5 reliability |
 | BL-18 | **Update numbers after an idle week.** Telegram may choose a random update number after a week without updates. If it is below the saved cursor, the runtime would not see new messages. Not observed: the bot was idle for 14 days and the next update arrived at the cursor. | [Bot API, Update](https://core.telegram.org/bots/api#update), 26 December check | Low | No | M5 reliability |
-| BL-19 | **Weekly approval renewal.** The cutover and migration 0030 accept only seven-day approvals, so regular operation needs a renewal every week. `personal-operate.py renew` makes that one command with one approval. A longer or self-renewing approval needs a database change. | [M2 exit](M2-EXIT.md#regular-operation) | Medium | No | Owner decision, with the next migration. See the note below this table |
-
-**BL-19, a longer approval.** Recommended: allow exactly 7 or 35 days, together with the next migration, not on its own. 35 days fits a monthly habit; 28 does not.
-
-- **Limits today:** `dincharya/planned_cutover.py` (`plan_bytes`) and `beta.review_cutover` in migration 0030. Nothing else in the runtime limits the
-  length: `Approval.read`, `journal_live_gate` and the cutover tables only compare start and end.
-- **Migration:** a new file with `CREATE OR REPLACE` of `beta.review_cutover` and the one changed condition. No table or data changes; grants stay. 0030 is not edited.
-- **Also change:** `WEEK` and texts in `scripts/upgrade-session.py`; the migration chain in `scripts/rehearse-release-migration.py`; texts in
-  `scripts/personal-operate.py`; `docs/daily-release.sha256`; checks in `tools/l2test/l3attended.py`, `l3.py` and `stage.py`,
-  `tools/uat/isolated/native_worker.py`, `tests/native_planned_cutover.py` and `tests/test_l3test.py`.
-- **Not affected:** lunar publication grants (at most 24 hours), delivery leases, and the nightly journal check (24 hours).
-- **Risks:** a forgotten bot runs up to five weeks; `disable` still stops it at once. The weekly renewal is also the only regular restore test, so it
-  would become monthly. Installing it needs a full migration session, not the code-only one.
+| BL-19 | **Done in the Milestone 3 release (D30).** Approvals last 35 days, and a weekly restore check runs apart from the renewal. | [M2 exit](M2-EXIT.md#regular-operation) | Medium | No | M3 |
 
 ## P2: deferred functional work
 

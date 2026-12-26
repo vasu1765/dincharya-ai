@@ -25,7 +25,7 @@ UNIFIED = "database/experimental/unified/MANIFEST.sha256"
 SUFFIX = {
     "database/experimental/gregorian/MANIFEST.sha256": ["e0036_00_gregorian_recurrence.sql", "e0036_01_occurrence_exceptions.sql"],
     "database/experimental/panchang/MANIFEST.sha256": ["e0037_00_lunar_profile_windows.sql"],
-    "database/experimental/adhyayan/MANIFEST.sha256": ["e0038_00_learning.sql", "e0038_01_preferences.sql"]}
+    "database/experimental/adhyayan/MANIFEST.sha256": ["e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",

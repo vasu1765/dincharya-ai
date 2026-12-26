@@ -12,7 +12,7 @@ REPOSITORY = "vasu1765/dincharya-ai"
 ADOPTED_MIGRATIONS_SHA256 = "d1e09f76b2438dd54647d5aee8fff599e93413d9719713298034537f3b15976c"
 OWNER_PACKAGE_SHA256 = "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f"
 # The owner approves this exact record digest; see docs/m2-release-readoption.json.
-RELEASE_READOPTION_SHA256 = "36fc3f550ed83dd410fdd6af5b42eb7269886d42401eb134f65f1a261a4e3df7"
+RELEASE_READOPTION_SHA256 = "5fabbf57a8f3101e26b6c69841a1e2de62ae76a6e46e796507a963a4e2f5143d"
 MIGRATIONS = (
     "0001_gregorian_occurrences", "0002_occurrence_reminders", "0003_managed_legacy_boundary",
     "0004_telegram_receipts", "0005_synthetic_reconciliation", "0006_synthetic_lunar_approval",

@@ -44,6 +44,7 @@ class Fake:
         self.now, self.ends, self.last = T0, ends, T0 - scrub_age
         self.lives, self.child, self.log = list(lives), None, []
         self.uncertain, self.stopping, self.background, self.offline = 0, False, False, 0
+        self.told = []
         self.docker, self.notes = T0, []            # when Docker is up
 
     def approval(self): return T0 - 60, self.ends
@@ -63,6 +64,9 @@ class Fake:
         assert self.stop.exists() and not self.health()["worker"]
         self.last = self.now
         self.log.append(f"maintain {datetime.fromtimestamp(self.now, IST):%d %H:%M}")
+
+    def restore_check(self): return 5, 2
+    def tell(self, text): self.told.append(text)
 
     def launch(self):
         assert not self.stop.exists()
@@ -278,6 +282,49 @@ class State(unittest.TestCase):
             finally:
                 if getattr(self.it, "lock", None):          # the process ends
                     self.it.lock.close()
+
+
+class RestoreCheckTests(State):
+    """The weekly proof that the backup restores: on its own schedule, apart from the renewal, and never in the way of reminders."""
+    def operate(self, it):
+        with mock.patch.dict(M["operate"].__globals__, say=lambda text: None):
+            M["operate"](it, clock=lambda: it.now, pause=it.pause)
+
+    def checks(self, it, fails=()):
+        nights = []
+
+        def check():
+            assert it.stop.exists() and not it.health()["worker"]
+            nights.append(datetime.fromtimestamp(it.now, IST).day)
+            if len(nights) in fails:
+                raise subprocess.CalledProcessError(1, "secret")
+            return 5, 2
+
+        it.restore_check = check
+        self.operate(it)
+        return nights
+
+    def record(self): return json.loads((self.state / "restore-check.json").read_bytes())
+
+    def test_once_a_week_through_a_whole_approval(self):
+        it = Fake(ends=T0 + 35 * 86400)
+        self.assertEqual(self.checks(it), [27, 3, 10, 17, 24])
+        self.assertEqual(sum(x.startswith("maintain") for x in it.log), 35)
+        self.assertEqual(self.record()["rows"], 5)
+        self.assertEqual(len(it.told), 5)                       # the last five nights: the approval ends soon
+
+    def test_a_failure_is_told_repeated_nightly_and_holds_nothing_back(self):
+        it = Fake(ends=T0 + 10 * 86400)
+        self.assertEqual(self.checks(it, fails=(1, 2)), [27, 28, 29, 5])
+        self.assertEqual(it.log.count("run"), 11)
+        self.assertEqual(sum("restored failed" in x for x in it.told), 2)
+        self.assertNotIn("problem", self.record())
+
+    def test_a_failure_keeps_the_last_success(self):
+        passed = T0 - 8 * 86400
+        (self.state / "restore-check.json").write_text(json.dumps(dict(at=passed, passed=passed, rows=1, tables=1)))
+        self.checks(Fake(ends=T0 + 86400), fails=(1,))
+        self.assertEqual((self.record()["passed"], self.record()["problem"]), (passed, "CalledProcessError"))
 
 
 class BackgroundTests(State):

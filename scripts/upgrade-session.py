@@ -35,7 +35,7 @@ from dincharya.operational_custody import private_bytes, private_root  # noqa: E
 SCOPE = "personal e0035 upgrade session"
 MAX_WINDOW = 72 * 3600      # the database is parked under STOP for the whole window
 LEAD = 600                  # seconds from the cutover step to the opening of the approval
-WEEK = 604800               # planned_cutover.py and migration 0030 accept only seven-day daily approvals
+LENGTH = 35 * 86400         # planned_cutover.py and e0038_02 accept daily approvals of 7 or 35 days
 APP = "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca"
 STATE = Path.home() / ".local/state/dincharya-personal"
 CHAIN = STATE / "m2-stage1/replacement-0031"
@@ -51,7 +51,7 @@ STEPS = (
     ("MIGRATE", "Apply the same three files to the personal database, then verify rows, defaults, constraints and schema."),
     ("NEW-BACKUP", "Encrypted archive and capture of the upgraded database."),
     ("NEW-RESTORE", "Restore it into a networkless disposable PostgreSQL; inventory and history must be equal."),
-    ("CUTOVER", "Journaled release renewal: a seven-day daily approval opening ten minutes later, bound to the new archive."),
+    ("CUTOVER", "Journaled release renewal: a 35-day daily approval opening ten minutes later, bound to the new archive."),
     ("PARK", "Write the release export, launch custody, compose environment, operator approval and Level 3 configuration. STOP stays."),
 )
 ORDER = [name for name, _ in STEPS]
@@ -69,8 +69,8 @@ CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the instal
 LEARNING_SCOPE = "personal e0037 upgrade session"
 LEARNING_TEXT = {
     "START-DB": "docker start of the parked database only. It must be the Milestone 2 schema, idle, with no uncertain delivery.",
-    "REHEARSE": "Restore it again and apply e0038_00 and e0038_01 there; every existing row must be unchanged.",
-    "MIGRATE": "Apply the same two files to the personal database, then verify rows, defaults, constraints and schema."}
+    "REHEARSE": "Restore it again and apply e0038_00, e0038_01 and e0038_02 there; every existing row must be unchanged.",
+    "MIGRATE": "Apply the same three files to the personal database, then verify rows, defaults, constraints and schema."}
 LEARNING_STEPS = tuple((name, LEARNING_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), LEARNING_SCOPE: (LEARNING_STEPS, ROLLBACK)}
 STAGE = {SCOPE: 1, CODE_SCOPE: 1, LEARNING_SCOPE: 2}        # the entry of the release tool's STAGES a procedure applies
@@ -454,7 +454,7 @@ class Session:
         prior = json.loads(private_bytes(private_root(self.t["operator_root"]), "approval.json", 65536))
         start = int(time.time()) + LEAD
         approval = canonical(dict(prior, revision=self.plan["revision"], host=self.plan["host"], profile="daily", commands=[],
-                                  start=start, end=start + WEEK))
+                                  start=start, end=start + LENGTH))
         private_file(review / "next-approval.json", approval)
         private_file(review / "restore-review.json", (Path(self.result("NEW-RESTORE")["output"]) / "restore-review.json").read_bytes())
         private_file(review / "journal.key", private_bytes(private_root(self.t["custody_source"]), "journal.key", 32))
@@ -464,7 +464,7 @@ class Session:
         private_file(review / "cutover-plan.json", raw)
         args = ["--plan-sha", sha256(raw).hexdigest(), "--operation", str(uuid4())]
         self.confirm(f"Release {self.plan['revision']}\nDaily approval {time.strftime('%F %T', time.gmtime(start))} to "
-                     f"{time.strftime('%F %T', time.gmtime(start + WEEK))} UTC\nVerified archive {archive['archive_sha256']}\n"
+                     f"{time.strftime('%F %T', time.gmtime(start + LENGTH))} UTC\nVerified archive {archive['archive_sha256']}\n"
                      f"Cutover plan {args[1]}\nSTOP stays in place.", "cutover")
         self.state["cutover"] = dict(args=args, expires=start, head=self.journal_head())
         self.begin("CUTOVER")
@@ -632,7 +632,7 @@ def rollback_plan(revision):
 def upgrade(ask=input, unlock=None):
     """The whole upgrade under one typed word. The caller holds the operation lock."""
     revision = run("git", "-C", str(REPO), "rev-parse", "HEAD")
-    print(f"Upgrade the personal database and release to {revision[:12]}, then renew the approval for seven days.\n"
+    print(f"Upgrade the personal database and release to {revision[:12]}, then renew the approval for 35 days.\n"
           "It makes an encrypted backup, proves that the backup restores, tries the change on a copy, keeps a copy of the current\n"
           "database, applies the change and checks that every existing row is the same. It stops at the first problem.\n"
           "Nothing is sent. It takes about ten minutes.")

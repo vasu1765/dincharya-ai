@@ -8,7 +8,7 @@
   status  read only, works without Docker: running or not, last maintenance, end of the approval, last reason for stopping.
   check   read only: status of the installation and the database.
   start   after the owner types `start`: the same operation in this terminal, until Ctrl+C or the approval ends.
-  renew   after the owner types `renew`: a new seven-day approval for the same release. It stops the operation first, and
+  renew   after the owner types `renew`: a new 35-day approval for the same release. It stops the operation first, and
           an enabled operation goes on by itself afterwards. It is the installed release's own code-only session (backup,
           verified restore, journaled cutover) with one approval. Run it again to continue after an interruption.
   run     what the shortcut starts; does nothing unless enabled.
@@ -16,7 +16,9 @@
 It adds no release logic. The runtime is the installed release's daily-host.sh; maintenance is its encrypted backup and its
 journal scrub, without which the runtime stops itself after 24 hours. Maintenance runs at 03:30 IST with the runtime stopped.
 STOP is absent only while the runtime runs, and is put back however this program ends; after a power loss `run` puts it back
-first. An uncertain delivery, five failures in a row or a STOP placed by someone else ends operation: the background run then
+first. Once a week, after that maintenance, a new encrypted backup is restored into a disposable database and compared with the
+personal one. A failed check never holds back reminders: `status` and a Windows message report it, and it is repeated every
+night. The background run also shows a Windows message when the approval ends soon and when it stopped by itself. An uncertain delivery, five failures in a row or a STOP placed by someone else ends operation: the background run then
 stays off until the owner types `enable`. A shutdown, or Docker or the internet being away, does not."""
 from datetime import datetime, timedelta, timezone
 import fcntl
@@ -30,12 +32,14 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 IST = timezone(timedelta(hours=5, minutes=30))
 STATE = Path.home() / ".local/state/dincharya-personal"
 DAY = 86400
 PAUSE, STABLE, MAX_FAILURES = 60, 600, 5
+WEEK, WARN = 7 * DAY, 5 * DAY
 DOCKER_WAIT = 3600          # Docker Desktop and the database after a login
 
 
@@ -243,6 +247,40 @@ class Installation:
         self.tools["backup"](self.release, self.db, spool, self.config["recipient_pem"], self.config["recipient_sha256"])
         self.tools["scrub"](self.db, self.root, self.chain / "journal-parent/authority", self.chain / "tip", self.custody)
 
+    def restore_check(self, unlock=None, migration=None):
+        """(rows, tables) of a new encrypted backup that restored into a disposable, networkless database exactly as the parked
+        personal one is now. The recovery passphrase comes from Windows, as for a renewal. The backup is kept."""
+        if unlock is None:
+            unlock = runpy.run_path("scripts/with-recovery-key.py", run_name="operate_unlock")["unwrap"]
+        if migration is None:
+            migration = runpy.run_path("scripts/upgrade-session.py", run_name="operate_session")["migration_record"]()
+        left = self.run("docker", "ps", "-aq", "--filter", f"label={self.tools['LABEL']}", "--filter", "status=exited").split()
+        if left:                                # a disposable database that a shutdown left behind
+            self.run("docker", "rm", *left)
+        spool = self.work / "weekly-backups"
+        spool.mkdir(mode=0o700, exist_ok=True)
+        pins = {k: self.config[k] for k in ("recipient_pem", "recipient_sha256")}
+        digest, capture, *_ = self.tools["capture"](self.db, spool, *pins.values(), self.root, self.release, schema="release",
+                                                    migration=migration)
+        now = int(time.time())
+        plan = dict(pins, revision=self.config["revision"], operator_root=str(self.root), opens=now - 300, expires=now + 3600,
+                    archive_root=str(spool), archive_sha256=digest, capture_sha256=capture,
+                    **{k: self.config[k] for k in ("recovery_key", "recovery_key_sha256")})
+        with tempfile.TemporaryDirectory(dir=self.work) as out:
+            done = self.tools["verify_restore"](plan, Path(out), unlock().encode())
+        return done["rows"], done["tables"]
+
+    def tell(self, text):
+        """A Windows message for the background run, which nobody watches. Nothing depends on it."""
+        if self.background:
+            text = text.replace("'", "''")
+            try:
+                subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                  f"(New-Object -ComObject WScript.Shell).Popup('{text}', 28800, 'Dincharya', 4144)"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError:
+                pass
+
     def launch(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
         with open(os.open(self.work / "operation.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "wb") as log:
@@ -345,6 +383,27 @@ def renew(it, unlock):
     say(f"Renewed until {datetime.fromtimestamp(end, IST):%d %b %Y %H:%M}. STOP is in place.")
 
 
+def weekly_check(it, now):
+    """The restore check, when the last one that passed is a week old. A failure is recorded and tried again the next night."""
+    last = read_json("restore-check.json") or {}
+    if now - last.get("passed", 0) < WEEK - DAY / 4:
+        return
+    it.note("weekly restore check")
+    try:
+        rows, tables = it.restore_check()
+        last = dict(at=now, passed=now, rows=rows, tables=tables)
+        say(f"Weekly restore check passed: {rows} rows in {tables} tables.")
+    except Exception as exc:                    # never command lines or database output
+        last = dict(last, at=now, problem=type(exc).__name__)
+        say(f"Weekly restore check FAILED: {type(exc).__name__}. The nightly backup was made. It is tried again tomorrow.")
+        it.tell("The weekly check that your backup can be restored failed. The bot goes on, and the check is repeated every night. "
+                "If you see this again tomorrow, ask for help.")
+    try:
+        write_json("restore-check.json", last)
+    except OSError:                             # a full disk: the next night tries again
+        pass
+
+
 def operate(it, clock=time.time, pause=time.sleep):
     refuse_unfinished_upgrade()
     opens, ends = it.approval()
@@ -356,7 +415,7 @@ def operate(it, clock=time.time, pause=time.sleep):
     if it.stopping:
         raise Halt("stopped by you")
     if not opens <= clock() < ends:
-        raise Halt("the seven-day approval is not open; run renew")
+        raise Halt("the approval is not open; run renew")
     failures, offline = 0, False
     it.put_stop()
     it.start_db()
@@ -366,13 +425,17 @@ def operate(it, clock=time.time, pause=time.sleep):
             raise Halt("stopped by you")
         now = clock()
         if now >= ends:
-            return say("The seven-day approval has ended. Operation stopped; STOP is in place. Run renew.")
+            return say("The approval has ended. Operation stopped; STOP is in place. Run renew.")
         # One check since the last 03:30 always lasts until the next one: the runtime's own limit is 24 hours.
         due = next_maintenance(now)
         if it.scrubbed() < due - DAY:
             it.note("maintenance")
             it.maintain()
             say("Maintenance done: encrypted backup and journal check.")
+            if not it.stopping:
+                weekly_check(it, clock())
+            if ends - clock() < WARN:
+                it.tell(f"The approval ends {when(ends)}. Run renew before then, or the bot stops.")
         if it.stopping:
             raise Halt("stopped by you")
         if clock() >= min(due, ends):       # maintenance itself can pass a deadline
@@ -389,7 +452,7 @@ def operate(it, clock=time.time, pause=time.sleep):
         child, began = it.launch(), clock()
         it.note("running")
         say(f"Running. Next maintenance {when(due)}. Approval ends {when(ends)}."
-            + (" That is in less than two days: run renew." if ends - now < 2 * DAY else ""))
+            + (" That is soon: run renew." if ends - now < WARN else ""))
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
             pause(1)
         if os.path.lexists(it.stop) and not it.stopping:    # not ours: only the owner or another command lifts it again
@@ -467,6 +530,8 @@ def supervise(it, work):
             except subprocess.TimeoutExpired:
                 say("The runtime is still closing.")
         it.note("stopped", reason or "interrupted")
+        if not it.stopping:
+            it.tell(f"The bot has stopped: {reason or 'interrupted'}. Reminders are not sent until it runs again.")
         say(f"Stopped: {reason}. STOP is in place.")
     return code
 
@@ -525,7 +590,7 @@ def enable(ask=input):
     it = Installation()
     opens, ends = it.approval()
     if not opens - 900 <= time.time() < ends:
-        raise Halt("the seven-day approval is not open; run renew")
+        raise Halt("the approval is not open; run renew")
     if ask(f"The bot will answer you and send your reminders in the background, now and after every Windows login, until you "
            f"run disable or the approval ends ({when(ends)}). Type enable: ").strip() != "enable":
         sys.exit("Not enabled.")
@@ -583,8 +648,16 @@ def status():
     ends = it.approval()[1]
     print(f"Last maintenance: {when(it.scrubbed())}. Approval ends {when(ends)}. STOP "
           f"{'present' if os.path.lexists(it.stop) else 'absent'}.")
-    if ends - time.time() < 2 * DAY:
-        print("WARNING: the approval " + ("has ended" if ends <= time.time() else "ends in less than two days") + ". Run renew.")
+    checked = read_json("restore-check.json")
+    if checked is None:
+        print("Weekly restore check: not yet; it follows the next nightly maintenance.")
+    elif checked["at"] == checked.get("passed"):
+        print(f"Weekly restore check: passed {when(checked['at'])}, {checked['rows']} rows in {checked['tables']} tables.")
+    else:
+        print(f"WARNING: the weekly restore check failed {when(checked['at'])} ({checked['problem']}). Last passed: "
+              + (when(checked["passed"]) if "passed" in checked else "never") + ". It is repeated every night.")
+    if ends - time.time() < WARN:
+        print("WARNING: the approval " + ("has ended" if ends <= time.time() else "ends soon") + ". Run renew.")
     return 0
 
 
@@ -616,7 +689,7 @@ def run():
 def renewal(ask=input):
     helper = runpy.run_path(str(Path(__file__).resolve().with_name("with-recovery-key.py")), run_name="operate_unlock")
     resume = autostart() in ("on", "renewing")
-    if ask("Renew the approval of this same release for seven days from today. This stops the bot for some minutes, makes an "
+    if ask("Renew the approval of this same release for 35 days from today. This stops the bot for some minutes, makes an "
            "encrypted backup, checks that it restores, and records the renewal. Nothing is sent. "
            + ("The background run then goes on by itself. " if resume else "") + "Type renew: ").strip() != "renew":
         sys.exit("Not renewed.")
@@ -652,8 +725,8 @@ def start(ask=input):
     it = Installation()
     it.lock = lock
     show(it)
-    if it.approval()[1] - time.time() < 2 * DAY:
-        print("The approval ends in less than two days. You can run renew first.")
+    if it.approval()[1] - time.time() < WARN:
+        print("The approval ends soon. You can run renew first.")
     if ask("The bot will answer you and send your reminders until you press Ctrl+C. Type start: ").strip() != "start":
         sys.exit("Not started.")
     return supervise(it, operate)

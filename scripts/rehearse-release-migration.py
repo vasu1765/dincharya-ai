@@ -96,8 +96,9 @@ ADDED = ("to_regclass('beta.gregorian_occurrence_edit') IS {0} NULL",
          "to_regprocedure('beta.lunar_window_first(text,date,date,time,timestamptz)') IS {0} NULL")
 SCHEMA_E0035, SCHEMA_CURRENT = (SCHEMA_RELEASE.rstrip(";") + "".join(" AND " + a.format(n) for a in ADDED) + ";"
                                 for n in ("", "NOT"))
-LEARNING = (" AND to_regclass('adhyayan.goal') IS {0} NULL AND to_regprocedure('beta.valid_learning(jsonb)') IS {0} NULL;")
-SCHEMA_E0037, SCHEMA_LEARNING = (SCHEMA_CURRENT.rstrip(";") + LEARNING.format(n) for n in ("", "NOT"))
+LEARNING = (" AND to_regclass('adhyayan.goal') IS {0} NULL AND to_regprocedure('beta.valid_learning(jsonb)') IS {0} NULL"
+            " AND (SELECT prosrc LIKE '%3024000%' FROM pg_proc WHERE oid='beta.review_cutover(uuid,text,text,text)'::regprocedure)={1};")
+SCHEMA_E0037, SCHEMA_LEARNING = (SCHEMA_CURRENT.rstrip(";") + LEARNING.format(*n) for n in (("", "false"), ("NOT", "true")))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -180,7 +181,7 @@ def current_chain(checkout):
 
 def learning_chain(checkout):
     """The exact pinned bytes the installed Milestone 2 release lacks."""
-    return suffix_chain(checkout, ("adhyayan",), ["e0038_00", "e0038_01"])
+    return suffix_chain(checkout, ("adhyayan",), ["e0038_00", "e0038_01", "e0038_02"])
 
 
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.

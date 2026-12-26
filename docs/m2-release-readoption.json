@@ -1,5 +1,5 @@
 {
-  "accepted_revision": "61b3619519f8485fc053f60f39134031fee30c07",
+  "accepted_revision": "5b3198138d44a734d20d7ebbff59c7d3ba1899db",
   "base_package_sha256": "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f",
   "readoptions": [
     {
@@ -51,14 +51,14 @@
       "status": "adopted"
     },
     {
-      "blob": "66560d6d9f6f47e97c1a78d038213f073a7f5a36",
+      "blob": "244a829e0d62f42fc68efd8264a122361d27062c",
       "path": "dincharya/recurring_intent.py",
       "prior_sha256": "f57ff4d75583d350b9cd3d4918c106f37e3f9c40c88d180dfa711edfe568679d",
-      "reason": "Re-adopt at the reconciled M2 release revision: Package C civil corrections dbaa2af..0f7e62a with C-5 closed after Codex cycles 0-3 (docs/evidence/l1l2/C5-review-codex-cycle3-final.md, docstring fix 6ec954a); identical bytes on PR #52.",
-      "sha256": "c1bb526de5d9e562e615d3e82a1b88763eb64ba1b1b6c355f56d523cc81cb1b2",
+      "reason": "Re-adopt with the owner-approved date corrections of PR #59 (27 December 2026): a date read only in part is refused instead of saved as another date, and plainer refusal texts. Everything else is as at the earlier re-adoption of 61b3619.",
+      "sha256": "232a85a70af83b16f281b28e4038af5deeac0d336ffa3332cb3f9a892c8702d9",
       "status": "adopted"
     }
   ],
-  "review": "https://github.com/vasu1765/dincharya-ai/pull/52",
+  "review": "https://github.com/vasu1765/dincharya-ai/pull/55",
   "version": 1
 }

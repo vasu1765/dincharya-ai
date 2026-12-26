@@ -129,7 +129,7 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third])
         self.assertIn("adhyayan.goal') IS  NULL", third.schema)
         self.assertIn("adhyayan.goal') IS NOT NULL", third.result)
-        self.assertEqual([name[:8] for name, _, _ in third.chain(ROOT)], ["e0038_00", "e0038_01"])
+        self.assertEqual([name[:8] for name, _, _ in third.chain(ROOT)], ["e0038_00", "e0038_01", "e0038_02"])
         self.assertEqual(second.capture, RUNNER["SCOPE_RELEASE"])
         for name in ("gregorian_occurrence_edit", "gregorian_dates", "lunar_window_first"):
             self.assertRegex(second.schema, name + r"[^ ]* IS  NULL")

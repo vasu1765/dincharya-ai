@@ -694,6 +694,8 @@ def session_factory(env, installed_stage, scope):
 
         s = U["Session"](U["approved"](plan, digest), digest, ask=answer, unlock=lambda: passphrase, out=lambda *a, **k: None)
         s.prompts = prompts
+        if installed_stage < 2 and scope != "LEARNING_SCOPE":       # without e0038_02 the database accepts only seven days
+            s.cutover.__globals__["LENGTH"] = 7 * 86400
         # Only the production identities are replaced: the container labels, the backup script's pins and the preflight.
         s.source_checks = lambda: None
         s.R["capture"].__globals__.update(
@@ -824,7 +826,7 @@ def upgrade_session(env):
         launch = (renewal / "launch-custody/launch.json").read_bytes()
         check(config["custody_sha256"] == sha256(launch).hexdigest(), "the Level 3 configuration binds another launch")
         approval = (operator / "approval.json").read_bytes()
-        check(json.loads(approval)["end"] - json.loads(approval)["start"] == 604800, "the approval is not seven days")
+        check(json.loads(approval)["end"] - json.loads(approval)["start"] == 7 * 86400, "the approval is not seven days")
     finally:
         os.umask(previous)
     resume_worker(env, done, approval)
@@ -961,15 +963,38 @@ def code_session(env):
     env.shared["code_session"] = dict(steps=done.state["done"], changed_tables=moved, device_changes=2, delivered=1)
 
 
+def weekly_restore(env, session, R, operator, container):
+    """The weekly check of personal-operate.py on this parked database: every row comes back, a wrong passphrase fails, neither
+    changes the database, and no disposable database stays."""
+    O = runpy.run_path(str(REPO / "scripts/personal-operate.py"), run_name="l3_operate")
+    config = json.loads((session.work / "l3-config.json").read_bytes())
+    it = object.__new__(O["Installation"])
+    it.db, it.root, it.release, it.config = container, operator, REPO, config
+    it.work, it.tools = private_dir(env.run_dir / "weekly"), session.R
+    live = R["reader"](container, "personal_backup")
+    before, key = R["inventory"](live), session.pass_once().decode()
+    rows, tables = it.restore_check(lambda: key, session.t["migration"])
+    check(rows and tables == len(before[1]), f"the weekly check covered {rows} rows in {tables} tables")
+    try:
+        it.restore_check(lambda: "wrong", session.t["migration"])
+    except Exception:
+        pass
+    else:
+        raise Fail("a wrong passphrase passed the weekly check")
+    left = env.pg.docker("ps", "-aq", "--filter", f"label={R['LABEL']}").strip()
+    check(R["inventory"](live) == before and not left, "the weekly check changed the database or left a container")
+    return dict(rows=rows, tables=tables)
+
+
 def renewal(env):
     """`personal-operate.py renew`: a second code-only session at the same revision, taking its custody from the first one's
-    parked launch. The worker then delivers under the second approval, and an archive is never reused."""
+    parked launch. The worker then delivers under the second approval, and an archive is never reused. Between them the weekly restore check runs."""
     stage, t = env.stage, tag()
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.stop_worker()
     env.db_restart()
-    U, _, operator, _, session = session_factory(env, 2, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, 2, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
@@ -985,7 +1010,8 @@ def renewal(env):
         os.umask(previous)
     first, second = (json.loads(a) for a in approvals)
     check(first["revision"] == second["revision"] and second["start"] > first["start"]
-          and second["end"] - second["start"] == 604800 and archives[0] != archives[1], "the second approval is not a fresh week")
+          and second["end"] - second["start"] == 35 * 86400 and archives[0] != archives[1], "the second approval is not a fresh 35 days")
+    restores = weekly_restore(env, done, R, operator, container)
     mark = env.api.mark()
     env._t0 = time.time()
     resume_worker(env, done, approvals[1])
@@ -993,7 +1019,7 @@ def renewal(env):
           "reminder not delivered after the renewal; log: " + env.worker_log(tail=600))
     time.sleep(5)
     check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
-    env.shared["renewal"] = dict(sessions=2, delivered=1)
+    env.shared["renewal"] = dict(sessions=2, delivered=1, weekly_restore=restores)
 
 
 def daily_restore(env):

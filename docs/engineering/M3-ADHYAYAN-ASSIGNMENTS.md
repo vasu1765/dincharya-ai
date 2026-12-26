@@ -12,7 +12,7 @@ wording and buttons, the lunar coverage check and the M4 corpus. It is not insta
 
 | Work | State |
 | --- | --- |
-| WP1 schema, preferences v2 | `e0038_00_learning.sql`, `e0038_01_preferences.sql`. The review and session tables are in the first file, so `e0038_02` and `e0038_03` are not needed. |
+| WP1 schema, preferences v2 | `e0038_00_learning.sql`, `e0038_01_preferences.sql`. The review and session tables are in the first file. (`e0038_02` is the 35-day approval, D30.) |
 | WP2 allocator, revision | `plan.py`, `revision.py`. Intervals, pass and reset marks, quiz length and session limits are settings. |
 | WP3, WP5 text and mock content | `intent.py`, `contracts.py`, `fixtures.json`, written by Codex |
 | WP4, WP6, WP7 calendar, progress, Telegram | `gateway.py` and small hooks in the existing gateway and worker |

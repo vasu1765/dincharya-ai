@@ -1,6 +1,6 @@
 # Milestone 3 release and personal acceptance
 
-**Not run.** It needs the owner's approval. It replaces release `902282c` and adds two database files (`e0038_00`, `e0038_01`).
+**Not run.** It needs the owner's approval. It replaces release `902282c` and adds three small database files (`e0038_00` to `e0038_02`).
 
 ## 1. Upgrade (about ten minutes)
 
@@ -15,7 +15,7 @@ $P -B scripts/personal-operate.py enable
 ```
 
 Typing `upgrade` is the one approval. It checks the installation, backs up, proves the backup restores, tries the change on a copy, keeps a copy of the
-current database, applies the change, compares every existing row, renews the approval for seven days and prepares the new release. STOP stays in place
+current database, applies the change, compares every existing row, renews the approval for 35 days and prepares the new release. STOP stays in place
 until you type `enable`.
 
 - **Stopped or interrupted:** run `upgrade` again. Before the renewal it starts afresh with a new backup; after that it finishes the same renewal.
@@ -40,4 +40,4 @@ until you type `enable`.
 | 9 | `/progress GOAL` and `/history` | One topic done, 20 minutes |
 
 Milestone 3 is ready to accept when all nine work and the next morning's `personal-operate.py check` shows a maintenance run. That run backs up the
-learning data; the next weekly renewal proves that it restores. To leave learning unused, send `/settings study off`.
+learning data; the first weekly restore check, the same night, proves that it restores (`status` shows it). To leave learning unused, send `/settings study off`.

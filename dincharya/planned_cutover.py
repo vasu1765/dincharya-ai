@@ -12,13 +12,16 @@ from dincharya.operational_custody import private_root
 from dincharya.journal_operations import _idle
 
 
+APPROVAL_SECONDS = (7*86400, 35*86400)     # the same two lengths as beta.review_cutover since e0038_02
+
+
 def plan_bytes(baseline, approval, revision, host, archive_sha256, restore_proof, expires, *, clock=time.time):
     a = Approval.read(approval, revision, host, lambda: json.loads(approval)["start"])
     _digest(archive_sha256, "verified archive digest")
-    if (a.profile != "daily" or a.end-a.start != 604800
+    if (a.profile != "daily" or a.end-a.start not in APPROVAL_SECONDS
             or type(expires) is not int or not clock() < expires <= a.start
             or (a.owner,a.bot)!=(baseline["owner"],baseline["bot"])):
-        raise InvalidTransition("Cutover requires the matching future seven-day daily approval")
+        raise InvalidTransition("Cutover requires the matching future 7 or 35-day daily approval")
     proof = json.loads(restore_proof)
     if proof != {"archive_sha256":archive_sha256,"history_sha256":baseline["history_sha256"],"restored":True} \
             or proof["restored"] is not True or canonical(proof)!=restore_proof:

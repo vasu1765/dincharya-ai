@@ -59,6 +59,9 @@ Merging PR #54 stays a separate decision.
 
 ## Regular operation
 
+This describes the Milestone 3 release. Release `902282c` still has seven-day approvals (the present one ends on 2 January at 19:12 IST) and no weekly
+check; [the upgrade](M3-RELEASE.md) brings both.
+
 Once, in a terminal:
 
 ```bash
@@ -73,7 +76,7 @@ Use the same line with another last word:
 | --- | --- |
 | `status` | Running or not and since when, last maintenance, end of the approval, last reason for stopping. Works without Docker. |
 | `disable` | Stops the bot, puts STOP back, removes the autostart. |
-| `renew` | The weekly renewal, below. The bot goes on by itself afterwards. |
+| `renew` | A new 35-day approval, below. The bot goes on by itself afterwards. |
 | `start` | The same operation in this terminal instead, until Ctrl+C. Run `disable` first if it is enabled. |
 | `check` | Read only: the installation and the database. |
 
@@ -87,27 +90,30 @@ Use the same line with another last word:
   A login does not try again. Read `status`, solve the cause, then run `enable`.
 - **While it is off, or the laptop sleeps,** nothing is sent. Reminders more than five minutes late are cancelled, not sent later.
 - **Before installing a release or any attended test,** run `disable`. Otherwise a login could lift STOP in between.
-- **The approval ends on 2 January at 19:12 IST** and operation stops then. `status` and the log warn during the last two days. The bot says nothing.
-  Option, not built: a Windows notification from the background run on those two days and when it stops by itself.
-- Backups go to `daily-backups` in the release's private state folder and are not deleted automatically. The background log is
+- **Weekly restore check:** after the nightly work, once every seven days, a new encrypted backup is restored into a disposable database without a
+  network and every row is compared. The passphrase comes from Windows, as for a renewal. It takes a minute or two. If it fails, reminders go on,
+  a Windows message and `status` say so, and it is repeated every night.
+- **When the approval ends,** operation stops. `status`, the log and a Windows message warn during the last five days. A Windows message also appears
+  when the background run stops by itself.
+- Backups go to `daily-backups` and `weekly-backups` in the release's private state folder and are not deleted automatically. The background log is
   `operation-background.log` in the private state folder. Model use stays mock-only.
 - **Tested** with a fake installation and clock, and with real processes around a stand-in runtime: a detached run outlives its shell, SIGTERM puts STOP
   back, `disable` ends it, also after its supervisor was killed. A read-only `check` ran here. **Not tested:** the Windows shortcut (only parsed), a real
   login or reboot, and any run on the personal installation. If Windows does not start it within 90 seconds, `enable` undoes itself.
   After the first `enable`, close every terminal, wait ten minutes and look at `status`.
 
-### Renewing the weekly approval
+### Renewing the approval
 
 ```bash
 cd ~/dincharya-personal
 ~/venvs/m2-context-safe/bin/python -B scripts/personal-operate.py renew
 ```
 
-- **Typing `renew` is the one approval.** It stops the bot, then records a new seven-day approval for the same installed release. The passphrase comes
+- **Typing `renew` is the one approval.** It stops the bot, then records a new 35-day approval for the same installed release. The passphrase comes
   from Windows. Stop an operation started with `start` first, with Ctrl+C.
 - **What it does:** the installed release's own code-only session: journal check, encrypted backup, a restore test in a disposable database, the
   journaled cutover and new launch files. No migration, no change to reminders or settings, and nothing is sent.
-- **After it:** the new week starts ten minutes after the cutover. An enabled bot goes on by itself then, also if the old week had already ended.
+- **After it:** the new approval opens ten minutes after the cutover. An enabled bot goes on by itself then, also if the old one had already ended.
   Otherwise STOP stays in place; run `enable` or `start`.
 - **If it is interrupted,** run `renew` again. It finishes a cutover that had begun, however late, or makes a new renewal. The bot stays stopped until then.
 - **Tested:** `L3-RENEWAL` ran two sessions in a row for one release on a disposable database, and a reminder then arrived once under the second

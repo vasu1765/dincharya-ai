@@ -1,5 +1,13 @@
 # Development decisions
 
+## D30 — 35-day approvals, weekly restore check, date corrections (27 December 2026)
+
+- The owner approved approvals of 35 days. `e0038_02` lets the database accept exactly 7 or 35 days; releases and renewals now ask for 35.
+- Checking backups no longer depends on renewing: the background operation backs up every night and proves once a week that a backup restores.
+  A renewal still makes and checks its own backup, because the journaled cutover is bound to one.
+- The owner approved the date corrections of PR #59. `docs/m2-release-readoption.json` binds the new `recurring_intent.py`; the other 71 reviewed
+  files are unchanged. The record takes effect when the owner approves the release that contains it.
+
 ## D29 — Learning data stays outside the authority journal (26 December 2026)
 
 Engineering decision, made on the owner's instruction to resolve this difference from the M3 specification without extra complexity.

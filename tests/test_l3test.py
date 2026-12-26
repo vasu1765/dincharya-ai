@@ -77,7 +77,7 @@ class Rehearsal(unittest.TestCase):
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-CODE-SESSION",     # a release without a migration, across a device-number change
                                     "L3-LEARNING-UPGRADE", # the release that adds learning, with a failure and rollback
-                                    "L3-RENEWAL",          # two seven-day approvals in a row for one release
+                                    "L3-RENEWAL",          # two approvals in a row for one release
                                     "L3-RELEASE-UPGRADE"})  # BL-08: the installed e0035 schema reaches this release
         plan = (REPO / "docs/engineering/FINAL-01.md").read_text()
         for _, fn, rows, _ in l3.CASES:
@@ -251,7 +251,7 @@ class Attended(unittest.TestCase):
             with self.assertRaisesRegex(att.Refused, "database differs"):
                 att.check_target(ctx)
 
-    def test_a_seven_day_approval_is_accepted_but_the_attended_window_still_bounds_the_run(self):
+    def test_a_daily_approval_is_accepted_but_the_attended_window_still_bounds_the_run(self):
         ctx = self.context()
         now = int(time.time())
         def approval(start, end):
@@ -259,12 +259,13 @@ class Attended(unittest.TestCase):
                         start=start, end=end, commands=[])
             self.write("root/approval.json", json.dumps(rule).encode())
 
-        approval(now - 5, now - 5 + 604800)     # the only length a planned cutover accepts
-        att.check_window(ctx, 1200)
+        for days in (7, 35):
+            approval(now - 5, now - 5 + days * 86400)
+            att.check_window(ctx, 1200)
         with self.assertRaisesRegex(att.Refused, "remaining"):
             att.check_window(ctx, ctx.plan["expires"] - now + 1)
         approval(now - 5, now + 2000)
-        with self.assertRaisesRegex(att.Refused, "seven-day"):
+        with self.assertRaisesRegex(att.Refused, "7 or 35 days"):
             att.check_window(ctx, 1200)
         approval(now + 900 - 604800, now + 900)
         with self.assertRaisesRegex(att.Refused, "remaining"):
@@ -274,10 +275,10 @@ class Attended(unittest.TestCase):
         with self.assertRaisesRegex(att.Refused, "approval opens at .* IST; run the same command after that"):
             att.check_window(ctx, 1200)
 
-    def test_a5_text_matches_the_seven_day_approval_and_the_six_hour_window(self):
+    def test_a5_text_matches_the_daily_approval_and_the_six_hour_window(self):
         a5 = next(s for s in att.steps(self.config) if s["id"] == "A5-START")
         self.assertFalse([c for c in a5["checks"] if "ends within the plan" in c])
-        self.assertIn("seven-day daily approval is open", a5["checks"][0])
+        self.assertIn("daily approval is open", a5["checks"][0])
         self.assertEqual(att.MAX_WINDOW, 6 * 3600)
 
     def test_a_journal_scrub_that_expires_inside_the_window_is_refused_before_the_reboot(self):

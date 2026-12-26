@@ -40,7 +40,7 @@ def learning_files():
     """The M3 learning package (manifest-pinned), applied after the unchanged 56-file chain."""
     from tools.uat.isolated.environment import pinned_files
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/adhyayan", "MANIFEST.sha256",
-                                                    ("e0038_00_learning.sql", "e0038_01_preferences.sql"))]
+                                                    ("e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql"))]
 
 
 class Postgres:
