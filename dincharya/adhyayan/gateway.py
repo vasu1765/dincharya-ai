@@ -20,9 +20,12 @@ QUESTIONS = {
     "skill_level": "What is your level? Beginner, intermediate, advanced or any level.",
     "weekly_minutes": "How much time each week? For example, 4 hours a week, or no weekly limit.",
 }
+MARKS = {"done": "done", "skipped": "skipped", "in_progress": "in progress", "pending": "not started"}
+KINDS = {"done": "Done", "partial": "Partly done", "skipped": "Skipped", "quiz_result": "Practice quiz"}
 CHANGED = "Something changed since this preview. Please send your request again."
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
+        "\n/goal finish, archive, reopen, rename or change · /history"
         "\n/topics · /resource · /plan · /done · /quiz · /explain · /review · /progress · /settings study")
 
 
@@ -55,8 +58,9 @@ class Study:
     def sql(self, statement, *values):
         return self.review.conn.execute(statement, (*self.args, *values)).fetchone()
 
-    def goals(self):
-        return self.sql("SELECT adhyayan.load(%s,%s)")[0]
+    def goals(self, archived=False):
+        """Active and finished goals; with `archived`, every goal."""
+        return [g for g in self.sql("SELECT adhyayan.load(%s,%s)")[0] if archived or g["state"] != "archived"]
 
     def preferences(self, request=None):
         from dincharya.preference_review import load_preferences
@@ -129,7 +133,9 @@ class Study:
                 return self.session_report(request, now, **learning.fields)
             if learning.action.startswith("plan"):
                 return self.plan(u, m, learning, now)
-            handler = {"goals": self.goals_command, "topics": self.topics, "resource": self.resource, "review": self.review_command,
+            if learning.action in ("goal_change", "topic_change"):
+                return getattr(self, learning.action)(request, learning.fields, now)
+            handler = {"history": self.history, "goals": self.goals_command, "topics": self.topics, "resource": self.resource, "review": self.review_command,
                        "progress": self.progress, "explain": self.explain, "quiz": self.quiz, "settings": self.settings_command}
             return handler[learning.action](request, learning.fields, now)
         except Clarify as error:
@@ -149,14 +155,13 @@ class Study:
             return self.review.reply(request, f"{f['title']}\n{QUESTIONS[f['missing'][0]]}")
         body = {k: f[k] for k in ("title", "skill_level", "weekly_minutes", "domain_tag")}
         body["target_date"] = f["target_date"].isoformat() if f["target_date"] else None
-        text = (f"New goal: {f['title']}\nLevel: {f['skill_level'] or 'any'} · "
-                f"{'by ' + day_text(f['target_date']) if f['target_date'] else 'no deadline'} · "
-                f"{str(f['weekly_minutes']) + ' min a week' if f['weekly_minutes'] else 'no weekly limit'}\n"
+        text = (f"New goal: {f['title']}\n{_goal_text(f['skill_level'], f['target_date'], f['weekly_minutes'])}\n"
                 "Only the goal is saved. Nothing is added to your calendar.")
         return self.draft(request, "goal", None, body, text)
 
     def goals_list(self, goals):
-        return [f"{g['title']} · {_done(g)} of {len(g['topics'])} topics done" for g in goals]
+        return [f"{g['title']} · {_done(g)} of {len(g['topics'])} topics done" + {"completed": " · finished", "archived": " · archived"}.get(g["state"], "")
+                for g in goals]
 
     def find_goal(self, name, goals=None, *, having_plan=False):
         goals = self.goals() if goals is None else goals
@@ -173,6 +178,71 @@ class Study:
             raise Clarify(f"I can't find a goal called {name}. Your goals:\n" + "\n".join(g["title"] for g in goals))
         raise Clarify("Which goal is this for?\n" + "\n".join(g["title"] for g in found))
 
+    def open_goal(self, goal):
+        if goal["state"] != "active":
+            raise Clarify(f"{goal['title']} is finished. To continue it, send /goal reopen {goal['title']} first.")
+        return goal
+
+    def goal_change(self, request, f, now):
+        """Finish, archive, reopen, rename, or change the deadline, level or weekly time."""
+        goals, changes = self.goals(archived=True), f["changes"]
+        state = changes.get("state")
+        named = [g for g in goals if g["title"].casefold() == f["goal"].casefold()]
+        pool = [g for g in named if (g["state"] != "active") == (state == "active")] or named        # an archived goal can share a title
+        if state != "active":
+            pool = [g for g in pool if g["state"] != "archived"]
+        goal = pool[-1] if pool else self.find_goal(f["goal"], [g for g in goals if g["state"] != "archived"])
+        title, wanted = goal["title"], changes.get("title", goal["title"])
+        if state == goal["state"]:
+            raise Clarify(f"{title} is already {'active' if state == 'active' else 'finished'}.")
+        if state in ("completed", "archived") and goal["plan"] and goal["plan"]["state"] == "active":
+            raise Clarify(f"{title} still has a study plan in your calendar. Send /plan cancel {title} first.")
+        if goal["state"] == "archived" or "title" in changes:
+            if any(g["id"] != goal["id"] and g["state"] != "archived" and g["title"].casefold() == wanted.casefold() for g in goals):
+                raise Clarify(f"You already have a goal called {wanted}. Rename that one first.")
+        if state:
+            left = sum(t["state"] in ("pending", "in_progress") for t in goal["topics"])
+            text = {"completed": f"Finish {title}? " + (f"{left} of {len(goal['topics'])} topics are still open. " if left else "")
+                                 + "Its history stays, and its topics still come up in /review.",
+                    "archived": f"Archive {title}? It leaves your lists and /review. Its history stays, and /goal reopen {title} brings it back.",
+                    "active": f"Reopen {title}?"}[state]
+            if goal["plan"] and state != "active":
+                text += " Its study plan stays paused in /rules."
+        elif "title" in changes:
+            text = f"Rename {title} to {wanted}?" + (" Its calendar title stays the same until you change the plan." if goal["plan"] else "")
+        else:
+            level, date_, weekly = (changes.get(k, goal[k]) for k in ("skill_level", "target_date", "weekly_minutes"))
+            text = f"Change {title}\n" + _goal_text(level, date_, weekly) + ("\nYour study plan does not change." if goal["plan"] else "")
+        body = {k: v.isoformat() if isinstance(v, date) else v for k, v in changes.items()}
+        return self.draft(request, "change", goal, body, text)
+
+    def topic_change(self, request, f, now):
+        goal, topic = self.find_topic(f)
+        self.open_goal(goal)
+        changes = f["changes"]
+        if "title" in changes:
+            if any(t["id"] != topic["id"] and t["title"].casefold() == changes["title"].casefold() for t in goal["topics"]):
+                raise Clarify(f"{goal['title']} already has a topic called {changes['title']}.")
+            text = f"Rename {goal['title']} / {topic['title']} to {changes['title']}?"
+        else:
+            if topic["state"] in ("pending", "in_progress"):
+                raise Clarify(f"{topic['title']} is still open.")
+            text = f"Reopen {goal['title']} / {topic['title']}? Earlier reports stay in your history."
+        return self.draft(request, "topic", goal, dict(topic=topic["id"], **changes), text)
+
+    def history(self, request, f, now):
+        goal = None
+        if f["goal"]:
+            goals = self.goals(archived=True)
+            goal = next((g for g in goals if g["title"].casefold() == f["goal"].casefold()), None) or self.find_goal(f["goal"], goals)
+        rows, = self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"] if goal else None, 30)
+        if not rows:
+            return self.review.reply(request, "No reports yet. After studying, send /done with the topic, for example /done Matrices 40 min.")
+        lines = [f"{day_text(r['day'])} · " + (r["topic"] if goal else f"{r['goal']} / {r['topic']}") + " · " + KINDS[r["kind"]]
+                 + (f" · {r['minutes']} min" if r["minutes"] is not None else "") + (f" · {r['score']}/{r['out_of']}" if r["score"] is not None else "")
+                 for r in rows]
+        return self.review.reply(request, fit("\n".join([f"Learning history{' · ' + goal['title'] if goal else ''}, newest first", *lines])))
+
     def find_topic(self, f):
         goals = self.goals()
         if f["goal"]:
@@ -182,15 +252,17 @@ class Study:
             return found[0]
         if found:
             raise Clarify("Which one?\n" + "\n".join(f"{g['title']} / {t['title']}" for g, t in found))
+        if not f["goal"] and any(g["title"].casefold() == f["topic"].casefold() for g in goals):
+            raise Clarify(f"{f['topic']} is a goal, not a topic. To finish the whole goal, send /goal finish {f['topic']}.")
         raise Clarify(f"I can't find a topic called {f['topic']}. Send /topics with a goal name to list its topics.")
 
     def topics(self, request, f, now):
         goal = self.find_goal(f["goal"])
         if not f["titles"]:
-            marks = {"done": "done", "skipped": "skipped", "in_progress": "in progress", "pending": "not started"}
-            lines = [f"{t['position']}. {t['title']} · {marks[t['state']]}" for t in goal["topics"]]
+            lines = [f"{t['position']}. {t['title']} · {MARKS[t['state']]}" for t in goal["topics"]]
             return self.review.reply(request, fit("\n".join([goal["title"], *(lines or [
                 f"No topics yet. Try /topics {goal['title']}: first topic; second topic."])])))
+        self.open_goal(goal)
         have = {t["title"].casefold() for t in goal["topics"]}
         again = [t for t in f["titles"] if t.casefold() in have]
         if again:
@@ -224,6 +296,7 @@ class Study:
                 return self.review.rule_operation(request, word, UUID(current["rule"]), current["revision"])
         if current and current["state"] == "paused":
             raise Clarify(f"The current plan for {goal['title']} is paused. Send /plan resume {goal['title']} first.")
+        self.open_goal(goal)
         settings, local = self.settings(), now.astimezone(IST)
         if action == "plan":
             weekdays, clock, start, until, count = (f[k] for k in ("weekdays", "clock", "start", "until", "count"))
@@ -294,7 +367,7 @@ class Study:
     def draft_report(self, request, goal, topic, kind, now, *, minutes=None, score=None, out_of=None, session=None, attempt=None, intro=""):
         settings, today = self.settings(), now.astimezone(IST).date()
         lines = [f"{goal['title']} / {topic['title']}",
-                 {"done": "Done", "partial": "Partly done", "skipped": "Skipped", "quiz_result": "Practice quiz"}[kind]
+                 KINDS[kind]
                  + (f" · {minutes} min" if minutes is not None else "") + (f" · score {score}/{out_of}" if score is not None else "")]
         revision = None
         if settings["revision_enabled"]:
@@ -321,18 +394,26 @@ class Study:
             plan = g["plan"]
             when = (f"{datetime.fromisoformat(plan['next']).astimezone(IST):%a %d %b %Y, %H:%M}" if plan and plan["next"] else None)
             blocks.append("\n".join([
-                g["title"] + (f" · by {day_text(g['target_date'])}" if g["target_date"] else ""),
+                g["title"] + (" · finished" if g["state"] == "completed" else f" · by {day_text(g['target_date'])}" if g["target_date"] else ""),
                 f"{_done(g)} of {len(g['topics'])} topics done · {g['minutes']} min reported",
                 f"Next topic: {upcoming or 'none'}",
                 "Next session: " + (when or ("plan paused" if plan and plan["state"] == "paused" else "none planned")),
                 f"Revision due: {len(_due([g], today))}"]))
+        if f["goal"] and goals[0]["topics"]:
+            blocks.append("\n".join(f"{t['position']}. {t['title']} · {MARKS[t['state']]}" + (f" · last score {t['score']}" if t["score"] else "")
+                                    + (f" · revise {day_text(t['due'])}" if t["due"] else "") for t in goals[0]["topics"]))
         return self.review.reply(request, fit("\n\n".join(blocks)))
 
     def goals_command(self, request, f, now):
-        goals = self.goals()
+        every = self.goals(archived=True)
+        goals = [g for g in every if (g["state"] == "archived") == f["archived"]]
         if not goals:
+            if f["archived"]:
+                raise Clarify("You have no archived goals.")
+            if every:
+                raise Clarify("All your goals are archived. See them with /goal archived, or start one with /learn.")
             self.find_goal(None, goals)
-        return self.review.reply(request, fit("Your learning goals\n" + "\n".join(self.goals_list(goals))))
+        return self.review.reply(request, fit(("Archived goals\n" if f["archived"] else "Your learning goals\n") + "\n".join(self.goals_list(goals))))
 
     def review_command(self, request, f, now):
         today = now.astimezone(IST).date()
@@ -352,7 +433,7 @@ class Study:
         if not self.enabled():
             return ""
         today, goals = now.astimezone(IST).date(), self.goals()
-        lines = [f"{g['title']}: next topic {t['title']}" for g in goals if g["plan"] and g["plan"]["state"] == "active"
+        lines = [f"{g['title']}: next topic {t['title']}" for g in goals if g["state"] == "active" and g["plan"] and g["plan"]["state"] == "active"
                  for t in [next((t for t in g["topics"] if t["state"] in ("pending", "in_progress")), None)] if t]
         due = len(_due(goals, today))
         if due:
@@ -422,7 +503,9 @@ class Study:
         return self.draft_report(request, goal, topic, "quiz_result", now, score=score, out_of=len(items), attempt=str(attempt), intro=intro)
 
     def by_id(self, goal_id, topic_id):
-        goal = next(g for g in self.goals() if g["id"] == str(goal_id))
+        goal = next(g for g in self.goals(archived=True) if g["id"] == str(goal_id))
+        if goal["state"] == "archived":
+            raise Clarify(f"{goal['title']} is archived. Send /goal reopen {goal['title']} first.")
         return goal, next(t for t in goal["topics"] if t["id"] == str(topic_id))
 
     # -- settings ------------------------------------------------------------------------------------------------
@@ -484,11 +567,14 @@ class Study:
             rest = [int(n) for n in rest]
         except ValueError:
             return "denied"
-        if action == "q":
-            return self.answer(request, token, *rest, now)
-        if action in ("yes", "no"):
-            return self.decide(request, token, m["message_id"], action == "yes")
-        return self.session_report(request, now, token, action)
+        try:
+            if action == "q":
+                return self.answer(request, token, *rest, now)
+            if action in ("yes", "no"):
+                return self.decide(request, token, m["message_id"], action == "yes")
+            return self.session_report(request, now, token, action)
+        except Clarify as error:
+            return self.review.reply(request, fit(str(error)))
 
     def session_report(self, request, now, token, action, minutes=None, asked=False):
         """A button on a study reminder. Done counts the planned length; for Partly the owner says how long."""
@@ -513,11 +599,15 @@ class Study:
             return "denied"
         outcome, replay, action, goal_id = row
         if outcome == "applied":
-            title = next((g["title"] for g in self.goals() if g["id"] == str(goal_id)), "")
+            goal = next(g for g in self.goals(archived=True) if g["id"] == str(goal_id))
+            title = goal["title"]
             text = "Already saved." if replay else {
                 "goal": f"Goal saved: {title}. Next, add topics: /topics {title}: first topic; second topic",
                 "topics": f"Topics saved for {title}. To plan sessions: /plan {title} Mon Wed Fri 7pm 45 min",
-                "resource": "Reference saved.", "report": f"Report saved for {title}."}[action]
+                "resource": "Reference saved.", "report": f"Report saved for {title}.", "topic": f"Topic changed in {title}.",
+                "change": f"{title} is now {dict(completed='finished').get(goal['state'], goal['state'])}. {_goal_text(goal['skill_level'], goal['target_date'], goal['weekly_minutes'])}"}[action]
+            if action == "report" and not replay and goal["state"] == "active" and all(t["state"] in ("done", "skipped") for t in goal["topics"]):
+                text += f" No topic is open now. To finish the goal, send /goal finish {title}."
         else:
             text = {"rejected": "Not saved.", "expired": "This preview expired. Please send your request again.", "stale": CHANGED}[outcome]
         self.review.reply(request, text)
@@ -529,6 +619,11 @@ def _minutes(answer):
     if not parts or not parts[0].isdecimal() or parts[1:] not in ([], ["min"], ["mins"], ["minute"], ["minutes"]):
         return -1
     return int(parts[0]) if int(parts[0]) <= 1440 else -1
+
+
+def _goal_text(level, target, weekly):
+    return (f"Level: {level if level and level != 'unspecified' else 'any'} · {'by ' + day_text(target) if target else 'no deadline'} · "
+            f"{f'{weekly} min a week' if weekly else 'no weekly limit'}")
 
 
 def _with_date(prior, text):

@@ -301,6 +301,44 @@ def done_button(env):
     ask(env, f"/progress {title}", "1 of 2 topics done", "20 min reported", "none planned")
 
 
+def lifecycle(env):
+    """Finish, archive, reopen, rename and change a goal; correct a topic; the history outlives all of it."""
+    t, n, x, y = f"Cycle {tag()}", tag(), f"Part {tag()}", f"Rest {tag()}"
+    gid = make(env, t, x, y)
+    state = lambda: one(env, "SELECT state,title,skill_level,weekly_minutes,target_date FROM adhyayan.goal WHERE id=%s", gid)
+    press(env, *plan(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions"))
+    ask(env, f"/goal finish {t}", f"/plan cancel {t}")                  # the calendar changes only by its own confirmation
+    press(env, *plan(env, f"/plan cancel {t}"))
+    save(env, ask(env, f"/goal change {t} by 30 June 2030, advanced, 3 hours a week", "Level: advanced · by 30 Jun 2030 · 180 min a week"), "180 min a week")
+    check(state()[2:4] == ("advanced", 180) and str(state()[4]) == "2030-06-30", f"goal {state()}")
+    save(env, ask(env, f"/goal change {t} no deadline"), "no deadline")
+    check(state()[2:] == ("advanced", 180, None), f"an absent field changed: {state()}")
+    save(env, ask(env, f"/done {x} 4/5"), "Report saved")
+    ask(env, f"/progress {t}", f"1. {x} · done · last score 4/5", f"2. {y} · not started")
+    first, second = ask(env, f"/goal finish {t}", "1 of 2 topics are still open"), ask(env, f"/goal archive {t}", "Its history stays")
+    save(env, first, f"{t} is now finished")
+    save(env, second, "Something changed")
+    ask(env, f"/topics {t}: More", f"/goal reopen {t}")
+    ask(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions", f"/goal reopen {t}")
+    ask(env, "/goal", f"{t} · 1 of 2 topics done · finished")
+    save(env, ask(env, f"/done {x} 5/5"), "Report saved")                # revision goes on after finishing
+    ask(env, f"I finished {t}", "is a goal, not a topic")
+    save(env, ask(env, f"/goal archive {t}"), "archived")
+    check(t not in ask(env, "/goal")["body"]["text"], "an archived goal is still listed")
+    ask(env, "/goal archived", t)
+    ask(env, f"/history {t}", "Done · 5/5", "Done · 4/5")
+    ask(env, f"/done {x} 10 min", "can't find a topic")
+    save(env, ask(env, f"/learn {t}, no deadline, any level, no weekly limit"), "Goal saved")     # the name is free again
+    ask(env, f"/goal reopen {t}", "already have a goal called")
+    save(env, ask(env, f"/goal rename {t} to New {n}"), f"New {n} is now active")
+    save(env, ask(env, f"/goal reopen {t}"), f"{t} is now active")
+    save(env, ask(env, f"/topic rename {x} to {x} revised"), "Topic changed")
+    save(env, ask(env, f"/topic reopen {x} revised", "Earlier reports stay"), "Topic changed")
+    check(item(env, f"{x} revised")[2] == "pending" and len(events(env, gid)) == 2, "history or topic state")
+    save(env, ask(env, f"/done {x} revised 5 min"), "Report saved")
+    save(env, ask(env, f"/skip {y}"), f"/goal finish {t}")
+
+
 def two_reminders(env):
     """Both reminders of one session name the same topic, even when it was reported between them."""
     t, x, y = f"Twice {tag()}", f"One {tag()}", f"Two {tag()}"
@@ -443,6 +481,6 @@ CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
-    ("L2-AD-EDGES", edges), ("L2-AD-RESTART", restart),
+    ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
     ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-BACKUP", backup),
 ]

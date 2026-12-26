@@ -119,6 +119,24 @@ class Text(unittest.TestCase):
         got = parse_learning("I finished Chapter 20 minutes", today).fields
         self.assertEqual((got["topic"], got["minutes"], got["longer"]), ("Chapter", 20, (("Chapter 20 minutes", ""),)))
 
+    def test_lifecycle_commands(self):
+        today = NOW.date()
+        for text, action, fields in (
+                ("/goal", "goals", dict(archived=False)), ("/goals", "goals", dict(archived=False)), ("/goal archived", "goals", dict(archived=True)),
+                ("/goal finish Algebra", "goal_change", dict(goal="Algebra", changes=dict(state="completed"))),
+                ("/goal reopen Algebra", "goal_change", dict(goal="Algebra", changes=dict(state="active"))),
+                ("/goal rename Algebra to Linear algebra", "goal_change", dict(goal="Algebra", changes=dict(title="Linear algebra"))),
+                ("/goal change Algebra by 30 July 2028, any level", "goal_change",
+                 dict(goal="Algebra", changes=dict(target_date=date(2028, 7, 30), skill_level=None))),
+                ("/topic rename Algebra / Vectors to Vector spaces", "topic_change", dict(goal="Algebra", topic="Vectors", changes=dict(title="Vector spaces"))),
+                ("/topic reopen Vectors", "topic_change", dict(goal=None, topic="Vectors", changes=dict(state="pending"))),
+                ("/history", "history", dict(goal=None)), ("/history Algebra", "history", dict(goal="Algebra"))):
+            got = parse_learning(text, today)
+            self.assertEqual((got.action, got.fields), (action, fields), text)
+        for bad in ("/goal Algebra", "/goal finish", "/goal rename Algebra", "/goal change Algebra", "/goal change Algebra, career", "/topic Vectors", "/topic rename a to b to c"):
+            with self.assertRaises(Clarify, msg=bad):
+                parse_learning(bad, today)
+
     def test_minutes_answer_and_long_replies(self):
         self.assertEqual([gateway._minutes(x) for x in ("² min", "40", "40 min", "1441", "", "4 cats")], [-1, 40, 40, -1, -1, -1])
         for text in ("x" * 9000, "\n".join(["y" * 80] * 60), "z" * 9000 + "\nq"):
