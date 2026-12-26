@@ -91,6 +91,7 @@ class Env:
         self.proc = None
         self.shared = {}
         self.runs = 0
+        self.release = (stg.REVISION, stg.HOST)
         self._closed = False
         self.cleanup_error = None
         self._old = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
@@ -116,7 +117,8 @@ class Env:
         self.echo_port = free_port()
         self.relay = Relay(self.echo_port)
         self.admin = self.pg.connect()
-        time.sleep(max(0, self.start_at - time.time() + 0.5))
+        while time.time() < self.start_at + 2:     # re-read: a WSL time sync can step the wall clock back
+            time.sleep(0.2)
         return self
 
     # -- the real worker --------------------------------------------------------------------------------------
@@ -137,7 +139,7 @@ class Env:
         with open(self.run_dir / log_name, "wb") as out:
             return subprocess.Popen(
                 [sys.executable, "-B", "-c", LAUNCHER, "--authorized-root", str(self.stage.root),
-                 "--revision", stg.REVISION, "--host", stg.HOST, "--custody-root", str(self.stage.custody),
+                 "--revision", self.release[0], "--host", self.release[1], "--custody-root", str(self.stage.custody),
                  "--custody-sha256", self.stage.launch_sha],
                 env=self.worker_env(), cwd=self.source, stdout=out, stderr=subprocess.STDOUT)
 

@@ -191,7 +191,7 @@ class Context:
         else:
             self.evidence.mkdir(mode=0o700)
         self.progress_path = self.evidence / "progress.json"
-        self.child = None
+        self.child = self.guard = None
         self.stop_required = False
         self._rehearse = None
 
@@ -268,6 +268,22 @@ class Context:
             os.close(fd)
 
 
+GUARD = ("import os,sys,time\n"
+         "path,end=sys.argv[1],float(sys.argv[2])\n"
+         "while time.time()<end: time.sleep(min(5,max(0.01,end-time.time())))\n"
+         "try: os.close(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600))\n"
+         "except FileExistsError: pass\n")
+
+
+def start_guard(ctx):
+    """A detached process that recreates STOP when the approved window ends. It outlives a killed driver."""
+    if ctx.guard is None:
+        ctx.guard = subprocess.Popen([sys.executable, "-I", "-c", GUARD, str(ctx.stop_file), str(ctx.plan["expires"])],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     start_new_session=True)
+    refuse(ctx.guard.poll() is not None, "the window guard is not running")
+
+
 def check_target(ctx):
     """Compare the actual daily-host target before relying on the configured STOP path."""
     compose = ["docker", "compose", "--env-file", ctx.config["env_file"], "-f", "ops/daily-compose.yaml",
@@ -288,9 +304,10 @@ def check_window(ctx, remaining=0):
     refuse(not ctx.plan["opens"] <= time.time() < ctx.plan["expires"], "outside the approved window")
     raw = private_file_bytes(ctx.stop_file.parent / "approval.json")
     auth = Approval.read(raw, ctx.plan["revision"], ctx.plan["host"])
-    refuse(auth.profile != "daily" or auth.end > ctx.plan["expires"],
-           "daily approval must end within the attended window")
-    refuse(auth.end <= time.time() + remaining, "insufficient attended time remaining")
+    refuse(auth.profile != "daily", "a daily approval is required")
+    # A cutover accepts only seven-day approvals, so the approval outlasts this window. start_guard() parks the
+    # runtime at the end of the window even if this driver is killed.
+    refuse(min(auth.end, ctx.plan["expires"]) <= time.time() + remaining, "insufficient attended time remaining")
 
 
 def a0_preflight(ctx):
@@ -372,6 +389,7 @@ def a5_start(ctx):
     refuse(health["poller"] or health["worker"] or health["uncertain"],
            "inspect outstanding ownership or uncertain deliveries before removing STOP")
     check_window(ctx, 20 * 60)
+    start_guard(ctx)
     ctx.stop_required = True  # The owner can remove STOP before answering the prompt.
     ctx.confirm(f"Remove {ctx.stop_file} now to start the personal runtime", "removed")
     refuse(os.path.lexists(ctx.stop_file), "STOP is still present")
@@ -502,6 +520,9 @@ def execute(ctx, table=None):
     finally:
         if ctx.stop_required or ctx.child is not None:
             ctx.create_stop()
+        if ctx.guard is not None:   # STOP is back, so the guard has nothing left to do
+            ctx.guard.terminate()
+            ctx.guard.wait(10)
 
 
 def _execute(ctx, table=None):

@@ -10,6 +10,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import subprocess
 import sys
@@ -287,6 +288,7 @@ def scoped_inventory():
 class L3Env(Env):
     def __init__(self, keep_on_failure=False, base_dir=None):
         super().__init__(keep_on_failure=keep_on_failure, base_dir=base_dir, pg=PersistentPostgres(), prefix="l3test-")
+        self.networks = []
         self.extra = []   # duplicate worker processes and the like, stopped before the database is removed
 
     def export(self, revision):
@@ -340,6 +342,11 @@ class L3Env(Env):
             except Exception:
                 pass
         super().close()
+        snapshots = [r for r in getattr(self, "resources", []) if r.startswith(self.pg.volume + "-pre")]
+        for kind, names in (("network", self.networks), ("volume", snapshots)):
+            for name in names:          # exactly this case's own; a leftover volume fails the scoped inventory
+                subprocess.run(["docker", kind, "rm", name], capture_output=True, timeout=60)
+        self.networks = []
 
 
 # -- helpers -------------------------------------------------------------------------------------------------------
@@ -632,6 +639,136 @@ def release_upgrade(env):
     env.shared.update(rows=migrated["rows"], tables=migrated["tables"], applied=[n for n, _ in migrated["applied"]])
 
 
+def upgrade_session(env):
+    """scripts/upgrade-session.py end to end on a disposable e0035 database: a migration that fails after its first file,
+    `rollback` to the snapshot, then a complete session (archive, restore proofs, rehearsal, snapshot, migration, journaled
+    cutover, parking). The real worker then delivers under the renewed seven-day approval."""
+    t, U = tag(), runpy.run_path(str(REPO / "scripts/upgrade-session.py"), run_name="l3_upgrade_session")
+    c.approve(env, f"Schedule L3 session {t} every day at 7:20 AM; 10 minutes before")
+    c.reminder_delivery(env)
+    env.stop_worker()
+    work, stage = private_dir(env.run_dir / "session"), env.stage
+    operator, source = private_dir(work / "operator"), private_dir(work / "custody-source")
+    stg.private_file(operator / "STOP", b"")
+    stg.private_file(operator / "approval.json", stage.approval_raw)
+    for name in ("journal.key", "personal_journal_attestor.key", "personal_operator.key"):
+        stg.private_file(source / name, (stage.custody / name).read_bytes())
+    for role in ("reviewer", "executor"):
+        login = f"personal_cutover_{role}"
+        stg.private_file(work / f"{login}.pgpass", f"db:5432:{pgmod.DB}:{login}:{stage.keys[login]}\n")
+    certificate, key, passphrase = throwaway_recipient(work / "recipient")
+    R, network = rehearse_module(), env.pg.name + "-net"
+    installed = work / "installed.json"
+    stg.private_file(installed, canonical(dict(
+        scope=R["STAGES"][0].migration, changed_tables=[], defaults_violations=0, unvalidated_constraints=0,
+        router_attaches=True, applied=[[n, pin] for n, pin, _ in R["STAGES"][0].chain(REPO)])))
+    container = env.pg.docker("inspect", "-f", "{{.Id}}", env.pg.name).strip()
+    env.pg.docker("network", "create", "--internal", network)
+    env.networks.append(network)
+    env.pg.docker("network", "connect", "--alias", "db", network, env.pg.name)
+    env.admin.close()
+
+    def session(n):
+        target = dict(
+            container=container, volume=env.pg.volume, snapshot=f"{env.pg.volume}-pre{n}", network=network,
+            operator_root=str(operator), journal=str(stage.journal), tip=str(stage.tip), receipts=str(stage.receipts),
+            custody_source=str(source), reviewer_passfile=str(work / "personal_cutover_reviewer.pgpass"),
+            executor_passfile=str(work / "personal_cutover_executor.pgpass"), bootstrap=str(source / "journal.key"),
+            migration=str(installed), recipient_pem=str(certificate), recipient_sha256=sha256(certificate.read_bytes()).hexdigest(),
+            recovery_key=str(key), recovery_key_sha256=sha256(key.read_bytes()).hexdigest(),
+            work=str(work / f"run-{n}"), renewal=str(work / f"renewal-{n}"))
+        env.resources += [target["snapshot"], target["snapshot"] + "_failed"]
+        plan = work / f"plan-{n}.json"
+        raw = U["render"](target, 2)
+        stg.private_file(plan, raw)
+        digest, prompts = sha256(raw).hexdigest(), []
+
+        def answer(prompt):
+            prompts.append(prompt.rsplit("Type ", 1)[1].split()[0])
+            return prompts[-1]
+
+        s = U["Session"](U["approved"](plan, digest), digest, ask=answer, unlock=lambda: passphrase, out=lambda *a, **k: None)
+        s.prompts = prompts
+        # Only the production identities are replaced: the container labels, the backup script's pins and the preflight.
+        s.source_checks = lambda: None
+        s.R["capture"].__globals__.update(
+            parked_container=lambda value: check(value == container, "container identity"),
+            backup=lambda _repo, name, spool, cert, pin: payload_backup(name, spool, cert, pin))
+        s.R["parked_container"] = s.R["capture"].__globals__["parked_container"]
+        return s
+
+    previous = os.umask(0o077)
+    try:
+        live = R["reader"](container, "personal_backup")
+        before, head = R["inventory"](live), (stage.tip / "head.json").read_bytes()
+        failing = session(1)
+        real = failing.R["migrate"]
+
+        def broken(plan, chain, output):   # the second file fails after the first has committed
+            return real(plan, [chain[0], (chain[1][0], chain[1][1], b"SELECT 1/0;"), chain[2]], output)
+
+        failing.R["migrate"] = broken
+        namespace = real.__globals__
+        accept, namespace["read_rehearsal"] = namespace["read_rehearsal"], lambda plan, chain: None
+        try:
+            failing.execute()
+        except RuntimeError as exc:
+            check("1 earlier files are committed" in str(exc), f"unexpected migration failure: {exc}")
+        else:
+            raise Fail("the broken migration was not refused")
+        finally:
+            namespace["read_rehearsal"] = accept
+        check(R["inventory"](live) != before, "the partial migration left no trace, so rollback proves nothing")
+        try:
+            failing.execute()
+        except U["Stop"] as exc:
+            check("rollback" in str(exc), str(exc))
+        else:
+            raise Fail("a failed migration was repeated")
+        failing.rollback()
+        check(not failing.running(), "rollback left the database running")
+        failing.lock.close()
+        env.pg.docker("start", container)
+        env.pg.wait_ready()
+        check(R["inventory"](live) == before and (stage.tip / "head.json").read_bytes() == head,
+              "rollback did not restore the database, or the journal moved")
+
+        done = session(2)
+        done.execute()
+        check(done.state["done"] == U["ORDER"] and done.prompts == ["migrate", "cutover"], f"steps {done.state['done']}")
+        check((operator / "STOP").exists(), "the session removed STOP")
+        try:
+            done.rollback()
+        except U["Stop"] as exc:
+            check("cutover has started" in str(exc), str(exc))
+        else:
+            raise Fail("rollback was allowed after the cutover")
+        renewal = Path(done.t["renewal"])
+        check(sorted(p.name for p in (renewal / "review").iterdir()) == ["cutover-plan.json", "next-approval.json",
+              "restore-review.json"], "secret copies remain in the review directory")
+        config = json.loads((done.work / "l3-config.json").read_bytes())
+        launch = (renewal / "launch-custody/launch.json").read_bytes()
+        check(config["custody_sha256"] == sha256(launch).hexdigest(), "the Level 3 configuration binds another launch")
+        approval = (operator / "approval.json").read_bytes()
+        opens = json.loads(approval)["start"]
+        check(json.loads(approval)["end"] - opens == 604800, "the approval is not seven days")
+    finally:
+        os.umask(previous)
+    env.reconnect()
+    # The worker process runs on this host, so its launch names host paths; every other byte is the session's own.
+    (stage.root / "approval.json").write_bytes(approval)
+    launch = done.launch(approval, str(stage.journal), str(stage.tip), str(stage.receipts))
+    (stage.custody / "launch.json").write_bytes(launch)
+    stage.launch_sha = sha256(launch).hexdigest()
+    env.release = (done.plan["revision"], done.plan["host"])
+    while time.time() < opens + 2:
+        time.sleep(0.5)
+    env.boot()
+    c.reminder_delivery(env)
+    env.shared["session"] = dict(rows=done.result("MIGRATE")["rows"], applied=done.result("MIGRATE")["applied"],
+                                 rolled_back=True, steps=len(done.state["done"]))
+
+
 def daily_restore(env):
     """BL-16: the release scripts/daily-restore.sh restores a current-schema archive (the daily-backup payload,
     sealed to a throwaway recipient) into a new labelled, networkless, tmpfs-only PG17 target. It creates every
@@ -704,8 +841,9 @@ CASES = [
     ("L3-BACKUP-RESTORE", backup_restore, ("OPS-04",), False),
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
 ]
-INSTALLED = {"L3-RELEASE-UPGRADE": 53}   # through e0035_09, as the laptop's migration record lists
+INSTALLED = {"L3-RELEASE-UPGRADE": 53, "L3-UPGRADE-SESSION": 53}   # through e0035_09, as the laptop's migration record lists
 
 
 def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print):

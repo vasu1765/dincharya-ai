@@ -68,12 +68,13 @@ class Rehearsal(unittest.TestCase):
         with self.assertRaises(ValueError):
             l3.parse_health(json.dumps(dict(row, extra=1)))
 
-    def test_cases_cover_the_eight_scenarios_and_map_to_final01_rows(self):
+    def test_cases_cover_the_nine_scenarios_and_map_to_final01_rows(self):
         ids = [c[0] for c in l3.CASES]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {"L3-LAPTOP-DEPLOY", "L3-REBOOT-RECOVERY", "L3-PERSISTENT-DB",
                                     "L3-MISSED-REMINDERS", "L3-DUPLICATE-WORKER", "L3-BACKUP-RESTORE",
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
+                                    "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-RELEASE-UPGRADE"})  # BL-08: the installed e0035 schema reaches this release
         plan = (REPO / "docs/engineering/FINAL-01.md").read_text()
         for _, fn, rows, _ in l3.CASES:
@@ -89,7 +90,7 @@ class Rehearsal(unittest.TestCase):
                 mock.patch.object(l3, "L3Env", side_effect=AssertionError("no environment without Docker")):
             code = l3.run(l3.CASES, out=lambda *a, **k: lines.append(a[0]))
         self.assertEqual(code, 3)
-        self.assertTrue(lines[-1].startswith("0/8 passed, 0 failed, 8 not run"))
+        self.assertTrue(lines[-1].startswith("0/9 passed, 0 failed, 9 not run"))
 
     def test_leftovers_of_this_run_fail_and_other_runs_are_only_noted(self):
         class FakeEnv:
@@ -247,7 +248,7 @@ class Attended(unittest.TestCase):
             with self.assertRaisesRegex(att.Refused, "database differs"):
                 att.check_target(ctx)
 
-    def test_daily_window_cannot_outlive_attendance_or_end_before_delivery(self):
+    def test_a_seven_day_approval_is_accepted_but_the_attended_window_still_bounds_the_run(self):
         ctx = self.context()
         now = int(time.time())
         def approval(seconds):
@@ -257,12 +258,40 @@ class Attended(unittest.TestCase):
 
         approval(2000)
         att.check_window(ctx, 1200)
-        approval(2 * 3600 + 2)
-        with self.assertRaisesRegex(att.Refused, "daily approval"):
-            att.check_window(ctx)
+        approval(604800 - 5)            # the only length a planned cutover accepts
+        att.check_window(ctx, 1200)
+        with self.assertRaisesRegex(att.Refused, "remaining"):
+            att.check_window(ctx, ctx.plan["expires"] - now + 1)
         approval(900)
         with self.assertRaisesRegex(att.Refused, "remaining"):
             att.check_window(ctx, 1200)
+
+    def test_the_guard_parks_the_runtime_at_the_end_of_the_window_without_its_driver(self):
+        ctx = self.context()
+        ctx.stop_file.parent.mkdir(exist_ok=True)
+        ctx.stop_file.unlink(missing_ok=True)
+        ctx.plan["expires"] = time.time() + 1
+        att.start_guard(ctx)
+        self.assertFalse(ctx.stop_file.exists())
+        self.assertNotEqual(os.getsid(ctx.guard.pid), os.getsid(0))
+        self.assertEqual(ctx.guard.wait(15), 0)
+        self.assertEqual(ctx.stop_file.stat().st_mode & 0o777, 0o600)
+
+    def test_the_guard_ends_with_the_driver_once_stop_is_back(self):
+        ctx = self.context()
+        ctx.stop_file.parent.mkdir(exist_ok=True)
+        ctx.stop_file.unlink(missing_ok=True)
+        ctx.plan["expires"] = time.time() + 600
+
+        def step(ctx, progress=None):
+            ctx.stop_required = True
+            att.start_guard(ctx)
+            raise RuntimeError("interrupted")
+
+        with mock.patch.object(att, "_execute", side_effect=step), self.assertRaises(RuntimeError):
+            att.execute(ctx)
+        self.assertTrue(ctx.stop_file.exists())
+        self.assertIsNotNone(ctx.guard.poll())
 
     def test_telegram_probe_joins_the_actual_reservation_and_parks_before_owner_input(self):
         ctx = self.context()
