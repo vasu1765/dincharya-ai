@@ -85,41 +85,77 @@ class UpgradeSession(unittest.TestCase):
         with self.assertRaisesRegex(U["Stop"], "nothing to roll back"):
             s.rollback()
 
-    def test_the_code_only_target_is_bound_to_the_completed_installed_session(self):
-        space, old = U["personal_target"].__globals__, U["INSTALLED"]
-        work, custody = f"state/m2-release-{old}", f"chain/renewal-{old}/launch-custody"
-        for folder in (work, custody):
-            (self.dir / folder).mkdir(parents=True, mode=0o700)
-        revision = old + "0" * 28
-        approval, launch = canonical(dict(revision=revision)), b"{}"
-        self.write("operator/approval.json", approval)
-        self.write(custody + "/launch.json", launch)
-        record = self.write("migration.json", canonical(dict(revision=revision, database="personal")))
-        pins = dict(revision=revision, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p", recipient_sha256="q",
-                    recovery_key="r", recovery_key_sha256="s", custody_sha256=sha256(launch).hexdigest())
-        state = dict(done=U["ORDER"], results=dict(MIGRATE=dict(record=str(record)), PARK=dict(custody_sha256=pins["custody_sha256"]),
-                                                   CUTOVER=dict(approval_sha256=sha256(approval).hexdigest())))
-        files = {work + "/progress.json": canonical(state), work + "/l3-config.json": canonical(pins)}
+    def installed(self, suffix="", approval=b"now", record=None, **state):
+        """A completed session directory of the installed release (or of one of its renewals)."""
+        work, custody = self.dir / f"state/m2-release-{U['INSTALLED']}{suffix}", self.dir / f"chain/renewal{suffix}/launch-custody"
+        for folder in (work, custody, self.dir / "state/operator"):
+            folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        for folder in (self.dir / "state", self.dir / "chain", custody.parent):
+            folder.chmod(0o700)
+        launch = suffix.encode() + b"{}"
+        pins = dict(revision=U["INSTALLED"] + "0" * 28, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p",
+                    recipient_sha256="q", recovery_key="r", recovery_key_sha256="s", custody_sha256=sha256(launch).hexdigest(),
+                    env_file=str(custody.parent / "compose.env"))
+        progress = dict(done=["CUTOVER", "PARK"], results=dict(PARK=dict(custody_sha256=pins["custody_sha256"]),
+                                                               CUTOVER=dict(approval_sha256=sha256(approval).hexdigest())))
+        if record:
+            progress["done"].append("MIGRATE")
+            progress["results"]["MIGRATE"] = dict(record=str(record))
+        progress.update(state)
+        relative = work.relative_to(self.dir)
+        self.write(f"{relative}/progress.json", canonical(progress))
+        self.write(f"{relative}/l3-config.json", canonical(pins))
+        self.write(str((custody / "launch.json").relative_to(self.dir)), launch)
+        return work, custody
+
+    def test_the_target_comes_from_the_session_that_wrote_the_approval(self):
+        space = U["personal_target"].__globals__
+        old = self.write("old.json", canonical(dict(database="personal")))
         with mock.patch.dict(space, STATE=self.dir / "state", CHAIN=self.dir / "chain", run=lambda *argv: "b" * 40):
-            for name, changed, reason in (
-                    (None, None, None),
-                    (work + "/progress.json", canonical(dict(state, done=U["ORDER"][:-1])), "no completed session"),
-                    ("operator/approval.json", canonical(dict(revision=revision, other=1)), "differs from the completed"),
-                    (custody + "/launch.json", b"{ }", "differs from the completed"),
-                    ("migration.json", canonical(dict(revision="d" * 40, database="personal")), "migration record")):
-                with self.subTest(name=name):
-                    for path, data in files.items():
-                        self.write(path, data)
-                    self.write("operator/approval.json", approval)
-                    self.write(custody + "/launch.json", launch)
-                    if name is None:
-                        target = U["personal_target"]()
-                        self.assertEqual((target["migration"], target["custody_source"]), (str(record), str(self.dir / custody)))
-                        self.assertNotIn("snapshot", target)
-                        continue
-                    self.write(name, changed)
-                    with self.assertRaisesRegex(U["Stop"], reason):
-                        U["personal_target"]()
+            self.installed(approval=b"earlier", record=old)
+            _, custody = self.installed("-renewal-1")
+            self.write("state/operator/approval.json", b"now")
+            target = U["personal_target"]()
+            self.assertEqual((target["migration"], target["custody_source"]), (str(old), str(custody)))
+            newer = self.write("newer.json", canonical(dict(database="personal")))
+            os.utime(newer, (time.time() + 60,) * 2)
+            self.installed("-renewal-0", approval=b"other", record=newer)
+            self.assertEqual(U["migration_record"](), str(newer))
+            self.installed("-renewal-0", approval=b"other", record=newer, rolled_back=True)
+            self.assertEqual(U["migration_record"](), str(old))
+            self.installed("-renewal-1", done=["CUTOVER"])
+            with self.assertRaisesRegex(U["Stop"], "not complete"):
+                U["personal_target"]()
+            self.installed("-renewal-1")
+            self.write(str((custody / "launch.json").relative_to(self.dir)), b"{ }")
+            with self.assertRaisesRegex(U["Stop"], "launch differs"):
+                U["personal_target"]()
+            self.write("state/operator/approval.json", b"unknown")
+            with self.assertRaisesRegex(U["Stop"], "no completed session"):
+                U["personal_target"]()
+
+    def test_upgrade_needs_the_word_and_a_stopped_bot_and_keeps_its_plan(self):
+        space, runs = U["upgrade"].__globals__, []
+        (self.dir / "state").mkdir(mode=0o700)
+        target = dict(self.plan["target"], work=str(self.dir / "state/work"))
+
+        class Fake:
+            def __init__(self, plan, pin, **kw): runs.append((pin, kw["ask"]("x\nType migrate to continue: ")))
+            def execute(self): pass
+
+        def render(target, hours, scope):
+            self.plan["expires"] += 1           # another rendering would have another digest
+            return canonical(dict(self.plan, scope=scope, target=target, steps=[list(s) for s in U["LEARNING_STEPS"]]))
+
+        with mock.patch.dict(space, STATE=self.dir / "state", personal_target=lambda: target, render=render, Session=Fake), mock.patch("builtins.print"):
+            with self.assertRaisesRegex(U["Stop"], "not started"):
+                U["upgrade"](ask=lambda _: "yes")
+            for _ in range(2):
+                U["upgrade"](ask=lambda _: "upgrade")
+            self.assertEqual((len(set(runs)), runs[0][1]), (1, "migrate"))
+            (self.dir / "operator/STOP").unlink()
+            with self.assertRaisesRegex(U["Stop"], "STOP is not in place"):
+                U["upgrade"](ask=lambda _: "upgrade")
 
     def test_a_database_change_is_never_code_only(self):
         space = U["changed_files"].__globals__

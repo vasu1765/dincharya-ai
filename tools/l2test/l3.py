@@ -843,6 +843,64 @@ def new_device_number(stage):
     return manifest["index_stamp"][0]
 
 
+def learning_upgrade(env):
+    """The upgrade that adds learning, on a disposable database at the installed schema with a stored preference and a pending
+    reminder: a failing second file and a rollback, then the complete session. Afterwards the pending reminder arrives, learning
+    is off until switched on, and the backup taken at the end of the session covers the learning tables."""
+    from . import study
+    stage, t = env.stage, tag()
+    entry = study.ask(env, "/settings set default_duration 30", "default_duration")
+    c.press(env, *study.button(entry, "pref/yes/"))
+    due = c.next_minute_due(330)
+    pid, _ = c.approve(env, f"Schedule L3 learning {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    env.stop_worker()
+    U, R, operator, container, session = session_factory(env, 1, "LEARNING_SCOPE")
+    previous = os.umask(0o077)
+    try:
+        live = R["reader"](container, "personal_backup")
+        before = R["inventory"](live)
+        failing = session(1)
+        real = failing.R["migrate"]
+        failing.R["migrate"] = lambda plan, chain, output: real(plan, [chain[0], (*chain[1][:2], b"SELECT 1/0;")], output)
+        namespace = real.__globals__
+        accept, namespace["read_rehearsal"] = namespace["read_rehearsal"], lambda plan, chain: None
+        try:
+            failing.execute()
+        except RuntimeError as exc:
+            check("1 earlier files are committed" in str(exc), f"unexpected migration failure: {exc}")
+        else:
+            raise Fail("the broken migration was not refused")
+        finally:
+            namespace["read_rehearsal"] = accept
+        failing.rollback()
+        failing.lock.close()
+        env.pg.docker("start", container)
+        env.pg.wait_ready()
+        check(R["inventory"](live) == before, "rollback did not restore the database")
+        done = session(2)
+        done.cutover.__globals__["LEAD"] = 45
+        done.execute()
+        after = R["inventory"](live)
+        check(all(after[1][name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
+        check("adhyayan.goal" in after[1] and "adhyayan.progress_event_id_seq" in after[2], "the inventory lacks the learning tables")
+        approval = (operator / "approval.json").read_bytes()
+    finally:
+        os.umask(previous)
+    mark = env.api.mark()
+    env._t0 = time.time()
+    resume_worker(env, done, approval)
+    got = wait_delivery(env, mark, f"L3 learning {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
+    time.sleep(3)
+    check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
+    study.ask(env, "/learn Anything", "Learning is off")
+    check(study.one(env, "SELECT schema_version,settings->>'default_duration' FROM beta.preference_revision ORDER BY revision DESC LIMIT 1") == (1, "30"),
+          "the stored preference changed")
+    gid = study.make(env, f"Upgraded {t}", "First topic")
+    study.save(env, study.ask(env, "/done First topic 5 min"), "Report saved")
+    check(len(study.events(env, gid)) == 1, "learning does not work after the upgrade")
+
+
 def code_session(env):
     """The code-only release session on a current-schema database whose worker was killed with a reminder pending. The
     journal carries another device number twice (simulated in its signed stamps): before the session and before the worker
@@ -1010,6 +1068,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-LEARNING-UPGRADE", learning_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
