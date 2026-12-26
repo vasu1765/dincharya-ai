@@ -13,19 +13,21 @@ from tools.l2test.runner import Env  # noqa: E402
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("offline", "live"), default="offline")
-    p.add_argument("--suite", choices=("m2", "study"), default="m2", help="study: the Adhyayan journeys (offline only)")
+    p.add_argument("--suite", choices=("m2", "study", "ux"), default="m2",
+                   help="study: the Adhyayan journeys; ux: buttons, lists and wording (both offline only)")
     p.add_argument("--learning", action="store_true", help="run the m2 suite with the learning schema installed and learning off")
     p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
     p.add_argument("--keep-on-failure", action="store_true")
     p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
     args = p.parse_args(argv)
-    if args.suite == "study":
-        from tools.l2test.study import CASES as STUDY
+    if args.suite != "m2":
+        from tools.l2test import study, ux
+        suite = {"study": study, "ux": ux}[args.suite].CASES
         if args.mode == "live":
-            p.error("the study suite runs offline only")
-        args.learning = True
-        chosen = [c for c in STUDY if not args.case or c[0] in args.case]
-        if len(chosen) != len(set(args.case or [c[0] for c in STUDY])):
+            p.error(f"the {args.suite} suite runs offline only")
+        args.learning = args.learning or args.suite == "study"
+        chosen = [c for c in suite if not args.case or c[0] in args.case]
+        if len(chosen) != len(set(args.case or [c[0] for c in suite])):
             p.error("unknown case id")
         return run_cases(chosen, args)
     if args.mode == "live":
