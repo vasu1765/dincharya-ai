@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import stat
 import subprocess
 import sys
@@ -56,7 +57,8 @@ def steps(config):
              action=f"Read only: git HEAD and clean tree; sha256sum -c docs/daily-release.sha256; /dev/shm is tmpfs; "
                     f"pinned personal database container {db} (image and compose labels) with no application container; "
                     f"STOP present in {root}; {health_command(db)}.",
-             checks=["revision and manifest exact", "parked: STOP present, poller and worker false"]),
+             checks=["revision and manifest exact", "parked: STOP present, poller and worker false",
+                     "host command uses the approved database and STOP directory"]),
         dict(id="A1-BACKUP-RESTORE", rows=["OPS-04"], actor="runner+owner",
              action="Owner enters the CMS recovery-key passphrase (hidden prompt, never stored). Read-only capture as "
                     "personal_backup (inventory and cutover baseline), the unchanged scripts/daily-backup.sh --spool into "
@@ -80,10 +82,11 @@ def steps(config):
         dict(id="A5-START", rows=["OPS-01"], actor="owner+runner",
              action=f"Owner removes {root}/STOP. The runner starts `{start}` in the background (log in <evidence>) and "
                     f"polls {health_command(db)}.",
-             checks=["enabled, poller and worker true within 180 s", "uncertain = 0"]),
+             checks=["daily window ends within the plan", "enabled, poller and worker true within 180 s",
+                     "uncertain = 0"]),
         dict(id="A6-DUPLICATE-WORKER", rows=["OPS-02"], actor="runner",
              action=f"Starts a second `{start}` while the first runs.",
-             checks=["second exits non-zero within 180 s", "first still running", "poller and worker still true"]),
+             checks=["second reaches the sanitized release refusal and exits 1 within 180 s", "first still running", "poller and worker still true"]),
         dict(id="A7-DELIVERY-MISSED", rows=["REM-08", "OPS-01", "OPS-05"], actor="owner+runner",
              action=f"Owner sends the printed `Schedule {config['probe_title']} <tag> on <date> at <time>; 6 minutes "
                     f"before and at start` (start about 12 minutes ahead) and confirms. The runner creates STOP before the "
@@ -121,9 +124,10 @@ def load_config(path):
 
 
 def probe_source():
-    head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True).stdout.strip()
     dirty = subprocess.run(["git", "-C", str(REPO), "--no-optional-locks", "status", "--porcelain"],
-                           capture_output=True, text=True).stdout.strip()
+                           capture_output=True, text=True, check=True).stdout.strip()
     host = subprocess.run(["docker", "info", "--format", "{{.ID}}"], capture_output=True, text=True).stdout.strip()
     return dict(head=head, clean=not dirty, host=host)
 
@@ -152,9 +156,12 @@ def verify(plan_path, approval, now=None, probe=None):
     plan = json.loads(raw)
     refuse(l3.canonical(plan) != raw or plan.get("scope") != SCOPE or plan.get("version") != 1, "not a canonical L3 plan")
     t = now if now is not None else time.time()
-    refuse(not plan["opens"] <= t < plan["expires"], "outside the approved window")
+    refuse(type(plan["opens"]) is not int or type(plan["expires"]) is not int
+           or not 0 < plan["expires"] - plan["opens"] <= MAX_WINDOW
+           or not plan["opens"] <= t < plan["expires"], "outside the approved window")
     config, config_sha = load_config(plan["config_path"])
     refuse(config_sha != plan["config_sha256"] or config != plan["config"], "configuration changed after approval")
+    refuse(config["revision"] != plan["revision"], "host command revision differs from the plan")
     refuse(plan["steps"] != steps(config), "plan steps differ from this revision's procedure")
     probe = probe or probe_source()
     refuse(probe["head"] != plan["revision"] or not probe["clean"], "checkout differs from the approved clean revision")
@@ -174,9 +181,18 @@ class Context:
         self.plan, self.digest, self.config = plan, digest, plan["config"]
         self.ask, self.out = ask, out
         self.sleep, self.boot = time.sleep, boot_id
-        self.evidence = l3.private_dir(self.config["evidence"])
+        self.evidence = Path(self.config["evidence"])
+        if self.evidence.exists():
+            refuse(self.evidence.is_symlink() or not self.evidence.is_dir()
+                   or self.evidence.stat().st_uid != os.getuid() or self.evidence.stat().st_mode & 0o077,
+                   "evidence must be a private directory")
+            refuse(any(self.evidence.iterdir()) and not (self.evidence / "progress.json").exists(),
+                   "a fresh plan needs an empty private evidence directory")
+        else:
+            self.evidence.mkdir(mode=0o700)
         self.progress_path = self.evidence / "progress.json"
         self.child = None
+        self.stop_required = False
         self._rehearse = None
 
     @property
@@ -214,18 +230,18 @@ class Context:
     def state(self):
         live = self.reader()
         columns, fingerprints, sequences = self.R["inventory"](live)
-        return dict(catalog=dict(functions=live(l3.CATALOG),
-                                 chain_markers=live("SELECT " + " AND ".join(f"{m} IS NOT NULL" for m in l3.CHAIN_MARKERS)
-                                                    + ";") == "t"),
+        markers = live("SELECT " + " AND ".join(f"{m} IS NOT NULL" for m in l3.CHAIN_MARKERS) + ";")
+        refuse(markers != "t", "required migration chain objects missing")
+        return dict(catalog=dict(functions=live(l3.CATALOG), chain_markers=True),
                     columns=columns, fingerprints=fingerprints, sequences=sequences)
 
     def confirm(self, prompt, expected):
         answer = self.ask(f"{prompt} [type '{expected}']: ").strip().lower()
         if answer != expected:
-            raise RuntimeError(f"owner did not confirm ({answer!r})")
+            raise RuntimeError("owner did not confirm")
 
     def start_host(self, name):
-        log = open(self.evidence / name, "ab")
+        log = open(self.evidence / name, "wb")
         os.chmod(self.evidence / name, 0o600)
         proc = subprocess.Popen(host_command(self.config["revision"], self.config["env_file"], self.config["custody_sha256"]),
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -252,8 +268,34 @@ class Context:
             os.close(fd)
 
 
+def check_target(ctx):
+    """Compare the actual daily-host target before relying on the configured STOP path."""
+    compose = ["docker", "compose", "--env-file", ctx.config["env_file"], "-f", "ops/daily-compose.yaml",
+               "-f", "ops/daily-custody.yaml", "--profile", "personal"]
+    resolved = subprocess.run(compose + ["config", "--format", "json"], cwd=REPO, capture_output=True,
+                              check=True, timeout=60)
+    mounts = json.loads(resolved.stdout)["services"]["operator"]["volumes"]
+    roots = [v["source"] for v in mounts if v["target"] == "/run/daily" and v["type"] == "bind"]
+    refuse(roots != [ctx.config["operator_root"]], "STOP directory differs from the operator mount")
+    db = subprocess.run(compose + ["ps", "-aq", "db"], cwd=REPO, capture_output=True, text=True,
+                        check=True, timeout=60).stdout.strip()
+    refuse(db != ctx.config["db_container"], "Compose database differs from the approved container")
+
+
+def check_window(ctx, remaining=0):
+    """A delayed owner response must never release STOP outside the attended scope."""
+    from dincharya.daily_live import Approval
+    refuse(not ctx.plan["opens"] <= time.time() < ctx.plan["expires"], "outside the approved window")
+    raw = private_file_bytes(ctx.stop_file.parent / "approval.json")
+    auth = Approval.read(raw, ctx.plan["revision"], ctx.plan["host"])
+    refuse(auth.profile != "daily" or auth.end > ctx.plan["expires"],
+           "daily approval must end within the attended window")
+    refuse(auth.end <= time.time() + remaining, "insufficient attended time remaining")
+
+
 def a0_preflight(ctx):
     refuse(not os.path.lexists(ctx.stop_file), "STOP must be present before the attended run")
+    check_target(ctx)
     ctx.R["parked_container"](ctx.config["db_container"])
     subprocess.run(["sha256sum", "--quiet", "-c", "docs/daily-release.sha256"], cwd=REPO, check=True,
                    capture_output=True, timeout=120)
@@ -297,6 +339,8 @@ def a3_reboot(ctx, progress):
 
 
 def a4_post_reboot(ctx, progress):
+    check_target(ctx)
+    refuse(not os.path.lexists(ctx.stop_file), "STOP must be present after reboot")
     db = ctx.config["db_container"]
     baseline = progress["results"]["A2-PERSISTENCE-BASELINE"]
     running = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", db], capture_output=True,
@@ -322,8 +366,16 @@ def a4_post_reboot(ctx, progress):
 
 
 def a5_start(ctx):
+    refuse(not os.path.lexists(ctx.stop_file), "STOP must still be present before A5")
+    check_target(ctx)
+    health = ctx.health()
+    refuse(health["poller"] or health["worker"] or health["uncertain"],
+           "inspect outstanding ownership or uncertain deliveries before removing STOP")
+    check_window(ctx, 20 * 60)
+    ctx.stop_required = True  # The owner can remove STOP before answering the prompt.
     ctx.confirm(f"Remove {ctx.stop_file} now to start the personal runtime", "removed")
     refuse(os.path.lexists(ctx.stop_file), "STOP is still present")
+    check_window(ctx, 20 * 60)
     ctx.child = ctx.start_host("host-1.log")
     h = ctx.wait_health(lambda h: h["enabled"] and h["poller"] and h["worker"], 180, "runtime ownership")
     if ctx.child.poll() is not None or h["uncertain"]:
@@ -341,18 +393,24 @@ def a6_duplicate(ctx):
         os.killpg(dup.pid, 15)
         raise RuntimeError("the duplicate runtime was not refused within 180 s")
     h = ctx.health()
-    if code == 0 or ctx.child.poll() is not None or not (h["poller"] and h["worker"]):
+    # Compose can also exit nonzero before reaching the release. The daily
+    # launcher sanitizes the journal writer lock exception to "Exception".
+    log = (ctx.evidence / "host-duplicate.log").read_bytes().splitlines()
+    refuse(code != 1 or b"Daily release stopped: Exception" not in log,
+           "second command did not reach the expected release refusal")
+    if ctx.child.poll() is not None or not (h["poller"] and h["worker"]):
         raise RuntimeError(f"duplicate exit {code}, first exit {ctx.child.poll()}, health {h}")
-    return dict(duplicate_exit=code, health=h)
+    return dict(duplicate_exit=code, release_refusal=True, health=h)
 
 
 def a7_delivery_missed(ctx):
+    check_window(ctx, 17 * 60)
     live = ctx.reader()
     t = secrets.token_hex(3)
     now = datetime.now(l3.IST)
     start = (now + timedelta(minutes=13)).replace(second=0, microsecond=0)
     early = start - timedelta(minutes=6)
-    title = f"{ctx.config['probe_title']} {t}"
+    title = f"{' '.join(ctx.config['probe_title'].split())} {t}"
     ctx.out(f"\nIn Telegram send exactly:\n  Schedule {title} on {start:%Y-%m-%d} at {start:%H:%M}; "
             f"6 minutes before and at start\nand press Confirm.")
     ctx.confirm("When the bot has confirmed the rule", "confirmed")
@@ -373,10 +431,19 @@ def a7_delivery_missed(ctx):
     if report["worker"] or report["pending"] < 1 or report["oldest_due_seconds"] < 20:
         raise RuntimeError(f"health does not report the overdue reminder: {report}")
     ctx.sleep(max(0, (start - datetime.now(l3.IST)).total_seconds() + 40))
+    check_target(ctx)
+    refuse(not os.path.lexists(ctx.stop_file), "STOP was removed before the restart prompt")
+    check_window(ctx)
+    refuse((datetime.now(l3.IST) - start).total_seconds() > 120,
+           "missed reminder restart is too late for the five-minute delivery window")
     ctx.confirm(f"Remove {ctx.stop_file} now to restart the runtime", "removed")
     refuse(os.path.lexists(ctx.stop_file), "STOP is still present")
+    check_window(ctx)
+    refuse((datetime.now(l3.IST) - start).total_seconds() > 120,
+           "missed reminder restart is too late for the five-minute delivery window")
     ctx.child = ctx.start_host("host-2.log")
-    ctx.wait_health(lambda h: h["poller"] and h["worker"], 180, "runtime ownership after restart")
+    health = ctx.wait_health(lambda h: h["poller"] and h["worker"], 180, "runtime ownership after restart")
+    refuse(ctx.child.poll() is not None or health["uncertain"], "restarted runtime requires inspection")
     deadline = time.monotonic() + 120
     while True:
         states = live("SELECT s.state||'|'||s.attempts||'|'||coalesce(s.chat::text,'')||'|'||coalesce(s.message::text,'') "
@@ -388,10 +455,16 @@ def a7_delivery_missed(ctx):
     if [s.split("|")[:2] for s in states] != [["cancelled", "0"], ["sent", "1"]]:
         raise RuntimeError(f"probe slots after restart: {[s.split('|')[:2] for s in states]}")
     _, _, chat, message = states[1].split("|")
-    outcome = live("SELECT count(*) FROM beta.journal_delivery_outcome WHERE outcome='sent' "
-                   f"AND chat={int(chat)} AND message={int(message)}")
+    outcome = live("SELECT count(*) FROM beta.journal_delivery_outcome j "
+                   "JOIN beta.journal_delivery_reservation r USING(operation) "
+                   "JOIN beta.proposal p ON p.id=r.rule "
+                   f"WHERE p.title='{title}' AND extract(epoch FROM r.starts)={int(start.timestamp())} "
+                   "AND r.minutes=0 AND r.attempt=1 AND j.outcome='sent' "
+                   f"AND j.chat={int(chat)} AND j.message={int(message)}")
     if outcome != "1":
         raise RuntimeError("no journal 'sent' outcome for the delivered probe")
+    refuse(ctx.child.poll() is not None, "runtime exited during the probe")
+    ctx.create_stop()
     ctx.confirm(f"Did Telegram show exactly ONE '{title}' reminder (none for '6 minutes before')?", "yes")
     return dict(probe=t, report_while_down={k: report[k] for k in ("worker", "pending", "oldest_due_seconds")},
                 slots=["cancelled", "sent"], journal_sent=1, owner_confirmed_single_delivery=True)
@@ -422,26 +495,46 @@ SAME_INVOCATION = ("A6-DUPLICATE-WORKER", "A7-DELIVERY-MISSED", "A8-CLOSE")
 
 
 def execute(ctx, table=None):
+    # A detached daily-host child can outlive its driver. Park even if an owner
+    # interrupts a prompt, a progress write fails or the command is terminated.
+    try:
+        return _execute(ctx, table)
+    finally:
+        if ctx.stop_required or ctx.child is not None:
+            ctx.create_stop()
+
+
+def _execute(ctx, table=None):
     """Run the remaining steps in order. Exit 0 complete; 1 a step failed (STOP is recreated); 3 paused for the reboot."""
     table = table or TABLE
     progress = ctx.load()
-    if "A5-START" in progress["done"] and "A8-CLOSE" not in progress["done"]:
-        # the runtime child of an earlier invocation is gone: restart from A5 (a failure recreated STOP)
+    refuse("A8-CLOSE" in progress["done"], "attended plan already completed")
+    if progress.get("probe_started"):
+        ctx.create_stop()
+        raise Refused("probe already started; inspect the result before requesting a new plan")
+    if "A5-START" in progress["done"]:
+        # Park an interrupted host before checking ownership at A5 again.
+        ctx.create_stop()
         progress["done"] = [s for s in progress["done"] if s not in SAME_INVOCATION and s != "A5-START"]
     for step in ORDER:
         if step in progress["done"]:
             continue
         ctx.out(f"-- {step}", flush=True)
         try:
+            refuse(not ctx.plan["opens"] <= time.time() < ctx.plan["expires"], "outside the approved window")
+            if step == "A7-DELIVERY-MISSED":
+                # Do not ask for a second probe after an interruption.
+                progress["probe_started"] = True
+                ctx.save(progress)
             result = table[step](ctx, progress) if step in WITH_PROGRESS else table[step](ctx)
         except Exception as exc:
-            progress["results"][step] = dict(status="FAIL", detail=f"{type(exc).__name__}: {exc}")
-            ctx.save(progress)
-            try:
+            if step != "A0-PREFLIGHT":
                 ctx.create_stop()
-            except OSError:
-                pass
-            ctx.out(f"FAIL  {step}: {type(exc).__name__}: {exc}\nSTOP recreated; evidence in {ctx.evidence}", flush=True)
+            # Do not copy composed environment values, user replies or SQL rows to the report.
+            reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
+            progress["results"][step] = dict(status="FAIL", detail=reason)
+            ctx.save(progress)
+            ctx.out(f"FAIL  {step}: {reason}\nCheck STOP and private evidence in {ctx.evidence}", flush=True)
             return 1
         if result is None:   # A3: the owner has not rebooted yet
             ctx.save(progress)
@@ -457,6 +550,18 @@ def execute(ctx, table=None):
                                  indent=1, default=str) + "\n")
     os.chmod(report, 0o600)
     ctx.out(f"L3 attended acceptance complete: {report}", flush=True)
+    return 0
+
+
+def write_template(target):
+    """Prepare a private worksheet from Git alone, without contacting the laptop deployment."""
+    revision = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
+    fields = {name: "" for name in sorted(CONFIG_FIELDS)}
+    fields.update(revision=revision, probe_title="L3 probe")
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(fields, handle, indent=2)
+        handle.write("\n")
     return 0
 
 
@@ -479,7 +584,23 @@ def main_run(plan_path, approval, out=print):
     except Refused as exc:
         out(f"REFUSED (not run): {exc}", flush=True)
         return 3
-    return execute(Context(plan, digest, out=out))
+    signals = (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)
+
+    def interrupted(*_):
+        # A second hangup must not interrupt the STOP write during unwinding.
+        for sig in signals:
+            signal.signal(sig, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    previous = {sig: signal.signal(sig, interrupted) for sig in signals}
+    try:
+        return execute(Context(plan, digest, out=out))
+    except (KeyboardInterrupt, Refused) as exc:
+        out(f"Stopped: {exc or 'interrupted'}. Check STOP before continuing.", flush=True)
+        return 1
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

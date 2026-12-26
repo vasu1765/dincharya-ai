@@ -22,6 +22,8 @@ def main(argv=None):
     r.add_argument("--report", type=Path, help="write the per-case JSON result here")
     a = sub.add_parser("attended", help="the owner's laptop deployment (digest-approved)")
     asub = a.add_subparsers(dest="action", required=True)
+    template = asub.add_parser("template", help="write a revision-pinned worksheet using Git only")
+    template.add_argument("--out", type=Path, required=True, help="new owner-only configuration file")
     ap = asub.add_parser("plan", help="render the plan without executing it")
     ap.add_argument("--config", type=Path, required=True, help="owner-only JSON configuration (see the procedure)")
     ap.add_argument("--out", type=Path, required=True, help="new owner-only plan file")
@@ -32,6 +34,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.mode == "attended":
         from tools.l2test import l3attended
+        if args.action == "template":
+            return l3attended.write_template(args.out)
         if args.action == "plan":
             return l3attended.main_plan(args.config, args.out, args.hours)
         return l3attended.main_run(args.plan, args.approve)

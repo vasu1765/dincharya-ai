@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -219,6 +220,81 @@ class Attended(unittest.TestCase):
         plan, got = att.verify(path, digest, now=1500, probe=self.probe)
         self.assertEqual((got, plan["config"]), (digest, self.config))
 
+    def test_verify_rejects_config_revision_mismatch_and_extended_window(self):
+        _, _, raw = self.plan()
+        for changed, expected in ((dict(revision="d" * 40), "command revision"),
+                                  (dict(expires=1000 + att.MAX_WINDOW + 1), "approved window")):
+            data = l3.canonical(dict(json.loads(raw), **changed))
+            path = self.write("different.json", data)
+            with self.assertRaisesRegex(att.Refused, expected):
+                att.verify(path, sha256(data).hexdigest(), now=1500, probe=dict(self.probe, head=changed.get("revision", REV)))
+
+    def test_stop_and_database_must_match_the_actual_daily_host_command(self):
+        ctx = self.context()
+        with mock.patch.object(att.subprocess, "run") as run:
+            def inspect(root, db):
+                binds = [dict(source=root, type="bind", target="/run/daily")]
+                return [mock.Mock(stdout=json.dumps(dict(services=dict(operator=dict(volumes=binds))))),
+                        mock.Mock(stdout=db)]
+
+            run.side_effect = inspect(self.config["operator_root"], HEX)
+            att.check_target(ctx)
+            run.side_effect = inspect("/somewhere/else", HEX)
+            with self.assertRaisesRegex(att.Refused, "STOP directory"):
+                att.check_target(ctx)
+            run.side_effect = inspect(self.config["operator_root"], "b" * 64)
+            with self.assertRaisesRegex(att.Refused, "database differs"):
+                att.check_target(ctx)
+
+    def test_daily_window_cannot_outlive_attendance_or_end_before_delivery(self):
+        ctx = self.context()
+        now = int(time.time())
+        def approval(seconds):
+            rule = dict(owner=11, bot=12, bot_username="l3_bot", revision=REV, host=ctx.plan["host"], profile="daily",
+                        start=now - 5, end=now + seconds, commands=[])
+            self.write("root/approval.json", json.dumps(rule).encode())
+
+        approval(2000)
+        att.check_window(ctx, 1200)
+        approval(2 * 3600 + 2)
+        with self.assertRaisesRegex(att.Refused, "daily approval"):
+            att.check_window(ctx)
+        approval(900)
+        with self.assertRaisesRegex(att.Refused, "remaining"):
+            att.check_window(ctx, 1200)
+
+    def test_telegram_probe_joins_the_actual_reservation_and_parks_before_owner_input(self):
+        ctx = self.context()
+        ctx.child = mock.Mock()
+        ctx.child.poll.return_value = None
+        ctx.sleep = mock.Mock()
+        ctx.health = mock.Mock(return_value=dict(worker=False, pending=1, oldest_due_seconds=25))
+        ctx.start_host = mock.Mock(return_value=ctx.child)
+        ctx.wait_health = mock.Mock(return_value=dict(poller=True, worker=True, uncertain=0))
+        now = att.datetime.now(l3.IST)
+        due = int((now + att.timedelta(minutes=13)).replace(second=0, microsecond=0).timestamp())
+        live = mock.Mock(side_effect=[f"pending|{due - 360}\npending|{due}",
+                                     "cancelled|0||\nsent|1|14|15", "1"])
+        ctx.reader = lambda: live
+
+        def answer(prompt, expected):
+            if expected == "removed":
+                ctx.stop_file.unlink()
+            if expected == "yes":
+                self.assertTrue(ctx.stop_file.exists())
+
+        ctx.confirm = answer
+        with mock.patch.object(att, "check_window"), mock.patch.object(att, "check_target"), \
+                mock.patch.object(att, "datetime") as clock:
+            clock.now.return_value = now
+            result = att.a7_delivery_missed(ctx)
+        self.assertEqual(result["journal_sent"], 1)
+        sql = live.call_args.args[0]
+        self.assertIn("journal_delivery_reservation r USING(operation)", sql)
+        self.assertIn(f"r.starts)={due}", sql)
+        self.assertIn("r.minutes=0 AND r.attempt=1", sql)
+        self.assertIn("j.chat=14 AND j.message=15", sql)
+
     def test_refusals(self):
         path, digest, _ = self.plan()
         cases = [
@@ -259,7 +335,7 @@ class Attended(unittest.TestCase):
             att.load_config(self.dir / "rel.json")
 
     def context(self):
-        _, digest, raw = self.plan()
+        _, digest, raw = self.plan(now=int(time.time()) // 3600 * 3600)
         (self.dir / "root").mkdir(mode=0o700, exist_ok=True)
         ctx = att.Context(json.loads(raw), digest, out=lambda *a, **k: None)
         ctx.boot = lambda: self.boot
@@ -309,6 +385,99 @@ class Attended(unittest.TestCase):
         ctx.save(dict(plan_sha256="0" * 64, done=[], results={}))
         with self.assertRaisesRegex(att.Refused, "different plan"):
             att.execute(ctx, self.table([]))
+
+    def test_interrupt_at_probe_parks_runtime_and_refuses_probe_replay(self):
+        self.boot = "boot-2"
+        ctx = self.context()
+        ctx.save(dict(plan_sha256=ctx.digest, done=att.ORDER[:5], results={}))
+        table = self.table([])
+
+        def live(ctx):
+            ctx.child = mock.Mock()
+            return {}
+
+        table["A5-START"] = live
+        table["A7-DELIVERY-MISSED"] = mock.Mock(side_effect=KeyboardInterrupt)
+        with self.assertRaises(KeyboardInterrupt):
+            att.execute(ctx, table)
+        self.assertTrue(ctx.stop_file.exists())
+        ctx.stop_file.unlink()  # simulate a detached runtime with STOP absent
+        with self.assertRaisesRegex(att.Refused, "probe already started"):
+            att.execute(self.context(), table)
+        self.assertTrue(ctx.stop_file.exists())
+
+    def test_terminal_hangup_parks_detached_runtime(self):
+        # Real signals in a subprocess. All personal operations are replaced.
+        program = """
+import os, signal, sys
+from pathlib import Path
+from unittest import mock
+from tools.l2test import l3attended as att
+ctx = mock.Mock()
+ctx.create_stop.side_effect = Path(sys.argv[1]).touch
+att.verify = lambda *_: ({}, "digest")
+att.Context = lambda *_args, **_kwargs: ctx
+att._execute = lambda *_: os.kill(os.getpid(), signal.SIGHUP)
+raise SystemExit(att.main_run(None, "digest"))
+"""
+        stop = self.dir / "STOP"
+        result = subprocess.run([os.sys.executable, "-B", "-c", program, str(stop)], cwd=REPO,
+                                capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(stop.exists())
+
+    def test_resume_never_prompts_to_remove_stop_while_old_worker_is_running(self):
+        ctx = self.context()
+        ctx.create_stop()
+        ctx.health = lambda: dict(poller=False, worker=True, uncertain=0)
+        ctx.confirm = mock.Mock()
+        with mock.patch.object(att, "check_target"), self.assertRaisesRegex(att.Refused, "ownership"):
+            att.a5_start(ctx)
+        ctx.confirm.assert_not_called()
+        self.assertTrue(ctx.stop_file.exists())
+
+    def test_duplicate_compose_failure_is_not_ownership_evidence(self):
+        ctx = self.context()
+        ctx.child = mock.Mock()
+        ctx.child.poll.return_value = None
+        ctx.start_host = mock.Mock()
+        ctx.start_host.return_value.wait.return_value = 1
+        ctx.health = lambda: dict(poller=True, worker=True)
+        log = ctx.evidence / "host-duplicate.log"
+        log.write_text("Compose configuration failed\n")
+        with self.assertRaisesRegex(att.Refused, "release refusal"):
+            att.a6_duplicate(ctx)
+        log.write_text("Daily release stopped: Exception\n")
+        self.assertTrue(att.a6_duplicate(ctx)["release_refusal"])
+
+    def test_private_template_reads_only_git_and_cannot_overwrite(self):
+        target = self.dir / "worksheet.json"
+        with mock.patch.object(att, "probe_source", side_effect=AssertionError):
+            att.write_template(target)
+            with self.assertRaises(FileExistsError):
+                att.write_template(target)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        config = json.loads(target.read_text())
+        self.assertEqual(set(config), att.CONFIG_FIELDS)
+        self.assertRegex(config["revision"], r"^[a-f0-9]{40}$")
+        with self.assertRaises(att.Refused):
+            att.load_config(target)
+
+    def test_failed_progress_write_parks_before_propagating(self):
+        self.boot = "boot-2"
+        ctx = self.context()
+        ctx.save(dict(plan_sha256=ctx.digest, done=att.ORDER[:5], results={}))
+        table = self.table([])
+        ctx.save = mock.Mock(side_effect=OSError("disk full"))
+
+        def live(ctx):
+            ctx.child = mock.Mock()
+            return {}
+
+        table["A5-START"] = live
+        with self.assertRaisesRegex(OSError, "disk full"):
+            att.execute(ctx, table)
+        self.assertTrue(ctx.stop_file.exists())
 
 
 if __name__ == "__main__":
