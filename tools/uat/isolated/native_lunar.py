@@ -65,7 +65,8 @@ class LunarFunctional(CivilFunctional):
     def text(self, text, *, at=None):
         request, origin, reply = self.exchange(("sendMessage",), text=text, at=at)
         self.receipt(self.delta({"ui_call": 1}, substep="lunar-read-or-clarify"), origin, "sendMessage", request=request)
-        assert not controls(reply)
+        # A question may offer answers. Nothing here may confirm, cancel or change a schedule.
+        assert all(data.startswith("ask/") for data in controls(reply))
         return reply["text"]
 
     def ask_monthly(self, paksha="", *, title="UAT-M Yoga", clock="6 AM", convention="Purnimanta",
