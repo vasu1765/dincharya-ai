@@ -41,6 +41,24 @@ After that point recovery is forward only: keep STOP and inspect. The encrypted 
 
 Delete the snapshot volume only after you accept Level 3. It holds the database unencrypted, like the live volume.
 
+### SCRUB stops with AuthenticationError after a WSL restart
+
+Seen on 26 December. The signed journal manifest records the disk's device number with each file. A WSL restart changed it from
+8:80 to 8:48, so the unchanged journal was refused. The key, trusted tip, file contents and all 563 entries verify. It is not a
+credential fault. From the development checkout, with the same approved plan:
+
+```bash
+V=~/venvs/m2-context-safe/bin/python
+P=~/dincharya-m2-session/upgrade-plan.json
+D=9c9503bc13c238e818da392f73956361eb5d9fcc76c878231928e60a676f4f2c
+cd ~/dincharya-personal && $V -B scripts/restamp-journal.py --plan $P --approve $D      # type: restamp
+cd ~/dincharya-release-419323661ffb && $V -B scripts/upgrade-session.py run --plan $P --approve $D
+```
+
+The first command refuses unless the device number is the only difference. It keeps a private copy, then uses the release's
+own `scrub(rebuild=True)`, which authenticates every entry before it rewrites the replay cache and the stamps. It changes no
+entry, key, head or tip. Do not restart WSL between this step and the end of Level 3: the runtime makes the same check.
+
 ## Level 3
 
 The session writes the Level 3 configuration and prints the command that renders its plan. Render it after the session,
