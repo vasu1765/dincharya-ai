@@ -38,7 +38,7 @@ LATER = re.compile(r"\s(?:for|until|through|starting|anchored|lasting)\s", re.I)
 RELATIVE = re.compile(r"(?:\b(starting|anchored|until|through|from)\s+)?(?:\bon\s+)?\b(?:(today|tomorrow|(?:the\s+)?day\s+after\s+tomorrow)|"
                       rf"((?:this|next)\s+(?:{'|'.join(DAYS)})))\b(?!['’])", re.I)
 IN_HOURS = re.compile(r"\sin\s+\d{1,3}\s+(?:minutes?|hours?)$", re.I)
-REMINDS = re.compile(r"(?!(?:for|until|through|starting|lasting|every|on|at \d)\b).*(?:\b(?:remind\w*|notify|alert|before|earl(?:y|ier)|ahead|advance|prior)\b|"
+REMINDS = re.compile(r"(?!.*\b(?:for|until|through|starting|lasting|times?|occurrences?|every)\b)(?!(?:for|until|through|starting|lasting|every|on|at \d)\b).*(?:\b(?:remind\w*|notify|alert|before|earl(?:y|ier)|ahead|advance|prior)\b|"
                      r"याद|पहले|\b(?:yaad|pehle)\b)", re.I)
 # Complete requests to test one clause after a semicolon on its own.
 PLAIN = ("Schedule Activity every day at 7 AM", "Schedule Activity every month on the 5th at 7 AM")

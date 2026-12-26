@@ -13,6 +13,8 @@ ANSWER = re.compile(
     r"(?:(?:at|on|by|from|to|until|and|every|other|day|days|daily|weekly|weekdays?|week|month|year|today|tomorrow|after|the|next|noon|midnight|am|pm|"
     r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december|"
     r"\d{1,4}(?:[:/.-]\d{1,2}){0,2}(?:am|pm|st|nd|rd|th)?)(?:[\s,]+|$))+", re.I)
+# Words in a stored answer that name another day after midnight.
+MOVES = re.compile(r"\b(?:today|tonight|tomorrow|this|next|aaj|kal|parso|in\s+\d+|(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)(?:days?)?)\b", re.I)
 NAMED = re.compile(r"(?:please\s+)?(cancel|delete|remove|stop|modify|change|edit|pause|resume)\s+"
                    r"(?!(?:my\s+|the\s+)?(?:it|that|this|them|default|usual)\b)(.{1,110}?)\s*[.!]?", re.I)
 GENERIC = r"(?:schedules?|rules?|reminders?|series|appointments?)"
@@ -33,6 +35,7 @@ class AnswerButtons:
         choices = getattr(self, "choices", None)
         if choices is None or not rows:
             return self.reply(request, question)
+        choices.day = now.astimezone(IST).date()
         return self.reply(request, question, choices.open(rows, now.timestamp(), templates))
 
     def clarify(self, u, text, reason, now):
@@ -96,6 +99,8 @@ class AnswerButtons:
                 if self.model_context(now) is None or year != now.astimezone(IST).year:
                     return self.reply(request, ui.EXPIRED)
                 self.pending_intent = (now.timestamp() + 900, ("clock", period))
+        elif getattr(self.choices, "day", None) != now.astimezone(IST).date() and MOVES.search(answer):
+            return self.reply(request, ui.EXPIRED)                      # most answers hold dates; this one would shift
         m = {**m, "text": answer}
         return self.message({"update_id": request, "message": m}, m, now)
 
@@ -145,7 +150,7 @@ class AnswerButtons:
         only_reminders = kind.casefold().startswith("reminder")
         if only_reminders and operation in ("cancel", "pause"):
             titles = [title for title, *_ in self.known(operation, lambda title: named(title, name), brief=True)]
-            if any(not re.search(r"\breminders?\b", title, re.I) for title in titles):
+            if titles:
                 shown = ui.label(plain(name, False))
                 return self.ask(request, f"Do you mean only the reminders of {shown}, or the whole schedule?",
                                 [[("Only the reminders", ("named", "modify", name, True))],

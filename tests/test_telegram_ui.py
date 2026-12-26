@@ -245,6 +245,16 @@ class Clauses(unittest.TestCase):
         self.assertIsNone(self.answers("Schedule Yoga tomorrow at 7 PM for 45 minutes 30"))      # not shortened to 45 minutes
 
 
+class MixedClause(unittest.TestCase):
+    def test_a_limit_beside_a_reminder_is_never_dropped(self):
+        for text in ("; 15 minutes before for 3 occurrences", "; remind me 15 minutes before until 2027-02-01", "; 10 min before for 3 times"):
+            with self.subTest(text=text):
+                review = live_review()
+                self.assertNotEqual(say(review, "Schedule Yoga every day at 7 PM" + text), "preview")
+                self.assertIn("I couldn’t read", review.asked[-1][0])
+                self.assertFalse([name for row in review.asked[-1][1] for name, _ in row if "before" in name and not name.startswith("Yes")])
+
+
 class AfterMidnight(unittest.TestCase):
     """A button means the day it showed, also when it is pressed after midnight. NOW is Thursday 3 December 2026."""
     LATE = NOW.astimezone(IST).replace(hour=23, minute=55)
@@ -269,6 +279,21 @@ class AfterMidnight(unittest.TestCase):
                 name = "At start" if "remind" in words else "7 PM"
                 self.assertEqual(press(review, button(review, name), self.LATE + timedelta(minutes=10)), "preview")
                 self.assertEqual(review.reserve_preview.call_args.args[3], expected)
+
+    def test_an_answer_that_would_move_to_another_day_has_expired(self):
+        for text, name in (("Can you schedule Yoga tomorrow at 7 PM?", "Yes, show me the preview"),):
+            review = self.ask(text)
+            data = button(review, name)
+            self.assertEqual(press(review, data, self.LATE + timedelta(minutes=10)), ui.EXPIRED)
+            review.reserve_preview.assert_not_called()
+            review = self.ask(text)
+            self.assertEqual(press(review, button(review, name), self.LATE + timedelta(minutes=2)), "preview")
+        sunday = datetime(2026, 12, 6, 23, 55, tzinfo=IST)
+        review = live_review()
+        say(review, "Schedule Yoga next Mon at 7", now=sunday)
+        press(review, button(review, "7 PM"), sunday + timedelta(minutes=2))
+        self.assertEqual(press(review, button(review, "Yes, Monday"), sunday + timedelta(minutes=10)), ui.EXPIRED)
+        review.reserve_preview.assert_not_called()
 
     def test_no_option_holds_a_relative_day(self):
         now = self.LATE
@@ -356,6 +381,12 @@ class RemindersOrSchedule(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(say(review, text, number), "preview")
                 self.assertEqual(review.rule_operation.call_args.args[1:3], ("cancel", rules[title]))
+
+    def test_a_partial_title_with_the_word_reminder_is_asked_about_too(self):
+        review, _ = self.review("Morning Yoga Reminder")
+        say(review, "Stop Yoga reminders")
+        self.assertIn("only the reminders", review.asked[-1][0])
+        review.rule_operation.assert_not_called()
 
     def test_words_that_may_mean_only_the_reminders_are_asked_about(self):
         for text in ("Stop Yoga reminders", "Cancel the reminders for Yoga", "Cancel Yoga reminder"):
