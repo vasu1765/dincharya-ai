@@ -60,7 +60,7 @@ def unpack(image, root, *options):
         if export.returncode:
             raise RuntimeError("image export failed")
     finally:
-        out("docker", "rm", container)
+        out("docker", "rm", "-v", container)      # -v: the PostgreSQL image declares a data volume
 
 
 def pack(root, destination):
