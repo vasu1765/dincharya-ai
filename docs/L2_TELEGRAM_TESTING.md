@@ -5,6 +5,8 @@ disposable PostgreSQL 17 container and a scripted synthetic Telegram user.
 
     PYTHONDONTWRITEBYTECODE=1 $HOME/venvs/m2-context-safe/bin/python -B scripts/l2test.py [--case ID ...] [--keep-on-failure]
 
+Add `--suite study` for the Adhyayan journeys or `--suite ux` for answer buttons, lists, confirmations and sunrise and sunset.
+
 Needs Docker with the local `postgres:17` image (never pulled), `openssl`, and the public astronomy assets in
 `/home/vasu1765/dincharya-public-astro-assets` (override with `DINCHARYA_ASTRO_ASSETS`). Everything else is generated
 per run in a temp directory: synthetic ids, role keys, relay key, bot token, test CA. Cleanup removes exactly the

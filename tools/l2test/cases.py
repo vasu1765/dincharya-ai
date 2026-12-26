@@ -627,7 +627,7 @@ def lunar_schedule(env):
     slots = env.q("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0]
     check(slots == len(starts), f"{slots} slots for {len(starts)} occurrences")
     listing = say(env, "/rules")
-    check(any(t in x and "Shukla Ekadashi" in x and "6:00 AM" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
+    check(any(t in x and "Every lunar month at 6:00 AM" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
     cmid, cdata = rule_button(env, t, "Cancel")
     pv = press(env, cmid, cdata)
     press(env, *confirmation(pv))
