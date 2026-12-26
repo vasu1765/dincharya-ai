@@ -43,6 +43,10 @@ class Halt(Exception):
     """Operation ends here; STOP goes back."""
 
 
+class Again(Exception):
+    """An interrupted cutover was undone; make a new renewal."""
+
+
 def say(text):
     try:
         print(f"{datetime.now(IST):%d %b %H:%M:%S} IST  {text}", flush=True)
@@ -126,10 +130,18 @@ def current_session(revision, renewing=False):
         done = json.loads(progress.read_bytes())["done"]
         if "CUTOVER" in done and "PARK" not in done:
             if renewing:                        # the unfinished plan already holds every location
-                work = STATE / f"m2-release-{revision[:12]}"
-                return work, json.loads((work / "l3-config.json").read_bytes())
+                last = max(STATE.glob(f"m2-release-{revision[:12]}*/l3-config.json"), key=lambda path: path.stat().st_mtime)
+                return last.parent, json.loads(last.read_bytes())
             raise Halt("a renewal was interrupted; run renew again to finish it")
     raise Halt("no completed release or renewal session matches the approval")
+
+
+def refuse_unfinished_upgrade():
+    """The database may be half changed, or using the bot would make going back impossible."""
+    for progress in STATE.glob("m2-release-*/progress.json"):
+        state = json.loads(progress.read_bytes())
+        if not state.get("rolled_back") and (state.get("rolling_back") or state["started"] == "MIGRATE"):
+            raise Halt("an upgrade stopped while changing the database; finish its rollback first")
 
 
 class Installation:
@@ -278,8 +290,9 @@ def renewal_target(it, tool, number):
         work=str(STATE / f"m2-release-{revision}-renewal-{number}"), renewal=str(it.chain / f"renewal-{revision}-{number}"))
 
 
-def renewal_plan(it, tool, now):
-    """(plan path, digest) of the renewal to run: an unfinished one, or a new one."""
+def renewal_plan(it, tool):
+    """(plan path, digest, whether its cutover already began). Only a begun cutover is continued, also after its plan expired.
+    Before that the bot may have been used since, so a new renewal with a new backup is made."""
     revision = it.config["revision"][:12]
     for number in range(1, 1000):
         work = STATE / f"m2-release-{revision}-renewal-{number}"
@@ -289,11 +302,9 @@ def renewal_plan(it, tool, now):
             state = json.loads(progress.read_bytes()) if progress.exists() else dict(done=[], started=None)
             if "PARK" in state["done"]:
                 continue
-            if now < json.loads(raw)["expires"]:
-                return path, sha256(raw).hexdigest()
             if state["started"] == "CUTOVER" or "CUTOVER" in state["done"]:
-                raise Halt(f"renewal {number} stopped during its cutover and has expired; it needs inspection")
-            continue                            # expired before it changed anything
+                return path, sha256(raw).hexdigest(), True
+            continue
         if work.exists():
             continue
         raw = tool["render"](renewal_target(it, tool, number), 24, scope=tool["CODE_SCOPE"])
@@ -302,25 +313,40 @@ def renewal_plan(it, tool, now):
         with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
             out.write(raw)
         os.replace(draft, path)                 # an interruption leaves a complete plan or none
-        return path, sha256(raw).hexdigest()
+        return path, sha256(raw).hexdigest(), False
     raise Halt("too many renewals of this release")
 
 
-def renew(it, unlock, clock=time.time):
+def again():
+    raise Again
+
+
+def renew(it, unlock):
+    refuse_unfinished_upgrade()
     it.approval()                               # the checkout, the approval and the installed configuration agree
     it.put_stop()
     it.start_db()
     park(it)
     tool = runpy.run_path(str(it.release / "scripts/upgrade-session.py"), run_name="personal_renewal")
-    path, digest = renewal_plan(it, tool, clock())
-    session = tool["Session"](tool["approved"](path, digest), digest, ask=lambda text: (print(text.rsplit("\n", 1)[0]), "cutover")[1],
-                              unlock=unlock)
-    session.execute()
+    for _ in range(3):
+        path, digest, begun = renewal_plan(it, tool)
+        plan = json.loads(path.read_bytes()) if begun else tool["approved"](path, digest)
+        session = tool["Session"](plan, digest, ask=lambda text: (print(text.rsplit("\n", 1)[0]), "cutover")[1], unlock=unlock)
+        if begun:                               # settle the recorded cutover at any time, but start no other from an old backup
+            session.window, session.new_cutover = lambda: None, again
+        try:
+            session.execute()
+            break
+        except Again:
+            session.lock.close()
+    else:
+        raise Halt("the renewal could not be finished")
     end = json.loads((it.root / "approval.json").read_bytes())["end"]
     say(f"Renewed until {datetime.fromtimestamp(end, IST):%d %b %Y %H:%M}. STOP is in place.")
 
 
 def operate(it, clock=time.time, pause=time.sleep):
+    refuse_unfinished_upgrade()
     opens, ends = it.approval()
     if clock() < opens <= clock() + 900:        # a renewal opens ten minutes after its cutover
         it.note("waiting for the new approval to open")
@@ -366,10 +392,10 @@ def operate(it, clock=time.time, pause=time.sleep):
             + (" That is in less than two days: run renew." if ends - now < 2 * DAY else ""))
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
             pause(1)
+        if os.path.lexists(it.stop) and not it.stopping:    # not ours: only the owner or another command lifts it again
+            raise Halt("STOP was put in place")
         if child.poll() is None or it.stopping or clock() >= min(due, ends):
             continue
-        if os.path.lexists(it.stop):            # not ours: only the owner or another command lifts it again
-            raise Halt("STOP was put in place")
         it.put_stop()
         it.note("waiting after a failure")
         failures = 1 if clock() - began >= STABLE else failures + 1
@@ -466,20 +492,28 @@ def shortcut(program, distro):
             f"$s.Arguments = '{target}'; $s.Description = 'Dincharya background operation'; $s.Save()")
 
 
-def go_on(wait=90):
-    """Switch the background run on and start it exactly as a login does. The caller has released the lock."""
+def go_on(lock, wanted=None, wait=90):
+    """Switch the background run on, release the caller's lock and start it exactly as a login does. With `wanted`, only while
+    that is still the owner's choice: `disable` can come in between."""
+    if wanted and autostart() != wanted:
+        return False
     program = STATE / "autostart/personal-operate.py"           # a copy: this checkout may change branch or go away
     program.parent.mkdir(mode=0o700, exist_ok=True)
     if Path(__file__).resolve() != program:
         shutil.copyfile(__file__, program.with_suffix(".tmp"))
         os.replace(program.with_suffix(".tmp"), program)
     windows(shortcut(program, os.environ.get("WSL_DISTRO_NAME", "")))
+    if wanted and autostart() != wanted:
+        return False
     began = time.time()
     set_autostart("on")
+    lock.close()                                # from here `disable` wins: the run itself looks again
     windows(SHORTCUT + "Start-Process -FilePath $f")
     while time.time() < began + wait:
         if (read_json("operation-status.json") or {}).get("at", 0) >= began:
-            return
+            return True
+        if autostart() != "on":
+            return False
         time.sleep(1)
     raise Halt("Windows did not start the background run; run enable to try again")
 
@@ -495,11 +529,12 @@ def enable(ask=input):
     if ask(f"The bot will answer you and send your reminders in the background, now and after every Windows login, until you "
            f"run disable or the approval ends ({when(ends)}). Type enable: ").strip() != "enable":
         sys.exit("Not enabled.")
+    refuse_unfinished_upgrade()
     it.put_stop()
-    lock.close()
     try:
-        go_on()
+        go_on(lock)
     except BaseException:
+        lock.close()
         disable()
         raise
     time.sleep(5)
@@ -603,11 +638,9 @@ def renewal(ask=input):
         return 1
     if not resume:
         print("Run enable or start to continue.")
-    elif autostart() != "renewing":             # halted or disabled meanwhile
+    elif not go_on(lock, "renewing"):           # halted or disabled meanwhile
         print("The background run stays off. See status.")
     else:
-        lock.close()
-        go_on()
         print("The background run goes on when the new approval opens, ten minutes after the renewal.")
     return 0
 

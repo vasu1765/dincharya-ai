@@ -16,6 +16,7 @@ from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/personal-operate.py"
 M = runpy.run_path(str(SCRIPT), run_name="operate_test")
+M["operate"].__globals__["STATE"] = Path("/nonexistent")       # never the real private state folder
 IST, Halt = M["IST"], M["Halt"]
 T0 = datetime(2026, 12, 26, 22, 0, tzinfo=IST).timestamp()
 
@@ -173,6 +174,20 @@ class PersonalOperateTests(unittest.TestCase):
             self.operate(it)
         self.assertEqual(it.log, ["db", "run"])
         self.assertTrue(it.stop.exists())
+
+    def test_a_stop_placed_just_before_maintenance_stays(self):
+        it = Fake()
+        pause = it.pause
+
+        def tick(seconds):
+            pause(seconds)
+            if it.now >= M["next_maintenance"](T0) and it.child is not None:
+                it.stop.touch()
+
+        it.pause = tick
+        with self.assertRaisesRegex(Halt, "STOP was put in place"):
+            self.operate(it)
+        self.assertEqual(it.log.count("run"), 1)
 
     def test_an_internet_outage_is_not_a_failure(self):
         it = Fake(lives=[120], ends=T0 + 7200, scrub_age=600)
@@ -412,6 +427,19 @@ class BackgroundTests(State):
         self.assertEqual(self.wanted(), "off")
         self.assertTrue(self.stop.exists())
 
+    def test_disable_during_the_restart_after_a_renewal_wins(self):
+        M["set_autostart"]("renewing")
+        lock = M["take_lock"](0)
+
+        def windows(script):
+            self.assertNotIn("Start-Process", script)
+            M["set_autostart"]("off")                       # typed in another terminal meanwhile
+
+        with mock.patch.dict(self.g, windows=windows):
+            self.assertFalse(M["go_on"](lock, "renewing"))
+        lock.close()
+        self.assertEqual(self.wanted(), "off")
+
     def renew(self, renewed, word="renew"):
         with mock.patch.dict(self.g, renew=renewed), mock.patch.object(self.g["os"], "umask"):
             return M["renewal"](ask=lambda text: word)
@@ -424,7 +452,13 @@ class BackgroundTests(State):
                 self.assertNotEqual(self.wanted(), "on")    # a login meanwhile starts nothing
                 self.assertIsNone(M["take_lock"](0))
 
-            with mock.patch.dict(self.g, go_on=lambda: (self.windows.append("go"), M["set_autostart"]("on"))):
+            def go_on(_lock, wanted):
+                if M["autostart"]() == wanted:
+                    self.windows.append("go")
+                    M["set_autostart"]("on")
+                    return True
+
+            with mock.patch.dict(self.g, go_on=go_on):
                 self.assertEqual(self.renew(renewed), 0)
             self.assertEqual((self.wanted(), len(self.windows)), (after, resumed))
             self.windows.clear()
@@ -553,25 +587,63 @@ class RenewalTests(unittest.TestCase):
     def progress(self, n, done=(), started=None):
         (self.work(n) / "progress.json").write_text(json.dumps(dict(done=list(done), started=started)))
 
-    def plan(self, now=T0):
-        return M["renewal_plan"](self.it, self.tool, now)
+    def plan(self):
+        return M["renewal_plan"](self.it, self.tool)
 
-    def test_new_resumed_finished_and_expired(self):
-        path, digest = self.plan()
-        self.assertEqual(path.parent, self.work(1))
-        self.progress(1, ["PREFLIGHT"])
-        self.assertEqual(self.plan(T0 + 3600), (path, digest))                  # an interruption continues the same plan
-        self.progress(1, ["CUTOVER", "PARK"])
-        self.assertEqual(self.plan()[0].parent, self.work(2))                   # finished: the next renewal
-        self.progress(2, ["NEW-BACKUP"])
-        self.assertEqual(self.plan(T0 + 25 * 3600)[0].parent, self.work(3))     # expired before the cutover: start afresh
-
-    def test_an_expired_cutover_needs_inspection(self):
-        self.plan()
+    def test_only_a_begun_cutover_is_continued(self):
+        path, digest, begun = self.plan()
+        self.assertEqual((path.parent, begun), (self.work(1), False))
+        self.progress(1, ["PREFLIGHT", "NEW-BACKUP"])
+        self.assertEqual(self.plan()[0].parent, self.work(2))                   # the bot may have been used since: a new backup
         for done, started in ((["NEW-RESTORE"], "CUTOVER"), (["CUTOVER"], None)):
-            self.progress(1, done, started)
-            with self.assertRaises(Halt):
-                self.plan(T0 + 25 * 3600)
+            self.progress(2, done, started)
+            self.assertEqual((self.plan()[0].parent, self.plan()[2]), (self.work(2), True))
+        self.progress(2, ["CUTOVER", "PARK"])
+        self.assertEqual(self.plan()[0].parent, self.work(3))                   # finished: the next renewal
+
+    def test_an_undone_cutover_leads_to_a_new_renewal(self):
+        """Works with the installed release's session too: only its window and its next cutover are replaced."""
+        self.plan()
+        self.progress(1, ["NEW-RESTORE"], "CUTOVER")
+        self.it.root.mkdir()
+        (self.it.root / "approval.json").write_text(json.dumps(dict(end=T0)))
+        self.it.approval = self.it.put_stop = self.it.start_db = lambda: None
+        seen, test = [], self
+
+        class Session:
+            def __init__(self, plan, digest, ask, unlock):
+                self.n, self.lock = plan["n"], mock.Mock()
+
+            def window(self):
+                seen.append("window")
+
+            def new_cutover(self):
+                seen.append("cutover")
+
+            def execute(self):
+                seen.append(self.n)
+                self.window()
+                if self.n == 1:
+                    test.progress(1, ["NEW-RESTORE"])       # cancelled: nothing is started any more
+                self.new_cutover()
+
+        tool = dict(self.tool, Session=Session, approved=lambda path, digest: json.loads(path.read_bytes()))
+        with mock.patch.dict(M["renew"].__globals__, park=lambda it: None, say=lambda text: None), \
+                mock.patch.object(M["runpy"], "run_path", lambda *a, **k: tool):
+            M["renew"](self.it, unlock=None)
+        self.assertEqual(seen, [1, 2, "window", "cutover"])
+
+    def test_nothing_starts_after_an_upgrade_stopped_in_the_middle(self):
+        work = self.state / "m2-release-new"
+        work.mkdir()
+        for state, refused in ((dict(started="MIGRATE"), True), (dict(started=None, rolling_back=True), True),
+                               (dict(started="MIGRATE", rolled_back=True), False), (dict(started=None), False)):
+            (work / "progress.json").write_text(json.dumps(state))
+            if refused:
+                with self.assertRaisesRegex(Halt, "upgrade stopped"):
+                    M["refuse_unfinished_upgrade"]()
+            else:
+                M["refuse_unfinished_upgrade"]()
 
     def test_operation_uses_the_session_that_wrote_the_approval(self):
         self.it.root.mkdir()
@@ -600,7 +672,7 @@ class RenewalTests(unittest.TestCase):
         with self.assertRaisesRegex(Halt, "run renew again"):
             M["current_session"](self.REV)
         self.assertEqual(M["current_session"](self.REV, True)[0], base)
-        self.assertEqual(self.plan(T0 + 60)[0], path)
+        self.assertEqual(self.plan()[0], path)
 
     def test_an_interrupted_plan_file_does_not_block_the_next_renewal(self):
         self.work(1).mkdir()
