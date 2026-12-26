@@ -75,6 +75,24 @@ Typing `start` is the approval to lift STOP. `check` instead of `start` only sho
 - **Tested** with a fake installation, a real Ctrl+C on a stand-in process, and a read-only `check` here. `start` has not run on the personal
   installation. Codex: ACCEPT after six corrections.
 - **It gives up and leaves STOP in place** if a delivery is uncertain or the runtime stops five times in a row.
-- **The approval ends on 2 January at 19:12 IST** and operation stops then. Only seven-day approvals exist, so each further week needs a short
-  code-only session with one new approval (BL-19).
+- **The approval ends on 2 January at 19:12 IST** and operation stops then. Renew it as below, before or after it ends.
 - Backups go to `daily-backups` in the release's private state folder and are not deleted automatically. Model use stays mock-only.
+
+### Renewing the weekly approval
+
+Stop operation with Ctrl+C, then:
+
+```bash
+cd ~/dincharya-personal
+~/venvs/m2-context-safe/bin/python -B scripts/personal-operate.py renew
+```
+
+- **Typing `renew` is the one approval.** It records a new seven-day approval for the same installed release. The passphrase comes from Windows.
+- **What it does:** the installed release's own code-only session: journal check, encrypted backup, a restore test in a disposable database, the
+  journaled cutover and new launch files. No migration, no change to reminders or settings, and nothing is sent.
+- **After it:** the new week starts ten minutes after the cutover. STOP stays in place; run `start`, which waits for the new week to open.
+- **If it is interrupted,** run `renew` again. It continues the same renewal. If its cutover began and 24 hours have passed, it stops for inspection.
+- **Tested:** `L3-RENEWAL` ran two sessions in a row for one release on a disposable database, and a reminder then arrived once under the second
+  approval. The choice of session, continuing and refusals have offline tests. On the personal installation only the paths were checked, read only.
+  Codex: ACCEPT after four corrections.
+

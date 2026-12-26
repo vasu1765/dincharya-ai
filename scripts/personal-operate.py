@@ -252,10 +252,18 @@ def main(argv):
     if argv not in (["check"], ["start"], ["renew"]):
         sys.exit("usage: personal-operate.py check | start | renew")
     helper = runpy.run_path(str(Path(__file__).resolve().with_name("with-recovery-key.py")), run_name="operate_unlock")
+    lock = None
+    if argv != ["check"]:                       # before the configuration is chosen: a renewal replaces it
+        lock = open(os.open(STATE / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit("Operation is already running in another terminal.")
     try:
         it = Installation(renewing=argv == ["renew"])
     except Halt as exc:
         sys.exit(f"Stopped: {exc}.")
+    it.lock = lock
     opens, ends = it.approval()
     age = (time.time() - it.scrubbed()) / 3600
     print(f"Release {it.config['revision'][:12]}. Approval {datetime.fromtimestamp(opens, IST):%d %b %H:%M} to "
@@ -264,11 +272,6 @@ def main(argv):
     if argv == ["check"]:
         print("Health:", it.health())
         return 0
-    lock = it.lock = open(os.open(STATE / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        sys.exit("Operation is already running in another terminal.")
     if argv == ["renew"]:
         os.umask(0o077)
         try:

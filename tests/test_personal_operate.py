@@ -160,12 +160,17 @@ class PersonalOperateTests(unittest.TestCase):
         it.work, it.config = Path(it.dir.name), dict(revision="a" * 40)
         it.stop.unlink()
         g = M["main"].__globals__
-        with mock.patch.dict(g, Installation=lambda: it, operate=mock.Mock(side_effect=Halt("stopped by you")),
+
+        def install(renewing):
+            self.assertTrue((it.work / "operation.lock").exists())      # the lock comes before the configuration
+            return it
+
+        with mock.patch.dict(g, STATE=it.work, Installation=install, operate=mock.Mock(side_effect=Halt("stopped by you")),
                              say=lambda text: None), mock.patch("builtins.input", return_value="start"), \
                 mock.patch("builtins.print"), mock.patch.object(g["signal"], "signal"):
             self.assertEqual(M["main"](["start"]), 1)
         self.assertTrue(it.stop.exists())
-        with mock.patch.dict(g, Installation=lambda: it), mock.patch("builtins.input", return_value="no"), \
+        with mock.patch.dict(g, STATE=it.work, Installation=install), mock.patch("builtins.input", return_value="no"), \
                 mock.patch("builtins.print"), self.assertRaises(SystemExit):
             M["main"](["start"])
 
