@@ -1,7 +1,7 @@
 # Dincharya AI — handoff
 
-[FINAL-04 closure record](engineering/FINAL-04.md) is the current status and the owner's next actions. R `85a3a2c` is
-published as draft PR #54 but cannot upgrade the installed e0035 database. Use the successor named in FINAL-04 for L3.
+[FINAL-04 closure record](engineering/FINAL-04.md) is the current status and the owner's next actions. Use revision
+`4193236` and the [upgrade session](engineering/M2-UPGRADE-SESSION.md) for the personal database and Level 3. Draft PR #54 is at `3d7ac8b`.
 
 [FINAL-03 release and acceptance](engineering/FINAL-03.md) (26 December, earlier) supersedes older status entries.
 R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic

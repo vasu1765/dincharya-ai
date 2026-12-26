@@ -6,9 +6,9 @@
 
 | Work | State |
 | --- | --- |
-| A. VM qualification | Cause found. Single-vCPU plans predicted. Waiting for the owner to render and approve them. |
+| A. VM qualification | Grants rendered and unused. Restart WSL and rerun the calibration first. See the evening update. |
 | B. Publication | Done. R `85a3a2c` is on `development/m2-personal-l2r`, with draft [PR #54](https://github.com/vasu1765/dincharya-ai/pull/54). |
-| C. Level 3 | Parked inspection done. It found that R cannot upgrade the installed database. The correction is below. No L3 digest exists yet. |
+| C. Level 3 | Upgrade session rehearsed and its plan rendered for approval. The L3 digest is rendered at the end of that session. |
 | D. M3 | [Assignments](M3-ADHYAYAN-ASSIGNMENTS.md) are ready. Implementation is held until M2 is accepted. |
 
 The [reconciliation](M2-REQUIREMENTS-RECONCILIATION.md) count is unchanged: 37 accepted, 19 deferred, 14 open.
@@ -88,19 +88,69 @@ separately, so a failure part way keeps STOP and restores from the captured arch
 This changes the release, so R needs that successor before L3. The attended digest also needs a migrated database, a new
 finite approval and new custody. It cannot be prepared honestly before those exist.
 
+## Evening update, 26 December
+
+**Release revision for the upgrade and Level 3: `419323661ffb9d4a2b7375233c35169bef496f1b`.** Clean checkout:
+`~/dincharya-release-419323661ffb`. Later commits are documentation. PR #54 was moved to `3d7ac8b` as authorized;
+this newer revision is local until the owner authorizes another push.
+
+### VM grants
+
+The renewal succeeded and both rendered digests equal the predictions above. Both are unused and executable: five
+one-CPU boots, run root `run-3`, unchanged limits, and a ledger of exactly the two spent clock grants and the probe.
+
+- **Calibration without a result.** The script stopped because no "Fast TSC calibration" line was in the boot log. It
+  then discarded that log, so why the line was missing cannot be established. It never reached the check that matters,
+  the log-clock step. It now measures that step in every boot and keeps the logs. Codex: ACCEPT.
+- **Is the single diagnostic enough?** It shows that one CPU can pass. It is one sample and the plans need five clean boots.
+  Both earlier two-CPU boots with a record failed fast calibration, and a failed calibration reverses the log on one CPU too.
+- **New host fault.** Since 07:30 UTC, after the laptop resumed, the WSL wall clock steps back about 1.2 s every 31 s.
+  The qualification refuses a boot in which the host clock moves more than 2 s. The 05:00 probe recorded 0.0 s.
+  Restart WSL before any grant is spent. The calibration script now reports this too.
+
+### Upgrade and Level 3
+
+- **Defect found.** The attended runner required the daily approval to end inside its window of at most six hours. The
+  cutover and migration 0030 accept only seven days, so A5 would always have refused. The runner now accepts the
+  seven-day approval, and a separate guard restores STOP when the attended window ends. Codex: ACCEPT.
+- **One session, one digest.** [M2-UPGRADE-SESSION](M2-UPGRADE-SESSION.md) covers the backup, restore proofs, rehearsal, volume
+  snapshot, migration, cutover, parking and rollback. Codex: ACCEPT after corrections to resume and rollback.
+- **Rehearsed.** `L3-UPGRADE-SESSION` passed on PostgreSQL 17 with the pinned cutover image and the real worker: a
+  migration that failed after its first file, an interrupted rollback, four interrupted cutovers including an
+  expired one, a complete session, and one delivery under the renewed approval. `L3-DUPLICATE-WORKER` passed again.
+- **Offline.** 2,566 tests, no failure, 10 skipped. Closeout, 327-entry manifest and the laptop preflight pass.
+- **Why the runtime stopped on 12 December.** It exited two seconds after the journal scrub became 24 hours old, which is
+  its designed limit. The session scrubs first. It also refuses if any delivery is uncertain.
+
 ## Owner actions
 
-1. **VM.** In a terminal, with no other QEMU running:
+1. **Restart WSL** from Windows PowerShell with `wsl --shutdown`, then reopen the terminal and Docker Desktop.
+2. **VM**, with no other work running:
 
    ```bash
-   cd ~/dincharya-personal
+   cd ~/dincharya-release-419323661ffb
    sudo -g kvm python3 -B scripts/vm-tsc-calibration.py
-   python3 -B scripts/vm-final02.py renew-clock --single-vcpu
    ```
 
-   Continue to the second command only if the one-CPU line shows no failed calibration. Then approve the two printed
-   digests and run the printed `execute` command.
-2. **Successor.** Authorize updating the published branch and PR #54 to the successor.
-3. **Upgrade session.** Separately approve starting the parked database under STOP, then capture, rehearsal, the
-   three-file migration, verified restore and cutover. The L3 plan is rendered after that.
-4. **Exit decisions.** BL-10, BL-11, BL-12, the OD-19 waiver and the six M3 defaults.
+   Only if it prints `ONE CPU: CLEAN` and `HOST CLOCK: STEADY`:
+
+   ```bash
+   python3 -B scripts/vm-final02.py execute \
+     --clock-grant c6df69a3129ca0320c6b2c44e4d63a7f5cd3ac293fda78ae56ee09f7f72f9121 \
+     --adhika-grant b3ecfb480ef9c44adbe55b516cc67636d1e1fe72652e94f8de546b61a58532dd
+   ```
+
+3. **Upgrade session**, after approving plan `9c9503bc13c238e818da392f73956361eb5d9fcc76c878231928e60a676f4f2c`
+   (valid until 29 December 08:07 UTC):
+
+   ```bash
+   cd ~/dincharya-release-419323661ffb
+   V=~/venvs/m2-context-safe/bin/python
+   P=~/dincharya-m2-session/upgrade-plan.json
+   D=9c9503bc13c238e818da392f73956361eb5d9fcc76c878231928e60a676f4f2c
+   $V -B scripts/upgrade-session.py run --plan $P --approve $D
+   ```
+
+   Only if the migration or its verification fails: the same command with `rollback` in place of `run`.
+4. **Level 3**: render the plan with the command the session prints, then run it with the digest it shows.
+5. **Exit decisions.** BL-10, BL-11, BL-12, OPS-03, OPS-06, the OD-19 waiver and the six M3 defaults.

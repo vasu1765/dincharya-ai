@@ -1,7 +1,7 @@
 # M2 Level 3 attended execution: configuration and approval packet
 
 > **Do not render or run this packet at `85a3a2c`.** The parked inspection found the installed database at `e0035_09`.
-> It must first be upgraded with the successor in [FINAL-04](FINAL-04.md#c-parked-inspection). Then use that revision as `R`.
+> Run the [upgrade session](M2-UPGRADE-SESSION.md) first, at the revision in [FINAL-04](FINAL-04.md#evening-update-26-december). It writes the configuration in section 3.
 
 **Date:** 26 December 2026. **Status:** prepared, not executed. **Production:** under STOP.
 
@@ -101,8 +101,8 @@ Before approving, review the rendered plan:
 - the nine steps A0–A8 (table in [L3-OPERATIONAL-ACCEPTANCE](L3-OPERATIONAL-ACCEPTANCE.md#attended-procedure-owner)).
 
 Before approval, verify the separate daily approval and launch custody bind R, daemon, authority epoch and
-approval bytes. Keep the release parked. Use an attended daily interval ending inside the plan, with at least
-20 minutes available at A5 and 17 at A7. Review all other due personal work in that interval. Daily mode can
+approval bytes. Keep the release parked. The daily approval is seven days, the only length a cutover accepts. The plan
+window must have at least 20 minutes left at A5 and 17 at A7; a guard restores STOP when it ends. Review all other due personal work in that interval. Daily mode can
 process other eligible reminders and incoming commands. Choose an empty window or explicitly include those
 effects. Keep paid models disabled. Include recovery, storage, operator and custody checks from
 [the release procedure](../M2_ATTENDED_RELEASE.md) and record an approved rollback point.
