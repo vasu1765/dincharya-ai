@@ -133,7 +133,9 @@ class Text(unittest.TestCase):
                 ("/history", "history", dict(goal=None)), ("/history Algebra", "history", dict(goal="Algebra"))):
             got = parse_learning(text, today)
             self.assertEqual((got.action, got.fields), (action, fields), text)
-        for bad in ("/goal Algebra", "/goal finish", "/goal rename Algebra", "/goal change Algebra", "/goal change Algebra, career", "/topic Vectors", "/topic rename a to b to c"):
+        split = parse_learning("/topic rename Introduction to vectors to Vectors", today).fields["readings"]
+        self.assertEqual([(r["topic"], r["changes"]["title"]) for r in split], [("Introduction", "vectors to Vectors"), ("Introduction to vectors", "Vectors")])
+        for bad in ("/goal Algebra", "/goal finish", "/goal rename Algebra", "/goal change Algebra", "/goal change Algebra, career", "/topic Vectors"):
             with self.assertRaises(Clarify, msg=bad):
                 parse_learning(bad, today)
 

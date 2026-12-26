@@ -651,7 +651,7 @@ def session_factory(env, installed_stage, scope):
     """The disposable database as a parked installation. Returns the session script, its operator directory and a factory of
     approved sessions whose only replaced parts are the production identities and the owner's answers."""
     U = runpy.run_path(str(REPO / "scripts/upgrade-session.py"), run_name="l3_upgrade_session")
-    U["render"].__globals__["changed_files"] = lambda operator_root: []     # the disposable approval names no real revision
+    U["render"].__globals__["changed_files"] = lambda *_: []     # the disposable approval names no real revision
     work, stage = private_dir(env.run_dir / "session"), env.stage
     operator, source = private_dir(work / "operator"), private_dir(work / "custody-source")
     stg.private_file(operator / "STOP", b"")

@@ -331,8 +331,23 @@ def lifecycle(env):
     save(env, ask(env, f"/learn {t}, no deadline, any level, no weekly limit"), "Goal saved")     # the name is free again
     ask(env, f"/goal reopen {t}", "already have a goal called")
     save(env, ask(env, f"/goal rename {t} to New {n}"), f"New {n} is now active")
+    ask(env, f"/history New {n}", "No reports yet")
     save(env, ask(env, f"/goal reopen {t}"), f"{t} is now active")
+    # A plan preview left open cannot become the plan of a goal that has ended, in either order.
+    gate = f"Gate {n}"
+    late = make(env, gate, f"Only {n}")
+    open_plan = plan(env, f"/plan {gate} Tue 3:05am 30 min for 5 sessions")
+    save(env, ask(env, f"/goal archive {gate}"), "archived")
+    press(env, *open_plan)
+    save(env, ask(env, f"/goal reopen {gate}"), "active")
+    open_plan, ending = plan(env, f"/plan {gate} Tue 3:05am 30 min for 5 sessions"), ask(env, f"/goal finish {gate}")
+    press(env, *open_plan)
+    save(env, ending, "Something changed")
+    check(active(env, late) and one(env, "SELECT state FROM adhyayan.goal WHERE id=%s", late) == ("active",), "a finished goal has a plan")
+    press(env, *plan(env, f"/plan cancel {gate}"))
     save(env, ask(env, f"/topic rename {x} to {x} revised"), "Topic changed")
+    save(env, ask(env, f"/topic rename {x} revised to Guide to {x}"), "Topic changed")
+    save(env, ask(env, f"/topic rename Guide to {x} to {x} revised"), "Topic changed")
     save(env, ask(env, f"/topic reopen {x} revised", "Earlier reports stay"), "Topic changed")
     check(item(env, f"{x} revised")[2] == "pending" and len(events(env, gid)) == 2, "history or topic state")
     save(env, ask(env, f"/done {x} revised 5 min"), "Report saved")

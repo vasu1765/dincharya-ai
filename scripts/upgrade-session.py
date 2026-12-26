@@ -137,32 +137,34 @@ def migration_record():
     return str(newest)
 
 
-def personal_target():
-    """The installed release's own locations and pins, from its completed session (metadata and digests only)."""
+def personal_target(attempt=1):
+    """The installed release's own locations and pins, from its completed session (metadata and digests only). Every attempt
+    has its own output directories and snapshot."""
     _, pins, _ = installed_session()
-    revision = run("git", "-C", str(REPO), "rev-parse", "HEAD")
+    name = run("git", "-C", str(REPO), "rev-parse", "HEAD")[:12] + (f"-attempt-{attempt}" if attempt > 1 else "")
     return dict(
         container=pins["db_container"], volume="dincharya_personal_pg17", network="dincharya-personal_private",
-        snapshot=f"dincharya_personal_pg17_pre_{revision[:12]}",
+        snapshot=f"dincharya_personal_pg17_pre_{name}",
         operator_root=pins["operator_root"], journal=str(CHAIN / "journal-parent/authority"), tip=str(CHAIN / "tip"),
         receipts=str(STATE / "m2-stage1/receipts"), custody_source=str(Path(pins["env_file"]).parent / "launch-custody"),
         reviewer_passfile=str(STATE / "m2-stage1/reviewer/personal_cutover_reviewer.pgpass"),
         executor_passfile=str(STATE / "m2-stage1/executor/personal_cutover_executor.pgpass"),
         bootstrap=str(STATE / "admin/pg-bootstrap"), migration=migration_record(),
         **{name: pins[name] for name in ("recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256")},
-        work=str(STATE / f"m2-release-{revision[:12]}"), renewal=str(CHAIN / f"renewal-{revision[:12]}"))
+        work=str(STATE / f"m2-release-{name}"), renewal=str(CHAIN / f"renewal-{name}"))
 
 
-def changed_files(operator_root):
+def changed_files(operator_root, database=False):
     """Every file that differs from the release approved now, except documentation and tests. No database file may. A renewal
     changes none."""
     approved_now = json.loads((Path(operator_root) / "approval.json").read_bytes())["revision"]
     names = run("git", "-C", str(REPO), "diff", "--name-only", approved_now, "HEAD", "--", ".", ":!docs", ":!tests", ":!*.md").splitlines()
-    require(not any(name.startswith("database/") for name in names), "this release changes the database; it is not code-only")
+    require(database or not any(name.startswith("database/") for name in names), "this release changes the database; it is not code-only")
     return names
 
 
-def render(target, hours, now=None, scope=SCOPE):
+def render(target, hours, now=None, scope=SCOPE, migrated=False):
+    """`migrated`: an earlier attempt already applied this revision's database files, so only the code is left."""
     opens = int(now or time.time())
     head = json.loads(private_bytes(private_root(target["tip"]), "head.json", 8192))
     steps, rollback = PROCEDURES[scope]
@@ -170,11 +172,12 @@ def render(target, hours, now=None, scope=SCOPE):
         version=1, scope=scope, revision=run("git", "-C", str(REPO), "rev-parse", "HEAD"),
         host=run("docker", "info", "--format", "{{.ID}}"), opens=opens, expires=opens + int(hours * 3600), target=target,
         epoch=head["authority_epoch"], migration_sha256=sha256(Path(target["migration"]).read_bytes()).hexdigest(),
-        files=changed_files(target["operator_root"]) if scope == CODE_SCOPE else [[name, pin] for name, pin, _ in release()["STAGES"][STAGE[scope]].chain(REPO)],
+        files=changed_files(target["operator_root"], migrated) if scope == CODE_SCOPE else [[name, pin] for name, pin, _ in release()["STAGES"][STAGE[scope]].chain(REPO)],
         steps=[list(step) for step in steps], rollback=rollback))
 
 
-def approved(path, pin):
+def approved(path, pin, late=False):
+    """`late`: a rollback, or the last step after the cutover, may finish after the window."""
     path = Path(path).resolve()
     raw = private_bytes(private_root(path.parent), path.name, 65536)
     plan = json.loads(raw)
@@ -182,7 +185,8 @@ def approved(path, pin):
     steps, rollback = PROCEDURES.get(plan["scope"], ((), None))
     require(rollback and plan["version"] == 1 and plan["steps"] == [list(s) for s in steps]
             and plan["rollback"] == rollback, "plan steps differ from this revision's procedure")
-    require(0 < plan["expires"] - plan["opens"] <= MAX_WINDOW and plan["opens"] <= time.time() < plan["expires"],
+    require(0 < plan["expires"] - plan["opens"] <= MAX_WINDOW and plan["opens"] <= time.time()
+            and (late or time.time() < plan["expires"]),
             "outside the approved window")
     return plan
 
@@ -517,7 +521,8 @@ class Session:
         for step in self.order:
             if step in self.state["done"]:
                 continue
-            self.window()
+            if step != "PARK":                           # the cutover is done: only local files are left
+                self.window()
             if self.state["done"] and step not in ("START-DB", "SNAPSHOT"):
                 self.start_db()                          # a resumed session after a host restart
             self.out(f"-- {step}", flush=True)
@@ -531,9 +536,9 @@ class Session:
     def rollback(self):
         require("SNAPSHOT" in self.state["done"], "nothing to roll back: the personal database was not changed")
         require("CUTOVER" not in self.state["done"] and self.journal_head() == self.state["head"],
-                "the cutover has started; the snapshot no longer matches the journal, so rollback is refused")
+                "the bot was used or the cutover started after the snapshot; going back would lose that. Run upgrade to finish instead")
         require(not self.state.get("rolled_back"), "already rolled back")
-        self.window()
+        require((Path(self.t["operator_root"]) / "STOP").exists(), "STOP is not in place; stop the bot first")
         self.R["parked_container"](self.container)
         snapshot, failed = self.result("SNAPSHOT"), self.t["snapshot"] + "_failed"
         require(self.volume_digest(snapshot["volume"]) == snapshot["digest"], "the snapshot changed; keep STOP and inspect")
@@ -563,31 +568,71 @@ class Session:
         self.save()
 
 
-def upgrade(ask=input, unlock=None):
-    """The whole upgrade under one typed word. A rerun continues the same plan."""
-    target = personal_target()
-    work = Path(target["work"])
-    path = work / "session-plan.json"
+def operation_lock():
+    """The lock personal-operate.py holds while the bot runs or a renewal is made."""
     lock = open(os.open(STATE / "operation.lock", os.O_RDWR | os.O_CREAT, 0o600), "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)        # the lock personal-operate.py holds while the bot runs
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise Stop("the bot is running; stop it first") from None
-    require((Path(target["operator_root"]) / "STOP").exists(), "STOP is not in place; stop the bot first")
-    require(not (STATE / "autostart.json").exists(),     # a restart during the upgrade would start the earlier release
+        raise Stop("the bot or another session is running; stop it first") from None
+    require((STATE / "operator/STOP").exists(), "STOP is not in place; stop the bot first")
+    require(not (STATE / "autostart.json").exists(),     # a restart in between would start the earlier release
             "the background run is switched on; run personal-operate.py disable first")
-    if not path.exists():
-        raw = render(target, 72, scope=LEARNING_SCOPE)
-        work.mkdir(mode=0o700, exist_ok=True)
-        _atomic_write(work, path.name, raw)
-    raw = path.read_bytes()
-    print(f"Upgrade the personal database and release to {json.loads(raw)['revision'][:12]}, then renew the approval for seven days.\n"
+    return lock
+
+
+def attempts(revision):
+    """(number, plan path, state) of this revision's attempts so far, oldest first."""
+    for number in range(1, 100):
+        work = STATE / f"m2-release-{revision[:12]}{f'-attempt-{number}' if number > 1 else ''}"
+        if not work.exists():
+            return
+        progress = work / "progress.json"
+        yield number, work / "session-plan.json", (json.loads(progress.read_bytes()) if progress.exists() else
+                                                   dict(done=[], started=None, results={}))
+
+
+def next_attempt(revision):
+    """The plan to run now. Before the cutover an interrupted attempt is not continued: the bot may have been used since, so
+    a new one starts with a new backup, without the migration if that was applied. From the cutover on the same one goes on."""
+    earlier, migrated = list(attempts(revision)), False
+    for _, path, state in earlier:
+        if state.get("rolled_back"):
+            migrated = False
+            continue
+        require("PARK" not in state["done"], "this release is already installed")
+        require(not state.get("rolling_back"), "a rollback was interrupted; run rollback again")
+        require(state["started"] != "MIGRATE", "the migration was interrupted or failed; run rollback, then upgrade again")
+        if state["started"] == "CUTOVER" or "CUTOVER" in state["done"]:
+            return path
+        migrated = migrated or "MIGRATE" in state["done"]
+    target = personal_target(len(earlier) + 1)
+    raw = render(target, 72, scope=CODE_SCOPE if migrated else LEARNING_SCOPE, migrated=migrated)
+    work = Path(target["work"])
+    work.mkdir(mode=0o700)
+    _atomic_write(work, "session-plan.json", raw)
+    return work / "session-plan.json"
+
+
+def rollback_plan(revision):
+    """The attempt whose migration is to be undone."""
+    for _, path, state in reversed(list(attempts(revision))):
+        if not state.get("rolled_back") and (state["started"] == "MIGRATE" or "MIGRATE" in state["done"]):
+            return path
+    raise Stop("nothing to roll back: the personal database was not changed")
+
+
+def upgrade(ask=input, unlock=None):
+    """The whole upgrade under one typed word. The caller holds the operation lock."""
+    revision = run("git", "-C", str(REPO), "rev-parse", "HEAD")
+    print(f"Upgrade the personal database and release to {revision[:12]}, then renew the approval for seven days.\n"
           "It makes an encrypted backup, proves that the backup restores, tries the change on a copy, keeps a copy of the current\n"
           "database, applies the change and checks that every existing row is the same. It stops at the first problem.\n"
           "Nothing is sent. It takes about ten minutes.")
     require(ask("Type upgrade to continue: ").strip() == "upgrade", "not started")
-    pin = sha256(raw).hexdigest()
-    session = Session(approved(path, pin), pin, unlock=unlock,
+    path = next_attempt(revision)
+    pin = sha256(path.read_bytes()).hexdigest()
+    session = Session(approved(path, pin, late=True), pin, unlock=unlock,
                       ask=lambda text: (print(text.rsplit("\n", 1)[0]), text.rsplit("Type ", 1)[1].split()[0])[1])
     session.execute()
     return session
@@ -617,6 +662,7 @@ def main(argv=None):
         print("Database files to apply:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")
         return
+    lock = operation_lock()                     # held until this program ends
     if args.action == "upgrade":
         require(not run("git", "status", "--porcelain"), "run it from a clean checkout of the release revision")
         helper = runpy.run_path(str(REPO / "scripts/with-recovery-key.py"), run_name="upgrade_unlock")
@@ -624,9 +670,9 @@ def main(argv=None):
         print("Upgrade complete. STOP is in place. Start the bot as usual; the new approval opens within ten minutes.")
         return
     if args.action == "rollback" and args.plan is None:
-        args.plan = STATE / f"m2-release-{run('git', '-C', str(REPO), 'rev-parse', 'HEAD')[:12]}/session-plan.json"
+        args.plan = rollback_plan(run("git", "-C", str(REPO), "rev-parse", "HEAD"))
         args.approve = sha256(args.plan.read_bytes()).hexdigest()
-    session = Session(approved(args.plan, args.approve), args.approve)
+    session = Session(approved(args.plan, args.approve, late=args.action == "rollback"), args.approve)
     if args.action == "rollback":
         session.rollback()
         print("PASS rollback: the database equals its pre-migration backup and is stopped. STOP is in place.")

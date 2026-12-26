@@ -134,32 +134,73 @@ class UpgradeSession(unittest.TestCase):
             with self.assertRaisesRegex(U["Stop"], "no completed session"):
                 U["personal_target"]()
 
-    def test_upgrade_needs_the_word_and_a_stopped_bot_and_keeps_its_plan(self):
-        space, runs = U["upgrade"].__globals__, []
-        (self.dir / "state").mkdir(mode=0o700)
-        target = dict(self.plan["target"], work=str(self.dir / "state/work"))
-
-        class Fake:
-            def __init__(self, plan, pin, **kw): runs.append((pin, kw["ask"]("x\nType migrate to continue: ")))
-            def execute(self): pass
-
-        def render(target, hours, scope):
-            self.plan["expires"] += 1           # another rendering would have another digest
-            return canonical(dict(self.plan, scope=scope, target=target, steps=[list(s) for s in U["LEARNING_STEPS"]]))
-
-        with mock.patch.dict(space, STATE=self.dir / "state", personal_target=lambda: target, render=render, Session=Fake), mock.patch("builtins.print"):
-            with self.assertRaisesRegex(U["Stop"], "not started"):
-                U["upgrade"](ask=lambda _: "yes")
-            for _ in range(2):
-                U["upgrade"](ask=lambda _: "upgrade")
-            self.assertEqual((len(set(runs)), runs[0][1]), (1, "migrate"))
-            auto = self.write("state/autostart.json", b"{}")
+    def test_the_operation_lock_needs_a_stopped_bot(self):
+        with mock.patch.dict(U["operation_lock"].__globals__, STATE=self.dir):
+            held = U["operation_lock"]()
+            with self.assertRaisesRegex(U["Stop"], "is running"):
+                U["operation_lock"]()
+            held.close()
+            auto = self.write("autostart.json", b"{}")
             with self.assertRaisesRegex(U["Stop"], "background run"):
-                U["upgrade"](ask=lambda _: "upgrade")
+                U["operation_lock"]()
             auto.unlink()
             (self.dir / "operator/STOP").unlink()
             with self.assertRaisesRegex(U["Stop"], "STOP is not in place"):
-                U["upgrade"](ask=lambda _: "upgrade")
+                U["operation_lock"]()
+
+    def test_an_interrupted_upgrade_starts_again_until_its_cutover(self):
+        space, revision, made = U["next_attempt"].__globals__, "b" * 40, []
+
+        def target(number):
+            return dict(work=str(self.dir / f"m2-release-{'b' * 12}{f'-attempt-{number}' if number > 1 else ''}"))
+
+        def render(target, hours, scope, migrated):
+            made.append((scope == U["CODE_SCOPE"], migrated))
+            return b"{}"
+
+        def ends(number, done=(), started=None, **state):
+            work = Path(target(number)["work"])
+            self.write(f"{work.name}/progress.json", canonical(dict(state, done=list(done), started=started, results={})))
+            return work / "session-plan.json"
+
+        with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render):
+            plan = lambda: U["next_attempt"](revision)
+            self.assertEqual(plan().parent.name, "m2-release-" + "b" * 12)
+            ends(1, ["BACKUP"])                                  # nothing changed yet: afresh, with the migration
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-2", (False, False)))
+            with self.assertRaisesRegex(U["Stop"], "nothing to roll back"):
+                U["rollback_plan"](revision)
+            second = ends(2, ["BACKUP"], "MIGRATE")
+            with self.assertRaisesRegex(U["Stop"], "run rollback, then upgrade"):
+                plan()
+            self.assertEqual(U["rollback_plan"](revision), second)
+            ends(2, ["BACKUP"], "MIGRATE", rolling_back=True)
+            with self.assertRaisesRegex(U["Stop"], "run rollback again"):
+                plan()
+            ends(2, ["BACKUP"], "MIGRATE", rolled_back=True)
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-3", (False, False)))
+            third = ends(3, ["BACKUP", "MIGRATE"])               # migrated: only the rest, from a new backup
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-4", (True, True)))
+            self.assertEqual(U["rollback_plan"](revision), third)
+            for done, started in (((), "CUTOVER"), (("CUTOVER",), None)):
+                fourth = ends(4, done, started)
+                self.assertEqual(plan(), fourth)                 # the same plan goes on
+            ends(4, ["CUTOVER", "PARK"])
+            with self.assertRaisesRegex(U["Stop"], "already installed"):
+                plan()
+
+    def test_a_late_plan_is_accepted_only_to_finish_or_go_back(self):
+        old = dict(self.plan, opens=self.plan["opens"] - 9000, expires=self.plan["opens"] - 10)
+        raw = canonical(old)
+        path = self.write("plan.json", raw)
+        self.assertEqual(U["approved"](path, sha256(raw).hexdigest(), late=True)["opens"], old["opens"])
+        with self.assertRaisesRegex(U["Stop"], "window"):
+            U["approved"](path, sha256(raw).hexdigest())
+
+    def test_upgrade_needs_the_word(self):
+        with mock.patch.dict(U["upgrade"].__globals__, next_attempt=lambda revision: self.fail("planned")), mock.patch("builtins.print"):
+            with self.assertRaisesRegex(U["Stop"], "not started"):
+                U["upgrade"](ask=lambda _: "yes")
 
     def test_a_database_change_is_never_code_only(self):
         space = U["changed_files"].__globals__
@@ -191,7 +232,7 @@ class UpgradeSession(unittest.TestCase):
             s.rollback()
         s.state.update(done=["SNAPSHOT"], head=s.journal_head())
         self.write("tip/head.json", b'{"sequence":2}')
-        with self.assertRaisesRegex(U["Stop"], "cutover has started"):
+        with self.assertRaisesRegex(U["Stop"], "cutover started after"):
             s.rollback()
 
     def test_one_session_at_a_time_and_no_foreign_directory(self):

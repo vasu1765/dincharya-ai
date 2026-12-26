@@ -4,22 +4,25 @@
 
 ## 1. Upgrade (about ten minutes)
 
-Stop the bot first (Ctrl+C, or `personal-operate.py disable`). Then, from the prepared release folder:
+From the prepared release folder. `disable` stops the bot and its autostart first:
 
 ```bash
 cd ~/dincharya-release-<revision>
-~/venvs/m2-context-safe/bin/python -B scripts/upgrade-session.py upgrade
+P=~/venvs/m2-context-safe/bin/python
+$P -B scripts/personal-operate.py disable
+$P -B scripts/upgrade-session.py upgrade
+$P -B scripts/personal-operate.py enable
 ```
 
 Typing `upgrade` is the one approval. It checks the installation, backs up, proves the backup restores, tries the change on a copy, keeps a copy of the
-current database, applies the change, compares every existing row, renews the approval for seven days and prepares the new release. STOP stays in place.
+current database, applies the change, compares every existing row, renews the approval for seven days and prepares the new release. STOP stays in place
+until you type `enable`.
 
-- **Interrupted:** run the same command again.
-- **Failed before the renewal:** `scripts/upgrade-session.py rollback` puts the earlier database back. The earlier release still works.
-- **Failed after the renewal began:** leave STOP in place and ask for an inspection. There is no automatic way back from there.
+- **Stopped or interrupted:** run `upgrade` again. Before the renewal it starts afresh with a new backup; after that it finishes the same renewal.
+- **It says the migration failed:** run `$P -B scripts/upgrade-session.py rollback`, which puts the earlier database back, then `upgrade` again or stay on
+  the earlier release. If the bot was used after the change, rollback refuses, because it would lose that use; `upgrade` finishes instead.
+- From now on run `personal-operate.py` from this release folder. The copy in `~/dincharya-personal` works again once that checkout has this release.
 - The copy of the old database is a Docker volume named `dincharya_personal_pg17_pre_<revision>`. Remove it when you are satisfied.
-
-Then start the bot as usual.
 
 ## 2. Personal acceptance (about fifteen minutes, in Telegram)
 

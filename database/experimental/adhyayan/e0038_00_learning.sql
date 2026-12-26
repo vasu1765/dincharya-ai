@@ -169,6 +169,8 @@ BEGIN
    WHEN r.goal IS NOT NULL AND g.version<>r.goal_version THEN 'stale'
    WHEN r.action='goal' AND EXISTS(SELECT FROM adhyayan.goal x WHERE x.owner_scope=who AND x.state<>'archived' AND lower(x.title)=lower(b->>'title'))
      THEN 'stale'
+   WHEN b->>'state' IN ('completed','archived') AND EXISTS(SELECT FROM beta.proposal p WHERE p.id=adhyayan.current_rule(r.goal) AND p.state='active')
+     THEN 'stale'
    WHEN r.action='report' AND EXISTS(SELECT FROM adhyayan.progress_event e
      WHERE e.session=(b->>'session')::uuid OR e.attempt=(b->>'attempt')::uuid) THEN 'stale'
    ELSE 'applied' END;
@@ -191,6 +193,9 @@ BEGIN
        skill_level=CASE WHEN b?'skill_level' THEN coalesce(b->>'skill_level','unspecified') ELSE x.skill_level END,
        target_date=CASE WHEN b?'target_date' THEN (b->>'target_date')::date ELSE x.target_date END,
        weekly_minutes=CASE WHEN b?'weekly_minutes' THEN (b->>'weekly_minutes')::integer ELSE x.weekly_minutes END WHERE x.id=r.goal;
+     -- An open plan preview of a goal that ends here can no longer be confirmed.
+     UPDATE beta.proposal p SET expires=clock_timestamp() FROM adhyayan.plan l WHERE b->>'state' IN ('completed','archived')
+       AND l.goal=r.goal AND p.id=l.proposal AND p.state='pending' AND p.expires>clock_timestamp();
    ELSIF r.action='topic' THEN
      UPDATE adhyayan.topic t SET title=CASE WHEN b?'title' THEN b->>'title' ELSE t.title END,
        state=CASE WHEN b?'state' THEN b->>'state' ELSE t.state END WHERE t.id=(b->>'topic')::uuid AND t.goal=r.goal;

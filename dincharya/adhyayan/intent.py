@@ -123,10 +123,15 @@ def _goal(raw, today, change=False):
 
 
 def _rename(raw):
-    parts = re.split(r"\s+to\s+", raw, flags=re.I)
-    if len(parts) != 2:
+    """Every reading of "old to new": a title can contain "to" itself, and the existing titles decide."""
+    pairs = [(raw[:m.start()], _title(raw[m.end():])) for m in re.finditer(r"\s+to\s+", raw, re.I)]
+    if not pairs:
         raise Clarify("What should it be called? Try rename Algebra to Linear algebra.")
-    return parts[0], _title(parts[1])
+    return pairs
+
+
+def _readings(found):
+    return dict(found[0], readings=found) if len(found) > 1 else found[0]
 
 
 def _lifecycle(raw, today):
@@ -139,8 +144,8 @@ def _lifecycle(raw, today):
     if verb == "change":
         return _goal(match[2], today, change=True)
     if verb == "rename":
-        old, new = _rename(match[2])
-        return LearningRequest("goal_change", dict(goal=_title(old), changes={"title": new}))
+        return LearningRequest("goal_change", _readings(
+            [dict(goal=_title(old), changes={"title": new}) for old, new in _rename(match[2])]))
     return LearningRequest("goal_change", dict(goal=_title(match[2]), changes={
         "state": {"finish": "completed", "archive": "archived", "reopen": "active"}[verb]}))
 
@@ -151,8 +156,7 @@ def _topic_change(raw):
         raise Clarify("What should I change? Try /topic rename Vectors to Vector spaces, or /topic reopen Vectors.")
     if _word(match[1]) == "reopen":
         return LearningRequest("topic_change", dict(**_topic(match[2]), changes={"state": "pending"}))
-    old, new = _rename(match[2])
-    return LearningRequest("topic_change", dict(**_topic(old), changes={"title": new}))
+    return LearningRequest("topic_change", _readings([dict(**_topic(old), changes={"title": new}) for old, new in _rename(match[2])]))
 
 
 def _topics(raw):

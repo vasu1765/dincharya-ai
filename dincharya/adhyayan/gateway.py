@@ -171,6 +171,8 @@ class Study:
         if len(found) == 1:
             return found[0]
         if not goals:
+            if self.goals(archived=True):
+                raise Clarify("All your goals are archived. See them with /goal archived, or start one with /learn.")
             raise Clarify("You have no learning goals yet. Try /learn Linear algebra by 30 June 2028, beginner, 4 hours a week.")
         if name is None and not found:
             raise Clarify("You have no study plan yet. Try /plan " + goals[0]["title"] + " Mon Wed Fri 7pm 45 min.")
@@ -185,13 +187,16 @@ class Study:
 
     def goal_change(self, request, f, now):
         """Finish, archive, reopen, rename, or change the deadline, level or weekly time."""
-        goals, changes = self.goals(archived=True), f["changes"]
+        goals = self.goals(archived=True)
+        titles = {g["title"].casefold() for g in goals if g["state"] != "archived"}
+        f = next((r for r in reversed(f.get("readings", ())) if r["goal"].casefold() in titles), f)
+        changes = f["changes"]
         state = changes.get("state")
         named = [g for g in goals if g["title"].casefold() == f["goal"].casefold()]
         pool = [g for g in named if (g["state"] != "active") == (state == "active")] or named        # an archived goal can share a title
         if state != "active":
             pool = [g for g in pool if g["state"] != "archived"]
-        goal = pool[-1] if pool else self.find_goal(f["goal"], [g for g in goals if g["state"] != "archived"])
+        goal = _current(pool) if pool else self.find_goal(f["goal"], [g for g in goals if g["state"] != "archived"])
         title, wanted = goal["title"], changes.get("title", goal["title"])
         if state == goal["state"]:
             raise Clarify(f"{title} is already {'active' if state == 'active' else 'finished'}.")
@@ -217,6 +222,8 @@ class Study:
         return self.draft(request, "change", goal, body, text)
 
     def topic_change(self, request, f, now):
+        titles = {t["title"].casefold() for g in self.goals() for t in g["topics"]}
+        f = next((r for r in reversed(f.get("readings", ())) if r["topic"].casefold() in titles), f)
         goal, topic = self.find_topic(f)
         self.open_goal(goal)
         changes = f["changes"]
@@ -234,7 +241,7 @@ class Study:
         goal = None
         if f["goal"]:
             goals = self.goals(archived=True)
-            goal = next((g for g in goals if g["title"].casefold() == f["goal"].casefold()), None) or self.find_goal(f["goal"], goals)
+            goal = _current([g for g in goals if g["title"].casefold() == f["goal"].casefold()]) or self.find_goal(f["goal"], goals)
         rows, = self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"] if goal else None, 30)
         if not rows:
             return self.review.reply(request, "No reports yet. After studying, send /done with the topic, for example /done Matrices 40 min.")
@@ -253,7 +260,7 @@ class Study:
         if found:
             raise Clarify("Which one?\n" + "\n".join(f"{g['title']} / {t['title']}" for g, t in found))
         if not f["goal"] and any(g["title"].casefold() == f["topic"].casefold() for g in goals):
-            raise Clarify(f"{f['topic']} is a goal, not a topic. To finish the whole goal, send /goal finish {f['topic']}.")
+            raise Clarify(f"{f['topic']} is a goal, not a topic. Name one of its topics, or send /goal to see how to change the whole goal.")
         raise Clarify(f"I can't find a topic called {f['topic']}. Send /topics with a goal name to list its topics.")
 
     def topics(self, request, f, now):
@@ -410,8 +417,6 @@ class Study:
         if not goals:
             if f["archived"]:
                 raise Clarify("You have no archived goals.")
-            if every:
-                raise Clarify("All your goals are archived. See them with /goal archived, or start one with /learn.")
             self.find_goal(None, goals)
         return self.review.reply(request, fit(("Archived goals\n" if f["archived"] else "Your learning goals\n") + "\n".join(self.goals_list(goals))))
 
@@ -619,6 +624,11 @@ def _minutes(answer):
     if not parts or not parts[0].isdecimal() or parts[1:] not in ([], ["min"], ["mins"], ["minute"], ["minutes"]):
         return -1
     return int(parts[0]) if int(parts[0]) <= 1440 else -1
+
+
+def _current(goals):
+    """Of goals with one title: the one still in use, otherwise the newest archived one."""
+    return next((g for g in goals if g["state"] != "archived"), goals[-1] if goals else None)
 
 
 def _goal_text(level, target, weekly):
