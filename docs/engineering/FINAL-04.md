@@ -82,7 +82,10 @@ and refusals. The new disposable case `L3-RELEASE-UPGRADE` passed in 239 s on Po
 871 rows in 68 tables unchanged, a repeat migration refused, and a reminder delivered afterwards. Each file commits
 separately, so a failure part way keeps STOP and restores from the captured archive.
 
-This changes the release, so R needs a successor before L3. The attended digest also needs a migrated database, a new
+**Successor candidate `6808465`** (local, not published). Codex: ACCEPT after one correction. The full offline suite ran
+2,554 tests with no failure and 10 skipped. The closeout and the 327-entry manifest pass.
+
+This changes the release, so R needs that successor before L3. The attended digest also needs a migrated database, a new
 finite approval and new custody. It cannot be prepared honestly before those exist.
 
 ## Owner actions

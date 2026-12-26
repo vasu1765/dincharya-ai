@@ -1,5 +1,8 @@
 # M2 Level 3 attended execution: configuration and approval packet
 
+> **Do not render or run this packet at `85a3a2c`.** The parked inspection found the installed database at `e0035_09`.
+> It must first be upgraded with the successor in [FINAL-04](FINAL-04.md#c-parked-inspection). Then use that revision as `R`.
+
 **Date:** 26 December 2026. **Status:** prepared, not executed. **Production:** under STOP.
 
 The attended run acts on the personal deployment. Steps A5–A7 lift STOP for one bounded window and send one real
