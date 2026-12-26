@@ -220,5 +220,22 @@ class Reading(unittest.TestCase):
             self.assertEqual(delhi_sun.sun_times(None, None, near), {"sunrise_at": near[0], "sunset_at": None})
 
 
+class LeftoverDateWords(unittest.TestCase):
+    """A date the parser reads only in part is refused, never saved as another date."""
+
+    def test_refused(self):
+        for text in ("two days after tomorrow", "a week from today", "last Friday", "by Friday", "before Friday"):
+            with self.subTest(text=text):
+                review = live_review()
+                self.assertNotEqual(say(review, f"Schedule Yoga {text} at 6 PM"), "preview")
+                review.emit.assert_not_called()
+
+    def test_same_words_inside_a_title_or_a_rule(self):
+        for text in ("Call from Mom tomorrow", "Read by the lake tomorrow", '"Stand by" tomorrow',
+                     "Yoga day after tomorrow", "Yoga every month on the last Friday"):
+            with self.subTest(text=text):
+                self.assertEqual(say(live_review(), f"Schedule {text} at 6 PM"), "preview")
+
+
 if __name__ == "__main__":
     unittest.main()

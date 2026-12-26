@@ -58,7 +58,7 @@ class UnsupportedReplyTests(unittest.TestCase):
 
     def test_preview_beta_withheld_message_is_shown(self):
         review = make_review()
-        reason = "Lunar and festival scheduling is withheld in the personal beta."
+        reason = "I can’t schedule a lunar or festival date from that wording."
         with patch("dincharya.daily_review.preview", side_effect=Clarify(reason)):
             reply = say(review, "Remind me about Diwali every year at 7 AM")
         self.assertIn(reason, reply)

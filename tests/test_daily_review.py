@@ -92,7 +92,7 @@ class DailyTests(unittest.TestCase):
         self.rows((uuid4(),),(True,),(None,))
         self.call.side_effect=self.receipt
         # Curated bounded reply (was the generic "Please ..." text); asserts the specific guidance.
-        guidance="Use a daily or weekly rule, every year on MM-DD, on YYYY-MM-DD, or an explicit annual lunar rule."
+        guidance="I couldn’t read the day and time. For example: Schedule Walk every day at 6:30 AM, or Schedule Dentist on 2027-01-15 at 5 PM."
         self.assertEqual(guidance,self.submit(message=m))
         self.assertEqual(guidance,self.submit(message=m))
         self.call.assert_called_once()

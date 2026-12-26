@@ -20,7 +20,7 @@ NOW = datetime(2026, 12, 11, 6, tzinfo=timezone.utc)
 IST = ZoneInfo("Asia/Kolkata")
 TAG = "uatoffline01"
 EVIDENCE = "offline-dispatcher"
-GENERIC = "Use a daily or weekly rule, every year on MM-DD"
+GENERIC = "I couldn’t read the day and time. For example"
 CLASS_PATTERNS = (  # first match wins; replies of the release dispatcher (daily_live.py, local_intent.py ...)
     ("read", r"^Schedule in IST\.|reviewed observance dates|^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2} [A-Za-z]+ \d{4} · IST$"),
     ("aborted", r"^Cancelled the unfinished request|^Nothing was drafted\. Send one complete request"),
