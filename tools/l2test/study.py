@@ -308,7 +308,13 @@ def two_reminders(env):
     press(env, *button(ask(env, "/settings set reminder_offsets 1 minute before, at start"), "pref/yes/"))
     try:
         due, mark = next_minute_due(130), env.api.mark()
-        press(env, *plan(env, f"/plan {t} {DAYS[due.weekday()]} {due:%H:%M} 20 min for 1 sessions"))
+        shown = say(env, f"/plan {t} {DAYS[due.weekday()]} {due:%H:%M} 20 min for 1 sessions", timeout=30)
+        clash = next((e for e in shown if any(b["callback_data"].startswith("approve|") for b in buttons(e))), None)
+        if clash:                       # the previous case's session is still running: approve the disclosed conflict
+            press(env, *button(clash, "approve|"), timeout=30)
+        else:
+            press(env, *confirmation(shown))
+        active(env, gid)
 
         def reminder(after):
             got = env.api.wait_for(after, lambda e: e["method"] == "sendMessage" and f"Study: {t} · " in e["body"].get("text", "")
