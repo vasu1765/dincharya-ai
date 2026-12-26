@@ -574,6 +574,8 @@ def upgrade(ask=input, unlock=None):
     except BlockingIOError:
         raise Stop("the bot is running; stop it first") from None
     require((Path(target["operator_root"]) / "STOP").exists(), "STOP is not in place; stop the bot first")
+    require(not (STATE / "autostart.json").exists(),     # a restart during the upgrade would start the earlier release
+            "the background run is switched on; run personal-operate.py disable first")
     if not path.exists():
         raw = render(target, 72, scope=LEARNING_SCOPE)
         work.mkdir(mode=0o700, exist_ok=True)

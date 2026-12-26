@@ -153,6 +153,10 @@ class UpgradeSession(unittest.TestCase):
             for _ in range(2):
                 U["upgrade"](ask=lambda _: "upgrade")
             self.assertEqual((len(set(runs)), runs[0][1]), (1, "migrate"))
+            auto = self.write("state/autostart.json", b"{}")
+            with self.assertRaisesRegex(U["Stop"], "background run"):
+                U["upgrade"](ask=lambda _: "upgrade")
+            auto.unlink()
             (self.dir / "operator/STOP").unlink()
             with self.assertRaisesRegex(U["Stop"], "STOP is not in place"):
                 U["upgrade"](ask=lambda _: "upgrade")
