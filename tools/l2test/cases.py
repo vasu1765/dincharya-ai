@@ -631,11 +631,105 @@ def lunar_schedule(env):
     check(by_title(env, t)[0][1] == "cancelled" and not occurrences(env, pid), "lunar rule not cancelled")
 
 
+# -- PAN-15: the owner's Ekadashi requests of 12 December, with both adjacent calendar periods published ---------------
+PAN15 = tuple(f"{window}/purnimanta-{ordinal}" for window in ("incident", "forecast") for ordinal in (11, 26))
+
+
+def pan15_dates(now=None):
+    """(Shukla days, Krishna days, first covered day, end) still ahead at 06:00 IST in the earliest reviewed period where
+    both have one, read from the digest-verified files. None when neither period has a pair left."""
+    from tools.uat.isolated import lunar_fixture as fx
+    now = (now or datetime.now(IST)) + timedelta(seconds=30)
+    _, _, files = fx.load(Path(__file__).resolve().parents[2])
+    for shukla, krishna in (PAN15[:2], PAN15[2:]):
+        profiles = [json.loads(files[f"{name}.profile"]) for name in (shukla, krishna)]
+        ahead = [[d for d in fx.selected_days(p)
+                  if now < datetime.fromisoformat(d).replace(hour=6, tzinfo=IST) < now + timedelta(days=400)] for p in profiles]
+        if all(ahead):
+            return (*ahead, profiles[0]["first"], profiles[0]["end"])
+    return None
+
+
+def pan15_precheck(now=None):
+    return None if pan15_dates(now) else "the reviewed calendar files have no Shukla and Krishna Ekadashi pair ahead"
+
+
+def pan15_request(env, text):
+    """The two-message conversation; a calendar question is answered when no preference is saved. Returns the preview."""
+    out = say(env, text, timeout=60)
+    check(out and "automatic future occurrences?" in " ".join(texts(out)), "no approval question: %r" % texts(out))
+    out = say(env, "automatic future occurrences", timeout=60)
+    if any("Choose Amanta or Purnimanta" in x for x in texts(out)):
+        out = say(env, "Purnimanta; ordinary", timeout=60)
+    page = next((e for e in out if e["method"] == "sendMessage" and buttons(e)), None)
+    check(page, "no preview: %r" % texts(out))
+    return page["result"]["message_id"], next(b["callback_data"] for b in buttons(page) if
+                                              b["callback_data"].startswith("confirm/")), page["body"]["text"]
+
+
+def pan15_journey(env):
+    """One request for every Ekadashi, then Shukla and Krishna separately. All dates come from the reviewed files."""
+    def created(mid, confirm, expected):
+        done = press(env, mid, confirm)
+        check(any("Confirmed" in x for x in texts(done)), "no confirmation: %r" % texts(done))
+        pid = confirm.split("/", 1)[1]
+        starts = [r[0].astimezone(IST) for r in occurrences(env, pid)]
+        check([f"{s:%Y-%m-%d %H:%M}" for s in starts] == [f"{d} 06:00" for d in sorted(expected)],
+              f"created {starts}, reviewed {sorted(expected)}")
+        return pid
+
+    def cancelled(title, pid):
+        press(env, *confirmation(press(env, *rule_button(env, title, "Cancel"))))
+        check(rule(env, pid)[0] == "cancelled" and not occurrences(env, pid), f"{title} not cancelled")
+
+    def day(text):
+        return datetime.fromisoformat(text).strftime("%d %b %Y")
+
+    shukla, krishna, first, end = pan15_dates()
+    last = (datetime.fromisoformat(end) - timedelta(days=1)).strftime("%d %b %Y")
+    mid, confirm, body = pan15_request(env, "Schedule UAT-M Yoga every Ekadashi at 6 AM for 1 hour")
+    for want in ("both Pakshas", day(shukla[0]), day(krishna[0]), f"Common coverage {day(first)} through {last}",
+                 "Automatic within this common coverage", "reviewed astronomical calculation"):
+        check(want in body, f"{want!r} not in the preview: {body!r}")
+    cancelled("uat-m yoga", created(mid, confirm, shukla + krishna))
+    rules = []
+    for name, dates in (("Shukla", shukla), ("Krishna", krishna)):
+        mid, confirm, body = pan15_request(
+            env, f"Schedule UAT-M {name} every {name} Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review")
+        for want in (day(dates[0]), f"Profile ends {last}", "Automatic within this exact profile"):
+            check(want in body, f"{want!r} not in the {name} preview: {body!r}")
+        rules.append((f"uat-m {name.lower()}", created(mid, confirm, dates)))
+    for title, pid in rules:
+        cancelled(title, pid)
+
+
+def lunar_pan15(env):
+    pan15_journey(env)
+    # A rule ends with its period. The next period can be reserved now with the exact profile (LUNAR-PUBLICATION.md).
+    if pan15_dates()[2] == "2026-12-04":
+        out = say(env, f"/lunar-rule {env.lunar_pins[PAN15[2]]} auto 06:00 UAT-M Next; duration 60", timeout=60)
+        page = next((e for e in out if e["method"] == "sendMessage" and buttons(e)), None)
+        check(page and "18 Mar 2027" in page["body"]["text"] and "Profile ends 31 Dec 2027" in page["body"]["text"],
+              "no preview for the next period: %r" % texts(out))
+        press(env, page["result"]["message_id"], buttons(page)[0]["callback_data"])
+        check(len(occurrences(env, by_title(env, "UAT-M Next")[0][0])) == 10, "next period not reserved")
+    # The owner's read-only check, on a database that holds only these four of the 120 profiles.
+    import runpy
+    tool = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lunar-coverage.py"))
+    env.admin.execute("ALTER ROLE personal_backup LOGIN")
+    report = tool["read"](env.pg.name)
+    check([(w["first_day"], w["end_day"], w["rules"], w["reviewed"]) for w in report["windows"]]
+          == [("2026-12-04", "2027-03-16", 2, 2), ("2027-03-16", "2028-01-01", 2, 2)], f"coverage {report}")
+    check(tool["decide"](report, rules=2)[0] in ("valid", "refresh") and tool["decide"](report)[0] == "publish",
+          f"coverage verdict {tool['decide'](report, rules=2)}")
+
+
 # Cases that deliberately leave the database fenced for inspection run in their own fresh environment.
-ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-DISCONNECT-RESTORE", "L2-LUNAR-SCHEDULE")
+ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-DISCONNECT-RESTORE", "L2-LUNAR-SCHEDULE",
+            "L2-LUNAR-PAN15")
 # Per-case environment options and prechecks (a precheck returns None or the exact reason the case cannot run now).
-ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,))}
-PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck}
+ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,)), "L2-LUNAR-PAN15": dict(lunar=PAN15)}
+PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck, "L2-LUNAR-PAN15": pan15_precheck}
 # Order matters: shared rules first, then real-time reminder faults (each leaves the worker in its designed state).
 CASES = [
     ("L2-BIND", bind), ("L2-LOOKUP-CIVIL", lookup_civil), ("L2-LOOKUP-PANCHANG", lookup_panchang),
@@ -649,4 +743,5 @@ CASES = [
     ("L2-REMINDER-DELIVERY", reminder_delivery), ("L2-CRASH-BEFORE-SEND-RESTART", crash_before_send),
     ("L2-FAULT-KILL-AFTER-SEND", kill_after_send), ("L2-FAULT-UNKNOWN-OUTCOME", unknown_outcome),
     ("L2-DISCONNECT-RESTORE", disconnect_restore), ("L2-LUNAR-SCHEDULE", lunar_schedule),
+    ("L2-LUNAR-PAN15", lunar_pan15),
 ]
