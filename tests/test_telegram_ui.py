@@ -492,10 +492,13 @@ class LunarWords(unittest.TestCase):
     def test_nothing_in_a_lunar_request_is_left_out_silently(self):
         from dincharya.lunar_natural import parse
         request = "Schedule Puja every Shukla Ekadashi at 6 AM"
-        for tail in (" until 1 March 2027", " for 3 times", " starting 1 March", " except January", "; 1 day before; 15 minutes before", "; early"):
+        for tail in (" until 1 March 2027", " for 3 times", " starting 1 March", " except January", "; 1 day before; 15 minutes before", "; early", "; 1 hr 30 min before",
+                     "; 1 hour and 30 minutes before", "; 15 and 5 minutes before", "; fifteen minutes before", "; at start and 15 min before",
+                     " for three occurrences", " for the next 3 months", " for 6 months", " from 1 March", " for two years"):
             with self.subTest(tail=tail), self.assertRaisesRegex(ValueError, "cannot have|couldn’t read"):
                 parse(request + tail)
         for tail, offsets in (("; 30 mins before", (30,)), ("; 2 hrs before", (120,)), ("; 1 day before, 15 minutes before", (1440, 15)),
+                              ("; 15 min before and at start", (15, 0)), (" for 1 hour, 15 minutes before", (15,)), (" for 1 hour; at start", (0,)),
                               ("; none", ()), ("", None)):
             with self.subTest(tail=tail):
                 self.assertEqual(tuple(sorted(parse(request + tail).offsets or ())), tuple(sorted(offsets or ())))

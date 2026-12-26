@@ -270,7 +270,7 @@ class Installation:
         digest, capture, *_ = self.tools["capture"](self.db, spool, *pins.values(), self.root, self.release, schema="release",
                                                     migration=migration)
         now = int(time.time())
-        plan = dict(pins, revision=self.config["revision"], operator_root=str(self.root), opens=now - 300, expires=now + 3600,
+        plan = dict(pins, revision=self.config["revision"], operator_root=str(self.root), opens=now - 300, expires=now + 600,
                     archive_root=str(spool), archive_sha256=digest, capture_sha256=capture,
                     **{k: self.config[k] for k in ("recovery_key", "recovery_key_sha256")})
         with tempfile.TemporaryDirectory(dir=self.work) as out:
@@ -401,6 +401,8 @@ def weekly_check(it, now):
         last = dict(at=now, passed=now, rows=rows, tables=tables)
         say(f"Weekly restore check passed: {rows} rows in {tables} tables.")
     except Exception as exc:                    # never command lines or database output
+        if it.stopping:                         # a shutdown or `disable` in the middle proves nothing
+            return
         last = dict(last, at=now, problem=type(exc).__name__)
         say(f"Weekly restore check FAILED: {type(exc).__name__}. The nightly backup was made. It is tried again tomorrow.")
         it.tell("The weekly check that your backup can be restored failed. The bot goes on, and the check is repeated every night. "
@@ -439,7 +441,7 @@ def operate(it, clock=time.time, pause=time.sleep):
             it.note("maintenance")
             it.maintain()
             say("Maintenance done: encrypted backup and journal check.")
-            if not it.stopping:
+            if not asked:
                 weekly_check(it, clock())
             if ends - clock() < WARN:
                 it.tell(f"The approval ends {when(ends)}. Run renew before then, or the bot stops.")
@@ -526,7 +528,8 @@ def supervise(it, work):
         reason = f"{type(exc).__name__}; see operation.log"
     finally:
         it.put_stop()
-        if code and it.stopping:
+        asked = it.stopping                     # before `halted` below, which also reads as stopping
+        if code and asked:
             if it.background and reason == "stopped by you":
                 reason = "asked to stop (disable, renew, or a shutdown)"
         elif code and autostart() == "on":      # the next login must not try this again
@@ -537,7 +540,7 @@ def supervise(it, work):
             except subprocess.TimeoutExpired:
                 say("The runtime is still closing.")
         it.note("stopped", reason or "interrupted")
-        if not it.stopping:
+        if not asked:
             it.tell(f"The bot has stopped: {reason or 'interrupted'}. Reminders are not sent until it runs again.")
         say(f"Stopped: {reason}. STOP is in place.")
     return code

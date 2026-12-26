@@ -421,11 +421,13 @@ def read_capture(plan, scope=SCOPE_0032):
 
 def remove_scratch(nonce, name, container):
     """Remove only the labelled scratch; retry until it is confirmed absent or report its exact identity."""
-    residual = [container or "unknown"]
+    residual, until = [container or "unknown"], time.monotonic() + 180      # also when Docker hangs
     for attempt in range(6):
+        if time.monotonic() > until:
+            break
         try:
-            found = set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}").decode().split())
-            found |= set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/{name}$").decode().split())
+            found = set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}", timeout=30).decode().split())
+            found |= set(command("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/{name}$", timeout=30).decode().split())
         except subprocess.SubprocessError:
             time.sleep(1)
             continue
@@ -439,9 +441,9 @@ def remove_scratch(nonce, name, container):
             try:
                 require(HEX.fullmatch(disposable) and (container is None or disposable == container),
                         "cleanup container identity")
-                label = command("docker", "inspect", "-f", '{{ index .Config.Labels "' + LABEL + '" }}', disposable)
+                label = command("docker", "inspect", "-f", '{{ index .Config.Labels "' + LABEL + '" }}', disposable, timeout=30)
                 require(label.decode() == nonce, "cleanup container label")
-                command("docker", "rm", "-f", disposable)
+                command("docker", "rm", "-f", disposable, timeout=30)
             except (subprocess.SubprocessError, ValueError):
                 pass
         time.sleep(1)

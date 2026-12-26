@@ -374,6 +374,20 @@ class BackgroundTests(State):
         self.boot()
         self.assertEqual(self.it.log, ["db", "run"])
 
+    def test_a_stop_nobody_asked_for_is_told_to_the_owner(self):
+        M["set_autostart"]("on")
+        self.it.uncertain = 1
+        self.boot()
+        self.assertEqual(self.wanted(), "halted")
+        self.assertIn("The bot has stopped: a delivery needs inspection", self.it.told[-1])
+
+    def test_a_shutdown_is_not_told(self):
+        M["set_autostart"]("on")
+        self.it.launch = lambda: self.fail("it must not start")
+        self.it.stopping = True
+        self.boot()
+        self.assertEqual(self.it.told, [])
+
     def test_a_halt_is_not_retried_by_the_next_login(self):
         def uncertain():
             self.it.uncertain = 1

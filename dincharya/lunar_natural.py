@@ -62,8 +62,35 @@ class LunarIntent:
     same_date: bool = False
 
 
-UNREAD_LIMIT = re.compile(r"\b(?:until|till|ending|except|skip|starting(?!\s+at\b)|\d+\s*(?:times?|occurrences?))\b")
+COUNT = r"(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a )?few|several)"
+UNREAD_LIMIT = re.compile(
+    rf"\b(?:until|till|tak|through|ending|except|skip|starting(?!\s+at\b)|{COUNT}\s+(?:times?|occurrences?)|\d+(?:times?|x)|"
+    rf"(?:for|within|over)\s+(?:the\s+)?(?:next|first|coming|rest)|(?:for|within|over)\s+(?:only\s+)?{COUNT}\s+(?:days?|weeks?|months?|years?)|"
+    r"from(?!\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|to|baje|बजे)\b)|"
+    r"january|february|march|april|june|july|august|september|october|november|december)\b|तक")
 BEFORE = re.compile(r"\b(?:before|early|earlier|prior|in advance|ahead|pehle)\b|पहले")
+AMOUNT = r"\d+\s*(?:minutes?|hours?|days?)"
+AND = r"\s*(?:,|and\b|&)\s*"
+REMINDERS = re.compile(rf"{AMOUNT}\s*before(?:{AND}(?:{AMOUNT}\s*before|at start))*")
+# An amount just before the first reminder belongs to it: "1 hour 30 minutes before", "15 and 5 minutes before".
+JOINED = re.compile(rf"(?:{AMOUNT}(?:{AND})?|\d+{AND}|\bat start{AND}|\b(?:half|quarter)\b[\w\s]*)\s*$")
+
+
+def reminder_offsets(raw, duration):
+    """The reminder times before the start, or None. Anything only half understood is refused."""
+    found = REMINDERS.search(raw)
+    if not found:
+        return None
+    lead = raw[:found.start()]
+    if duration and re.fullmatch(r"\s*[,;]\s*", lead[duration.end():]):
+        lead = ""                               # "for 1 hour, 15 minutes before": a length, then a reminder
+    offsets = tuple(notification(re.sub(AND, ", ", found[0])))
+    if JOINED.search(lead) or "at start" in raw and 0 not in offsets:
+        raise ValueError(UNREAD_REMINDERS)
+    return offsets
+
+
+UNREAD_REMINDERS = "I couldn’t read the reminders. Write them together, such as 1 day before, 15 minutes before or none."
 
 
 def check_unread(raw, offsets):
@@ -72,7 +99,7 @@ def check_unread(raw, offsets):
         raise ValueError("Lunar schedules cannot have a start date, an end date, a count or exceptions yet, so nothing was saved. "
                          "Send it again without that part. You can cancel the schedule at any time.")
     if len(BEFORE.findall(raw)) > sum(1 for offset in offsets or () if offset):
-        raise ValueError("I couldn’t read the reminders. Write them together, such as 1 day before, 15 minutes before or none.")
+        raise ValueError(UNREAD_REMINDERS)
 
 
 def parse(text, prior=None):
@@ -149,9 +176,8 @@ def parse(text, prior=None):
     offsets=None
     if re.search(r"don't remind|do not remind|no reminder|(?:^|;)\s*none(?:\s*;|$)|बिना याद|yaad mat",raw): offsets=()
     else:
-        before=re.search(r"(\d+\s*(?:minutes?|hours?|days?)\s*before(?:\s*,\s*(?:\d+\s*(?:minutes?|hours?|days?)\s*before|at start))*)",raw)
-        if before: offsets=tuple(notification(before[1]))
-        elif "at start" in raw: offsets=(0,)
+        offsets=reminder_offsets(raw,duration_match)
+        if offsets is None and "at start" in raw: offsets=(0,)
     if offsets is None and re.search(r"\bremind\b|याद दिला|yaad dilao",raw):
         offsets = (0,)
     title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)",raw)
