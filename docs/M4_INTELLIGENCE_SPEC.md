@@ -217,12 +217,94 @@ Main risks: a wider grammar can start to accept what it should refuse, which the
 
 ## 8. Owner decisions
 
-| | Question | Recommended default |
-| --- | --- | --- |
-| 1 | What do *kal* and *parso* mean when scheduling? Today the bot always asks | Tomorrow and the day after, with the date in the preview. Ask only for questions without a clear tense |
-| 2 | Is "Can you schedule yoga tomorrow at 6 AM?" a request? Today it is refused | Yes, show a preview. "Should I" and "Can I" stay questions |
-| 3 | "Yoga tomorrow at 6" without AM or PM? | Ask with two buttons. A change to a draft keeps its half of the day |
-| 4 | Two or more items in one message? | One preview for each, up to three, each confirmed separately |
-| 5 | A language model? | None for now. After WP5 measure a local model only on what still fails. No subscription or paid service |
-| 6 | Festivals: when and which first? | After the language release, with the five named in section 5, both traditions shown |
-| 7 | `recurring_intent.py` cannot change without a re-adoption step from the M2 release | Approve dropping that byte pin for this file. Tests and the corpus protect it better |
+Seven questions. You can answer "all as recommended", or name the ones you want different.
+"Today" is what the Milestone 3 candidate really does. It was run on 26 December 2026 with the corpus clock (Friday 11 December 2026, 11:30), without a
+database or a model. Where sections 3 to 6 say something else, this section and the [work packages](engineering/M4-ASSIGNMENTS.md) are right.
+
+Nothing here can save by itself. Every choice ends in a preview with the weekday and date, and only Confirm saves.
+"The general reply" below means: "Use a daily or weekly rule, every year on MM-DD, …". It does not help you. PR #59 gives it better words, with two examples.
+
+### 1. Does *kal* mean tomorrow, and *parso* the day after, when you schedule?
+
+- **Examples:** "Kal subah 6 baje yoga schedule karo". "Parso subah 6 baje yoga schedule karo".
+- **Today:** the first asks "Kal can mean tomorrow or yesterday. Which day do you mean?" with the buttons *Tomorrow, Sat, 12 Dec* and *Today, Fri, 11 Dec*.
+  The second gets the general reply. So do "Kal subah 6 baje yoga rakh do" and "कल सुबह 6 बजे योग रखो".
+- **If yes:** a preview for Sat, 12 Dec at once, with the line "Kal = tomorrow". Parso gives Sun, 13 Dec.
+- **If no:** the bot asks each time, for both words.
+- **Recommended: yes, but still ask between midnight and 4 AM.** You cannot schedule yesterday, so only tomorrow is left; after midnight people often mean
+  the day that has just begun.
+- **The risk of yes:** if you mean another day and press Confirm without reading the date, the reminder comes on the wrong day. Nothing else warns you.
+- **The cost of no:** one more tap for every kal or parso.
+- A question such as "Kal ki tithi batao" has no clear tense. The bot asks there in both cases.
+
+### 2. Is "Can you schedule …?" a request?
+
+- **Examples:** "Can you schedule yoga tomorrow at 6 AM?". "Can you remind me to call the bank tomorrow at 5 PM?".
+- **Today:** the first asks "Do you want me to schedule this?" with one button, *Yes, show me the preview*. Typing "yes" gets the general reply.
+  The second gets "Please state explicitly if you want to create or change a schedule."
+- **If yes:** the preview comes at once, when the activity, day and time are all there. If one is missing, the bot asks for it.
+- **If no:** the button stays, and is added for "remind me".
+- **Recommended: yes**, for can, could, would and will *you*. The preview already asks the same question.
+- **The cost of no:** one more tap each time. It is not safer.
+- "Should I …?" and "Can I …?" stay questions and never give a preview.
+
+### 3. What if the time has no AM or PM?
+
+- **Examples:** "Schedule yoga tomorrow at 6". "Yoga tomorrow at 6". A change: "Schedule yoga tomorrow at 7 AM", then "make it 8 instead".
+- **Today:** the first asks "Is that 6 AM or 6 PM?" with two buttons. The second and the change get the general reply.
+- **If the bot always asks:** the same two buttons for every form, also in Hindi and Hinglish.
+- **If the bot guesses** (for example 7 to 11 is morning, 1 to 6 is evening): "yoga at 6" becomes 6 PM. That is often wrong.
+- **Recommended: ask for a new schedule. For a change, take the nearer time if it is at most two hours away, otherwise ask.** A wrong half of the day
+  is easy to miss in a preview.
+- **The earlier text was wrong here.** It kept the old half of the day. Then 11 AM and "make it 1" would become 1 AM. With the new rule it is 1 PM,
+  7 AM and "make it 8" is 8 AM, and 5 PM and "make it 11" asks.
+- **The cost of guessing:** no tap, but some reminders twelve hours wrong.
+
+### 4. What if one message holds two or three schedules?
+
+- **Examples:** "Schedule yoga tomorrow at 6 AM and tea at 7 AM". "Kal 7 baje subah walk aur shaam 6 baje gym schedule karo".
+- **Today:** the first gets "Please clarify the extra scheduling details." The second gets the general reply. Nothing is drafted.
+- **Choice A, a list first:** "I found 2: yoga, Sat 6 AM · tea, Sat 7 AM", with one button for each. Each button opens its normal preview.
+- **Choice B, all previews at once:** two or three previews from one message.
+- **Choice C, refuse clearly:** "Please send one schedule at a time."
+- **Recommended: A, up to three.** The database allows one preview per message, and a button press counts as its own message, so A needs no database change.
+- **The earlier text was wrong here.** It recommended B without saying that B needs a database migration.
+- **The cost of the others:** B saves one tap per item but needs the migration. C is the least work, but you type everything again.
+- If an item is unclear, the list says which one and asks about it. "ya" or "or" between two activities is a question, not two items.
+
+### 5. Should a language model help?
+
+- **Example:** "Set aside an hour for reading on Saturday after lunch".
+- **Today:** no model is used. The general reply.
+- **No model:** the M4 parser learns "set aside" and asks "What time?", because "after lunch" is not a time.
+- **A local model:** it may suggest 2 PM. It takes 1 to 5 seconds and most of the free memory. The one tested earlier understood 3 of 10 requests.
+- **Your subscription or a paid service:** your sentence leaves the laptop. Paid use is already excluded by your standing decision.
+- **Recommended: none.** Most failures are missing words or missing memory, and ordinary code fixes those. After WP5 we look at what still fails and ask you
+  only if a local model could help.
+- **The cost of choosing one now:** more work, slower replies, and guesses that you must check.
+
+### 6. Festivals: when, and which first?
+
+- **Examples:** "When is Diwali in 2027?". "Remind me 2 days before Diwali at 9 AM".
+- **Today:** both get "Lunar and festival scheduling is withheld in the personal beta." This is misleading: ordinary tithi schedules do work.
+  Only `/observance janmashtami 2025` and `2026` give festival dates. "Schedule Diwali dinner on 2027-10-29 at 7 PM" works, because you give the date.
+- **Choice A, a small table of published dates:** the bot answers both examples for the years in the table. For other years it says it has no date.
+- **Choice B, calculated dates:** any year, but each festival needs a written rule and at least ten past years to check against.
+- **Choice C, not in M4:** only the misleading reply is corrected.
+- **Recommended: A, as a small package after WP2 that does not delay the M4 release.** First Diwali, Janmashtami, Ram Navami, Maha Shivaratri and Ganesh
+  Chaturthi. Where traditions differ, both dates are shown and you choose.
+- **Section 5 looks too heavy here.** It plans B. For one person, five festivals mean about five dates to check each year. The repository already has
+  published dates for all five in 2027 except Diwali, and for Janmashtami only the Smarta date.
+- **The cost of the others:** A needs new dates once a year. B is the largest package in M4. C means you look up each date yourself.
+
+### 7. Must every later change of `recurring_intent.py` have its own approval record?
+
+- **Example:** "Schedule yoga two days after tomorrow at 6 AM".
+- **Today:** the candidate still previews the wrong day, Sat, 12 Dec, with the title "yoga two days after".
+  You have approved the correction (PR #59). It comes with one new record in the M3 release and then the bot refuses this sentence.
+- **What is left to decide:** M4 changes this file again, in WP1 and WP2. It also changes `beta_preview.py` and `tests/test_beta_cycle1.py`, which have the same lock.
+- **If a record each time:** each change needs new checksums in three places and your approval. Without them the tests fail.
+- **If the lock is dropped:** these files change like all other code: tests, the corpus and a review.
+- **Recommended: drop the lock for these three files after the M3 release.** It proves which bytes you approved for M2, not that the parser is right; it kept
+  a known wrong-day error open.
+- **The cost of keeping it:** at least two extra approvals in M4. The lock on the database files and on all other files stays in both cases.
