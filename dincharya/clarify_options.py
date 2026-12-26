@@ -198,6 +198,8 @@ class Options:
         if m:
             try:
                 given = date.fromisoformat(m[1])
+                if given > today:
+                    return None                                             # too far ahead, not past
                 later = today + timedelta(days=1) if given == today else _date(today.year, given.month, given.day)
                 if later and later < today:
                     later = _date(today.year + 1, given.month, given.day)

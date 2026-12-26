@@ -47,6 +47,7 @@ class Format(unittest.TestCase):
         self.assertEqual(ui.days([date(2026, 12, 28), date(2026, 12, 30), date(2027, 1, 1)]), "Mon, 28 Dec 2026 · Wed, 30 Dec · Fri, 1 Jan 2027")
         self.assertEqual(ui.timing(date(2026, 12, 28), time(17), 45), "Mon, 28 Dec 2026, 5:00 PM to 5:45 PM (IST)")
         self.assertEqual(ui.timing(date(2026, 12, 28), time(23, 30), 120), "Mon, 28 Dec 2026, 11:30 PM to 1:30 AM next day (IST)")
+        self.assertEqual(ui.timing(date(9999, 12, 31), time(23, 30), 120), "Fri, 31 Dec 9999, 11:30 PM to 1:30 AM next day (IST)")
         self.assertEqual([ui.length(n) for n in (1, 45, 60, 90, 1440)], ["1 min", "45 min", "1 hour", "1 hour 30 min", "24 hours"])
         self.assertEqual([ui.reminders(v) for v in ((), (0,), (0, 15, 1440))], ["none", "at start", "1 day before, 15 min before, at start"])
 
@@ -98,7 +99,8 @@ class Clarified(unittest.TestCase):
         self.assertEqual(self.options("Schedule yoga")[0].split("?")[0], "Which day")
 
     def test_complete_or_foreign_texts_get_no_question(self):
-        for text in ("Schedule yoga tomorrow at 6 PM", "hello", "", "/today", "Don’t schedule yoga tomorrow at 6", "What is 6?", "🎉" * 300):
+        for text in ("Schedule yoga tomorrow at 6 PM", "hello", "", "/today", "Don’t schedule yoga tomorrow at 6", "What is 6?",
+                     "Schedule yoga on 2028-06-01 at 6 PM for 2 hours", "🎉" * 300):
             self.assertIsNone(self.options(text), text)
 
 

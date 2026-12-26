@@ -4,7 +4,7 @@
 complete request text it stands for, or a tuple naming an action. The caller decides what an answer does, so a new domain
 can ask with buttons without any routing of its own. Questions live in memory: after a restart a button is unknown and
 says that the question has expired."""
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 import secrets
 
 TEXT_LIMIT = 4096          # Telegram counts UTF-16 units
@@ -60,9 +60,10 @@ def reminders(offsets):
 
 def ending(value, minutes):
     """The end clock of something starting at datetime `value`, naming the day only when it is another one."""
-    end = value + timedelta(minutes=minutes)
-    return clock(end) + ("" if end.date() == value.date() else " next day" if end.date() == value.date() + timedelta(days=1)
-                         else f" on {day(end, year=False)}")
+    late, minute = divmod(value.hour * 60 + value.minute + minutes, 1440)
+    if late < 2:
+        return clock(time(*divmod(minute, 60))) + " next day" * late
+    return f"{clock(time(*divmod(minute, 60)))} on {day(value + timedelta(days=late), year=False)}"
 
 
 def timing(date, start, minutes=None):

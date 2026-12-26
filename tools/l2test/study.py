@@ -177,7 +177,7 @@ def plan_approve(env):
     ask(env, f"/plan cancel {t}", "Resume it before")
     press(env, *plan(env, f"/plan resume {t}"))
     active(env, gid)
-    press(env, *plan(env, f"/plan cancel {t}", "Cancel future occurrences"))
+    press(env, *plan(env, f"/plan cancel {t}", "Its future dates and reminders stop"))
     check(not any(r[1] in ("active", "paused") for r in rules(env, gid)), f"cancel {rules(env, gid)}")
     ask(env, f"/progress {t}", "none planned", "Next topic: Vectors one")
 
