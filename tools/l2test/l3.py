@@ -651,6 +651,7 @@ def session_factory(env, installed_stage, scope):
     """The disposable database as a parked installation. Returns the session script, its operator directory and a factory of
     approved sessions whose only replaced parts are the production identities and the owner's answers."""
     U = runpy.run_path(str(REPO / "scripts/upgrade-session.py"), run_name="l3_upgrade_session")
+    U["render"].__globals__["changed_files"] = lambda operator_root: []     # the disposable approval names no real revision
     work, stage = private_dir(env.run_dir / "session"), env.stage
     operator, source = private_dir(work / "operator"), private_dir(work / "custody-source")
     stg.private_file(operator / "STOP", b"")
@@ -968,7 +969,7 @@ def renewal(env):
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.stop_worker()
     env.db_restart()
-    U, _, operator, _, session = session_factory(env, 1, "CODE_SCOPE")
+    U, _, operator, _, session = session_factory(env, 2, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
@@ -1088,7 +1089,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed = INSTALLED.get(cid)
+        env.pg.installed, env.pg.learning = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed with the learning schema installed
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:

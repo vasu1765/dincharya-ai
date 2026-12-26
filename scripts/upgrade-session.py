@@ -153,9 +153,11 @@ def personal_target():
         work=str(STATE / f"m2-release-{revision[:12]}"), renewal=str(CHAIN / f"renewal-{revision[:12]}"))
 
 
-def changed_files():
-    """Every file that differs from the installed release, except documentation and tests. No database file may."""
-    names = run("git", "-C", str(REPO), "diff", "--name-only", INSTALLED, "HEAD", "--", ".", ":!docs", ":!tests", ":!*.md").splitlines()
+def changed_files(operator_root):
+    """Every file that differs from the release approved now, except documentation and tests. No database file may. A renewal
+    changes none."""
+    approved_now = json.loads((Path(operator_root) / "approval.json").read_bytes())["revision"]
+    names = run("git", "-C", str(REPO), "diff", "--name-only", approved_now, "HEAD", "--", ".", ":!docs", ":!tests", ":!*.md").splitlines()
     require(not any(name.startswith("database/") for name in names), "this release changes the database; it is not code-only")
     return names
 
@@ -168,7 +170,7 @@ def render(target, hours, now=None, scope=SCOPE):
         version=1, scope=scope, revision=run("git", "-C", str(REPO), "rev-parse", "HEAD"),
         host=run("docker", "info", "--format", "{{.ID}}"), opens=opens, expires=opens + int(hours * 3600), target=target,
         epoch=head["authority_epoch"], migration_sha256=sha256(Path(target["migration"]).read_bytes()).hexdigest(),
-        files=changed_files() if scope == CODE_SCOPE else [[name, pin] for name, pin, _ in release()["STAGES"][STAGE[scope]].chain(REPO)],
+        files=changed_files(target["operator_root"]) if scope == CODE_SCOPE else [[name, pin] for name, pin, _ in release()["STAGES"][STAGE[scope]].chain(REPO)],
         steps=[list(step) for step in steps], rollback=rollback))
 
 

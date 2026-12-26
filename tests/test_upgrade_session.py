@@ -159,13 +159,14 @@ class UpgradeSession(unittest.TestCase):
 
     def test_a_database_change_is_never_code_only(self):
         space = U["changed_files"].__globals__
+        self.write("operator/approval.json", canonical(dict(revision="a" * 40)))
         for names, accepted in (("dincharya/a.py\nscripts/b.py", True), ("dincharya/a.py\ndatabase/x.sql", False)):
-            with mock.patch.dict(space, run=lambda *argv: names):
+            with mock.patch.dict(space, run=lambda *argv: names if "a" * 40 in argv else self.fail(argv)):
                 if accepted:
-                    self.assertEqual(U["changed_files"](), ["dincharya/a.py", "scripts/b.py"])
+                    self.assertEqual(U["changed_files"](self.dir / "operator"), ["dincharya/a.py", "scripts/b.py"])
                 else:
                     with self.assertRaisesRegex(U["Stop"], "not code-only"):
-                        U["changed_files"]()
+                        U["changed_files"](self.dir / "operator")
 
     def test_a_started_migration_an_interrupted_rollback_and_missing_stop_all_refuse(self):
         s = self.session()

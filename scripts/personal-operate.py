@@ -146,14 +146,16 @@ def park(it):
 def renewal_target(it, tool, number):
     """Every location comes from the installed release's own sessions. Only the two output directories are new."""
     revision, config = it.config["revision"][:12], it.config
-    migrated = json.loads((STATE / f"m2-release-{tool['INSTALLED']}/progress.json").read_bytes())
+    # Release 902282c has no migration_record; its one migration was made by the session of the release before it.
+    migration = (tool["migration_record"]() if "migration_record" in tool else
+                 json.loads((STATE / f"m2-release-{tool['INSTALLED']}/progress.json").read_bytes())["results"]["MIGRATE"]["record"])
     base = STATE / "m2-stage1"
     return dict(
         container=it.db, volume="dincharya_personal_pg17", network="dincharya-personal_private", operator_root=str(it.root),
         journal=str(it.chain / "journal-parent/authority"), tip=str(it.chain / "tip"), receipts=str(base / "receipts"),
         custody_source=str(it.custody), reviewer_passfile=str(base / "reviewer/personal_cutover_reviewer.pgpass"),
         executor_passfile=str(base / "executor/personal_cutover_executor.pgpass"), bootstrap=str(STATE / "admin/pg-bootstrap"),
-        migration=migrated["results"]["MIGRATE"]["record"],
+        migration=migration,
         **{name: config[name] for name in ("recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256")},
         work=str(STATE / f"m2-release-{revision}-renewal-{number}"), renewal=str(it.chain / f"renewal-{revision}-{number}"))
 
