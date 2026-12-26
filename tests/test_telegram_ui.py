@@ -495,7 +495,8 @@ class LunarWords(unittest.TestCase):
         for tail in (" until 1 March 2027", " for 3 times", " starting 1 March", " except January", "; 1 day before; 15 minutes before", "; early", "; 1 hr 30 min before",
                      "; 1 hour and 30 minutes before", "; 15 and 5 minutes before", "; fifteen minutes before", "; at start and 15 min before",
                      " for three occurrences", " for the next 3 months", " for 6 months", " from 1 March", " for two years", "; 1 hour plus 30 minutes before", " for thirteen occurrences",
-                     "; 15 minutes before and 5 minutes before and 1 hour", " for twenty five weeks", " on 2027-03-18", " for an hour or so"):
+                     "; 15 minutes before and 5 minutes before and 1 hour", " for twenty five weeks", " on 2027-03-18",
+                     "; remind me 15 minutes before and one day", " for thirteen lunar cycles", " for an hour or so"):
             with self.subTest(tail=tail), self.assertRaisesRegex(ValueError, "cannot have|couldn’t read|Give one answer"):
                 parse(request + tail)
         for tail, offsets in (("; 30 mins before", (30,)), ("; 2 hrs before", (120,)), ("; 1 day before, 15 minutes before", (1440, 15)),

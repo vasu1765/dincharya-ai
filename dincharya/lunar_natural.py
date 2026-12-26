@@ -92,6 +92,10 @@ def reminder_offsets(raw, duration):
 UNREAD_REMINDERS = "I couldn’t read the reminders. Write them together, such as 1 day before, 15 minutes before or none."
 
 
+NUMBER_WORDS = ("one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
+                "nineteen|twenty|thirty|forty|fifty|sixty|hundred|half|quarter|couple|dozen")
+
+
 def check_unread(raw, offsets, *read):
     """Refuse a limit or a reminder of a new request that was not understood, instead of leaving it out. Whatever the words,
     every number and every unit of time has to be inside one of the parts already `read`."""
@@ -103,7 +107,7 @@ def check_unread(raw, offsets, *read):
     rest = list(raw)
     for found in filter(None, read):
         rest[found.start():found.end()] = " " * (found.end()-found.start())
-    if re.search(r"\d|\b(?:minutes?|hours?|days|weeks?|times?)\b", "".join(rest)):
+    if re.search(rf"\d|\b(?:minutes?|hours?|days|weeks?|times?|cycles?|{NUMBER_WORDS})\b", "".join(rest)):
         raise ValueError("I couldn’t read every number in this request, so nothing was saved. For example: Schedule Puja every Shukla "
                          "Ekadashi at 6 AM for 1 hour; 1 day before, 15 minutes before.")
 
