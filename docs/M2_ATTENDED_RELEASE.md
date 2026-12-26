@@ -50,8 +50,9 @@ bash scripts/m2-personal-preflight.sh "$REV" "$OPERATOR_ROOT" "$REVIEWED_PYTHON"
    identity, encryption certificate and local ciphertext permissions. Keep the
    recovery private key separate from the running operator and routine storage.
    Record its ciphertext hash and binding to the exact verified journal head.
-   Restore separately with authority disabled, compare histories, and have the
-   independently controlled recovery reviewer sign the exact restore evidence.
+   Restore separately with authority disabled and compare histories. Use the
+   [single-owner restore verification](#single-owner-restore-verification) to
+   verify and sign the exact restore evidence.
    Protect all earlier ledgers and archives. Use the retained history to reconcile
    withdrawn profiles, consumed approvals and verified delivery receipts.
 4. Provision the reviewed journal authentication key, separately witnessed exact
@@ -137,11 +138,10 @@ Vasu is the sole human authorized to sign off on the live rollout. Apply
 this rule to the attended release and any REM-01 continuation that uses its
 release authority. Where an active step calls for a second human rollout
 signature, use Vasu's single decision and retain every required technical
-attestation. Independent engineering review, independent recovery
-verification, separate technical roles and independent custody remain required
-where specified. The people performing those functions attest to their own
-checks. AI and automated engineering reviews are engineering evidence only
-and never authorize live rollout.
+attestation. For personal Acer recovery verification, use the separate
+verification process below. Preserve independent engineering review,
+separate technical roles and custody where specified. AI and automated
+engineering reviews are engineering evidence only and never authorize live rollout.
 
 Keep the release at the parked STOP boundary until the applicable prerequisites
 are met and Vasu gives fresh, explicit authorization for the specific real
@@ -163,3 +163,76 @@ receipt checks in force. A missing or failed recovery check keeps the release
 at STOP. Apply the exact owner authorization checkpoint before any real backup
 or restore action as well as before live rollout, using the corresponding
 approved scope and finite window for each action.
+
+## Single-owner restore verification
+
+For the personal Acer release and its REM-01 continuation, Vasu may accept
+restore evidence after a separate verification run. A second person is not
+required for this technical attestation. This provision applies to the
+restore review only. Use the existing roles and authorization steps for
+cutover, publication, recovery activation and live startup.
+
+1. With STOP in place and exact restore-only authorization recorded, prepare a
+   fresh, separately staged output directory and restore the pinned encrypted
+   archive into a distinct PG17 scratch cluster with tmpfs data, no published
+   ports and Docker network mode `none`. Use only synthetic bootstrap secrets
+   and `NOLOGIN` application roles. Keep the container isolated throughout,
+   including while the restored archive still shows the old enabled authority.
+2. Have the staged restore runner invoke
+   `scripts/rem01_rollback_verify.py before` in a separate process against that
+   scratch ID and its unique label. The verifier reads the independently
+   pinned capture and ciphertext and queries the scratch in read-only
+   transactions. It compares the 0032 catalog markers, full table inventory
+   and fingerprints, cluster identity, original epoch, checkpoint head, history
+   and cursor against the retained capture. Reject a capture with an in-flight
+   sending slot so fencing cannot append an attempt row. The capture binds
+   the retained journal head. Neither phase consults the live database. Keep the cluster up
+   for both checks within the same isolated run.
+3. Apply `beta.fence_restore()` only on that scratch cluster. Then invoke
+   `scripts/rem01_rollback_verify.py after` in a separate read-only process.
+   Verify disabled authority, a new epoch bound to the original epoch, no
+   remaining eligible or in-flight work, and unchanged fingerprints for tables
+   the fence does not modify. Preserve both observations. The runner must clean
+   up only its labeled scratch container and produce no signing payload if any
+   check or cleanup fails. It never creates, mounts or reads a signing key.
+4. For the pre-0033 rollback, only a successful handoff emits the existing
+   canonical rollback payload and its verification receipt. Store both with the
+   exact revision and the separate verification-record digests. The legacy
+   signature binds the payload bytes. The fresh revision and verification
+   records belong in the surrounding acceptance. Keep the earlier self-issued
+   evidence untouched. Do not use the old self-signing runner for this handoff.
+5. Vasu reviews the two observations and signs the exact rollback payload
+   locally with an independently controlled Ed25519 key. If no eligible key is
+   provisioned, create one in separate signing custody and communicate the
+   public PEM SHA-256 independently. The restore, backup and runtime processes
+   never receive that private key. Keep the legacy 64-byte detached signature,
+   approved PEM pin and historical-key rejection. The parked REM-01 gate
+   verifies the signature and its exact scope before any migration approval can
+   be exercised.
+
+The pre-0033 payload is distinct from the day/checkpoint payload accepted by
+`RestoreReviews` after a new daily checkpoint. For that later path, use its
+existing canonical schema and require `RestoreReviews` to accept the signed
+record. The three-field cutover proof is a separate summary derived only after
+the appropriate signed recovery verification. None of these attestations
+authorizes migration, renewal, recovery activation or live startup.
+
+### Restore-only tooling
+
+Use `scripts/restore-rem01-rollback.py` from the exact clean checkout with the
+pinned Python environment and the repository root on `PYTHONPATH`. The runner
+accepts a separate canonical restore-only plan and its exact owner-approved
+SHA-256. Pin the revision, Acer Docker daemon, finite start and expiry, STOP
+directory, retained capture path and SHA-256, ciphertext directory and SHA-256,
+recipient PEM and SHA-256, protected CMS recovery key path, and a new private
+output path outside the checkout. Have the recovery custodian supply the
+existing CMS passphrase through protected standard input. No signer key belongs
+in the plan, process or command line.
+
+Use the emitted `before.json`, `after.json`, `verified-recovery.json` and
+archive-named JSON only after the runner passes. Recheck their hashes before
+review and keep them local. Use the existing parked REM-01 gate to verify the
+owner-held signature over the fresh archive-named JSON after restaging that
+gate's approval packet for this evidence. Retain the earlier capture, receipt,
+and historical-key exclusions. The restore-only plan does not satisfy the
+parked migration approval gate.

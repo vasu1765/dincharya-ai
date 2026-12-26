@@ -48,6 +48,17 @@ class SoleOwnerRolloutProcedureTests(unittest.TestCase):
         self.assertIn("independent custody, restore fencing, and the required epoch, watermark and receipt checks", self.decision)
         self.assertIn("A missing or failed recovery check keeps the release at STOP.", self.decision)
 
+    def test_owner_accepts_restore_evidence_after_separate_verification(self):
+        _, heading, body = self.runbook.partition("## Single-owner restore verification")
+        self.assertTrue(heading)
+        procedure = normalize(body)
+        self.assertIn("in a separate process", procedure)
+        self.assertLess(procedure.index("verifier reads"), procedure.index("Apply `beta.fence_restore()`"))
+        self.assertIn("in a separate read-only process", procedure)
+        self.assertIn("Vasu reviews the two observations and signs the exact rollback payload", procedure)
+        self.assertIn("backup and runtime processes never receive that private key", procedure)
+        self.assertIn("historical-key rejection", procedure)
+
     def test_emergency_stop_does_not_wait_for_rollout_approval(self):
         self.assertIn("Applying emergency STOP never waits for fresh authorization.", self.decision)
         self.assertIn("## Emergency STOP and fenced rollback", self.runbook)
