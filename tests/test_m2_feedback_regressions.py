@@ -123,7 +123,7 @@ class StrictTimeAndDuration(unittest.TestCase):
 
     def test_out_of_range_duration_is_explained(self):
         _, out = dispatch("Schedule Dentist tomorrow at 5 PM for 2000 minutes")
-        self.assertEqual(out, "Give a duration from one minute to 24 hours.")
+        self.assertEqual(out, "Give a length from one minute to 24 hours.")
 
     def test_full_valid_duration_range(self):
         for text in ("Schedule Dentist tomorrow at 5 PM for 1 minute", "Schedule Dentist tomorrow at 5 PM for 1000 minutes",

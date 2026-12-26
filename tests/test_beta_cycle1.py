@@ -32,7 +32,7 @@ class CycleTests(unittest.TestCase):
         for chat, sender in [(102, 101), (101, 102)]:
             with self.assertRaises(ValueError):
                 self.proposal("Schedule Walk daily at 07:00", chat, sender)
-        with self.assertRaisesRegex(ValueError, "withheld"):
+        with self.assertRaisesRegex(ValueError, "can’t schedule a lunar or festival date"):
             self.proposal("Schedule lunar birthday every year")
 
     def test_storage_inert_until_digest(self):
