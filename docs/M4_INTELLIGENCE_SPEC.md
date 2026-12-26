@@ -227,7 +227,7 @@ Nothing here can save by itself. Every choice ends in a preview with the weekday
 ### 1. Does *kal* mean tomorrow, and *parso* the day after, when you schedule?
 
 - **Examples:** "Kal subah 6 baje yoga schedule karo". "Parso subah 6 baje yoga schedule karo".
-- **Today:** the first asks "Kal can mean tomorrow or yesterday. Which day do you mean?" with the buttons *Tomorrow, Sat, 12 Dec* and *Today, Fri, 11 Dec*.
+- **Today:** the first asks "Kal can mean two days. Which day do you mean?" with the buttons *Tomorrow, Sat, 12 Dec* and *Today, Fri, 11 Dec*.
   The second gets the general reply. So do "Kal subah 6 baje yoga rakh do" and "कल सुबह 6 बजे योग रखो".
 - **If yes:** a preview for Sat, 12 Dec at once, with the line "Kal = tomorrow". Parso gives Sun, 13 Dec.
 - **If no:** the bot asks each time, for both words.
@@ -240,7 +240,7 @@ Nothing here can save by itself. Every choice ends in a preview with the weekday
 ### 2. Is "Can you schedule …?" a request?
 
 - **Examples:** "Can you schedule yoga tomorrow at 6 AM?". "Can you remind me to call the bank tomorrow at 5 PM?".
-- **Today:** the first asks "Do you want me to schedule this?" with one button, *Yes, show me the preview*. Typing "yes" gets the general reply.
+- **Today:** the first asks "Do you want me to schedule this?" with one button, *Yes, show me the preview*.
   The second gets "Please state explicitly if you want to create or change a schedule."
 - **If yes:** the preview comes at once, when the activity, day and time are all there. If one is missing, the bot asks for it.
 - **If no:** the button stays, and is added for "remind me".
