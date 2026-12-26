@@ -30,6 +30,7 @@ from dincharya.operational_custody import private_bytes, private_root  # noqa: E
 
 SCOPE = "personal e0035 upgrade session"
 MAX_WINDOW = 72 * 3600      # the database is parked under STOP for the whole window
+LEAD = 600                  # seconds from the cutover step to the opening of the approval
 WEEK = 604800               # planned_cutover.py and migration 0030 accept only seven-day daily approvals
 APP = "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca"
 STATE = Path.home() / ".local/state/dincharya-personal"
@@ -261,8 +262,11 @@ class Session:
         return {}
 
     def own_snapshot(self):
+        return self.own_volume(self.t["snapshot"], "SNAPSHOT")
+
+    def own_volume(self, name, step):
         label = '{{index .Labels "org.dincharya.upgrade-session"}} {{index .Labels "org.dincharya.upgrade-step"}}'
-        return run("docker", "volume", "inspect", "-f", label, self.t["snapshot"]) == f"{self.digest} SNAPSHOT"
+        return run("docker", "volume", "inspect", "-f", label, name) == f"{self.digest} {step}"
 
     def start_step(self):
         self.start_db()
@@ -276,8 +280,10 @@ class Session:
         return {k: health[k] for k in ("enabled", "pending", "uncertain", "ui_unsettled")}
 
     def scrub(self):
-        return self.R["scrub"](self.container, Path(self.t["operator_root"]), Path(self.t["journal"]), Path(self.t["tip"]),
-                               Path(self.t["custody_source"]))
+        result = self.R["scrub"](self.container, Path(self.t["operator_root"]), Path(self.t["journal"]), Path(self.t["tip"]),
+                                 Path(self.t["custody_source"]))
+        self.state["head"] = self.journal_head()        # rollback is possible only while the journal is still here
+        return result
 
     def backup(self, name, migration):
         spool = self.fresh(name)
@@ -342,13 +348,42 @@ class Session:
                    action, *extra, "--state", "/state", "--custody", "/custody", "--journal", "/journal/authority", "--tip", "/tip",
                    "--archive", "/archive", "--socket", "db", "--revision", self.plan["revision"], "--host", self.plan["host"]).encode()
 
+    def journal_head(self):
+        return sha256(private_bytes(private_root(self.t["tip"]), "head.json", 8192)).hexdigest()
+
     def cutover(self):
+        """Prepare, commit and finish one journaled cutover. A rerun reconciles the recorded operation first."""
+        if self.state["started"] == "CUTOVER" and self.journal_head() != self.state["cutover"]["head"]:
+            args = self.state["cutover"]["args"]
+            try:
+                return self.finish_cutover(args)            # accepts only an exact committed operation
+            except Stop:
+                if time.time() < self.state["cutover"]["expires"] - 15:
+                    self.cutover_tool("prepare", *args)     # refuses a committed or cancelled operation or a changed baseline
+                    self.cutover_tool("commit", *args)
+                    return self.finish_cutover(args)
+                self.cutover_tool("cancel", *args)          # expired: refuses if the database committed it
+        # Nothing was journaled, or the expired operation is now cancelled in the database and the journal.
+        self.state["started"] = None
+        self.save()
+        args = self.new_cutover()
+        self.cutover_tool("prepare", *args)
+        self.cutover_tool("commit", *args)
+        return self.finish_cutover(args)
+
+    def new_cutover(self):
         renewal, archive = Path(self.t["renewal"]), self.result("NEW-BACKUP")["archive"]
+        if self.state.get("renewal"):                       # this session's own earlier attempt
+            if renewal.exists():
+                self.drop_credentials()
+                os.replace(renewal, self.fresh("superseded-cutover") / "renewal")
+        self.state["renewal"] = True
+        self.save()
         renewal.mkdir(mode=0o700)
         review = renewal / "review"
         review.mkdir(mode=0o700)
         prior = json.loads(private_bytes(private_root(self.t["operator_root"]), "approval.json", 65536))
-        start = int(time.time()) + 600
+        start = int(time.time()) + LEAD
         approval = canonical(dict(prior, revision=self.plan["revision"], host=self.plan["host"], profile="daily", commands=[],
                                   start=start, end=start + WEEK))
         private_file(review / "next-approval.json", approval)
@@ -358,25 +393,23 @@ class Session:
             private_file(review / f"personal_cutover_{role}.pgpass", Path(self.t[f"{role}_passfile"]).read_bytes())
         raw = self.cutover_tool("plan", "--archive-sha", archive["archive_sha256"], "--expires", str(start))
         private_file(review / "cutover-plan.json", raw)
-        args = ("--plan-sha", sha256(raw).hexdigest(), "--operation", str(uuid4()))
+        args = ["--plan-sha", sha256(raw).hexdigest(), "--operation", str(uuid4())]
         self.confirm(f"Release {self.plan['revision']}\nDaily approval {time.strftime('%F %T', time.gmtime(start))} to "
                      f"{time.strftime('%F %T', time.gmtime(start + WEEK))} UTC\nVerified archive {archive['archive_sha256']}\n"
                      f"Cutover plan {args[1]}\nSTOP stays in place.", "cutover")
-        self.state["cutover"] = list(args)
+        self.state["cutover"] = dict(args=args, expires=start, head=self.journal_head())
         self.begin("CUTOVER")
-        self.cutover_tool("prepare", *args)
-        self.cutover_tool("commit", *args)
-        return self.finish_cutover()
+        return args
 
-    def finish_cutover(self):
-        """`finish` reconciles only an exact committed operation, so it is also the resume path."""
-        self.cutover_tool("finish", *self.state["cutover"])
-        review = Path(self.t["renewal"]) / "review"
+    def finish_cutover(self, args):
+        self.cutover_tool("finish", *args)
+        approval = (Path(self.t["renewal"]) / "review/next-approval.json").read_bytes()
+        return dict(plan_sha256=args[1], operation=args[3], approval_sha256=sha256(approval).hexdigest(),
+                    opens=json.loads(approval)["start"])
+
+    def drop_credentials(self):
         for name in ("journal.key", "personal_cutover_reviewer.pgpass", "personal_cutover_executor.pgpass"):
-            (review / name).unlink(missing_ok=True)     # this session's own copies
-        approval = (review / "next-approval.json").read_bytes()
-        return dict(plan_sha256=self.state["cutover"][1], operation=self.state["cutover"][3],
-                    approval_sha256=sha256(approval).hexdigest(), opens=json.loads(approval)["start"])
+            (Path(self.t["renewal"]) / "review" / name).unlink(missing_ok=True)     # this session's own copies
 
     def launch(self, approval, journal="/run/daily-journal", tip="/run/daily-tip", receipts="/run/daily-receipts"):
         return canonical(dict(version=1, revision=self.plan["revision"], host=self.plan["host"], epoch=self.plan["epoch"],
@@ -408,6 +441,7 @@ class Session:
             revision=self.plan["revision"], env_file=str(renewal / "compose.env"), custody_sha256=sha256(launch).hexdigest(),
             operator_root=str(operator), db_container=self.container, evidence=str(self.work / "l3-evidence"), probe_title="L3 probe",
             **{k: self.t[k] for k in ("recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256")})))
+        self.drop_credentials()                          # only now is the finished cutover on record
         return dict(custody_sha256=sha256(launch).hexdigest(), l3_config=str(self.work / "l3-config.json"))
 
     # driver ---------------------------------------------------------------------------------------------------
@@ -421,8 +455,8 @@ class Session:
 
     def execute(self):
         require(not self.state.get("rolled_back"), "this session was rolled back; a new plan is required")
-        started = self.state["started"]
-        require(started != "MIGRATE", "the migration was interrupted or failed; inspect, then run rollback")
+        require(not self.state.get("rolling_back"), "a rollback was interrupted; run rollback again")
+        require(self.state["started"] != "MIGRATE", "the migration was interrupted or failed; inspect, then run rollback")
         for step in ORDER:
             if step in self.state["done"]:
                 continue
@@ -430,7 +464,7 @@ class Session:
             if self.state["done"] and step not in ("START-DB", "SNAPSHOT"):
                 self.start_db()                          # a resumed session after a host restart
             self.out(f"-- {step}", flush=True)
-            result = self.finish_cutover() if step == started == "CUTOVER" else getattr(self, self.TABLE[step])()
+            result = getattr(self, self.TABLE[step])()
             self.state["results"][step] = result
             self.state["done"].append(step)
             self.state["started"] = None
@@ -439,7 +473,7 @@ class Session:
 
     def rollback(self):
         require("SNAPSHOT" in self.state["done"], "nothing to roll back: the personal database was not changed")
-        require("CUTOVER" not in self.state["done"] and self.state["started"] != "CUTOVER",
+        require("CUTOVER" not in self.state["done"] and self.journal_head() == self.state["head"],
                 "the cutover has started; the snapshot no longer matches the journal, so rollback is refused")
         require(not self.state.get("rolled_back"), "already rolled back")
         self.window()
@@ -448,8 +482,13 @@ class Session:
         require(self.volume_digest(snapshot["volume"]) == snapshot["digest"], "the snapshot changed; keep STOP and inspect")
         self.confirm(f"Replace the personal database volume with the pre-migration snapshot. The current volume is kept as {failed}.",
                      "rollback")
+        self.state["rolling_back"] = True                # from here only rollback may continue, never run
+        self.save()
         self.stop_db()
         if not self.state.get("failed_copy"):
+            if volume_exists(failed):                    # an interrupted copy; the personal volume is still whole
+                require(self.own_volume(failed, "FAILED"), f"volume {failed} belongs to something else")
+                run("docker", "volume", "rm", failed)
             self.state["failed_copy"] = self.copy_volume(self.t["volume"], failed, "FAILED")
             self.save()
         self.helper("find /to -mindepth 1 -delete; cp -a /from/. /to/; sync", f"{snapshot['volume']}:/from:ro", f"{self.t['volume']}:/to")
@@ -463,7 +502,7 @@ class Session:
                 and json.loads(live("SELECT beta.cutover_baseline();")) == captured["baseline"],
                 "the restored database differs from the backup capture")
         self.stop_db()
-        self.state["rolled_back"] = True
+        self.state["rolled_back"], self.state["rolling_back"] = True, False
         self.save()
 
 

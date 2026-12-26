@@ -725,7 +725,28 @@ def upgrade_session(env):
             check("rollback" in str(exc), str(exc))
         else:
             raise Fail("a failed migration was repeated")
+        helper, faults = failing.helper, ["cp -a /from", "find /to"]
+
+        def interrupted(script, *mounts):   # stop once during the copy that is kept, then once during the restore
+            if faults and script.startswith(faults[0]):
+                faults.pop(0)
+                raise KeyboardInterrupt
+            return helper(script, *mounts)
+
+        failing.helper = interrupted
+        for _ in range(2):
+            try:
+                failing.rollback()
+            except KeyboardInterrupt:
+                pass
+            try:
+                failing.execute()
+            except U["Stop"] as exc:
+                check("rollback was interrupted" in str(exc), str(exc))
+            else:
+                raise Fail("the session continued on an interrupted rollback")
         failing.rollback()
+        check(not faults, "the rollback faults did not happen")
         check(not failing.running(), "rollback left the database running")
         failing.lock.close()
         env.pg.docker("start", container)
@@ -734,8 +755,28 @@ def upgrade_session(env):
               "rollback did not restore the database, or the journal moved")
 
         done = session(2)
+        done.cutover.__globals__["LEAD"] = 90
+        tool, crash = done.cutover_tool, []
+
+        def crashing(action, *extra):       # the driver dies right after this action took effect
+            out = tool(action, *extra)
+            if action in crash:
+                crash.remove(action)
+                raise KeyboardInterrupt
+            return out
+
+        done.cutover_tool = crashing
+        for crash[:], expired in ((["plan"], False), (["prepare"], True), (["prepare"], False), (["commit"], False)):
+            try:
+                done.execute()
+            except KeyboardInterrupt:
+                pass
+            else:
+                raise Fail("the cutover fault did not happen")
+            if expired:                     # resuming must cancel this operation and prepare a new one
+                done.state["cutover"]["expires"] = 0
         done.execute()
-        check(done.state["done"] == U["ORDER"] and done.prompts == ["migrate", "cutover"], f"steps {done.state['done']}")
+        check(done.state["done"] == U["ORDER"] and done.prompts == ["migrate", "cutover", "cutover"], f"steps {done.state['done']}")
         check((operator / "STOP").exists(), "the session removed STOP")
         try:
             done.rollback()
@@ -746,7 +787,8 @@ def upgrade_session(env):
         renewal = Path(done.t["renewal"])
         check(sorted(p.name for p in (renewal / "review").iterdir()) == ["cutover-plan.json", "next-approval.json",
               "restore-review.json"], "secret copies remain in the review directory")
-        config = json.loads((done.work / "l3-config.json").read_bytes())
+        from . import l3attended
+        config, _ = l3attended.load_config(done.work / "l3-config.json")
         launch = (renewal / "launch-custody/launch.json").read_bytes()
         check(config["custody_sha256"] == sha256(launch).hexdigest(), "the Level 3 configuration binds another launch")
         approval = (operator / "approval.json").read_bytes()

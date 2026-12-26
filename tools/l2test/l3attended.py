@@ -270,7 +270,7 @@ class Context:
 
 GUARD = ("import os,sys,time\n"
          "path,end=sys.argv[1],float(sys.argv[2])\n"
-         "while time.time()<end: time.sleep(min(5,max(0.01,end-time.time())))\n"
+         "while time.time()<end: time.sleep(0.25)\n"
          "try: os.close(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600))\n"
          "except FileExistsError: pass\n")
 
