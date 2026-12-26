@@ -44,6 +44,12 @@ $V -B scripts/l2test.py --keep-on-failure                     # exit 0 = 23/23; 
 docker ps -a --filter name=dincharya-l2test --format '{{.Names}}'   # must print nothing
 ```
 
+For future-date Adhika changes, run the emulated guest from a clean checkout (about four minutes, no sudo):
+
+```bash
+$V -B scripts/adhika-future-date.py --out ~/adhika-check      # exit 0 = 4/4 cases and three clock checks
+```
+
 **`run-tests.py`:**
 - It runs the whole offline suite with an overall timeout.
 - The lunar SDK tests run only inside a bounded subprocess.

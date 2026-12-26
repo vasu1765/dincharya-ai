@@ -21,7 +21,7 @@ The packaged runner passed in three of three complete runs: `4cea936`, `edf911c`
 ~/venvs/m2-context-safe/bin/python -B scripts/adhika-future-date.py --out ~/adhika-check
 ```
 
-This is engineering evidence until the owner accepts the method as the OD-23 option B boundary.
+**Accepted by the owner on 26 December** as the OD-23 option B evidence for PAN-07 ([D27](../DECISIONS.md)).
 
 ## Why KVM failed
 
@@ -67,9 +67,20 @@ No, and no deferral is needed. OD-22 makes all three levels conditions of **M2 e
 require a reviewed revision, a rehearsed migration, a verified restore and exact owner authority. None names PAN-07. The
 approved upgrade plan stays bound to `4193236`; these changes touch tests and test tools only, so it is not re-rendered.
 
+## Lunar publication deferral
+
+The owner deferred real lunar publication (BL-12, BL-13) to a separately approved release step.
+
+- **Already published.** The local receipt of 11 December records 60 of 60 rules published at `b7bc8394`, from inventory
+  `7d05fac7…`, in the authority epoch that is still current. That is the reviewed 2027 Delhi window, 16 March 2027 to
+  1 January 2028. The backlog had listed it as open. The database itself has not been read to confirm it.
+- **Deferred.** Any other window, including Adhika profiles, a refresh after 1 January 2028, and the confirmation of
+  PAN-04, PAN-09, PAN-10, PAN-15 and SCH-07 on real rules.
+- **Scheduling is not compromised.** Admission depends on the published profile, not on an approval date or epoch, and the
+  cutover keeps the epoch. The upgrade refuses if any existing row changes. Lunar requests outside a published window are
+  refused without a schedule (`LUN-NO-PUBLICATION`, `LUN-COVERAGE-GAP`). Civil scheduling does not use these profiles.
+
 ## Remaining for M2
 
 1. Owner: run the approved [upgrade session](M2-UPGRADE-SESSION.md), then Level 3 A0 to A8.
-2. Owner: accept the emulated PAN-07 method and receipt.
-3. Owner: BL-12, whether real lunar publication (including PAN-07's second gate) is an exit condition or a release step.
-4. Owner: BL-10, BL-11, OPS-03, OPS-06 and the OD-19 waiver record, then the M2 exit decision.
+2. Owner: BL-10, BL-11, OPS-03, OPS-06 and the OD-19 waiver record, then the M2 exit decision.

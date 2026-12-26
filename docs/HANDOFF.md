@@ -1,8 +1,9 @@
 # Dincharya AI — handoff
 
-[FINAL-05](engineering/FINAL-05.md) retires nested KVM and holds the emulated PAN-07 result, pending owner acceptance.
+[FINAL-05](engineering/FINAL-05.md) retires nested KVM and holds the accepted PAN-07 result and the lunar publication deferral (D27).
+Run `scripts/adhika-future-date.py` for future-date regression.
 [FINAL-04 closure record](engineering/FINAL-04.md) is the current status and the owner's next actions. Use revision
-`4193236` and the [upgrade session](engineering/M2-UPGRADE-SESSION.md) for the personal database and Level 3. Draft PR #54 is at `10253ec`.
+`4193236` and the [upgrade session](engineering/M2-UPGRADE-SESSION.md) for the personal database and Level 3. Draft PR #54 is at `0678ef6`.
 
 [FINAL-03 release and acceptance](engineering/FINAL-03.md) (26 December, earlier) supersedes older status entries.
 R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic

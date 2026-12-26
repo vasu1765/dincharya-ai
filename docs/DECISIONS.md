@@ -1,5 +1,14 @@
 # Development decisions
 
+## D27 — PAN-07 evidence and lunar publication scope (26 December 2026)
+
+- The owner accepts the QEMU TCG method and the passing result at `87f7a985089f81f8f8590f54114e41d0b99561b7` as the OD-23
+  option B evidence for PAN-07. [Record](engineering/FINAL-05.md).
+- Nested-KVM future-date testing is retired. Use `scripts/adhika-future-date.py` for future-date regression.
+- Further real lunar calendar publication is deferred to a separately approved release step. It is not an M2 exit
+  condition, provided accepted scheduling behaviour is not compromised.
+  [Scope and check](engineering/FINAL-05.md#lunar-publication-deferral).
+
 ## D26 — Standing owner decision: personal-use engineering policy (19 December 2026)
 
 Dincharya AI is a strictly personal, single-user application; the owner is and
