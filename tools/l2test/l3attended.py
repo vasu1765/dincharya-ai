@@ -181,7 +181,7 @@ class Context:
     def __init__(self, plan, digest, ask=input, out=print):
         self.plan, self.digest, self.config = plan, digest, plan["config"]
         self.ask, self.out = ask, out
-        self.sleep, self.boot = time.sleep, boot_id
+        self.sleep, self.boot = l3.wall_sleep, boot_id
         self.evidence = Path(self.config["evidence"])
         if self.evidence.exists():
             refuse(self.evidence.is_symlink() or not self.evidence.is_dir()

@@ -320,6 +320,17 @@ class Attended(unittest.TestCase):
         self.assertTrue(ctx.stop_file.exists())
         self.assertIsNotNone(ctx.guard.poll())
 
+    def test_waits_follow_the_wall_clock_when_it_is_stepped_back(self):
+        now = [1000.0]
+
+        def pause(seconds):   # the wall clock loses 3 % of the elapsed time
+            now[0] += seconds * 0.97
+
+        l3.wall_sleep(360, clock=lambda: now[0], pause=pause)
+        self.assertGreaterEqual(now[0], 1360)
+        l3.wall_sleep(-5, clock=lambda: now[0], pause=mock.Mock(side_effect=AssertionError))
+        self.assertIs(self.context().sleep, l3.wall_sleep)
+
     def test_telegram_probe_joins_the_actual_reservation_and_parks_before_owner_input(self):
         ctx = self.context()
         ctx.child = mock.Mock()

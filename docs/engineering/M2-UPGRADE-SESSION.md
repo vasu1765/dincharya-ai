@@ -33,7 +33,9 @@ differs from the installed release, or if the installed approval, launch file or
 
 ### Owner packet, 26 December
 
-**Not approved, not run.** Release `902282c`, checkout `~/dincharya-release-902282c53126`, plan `~/dincharya-m2-session/release-plan.json`, valid
+**Done.** The owner ran this plan on 26 December, 13:31 to 13:32 UTC. All seven steps passed. Do not run it again. See [M2 exit](M2-EXIT.md).
+
+Release `902282c`, checkout `~/dincharya-release-902282c53126`, plan `~/dincharya-m2-session/release-plan.json`, which was valid
 until 29 December 10:16 UTC. Approval digest `39d7e01aad1f062f6fd44958fd09ce6f5444f531ab05be3e29aea2801538412b`.
 
 Verified: 2,581 offline tests, no failures, 10 skipped; `L3-CODE-SESSION` at this commit; Codex ACCEPT; preflight, database state,
@@ -98,8 +100,8 @@ Delete the snapshot volume only after you accept Level 3. It holds the database 
 ### SCRUB stops with AuthenticationError after a WSL restart
 
 Seen on 26 December and repaired that day with `scripts/restamp-journal.py` (commit `8cc5ecd`). WSL gave the disk another device
-number, which the signed journal manifest records. Revision `4193236` still has this fault: **do not restart WSL, Windows or
-the laptop until Level 3 is finished.** The successor recovers by itself (BL-17).
+number, which the signed journal manifest records. Revision `4193236` has this fault. The installed `902282c` recovers by
+itself (BL-17), so the restart in Level 3 step A3 is expected.
 
 ### BACKUP-RESTORE stops with InvalidTransition
 

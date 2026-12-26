@@ -143,7 +143,7 @@ and separate exact owner authorization, with no automatic paid usage.
 
 Version `leitner.v1` (decision A-2). Boxes 1 to 6 have intervals of 1, 3, 7, 14, 30 and 60 days. Done, or a quiz
 result of at least 80%, moves the item up one box. Partial keeps the box. Skipped, or a result below 50%, returns it to
-box 1. Due dates are calendar dates in the preference timezone. For a fixed clock and the same inputs the output is
+box 1. A result from 50% to below 80% keeps the box. The first report on a topic creates box 1. Due dates are calendar dates in the preference timezone. For a fixed clock and the same inputs the output is
 identical. Revision items appear in `/review` and in the study session agenda. They do not create extra calendar rules
 in the MVP.
 

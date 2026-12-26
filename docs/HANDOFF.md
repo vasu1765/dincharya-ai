@@ -1,19 +1,10 @@
 # Dincharya AI — handoff
 
-[FINAL-05](engineering/FINAL-05.md) retires nested KVM and holds the accepted PAN-07 result and the lunar publication deferral (D27).
-Run `scripts/adhika-future-date.py` for future-date regression.
-[FINAL-04 closure record](engineering/FINAL-04.md) is the current status and the owner's next actions. Use revision
-`4193236` and the [upgrade session](engineering/M2-UPGRADE-SESSION.md) for the personal database and Level 3. Draft PR #54 is at `0678ef6`.
-
-[FINAL-03 release and acceptance](engineering/FINAL-03.md) (26 December, earlier) supersedes older status entries.
-R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic
-cases including daily restore. The [clock probe](engineering/FINAL-03-VM.md) is owner-operated and single-use.
-PAN-07 and attended L3 remain open. Keep production under STOP and M3 implementation held.
-
-[FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
-FINAL-02 (25 Dec 2026): the VM path is automated in [FINAL-02-VM](engineering/FINAL-02-VM.md) and waits on the owner's two host commands (host password, guest credentials, exact digests).
-Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
-Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.
+[M2 exit](engineering/M2-EXIT.md) is the current status: release `902282c` is installed, Levels 1 to 3 have passed, and the owner's M2 decision is
+open. Production stays under STOP and M3 implementation stays held until the owner accepts M2.
+[FINAL-05](engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
+Earlier records: [FINAL-04](engineering/FINAL-04.md), [FINAL-03](engineering/FINAL-03.md), [FINAL-01 ledger](engineering/FINAL-01.md) and its
+[consumption record](engineering/FINAL-01-GRANTS.md). Read them as history.
 
 M2 closeout and M3 preparation docs (Claude, 25 Dec 2026), documentation only. The [requirements reconciliation](engineering/M2-REQUIREMENTS-RECONCILIATION.md) gives the status and evidence of every M2 row: 37 accepted, 1 OPEN-VM (PAN-07), 5 publication-gated, 8 OPEN-L3 and 19 deferred. It records 12 discrepancies. The [functional backlog](engineering/M2-FUNCTIONAL-BACKLOG.md) orders the exit blockers and the owner questions (C-4, worker recorder exceptions, publication scope). The [M3 Adhyayan specification](M3_ADHYAYAN_SPEC.md) is a draft, and implementation stays HELD under OD-22.
 

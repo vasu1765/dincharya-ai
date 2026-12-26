@@ -1,5 +1,7 @@
 # M2 FINAL-04 · closure record
 
+Historical. [M2 exit](M2-EXIT.md) is the current status and holds the current owner actions.
+
 **HOLD · personal STOP · 26 December 2026.** Claude is the primary engineer. Codex did the focused reviews.
 
 ## Status

@@ -350,8 +350,16 @@ class L3Env(Env):
 
 
 # -- helpers -------------------------------------------------------------------------------------------------------
+def wall_sleep(seconds, clock=time.time, pause=time.sleep):
+    """Wait until the wall clock has advanced this far. Due times are wall-clock times, and WSL keeps stepping that clock
+    back, so one long time.sleep() ends early by it (attended A7, 26 December 2026: 9 s early after 6 minutes)."""
+    end = clock() + seconds
+    while (left := end - clock()) > 0:
+        pause(min(left, 1.0))
+
+
 def sleep_until(instant):
-    time.sleep(max(0.0, (instant - datetime.now(IST)).total_seconds()))
+    wall_sleep((instant - datetime.now(IST)).total_seconds())
 
 
 def slots(env, pid):

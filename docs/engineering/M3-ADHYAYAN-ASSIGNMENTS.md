@@ -24,6 +24,26 @@ for a session, and ask for a finite end or count when the goal has no target. Ca
 at 80 characters including the `Study: ` prefix. Show any shortened label before confirmation.
 Identify records by ID even when two rendered titles are identical.
 
+### Readiness check at `902282c` (26 December 2026)
+
+Read-only. No M3 code exists.
+
+- The `e0038_*` names and the ten proposed commands are free. `/settings study` extends the existing `/settings` route.
+- Preferences still accept version 1 only, in Python and SQL. The worker still sends a text-only reminder. Both gaps below are current.
+- The existing Gregorian code already produces the three persona calendars. Use these as WP2 fixtures:
+
+| Persona | Rule | Expected |
+| --- | --- | --- |
+| Student | Mon, Wed, Fri from 7 June 2027 through 30 June | 11 sessions, 495 min, 135 min in the first week |
+| Professional | Sat, Sun from 12 June 2027, 12 sessions | Last session 18 July |
+| Spiritual | Sun from 13 June 2027, 10 sessions | Last session 15 August |
+
+- Two revision rules were missing from the draft. Proposed as part of A-2: a score from 50% to below 80% keeps the box, and the
+  first report on a topic always creates box 1. Compare scores with integers: `5 × score ≥ 4 × out_of` moves up and
+  `2 × score < out_of` resets.
+
+**Start order after WP0:** WP2 first, because it is pure Python with no database. WP1 can run beside it.
+
 ## Who does what, in order
 
 The owner chooses acceptance and release scope. Codex owns integration and serializes covered native
@@ -156,7 +176,7 @@ test design, subject to agreement at WP0.
    start to 20:00 and confirm. Check each slot against its occurrence and offsets.
 2. At 23:58 IST on 10 June 2027, a first Done creates box 1 due on 11 June. A subsequent
    4/5 report on 11 June gives box 2 due 14 June. A 3/5 report on 14 June retains box 2
-   due 17 June. A 2/5 score that day resets to box 1 due 18 June. Test exact 50%, box 6
+   due 17 June. A 2/5 score on 17 June resets to box 1 due 18 June. Test exact 50%, box 6
    saturation, skipped, partial, disabled revision and duplicate update IDs separately.
    Use local date addition with an injected clock. Never infer study time from delivery.
 3. Feed malformed, duplicate-key, unknown-field, oversized and invalid-answer-index outputs
