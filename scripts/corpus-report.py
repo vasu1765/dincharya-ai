@@ -33,7 +33,7 @@ VERDICTS = ("right", "asks", "wrong", "unsafe")
 DRAFTS = ("civil_", "lunar_", "settings_change")
 SETTINGS = {"lunar_convention": "purnimanta", "intercalation": "ordinary"}
 # Replies that only say "I did not understand".
-GENERIC = re.compile(r"^Use a daily or weekly rule, every year on|^Please give an activity, date and time, or ask|"
+GENERIC = re.compile(r"^I couldn’t read the day and time\. For example|^Please give an activity, date and time, or ask|"
                      r"^Please clarify the requested action|^Send a short recurring|^Nothing was drafted\. Send one complete request|"
                      r"^Give an interval and time|^Give one Delhi (?:calendar )?date|^Please send one short request")
 # What a question or refusal must be about to count as the right one.

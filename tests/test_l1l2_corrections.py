@@ -81,7 +81,7 @@ class SignedCivilCorrectionsTests(TestCase):
                 ("practice next Fridays at 7 PM", "singular"),
                 ("practice parso at 7 PM", "explicit date"),
                 ("practice परसों at 7 PM", "explicit date"),
-                ("a fifteen minute call Friday at 7 PM", "duration"),
+                ("a fifteen minute call Friday at 7 PM", "length"),
                 ("practice on 2026-12-20 next Friday at 7 PM", "one date"),
                 ("practice on Monday every Friday at 7 PM", "one date"),
                 ("practice at 9 AM Friday at 7 PM", "one date")):
@@ -124,7 +124,7 @@ class SignedCivilCorrectionsTests(TestCase):
             with self.subTest(title=name):
                 review = self.send(f"Schedule {name} Friday at 7 PM")
                 review.reply.assert_called_once()
-                self.assertIn("duration", review.reply.call_args.args[1])
+                self.assertIn("length", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
 
     def test_relative_range_keeps_the_title_and_rejects_an_extra_on(self):
