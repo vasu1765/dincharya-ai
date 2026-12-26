@@ -96,6 +96,8 @@ this newer revision is local until the owner authorizes another push.
 
 ### VM grants
 
+**Superseded by [FINAL-05](FINAL-05.md).** The clock grant is spent. Do not run the VM steps below.
+
 The renewal succeeded and both rendered digests equal the predictions above. Both are unused and executable: five
 one-CPU boots, run root `run-3`, unchanged limits, and a ledger of exactly the two spent clock grants and the probe.
 
@@ -125,7 +127,7 @@ one-CPU boots, run root `run-3`, unchanged limits, and a ledger of exactly the t
 ## Owner actions
 
 1. **Restart WSL** from Windows PowerShell with `wsl --shutdown`, then reopen the terminal and Docker Desktop.
-2. **VM**, with no other work running:
+2. **VM: withdrawn, see [FINAL-05](FINAL-05.md). Do not run this step.** Kept as a record:
 
    ```bash
    cd ~/dincharya-release-419323661ffb

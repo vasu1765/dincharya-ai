@@ -1,0 +1,154 @@
+{
+ "passed": true,
+ "inputs": {
+  "revision": "87f7a985089f81f8f8590f54114e41d0b99561b7",
+  "postgres_image": "sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f",
+  "python_image": "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca",
+  "qemu_sha256": "774bfda7b6e41beece5b3abff3568b08b268e0df126eb3b301c1d533a25f2510",
+  "kernel_sha256": "b183f1c6d5329edeb404d64cdf104b91d38480378f0ab51af0022e4b833e3b24",
+  "guest_sha256": "9437de3cf02c9fcdd505ee635a8b32389a9b898a63b22b8e1f1cfb3b4e759ca0"
+ },
+ "boots": [
+  {
+   "system_identifier": "7723531229794664550",
+   "clock": {
+    "phase": "normal",
+    "spread_seconds": 0.254028,
+    "elapsed_from_rtc_base": 44.902,
+    "clocksource": "tsc",
+    "host_drift_seconds": 0.625,
+    "host_separation_days": 0.0,
+    "kernel_records": 347,
+    "watchdog_lines": 0,
+    "qualified": true
+   },
+   "outcome": "pass",
+   "phase": "normal",
+   "host_seconds": 57.6
+  },
+  {
+   "system_identifier": "8204747496836403302",
+   "clock": {
+    "phase": "out-of-horizon",
+    "spread_seconds": 0.463386,
+    "elapsed_from_rtc_base": 46.463,
+    "clocksource": "tsc",
+    "host_drift_seconds": 1.93,
+    "host_separation_days": 1296.8,
+    "kernel_records": 347,
+    "watchdog_lines": 0,
+    "qualified": true
+   },
+   "cases": [
+    {
+     "id": "ADH-TS-BIND",
+     "outcome": "pass",
+     "proof": {
+      "clocks": {
+       "dispatcher_at_source": "postgres",
+       "host_epoch": 1798274708.3516326,
+       "host_separation_days": 1296.7819498620831,
+       "host_separation_seconds": 112041960.468084,
+       "ist_date": "2030-07-15",
+       "samples": {
+        "application": 1910316668.819721,
+        "guest_realtime": 1910316668.819717,
+        "guest_rtc": 1910316668,
+        "postgres": 1910316668.814152
+       },
+       "spread_seconds": 0.819721
+      },
+      "epoch": "40442531-c47d-4e45-ae8c-1a26ad3de638"
+     }
+    },
+    {
+     "id": "ADH-TS-OUT-OF-HORIZON",
+     "outcome": "pass",
+     "proof": {
+      "profile": "92303ff3c6dea4a710ab40ad49c0993e7ebf80eeb9ab97272f39745dd3ade801",
+      "published_forecast": "2031-08-25",
+      "refused_at": "2030-07-15T03:31:09.596079+00:00",
+      "selectable_at": "2031-08-01T00:00:00+05:30"
+     }
+    }
+   ],
+   "outcome": "pass",
+   "phase": "out-of-horizon",
+   "host_seconds": 106.5
+  },
+  {
+   "system_identifier": "8347244203804733542",
+   "clock": {
+    "phase": "in-horizon",
+    "spread_seconds": 0.357174,
+    "elapsed_from_rtc_base": 46.357,
+    "clocksource": "tsc",
+    "host_drift_seconds": 1.978,
+    "host_separation_days": 1680.8,
+    "kernel_records": 347,
+    "watchdog_lines": 0,
+    "qualified": true
+   },
+   "cases": [
+    {
+     "id": "ADH-TS-BIND",
+     "outcome": "pass",
+     "proof": {
+      "clocks": {
+       "dispatcher_at_source": "postgres",
+       "host_epoch": 1798274766.5365398,
+       "host_separation_days": 1680.781275091817,
+       "host_separation_seconds": 145219502.167933,
+       "ist_date": "2031-08-03",
+       "samples": {
+        "application": 1943494268.704476,
+        "guest_realtime": 1943494268.704473,
+        "guest_rtc": 1943494268,
+        "postgres": 1943494268.69893
+       },
+       "spread_seconds": 0.704476
+      },
+      "epoch": "9440f485-786c-4ccc-9526-83fdf6abd63c"
+     }
+    },
+    {
+     "id": "ADH-TS-ORDINARY-MISMATCH",
+     "outcome": "pass",
+     "proof": {
+      "adhika_selected_day": "2031-08-25",
+      "cutoff": "2031-08-03T03:31:09.732871+00:00",
+      "ordinary_matches": 0,
+      "profile": "92303ff3c6dea4a710ab40ad49c0993e7ebf80eeb9ab97272f39745dd3ade801"
+     }
+    },
+    {
+     "id": "ADH-TS-POSITIVE",
+     "outcome": "pass",
+     "proof": {
+      "approval": {
+       "journal_operation": "528d5998-855d-461a-8790-71d6ff80ad6c",
+       "lunar_profiles": [
+        "92303ff3c6dea4a710ab40ad49c0993e7ebf80eeb9ab97272f39745dd3ade801"
+       ],
+       "occurrences": [
+        1
+       ],
+       "preview_message": 5,
+       "preview_receipt": "6a8a41a4-ba75-4f7d-af9c-7aed39ca3a82",
+       "rule": "0a6b0131-8bbc-4935-b264-293d8a16a498",
+       "slots": [
+        1
+       ]
+      },
+      "profile": "92303ff3c6dea4a710ab40ad49c0993e7ebf80eeb9ab97272f39745dd3ade801",
+      "selected_day": "2031-08-25",
+      "slot_due_ist": "2031-08-25T08:45:00+05:30"
+     }
+    }
+   ],
+   "outcome": "pass",
+   "phase": "in-horizon",
+   "host_seconds": 93.0
+  }
+ ]
+}

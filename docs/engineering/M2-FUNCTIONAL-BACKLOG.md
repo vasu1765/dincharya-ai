@@ -18,7 +18,7 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 | ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
 | --- | --- | --- | --- | --- | --- |
 | BL-01 | **Completed.** Attempt 3 installed the prepared runtime copy, bootstrapped and sealed it. Keep the existing pins. | [FINAL-02](FINAL-02-VM.md) | High | Resolved | M2 |
-| BL-02 | PAN-07: the native comparison is complete and explained. Single-vCPU plans are ready for the owner to render and approve. No positive guest receipt yet. | [FINAL-04](FINAL-04.md) | High | Yes | M2 |
+| BL-02 | PAN-07: all four future-date cases pass in the emulated guest at `87f7a98`. The owner still has to accept the method. KVM is retired. | [FINAL-05](FINAL-05.md) | High | Yes | M2 |
 | BL-03 | L3 step 1: candidate and disposition delta frozen at [R](FINAL-03.md). Check runtime configuration, migration order, annual inventory custody and the rollback point. Rehearse migration and verified restore on an isolated copy. | [FINAL-01 L3 plan](FINAL-01.md#level-3-attended-plan), [operational release](../M2_OPERATIONAL_RELEASE.md) | High | Yes | M2 |
 | BL-04 | L3 step 2: one intended personal delivery with receipt, slot, attempt and journal outcome. Check duplicate suppression and the inspection path for uncertain delivery (REM-08, OPS-01, OPS-02). | FINAL-01 L3 plan | High | Yes | M2 |
 | BL-05 | L3 step 3: actual attended 03:30 maintenance (OPS-03), daily backup with restore verification (OPS-04), recovery and journal continuity (OPS-05), signed-window expiry that fences delivery (OPS-06). Close with STOP and an inventory readback. | FINAL-01 L3 plan | High | Yes | M2 |
@@ -62,7 +62,7 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 
 ## Top items blocking M2 exit
 
-1. BL-01 and BL-02: KVM host access, then the clock and positive Adhika runs (PAN-07).
+1. BL-02: owner acceptance of the emulated PAN-07 method and receipt.
 2. BL-03 to BL-06: the attended Level 3 sequence and owner acceptance under OD-22.
 3. BL-12: an owner answer on whether real publication is an exit condition or a release-time step. This decides
    whether BL-13 joins the critical path.
