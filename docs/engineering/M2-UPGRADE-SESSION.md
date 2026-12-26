@@ -31,6 +31,29 @@ differs from the installed release, or if the installed approval, launch file or
 - **Proof:** the disposable case `L3-CODE-SESSION` runs the whole session, changes the journal's device number twice,
   interrupts the cutover and requires one delivery of a reminder that was pending. Only `cutover_*` tables change.
 
+### Owner packet, 26 December
+
+**Not approved, not run.** Release `902282c`, checkout `~/dincharya-release-902282c53126`, plan `~/dincharya-m2-session/release-plan.json`, valid
+until 29 December 10:16 UTC. Approval digest `39d7e01aad1f062f6fd44958fd09ce6f5444f531ab05be3e29aea2801538412b`.
+
+Verified: 2,581 offline tests, no failures, 10 skipped; `L3-CODE-SESSION` at this commit; Codex ACCEPT; preflight, database state,
+recovery pins and all 565 journal entries checked read-only on the laptop. The only runtime module that changes is
+`dincharya/segmented_journal.py`.
+
+```bash
+V=~/venvs/m2-context-safe/bin/python; cd ~/dincharya-release-902282c53126
+$V -B scripts/with-recovery-key.py scripts/upgrade-session.py run --plan ~/dincharya-m2-session/release-plan.json \
+  --approve 39d7e01aad1f062f6fd44958fd09ce6f5444f531ab05be3e29aea2801538412b
+```
+
+The Level 3 plan binds the launch file that this session writes, so its digest exists only afterwards:
+
+```bash
+W=~/.local/state/dincharya-personal/m2-release-902282c53126
+$V -B scripts/l3test.py attended plan --config $W/l3-config.json --out $W/l3-plan.json --hours 6
+$V -B scripts/with-recovery-key.py scripts/l3test.py attended run --plan $W/l3-plan.json --approve <printed digest>
+```
+
 ## The migration session
 
 `scripts/upgrade-session.py` runs the whole upgrade under one approved plan digest. It adds no release logic: it calls
