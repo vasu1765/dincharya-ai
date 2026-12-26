@@ -815,7 +815,7 @@ def upgrade_session(env):
         try:
             done.rollback()
         except U["Stop"] as exc:
-            check("cutover has started" in str(exc), str(exc))
+            check("the cutover started" in str(exc), str(exc))
         else:
             raise Fail("rollback was allowed after the cutover")
         renewal = Path(done.t["renewal"])

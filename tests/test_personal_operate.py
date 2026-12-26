@@ -375,8 +375,11 @@ class BackgroundTests(State):
         self.assertEqual(self.it.log, ["db", "run"])
 
     def test_a_stop_nobody_asked_for_is_told_to_the_owner(self):
+        class Real(Fake):                       # as the installation has it: `halted` also reads as stopping
+            stopping = property(lambda it: M["autostart"]() != "on", lambda it, value: None)
+
         M["set_autostart"]("on")
-        self.it.uncertain = 1
+        self.it.__class__, self.it.uncertain = Real, 1
         self.boot()
         self.assertEqual(self.wanted(), "halted")
         self.assertIn("The bot has stopped: a delivery needs inspection", self.it.told[-1])

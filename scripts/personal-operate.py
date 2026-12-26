@@ -441,7 +441,7 @@ def operate(it, clock=time.time, pause=time.sleep):
             it.note("maintenance")
             it.maintain()
             say("Maintenance done: encrypted backup and journal check.")
-            if not asked:
+            if not it.stopping:
                 weekly_check(it, clock())
             if ends - clock() < WARN:
                 it.tell(f"The approval ends {when(ends)}. Run renew before then, or the bot stops.")

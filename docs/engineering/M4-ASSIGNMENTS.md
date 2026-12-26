@@ -60,7 +60,7 @@ Edit `local_intent.py`, `clarify_options.py`, `gregorian_intent.py`, `lunar_natu
 Extend the answer buttons that M3 already has; do not build a second kind.
 - Target: incomplete, followup and edit-draft, 62 of 72 right (15 today).
 - A change withdraws the old draft first, then shows the new preview. Use the existing cancel path with the saved message number.
-- Accept typed answers such as "6pm", "PM", "yes" and "tomorrow" when a question is open. All four fail today.
+- Typed answers such as "6pm", "PM", "yes" and "tomorrow" work since the M3 release. Keep them working for the new questions.
 - `NL-EDIT-DRAFT`, `NL-OLD-DRAFT-BUTTON`, `NL-ANSWER-TYPED`, `NL-RESTART-FORGETS`.
 
 **WP4. Find and change saved schedules.** New `dincharya/find_schedule.py`. Edit `daily_choices.py`, `daily_queries.py`. Use today's replacement, skip, move and
