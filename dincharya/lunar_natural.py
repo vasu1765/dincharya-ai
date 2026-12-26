@@ -62,10 +62,9 @@ class LunarIntent:
     same_date: bool = False
 
 
-COUNT = r"(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a )?few|several)"
 UNREAD_LIMIT = re.compile(
-    rf"\b(?:until|till|tak|through|ending|except|skip|starting(?!\s+at\b)|{COUNT}\s+(?:times?|occurrences?)|\d+(?:times?|x)|"
-    rf"(?:for|within|over)\s+(?:the\s+)?(?:next|first|coming|rest)|(?:for|within|over)\s+(?:only\s+)?{COUNT}\s+(?:days?|weeks?|months?|years?)|"
+    r"\b(?:until|till|tak|through|ending|except|skip|starting(?!\s+at\b)|times|occurrences?(?<!first occurrence)|"
+    r"(?:for|within|over)\s+(?:the\s+)?(?:next|first|coming|rest)|(?:for|within|over)\s+(?:[\w-]+\s+){1,4}(?:days?|weeks?|months?|years?)|"
     r"from(?!\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|to|baje|बजे)\b)|"
     r"january|february|march|april|june|july|august|september|october|november|december)\b|तक")
 BEFORE = re.compile(r"\b(?:before|early|earlier|prior|in advance|ahead|pehle)\b|पहले")
@@ -93,13 +92,20 @@ def reminder_offsets(raw, duration):
 UNREAD_REMINDERS = "I couldn’t read the reminders. Write them together, such as 1 day before, 15 minutes before or none."
 
 
-def check_unread(raw, offsets):
-    """Refuse a limit or a reminder of a new request that was not understood, instead of leaving it out."""
+def check_unread(raw, offsets, *read):
+    """Refuse a limit or a reminder of a new request that was not understood, instead of leaving it out. Whatever the words,
+    every number and every unit of time has to be inside one of the parts already `read`."""
     if UNREAD_LIMIT.search(raw):
         raise ValueError("Lunar schedules cannot have a start date, an end date, a count or exceptions yet, so nothing was saved. "
                          "Send it again without that part. You can cancel the schedule at any time.")
     if len(BEFORE.findall(raw)) > sum(1 for offset in offsets or () if offset):
         raise ValueError(UNREAD_REMINDERS)
+    rest = list(raw)
+    for found in filter(None, read):
+        rest[found.start():found.end()] = " " * (found.end()-found.start())
+    if re.search(r"\d|\b(?:minutes?|hours?|days|weeks?|times?)\b", "".join(rest)):
+        raise ValueError("I couldn’t read every number in this request, so nothing was saved. For example: Schedule Puja every Shukla "
+                         "Ekadashi at 6 AM for 1 hour; 1 day before, 15 minutes before.")
 
 
 def parse(text, prior=None):
@@ -185,7 +191,10 @@ def parse(text, prior=None):
         title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
     title = title_match[1].strip() if title_match else None
     if not prior:
-        check_unread(raw[:title_match.start(1)]+raw[title_match.end(1):] if title_match else raw, offsets)
+        at, to = title_match.span(1) if title_match else (0, 0)
+        check_unread(raw[:at]+" "*(to-at)+raw[to:], offsets,
+                     clock or re.search(r"\bat\s+\d{1,2}(?::\d{2})?(?=\s*(?:$|[;,]|for\b))",raw),      # no AM or PM: asked next
+                     duration_match, REMINDERS.search(raw) if offsets else None)
     bare_title = False
     if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
         if not (tithis or pakshas or months or clock or frequency or duration_match or point or offsets is not None
