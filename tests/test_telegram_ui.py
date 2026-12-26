@@ -288,6 +288,8 @@ class AfterMidnight(unittest.TestCase):
             review.reserve_preview.assert_not_called()
             review = self.ask(text)
             self.assertEqual(press(review, button(review, name), self.LATE + timedelta(minutes=2)), "preview")
+        review = self.ask('Schedule "Next Steps" on 2027-01-05')                              # a quoted title says nothing about the day
+        self.assertEqual(press(review, button(review, "7 AM"), self.LATE + timedelta(minutes=10)), "preview")
         sunday = datetime(2026, 12, 6, 23, 55, tzinfo=IST)
         review = live_review()
         say(review, "Schedule Yoga next Mon at 7", now=sunday)

@@ -7,6 +7,7 @@ import re
 from dincharya import telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
+from dincharya.lunar_intent import TITLE
 
 # A typed answer to an open question holds only times, dates and repeat words. Anything else is a new request.
 ANSWER = re.compile(
@@ -99,7 +100,7 @@ class AnswerButtons:
                 if self.model_context(now) is None or year != now.astimezone(IST).year:
                     return self.reply(request, ui.EXPIRED)
                 self.pending_intent = (now.timestamp() + 900, ("clock", period))
-        elif getattr(self.choices, "day", None) != now.astimezone(IST).date() and MOVES.search(answer):
+        elif getattr(self.choices, "day", None) != now.astimezone(IST).date() and MOVES.search(TITLE.sub("x", answer)):
             return self.reply(request, ui.EXPIRED)                      # most answers hold dates; this one would shift
         m = {**m, "text": answer}
         return self.message({"update_id": request, "message": m}, m, now)
