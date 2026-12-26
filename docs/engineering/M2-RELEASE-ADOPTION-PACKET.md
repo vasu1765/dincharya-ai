@@ -1,5 +1,7 @@
 # M2 release adoption packet
 
+**Current decision.** The owner confirmed the seven rows. Integrated verbatim at `c20de2d`. See [FINAL-03](FINAL-03.md) for source bindings, PR coverage and the publication decision. Earlier proposal language below records the December 25 review.
+
 **Date:** 25 December 2026. **Release revision:** `d8287df862415e07fa5f395a5532089a616ebd30` (manifest refresh).
 Later commits change documentation, the safe-source scanners and test tooling only (§2, §4). **Production:** under STOP. Nothing here is deployed,
 pushed, merged or activated.
@@ -97,8 +99,7 @@ Each hash below was checked against the working tree and against `git show 61b36
 
 `scripts/check-safe-source.py` left the delta at `61b3619`, because it is back at its package bytes (§2).
 
-**Exact proposed record** (`docs/m2-release-readoption.json`): local branch `proposal/m2-final-readoption`. It is not
-applied to this branch.
+**Confirmed record** (`docs/m2-release-readoption.json`). Proposal and integration agree on the five reviewed paths.
 
 | Field | Value |
 | --- | --- |
@@ -128,17 +129,14 @@ The seven rows:
 - Full suite: 2,533 tests ran, 10 skipped. Three tests failed only because the worktree sat under the hidden
   `~/.claude` path; all three pass from an ordinary path.
 
-**Owner decisions:**
+**Proposal history before integration:**
 1. **Confirm the record.** `review-source-adoption.py` allows one `review` URL and one `accepted_revision` for the
    whole record:
    - The PR #40 rows move under them. The PR #40 record stays in history at `4a53f00`.
    - PR #52 carries the Package C bytes.
    - The attended-module changes (`2fec9f8`, `1871a96`) were reviewed locally and were never pushed. Another PR URL,
      for example one opened for this branch, changes only the record digest, which is then regenerated.
-2. **On confirmation:**
-   - The two proposal commits are rebased onto this branch's tip.
-   - That commit is the candidate revision `R` for [Level 3 attended execution](M2-L3-ATTENDED-APPROVAL-PACKET.md).
-   - Nothing is pushed or merged.
+2. **Integration.** The five paths landed together. [FINAL-03](FINAL-03.md) pins the attended candidate after the runner corrections.
 
 **BL-16:** accepted (`9ec8ce5`, Codex ACCEPT); nothing outstanding. **Release authorization:** the live rollout
 decision ([M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md)) and every existing gate are unchanged.

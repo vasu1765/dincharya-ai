@@ -1,5 +1,10 @@
 # M2 outstanding functional backlog
 
+[FINAL-03 release and acceptance](FINAL-03.md) supersedes older status entries.
+R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic
+cases including daily restore. The [clock probe](FINAL-03-VM.md) is owner-operated and single-use.
+PAN-07 and attended L3 remain open. Keep production under STOP and M3 implementation held.
+
 Documentation only. This file lists the open functional work and decisions left after [FINAL-01](FINAL-01.md),
 in priority order. Status per requirement is in the [reconciliation](M2-REQUIREMENTS-RECONCILIATION.md).
 Nothing here authorizes execution, publication or a change to personal data.
@@ -12,14 +17,14 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 
 | ID | Item | Source | Severity | Blocks M2 exit | Proposed milestone |
 | --- | --- | --- | --- | --- | --- |
-| BL-01 | KVM host access for the prepared v3 image and `/dev/kvm`. On 24 December the session could not read the image or open the device. The provisioning grant exists, but no copy has been made. | [FINAL-01-VM](FINAL-01-VM.md) | High | Yes (precondition for BL-02) | M2 |
-| BL-02 | PAN-07 future-date run: seal and pin the copy. Run the three-boot clock qualification and the two-boot acceptance (ADH-TS-BIND, -OUT-OF-HORIZON, -ORDINARY-MISMATCH, -POSITIVE) under two new single-use grants. | [FINAL-01-VM](FINAL-01-VM.md), OD-23 | High | Yes | M2 |
-| BL-03 | L3 step 1: freeze the release revision and disposition delta. Check runtime configuration, migration order, annual inventory custody and the rollback point. Rehearse migration and verified restore on an isolated copy. | [FINAL-01 L3 plan](FINAL-01.md#level-3-attended-plan), [operational release](../M2_OPERATIONAL_RELEASE.md) | High | Yes | M2 |
+| BL-01 | **Completed.** Attempt 3 installed the prepared runtime copy, bootstrapped and sealed it. Keep the existing pins. | [FINAL-02](FINAL-02-VM.md) | High | Resolved | M2 |
+| BL-02 | PAN-07 qualification refused in normal boot. Inspect the owner comparison before choosing new plans. No positive guest receipt yet. | [Clock record](FINAL-03-VM.md) | High | Yes | M2 |
+| BL-03 | L3 step 1: candidate and disposition delta frozen at [R](FINAL-03.md). Check runtime configuration, migration order, annual inventory custody and the rollback point. Rehearse migration and verified restore on an isolated copy. | [FINAL-01 L3 plan](FINAL-01.md#level-3-attended-plan), [operational release](../M2_OPERATIONAL_RELEASE.md) | High | Yes | M2 |
 | BL-04 | L3 step 2: one intended personal delivery with receipt, slot, attempt and journal outcome. Check duplicate suppression and the inspection path for uncertain delivery (REM-08, OPS-01, OPS-02). | FINAL-01 L3 plan | High | Yes | M2 |
 | BL-05 | L3 step 3: actual attended 03:30 maintenance (OPS-03), daily backup with restore verification (OPS-04), recovery and journal continuity (OPS-05), signed-window expiry that fences delivery (OPS-06). Close with STOP and an inventory readback. | FINAL-01 L3 plan | High | Yes | M2 |
 | BL-06 | L3 step 4: owner Level 3 disposition, outstanding defects, rollback state, OPS-07 waiver record and owner acceptance of the integrated release. | FINAL-01 L3 plan, OD-19, OD-22 | High | Yes | M2 |
 | BL-07 | Release tooling first contact with real PostgreSQL (`capture`, A4, `migrate`, `verify-restore`, `custody`, publication). A defect costs an attempt, not data. Absorbed by BL-03. | TD-11 at `539712a` | Medium | Yes, through BL-03 | M2 |
-| BL-08 | Bring the personal database up to the 56-migration chain. According to the owner report, CP3 on 11 December applied 0033, e0034 and e0035. None of the documents read records a personal application of e0036 (Gregorian) or e0037 (lunar profile windows). This item also covers source re-adoption and a manifest refresh for the release revision, which FINAL-01 keeps separate from the test candidate. | TD-15, TD-17, [FINAL-01](FINAL-01.md), operational evidence at `539712a` | Medium | Yes, through BL-03 | M2 |
+| BL-08 | Bring the personal database up to the 56-migration chain. According to the owner report, CP3 on 11 December applied 0033, e0034 and e0035. None of the documents read records a personal application of e0036 (Gregorian) or e0037 (lunar profile windows). The owner-confirmed seven rows and release manifest passed at R. | TD-15, TD-17, [FINAL-01](FINAL-01.md), operational evidence at `539712a` | Medium | Yes, through BL-03 | M2 |
 
 ## P1: owner decisions and mandatory publication
 

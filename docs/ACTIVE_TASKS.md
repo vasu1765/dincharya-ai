@@ -1,5 +1,10 @@
 # Active task register
 
+[FINAL-03 release and acceptance](engineering/FINAL-03.md) supersedes older status entries.
+R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic
+cases including daily restore. The [clock probe](engineering/FINAL-03-VM.md) is owner-operated and single-use.
+PAN-07 and attended L3 remain open. Keep production under STOP and M3 implementation held.
+
 [FINAL-01 acceptance ledger](engineering/FINAL-01.md) supersedes the historical pending lists below.
 Use the [consumption record](engineering/FINAL-01-GRANTS.md) before selecting any native task.
 Civil 22/22, lunar 13/13, restart 4/4, amended expiry 3/3 and focused Telegram 4/4 local and 3/3 live passed. OD-27 reconciled. KVM guest acceptance and Level 3 remain open. Keep personal operation under STOP.

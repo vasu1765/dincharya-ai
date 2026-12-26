@@ -1,6 +1,6 @@
 # M2 Level 3 attended execution: configuration and approval packet
 
-**Date:** 25 December 2026. **Status:** prepared, not executed. **Production:** under STOP.
+**Date:** 26 December 2026. **Status:** prepared, not executed. **Production:** under STOP.
 
 The attended run acts on the personal deployment. Steps A5–A7 lift STOP for one bounded window and send one real
 reminder. This packet prepares that run. It does not authorize it, lift STOP, or read the personal deployment,
@@ -13,8 +13,8 @@ revision.
 
 | Item | Value |
 | --- | --- |
-| Candidate revision `R` | The tip of `proposal/m2-final-readoption` once the owner confirms the re-adoption record ([adoption packet §4](M2-RELEASE-ADOPTION-PACKET.md#4-source-re-adoption-owner-confirmation)). It is rebased on this branch, so `R` contains this packet. |
-| Source closeout at `R` | `scripts/review-source-adoption.py --verify-m2-closeout` must print `PASS M2 owner disposition fc212939…885f artifacts=72 adopted_migrations=29`. It fails before re-adoption, by design. |
+| Candidate revision `R` | `85a3a2cf3dcdd3226800260d55fcc3fdb189d1f3` on `development/m2-personal-l2r`. [Integrated source record](FINAL-03.md). |
+| Source closeout at `R` | `scripts/review-source-adoption.py --verify-m2-closeout` must print `PASS M2 owner disposition fc212939…885f artifacts=72 adopted_migrations=29`. Closeout passed with the confirmed seven rows. |
 | Release manifest at `R` | 327 entries. `--check` and `sha256sum -c` both exit 0. |
 | Why not an earlier revision | Before re-adoption, four adopted artifacts differ from the owner record and the closeout fails. |
 
@@ -22,16 +22,35 @@ revision.
 
 | Evidence | Revision | Still valid at `R` because |
 | --- | --- | --- |
-| L3 rehearsal 7/7: LAPTOP-DEPLOY, REBOOT-RECOVERY, PERSISTENT-DB, MISSED-REMINDERS, DUPLICATE-WORKER, BACKUP-RESTORE, DAILY-RESTORE | `d8287df` | `git diff d8287df R` changes no file under `dincharya/`, `database/`, `tools/l2test/`, `scripts/daily-*.sh` or `scripts/l3test.py`. It changes documentation, the re-adoption record and pin, the delta, one manifest line, the FINAL-02 VM tool and the safe-source scanners. |
+| L3 rehearsal 7/7: LAPTOP-DEPLOY, REBOOT-RECOVERY, PERSISTENT-DB, MISSED-REMINDERS, DUPLICATE-WORKER, BACKUP-RESTORE, DAILY-RESTORE | `d8287df` | Application, migrations, worker, rehearsal driver and daily shell files match the accepted revision. The attended driver and its CLI changed. See the focused regression record in [FINAL-03](FINAL-03.md). |
 | BL-16 daily restore | `9ec8ce5` (Codex ACCEPT) | Unchanged |
 | Manifest reconciliation (six entries) | `1871a96` (Codex ACCEPT), `d8287df` | Unchanged |
-| Full offline suite | `R` before confirmation (proposal branch) | 2,533 tests ran, 10 skipped. Three tests pass only outside the hidden `~/.claude` job path; they pass from a normal checkout. |
+| Full offline suite | Earlier proposal branch | 2,533 tests ran, 10 skipped. Three tests pass only outside the hidden `~/.claude` job path; they pass from a normal checkout. |
 
-A rerun is needed only if a runtime path changes after `R`.
+The seven disposable cases retain their original scope. Attended SQL, process ownership and delivery still need personal observations.
 
 ## 3. Configuration (owner-only, outside the repository)
 
-Write it with `umask 077`. `load_config` refuses missing or extra fields, short hashes and relative paths. A0 and A1
+**Approval boundary.** The only offline preparation is a new worksheet in a clean development checkout of R.
+It reads Git and writes private JSON. It leaves all host fields blank. Keep the worksheet on the laptop.
+
+```bash
+umask 077
+V=$HOME/venvs/m2-context-safe/bin/python
+"$V" -B scripts/l3test.py attended template --out "$HOME/l3-config.json"
+```
+
+**Owner request for parked inspection.** Permit read-only verification at R on the laptop with STOP present.
+Read only host and image identifiers, release pins, mounted target paths, migration history, parked ownership
+and custody pins needed for planning. Keep secrets and personal rows on the host. Record the daemon,
+candidate, installed migration suffix and pass/fail only. This scope excludes starts, migration, backup,
+publication, Telegram and STOP removal. If the deployed schema or release differs, use the separately authorized
+[planned cutover](../M2_PLANNED_CUTOVER.md) with a verified restore point and rollback decision before A0.
+Under separate change approval, install the Git archive of R in a fresh owner-controlled release directory, preserve the provisioned volumes
+and verify export equality through daily-host. Never initialize an empty personal database to satisfy a check.
+The owner keeps control of the private config and digest comparison.
+
+After that permission, fill the worksheet locally with `umask 077`. `load_config` refuses missing or extra fields, short hashes and relative paths. A0 and A1
 check the container and the CMS pins against the live host.
 
 ```json
@@ -48,7 +67,7 @@ check the container and the CMS pins against the live host.
  "probe_title": "L3 probe"}
 ```
 
-The owner fills the private values locally. The project never reads them:
+The owner fills the private values locally. Keep private values out of the repository and chat. The runner reads them locally.
 - **Digests:** `sha256sum` of the custody file, the recipient certificate and the recovery key.
 - **Container id:** `docker ps --no-trunc --format '{{.ID}} {{.Names}}'` for the personal database container.
 - **Evidence directory:** `install -d -m 0700 <evidence>`.
@@ -56,10 +75,16 @@ The owner fills the private values locally. The project never reads them:
 ## 4. Render, review and approve
 
 ```bash
-cd ~/dincharya-personal && git checkout --detach <R> && git status --porcelain   # must print nothing
+# In a dedicated clean checkout pinned to R. Only after parked inspection is authorized.
+R=85a3a2cf3dcdd3226800260d55fcc3fdb189d1f3
+set -eu
+: "${OPERATOR_ROOT:?set to the approved private directory holding STOP}"
+test "$(git rev-parse HEAD)" = "$R" || exit 1
+test -z "$(git status --porcelain)" || exit 1
 V=$HOME/venvs/m2-context-safe/bin/python; export PYTHONDONTWRITEBYTECODE=1
 $V -B scripts/review-source-adoption.py --verify-m2-closeout      # PASS … artifacts=72 adopted_migrations=29
 sha256sum -c --quiet docs/daily-release.sha256 && echo manifest-ok
+bash scripts/m2-personal-preflight.sh "$R" "$OPERATOR_ROOT" "$V" || exit 1
 $V -B scripts/l3test.py attended plan --config ~/l3-config.json --out ~/l3-plan.json --hours 4
 sha256sum ~/l3-plan.json                                            # equals the printed approval digest
 ```
@@ -72,10 +97,26 @@ Before approving, review the rendered plan:
 - the database container;
 - the nine steps A0–A8 (table in [L3-OPERATIONAL-ACCEPTANCE](L3-OPERATIONAL-ACCEPTANCE.md#attended-procedure-owner)).
 
-**The approval is the plan's SHA-256.** It authorizes exactly that file, on this host, within its window:
+Before approval, verify the separate daily approval and launch custody bind R, daemon, authority epoch and
+approval bytes. Keep the release parked. Use an attended daily interval ending inside the plan, with at least
+20 minutes available at A5 and 17 at A7. Review all other due personal work in that interval. Daily mode can
+process other eligible reminders and incoming commands. Choose an empty window or explicitly include those
+effects. Keep paid models disabled. Include recovery, storage, operator and custody checks from
+[the release procedure](../M2_ATTENDED_RELEASE.md) and record an approved rollback point.
+
+**Exact owner wording after local rendering.** Fill every field from the private plan and approved custody packet.
+
+> I approve one attended A0–A8 run of plan SHA-256 [digest] on revision [R], daemon [ID],
+> epoch [epoch], daily approval [digest] and custody [digest] from [opens UTC] until [expires UTC].
+> I approve the encrypted backup and disposable restore, laptop reboot and database restart, duplicate launch
+> test, controlled STOP removals at A5 and A7, the Telegram rule and its single intended reminder,
+> and [enumerated incidental activity or none]. Restore STOP on exit and retain only private evidence.
+> The same invocation may resume after A3 within the approved window.
+
+The owner supplies the reviewed SHA-256 explicitly at execution. It authorizes exactly that file, on this host, within its window:
 - STOP is lifted at A5.
 - Within A7 the runner recreates STOP before the first reminder, then the owner removes it for the restart.
-- STOP is restored at A8, and on any failure.
+- STOP is restored before the final Telegram confirmation and verified at A8. On interruption verify STOP immediately and check ownership. A hard kill can prevent cleanup.
 - One reminder is sent to the owner's own chat.
 
 It does not authorize production activation, publication, cutover, merge, push or a further run. A run outside the
@@ -83,26 +124,46 @@ window, from another revision or host, or with a changed configuration refuses w
 
 ## 5. Execute (only after approval)
 
+Enter the independently reviewed digest again after reboot. Use the same R checkout and interpreter.
+
 ```bash
-$V -B scripts/l3test.py attended run --plan ~/l3-plan.json --approve <plan digest>
+V=$HOME/venvs/m2-context-safe/bin/python
+read -r -p 'Approved plan SHA-256: ' REVIEWED_PLAN_SHA256
+$V -B scripts/l3test.py attended run --plan ~/l3-plan.json --approve "$REVIEWED_PLAN_SHA256"
 # A1 prompts for the CMS passphrase (hidden, never stored).
 # A3 exits 3: reboot the laptop, log in, run the same command again (resumes at A4 when the boot id changed).
 # A7 prints the probe message: send it from the owner's Telegram chat, confirm, and confirm exactly one reminder.
 ```
 
 **Stop conditions:**
-- Any failed check recreates STOP, records the failure in `<evidence>/progress.json` and exits 1.
+- A0 failures leave the deployment untouched. After A5, failure, terminal hangup and interruption attempt to recreate STOP. Check STOP and health manually on an abnormal exit. After an interrupted A7 inspect the real Telegram and journal outcomes. The runner refuses probe replay. A replacement needs fresh evidence and approval.
 - An uncertain delivery is never replayed. The worker refuses to start, and the inspection path in
   [M2_ATTENDED_RELEASE](../M2_ATTENDED_RELEASE.md) applies.
 
-**Return for the record** (hashes and counts only):
+**Review locally** (share only a sanitized extract of hashes, counts and outcomes):
 - `<evidence>/l3-attended-report.json`;
 - the exit status;
 - the A7 confirmation.
 
 The runtime logs and the L3 archive stay private in `<evidence>`.
 
-## 6. After the run (owner decisions, unchanged)
+The personal A1 verifies the archive with the release inventory and history comparator in isolated scratch.
+Reuse the BL-16 daily-restore script proof from the seventh rehearsal. The script itself ran against a synthetic
+archive only. Keep recovery media and raw logs private. Record the sent message match and receipt counts,
+any ambiguous outcome and inspection result, and final parked ownership. The duplicate launch must reach
+the sanitized release refusal while the first retains ownership. Its log alone cannot identify the lock cause.
+
+## 6. Separate observations and owner disposition
+
+The driver stops before expiry and does not wait for a maintenance boundary. Schedule the two
+remaining observations together in a separately timed owner-approved session if possible.
+Under the same release and custody checks, record the IST date, runtime identity, observed
+03:30 job start and end, outcome, backup digest, journal continuity and verified restore.
+Observe signed expiry without manually parking early. Check that an otherwise due authorized
+probe after expiry has no send, receipt or active worker. Restore STOP immediately, inspect
+delivery state before any restart, and record rollback readiness and final inventory. Keep
+the signed expiry observation separate from the lease-expiry test. A failed observation
+leaves the corresponding row open. The owner records OD-19 and integrated disposition.
 
 - **OPS-03:** the 03:30 maintenance observation.
 - **OPS-06:** the expiry observation.

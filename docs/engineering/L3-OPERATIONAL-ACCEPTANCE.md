@@ -1,10 +1,15 @@
 # M2 Level 3 operational acceptance: automated suite
 
+[FINAL-03 release and acceptance](FINAL-03.md) supersedes older status entries.
+R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic
+cases including daily restore. The [clock probe](FINAL-03-VM.md) is owner-operated and single-use.
+PAN-07 and attended L3 remain open. Keep production under STOP and M3 implementation held.
+
 **Status:** the rehearsal has been run and passes (results below). The attended mode is scripted but has **not been
 run**: it needs the owner's plan-digest approval. Production stays under STOP. This suite does not change the release
 decision (HOLD) in [FINAL-01](FINAL-01.md).
 
-`scripts/l3test.py` automates six operational scenarios. It covers the OPS and REM rows of the
+`scripts/l3test.py` automates seven operational scenarios. It covers the OPS and REM rows of the
 [FINAL-01 Level 3 attended plan](FINAL-01.md#level-3-attended-plan).
 
 | Mode | Target | Approval | Data |
@@ -62,7 +67,7 @@ The suite reuses existing code instead of building a second framework:
 ```bash
 cd /home/vasu1765/dincharya-final02-l3          # any clean checkout of the branch
 V=$HOME/venvs/m2-context-safe/bin/python; export PYTHONDONTWRITEBYTECODE=1
-$V -B scripts/l3test.py rehearsal --keep-on-failure --report /tmp/l3-report.json   # all six, about 18 minutes
+$V -B scripts/l3test.py rehearsal --keep-on-failure --report /tmp/l3-report.json   # seven cases
 $V -B scripts/l3test.py rehearsal --case L3-BACKUP-RESTORE                        # one case
 docker ps -a --filter name=dincharya-l3test- --format '{{.Names}}'               # must print nothing
 docker volume ls -q --filter name=dincharya-l3test-                              # must print nothing

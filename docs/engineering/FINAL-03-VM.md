@@ -37,6 +37,16 @@ hard failure. Later checks, including the final watchdog verdict and host
 interval decision, are unqualified. The selected evidence contains no
 adjacent timestamp pair, so the size and location of the reversal are unknown.
 
+### Retained native ordering
+
+In the retained message order, fast TSC calibration failed, PIT calibration was unavailable,
+HPET supplied a reference, and the first reported rate was 2303.225 MHz. The kernel then
+selected `tsc-early`, refined the rate to 2303.991 MHz and selected `tsc`. The NMI
+performance watchdog line describes a disabled performance counter. It supplies no timekeeping
+skew measurement. The retained monotonic pair advanced from 11.855502 to 11.855945 seconds.
+The refusal occurred at the host's adjacent-record assertion. The refusal time is not the
+guest time of the offending record. No surviving row links that pair to either selection.
+
 ## Diagnosis and next controlled comparison
 
 The log timestamps measure a different quantity from SQL wall time. Linux
@@ -84,3 +94,40 @@ the schedule untouched. The confirmed positive case materializes exactly
 one 25 August 2031 occurrence at 09:00 IST with one 08:45 reminder, reconciled
 to the SQL row, journal and receipt. Verify both owned guest exits, scratch
 cleanup and sealed-media integrity before crediting the synthetic journey.
+
+## Authorized diagnostic handoff · 26 December
+
+Host launcher `77ff18d` has an independent Claude subscription ACCEPT on the plan and
+diagnostic boundary. The owner selected the printed, single-use **normal-only** comparison
+and will operate the privileged terminal. The last read-only inspection still found the
+renewed refusal, with no probe file or saved post-probe cleanup. An absent file cannot
+establish whether a privileged ledger claim occurred. Keep the sealed media and the failed
+receipts in place.
+
+From a clean launcher checkout run `python3 -B scripts/vm-final02.py diagnose` to **preview**.
+For the one approved invocation the owner supplies that matching value to
+`python3 -B scripts/vm-final02.py diagnose --probe-grant DIGEST`. Stop if already attempted.
+The diagnostic ledger is distinct from both acceptance grants. Inspect these files
+in the same attempt directory:
+
+1. `vm-diagnose.json` must report acceptance false and CPU counts [2, 1].
+   If interrupted, retain any completed diagnostic rows in `vm-diagnose.stderr.txt`.
+2. Compare the first adjacent sequence pair, message text, signed microsecond difference,
+   largest drop, source switches, warnings, four-clock spread and monotonic values per boot.
+   A source switch somewhere in a boot does not date the reversal. A clean pair only
+   establishes that this comparison did not reproduce the refusal.
+3. Match the single diagnostic marker plus both historical clock markers in `after_probe`,
+   an empty run root, zero QEMU processes, no units and unchanged sealed media and base.
+   A missing readback requires reconciliation before proceeding.
+4. A clean single-CPU control with a two-CPU reversal supports choosing a one-CPU plan
+   while retaining the strict checks. `renew-clock --single-vcpu` renders that choice
+   only after host review. Obtain separate approval of both new digests before execution.
+   Reversals in both samples require inspecting the actual message pair and instability
+   indicators. If both pass, retain the baseline topology absent another demonstrated defect.
+
+QEMU software emulation (TCG) would avoid nested KVM and could reuse a disposable overlay.
+The current command uses host CPU passthrough and the validator requires invariant TSC,
+the emulated RTC, watchdog observations and bounded real elapsed time. TCG would require
+an independently validated CPU model and fresh plans with equivalent measurements.
+A direct KVM host is the simpler fallback if instability is established. No full preparation,
+host time adjustment or scheduling policy change is part of the comparison.

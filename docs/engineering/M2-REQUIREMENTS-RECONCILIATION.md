@@ -1,5 +1,10 @@
 # M2 requirements reconciliation
 
+[FINAL-03 release and acceptance](FINAL-03.md) supersedes older status entries.
+R `85a3a2c` carries the confirmed seven source rows and the attended corrections. Reuse 7/7 synthetic
+cases including daily restore. The [clock probe](FINAL-03-VM.md) is owner-operated and single-use.
+PAN-07 and attended L3 remain open. Keep production under STOP and M3 implementation held.
+
 Documentation only. This file records where each Milestone 2 requirement stands against the
 [FINAL-01 acceptance ledger](FINAL-01.md) at `26781d8`. It changes no disposition and authorizes nothing.
 Release decision: **HOLD**. Personal operation stays under STOP.
@@ -54,7 +59,7 @@ PUBLICATION-GATED 5 (6 counting PAN-07), OPEN-L3 8, DEFERRED 19.** The differenc
 | Civil L1 | ACCEPTED | S03 civil 22/22: 21 pass and CIV-CLARIFY as expected. Earlier G2 at `ed534b5` also met 22. [Results](../evidence/l1l2/native/FINAL-01-results.json) | Closed for these 22 cases. |
 | Lunar L1 | ACCEPTED (synthetic) | S03 lunar 13/13 at `bcad599`. Scoped cleanup. [Successor 03 acceptance](../evidence/l1l2/LUNAR-SUCCESSOR-03-ACCEPTANCE.md) | Closed at the synthetic layer. Positive Adhika and publication are tracked below. |
 | Worker L1 | ACCEPTED (synthetic transport) | OD-27 G4 retry 6/6, G5 3/3, G6 3/3 at `ed534b5`. Restart 4/4 at `c1dc089`. Amended expiry 3/3 at `496fabe`, after the initial expiry attempt failed with DatabaseError. [Worker scope](FINAL-01-WORKER.md) | Closed for synthetic recovery profiles. Personal restore authority is separate. |
-| PAN-07 KVM clock and Adhika | OPEN-VM | Offline: `test_uat_vm_final.py` passed 6. On 24 December the host refused access to the prepared image and to `/dev/kvm`. No boot, clock or acceptance grant issued. [VM procedure](FINAL-01-VM.md) | Provision one standalone copy, seal and pin it. Run the three-boot clock qualification and the two-boot acceptance under two fresh single-use grants. |
+| PAN-07 KVM clock and Adhika | OPEN-VM | Attempt 3 sealed. Renewed normal boot rejected by kernel timestamp check. [Diagnostic](FINAL-03-VM.md) | Compare the same media, qualify three clocks and pass all four cases over two dates. |
 | L2 Telegram | ACCEPTED (dedicated test identities) | 18/18 live and 23/23 local at `0e120a6`. Delayed-error correction: 4/4 local and 3/3 live at `c1dc089`. [Telegram review](reviews/FINAL-01-TELEGRAM.md) | Closed for test identities. Personal delivery is an L3 item (REM-08, OPS-01/02). |
 | Real lunar operation | PUBLICATION-GATED | Synthetic publication and refusal cases in S03. The CP6 publication receipt was never supplied to documentation ([operational evidence at `539712a`](https://github.com/vasu1765/dincharya-ai/blob/539712aa0fc1750beeda44e00ea0f15492d2cf2e/docs/governance/M2_OPERATIONAL_EVIDENCE.md)). | Reviewed real inventory and publication under separate authority, with a sanitized receipt (counts, horizon, outcome). |
 | Level 3 | OPEN-L3 | Engineering procedures plus historical receipts from the 11 to 12 December activation. Observation closed under OD-19. | Owner-attended steps 1 to 4 in FINAL-01 and owner acceptance under OD-22. |
