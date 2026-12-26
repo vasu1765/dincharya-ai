@@ -22,6 +22,7 @@ class Calibration(unittest.TestCase):
     def setUp(self):
         self.module = runpy.run_path(str(SCRIPT))
         self.space = self.module["main"].__globals__
+        self.space["host_offset"] = lambda: 0.0
 
     def test_the_step_is_measured_with_or_without_a_logged_outcome(self):
         judge = self.module["judge"]
@@ -34,6 +35,12 @@ class Calibration(unittest.TestCase):
         for text in ("", KERNEL + END, console("failed").replace("6.1.0-29", "6.1.0-30")):
             self.assertEqual(self.module["judge"](text.encode()), ("unreadable", None))
 
+    def test_a_stepping_host_clock_is_reported_and_not_accepted(self):
+        with mock.patch.dict(self.space, host_offset=mock.Mock(side_effect=[0.0, 0.0, -1.25, -1.25, -1.25])):
+            code, _, text = self.report(console("using PIT", "0.000000", "0.000010"))
+        self.assertEqual(code, 1)
+        self.assertIn("ONE CPU: CLEAN\nHOST CLOCK: STEPPING", text)
+
     def report(self, text):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "qemu"
@@ -41,7 +48,7 @@ class Calibration(unittest.TestCase):
             fake.chmod(0o700)
             out, logs = io.StringIO(), Path(tmp) / "logs"
             with mock.patch.dict(self.space, QEMU=str(fake)), contextlib.redirect_stdout(out), \
-                    mock.patch("sys.argv", ["x", "--boots", "2", "--logs", str(logs)]):
+                    mock.patch("sys.argv", ["x", "--boots", "2", "--host-seconds", "0", "--logs", str(logs)]):
                 code = self.module["main"]()
             self.assertEqual(len(list(logs.iterdir())), 4)
             return code, json.loads(out.getvalue().splitlines()[0]), out.getvalue()

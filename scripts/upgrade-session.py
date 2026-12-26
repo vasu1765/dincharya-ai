@@ -176,9 +176,9 @@ class Session:
 
     def derived(self, name, **fields):
         """A release-tool plan inside this approval: same revision, host, STOP and target, at most two hours."""
-        now = int(time.time())
-        plan = dict(revision=self.plan["revision"], host=self.plan["host"], opens=now, operator_root=self.t["operator_root"],
-                    expires=min(now + 7200, self.plan["expires"]), **fields)
+        opens = max(self.plan["opens"], int(time.time()) - 300)     # WSL time sync can step the wall clock back
+        plan = dict(revision=self.plan["revision"], host=self.plan["host"], opens=opens, operator_root=self.t["operator_root"],
+                    expires=min(opens + 7200, self.plan["expires"]), **fields)
         _atomic_write(self.work, f"{name}-plan.json", canonical(plan))
         return plan
 
