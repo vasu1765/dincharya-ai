@@ -77,9 +77,11 @@ class PersistentPostgres(pgmod.Postgres):
                        check=True, capture_output=True, timeout=60)
         return super().start()
 
+    installed = None    # apply only this many files of the chain (the e0035 release already on the laptop)
+
     def migration_files(self):
         if self.source is None:
-            return super().migration_files()
+            return super().migration_files()[:self.installed]
         from tools.uat.isolated.environment import migration_phases   # validates every pin of the exported checkout
         return [self.source / path for _, files in migration_phases(self.source, final_schema=True) for path, _ in files]
 
@@ -564,6 +566,72 @@ def plain_recipient(directory):
     return d / "recipient.pem", d / "recovery.pem"
 
 
+def release_upgrade(env):
+    """The parked e0035 database reaches this revision with the release tool's own steps: archive, rehearsal on a
+    disposable restore, then `migrate`. The real worker then lists and delivers for a rule approved before it."""
+    R = rehearse_module()
+    t = tag()
+    c.approve(env, f"Schedule L3 upgrade {t} every day at 7:20 AM; 10 minutes before")
+    c.reminder_delivery(env)     # the archived state has a sent slot, attempt and journal outcome
+    env.stop_worker()
+    work = private_dir(env.run_dir / "upgrade")
+    stopped = private_dir(work / "operator")
+    stg.private_file(stopped / "STOP", b"")
+    certificate, key, passphrase = throwaway_recipient(work / "recipient")
+    spool = private_dir(work / "spool")
+    live = R["reader"](env.pg.name, "personal_backup")
+    stage = R["STAGES"][1]
+    check(live(stage.schema) == "t", "the installed database is not at e0035")
+    columns, fingerprints, sequences = before = R["inventory"](live)
+    pin = sha256(certificate.read_bytes()).hexdigest()
+    digest = json.loads(payload_backup(env.pg.name, spool, certificate, pin).decode().strip().splitlines()[-1])[
+        "ciphertext_sha256"]
+    container = subprocess.run(["docker", "inspect", "-f", "{{.Id}}", env.pg.name], capture_output=True, text=True,
+                               check=True).stdout.strip()
+    record = canonical(dict(scope=stage.capture, revision="0" * 40, container=container, archive_sha256=digest,
+                            captured_ns=time.time_ns(), columns=columns, fingerprints=fingerprints,
+                            sequences=sequences, baseline=json.loads(live("SELECT beta.cutover_baseline();"))))
+    stg.private_file(spool / f"{digest}.capture.json", record)
+    now, chain = int(time.time()), stage.chain(REPO)
+    plan = dict(scope=stage.rehearsal, revision="0" * 40, opens=now - 1, expires=now + 1800, container=container,
+                operator_root=str(stopped), archive_root=str(spool), archive_sha256=digest,
+                capture_sha256=sha256(record).hexdigest(), recipient_pem=str(certificate), recipient_sha256=pin,
+                recovery_key=str(key), recovery_key_sha256=sha256(key.read_bytes()).hexdigest())
+    env.admin.close()            # migrate refuses while any client session is connected
+    previous = os.umask(0o077)
+    # Only the production container's compose identity is replaced; every other check of `migrate` runs.
+    namespace = R["migrate"].__globals__
+    parked = namespace["parked_container"]
+    namespace["parked_container"] = lambda value: check(value == container, "container identity")
+    try:
+        rehearsal = private_dir(work / "rehearsal")
+        R["rehearse"](plan, chain, rehearsal, passphrase)
+        result = rehearsal / "rehearsal.json"
+        approved = dict(plan, scope=stage.migration, rehearsal=str(result),
+                        rehearsal_sha256=sha256(result.read_bytes()).hexdigest())
+        migrated = R["migrate"](approved, chain, private_dir(work / "migration"))
+        try:
+            R["migrate"](approved, chain, private_dir(work / "repeat"))
+        except ValueError:
+            pass
+        else:
+            raise Fail("a second migration of the upgraded database was not refused")
+    finally:
+        namespace["parked_container"] = parked
+        os.umask(previous)
+        env.admin = env.pg.connect()
+    check(len(migrated["applied"]) == 3 and not migrated["changed_tables"], "upgrade changed existing rows")
+    check(before[2].items() <= R["inventory"](live)[2].items(), "a sequence moved during the upgrade")
+    check(catalog(env.pg.name)["chain_markers"], "the upgraded schema is not this revision's")
+    kept = [n for (n,) in env.q("SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule "
+                                "WHERE p.title=%s AND o.enabled", (f"L3 upgrade {t}",))]
+    check(kept[0] > 0, "the rule approved before the upgrade lost its occurrences")
+    env.start_worker()
+    env.wait_ready()
+    c.reminder_delivery(env)
+    env.shared.update(rows=migrated["rows"], tables=migrated["tables"], applied=[n for n, _ in migrated["applied"]])
+
+
 def daily_restore(env):
     """BL-16: the release scripts/daily-restore.sh restores a current-schema archive (the daily-backup payload,
     sealed to a throwaway recipient) into a new labelled, networkless, tmpfs-only PG17 target. It creates every
@@ -635,7 +703,9 @@ CASES = [
     ("L3-DUPLICATE-WORKER", duplicate_worker, ("OPS-02",), False),
     ("L3-BACKUP-RESTORE", backup_restore, ("OPS-04",), False),
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
+    ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
 ]
+INSTALLED = {"L3-RELEASE-UPGRADE": 53}   # through e0035_09, as the laptop's migration record lists
 
 
 def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print):
@@ -651,6 +721,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
+        env.pg.installed = INSTALLED.get(cid)
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:

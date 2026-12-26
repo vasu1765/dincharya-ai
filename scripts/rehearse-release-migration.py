@@ -18,8 +18,13 @@ signing payload.
 plan whose rehearsal passed and whose live database still equals the archive. ``verify-restore``: after ``migrate`` and a ``capture --schema release``, restores that archive with no migration and
 writes the ``restore-review.json`` the planned cutover requires. ``scrub``: host-side full journal integrity scrub of the parked database (never rebuilds). ``custody``: read-only current-epoch
 custody verification (STOP, container, epoch, journal head against the retained tip, scrub age, passfile modes).
+
+A plan's scope selects its stage. The original scopes upgrade schema 0032 through e0035_09. The ``e0035`` scopes
+upgrade that installed release through e0036_00, e0036_01 and e0037_00, from a ``capture --schema release``. The steps
+and refusals are the same, and the capture's archive is the rollback point.
 """
 import argparse
+from collections import namedtuple
 from contextlib import contextmanager
 from hashlib import sha256
 import json
@@ -85,6 +90,12 @@ SCHEMA_RELEASE = (
     "to_regclass('beta.occurrence_dismissal') IS NOT NULL AND to_regclass('beta.occurrence_dismissal_prompt') IS NOT NULL AND "
     + " AND ".join(f"to_regprocedure('{f}') IS NOT NULL" for f in ROUTER_FUNCTIONS) + ";"
 )
+# Everything the e0035 stage adds must be absent before it, and present after it.
+ADDED = ("to_regclass('beta.gregorian_occurrence_edit') IS {0} NULL",
+         "to_regprocedure('beta.gregorian_dates(jsonb,date,date,integer)') IS {0} NULL",
+         "to_regprocedure('beta.lunar_window_first(text,date,date,time,timestamptz)') IS {0} NULL")
+SCHEMA_E0035, SCHEMA_CURRENT = (SCHEMA_RELEASE.rstrip(";") + "".join(" AND " + a.format(n) for a in ADDED) + ";"
+                                for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -98,6 +109,8 @@ SEQUENCES = (
     " THEN coalesce(last_value::text,'not called') ELSE 'denied' END FROM pg_sequences WHERE schemaname='beta';"
 )
 DEFAULTS = "SELECT count(*) FILTER (WHERE generation<>1 OR override_offer IS NOT NULL) FROM beta.occurrence;"
+# The installed release has legitimate later generations and offers; only the column e0036_00 adds must default.
+DEFAULTS_E0035 = "SELECT count(*) FROM beta.proposal WHERE gregorian IS NOT NULL;"
 UNVALIDATED = "SELECT count(*) FROM pg_constraint WHERE connamespace='beta'::regnamespace AND NOT convalidated;"
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
 SESSIONS = ("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'"
@@ -138,6 +151,34 @@ def release_chain(checkout):
         require(HEX.fullmatch(digest) and sha256(data).hexdigest() == digest, "pinned release migration")
         chain.append((path.name, digest, data))
     return chain
+
+
+def current_chain(checkout):
+    """e0036_00, e0036_01, then e0037_00: the exact pinned bytes the installed e0035 release lacks."""
+    chain = []
+    for directory in ("gregorian", "panchang"):
+        root = checkout / "database/experimental" / directory
+        for line in (root / "MANIFEST.sha256").read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            data = (root / name).read_bytes()
+            require(HEX.fullmatch(digest) and sha256(data).hexdigest() == digest, "pinned release migration")
+            chain.append((name, digest, data))
+    require([name[:8] for name, _, _ in chain] == ["e0036_00", "e0036_01", "e0037_00"],
+            "current chain is e0036_00, e0036_01, e0037_00")
+    return chain
+
+
+# One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
+Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
+STAGES = (
+    Stage(SCOPE, MIGRATE_SCOPE, SCOPE_0032, SCHEMA_0032, "0032", release_chain, DEFAULTS, SCHEMA_RELEASE),
+    Stage("schema-e0035 migration rehearsal", "personal e0035 release migration", SCOPE_RELEASE, SCHEMA_E0035, "e0035",
+          current_chain, DEFAULTS_E0035, SCHEMA_CURRENT),
+)
+
+
+def stage_of(plan):
+    return next(stage for stage in STAGES if plan["scope"] in (stage.rehearsal, stage.migration))
 
 
 def fingerprint_sql(columns):
@@ -283,14 +324,19 @@ def capture(container, spool, certificate, certificate_sha256, operator_root, ch
     if schema == "release":
         raw = protected(Path(migration), 1 << 20)
         done = json.loads(raw)
-        pins = [[name, digest] for name, digest, _ in release_chain(checkout)]
-        require(canonical(done) == raw and done["scope"] == MIGRATE_SCOPE and done["changed_tables"] == []
+        stage = next((s for s in STAGES if s.migration == done["scope"]), None)
+        require(stage is not None, "production migration record scope")
+        pins = [[name, digest] for name, digest, _ in stage.chain(checkout)]
+        require(canonical(done) == raw and done["changed_tables"] == []
                 and done["defaults_violations"] == 0 and done["unvalidated_constraints"] == 0
-                and done["router_attaches"] is True and done["applied"] == pins,
+                and done["router_attaches"] is True and done["applied"] == pins
+                # Only the 0032 records written before this field existed may lack it; a recorded false never passes.
+                and done.get("schema_complete", stage.name == "0032") is True,
                 "passed production migration of the full release chain")
         migration_sha256 = sha256(raw).hexdigest()
     live = reader(container)
-    require(live(SCHEMA_0032 if schema == "0032" else SCHEMA_RELEASE) == "t", f"parked database is PG17 schema {schema}")
+    installed = SCHEMA_0032 if schema == "0032" else SCHEMA_E0035 if stage.name == "0032" else SCHEMA_CURRENT
+    require(live(installed) == "t", f"parked database is PG17 schema {schema}")
     require(live(SENDING) == "t", "no delivery attempt is in flight")
 
     def state():
@@ -327,7 +373,7 @@ def read_plan(path, pin, checkout, scope=SCOPE, fields=FIELDS, label="rehearsal"
     plan = json.loads(raw)
     require(
         HEX.fullmatch(pin) and sha256(raw).hexdigest() == pin and canonical(plan) == raw
-        and set(plan) == fields and plan["scope"] == scope
+        and set(plan) == fields and plan["scope"] in (scope if type(scope) is tuple else (scope,))
         and type(plan["opens"]) is int and type(plan["expires"]) is int
         and 0 < plan["expires"] - plan["opens"] <= 7200,
         f"exact owner-approved {label} plan",
@@ -460,7 +506,9 @@ def restored_scratch(plan, passphrase, capture_scope, schema_sql, schema_name):
 
 def rehearse(plan, chain, output, passphrase):
     digest = plan["archive_sha256"]
-    with restored_scratch(plan, passphrase, SCOPE_0032, SCHEMA_0032, "0032") as (sql, run, container, nonce, captured, state):
+    stage = stage_of(plan)
+    with restored_scratch(plan, passphrase, stage.capture, stage.schema, stage.name) as (
+            sql, run, container, nonce, captured, state):
         columns, before, sequences = state
         applied = []
         for filename_, pin, data in chain:
@@ -474,17 +522,18 @@ def rehearse(plan, chain, output, passphrase):
         after = parse_fingerprints(sql(SETTINGS + fingerprint_sql(columns)))
         changed = sorted(table for table in before if after.get(table) != before[table])
         result = dict(
-            scope=SCOPE, revision=plan["revision"], archive_sha256=digest, capture_sha256=plan["capture_sha256"],
+            scope=stage.rehearsal, revision=plan["revision"], archive_sha256=digest, capture_sha256=plan["capture_sha256"],
             tables=len(before), rows=sum(count for count, _ in before.values()), applied=applied,
-            changed_tables=changed, defaults_violations=int(sql(DEFAULTS)),
+            changed_tables=changed, defaults_violations=int(sql(stage.defaults)),
             unvalidated_constraints=int(sql(UNVALIDATED)), router_attaches=sql(router_sql()) == "t",
+            schema_complete=sql(stage.result) == "t",
             fingerprints_after=after,
         )
     remaining(plan)
     exclusive(output / "rehearsal.json", canonical(result))
     require(
         not result["changed_tables"] and result["defaults_violations"] == 0
-        and result["unvalidated_constraints"] == 0 and result["router_attaches"],
+        and result["unvalidated_constraints"] == 0 and result["router_attaches"] and result["schema_complete"],
         "release migrations preserved every row, defaulted, validated and attach the conflict router",
     )
     return result
@@ -515,10 +564,11 @@ def read_rehearsal(plan, chain):
     record = json.loads(raw)
     require(
         sha256(raw).hexdigest() == plan["rehearsal_sha256"] and canonical(record) == raw
-        and record["scope"] == SCOPE and record["revision"] == plan["revision"]
+        and record["scope"] == stage_of(plan).rehearsal and record["revision"] == plan["revision"]
         and record["archive_sha256"] == plan["archive_sha256"] and record["capture_sha256"] == plan["capture_sha256"]
         and record["changed_tables"] == [] and record["defaults_violations"] == 0
         and record["unvalidated_constraints"] == 0 and record["router_attaches"] is True
+        and record.get("schema_complete") is True
         and record["applied"] == [[name, sha256(data).hexdigest()] for name, _, data in chain],
         "passed rehearsal of exactly this archive and release chain",
     )
@@ -538,9 +588,10 @@ def migrate(plan, chain, output):
     def run(*argv, data=None):
         return command(*argv, data=data, timeout=min(remaining(plan), 600))
 
+    stage = stage_of(plan)
     container = plan["container"]
     parked_container(container)
-    captured = read_capture(plan)
+    captured = read_capture(plan, stage.capture)
     read_rehearsal(plan, chain)
     live = reader(container)
     admin = reader(container, "postgres")  # backend_type of other roles' sessions is hidden from personal_backup
@@ -550,7 +601,7 @@ def migrate(plan, chain, output):
         require(admin(SESSIONS) == "0", "no other client session on the parked database")
         require(live(LOCKS) == "0", "no checkpoint or authority advisory lock is held")
 
-    require(live(SCHEMA_0032) == "t", "parked database is PG17 schema 0032")
+    require(live(stage.schema) == "t", f"parked database is PG17 schema {stage.name}")
     require(inventory(live) == (captured["columns"], captured["fingerprints"], captured["sequences"]),
             "parked database equals the archived capture, so the archive is an exact rollback point")
     _ciphertext(private_root(plan["archive_root"]), plan["archive_sha256"])
@@ -592,13 +643,14 @@ def migrate(plan, chain, output):
         scope=plan["scope"], revision=plan["revision"], archive_sha256=plan["archive_sha256"],
         capture_sha256=plan["capture_sha256"], database="personal", tables=len(before),
         rows=sum(count for count, _ in before.values()), applied=applied, changed_tables=changed,
-        defaults_violations=int(check(DEFAULTS)), unvalidated_constraints=int(check(UNVALIDATED)),
-        router_attaches=check(router_sql()) == "t", fingerprints_after=after,
+        defaults_violations=int(check(stage.defaults)), unvalidated_constraints=int(check(UNVALIDATED)),
+        router_attaches=check(router_sql()) == "t",
+        schema_complete=check(stage.result) == "t", fingerprints_after=after,
     )
     exclusive(output / "migration.json", canonical(result))
     require(
         not result["changed_tables"] and result["defaults_violations"] == 0
-        and result["unvalidated_constraints"] == 0 and result["router_attaches"],
+        and result["unvalidated_constraints"] == 0 and result["router_attaches"] and result["schema_complete"],
         "release migrations preserved every row, defaulted, validated and attach the conflict router",
     )
     return result
@@ -707,9 +759,10 @@ def main():
                               args.journal_custody)).decode())
         return
     if args.action == "migrate":
-        plan = read_plan(args.plan, args.owner_approved_plan_sha256, checkout, MIGRATE_SCOPE, MIGRATE_FIELDS,
+        plan = read_plan(args.plan, args.owner_approved_plan_sha256, checkout,
+                         tuple(stage.migration for stage in STAGES), MIGRATE_FIELDS,
                          "migration", tmpfs=False)
-        chain = release_chain(checkout)
+        chain = stage_of(plan).chain(checkout)
         output = Path(plan["output"])
         private_root(output.parent)
         require(not output.resolve().is_relative_to(checkout), "separate migration output directory")
@@ -720,8 +773,9 @@ def main():
         return
     verifying = args.action == "verify-restore"
     plan = (read_plan(args.plan, args.owner_approved_plan_sha256, checkout, VERIFY_SCOPE, FIELDS, "restore verification")
-            if verifying else read_plan(args.plan, args.owner_approved_plan_sha256, checkout))
-    chain = None if verifying else release_chain(checkout)
+            if verifying else read_plan(args.plan, args.owner_approved_plan_sha256, checkout,
+                                        tuple(stage.rehearsal for stage in STAGES)))
+    chain = None if verifying else stage_of(plan).chain(checkout)
     output = Path(plan["output"])
     private_root(output.parent)
     require(not output.resolve().is_relative_to(checkout), "separate rehearsal output directory")
@@ -736,7 +790,7 @@ def main():
               f"{result['rows']} rows) and its baseline history; scratch removed")
         return
     result = rehearse(plan, chain, output, passphrase)
-    print(f"PASS schema-0032 rehearsal: restored archive equals the capture; {result['tables']} tables and "
+    print(f"PASS {plan['scope']}: restored archive equals the capture; {result['tables']} tables and "
           f"{result['rows']} rows unchanged across {len(result['applied'])} release migrations; conflict router "
           "attaches; scratch removed")
 
@@ -753,4 +807,4 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, JournalError, subprocess.SubprocessError) as exc:
-        raise SystemExit(f"STOP: schema-0032 capture or rehearsal failed ({type(exc).__name__}: {exc})") from None
+        raise SystemExit(f"STOP: release capture or rehearsal failed ({type(exc).__name__}: {exc})") from None

@@ -114,6 +114,25 @@ class ReleaseChainTests(unittest.TestCase):
             self.assertIn(f"{digest}  ", manifest)
             self.assertIn(name, manifest)
 
+    def test_the_e0035_stage_applies_exactly_the_files_the_installed_release_lacks(self):
+        from tools.uat.isolated.environment import migration_phases
+        chain = RUNNER["current_chain"](ROOT)
+        self.assertEqual([name[:8] for name, _, _ in chain], ["e0036_00", "e0036_01", "e0037_00"])
+        self.assertTrue(all(sha256(data).hexdigest() == digest for _, digest, data in chain))
+        everything = [Path(path).name for _, files in migration_phases(ROOT, final_schema=True) for path, _ in files]
+        self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
+
+    def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
+        first, second = RUNNER["STAGES"]
+        scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration]
+        self.assertEqual(len(set(scopes)), 4)
+        self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second])
+        self.assertEqual(second.capture, RUNNER["SCOPE_RELEASE"])
+        for name in ("gregorian_occurrence_edit", "gregorian_dates", "lunar_window_first"):
+            self.assertRegex(second.schema, name + r"[^ ]* IS  NULL")
+            self.assertRegex(second.result, name + r"[^ ]* IS NOT NULL")
+        self.assertNotIn("generation", second.defaults)  # a live release has later generations
+
     def test_a_changed_migration_is_refused_before_any_container(self):
         with TemporaryDirectory() as temp:
             copy = Path(temp) / "src"
@@ -171,7 +190,7 @@ class CaptureTests(unittest.TestCase):
         return {"database": VERIFY["DB"], "database_oid": "1", "system": "100", "epoch": EPOCH, "owner": "o",
                 "bot": "b", "prior_digest": "p", "cursor": 3, "history_sha256": "e" * 64}
 
-    def run_capture(self, fail=None, schema="0032", partial=False):
+    def run_capture(self, fail=None, schema="0032", partial=False, stage=0, complete=None):
         with TemporaryDirectory() as temp:
             spool = Path(temp)
             spool.chmod(0o700)
@@ -229,13 +248,15 @@ class CaptureTests(unittest.TestCase):
                         "scrubbed_ns": 1}, None
 
             pins = [[n, sha256(d).hexdigest()] for n, d in CHAIN]
-            migration = canonical(dict(scope="personal release migration", changed_tables=[], defaults_violations=0,
+            migration = canonical(dict(scope=RUNNER["STAGES"][stage].migration, changed_tables=[], defaults_violations=0,
                                        unvalidated_constraints=0, router_attaches=True,
-                                       applied=pins[:-1] if partial else pins))
+                                       applied=pins[:-1] if partial else pins,
+                                       **({} if complete is None else {"schema_complete": complete})))
             self.migration_sha256 = sha256(migration).hexdigest()
-            replacements = {"command": command, "backup": backup,
+            stages = tuple(s._replace(chain=lambda _: [(n, sha256(d).hexdigest(), d) for n, d in CHAIN])
+                           for s in RUNNER["STAGES"])
+            replacements = {"command": command, "backup": backup, "STAGES": stages,
                             "protected": lambda path, limit: migration,
-                            "release_chain": lambda checkout: [(n, sha256(d).hexdigest(), d) for n, d in CHAIN],
                             "_stopped": Mock(side_effect=PermissionError if fail == "stop" else None),
                             "_ciphertext": Mock(), "private_root": lambda path: path,
                             "private_bytes": lambda root, name, limit: b"k" * 32,
@@ -338,6 +359,15 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual((evidence, legacy), (None, None))
         self.assertFalse(any("daily-backup" in str(a) for a, _ in live))
 
+    def test_release_capture_needs_a_complete_schema_and_only_legacy_records_may_omit_it(self):
+        for stage, complete, accepted in ((0, None, True), (0, True, True), (0, False, False),
+                                          (1, True, True), (1, None, False), (1, False, False)):
+            with self.subTest(stage=stage, complete=complete):
+                outcome, evidence, _, _ = self.run_capture(schema="release", stage=stage, complete=complete)
+                self.assertEqual(evidence is not None, accepted)
+                if not accepted:
+                    self.assertRegex(str(outcome), "full release chain")
+
     def test_the_release_probe_requires_the_last_chain_file_objects(self):
         for name in ("occurrence_dismissal", "occurrence_dismissal_prompt"):
             self.assertIn(f"to_regclass('beta.{name}') IS NOT NULL", RUNNER["SCHEMA_RELEASE"])
@@ -425,7 +455,7 @@ class RehearsalTests(unittest.TestCase):
                         recipient_pem=str(root / "cert"), recipient_sha256=sha256(b"certificate").hexdigest(),
                         recovery_key=str(root / "key"),
                         recovery_key_sha256=sha256(b"wrong" if fail == "key" else b"recovery").hexdigest(),
-                        revision="1" * 40)
+                        revision="1" * 40, scope=RUNNER["SCOPE"])
             docker = FakeDocker(fail, prints_after)
 
             def protected(path, limit):
@@ -528,7 +558,8 @@ class MigrateTests(unittest.TestCase):
             rehearsal = canonical(dict(
                 scope=RUNNER["SCOPE"], revision="1" * 40, archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
                 tables=53, rows=55, applied=applied, changed_tables=["occurrence"] if fail == "rehearsal-failed" else [],
-                defaults_violations=0, unvalidated_constraints=0, router_attaches=True, fingerprints_after=PRINTS))
+                defaults_violations=0, unvalidated_constraints=0, router_attaches=True, schema_complete=True,
+                fingerprints_after=PRINTS))
             plan = dict(scope=RUNNER["MIGRATE_SCOPE"], revision="1" * 40, container="c" * 64 if fail == "container" else CONTAINER,
                         archive_root=str(root),
                         archive_sha256=DIGEST, capture_sha256=sha256(capture).hexdigest(),
@@ -596,7 +627,7 @@ class MigrateTests(unittest.TestCase):
         self.assertEqual((record["changed_tables"], record["defaults_violations"], record["router_attaches"]), ([], 0, True))
         self.assertEqual(set(record), {"scope", "revision", "archive_sha256", "capture_sha256", "database", "tables", "rows",
                                        "applied", "changed_tables", "defaults_violations", "unvalidated_constraints",
-                                       "router_attaches", "fingerprints_after"})
+                                       "router_attaches", "schema_complete", "fingerprints_after"})
 
     def test_refusals_before_any_file_is_applied(self):
         for fail, reason in (("drift", "archive is an exact rollback point"), ("rehearsal-chain", "passed rehearsal"),

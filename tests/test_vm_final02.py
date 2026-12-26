@@ -826,6 +826,24 @@ class RenewClock(unittest.TestCase):
         self.refused("grant ledger", ledger=[f"{'9' * 64}.consumed"])
         self.refused("grant ledger", ledger=[f" {self.C1}.consumed"])                     # padded marker name
 
+    def test_a_spent_probe_whose_cleanup_readback_stopped_is_recorded_only_from_its_exact_marker(self):
+        root = str(self.stage / "run-2")
+        clocks = [self.C1, self.C2]
+        state = dict(self.state, run_root=root, before_probe={"consumed": clocks},
+                     plans={"clock_digest": self.C2, "adhika_digest": self.A2},
+                     clock_renewals=[{"consumed_clock_digest": self.C1, "superseded_adhika_digest": self.A1,
+                                      "previous_run_root": self.state["run_root"], "run_root": root}])
+        probe = final02.probe_digest(state)
+        fresh = {"clock_digest": "5" * 64, "adhika_digest": "6" * 64}
+        ledger = sorted(d + ".consumed" for d in (*clocks, probe))
+        result = self.renew(state=state, ledger=ledger, plans=fresh, single=True)
+        self.assertEqual((result["diagnostics"], result["single_vcpu"]), ([probe], True))
+        self.assertEqual(result["run_root"], str(self.stage / "run-3"))
+        self.calls, self.saved = [], []
+        self.refused("grant ledger", state=state, ledger=sorted(d + ".consumed" for d in (*clocks, "9" * 64)))
+        unstarted = {k: v for k, v in state.items() if k != "before_probe"}
+        self.refused("grant ledger", state=unstarted, ledger=ledger)
+
     def test_a_remaining_guest_unit_or_media_and_any_change_to_the_sealed_inputs_are_refused(self):
         self.refused("transient unit", units="dincharya-vm-final02-clock-x.service loaded failed")
         self.refused("is not empty", dirs={self.state["run_root"]: ["out-of-horizon"]})

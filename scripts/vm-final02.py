@@ -888,9 +888,13 @@ def renew_clock(args):
             "media record differs from the sealed state and pinned tools")
     ledger = sudo_names(paths["consumed"])
     diagnostics = state.get("diagnostics", [])
+    probe = probe_digest(dict(state, run_root=str(stage / "run-2")))
+    if not diagnostics and "before_probe" in state and probe + ".consumed" in ledger:
+        # The probe was claimed, but its cleanup readback stopped before recording the spent marker. The marker proves
+        # consumption only. This function repeats every check of that readback, so the exact marker is recorded here.
+        diagnostics = state["diagnostics"] = [probe]
     if diagnostics:
-        probe_root = str(stage / "run-2")
-        require(diagnostics == [probe_digest(dict(state, run_root=probe_root))], "unrecognized probe marker")
+        require(diagnostics == [probe], "unrecognized probe marker")
     require(ledger == sorted(digest + ".consumed" for digest in consumed + diagnostics),
             f"grant ledger is not exactly the consumed clock grants: {ledger}")
     listing = sudo_names(str(stage))
