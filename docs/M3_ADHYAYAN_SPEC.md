@@ -1,6 +1,7 @@
 # M3 Adhyayan implementation specification
 
-**Status: assigned (D28, 26 December 2026).** Defaults A-1 to A-6 are approved, with configurable revision intervals and thresholds. The rest of this
+**Status: assigned (D28, 26 December 2026).** Defaults A-1 to A-6 are approved, with configurable revision intervals and thresholds.
+What is built, and where it is simpler than this draft, is in the [assignments](engineering/M3-ADHYAYAN-ASSIGNMENTS.md#status). The rest of this
 paragraph is the earlier hold. Under OD-22, M2 cannot close and M3 cannot begin until Levels 1, 2
 and 3 meet their mandatory scope and the owner accepts the integrated release. OD-01 (D01) also requires M2 to finish
 before any new domain. Current M2 state is in [FINAL-01](engineering/FINAL-01.md), which records HOLD. This document

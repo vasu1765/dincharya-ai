@@ -300,6 +300,7 @@ class LiveReview(PersonalReview):
         self.pending_lunar_natural=None
         self.rule_actions={}
         self.rule_edit=None
+        self.study=None             # attached by configure_study when the learning schema is installed
         self.daily=approval.profile=="daily"
 
     def calendar_request(self, *args):
@@ -326,6 +327,8 @@ class LiveReview(PersonalReview):
         if not self.daily or not isinstance(text,str) or not 1<=len(text)<=1000 or "\n" in text:
             return None
         text=text.strip()
+        if getattr(self,"study",None) is not None and self.study.claims(text,now):
+            return None
         if getattr(self,"gregorian_recurrence",False):
             from dincharya.gregorian_intent import gregorian_request
             if gregorian_request(text):
@@ -440,6 +443,10 @@ class LiveReview(PersonalReview):
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
         text=text.strip()
+        if getattr(self,"study",None) is not None and self.daily:
+            studied=self.study.message(u,m,text,now)
+            if studied is not None:
+                return studied
         calendar_title = False
         if getattr(self, "daily", True):
             try:
@@ -552,6 +559,9 @@ class LiveReview(PersonalReview):
         if lower.split(maxsplit=1)[:1] == ["/lunar-rule"]:
             return self.generic_lunar_preview(request,text)
         if lower=="/help":
+            if getattr(self,"study",None) is not None and self.study.enabled():
+                from dincharya.adhyayan.gateway import HELP
+                return reply(EXAMPLES+HELP)
             return reply(EXAMPLES)
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
@@ -577,7 +587,8 @@ class LiveReview(PersonalReview):
             rows=self.conn.execute(
                 "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
                 (self.owner,self.bot,first,last,lower=="/today")).fetchall()
-            return reply(agenda(rows,now,lower))
+            note=self.study.agenda_note(now) if getattr(self,"study",None) is not None and lower=="/today" else ""
+            return reply(agenda(rows,now,lower)+note)
         detail=re.fullmatch(r"/rule ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",lower)
         if detail:
             summary=self.labelled_gregorian_summary(UUID(detail[1])) if getattr(self,"gregorian_recurrence",False) else ""
@@ -827,6 +838,12 @@ class LiveReview(PersonalReview):
             transitions=RuleTransitionGateway(self.conn,self.owner,self.bot),
             transport=transport,gateway=self.conn,durable=True,require_inspection=True)
 
+    def configure_study(self):
+        """Attach learning only on top of the journal, the Gregorian calendar and the installed learning schema."""
+        from dincharya.adhyayan.gateway import Study
+        if self.journal_application is not None and getattr(self,"gregorian_recurrence",False) and Study.installed(self.conn):
+            self.study=Study(self)
+
     def labelled_gregorian_summary(self,rule):
         summary=self.gregorian_summary(rule) if getattr(self,"gregorian_recurrence",False) else ""
         return summary+GREGORIAN_LABEL if summary else ""
@@ -965,6 +982,8 @@ class LiveReview(PersonalReview):
         if isinstance(data,str) and data.startswith("pref/"):
             from dincharya.preference_review import settings_callback
             return settings_callback(self,request,q)
+        if isinstance(data,str) and data.startswith("ad/"):
+            return self.study.callback(request,q,now) if getattr(self,"study",None) is not None else "denied"
         router=getattr(self,"conflict_router",None)
         if router is not None:
             from dincharya.conflict_action_routing import is_action_data
@@ -991,6 +1010,11 @@ class LiveReview(PersonalReview):
             result=self.reply(request,"Send the complete replacement starting with Replace with Schedule. I’ll show a new confirmation preview.")
             self.rule_edit=(now.timestamp()+300,rule,revision)
             return result
+        return self.rule_operation(request,operation,rule,revision)
+
+    def rule_operation(self,request,operation,rule,revision):
+        """Preview pausing, resuming or cancelling one rule."""
+        router=getattr(self,"conflict_router",None)
         if operation in ("pause","resume") and router is not None:
             from dincharya.conflict_rule_transition import TransitionRefused
             from uuid import uuid4
@@ -1040,6 +1064,9 @@ class LiveReview(PersonalReview):
                 row = super().reserve_preview(u,title,freq,day,clock,offsets)
             if row and (row[1] is not None or "gregorian" not in u):
                 self.bind_preferences(u["update_id"],row[0],u["preference_snapshot"])
+            if row and row[1] is not None and "study_goal" in u:
+                from dincharya.adhyayan.plan import VERSION
+                self.conn.execute("SELECT adhyayan.link_plan(%s,%s,%s,%s,%s)",(self.owner,self.bot,row[0],u["study_goal"],VERSION))
             return row
 
     def preference_draft(self,request,snapshot,statement,args):
@@ -1536,9 +1563,11 @@ def run(root,revision,host,*,recovery=None):
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
         review.journal_application=journal_application
         review.configure_conflict_router()
+        review.configure_study()
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
-        deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot) if journal_application
+        learning={"learning":True} if review.study is not None else {}
+        deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot,**learning) if journal_application
                  else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
         gate("start")

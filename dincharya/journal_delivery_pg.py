@@ -36,6 +36,10 @@ class PostgresJournalDelivery:
         return self._query(self.worker,"SELECT * FROM beta.journal_reminder_body(%s,%s,%s,%s,%s)",
                            claim.epoch,*claim.identity,claim.lease)
 
+    def study(self, claim):
+        """(session, topic title) when this reminder belongs to a study plan. Needs the learning schema."""
+        return self._query(self.worker,"SELECT * FROM adhyayan.open_session(%s,%s,%s)",claim.epoch,claim.rule_id,claim.occurrence_start)
+
     def finish(self, claim, operation, outcome, evidence_sha256, evidence):
         chat = message = None
         if outcome == "sent":

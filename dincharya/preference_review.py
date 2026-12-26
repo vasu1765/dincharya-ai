@@ -52,7 +52,7 @@ def display(value, unset):
 
 def settings_message(review, request, text):
     snapshot = load_preferences(review, request if text.startswith("/settings set ") else None)
-    heading, unset, effect, confirm, reject = LABELS[snapshot.settings.get("language", "en")]
+    heading, unset, effect, _, _ = LABELS[snapshot.settings.get("language", "en")]
     if text == "/settings":
         lines = [f"{heading} · r{snapshot.revision}", "Delhi · Asia/Kolkata"]
         lines.extend(f"{field} · {display(snapshot.settings.get(field),unset)}" for field in sorted(FIELDS))
@@ -65,6 +65,15 @@ def settings_message(review, request, text):
         values = change_value(snapshot.settings, field, value)
     except Clarify as exc:
         return review.reply(request,str(exc))
+    after = ("Point appointment" if field == "default_duration" and field in values and values[field] is None
+             else display(values.get(field),unset))
+    return propose_settings(review,request,snapshot,values,
+        f"{heading} · r{snapshot.revision}\n{field} · {display(snapshot.settings.get(field),unset)} → {after}\n{effect}")
+
+
+def propose_settings(review, request, snapshot, values, text):
+    """Preview one complete new settings revision. Used by calendar and learning settings."""
+    _, _, _, confirm, reject = LABELS[snapshot.settings.get("language", "en")]
     desired = PreferenceSnapshot(owner_scope=snapshot.owner_scope, revision=snapshot.revision+1, settings=values)
     row = review.conn.execute(
         "SELECT * FROM beta.ui_draft_preference(%s,%s,%s,%s,%s::jsonb)",
@@ -72,10 +81,7 @@ def settings_message(review, request, text):
     if row is None:
         return review.reply(request,"No change to review. Open /settings for current values.")
     token,ticket = row
-    after = ("Point appointment" if field == "default_duration" and field in values and values[field] is None
-             else display(values.get(field),unset))
-    review.emit(ticket,"sendMessage",dict(chat_id=review.owner,
-        text=f"{heading} · r{snapshot.revision}\n{field} · {display(snapshot.settings.get(field),unset)} → {after}\n{effect}",
+    review.emit(ticket,"sendMessage",dict(chat_id=review.owner,text=text,
         reply_markup={"inline_keyboard":[[{"text":confirm,"callback_data":f"pref/yes/{token}"},
                                            {"text":reject,"callback_data":f"pref/no/{token}"}]]}))
     return "preview"

@@ -36,8 +36,16 @@ def migration_files():
     return [REPO / path for _, files in migration_phases(REPO, final_schema=True) for path, _ in files]
 
 
+def learning_files():
+    """The M3 learning package (manifest-pinned), applied after the unchanged 56-file chain."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/adhyayan", "MANIFEST.sha256",
+                                                    ("e0038_00_learning.sql", "e0038_01_preferences.sql"))]
+
+
 class Postgres:
-    def __init__(self):
+    def __init__(self, learning=False):
+        self.learning = learning
         self.name = PREFIX + secrets.token_hex(4)
         self.admin_pw = secrets.token_hex(16)
         self.port = None
@@ -97,7 +105,7 @@ class Postgres:
         return len(files)
 
     def migration_files(self):
-        return migration_files()
+        return migration_files() + (learning_files() if self.learning else [])
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

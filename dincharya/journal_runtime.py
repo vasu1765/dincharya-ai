@@ -107,7 +107,7 @@ class RuntimeCustody:
         self.journal.bind_tip_custodian(self.tip)
         return JournalGateway(self.journal,self.attestor,gateway,runtime=True)
 
-    def worker(self, connection, record, owner, bot):
+    def worker(self, connection, record, owner, bot, learning=False):
         from dincharya.daily_review import IST
 
         store = PostgresJournalDelivery(self.attestor,connection)
@@ -118,7 +118,14 @@ class RuntimeCustody:
                 raise InvalidTransition("Journaled reminder destination or lease mismatch")
             starts = datetime.fromisoformat(claim.occurrence_start)
             text = f"{body[1]} · {starts.astimezone(IST):%d %b %Y, %I:%M %p} IST"
-            reply = record("sendMessage", {"chat_id":owner,"text":text})
+            message = {"chat_id":owner}
+            study = store.study(claim) if learning else None
+            if study is not None:       # a study session: name its topic and offer a report
+                session,topic = study
+                text += f"\nTopic: {topic}"
+                message["reply_markup"] = {"inline_keyboard":[[{"text":label,"callback_data":f"ad/{action}/{session}"}
+                    for label,action in (("Done","done"),("Partly","partial"),("Skip","skipped"))]]}
+            reply = record("sendMessage", {**message,"text":text})
             result = reply["result"]
             if not (reply["ok"] is True and identity(result.get("from"),bot,True)
                     and private(result.get("chat"),owner) and positive(result.get("message_id"))

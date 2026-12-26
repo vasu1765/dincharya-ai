@@ -1,0 +1,555 @@
+"""Telegram study journeys on the existing gateway. Every write is previewed and confirmed; calendar time stays in the
+existing schedule, conflict and approval path. Attached only when the learning schema is installed."""
+from datetime import date, datetime
+import json
+from uuid import UUID
+
+from dincharya.adhyayan import plan as planner
+from dincharya.adhyayan.contracts import InvalidContent, MockLearningProvider
+from dincharya.adhyayan.intent import LearningRequest, parse_learning
+from dincharya.adhyayan.revision import ALGORITHM, RevisionPolicy, next_item
+from dincharya.attended_gateway import identity, positive, private
+from dincharya.feedback_intent import IST
+from dincharya.gregorian import GregorianRecurrence, WEEKDAYS
+from dincharya.lunar_intent import Clarify
+
+DEFAULTS = {"session_minutes": None, "study_windows": (), "max_sessions_per_day": 2, "revision_enabled": True,
+            "quiz_length": 5, "revision_intervals": RevisionPolicy().intervals, "up_percent": 80, "reset_percent": 50}
+QUESTIONS = {
+    "target_date": "By when? For example, by 30 June 2028, or no deadline.",
+    "skill_level": "What is your level? Beginner, intermediate, advanced or any level.",
+    "weekly_minutes": "How much time each week? For example, 4 hours a week, or no weekly limit.",
+}
+CHANGED = "Something changed since this preview. Please send your request again."
+OFF = "Learning is off. Send /settings study on to turn it on."
+HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
+        "\n/topics · /resource · /plan · /done · /quiz · /explain · /review · /progress · /settings study")
+
+
+def fit(text, limit=3900):
+    """Replies have a hard length limit. Long lists are cut at a line and say so."""
+    if len(text.encode("utf-16-le")) // 2 <= limit:
+        return text
+    lines = text.split("\n")
+    while len(lines) > 1 and len("\n".join(lines).encode("utf-16-le")) // 2 > limit:
+        lines.pop()
+    lines[0] = lines[0][:limit // 2]
+    return "\n".join(lines) + "\n… more not shown."
+
+
+def day_text(value):
+    value = date.fromisoformat(value) if isinstance(value, str) else value
+    return f"{value:%d %b %Y}"
+
+
+class Study:
+    def __init__(self, review):
+        self.review, self.pending = review, None
+        self.args = (review.owner, review.bot)
+
+    @staticmethod
+    def installed(conn):
+        return conn.execute("SELECT to_regprocedure('adhyayan.load(bigint,bigint)') IS NOT NULL").fetchone() == (True,)
+
+    # -- state ---------------------------------------------------------------------------------------------------
+    def sql(self, statement, *values):
+        return self.review.conn.execute(statement, (*self.args, *values)).fetchone()
+
+    def goals(self):
+        return self.sql("SELECT adhyayan.load(%s,%s)")[0]
+
+    def preferences(self, request=None):
+        from dincharya.preference_review import load_preferences
+        return load_preferences(self.review, request)
+
+    def settings(self):
+        return {**DEFAULTS, **self.preferences().settings.get("learning", {})}
+
+    def enabled(self):
+        return "adhyayan" in self.preferences().settings.get("enabled_domains", ())
+
+    # -- routing -------------------------------------------------------------------------------------------------
+    def _waiting(self, now):
+        if self.pending and self.pending[0] <= now.timestamp():
+            self.pending = None
+        return self.pending
+
+    def _answer(self, text, today):
+        """The open question completed by `text`, or None when `text` is something else."""
+        _, kind, prior = self.pending
+        try:
+            if kind == "goal":
+                raw = _with_date(prior, text) if text.casefold().startswith("by ") else f"{prior}, {text}"
+                before, request = (parse_learning(t, today) for t in (prior, raw))
+                return (raw, request) if len(request.fields["missing"]) < len(before.fields["missing"]) else None
+            answer = text.casefold().strip(" .")
+            minutes = None if answer == "no minutes" else _minutes(answer)
+            return None if minutes == -1 else (prior, LearningRequest(prior.action, {**prior.fields, "minutes": minutes, "asked": True}))
+        except Clarify:
+            return None
+
+    def claims(self, text, now):
+        """True when local learning rules own this text, so it never reaches a model fallback."""
+        if self._waiting(now):
+            return True
+        try:
+            found = parse_learning(text, now.astimezone(IST).date()) is not None
+        except Clarify:
+            found = True
+        return found and (text.startswith("/") or self.enabled())
+
+    def message(self, u, m, text, now):
+        """The reply for a learning request, or None when this is not one."""
+        request, today = u["update_id"], now.astimezone(IST).date()
+        waiting, answered = self._waiting(now), None
+        if text.casefold() == "/abort":
+            self.pending = None
+            return None
+        if waiting and not text.startswith("/"):
+            answered = self._answer(text, today)
+        self.pending = None
+        busy = any(p and p[0] > now.timestamp() for p in (self.review.pending_intent, self.review.pending_lunar_natural))
+        try:
+            if answered:
+                raw, learning = answered
+            elif text.startswith("/") or not busy:
+                raw, learning = text, parse_learning(text, today)
+            else:
+                return None
+            if learning is None:
+                return None
+            if learning.action not in ("settings", "plan_pause", "plan_resume", "plan_cancel", "session") and not self.enabled():
+                return self.review.reply(request, OFF) if text.startswith("/") else None
+            self.review.pending_lunar_natural = self.review.pending_intent = self.review.rule_edit = None
+            if learning.action == "goal":
+                return self.goal(request, raw, learning, now)
+            if learning.action == "report":
+                return self.report(request, learning, now)
+            if learning.action == "session":
+                return self.session_report(request, now, **learning.fields)
+            if learning.action.startswith("plan"):
+                return self.plan(u, m, learning, now)
+            handler = {"goals": self.goals_command, "topics": self.topics, "resource": self.resource, "review": self.review_command,
+                       "progress": self.progress, "explain": self.explain, "quiz": self.quiz, "settings": self.settings_command}
+            return handler[learning.action](request, learning.fields, now)
+        except Clarify as error:
+            if not text.startswith("/") and not answered and not self.enabled():
+                return None
+            return self.review.reply(request, fit(str(error)))
+
+    # -- goals, topics, resources --------------------------------------------------------------------------------
+    def goal(self, request, raw, learning, now):
+        f = learning.fields
+        if any(g["title"].casefold() == f["title"].casefold() for g in self.goals()):
+            raise Clarify(f"You already have a goal called {f['title']}. See /progress {f['title']}.")
+        if f["missing"]:
+            if not raw.startswith("/"):             # a sentence continues as the equivalent command
+                raw = "/learn " + f["title"] + (f" by {f['target_date']}" if f["target_date"] else "")
+            self.pending = (now.timestamp() + 900, "goal", raw)
+            return self.review.reply(request, f"{f['title']}\n{QUESTIONS[f['missing'][0]]}")
+        body = {k: f[k] for k in ("title", "skill_level", "weekly_minutes", "domain_tag")}
+        body["target_date"] = f["target_date"].isoformat() if f["target_date"] else None
+        text = (f"New goal: {f['title']}\nLevel: {f['skill_level'] or 'any'} · "
+                f"{'by ' + day_text(f['target_date']) if f['target_date'] else 'no deadline'} · "
+                f"{str(f['weekly_minutes']) + ' min a week' if f['weekly_minutes'] else 'no weekly limit'}\n"
+                "Only the goal is saved. Nothing is added to your calendar.")
+        return self.draft(request, "goal", None, body, text)
+
+    def goals_list(self, goals):
+        return [f"{g['title']} · {_done(g)} of {len(g['topics'])} topics done" for g in goals]
+
+    def find_goal(self, name, goals=None, *, having_plan=False):
+        goals = self.goals() if goals is None else goals
+        found = [g for g in goals if name is None or g["title"].casefold() == name.casefold()]
+        if having_plan and name is None:
+            found = [g for g in found if g["plan"]]
+        if len(found) == 1:
+            return found[0]
+        if not goals:
+            raise Clarify("You have no learning goals yet. Try /learn Linear algebra by 30 June 2028, beginner, 4 hours a week.")
+        if name is None and not found:
+            raise Clarify("You have no study plan yet. Try /plan " + goals[0]["title"] + " Mon Wed Fri 7pm 45 min.")
+        if name is not None:
+            raise Clarify(f"I can't find a goal called {name}. Your goals:\n" + "\n".join(g["title"] for g in goals))
+        raise Clarify("Which goal is this for?\n" + "\n".join(g["title"] for g in found))
+
+    def find_topic(self, f):
+        goals = self.goals()
+        if f["goal"]:
+            goals = [self.find_goal(f["goal"], goals)]
+        found = [(g, t) for g in goals for t in g["topics"] if t["title"].casefold() == f["topic"].casefold()]
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise Clarify("Which one?\n" + "\n".join(f"{g['title']} / {t['title']}" for g, t in found))
+        raise Clarify(f"I can't find a topic called {f['topic']}. Send /topics with a goal name to list its topics.")
+
+    def topics(self, request, f, now):
+        goal = self.find_goal(f["goal"])
+        if not f["titles"]:
+            marks = {"done": "done", "skipped": "skipped", "in_progress": "in progress", "pending": "not started"}
+            lines = [f"{t['position']}. {t['title']} · {marks[t['state']]}" for t in goal["topics"]]
+            return self.review.reply(request, fit("\n".join([goal["title"], *(lines or [
+                f"No topics yet. Try /topics {goal['title']}: first topic; second topic."])])))
+        have = {t["title"].casefold() for t in goal["topics"]}
+        again = [t for t in f["titles"] if t.casefold() in have]
+        if again:
+            raise Clarify(f"{goal['title']} already has {', '.join(again)}. Send only the new topics.")
+        first = len(goal["topics"]) + 1
+        text = "\n".join([f"Add topics to {goal['title']}, in this order:", *(f"{n}. {t}" for n, t in enumerate(f["titles"], first))])
+        return self.draft(request, "topics", goal, {"titles": list(f["titles"])}, text)
+
+    def resource(self, request, f, now):
+        goal, topic = self.find_topic(f)
+        title = f["title"] or f["locator"][:200]
+        text = (f"Save a reference for {goal['title']} / {topic['title']}:\n{f['kind']}: {title}"
+                + (f"\n{f['locator']}" if f["locator"] and f["locator"] != title else "") + "\nIt is stored as text and is not opened.")
+        return self.draft(request, "resource", goal, dict(topic=topic["id"], kind=f["kind"], title=title, locator=f["locator"]), text)
+
+    # -- plans ---------------------------------------------------------------------------------------------------
+    def plan(self, u, m, learning, now):
+        f, request, action = learning.fields, u["update_id"], learning.action
+        goals = self.goals()
+        goal = self.find_goal(f["goal"], goals, having_plan=action != "plan")
+        current = goal["plan"]
+        if action != "plan":
+            if not current:
+                raise Clarify(f"{goal['title']} has no study plan.")
+            if action in ("plan_pause", "plan_resume", "plan_cancel"):
+                word = action[5:]
+                if word != "resume" and current["state"] == "paused":
+                    raise Clarify("This plan is paused." + (" Resume it before you cancel it." if word == "cancel" else ""))
+                if word == "resume" and current["state"] == "active":
+                    raise Clarify("This plan is already active.")
+                return self.review.rule_operation(request, word, UUID(current["rule"]), current["revision"])
+        if current and current["state"] == "paused":
+            raise Clarify(f"The current plan for {goal['title']} is paused. Send /plan resume {goal['title']} first.")
+        settings, local = self.settings(), now.astimezone(IST)
+        if action == "plan":
+            weekdays, clock, start, until, count = (f[k] for k in ("weekdays", "clock", "start", "until", "count"))
+            duration = f["duration"] or settings["session_minutes"]
+            if duration is None:
+                raise Clarify("How long is each session? Add a length, for example 45 min.")
+            if until is None and count is None and goal["target_date"]:
+                until = date.fromisoformat(goal["target_date"])
+        else:
+            rule = GregorianRecurrence.from_payload(current["gregorian"]) if current["gregorian"] else None
+            if rule is None or rule.unit != "week" or rule.interval != 1 or not current["clock"] or not current["duration"]:
+                raise Clarify("This plan was changed in /rules. Use /rules to modify it again.")
+            weekdays, start, until, count = planner.moved(rule, current["clock"], local, swap=f.get("moves"))
+            clock, duration = f.get("clock") or current["clock"], current["duration"]
+        draft = planner.build(goal["title"], weekdays, clock, duration, local, start=start, until=until, count=count)
+        # Without a reminder preference a session still gets one reminder, at its start: it carries the report buttons.
+        offsets = None if "reminder_offsets" in self.preferences(request).settings else [0]
+        u = {**u, "study_goal": goal["id"], "schedule": draft.schedule(offsets),
+             "preview_note": self.plan_note(goal, goals, draft, settings, bool(current))}
+        if current:
+            u.update(change_target=UUID(current["rule"]), change_revision=current["revision"])
+        from dincharya.daily_review import Review
+        return Review.message(self.review, {**u, "message": m}, m, now)
+
+    def plan_note(self, goal, goals, draft, settings, replacing):
+        budget = goal["weekly_minutes"]
+        lines = [f"Study plan for {goal['title']}" + (" · replaces the current plan" if replacing else ""),
+                 f"{draft.weekly_minutes}{f' of {budget}' if budget else ''} min a week · first week {draft.first_week_minutes} min"
+                 + (" · over your weekly time" if budget and draft.weekly_minutes > budget else ""),
+                 "First sessions: " + ", ".join(f"{d:%a %d %b}" for d in draft.first_dates)
+                 + (f" · {draft.sessions} sessions, last {day_text(draft.last)}" if draft.sessions else "")]
+        order = [t["title"] for t in goal["topics"] if t["state"] in ("pending", "in_progress")]
+        lines.append("Topics: " + ("  →  ".join(order[:5]) + (f" and {len(order) - 5} more" if len(order) > 5 else "")
+                                  if order else "none yet, so reminders will not name one"))
+        if goal["target_date"] and draft.last and draft.last > date.fromisoformat(goal["target_date"]):
+            lines.append(f"This runs past your target date, {day_text(goal['target_date'])}.")
+        out = planner.outside_windows(draft.rule.weekdays, draft.clock, draft.duration, settings["study_windows"])
+        if out:
+            lines.append("Outside your study windows on " + ", ".join(WEEKDAYS[n] for n in out) + ".")
+        others = [set(g["plan"]["gregorian"].get("weekdays") or ()) for g in goals
+                  if g["id"] != goal["id"] and g["plan"] and g["plan"]["state"] == "active" and g["plan"]["gregorian"]]
+        busy = [WEEKDAYS[n] for n in draft.rule.weekdays if 1 + sum(n in days for days in others) > settings["max_sessions_per_day"]]
+        if busy:
+            lines.append(f"More than {settings['max_sessions_per_day']} study sessions on " + ", ".join(busy) + ".")
+        if planner.label(goal["title"])[1]:
+            lines.append("The calendar title is shortened.")
+        return "\n" + "\n".join(lines)
+
+    # -- progress and revision -----------------------------------------------------------------------------------
+    def report(self, request, learning, now):
+        f = learning.fields
+        if f["longer"]:                             # "Chapter 1/2" can be a topic, or a score for Chapter
+            scope = [g for g in self.goals() if not f["goal"] or g["title"].casefold() == f["goal"].casefold()]
+            titles = {t["title"].casefold() for g in scope for t in g["topics"]}
+            verb = {"done": "/done ", "partial": "/partial ", "skipped": "/skip "}[f["result"]] + (f"{f['goal']} / " if f["goal"] else "")
+            readings = [f'{verb}"{name}"{tail}' for name, tail in (*f["longer"], (f["topic"], f["tail"])) if name.casefold() in titles]
+            if len(readings) > 1:
+                raise Clarify("Are the numbers part of the topic's name? Send the one you mean:\n" + "\n".join(readings))
+            if readings:
+                learning = parse_learning(readings[0], now.astimezone(IST).date())
+                f = learning.fields
+        goal, topic = self.find_topic(f)
+        if f["minutes"] is None and f["score"] is None and f["result"] != "skipped" and not f.get("asked"):
+            self.pending = (now.timestamp() + 900, "report", learning)
+            return self.review.reply(request, f"How many minutes did you study {topic['title']}? For example, 40 min, or no minutes.")
+        return self.draft_report(request, goal, topic, f["result"], now, minutes=f["minutes"], score=f["score"], out_of=f["out_of"])
+
+    def draft_report(self, request, goal, topic, kind, now, *, minutes=None, score=None, out_of=None, session=None, attempt=None, intro=""):
+        settings, today = self.settings(), now.astimezone(IST).date()
+        lines = [f"{goal['title']} / {topic['title']}",
+                 {"done": "Done", "partial": "Partly done", "skipped": "Skipped", "quiz_result": "Practice quiz"}[kind]
+                 + (f" · {minutes} min" if minutes is not None else "") + (f" · score {score}/{out_of}" if score is not None else "")]
+        revision = None
+        if settings["revision_enabled"]:
+            policy = RevisionPolicy.from_settings(settings)
+            box, due = next_item(topic["box"], kind, today, policy, score, out_of)
+            revision = dict(algorithm=ALGORITHM, box=box, due=due.isoformat())
+            lines.append(f"Next revision: {day_text(due)} · step {box} of {len(policy.intervals)}")
+        if topic["state"] != "done" and kind in ("done", "skipped"):
+            left = [t["title"] for t in goal["topics"] if t["state"] in ("pending", "in_progress") and t["id"] != topic["id"]]
+            lines.append(f"Next topic: {left[0]}" if left else "That was the last open topic.")
+        body = dict(topic=topic["id"], kind=kind, minutes=minutes, score=score, out_of=out_of, session=session, attempt=attempt,
+                    day=today.isoformat(), revision=revision)
+        return self.draft(request, "report", goal, body, intro + "\n".join(lines))
+
+    def progress(self, request, f, now):
+        goals, today = self.goals(), now.astimezone(IST).date()
+        if f["goal"]:
+            goals = [self.find_goal(f["goal"], goals)]
+        elif not goals:
+            self.find_goal(None, goals)
+        blocks = []
+        for g in goals:
+            upcoming = next((t["title"] for t in g["topics"] if t["state"] in ("pending", "in_progress")), None)
+            plan = g["plan"]
+            when = (f"{datetime.fromisoformat(plan['next']).astimezone(IST):%a %d %b %Y, %H:%M}" if plan and plan["next"] else None)
+            blocks.append("\n".join([
+                g["title"] + (f" · by {day_text(g['target_date'])}" if g["target_date"] else ""),
+                f"{_done(g)} of {len(g['topics'])} topics done · {g['minutes']} min reported",
+                f"Next topic: {upcoming or 'none'}",
+                "Next session: " + (when or ("plan paused" if plan and plan["state"] == "paused" else "none planned")),
+                f"Revision due: {len(_due([g], today))}"]))
+        return self.review.reply(request, fit("\n\n".join(blocks)))
+
+    def goals_command(self, request, f, now):
+        goals = self.goals()
+        if not goals:
+            self.find_goal(None, goals)
+        return self.review.reply(request, fit("Your learning goals\n" + "\n".join(self.goals_list(goals))))
+
+    def review_command(self, request, f, now):
+        today = now.astimezone(IST).date()
+        goals = self.goals()
+        due = _due(goals, today)
+        if due:
+            lines = [f"Due for revision · {day_text(today)}", *(f"{n}. {g['title']} / {t['title']} · since {day_text(t['due'])}"
+                                                               for n, (g, t) in enumerate(due, 1)),
+                     "Report one with /done TOPIC 20 min, or try /quiz TOPIC."]
+        else:
+            later = sorted((t["due"], t["title"]) for g in goals for t in g["topics"] if t["due"])
+            lines = ["Nothing is due for revision today." + (f" Next: {later[0][1]} on {day_text(later[0][0])}." if later else "")]
+        return self.review.reply(request, fit("\n".join(lines)))
+
+    def agenda_note(self, now):
+        """One line for /today. Reading never records progress."""
+        if not self.enabled():
+            return ""
+        today, goals = now.astimezone(IST).date(), self.goals()
+        lines = [f"{g['title']}: next topic {t['title']}" for g in goals if g["plan"] and g["plan"]["state"] == "active"
+                 for t in [next((t for t in g["topics"] if t["state"] in ("pending", "in_progress")), None)] if t]
+        due = len(_due(goals, today))
+        if due:
+            lines.append(f"Revision due: {due} · /review")
+        return "\n\nStudy\n" + "\n".join(lines[:10]) if lines else ""
+
+    # -- generated practice (mock only) --------------------------------------------------------------------------
+    def provider(self, request):
+        return MockLearningProvider(lambda use: self.sql("SELECT adhyayan.record_usage(%s,%s,%s,%s,%s)", request, use.contract, use.input_digest))
+
+    def explain(self, request, f, now):
+        try:
+            goal, topic = self.find_topic(f)
+        except Clarify:
+            if f["goal"]:
+                raise
+            goal, topic = None, None
+        level = goal["skill_level"] if goal and goal["skill_level"] != "unspecified" else None
+        try:
+            found = self.provider(request).explain(f["topic"], level, f["question"])
+        except InvalidContent:
+            found = None
+        if found is None:
+            return self.review.reply(request, f"No explanation of {f['topic']} is available yet.")
+        related = [r for r in goal["resources"] if r["topic"] == topic["id"]] if topic else []
+        text = f"{f['topic']} · generated explanation, no sources\n\n{found.text}"
+        if related:
+            text += "\n\nYour saved references:\n" + "\n".join(f"{r['title']}" + (f" · {r['locator']}" if r["locator"] not in (None, r["title"]) else "")
+                                                               for r in related[:5])
+        return self.review.reply(request, fit(text))
+
+    def quiz(self, request, f, now):
+        goal, topic = self.find_topic(f)
+        level = goal["skill_level"] if goal["skill_level"] != "unspecified" else None
+        try:
+            found = self.provider(request).quiz(topic["title"], level, self.settings()["quiz_length"])
+        except InvalidContent:
+            found = None
+        if found is None:
+            return self.review.reply(request, f"No practice questions about {topic['title']} are available yet.")
+        items = [dict(question=i.question, choices=list(i.choices), answer=i.answer, rationale=i.rationale) for i in found.items]
+        attempt, = self.sql("SELECT adhyayan.start_quiz(%s,%s,%s,%s,%s,%s::jsonb)", request, topic["id"], "quiz.v1", json.dumps(items))
+        return self.ask(request, attempt, topic["title"], items, 0, "")
+
+    def ask(self, request, attempt, title, items, number, intro):
+        item = items[number]
+        return self.send(request, f"{intro}{title} · generated practice question {number + 1} of {len(items)}\n{item['question']}",
+                         [[(choice[:60], f"ad/q/{attempt}/{number}/{n}")] for n, choice in enumerate(item["choices"])])
+
+    def answer(self, request, attempt, number, choice, now):
+        row = self.sql("SELECT * FROM adhyayan.answer_quiz(%s,%s,%s,%s,%s)", attempt, number, choice)
+        if row is None:
+            return "denied"
+        goal_id, topic_id, items, answers, accepted, reported, decided = row
+        goal, topic = self.by_id(goal_id, topic_id)
+        intro = "That question was already answered.\n\n"
+        if accepted:
+            item = items[number]
+            intro = ("Correct. " if choice == item["answer"] else f"Not quite. Answer: {item['choices'][item['answer']]}. ") + item["rationale"] + "\n\n"
+        if len(answers) < len(items):
+            return self.ask(request, attempt, topic["title"], items, len(answers), intro)
+        if reported:
+            return self.review.reply(request, "This quiz result is already saved.")
+        if decided and not accepted:
+            return self.review.reply(request, f"This quiz is finished. For a new one, send /quiz {topic['title']}.")
+        score = sum(a == i["answer"] for a, i in zip(answers, items))
+        return self.draft_report(request, goal, topic, "quiz_result", now, score=score, out_of=len(items), attempt=str(attempt), intro=intro)
+
+    def by_id(self, goal_id, topic_id):
+        goal = next(g for g in self.goals() if g["id"] == str(goal_id))
+        return goal, next(t for t in goal["topics"] if t["id"] == str(topic_id))
+
+    # -- settings ------------------------------------------------------------------------------------------------
+    def settings_command(self, request, f, now):
+        from dincharya.preference_review import propose_settings
+        from dincharya.preferences import InvalidPreference
+        snapshot = self.preferences(request if f["changes"] or f["enabled"] is not None else None)
+        prior = dict(snapshot.settings.get("learning", {}))
+        learning = {**prior, **f["changes"]}
+        enabled = "adhyayan" in snapshot.settings.get("enabled_domains", ()) if f["enabled"] is None else f["enabled"]
+        text = _settings_text({**DEFAULTS, **learning}, enabled)
+        if not f["changes"] and f["enabled"] is None:
+            return self.review.reply(request, text + "\n\nExamples: /settings study on · /settings study 45 min, revision 1 3 7 14, pass 80, reset 50")
+        values = dict(snapshot.settings)
+        if learning:
+            values["learning"] = learning
+        if f["enabled"] is not None:
+            values["enabled_domains"] = ["adhyayan"] if enabled else []
+        if f["enabled"] is False:
+            active = [g["title"] for g in self.goals() if g["plan"] and g["plan"]["state"] == "active"][:10]
+            if active:
+                text += "\nThese study plans stay in your calendar and keep reminding you: " + ", ".join(active) + ". Use /plan pause or /plan cancel."
+        try:
+            return propose_settings(self.review, request, snapshot, values, text)
+        except InvalidPreference as error:
+            raise Clarify(f"I can't use those settings together. {error}".strip()) from None
+
+    # -- previews and buttons ------------------------------------------------------------------------------------
+    def send(self, request, text, rows):
+        ticket, = self.review.conn.execute("SELECT beta.ui_reply(%s,%s,%s)", (*self.args, request)).fetchone()
+        self.review.emit(ticket, "sendMessage", self.body(text, rows))
+        return "preview"
+
+    def body(self, text, rows):
+        return dict(chat_id=self.review.owner, text=fit(text),
+                    reply_markup={"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in row] for row in rows]})
+
+    def draft(self, request, action, goal, body, text):
+        row = self.sql("SELECT * FROM adhyayan.draft(%s,%s,%s,%s,%s,%s,%s::jsonb)", request, action, goal["id"] if goal else None,
+                       goal["version"] if goal else None, json.dumps(body))
+        if row is None:
+            return self.review.reply(request, CHANGED)
+        token, ticket = row
+        self.review.emit(ticket, "sendMessage", self.body(text, [[("Save", f"ad/yes/{token}"), ("Don't save", f"ad/no/{token}")]]))
+        return "preview"
+
+    def callback(self, request, q, now):
+        m = q.get("message")
+        if (not isinstance(m, dict) or not identity(q.get("from"), self.review.owner, False) or not private(m.get("chat"), self.review.owner)
+                or not identity(m.get("from"), self.review.bot, True) or not positive(m.get("message_id"))):
+            return "denied"
+        try:
+            _, action, raw, *rest = q["data"].split("/")
+            token = UUID(raw)
+            if str(token) != raw or action not in ("yes", "no", "done", "partial", "skipped", "q") or len(rest) != (2 if action == "q" else 0):
+                return "denied"
+            if any(n not in tuple("0123456789") for n in rest):
+                return "denied"
+            rest = [int(n) for n in rest]
+        except ValueError:
+            return "denied"
+        if action == "q":
+            return self.answer(request, token, *rest, now)
+        if action in ("yes", "no"):
+            return self.decide(request, token, m["message_id"], action == "yes")
+        return self.session_report(request, now, token, action)
+
+    def session_report(self, request, now, token, action, minutes=None, asked=False):
+        """A button on a study reminder. Done counts the planned length; for Partly the owner says how long."""
+        row = self.sql("SELECT * FROM adhyayan.session_info(%s,%s,%s)", token)
+        if row is None:
+            return "denied"
+        goal_id, topic_id, starts, duration, reported = row
+        if reported:
+            return self.review.reply(request, "This session is already reported.")
+        goal, topic = self.by_id(goal_id, topic_id)
+        if action == "partial" and not asked:
+            self.pending = (now.timestamp() + 900, "session", LearningRequest("session", dict(token=token, action=action)))
+            return self.review.reply(request, f"How many minutes did you study {topic['title']}? For example, 20 min, or no minutes.")
+        if action == "done" and duration and duration <= 1440:
+            minutes = duration
+        return self.draft_report(request, goal, topic, action, now, minutes=minutes, session=str(token),
+                                 intro=f"Session on {starts.astimezone(IST):%a %d %b, %H:%M}\n")
+
+    def decide(self, request, token, origin, accept):
+        row = self.sql("SELECT * FROM adhyayan.decide(%s,%s,%s,%s,%s)", token, origin, accept)
+        if row is None:
+            return "denied"
+        outcome, replay, action, goal_id = row
+        if outcome == "applied":
+            title = next((g["title"] for g in self.goals() if g["id"] == str(goal_id)), "")
+            text = "Already saved." if replay else {
+                "goal": f"Goal saved: {title}. Next, add topics: /topics {title}: first topic; second topic",
+                "topics": f"Topics saved for {title}. To plan sessions: /plan {title} Mon Wed Fri 7pm 45 min",
+                "resource": "Reference saved.", "report": f"Report saved for {title}."}[action]
+        else:
+            text = {"rejected": "Not saved.", "expired": "This preview expired. Please send your request again.", "stale": CHANGED}[outcome]
+        self.review.reply(request, text)
+        return outcome
+
+
+def _minutes(answer):
+    parts = answer.split()
+    if not parts or not parts[0].isdecimal() or parts[1:] not in ([], ["min"], ["mins"], ["minute"], ["minutes"]):
+        return -1
+    return int(parts[0]) if int(parts[0]) <= 1440 else -1
+
+
+def _with_date(prior, text):
+    head, comma, rest = prior.partition(",")
+    return f"{head} {text}{comma}{rest}"
+
+
+def _done(goal):
+    return sum(t["state"] == "done" for t in goal["topics"])
+
+
+def _due(goals, today):
+    found = [(g, t) for g in goals for t in g["topics"] if t["due"] and date.fromisoformat(t["due"]) <= today]
+    return sorted(found, key=lambda pair: (pair[1]["due"], pair[1]["position"], pair[1]["id"]))
+
+
+def _settings_text(s, enabled):
+    windows = "; ".join(f"{', '.join(WEEKDAYS[n][:3] for n in days)} {first}–{last}" for days, first, last in s["study_windows"]) or "any time"
+    length = f"{s['session_minutes']} min" if s["session_minutes"] else "asked for each plan"
+    return "\n".join([
+        f"Learning settings · {'on' if enabled else 'off'}", f"Session length: {length}", f"Study windows: {windows}",
+        f"Sessions a day: up to {s['max_sessions_per_day']}",
+        f"Revision: {'on' if s['revision_enabled'] else 'off'} · after {', '.join(map(str, s['revision_intervals']))} days",
+        f"A score of {s['up_percent']}% moves on, below {s['reset_percent']}% starts again", f"Quiz length: {s['quiz_length']}"])

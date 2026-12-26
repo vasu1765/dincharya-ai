@@ -5,6 +5,40 @@ release under OD-22, assigns M3 and answers A-1 through A-6. The [M3 specificati
 defines scope. The [commercial roadmap](../COMMERCIAL_MVP_ROADMAP.md) requires the same learning engine
 for all three journeys. This handoff proposes changes and fixtures. It provides no native or release authority.
 
+## Status
+
+WP1 to WP7 are implemented on `development/m3-adhyayan-01`, and the WP8 and WP9 journeys run in one disposable suite. The learning schema is not part of
+any release, and learning is off by default. The personal installation is unchanged.
+
+| Work | State |
+| --- | --- |
+| WP1 schema, preferences v2 | `e0038_00_learning.sql`, `e0038_01_preferences.sql`. The review and session tables are in the first file, so `e0038_02` and `e0038_03` are not needed. |
+| WP2 allocator, revision | `plan.py`, `revision.py`. Intervals, pass and reset marks, quiz length and session limits are settings. |
+| WP3, WP5 text and mock content | `intent.py`, `contracts.py`, `fixtures.json`, written by Codex |
+| WP4, WP6, WP7 calendar, progress, Telegram | `gateway.py` and small hooks in the existing gateway and worker |
+| WP8, WP9 journeys | `scripts/l2test.py --suite study`: real PostgreSQL 17, real worker, local Bot API, invented data |
+| WP10 | Open: a release migration for the learning schema, then the owner's Level 3 run |
+
+**Simpler than the draft, on purpose:**
+
+- Goals, topics, references and reports are ordinary rows with a preview, a version check and one confirmation. They have no authority-journal event.
+  Plans and settings change the calendar or preferences, so they use the existing journaled approval. All learning data is in the nightly backup.
+- A plan is an ordinary weekly calendar rule linked to its goal. Whether it is active is read from the calendar, so changes made in `/rules` count.
+- Study windows and the daily session limit are shown in the preview. They do not block a plan.
+- A paused plan must be resumed before it can be moved or cancelled. This is the existing calendar behaviour.
+- There is no command yet to finish or archive a goal.
+
+| Journey | Cases |
+| --- | --- |
+| Opt-in, settings, v1 to v2 | `L2-AD-OPT-IN` |
+| Goal, topics, references | `L2-AD-GOAL`, `L2-AD-TOPICS-RESOURCES` |
+| Plan: approve, move, pause, resume, cancel, reject, conflict | `L2-AD-PLAN-APPROVE`, `L2-AD-PLAN-REJECT`, `L2-AD-PLAN-CONFLICT` |
+| Reminder with its topic, Done, Partly, Skip | `L2-AD-SESSION-REMINDER`, `L2-AD-DONE-BUTTON`, `L2-AD-TWO-REMINDERS` |
+| Report, revision, quiz, explanation | `L2-AD-REPORT`, `L2-AD-REVIEW-DUE`, `L2-AD-QUIZ` |
+| Repeated and old buttons, restart, foreign user, unusual text | `L2-AD-GOAL`, `L2-AD-REPORT`, `L2-AD-RESTART`, `L2-AD-FOREIGN-ACTOR`, `L2-AD-EDGES` |
+| Student, professional and spiritual learners; backup and restore | `L2-AD-PERSONAS`, `L2-AD-BACKUP` |
+| Milestone 2 unchanged with the schema installed and learning off | `scripts/l2test.py --learning`: the 23 Milestone 2 cases |
+
 ## Decision card for the M2 exit session
 
 The owner can select the six defaults together and name exceptions.

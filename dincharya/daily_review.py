@@ -199,8 +199,8 @@ class Review:
                     return reply(curated(error,"Please check the date, time and Delhi location."))
                 return reply(answer)
         try:
-            v=None
-            if getattr(self,"gregorian_recurrence",False):
+            v=u.get("schedule")         # a study plan arrives parsed
+            if v is None and getattr(self,"gregorian_recurrence",False):
                 from dincharya.gregorian_intent import gregorian_request, preview_gregorian
                 if gregorian_request(text):
                     v=preview_gregorian(u,self.owner,now)
@@ -274,7 +274,7 @@ class Review:
         elif conflict:
             conflict+=("\nThis appointment cannot be confirmed as drafted. Change the time or cancel."
                        "\nThis check is advisory; confirmation is final.")
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}{conflict}",
+        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=f"{heading}\n{recurrence} · {timing}\nReminders: {notes}{u.get('preview_note','')}{conflict}",
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
         return "preview"

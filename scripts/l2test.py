@@ -13,10 +13,21 @@ from tools.l2test.runner import Env  # noqa: E402
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("offline", "live"), default="offline")
+    p.add_argument("--suite", choices=("m2", "study"), default="m2", help="study: the Adhyayan journeys (offline only)")
+    p.add_argument("--learning", action="store_true", help="run the m2 suite with the learning schema installed and learning off")
     p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
     p.add_argument("--keep-on-failure", action="store_true")
     p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
     args = p.parse_args(argv)
+    if args.suite == "study":
+        from tools.l2test.study import CASES as STUDY
+        if args.mode == "live":
+            p.error("the study suite runs offline only")
+        args.learning = True
+        chosen = [c for c in STUDY if not args.case or c[0] in args.case]
+        if len(chosen) != len(set(args.case or [c[0] for c in STUDY])):
+            p.error("unknown case id")
+        return run_cases(chosen, args)
     if args.mode == "live":
         from tools.l2test import live
         cases = live.selection(args.case)
@@ -54,6 +65,8 @@ def run_cases(cases, args, live=None, api_factory=None):
 
 def run_group(group, args, live=None, api_factory=None):
     options = ENV_OPTIONS.get(group[0][0], {}) if len(group) == 1 else {}
+    if getattr(args, "learning", False):
+        options = {**options, "learning": True}
     env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
     results = []
     try:
