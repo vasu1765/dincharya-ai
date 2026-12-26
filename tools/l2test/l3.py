@@ -672,11 +672,11 @@ def session_factory(env, installed_stage, scope):
     env.pg.docker("network", "connect", "--alias", "db", network, env.pg.name)
     env.admin.close()
 
-    def session(n):
+    def session(n, custody=source):
         target = dict(
             container=container, volume=env.pg.volume, snapshot=f"{env.pg.volume}-pre{n}", network=network,
             operator_root=str(operator), journal=str(stage.journal), tip=str(stage.tip), receipts=str(stage.receipts),
-            custody_source=str(source), reviewer_passfile=str(work / "personal_cutover_reviewer.pgpass"),
+            custody_source=str(custody), reviewer_passfile=str(work / "personal_cutover_reviewer.pgpass"),
             executor_passfile=str(work / "personal_cutover_executor.pgpass"), bootstrap=str(source / "journal.key"),
             migration=str(installed), recipient_pem=str(certificate), recipient_sha256=sha256(certificate.read_bytes()).hexdigest(),
             recovery_key=str(key), recovery_key_sha256=sha256(key.read_bytes()).hexdigest(),
@@ -902,6 +902,41 @@ def code_session(env):
     env.shared["code_session"] = dict(steps=done.state["done"], changed_tables=moved, device_changes=2, delivered=1)
 
 
+def renewal(env):
+    """`personal-operate.py renew`: a second code-only session at the same revision, taking its custody from the first one's
+    parked launch. The worker then delivers under the second approval, and an archive is never reused."""
+    stage, t = env.stage, tag()
+    due = c.next_minute_due(260)
+    pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    env.stop_worker()
+    env.db_restart()
+    U, _, operator, _, session = session_factory(env, 1, "CODE_SCOPE")
+    previous, approvals, archives = os.umask(0o077), [], []
+    try:
+        custody = {}
+        for n in (1, 2):
+            done = session(n, **custody)
+            done.cutover.__globals__["LEAD"] = 45
+            done.execute()
+            check(done.state["done"] == [name for name, _ in U["CODE_STEPS"]] and (operator / "STOP").exists(), f"session {n}")
+            approvals.append((operator / "approval.json").read_bytes())
+            archives.append(done.result("NEW-BACKUP")["archive"]["archive_sha256"])
+            custody = dict(custody=Path(done.t["renewal"]) / "launch-custody")
+    finally:
+        os.umask(previous)
+    first, second = (json.loads(a) for a in approvals)
+    check(first["revision"] == second["revision"] and second["start"] > first["start"]
+          and second["end"] - second["start"] == 604800 and archives[0] != archives[1], "the second approval is not a fresh week")
+    mark = env.api.mark()
+    env._t0 = time.time()
+    resume_worker(env, done, approvals[1])
+    check(wait_delivery(env, mark, f"L3 renew {t} · ", (due - datetime.now(IST)).total_seconds() + 90),
+          "reminder not delivered after the renewal; log: " + env.worker_log(tail=600))
+    time.sleep(5)
+    check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
+    env.shared["renewal"] = dict(sessions=2, delivered=1)
+
+
 def daily_restore(env):
     """BL-16: the release scripts/daily-restore.sh restores a current-schema archive (the daily-backup payload,
     sealed to a throwaway recipient) into a new labelled, networkless, tmpfs-only PG17 target. It creates every
@@ -976,6 +1011,7 @@ CASES = [
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
 INSTALLED = {"L3-RELEASE-UPGRADE": 53, "L3-UPGRADE-SESSION": 53}   # through e0035_09, as the laptop's migration record lists
 

@@ -1,8 +1,11 @@
 """Regular operation: STOP, maintenance, restarts and the end of the approval, with a fake installation and clock."""
 from datetime import datetime
+from hashlib import sha256
+import json
 from pathlib import Path
 import runpy
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -165,6 +168,77 @@ class PersonalOperateTests(unittest.TestCase):
         with mock.patch.dict(g, Installation=lambda: it), mock.patch("builtins.input", return_value="no"), \
                 mock.patch("builtins.print"), self.assertRaises(SystemExit):
             M["main"](["start"])
+
+
+class RenewalTests(unittest.TestCase):
+    """Which session renews, resumes or is refused. The session itself runs in the disposable case L3-RENEWAL."""
+    REV = "a" * 40
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.state = Path(self.dir.name)
+        self.it = types.SimpleNamespace(config=dict(revision=self.REV), root=self.state / "operator", release=self.state / "release")
+        patch = mock.patch.dict(M["renewal_plan"].__globals__, STATE=self.state, renewal_target=lambda it, tool, number: number)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.tool = dict(CODE_SCOPE="code", render=lambda target, hours, scope: json.dumps(dict(n=target, expires=T0 + hours * 3600)).encode())
+
+    def work(self, n):
+        return self.state / f"m2-release-{self.REV[:12]}-renewal-{n}"
+
+    def progress(self, n, done=(), started=None):
+        (self.work(n) / "progress.json").write_text(json.dumps(dict(done=list(done), started=started)))
+
+    def plan(self, now=T0):
+        return M["renewal_plan"](self.it, self.tool, now)
+
+    def test_new_resumed_finished_and_expired(self):
+        path, digest = self.plan()
+        self.assertEqual(path.parent, self.work(1))
+        self.progress(1, ["PREFLIGHT"])
+        self.assertEqual(self.plan(T0 + 3600), (path, digest))                  # an interruption continues the same plan
+        self.progress(1, ["CUTOVER", "PARK"])
+        self.assertEqual(self.plan()[0].parent, self.work(2))                   # finished: the next renewal
+        self.progress(2, ["NEW-BACKUP"])
+        self.assertEqual(self.plan(T0 + 25 * 3600)[0].parent, self.work(3))     # expired before the cutover: start afresh
+
+    def test_an_expired_cutover_needs_inspection(self):
+        self.plan()
+        for done, started in ((["NEW-RESTORE"], "CUTOVER"), (["CUTOVER"], None)):
+            self.progress(1, done, started)
+            with self.assertRaises(Halt):
+                self.plan(T0 + 25 * 3600)
+
+    def test_operation_uses_the_session_that_wrote_the_approval(self):
+        self.it.root.mkdir()
+        for n, approval in ((1, b"old"), (2, b"new")):
+            launch = self.state / f"renewal-{n}/launch-custody"
+            launch.mkdir(parents=True)
+            (launch / "launch.json").write_text(json.dumps(dict(approval_sha256=sha256(approval).hexdigest())))
+            self.work(n).mkdir()
+            (self.work(n) / "l3-config.json").write_text(json.dumps(dict(env_file=str(launch.parent / "compose.env"))))
+        (self.it.root / "approval.json").write_bytes(b"new")
+        self.assertEqual(M["current_session"](self.REV)[0], self.work(2))
+        (self.it.root / "approval.json").write_bytes(b"other")
+        with self.assertRaises(Halt):
+            M["current_session"](self.REV)
+
+    def test_renew_needs_the_typed_word(self):
+        log = []
+        it = types.SimpleNamespace(release=self.state, approval=lambda: log.append("approval"), put_stop=lambda: log.append("stop"),
+                                   start_db=lambda: log.append("db"))
+        with mock.patch.dict(M["renew"].__globals__, park=lambda it: log.append("park"), renewal_plan=lambda *a: self.fail("planned")), \
+                mock.patch.object(runpy, "run_path", return_value=self.tool), self.assertRaises(Halt):
+            M["renew"](it, unlock=None, ask=lambda text: "yes")
+        self.assertEqual(log, ["approval", "stop", "db", "park"])
+
+    def test_start_waits_for_a_renewal_about_to_open(self):
+        it = Fake(ends=T0 + 7200, scrub_age=600)
+        it.approval = lambda: (T0 + 600, T0 + 7200)
+        with mock.patch.dict(M["operate"].__globals__, say=lambda text: None):
+            M["operate"](it, clock=lambda: it.now, pause=it.pause)
+        self.assertEqual(it.log, ["db", "run"])
 
 
 if __name__ == "__main__":
