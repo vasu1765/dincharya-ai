@@ -1,13 +1,88 @@
 # Development decisions
 
+## D28 — Milestone 2 accepted; Milestone 3 assigned (26 December 2026)
+
+- The owner formally accepts Milestone 2 at release `902282c` with the recommendations in [M2 exit](engineering/M2-EXIT.md). OD-22 is satisfied.
+- Accepted limitations: maintenance has not run at 03:30 (OPS-03) and the signed approval's expiry has not been observed (OPS-06). Record both when
+  regular operation shows them. The remaining seven-day observation is waived (OPS-07, OD-19).
+- BL-10 keeps ordinary yearly rules for festival-named fixed dates. BL-11 keeps failed sends on hold for inspection, with no resend.
+- M3 Adhyayan is assigned on a separate branch with synthetic data and the existing test tools. Defaults A-1 to A-6 are approved. For A-2 the revision
+  intervals and score thresholds are settings, with the approved values as defaults.
+- D26 continues to apply. Merging to `main`, installing a release and starting regular operation remain separate owner actions.
+
+## D27 — PAN-07 evidence and lunar publication scope (26 December 2026)
+
+- The owner accepts the QEMU TCG method and the passing result at `87f7a985089f81f8f8590f54114e41d0b99561b7` as the OD-23
+  option B evidence for PAN-07. [Record](engineering/FINAL-05.md).
+- Nested-KVM future-date testing is retired. Use `scripts/adhika-future-date.py` for future-date regression.
+- Further real lunar calendar publication is deferred to a separately approved release step. It is not an M2 exit
+  condition, provided accepted scheduling behaviour is not compromised.
+  [Scope and check](engineering/FINAL-05.md#lunar-publication-deferral).
+
+## D26 — Standing owner decision: personal-use engineering policy (19 December 2026)
+
+Dincharya AI is a strictly personal, single-user application; the owner is and
+will remain its sole user. This decision supersedes stricter requirements in
+older sections wherever they conflict. Historical records stay as written.
+
+- Prioritize functional correctness, reliability, simplicity, maintainability,
+  development speed and subscription cost over enterprise-grade security. Do not
+  apply SaaS, multi-tenant, zero-trust or adversarial standards without a
+  specific practical requirement.
+- Prefer the simplest working implementation. Avoid unnecessary security layers,
+  cryptographic evidence chains, dependency inventories, executable/config
+  hashing, custom process and storage attestation, repeated approval layers and
+  repeated comprehensive reviews. Minor hardening concerns never block
+  functional work.
+- Trust ordinary Claude and Codex engineering. Use normal Git history, focused
+  tests and independent review. Prefer practical Docker, VM and temporary
+  database isolation for tests.
+- Test credentials: dedicated, revocable test identities in ordinary secure
+  storage; terminating and disposing of the credential-bearing environment plus
+  reasonable cleanup is sufficient. No adversarial proof of removal.
+- Retain normal TLS verification, ordinary credential protection, backup and
+  restore, safeguards against accidental destructive operations and personal
+  data loss, subscription-only inference with no unexpected paid usage.
+- Production deployment, destructive personal-data operations, secret
+  disclosure and paid API use still need explicit owner approval.
+
+## D25 — Combined personal beta and future WhatsApp design (owner, 22 November 2026)
+
+The owner explicitly approved combining former Stage A (attended usability)
+and Stage B (operational reliability) into the **Integrated Personal Beta**
+development milestone. Preparation and testing can be coordinated, but there
+are **two independently approved acceptance gates**: an attended, finite
+Telegram session followed by separately authorized unattended operation.
+Monitoring, owner alerts, off-device encrypted backups, restore verification
+and host fencing are mandatory for the unattended gate, not waived by
+consolidation. This does not change D01's requirement to complete Milestone 2
+before other orchestrators.
+
+**Telegram remains the only active interface.** Prepare a future WhatsApp
+adapter contract as non-executable design only, with one shared authorization,
+schedule, notification and receipt model. Do not implement or activate
+WhatsApp, register a business number, install dependencies or use unofficial
+WhatsApp Web automation. Eligibility for general-purpose personal AI under
+Meta's evolving Business Platform policies is unverified and must be reassessed
+before any future adapter implementation; no claim of permission is recorded.
+
+This decision is permission for ordinary development planning and documentation,
+not for private/source promotion, Docker lifecycle changes, personal credentials,
+live messages, paid APIs, automatic startup, production access, India VPS, or
+merge to `main`. Reference: [Integrated Personal Beta plan](INTEGRATED_PERSONAL_BETA.md).
+
+
 These decisions record reviewed source/evidence and constraints. They do not
 provide fresh approval to access private inputs or operate services. See
 [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [policy](DEVELOPMENT_POLICY.md).
 
 ## D01 — Finish Milestone 2 before expanding domains
 
-Accepted. Complete schedules/recurrence/reminders/Panchang and validation before
-Adhyayan, Arogya, Atma-Chintan, Vittiya or VPS work. Offline preparatory work can
+Owner reconfirmed 2026-11-13: complete ALL Milestone 2, including source adoption,
+Gregorian recurrence, reminders, Hindu Panchang scheduling and operational
+acceptance before Adhyayan, Arogya, Atma-Chintan, Vittiya or other orchestrators.
+Production access and deployment still require separate approval. See
+[MILESTONE2_PLAN.md](MILESTONE2_PLAN.md). Offline preparatory work can
 continue autonomously; new feature scope and operational gates remain explicit.
 
 ## D02 — Separate private preparation from Git adoption
@@ -90,7 +165,273 @@ No production ledger, migration, restore or schema adoption was performed here.
 
 Accepted. Git HEAD 62e96e6 records 2A. Later source/config/docs may be uncommitted
 or untracked; inspect status before work, do not clean/reset them. General policy
-permits safe local commits when authorized, but the current hold forbids staging,
-commits and source promotion. Do not bypass sandbox read-only Git/Docker metadata
+permits safe local development-branch commits under the current owner instruction.
+Historical holds do not override later explicit scoped approvals; private source
+promotion, production access, deployments and merges remain gated. Do not bypass sandbox read-only Git/Docker metadata
 by escalation, permission changes or relocating .git. No remotes/push/deployment
 without explicit approval. Keep this distinction visible in new-session handoff.
+
+## D10 — Managed series require v2 mutations
+
+Owner approved 2026-11-13. Reject legacy update/remove submissions and approvals
+when the target recurrence rule has `managed_by=m2d`; require a fresh managed v2
+proposal and explicit approval. Check current ownership at decision time under
+the same transaction advisory lock as v2 decisions, including requests created
+before conversion and stale event-only snapshots. Force does not bypass policy.
+Neither version tags nor noncanonical approval strings authorize the legacy
+decision entry point to mutate managed state.
+Unauthorized decisions must retain the generic authorization response. Return
+only the sanitized compatibility reason to an authorized pending requester.
+
+Blocked approval leaves the request pending and all managed state untouched;
+the owner can explicitly reject/discard it. Genuine legacy events retain their
+existing update/remove behavior. New v2 proposals, approvals, snapshots and
+occurrence/series edits retain their checks. Migration 0003 preserves original
+legacy bodies verbatim inside guarded blocks, retaining their signatures,
+ownership, ACLs, invoker security and configuration; no public bypass alias or
+privilege elevation is introduced. A request trigger also guards direct legacy
+envelope submission. No historical migration or baseline bytes are rewritten.
+
+## D11 — Lease-checked receipts and read-only reconciliation groundwork
+
+Implemented under the owner's receipt-persistence instruction, 2026-11-13.
+Store nullable Telegram chat/message pairs with sent acknowledgement in one
+lease-checked transaction. Preserve unknown historical IDs as NULL and the
+original four-argument API for old workers. New transport receipts require the
+configured destination and a usable positive message ID; acknowledgement failure
+never causes a transport replay. Require migration 0004 before gateway ticks.
+
+Inspection is a bounded read-only transaction returning metadata, receipt
+presence and a UTC-normalized row-state digest; the digest is not authorization
+or proof of non-delivery. [Audited resolution design](RECONCILIATION_DESIGN.md)
+was proposed at D11. D12 supersedes only the isolated synthetic resolution hold.
+Production resolution and any resend still require separate owner approval; a
+resend must be a separate explicit authorization, not a status reset.
+
+
+## D12 — Synthetic audited confirmed-delivered reconciliation
+
+Owner approved implementation, enablement and testing only in isolated synthetic
+PostgreSQL, with invented positive evidence and no Telegram I/O. Implement a
+separate operator API using authenticated SESSION_USER name/OID, no request actor
+ID, an independently pinned destination, immutable verified evidence and an
+approved expiring permit bound to the exact action/observation/reason/operator.
+Explicit request confirmation is also mandatory. Default-disable the synthetic
+gate and hard-refuse non-test migration/API targets; do not provision production.
+
+Use the common advisory transaction lock, configuration/row locks and fresh UTC
+observation versions; recheck permit expiry after a blocking row lock. Persist
+only the permitted sent/receipt transition and append-only audit atomically.
+Exact action replay reports the prior fact without another write; modified replay
+and conflicting receipt/action/delivery identities reject. Preserve attempt,
+payload and lease/claim history. Separate NOLOGIN executor and caller roles so
+ordinary workers cannot reconcile or edit evidence/audit/permits. Existing worker
+leases/acknowledgement and migrations 0001–0004 remain unchanged.
+
+The trusted fixture administrator attests evidence and provisions permits; tests
+prove consistency and permissions, not real Telegram receipt authenticity or
+protection from a privileged administrator. Real evidence authority/provisioning,
+production authentication/roles/TLS and operational enablement need separate
+review and authorization. No resend/reset implementation or production gateway
+resolution command is authorized. See [design](RECONCILIATION_DESIGN.md) and
+[evidence](M2_RECONCILIATION_RESULTS.md). All Milestone 2 including Panchang remains
+required before other orchestrators.
+
+
+## D13 — Panchang Phase 1 design only; implementation decisions pending
+
+Owner authorized Milestone 2F public research, requirements and design on the
+existing branch. [M2F_PANCHANG_DESIGN.md](M2F_PANCHANG_DESIGN.md) is a proposal,
+not engine/schema adoption or permission to change n8n. Delhi/Asia-Kolkata and
+preferred Purnimanta/configurable Amanta are stated requirements. Keep personal
+lunar recurrence and festival-specific observance distinct; do not infer every
+festival date from a tithi match.
+
+Pending owner decisions: Skyfield/local DE440s recommendation versus licensed
+Swiss alternative; exact sunrise/location/ayanamsa; skipped/repeated/Adhika/Kshaya
+policies; ritual authority/tradition; stable Hindu identity and multiple advance
+notification storage. The one-event/date ledger constraint requires explicit
+additive compatibility review, not a hidden reinterpretation. No policy or
+architecture proposal in this document is accepted by default.
+
+Stop for approval before implementation. No package/engine, migration, n8n change,
+private-file/manifest access, Telegram operation, production capture/adoption,
+deployment or merge is authorized. 2B stays blocked; no replacement manifest.
+All Milestone 2 including Panchang and operational acceptance precedes other
+orchestrators. Production reconciliation and resend/reset remain disabled.
+
+
+## D14 — Isolated astronomy feasibility; neutral religious profile
+
+Owner authorizes only a standalone offline Skyfield + pinned local DE440s
+prototype, not final adoption. Delhi/Asia-Kolkata, Purnimanta default and explicit
+Amanta remain; sunrise model/exact Lahiri are hypotheses. Validate intervals,
+sunrise classification, physical month boundaries and public reference times;
+mark unvalidated month/exception rules unsupported and never guess annual dates.
+
+The owner profile is religiously neutral, superseding D13's pending first-profile
+choice. Future supported festivals display named Smarta and Vaishnava dates in
+one consolidated reminder when different, with shared dates deduplicated. No
+owner sampradaya is assigned. Research the specifically named ISKCON/Gaudiya GCal
+11 reference alongside Smarta; do not implement festival rules at this checkpoint.
+
+Preserve cautious exceptional-tithi handling, n8n/PostgreSQL authorization/stable
+identity and delivery safeguards. Stop after feasibility; no migrations, persistent
+scheduling/reminder integration, private backup/2B search, live Telegram, production,
+deployment or merge. See [results](M2F_FEASIBILITY_RESULTS.md) for failed accuracy
+gates and unsupported areas. Storage/ritual profiles still need later review.
+
+## D15 — Evidence-bounded lunar-month and annual-preview research
+
+Owner authorizes further isolated multi-year Amanta/Purnimanta research and
+experimental anniversary previews only for validated cases, not engine adoption
+or general annual scheduling. Keep research APIs separate. Selected Purnimanta
+conversion including 2023 Adhika is implemented as a labelled candidate; direct
+reference labels and calendar-context inference must remain distinguishable.
+An explicit rule/year allowlist bounds previews; unknown or discrepant cases
+reject, skipped dates stay withheld, ordinary/Adhika is explicit and no Kshaya
+behavior is guessed. Chaitra Shukla anchor year is only a research token, not an
+approved regional-era/identity/storage design. See results for evidence limits.
+The 60-second accuracy gate is unchanged; old timing failures still block adoption.
+Preserve D14 neutral profile, future consolidated named observance design and
+all existing architecture/authorization safeguards. Stop at validation checkpoint;
+no persistent integration, migration, n8n/Telegram/production/private access,
+2B search, festival implementation, deployment or main merge follows.
+
+## D16 — General offline personal lunar recurrence research
+
+Owner authorizes arbitrary-rule annual/monthly research previews beyond D15's
+attested example allowlist, not scheduling adoption. Add reusable versioned calendar
+identities, canonical ordinary/Adhika backing anchors, explicit instant/sunrise
+birth interpretation and repeated-date policy. Skipped/uncertain/Kshaya/unsupported
+month cases withhold dates; no automatic fallback. Preserve pinned model and old
+60-second timing diagnostics; separately document selected calendar-date acceptance
+and its incomplete adoption status. A conservative 300-second date guard and bounded,
+profile-scoped caches are research implementation choices, not approved physical
+error bounds, persisted schema or final calendar policy. Neutral user profile and
+future consolidated named Smarta/Vaishnava observances remain. See preview design.
+Stop after offline checkpoint; no DB/n8n/Telegram/production/private access,
+backup/2B search, festival implementation, deployment or main merge authorized.
+
+## D17 — All-name reference coverage and provenance-independent research identity
+
+Owner requests completion of selected12-month coverage, explicit direct/inferred
+references, logical identity independent of calculation profile and a proposed
+calendar-date gate. Research v2 implements separate fixed-cycle logical keys,
+provenance and date policy. Profile changes do not create identities automatically;
+changed dates are withheld, changed keys/duplicates/legacy mappings require review.
+Fixed cycle-count constants are a proposed identity contract, not a phase model.
+All12 names are research-enabled after selected evidence; Kshaya/ambiguous cases
+remain unsupported. Actual preview300s guard corrected without changing pinned
+model or60s diagnostics. Final direct-reference/exception/date/engine approval
+and persisted v1 mapping/per-series identity adoption remain owner-gated. No DB
+migration, stored reconciliation, production/private access, n8n/Telegram/festival
+integration, deployment or merge. See M2F_MONTH_COVERAGE.md for exact limits.
+
+## D18 — Bounded pre-integration assessment, no implicit integration approval
+
+Owner accepts the all-month/v2 checkpoint as offline research and requests a
+finite readiness/personal-policy assessment. Pure preview comparison is restricted
+to research payloads; application approval/delivery state rejects, changed date or
+interpretation/repetition policy requires review even when a calendar key matches.
+A calendar key is not an event/series identity or delivery authorization. Existing
+astronomy/date evidence is retained without an open-ended timing investigation.
+See M2F_PREINTEGRATION_ASSESSMENT.md for classifications and limitations. The
+recommended in-memory synthetic contract adapter requires explicit approval and
+is NOT implemented. No DB/n8n/Telegram/production/private access, migration,
+resend, festival, deployment or merge follows. AGENTS already covers boundaries.
+
+## D19 — Isolated in-memory recurrence integration authorized
+
+Owner authorizes a synthetic offline proposal/approval/ledger adapter for birthday
+and wedding series, not real storage, delivery or deployment. Immutable series ID
+scopes the existing lunar key; each occurrence/rule snapshot needs explicit owner
+approval. Recalculations cannot replace materialized entries or sent/uncertain
+history. Opaque in-process owner capability is test authority, not production auth.
+The adapter reuses preview validation and DeliveryReceipt and does not implement
+SQL conflicts/leases/retries. See M2F_MEMORY_CONTRACT.md for divergences and tests.
+Stop after offline checkpoint. PostgreSQL design/execution/migration, n8n/Telegram,
+production/private access, deployment and merging remain unapproved.
+
+## D20 — Lunar PostgreSQL design authorized; adoption pending
+
+Owner authorizes repository-only mapping/auth/transaction review and a finite
+synthetic acceptance plan, not database execution or implementation. See
+[M2F_POSTGRESQL_DESIGN](M2F_POSTGRESQL_DESIGN.md). Recommended one-off projections,
+seven metadata tables, trusted session principals, atomic approval, conservative
+never-attempted replacement and cancellation tombstones are proposals requiring
+approval. The first-test one-at-event reminder limit requires explicit approval
+and does not reduce full Milestone2 advance-reminder requirements. No engine
+adoption, migrations, private source access, workflow/delivery or deployment.
+
+## D21 — Synthetic lunar PostgreSQL implementation authorized, execution gated
+
+The owner supersedes D20's implementation gate: implement persistence, trusted
+owner authorization, atomic approvals, reviewed replacement/cancel, immutable
+history and T00–T26 harness autonomously, completing offline checks first. Stop
+before PostgreSQL connections or container execution. Branch is
+`development/m2f-postgres-integration`; database/production access is not inferred.
+
+Use native Gregorian once projections and the existing worker/ledger. Six tables
+are sufficient: combine approved revisions and action audit into one append-only
+snapshot log; pending requests remain in schedule_change_requests. Trust separate
+login OID/name principals, not caller IDs; all APIs are synthetic-only and disabled
+without fixture provisioned principals/profiles. Conservative never-attempted
+replacement, immutable key/projection IDs, no restore/resend, and bounded atomic
+series cancellation implement the reviewed design. Profile descriptors are
+immutable SHA-256-bound JSONB. Existing migration bytes stay unchanged.
+
+One at-event reminder is this isolated acceptance seam; advance/multiple slots
+remain required for full Milestone2. Changes to projected identity interpretation
+require a future explicit mapping policy and currently reject. No production ACL
+rollout, engine adoption, workflow/Telegram activation, deployment or main merge.
+See [results and exact pending execution](M2F_POSTGRESQL_RESULTS.md).
+
+## D22 — Isolated lunar PostgreSQL acceptance authorized and completed
+
+Owner explicitly authorizes only the documented disposable PostgreSQL/Docker
+lunar acceptance and demonstrated defect fixes, retaining daemon/schema pins,
+isolation, SCRAM and cleanup/service-invariance checks. This supersedes D21's
+execution gate only for this synthetic cycle. All T00–T26 passed with additive
+0007 (calculation command binding) and0008 (fixed search path on the reviewed
+baseline recurrence-sync invoker trigger; body preserved). Earlier migration
+bytes remain immutable. No authorization/history checks were weakened.
+
+See M2F_POSTGRESQL_RESULTS.md for failure evidence, complete passing cycle and
+remaining limits. No production access, live Telegram/n8n tests, astronomical
+adoption, deployment, main merge or other orchestrator is authorized.
+
+## D23 — Synthetic end-to-end journey using existing components
+
+Owner requests a real isolated synthetic reminder journey, including n8n/worker
+restart, simulated delivery, receipt/history/duplicate and failure checks, while
+keeping astronomy/live delivery disabled. Use the existing standalone synthetic
+stack/project and native webhook/HTTP nodes; reuse SyntheticLunarPostgres,
+PostgresReminders, process_batch and the existing SQL state machine. No second
+scheduler or delivery worker. Test-only bridge/cursor instrumentation is not a
+production gateway, authentication boundary or database driver adoption.
+
+A demonstrated Compose initdb loopback-trust failure requires explicit host SCRAM
+and local-socket trust settings. Update the reviewed test configuration digest;
+preserve no-host-port/internal-network/pinned-image isolation and all assertions.
+E01–E05 now pass with actual process/n8n restarts and teardown/service invariance.
+See M2F_SYNTHETIC_E2E_RESULTS.md. No live Telegram permission, production, merge,
+engine adoption or other orchestrator is authorized by this checkpoint.
+
+## D24 — Complete fixture-only Telegram application integration
+
+Owner authorizes consolidated implementation and isolated testing using the real
+gateway SDK, psycopg, n8n and existing approval/reminder worker; Telegram delivery
+is simulated, not enabled live. Replace test cursor/body-ID trust with trusted
+SDK owner checks, signed bounded commands, role-pinned database sessions and
+server-signed immutable review bindings. Reuse existing SQL/worker/transport; no
+second scheduler. Separate rule/occurrence approval remains mandatory.
+
+Add owner-only status/identity reads in0009; preserve older migration bytes and
+all delivery history. Test-only opaque socket relays may bridge the existing
+no-port isolated stack, but application code contains no Docker/psql driver shim.
+G01–G04 and73 offline checks pass. The independently gated one-reminder live
+launcher/runbook does not itself grant approval; owner must explicitly authorize
+the dedicated test bot/private chat, enter hidden local credentials and approve
+both stages in Telegram. No production, astronomical scheduling, deployment,
+merge or other orchestrator follows. See M2G_TELEGRAM_RESULTS.md.

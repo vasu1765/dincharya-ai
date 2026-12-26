@@ -1,0 +1,12 @@
+# M2 calendar qualification policy — owner-directed scope change
+
+Owner decision, 3 December 2026: do not require independent publisher evidence for each future date/window; use historically validated calculation algorithms for future projections. This supersedes the per-window independent-evidence requirement in the previous exit matrix, not the underlying astronomical or authority safeguards.
+
+## Implementation policy
+
+- Keep existing direct-evidence receipts, sources, anomalies and historical regression evidence intact. Do not relabel computed results as independently corroborated.
+- Introduce a distinct algorithm-qualified provenance/admission path, bound to exact reviewed engine, dependencies, ephemeris, convention, location, rule families, uncertainty policies and finite supported range. Use historical holdout and structural tests per supported algorithm family rather than per-future-window publisher inventories. Independent future comparisons are optional diagnostics/regressions, not mandatory admission evidence.
+- Generic monthly and annual recurrence, both Pakshas, Amanta/Purnimanta, instant/sunrise anniversary basis and ordinary/Adhika policies may use validated algorithms for future dates. Kshaya and other exceptional cases may be enabled only when implemented unambiguously and tested; otherwise explicitly withhold. No inferred convention, tradition or ambiguous event basis.
+- Preserve 300-second sunrise guard, 90-second publisher discrepancy diagnostic where source exists, repeated/skipped dispositions, stable identity, supported ephemeris limits, finite rolling horizon, duration/conflict checks, journal/recovery/role controls and manual owner scheduling approval. Never invent missing evidence. Separate algorithm-qualified predictions from independently corroborated dates in provenance and user messaging.
+- Religious observance requires an actual defined tradition-specific rule algorithm and historical/exception regression tests. No independent confirmation of every future observance date is required. Missing or unimplemented rule semantics remain withheld; never silently substitute ordinary tithi for observance.
+- This is authorization to change the qualification methodology in isolated engineering only. It is not real profile publication, deployment, personal data migration, external custody or live Telegram authorization. Existing real publication and operational gates remain. Update the exit matrix and superseded policy references after implementation review.

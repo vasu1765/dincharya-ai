@@ -1,0 +1,11 @@
+gateway-duplicate-owner-callback-closed
+gateway-every-page-acknowledged
+gateway-foreign-owner-cannot-approve
+gateway-foreign-page-cannot-approve
+gateway-journal-applied-exact-disclosed-offer
+gateway-occurrence-slots-journal-single-commit
+gateway-replay-read-only
+gateway-restart-recovers-page-receipts
+gateway-session-owned
+gateway-session-owned
+gateway-two-frozen-cross-midnight-conflicts

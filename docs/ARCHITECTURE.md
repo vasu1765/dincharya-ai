@@ -1,5 +1,54 @@
 # Dincharya AI architecture
 
+## Isolated calendar qualification
+
+The research lunar projector returns stable logical keys, candidate dates and
+review reasons. It reuses the existing recurrence identity and sunrise guard.
+The separate observance evaluator applies tradition-specific ritual windows.
+Both are offline evaluation components. Follow the
+[calendar evidence and exit matrix](M2_CALENDAR_COMPLETION.md) before adding
+either to approval or projection wiring.
+
+## Deterministic-first intelligence
+
+The authenticated gateway serves exact inputs, pending structured context
+and supported local intentions through Dincharya. An authorized unresolved
+request may use one asynchronous typed inference. The validator and
+deterministic router still mediate all backend actions. Mock mode is the
+default and CI disables model network access. Release-level PostgreSQL
+counters track reservations, metered calls, tokens and estimated cost.
+[Policy and changed-path evidence](M2_API_EFFICIENT.md)
+
+## Cloud qualification and monthly recurrence
+
+The provider adapters use an explicit origin and strict typed results. A
+protected live cloud profile and consent are bound to the release. A
+synthetic-only benchmark uses separate keys and a durable budget reservation.
+PostgreSQL migration 0009 adds generated evidence for one finite monthly
+policy. Projection reuses approved proposals, the rolling worker and the
+current delivery ledger. [Cloud and monthly scope](DAILY_FEEDBACK_2B_CLOUD.md)
+
+## Feedback Release 2B daily reads and reviewed changes
+
+The authenticated daily gateway separates IST civil date reads, agenda reads,
+and guarded Delhi Panchang. A bounded set of complete phrases and exact commands
+take the deterministic path. Other phrasing can use the configured provider and
+typed validator. The router emits only known backend requests. Rule actions
+carry transient owner/message bindings and a database-checked revision; the
+existing proposal, approval and receipt workflow still governs changes.
+[2B evidence](DAILY_FEEDBACK_2B.md)
+
+## Daily intent interpretation
+
+The Feedback Release 2 gateway authenticates the update through its signed
+relay, takes a bounded owner context snapshot and sends unfixed phrasing
+to one configured provider. A strict intent validator and deterministic
+router return a proposal to the existing PostgreSQL approval and worker.
+Providers receive no SQL, tool access, tokens, owner identifiers or ability
+to confirm. One background inference leaves the foreground reminder loop
+available. Exact commands bypass the model. Cloud policy and spend
+reservations are opt-in. See [Feedback Release 2](DAILY_FEEDBACK_RELEASE_2.md).
+
 This describes repository configuration and reviewed private evidence, not a new
 live-service health check. Runtime operations remain approval-gated. See
 [decisions](DECISIONS.md), [roadmap](ROADMAP.md) and [handoff](HANDOFF.md).
@@ -133,3 +182,97 @@ disposable application DB. The injected worker has offline tests; production
 adapters/workflow wiring remain absent. The newly added multi-session and
 checksum-corruption checks are not integration-tested. Original provenance
 manifest location remains unconfirmed; see HANDOFF.md for the stop checkpoint.
+
+## Post-PR #1 development boundary
+
+PR #1 merged at `f3db2ff` with isolated one-time Telegram reminder acceptance and
+HTTP 429 quarantine. This is an opt-in gateway/application adapter path, not a
+production cutover. Multi-session decisions/claims and acknowledgement passed;
+checksum-corruption rejection and broader legacy/recovery paths remain open.
+No Hindu Panchang calculation engine is adopted yet. Its source/tradition and
+geographic/reference policy require an owner decision before committing to an
+engine or schema. All Milestone 2, including Panchang and operational acceptance,
+precedes other domains/orchestrators; see [plan](MILESTONE2_PLAN.md).
+
+## Offline lunar identity proposal (not persistence adoption)
+
+Research recurrence v2 separates logical calendar identity (convention, month,
+ordinary/Adhika, fixed lunation-cycle discriminator, paksha/tithi) from calculation
+profile and selected Gregorian date/policy. An engine change must not blindly
+append new logical occurrences. Offline comparison rejects changed identity sets
+and withholds changed selected dates. See [contract and proposed calendar-date
+gate](M2F_MONTH_COVERAGE.md). Future persistence requires reviewed per-series scope,
+one-to-one v1 research-key mapping and explicit ambiguous/date-changing
+reconciliation policy. No database schema or live architecture changed.
+
+The bounded [pre-integration assessment](M2F_PREINTEGRATION_ASSESSMENT.md) separates
+pure calendar preview readiness from persistence safety. Research comparison now
+rejects approval/delivery application state and withholds policy changes on matching
+calendar keys. It cannot preserve or mutate a real approval/delivery ledger because
+there is no lunar adapter. A synthetic in-memory contract-adapter test is proposed
+only; owner approval is required before implementation. No live architecture changed.
+
+## Authorized synthetic in-memory lunar contract
+
+The owner subsequently authorized the [in-memory contract](M2F_MEMORY_CONTRACT.md)
+on development/m2f-memory-contract. Two synthetic immutable series scope calendar
+keys; per-occurrence frozen approval snapshots gate an immutable fake ledger.
+Sent/uncertain fixtures cannot be changed and no worker/transport/database exists.
+This implements the previous proposed offline seam only, not the live diagram or
+SQL architecture. PostgreSQL mapping/auth/transaction/locking review remains a
+separate approval gate; no migration or n8n/Telegram change is included.
+
+## Isolated lunar PostgreSQL implementation — synthetic acceptance passed
+
+The owner authorized the [mapping implementation](M2F_POSTGRESQL_RESULTS.md),
+based on the [reviewed design](M2F_POSTGRESQL_DESIGN.md). Additive0006 projects each
+approved logical lunar occurrence into one existing managed Gregorian once event.
+Six private tables retain identities/provenance/authority; immutable actions also
+hold approved revisions, avoiding a duplicate revision table. Existing native
+requests, generator, conflict decision, ledger, worker and receipts are reused.
+
+Trusted database session identity, scoped non-login executor, mapped-event guards,
+shared scheduler mutex and immutable review fingerprints gate atomic approval and
+projection. Never-attempted replacement preserves event ID; cancellations retain
+tombstones and terminal history. Series cancel uses an explicit bounded manifest.
+No separate scheduler/worker or change to n8n. One at-event reminder is the initial
+synthetic seam; full advance/multiple-slot support remains outstanding.
+
+Owner-authorized T00–T26 passed on disposable PostgreSQL with migrations0001–0008.
+0007 corrects a local variable/column ambiguity;0008 pins the reviewed baseline
+recurrence-sync invoker helper’s search path without changing its body. Cleanup
+and unchanged unrelated containers passed;20 offline tests passed. No production
+auth rollout, model adoption or live scheduling follows from synthetic acceptance.
+
+## Synthetic lunar journey — integration evidence, not a live route
+
+[End-to-end evidence](M2F_SYNTHETIC_E2E_RESULTS.md) connects a fabricated private
+gateway envelope through a real native n8n webhook to the existing lunar SQL
+adapter, Gregorian projection and reminder worker. A separate Python test process
+uses real scoped SCRAM sessions; deterministic transport writes every attempt to
+an append-only synthetic journal and returns receipts/failure/uncertainty. E01–E05
+and two worker/n8n restart cycles pass; unrelated service IDs remain unchanged.
+No Code node or second scheduler/worker is added. Fixture-only predictions keep
+astronomy disabled. Docker/psql/stdio plumbing is test instrumentation, not a
+production authentication/driver boundary; real gateway registration is unchanged.
+A private Telegram test requires reviewed authenticated command/transport binding
+and new live-delivery approval. No deployment or astronomical adoption follows.
+
+## M2G authenticated Telegram integration — isolated acceptance passed
+
+[Application evidence](M2G_TELEGRAM_RESULTS.md) replaces the earlier fabricated
+identity/SQL cursor seam with real SDK command handlers and psycopg sessions. SDK
+private owner identity -> signed n8n envelope -> application approval service ->
+existing lunar API/native projection -> one gateway JobQueue tick -> existing
+process_batch/TelegramReminders/receipt contract. Telegram wire is simulated in
+tests; only the explicit gated live mode can use the real bot. No second scheduler
+or worker. Runtime application has no Docker/psql/test imports; opaque network
+relays remain harness-only to preserve no-host-port isolation.
+
+Separate command/tick/review keys, immutable SQL approval snapshots, deterministic
+action IDs and trusted DB owner binding reject forged/stale/replayed authority.
+Additive0009 provides owner-only bounded status/identity reads, without changing
+calendar/queue/history tables. G01–G04 and73 focused tests pass, including service
+process/n8n restarts and gateway lifecycle rebuild, exact history and unrelated
+container invariance. [Private acceptance](M2G_TELEGRAM_ACCEPTANCE.md) is prepared
+but needs explicit authorization; no live messages or astronomical adoption.

@@ -1,0 +1,661 @@
+{
+  "adhika": {
+    "profile": {
+      "end": "2031-10-15",
+      "engine_sha256": "5e1942e08cd5578377ac8b081b0adaac7fe74cea7073d741221f9a4a1dd16077",
+      "first": "2031-08-01",
+      "forecasts": [
+        {
+          "anchor": "2031-08-25",
+          "cycle": 391,
+          "day": "2031-08-25",
+          "intercalation": "adhika",
+          "margin_seconds": 24840,
+          "month": "bhadrapada",
+          "status": "selected"
+        }
+      ],
+      "guard_seconds": 300,
+      "location": "delhi",
+      "provenance": {
+        "coverage_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+        "dependency_sha256": {
+          "certifi-2025.10.5-py3-none-any.whl": "0f212c2744a9bb6de0c56639a6f68afe01ecd92d91f14ae897c4fe7bbeeef0de",
+          "jplephem-2.23-py3-none-any.whl": "66110814810b0b30213bdd058a85a41bedbc030bb8a365c85088674fe02546cf",
+          "numpy-2.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "4121c5beb58a7f9e6dfdee612cb24f4df5cd4db6e8261d7f4d7450a997a65d6a",
+          "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "0e43c7194e3242083f2350b46c09fd4bf8ba1bcc0ebd1460b98fc47fe2389906",
+          "sgp4-2.25-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "911460477f1c52dcda2b3eb20538435b89b0a43668bcb5edd1e7700b7a1a0225",
+          "skyfield-1.55-py3-none-any.whl": "9f98964855067460c94aa81a337194136f4a97a62ba8bbbfac1b8556f2b66ad4"
+        },
+        "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+        "kind": "algorithm"
+      },
+      "publisher_seconds": 90,
+      "rule": {
+        "birth_basis": "explicit_rule",
+        "convention": "amanta",
+        "frequency": "annual",
+        "intercalation": "adhika",
+        "month": "bhadrapada",
+        "ordinal": 7,
+        "repeated": "review"
+      },
+      "scope": "qualified",
+      "source_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+      "sunrise_models": [
+        "upper_limb_50",
+        "pac_47_hypothesis"
+      ],
+      "timezone": "Asia/Kolkata",
+      "version": 1
+    },
+    "profile_sha256": "92303ff3c6dea4a710ab40ad49c0993e7ebf80eeb9ab97272f39745dd3ade801",
+    "qualification_sha256": "d1415004e19fdf24c6f96fcedb74fa921da03581bd191df6fba0a9fef9e31e55"
+  },
+  "annual_profiles": {
+    "2026-01-10-amanta-instant": {
+      "direct_matrix_row": {
+        "case": "2026-01-10-amanta-instant",
+        "inventory_sha256": "2577736d074e9fcfa9fa3d881a5d0b11542fcef783b18c39fda959d1361fd56d",
+        "max_endpoint_residual_seconds": 24.773,
+        "profile_sha256": "1a56db596d5ae2efe83102161fdbda6d9aabab92b2866825fe6c979d8db924af",
+        "receipt_sha256": "b7ae54dbf68fe383bdb4dcc32c3429faa38e5c721c069add643df4f52cba05ca"
+      },
+      "profile": {
+        "end": "2027-03-29",
+        "engine_sha256": "5e1942e08cd5578377ac8b081b0adaac7fe74cea7073d741221f9a4a1dd16077",
+        "first": "2027-01-01",
+        "forecasts": [
+          {
+            "anchor": "2027-01-29",
+            "cycle": 334,
+            "day": "2027-01-29",
+            "intercalation": "ordinary",
+            "margin_seconds": 11260,
+            "month": "pausha",
+            "status": "selected"
+          }
+        ],
+        "guard_seconds": 300,
+        "location": "delhi",
+        "provenance": {
+          "coverage_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+          "dependency_sha256": {
+            "certifi-2025.10.5-py3-none-any.whl": "0f212c2744a9bb6de0c56639a6f68afe01ecd92d91f14ae897c4fe7bbeeef0de",
+            "jplephem-2.23-py3-none-any.whl": "66110814810b0b30213bdd058a85a41bedbc030bb8a365c85088674fe02546cf",
+            "numpy-2.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "4121c5beb58a7f9e6dfdee612cb24f4df5cd4db6e8261d7f4d7450a997a65d6a",
+            "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "0e43c7194e3242083f2350b46c09fd4bf8ba1bcc0ebd1460b98fc47fe2389906",
+            "sgp4-2.25-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "911460477f1c52dcda2b3eb20538435b89b0a43668bcb5edd1e7700b7a1a0225",
+            "skyfield-1.55-py3-none-any.whl": "9f98964855067460c94aa81a337194136f4a97a62ba8bbbfac1b8556f2b66ad4"
+          },
+          "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+          "kind": "algorithm"
+        },
+        "publisher_seconds": 90,
+        "rule": {
+          "birth_basis": "instant",
+          "convention": "amanta",
+          "frequency": "annual",
+          "intercalation": "ordinary",
+          "month": "pausha",
+          "ordinal": 23,
+          "repeated": "review"
+        },
+        "scope": "qualified",
+        "source_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+        "sunrise_models": [
+          "upper_limb_50",
+          "pac_47_hypothesis"
+        ],
+        "timezone": "Asia/Kolkata",
+        "version": 1
+      },
+      "profile_sha256": "765a075f6c9c9d7ba890537ed323087405dcab10fb6401382b7f50cafe3a4fb9",
+      "qualification_sha256": "f7c2f69a652ab531ee5a5e7971893562a1e95db55bb8ad09da642053fc5c2d80"
+    },
+    "2026-01-10-amanta-sunrise": {
+      "direct_matrix_row": {
+        "case": "2026-01-10-amanta-sunrise",
+        "inventory_sha256": "857cba37f5a2cb9574aa624f1a09d2f2689d0ff1d373352d81b04d922f11989d",
+        "max_endpoint_residual_seconds": 19.471,
+        "profile_sha256": "9d714abfb74af8cd74563c907ce939b515ad38d084fbb04ca967576d86b11e7b",
+        "receipt_sha256": "6dd1d037044cd35bfd93b797876ec5baab76615c87927338bff033e4df01bc7f"
+      },
+      "profile": {
+        "end": "2027-03-29",
+        "engine_sha256": "5e1942e08cd5578377ac8b081b0adaac7fe74cea7073d741221f9a4a1dd16077",
+        "first": "2027-01-01",
+        "forecasts": [
+          {
+            "anchor": "2027-01-28",
+            "cycle": 334,
+            "day": "2027-01-28",
+            "intercalation": "ordinary",
+            "margin_seconds": 11832,
+            "month": "pausha",
+            "status": "selected"
+          }
+        ],
+        "guard_seconds": 300,
+        "location": "delhi",
+        "provenance": {
+          "coverage_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+          "dependency_sha256": {
+            "certifi-2025.10.5-py3-none-any.whl": "0f212c2744a9bb6de0c56639a6f68afe01ecd92d91f14ae897c4fe7bbeeef0de",
+            "jplephem-2.23-py3-none-any.whl": "66110814810b0b30213bdd058a85a41bedbc030bb8a365c85088674fe02546cf",
+            "numpy-2.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "4121c5beb58a7f9e6dfdee612cb24f4df5cd4db6e8261d7f4d7450a997a65d6a",
+            "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "0e43c7194e3242083f2350b46c09fd4bf8ba1bcc0ebd1460b98fc47fe2389906",
+            "sgp4-2.25-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "911460477f1c52dcda2b3eb20538435b89b0a43668bcb5edd1e7700b7a1a0225",
+            "skyfield-1.55-py3-none-any.whl": "9f98964855067460c94aa81a337194136f4a97a62ba8bbbfac1b8556f2b66ad4"
+          },
+          "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+          "kind": "algorithm"
+        },
+        "publisher_seconds": 90,
+        "rule": {
+          "birth_basis": "sunrise",
+          "convention": "amanta",
+          "frequency": "annual",
+          "intercalation": "ordinary",
+          "month": "pausha",
+          "ordinal": 22,
+          "repeated": "review"
+        },
+        "scope": "qualified",
+        "source_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+        "sunrise_models": [
+          "upper_limb_50",
+          "pac_47_hypothesis"
+        ],
+        "timezone": "Asia/Kolkata",
+        "version": 1
+      },
+      "profile_sha256": "90b53a1774d58a7426f35faf0bea313a8ae84ff05f2c06657c068e78a3231e9e",
+      "qualification_sha256": "5320deae3aaf7939ad7c72582f0cce0738cae7b228606f134e034c168f834c9a"
+    },
+    "2026-01-10-purnimanta-instant": {
+      "direct_matrix_row": {
+        "case": "2026-01-10-purnimanta-instant",
+        "inventory_sha256": "1ea27465f484d373bb62a5857f5d8037729867f20c3718a20132b2b07e75892c",
+        "max_endpoint_residual_seconds": 24.773,
+        "profile_sha256": "a6b18440e6734ffc5fba7d75d5c64cea52ff2448bb6594970a15e8acb6a52515",
+        "receipt_sha256": "d2104dd3a68d3ee7e41e49e25ec7c1083e00253c7bb41200eb35f6cbfd99f5e1"
+      },
+      "profile": {
+        "end": "2027-03-29",
+        "engine_sha256": "5e1942e08cd5578377ac8b081b0adaac7fe74cea7073d741221f9a4a1dd16077",
+        "first": "2027-01-01",
+        "forecasts": [
+          {
+            "anchor": "2027-01-29",
+            "cycle": 335,
+            "day": "2027-01-29",
+            "intercalation": "ordinary",
+            "margin_seconds": 11260,
+            "month": "magha",
+            "status": "selected"
+          }
+        ],
+        "guard_seconds": 300,
+        "location": "delhi",
+        "provenance": {
+          "coverage_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+          "dependency_sha256": {
+            "certifi-2025.10.5-py3-none-any.whl": "0f212c2744a9bb6de0c56639a6f68afe01ecd92d91f14ae897c4fe7bbeeef0de",
+            "jplephem-2.23-py3-none-any.whl": "66110814810b0b30213bdd058a85a41bedbc030bb8a365c85088674fe02546cf",
+            "numpy-2.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "4121c5beb58a7f9e6dfdee612cb24f4df5cd4db6e8261d7f4d7450a997a65d6a",
+            "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "0e43c7194e3242083f2350b46c09fd4bf8ba1bcc0ebd1460b98fc47fe2389906",
+            "sgp4-2.25-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "911460477f1c52dcda2b3eb20538435b89b0a43668bcb5edd1e7700b7a1a0225",
+            "skyfield-1.55-py3-none-any.whl": "9f98964855067460c94aa81a337194136f4a97a62ba8bbbfac1b8556f2b66ad4"
+          },
+          "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+          "kind": "algorithm"
+        },
+        "publisher_seconds": 90,
+        "rule": {
+          "birth_basis": "instant",
+          "convention": "purnimanta",
+          "frequency": "annual",
+          "intercalation": "ordinary",
+          "month": "magha",
+          "ordinal": 23,
+          "repeated": "review"
+        },
+        "scope": "qualified",
+        "source_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+        "sunrise_models": [
+          "upper_limb_50",
+          "pac_47_hypothesis"
+        ],
+        "timezone": "Asia/Kolkata",
+        "version": 1
+      },
+      "profile_sha256": "abf7a26f604e2e5e84393e2cffa727ca82682635ca23d5e38b7cfe121a1113fd",
+      "qualification_sha256": "6dbbd7359a61cb2a53ec75500b07874a015100c6077b54a467f20fc621e6acba"
+    },
+    "2026-01-10-purnimanta-sunrise": {
+      "direct_matrix_row": {
+        "case": "2026-01-10-purnimanta-sunrise",
+        "inventory_sha256": "42568cfae653ee515fc9322161c61886f2c76c4084a94ba815858555e021b9a8",
+        "max_endpoint_residual_seconds": 19.471,
+        "profile_sha256": "432d3c9fd943f84e51247e1dcebd7f860811af5113e295eab802a0dca30fb1d1",
+        "receipt_sha256": "b506fd2943e5710c477bcca0673558f67d0862f343f269e34603d97057fdadf6"
+      },
+      "profile": {
+        "end": "2027-03-29",
+        "engine_sha256": "5e1942e08cd5578377ac8b081b0adaac7fe74cea7073d741221f9a4a1dd16077",
+        "first": "2027-01-01",
+        "forecasts": [
+          {
+            "anchor": "2027-01-28",
+            "cycle": 335,
+            "day": "2027-01-28",
+            "intercalation": "ordinary",
+            "margin_seconds": 11832,
+            "month": "magha",
+            "status": "selected"
+          }
+        ],
+        "guard_seconds": 300,
+        "location": "delhi",
+        "provenance": {
+          "coverage_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+          "dependency_sha256": {
+            "certifi-2025.10.5-py3-none-any.whl": "0f212c2744a9bb6de0c56639a6f68afe01ecd92d91f14ae897c4fe7bbeeef0de",
+            "jplephem-2.23-py3-none-any.whl": "66110814810b0b30213bdd058a85a41bedbc030bb8a365c85088674fe02546cf",
+            "numpy-2.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "4121c5beb58a7f9e6dfdee612cb24f4df5cd4db6e8261d7f4d7450a997a65d6a",
+            "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "0e43c7194e3242083f2350b46c09fd4bf8ba1bcc0ebd1460b98fc47fe2389906",
+            "sgp4-2.25-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "911460477f1c52dcda2b3eb20538435b89b0a43668bcb5edd1e7700b7a1a0225",
+            "skyfield-1.55-py3-none-any.whl": "9f98964855067460c94aa81a337194136f4a97a62ba8bbbfac1b8556f2b66ad4"
+          },
+          "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+          "kind": "algorithm"
+        },
+        "publisher_seconds": 90,
+        "rule": {
+          "birth_basis": "sunrise",
+          "convention": "purnimanta",
+          "frequency": "annual",
+          "intercalation": "ordinary",
+          "month": "magha",
+          "ordinal": 22,
+          "repeated": "review"
+        },
+        "scope": "qualified",
+        "source_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+        "sunrise_models": [
+          "upper_limb_50",
+          "pac_47_hypothesis"
+        ],
+        "timezone": "Asia/Kolkata",
+        "version": 1
+      },
+      "profile_sha256": "70253c2aaec0d4aa8b9a0218e9dcfc8d191a709b8d17fcb8ee359b4ab5b2b4ec",
+      "qualification_sha256": "9c3d81f00f45a7365948e3d657310d7bb131741040093fa6a49d72143a679e00"
+    }
+  },
+  "direct_annual": {
+    "2026": {
+      "algorithm_margin_seconds": 29111.049,
+      "candidate": {
+        "day": "2026-12-03",
+        "identity": "{\"convention\":\"purnimanta\",\"intercalation\":\"ordinary\",\"lunation_cycle\":333,\"month\":\"margashirsha\",\"paksha\":\"krishna\",\"tithi\":10,\"version\":2}",
+        "month_kind": "ordinary",
+        "rule": "margashirsha-purnimanta-krishna-10",
+        "year": 2026
+      },
+      "status": "qualified"
+    },
+    "2027": {
+      "algorithm_margin_seconds": 24924.505,
+      "candidate": {
+        "day": "2027-11-23",
+        "identity": "{\"convention\":\"purnimanta\",\"intercalation\":\"ordinary\",\"lunation_cycle\":345,\"month\":\"margashirsha\",\"paksha\":\"krishna\",\"tithi\":10,\"version\":2}",
+        "month_kind": "ordinary",
+        "rule": "margashirsha-purnimanta-krishna-10",
+        "year": 2027
+      },
+      "status": "qualified"
+    },
+    "2028": {
+      "algorithm_margin_seconds": 10150.089,
+      "candidate": {
+        "day": "2028-11-12",
+        "identity": "{\"convention\":\"purnimanta\",\"intercalation\":\"ordinary\",\"lunation_cycle\":357,\"month\":\"margashirsha\",\"paksha\":\"krishna\",\"tithi\":10,\"version\":2}",
+        "month_kind": "ordinary",
+        "rule": "margashirsha-purnimanta-krishna-10",
+        "year": 2028
+      },
+      "status": "qualified"
+    },
+    "magha-instant-2026": {
+      "status": "unqualified"
+    },
+    "magha-instant-2027": {
+      "status": "unqualified"
+    },
+    "magha-instant-2028": {
+      "status": "unqualified"
+    },
+    "magha-sunrise-2026": {
+      "status": "unqualified"
+    },
+    "magha-sunrise-2027": {
+      "status": "unqualified"
+    },
+    "magha-sunrise-2028": {
+      "status": "unqualified"
+    }
+  },
+  "horizon": {
+    "adhika_days_from_latest_clock_date": 1710,
+    "annual_rules_checked": 72,
+    "earliest_horizon_day": "2028-01-16",
+    "latest_horizon_day": "2028-01-23",
+    "months": [
+      {
+        "candidate_amanta_month": "margashirsha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-01-07T20:24:23.255297+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2026-12-16T04:55:02.256764+00:00",
+            "sign": 8
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2026-12-09T00:51:51.149585+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "pausha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-02-06T15:56:07.261493+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-01-14T15:40:25.252521+00:00",
+            "sign": 9
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-01-07T20:24:23.234698+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "magha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-03-08T09:29:29.018542+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-02-13T04:39:04.633472+00:00",
+            "sign": 10
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-02-06T15:56:07.282092+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "phalguna",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-04-06T23:51:09.737994+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-03-15T01:30:05.568683+00:00",
+            "sign": 11
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-03-08T09:29:28.997943+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "chaitra",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-05-06T10:58:38.117511+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-04-14T09:58:22.805317+00:00",
+            "sign": 0
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-04-06T23:51:09.737994+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "vaishakha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-06-04T19:40:21.139514+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-05-15T06:49:44.133899+00:00",
+            "sign": 1
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-05-06T10:58:38.096911+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "jyeshtha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-07-04T03:02:05.333392+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-06-15T13:25:56.563555+00:00",
+            "sign": 2
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-06-04T19:40:21.118914+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "ashadha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-08-02T10:05:14.421832+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-07-17T00:18:55.979449+00:00",
+            "sign": 3
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-07-04T03:02:05.333392+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "shravana",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-08-31T17:41:11.285235+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-08-17T08:43:45.203694+00:00",
+            "sign": 4
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-08-02T10:05:14.421832+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "bhadrapada",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-09-30T02:36:05.034472+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-09-17T08:40:33.938588+00:00",
+            "sign": 5
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-08-31T17:41:11.305835+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "ashvina",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-10-29T13:36:34.196307+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-10-17T20:38:57.142170+00:00",
+            "sign": 6
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-09-30T02:36:05.013873+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "kartika",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-11-28T03:24:26.537463+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-11-16T20:28:35.432727+00:00",
+            "sign": 7
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-10-29T13:36:34.216906+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "margashirsha",
+        "candidate_intercalation": "ordinary",
+        "end": "2027-12-27T20:12:19.846789+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2027-12-16T11:08:58.590991+00:00",
+            "sign": 8
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-11-28T03:24:26.537463+00:00",
+        "status": "research_only_not_calendar_enablement"
+      },
+      {
+        "candidate_amanta_month": "pausha",
+        "candidate_intercalation": "ordinary",
+        "end": "2028-01-26T15:12:31.080310+00:00",
+        "ingress_count": 1,
+        "ingresses": [
+          {
+            "at": "2028-01-14T21:54:02.285144+00:00",
+            "sign": 9
+          }
+        ],
+        "profile": "lahiri1956-true-plus0.658as-iau1976-nut1980-fixed-origin-v1",
+        "start": "2027-12-27T20:12:19.846789+00:00",
+        "status": "research_only_not_calendar_enablement"
+      }
+    ]
+  },
+  "lookups": {
+    "What was the Tithi on 10 January 2026 at 12 PM in Delhi?": {
+      "basis": {
+        "amanta": {
+          "birth_basis": "instant",
+          "convention": "amanta",
+          "intercalation": "ordinary",
+          "month": "pausha",
+          "paksha": "krishna",
+          "tithi": 8
+        },
+        "purnimanta": {
+          "birth_basis": "instant",
+          "convention": "purnimanta",
+          "intercalation": "ordinary",
+          "month": "magha",
+          "paksha": "krishna",
+          "tithi": 8
+        }
+      },
+      "dawns_ist": [
+        "2026-01-10T07:15:11.362857+05:30",
+        "2026-01-10T07:15:26.415202+05:30"
+      ],
+      "instant_interval": {
+        "end": "2026-01-11T04:50:40.809619+00:00",
+        "ordinal": 23,
+        "paksha": "krishna",
+        "paksha_day": 8,
+        "review_required": false,
+        "start": "2026-01-10T02:54:15.358874+00:00"
+      },
+      "sunrise_ordinal": 22
+    },
+    "What was the Tithi on 10 January 2026 in Delhi?": {
+      "basis": {
+        "amanta": {
+          "birth_basis": "sunrise",
+          "convention": "amanta",
+          "intercalation": "ordinary",
+          "month": "pausha",
+          "paksha": "krishna",
+          "tithi": 7
+        },
+        "purnimanta": {
+          "birth_basis": "sunrise",
+          "convention": "purnimanta",
+          "intercalation": "ordinary",
+          "month": "magha",
+          "paksha": "krishna",
+          "tithi": 7
+        }
+      },
+      "dawns_ist": [
+        "2026-01-10T07:15:11.362857+05:30",
+        "2026-01-10T07:15:26.415202+05:30"
+      ],
+      "sunrise_ordinal": 22
+    },
+    "What was the Tithi on 7 December 2023 at 4:30 AM in Delhi?": {
+      "basis": {
+        "amanta": {
+          "birth_basis": "instant",
+          "convention": "amanta",
+          "intercalation": "ordinary",
+          "month": "kartika",
+          "paksha": "krishna",
+          "tithi": 10
+        },
+        "purnimanta": {
+          "birth_basis": "instant",
+          "convention": "purnimanta",
+          "intercalation": "ordinary",
+          "month": "margashirsha",
+          "paksha": "krishna",
+          "tithi": 10
+        }
+      },
+      "dawns_ist": [
+        "2023-12-07T07:00:28.736176+05:30",
+        "2023-12-07T07:00:43.879203+05:30"
+      ],
+      "instant_interval": {
+        "end": "2023-12-07T23:36:44.708850+00:00",
+        "ordinal": 25,
+        "paksha": "krishna",
+        "paksha_day": 10,
+        "review_required": false,
+        "start": "2023-12-06T21:34:54.200122+00:00"
+      },
+      "sunrise_ordinal": 25
+    }
+  }
+}

@@ -18,7 +18,7 @@ Security: Gateway restricts Telegram user ID, but n8n webhook itself is not auth
 Run from the repository root with
 `PYTHONPATH=. python telegram-gateway/gateway.py --acceptance`.
 Start with a dedicated test bot, a private test chat, and an empty disposable
-PostgreSQL database on an unused loopback port other than 5432. Apply both
+PostgreSQL database on an unused loopback port other than 5432. Apply all four
 numbered migrations using the isolated migration runner so the ledger is present.
 Provide these settings from a clean shell using the test credentials only.
 
@@ -66,12 +66,49 @@ manually retry before Telegram's wait expires. Timeouts, malformed responses and
 
 ## Delivery reconciliation
 
-Persisting the Telegram `message_id` would let an operator correlate an accepted
-send with its ledger row. Telegram IDs are scoped to a chat, so store the chat
-identity with the ID and write both in the same lease-checked PostgreSQL update
-that marks a delivery sent. Leave legacy rows and unknown responses nullable.
-This requires an additive migration, including tests for lost leases and legacy
-rows. It cannot recover a message ID if Telegram accepted a send but its response
-was lost, or if the worker crashed before committing. Continue quarantining
-those cases. A reconciliation interface and message ID persistence remain
-production blockers.
+`PostgresReminders.list_quarantined(after_id=0, limit=20)` provides a bounded,
+read-only transaction and metadata page for managed `uncertain` rows, ordered by delivery ID.
+Pass the last returned delivery ID as `after_id` for the next page. Limits are
+1–100; payload/title, chat identity, tokens and raw errors are excluded. Receipt
+presence and an opaque row-state hash are included; timezone is locally fixed to
+UTC for observation consistency. This adapter building block does not clear
+uncertainty, change retry state or send.
+It is not an operator resolution interface; all resolution/resend remains gated.
+
+Migration 0004 persists the validated Telegram chat/message pair atomically with
+lease-checked sent acknowledgement. The transport checks returned destination and
+usable message ID; receipt fields are omitted from object repr/logging. The old
+ack API and historical NULL receipts remain compatible; missing migration stops
+gateway registration before ticks. No historical IDs are inferred. An HTTP or
+commit acknowledgement can still be lost; do not resend based on client failure.
+The inspection path cannot resolve such ambiguity automatically. See the
+[proposed audited workflow](../docs/RECONCILIATION_DESIGN.md): no resolution/resend
+operation is enabled, and owner approval is required before enabling one.
+
+## Gated synthetic lunar application
+
+New commands: /lunar_birthday FIXTURE, /lunar_anniversary FIXTURE,
+/approve_lunar_rule TOKEN, /approve_lunar TOKEN, /reject_lunar TOKEN,
+/cancel_lunar OCCURRENCE_UUID and /lunar_status OCCURRENCE_UUID. Only configured
+synthetic fixtures are supported; no unvalidated calendar calculation. SDK owner
+and private-chat checks precede signed n8n requests. Separate rule/occurrence
+approvals are mandatory; cancellation also requires explicit review. Exactly
+one reminder JobQueue owner may be registered; legacy and lunar polling cannot
+run together. Existing ordinary gateway modes remain unchanged.
+
+Install pinned optional acceptance dependencies from requirements-m2g.txt into an
+isolated venv. Application uses real psycopg connections and the existing worker/
+Telegram adapter; default delivery is disabled. The only live gateway mode is
+--lunar-acceptance CONFIG --live-approved with a restricted outside-Git config
+and independent dedicated test-bot verification. Do not run it without owner
+authorization. [Runbook](../docs/M2G_TELEGRAM_ACCEPTANCE.md) prepares exactly one
+private fixture reminder; [evidence](../docs/M2G_TELEGRAM_RESULTS.md) records
+actual simulated-wire acceptance. No actual token was read or message sent.
+
+
+## Development lunar previews
+
+[Cycle 2](../docs/M2H_CYCLE2_TELEGRAM.md) documents the bounded English, Hindi
+and Hinglish syntax and the two-step approval flow. Use the offline SDK harness
+for validation. The separate development gateway mode requires explicit
+approval for real Telegram access and runs with reminder delivery disabled.

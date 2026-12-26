@@ -441,6 +441,46 @@ class HardenedPreparationTests(unittest.TestCase):
                     scanner.check_path(path)
                 reader.assert_not_called()
 
+    def test_checksum_manifests_have_their_own_content_scanner_and_the_archived_scanner_is_unchanged(self):
+        """check-safe-source.py is an archived owner-reviewed artifact and keeps refusing docs/*.sha256 by suffix.
+        check-safe-manifest.py reads only docs/**/*.sha256, requires the exact `<sha256>  <path>` line format and
+        applies the same content rules (scan_text) to the whole manifest."""
+        from unittest.mock import patch
+        def load(name):
+            spec = importlib.util.spec_from_file_location(name, ROOT / f'scripts/{name}.py')
+            module = importlib.util.module_from_spec(spec)
+            with patch.dict('sys.modules', {'source_sync': sync}):
+                spec.loader.exec_module(module)
+            return module
+        archived, manifests = load('check-safe-source'), load('check-safe-manifest')
+        with patch.object(archived, 'read_input') as reader, self.assertRaises(sync.Rejected):
+            archived.check_path(ROOT / 'docs/daily-release.sha256')
+        reader.assert_not_called()
+        manifests.check_manifest(ROOT / 'docs/daily-release.sha256')
+        with patch.object(manifests, 'scan_text', side_effect=sync.Rejected('SYNTHETIC')) as scan:
+            with self.assertRaises(sync.Rejected):
+                manifests.check_manifest(ROOT / 'docs/daily-release.sha256')
+        scan.assert_called_once()
+        for path in (ROOT / 'scripts/check-safe-source.py', ROOT / 'backups/x.sha256', ROOT / 'docs/x.private.sha256',
+                     ROOT / 'docs/missing.sha256', ROOT.parent / 'x.sha256', ROOT / 'docs/backups/x.sha256',
+                     ROOT / 'docs/private/x.sha256', ROOT / 'docs/.env.sha256', ROOT / 'docs/secrets/x.sha256',
+                     ROOT / 'docs/baseline-1/x.sha256', ROOT / 'docs/encryption-key.sha256'):
+            with self.subTest(path=path), patch.object(manifests, 'read_fd') as reader:
+                with self.assertRaises((sync.Rejected, OSError)):
+                    manifests.check_manifest(path)
+                reader.assert_not_called()
+        with tempfile.TemporaryDirectory(dir=ROOT / 'docs') as tmp:
+            for body in ('a' * 64 + '  docs/x\n', 'A' * 64 + '  docs/x\n', 'a' * 64 + ' docs/x\n', 'a' * 64 + '  docs/x',
+                         'a' * 64 + '  /tmp/x\n', 'a' * 64 + '  ../../x\n', 'a' * 64 + '  docs/../x\n',
+                         'a' * 64 + '  docs/x\n' + 'b' * 64 + '  docs/ghp_' + 'Z' * 20 + '\n'):
+                path = Path(tmp) / 'case.sha256'
+                path.write_text(body)
+                if body == 'a' * 64 + '  docs/x\n':
+                    manifests.check_manifest(path)
+                    continue
+                with self.subTest(body=body[-30:]), self.assertRaises(sync.Rejected):
+                    manifests.check_manifest(path)
+
 
 if __name__ == '__main__':
     unittest.main()

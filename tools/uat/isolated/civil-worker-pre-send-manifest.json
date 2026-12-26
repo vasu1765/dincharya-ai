@@ -1,0 +1,32 @@
+{
+  "civil-worker-pre-send": {
+    "cases": [
+      {
+        "id": "WORKER-BIND",
+        "expect": "pass",
+        "catalogue": [],
+        "legacy_catalogue": [],
+        "feedback": []
+      },
+      {
+        "id": "WORKER-MISSED",
+        "expect": "pass",
+        "catalogue": [],
+        "legacy_catalogue": [],
+        "feedback": []
+      },
+      {
+        "id": "WORKER-PRE-SEND",
+        "expect": "pass",
+        "catalogue": [],
+        "legacy_catalogue": [],
+        "feedback": []
+      }
+    ],
+    "deferred": {
+      "telegram-delivery": "not-run",
+      "calendar-qualification-and-publication": "not-run"
+    },
+    "requires": {}
+  }
+}

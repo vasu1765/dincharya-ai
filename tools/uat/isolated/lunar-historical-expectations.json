@@ -1,0 +1,45 @@
+{
+  "sources": [
+    "prototypes/panchang/historical-references.json",
+    "prototypes/panchang/personal-annual-references.json",
+    "prototypes/panchang/month-references.json",
+    "docs/evidence/cal007/matrix.json"
+  ],
+  "lookups": {
+    "What was the Tithi on 7 December 2023 at 4:30 AM in Delhi?": {
+      "day": "2023-12-07",
+      "clock": "04:30:00",
+      "basis": {
+        "purnimanta": {"month":"margashirsha","intercalation":"ordinary","convention":"purnimanta","paksha":"krishna","tithi":10,"birth_basis":"instant"},
+        "amanta": {"month":"kartika","intercalation":"ordinary","convention":"amanta","paksha":"krishna","tithi":10,"birth_basis":"instant"}
+      }
+    },
+    "What was the Tithi on 10 January 2026 at 12 PM in Delhi?": {
+      "day": "2026-01-10",
+      "clock": "12:00:00",
+      "basis": {
+        "purnimanta": {"month":"magha","intercalation":"ordinary","convention":"purnimanta","paksha":"krishna","tithi":8,"birth_basis":"instant"},
+        "amanta": {"month":"pausha","intercalation":"ordinary","convention":"amanta","paksha":"krishna","tithi":8,"birth_basis":"instant"}
+      }
+    },
+    "What was the Tithi on 10 January 2026 in Delhi?": {
+      "day": "2026-01-10",
+      "clock": null,
+      "basis": {
+        "purnimanta": {"month":"magha","intercalation":"ordinary","convention":"purnimanta","paksha":"krishna","tithi":7,"birth_basis":"sunrise"},
+        "amanta": {"month":"pausha","intercalation":"ordinary","convention":"amanta","paksha":"krishna","tithi":7,"birth_basis":"sunrise"}
+      }
+    }
+  },
+  "annual_status": {
+    "2026":{"status":"qualified","selected":"2026-12-03"},
+    "2027":{"status":"qualified","selected":"2027-11-23"},
+    "2028":{"status":"qualified","selected":"2028-11-12"},
+    "magha-instant-2026":{"status":"unqualified"},
+    "magha-instant-2027":{"status":"unqualified"},
+    "magha-instant-2028":{"status":"unqualified"},
+    "magha-sunrise-2026":{"status":"unqualified"},
+    "magha-sunrise-2027":{"status":"unqualified"},
+    "magha-sunrise-2028":{"status":"unqualified"}
+  }
+}

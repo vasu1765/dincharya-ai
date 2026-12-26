@@ -1,0 +1,32 @@
+{
+  "reviewer": "Codex GPT-6",
+  "commit": "c9c4da1f3b0350d05ab0083381afa8d0e598a224",
+  "checks": [
+    {
+      "name": "Lunar fixture provenance and index",
+      "verdict": "PASS",
+      "detail": "All 18 adopted incident, forecast, overlap and guarded profile or qualification files match the independent regeneration byte for byte. Both guarded files map to forecast/purnimanta-19. The six annual files match the profile and qualification pins in the ordinary and Adhika rehearsals and the independent annual comparison. The guard expectation and incident inventory match the approved originals and their evidence copies byte for byte. All 120 incident and 120 forecast hashes match the respective inventories. Index 4626fefc80bb54136dd4f5c08ea29f3b68268e1b47f20029f636c9a5ad63f3a7 pins each of the 27 other tracked fixture files."
+    },
+    {
+      "name": "Independent review authority and copies",
+      "verdict": "PASS",
+      "detail": "The commit is directly on 22d4905c96e93ccc7f99671333e66bbc48fc78e4. The version-one review-pins.json binds the approved incident, guard and overlap digests and points to the byte-identical review JSON using its correct SHA-256, section names and verdicts. All seven copied review files reproduce exactly after the recorded path substitutions. Three files are byte-identical and four differ only by $SCRATCH or $ASSETS placeholders. All seven original digests in the evidence README match."
+    },
+    {
+      "name": "Documentation accuracy",
+      "verdict": "CHANGES_REQUIRED",
+      "detail": "The six requested documents preserve fixture adoption as an offline result, exact native authorization and the 12–19 December 2026 IST clock window, the open PAN-07 owner decision, and the deferred minor December 2023 displayed-tithi assertion gap. The next Adhika Chaitra and its 2029-03-22 Amanta Shukla Saptami also reproduced in a separate offline check with the pinned engine. Correct the Migrations row at docs/M2_PANCHANG_CLOSURE_ENGINEERING.md:44. Civil applies 55 schema migrations (53 through e0035 and two e0036 files) plus two civil-only upgrade fixture SQL inputs, for 57 SQL inputs. Lunar applies the same 55 schema migrations followed by e0037, for 56 SQL inputs. The current row includes the upgrade fixtures in the shared 55-file count."
+    },
+    {
+      "name": "Exact lunar-functional plan",
+      "verdict": "PASS",
+      "detail": "System Python 3.12.3 rendered the exact candidate with exit 0 and no blocked status or fixture blocker. The 13-case template and harness bind fixture index 4626fefc80bb54136dd4f5c08ea29f3b68268e1b47f20029f636c9a5ad63f3a7. Its 55-file migration prefix matches the accepted civil schema paths and SHA-256 values in order. e0037_00_lunar_profile_windows.sql is migration 56 and the final migration. Template digest 051501c48877879f94c74eb62b8d27874315f0622deee4decaa77f317a14bac0."
+    },
+    {
+      "name": "Exact civil-functional plan",
+      "verdict": "PASS",
+      "detail": "System Python 3.12.3 rendered the exact candidate with exit 0. It has all 20 accepted cases and no e0037. All 55 civil schema migration files and both civil-only upgrade fixture SQL files match the accepted 846004b279266f873a731547eaae60397803e1f8 bytes. Template digest 4896b9bad9ccabddd45507fc2020303eced344785d19642b26a82204827a7a60."
+    }
+  ],
+  "overall": "CHANGES_REQUIRED"
+}

@@ -1,0 +1,53 @@
+{
+  "reviewer": "Codex GPT-6",
+  "base_commit": "22d4905c96e93ccc7f99671333e66bbc48fc78e4",
+  "asset_pins": "PASS",
+  "incident_inventory": {
+    "verdict": "QUALIFIED",
+    "regenerated_match": true,
+    "inventory_sha256": "3244f114a20280884eb69522ac8f5947345ae6256549519cb05de092705a2d0f",
+    "findings": [
+      "All 120 regenerated artifacts match the proposed inventory. The independent comparison covered all 60 typed monthly rules, exact half-open IST bounds, profile and qualification bindings, and every Delhi civil sunrise from 2026-12-04 through 2027-03-15. Drik HTML covers all 102 dates and agrees with the PDF on all 74 dates they share. Both Delhi sunrise models agree with Drik on every date.",
+      "Across both conventions: 188 selected, 8 skipped, 8 repeated, 0 guarded. The minimum selected margin is 761 seconds (761.820 before flooring). All month labels agree with the Drik-seeded new-moon and full-moon sequences, including the direct Amanta/Purnimanta observations. The largest Drik-to-model sunrise display difference is 37.299 seconds.",
+      "PAC Central supplies 102 sunrise rows and 102 geocentric endpoint observations. All PAC sunrise ordinals agree at the printed Central station times. The maximum endpoint residual is 33.173 seconds, within the 90-second diagnostic. On 2026-12-24 the transition into ordinal 16 at 06:58:14 IST falls between the PAC 06:38 and Delhi 07:10:56 sunrises. Delhi skips ordinal 15 and selects 16, while Central selects 15 and skips 16. On 2027-01-10 the transition into ordinal 3 at 07:07:46 IST falls between the PAC 06:43 and Delhi 07:15:12 sunrises. Delhi repeats ordinal 3 on January 10–11 and selects ordinal 2 on January 9. Central repeats ordinal 2 on January 9–10 and selects ordinal 3 on January 11.",
+      "The only PAC month-label disagreement is 2026-12-08. PAC prints ordinary Margashirsha at ordinal 30 and gives the new moon at 06:22 IST the following day. The solution is 06:21:51 IST the following day, and Drik's direct labels are ordinary Kartika (Amanta) and Margashirsha (Purnimanta) on December 8. This is a PAC Amanta month-label anomaly. The regenerated profile retains the pre-new-moon Amanta label.",
+      "All four hard-coded incident profile expectations agree. Both ordinal-11 profiles select December 20, January 19 and February 17. Both ordinal-26 profiles select December 4, January 3 and February 2 and withhold the March 3–4 repeat under the March 3 anchor. December 4 is already elapsed at the fixture clock, leaving January 3 and February 2 for the Krishna scheduling checks."
+    ]
+  },
+  "forecast_inventory": {
+    "verdict": "PASS",
+    "matches": 120
+  },
+  "guard": {
+    "verdict": "PASS",
+    "sha256": "ca1a153a66ddfcf3143d0fad38d14f175fc9ac9ac0f63fb2db5b4b0c31d7713b",
+    "reasoning": "Chose the unlisted purnimanta-19 forecast for its single April sunrise inside the tithi interval. The Vaishakha Krishna Chaturthi interval runs from 2027-04-24 04:21:11.049 IST to 2027-04-25 05:42:15.178 IST. Both hypotheses put the April 24 sunrise inside the interval. The April 25 sunrises follow the exit by 241.055 and 255.221 seconds, triggering the 300-second guard under the April 24 anchor. Drik's 2027 Delhi PDF agrees with ordinal 19 on April 24 and ordinal 20 on April 25. The PDF corroborates the eight selected dates and shows the separate July 22–23 repeated occurrence. The pinned Drik HTML and PAC edition each end in March 2027."
+  },
+  "overlap": {
+    "verdict": "PASS",
+    "qualification_sha256": "07344d0d3ab71f832acbf271ffa3d9e3e63eb21d6d2e5000539a94ee15be86de",
+    "findings": [
+      "The regenerated overlap qualification matches the proposed digest and binds a distinct purnimanta-11 profile for [2026-12-12, 2027-02-01). It has the incident rule and provenance and selects 2026-12-20 and 2027-01-19. The incident profile covers [2026-12-04, 2027-03-16) and also selects 2027-02-17.",
+      "During the allowed fixture clock both Shukla profiles have future starts. The incident Krishna profile contributes 2027-01-03 within the shorter common window, so both Shukla candidates can pair before the ambiguity check. LUN-AMBIGUOUS adds the overlapping profile after successful incident single and pair controls, then requires the exact single and pair refusals with receipt-only state changes."
+    ]
+  },
+  "annual": {
+    "verdict": "PASS",
+    "findings": [
+      "At 04:30 IST on 2023-12-07, Drik brackets ordinal 25 (Krishna Dashami) from 03:04 IST that morning to 05:06 IST the next day. The month is ordinary Margashirsha in Purnimanta and ordinary Kartika in Amanta. Historical recalculation agrees with both labels and the instant basis.",
+      "At Delhi sunrise on 2026-01-10 the ordinal is 22 (Krishna Saptami). At 12:00 IST it is 23 (Krishna Ashtami), after the independently recorded 08:24 IST transition. The ordinary month is Magha in Purnimanta and Pausha in Amanta. Both calculated sunrise times fall inside CAL-007's observed sunrise band.",
+      "The independent personal annual rows and offline calculation agree on Purnimanta Margashirsha Krishna Dashami on 2026-12-03, 2027-11-23 and 2028-11-12. All six Magha direct-assessment entries for 2026–2028 are unqualified under the direct adapter's source registry.",
+      "The CAL-007 matrix binds the checked-in independent input with the 2027-01-28 sunrise and 2027-01-29 instant outcomes. All four ordinary annual profiles and qualification hashes match the algorithm rehearsal, including both Purnimanta fixtures used natively. The legacy direct adapter returns unqualified for the Magha cases, enabling the exact annual profile fallback.",
+      "The Amanta Adhika Bhadrapada Shukla Saptami profile and qualification hash match the Adhika rehearsal. The engine selects 2031-08-25 with a 24,840-second published margin. This date is supported by the pinned algorithm rehearsal. The public historical Adhika holdouts support the algorithm family, and the supplied publisher materials have no direct August 2031 coverage."
+    ]
+  },
+  "oracle_findings": [
+    {
+      "severity": "minor",
+      "text": "The December 2023 historical reply assertion checks only the clock text (04:30 AM). The following legacy draft asserts the intended Krishna Dashami binding and the fixture's historical context is independently verified. A wrong tithi in the displayed reply could still pass this case if its context remains correct."
+    }
+  ],
+  "fixture_clock": "Valid for the stated fixtures on IST dates 2026-12-12 through 2026-12-19, half-open at 2026-12-20. The December 3 annual candidate and December 4 monthly candidate are elapsed, and the earliest fixed positive start is December 20. All expected positive dates fall inside even the earliest clock's 400-day horizon, which ends on 2028-01-16. The latest permitted clock's horizon ends on 2028-01-23. November 12, 2028 is reference evidence outside that horizon, and August 25, 2031 is deliberately exercised as out of horizon. The suite also uses a separate explicit 2031 SQL cutoff to verify eligibility near the Adhika date.",
+  "adhika_in_horizon": "No. Every one of the 14 Amanta lunations intersecting the union of the permitted clocks' horizons contains exactly one sidereal solar ingress, giving ordinary months in both conventions under the pinned rules. All 72 annual Adhika Shukla Saptami searches across the 12 names, both conventions and the three intersected civil-year segments returned empty. The checked 2031-08-25 date is 1,710 civil days after the latest permitted clock date. The positive in-horizon PAN-07 scheduling journey remains open.",
+  "overall": "PASS"
+}

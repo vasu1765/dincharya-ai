@@ -1,0 +1,9 @@
+services:
+  operator:
+    volumes:
+      - ${DAILY_CUSTODY_ROOT:?reviewed custody configuration}:/run/daily-custody:ro
+      - ${DAILY_JOURNAL_ROOT:?reviewed authority journal storage}:/run/daily-journal:rw
+      - ${DAILY_TIP_ROOT:?reviewed independent tip storage}:/run/daily-tip:rw
+      - ${DAILY_RECEIPT_ROOT:?reviewed receipt vault}:/run/daily-receipts:rw
+volumes:
+  relay: {external: true, name: dincharya_personal_n8n_m2}

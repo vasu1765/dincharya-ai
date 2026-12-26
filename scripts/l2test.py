@@ -1,0 +1,92 @@
+"""Run the disposable Telegram functional suite (offline by default). See docs/L2_TELEGRAM_TESTING.md."""
+import argparse
+from pathlib import Path
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.l2test.cases import CASES, ENV_OPTIONS, ISOLATED, PRECHECKS, NotRun  # noqa: E402
+from tools.l2test.pg import DockerUnavailable  # noqa: E402
+from tools.l2test.runner import Env  # noqa: E402
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--mode", choices=("offline", "live"), default="offline")
+    p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
+    p.add_argument("--keep-on-failure", action="store_true")
+    p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
+    args = p.parse_args(argv)
+    if args.mode == "live":
+        from tools.l2test import live
+        cases = live.selection(args.case)
+        return run_cases(cases, args, **live.prepare(args))
+    cases = [c for c in CASES if not args.case or c[0] in args.case]
+    unknown = set(args.case or ()) - {c[0] for c in CASES}
+    if unknown:
+        p.error("unknown case id(s): " + ", ".join(sorted(unknown)))
+    return run_cases(cases, args)
+
+
+def run_cases(cases, args, live=None, api_factory=None):
+    """Shared by local and live runs. Exit 0 all passed; 1 any FAIL or CLEANUP-FAILED; 3 nothing failed but a case
+    was NOT-RUN (a missing or expired fixture)."""
+    results, runnable = [], []
+    for case in cases:
+        reason = PRECHECKS[case[0]]() if case[0] in PRECHECKS else None
+        if reason:
+            results.append((case[0], "NOT-RUN", 0.0, reason))
+            print(f"NOT-RUN {case[0]}: {reason}", flush=True)
+        else:
+            runnable.append(case)
+    shared = [c for c in runnable if c[0] not in ISOLATED]
+    groups = ([shared] if shared else []) + [[c] for c in runnable if c[0] in ISOLATED]
+    for group in groups:
+        results += run_group(group, args, live=live, api_factory=api_factory)
+    passed = sum(r[1] == "PASS" for r in results)
+    failed = sum(r[1] in ("FAIL", "CLEANUP-FAILED") for r in results)
+    notrun = sum(r[1] == "NOT-RUN" for r in results)
+    print(f"{passed}/{len(results)} passed, {failed} failed, {notrun} not run", flush=True)
+    if failed:
+        return 1
+    return 3 if notrun else 0   # 3: nothing failed but the run is INCOMPLETE (a case was NOT-RUN)
+
+
+def run_group(group, args, live=None, api_factory=None):
+    options = ENV_OPTIONS.get(group[0][0], {}) if len(group) == 1 else {}
+    env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
+    results = []
+    try:
+        env.up(api=api_factory() if api_factory else None)
+        env.boot()
+        for name, fn in group:
+            t0 = time.monotonic()
+            try:
+                if env.proc.poll() is not None:
+                    env.restart(kill=False)
+                fn(env)
+                if live:
+                    env.api.finish_presses()
+                results.append((name, "PASS", time.monotonic() - t0, ""))
+            except NotRun as exc:
+                results.append((name, "NOT-RUN", time.monotonic() - t0, str(exc)))
+            except Exception as exc:
+                env.failed = True
+                results.append((name, "FAIL", time.monotonic() - t0, f"{type(exc).__name__}: {exc}"))
+            print(f"{results[-1][1]:5} {name} {results[-1][2]:6.1f}s {results[-1][3]}", flush=True)
+        for key, value in env.shared.items():
+            if key in ("kill_after_send", "unknown_outcome", "disconnect"):
+                print("observed", key, value, flush=True)
+    except BaseException:
+        env.failed = True
+        raise
+    finally:
+        env.close()
+    if env.cleanup_error:
+        results.append(("CLEANUP:" + group[0][0], "CLEANUP-FAILED", 0.0, env.cleanup_error))
+        print(f"CLEANUP-FAILED {env.pg.name}: {env.cleanup_error}", flush=True)
+    return results
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

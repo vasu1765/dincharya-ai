@@ -1,0 +1,186 @@
+{
+  "scope": "Delhi civil-date research only; no scheduling authorization",
+  "civil_dates": [
+    {
+      "day": "2027-07-27",
+      "ordinal": 23,
+      "amanta": "ashadha",
+      "purnimanta": "shravana",
+      "kind": "ordinary",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=27%2F07%2F2027&lang=en"
+    },
+    {
+      "day": "2027-07-30",
+      "ordinal": 27,
+      "amanta": "ashadha",
+      "purnimanta": "shravana",
+      "kind": "ordinary",
+      "url": "https://www.drikpanchang.com/panchang/month-panchang.html?date=30%2F07%2F2027&time-format=12hour"
+    }
+  ],
+  "metadata": {
+    "publisher": "Drik Panchang",
+    "location": "New Delhi, India",
+    "timezone": "Asia/Kolkata",
+    "read_on": "2026-11-28",
+    "reading": "Direct displayed Tithi, Paksha and both month labels at local sunrise; ordinary status inferred from unprefixed month labels"
+  },
+  "ordinal_matrix": {
+    "url": "https://www.drikpanchang.com/download/hindu-calendar/2023/delhi/purnimanta/Hindu-Calendar-2023.pdf",
+    "edition": "2023 Delhi Purnimanta, v1.0.1",
+    "source_sha256": "2ec0b3eda6a7b6ac7c1a662fabb3e498b393fce4ebeafeb5968cb6632da834b0",
+    "convention": "Tithi named at sunrise; one civil date per ordinal. Does not assert direct month labels.",
+    "rows": [
+      {
+        "day": "2023-04-21",
+        "ordinal": 1,
+        "page": 8
+      },
+      {
+        "day": "2023-04-22",
+        "ordinal": 2,
+        "page": 8
+      },
+      {
+        "day": "2023-04-23",
+        "ordinal": 3,
+        "page": 8
+      },
+      {
+        "day": "2023-04-24",
+        "ordinal": 4,
+        "page": 8
+      },
+      {
+        "day": "2023-04-25",
+        "ordinal": 5,
+        "page": 8
+      },
+      {
+        "day": "2023-04-26",
+        "ordinal": 6,
+        "page": 8
+      },
+      {
+        "day": "2023-04-27",
+        "ordinal": 7,
+        "page": 8
+      },
+      {
+        "day": "2023-04-28",
+        "ordinal": 8,
+        "page": 8
+      },
+      {
+        "day": "2023-04-29",
+        "ordinal": 9,
+        "page": 8
+      },
+      {
+        "day": "2023-04-30",
+        "ordinal": 10,
+        "page": 8
+      },
+      {
+        "day": "2023-04-01",
+        "ordinal": 11,
+        "page": 8
+      },
+      {
+        "day": "2023-04-02",
+        "ordinal": 12,
+        "page": 8
+      },
+      {
+        "day": "2023-04-04",
+        "ordinal": 13,
+        "page": 8
+      },
+      {
+        "day": "2023-04-05",
+        "ordinal": 14,
+        "page": 8
+      },
+      {
+        "day": "2023-04-06",
+        "ordinal": 15,
+        "page": 8
+      },
+      {
+        "day": "2023-04-07",
+        "ordinal": 16,
+        "page": 8
+      },
+      {
+        "day": "2023-04-08",
+        "ordinal": 17,
+        "page": 8
+      },
+      {
+        "day": "2023-04-09",
+        "ordinal": 18,
+        "page": 8
+      },
+      {
+        "day": "2023-04-10",
+        "ordinal": 19,
+        "page": 8
+      },
+      {
+        "day": "2023-04-11",
+        "ordinal": 20,
+        "page": 8
+      },
+      {
+        "day": "2023-07-08",
+        "ordinal": 21,
+        "page": 14
+      },
+      {
+        "day": "2023-04-12",
+        "ordinal": 22,
+        "page": 8
+      },
+      {
+        "day": "2023-04-13",
+        "ordinal": 23,
+        "page": 8
+      },
+      {
+        "day": "2023-04-14",
+        "ordinal": 24,
+        "page": 8
+      },
+      {
+        "day": "2023-04-15",
+        "ordinal": 25,
+        "page": 8
+      },
+      {
+        "day": "2023-04-16",
+        "ordinal": 26,
+        "page": 8
+      },
+      {
+        "day": "2023-04-17",
+        "ordinal": 27,
+        "page": 8
+      },
+      {
+        "day": "2023-04-18",
+        "ordinal": 28,
+        "page": 8
+      },
+      {
+        "day": "2023-04-19",
+        "ordinal": 29,
+        "page": 8
+      },
+      {
+        "day": "2023-04-20",
+        "ordinal": 30,
+        "page": 8
+      }
+    ]
+  }
+}

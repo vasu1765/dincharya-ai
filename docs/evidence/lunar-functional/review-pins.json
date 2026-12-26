@@ -1,0 +1,9 @@
+{
+ "guard_expectation_sha256": "ca1a153a66ddfcf3143d0fad38d14f175fc9ac9ac0f63fb2db5b4b0c31d7713b",
+ "guard_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #guard PASS (reviewer-authored purnimanta-19 anchor 2027-04-24)",
+ "incident_inventory_sha256": "3244f114a20280884eb69522ac8f5947345ae6256549519cb05de092705a2d0f",
+ "incident_review": "docs/evidence/lunar-functional/independent-review.json sha256 d93a1d1a1ecf06456f6b10d9f6821a7ef2fa5aad658a7dfd52c061390b50a7b0 #incident_inventory QUALIFIED (Codex GPT-6, independent regeneration and Drik/PAC comparison, base 22d4905)",
+ "overlap_qualification_sha256": "8aaed93a82a071508668666fa56732d063c0c5fd5a9f897d1e50d3440222469e",
+ "overlap_review": "docs/evidence/lunar-functional/independent-review-overlap-successor.json sha256 83b09ad8224e22b6bf96b1dfdce91bd823094b8fe69dd25bab4e3d0f7837b68f #overlap QUALIFIED (independent cross-provider review of LUNAR-SUCCESSOR-01 at 2a7d77d2291a91effdc9ff65db6a2ac214c3c464 by Codex; qualification is not owner adoption and not native authorization)",
+ "version": 1
+}
