@@ -71,8 +71,8 @@ in-process discovery and runs only through `tests/test_lunar_application_bounded
    `{"api_id": 0, "api_hash": "...", "string_session": "...", "bot_username": "YourTestBot"}`.
 4. Run: `scripts/l2test.py --mode live --credentials ~/.config/dincharya-l2`. The same worker connects to
    `api.telegram.org` with normal verification; the owner id is the test account's, the temp database is still a
-   disposable container. 18 of the 23 cases run live (the list is in `docs/QUALIFICATION.md`). The 5 local-only cases
-   (foreign actor, both fault cases, slow duplicates, disconnect) need the local endpoint. L2-LUNAR-SCHEDULE gets the
+   disposable container. 18 of the 24 cases run live (the list is in `docs/QUALIFICATION.md`). The 6 local-only cases
+   (foreign actor, both fault cases, slow duplicates, disconnect) need the local endpoint, and L2-LUNAR-PAN15 is checked by the owner on the installed release. L2-LUNAR-SCHEDULE gets the
    accepted lunar fixture in its own disposable database, and a missing or expired fixture is NOT-RUN (exit 3).
    A cleanup failure exits 1.
 5. Revoke afterwards: `/revoke` in BotFather and terminate the Telethon session in the test account. Delete the directory.
