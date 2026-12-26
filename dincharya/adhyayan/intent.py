@@ -387,6 +387,9 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
         if not natural:
             return None
         name, value = natural
+        if name == "learn" and re.search(r"\d\s*(?:am|pm|baje|bje|बजे)(?!\w)|\d:\d\d", value, re.I):
+            raise Clarify("Is that a learning goal or a time in your calendar? For a goal, send /learn and what you want to learn. "
+                          "For the calendar, start with Schedule, for example: Schedule yoga tomorrow at 6 AM.")
     if len(text) > 1000 or not text.isprintable():
         raise Clarify("Could you use one line of up to 1000 characters? Try /learn Algebra.")
     if name == "learn":

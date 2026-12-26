@@ -119,6 +119,12 @@ class Text(unittest.TestCase):
         got = parse_learning("I finished Chapter 20 minutes", today).fields
         self.assertEqual((got["topic"], got["minutes"], got["longer"]), ("Chapter", 20, (("Chapter 20 minutes", ""),)))
 
+    def test_a_goal_sentence_with_a_clock_time_asks(self):
+        for text in ("I want to learn yoga tomorrow at 6 AM", "mujhe yoga kal 6 baje seekhna hai", "मुझे योग सुबह ६ बजे सीखना है"):
+            with self.assertRaisesRegex(Clarify, "calendar", msg=text):
+                parse_learning(text, NOW.date())
+        self.assertEqual(parse_learning("I want to learn Python 3 by 30 June 2028, any level, no weekly limit", NOW.date()).action, "goal")
+
     def test_lifecycle_commands(self):
         today = NOW.date()
         for text, action, fields in (
