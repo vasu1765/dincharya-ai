@@ -171,7 +171,10 @@ class AccuracyTests(unittest.TestCase):
         yoga = json.dumps({**dict.fromkeys(FIELDS, ""), "kind": "civil_once", "title": "yoga", "day": "tomorrow", "clock": "06:00"})
         file = {**report.read(), "cases": [self.CASES["UAT-NL-HG-012"], self.CASES["M4-hypothetical-10"]]}
         nothing = lambda text, answer: json.dumps({**dict.fromkeys(FIELDS, ""), "kind": "clarify"})
-        found = evaluation.sentences(lambda task, payload: yoga, file, check=nothing)
+        asks = {c["id"]: ("asks", "") for c in file["cases"]}           # whatever the parser can do by now
+        with patch.object(report, "evaluate", return_value=asks):
+            found = evaluation.sentences(lambda task, payload: yoga, file, check=nothing)
+        self.assertEqual(found["ceiling"], 1)
         self.assertEqual((found["alone"], found["after"]), ({"right": 1, "unsafe": 1}, {"asks": 2}))
 
 

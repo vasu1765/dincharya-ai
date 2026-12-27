@@ -44,7 +44,8 @@ spec = importlib.util.spec_from_file_location("corpus_report", ROOT / "scripts/c
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
 
-from dincharya.intent_model import Intent, parse  # noqa: E402
+from dincharya.daily_queries import READ_COMMANDS  # noqa: E402
+from dincharya.intent_model import FIELDS, Intent, parse  # noqa: E402
 from dincharya.model_mode import network_enabled  # noqa: E402
 
 LEARNING = ROOT / "tests/corpus/adhyayan-eval.json"
@@ -148,13 +149,33 @@ def judged(case, world, answer):
         {"update_id": request, "message": world.sent_message(text, now, person, chat)}, job, now)))
 
 
+def perfect(case, today):
+    """The best answer the typed fields allow: what an errorless model would say."""
+    want, fields = report.resolve(case["expect"], today), dict.fromkeys(FIELDS, "") | {"kind": "clarify"}
+    kind, title = want.get("kind"), want.get("title")
+    if want["outcome"] == "do" and kind in ("civil_once", "civil_daily", "civil_weekly"):
+        plain = want.get("time") and title and not want.get("duration") and want.get("offsets") in (None, [], [0])
+        if plain and (kind != "civil_weekly" or len(want["weekdays"]) == 1):
+            day = want["date"] if kind == "civil_once" else want["weekdays"][0] if kind == "civil_weekly" else ""
+            fields.update(kind=kind, title=title[0] if isinstance(title, list) else title, clock=want["time"], day=day,
+                          notification="at start" if want.get("offsets") == [0] else "none")
+    elif want["outcome"] == "do" and kind in READ_COMMANDS:
+        fields["kind"] = kind
+    elif want["outcome"] == "do" and kind == "panchang" and want.get("date"):
+        fields.update(kind=kind, day=want["date"], clock=want.get("time", ""))
+    return Intent(**fields)
+
+
 def sentences(ask, file, log=None, check=None, hidden=False):
     """Verdicts before and after the model answered the cases that are not right. `log` receives every answer.
     `check(text, answer)` turns an answer into a question when the message does not support it; its verdicts are counted as well."""
     before = {i: v for i, (v, _) in report.evaluate(file["cases"], file).items()}
-    after, checked, sent = dict(before), dict(before), 0
+    after, checked, sent, ceiling = dict(before), dict(before), 0, 0
     for case in file["cases"]:
         found = before[case["id"]] in ("asks", "wrong") and offered(case, file)
+        if found:
+            ceiling += judged(case, found[0], perfect(case, found[0].today))[0] == "right"
+            found = offered(case, file)
         if found and ask:
             world, text, context = found
             answer = ask("intent", {"text": text, "context": context, "now": world.now.astimezone(report.IST).isoformat()}, **({"hidden": True} if hidden else {}))
@@ -171,7 +192,7 @@ def sentences(ask, file, log=None, check=None, hidden=False):
         alone, after = Counter(after.values()), checked
     languages = {name: tuple(Counter(v[c["id"]] for c in file["cases"] if c["language"] == name) for v in (before, after))
                  for name in sorted({c["language"] for c in file["cases"]})}
-    return dict(cases=len(before), languages=languages, before=Counter(before.values()), after=Counter(after.values()), offered=sent, **({"alone": alone} if check else {}),
+    return dict(cases=len(before), languages=languages, before=Counter(before.values()), after=Counter(after.values()), offered=sent, ceiling=ceiling, **({"alone": alone} if check else {}),
                 worse=sum(order(after[i]) > order(before[i]) for i in before),
                 points=round(100 * (list(after.values()).count("right") - list(before.values()).count("right")) / len(before), 1))
 
@@ -295,7 +316,7 @@ def main(argv=None):
         if name not in result:
             continue
         r = result[name]
-        print(f"{name} {r['cases']}: {show(r['before'])}; {r['offered']} would go to a model"
+        print(f"{name} {r['cases']}: {show(r['before'])}; {r['offered']} would go to a model, which could get at most {r['ceiling']} right"
               + (f"\n  with the model: {show(r['after'])}; {r['points']:+} points, {r['worse']} worse" if provider else ""))
         if "alone" in r:
             print(f"  without the last check: {show(r['alone'])}")
