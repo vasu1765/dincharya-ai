@@ -297,6 +297,11 @@ def conflict_both(env):
 
 def conflict_both_two(env):
     """Two overlaps are two questions. One is approved; the other date is added by itself once the other appointment is gone."""
+    for _ in range(9):                                       # questions of earlier cases would come first
+        waiting = one(say(env, "/held"))
+        if "Nothing on hold" in waiting["body"]["text"]:
+            break
+        answer(env, waiting, "Skip")
     t, others, pid = both_with_overlaps(env, 13, "1:30 AM", 31, 62, months="amanta")
     sent = restart(env, t)
     asked = sorted(questions(sent), key=lambda e: ui.day(day(62)) in e["body"]["text"])
