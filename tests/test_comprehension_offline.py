@@ -46,7 +46,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
             self.assertEqual(offline.response_class(obs, ""), "needs-live-data", text)
 
     def test_unrecognised_natural_language_is_the_generic_fallback(self):
-        (obs,), _ = run("What is your favourite colour?")
+        (obs,), _ = run("My favourite colour is blue")
         self.assertEqual(offline.response_class(obs, ""), "unknown")
 
     def test_lunar_routing_is_recorded_without_a_preview_from_the_database(self):

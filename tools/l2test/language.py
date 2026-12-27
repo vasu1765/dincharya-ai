@@ -285,6 +285,49 @@ def cancel_all_asks(env):
     check([r[1] for r in by_title(env, t)] == ["active"], "a schedule was cancelled")
 
 
+def said_in_passing(env):
+    """A sentence without a command word still means the saved schedule. Its name can be in the other script."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Meeting {t} every day at 5:20 AM; none"), t)
+    rule = by_title(env, t)[0][0]
+
+    def state():
+        return next(r[1] for r in by_title(env, t) if r[0] == rule)     # a skipped date has a row of its own
+    skip = ask(env, f"I don't want to do Meeting {t} tomorrow", "Skip", ui.day(day(1)))
+    press(env, *confirmation([skip]))
+    stop = ask(env, f"मीटिंग {t} ab nahi chahiye", "Cancel", f"Meeting {t}")
+    check(state() == "active", f"changed before Confirm: {state()}")
+    press(env, *confirmation([stop]))
+    check(state() != "active", "the schedule is still active")
+
+
+def several_requests(env):
+    """Two requests in one sentence: a button for each, and a used button leaves the other usable. Each has its own preview."""
+    t = tag()
+    question = quiet(env, f"Schedule Rowing {t} on {day(13)} at 5:20 AM and Baking {t} at 5:50 AM", "2 requests", "Rowing", "Baking")
+    first, second = (b["text"] for b in buttons(question))
+    saved(env, one(tap(env, question, second)), f"Baking {t}", at_time="05:50", starts=day(13))
+    saved(env, one(tap(env, question, first)), f"Rowing {t}", at_time="05:20", starts=day(13))
+    before = proposals(env)
+    tap(env, question, first)
+    check(proposals(env) == before, "a used button drafted again")
+    question = ask(env, f"Cancel Rowing {t} and Baking {t}", "2 requests")
+    check([r[1] for r in by_title(env, t)] == ["active"] * 2, "cancelled before Confirm")
+    press(env, *confirmation([one(tap(env, question, buttons(question)[0]["text"]))]))
+    check({r[5]: r[1] == "active" for r in by_title(env, t)} == {f"Rowing {t}": False, f"Baking {t}": True}, "the wrong schedule was cancelled")
+
+
+def counted_deadline(env):
+    """"In 3 months" is shown as a full date in the next question and in the preview, before Save."""
+    study.on(env)
+    t = tag()
+    ask(env, f"I want to learn {t} in 2 weeks", f"by {day(14):%d %b %Y}", "level")
+    ask(env, "new to this", "time each week")
+    entry = ask(env, "30 minutes a day", f"New goal: {t}", f"by {day(14):%d %b %Y}", "210 min a week")
+    study.save(env, entry, "Goal saved")
+    check(env.q("SELECT target_date FROM adhyayan.goal WHERE title=%s", (t,)) == [(day(14),)], "another deadline was saved")
+
+
 def festival():
     """The next festival of the table that is at least five days ahead: (name, date)."""
     return min(((name.title(), date.fromisoformat(d)) for name, _, d, _ in TABLE if date.fromisoformat(d) >= day(5)), key=lambda row: row[1])
@@ -333,5 +376,5 @@ CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily),
          ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
          ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
          ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
-         ("NL-CANCEL-ALL-ASKS", cancel_all_asks),
+         ("NL-CANCEL-ALL-ASKS", cancel_all_asks), ("NL-SAID-IN-PASSING", said_in_passing), ("NL-SEVERAL", several_requests), ("NL-COUNTED-DEADLINE", counted_deadline),
          ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]

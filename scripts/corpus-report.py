@@ -164,7 +164,8 @@ class World:
         class Recorded(Study):
             """The real learning gateway. What it understood is recorded once it has answered without a complaint."""
             def goal(self, request, learning, now):
-                return did(super().goal(request, learning, now), kind="study_goal", title=learning.fields["title"])
+                return did(super().goal(request, learning, now), kind="study_goal", title=learning.fields["title"],
+                           target_date=learning.fields["target_date"] and learning.fields["target_date"].isoformat())
 
             def report(self, request, learning, now):
                 return did(super().report(request, learning, now), kind="study_report", **{k: learning.fields[k] for k in ("topic", "minutes")})

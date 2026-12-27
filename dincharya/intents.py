@@ -17,7 +17,7 @@ from dincharya.lunar_dates import lunar_question
 from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import REMIND, Sentence, guarded, negated, reported, uncertain
-from dincharya.questions import question, would_clash, unanswered
+from dincharya.questions import question, why_reminded, would_clash, unanswered
 from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
@@ -83,8 +83,10 @@ def understand(text, now, gregorian=True):
     said, asked = asked, corrected(re.sub(r"^\s*(?:(?:hey|hi|hello|dear|ok)\s+[\w\u0900-\u097f]+|dincharya)\s*,\s*(?=\S)", "", asked, flags=re.I))
     sentence = Sentence(asked)
     reply = refusal(sentence)
-    if reply == NOTHING and not (reported(sentence) or negated(sentence)) and (found := would_clash(asked, now.astimezone(IST))):
+    if (reply == NOTHING or sentence.find("^(?:would|will)")) and not (reported(sentence) or negated(sentence)) and (found := would_clash(asked, now.astimezone(IST))):
         return Meaning(found) if isinstance(found, str) else Meaning(reply=found[1], options=tuple(found[2]) if len(found) > 2 else ())
+    if reply == NOTHING and not reported(sentence) and (found := why_reminded(asked, now.astimezone(IST))):
+        return Meaning(found)                                           # "Why didn't you remind me yesterday?"
     if reply:
         return Meaning(reply=reply)
     local = now.astimezone(IST)
@@ -126,7 +128,7 @@ def scheduling(text, sentence, now, local, gregorian):
     if any(w in TITHI for w in re.findall(r"[\w\u0900-\u097f]+", unquoted.casefold())) or sentence.find("tithi|तिथि|paksha|पक्ष"):
         return lunar(text)
     core, _, tail = text.partition(";") if '"' not in text and "“" not in text else (text, "", "")
-    fields = read_fields(core, local)
+    fields = either_day(core, local) or read_fields(core, local)
     if LUNAR_FOLLOW.search(text) and not (fields.title and (fields.days or fields.repeat)):
         return None                                                     # goes on from the last Panchang answer
     if OBSERVED.search(unquoted) and not (fields.days or fields.problem) and (fields.asked or fields.repeat):
@@ -138,6 +140,9 @@ def scheduling(text, sentence, now, local, gregorian):
     if ERRAND.match(sentence.plain):
         wish = "Remind me to " + text[0].lower() + text[1:]
         return Meaning(reply=f"I can’t help with that myself, but I can remind you. Send: {ui.label(wish, 200)}")
+    if (fields.days or fields.clocks) and not fields.title and sentence.find(rf"^(?:{POLITE} )*(?:do|put|keep|make|set|add|book|schedule) (?:it|this|that)(?: (?:for|on|at|in))*(?= )"):
+        fields = replace(fields, unread="")
+        return complete(text, fields, "", options, local)               # "Do it tomorrow", when nothing was said before
     if not (fields.asked or fields.title or fields.unread or text.rstrip().endswith("?")) and (fields.days or fields.clocks or fields.repeat):
         if fields.days and re.search(r"\d{4}", sentence.plain) and not (fields.clocks or fields.repeat or fields.period):
             return None                                                 # a full date alone asks for the Panchang of that day
@@ -158,6 +163,22 @@ def scheduling(text, sentence, now, local, gregorian):
     if fields.problem:
         return Meaning(reply=fields.problem)
     return complete(text, fields, tail.strip(), options, local)
+
+
+def either_day(text, local):
+    """The request in "a call tomorrow or next Friday" with both dates, so that the question can offer them."""
+    s, day = Sentence(text), rf"(?:(?:on|next|this) )*(?:{WEEKDAY}|today|tomorrow|kal|parso|\d{{1,2}} (?:{'|'.join(MONTHS)}))"
+    m = s.find(rf"(?P<a>{day}) or (?P<b>{day})")
+    if not m:
+        return None
+    found = []
+    for group in "ba":                                                  # without the other date and the "or"
+        cut = (m.start("a"), m.start("b")) if group == "b" else (m.end("a"), m.end("b"))
+        words = [n for n, at in enumerate(s.at) if cut[0] <= at < cut[1]]
+        found.append(read_fields(s.text[:s.words[words[0]].start()] + s.text[s.words[words[-1]].end():], local))
+    second, first = found
+    days = (*first.days, *second.days)
+    return replace(first, days=days) if first.title and len(days) == 2 and not (first.unread or second.unread or first.problem or second.problem) else None
 
 
 def complete(text, fields, tail, options, local):

@@ -44,6 +44,11 @@ def question(text, now):
 
 def explanation(text, now):
     s = Sentence(text)
+    if s.find(r"what|how|when|if|do") and s.find(r"confirm|approve|reject|preview") and s.find(r"happens?|if|need|have to|mean|forget|not") and text.rstrip().endswith("?") and not s.find(r"\d.*"):
+        return None, "Nothing is saved or changed before you press Confirm under the preview. Reject withdraws the preview. A preview that you leave alone changes nothing."
+    if s.find(r"^(?:can|could|do|does|is it possible)(?!\S)") and s.find(r"something|anything|things|activities|activitie|schedules|reminders?|events|appointments|repeats?|repeating") and text.rstrip().endswith("?") and not (
+            s.find(rf"{FREE}|{CLASH}|{HELD}|have|\d\S*|noon|today|tomorrow|kal|parso|{WEEKDAY}")):
+        return "/help"                                                  # "Can you repeat something every two weeks?"
     if s.find(r"what|explain|difference|how|meaning|why") and s.find(r"held|on hold") and s.find("happens|happen|mean|explain|meaning|why") and not s.find("tomorrow|today"):
         return "/help held"
     return s.find("difference|differ|explain|meaning|mean|antar|अंतर|farq|फर्क|matlab|मतलब") and s.find("shukla|krishna|शुक्ल|कृष्ण|purnimanta|amanta|adhika") and known(
@@ -102,7 +107,7 @@ def named(s, match):
 def would_clash(text, now):
     """"If I schedule yoga tomorrow at 6 AM, will it clash?" is a question about that time. Nothing is drafted."""
     s = Sentence(text)
-    if not s.find("if|suppose") or not s.find(f"{CLASH}|busy|free") or s.find("weather|rain"):
+    if not s.find("if|suppose|^(?:would|will)") or not s.find(f"{CLASH}|busy|free|problem|issue|dikkat|दिक्कत|ok") or s.find("weather|rain"):
         return None
     try:
         days = one_day(s, now)
@@ -185,9 +190,11 @@ def panchang(text, now):
 def next_named(text, now):
     """The next date of a schedule by its name: "When is my next Havan?" """
     s = Sentence(text)
+    if (m := s.find(r"^(?:is|are) (?:my |the |our )?(?P<name>\S.*?) (?:still )?(?:on|happening|there|planned)(?= .*\?$)")) and not whole(rf"{AGENDA}|{FREE}|it|this|that|tithi|{'|'.join(TITHI)}").search(m["name"]):
+        return f"/next {named(s, m)}"                                   # "Is the car service still on for Saturday?": its next date
     if s.find(rf"{'|'.join(TITHI)}|{FESTIVALS}|did|schedule") or s.find(rf"\d+|today|tomorrow|kal|parso|{WEEKDAY}"):
         return None
-    m = s.find(r"(?:when|what time|which day|what day) (?:is|do i have) (?:my |the )?(?:next )?(?P<name>\S.*?)(?: next)?(?: \?)?|(?:my )?(?:next )?(?P<name2>\S.*?) (?:when|kitne oclock|कितने oclock|what day) (?:is|hota is|hoga|होगा)(?: \?)?")
+    m = s.find(r"(?:when|what time|which day|what day) (?:is|do i have) (?:my |the )?(?:next )?(?P<name>\S.*?)(?: next)?(?: \?)?|(?:my )?(?:next )?(?P<name2>\S.*?) (?:when|kitne oclock|कितने oclock|what day|(?:ka )?(?:time|samay|समय|waqt|वक्त) what) (?:is|hota is|hoga|होगा)(?: \?)?")
     if not m:
         return None
     return None if whole(rf"{AGENDA}|{FREE}|it|this|that|now").fullmatch(m["name"] or m["name2"]) else f"/next {named(s, m)}"
@@ -225,6 +232,8 @@ def agenda(text, now):
     s = Sentence(text)
     if not (s.find(rf"{ASKING}|where|read out|check") or s.find(r"(?:schedule|calendar|plan|plans|agenda|karyakram|kaaryakram|कार्यक्रम|program)$")):
         return None
+    if s.find(r"^(?:what(?:'s| is)?(?: there)?(?: on)?|mera|मेरा) (?:my |the |mera |मेरा )?(?:schedule|calendar|agenda)(?: (?:kya|क्या|is|like|look like|batao|बताओ))*(?: \?)?$"):
+        return "/today"
     week = s.read(r"(?:the |my )?(?:next|coming|upcoming) (?:7|seven) day|(?:this |the |my |next |is |इस )*(?:week|weekend)|upcoming|coming up|what next(?: \?)?$|next (?:appointment|meeting|event|activity)|(?:next|coming) few day")
     try:
         days = () if week else read_days(s, now.date(), now, past=True)[0]

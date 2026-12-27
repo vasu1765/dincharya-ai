@@ -25,6 +25,8 @@ def guarded(read):
         except (Clarify, Unreadable):
             raise
         except Exception as error:
+            if type(error).__module__.startswith("psycopg"):
+                raise                                       # the calendar did not answer: not a matter of words
             print(f"operation=read_sentence exception={type(error).__name__}", file=sys.stderr, flush=True)
             raise Unreadable from error
     return reader
@@ -197,4 +199,8 @@ def introduced(sentence):
 
 def uncertain(sentence):
     """A condition or a thought instead of a request."""
-    return bool(introduced(sentence)) or bool(sentence.find(rf"if|unless|{HEDGES}|maybe|suppose|supposing|hypothetically|imagine|thinking of|soch (?:raha|rahi)|सोच (?:रहा|रही)"))
+    return bool(introduced(sentence)) or doubtful(sentence)
+
+
+def doubtful(sentence):
+    return bool(sentence.find(rf"if|unless|{HEDGES}|maybe|suppose|supposing|hypothetically|imagine|thinking of|soch (?:raha|rahi)|सोच (?:रहा|रही)"))

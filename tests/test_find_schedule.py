@@ -83,10 +83,43 @@ class FindSchedule(unittest.TestCase):
         self.asks("yoga walk", "Cancel all my schedules", "/rules")
         self.asks("yoga walk", "Move piano to 9", "can’t find an active schedule.*Yoga, Walk")
         self.asks("yoga walk", "Cancel yoga with Ravi", "couldn’t read .ravi.*nothing was changed")
-        self.asks("yoga walk", "Cancel yoga and walk", "nothing was changed")
+        self.asks("yoga walk", "Cancel yoga and walk", "2 requests", "1. Cancel yoga", "2. Cancel walk")
         self.asks("meeting", "Move the 3 PM meeting to 6 PM", "fits that day and time")
         self.asks("yoga", "Don't cancel my yoga", "Nothing was drafted")
         self.asks("yoga", "What happens if I cancel yoga?", "stop")
+
+    def test_said_in_passing(self):
+        """The wish is not a command word, so a saved schedule must fit."""
+        self.does("yoga", "I don't want to do yoga tomorrow", kind="cancel_occurrence", target="Yoga", date="2026-12-12")
+        self.does("yoga", "No yoga tomorrow because I have a flight", kind="cancel_occurrence", date="2026-12-12")
+        self.does("yoga", "yoga ab nahi chahiye", kind="cancel", target="Yoga")
+        self.does("yoga", "yoga ka time change ho gaya hai, ab 7 baje hai", kind="modify", time="07:00")
+        self.does("yoga", "Yoga tomorrow at 7 instead of 6", kind="modify_occurrence", date="2026-12-12", time="07:00")
+        self.does("gym", "gym only on Fridays from now on", kind="modify", weekdays=["friday"])
+        self.does("yoga", "Turn off yoga reminders", kind="modify", time="06:00", offsets=[])
+        self.assertIn("until 31 December 2026", self.say("yoga", "Cancel yoga from 1 January")["shown"])
+        self.does("class", "No class next week", kind="cancel_occurrence", date="2026-12-14")
+        self.asks("gym", "Skip gym next week", "one date of Gym at a time")
+        self.asks("yoga", "Maybe no yoga tomorrow", "Nothing was drafted")
+        self.asks("yoga", "Ravi said no yoga tomorrow", "Nothing was drafted")
+        self.asks("yoga", "I don't need yoga on Monday anymore", "one date of Yoga, or the whole", "Skip Mon, 14 Dec", "Cancel the whole schedule")
+
+    def test_the_same_name_in_the_other_script(self):
+        self.does("meeting", "मीटिंग रद्द कर दो", kind="cancel", target="Meeting")
+        self.does("yoga", "योग सुबह 7 बजे कर दो", kind="modify", target="Yoga", time="07:00")
+        self.asks("walk", "मीटिंग रद्द कर दो", "can’t find an active schedule")
+
+    def test_a_question_about_a_schedule_changes_nothing(self):
+        self.asks("yoga", "Do I have yoga tomorrow?", "6:00 AM · Yoga")
+        self.asks("yoga", "Should I cancel yoga tomorrow?", "state explicitly")
+        self.asks("yoga", "Why didn't you remind me yesterday?", "/rules")
+        self.asks("yoga", "What happens when I press Reject?", "Nothing is saved or changed before you press Confirm")
+
+    def test_a_calendar_error_stays_a_calendar_error(self):
+        import psycopg
+        self.world = report.World({"yoga": SAVED["yoga"]})
+        with patch("dincharya.find_schedule.read", side_effect=psycopg.OperationalError("gone")):
+            self.assertNotIn("could not read that message", self.world.say("Cancel yoga tomorrow")["shown"])
 
     def test_questions(self):
         self.asks("yoga", "Why did you remind me at 6 AM?", "Yoga")
@@ -105,9 +138,9 @@ class NewSentences(unittest.TestCase):
             self.assertIsNone(answer["error"], turns)
         return changes(answer), answer["shown"]
 
-    def test_titles_with_a_quoted_part_lose_both_marks(self):
-        for text, title in (('Schedule "Deep work" block tomorrow at 5 PM', "Deep work block"), ('Schedule “Slow” walk with Asha every Monday at 5 PM', "Slow walk with Asha"),
-                            ('Schedule "Ekadashi" shopping tomorrow at 5 PM', "Ekadashi shopping"), ('Schedule "Deep work" tomorrow at 5 PM', "Deep work")):
+    def test_a_partly_quoted_title_keeps_both_marks(self):
+        for text, title in (('Schedule "Deep work" block tomorrow at 5 PM', '"Deep work" block'), ('Schedule “Slow” walk with Asha every Monday at 5 PM', "“Slow” walk with Asha"),
+                            ('Schedule "Ekadashi" shopping tomorrow at 5 PM', '"Ekadashi" shopping'), ('Schedule "Deep work" tomorrow at 5 PM', "Deep work")):
             with self.subTest(text=text):
                 self.assertEqual([d["title"] for d in self.drafts(text)[0]], [title])
 
@@ -126,6 +159,16 @@ class NewSentences(unittest.TestCase):
             with self.subTest(turns=turns):
                 [found] = self.drafts(*turns)[0]
                 self.assertEqual({k: found.get(k) for k in wanted}, wanted)
+
+    def test_two_dates_or_no_activity_are_asked_and_the_answer_is_read(self):
+        either = "Schedule a call tomorrow or next Friday at 5 PM"
+        for turns, shown in (((either,), "Which date"), ((either, "Neither date"), "Which date"), (("Do it tomorrow",), "Which activity")):
+            with self.subTest(turns=turns):
+                found, text = self.drafts(*turns)
+                self.assertEqual(found, [])
+                self.assertIn(shown, text)
+        self.assertEqual([(d["title"], d["date"], d["time"]) for d in self.drafts(either, "the 20th")[0]], [("call", "2026-12-20", "17:00")])
+        self.assertEqual([(d["title"], d["time"]) for d in self.drafts("Do it tomorrow at 5 PM", "painting")[0]], [("painting", "17:00")])
 
     def test_nothing_is_drafted(self):
         for turns in (("When the paint is dry, schedule painting tomorrow at 5 PM",), ("Asha will book painting tomorrow at 5 PM",), ("We may paint tomorrow at 5 PM",),
