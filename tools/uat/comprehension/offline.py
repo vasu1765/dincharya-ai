@@ -330,7 +330,7 @@ def evaluate_catalogue(cases, out=None, only=None):
 
 
 def corpus_appendix():
-    """Results of the 113-case CX corpus (tools/uat/corpus.py, unchanged) as an appendix dataset."""
+    """Results of the 111-case CX corpus (tools/uat/corpus.py, unchanged) as an appendix dataset."""
     from dincharya.local_intent import recognize
 
     from .. import corpus

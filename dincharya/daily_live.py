@@ -370,6 +370,9 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.daily_choices import NAMED
         if self.typed_answer(text,now) is not None or NAMED.fullmatch(text):
             return None     # an answer to the open question, or a schedule by name
+        from dincharya import intents
+        if intents.understand(text,now,getattr(self,"gregorian_recurrence",False)) is not None:
+            return None     # read, asked about or refused here
         if getattr(self,"gregorian_recurrence",False):
             from dincharya.gregorian_intent import gregorian_request
             if gregorian_request(text):
@@ -502,12 +505,17 @@ class LiveReview(AnswerButtons,PersonalReview):
             if studied is not None:
                 return studied
         waiting = any(p and p[0]>now.timestamp() for p in (getattr(self,"pending_intent",None),getattr(self,"pending_lunar_natural",None)))
-        if getattr(self,"daily",True) and not (waiting and not text.startswith("/")) and not text.casefold().startswith("replace with "):
-            meant=intents.understand(text,now)
+        if getattr(self,"daily",True) and not (waiting and not text.startswith("/")):
+            begin="Replace with " if text.casefold().startswith("replace with ") else ""
+            meant=intents.understand(text[len(begin):].strip(),now,getattr(self,"gregorian_recurrence",False))
             if meant is not None and meant.reply:
+                if meant.options:
+                    options=[(name,begin+answer) for name,answer in meant.options]
+                    width=3 if all(len(name)<=8 for name,_ in options) else 1
+                    return self.ask(request,meant.reply,ui.rows_of(options,width),now,[(begin+first,last) for first,last in meant.templates])
                 return reply(meant.reply)
-            if meant is not None:
-                text,u=meant.text,{**u,"preview_note":meant.note}
+            if meant is not None and not (begin and meant.text.startswith("/")):
+                text,u=begin+meant.text,{**u,"preview_note":meant.note}
         calendar_title = False
         if getattr(self, "daily", True):
             try:
@@ -644,7 +652,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return reply(EXAMPLES+HELP)
             return reply(EXAMPLES)
         if lower.startswith("/help "):
-            from dincharya.daily_queries import LUNAR_HELP
+            from dincharya.daily_queries import HELD_HELP, LUNAR_HELP
+            if lower=="/help held":
+                return reply(HELD_HELP)
             return reply(LUNAR_HELP if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika",lower) else EXAMPLES)
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
@@ -672,6 +682,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
                          f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
                          +("\nOpen /held to answer about them." if conflicts else ""))
+        if re.match(r"/(?:day|free|next|clashes)(?:\s|$)",lower):
+            return reply(self.calendar_answer(text,now))
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
             if lower=="/upcoming":
@@ -815,7 +827,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     result=self.calendar_request(q,text.startswith("/details "))
                     if isinstance(result,str):
                         return reply(result)
-                    answer=reply(result["text"])
+                    answer=reply(u.get("preview_note","")+result["text"])
                     if result.get("context"):
                         self.context=(now.timestamp()+900,result["context"])
                     return answer

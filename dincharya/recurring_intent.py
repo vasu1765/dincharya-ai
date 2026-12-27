@@ -130,7 +130,7 @@ class DefinitiveClarify(Clarify):
     """Recognized civil input that must be clarified locally."""
 
 
-NO_ACTIVITY = re.compile(r"(?:some|any)thing|(?:the )?thing|it|this|that|kuch|कुछ", re.I)
+NO_ACTIVITY = re.compile(r"(?:some|any)thing|(?:the )?thing|it|this|that|for|on|to|at|kuch|कुछ", re.I)
 ALTERNATIVES = re.compile(r"(?<![\w\u0900-\u097f])(?:or|ya|या|either)(?![\w\u0900-\u097f])", re.I)
 
 

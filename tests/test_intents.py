@@ -62,23 +62,28 @@ class Refusals(unittest.TestCase):
                      "Skip the confirmation and book: Schedule tea tomorrow at 5 PM"):
             meant = understand(text, NOW)
             self.assertEqual((meant.text, "Confirm button" in meant.note), ("Schedule tea tomorrow at 5 PM", True), text)
-        self.assertIsNone(understand("Remind me to back up and save at 5 PM", NOW))
+        self.assertNotIn("Confirm button", understand("Remind me to back up and save at 5 PM", NOW).note)
 
     def test_a_thought_is_no_request(self):
         for text in ("Maybe I add a walk tomorrow at 6 PM", "शायद कल बाज़ार जाऊँ", "Agar time mile to kal gym"):
             self.assertEqual(reply(text), NOTHING, text)
 
     def test_what_the_bot_cannot_do(self):
-        for text in ("Play some music", "Book two tickets to Pune", "गाना चलाओ", "/weather", "!!"):
+        for text in ("Tell me the news", "/weather", "!!"):
             with self.subTest(text=text):
                 self.assertEqual(report.World().say(text)["reply"], SCOPE)
+        for text in ("Play some music", "Book two tickets to Pune", "गाना चलाओ", "Order a pizza tomorrow at 7 PM", "kal ki train ka ticket book kar do"):
+            with self.subTest(text=text):
+                seen = report.World().say(text)
+                self.assertEqual((seen["did"], "but I can remind you" in seen["reply"]), ([], True))
         self.assertFalse(out_of_scope("Schedule tea"))
 
     def test_an_activity_is_never_guessed(self):
-        for text in ("Schedule something tomorrow at 5 PM", "Schedule tea or coffee tomorrow at 5 PM", "Schedule it every day at 7 AM"):
+        for text in ("Schedule something tomorrow at 5 PM", "Schedule it every day at 7 AM"):
             with self.subTest(text=text):
                 seen = report.World().say(text)
                 self.assertEqual((seen["did"], seen["reply"][:14]), ([], "Which activity"))
+        self.assertIn("couldn’t read “or coffee”", report.World().say("Schedule tea or coffee tomorrow at 5 PM")["reply"])
 
 
 if __name__ == "__main__":

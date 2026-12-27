@@ -2248,11 +2248,10 @@ class DispatcherReplayOfManifest(unittest.TestCase):
         self.assertEqual([s["action"] for s in case["steps"]], ["send", "send", "click"])
         self.assertEqual((case["limits"]["messages"], case["db"]["cursor"]), (2, 3))
 
-    def test_yearly_request_uses_the_numeric_spelling_the_application_accepts(self):
+    def test_yearly_request_works_with_a_month_name_and_with_numbers(self):
         review = self.review()
-        refused = self.say(review, f"Schedule a review {self.TAG} every year on 15 July at 7 AM; none")
-        review.reserve_preview.assert_not_called()
-        self.assertIsInstance(refused, str)
+        self.say(review, f"Schedule a review {self.TAG} every year on 15 July at 7 AM; none")
+        self.assertEqual(review.reserve_preview.call_args.args[2], "yearly")
         step = next(s for c in self.manifest["cases"] if c["id"] == "L2-CIVIL-YEARLY-APPROVE" for s in c["steps"])
         self.assertIn("every year on 07-15 at 7 AM", step["text"])
 

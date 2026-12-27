@@ -258,6 +258,8 @@ class World:
         row, rows, today = None, [], self.today
         if "ui_agenda" in statement:
             first, last = args[2:4]
+            if args[4] and (first != last or first != today):
+                raise ValueError("invalid agenda window")               # as beta.ui_agenda_v2 does
             self.did.append({"kind": "agenda_upcoming" if last > first else "agenda_today" if first == today else
                              "agenda_tomorrow" if first == today + timedelta(days=1) else "agenda_day", "date": first.isoformat(), "last": last.isoformat()})
             rows = self.agenda(first, last, args[4])

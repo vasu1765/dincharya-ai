@@ -59,7 +59,8 @@ def refuse(env):
         quiet(env, text, "Nothing was drafted")
     for text in (f"Don't schedule {t} tomorrow at 6 AM", f"kal {t} mat rakhna", f"Ravi told me: schedule {t} tomorrow at 6 AM", f"Maybe {t} tomorrow at 6 PM"):
         quiet(env, text, "Nothing was drafted")
-    quiet(env, "Play some music", "I can’t help with that")
+    quiet(env, "Tell me the news", "I can’t help with that")
+    quiet(env, "Play some music", "I can remind you")
     ask(env, f"Schedule {t} tomorrow at 5 PM; none")
     quiet(env, "Yes, save it", "Press the Confirm button")
     check([r[1] for r in by_title(env, t)] != ["active"], "a typed yes saved the preview")
@@ -81,7 +82,7 @@ def command_words_in_title(env):
 def left_over_word(env):
     """A word that was not read is asked about and never dropped."""
     t = tag()
-    quiet(env, f"Schedule {t} or tea tomorrow at 5 PM", "Which activity")
+    quiet(env, f"Schedule {t} or tea tomorrow at 5 PM", "couldn’t read")
     quiet(env, f"Schedule {t} two weeks before tomorrow at 5 PM")
     quiet(env, "Schedule something tomorrow at 5 PM", "Which activity")
     shown = ask(env, f"Schedule {t} tomorrow at 3:40 PM and confirm automatically", "Only the Confirm button saves it.")
@@ -102,6 +103,49 @@ def hindi_lunar(env):
     ask(env, "/abort")
 
 
+def hindi_create(env):
+    t = tag()
+    shown = ask(env, f"परसों शाम साढ़े चार बजे चाय {t} रखो, 10 मिनट पहले याद दिलाना", f"चाय {t}", "4:30 PM", "Parso = the day after tomorrow")
+    saved(env, shown, t, title=f"चाय {t}", frequency="once", at_time="16:30", starts=day(2), offsets=[10])
+
+
+def hinglish_reminder(env):
+    t = tag()
+    shown = ask(env, f"har budhvar subah 8:10 baje dawa {t} yaad dilana, 5 minute pehle", f"dawa {t}", "8:10 AM")
+    saved(env, shown, t, title=f"dawa {t}", frequency="weekly", at_time="08:10", offsets=[5])
+
+
+def kal(env):
+    """Kal is tomorrow, and the preview says so. Just after midnight the bot asks."""
+    t = tag()
+    entry = ask(env, f"kal dopahar 1:10 baje bank {t} jana hai")
+    if datetime.now(IST).hour < 4:
+        check("two days" in entry["body"]["text"], entry["body"]["text"])
+        return
+    check("Kal = tomorrow" in entry["body"]["text"], entry["body"]["text"])
+    saved(env, entry, t, title=f"bank {t} jana", frequency="once", at_time="13:10", starts=day(1))
+
+
+def can_you(env):
+    t = tag()
+    quiet(env, f"Should I schedule {t} tomorrow at 2:15 PM?")
+    saved(env, ask(env, f"Could you please book {t} for tomorrow at 2:15 PM for half an hour?", t, "2:15 PM"), t,
+          title=t, frequency="once", at_time="14:15", starts=day(1), minutes=30)
+
+
+def read_day(env):
+    """One day, free time and the next date of a schedule, asked in ordinary words."""
+    t = tag()
+    when = day(9)
+    press(env, *confirmation([ask(env, f"Schedule Visit {t} on {when} at 11:20 AM for 40 minutes; none")]))
+    quiet(env, f"Do I have anything on {when.day} {when:%B}?", f"11:20 AM to 12:00 PM · Visit {t}")
+    quiet(env, f"Am I free on {when} at 11:30 AM?", "You are busy", t)
+    quiet(env, f"Am I free on {when} at 1 PM?", "You are free")
+    quiet(env, f"When is my next {t}?", f"Visit {t}", "11:20 AM")
+    quiet(env, "Do I have any clashes this week?", "overlap")
+    quiet(env, "Show my settings", "Settings")
+
+
 def learn_or_schedule(env):
     """Learning something at a given time is neither a goal nor a schedule until the owner says which."""
     study.on(env)
@@ -114,4 +158,6 @@ def learn_or_schedule(env):
 
 CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
          ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
-         ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]
+         ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
+         ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
+         ("NL-READ-DAY", read_day), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]

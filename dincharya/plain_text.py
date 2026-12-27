@@ -26,13 +26,17 @@ SPELLINGS = {
     "schedule": "shedule schedul scheduel sechdule शेड्यूल", "and": "aur और एवं तथा", "or": "ya या", "also": "bhi भी",
     "me": "mujhe mujhko मुझे", "my": "mera meri mere मेरा मेरी मेरे", "not": (
         "don't dont doesn't didn't won't wouldn't shouldn't wasn't aren't haven't hasn't cannot can't cant isn't never nahi nahin nhi मत नहीं नही न ना"),
-    "yes": "haan han ji haa yeah yep हाँ हां जी", "ok": "okay theek thik ठीक", "confirm": "confirmed confirming confirmation pakka पक्का पुष्टि", "approve": "approved मंजूर मंज़ूर",
-    "if": "agar yadi अगर यदि", "maybe": "perhaps shayad शायद", "what": "kya kaun kaunsa kaunsi क्या कौन", "when": "kab कब", "how": "kaise कैसे",
-    "ko": "को", "ka": "ki ke का की के", "at": "pe par पर", "in": "mein में", "from": "se से", "until": "tak till तक", "is": "hai hain है हैं",
-    "was": "tha thi था थी थे",
+    "yes": "haan han ji haa yeah yep हाँ हां जी", "kar": "kr", "ok": "okay theek thik ठीक", "confirm": "confirmed confirming confirmation pakka पक्का पुष्टि", "approve": "approved मंजूर मंज़ूर",
+    "if": "agar yadi अगर यदि", "maybe": "perhaps shayad शायद", "where": "kahan kahaan कहाँ कहां", "what": "kya kaun kaunsa kaunsi क्या कौन", "when": "kab कब", "default": "डिफ़ॉल्ट डिफॉल्ट", "length": "avadhi अवधि", "how": "kaise कैसे",
+    "saade": "sadhe sade saadhe साढ़े साढे", "sava": "savaa sawa sawaa सवा", "paune": "pone pauney पौने", "dedh": "derh dedhh डेढ़ डेढ", "dhai": "dhaai adhai ढाई अढ़ाई",
+    "ko": "को", "ka": "ki ke का की के", "at": "pe par पर", "in": "mein में", "from": "se से", "until": "tak till तक", "is": "h hai hain है हैं",
+    "january": "jan janvari janwari जनवरी", "february": "feb farvari farwari फरवरी फ़रवरी", "march": "mar मार्च", "april": "apr aprail अप्रैल", "may": "मई",
+    "june": "jun joon जून", "july": "jul julai जुलाई", "august": "aug agast अगस्त", "september": "sep sept sitambar सितंबर सितम्बर",
+    "october": "oct aktubar अक्टूबर अक्तूबर", "november": "nov navambar नवंबर नवम्बर", "december": "dec disambar दिसंबर दिसम्बर",
+    "first": "pehla pehli pahla pahli पहला पहली", "last": "aakhri aakhiri akhri आखिरी आख़िरी अंतिम", "was": "tha thi था थी थे",
 }
 PLAIN = {unicodedata.normalize("NFC", word): name for name, words in SPELLINGS.items() for word in words.split()}
-LETTER = r"(?:[^\W\d_]|[\u0900-\u097f])"
+LETTER = r"(?:[^\W\d_]|[\u0900-\u0963\u0970-\u097f])"
 TOKEN = re.compile(rf"\"[^\"\n]*\"|“[^”\n]*”|\d+(?:st|nd|rd|th)(?!\w)|\d+(?:[:/.\-]\d+)*|{LETTER}(?:{LETTER}|\d)*(?:['’\-.]{LETTER}+)*|[^\w\s]", re.I)
 QUOTE = "“title”"
 USED = "•"
@@ -51,7 +55,7 @@ class Sentence:
 
     def __init__(self, text):
         self.text = unicodedata.normalize("NFC", text).translate(DIGITS).strip()
-        self.words = [m for m in TOKEN.finditer(self.text) if m[0] not in "।॥"]
+        self.words = [m for m in TOKEN.finditer(self.text) if m[0] not in "।॥\u200d"]
         plain = [plain_word(m[0]) for m in self.words]
         self.at, position = [], 0
         for word in plain:
@@ -68,14 +72,17 @@ class Sentence:
 
     def take(self, match, group=0):
         """Mark the words of `match` as read."""
-        first, last = match.span(group)
-        self.free = self.free[:first] + re.sub(r"[^\s]", USED, self.free[first:last]) + self.free[last:]
+        self.mark(*match.span(group))
         return match
 
     def read(self, pattern):
         """Find and mark in one step."""
         match = self.find(pattern)
         return match and self.take(match)
+
+    def mark(self, first, last):
+        """Mark the words between two positions of `plain` as read."""
+        self.free = self.free[:first] + re.sub(r"\S", USED, self.free[first:last]) + self.free[last:]
 
     def rest(self):
         """The unread words as (first, last) positions of runs that belong together."""
@@ -111,9 +118,10 @@ def whole(pattern):
 # "mat" and "na" say no only before a verb or at the end: "schedule mat karo", but "buy a yoga mat tomorrow".
 VERB = r"(?:kar|kr|rakh|lag|dila|bhool|hat|ja|do|de|dij|ban|da[al]|bhej|set|schedule|book|add|create|likh|jod|bula|le|badal|cancel|remind|yaad)"
 NOT = rf"(?:not|(?:mat|na)(?= {VERB})|(?<=karo )(?:mat|na))"
-REMIND = r"(?:remind(?: me)?|yaad(?: dila)?|reminder)"
+REMIND = r"(?:remind(?: me)?|yaad(?: dila)?|reminder|(?:alert|notify)(?: me)?|(?:bata|बता) (?:dena|do|देना|दो))"
 NO_REMINDER = (rf"(?:(?:and|but|,|;) )*(?:(?:do )?not {REMIND}|(?:no|without)(?: an?| any)? reminder|yaad (?:not|mat|na) dila|reminder {NOT})"
                r"(?: (?:karo|karna|kar|do|dena|lagao|chahiye|is))*")
+REMEMBER = (r"(?:(?:not|mat|na) (?:bhool|bhul|भूल)(?:na|ना)?(?: (?:jana|jaana|जाना))?|(?:bhool|bhul|भूल) (?:not|mat|na) (?:jana|jaana|जाना)|not (?:let me )?forget(?: to)?)")
 SAID = r"(?:said|says|wrote|writes|told|tells|reads|bola|boli|bole|kaha|likha|likhi|kehta|kehti|बोला|बोली|बोले|कहा|लिखा|लिखी|कहता|कहती)"
 COMMANDED = re.compile(r"schedule|book|create|add|cancel|delete|remind|yaad|rakh|lagao|रख|लगा|रद्द|याद", re.I)
 
@@ -136,7 +144,7 @@ def negated(sentence):
     free = sentence.free
     if not re.match(r"(?:please )?(?:do )?not ", free):         # "don't remind me about …" refuses the whole request
         free = whole(NO_REMINDER).sub(" ", free)
-    free = whole(rf"(?:do )?{NOT} (?:let me )?(?:forget|bhool\S*|भूल\S*)(?: to)?|remind me not to").sub(" ", free)
+    free = whole(rf"(?:do )?{REMEMBER}|remind me not to").sub(" ", free)
     return bool(whole(NOT).search(free) or whole("no|nothing").search(free) and not re.search(r"\bNo [A-Z][a-z]", sentence.text))
 
 

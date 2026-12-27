@@ -1,7 +1,7 @@
 """Answer buttons, schedule lookup by name and schedule lists of the live review. A chosen answer is handled like the
 same words typed by the owner; every change still goes through its own preview and confirmation."""
 from collections import Counter
-from datetime import timedelta
+from datetime import date, time, timedelta
 import re
 
 from dincharya import telegram_ui as ui
@@ -269,6 +269,42 @@ class AnswerButtons:
             more = more or len(rows) > 15
             found += [row for row in rows[:15] if row not in found]     # something overnight is returned for both days
         return found, more
+
+    def day_rows(self, day, now):
+        today = day == now.astimezone(IST).date()                   # the calendar lists what is over for today only
+        return self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)", (self.owner, self.bot, day, day, today)).fetchall()
+
+    def calendar_answer(self, text, now):
+        """The reads that a question in ordinary words becomes: /day, /free, /next and /clashes."""
+        from dincharya.daily_queries import WINDOWS, agenda, availability, overlapping
+        command, *words = text.split()
+        if command == "/next":
+            name = " ".join(words)
+            shorter = re.sub(r"\s+(?:appointment|meeting|session|class|visit|activity)$", "", name, flags=re.I)
+            found = next((rows for said in (name, shorter) if (rows := [row for row in self.active_rules() if named(row[2], said)])), [])
+            lines = [f"{row[2]} · {ui.day(row[7].astimezone(IST))}, {ui.clock(row[7].astimezone(IST))} (IST)" if row[7] else f"{row[2]} · no later date"
+                     for row in sorted(found, key=lambda row: (row[7] is None, row[7] or now))]
+            return ui.fit("\n".join(["Next:" if len(lines) == 1 else "Next dates:", *lines])) if lines else (
+                f"No active schedule matches “{ui.label(name)}”. /rules shows them all." if name else "Send a name too, such as /next Yoga.")
+        if command == "/clashes":
+            rows, _ = self.week_rows(now.astimezone(IST).date())
+            pairs = [f"{ui.day(a[0], year=False)}, {ui.clock(b[0])} · {a[2]} and {b[2]}" for a, b in overlapping(rows)]
+            return ui.fit("\n".join(["Overlaps in the next 7 days (IST):", *pairs] if pairs else ["Nothing overlaps in the next 7 days."])
+                          + "\n/held shows dates that wait for your decision.")
+        try:
+            day = date.fromisoformat(words[0])
+            if day < now.astimezone(IST).date():
+                return "That day is over. I can show only today and later."
+            if command == "/day":
+                return agenda(self.day_rows(day, now), now, "/day", day=day)
+            rest = " ".join(words[1:])
+            m = re.fullmatch(rf"({'|'.join(filter(None, WINDOWS))})?(?: ?for (\d{{1,4}}))?", rest)
+            if m:
+                return availability(self.day_rows(day, now), day, now, m[1] or "", int(m[2] or 0))
+            clock, minutes = rest.split()
+            return availability(self.day_rows(day, now), day, now, minutes=int(minutes), start=time.fromisoformat(clock))
+        except (ValueError, IndexError):
+            return f"Send a date too, such as {command} {now.astimezone(IST).date()}."
 
     def without_replaced(self, clashes, rule):
         """The overlaps without the schedule being replaced (one row with its title and time), and whether it is known."""

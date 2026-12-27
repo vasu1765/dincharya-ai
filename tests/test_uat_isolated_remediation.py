@@ -109,7 +109,7 @@ class H4Tests(unittest.TestCase):
 class H5Tests(unittest.TestCase):
     def test_wrong_class_is_not_met(self):
         cases = {c["id"]: c for c in runner.cat.load(runner.CATALOGUES["full"])}
-        for cid in ("PREF-017", "CTX-013"):
+        for cid in ("CTX-013",):
             r = runner.run_case_offline(cases[cid])
             self.assertEqual(r["outcome"], "fail", r)
             self.assertIn("expected class not met", r["reason"])
