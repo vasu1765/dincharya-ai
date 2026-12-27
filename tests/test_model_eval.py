@@ -167,6 +167,17 @@ class AccuracyTests(unittest.TestCase):
         self.assertEqual(rows(a_kind="question", b_missing="skill_level"), {"owner-01": True, "owner-02": False, "routing-03": False})
         self.assertEqual(rows(a_kind="other"), {"owner-01": False, "owner-02": False, "routing-03": True})
 
+    def test_a_second_set_and_answers_passed_by_mistake(self):
+        items = {"assessments": [dict(id=f"B{n}", language="en", question="q", reference="r", answer="a", verdict=v) for n, v in enumerate(("correct", "partly", "wrong"))],
+                 "explanations": [dict(id="Y1", language="en", topic="t", question="q", reference="r")]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(evaluation, "load", side_effect=lambda name: name and (
+                lambda task, payload: '{"verdict": "correct"}' if task == "assess" else "Plain words.")), patch("sys.stdout", io.StringIO()) as out:
+            path = Path(folder, "items.json")
+            path.write_text(json.dumps(items), encoding="utf-8")
+            evaluation.main(["--provider", "x:y", "--only", "learning", "--items", str(path)])
+        self.assertIn("called correct although wrong 1, although partly right 1", out.getvalue())
+        self.assertIn("en: 1 of 3 right", out.getvalue())
+
     def test_the_last_check_is_counted_beside_the_model_alone(self):
         yoga = json.dumps({**dict.fromkeys(FIELDS, ""), "kind": "civil_once", "title": "yoga", "day": "tomorrow", "clock": "06:00"})
         file = {**report.read(), "cases": [self.CASES["UAT-NL-HG-012"], self.CASES["M4-hypothetical-10"]]}

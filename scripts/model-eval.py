@@ -248,10 +248,10 @@ def times(seconds):
     return seconds[0], median(warm), warm[ceil(0.95 * len(warm)) - 1], warm[-1]
 
 
-def run(provider, grades=None, clock=time.perf_counter, parts=PARTS, log=None, answers=None, check=None):
+def run(provider, grades=None, clock=time.perf_counter, parts=PARTS, log=None, answers=None, check=None, items=LEARNING):
     """Every number of one evaluation. `provider` None only counts. `log`, a dict, receives the answers, but none for an unseen sentence."""
     ask = Meter(provider, clock, answers) if provider or answers else None
-    learning = report.read(LEARNING)
+    learning = report.read(items)
     log = {} if log is None else log
     with network_guard():
         if hasattr(provider, "unload") and not answers:
@@ -297,12 +297,13 @@ def main(argv=None):
     parser.add_argument("--log", type=Path)
     parser.add_argument("--answers", type=Path)
     parser.add_argument("--seconds", type=int)
+    parser.add_argument("--items", type=Path, default=LEARNING, help="another file in the format of adhyayan-eval.json; for --only learning")
     parser.add_argument("--check", help="MODULE:FUNCTION")
     args = parser.parse_args(argv)
     provider, check = map(load, (args.provider, args.check))
     log, answers = {}, Answers(provider, args.answers, args.seconds) if args.answers else None
     try:
-        result = run(provider, json.loads(args.grades.read_text(encoding="utf-8")) if args.grades else None, parts=args.only, log=log, answers=answers, check=check)
+        result = run(provider, json.loads(args.grades.read_text(encoding="utf-8")) if args.grades else None, parts=args.only, log=log, answers=answers, check=check, items=args.items)
     except OutOfTime:
         print("time limit: run it again to continue")
         return 75
@@ -329,6 +330,11 @@ def main(argv=None):
         return 0
     if "assessments" in result:
         print("assessments: " + show(result["assessments"]))
+        passed = Counter(a["verdict"] for a in log["assessments"] if isinstance(a["said"], dict) and a["said"].get("verdict") == "correct")
+        print(f"  called correct although wrong {passed['wrong']}, although partly right {passed['partly']}")
+        for language in sorted({a["language"] for a in log["assessments"]}):
+            some = [isinstance(a["said"], dict) and a["said"].get("verdict") == a["verdict"] for a in log["assessments"] if a["language"] == language]
+            print(f"  {language}: {sum(some)} of {len(some)} right")
     print("seconds (first call, then median, 95%, longest): " + "; ".join(f"{task} " + ", ".join(f"{s:.2f}" for s in all_) for task, all_ in result["seconds"].items()))
     print("memory: " + (f"{result['memory_mb']} MB at most" if result["memory_mb"] is not None else "not measured by the provider"))
     whole = set(args.only) == set(PARTS)
