@@ -22,7 +22,7 @@ def notice(**changes):
 
 class Fake:
     """A review whose database hands out `rows` in turn and whose transport answers with `answer`."""
-    owner, bot, lunar_continuity, lunar_notice_after = 101, 102, True, 0
+    owner, bot, lunar_continuity, lunar_notice_after, can_start = 101, 102, True, 0, True
 
     def __init__(self, *rows, answer=None):
         self.rows, self.answer, self.sent, self.finished = list(rows), answer, [], []
@@ -33,6 +33,8 @@ class Fake:
         result = Mock()
         if "reserve_lunar_notice" in sql:
             result.fetchone.return_value = self.rows.pop(0) if self.rows else None
+        elif "start_lunar_notice" in sql:
+            result.fetchone.return_value = (self.can_start,)
         elif "finish_lunar_notice" in sql:
             self.finished.append(args[2:])
             result.fetchone.return_value = (True,)
@@ -82,6 +84,12 @@ class Delivery(unittest.TestCase):
         self.assertTrue(lc.send_notice(review, 100))
         self.assertFalse(lc.send_notice(review, 101))
         self.assertEqual((len(review.sent), review.finished), (1, [(TICKET, 7)]))
+
+    def test_the_start_is_stored_before_the_message_goes_out(self):
+        review = Fake(ENDING)
+        review.can_start = False
+        self.assertFalse(lc.send_notice(review, 100))
+        self.assertEqual((review.sent, review.finished), ([], []))
 
     def test_nothing_reached_telegram(self):
         """STOP, no connection and a refusal give the reservation back, and the next attempt waits."""

@@ -190,6 +190,7 @@ class ActionRouter:
         Without one, ask the longest waiting open question again, with a Review button.
         Independent of the original notice, its acknowledgement and the withheld conflict row. Returns the review id or None.
         """
+        self.held_unsent = False
         row = self.occurrence.reserve_dismissal_prompt()
         if row is not None:
             review, ticket, title, start, count, reason = row
@@ -205,9 +206,10 @@ class ActionRouter:
         try:
             sent = self.transport.send(self.owner, text, [button])
         except Exception:
-            return None                              # uncertain: the prompt stays unacknowledged; the owner may ask again
+            sent = None                              # uncertain: the prompt stays unacknowledged; the owner may ask again
         origin = sent.get("message_id") if isinstance(sent, dict) else None
         if not _positive(origin) or not self.occurrence.finish_dismissal_prompt(ticket, origin):
+            self.held_unsent = True
             return None
         self._dismissal_prompts.setdefault(review, set()).add(origin)
         return review

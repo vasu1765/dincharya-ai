@@ -48,8 +48,8 @@ def _not_sent(error):
 
 
 def send_notice(review, now):
-    """Send the one notice that is due. True once its delivery is stored. `now` is a monotonic time. The reservation is
-    committed first, so an unknown outcome is never followed by a second message."""
+    """Send the one notice that is due. True once its delivery is stored. `now` is a monotonic time. The reservation and
+    the start of sending are committed first, so an unknown outcome is never followed by a second message."""
     if not getattr(review, "lunar_continuity", False) or now < review.lunar_notice_after:
         return False
     try:
@@ -68,6 +68,9 @@ def send_notice(review, now):
         body["reply_markup"] = ui.keyboard(rows)
     sent = None
     try:
+        if review.conn.execute("SELECT beta.start_lunar_notice(%s,%s,%s)", (review.owner, review.bot, row[0])).fetchone() != (True,):
+            review.lunar_notice_after = now + EVERY
+            return False                # not started: due again
         reply = review.record("sendMessage", body)
         result = reply["result"]
         if (reply["ok"] is True and positive(result["message_id"]) and private(result["chat"], review.owner)

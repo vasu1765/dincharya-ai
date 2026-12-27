@@ -12,6 +12,20 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
  SELECT p.gregorian IS NOT NULL OR (p.frequency IN ('daily','weekly','yearly') AND NOT beta.rule_is_lunar(p.id))
 $$;
 REVOKE ALL ON FUNCTION beta.has_single_dates(beta.proposal) FROM PUBLIC;
+-- The reminders of a moved date: before the decision, whether each time has passed; after it, whether it was saved.
+CREATE FUNCTION beta.ui_move_reminders(actor bigint,bot_id bigint,p uuid) RETURNS TABLE(minutes integer,elapsed boolean)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid;
+BEGIN
+ ep:=beta.ui_owner(actor,bot_id);
+ RETURN QUERY SELECT x.minute,CASE WHEN e.replacement IS NULL THEN e.destination-x.minute*interval '1 minute'<=clock_timestamp()
+    ELSE NOT EXISTS(SELECT FROM beta.slot s WHERE s.occurrence=e.replacement AND s.minutes=x.minute) END
+ FROM beta.gregorian_occurrence_edit e JOIN beta.proposal r ON r.id=e.proposal
+ CROSS JOIN LATERAL unnest(r.offsets) WITH ORDINALITY AS x(minute,position)
+ WHERE e.proposal=p AND r.epoch=ep AND e.destination IS NOT NULL ORDER BY x.position;
+END $$;
+REVOKE ALL ON FUNCTION beta.ui_move_reminders(bigint,bigint,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION beta.ui_move_reminders(bigint,bigint,uuid) TO personal_gateway;
 DO $$
 DECLARE edit record; body text;
 BEGIN

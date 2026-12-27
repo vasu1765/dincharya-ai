@@ -1,5 +1,5 @@
 """Lunar warning and continuation through the real worker and a disposable database. Invented periods only.
-Run: scripts/l2test.py --suite lunar. Every case uses its own Tithi and hour, so the cases do not touch each other."""
+Run: scripts/l2test.py --suite lunar. Every case uses its own Tithi, month naming and hour or days, so the cases do not touch each other."""
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -19,11 +19,11 @@ def day(n):
     return datetime.now(IST).date() + timedelta(days=n)
 
 
-def publish(env, ordinal, first, end, dates, scope="qualified", withheld=(), months="purnimanta"):
+def publish(env, ordinal, first, end, dates, scope="qualified", withheld=(), months="purnimanta", kind="algorithm"):
     """One invented period, days counted from today: covered [first, end), with a Tithi on each of `dates`."""
     fields = dict(frequency="monthly", ordinal=ordinal, month=None, convention=months, intercalation="ordinary",
                   repeated="review", birth_basis="explicit_rule")
-    artifact = json.dumps(dict(scope=scope, provenance={"kind": "algorithm"}, first=str(day(first)), end=str(day(end)), rule=fields,
+    artifact = json.dumps(dict(scope=scope, provenance={"kind": kind}, first=str(day(first)), end=str(day(end)), rule=fields,
                                forecasts=[]))
     digest = hashlib.sha256(artifact.encode()).hexdigest()
     env.admin.execute("INSERT INTO beta.lunar_profile VALUES(%s,%s,%s,%s,'monthly',%s,NULL,%s,'ordinary','review','explicit_rule')",
@@ -427,8 +427,119 @@ def conflict(env):
     check(not restart(env, t) and dates(env, pid) == [3, 31, 90], "changed or told twice")
 
 
+def passed(env, digest, n):
+    """Time passes: the date `n` days ahead of this period is now behind us. The clock itself is never changed."""
+    env.admin.execute("ALTER TABLE beta.lunar_forecast DISABLE TRIGGER USER")
+    env.admin.execute("UPDATE beta.lunar_forecast SET anchor=%s,selected_day=%s WHERE profile=%s AND selected_day=%s", (day(-1), day(-1), digest, day(n)))
+    env.admin.execute("ALTER TABLE beta.lunar_forecast ENABLE TRIGGER USER")
+
+
+def both_one_side_left(env):
+    """Only one Paksha of a "both Pakshas" rule has dates ahead: its freed date, new dates and new questions still come."""
+    t, other, late = "arati " + tag(), f"bank {tag()}", f"clinic {tag()}"
+    first = publish(env, 2, -5, 10, (7,), months="amanta")
+    publish(env, 17, -5, 10, (9,), months="amanta")
+    publish(env, 2, 10, 100, (), withheld=(35,), months="amanta")
+    publish(env, 17, 10, 100, (37, 66), months="amanta")
+    for name, n in ((other, 37), (late, 152)):
+        press(env, *confirmation(say(env, f"Schedule {name} on {day(n)} at 3:15 AM for 30 minutes")))
+    pid = make(env, t, 2, "3:15 AM", both=True, months="amanta")
+    one(questions(restart(env, t)), "is on hold")
+    check(dates(env, pid) == [7, 9, 66], f"{dates(env, pid)}")
+    passed(env, first, 7)
+    press(env, *confirmation(say(env, f"Cancel {other}")))
+    publish(env, 2, 100, 180, (), withheld=(122,), months="amanta")
+    publish(env, 17, 100, 180, (124, 152), months="amanta")
+    asked = questions(restart(env, t))
+    check(dates(env, pid) == [7, 9, 37, 66, 124], f"{dates(env, pid)}")
+    answer(env, one(asked, "is on hold"), "Approve")
+    check(dates(env, pid) == [7, 9, 37, 66, 124, 152], f"{dates(env, pid)}")
+    clean(env)
+
+
+def one_rule_fails(env):
+    """A rule whose continuation fails is named in /status and in the log. Other rules and due reminders go on; it recovers later."""
+    t, u, due = "vrata " + tag(), "homa " + tag(), "tea " + tag()
+    for ordinal in (3, 4):
+        publish(env, ordinal, -5, 10, (7,), months="amanta")
+    bad, good = make(env, t, 3, "7:10 AM", months="amanta"), make(env, u, 4, "8:10 AM", months="amanta")
+    at = datetime.now(IST) + timedelta(minutes=2)
+    press(env, *confirmation(say(env, f"Schedule {due} on {at:%Y-%m-%d} at {at:%H:%M}; at start")))
+    for ordinal in (3, 4):
+        publish(env, ordinal, 10, 100, (35, 64), months="amanta")
+    env.admin.execute(f"""CREATE FUNCTION beta.l2_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.rule='{bad}' THEN RAISE EXCEPTION 'invented fault'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER l2_fail BEFORE INSERT ON beta.lunar_rule_member FOR EACH ROW EXECUTE FUNCTION beta.l2_fail()""")
+    try:
+        mark = env.api.mark()
+        restart(env, t)
+        check((dates(env, bad), dates(env, good)) == ([7], [7, 35, 64]), f"{dates(env, bad)} {dates(env, good)}")
+        check("operation=projection" in env.worker_log(tail=20000) and bad in env.worker_log(tail=20000), "not in the log")
+        one(say(env, "/status"), "could not be updated", t)
+        check(env.api.wait_for(mark, lambda e: e["body"].get("text", "").startswith(due), 150), "the due reminder did not come")
+    finally:
+        env.admin.execute("DROP TRIGGER l2_fail ON beta.lunar_rule_member; DROP FUNCTION beta.l2_fail()")
+    one(restart(env, t), f"now continues until {long_day(99)}")
+    check(dates(env, bad) == [7, 35, 64], f"{dates(env, bad)}")
+    check("could not be updated" not in one(say(env, "/status"))["body"]["text"], "still named after it recovered")
+    clean(env)
+
+
+def many_periods(env):
+    """There is no fixed number of continuations."""
+    t = "katha " + tag()
+    publish(env, 5, -5, 10, (7,), months="amanta")
+    pid = make(env, t, 5, "9:10 AM", months="amanta")
+    env.stop_worker()
+    env.admin.execute("ALTER TABLE beta.lunar_rule_member DISABLE TRIGGER USER")
+    env.admin.execute("UPDATE beta.lunar_rule_member SET position=-100 WHERE rule=%s", (pid,))
+    env.admin.execute("ALTER TABLE beta.lunar_rule_member ENABLE TRIGGER USER")
+    publish(env, 5, 10, 100, (35, 64), months="amanta")
+    one(restart(env, t), f"now continues until {long_day(99)}")
+    check(dates(env, pid) == [7, 35, 64], f"{dates(env, pid)}")
+
+
+def warn_not_started(env):
+    """The worker died after the reservation and before it began to send: the warning is still due after the restart, once."""
+    t = "yajna " + tag()
+    publish(env, 6, -5, 10, (7,), months="amanta")
+    pid = make(env, t, 6, "10:10 AM", old=True, months="amanta")
+    env.stop_worker()
+    env.admin.execute("INSERT INTO beta.lunar_notice(rule,kind,end_day,chat) SELECT %s,'ending',%s,recipient FROM beta.authority", (pid, day(10)))
+    one(restart(env, t), f"end on {long_day(9)}")
+    check(not restart(env, t), "warned twice")
+
+
+def warn_late_successor(env):
+    """Another schedule with this title starts only after some dates of the next period: those dates are missing, so warn."""
+    t = "parikrama " + tag()
+    publish(env, 7, -5, 10, (7,), months="amanta")
+    make(env, t, 7, "11:10 AM", old=True, months="amanta")
+    env.stop_worker()
+    digest = publish(env, 7, 10, 100, (35, 64, 94), months="amanta")
+    env.admin.execute("""WITH p AS (INSERT INTO beta.proposal(request_id,epoch,expires,title,frequency,starts,at_time,offsets,duration_minutes,state)
+      SELECT 900000001,epoch,expires,title,'once',%s,at_time,offsets,duration_minutes,'active' FROM beta.proposal WHERE title=%s RETURNING id)
+      INSERT INTO beta.lunar_generic_rule SELECT p.id,%s,(SELECT identity FROM beta.lunar_forecast WHERE profile=%s AND selected_day=%s),true
+      FROM p""", (day(64), t, digest, digest, day(64)))
+    one(restart(env, t), f"end on {long_day(9)}", f"continue until {long_day(99)}?")
+
+
+def mixed_sources(env):
+    """The next periods of the two Pakshas come from different kinds of evidence: they are not joined, as in a new request."""
+    t = "smarana " + tag()
+    for ordinal, shift, kind in ((8, 0, "algorithm"), (23, 2, "direct")):
+        publish(env, ordinal, -5, 10, (3 + shift,), months="amanta")
+        publish(env, ordinal, 10, 100, (31 + shift, 60 + shift), months="amanta", kind=kind)
+    pid = make(env, t, 8, "12:10 AM", both=True, months="amanta", want=f"for now until {long_day(9)}")
+    entry = one(restart(env, t), f"end on {long_day(9)}", "continues by itself when later dates are added")
+    check(not buttons(entry) and dates(env, pid) == [3, 5], f"{buttons(entry)} {dates(env, pid)}")
+
+
 CASES = [("LUNAR-WARN-ONCE-TAP", fresh(warn_once_and_tap)), ("LUNAR-WARN-LATE", fresh(warn_late)), ("LUNAR-WARN-CRASH", fresh(warn_crash)),
          ("LUNAR-WARN-UNKNOWN", fresh(warn_unknown)), ("LUNAR-WARN-NEVER", fresh(warn_never)), ("LUNAR-CONTINUE", fresh(continue_single)),
          ("LUNAR-CONTINUE-BOTH", fresh(continue_both)), ("LUNAR-GAP", fresh(gap_and_unqualified)), ("LUNAR-CONFLICT", fresh(conflict)),
          ("LUNAR-TAP-BOTH", fresh(tap_both)), ("LUNAR-CONFLICT-BOTH", fresh(conflict_both)),
-         ("LUNAR-CONFLICT-BOTH-TWO", fresh(conflict_both_two)), ("LUNAR-CONFLICT-OLD-BATCH", fresh(conflict_old_batch)), ("LUNAR-REVIEWED-FILES", reviewed_files)]
+         ("LUNAR-CONFLICT-BOTH-TWO", fresh(conflict_both_two)), ("LUNAR-CONFLICT-OLD-BATCH", fresh(conflict_old_batch)), ("LUNAR-REVIEWED-FILES", reviewed_files),
+         ("LUNAR-ONE-SIDE-LEFT", fresh(both_one_side_left)), ("LUNAR-ONE-RULE-FAILS", fresh(one_rule_fails)),
+         ("LUNAR-MANY-PERIODS", fresh(many_periods)), ("LUNAR-WARN-NOT-STARTED", fresh(warn_not_started)),
+         ("LUNAR-WARN-LATE-SUCCESSOR", fresh(warn_late_successor)), ("LUNAR-MIXED-SOURCES", fresh(mixed_sources))]

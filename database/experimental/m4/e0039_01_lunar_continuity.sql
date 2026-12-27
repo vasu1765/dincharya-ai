@@ -11,13 +11,12 @@ SELECT pg_advisory_xact_lock(18890421);
 SET LOCAL ROLE personal_executor;
 
 -- Positions 1 and 2 are the approved Pakshas. Later periods use 0,-1,... for the first and 3,4,... for the second, so
--- position>1 keeps meaning "both Pakshas" everywhere.
-ALTER TABLE beta.lunar_rule_member DROP CONSTRAINT lunar_rule_member_position_check,
- ADD CONSTRAINT lunar_rule_member_position_check CHECK(position BETWEEN -100 AND 100);
+-- position>1 keeps meaning "both Pakshas" everywhere. There is no fixed number of periods.
+ALTER TABLE beta.lunar_rule_member DROP CONSTRAINT lunar_rule_member_position_check;
 
 -- The preview of this rule said that it continues by itself.
 CREATE TABLE beta.lunar_continuation (rule uuid PRIMARY KEY REFERENCES beta.lunar_generic_rule(rule));
--- One message per rule, kind and end of coverage, reserved before it is sent.
+-- One message per rule, kind and end of coverage, reserved before it is sent. A message whose sending began is never repeated.
 CREATE TABLE beta.lunar_notice (
  rule uuid NOT NULL REFERENCES beta.lunar_generic_rule(rule),
  kind text NOT NULL CHECK(kind IN ('ending','continued')),
@@ -26,6 +25,7 @@ CREATE TABLE beta.lunar_notice (
  chat bigint NOT NULL CHECK(chat>0),
  message bigint CHECK(message>0),
  reserved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ started_at timestamptz,
  PRIMARY KEY(rule,kind,end_day)
 );
 REVOKE ALL ON beta.lunar_continuation,beta.lunar_notice FROM PUBLIC;
@@ -45,22 +45,24 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
  SELECT min(p.end_day) FROM beta.lunar_profile p WHERE p.digest=ANY(profiles)
 $$;
 
--- The usable period that starts exactly where each one ends, for every Paksha, or NULL.
+-- The usable period that starts exactly where each one ends, for every Paksha, or NULL. Both Pakshas need the same provenance, as
+-- in lunar_pair_profiles.
 CREATE FUNCTION beta.lunar_next(profiles text[]) RETURNS text[]
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE d text; p beta.lunar_profile; found_next text[]; result text[]:='{}';
+DECLARE d text; p beta.lunar_profile; found_next text[]; result text[]:='{}'; source text; first_source text;
 BEGIN
  FOREACH d IN ARRAY profiles LOOP
    SELECT * INTO STRICT p FROM beta.lunar_profile x WHERE x.digest=d;
    WITH windows AS MATERIALIZED (
      SELECT w.* FROM beta.lunar_lookup_windows(p.frequency,p.ordinal,p.month,p.convention,p.intercalation,p.repeated,
        p.birth_basis,clock_timestamp()) w WHERE w.ordinal=p.ordinal AND w.digest<>p.digest
-   ) SELECT array_agg(w.digest) INTO found_next FROM windows w WHERE w.first_day=p.end_day
+   ) SELECT array_agg(w.digest),min(w.provenance::text) INTO found_next,source FROM windows w WHERE w.first_day=p.end_day
      AND NOT EXISTS(SELECT FROM windows o WHERE o.digest<>w.digest AND o.first_day<w.end_day AND o.end_day>w.first_day)
      -- One lunar date must not be chosen on both sides of the boundary.
      AND NOT EXISTS(SELECT FROM beta.lunar_forecast a JOIN beta.lunar_forecast b ON b.identity=a.identity
                     WHERE a.profile=p.digest AND b.profile=w.digest AND a.selected_day IS NOT NULL AND b.selected_day IS NOT NULL);
-   IF cardinality(found_next) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
+   first_source:=coalesce(first_source,source);
+   IF cardinality(found_next) IS DISTINCT FROM 1 OR source<>first_source THEN RETURN NULL; END IF;
    result:=result||found_next;
  END LOOP;
  RETURN result;
@@ -176,17 +178,25 @@ LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
  FROM bounds b
 $$;
 
--- Another active schedule with this title and time already covers the days after `profiles`, for every Paksha.
+-- Another active schedule with this title and time already covers the days after `profiles`, for every Paksha: it can go on from
+-- there, and no known date falls between the end and the day it begins.
 CREATE FUNCTION beta.lunar_followed(p beta.proposal,profiles text[]) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ WITH later AS MATERIALIZED (
+   SELECT c.rule,max(c.first_day) AS first_day,min(c.end_day) AS end_day FROM (
+     SELECT m.rule,min(n.first_day) AS first_day,max(n.end_day) AS end_day
+     FROM beta.lunar_rule_member m JOIN beta.lunar_profile n ON n.digest=m.profile GROUP BY m.rule,m.position>1) c GROUP BY c.rule
+ )
  SELECT NOT EXISTS(SELECT FROM beta.lunar_profile q WHERE q.digest=ANY(profiles) AND NOT EXISTS(
    SELECT FROM beta.proposal r JOIN beta.lunar_generic_rule g ON g.rule=r.id JOIN beta.lunar_rule_member m ON m.rule=r.id
-   JOIN beta.lunar_profile n ON n.digest=m.profile
+   JOIN beta.lunar_profile n ON n.digest=m.profile JOIN later w ON w.rule=r.id
    WHERE r.id<>p.id AND r.epoch=p.epoch AND r.state='active' AND g.automatic AND lower(r.title)=lower(p.title) AND r.at_time=p.at_time
      AND (n.frequency,n.ordinal,n.convention,n.intercalation,n.repeated,n.birth_basis)
         =(q.frequency,q.ordinal,q.convention,q.intercalation,q.repeated,q.birth_basis) AND n.month IS NOT DISTINCT FROM q.month
-     AND n.first_day<=q.end_day AND n.end_day>q.end_day
-     AND NOT EXISTS(SELECT FROM beta.lunar_profile_withdrawal w WHERE w.profile=n.digest)))
+     AND n.first_day<=q.end_day AND n.end_day>q.end_day AND w.end_day>q.end_day AND beta.lunar_rule_allowed(r.id)
+     AND NOT EXISTS(SELECT FROM beta.lunar_rule_member x JOIN beta.lunar_profile_withdrawal y USING(profile) WHERE x.rule=r.id)
+     AND NOT EXISTS(SELECT FROM beta.lunar_forecast f WHERE f.profile IN (q.digest,n.digest)
+                    AND f.selected_day>=beta.lunar_end(profiles) AND f.selected_day<greatest(w.first_day,r.starts))))
 $$;
 
 -- Called while a preview is written, before it is sent. Records that this preview says the rule continues by itself.
@@ -241,7 +251,8 @@ BEGIN
 END $$;
 
 -- Reserve the one message that is due now, or return no row. `next_end` is where the next periods end, for an ending rule that
--- needs a tap. `added` and `held` count the dates ahead in the newly added periods.
+-- needs a tap. `added` and `held` count the dates ahead in the newly added periods. A reservation whose sending never began (the
+-- process ended in between) is dropped here, so that message is due again.
 CREATE FUNCTION beta.reserve_lunar_notice(actor bigint,bot_id bigint)
 RETURNS TABLE(ticket uuid,kind text,rule uuid,title text,at_time time,frequency text,ordinal integer,month text,paired boolean,
  end_day date,next_end date,continues boolean,added bigint,held bigint,first_added date,last_added date)
@@ -251,6 +262,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
  ep:=beta.ui_owner(actor,bot_id);
  today:=(clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date;
+ DELETE FROM beta.lunar_notice n WHERE n.started_at IS NULL AND n.message IS NULL;
  FOR p IN SELECT r.* FROM beta.proposal r JOIN beta.lunar_generic_rule g ON g.rule=r.id
    WHERE r.epoch=ep AND r.state='active' AND g.automatic AND beta.lunar_rule_allowed(r.id) ORDER BY r.request_id LOOP
    latest:=beta.lunar_latest(p.id);
@@ -274,8 +286,8 @@ BEGIN
      AND NOT EXISTS(SELECT FROM beta.lunar_notice n WHERE n.rule=p.id AND n.kind='ending' AND n.end_day=reserve_lunar_notice.end_day)
      AND NOT beta.lunar_followed(p,latest) THEN
      IF beta.lunar_next(latest) IS NOT NULL THEN
-       CONTINUE WHEN continues;      -- the next projection continues it
-       SELECT r.end_day INTO next_end FROM beta.lunar_reach(latest) r;
+       CONTINUE WHEN continues AND end_day-1-today>7;      -- the next projection continues it, unless that keeps failing
+       IF NOT continues THEN SELECT r.end_day INTO next_end FROM beta.lunar_reach(latest) r; END IF;
      END IF;
      kind:='ending';
    END IF;
@@ -286,6 +298,17 @@ BEGIN
    paired:=cardinality(latest)=2;
    RETURN NEXT; RETURN;
  END LOOP;
+END $$;
+
+-- Called immediately before the message goes to Telegram.
+CREATE FUNCTION beta.start_lunar_notice(actor bigint,bot_id bigint,ticket_arg uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ PERFORM pg_advisory_xact_lock(18890421);
+ PERFORM beta.ui_owner(actor,bot_id);
+ UPDATE beta.lunar_notice n SET started_at=clock_timestamp()
+  WHERE n.ticket=ticket_arg AND n.chat=actor AND n.message IS NULL AND n.started_at IS NULL;
+ RETURN FOUND;
 END $$;
 
 -- The delivered message, or NULL when Telegram certainly got nothing: then the message is due again.
@@ -302,10 +325,36 @@ BEGIN
  RETURN FOUND;
 END $$;
 
+-- As in 0012, but an error in one schedule leaves only that schedule as it was: the others and the due reminders go on. The worker
+-- turns the warning into a log line and a line in /status.
+CREATE OR REPLACE FUNCTION beta.roll_forward() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE p beta.proposal;
+BEGIN
+ IF NOT beta.owned('personal_worker') THEN RAISE EXCEPTION 'worker fenced'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ IF NOT EXISTS(SELECT FROM beta.authority WHERE enabled FOR SHARE)
+ THEN RAISE EXCEPTION 'worker fenced'; END IF;
+ DELETE FROM beta.projection_conflict WHERE starts<=now();
+ FOR p IN SELECT r.* FROM beta.proposal r JOIN beta.authority a ON a.epoch=r.epoch
+          WHERE r.state='active' ORDER BY r.id FOR UPDATE OF r LOOP
+   BEGIN
+     IF EXISTS(SELECT FROM beta.lunar_generic_rule WHERE rule=p.id) THEN
+       PERFORM beta.project_generic_lunar(p,true);
+     ELSE
+       PERFORM beta.project_candidates(p,true);
+       PERFORM beta.project_lunar(p);
+     END IF;
+   EXCEPTION WHEN OTHERS THEN RAISE WARNING 'projection failed: % %',p.id,SQLSTATE;
+   END;
+ END LOOP;
+END $$;
+
 REVOKE ALL ON FUNCTION beta.lunar_latest(uuid),beta.lunar_end(text[]),beta.lunar_next(text[]),beta.lunar_reach(text[]),
  beta.lunar_continue(beta.proposal),beta.lunar_followed(beta.proposal,text[]),beta.ui_lunar_continues(bigint,bigint,uuid),
  beta.ui_draft_lunar_next(bigint,bigint,bigint,uuid),beta.reserve_lunar_notice(bigint,bigint),
- beta.finish_lunar_notice(bigint,bigint,uuid,bigint) FROM PUBLIC;
+ beta.start_lunar_notice(bigint,bigint,uuid),beta.finish_lunar_notice(bigint,bigint,uuid,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION beta.ui_lunar_continues(bigint,bigint,uuid),beta.ui_draft_lunar_next(bigint,bigint,bigint,uuid),
- beta.reserve_lunar_notice(bigint,bigint),beta.finish_lunar_notice(bigint,bigint,uuid,bigint) TO personal_gateway;
+ beta.reserve_lunar_notice(bigint,bigint),beta.start_lunar_notice(bigint,bigint,uuid),
+ beta.finish_lunar_notice(bigint,bigint,uuid,bigint) TO personal_gateway;
 COMMIT;

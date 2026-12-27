@@ -24,7 +24,7 @@ from dincharya.daily_review import Review
 from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
-from dincharya.personal_service import deliver_due
+from dincharya.personal_service import deliver_due, roll_forward
 
 
 TELEGRAM_API="https://api.telegram.org"
@@ -708,7 +708,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return "held"
             review=router.present_held_review()
             if review is None:
-                self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text="Nothing on hold needs an answer now."))
+                self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text="The question may not have arrived. Send /held again."
+                    if getattr(router,"held_unsent",None) is True else "Nothing on hold needs an answer now."))
                 return "held"
             self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,true,%s)",(self.owner,self.bot,ticket,router.dismissal_message(review)))
             return "held"
@@ -718,7 +719,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                 "SELECT beta.ui_projection_conflicts(%s,%s)", (self.owner,self.bot)).fetchone()
             return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
                          f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
-                         +("\nOpen /held to answer about them." if conflicts else ""))
+                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note())
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
         if lower in ("/today","/tomorrow","/upcoming"):
@@ -986,6 +987,13 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.adhyayan.gateway import Study
         if self.journal_application is not None and getattr(self,"gregorian_recurrence",False) and Study.installed(self.conn):
             self.study=Study(self)
+
+    def projection_note(self):
+        """The schedules whose coming dates could not be added at the last hourly update."""
+        failed=set(getattr(self,"not_projected",()))
+        names=[row[2] for row in self.active_rules() if str(row[0]) in failed] if failed else []
+        return (f"\nSchedules that could not be updated: {', '.join(names)}. The dates they already have stay. I try again every hour."
+                if names else "")
 
     def configure_lunar_continuity(self):
         self.lunar_continuity=self.conn.execute(
@@ -1321,7 +1329,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                           "question about it, then Skip.",
             }[reason])
         if ticket is not None:
-            change=((f"Move {title} once?\nFrom: {ui.timing(*source)}\nTo: {ui.timing(*new)}" if moving else
+            change=((f"Move {title} once?\nFrom: {ui.timing(*source)}\nTo: {ui.timing(*new)}"+self.move_reminders(proposal) if moving else
                      f"Skip {title} once?\n{ui.timing(*source)}")+"\nAll other dates stay the same.")
             self.emit(ticket,"sendMessage",dict(chat_id=self.owner,
                 text=change,
@@ -1818,7 +1826,7 @@ def run(root,revision,host,*,recovery=None):
             if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
                 raise RuntimeError("Release requires inspection")
             if time.monotonic()>=projection:
-                worker.execute("SELECT beta.roll_forward()")
+                review.not_projected=roll_forward(worker)
                 projection=time.monotonic()+3600
             deliver()
             review.send_unified_notice()

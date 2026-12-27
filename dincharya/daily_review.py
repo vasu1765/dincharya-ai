@@ -420,6 +420,8 @@ class Review:
             text=self.decided_text(status,title,token,day,clock,timing[0] if timing else None)
             if status=="active" and self.decision_reminders:
                 text+=self.committed_reminders(token)
+            elif status=="occurrence_moved":
+                text+=self.move_reminders(token)
             body=dict(chat_id=self.owner,message_id=m["message_id"],text=text,reply_markup={"inline_keyboard":[]})
         elif method=="answerCallbackQuery":
             body=dict(callback_query_id=q["id"],text=NOTICE[status])
@@ -430,6 +432,16 @@ class Review:
             raise RuntimeError("Unexpected UI operation")
         self.emit(ticket,method,body)
         return NOTICE[status]
+
+    def move_reminders(self,proposal):
+        """What a date moved so near loses: the reminders whose time has passed. As for a new schedule."""
+        try:
+            rows=self.conn.execute("SELECT * FROM beta.ui_move_reminders(%s,%s,%s)",(self.owner,self.bot,proposal)).fetchall()
+        except Exception:               # an older schema
+            return ""
+        missed=[minutes for minutes,elapsed in rows if elapsed]
+        return ("\nToo late for this date, not sent: "+reminder_notes(missed) if missed else "")+(
+            "\nNo reminder will be sent for this date." if missed and len(missed)==len(rows) else "")
 
     def committed_reminders(self,proposal):
         # The decision and edit reservation are already committed. This optional

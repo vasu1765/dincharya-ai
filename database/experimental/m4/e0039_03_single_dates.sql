@@ -60,7 +60,8 @@ BEGIN
  END IF;
 END $$;
 
--- The two projections as before, except that each date now stands for itself. The first approval (not rolling) is still all or nothing.
+-- The two projections as before, except that each date now stands for itself, also when only one Paksha has dates ahead. The first
+-- approval (not rolling) is still all or nothing.
 CREATE OR REPLACE FUNCTION beta.project_generic_lunar_scope_base(p beta.proposal, rolling boolean) RETURNS void
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE bound beta.lunar_generic_rule; f beta.lunar_forecast;
@@ -100,10 +101,7 @@ BEGIN
  END IF;
  SELECT w.common_start,w.common_end,w.horizon,w.ready INTO common_start,common_end,horizon,ready
  FROM beta.paired_lunar_window(p,rolling,cutoff) w;
- IF NOT ready THEN
-   IF NOT rolling THEN RAISE EXCEPTION 'lunar member preview expired' USING ERRCODE='P2001'; END IF;
-   RETURN;
- END IF;
+ IF NOT ready AND NOT rolling THEN RAISE EXCEPTION 'lunar member preview expired' USING ERRCODE='P2001'; END IF;
  FOR f IN SELECT * FROM beta.paired_lunar_candidates(p,automatic,common_start,common_end,horizon,cutoff)
     ORDER BY selected_day,profile LOOP
    PERFORM beta.project_lunar_date(p,f,rolling);
@@ -116,8 +114,8 @@ BEGIN
 END $$;
 
 -- /held. The question that has waited longest among those that can be answered now, and how many more there are. Its new message is
--- a dismissal prompt row, so finish_occurrence_dismissal_prompt and occurrence_dismissal_origins serve it as they are. An answer page
--- that is still open is closed, so that Review on the new message sends a fresh one.
+-- a dismissal prompt row, so finish_occurrence_dismissal_prompt and occurrence_dismissal_origins serve it. An answer page that is
+-- still open keeps working until the new message is known to have arrived.
 CREATE FUNCTION beta.reserve_held_question(actor bigint,bot_id bigint)
 RETURNS TABLE(review_id uuid,prompt_ticket uuid,title text,conflict_start timestamptz,candidate_count integer,more integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -137,9 +135,25 @@ BEGIN
  END LOOP;
  IF review_id IS NULL THEN RETURN; END IF;
  SELECT p.title INTO title FROM beta.occurrence_review r JOIN beta.proposal p ON p.id=r.rule WHERE r.id=review_id;
- UPDATE beta.occurrence_offer o SET state='stale' WHERE o.review=review_id AND o.state='offered';
  INSERT INTO beta.occurrence_dismissal_prompt(review,chat) VALUES(review_id,actor) RETURNING ticket INTO prompt_ticket;
  RETURN NEXT;
+END $$;
+
+-- As in e0035_09. Also close the answer page that was open when this message was reserved, so that Review sends a fresh one.
+CREATE OR REPLACE FUNCTION beta.finish_occurrence_dismissal_prompt(actor bigint,bot_id bigint,ticket_arg uuid,message_arg bigint)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid; prompt beta.occurrence_dismissal_prompt;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ ep:=beta.ui_owner(actor,bot_id);
+ IF message_arg IS NULL OR message_arg<=0 THEN RETURN false; END IF;
+ UPDATE beta.occurrence_dismissal_prompt q SET message=message_arg FROM beta.occurrence_review r
+ WHERE q.ticket=ticket_arg AND q.review=r.id AND q.chat=actor AND r.epoch=ep AND q.message IS NULL RETURNING q.* INTO prompt;
+ IF NOT FOUND THEN RETURN false; END IF;
+ UPDATE beta.occurrence_offer o SET state='stale'
+ WHERE o.review=prompt.review AND o.state='offered' AND o.created<=prompt.reserved_at;
+ RETURN true;
 END $$;
 
 -- REPLACEMENT. Skipped and moved dates no longer block it.
@@ -174,6 +188,8 @@ DECLARE edit record; body text;
 BEGIN
  FOR edit IN SELECT * FROM (VALUES
    ('beta.recurring_occurrence_plan(uuid,timestamptz)','CASE WHEN is_paired THEN ''paired'' ELSE ''generic'' END','''generic''::text'),
+   -- A date is asked about by itself, also when the other Paksha has no date ahead.
+   ('beta.recurring_occurrence_plan(uuid,timestamptz)','IF NOT ready THEN RETURN; END IF;',''),
    ('beta.occurrence_review_candidates(beta.occurrence_review,beta.proposal,timestamptz)',
     '(rv.path=''paired'')<>EXISTS(','rv.path=''paired'' AND NOT EXISTS('),
    ('beta.ui_change_draft_v2(bigint,bigint,bigint,uuid,text,text,text,date,time,integer[],integer,integer)',

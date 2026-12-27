@@ -424,10 +424,57 @@ def skip_held(env):
     clean(env, lost=1)                                       # the one the worker died on
 
 
+def move_near(env):
+    """A date is moved so near that its reminder time has passed: the preview says that no reminder comes, and so does the confirmation."""
+    t, lost = tag(), unsettled(env)
+    approve(env, f"Schedule Cello {t} every day at 3:40 AM; 1 day before")
+    approve(env, f"Schedule Tabla {t} every day at 3:44 AM; 5 minutes before")
+    cello, tabla = by_title(env, f"Cello {t}")[0][0], by_title(env, f"Tabla {t}")[0][0]
+    soon = datetime.now(IST).replace(second=0, microsecond=0, tzinfo=None) + timedelta(minutes=57)
+    none = "No reminder will be sent for this date."
+    shown = ask(env, f"/move-occurrence {cello} {at(3, 3, 40):%Y-%m-%d %H:%M} {soon:%Y-%m-%d %H:%M}",
+                "Too late for this date, not sent: 1 day before", none)
+    done = press(env, *confirmation([shown]))
+    check(any("Moved once" in x and none in x for x in texts(done)), f"{texts(done)}")
+    check(soon in starts(env, cello), "not moved")
+    shown = ask(env, f"/move-occurrence {cello} {at(4, 3, 40):%Y-%m-%d %H:%M} {at(4, 3, 50):%Y-%m-%d %H:%M}", "once?")
+    check("Too late" not in shown["body"]["text"] and none not in shown["body"]["text"], f"{shown['body']['text']!r}")
+    # In time in the preview, too late at the tap.
+    near = datetime.now(IST).replace(second=0, microsecond=0, tzinfo=None) + timedelta(minutes=6)
+    shown = ask(env, f"/move-occurrence {tabla} {at(3, 3, 44):%Y-%m-%d %H:%M} {near:%Y-%m-%d %H:%M}", "once?")
+    check(none not in shown["body"]["text"], f"{shown['body']['text']!r}")
+    time.sleep(max(0, (near - timedelta(minutes=5) - datetime.now(IST).replace(tzinfo=None)).total_seconds()) + 1)
+    done = press(env, *confirmation([shown]))
+    check(any("Moved once" in x and none in x for x in texts(done)), f"{texts(done)}")
+    clean(env, lost)
+
+
+def held_not_sent(env):
+    """/held could not send its question: the answer page that is already open still works."""
+    t, lost = tag(), unsettled(env)
+    approve(env, f"Schedule Sitar {t} every day at 3:55 AM; none")
+    key = by_title(env, f"Sitar {t}")[0][0]
+    held = at(5, 3, 55)
+    env.admin.execute("DELETE FROM beta.occurrence WHERE rule=%s AND starts=%s", (key, held.replace(tzinfo=IST)))
+    approve(env, f"Schedule Lunch {t} on {held:%Y-%m-%d} at 3:55 AM; none")
+    env.restart(kill=False)
+    time.sleep(4)
+    offer = one(tap(env, ask(env, "/held", f"Sitar {t}", "is on hold"), "Review"))
+    env.api.add_fault("drop", contains="is on hold")
+    say(env, "/held", timeout=60)
+    check(env.q("SELECT o.state FROM beta.occurrence_offer o WHERE o.rule=%s", (key,)) == [("offered",)], "the open answer page was closed")
+    ask(env, "/date")
+    tap(env, offer, "Skip")
+    check(env.q("SELECT decision FROM beta.occurrence_decision d JOIN beta.occurrence_review r ON r.id=d.review WHERE r.rule=%s", (key,))
+          == [("skipped",)], "the open answer page did not work")
+    clean(env, lost)
+
+
 CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
          ("UX-CLARIFY-OLD", clarify_old), ("UX-CLARIFY-OTHER", clarify_other), ("UX-CONFIRMATION", confirmation_text),
          ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help),
          ("UX-CLAUSE-KEPT", clause_kept), ("UX-SAME-NAME", same_name), ("UX-REMINDER-WORDS", reminder_words),
          ("UX-MODIFY-NEW-REQUEST", modify_new_request), ("UX-CANCEL-PAUSED", cancel_paused),
          ("UX-SKIP-PLAIN", skip_plain), ("UX-REPLACE-AFTER-SKIP", replace_after_skip), ("UX-REPLACE-LENGTH", replace_length),
-         ("UX-MOVED-PAUSED", moved_paused), ("UX-SKIP-YEARLY", skip_yearly), ("UX-SKIP-HELD", skip_held)]
+         ("UX-MOVED-PAUSED", moved_paused), ("UX-SKIP-YEARLY", skip_yearly), ("UX-SKIP-HELD", skip_held),
+         ("UX-MOVE-NEAR", move_near), ("UX-HELD-NOT-SENT", held_not_sent)]

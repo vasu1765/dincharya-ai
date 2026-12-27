@@ -87,6 +87,42 @@ class HeldQuestion:
         return self.origins
 
 
+class OneFailure(unittest.TestCase):
+    def test_a_failed_schedule_is_returned_logged_and_named_in_status(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from dincharya.personal_service import roll_forward
+
+        class Worker:
+            handlers = []
+
+            def add_notice_handler(self, handler):
+                self.handlers.append(handler)
+
+            def remove_notice_handler(self, handler):
+                self.handlers.remove(handler)
+
+            def execute(self, _):
+                for text in (f"projection failed: {RULE} P0001", "another notice"):
+                    self.handlers[0](SimpleNamespace(message_primary=text))
+        with redirect_stderr(StringIO()) as log:
+            self.assertEqual(roll_forward(Worker()), [str(RULE)])
+        self.assertEqual((log.getvalue(), Worker.handlers), (f"operation=projection rule={RULE} sqlstate=P0001\n", []))
+        review = live_review()
+        self.assertEqual(review.projection_note(), "")
+        review.active_rules, review.not_projected = lambda: [(RULE, 1, "Yoga"), (uuid4(), 1, "Tea")], [str(RULE)]
+        self.assertIn("Schedules that could not be updated: Yoga. ", review.projection_note())
+
+
+class MovedNear(unittest.TestCase):
+    def test_reminders_whose_time_has_passed_are_named(self):
+        for rows, told in (([], ""), ([(60, False)], ""), ([(1440, True), (0, False)], "\nToo late for this date, not sent: 1 day before"),
+                           ([(1440, True)], "\nToo late for this date, not sent: 1 day before\nNo reminder will be sent for this date.")):
+            review = live_review()
+            review.conn.execute.side_effect = lambda *_: Mock(fetchall=lambda: rows)
+            self.assertEqual(review.move_reminders(RULE), told)
+
+
 class OnHold(unittest.TestCase):
     def test_held_asks_an_open_question_again_with_a_working_review_button(self):
         for more, told in ((0, ""), (1, "\n1 more question is waiting. Answer this one, then send /held again."),
@@ -127,6 +163,10 @@ class OnHold(unittest.TestCase):
         self.assertEqual((review.conflict_router.present_held_review.call_count, review.emit.call_count), (1, 1))
         say(review, "/held", 8)
         self.assertEqual(review.conflict_router.present_held_review.call_count, 2)
+        self.assertEqual(review.emit.call_args.args[2]["text"], "Nothing on hold needs an answer now.")
+        review.conflict_router.held_unsent = True
+        say(review, "/held", 9)
+        self.assertEqual(review.emit.call_args.args[2]["text"], "The question may not have arrived. Send /held again.")
 
     def test_dismiss_on_an_open_question_points_to_review(self):
         for reason, told in (("path_not_enabled", "This still needs an answer. Press Review."), ("decided", "This button is no longer current. Open /held or /rules.")):
