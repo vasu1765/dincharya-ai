@@ -45,8 +45,10 @@ If something is missing, I ask and offer buttons. You can also type the answer.
 Change or stop: open /rules, or say Cancel Yoga, Pause Yoga or Modify Yoga.
 Find one: /rules yoga · /rules weekly · /rules paused
 Explained: /settings help · /help lunar · /details before a Panchang question
-/abort drops an unfinished request. /observance janmashtami 2026 shows checked festival dates.
-I can’t schedule festivals or read photos and voice messages."""
+/abort drops an unfinished request. /observance diwali 2027 shows checked festival dates.
+Lunar dates: /tithi ekadashi, or “When is the next Ekadashi?”
+Beside a festival: Remind me 2 days before Diwali at 9 AM
+I can’t repeat festivals every year, or read photos and voice messages."""
 LUNAR_HELP = """Lunar words, in short
 
 Tithi: a lunar day. There are 30 in a lunar month, and the one at sunrise names the day.

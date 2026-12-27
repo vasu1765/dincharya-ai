@@ -254,7 +254,7 @@ class Interpretation:
 
 
 READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
-                                "/details","/observance","/settings"))
+                                "/details","/observance","/settings","/tithi"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
                     "or name a Tithi, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
 NO_LUNAR_DATES = ("I have no checked dates for that lunar schedule, so nothing was saved. Try the other month naming "
@@ -543,6 +543,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return reply(meant.reply)
             if meant is not None and not (begin and meant.text.startswith("/")):
                 text,u=begin+meant.text,{**u,"preview_note":meant.note}
+                m={**m,"text":text}                      # a later "make it 8" changes what was understood
         calendar_title = False
         if getattr(self, "daily", True):
             try:
@@ -692,6 +693,9 @@ class LiveReview(AnswerButtons,PersonalReview):
         if lower=="/observance" or lower.startswith("/observance "):
             from dincharya.daily_observance import observance_reply
             return reply(observance_reply(text))
+        if lower.split(maxsplit=1)[:1]==["/tithi"]:
+            from dincharya.lunar_dates import lunar_dates
+            return reply(lunar_dates(self.conn,self.owner,self.bot,text,now.astimezone(IST)))
         if lower=="/held":
             router=getattr(self,"conflict_router",None)
             if router is None:

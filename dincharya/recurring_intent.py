@@ -21,7 +21,7 @@ CIVIL_SCHEDULE = re.compile(
     r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
     r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}(?::[0-9]{2}\s*(?:am|pm)?|\s*[ap]m))"
     r"(?:\s+(?:बजे|baje|IST))?(?:,\s*but\s+don\x27t remind me\.?)?", re.I)
-CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
+CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|janma?shtami|rama? ?navami|जन्माष्टमी|राम ?नवमी|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
 GREGORIAN_LABEL = " (Gregorian calendar)"
 
 
