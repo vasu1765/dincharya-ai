@@ -248,10 +248,10 @@ class AnswerButtons:
     def several_requests(self, u, m, text, now):
         """A button for each request in `text`, or one reply to several questions. None when it is one request."""
         request, local = u["update_id"], now.astimezone(IST)
-        typed = self.choices is not None and self.choices.item(text, now.timestamp())
+        typed = getattr(self, "choices", None) is not None and self.choices.item(text, now.timestamp())
         if typed:
             return self.act(request, typed, m, now)
-        if self.choices is None or not whole(several.JOINS).search(find_schedule.Sentence(text).plain):
+        if getattr(self, "choices", None) is None or not whole(several.JOINS).search(find_schedule.Sentence(text).plain):
             return None
         saved = {}
 

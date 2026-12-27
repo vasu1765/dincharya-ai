@@ -165,7 +165,7 @@ class Study:
         from dincharya.daily_queries import read_command
         from dincharya.feedback_intent import panchang_question
         try:
-            if re.fullmatch(r"(?:(?:by|on|before) )?(?:today|tomorrow|aaj|kal|parso|आज|कल|परसों)(?: (?:tak|तक))?[.!]?", text, re.I):
+            if re.fullmatch(r"(?:(?:by|on|before) )?(?:tomorrow|kal|parso|कल|परसों)(?: (?:tak|तक))?[.!]?", text, re.I):
                 return False                                    # an answer, though no deadline
             return bool(len(text) > 80 or OTHER.search(text) or read_command(text) or parse_learning(text, now.astimezone(IST).date())
                         or panchang_question(text, now))
