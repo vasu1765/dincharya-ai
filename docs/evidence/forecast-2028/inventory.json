@@ -1,0 +1,302 @@
+{
+ "cross_checks": {
+  "boundary_with_previous_period": "every rule continues, no lunar date twice or missing",
+  "previous_period_reproduced_byte_identical": true,
+  "regenerated_byte_identical": true
+ },
+ "engine_sha256": "5e1942e08cd5578377ac8b081b0adaac7fe74cea7073d741221f9a4a1dd16077",
+ "evidence": "algorithm",
+ "files": {
+  "amanta-01.profile": "a887168369d6f67adf3f952da10fb6f7acebe623ea44c4649c2590c55b555a27",
+  "amanta-01.qualification": "50284ffbdef348663697c2e9c52ff4fdc0a24b8e3884bac8016d557fff68c384",
+  "amanta-02.profile": "9cd57226a75fb69b1e60636989b27915e3bba9e219ea05c89aeeb1ca1588da00",
+  "amanta-02.qualification": "046d71cddee4a94d18be55ec84dcc3fb9d3852f1718d2e5998a18662213854c3",
+  "amanta-03.profile": "9adab32ec2d1b8470de480c56477e3868f4f02b043cc966f38c59d53097aff13",
+  "amanta-03.qualification": "25532d4ec562b03418a840cd6acd5d80fdc90fd8987a906e9425ba931a759022",
+  "amanta-04.profile": "47afa89414818be2125482e43db5a6d28969313170659a67ca74928709cac289",
+  "amanta-04.qualification": "1d9bd34028c6f988d71e4c9ee6a44e6b128db733b8b05d06620fc94fef1b52f0",
+  "amanta-05.profile": "1e2da67316d1f985b96717b1a83876e04067193999482f8104bd39228b6aa0a8",
+  "amanta-05.qualification": "6b8481983c9ea418523e6876876ac9711e0c4e5a604e2358bc2f4413ec496e99",
+  "amanta-06.profile": "dd1452622703f66b8278c5efddbacd60cc208f8d121e155259aee0e9d72a3e96",
+  "amanta-06.qualification": "a09f31c27d61f0839cf94581a1ecdc2845fa5273d77d38621553d40468b02b16",
+  "amanta-07.profile": "b6d20967e8052a47d8b2df559069f7fd945b3a68c27ab7c87378de40e9aa3a9b",
+  "amanta-07.qualification": "0a601302437add5a1699bae454064e3f703d145ee9edbffb26ca46848bb6e3d1",
+  "amanta-08.profile": "d7d8e2db3cb98384e40083e08fe33b73b08b4149c84f1bb802ab42c0f85cd00c",
+  "amanta-08.qualification": "e56519092259f64b9ee69aa7585668e356c09967d98efd4cef26bd58c50d7a09",
+  "amanta-09.profile": "5947b987c21a043fb66b8f529773bd124efce68a754c28e9634664c5adb34e28",
+  "amanta-09.qualification": "412092673ef47c07e03ec8fcc41dc631a9a606d0a14cd8f088c988a6a5a3298c",
+  "amanta-10.profile": "1936131f16ac9171b8200b4b36ca3d8a63c47dfe2dde8af3aa64e05b0f57b9b2",
+  "amanta-10.qualification": "7d2e773067e80ea0b7919322df45caa8f98016108f83aaf0241d70f32bc00c3b",
+  "amanta-11.profile": "242c5edf10879c3bd9cf1e45d405ef68e5c31eced09bc3630be0aaa9b2bd61c9",
+  "amanta-11.qualification": "755eae0722ee5d9e86fe83580132ce2906bbd796e4d925454179d922d0d4d5d5",
+  "amanta-12.profile": "a6aa485d662291bbe54a1a8fcb15af70647ac23b1e5a422a1f41d31f36d59fe2",
+  "amanta-12.qualification": "2825d69906dc42cc3f2a7ef2a3edfee9b40248bd18c31077d6fb3ce7b7cc2596",
+  "amanta-13.profile": "f69202923d5239f01b82565cee9e3770f13a67d9684e9fe3128e23835e595d2b",
+  "amanta-13.qualification": "f0cda9c94a0e518bb9d5db244df4639c04e45ab9de19e04f74e23a7b31d95756",
+  "amanta-14.profile": "e9510877cf8a0d774124a5b6d66f581ab2ec72bc4685df4d4e4a80803c90b09e",
+  "amanta-14.qualification": "c47fdd7e43b6a384b419f7749674ced64228757ac947be87134f49a174054960",
+  "amanta-15.profile": "b97739c90dfa7fa920b08ab1c87f58a169fc8ce752f008572338b4d69c0f23e8",
+  "amanta-15.qualification": "870e0c1a86706f2a605e17fc852247cc9fbac7f88a2c92f102dfaad3123472db",
+  "amanta-16.profile": "8d5fdcb161ddc45a90e448cce81bc83e9f7ebd431d173d6e53b1699d399a06b4",
+  "amanta-16.qualification": "d320b4ba380481be23142b64a76415a6c8a4a55df7ec972700bf0c3c072df86a",
+  "amanta-17.profile": "34402da9de2f0a7d3e0d915b956464bc5cbfe65982ff8bd06bfefe587ae6a0d9",
+  "amanta-17.qualification": "09f0399d33e902f9175e923a099264edc58aaa6d0f7977690b720c2b35644fbc",
+  "amanta-18.profile": "74d302a04f47069f1778a11b7fdfafd805f58ffe3cbe0850233954ba072980b3",
+  "amanta-18.qualification": "593c0104f202281c774b4eb0a2f3a76977358a1a2e56ff6cb70b7648377657f3",
+  "amanta-19.profile": "3243e33138a296ceda3481ca441d6a15af127bb1d85fc236d5c9382f7e590bd2",
+  "amanta-19.qualification": "9774f05cc581875c26b9a97620a58958f1b76409276d6870f93fa92367036c71",
+  "amanta-20.profile": "c1fd81e90715f04cc757c3c49adb329bab5db6e51023293794b59f6742c9026b",
+  "amanta-20.qualification": "b59af5ce0276687d77018b9d011e739db70927fb08a797b67c9adcfe3dd5ccb6",
+  "amanta-21.profile": "b08873327816d0898bc72147ddd566adb176a6e11fa90868c8429beaa685023c",
+  "amanta-21.qualification": "3ab4ba5fe75a4b23a0830966f1b07923f83c39c7cdc4fd1cade8bb374832b548",
+  "amanta-22.profile": "7316c84e8891d4adc61483809da6809d46c0653dd3643e363e4efba00e2c2c27",
+  "amanta-22.qualification": "cc505d3b2d380f44fb773ba56d7dccd6d8a5fb3ecf328c8b7861811655045e0b",
+  "amanta-23.profile": "badc66e83afe8424a4b6d9fbd0bef37d1ac6f794040050ba48d8764e65bfa331",
+  "amanta-23.qualification": "1c395433c075436d10235a9dcf9293c194f61021fea5d0de95413ede3ae1ba04",
+  "amanta-24.profile": "1ade59910bfe23cc6c68627c5a407e1a66fccd6b1e2db360481f62b76ef05413",
+  "amanta-24.qualification": "8cf9a7fc546f0847e5b3b2da64ce910cfe40c8c70ff8830c765870f06a69122b",
+  "amanta-25.profile": "3111a84198a54d0b45abd8a1c595e08560924ebde2f905592715ac484efdb685",
+  "amanta-25.qualification": "3e2d1ea185f841c6eb0de22c302800a1cd1462a7440ac92fe4b49d04ecabb617",
+  "amanta-26.profile": "9b1b05a196e9b73ddcce934a1fee57894705d882092f66389e80d5fb193ed8fd",
+  "amanta-26.qualification": "0ee73d3bb81b009bde17017aac7331f70884d83199f5b0f13b9bacce04c7fb59",
+  "amanta-27.profile": "844808ac35feb6fe5344771708442549fa177c1fb724cc6857ef45f463a3de5b",
+  "amanta-27.qualification": "d4047ee9ecde6bc94952a1ead91f7fe3ad8c4212b8948156b45ce4d525dd2fd7",
+  "amanta-28.profile": "0a3623ed5139acad6c35b01f58ac58855f5ac8e7c48605a17a48641c0cf29ce2",
+  "amanta-28.qualification": "34da83ef8b4327f34f321be99e48cf43dc1c8738e06f68008679e01dbd3af57f",
+  "amanta-29.profile": "1e9d42ac9552c78b194d8e632c0a6b2ba1a7f84c1fc3e2034d6d650666f1b2c7",
+  "amanta-29.qualification": "dcc59f3d29f949db4b8617dfe5429b49862170d01fdf521e2f55f8303e204d4e",
+  "amanta-30.profile": "edb9a9f4f3a4c2181872d1d3226748461bd640ebb7d25174392387c5e1cbc351",
+  "amanta-30.qualification": "5b4dead93d6e0b745d243b5ad2595bfa694eb8cfc2066928d673fbe24b5dc880",
+  "purnimanta-01.profile": "ea41f133d4b31d19b6cb54cc79d507dc8e5b89836924cd4764431d8438967db9",
+  "purnimanta-01.qualification": "8891e050eff185d7bd8d37f3da01ea98fc5d4c50a8e356bf1c7c554e7ba5d915",
+  "purnimanta-02.profile": "6a2de8622cc0a7fe8483c924d7a1d6293f03d1b05409337ccb75ad542be9519b",
+  "purnimanta-02.qualification": "bfce4f3eb2ac06d5e8f3c2cfc9d225e1c0df3a3d380a9bd1cf4e21059daf2d27",
+  "purnimanta-03.profile": "b87ca884980af6d3d2c22e530339bf29a82b8daa6fe482a47c68e1fddc56905c",
+  "purnimanta-03.qualification": "b5541f61bacfb6e82ea594b1d94ef3e433daaf006ed42fd682c35d54f8eb6c0e",
+  "purnimanta-04.profile": "5aaac09b561046204a63f9f6d5b0f686eb8e16ace3e073d448b440439c19119a",
+  "purnimanta-04.qualification": "ef4e1ce1da1a9b05f9995f293070a51d84bac1cd000ff4b10e347c136e1624fd",
+  "purnimanta-05.profile": "8f9ab5e413b88089bb3779a496f8a3ba0e26a7bc19cc15d6fec16467e425801a",
+  "purnimanta-05.qualification": "1cec1f250821593a811fa84a0ffd3d5ee26a0e7e9648fc152c6a8dcbddf6ea25",
+  "purnimanta-06.profile": "e85fba051aa4f1b2cbe35618d6f089c158bc12f57a21c9c3d05c3d45dce7b2a2",
+  "purnimanta-06.qualification": "5aeebde46d73b358dbd1f9fee641c887fc9dd4ef44d3faf110eaeae2d30aa8ae",
+  "purnimanta-07.profile": "56b62d809a2c0be45bf6c7cb8dce8af2c4e0bd49159da280a34c37d85604f26d",
+  "purnimanta-07.qualification": "eb50190ead91a0744f26468129990aeb5b154b8d5699726bdb11f026b8f3375a",
+  "purnimanta-08.profile": "db722b9c692b432f7657042239f3e32aa815933ca1cd04104d4358a225024e9b",
+  "purnimanta-08.qualification": "febe86a07f76f30a6a89ca7d14bbe535cd4a210a6ffdbd0ab16d7d090932cf27",
+  "purnimanta-09.profile": "044e9eb9fac082134503bed31ca0cfd31e96a1a7337fe0f18908b5b673040125",
+  "purnimanta-09.qualification": "476b87fb747cb40e4ebcf4c41317b05564a908e06a87bd9dcfd888d92ede874b",
+  "purnimanta-10.profile": "41e9d87c505eae31bf8bf5880fcad48769898337597b96057fcf3f09123e16fc",
+  "purnimanta-10.qualification": "d5aef8d545190e3de12e632d52d4dc4de441be2e01e93e7279e06a8a7c39a4e0",
+  "purnimanta-11.profile": "f61e397f6b88a5a67b56d2207c98fa0d8d11d1ace118fd219a6d80e5dbdb15a6",
+  "purnimanta-11.qualification": "656f5bebfd84fdde8cf763263eca22a346af1f5338a606e43e968d66923498bb",
+  "purnimanta-12.profile": "baaacce90c8f44dcc63eb1ead927f096626c38d9a0d185ed3461714618af5b1b",
+  "purnimanta-12.qualification": "827e0f993e6df361375db1d18ff2aad6b9b417c068ea204fcc4e213d6e19aea7",
+  "purnimanta-13.profile": "6ee1433fb5112540f412e7adbd4727b0c193d43df46b42b7f948b8f763641821",
+  "purnimanta-13.qualification": "25ea3905e3b7d0b6b92041bbedc6f877103204ffebf3f760f82f5bba1edff75a",
+  "purnimanta-14.profile": "81f66517b0ff8a8fc4aa915a845d4439e02557c0bcf640365363b5595ce9d296",
+  "purnimanta-14.qualification": "980463934cd9fb765bbb3942a23fb69955d18d9d73eb3ea240e7152dbb043d71",
+  "purnimanta-15.profile": "dd8f082ddda415da4bfce32b84340b29856b7980227ed85ff89b4171657cabed",
+  "purnimanta-15.qualification": "6c0e7a213de45d990b1e2f025c9bb69af28e83298918726064b0156a5c49f1d3",
+  "purnimanta-16.profile": "a53052223d5ee758021de20cd01ce982d0ce99030b8f7961ddca10da9dfa50a2",
+  "purnimanta-16.qualification": "277e2aa19c4c3fb3148c7af3f4ca41e12f52d730382ac5b0d36e388cac2b2523",
+  "purnimanta-17.profile": "7f82da8588c00511e73190b5c21f5d9ef23b291982ad64d83613a2e0594aba05",
+  "purnimanta-17.qualification": "c919ca494325122bffef7a68b52c7d97f7881e923a75b6c9919e3d83103b1c46",
+  "purnimanta-18.profile": "fe83bf73dd79dd543b3abe6dd8b13cb74dd4eea6d27e270d4bfdb4df030ab5d3",
+  "purnimanta-18.qualification": "aaa0efdb3c168ffa1efb250552dc46ad5a3e6001103ce26eab530c5dd8acfdac",
+  "purnimanta-19.profile": "a139e7b7961b55195bc825b1259dffb03ee491b277b54e0f1f6230c643fc3e75",
+  "purnimanta-19.qualification": "7a479e193df14f553d8dce6a78ae268af45365c49604d89897e3e53786607908",
+  "purnimanta-20.profile": "7c093c487615027ce885957de12c80d005f0221ea3f417e2328a4304512d9092",
+  "purnimanta-20.qualification": "2f0b93fe5282762f95f33996c784b5891e5013570b3f850377bc50679a9cdb71",
+  "purnimanta-21.profile": "fe0c294f41770acc797beb05d5ed81a2df82b0497a74ac085ff1add74259ed1a",
+  "purnimanta-21.qualification": "17216f7cf5fb20a8c7cef2e64f3534ceecd00295b2e15fbc98124361c23aefed",
+  "purnimanta-22.profile": "e8dfec07551425663c40cbf5dc413bc86a06c5ce2408a240a4fe14a4403928b6",
+  "purnimanta-22.qualification": "057f88f3ac7239996c509e9d2d9aea975d2641e103037711b9466fd78dd2efda",
+  "purnimanta-23.profile": "91f04bf35c5b8f4a28c69288940c6ebf2f297234808c38578e9c442f32fc9ec4",
+  "purnimanta-23.qualification": "05df51adc4de7e3a6a7b40925bfe7eeee58402f114b5df334c1ce4ae167dbf28",
+  "purnimanta-24.profile": "48416b06add0b35a26a56390d339c3be76824ed3c77cdcc1af5f6fe52039dd3b",
+  "purnimanta-24.qualification": "159f924e9074699268661e1c2444409eafe6fd05bd6d5d7750cb087995a26b2e",
+  "purnimanta-25.profile": "182635011957e0eddcac7ddc09d5b77f279662444c691672291c88497f240ce4",
+  "purnimanta-25.qualification": "00c6eb904389d32f2d25765932067c3f730e4dc89b4fa9c997654cf90b7a79d4",
+  "purnimanta-26.profile": "6cf0f9f85cbb48111b7892a5fd8e68a61848f37d99297bbb1e6d2b41c88f00ae",
+  "purnimanta-26.qualification": "d387e3955c8de8a27f50d66c40b53b77e182547bf9556a2b4fd8600f630ec43e",
+  "purnimanta-27.profile": "fb89afa3acb5ab28f1fb1bc036ac6dcfc44e57d1ebf6383cea4ec4f250381225",
+  "purnimanta-27.qualification": "2916215520f2ad1e178c58b328dd7bdc696560a1b1ecc0d03f624cec5162ce6d",
+  "purnimanta-28.profile": "81c5d0e266bbca708571c7a0d8923275f1a70962943beafa15fc79c98331dded",
+  "purnimanta-28.qualification": "4a7d3a7d61ce7fa242d52c6a8d9bdd40a7195cb344cfc68ec19ad59ffedb8d41",
+  "purnimanta-29.profile": "bc73409278a65867ffc468d080b8472d5bf6f3f43480f0a168692ab889c192b9",
+  "purnimanta-29.qualification": "8e1d59a4b63c31f478d6902c9981eeccc6f3ba505b65a64871b5beb02889e082",
+  "purnimanta-30.profile": "ff60aff3940c0b4787b8f1a057ce7c7b3da253e0d1fed77b36165a249880d180",
+  "purnimanta-30.qualification": "62062ce2582767ec3c26de1c89e7ebacde366bcf85cd08d3f0e8ccc06c7ee9e7"
+ },
+ "first_day": "2028-01-01",
+ "generator": "tests/calendar_publication_inventory.py",
+ "kernel_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+ "last_day": "2028-12-31",
+ "min_margin_seconds": 593,
+ "outcomes": {
+  "guarded": 20,
+  "repeated": 14,
+  "selected": 684,
+  "skipped": 26
+ },
+ "rules": "monthly, ordinary, repeated=review, ordinals 1-30, amanta and purnimanta",
+ "scope_sha256": "c42d4cdfed7ffa8a3bf795a4272d2cea59f1a8d80aa5d65b9db77056e6de2f49",
+ "version": 1,
+ "window": {
+  "end_exclusive": "2029-01-01",
+  "first": "2028-01-01",
+  "previous_end_exclusive": "2028-01-01"
+ },
+ "withheld": [
+  [
+   "2028-01-12",
+   16,
+   "skipped"
+  ],
+  [
+   "2028-01-30",
+   4,
+   "guarded"
+  ],
+  [
+   "2028-02-01",
+   5,
+   "guarded"
+  ],
+  [
+   "2028-02-07",
+   12,
+   "skipped"
+  ],
+  [
+   "2028-02-13",
+   19,
+   "skipped"
+  ],
+  [
+   "2028-02-21",
+   27,
+   "repeated"
+  ],
+  [
+   "2028-03-11",
+   15,
+   "guarded"
+  ],
+  [
+   "2028-03-11",
+   16,
+   "guarded"
+  ],
+  [
+   "2028-03-24",
+   29,
+   "repeated"
+  ],
+  [
+   "2028-04-05",
+   11,
+   "skipped"
+  ],
+  [
+   "2028-05-07",
+   14,
+   "skipped"
+  ],
+  [
+   "2028-05-16",
+   23,
+   "guarded"
+  ],
+  [
+   "2028-05-17",
+   24,
+   "guarded"
+  ],
+  [
+   "2028-05-29",
+   6,
+   "skipped"
+  ],
+  [
+   "2028-06-29",
+   8,
+   "skipped"
+  ],
+  [
+   "2028-07-10",
+   19,
+   "repeated"
+  ],
+  [
+   "2028-07-22",
+   1,
+   "skipped"
+  ],
+  [
+   "2028-08-14",
+   24,
+   "guarded"
+  ],
+  [
+   "2028-08-15",
+   25,
+   "guarded"
+  ],
+  [
+   "2028-08-22",
+   3,
+   "skipped"
+  ],
+  [
+   "2028-09-04",
+   16,
+   "repeated"
+  ],
+  [
+   "2028-09-17",
+   29,
+   "skipped"
+  ],
+  [
+   "2028-10-18",
+   1,
+   "skipped"
+  ],
+  [
+   "2028-10-29",
+   12,
+   "repeated"
+  ],
+  [
+   "2028-11-13",
+   26,
+   "guarded"
+  ],
+  [
+   "2028-11-13",
+   27,
+   "guarded"
+  ],
+  [
+   "2028-12-01",
+   15,
+   "repeated"
+  ],
+  [
+   "2028-12-03",
+   17,
+   "skipped"
+  ],
+  [
+   "2028-12-16",
+   1,
+   "skipped"
+  ],
+  [
+   "2028-12-19",
+   4,
+   "repeated"
+  ]
+ ]
+}

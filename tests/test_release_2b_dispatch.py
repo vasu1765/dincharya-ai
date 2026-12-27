@@ -573,6 +573,6 @@ class DispatcherTest(TestCase):
         self.assertIn("Smarta (Drik Panchang): 15 August",choice)
         self.assertIn("Vaishnava (ISKCON Delhi): 16 August",choice)
         self.assertEqual(self.route("/observance janmashtami 2026").count("04 September"),1)
-        self.assertIn("no checked date",self.route("/observance janmashtami 2028"))
+        self.assertIn("no checked date",self.route("/observance janmashtami 2029"))
         self.lookup.assert_not_called()
         self.assertFalse(any("draft" in sql for sql,_ in self.calls))
