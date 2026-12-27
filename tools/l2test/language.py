@@ -111,7 +111,11 @@ def hindi_lunar(env):
 
 def hindi_create(env):
     t = tag()
-    shown = ask(env, f"परसों शाम साढ़े चार बजे चाय {t} रखो, 10 मिनट पहले याद दिलाना", f"चाय {t}", "4:30 PM", "Parso = the day after tomorrow")
+    text = f"परसों शाम साढ़े चार बजे चाय {t} रखो, 10 मिनट पहले याद दिलाना"
+    if datetime.now(IST).hour < 4:                  # just after midnight the bot asks, as for kal
+        check("two days" in (reply := ask(env, text)["body"]["text"]), reply)
+        return
+    shown = ask(env, text, f"चाय {t}", "4:30 PM", "Parso = the day after tomorrow")
     saved(env, shown, t, title=f"चाय {t}", frequency="once", at_time="16:30", starts=day(2), offsets=[10])
 
 
