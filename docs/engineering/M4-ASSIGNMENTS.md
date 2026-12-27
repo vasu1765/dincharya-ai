@@ -103,7 +103,7 @@ study plan can be cancelled, and a paused lunar schedule is listed so that it ca
 **WP10. Lunar schedules that run out.** (a) One Telegram message 14 days before the last date. (b) Automatic continuation into the next adjacent, qualified and
 published period. No gap, no repeated date, and never past published dates.
 
-**WP11. Remove the approval locks.** Three M2 locks refuse any edit to the old parser. The byte comparison goes for `recurring_intent.py`, `beta_preview.py` and
+**WP11. Remove the approval locks.** Done, see [the note](M4-PARSER-UNLOCK.md). Three M2 locks refuse any edit to the old parser. The byte comparison goes for `recurring_intent.py`, `beta_preview.py` and
 `test_beta_cycle1.py` only; their tests, the other 69 reviewed files and review stay.
 
 ## Do not build
