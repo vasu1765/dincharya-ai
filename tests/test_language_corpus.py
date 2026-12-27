@@ -69,7 +69,7 @@ class PhrasesTests(unittest.TestCase):
 
     def test_all_are_right(self):
         file = report.read(ROOT / "tests/corpus/phrases.json")
-        results = report.evaluate([c for c in file["cases"] if c["id"].startswith("OWN-manage")], file)
+        results = report.evaluate(file["cases"], file)
         self.assertEqual({i: r for i, r in results.items() if r[0] != "right"}, {})
 
 
@@ -169,7 +169,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual((label, [d["time"] for d in world.press(message, data)["did"]]), ("6 PM", ["18:00"]))
 
     def test_learning_is_on_only_when_the_case_says_so(self):
-        self.assertEqual(report.World(goals={}).say("I want to learn chess")["did"], [dict(kind="study_goal", title="chess")])
+        self.assertEqual(report.World(goals={}).say("I want to learn chess")["did"], [dict(kind="study_goal", title="chess", target_date=None)])
         self.assertEqual(report.World().say("I want to learn chess")["did"], [])
         plan = report.World(goals={"Algebra": ["Matrices"]}).say("/plan Algebra Mon Wed 7pm 45 min")["did"]
         self.assertEqual(report.matches(dict(kind="study_plan", title="algebra", time="19:00", duration=45), plan[0]), [])

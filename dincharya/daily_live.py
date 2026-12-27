@@ -530,6 +530,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             if self.daily and not text.startswith("/"):
                 changed=self.change_preview(u,m,text,now)
                 if changed is None:
+                    changed=self.several_requests(u,m,text,now)
+                if changed is None:
                     changed=self.saved_schedule(request,m,text,now)
                 if changed is not None:
                     return changed

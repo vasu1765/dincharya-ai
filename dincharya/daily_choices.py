@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import date, time, timedelta
 import re
 
-from dincharya import conversation, find_schedule, telegram_ui as ui
+from dincharya import conversation, find_schedule, several, telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import TITLE, Clarify
@@ -158,6 +158,12 @@ class AnswerButtons:
                 return self.follow(request, plan, m, now) if day == now.astimezone(IST).date() else self.reply(request, ui.EXPIRED)
             if kind == "rule":
                 return self.rule_choice(request, *rest, now)
+            if kind == "item":                                          # one of several requests, with its own preview
+                day, text = rest
+                if day != now.astimezone(IST).date():
+                    return self.reply(request, ui.EXPIRED)
+                m = {**m, "text": text}
+                return self.message({"update_id": request, "message": m}, m, now)
             if kind == "named":
                 return self.choose(request, *rest, now) or self.reply(request, "That schedule changed in the meantime. Open /rules again.")
             if kind == "lunar":
@@ -237,6 +243,44 @@ class AnswerButtons:
         if isinstance(q.get("id"), str) and 0 < len(q["id"]) <= 128:
             self.acknowledge_replay(dict(callback_query_id=q["id"], text=text[:190]))
         return text
+
+    # -- several requests -------------------------------------------------------------------------------------------
+    def several_requests(self, u, m, text, now):
+        """A button for each request in `text`, or one reply to several questions. None when it is one request."""
+        request, local = u["update_id"], now.astimezone(IST)
+        typed = self.choices is not None and self.choices.item(text, now.timestamp())
+        if typed:
+            return self.act(request, typed, m, now)
+        if self.choices is None or not whole(several.JOINS).search(find_schedule.Sentence(text).plain):
+            return None
+        saved = {}
+
+        def schedules(wish):
+            if wish not in saved:
+                saved[wish] = self.saved(wish, local.date())
+            return saved[wish]
+
+        found = several.items(text, local, schedules, lambda title, day: self.starts(title, day, now))
+        if not found:
+            return None
+        if len(found) > several.LIMIT:
+            return self.reply(request, several.TOO_MANY)
+        if all(item.command for item in found):
+            return self.reply(request, "\n\n".join(self.answered(request, m, item.text, now) for item in found))
+        listed = "\n".join(f"{n}. {item.label}" for n, item in enumerate(found, 1))
+        rows = [[(f"{n}. {item.label}", ("item", local.date(), item.text))] for n, item in enumerate(found, 1)]
+        return self.reply(request, f"I found {len(found)} requests and prepare one request at a time. Press each of them; only Confirm saves.\n\n{listed}",
+                          self.choices.list_items(rows, now.timestamp()))
+
+    def answered(self, request, m, text, now):
+        """The reply to one question, without sending it."""
+        said, m = [], {**m, "text": text}
+        self.reply = lambda request, text, rows=None: said.append(text) or text
+        try:
+            self.message({"update_id": request, "message": m}, m, now)
+        finally:
+            del self.reply
+        return "\n".join(said)
 
     # -- schedules by name -----------------------------------------------------------------------------------------
     def active_rules(self):

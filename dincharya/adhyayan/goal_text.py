@@ -1,9 +1,10 @@
 """Reads the deadline, level and weekly time of a goal, from a command or from the answer to a question."""
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 import re
 
 from dincharya.lunar_intent import Clarify
+from dincharya.read_fields import NUMBERS
 
 MONTHS = "January February March April May June July August September October November December".split()
 _HINDI = "जनवरी फरवरी|फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर|सितम्बर अक्टूबर|अक्तूबर नवंबर|नवम्बर दिसंबर|दिसम्बर".split()
@@ -20,21 +21,32 @@ _END = rf"(?:the\s+)?(?:end\s+of\s+)?{_MONTH}[\s,]*{_YEAR}"
 _DATE = "(?:(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?,?\\s+)?(?:" + _WORDS + ")|" + _NUMERIC.replace("([-/.])", "[-/.]") + "|" + _END + ")"
 _BY = r"(?:(?:on\s+or\s+before|no\s+later\s+than|by|before|until|till|deadline(?:\s+is|\s*:)?|target(?:\s+date)?(?:\s+is|\s*:)?)\s*)"
 _NOTHING = r"(?:(?:there\s+is\s+)?(?:no|without)\s+(?:a\s+|any\s+)?(?:deadline|end\s+date|target\s+date)|(?:koi|कोई)\s+(?:deadline|समय\s*सीमा)\s+(?:nahi|nahin|नहीं)(?:\s+(?:hai|है))?)"
-_LEVEL = (r"(?:(?:i\s+am|i['’]?m|main|मैं)\s+)?(?:(?:an?|at|as)\s+)?(?:(?:complete|total|absolute)\s+)?"
-          r"(?P<level>beginner|intermediate|advanced|any|शुरुआती)(?:\s+level|\s+hoon|\s+hun|\s+हूँ)*")
-_WEEK = r"(?:\s*(?:(?:a|per|each|every|/|in\s+a|har|हर)\s*(?:week|wk|hafte|हफ्ते|सप्ताह)|weekly)(?!\w))"
-_AMOUNT = rf"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT})"
-_TIME = (rf"(?:(?:about|around)\s+)?(?:{_AMOUNT}(?:\s*(?:and\s+)?(?P<extra>\d+)\s*(?:minutes?|mins?|m|मिनट))?{_WEEK}|"
-         r"(?:weekly|per\s+week|har\s+hafte|हर\s+हफ्ते|hafte\s+me(?:in)?|हफ्ते\s+में)\s+"
+_COUNT = r"(?:\d+(?:\.\d+)?|half(?:\s+an?)?|aadha|आधा|an?|" + "|".join(sorted(map(re.escape, NUMBERS), key=len, reverse=True)) + ")"
+# "In six months", "6 mahine mein", "end of next year": a deadline that counts from today.
+_PERIOD = r"(?P<{0}>days?|din|दिन|weeks?|hafte|hafton|हफ्ते|हफ्तों|months?|mahine|mahino|mahinon|महीने|महीनों|years?|saal|साल)"
+_SPAN = (rf"(?:(?:in|within)\s+(?:the\s+next\s+)?(?P<n1>{_COUNT})\s+{_PERIOD.format('p1')}(?:\s+time|\s+from\s+now)?|(?P<n2>{_COUNT})\s+{_PERIOD.format('p2')}\s+(?:from\s+now|me(?:in)?|में|ke\s+andar|के\s+अंदर|tak|तक)|"
+         r"(?:by\s+|before\s+)?(?:the\s+)?end\s+of\s+(?P<which>this|the|next)\s+(?P<ending>year|month)|(?P<hindi>is|agle|इस|अगले)\s+(?P<ends>saal|mahine|साल|महीने)\s+(?:ke\s+(?:ant|end)|के\s+(?:अंत|आखिर))(?:\s+(?:tak|तक))?)")
+SPAN = re.sub(r"\?P<\w+>", "?:", _SPAN)
+DATED_UNTIL = rf"{_DATE}\s+(?:tak|तक)"
+_LEVELS = {"beginner": r"(?:beginner|novice|newbie|new(?:\s+(?:to|at)\s+(?:this|it|that))?|(?:starting\s+)?from\s+(?:scratch|zero)|just\s+starting|naya|nayi|नया|नई|shuru\s+se|shuruaati|shuruati|शुरू\s+से|शुरुआत\s+से|शुरुआती|नौसिखिया)",
+           "intermediate": r"(?:intermediate|medium|madhyam|मध्यम|(?:some|a\s+little)\s+(?:experience|knowledge)|know\s+the\s+basics|thoda\s+(?:bahut\s+)?aata\s+hai|थोड़ा\s+(?:बहुत\s+)?आता\s+है)",
+           "advanced": r"(?:advanced|expert|experienced|अनुभवी|उन्नत)"}
+_LEVEL = (r"(?:(?:i\s+am|i['’]?m|i\s+have|i(?=\s+know)|main|mai|मैं|mujhe|मुझे)\s+)?(?:(?:an?|at|as)\s+)?(?:(?:complete|completely|total|absolute|totally|bilkul|बिल्कुल|quite)\s+)?"
+          rf"(?P<level>{'|'.join(_LEVELS.values())}|any)(?:\s+(?:level|learner|hoon|hun|hu|हूँ|हूं)(?!\w))*")
+_WEEK = r"(?:\s*(?:(?:a|per|each|every|/|in\s+a|har|हर)\s*(?:week|wk|hafte|हफ्ते|सप्ताह)|weekly|hafte\s+me(?:in)?|हफ्ते\s+में)(?!\w))"
+_DAILY = r"(?:(?:a|per|each|every|/|in\s+a|har|हर)\s*(?:day|din|दिन)|daily|roz|rozana|roj|रोज़?|रोज़|रोज़ाना|din\s+me(?:in)?|दिन\s+में)"
+_AMOUNT = rf"(?P<amount>{_COUNT})\s*(?P<unit>{_UNIT})"
+_TIME = (rf"(?:(?:about|around)\s+)?(?:{_AMOUNT}(?:\s*(?:and\s+)?(?P<extra>\d+)\s*(?:minutes?|mins?|m|मिनट))?(?:{_WEEK}|\s*(?P<daily>{_DAILY})(?!\w))|"
+         rf"(?:weekly|per\s+week|har\s+hafte|हर\s+हफ्ते|hafte\s+me(?:in)?|हफ्ते\s+में|(?P<daily2>{_DAILY}))\s+"
          + _AMOUNT.replace("amount", "amount2").replace("unit", "unit2") + ")")
 _FREE = r"(?:no|without\s+(?:a\s+)?)\s*(?:weekly\s+)?(?:time\s+)?limit(?:\s+(?:a|per)\s+week)?"
 _TAG = r"(?P<tag>academic|career|language|spiritual|general)"
 _AFTER = r"(?=$|[\s,;.!।])"
 _ITEMS = tuple((name, re.compile(pattern + _AFTER, re.I)) for name, pattern in (
-    ("no_date", _NOTHING), ("date", rf"{_BY}?(?P<date>{_DATE})(?:\s+(?:tak|तक))?"), ("level", _LEVEL), ("free", _FREE), ("time", _TIME), ("tag", _TAG)))
+    ("no_date", _NOTHING), ("date", rf"{_BY}?(?P<date>{_DATE})(?:\s+(?:tak|तक))?"), ("span", _SPAN), ("level", _LEVEL), ("free", _FREE), ("time", _TIME), ("tag", _TAG)))
 _ASKED = {"weekly_minutes": re.compile(rf"(?:about\s+|around\s+)?{_AMOUNT}{_AFTER}", re.I),
           "skill_level": re.compile(rf"(?P<level>none|not\s+sure){_AFTER}", re.I),
-          "target_date": re.compile(rf"(?:no|none|never|nahi|नहीं){_AFTER}", re.I)}
+          "target_date": re.compile(rf"(?:no|none|never|nahi|नहीं){_AFTER}|(?P<n2>{_COUNT})\s+{_PERIOD.format('p2')}{_AFTER}", re.I)}
 _GAP = re.compile(r"[\s,;.!।]*(?:(?:and|aur|और|with)\s+)?")
 # Words after "by" that mean a date, though not one that can be read.
 DATED = re.compile(rf"\d|\b(?:today|tomorrow|tonight|next|end|week|month|year|summer|winter|spring|autumn|christmas|diwali)\b|{_MONTH}", re.I)
@@ -105,8 +117,50 @@ def read_date(raw, today):
     return result
 
 
-def _minutes(amount, unit, extra=None):
-    value = float(amount) * (60 if unit.lower()[0] in "hgघ" else 1) + int(extra or 0)
+# The time of a report: "40 min", "an hour", "1 hour 30 minutes", "aadha ghanta".
+SPENT = rf"(?:{_COUNT}\s*{_UNIT}(?:\s*(?:and\s+)?\d+\s*(?:minutes?|mins?|मिनट))?|dedh\s+ghant[ae]|डेढ़\s+घंट[ाे]|an?\s+hour\s+and\s+a\s+half|one\s+and\s+a\s+half\s+hours?)"
+
+
+def spent(text):
+    """Minutes of a SPENT, or None when they are no whole number."""
+    if re.search(r"dedh|डेढ़|and\s+a\s+half", text, re.I):
+        return 90
+    found = re.fullmatch(rf"({_COUNT})\s*({_UNIT})(?:\s*(?:and\s+)?(\d+)\s*\D+)?", text, re.I)
+    value = found and in_minutes(found[1], found[2]) + int(found[3] or 0)
+    return int(value) if value and value == int(value) else None
+
+
+def count(word):
+    word = word.casefold()
+    if re.match(r"half|aadha|आधा", word):
+        return 0.5
+    return float(word) if word[0].isdigit() else 1 if word in ("a", "an") else NUMBERS[word]
+
+
+def in_minutes(amount, unit):
+    return count(amount) * (60 if unit.lower()[0] in "hgघ" else 1)
+
+
+def _from_today(found, today):
+    """The date of "in six months" or "end of next year"."""
+    if found["which"] or found["hindi"]:
+        year = (found["ending"] or found["ends"]).casefold() in ("year", "saal", "साल")
+        later = (found["which"] or found["hindi"]).casefold() in ("next", "agle", "अगले")
+        months = 12 * later + 12 - today.month if year else int(later)
+        day = 31
+    else:
+        number, unit, day = count(found["n1"] or found["n2"]), (found["p1"] or found["p2"]).casefold(), today.day
+        if unit[0] in "dwhदह":
+            return today + timedelta(days=round(number * (1 if unit[0] in "dद" else 7)))
+        months = round(number * (12 if unit[0] in "ysस" else 1))
+    year, month = divmod(today.year * 12 + today.month - 1 + months, 12)
+    if year > 9999:
+        raise Clarify("Which full date did you mean? Try 30 June 2028.")
+    return date(year, month + 1, min(day, monthrange(year, month + 1)[1]))
+
+
+def _minutes(amount, unit, extra=None, days=1):
+    value = (in_minutes(amount, unit) + int(extra or 0)) * days
     if value != int(value) or not 1 <= value <= 7 * 1440:
         raise Clarify("How much time per week? Try 4 hours a week.")
     return int(value)
@@ -130,17 +184,21 @@ def read_details(text, today, asked=None):
                 value = read_date(found["date"], today)
             except DateQuestion as error:
                 question = error
+        elif name is None and found.get("n2"):                          # "6 mahine"
+            field, value = "target_date", _from_today({**dict.fromkeys(("which", "hindi", "n1", "p1")), **found}, today)
         elif name == "no_date" or (name is None and asked == "target_date"):
             field, value = "target_date", None
+        elif name == "span":
+            field, value = "target_date", _from_today(found, today)
         elif found.get("level"):
-            level = found["level"].lower()
-            field, value = "skill_level", {"शुरुआती": "beginner"}.get(level, level if level in ("beginner", "intermediate", "advanced") else None)
+            field, value = "skill_level", next((name for name, words in _LEVELS.items() if re.fullmatch(words, found["level"], re.I)), None)
         elif name == "free":
             field, value = "weekly_minutes", None
         elif name == "tag":
             field, value = "domain_tag", found["tag"].lower()
         else:
-            field, value = "weekly_minutes", _minutes(found.get("amount") or found["amount2"], found.get("unit") or found["unit2"], found.get("extra"))
+            field, value = "weekly_minutes", _minutes(found.get("amount") or found["amount2"], found.get("unit") or found["unit2"], found.get("extra"),
+                                                       7 if found.get("daily") or found.get("daily2") else 1)
         if field in given:
             raise Clarify("Which single value should I use? Try /learn Algebra, beginner, 4 hours a week.")
         given[field] = value
@@ -154,7 +212,8 @@ def split_goal(raw, today):
     """(title, details, open date question): the longest run of details at the end. It starts after a comma, or with a date, a weekly
     time or a level. A level alone needs its comma, and so does a bare "no limit":
     "English advanced" and "Life without limit" are titles."""
-    starts = re.compile(rf",|\s(?={_BY}\s*{_DATE}|{_NOTHING}|{_TIME}|(?=[^,]*\b(?:weekly|time|week)\b){_FREE}|{_LEVEL}\s)", re.I)
+    raw = re.sub(rf"^({_DATE}\s+(?:tak|तक)|{SPAN})\s+(?!(?:tak|तक)(?!\w))(.+)$", r"\2, \1", raw, flags=re.I)       # "31 December 2028 tak Sanskrit"
+    starts = re.compile(rf",|\s(?={_BY}\s*{_DATE}|{SPAN}(?!\w)|{_NOTHING}|{_TIME}|(?=[^,]*\b(?:weekly|time|week)\b){_FREE}|{_LEVEL}\s)", re.I)
     for match in starts.finditer(raw):
         details = read_details(raw[match.start():], today)
         if details and (match[0] == "," or set(details[0]) != {"skill_level"} or details[1]):

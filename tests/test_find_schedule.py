@@ -83,7 +83,7 @@ class FindSchedule(unittest.TestCase):
         self.asks("yoga walk", "Cancel all my schedules", "/rules")
         self.asks("yoga walk", "Move piano to 9", "can’t find an active schedule.*Yoga, Walk")
         self.asks("yoga walk", "Cancel yoga with Ravi", "couldn’t read .ravi.*nothing was changed")
-        self.asks("yoga walk", "Cancel yoga and walk", "nothing was changed")
+        self.asks("yoga walk", "Cancel yoga and walk", "2 requests", "1. Cancel yoga", "2. Cancel walk")
         self.asks("meeting", "Move the 3 PM meeting to 6 PM", "fits that day and time")
         self.asks("yoga", "Don't cancel my yoga", "Nothing was drafted")
         self.asks("yoga", "What happens if I cancel yoga?", "stop")

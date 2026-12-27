@@ -7,13 +7,15 @@ from uuid import UUID
 
 from dincharya.adhyayan import plan as planner
 from dincharya.adhyayan.contracts import InvalidContent, MockLearningProvider
-from dincharya.adhyayan.goal_text import DateQuestion, read_details, tidy
+from dincharya.adhyayan.goal_text import SPENT, DateQuestion, read_details, spent, tidy
 from dincharya.adhyayan.intent import LearningRequest, check_plan, goal_request, parse_learning
 from dincharya.adhyayan.revision import ALGORITHM, RevisionPolicy, next_item
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
 from dincharya.gregorian import GregorianRecurrence, WEEKDAYS
 from dincharya.lunar_intent import Clarify, DIGITS
+from dincharya.plain_text import Sentence
+from dincharya.read_fields import WEEKDAY, clock, read_fields, weekday_numbers
 
 DEFAULTS = {"session_minutes": None, "study_windows": (), "max_sessions_per_day": 2, "revision_enabled": True,
             "quiz_length": 5, "revision_intervals": RevisionPolicy().intervals, "up_percent": 80, "reset_percent": 50}
@@ -30,6 +32,16 @@ OTHER = re.compile(r"\?|\d\s*[ap]\.?m\b|\d:\d\d|\b(?:schedule|book|remind(?:er|e
                    r"तिथि|पंचांग|क्या|कब|कल|आज|याद|रद्द|दिखाओ|बताओ", re.I)
 STOP = re.compile(r"(?:cancel|stop|abort|quit|never\s*mind|forget it|leave it|rehne do|रहने दो)(?: (?:it|this|that))?", re.I)
 YEAR = re.compile(r"(?:in |the year )?(\d{4})(?=$|[\s,])", re.I)
+# "How is my algebra going?" and "Study algebra every Tuesday at 6 PM": only for a goal that exists.
+PROGRESS = tuple(re.compile(p, re.I) for p in (
+    r"how(?:'s|’s| is| are) (?:my )?(.+?)(?: (?:study|studies|learning|course|goal))? (?:going|coming along|progressing|doing)\s*\??",
+    r"how (?:far|much) (?:am i|have i (?:got|done|finished|completed))(?: (?:with|in|of))? (?:my )?(.+?)\s*\??", r"(?:show )?(?:my )?(.+?) progress\s*\??",
+    r"how much of (?:my )?(.+?) (?:have i (?:got |)(?:done|finished|completed|covered)|is (?:done|left))\s*\??", r"how am i (?:doing|getting on|progressing) (?:with|in|at) (?:my )?(.+?)\s*\??",
+    r"what(?:'s|’s| is) (?:next|left|the next topic) (?:in|for|of) (?:my )?(.+?)\s*\??",
+    r"(?:meri |mera |मेरी |मेरा )?(.+?) (?:kais[aie]|कैस[ाीे]) (?:chal|ja|चल|जा) (?:rah[aie]|रह[ाीे]) (?:hai|है)\s*[?।]?", r"(?:meri |mera )?(.+?) (?:mein|me|में) (?:kitna|कितना) (?:hua|हुआ)(?: (?:hai|है))?\s*[?।]?"))
+TO_STUDY = r"(?<!\S)(?:padhna|padhni|padhunga|padhungi|पढ़ना|पढ़नी|पढ़ूँगा|पढ़ूँगी)(?:\s+(?:hai|है))?(?!\S)"
+PLANNED = re.compile(rf"^(?:please |i want to |let me )?(?:plan|study|revise|practi[sc]e|learn)\s|{TO_STUDY}", re.I)
+TODAY = re.compile(r"what (?:should|do|can) i (?:study|learn)(?: (?:today|now|next))?\s*\??|(?:aaj|आज) (?:kya|क्या) (?:padhna|padhu|padhun|padhoon|पढ़ना|पढ़ूँ|पढ़ूं)(?: (?:hai|है))?\s*[?।]?", re.I)
 CHANGED = "Something changed since this preview. Please send your request again."
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
@@ -51,6 +63,27 @@ def fit(text, limit=3900):
 def day_text(value):
     value = date.fromisoformat(value) if isinstance(value, str) else value
     return f"{value:%d %b %Y}"
+
+
+def study_plan(text, titles, local):
+    """The weekly plan in "Study algebra every Tuesday and Thursday at 6 PM for 1 hour", or None. One date is a calendar entry."""
+    s = Sentence(text)
+    if m := s.find(rf"(?<!every )(?<!and )(?<!, )(?:{WEEKDAY})(?: (?:,|and))+ (?:{WEEKDAY})(?:(?: (?:,|and))+ (?:{WEEKDAY}))*"):
+        text = f"{s.text[:s.words[s.at.index(m.start())].start()]}every {s.text[s.words[s.at.index(m.start())].start():]}"      # "Monday and Wednesday"
+    try:
+        f = read_fields(re.sub(r"^(?:please |i want to |let me )?(?:plan|study|revise|practi[sc]e|learn)\s+", "Schedule ", re.sub(TO_STUDY, "", text, flags=re.I), flags=re.I), local)
+    except Clarify:
+        return None
+    title = (f.title or "").casefold()
+    repeat = (f.repeat or "").casefold()
+    days = {"every day": range(7), "weekdays": range(5), "weekends": (5, 6)}.get(repeat) or (repeat.startswith("every ") and not re.search(r"\d|month|year|week", repeat) and weekday_numbers(repeat))
+    if title not in titles or not days or f.unread or f.problem or f.offsets is not None or len(f.clocks) != 1:
+        return None
+    limits = dict(limit.split(" ", 1) for limit in f.limits)
+    count = limits.get("for", "").split(" ")[0]
+    return LearningRequest("plan", dict(goal=titles[title], weekdays=tuple(days), clock=clock(f.clocks[0]), duration=f.minutes,
+                                        start=limits.get("starting") and date.fromisoformat(limits["starting"]), until=limits.get("until") and date.fromisoformat(limits["until"]),
+                                        count=int(count) if count else None))
 
 
 class Study:
@@ -132,6 +165,8 @@ class Study:
         from dincharya.daily_queries import read_command
         from dincharya.feedback_intent import panchang_question
         try:
+            if re.fullmatch(r"(?:(?:by|on|before) )?(?:today|tomorrow|aaj|kal|parso|आज|कल|परसों)(?: (?:tak|तक))?[.!]?", text, re.I):
+                return False                                    # an answer, though no deadline
             return bool(len(text) > 80 or OTHER.search(text) or read_command(text) or parse_learning(text, now.astimezone(IST).date())
                         or panchang_question(text, now))
         except Clarify:
@@ -179,6 +214,8 @@ class Study:
                 learning = parse_learning(text, today)
             else:
                 return None
+            if not text.startswith("/") and not answered and self.enabled():
+                learning = self.spoken(learning, text, now)
             if learning is None:
                 return None
             if learning.action not in ("settings", "plan_pause", "plan_resume", "plan_cancel", "session") and not self.enabled():
@@ -208,6 +245,22 @@ class Study:
                                                          ("date", (error.request, error.field, error.partial))))
             return self.review.reply(request, fit(str(error)))
 
+    def spoken(self, learning, text, now):
+        """`learning`, or what a sentence about an existing goal asks for. A report of an unknown topic is no report."""
+        if learning is not None:
+            known = {t["title"].casefold() for g in self.goals() for t in g["topics"]} if learning.fields.get("if_known") else ()
+            return learning if not learning.fields.get("if_known") or learning.fields["topic"].casefold() in known else None
+        if TODAY.fullmatch(text.strip()):
+            return LearningRequest("progress", dict(goal=None)) if self.goals() else None
+        asked = next((m for pattern in PROGRESS if (m := pattern.fullmatch(text.strip()))), None)
+        wanted = asked or PLANNED.search(text)
+        if not wanted:
+            return None
+        titles = {g["title"].casefold(): g["title"] for g in self.goals()}
+        if asked:
+            return LearningRequest("progress", dict(goal=titles[asked[1].casefold()])) if asked[1].casefold() in titles else None
+        return study_plan(text, titles, now.astimezone(IST))
+
     # -- goals, topics, resources --------------------------------------------------------------------------------
     def goal(self, request, learning, now):
         f = learning.fields
@@ -215,7 +268,8 @@ class Study:
             raise Clarify(f"You already have a goal called {f['title']}. See /progress {f['title']}.")
         if f["missing"]:
             self.pending = (now.timestamp() + 900, "goal", (learning, None))
-            return self.review.reply(request, f"{f['title']}\n{QUESTIONS[f['missing'][0]]}")
+            until = f" · by {day_text(f['target_date'])}" if f["target_date"] else ""       # a counted deadline can be checked here
+            return self.review.reply(request, f"{f['title']}{until}\n{QUESTIONS[f['missing'][0]]}")
         body = {k: f[k] for k in ("title", "skill_level", "weekly_minutes", "domain_tag")}
         body["target_date"] = f["target_date"].isoformat() if f["target_date"] else None
         text = (f"New goal: {f['title']}\n{_goal_text(f['skill_level'], f['target_date'], f['weekly_minutes'])}\n"
@@ -683,7 +737,7 @@ class Study:
 def _minutes(answer):
     match = re.fullmatch(r"(?:about |around )?(\d+(?:\.\d+)?) ?(m|mins?|minutes?|मिनट|h|hrs?|hours?|घंटे|घंटा)?", answer)
     if not match:
-        return {"an hour": 60, "one hour": 60, "half an hour": 30, "half hour": 30}.get(answer, -1)
+        return re.fullmatch(SPENT, answer) and spent(answer) or -1
     value = float(match[1]) * (60 if match[2] and match[2][0] in "hघ" else 1)
     return int(value) if value == int(value) and value <= 1440 else -1
 

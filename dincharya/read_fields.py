@@ -420,6 +420,9 @@ def read_limits(s, today, repeat):
 
 def read_repeat(s, today):
     """The repeat in the words of the repeat grammar, or None."""
+    s.read(r"(?:and|,|then)(?: then)?(?= (?:every|daily) .*(?:after that|after this|afterwards|thereafter|from then|onwards))")
+    if s.find("every|daily"):
+        s.read("(?:after (?:that|this)|afterwards|thereafter|from then on(?:wards)?)")      # "tomorrow at 6 AM and every day after that"
     if m := s.read(rf"(?:on )?(?:the |every )?((?:(?:{ORDINAL}|last)(?: and)? )+)({WEEKDAY}) of (?:the |every |each )?month|every month (?:ka |on )?(?:the )?((?:(?:{ORDINAL}|last)(?: and)? )+)({WEEKDAY})"):
         which = [{"1st": "first", "2nd": "second", "3rd": "third", "4th": "fourth", "5th": "fifth"}.get(w, w) for w in (m[1] or m[3]).split() if w != "and"]
         return f"on the {' and '.join(f'{w} {(m[2] or m[4]).capitalize()}' for w in which)} of every month"
@@ -661,6 +664,9 @@ def read_fields(text, now):
             clocks, length, period = read_clock(s)
         if whole(rf"tonight|this (?:{PERIOD})").search(s.plain) and not (days or repeat):
             days = (today,)
+        if days == (today,) and len(clocks) == 1 and clocks[0] <= now.hour * 60 + now.minute and whole(WEEKDAY).search(s.plain) and not (
+                whole("today|this").search(s.plain) or dates_in(s.plain, today)):
+            days = (today + timedelta(days=7),)                         # "Friday at 9 AM", said on a Friday at noon
         said = read_length(s)
         if said and length and said != length:
             raise Clarify("Choose an end time or a length, not both.")

@@ -232,6 +232,8 @@ def agenda(text, now):
     s = Sentence(text)
     if not (s.find(rf"{ASKING}|where|read out|check") or s.find(r"(?:schedule|calendar|plan|plans|agenda|karyakram|kaaryakram|कार्यक्रम|program)$")):
         return None
+    if s.find(r"^(?:what(?:'s| is)?(?: there)?(?: on)?|mera|मेरा) (?:my |the |mera |मेरा )?(?:schedule|calendar|agenda)(?: (?:kya|क्या|is|like|look like|batao|बताओ))*(?: \?)?$"):
+        return "/today"
     week = s.read(r"(?:the |my )?(?:next|coming|upcoming) (?:7|seven) day|(?:this |the |my |next |is |इस )*(?:week|weekend)|upcoming|coming up|what next(?: \?)?$|next (?:appointment|meeting|event|activity)|(?:next|coming) few day")
     try:
         days = () if week else read_days(s, now.date(), now, past=True)[0]

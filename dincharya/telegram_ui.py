@@ -119,6 +119,7 @@ class Choices:
         self.token = self.answered = None
         self.question = ""
         self.expires, self.answers, self.templates = 0, [], ()
+        self.items = None                                   # [token, expires, {number: answer}]
 
     def open(self, rows, now, templates=()):
         """Replace any open question. `rows` hold (label, answer); `templates` are (before, after) texts around a typed
@@ -128,12 +129,28 @@ class Choices:
         numbers = iter(range(len(self.answers)))
         return [[(text, f"ask/{self.token}/{next(numbers)}") for text, _ in row] for row in rows]
 
+    def list_items(self, rows, now):
+        """As `open`, for a list of separate requests: a used button leaves the others usable, and an open question stays."""
+        token, answers = secrets.token_hex(4), [answer for row in rows for _, answer in row]
+        self.items, numbers = [token, now + self.LIFETIME, dict(enumerate(answers))], iter(range(len(answers)))
+        return [[(text, f"ask/{token}/{next(numbers)}") for text, _ in row] for row in rows]
+
+    def item(self, text, now):
+        """The unused item that a typed number means: "2" or "number 2"."""
+        said = re.fullmatch(r"(?:number |no\.? )?([1-9])\.?", text.strip(), re.I)
+        return self.items[2].pop(int(said[1]) - 1, None) if said and self.items and now < self.items[1] else None
+
     def close(self):
         self.token = None
 
     def press(self, data, now):
         """(answer, None) once for an option of the open question, else (None, what to tell the owner)."""
         _, token, number = (data.split("/") + ["", ""])[:3]
+        if self.items and token == self.items[0]:
+            if now >= self.items[1] or not number.isascii() or not number.isdigit() or len(number) > 3:
+                return None, EXPIRED
+            answer = self.items[2].pop(int(number), None)
+            return (answer, None) if answer is not None else (None, ANSWERED)
         if token and token == self.answered:
             return None, ANSWERED
         if not self.token or token != self.token or now >= self.expires or not (number.isascii() and number.isdigit()) \

@@ -54,7 +54,7 @@ ASIDE = r"(?:any ?more|any longer|from now on|now onwards|(?:from|on|off) (?:the
 KIND = r"schedule|rule|serie|series|appointment|session|class|meeting|visit|event|activity|activitie|slot|booking|reminder|routine|practice|lesson|entry|call"
 SMALL = r"with|for|and|of|the|an?|to|at|in|on|ko|ka|from|my|me"
 TIMED = rf"{PERIOD}|{WEEKDAY}|{MONTH}|today|tomorrow|kal|daily|weekly|monthly|yearly|every|\d.*"
-FILLER = (rf"(?:{KIND})s?|{SMALL}|{KARO}|all|every|any|entire|whole|that|this|is|it|date|dates|time|please|now|also|only|just|again|instead|on hold|hold|off|out|one|"
+FILLER = (rf"(?:{KIND})s?|both|dono|दोनों|{SMALL}|{KARO}|all|every|any|entire|whole|that|this|is|it|date|dates|time|please|now|also|only|just|again|instead|on hold|hold|off|out|one|"
           r"wala|wale|wali|vala|vali|jagah|जगह|वाला|वाले|वाली|sirf|सिर्फ|ise|isko|इसे|इसको|usko|ji|future|upcoming|next|recurring|kaam|काम|about|badalkar|badal|बदलकर|बदल|liye|lie|लिए|samay|time|समय|waqt|वक्त|calendar|list|any|be|will|want|i|you|can|could|\W")
 REMINDS = whole(REMIND)
 UNTIL = rf"until (?!\d{{1,2}}(?:[: ]\d\d)?(?: (?:am|pm|oclock))?$).+|(?:for )?(?:the )?(?:next )?(?:{NUMBER}|an?) (?:day|week|month)(?: (?:ka )?(?:liye|lie|लिए))?|(?:this|next|is|इस) (?:week|month)|from .+ (?:on|onwards)"
@@ -170,7 +170,8 @@ def hinted(text):
     """(wish, sentence) for what is said in passing, or (None, sentence)."""
     asked = re.sub(r"^\s*(?:can|could|shall|should)\s+we\s+", "", text, flags=re.I)
     s = Sentence(asked.rstrip(" ?") if asked != text else text)
-    if asked == text and s.find(QUESTION) or s.find(rf"^(?:{POLITE} )*(?:schedule|book|create|plan|arrange)") or reported(s) or doubtful(s):
+    if asked == text and s.find(QUESTION) or s.find(rf"^(?:{POLITE} )*(?:schedule|book|create|plan|arrange)") or reported(s) or doubtful(s) or s.find(
+            r"(?:not|never) (?:cancel|skip|delete|remove|stop|pause|move|change|shift)"):
         return None, s
     for name, pattern in HINTS:
         if (m := s.find(pattern)) and (m.end() < len(s.plain) or name != "set" or REMINDS.search(m[0]) or whole("ab|अब|jagah|जगह|now").search(s.plain)):
