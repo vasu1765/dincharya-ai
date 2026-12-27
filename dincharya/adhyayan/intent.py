@@ -1,10 +1,10 @@
 """Local, deterministic study requests for preview and clarification."""
-from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
 import re
 from urllib.parse import urlsplit
 
+from dincharya.adhyayan.goal_text import read_date, split_goal, tidy
 from dincharya.gregorian import WEEKDAYS
 from dincharya.local_intent import NEGATIVE, WRITE
 from dincharya.lunar_intent import Clarify, DIGITS
@@ -19,12 +19,10 @@ class LearningRequest:
 
 _COMMAND = re.compile(
     r"/(learn|goals|goal|topics|topic|history|resource|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
-_MONTHS = "January February March April May June July August September October November December".split()
 _DAYS = {key.lower(): i for i, day in enumerate(WEEKDAYS) for key in (day, day[:3])}
 _CLOCK = r"(?:\d{1,2}(?::\d{2})?\s*[ap]m|\d{1,2}:\d{2})"
 _MINUTES = r"(?:min(?:ute)?s?|मिनट)"
 _PLAN_HELP = "Which days and time work? Try /plan Algebra Mon Wed 7pm 45 min."
-_GOAL_HELP = "What would you like to learn? Try /learn Algebra by 30 June 2028, beginner, 4 hours a week."
 _CHANGE_HELP = ("What should I change? Try /goal finish Algebra, /goal archive Algebra, /goal reopen Algebra, "
                 "/goal rename Algebra to Linear algebra, or /goal change Algebra by 30 July 2028, 3 hours a week.")
 _REPORT_HELP = (
@@ -51,74 +49,25 @@ def _topic(value):
     return dict(topic=_title(parts[-1]), goal=_title(parts[0]) if len(parts) == 2 else None)
 
 
-def _date(raw, today):
-    try:
-        if re.fullmatch(r"\d{4}-\d\d-\d\d", raw):
-            result = date.fromisoformat(raw)
-        else:
-            match = re.fullmatch(r"(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?", raw, re.I)
-            if not match:
-                raise ValueError
-            day = int(match[1])
-            month = next((i for i, name in enumerate(_MONTHS, 1)
-                          if match[2].lower() in (name.lower(), name[:3].lower())), None)
-            if month is None:
-                raise ValueError
-            if not match[3]:
-                # Include the next leap day even across a non-leap century.
-                for year in range(today.year, min(today.year + 9, 10000)):
-                    if 1 <= day <= monthrange(year, month)[1] and date(year, month, day) >= today:
-                        raise Clarify(f"Which year did you mean? For example, {day} {_MONTHS[month-1]} {year}.")
-                raise ValueError
-            result = date(int(match[3]), month, day)
-    except Clarify:
-        raise
-    except ValueError:
-        raise Clarify("Which full date did you mean? Try 30 June 2028.") from None
-    if result < today:
-        raise Clarify(f"Which date from today onward works? Try {today.isoformat()}.")
-    return result
-
-
 def _goal(raw, today, change=False):
-    head, *options = re.split(r"\s*,\s*", raw)
-    if head.lower().endswith(" no deadline"):
-        head = head[:-len(" no deadline")]
-        options.insert(0, "no deadline")
-    parts = re.split(r"\s+by(?:\s+|$)", head, flags=re.I)
-    if len(parts) > 2:
-        raise Clarify(_GOAL_HELP)
-    given = {}
-    if len(parts) == 2:
-        given["target_date"] = _date(parts[1], today)
-    for option in options:
-        value = option.lower()
-        if value == "no deadline":
-            name, answer = "target_date", None
-        elif value in ("beginner", "intermediate", "advanced", "any level"):
-            name = "skill_level"
-            answer = None if value == "any level" else value
-        elif value in ("academic", "career", "language", "spiritual", "general"):
-            name, answer = "domain_tag", value
-        elif value == "no weekly limit":
-            name, answer = "weekly_minutes", None
-        elif match := re.fullmatch(rf"(\d+)\s*(hours?|hrs?|{_MINUTES})\s+(?:a week|per week|weekly)", value):
-            name = "weekly_minutes"
-            answer = int(match[1]) * (60 if match[2].startswith("h") else 1)
-            if not 1 <= answer <= 7 * 1440:
-                raise Clarify("How much time per week? Try 4 hours a week.")
-        else:
-            raise Clarify(_GOAL_HELP)
-        if name in given:
-            raise Clarify("Which single value should I use? Try /learn Algebra, beginner, 4 hours a week.")
-        given[name] = answer
-    required = ("target_date", "skill_level", "weekly_minutes")
+    """The goal in `raw`. An unreadable date is a DateQuestion that carries the rest of the goal, so one answer completes it."""
+    title, given, question = split_goal(tidy(raw), today)
     if change:
+        if question:
+            raise question
         if not given or "domain_tag" in given:
             raise Clarify(_CHANGE_HELP)
-        return LearningRequest("goal_change", dict(goal=_title(parts[0]), changes=given))
-    fields = {key: given.get(key) for key in (*required, "domain_tag")}
-    return LearningRequest("goal", dict(title=_title(parts[0]), **fields,
+        return LearningRequest("goal_change", dict(goal=_title(title), changes=given))
+    request = goal_request(_title(title), given)
+    if question:
+        question.request = request
+        raise question
+    return request
+
+
+def goal_request(title, given):
+    required = ("target_date", "skill_level", "weekly_minutes")
+    return LearningRequest("goal", dict(title=title, **{key: given.get(key) for key in (*required, "domain_tag")},
                                         missing=tuple(key for key in required if key not in given)))
 
 
@@ -247,9 +196,9 @@ def _plan(raw, today):
         tail = tail[length.end():]
     for clause in re.split(r"\s+(?=from |until |for )", tail, flags=re.I) if tail else ():
         if clause.lower().startswith("from ") and start is None:
-            start = _date(clause[5:].strip(), today)
+            start = read_date(clause[5:].strip(), today)
         elif clause.lower().startswith("until ") and until is None and count is None:
-            until = _date(clause[6:].strip(), today)
+            until = read_date(clause[6:].strip(), today)
         elif (sessions := re.fullmatch(r"for\s+(\d+)\s+sessions?", clause, re.I)) and not count and not until:
             count = int(sessions[1])
             if count < 1:
@@ -392,6 +341,8 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
                           "For the calendar, start with Schedule, for example: Schedule yoga tomorrow at 6 AM.")
     if len(text) > 1000 or not text.isprintable():
         raise Clarify("Could you use one line of up to 1000 characters? Try /learn Algebra.")
+    if name in ("goal", "goals", "topic", "topics", "plan", "done", "partial", "skip", "progress", "history", "settings study"):
+        value = tidy(value)
     if name == "learn":
         return _goal(value, today) if value else LearningRequest("goals", dict(archived=False))
     if name in ("goal", "goals"):

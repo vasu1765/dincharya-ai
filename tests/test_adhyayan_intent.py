@@ -48,6 +48,33 @@ class LearningIntentTests(unittest.TestCase):
             with self.assertRaisesRegex(Clarify, example):
                 self.parse("/learn Algebra by " + raw)
 
+    def test_deadline_forms(self):
+        want = date(2028, 12, 31)
+        for raw in ("31 December 2028", "31st December 2028", "the 31st of December 2028", "31 Dec 2028", "31-Dec-2028", "December 31, 2028",
+                    "Dec 31st 2028", "2028-12-31", "31/12/2028", "31.12.2028", "Sunday, 31 December 2028", "end of December 2028", "३१ दिसंबर २०२८"):
+            for text in (f"/learn Sanskrit by {raw}", f"/learn Sanskrit by {raw}.", f"/learn Sanskrit, before {raw}", f"I want to learn Sanskrit by {raw}."):
+                with self.subTest(text=text):
+                    fields = self.parse(text).fields
+                    self.assertEqual((fields["title"], fields["target_date"]), ("Sanskrit", want))
+        for raw, answer in (("31 December", "Which year"), ("31/12/28", "Which year"), ("05/06/2028", "write the month as a word"),
+                            ("31 June 2028", "not in the calendar"), ("1 June 2020", "in the past"), ("December 2028", "Which day"), ("summer", "Which full date")):
+            with self.subTest(raw=raw), self.assertRaisesRegex(Clarify, answer):
+                self.parse(f"/learn Sanskrit by {raw}")
+        self.assertEqual(self.parse("/plan G Mon 7pm 45 min until 31st December 2027.").fields["until"], date(2027, 12, 31))
+
+    def test_goal_phrasing(self):
+        want = self.parse("/learn Sanskrit by 31 December 2028, beginner, 4 hours a week")
+        for raw in ("by 31 December 2028, beginner, 4 hours a week.", "by 31 December 2028 , beginner , 4 hours a week !", "by 31 December 2028 beginner 4 hours a week",
+                    "by 31 December 2028, beginner level, 4 hrs/week", ", 4h per week, I'm a beginner, till 31 December 2028",
+                    "by 31 December 2028; Beginner; 240 minutes weekly"):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.parse("/learn Sanskrit " + raw), want)
+        for title in ("Learn by heart", "May grammar", "Ph.D.", "Advanced calculus", "Plan B"):
+            self.assertEqual(self.parse("/learn " + title).fields["title"], title)
+        self.assertEqual(self.parse("/learn Learn by heart by 3 May 2028").fields["title"], "Learn by heart")
+        with self.assertRaisesRegex(Clarify, "could not read “begginer”"):
+            self.parse("/learn Sanskrit by 31 December 2028, begginer")
+
     def test_topics(self):
         self.assertEqual(self.parse("/topics Linear algebra: vectors; matrices; determinants").fields,
                          dict(goal="Linear algebra", titles=("vectors", "matrices", "determinants")))
