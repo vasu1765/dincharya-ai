@@ -95,6 +95,8 @@ Use the same line with another last word:
   a Windows message and `status` say so, and it is repeated every night.
 - **When the approval ends,** operation stops. `status`, the log and a Windows message warn during the last five days. A Windows message also appears
   when the background run stops by itself.
+- **In Telegram** (from the first M5 release): `/status` shows the last maintenance, the restore check and the end of the approval. One message per
+  problem comes when the approval ends within five days, or the restore check or the maintenance failed. [Design](M5-HEALTH.md).
 - Backups go to `daily-backups` and `weekly-backups` in the release's private state folder and are not deleted automatically. The background log is
   `operation-background.log` in the private state folder. Model use stays mock-only.
 - **Tested** with a fake installation and clock, and with real processes around a stand-in runtime: a detached run outlives its shell, SIGTERM puts STOP
