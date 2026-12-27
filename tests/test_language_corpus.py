@@ -11,7 +11,7 @@ spec = importlib.util.spec_from_file_location("corpus_report", ROOT / "scripts/c
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
 FIELDS = {"id", "text", "language", "category", "context", "expect", "later", "must_not", "origin", "source", "uat", "milestone",
-          "saved", "now", "learning", "package"}
+          "saved", "now", "learning", "package", "note"}
 
 
 class LanguageCorpusTests(unittest.TestCase):
@@ -52,6 +52,18 @@ class LanguageCorpusTests(unittest.TestCase):
         self.assertEqual(worse, {})
 
 
+class ReviewCasesTests(unittest.TestCase):
+    """The cases of the independent parser review. None may draft something unwanted or wrong, or stop the bot."""
+
+    def test_nothing_wrong_and_nothing_worse(self):
+        file = report.read(report.REVIEW)
+        self.assertEqual(len({c["id"] for c in file["cases"]}), len(file["cases"]))
+        results = report.evaluate(file["cases"], file)
+        self.assertEqual({i: r for i, r in results.items() if r[0] in ("wrong", "unsafe")}, {})
+        right = set(json.loads(report.REVIEW_BASELINE.read_text())["right"])
+        self.assertEqual({i: results[i] for i in right if results[i][0] != "right"}, {})
+
+
 class UnseenSentencesTests(unittest.TestCase):
     """Shape only. The author of the parser must not read the sentences, so nothing here prints one."""
 
@@ -77,6 +89,21 @@ class UnseenSentencesTests(unittest.TestCase):
         self.assertEqual([run("--unseen", *more).returncode for more in (("--show", "all"), ("--only", "U1"), ("--update",))], [2, 2, 2])
 
 
+class ReadingFailureTests(unittest.TestCase):
+    def test_an_unexpected_error_while_reading_becomes_a_reply_and_counts_as_wrong(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+        world, log = report.World(), io.StringIO()
+        with patch("dincharya.intents.read_fields", side_effect=KeyError("secret words")), contextlib.redirect_stderr(log):
+            seen = world.say("Schedule tea tomorrow at 5 PM please")
+        self.assertIn("could not read that message", seen["reply"])
+        self.assertEqual((seen["did"], seen["error"]), ([], "reading failed"))
+        self.assertEqual(log.getvalue(), "operation=read_sentence exception=KeyError\n")
+        self.assertEqual(report.judge(dict(expect=dict(outcome="refuse", about="nothing")), seen)[0], "wrong")
+        self.assertEqual([d["time"] for d in world.say("Schedule tea tomorrow at 5 PM please")["did"]], ["17:00"])
+
+
 class RunnerTests(unittest.TestCase):
     """The runner itself: saved schedules, item buttons, learning, and what counts as an answer."""
 
@@ -98,9 +125,10 @@ class RunnerTests(unittest.TestCase):
         did = world.say("Replace with Schedule Yoga every day at 7 AM; none")["did"]
         self.assertEqual(report.matches(dict(kind="modify", target="yoga", time="07:00", offsets=[], shift=60), did[-1]), [], did)
 
-    def test_an_ordinary_weekly_rule_has_no_single_dates_to_skip(self):
-        world = self.world("study")                       # as beta.ui_gregorian_occurrence_draft: only extended rules
-        self.assertEqual(world.say(f"/skip-occurrence {world.rules[0].id} 2026-12-16 18:00")["did"], [])
+    def test_a_plain_weekly_rule_can_skip_one_date_and_a_single_one_cannot(self):
+        world = self.world("study", "meeting")           # as beta.ui_gregorian_occurrence_draft since e0039_02
+        self.assertEqual([d["kind"] for d in world.say(f"/skip-occurrence {world.rules[0].id} 2026-12-16 18:00")["did"]], ["cancel_occurrence"])
+        self.assertEqual(world.say(f"/skip-occurrence {world.rules[1].id} 2026-12-12 16:00")["did"], [])
 
     def test_reads_and_overlaps_see_the_saved_schedules(self):
         world = self.world("meeting", "yoga")

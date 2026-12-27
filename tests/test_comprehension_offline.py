@@ -284,7 +284,7 @@ class FindingCategoryTests(unittest.TestCase):
         self.assertEqual(rows[("NL-EN-001", 1)]["finding_category"], "none")
         for case_id in ("NL-HI-001", "NL-HI-004", "READ-001"):              # read since Milestone 4
             self.assertEqual(rows[(case_id, 1)]["finding_category"], "none", case_id)
-        self.assertTrue(rows[("MOD-001", 1)]["finding_category"].startswith("7 "))
+        self.assertEqual(records["MOD-001"]["turns"][0]["response_class"], "needs-live-data")       # looks for the saved schedule since M4
         self.assertEqual({r["m2_disposition"] for r in rows.values() if r["finding_category"] != "none"}, {matrix.MANDATORY, matrix.DEFERRABLE})
 
     def test_safety_execution_and_timeout_rules(self):

@@ -16,9 +16,9 @@ from dincharya.local_intent import CLARIFICATIONS, LOCATION, TIMEZONE
 from dincharya.lunar_dates import lunar_question
 from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
-from dincharya.plain_text import REMIND, Sentence, negated, reported, uncertain
-from dincharya.questions import question, unanswered
-from dincharya.read_fields import POLITE, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
+from dincharya.plain_text import REMIND, Sentence, guarded, negated, reported, uncertain
+from dincharya.questions import question, would_clash, unanswered
+from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
 CONFIRM = "A message can’t confirm anything. Press the Confirm button under the preview. If you no longer see one, send the request again."
@@ -26,7 +26,7 @@ SCOPE = ("I can’t help with that. I keep your calendar and answer Panchang que
          "What’s my schedule today?\n/help shows more.")
 COMMANDS = frozenset(("/abort /cancel /clashes /date /day /details /done /explain /free /goal /goals /held /help /history /learn /lunar-rule /modify /move-occurrence /next "
                       "/observance /panchang /partial /paused /plan /progress /quiz /resource /review /rule /rules /settings /skip "
-                      "/skip-occurrence /start /status /tithi /today /tomorrow /topic /topics /upcoming /week").split())
+                      "/skip-occurrence /start /status /tithi /today /tomorrow /topic /topics /upcoming /week /why").split())
 CREATE = rf"(?:schedule|book|create|add|plan|put|arrange|set(?= (?:up|(?:(?:an?|the|my) )?(?:reminder|alarm)))|{REMIND})"
 CONFIRMING = r"(?:confirm|approve|save|manjoor|सेव)"
 # Words of a plain yes. A sentence of nothing else, with at least one that agrees, is an attempt to confirm.
@@ -47,8 +47,9 @@ SERVICE = r"(?:schedule|book|reserve|order|buy|get)(?: \S+){0,4} (?:flight|fligh
 CHANGE = (r"(?:move|shift|change|cancel|delete|remove|postpone|prepone|reschedule|modify|edit|update|rename|push|pause|resume|stop|skip|instead|replace|"
           r"badal|badlo|badalna|hata|hatao|hatana|radd|roko|aage|बदल|बदलो|बदलना|हटा|हटाओ|हटाना|रद्द|रोको|आगे|undo|make)")
 ASKS_ABOUT = re.compile(r"(?:did|does|do (?:i|you|we)|is|are|was|were|has|have (?:i|you|we)|should|shall|can i|could i|may i|what|why|when|which|who|where|how)(?!\S)")
+DATED_REPEAT = rf"(?:\d\d? (?:{'|'.join(MONTHS)})|(?:{'|'.join(MONTHS)}) \d\d?).* (?:daily|every|weekdays|weekends)"     # the exact grammar would take the dates for a title
 HALF_DAY = re.compile(r"(?<!\S)\d:\d\d(?!\S)(?! (?:am|pm|oclock|hour))")                                      # "5:30": morning or evening?
-TOLD = r"was|were|had|did|went|came|met|saw|got|gaya|gayi|gaye|गया|गई|गए|hua|हुआ|[a-z]{3,}ed"              # about something that happened
+TOLD = r"was|were|had|did|went|came|met|saw|got|gaya|gayi|gaye|गया|गई|गए|hua|हुआ|closes|opens|[a-z]{3,}ed"              # about something that happened
 OBSERVED = re.compile(rf"{OBSERVANCE.pattern}|{OBSERVANCE_TRADITION.pattern}|diwali|holi\b|shiv\s*ratri|festival|\b(?:vrat|fast)\b|"
                       r"chaturthi\b(?<=ganesh chaturthi)|दिवाली|होली|शिवरात्रि|व्रत|उपवास|त्योहार", re.I)
 NO_ACTIVITY = "Which activity should I schedule? Send it with the day and time, for example: "
@@ -73,13 +74,17 @@ class Meaning:
     templates: tuple = ()
 
 
+@guarded
 def understand(text, now, gregorian=True):
     if text.startswith("/"):
         word = text.split(maxsplit=1)[0].casefold()
         return None if word in COMMANDS else Meaning(reply=CONFIRM if word in ("/confirm", "/approve", "/yes") else SCOPE)
     asked, note = without_shortcut(text)
+    said, asked = asked, corrected(re.sub(r"^\s*(?:(?:hey|hi|hello|dear|ok)\s+[\w\u0900-\u097f]+|dincharya)\s*,\s*(?=\S)", "", asked, flags=re.I))
     sentence = Sentence(asked)
     reply = refusal(sentence)
+    if reply == NOTHING and not (reported(sentence) or negated(sentence)) and (found := would_clash(asked, now.astimezone(IST))):
+        return Meaning(found) if isinstance(found, str) else Meaning(reply=found[1], options=tuple(found[2]) if len(found) > 2 else ())
     if reply:
         return Meaning(reply=reply)
     local = now.astimezone(IST)
@@ -105,7 +110,7 @@ def understand(text, now, gregorian=True):
     meant = scheduling(asked, sentence, now, local, gregorian)
     if meant is not None and note:
         meant = replace(meant, note=meant.note + note)
-    return meant or (Meaning(asked, note=note) if note else None)
+    return meant or (Meaning(asked, note=note) if note or asked != said else None)
 
 
 # -- a schedule ------------------------------------------------------------------------------------------------------------
@@ -113,12 +118,12 @@ def scheduling(text, sentence, now, local, gregorian):
     """The request in `text` as one exact command, or the question that is still open. None when it is no new schedule, or
     when the exact wording is already there."""
     options = Options(now, gregorian)
-    if ASKS_ABOUT.match(sentence.plain) or HISTORICAL_START.match(text) or COMMAND.match(text) and options.problem(text) is None and not HALF_DAY.search(sentence.plain) or sentence.find(CHANGE) and not sentence.find(rf"^(?:please )?(?:{CREATE})"):
+    if ASKS_ABOUT.match(sentence.plain) or HISTORICAL_START.match(text) or COMMAND.match(text) and options.problem(text) is None and not sentence.find(DATED_REPEAT) and not HALF_DAY.search(sentence.plain) or sentence.find(CHANGE) and not sentence.find(rf"^(?:please )?(?:{CREATE})"):
         return None
     if sentence.find(r"what|when|where|how|who|kitne|कितने|\?$") and not sentence.find(rf"^(?:{POLITE} )*(?:{CREATE})"):
         return None                                                     # a question that nothing here could answer
     unquoted = TITLE.sub(" ", text)
-    if any(w in TITHI or w in PAKSHA for w in re.findall(r"[\w\u0900-\u097f]+", unquoted.casefold())) or sentence.find("tithi|तिथि"):
+    if any(w in TITHI for w in re.findall(r"[\w\u0900-\u097f]+", unquoted.casefold())) or sentence.find("tithi|तिथि|paksha|पक्ष"):
         return lunar(text)
     core, _, tail = text.partition(";") if '"' not in text and "“" not in text else (text, "", "")
     fields = read_fields(core, local)
@@ -137,8 +142,10 @@ def scheduling(text, sentence, now, local, gregorian):
         if fields.days and re.search(r"\d{4}", sentence.plain) and not (fields.clocks or fields.repeat or fields.period):
             return None                                                 # a full date alone asks for the Panchang of that day
         return Meaning(reply=NO_ACTIVITY + "Schedule Walk tomorrow at 5 PM")
-    if not (fields.asked or fields.title and (fields.clocks or fields.period) and (fields.days or fields.repeat)) or not fields.asked and (
-            text.rstrip().endswith("?") or sentence.find(TOLD)):
+    told = not fields.asked and (text.rstrip().endswith("?") or sentence.find(TOLD))
+    timed = sentence.find(rf"(?:{ONE}) (?:am|pm|oclock)|{NUMBER} oclock|at \d\S*|\d\d?:\d\d|noon|daily|every \S+")
+    if told or not (fields.asked or timed and (fields.problem or fields.title and fields.clocks or fields.unread and (fields.days or fields.repeat))
+                    or fields.title and (fields.clocks or fields.period) and (fields.days or fields.repeat)):
         return None
     if tail.strip():
         clause = Sentence(tail)
@@ -170,9 +177,10 @@ def complete(text, fields, tail, options, local):
     if fields.offsets == () and not fields.minutes and not Sentence(text).find(DOING) and not (fields.title and fields.clocks):
         return Meaning(reply=NOTHING)
     if not fields.title:
+        unsure = f" Say {' or '.join(map(short, fields.clocks))} too." if len(fields.clocks) == 2 else ""
         when = exact(title="Walk").replace('"', "")
         before, after = exact(title="Walk").split("Walk")               # the next message may be just the activity
-        return Meaning(reply=NO_ACTIVITY + (when if options.problem(when) is None else "Schedule Walk tomorrow at 5 PM"),
+        return Meaning(reply=NO_ACTIVITY + (when if options.problem(when) is None else "Schedule Walk tomorrow at 5 PM") + unsure,
                        templates=((before, after),) if fields.days or fields.repeat or fields.clocks else ())
     if not (fields.clocks or fields.period) and COMMAND.match(text) and options.find(text):
         return None                                                     # only the time is missing: asked in the owner's own words
@@ -231,6 +239,23 @@ def lunar(text):
         words.append(f"for {length} minutes")
     tail = [] if offsets is None else ["no reminder" if not offsets else ", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets)]
     return Meaning("; ".join([" ".join(filter(None, words)), *tail, *([kind[1]] if kind else [])]))
+
+
+def corrected(text):
+    """`text` after a correction at its end: "at 5 PM, no wait, 6 PM" is 6 PM, and "at 7 AM, not 8 AM" is 7 AM."""
+    s, kinds = Sentence(text), (rf"(?:{ONE})", rf"{WEEKDAY}|today|tomorrow|parso")
+    for kind in kinds:
+        said = rf"(?:(?:at|on|{NUMBER}) )?(?:{kind})"
+        if m := s.find(rf" ?, (?:but )?not {said}(?: [.!])?$"):
+            pass
+        elif m := s.find(rf"(?P<old>{said})(?: ,)? (?:(?:no|not|wait|sorry|oops|actually|i mean|i meant|make it|rather|make that)(?: ,)? )+(?P<new>{said})(?: [.!])?$"):
+            pass
+        else:
+            continue
+        end = m.start("new") if "new" in m.groupdict() else m.end()
+        words = [n for n, at in enumerate(s.at) if m.start() <= at < end]
+        return (s.text[:s.words[words[0]].start()].rstrip(" ,") + " " + s.text[s.words[words[-1]].end():].strip()).strip()
+    return text
 
 
 def without_shortcut(text):

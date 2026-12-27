@@ -36,6 +36,7 @@ sys.path[:0] = [p for p in (str(ROOT),) if p not in sys.path]
 CORPUS = ROOT / "tests/corpus/language.json"
 UNSEEN = ROOT / "tests/corpus/unseen.json"
 BASELINE = ROOT / "tests/corpus/language-baseline.json"
+REVIEW, REVIEW_BASELINE = ROOT / "tests/corpus/review.json", ROOT / "tests/corpus/review-baseline.json"
 NOW = datetime(2026, 12, 11, 6, tzinfo=timezone.utc)      # Friday 11 December 2026, 11:30 IST; "+1d" is relative to it
 IST = ZoneInfo("Asia/Kolkata")
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -59,17 +60,17 @@ GENERIC = re.compile(r"^I couldn’t read the day and time\. For example|^Please
 # What a question or refusal must be about to count as the right one.
 ABOUT = {
     "time": r"what time|start time|local time|a time such|HH:MM|morning or (?:the )?evening|\bAM\b|valid time|one time",
-    "date": r"which (?:day|date)|what (?:day|date)|a date|the date|valid Gregorian|future date|kal mean|Parso|one date",
+    "date": r"have that date|the last date|Name the days|By when\?|which (?:day|date)|what (?:day|date)|a date|the date|valid Gregorian|future date|kal mean|Parso|one date",
     "kal": r"\bkal\b|parso",
     "activity": r"what activity|which activity|activity title|the activity|activity name|call it",
     "duration": r"duration|24 hours|elapsed|\blength\b|how long",
     "offsets": r"reminder offsets|Advance reminders|nine distinct|reminder time|remind you",
-    "past": r"future|already passed|past",
+    "past": r"future|already passed|past|day is over",
     "approval": r"first date.*automatic", "month": r"lunar month", "paksha": r"paksha", "tithi": r"tithi",
     "frequency": r"every month or every year|how often", "which": r"which (?:one|rule|appointment)|choose the (?:rule|schedule)|open /rules",
     "place": r"location|timezone|Delhi", "scope": r"can(?:’|')?t help|outside|unavailable|not supported",
     "festival": r"tradition|festival|observance|\bno (?:\w+ )?dates?\b", "button": r"button|Confirm", "one": r"one (?:action|activity|request|answer)",
-    "context": r"first ask|ask for (?:one|the)|/panchang", "nothing": r"if you want to|nothing was (?:changed|drafted)|state explicitly",
+    "context": r"first ask|ask for (?:one|the)|/panchang", "nothing": r"preview above is unchanged|nothing to change|did not understand that answer|if you want to|nothing was (?:changed|drafted)|state explicitly",
     "bimonthly": r"bimonthly", "setting": r"/settings|setting", "text": r"as text", "interval": r"interval|recurrence", "learn": r"learning goal|\blearn\b",
 }
 # Answers that are only words. A reply that says it did not understand never counts.
@@ -95,7 +96,7 @@ def resolve(value, today):
 
 class Rule:
     """One invented saved schedule: title, repeat (once, daily or weekly), time, and optionally day, weekdays, minutes, offsets, paused.
-    "gregorian": stored as an extended rule. Only those can skip or move one date (beta.ui_gregorian_occurrence_draft)."""
+    "gregorian": stored as an extended rule."""
 
     def __init__(self, name, spec, now):
         self.id, self.title, self.repeat = uuid5(NAMESPACE_URL, "corpus/" + name), spec["title"], spec["repeat"]
@@ -218,6 +219,8 @@ class World:
             call(self.sent, now, {"id": 101, "is_bot": False}, {"type": "private", "id": 101})
         except Exception as exc:                          # the live loop would stop here
             result["error"] = f"{type(exc).__name__}: {str(exc)[:100]}"
+        if any("I could not read that message" in shown for shown in self.shown):         # a crash that the live bot survives
+            result["error"] = "reading failed"
         pending = self.review.pending_lunar_natural
         result.update(did=self.reads(), reply=self.replies[-1] if self.replies else "", shown="\n".join(self.shown),
                       buttons=self.buttons, pending=lunar_fields(pending[1]) if pending else {})
@@ -284,8 +287,8 @@ class World:
         elif "ui_gregorian_spec" in statement:
             row = ((rule := self.rule(args[2])) and rule.spec(),)
         elif "ui_gregorian_occurrence_draft" in statement:
-            rule, day, clock, *new = self.rule(args[3], paused=False, gregorian=True), *args[4:8]
-            if rule and any(start == datetime.combine(day, clock, IST) for start in rule.starts(day, 1)):
+            rule, day, clock, *new = self.rule(args[3], paused=False), *args[4:8]
+            if rule and rule.repeat != "once" and any(start == datetime.combine(day, clock, IST) for start in rule.starts(day, 1)):
                 kind = "cancel_occurrence" if new[0] is None else "modify_occurrence"
                 moved = {} if new[0] is None else {"time": f"{new[1]:%H:%M}", "to": new[0].isoformat()}
                 row = (*self.change(kind, rule, date=day.isoformat(), **moved), 1, 1, None)
@@ -303,6 +306,10 @@ class World:
         elif "ui_draft_preference" in statement:
             self.did.append({"kind": "settings_change", "settings": json.loads(args[4])})
             row = ("token", 1)
+        elif "ui_bind_preferences" in statement:
+            row = (None,)
+        elif "single_date_changes" in statement:
+            row = (False,)
         elif "ui_is_lunar" in statement:
             row = (False,)
         elif "ui_reply" in statement or "ui_finish" in statement:
@@ -544,6 +551,7 @@ def main():
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--unseen", action="store_true", help="run tests/corpus/unseen.json and print totals only")
     parser.add_argument("--show-unseen", action="store_true", help="with --unseen or --learning: allow its sentences to be printed")
+    parser.add_argument("--review", action="store_true", help="the cases of the independent parser review, tests/corpus/review.json")
     parser.add_argument("--learning", action="store_true")
     args = parser.parse_args()
     if args.learning:
@@ -554,12 +562,13 @@ def main():
         parser.error("the sentences of the unseen file stay hidden; the reviewer may add --show-unseen")
     if args.update and (args.only or args.unseen):
         parser.error("--update needs the whole corpus")
-    file = read(UNSEEN if args.unseen else CORPUS)
+    path, baseline = (REVIEW, REVIEW_BASELINE) if args.review else (UNSEEN if args.unseen else CORPUS, BASELINE)
+    file = read(path)
     cases = [c for c in file["cases"] if c["id"].startswith(args.only)]
     results = evaluate(cases, file)
     for key in ("language",) if args.unseen else ("category", "language", "origin"):
         print(table(cases, results, key) + "\n")
-    if not args.only:
+    if not (args.only or args.review):
         print(packages(cases, results, args.unseen) + "\n")
     total = Counter(v for v, _ in results.values())
     lost = sum(reason.startswith("did not understand") for _, reason in results.values())
@@ -569,7 +578,7 @@ def main():
         if verdict_ == "unsafe" or args.show in (verdict_, "all") or args.show == "failing" and verdict_ != "right":
             print(f"{verdict_.upper():<7}{case['id']}  {' >> '.join([*case.get('context', ()), case['text']])}\n         {reason}")
     if args.update:
-        BASELINE.write_text(json.dumps({v: sorted(i for i, r in results.items() if r[0] == v) for v in VERDICTS}, indent=1) + "\n")
+        baseline.write_text(json.dumps({v: sorted(i for i, r in results.items() if r[0] == v) for v in VERDICTS}, indent=1) + "\n")
     return 0
 
 
