@@ -583,6 +583,19 @@ def answer_formats(env):
     check(not wrong, " | ".join(wrong))
 
 
+def later_dates(env):
+    """A date question from /goal change and from /plan: the next bare date answers it."""
+    on(env)
+    t = f"Later {tag()}"
+    gid = make(env, t, "Only topic")
+    ask(env, f"/goal change {t} by 31 December", "Which year")
+    save(env, ask(env, f"31st December {YEAR}", f"by 31 Dec {YEAR}"), f"by 31 Dec {YEAR}")
+    check(saved_goal(env, t)[0][0] == date(YEAR, 12, 31), f"goal {saved_goal(env, t)}")
+    ask(env, f"/plan {t} Tue 3:15am 30 min until 31 December", "Which year")
+    press(env, *plan(env, str(YEAR), f"until 31 December {YEAR}"))
+    check(len(rules(env, gid)) == 1, f"plan {rules(env, gid)}")
+
+
 def date_questions(env):
     """A date that cannot be used gets a question about it, and the next answer still belongs to the goal."""
     on(env)
@@ -652,6 +665,6 @@ CASES = [
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
     ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup),
     ("L2-AD-DEADLINE-ANSWER", deadline_answer), ("L2-AD-DEADLINE-ONE-LINE", deadline_one_line), ("L2-AD-ANSWER-FORMATS", answer_formats),
-    ("L2-AD-DATE-QUESTIONS", date_questions), ("L2-AD-UNRELATED-REQUEST", unrelated_request), ("L2-AD-CALENDAR-QUESTION", calendar_question),
+    ("L2-AD-DATE-QUESTIONS", date_questions), ("L2-AD-LATER-DATES", later_dates), ("L2-AD-UNRELATED-REQUEST", unrelated_request), ("L2-AD-CALENDAR-QUESTION", calendar_question),
     ("L2-AD-RESTART-QUESTION", restart_question),
 ]

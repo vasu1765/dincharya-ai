@@ -4,7 +4,7 @@ from datetime import date
 import re
 from urllib.parse import urlsplit
 
-from dincharya.adhyayan.goal_text import read_date, split_goal, tidy
+from dincharya.adhyayan.goal_text import DateQuestion, read_date, split_goal, tidy
 from dincharya.gregorian import WEEKDAYS
 from dincharya.local_intent import NEGATIVE, WRITE
 from dincharya.lunar_intent import Clarify, DIGITS
@@ -37,6 +37,8 @@ def _word(value):
 
 def _title(value):
     value = value.strip()
+    if quoted := re.fullmatch(r"[\"“]([^\"“”]+)[\"”]", value):
+        value = quoted[1].strip()
     if not 1 <= len(value) <= 80 or not value.isprintable():
         raise Clarify("Which short title should I use? Try Linear algebra (1–80 characters).")
     return value
@@ -53,11 +55,13 @@ def _goal(raw, today, change=False):
     """The goal in `raw`. An unreadable date is a DateQuestion that carries the rest of the goal, so one answer completes it."""
     title, given, question = split_goal(tidy(raw), today)
     if change:
-        if question:
-            raise question
-        if not given or "domain_tag" in given:
+        if not (given or question) or "domain_tag" in given:
             raise Clarify(_CHANGE_HELP)
-        return LearningRequest("goal_change", dict(goal=_title(title), changes=given))
+        request = LearningRequest("goal_change", dict(goal=_title(title), changes=given))
+        if question:
+            question.request = request
+            raise question
+        return request
     request = goal_request(_title(title), given)
     if question:
         question.request = request
@@ -190,30 +194,51 @@ def _plan(raw, today):
     weekdays = _days(match[2])
     clock = _clock(match[3])
     tail = match[4] or ""
-    duration = start = until = count = None
+    duration = start = until = count = question = None
     if length := re.match(rf"(\d+)\s*{_MINUTES}\b\s*", tail, re.I):
         duration = _duration(length[1])
         tail = tail[length.end():]
-    for clause in re.split(r"\s+(?=from |until |for )", tail, flags=re.I) if tail else ():
+    for clause in re.split(r"\s+(?=from |until |till |for )", tail, flags=re.I) if tail else ():
         if clause.lower().startswith("from ") and start is None:
-            start = read_date(clause[5:].strip(), today)
-        elif clause.lower().startswith("until ") and until is None and count is None:
-            until = read_date(clause[6:].strip(), today)
+            start, question = _open_date(clause[5:], today, question, "start")
+        elif clause.lower().startswith(("until ", "till ")) and until is None and count is None:
+            until, question = _open_date(clause.split(" ", 1)[1], today, question, "until")
         elif (sessions := re.fullmatch(r"for\s+(\d+)\s+sessions?", clause, re.I)) and not count and not until:
             count = int(sessions[1])
             if count < 1:
                 raise Clarify("How many sessions? Try for 12 sessions.")
         else:
             raise Clarify("Which single ending works? Try until 30 June 2028 or for 12 sessions.")
+    request = LearningRequest("plan", dict(goal=_title(match[1]), weekdays=weekdays, clock=clock,
+                                           duration=duration, start=start, until=until, count=count))
+    if question:
+        question.request = request
+        raise question
+    return check_plan(request)
+
+
+def _open_date(raw, today, question, field):
+    """(date, None), or (None, what to ask about it). Only one date of a request can wait for an answer."""
+    try:
+        return read_date(raw, today), question
+    except DateQuestion as error:
+        if question:
+            raise
+        error.field = field
+        return None, error
+
+
+def check_plan(request):
+    start, until = request.fields["start"], request.fields["until"]
     if start and until and until < start:
         raise Clarify("When should the plan end? Try until " + start.isoformat() + ".")
-    return LearningRequest("plan", dict(goal=_title(match[1]), weekdays=weekdays, clock=clock,
-                                        duration=duration, start=start, until=until, count=count))
+    return request
 
 
 def _report(raw, result):
     """`longer` holds the longer names the numbers at the end could belong to. A name in quotes is exact."""
     minutes = score = out_of = None
+    raw = raw.translate(str.maketrans("“”", '""'))
     quoted = re.fullmatch(r'(?:(.+?)\s+/\s+)?"(.+)"(?:[,\s]\s*(.*))?', raw)
     if quoted:
         names, raw = dict(topic=_title(quoted[2]), goal=_title(quoted[1]) if quoted[1] else None), quoted[3] or ""
@@ -306,7 +331,7 @@ def _natural(raw):
             r"remind|baje|hota|hoti|hote)\b|n['’]t\b|अगर|क्या|नही|मत |याद दिल|रिमाइंड|शायद|यदि|"
             r"कैसे|कब |बजे|होता|होती|होते|(?:^| )ना ", raw, re.I)):
         return None
-    for pattern in (r"I want to learn (.+)", r"mujhe (.+) seekhna hai", r"मुझे (.+) सीखना है"):
+    for pattern in (r"I want to learn (.+)", r"I['’]d like to learn (.+)", r"mujhe (.+) seekhna hai", r"मुझे (.+) सीखना है"):
         if match := re.fullmatch(pattern, raw.rstrip(".!।"), re.I):
             return "learn", match[1]
     match = re.fullmatch(rf"(?:I (?:finished|completed) (.+?)|(.+?) ho gaya|(.+?) पूरा हो गया)"

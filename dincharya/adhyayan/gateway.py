@@ -8,7 +8,7 @@ from uuid import UUID
 from dincharya.adhyayan import plan as planner
 from dincharya.adhyayan.contracts import InvalidContent, MockLearningProvider
 from dincharya.adhyayan.goal_text import DateQuestion, read_details, tidy
-from dincharya.adhyayan.intent import LearningRequest, goal_request, parse_learning
+from dincharya.adhyayan.intent import LearningRequest, check_plan, goal_request, parse_learning
 from dincharya.adhyayan.revision import ALGORITHM, RevisionPolicy, next_item
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
@@ -29,6 +29,7 @@ OTHER = re.compile(r"\?|\d\s*[ap]\.?m\b|\d:\d\d|\b(?:schedule|book|remind(?:er|e
                    r"yesterday|every|daily|tithi|panchang|paksha|sunrise|sunset|what|when|which|how|why|who|kya|kab|kal|aaj|dikhao|batao)\b|"
                    r"तिथि|पंचांग|क्या|कब|कल|आज|याद|रद्द|दिखाओ|बताओ", re.I)
 STOP = re.compile(r"(?:cancel|stop|abort|quit|never\s*mind|forget it|leave it|rehne do|रहने दो)(?: (?:it|this|that))?", re.I)
+YEAR = re.compile(r"(?:in |the year )?(\d{4})", re.I)
 CHANGED = "Something changed since this preview. Please send your request again."
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
@@ -90,12 +91,28 @@ class Study:
         word (a year, a possible date) is a Clarify, and the question stays open."""
         expires, kind, prior = self.pending
         text = tidy(text.translate(DIGITS))
+        if kind == "date":
+            request, field, partial = prior
+            if partial and (year := YEAR.fullmatch(text)):
+                text = f"{partial} {year[1]}"
+            try:
+                found = read_details(text, today, "target_date")
+                if not found or set(found[0]) - {"target_date"}:
+                    return None
+                if found[1]:
+                    raise found[1]
+            except DateQuestion as error:
+                self.pending = (expires, kind, (request, field, error.partial))
+                raise
+            if request.action == "goal_change":
+                return LearningRequest(request.action, {**request.fields, "changes": {**request.fields["changes"], **found[0]}})
+            return check_plan(LearningRequest(request.action, {**request.fields, field: found[0]["target_date"]}))
         if kind != "goal":
             minutes = None if text.casefold() == "no minutes" else _minutes(text.casefold())
             return None if minutes == -1 else LearningRequest(prior.action, {**prior.fields, "minutes": minutes, "asked": True})
         goal, partial = prior
         fields = goal.fields
-        if partial and (year := re.fullmatch(r"(?:in |the year )?(\d{4})", text, re.I)):
+        if partial and (year := YEAR.fullmatch(text)):
             text = f"{partial} {year[1]}"
         found = read_details(text, today, fields["missing"][0])
         if not found:
@@ -119,6 +136,8 @@ class Study:
 
     def _question(self):
         _, kind, prior = self.pending
+        if kind == "date":
+            return "Which full date did you mean? For example, 30 June 2028."
         return QUESTIONS[prior[0].fields["missing"][0]] if kind == "goal" else "How many minutes did you study? For example, 40 min, or no minutes."
 
     def claims(self, text, now):
@@ -182,7 +201,8 @@ class Study:
                 if not self.enabled():
                     return self.review.reply(request, OFF)
                 self.review.pending_lunar_natural = self.review.pending_intent = self.review.rule_edit = None
-                self.pending = (now.timestamp() + 900, "goal", (error.request, error.partial))
+                self.pending = (now.timestamp() + 900, *(("goal", (error.request, error.partial)) if error.request.action == "goal" else
+                                                         ("date", (error.request, error.field, error.partial))))
             return self.review.reply(request, fit(str(error)))
 
     # -- goals, topics, resources --------------------------------------------------------------------------------

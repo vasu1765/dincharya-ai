@@ -23,7 +23,8 @@ _LEVEL = (r"(?:(?:i\s+am|i['’]?m|main|मैं)\s+)?(?:(?:an?|at|as)\s+)?(?:(
 _UNIT = r"(?:hours?|hrs?|h|minutes?|mins?|घंटे|घंटा|ghante|ghanta|मिनट)"
 _WEEK = r"(?:\s*(?:(?:a|per|each|every|/|in\s+a|har|हर)\s*(?:week|wk|hafte|हफ्ते|सप्ताह)|weekly)(?!\w))"
 _AMOUNT = rf"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT})"
-_TIME = (rf"(?:(?:about|around)\s+)?(?:{_AMOUNT}{_WEEK}|(?:weekly|per\s+week|har\s+hafte|हर\s+हफ्ते)\s+"
+_TIME = (rf"(?:(?:about|around)\s+)?(?:{_AMOUNT}(?:\s*(?:and\s+)?(?P<extra>\d+)\s*(?:minutes?|mins?|m|मिनट))?{_WEEK}|"
+         r"(?:weekly|per\s+week|har\s+hafte|हर\s+हफ्ते|hafte\s+me(?:in)?|हफ्ते\s+में)\s+"
          + _AMOUNT.replace("amount", "amount2").replace("unit", "unit2") + ")")
 _FREE = r"(?:no|without\s+(?:a\s+)?)\s*(?:weekly\s+)?(?:time\s+)?limit(?:\s+(?:a|per)\s+week)?"
 _TAG = r"(?P<tag>academic|career|language|spiritual|general)"
@@ -39,8 +40,10 @@ DATED = re.compile(rf"\d|\b(?:today|tomorrow|tonight|next|end|week|month|year|su
 
 
 class DateQuestion(Clarify):
-    """The date needs one more answer. `partial` waits for its year; `request` is the goal without its date."""
+    """The date needs one more answer. `partial` waits for its year; `request` is the whole request without this date, whose
+    place in it is `field`."""
     partial = request = None
+    field = "target_date"
 
 
 def _wrong(text, partial=None):
@@ -101,8 +104,8 @@ def read_date(raw, today):
     return result
 
 
-def _minutes(amount, unit):
-    value = float(amount) * (60 if unit.lower()[0] in "hgघ" else 1)
+def _minutes(amount, unit, extra=None):
+    value = float(amount) * (60 if unit.lower()[0] in "hgघ" else 1) + int(extra or 0)
     if value != int(value) or not 1 <= value <= 7 * 1440:
         raise Clarify("How much time per week? Try 4 hours a week.")
     return int(value)
@@ -136,7 +139,7 @@ def read_details(text, today, asked=None):
         elif name == "tag":
             field, value = "domain_tag", found["tag"].lower()
         else:
-            field, value = "weekly_minutes", _minutes(found.get("amount") or found["amount2"], found.get("unit") or found["unit2"])
+            field, value = "weekly_minutes", _minutes(found.get("amount") or found["amount2"], found.get("unit") or found["unit2"], found.get("extra"))
         if field in given:
             raise Clarify("Which single value should I use? Try /learn Algebra, beginner, 4 hours a week.")
         given[field] = value
@@ -147,12 +150,13 @@ def read_details(text, today, asked=None):
 
 
 def split_goal(raw, today):
-    """(title, details, open date question): the longest run of details at the end, after a comma, "by" or a detail that needs neither."""
-    starts = re.compile(rf",|\s(?={_BY}\s*{_DATE}|{_NOTHING}|{_TIME}|{_FREE})", re.I)
+    """(title, details, open date question): the longest run of details at the end. It starts after a comma, or with a date, a weekly
+    time or a level. A level alone needs its comma: "English advanced" is a title."""
+    starts = re.compile(rf",|\s(?={_BY}\s*{_DATE}|{_NOTHING}|{_TIME}|{_FREE}|{_LEVEL}\s)", re.I)
     for match in starts.finditer(raw):
         details = read_details(raw[match.start():], today)
-        if details:
-            return raw[:match.start()].strip(), *details
+        if details and (match[0] == "," or set(details[0]) != {"skill_level"} or details[1]):
+            return raw[:match.start()].strip().rstrip(" ,;:–—-"), *details
     head, comma, rest = raw.partition(",")
     words = re.split(r"\s+by(?:\s+|$)", head, flags=re.I)
     if len(words) > 1 and (not words[-1] or DATED.search(words[-1])):
