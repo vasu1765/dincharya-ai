@@ -7,6 +7,9 @@
   scripts/corpus-report.py --unseen   the unseen sentences: totals and percentages only
   scripts/corpus-report.py --unseen --show-unseen --show asks   their text too. Not for the author of the parser
 
+  scripts/corpus-report.py --learning [--show failing|VERDICT|all] [--only ID-PREFIX] [--update] [--show-unseen]
+                                      the learning conversations instead (scripts/learning_corpus.py)
+
 A case may name saved schedules of its file ("saved"), another clock ("now") and learning ("learning", always on for study cases).
 When several items are expected and the reply lists them, the runner presses the button of each item.
 
@@ -159,8 +162,8 @@ class World:
 
         class Recorded(Study):
             """The real learning gateway. What it understood is recorded once it has answered without a complaint."""
-            def goal(self, request, raw, learning, now):
-                return did(super().goal(request, raw, learning, now), kind="study_goal", title=learning.fields["title"])
+            def goal(self, request, learning, now):
+                return did(super().goal(request, learning, now), kind="study_goal", title=learning.fields["title"])
 
             def report(self, request, learning, now):
                 return did(super().report(request, learning, now), kind="study_report", **{k: learning.fields[k] for k in ("topic", "minutes")})
@@ -517,12 +520,17 @@ def table(cases, results, key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--show", choices=(*VERDICTS, "all"))
+    parser.add_argument("--show", choices=(*VERDICTS, "failing", "all"))
     parser.add_argument("--only", default="")
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--unseen", action="store_true", help="run tests/corpus/unseen.json and print totals only")
-    parser.add_argument("--show-unseen", action="store_true", help="with --unseen: allow its sentences to be printed")
+    parser.add_argument("--show-unseen", action="store_true", help="with --unseen or --learning: allow its sentences to be printed")
+    parser.add_argument("--learning", action="store_true")
     args = parser.parse_args()
+    if args.learning:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import learning_corpus
+        return learning_corpus.main(args.show, args.only, args.update, args.show_unseen)
     if args.unseen and (args.show or args.only) and not args.show_unseen:
         parser.error("the sentences of the unseen file stay hidden; the reviewer may add --show-unseen")
     if args.update and (args.only or args.unseen):
@@ -539,7 +547,7 @@ def main():
     print(f"all {len(cases)}: " + ", ".join(f"{total[v]} {v}" for v in VERDICTS) + f"; {lost} of the asks are plain 'did not understand' replies")
     for case in cases if args.show_unseen or not args.unseen else ():
         verdict_, reason = results[case["id"]]
-        if verdict_ == "unsafe" or args.show in (verdict_, "all"):
+        if verdict_ == "unsafe" or args.show in (verdict_, "all") or args.show == "failing" and verdict_ != "right":
             print(f"{verdict_.upper():<7}{case['id']}  {' >> '.join([*case.get('context', ()), case['text']])}\n         {reason}")
     if args.update:
         BASELINE.write_text(json.dumps({v: sorted(i for i, r in results.items() if r[0] == v) for v in VERDICTS}, indent=1) + "\n")

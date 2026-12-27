@@ -316,8 +316,7 @@ class Review:
             return reply("The first date passed before the preview was ready. Please send the request again.")
         if row is None:
             if "change_target" in u and getattr(self,"gregorian_recurrence",False):
-                return reply("That schedule can’t be replaced. It may have changed: open /rules and try again. "
-                             "If you skipped or moved one of its dates, cancel it and create a new one.")
+                return reply(self.not_replaced(u))
             return reply("That schedule is no longer active. Open /rules for the current list.")
         p,ticket,heading=row
         lines=[heading,recurrence or reviewed_time(day,clock,duration)]
@@ -331,6 +330,8 @@ class Review:
         if outside_projection:
             lines.append("The first date is more than 400 days away. It appears in your agenda closer to the time.")
         text="\n".join(lines)+u.get("preview_note","")
+        if "change_target" in u and getattr(self,"daily",False):
+            text+=self.lost_changes(u["change_target"])
         confirm,cancel = ("Confirm","Cancel")
         if "preference_snapshot" in u:
             from dincharya.preference_review import LABELS

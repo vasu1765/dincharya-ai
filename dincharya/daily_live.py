@@ -1084,6 +1084,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                                     update_id=request))
         if not result.ok:
             self.notice(q,"Press Details first, then Approve." if result.reason=="inspection required" else
+                        "This still needs an answer. Press Review." if result.action=="dismiss" and result.reason in ("decidable","path_not_enabled") else
                         "This button is no longer current. Open /held or /rules.")
             return "denied"
         done={"approve":"Approved. It is scheduled despite the overlap.","skip":"Skipped. It will not be scheduled.",
@@ -1141,7 +1142,10 @@ class LiveReview(AnswerButtons,PersonalReview):
             try:
                 preview=router.present_transition(str(rule),operation,str(uuid4()),expected_revision=revision,
                                                  about=(about or "",details))
-            except TransitionRefused:
+            except TransitionRefused as refused:
+                if refused.reason=="conflict":
+                    return self.reply(request,"One of its dates now overlaps something else, so it can’t be resumed. Change or cancel "
+                                      "the other appointment first. Or cancel this schedule and create a new one.")
                 preview=None
             if preview is None:
                 return self.reply(request,"That schedule changed in the meantime. Open /rules again.")
@@ -1253,6 +1257,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                 "outside_limits":"Choose a date between the first and last date of this schedule.",
                 "same_series":"This schedule already has a date at that time. Choose another time.",
                 "conflict":"That time overlaps something else. Choose another time.",
+                "on_hold":"That date is on hold because of an overlap, so it is not scheduled. To leave it out, press Review on my "
+                          "question about it, then Skip.",
             }[reason])
         if ticket is not None:
             change=((f"Move {title} once?\nFrom: {ui.timing(*source)}\nTo: {ui.timing(*new)}" if moving else
