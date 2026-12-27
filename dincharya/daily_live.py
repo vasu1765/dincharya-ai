@@ -355,6 +355,13 @@ class LiveReview(AnswerButtons,PersonalReview):
         return self.context[1] if self.context and self.context[0]>now.timestamp() else None
 
     def model_candidate(self,update,now):
+        from dincharya.plain_text import Unreadable
+        try:
+            return self.candidate(update,now)
+        except Unreadable:
+            return None     # message() answers it
+
+    def candidate(self,update,now):
         from dincharya.beta_preview import preview
         from dincharya.daily_queries import read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, OBSERVANCE_WINDOWS, civil_relative, lunar_followup,
@@ -471,6 +478,14 @@ class LiveReview(AnswerButtons,PersonalReview):
         return True
 
     def message(self,u,m,now):
+        """Answer one message. A failure while only reading its words becomes a reply, so that the bot goes on."""
+        from dincharya.plain_text import UNREADABLE, Unreadable
+        try:
+            return self.read_message(u,m,now)
+        except Unreadable:
+            return self.reply(u["update_id"],UNREADABLE)
+
+    def read_message(self,u,m,now):
         from dincharya.daily_queries import EXAMPLES, agenda, read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
                                                MEDIA, civil_relative, lunar_followup, panchang_question, parse_followup,

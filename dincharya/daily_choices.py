@@ -99,13 +99,14 @@ class AnswerButtons:
             day = {words.partition(" at ")[0] for _, words in said}
             known = {f"on {d}" for first, _ in choices.templates for d in conversation.read_fields(first, now.astimezone(IST)).days}
             found = [(name, answer) for name, words in said if day <= known and (answer := filled(words.partition(" at ")[2])) is not None]
-        if not found and choices.templates:
-            first = choices.templates[0][0]
+        texts = [answer for _, answer in choices.answers]
+        if not found and (choices.templates or len(offered) == 2 == len(texts) and all(isinstance(answer, str) for answer in texts)):
+            first, _, tail = (choices.templates[0][0], "", "") if choices.templates else texts[0].partition("; ")
             begin = re.match(r"(?:replace with |/modify \S+ )?", first, re.I)[0]
-            fields = conversation.restated(text, re.sub(r"(?: at)? $", "", first[len(begin):]), local)
+            fields = conversation.restated(text, re.sub(r"(?: at)? $", "", first[len(begin):]), local, () if choices.templates else offered)
             if fields:
                 from dincharya import intents
-                meant = intents.complete(text, fields, "", options, local)
+                meant = intents.complete(text, fields, tail, options, local)
                 question, found = meant.reply, [(name, begin + answer) for name, answer in meant.options or (("", meant.text),) if answer]
         return ("read", question, tuple(found), notes) if found else None
 
@@ -113,6 +114,8 @@ class AnswerButtons:
         """Whether `text` neither answers the open question nor asks for something else."""
         from dincharya import intents
         study = getattr(self, "study", None)
+        if find_schedule.action(text)[0] in ("cancel", "skip", "resume", "pause"):
+            return False
         if self.draft and conversation.edited(text, self.draft, now.astimezone(IST)):
             return False                        # changes the preview that the question is about
         if self.pending_lunar_natural or self.pending_intent or text.startswith("/") or text.endswith("?") or study is not None and study.claims(text, now):
@@ -268,6 +271,8 @@ class AnswerButtons:
         pointed = not named_ones and not whole(EVERYTHING).search(s.plain) and find_schedule.names_nothing(s)
         if pointed and (wish != "set" or whole(find_schedule.POINTS).search(s.plain)):
             named_ones = [(one, (), 3) for one in schedules]        # "Cancel it": ask which one
+        if not named_ones and whole("yaad").search(s.plain):
+            return None                         # "gas band karne ki yaad dilana" is something to be reminded of
         if not named_ones:
             return self.not_found(request, wish, s, schedules) if wish != "set" else None
         plans, problem = [], None
@@ -294,7 +299,7 @@ class AnswerButtons:
 
     def plainly_named(self, operation, said):
         """Whether `said` is exactly a title, or the reminders of one: "only the reminders, or the whole schedule?" """
-        if re.fullmatch(r"reminders?", said, re.I) or self.known(operation, lambda title: plain(title) == plain(said), brief=True):
+        if self.known(operation, lambda title: plain(title) == plain(said), brief=True):
             return True
         found = next((m for pattern in WITH_KIND if (m := pattern.fullmatch(said))), None)
         name, kind = (found["name"], "reminder") if found and "name" in found.groupdict() else found.groups() if found else ("", "")

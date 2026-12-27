@@ -94,5 +94,48 @@ class FindSchedule(unittest.TestCase):
         self.asks("yoga", "How do I cancel something?", "Schedule")
 
 
+@patch.dict("os.environ", {"DINCHARYA_MODEL_MODE": "mock"})
+class NewSentences(unittest.TestCase):
+    """What the review found, in other words than its cases."""
+
+    def drafts(self, *turns):
+        world = report.World()
+        for turn in turns:
+            answer = world.say(turn)
+            self.assertIsNone(answer["error"], turns)
+        return changes(answer), answer["shown"]
+
+    def test_titles_with_a_quoted_part_lose_both_marks(self):
+        for text, title in (('Schedule "Deep work" block tomorrow at 5 PM', "Deep work block"), ('Schedule “Slow” walk with Asha every Monday at 5 PM', "Slow walk with Asha"),
+                            ('Schedule "Ekadashi" shopping tomorrow at 5 PM', "Ekadashi shopping"), ('Schedule "Deep work" tomorrow at 5 PM', "Deep work")):
+            with self.subTest(text=text):
+                self.assertEqual([d["title"] for d in self.drafts(text)[0]], [title])
+
+    def test_ordinary_requests_are_still_read(self):
+        for text, title in (("Tomorrow at 5 PM, schedule painting", "painting"), ("Hey Dincharya, schedule painting tomorrow at 5 PM", "painting"),
+                            ("I need to schedule a painting tomorrow at 5 PM", "painting"), ('Schedule "Might as well" tomorrow at 5 PM', "Might as well"),
+                            ("Schedule painting tomorrow at 1700", "painting"), ("Schedule painting tomorrow at 4 PM, sorry, 5 PM", "painting"),
+                            ("kal shaam 5 baje Krishna mandir jana hai", "Krishna mandir jana")):
+            with self.subTest(text=text):
+                self.assertEqual([(d["title"], d["time"]) for d in self.drafts(text)[0]], [(title, "17:00")])
+
+    def test_limits_and_the_drafted_day_survive_a_new_repeat(self):
+        for turns, wanted in ((("Schedule painting on 22 December at 5 PM", "make it daily"), dict(date="2026-12-22")),
+                              (("Schedule painting every day at 5 PM until 20 January", "make it weekdays"), dict(until="2027-01-20")),
+                              (("Schedule class from 14 December to 20 December daily at 5 PM",), dict(title="class", date="2026-12-14", until="2026-12-20"))):
+            with self.subTest(turns=turns):
+                [found] = self.drafts(*turns)[0]
+                self.assertEqual({k: found.get(k) for k in wanted}, wanted)
+
+    def test_nothing_is_drafted(self):
+        for turns in (("When the paint is dry, schedule painting tomorrow at 5 PM",), ("Asha will book painting tomorrow at 5 PM",), ("We may paint tomorrow at 5 PM",),
+                      ("kal subah 5 baje mat jagana",), ("Schedule painting on 21 and 23 December at 5 PM",), ("kal 5 baje shaam ke baad painting",),
+                      ("Schedule tomorrow at 6 PM", "hold on"), ("Schedule tomorrow at 6 PM", "cancel painting"),
+                      ("Schedule painting tomorrow at 5 PM", "make it weekly until Tuesday"), ("Schedule painting tomorrow at 5 PM", "yesterday")):
+            with self.subTest(turns=turns):
+                found, shown = self.drafts(*turns)
+                self.assertEqual(found, [], shown)
+
+
 if __name__ == "__main__":
     unittest.main()

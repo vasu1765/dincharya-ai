@@ -239,7 +239,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         raise Clarify("The request gives conflicting reminder preferences.")
     name, day, at = match.groups()
     check_title_residue(name)
-    title = name.strip('"“” ')
+    title = re.sub('["“”]', "", name).strip()          # "Deep work" block: both marks go, not only the first
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
     clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", at, flags=re.I))

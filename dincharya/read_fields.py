@@ -8,7 +8,7 @@ import re
 
 from dincharya.feedback_intent import OBSERVANCE
 from dincharya.gregorian import ORDINALS
-from dincharya.lunar_intent import LUNAR, Clarify
+from dincharya.lunar_intent import LUNAR, TITLE, Clarify
 from dincharya.plain_text import NO_REMINDER, QUOTE, REMEMBER, REMIND, USED, Sentence, whole
 from dincharya.recurring_intent import CALENDAR_WORD, DAYS, weekday_schedule
 
@@ -32,6 +32,8 @@ WEEKDAYS = rf"(?:{WEEKDAY}|{'|'.join(SHORT)})s?"
 
 
 def number(word):
+    if not word.isdigit() and word not in NUMBERS:
+        raise Clarify("I couldn’t read the time. Write it like 5:30 PM.")
     return int(word) if word.isdigit() else NUMBERS[word]
 
 
@@ -116,7 +118,8 @@ class Fields:
         """The same schedule as one exact command. A missing or doubtful part is left out."""
         title = self.title or ""
         # A title in quotes is never searched for other meanings. One with a festival or tithi stays open to the checks for those.
-        words = ["Schedule", title if not title or CALENDAR_NAME.search(title) else '"' + re.sub(r'["“”]', "", title) + '"']
+        plain = re.sub(r'["“”]', "", title)
+        words = ["Schedule", plain if not title or CALENDAR_NAME.search(TITLE.sub("", title)) else f'"{plain}"']
         if self.repeat:
             words.append(self.repeat)
         elif len(self.days) == 1:
@@ -199,6 +202,8 @@ def read_reminders(s):
         if said:
             raise Clarify("Write each reminder with “before”, such as 1 day before, 1 hour before.")
     m = s.find(REMINDERS)
+    if not m and s.find(rf"{REMIND} (?:me )?(?:in )?{SPAN}(?= [,.!]|$)"):
+        raise Clarify("When should I remind you? Give the start time, and write the reminder as 5 minutes before.")
     if not m or not whole(rf"{AHEAD}|{AT_START}").search(m[0]):
         return None
     s.take(m)
@@ -229,13 +234,14 @@ def read_length(s):
 # -- times -------------------------------------------------------------------------------------------------------------
 BASE = (rf"(?:half past {HOUR}|(?:quarter|{NUMBER}(?: minute)?) (?:past|to) {HOUR}|(?:saade|sava|paune) {HOUR}|dedh|dhai|\d{{1,2}}[:.]\d\d|{HOUR} (?:fifteen|thirty|forty(?: - | |-)five)|{HOUR})")
 NOT_A_TIME = rf"(?! (?:-|(?:and a half )?(?:minute|hour|day|week|month|year|times|occurrences|occurrence|person|people|date|{MONTH})(?!\S)))"
+ORDER = rf"(?:oclock|am|pm|\d{{1,2}}:\d\d)(?: (?:{PERIOD}))?"          # the end of a time such as "5 baje"
 AT = r"(?:(?:at|by|around|about|@|exactly|sharp) )*"
 IN_PERIOD = rf"(?:(?:in the|in|at|this|ka|ko|early|late) )*(?:{PERIOD})(?: (?:ko|ka|at|time|ka time|in))*"
 ONE = rf"(?:12 )?noon|{BASE}(?: oclock)?(?: (?:am|pm))?(?: oclock)?"
 RANGE = rf"(?:from )?({ONE}) (?:to|until|-|–) ({ONE})(?: until)?|between ({ONE}) (?:and|to) ({ONE})|({ONE}) from ({ONE})(?: until)?"
 HYPHEN = r"(?:(?:from|at) )?(\d{1,2}(?::\d\d)?)-(\d{1,2}(?::\d\d)? (?:am|pm|oclock))"
 # How a time is recognised, the surest first. A bare number needs "at", "baje", AM or PM, or a part of the day beside it.
-TIMES = (rf"{AT}(?P<t>{BASE}(?: oclock)? (?:am|pm)(?: oclock)?)", rf"{AT}(?P<t>(?:12 )?noon|midnight)", rf"{AT}(?P<t>{BASE} oclock)", rf"{AT}(?P<t>(?:\d{{3,4}}|\d{{1,2}}:\d\d) hour)",
+TIMES = (rf"{AT}(?P<t>{BASE}(?: oclock)? (?:am|pm)(?: oclock)?)", rf"{AT}(?P<t>(?:12 )?noon|midnight)", rf"{AT}(?P<t>{BASE} oclock)", rf"{AT}(?P<t>(?:\d{{3,4}}|\d{{1,2}}:\d\d) hour)", rf"(?:at|by) (?P<t>(?:[01]\d|2[0-3])[0-5]\d){NOT_A_TIME}",
          rf"{AT}(?P<t>\d{{1,2}}:\d\d|half past {HOUR}|quarter (?:past|to) {HOUR}|(?:saade|sava|paune) {HOUR})",
          rf"(?:at|by|around) (?P<t>{BASE}){NOT_A_TIME}")
 HALVES = {"morning": (0, 12), "afternoon": (11, 18), "evening": (12, 24), "night": (18, 24), "tonight": (18, 24)}
@@ -250,8 +256,8 @@ def day_times(words, period):
     if words == "midnight":
         raise Clarify("Midnight can belong to either day. Give the date with 12:00 AM or 11:59 PM.")
     sure = False
-    if m := re.fullmatch(r"(\d{1,2}):?(\d\d) hour", words):
-        hour, minute, sure = int(m[1]), int(m[2]), True
+    if m := re.fullmatch(r"(\d{1,2}):?(\d\d) hour|(\d\d)(\d\d)", words):
+        hour, minute, sure = int(m[1] or m[3]), int(m[2] or m[4]), True
     elif m := re.fullmatch(r"(\d{1,2})[:.](\d\d)", words):
         hour, minute, sure = int(m[1]), int(m[2]), len(m[1]) == 2 and not half and not period
     elif m := re.fullmatch(rf"({HOUR}) (fifteen|thirty|forty.*)", words):
@@ -263,7 +269,7 @@ def day_times(words, period):
         hour, minute = (number(m[3]), past) if m[2] == "past" else ((number(m[3]) - 2) % 12 + 1, 60 - past)
     elif words in ("dedh", "dhai"):
         hour, minute = (1, 30) if words == "dedh" else (2, 30)
-    elif words.split()[0] in FRACTIONS:
+    elif words.split()[:1] and words.split()[0] in FRACTIONS and len(words.split()) > 1:
         hour, minute = divmod(number(words.split()[1]) * 60 + FRACTIONS[words.split()[0]], 60)
         hour = hour or 12
     else:
@@ -278,6 +284,10 @@ def day_times(words, period):
         if period and not HALVES[period][0] * 60 <= found[0] < HALVES[period][1] * 60 and not (period in ("night", "morning") and half == "am"):
             raise Clarify("The time and the part of the day do not fit together. Give one time, such as 6 PM.")
         return found
+    if period and hour == 12:
+        if period in ("night", "tonight"):
+            raise Clarify("Midnight can belong to either day. Give the date with 12:00 AM or 11:59 PM.")
+        return (720 + minute,) if period == "afternoon" else both                # "subah 12 baje": midnight or noon?
     if period:
         first, last = HALVES[period]
         inside = tuple(n for n in both if first * 60 <= n < last * 60)
@@ -288,7 +298,7 @@ def day_times(words, period):
 def read_period(s, sure):
     """The part of the day, marked as read. Two of them stay unread, and are asked about. With a `sure` time elsewhere, a word
     such as "night" right after another unread word belongs to the title: "movie night tomorrow at 9 PM"."""
-    found = [m for m in s.every(IN_PERIOD) if not (sure and re.search(r"[^\W\d_] $", s.free[:m.start()])
+    found = [m for m in s.every(IN_PERIOD) if not (sure and "tonight" not in m[0] and re.search(r"[^\W\d_] $", s.free[:m.start()])
                                                    and not re.match(rf" {BASE}(?!\S)", s.free[m.end():]))]
     names = {whole(PERIOD).search(m[0])[0] for m in found}
     if len(names) != 1:
@@ -300,6 +310,8 @@ def read_period(s, sure):
 
 def read_clock(s):
     """(times it can mean, length, part of the day). Several times stay unread."""
+    if s.find(rf"{ORDER} (?:ka )?later|{ORDER} from (?:before|pehle)|{ORDER} until$|(?<!half )(?:after|before) (?:{BASE} (?:am|pm)|noon)") and not s.find(f"(?:{ONE}) (?:to|from|-) (?:{ONE})"):
+        raise Clarify("Give one start time, such as at 5 PM. I can’t plan “before” or “after” a time.")
     beside = s.find(rf"(?:{IN_PERIOD} )(?P<t>{BASE}){NOT_A_TIME}") or s.find(rf"(?P<t>{BASE}) {IN_PERIOD}")
     period = read_period(s, s.find(TIMES[0]))
     for m in s.every(RANGE):
@@ -350,7 +362,7 @@ class Several(Clarify):
 
 
 # -- days and repeats --------------------------------------------------------------------------------------------------
-ON = r"(?:(?:on|for|the|dated|,) )*"
+ON = r"(?:(?:on|for|the|dated|by|,) )*"
 OF = r"(?: (?:ko|ka|wale|wali|wala|वाले|वाली|,))*"
 FUTURE_KAL = r"(?:aane|आने) (?:wale|wali|वाले|वाली) kal"
 PAST_KAL = r"(?:beete|bite|guzre|gujre|pichhle|pichle|last|बीते|गुज़रे|गुजरे|पिछले)(?: (?:hue|huye|हुए))? kal"
@@ -393,6 +405,11 @@ def read_limits(s, today, repeat):
             found.append(f"{word} {days[0]}")
             s.mark(lead.start(1) if lead else m.start(), m.end() + (tail.end() if tail else 0))
             break
+    if s.find(rf"until (?:{WEEKDAY}|{MONTH}|next|the|end)(?! \d)|(?:{WEEKDAY}) until") and not re.search(r"until (?:the|next) \d", s.free):
+        s.read(rf"until \S+(?: (?:{WEEKDAY}|{MONTH}|week|month|year|of))*|(?:{WEEKDAY}) until")
+        raise Clarify("Give the last date with its month, such as until 31 January.")
+    if repeat == "every day" and (m := s.read(rf"(?:today from )?({NUMBER}) day until")):
+        found.append(f"for {number(m[1])} occurrences")
     if m := s.read(r"(?:only )?for (\d{1,3}) (?:times|occurrences|sessions)"):
         found.append(f"for {m[1]} occurrences")
     if m := repeat == "every day" and s.read(rf"for (?:the next )?({NUMBER}) day"):
@@ -402,7 +419,7 @@ def read_limits(s, today, repeat):
 
 def read_repeat(s, today):
     """The repeat in the words of the repeat grammar, or None."""
-    if m := s.read(rf"(?:on )?(?:the )?((?:(?:{ORDINAL}|last)(?: and)? )+)({WEEKDAY}) of (?:the |every |each )?month|every month (?:ka |on )?(?:the )?((?:(?:{ORDINAL}|last)(?: and)? )+)({WEEKDAY})"):
+    if m := s.read(rf"(?:on )?(?:the |every )?((?:(?:{ORDINAL}|last)(?: and)? )+)({WEEKDAY}) of (?:the |every |each )?month|every month (?:ka |on )?(?:the )?((?:(?:{ORDINAL}|last)(?: and)? )+)({WEEKDAY})"):
         which = [{"1st": "first", "2nd": "second", "3rd": "third", "4th": "fourth", "5th": "fifth"}.get(w, w) for w in (m[1] or m[3]).split() if w != "and"]
         return f"on the {' and '.join(f'{w} {(m[2] or m[4]).capitalize()}' for w in which)} of every month"
     if m := s.read(rf"every (?:month|{NUMBER} month) (?:ka |on )?(?:the )?last (?:calendar )?day{OF}|month ka last day{OF}|(?:on )?(?:the )?last day of (?:every |the )?month"):
@@ -426,6 +443,10 @@ def read_repeat(s, today):
         return f"every {names(weekday_numbers(m[1] or m[2] or m[3]))}"
     if m := s.find(rf"(?:{WEEKDAYS})(?:(?: (?:,|and))+ (?:{WEEKDAYS}))+"):
         raise Clarify(f"Do you mean every week? Then write every {names(weekday_numbers(m[0]))}. For one date, give one day.")
+    if s.find(rf"(?:{WEEKDAYS}) (?:to|until|-|from) (?:{WEEKDAYS})"):
+        raise Clarify("Do you mean every week? Then write the days, such as every weekday, or every Monday and Tuesday. For one date, give one day.")
+    if s.find(rf"week (?:in|me|ka) (?:{NUMBER}) (?:baar|bar|बार|times)|(?:twice|thrice|{NUMBER} times) (?:a|every|per) week"):
+        raise Clarify("Which days? Write them, such as every Monday and Thursday.")
     if s.read(r"(?:on )?(?:every (?:weekday|weekdays|working day)|weekdays)"):
         return "weekdays"
     if s.read(r"(?:on )?(?:every (?:weekend|weekends)|weekends)"):
@@ -463,6 +484,14 @@ def read_yearly(s, today):
 def read_days(s, today, now, past=False):
     """(dates it can mean, notes). `now` is the local time: it decides what kal means after midnight. `past`: yesterday is fine."""
     found, notes = [], []
+    joined = r"(?: (?:,|&|and|to|until|-|from|or))+ "
+    if s.find(rf"(?<!at )(?<!by )(?<!oclock ){_DAY}{joined}\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{MONTH})|(?:{MONTH}) {_DAY}{joined}\d{{1,2}}(?:st|nd|rd|th)?(?! (?:am|pm|oclock|:|hour|minute|baje))"):
+        raise Several("Give one activity and one date.")
+    if s.find("(?:at |on |by )?(?:the )?end of (?:the |this |next )?month"):
+        raise Clarify("Which date? Write it like 2027-01-31.")
+
+    if whole(r"(?:please )?(?:schedule|book|plan|create)").match(s.plain) and s.find(r"by(?= (?:the |next )?\S+)") and not s.find(rf"by (?:{ONE})"):
+        raise Clarify("Which date and time should I put it at? Give a start time and one date.")
 
     def add(m, *days):
         s.take(m)
@@ -470,6 +499,7 @@ def read_days(s, today, now, past=False):
 
     if m := s.find(PAST_KAL + "|yesterday|kal (?=(?:.* )?was(?!\\S))"):
         if not past:
+            s.take(m)
             raise Clarify("That day has already passed. Give a day in the future.")
         add(m, today - timedelta(days=1))
     if m := s.find(rf"(?:{COUNT} (?:day|week) (?:after|from) tomorrow)"):
@@ -482,6 +512,7 @@ def read_days(s, today, now, past=False):
         add(m, today + timedelta(days=number(m[1] or m[3]) * (7 if (m[2] or m[4]) == "week" else 1)))
     for m, days, _ in dates_in(s.free, today):
         if not days:
+            s.take(s.find(rf"{ON}{re.escape(m[0])}{OF}"))
             raise Clarify("That date does not exist. Use a date such as 2027-01-15.")
         add(s.find(rf"{ON}{re.escape(m[0])}{OF}"), *days)
     if m := s.find(rf"{ON}{_DAY} (?:date )?(?:of |ko )?(next|this) month{OF}|{ON}(next|this) month (?:on |ko |ka |the )*{_DAY}(?: date)?{OF}"):
@@ -491,8 +522,8 @@ def read_days(s, today, now, past=False):
         if day is None:
             raise Clarify("That date does not exist. Use a date such as 2027-01-15.")
         add(m, day)
-    if m := s.find(rf"{ON}{_DAY} date{OF}|(?:on|for|ko|the)(?: the)? (\d{{1,2}})(?:st|nd|rd|th){OF}"):
-        n = int(m[1] or m[2])
+    if m := s.find(rf"{ON}{_DAY} date{OF}|(?:on|for|ko|by)(?: the)? (\d{{1,2}})(?:st|nd|rd|th){OF}|the (\d{{1,2}})(?:st|nd|rd|th){OF}(?= (?:{USED}|at|by|in|,|\d)|$)"):
+        n = int(m[1] or m[2] or m[3])
         months = ((today.year + (today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1) for k in range(12))
         later = next((d for year, month in months if (d := a_date(year, month, n)) and d >= today), None)
         if later is None:
@@ -544,7 +575,7 @@ PUT = (rf"(?:(?:schedule|set|fix|book|add|plan|note|block|pakka|tay|तय|स�
        rf"(?:rakho|rakhna|rakhni|rakhen|rakhein|rakhiye|rakhlo|lagao|lagana|laga|rakh|rakhwa|रखो|रखना|रखनी|रखें|रखिए|रख|लगाओ|लगाना|लगा|daalo|daal|dalo|dal|डालो|डाल|banao|bana|बनाओ|बना)(?: {KARO})*(?: is)?)")
 ENDS = (rf"(?:(?:ko )?{REMEMBER}|(?:(?:karne|करने) )?(?:ka )?{REMIND}(?: {KARO}| set| lagao| laga)*(?: is)?|{PUT}|(?:karna|karni|krna|krni|करना|करनी) is|is|please|thanks|thank you|कृपया|plz|ji|yes|chahiye|चाहिए|also|only)")
 WANT = r"(?:i|we)(?:'ve| have| need| want| would like|'d like| am going| plan| am)?(?: got| to)*(?: do(?= ))?(?: have)?(?: to)?"
-POLITE = (r"(?:please|kindly|hey|hi|hello|ok|yes|so|also|and|then|me|my|कृपया|plz|(?:can|could|would|will) you(?: please)?|let(?:'s| us)|(?:what )?(?:tum|aap|तुम|आप)|,)")
+POLITE = (r"(?:please|actually|kindly|hey|hi|hello|ok|yes|so|also|and|then|me|my|कृपया|plz|(?:can|could|would|will) you(?: please)?|let(?:'s| us)|(?:what )?(?:tum|aap|तुम|आप)|,)")
 VERB = (rf"(?:(?:set|create|add|put|schedule|make)(?: up)?(?: an?| the)? {REMIND}|{REMIND}|(?:schedule|book|create|add|plan|set up|set|arrange|put|fix|keep|block|reserve|make|pencil in|note)(?! {KARO}(?!\S))(?: me| in| out| up)?|"
         rf"{REMEMBER})")
 GLUE = r"(?:for|to|about|on|of|at|ko|ka|in|from|that|an?|the|(?:free|time|aside|an? slot|slot|space)(?= (?:for|to))|,|and|-|:|is|\.)"
@@ -552,14 +583,14 @@ GLUE = r"(?:for|to|about|on|of|at|ko|ka|in|from|that|an?|the|(?:free|time|aside|
 LEAD = re.compile(rf"(?:{POLITE} )*(?:{WANT} )?(?:{POLITE} )*(?:{VERB} )?(?:{GLUE} )*")
 EDGES = r"(?:,|\.|!|:|;|-|–|\?|and|for|to|on|at|ko|ka|in|from|of|is|ji|an?|the)"
 UNSAID = r"(?:(?:at |as )?(?:the |my )?usual(?: time)?|(?:at )?some ?time(?: soon| later)?|soon|(?<= )later|whenever(?: possible)?|kabhi|कभी)"
-SKIPPED = r"ist|indian (?:standard )?time|(?:on|in|to|into) (?:my |the )?(?:calendar|calender|diary|schedule|planner)|calendar (?:in|at)|कैलेंडर in|(?:ka )?(?:liye|lie|लिए)"
+SKIPPED = rf"ist|indian (?:standard )?time|(?:on|in|to|into) (?:my |the )?(?:calendar|calender|diary|schedule|planner)|calendar (?:in|at)|कैलेंडर in|(?:ka )?(?:liye|lie|लिए)(?= (?:{USED}|{PUT}|\d)|$)"
 ASKS = (rf"{REMIND}|{PUT}|schedule|book|create|add|plan|arrange|set|put|keep|block|reserve|fix|pencil in|i have|i've|i need|i want|have to|need to|"
         r"(?:jana|jaana|karna|karni|krna|krni|lena|leni|dena|deni|uthna|milna|peena|peeni|pina|khana|padhna|rakhna|chalna|bulana|bhejna|banana|\S+na|\S+ni|\S+ना|\S+नी) is")
 # Words that change the meaning when they are only half understood. Inside quotes they are part of a title.
 LOADED = (rf"except|excluding|unless|until|if|when|instead|either|or|not|no|without|before|after|later|every|daily|weekly|monthly|yearly|annually|alternate|fortnightly|biweekly|bi-weekly|bi-monthly|other$|quarterly|hourly|nightly|half-yearly|"
           rf"today|tomorrow|tonight|yesterday|kal|parso|{PERIOD}|{WEEKDAY}|next|last|starting|ago|usual|sometime|twice|thrice|oclock|am|pm|{REMIND}|cancel|skip|by|छोड़कर|chhodkar|sivay|सिवाय|"
           r"(?<!the )(?<!my )(?:minute|hour|day|week|month|year)|bimonthly|\d{4}-\d\d-\d\d|\d+[/.:]\S+")
-VAGUE = r"something|anything|some thing|it|this|that|thing|the thing|kuch|कुछ|one|someone"
+VAGUE = r"(?:an? )?alarm|something|anything|some thing|it|this|that|thing|the thing|kuch|कुछ|one|someone"
 
 
 def read_title(s, sure, repeated=False):
@@ -567,13 +598,15 @@ def read_title(s, sure, repeated=False):
     `repeated`: the repeat is known, so "weekly review" is a name."""
     for extra in (SKIPPED, UNSAID):
         s.read(extra)
+    if (m := s.find(rf"{PUT}(?= .*(?:with|साथ)$)")) and m.start():        # "lunch rakho Neha ke sath"
+        s.take(m)
     parts, led, joined, before = [], False, False, ""
     for first, last in s.rest():
         plain = " ".join(s.word(n) for n in range(first, last + 1)) + " "
         lead = (re.compile(rf"(?:{GLUE} )*") if led else LEAD).match(plain)[0]
         led = led or bool(whole(VERB).search(lead))
         # "Asha ko … phone karna", "yoga … with Asha": one name around the day and the time
-        joined = joined or bool(parts) and bool(re.search(r"(?<!\S)(?:ko|ka|from|with|liye|लिए) $", before) or re.match("(?:with|about|regarding) ", plain))
+        joined = joined or bool(parts) and bool(re.search(r"(?<!\S)(?:ko|ka|from|with|liye|लिए) $", before) or re.match("(?:with|about|regarding|near|via) |from |(?:for|in) \\d+ \\S", plain) or plain.endswith(" with "))
         before = plain
         if joined and parts:
             lead = ""
@@ -595,10 +628,12 @@ def read_title(s, sure, repeated=False):
     first, last, plain = parts[0]
     title = s.original(first, last)
     if plain == QUOTE:
-        return title.strip('"“” '), ""
+        return title.strip('"“”‘’\' '), ""
     checked = whole(PERIOD).sub("x", plain) if sure else plain
     if repeated:
         checked = re.sub(r"^(?:daily|weekly|monthly|yearly)(?= \S)", "x", checked)
+    if m := re.search(r"(?<!\S)for \d+$", plain):                 # "for 90": people or minutes?
+        return None, s.original(last - 1, last)
     if found := whole(LOADED).search(re.sub(r"^not to ", "x to ", checked)):
         n = first + checked[:found.start()].count(" ")
         return None, s.original(n, last)

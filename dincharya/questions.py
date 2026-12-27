@@ -190,7 +190,7 @@ def next_named(text, now):
     m = s.find(r"(?:when|what time|which day|what day) (?:is|do i have) (?:my |the )?(?:next )?(?P<name>\S.*?)(?: next)?(?: \?)?|(?:my )?(?:next )?(?P<name2>\S.*?) (?:when|kitne oclock|कितने oclock|what day) (?:is|hota is|hoga|होगा)(?: \?)?")
     if not m:
         return None
-    return None if whole(rf"{AGENDA}|{FREE}").fullmatch(m["name"] or m["name2"]) else f"/next {named(s, m)}"
+    return None if whole(rf"{AGENDA}|{FREE}|it|this|that|now").fullmatch(m["name"] or m["name2"]) else f"/next {named(s, m)}"
 
 
 def clashes(text, now):

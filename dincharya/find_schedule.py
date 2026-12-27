@@ -8,11 +8,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 import re
 
-from dincharya import conversation, telegram_ui as ui
+from dincharya import telegram_ui as ui
 from dincharya.feedback_intent import IST
 from dincharya.gregorian import ORDINALS
 from dincharya.lunar_intent import Clarify
-from dincharya.plain_text import QUOTE, REMIND, USED, Sentence, whole
+from dincharya.plain_text import QUOTE, REMIND, USED, Sentence, guarded, whole
 from dincharya.read_fields import (DAYS, HALVES, KARO, LENGTH, MONTH, NUMBER, ONE, PERIOD, POLITE, WEEKDAY, Fields, names, nth, read_clock,
                                    read_days, read_fields, read_repeat, clock)
 
@@ -75,7 +75,7 @@ class Plan:
     choices: tuple = ()
 
 
-class Misfit(Exception):
+class Misfit(Clarify):
     """The day or the time in the sentence belongs to another schedule."""
 
 
@@ -124,6 +124,7 @@ def saved(row, extended, today):
 
 
 # -- the wish and the name -------------------------------------------------------------------------------------------------
+@guarded
 def action(text):
     """(wish, sentence with the wish marked as read), or (None, sentence)."""
     s = Sentence(text)
@@ -158,7 +159,7 @@ def name_in(s, title):
     own = {w for w in words if not (small.fullmatch(w) or kind.fullmatch(w) or timed.fullmatch(w))}
     level = 1
     if not own & set(said.values()):
-        own, level = {w for w in words if kind.fullmatch(w)} or ({w for w in words if timed.fullmatch(w)} if not own else set()), 3
+        own, level = {w for w in words if kind.fullmatch(w) and w != "reminder" or words == {"reminder"}} or ({w for w in words if timed.fullmatch(w)} if not own else set()), 3
         if not own & set(said.values()):
             return None
     first = min(n for n, w in said.items() if w in own)
@@ -197,6 +198,7 @@ def part(s, first, last, name):
     return p
 
 
+@guarded
 def read(text, one, name, now, on, *, wish=None):
     """The Plan for schedule `one`. `on(day)` gives the starts of its title on a day. Raises Misfit and Clarify."""
     wish_, s = action(text)
@@ -295,7 +297,7 @@ def change(s, one, name, now, on):
 
 def split(s, ends):
     """(end of the words that say which one, start of the words that say what is new)."""
-    found = [m for m in s.every(rf"to(?= {WHEN})") if not re.search(r"(?:quarter|minute|\d) $", s.plain[:m.start()]) or whole(rf"from {ONE} to").search(s.plain[:m.end()])]
+    found = [m for m in s.every(rf"to(?= {WHEN})") if not re.search(r"(?:quarter|minute|\d) $", s.plain[:m.start()]) or whole(rf"from (?:{ONE}) to").search(s.plain[:m.end()])]
     # "4 PM to 5 PM" after the name is from … to …
     found = found or [m for m in s.every(rf"to(?= {WHEN})")]
     if found:
@@ -358,8 +360,8 @@ def copy(s):
 
 def edited(new, one, fields, now, again=None):
     """The replacement for the whole schedule."""
+    from dincharya import conversation
     s = copy(new)
-    draft = conversation.Draft(fields, "", 0, 0)
     also = bool(whole(conversation.ALSO).search(s.plain)) if again is None else again
     edit = conversation.change(s, fields, now, also)
     if edit is None:
