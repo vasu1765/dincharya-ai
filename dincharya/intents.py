@@ -15,7 +15,7 @@ from dincharya.local_intent import CLARIFICATIONS, LOCATION, TIMEZONE
 from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import REMIND, Sentence, negated, reported, uncertain
-from dincharya.questions import question, unanswered
+from dincharya.questions import question, would_clash, unanswered
 from dincharya.read_fields import POLITE, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
@@ -24,7 +24,7 @@ SCOPE = ("I can’t help with that. I keep your calendar and answer Panchang que
          "What’s my schedule today?\n/help shows more.")
 COMMANDS = frozenset(("/abort /cancel /clashes /date /day /details /done /explain /free /goal /goals /held /help /history /learn /lunar-rule /modify /move-occurrence /next "
                       "/observance /panchang /partial /paused /plan /progress /quiz /resource /review /rule /rules /settings /skip "
-                      "/skip-occurrence /start /status /today /tomorrow /topic /topics /upcoming /week").split())
+                      "/skip-occurrence /start /status /today /tomorrow /topic /topics /upcoming /week /why").split())
 CREATE = rf"(?:schedule|book|create|add|plan|put|arrange|set(?= (?:up|(?:(?:an?|the|my) )?(?:reminder|alarm)))|{REMIND})"
 CONFIRMING = r"(?:confirm|approve|save|manjoor|सेव)"
 # Words of a plain yes. A sentence of nothing else, with at least one that agrees, is an attempt to confirm.
@@ -78,6 +78,8 @@ def understand(text, now, gregorian=True):
     asked, note = without_shortcut(text)
     sentence = Sentence(asked)
     reply = refusal(sentence)
+    if reply == NOTHING and not (reported(sentence) or negated(sentence)) and (found := would_clash(asked, now.astimezone(IST))):
+        return Meaning(found) if isinstance(found, str) else Meaning(reply=found[1], options=tuple(found[2]) if len(found) > 2 else ())
     if reply:
         return Meaning(reply=reply)
     local = now.astimezone(IST)

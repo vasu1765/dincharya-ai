@@ -4,10 +4,11 @@ from collections import Counter
 from datetime import date, time, timedelta
 import re
 
-from dincharya import conversation, telegram_ui as ui
+from dincharya import conversation, find_schedule, telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
-from dincharya.lunar_intent import TITLE
+from dincharya.lunar_intent import TITLE, Clarify
+from dincharya.plain_text import whole
 
 # A typed answer to an open question holds only times, dates and repeat words. Anything else is a new request.
 ANSWER = re.compile(
@@ -16,6 +17,7 @@ ANSWER = re.compile(
     r"\d{1,4}(?:[:/.-]\d{1,2}){0,2}(?:am|pm|st|nd|rd|th)?)(?:[\s,]+|$))+", re.I)
 # Words in a stored answer that name another day after midnight.
 MOVES = re.compile(r"\b(?:today|tonight|tomorrow|this|next|aaj|kal|parso|in\s+\d+|(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)(?:days?)?)\b", re.I)
+EVERYTHING = "all|everything|sab|sabhi|सब|सभी"
 NAMED = re.compile(r"(?:please\s+)?(cancel|delete|remove|stop|modify|change|edit|pause|resume)\s+"
                    r"(?!(?:my\s+|the\s+)?(?:it|that|this|them|default|usual)\b)(.{1,110}?)\s*[.!]?", re.I)
 GENERIC = r"(?:schedules?|rules?|reminders?|series|appointments?)"
@@ -144,6 +146,9 @@ class AnswerButtons:
                 return self.message({"update_id": request, "message": m, "preview_note": "".join("\n" + line for line in notes)}, m, now)
             if kind == "edit":
                 return self.replace_preview(request, *rest, m, now)
+            if kind == "saved":
+                day, plan = rest
+                return self.follow(request, plan, m, now) if day == now.astimezone(IST).date() else self.reply(request, ui.EXPIRED)
             if kind == "rule":
                 return self.rule_choice(request, *rest, now)
             if kind == "named":
@@ -246,6 +251,125 @@ class AnswerButtons:
                 break
         return found
 
+    def saved_schedule(self, request, m, text, now):
+        """The answer to "move my yoga to 7", "Skip yoga tomorrow" or "Cancel the 5 PM walk", or None when `text` is something else."""
+        from dincharya import intents
+        if (said := NAMED.fullmatch(text)) and self.plainly_named(OPERATION.get(said[1].casefold(), said[1].casefold()), re.sub(r"^(?:my|the)\s+", "", said[2], flags=re.I)):
+            return None                         # named_schedule knows this one
+        text, _ = intents.without_shortcut(text)
+        wish, s = find_schedule.action(text)
+        if wish is None or intents.refusal(find_schedule.Sentence(text)):
+            return None
+        local = now.astimezone(IST)
+        if intents.question(text, local):
+            return None                         # a setting, such as the default length
+        schedules = self.saved(wish, local.date())
+        named_ones = find_schedule.fits(s, schedules)
+        pointed = not named_ones and not whole(EVERYTHING).search(s.plain) and find_schedule.names_nothing(s)
+        if pointed and (wish != "set" or whole(find_schedule.POINTS).search(s.plain)):
+            named_ones = [(one, (), 3) for one in schedules]        # "Cancel it": ask which one
+        if not named_ones:
+            return self.not_found(request, wish, s, schedules) if wish != "set" else None
+        plans, problem = [], None
+        for one, at, level in named_ones:
+            try:
+                plans.append((level, find_schedule.read(text, one, at, local, lambda day, title=one.title: self.starts(title, day, now))))
+            except find_schedule.Misfit:
+                continue
+            except Clarify as error:
+                problem = problem or str(error)
+        if not plans:
+            if wish == "set":
+                return None                     # a new schedule with a similar name
+            if pointed:
+                return self.not_found(request, wish, s, schedules)
+            title = named_ones[0][0].title
+            return self.reply(request, problem or f"No schedule called {ui.label(title, 80)} fits that day and time. See /rules {ui.label(title, 80)}.")
+        best = min(level for level, _ in plans)
+        plans = [plan for level, plan in plans if level == best]
+        if len(plans) == 1 and not pointed:
+            return self.follow(request, plans[0], m, now)
+        verb = {"set": "change"}.get(wish, wish)
+        return self.which_schedule(request, verb, plans, now)
+
+    def plainly_named(self, operation, said):
+        """Whether `said` is exactly a title, or the reminders of one: "only the reminders, or the whole schedule?" """
+        if re.fullmatch(r"reminders?", said, re.I) or self.known(operation, lambda title: plain(title) == plain(said), brief=True):
+            return True
+        found = next((m for pattern in WITH_KIND if (m := pattern.fullmatch(said))), None)
+        name, kind = (found["name"], "reminder") if found and "name" in found.groupdict() else found.groups() if found else ("", "")
+        return kind.casefold().startswith("reminder") and operation in ("cancel", "pause") and bool(
+            self.known("pause", lambda title: named(title, name), brief=True))
+
+    def which_schedule(self, request, verb, plans, now):
+        day = now.astimezone(IST).date()
+        told = {row[2]: row[:2] for row in self.known("cancel", lambda title: True)}
+        rows = [(*told.get(plan.saved.rule, (plan.saved.title, "")), plan) for plan in plans[:10]]
+        listed = "\n".join(f"{n}. {title}" + (f"\n{details}" if details else "") for n, (title, details, _) in enumerate(rows, 1))
+        more = f"\nShowing 10 of {len(plans)}. /rules shows all." if len(plans) > 10 else ""
+        return self.ask(request, ui.fit(f"Which one do you want to {verb}?{more}\n\n{listed}"),
+                        [[(f"{n}. " + ", ".join(filter(None, (title, details))), ("saved", day, plan))] for n, (title, details, plan) in enumerate(rows, 1)], now)
+
+    def not_found(self, request, wish, s, schedules):
+        """The names there are."""
+        if whole(EVERYTHING).search(s.plain):
+            return self.reply(request, "I change one schedule at a time. Open /rules, or send for example: Cancel "
+                              + (ui.label(schedules[0].title) if schedules else "Yoga"))
+        if not schedules:
+            return self.reply(request, f"You have no {'paused' if wish == 'resume' else 'active'} schedules, so there is nothing to change.")
+        known = ", ".join(ui.label(one.title) for one in schedules[:5]) + (" and more" if len(schedules) > 5 else "")
+        if find_schedule.names_nothing(s):
+            return self.reply(request, f"Which one do you mean? Send it again with its name. You have: {known}. Or open /rules.")
+        return self.reply(request, f"I can’t find {'a paused' if wish == 'resume' else 'an active'} schedule with that name. You have: {known}. Open /rules{' paused' if wish == 'resume' else ''} to choose the schedule.")
+
+    def saved(self, wish, today):
+        """The schedules that `wish` can be about."""
+        paused = [find_schedule.Saved(rule, revision, title, kind="paused") for rule, revision, title in self.paused_rules()] if (
+            wish in ("resume", "cancel") and getattr(self, "conflict_router", None) is not None) else []
+        if wish == "resume":
+            return paused
+        extended = getattr(self, "gregorian_recurrence", False)
+        return [find_schedule.saved(row, self.gregorian_rule(row[0]) if extended and row[3] == "gregorian" else None, today) for row in self.active_rules()] + paused
+
+    def starts(self, title, day, now):
+        """The starts of `title` on `day`, as the calendar has them: without skipped dates, and with moved ones."""
+        if day < now.astimezone(IST).date():
+            raise Clarify("That day has already passed.")
+        return [row[1].astimezone(IST) for row in self.day_rows(day, now) if row[0] == title and row[1].astimezone(IST).date() == day and row[1] > now]
+
+    def follow(self, request, plan, m, now):
+        """Show the preview, or ask the question, of one plan."""
+        from dincharya import intents
+        from dincharya.clarify_options import Options
+        one, day = plan.saved, now.astimezone(IST).date()
+        if plan.kind == "reply":
+            return self.reply(request, plan.reply)
+        if plan.kind == "ask":
+            return self.ask(request, plan.reply, [[(label, ("saved", day, choice))] for label, choice in plan.choices], now)
+        if plan.kind in ("cancel", "pause", "resume", "modify"):
+            return self.rule_choice(request, plan.kind, one.rule, one.revision, now, note=plan.note)
+        if plan.kind == "skip":
+            return self.gregorian_occurrence_preview(request, f"/skip-occurrence {one.rule} {plan.start:%Y-%m-%d %H:%M}")
+        options = Options(now, getattr(self, "gregorian_recurrence", False))
+        if len(plan.fields.clocks) != 1 or len(plan.fields.days) > 1:       # half of the day, or which day: ask first
+            meant = intents.complete("", plan.fields, "", options, now.astimezone(IST))
+            found = [(name, find_schedule.read_fields(answer, now.astimezone(IST))) for name, answer in meant.options]
+            return self.ask(request, meant.reply, ui.rows_of([(name, ("saved", day, find_schedule.replace(plan, fields=find_schedule.replace(
+                plan.fields, clocks=said.clocks, days=said.days if plan.fields.days else (), period=None)))) for name, said in found], 3), now)
+        if plan.kind == "move":
+            to = f"{plan.fields.days[0]} {find_schedule.clock(plan.fields.clocks[0])}"
+            return self.gregorian_occurrence_preview(request, f"/move-occurrence {one.rule} {plan.start:%Y-%m-%d %H:%M} {to}")
+        text = plan.fields.request()
+        problem = options.problem(text)
+        if problem:
+            return self.reply(request, f"{problem}\n{ui.label(one.title, 80)} is unchanged.")
+        title, details = self.about("modify", one.rule)
+        if title is None:
+            return self.reply(request, "That schedule changed in the meantime. Open /rules again.")
+        self.rule_edit = (now.timestamp() + 300, one.rule, one.revision)
+        m = {**m, "text": "Replace with " + text}
+        return self.message({"update_id": request, "message": m, "preview_note": f"\nBefore: {title} · {details}"}, m, now)
+
     def named_schedule(self, request, text, now):
         """"Cancel Yoga": the preview for the one schedule with that name, or buttons when the words fit several."""
         m = NAMED.fullmatch(text)
@@ -318,7 +442,7 @@ class AnswerButtons:
             return None, ""
         return next(row[:2] for row in self.known(operation, lambda other: plain(other) == plain(title)) if str(row[2]) == str(rule))
 
-    def rule_choice(self, request, operation, rule, revision, now, only_reminders=False):
+    def rule_choice(self, request, operation, rule, revision, now, only_reminders=False, note=""):
         """Start changing one schedule. Nothing changes before its preview is confirmed."""
         if operation == "modify":
             if self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)", (self.owner, self.bot, rule)).fetchone() == (True,):
@@ -331,7 +455,7 @@ class AnswerButtons:
                                 + " You see a preview first." + (f"\n\nChanging: {title}\n{details}" if title else ""))
             self.rule_edit = (now.timestamp() + 300, rule, revision)
             return result
-        return self.rule_operation(request, operation, rule, revision)
+        return self.rule_operation(request, operation, rule, revision, *([note] if note else []))
 
     # -- schedule lists --------------------------------------------------------------------------------------------
     def repeat_text(self, row):
@@ -401,6 +525,8 @@ class AnswerButtons:
                      for row in sorted(found, key=lambda row: (row[7] is None, row[7] or now))]
             return ui.fit("\n".join(["Next:" if len(lines) == 1 else "Next dates:", *lines])) if lines else (
                 f"No active schedule matches “{ui.label(name)}”. /rules shows them all." if name else "Send a name too, such as /next Yoga.")
+        if command == "/why":
+            return self.why(words, now)
         if command == "/clashes":
             rows, _ = self.week_rows(now.astimezone(IST).date())
             pairs = [f"{ui.day(a[0], year=False)}, {ui.clock(b[0])} · {a[2]} and {b[2]}" for a, b in overlapping(rows)]
@@ -420,6 +546,17 @@ class AnswerButtons:
             return availability(self.day_rows(day, now), day, now, minutes=int(minutes), start=time.fromisoformat(clock))
         except (ValueError, IndexError):
             return f"Send a date too, such as {command} {now.astimezone(IST).date()}."
+
+    def why(self, clocks, now):
+        """Which schedules start or remind at one of the times that the owner names."""
+        near = [int(c[:2]) * 60 + int(c[3:]) for c in clocks]
+        rows = [row for row in self.active_rules() if any(
+            abs((row[5].hour * 60 + row[5].minute - n - at + 720) % 1440 - 720) <= 5 for at in near for n in (0, *row[6]))]
+        if not rows:
+            return "I remind you of your saved schedules. " + (f"None of the active ones has a reminder or a start at {ui.words([ui.clock(time.fromisoformat(c)) for c in clocks])}. "
+                                                               if clocks else "") + "/rules shows them with their reminders."
+        return ui.fit("\n".join([f"{'This schedule has' if len(rows) == 1 else 'These schedules have'} a reminder or start at that time:",
+                                 *(f"{row[2]} · {self.details(row)}" for row in rows[:10])]))
 
     def without_replaced(self, clashes, rule):
         """The overlaps without the schedule being replaced (one row with its title and time), and whether it is known."""

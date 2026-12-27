@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from dincharya import telegram_ui as ui
 
 from . import study
-from .cases import IST, buttons, by_title, check, confirmation, press, unsettled
+from .cases import IST, buttons, by_title, check, confirmation, occurrences, press, unsettled
 from .ux import ask, one, proposals, tag, tap, toast
 
 
@@ -239,9 +239,55 @@ def learn_or_schedule(env):
     ask(env, "/abort")
 
 
+def move_rule(env):
+    """"Move … to 7:20 AM" replaces the schedule and keeps its length and reminders. Nothing changes before Confirm."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Rowing {t} every day at 6:20 AM for 15 minutes; 10 minutes before"), t, at_time="06:20")
+    shown = shown_last(env, f"Move my rowing {t} to 7:20 AM", f"Replace Rowing {t}", "7:20 AM", "Before: ")
+    check([r[3] for r in by_title(env, t) if r[1] == "active"] == ["06:20:00"], "changed before the confirmation")
+    saved(env, shown, t, title=f"Rowing {t}", at_time="07:20", minutes=15, offsets=[10], frequency="daily")
+
+
+def skip_one_day(env):
+    """"Skip … tomorrow" leaves out one date of a plain daily schedule and keeps the rest."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Juggling {t} every day at 4:10 AM; none"), t)
+    entry = ask(env, f"Skip juggling {t} on {day(3)}", f"Skip Juggling {t} once?")
+    press(env, *confirmation([entry]))
+    dates = [r[0].astimezone(IST).date() for r in occurrences(env, by_title(env, t)[0][0])]
+    check(day(3) not in dates and day(4) in dates, f"scheduled dates: {dates[:6]}")
+
+
+def two_matches(env):
+    """Two schedules fit: the bot asks, and only the chosen one is cancelled."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Team lunch {t} on {day(9)} at 5:10 AM; none"), f"lunch {t}")
+    saved(env, ask(env, f"Schedule Team walk {t} on {day(9)} at 5:40 AM; none"), f"walk {t}")
+    question = quiet(env, f"Cancel the team {t} one", "Which one do you want to cancel?", "1. ", "2. ")
+    label = next(b["text"] for b in buttons(question) if "walk" in b["text"])
+    press(env, *confirmation([one(tap(env, question, label))]))
+    check([r[1] for r in by_title(env, f"walk {t}")] == ["cancelled"] and [r[1] for r in by_title(env, f"lunch {t}")] == ["active"], "the wrong schedule was cancelled")
+
+
+def am_i_free(env):
+    t = tag()
+    saved(env, ask(env, f"Schedule Interview {t} on {day(11)} at 3 PM for 30 minutes; none"), t)
+    quiet(env, f"Am I free on {day(11)} at 3:10 PM?", f"Interview {t}")
+    quiet(env, f"If I schedule tea on {day(11)} at 3:10 PM, will it clash?", f"Interview {t}")
+
+
+def cancel_all_asks(env):
+    t = tag()
+    saved(env, ask(env, f"Schedule Tea {t} on {day(12)} at 5:10 AM; none"), t)
+    quiet(env, "Cancel all my schedules", "/rules")
+    check([r[1] for r in by_title(env, t)] == ["active"], "a schedule was cancelled")
+
+
 CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
          ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
          ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
          ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
          ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
-         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]
+         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
+         ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
+         ("NL-CANCEL-ALL-ASKS", cancel_all_asks)]

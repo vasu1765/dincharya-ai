@@ -19,8 +19,8 @@ DROP = whole(r"(?:(?:no|not|ok|please|actually|thanks|ab|अब|ise|isko|इस�
 # "4 PM, no wait, 5 PM" and "kal nahi, parso": what counts is said after the last of these.
 INSTEAD = whole(r"(?:(?:no|not|sorry|oops)(?: ,)?(?: (?:wait|sorry|actually|make it))?|actually|i mean(?:t)?|wait|rather|balki|बल्कि)(?: ,)?")
 NAME = r"^(?:(?:change|make|and|please|the|•+) )*(?:(?:call|name|rename) it(?: as| to)?|(?:title|name)(?: to| is| should be| :)) (?P<name>\S.*)|^(?:(?:iska|इसका) )?(?:naam|नाम)(?: (?:ko|ka|badal kar|badalkar|badal|बदल कर|बदलकर|बदल))* (?P<name2>\S.*?) (?:rakho|rakh do|kar do|karo|रखो|रख दो|कर दो|करो)"
-SHIFT = rf"(?:by )?({LENGTH}) (?:ka )?(later|late|earlier|early|before(?= kar| kardo| कर)|aage|आगे|der se|देर से|jaldi|जल्दी|peeche|पीछे|forward|back)|(later|earlier) by ({LENGTH})|(?:push|delay|postpone|move|shift)(?: (?:it|that))?(?: (?:back|forward|later))? by ({LENGTH})"
-SOONER = ("earlier", "early", "before", "jaldi", "जल्दी")
+SHIFT = rf"(?:by )?({LENGTH}) (?:ka )?(later|late|earlier|early|before(?= kar| kardo| कर)|aage|आगे|der se|देर से|jaldi|जल्दी|peeche|पीछे|forward|back)|(later|earlier|forward|ahead|back|up) by ({LENGTH})|(?:(?:push|delay|postpone|prepone|move|shift|bring)(?: (?:it|that))? )?by ({LENGTH})"
+SOONER = ("earlier", "early", "before", "jaldi", "जल्दी", "forward", "up", "ahead")          # in English "forward" is earlier; Hindi "aage" is later
 CHANGE = r"(?:make|change|move|shift|set|push|reschedule|update|badal\S*|बदल\S*|kar|karo|kardo|do|dena|कर|करो|दो|देना|karna|करना|rakho|रखो)"
 WORDS = whole(rf"(?:{CHANGE}|it|that|this|the|a|an|my|i|to|at|on|for|by|of|in|from|with|only|just|once|please|also|too|and|then|same|again|add|is|be|should|will|let|instead|"
               r"take|takes|lasts|extend|longer|shorter|long|wrong|oh|meant|now|yes|ok|appointment|event|meeting|one|time|date|day|reminder|repeat|start|starting|"
@@ -106,9 +106,16 @@ def change(s, old, now, again):
         new, read = replace(new, minutes=ends[0]), True
     if s.read(rf"(?:remove|delete|drop|cancel|no) (?:the |all |any |my )*(?:{REMIND})|(?:{REMIND}) (?:hata\S*|हटा\S*)(?: do| दो)?|yaad (?:not|mat|na) dila(?: do| दो| na)?"):
         new, read = replace(new, offsets=()), True
+    if (more := whole("extend|longer|shorten|shorter").search(s.plain)) and (m := s.read(rf"(?:by )?({LENGTH})(?: longer| shorter)?") if s.find(f"by {LENGTH}|{LENGTH} (?:longer|shorter)") else None):
+        if not old.minutes:
+            raise Clarify("It has no length yet. Give the whole length, such as for 45 minutes.")
+        minutes = old.minutes + (span(m[1]) if more[0] in ("extend", "longer") else -span(m[1]))
+        if not 1 <= minutes <= 1440:
+            raise Clarify("Give a length from one minute to 24 hours.")
+        new, read = replace(new, minutes=minutes), True
     if not s.find(REMIND) and (m := s.read(SHIFT)):
-        minutes = span(m[1] or m[4] or m[5])
-        at = old.clocks[0] + (-minutes if (m[2] or m[3]) in SOONER else minutes)
+        minutes, way = span(m[1] or m[4] or m[5]), m[2] or m[3]
+        at = old.clocks[0] + (-minutes if way in SOONER or not way and whole("prepone|bring|advance").search(s.plain) else minutes)
         if not 0 <= at < 1440:
             raise Clarify("That moves it to another day. Give the date and time.")
         new, read = replace(new, clocks=(at,)), True
@@ -146,7 +153,7 @@ def change(s, old, now, again):
     elif days:
         new, read = replace(new, days=days, notes=notes), True
     clocks, length, period = read_clock(s)
-    if not clocks and not period and (m := s.find(r"(?:to|it|at|time) (\d{1,2})(?= (?:instead|please|then|now|,|\.|!|kar|karo|do)|$)|^(?:• )*(\d{1,2})(?= instead| ko|$)")):
+    if not clocks and not period and (m := s.find(r"(?:to|it|at|time) (\d{1,2})(?= (?:instead|please|then|now|,|\.|!|kar|karo|do|•+)|$)|^(?:• )*(\d{1,2})(?= instead| ko|$)")):
         s.take(m)
         n = int(m[1] or m[2])
         if not 1 <= n <= 12:

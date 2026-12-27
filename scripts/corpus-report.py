@@ -95,7 +95,7 @@ def resolve(value, today):
 
 class Rule:
     """One invented saved schedule: title, repeat (once, daily or weekly), time, and optionally day, weekdays, minutes, offsets, paused.
-    "gregorian": stored as an extended rule. Only those can skip or move one date (beta.ui_gregorian_occurrence_draft)."""
+    "gregorian": stored as an extended rule."""
 
     def __init__(self, name, spec, now):
         self.id, self.title, self.repeat = uuid5(NAMESPACE_URL, "corpus/" + name), spec["title"], spec["repeat"]
@@ -284,8 +284,8 @@ class World:
         elif "ui_gregorian_spec" in statement:
             row = ((rule := self.rule(args[2])) and rule.spec(),)
         elif "ui_gregorian_occurrence_draft" in statement:
-            rule, day, clock, *new = self.rule(args[3], paused=False, gregorian=True), *args[4:8]
-            if rule and any(start == datetime.combine(day, clock, IST) for start in rule.starts(day, 1)):
+            rule, day, clock, *new = self.rule(args[3], paused=False), *args[4:8]
+            if rule and rule.repeat != "once" and any(start == datetime.combine(day, clock, IST) for start in rule.starts(day, 1)):
                 kind = "cancel_occurrence" if new[0] is None else "modify_occurrence"
                 moved = {} if new[0] is None else {"time": f"{new[1]:%H:%M}", "to": new[0].isoformat()}
                 row = (*self.change(kind, rule, date=day.isoformat(), **moved), 1, 1, None)
@@ -303,6 +303,10 @@ class World:
         elif "ui_draft_preference" in statement:
             self.did.append({"kind": "settings_change", "settings": json.loads(args[4])})
             row = ("token", 1)
+        elif "ui_bind_preferences" in statement:
+            row = (None,)
+        elif "single_date_changes" in statement:
+            row = (False,)
         elif "ui_is_lunar" in statement:
             row = (False,)
         elif "ui_reply" in statement or "ui_finish" in statement:

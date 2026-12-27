@@ -11,7 +11,7 @@ spec = importlib.util.spec_from_file_location("corpus_report", ROOT / "scripts/c
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
 FIELDS = {"id", "text", "language", "category", "context", "expect", "later", "must_not", "origin", "source", "uat", "milestone",
-          "saved", "now", "learning", "package"}
+          "saved", "now", "learning", "package", "note"}
 
 
 class LanguageCorpusTests(unittest.TestCase):
@@ -98,9 +98,10 @@ class RunnerTests(unittest.TestCase):
         did = world.say("Replace with Schedule Yoga every day at 7 AM; none")["did"]
         self.assertEqual(report.matches(dict(kind="modify", target="yoga", time="07:00", offsets=[], shift=60), did[-1]), [], did)
 
-    def test_an_ordinary_weekly_rule_has_no_single_dates_to_skip(self):
-        world = self.world("study")                       # as beta.ui_gregorian_occurrence_draft: only extended rules
-        self.assertEqual(world.say(f"/skip-occurrence {world.rules[0].id} 2026-12-16 18:00")["did"], [])
+    def test_a_plain_weekly_rule_can_skip_one_date_and_a_single_one_cannot(self):
+        world = self.world("study", "meeting")           # as beta.ui_gregorian_occurrence_draft since e0039_02
+        self.assertEqual([d["kind"] for d in world.say(f"/skip-occurrence {world.rules[0].id} 2026-12-16 18:00")["did"]], ["cancel_occurrence"])
+        self.assertEqual(world.say(f"/skip-occurrence {world.rules[1].id} 2026-12-12 16:00")["did"], [])
 
     def test_reads_and_overlaps_see_the_saved_schedules(self):
         world = self.world("meeting", "yoga")

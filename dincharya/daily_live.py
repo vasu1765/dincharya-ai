@@ -370,7 +370,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         if getattr(self,"study",None) is not None and self.study.claims(text,now):
             return None
         from dincharya.daily_choices import NAMED
-        if self.short_reply(text,now) or NAMED.fullmatch(text):
+        from dincharya.find_schedule import action as wish
+        if self.short_reply(text,now) or NAMED.fullmatch(text) or wish(text)[0]:
             return None     # a reply to the open question or the newest preview, or a schedule by name
         from dincharya import intents
         if intents.understand(text,now,getattr(self,"gregorian_recurrence",False)) is not None:
@@ -513,6 +514,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         if getattr(self,"daily",True) and not (waiting and not text.startswith("/")):
             if self.daily and not text.startswith("/"):
                 changed=self.change_preview(u,m,text,now)
+                if changed is None:
+                    changed=self.saved_schedule(request,m,text,now)
                 if changed is not None:
                     return changed
             begin="Replace with " if text.casefold().startswith("replace with ") else ""
@@ -695,7 +698,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
                          f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
                          +("\nOpen /held to answer about them." if conflicts else ""))
-        if re.match(r"/(?:day|free|next|clashes)(?:\s|$)",lower):
+        if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
@@ -1168,7 +1171,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         self.rule_actions.pop(data,None)
         return self.rule_choice(request,operation,rule,revision,now)
 
-    def rule_operation(self,request,operation,rule,revision):
+    def rule_operation(self,request,operation,rule,revision,note=""):
         """Preview pausing, resuming or cancelling one rule."""
         router=getattr(self,"conflict_router",None)
         about,details=self.about(operation,rule)
@@ -1177,7 +1180,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             from uuid import uuid4
             try:
                 preview=router.present_transition(str(rule),operation,str(uuid4()),expected_revision=revision,
-                                                 about=(about or "",details))
+                                                 about=(about or "",details+note if details else note.strip()))
             except TransitionRefused as refused:
                 if refused.reason=="conflict":
                     return self.reply(request,"One of its dates now overlaps something else, so it can’t be resumed. Change or cancel "

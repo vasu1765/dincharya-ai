@@ -1,5 +1,6 @@
 """UAT-ISOLATED-01 remediation cycle 1: one offline reproduction per Codex finding (H1-H6, M1-M4)."""
 import contextlib
+import copy
 import io
 import os
 from pathlib import Path
@@ -109,10 +110,11 @@ class H4Tests(unittest.TestCase):
 class H5Tests(unittest.TestCase):
     def test_wrong_class_is_not_met(self):
         cases = {c["id"]: c for c in runner.cat.load(runner.CATALOGUES["full"])}
-        for cid in ("MOD-011",):                 # one the product still answers with guidance
-            r = runner.run_case_offline(cases[cid])
-            self.assertEqual(r["outcome"], "fail", r)
-            self.assertIn("expected class not met", r["reason"])
+        case = copy.deepcopy(cases["UNS-005"])          # answered, but here with another expectation
+        case["turns"][0]["expect"] = "preview"
+        r = runner.run_case_offline(case)
+        self.assertEqual(r["outcome"], "fail", r)
+        self.assertIn("expected class not met", r["reason"])
 
     def test_expected_unsupported_stays_met(self):
         cases = {c["id"]: c for c in runner.cat.load(runner.CATALOGUES["full"])}

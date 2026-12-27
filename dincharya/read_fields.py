@@ -513,7 +513,7 @@ def read_days(s, today, now, past=False):
         add(m, today + timedelta(days=7 - today.weekday() + DAYS.index(m[1] or m[2])))
     if m := s.find(rf"{ON}(?:(next|this|coming|upcoming|is|इस) )?({WEEKDAY}){OF}|(?:on|next|this|for|coming) ({'|'.join(SHORT)}){OF}"):
         name = m[2] or DAYS[SHORT[m[3]]]
-        lead = "next" if "next" in m[0].split() else "this" if m[1] in ("this", "is", "इस") or "this" in m[0].split() else None
+        lead = "next" if "next" in m[0].split() else "this" if m[1] == "this" or "this" in m[0].split() else None      # Hindi "is Monday" is the coming one
         weekday = date.fromisoformat(weekday_schedule(f"{lead} {name}" if lead else name, today, today)["start_date"])
         if found and any(d.weekday() == weekday.weekday() for d in found[0]):           # "Friday, 25 December" is one day
             found[0] = tuple(d for d in found[0] if d.weekday() == weekday.weekday())
