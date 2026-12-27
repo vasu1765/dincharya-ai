@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
-from tools.l2test import cases, lunar, pg, stage
+from tools.l2test import cases, language, lunar, pg, stage
 from tools.l2test.botapi import BotApi
 
 REPO = Path(__file__).resolve().parents[1]
@@ -29,6 +29,14 @@ class Pure(unittest.TestCase):
         mapped = {name for name, _ in cases.CASES if name in manifest}
         self.assertGreaterEqual(len(mapped), 14)
         self.assertTrue(set(cases.ISOLATED) <= {n for n, _ in (*cases.CASES, *lunar.CASES)})
+
+    def test_every_observed_conversation_is_replayed_once(self):
+        entries = json.loads((REPO / "tests/corpus/language.json").read_text(encoding="utf-8"))["cases"]
+        wanted = [e["id"] for e in entries if e["origin"] == "observed" and e.get("context")] + list(language.WRONG_BEFORE)
+        replayed = [turn[1]["id"] for talks in language.conversations().values() for talk in talks for turn in talk if turn[1]]
+        self.assertEqual(sorted(set(replayed)), sorted(wanted))
+        self.assertEqual(len(replayed), len(set(replayed)))
+        self.assertTrue({*language.CONFIRMED, *language.FIRST_OPEN} <= set(replayed))
 
     def test_stage_files_are_private_and_synthetic(self):
         with tempfile.TemporaryDirectory() as d:

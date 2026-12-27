@@ -4,13 +4,16 @@ Invented data only. Run: scripts/l2test.py --suite language. The learning schema
 To add a case for a work package of M4: write a function that takes `env`, use the helpers below and those
 of ux.py (`tap` presses an answer button), and add it to CASES under its NL- id from docs/engineering/M4-ASSIGNMENTS.md. Never copy a
 sentence from tests/corpus/unseen.json: its texts stay unread."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+import re
+import runpy
 
 from dincharya import telegram_ui as ui
 from dincharya.daily_observance import TABLE
 
 from . import lunar, study
-from .cases import IST, buttons, by_title, check, confirmation, occurrences, press, unsettled
+from .cases import IST, buttons, by_title, check, confirmation, occurrences, press, say, settle, texts, unsettled
 from .ux import ask, one, proposals, tag, tap, toast
 
 
@@ -383,7 +386,166 @@ def next_ekadashi(env):
     quiet(env, "How many days until the next Amavasya?", "no checked dates")
 
 
-CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
+# -- replays of tests/corpus/language.json ---------------------------------------------------------------------------
+# Every conversation of the corpus entries with origin "observed": sentences written for the December 2026 comprehension review, not messages
+# of the owner. Each is sent word for word from its first message. An entry whose turns begin a longer conversation is checked at
+# its turn of that one. A new observed entry with a context is replayed without a change here.
+CORPUS = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/corpus-report.py"))
+# Single messages of that review rated wrong on the release installed before M4 (language-baseline.json at commit adb9d11).
+WRONG_BEFORE = ("UAT-UNS-010",)
+CONFIRMED = ("UAT-CTX-002#4", "UAT-CTX-033#2")          # saved with the button: one reminder, and none
+FIRST_OPEN = ("UAT-CTX-031#2",)       # "and the same for the day after": the corpus does not say whether the first preview stays open too
+
+
+def conversations():
+    """case name -> [[(message, corpus entry or None), ...], ...]"""
+    entries = {(*e.get("context", ()), e["text"]): e for e in CORPUS["load"]()
+               if e["origin"] == "observed" and e.get("context") or e["id"] in WRONG_BEFORE}
+    found = {"new": [], "correct": [], "ask": [], "lunar": []}
+    for turns, last in entries.items():
+        if not any(other[:len(turns)] == turns for other in entries if other != turns):
+            talk = [(text, entries.get(turns[:n])) for n, text in enumerate(turns, 1)]
+            found["lunar" if any("Dashami" in text for text in turns) else "correct" if last["category"] == "edit-draft" else
+                  "new" if last["expect"]["outcome"] == "do" and last["expect"]["kind"] != "aborted" else "ask"].append(talk)
+    return found
+
+
+def ahead(value):
+    """The same words; only a full date that has passed gets the next year in which it lies ahead."""
+    def later(match):
+        year = int(match[1])
+        while f"{year}{match[2]}" <= day().isoformat():
+            year += 1
+        return f"{year}{match[2]}"
+    return re.sub(r"\b(20\d\d)(-\d\d-\d\d)\b", later, value) if isinstance(value, str) else value
+
+
+def open_rows(env, first):
+    """Proposals after request `first` that are not withdrawn, by id."""
+    return {str(row[0]): row[1:] for row in env.q(
+        "SELECT id,state,title,frequency,starts,to_char(at_time,'HH24:MI'),duration_minutes,offsets FROM beta.proposal "
+        "WHERE request_id>%s AND state IN ('pending','active','paused') ORDER BY request_id", (first,))}
+
+
+def turn_problems(entry, sent, before, after):
+    """What differs from the corpus entry after its message: in the reply and in the proposals."""
+    expect = {k: ahead(v) for k, v in CORPUS["resolve"](entry["expect"], day()).items()}
+    reply, added, problems = sent["body"]["text"], [k for k in after if k not in before], []
+    offered = [b["callback_data"].split("/")[1] for b in buttons(sent) if b["callback_data"].startswith("confirm/")]
+    if expect["outcome"] != "do" or expect["kind"] == "aborted":
+        if added:
+            problems.append(f"drafted {[after[k] for k in added]}")
+        if offered:
+            problems.append("offers a confirmation")
+        right = [CORPUS["ANSWERS"]["aborted"]] if expect["outcome"] == "do" else [CORPUS["ABOUT"][a] for a in expect["about"].split("/")]
+        if CORPUS["GENERIC"].search(reply) or not any(re.search(r, reply, re.I | re.S) for r in right):
+            problems.append(f"the reply is not about {expect.get('about', 'aborted')}")
+        return problems
+    if len(added) != 1 or offered != added:
+        return [f"one new preview expected: proposals {[after[k] for k in added]}, {len(offered)} Confirm buttons"]
+    kept = [k for k in before if k in after]
+    if kept and entry["id"] not in FIRST_OPEN:
+        problems.append(f"earlier previews still open: {[after[k] for k in kept]}")
+    state, title, frequency, starts, clock, minutes, offsets = after[added[0]]
+    got = dict(state=state, title=CORPUS["plain"](title), repeat="civil_" + frequency, date=starts.isoformat(), time=clock, duration=minutes)
+    want = dict(state="pending", title=CORPUS["plain"](expect["title"]), repeat=expect["kind"], date=expect["date"], time=expect["time"],
+                duration=expect.get("duration"))
+    start, minutes = datetime.fromisoformat(f"{want['date']} {want['time']}"), want["duration"]
+    until = f" to {ui.ending(start, minutes)} (IST) · {minutes} min" if minutes else " (IST)"
+    shown = [f"{title}\n{ui.day(start)}, {ui.clock(start)}{until}"]
+    if "offsets" in expect:
+        got["offsets"], want["offsets"] = sorted(offsets), sorted(expect["offsets"])
+        shown.append(f"Reminders: {ui.reminders(want['offsets'])}")
+    problems += [f"{k} is {got[k]!r}, expected {want[k]!r}" for k in want if got[k] != want[k]]
+    return problems + [f"the preview does not say {part!r}" for part in shown if part not in reply]
+
+
+def send(env, text):
+    """The one new message that answers `text`. A changed preview is an edit of the old one first, then a new message."""
+    mark = env.api.mark()
+    entries = say(env, text, timeout=60)
+    if not any(e["method"] == "sendMessage" for e in entries):
+        entries = settle(env, mark, 60, want=len(entries) + 1)
+    return one(entries)
+
+
+def confirm_replayed(env, sent, key):
+    """Press Confirm: the row is active, with one date and one waiting reminder for each offset. Then cancel it in words."""
+    press(env, *confirmation([sent]))
+    state, title, _, starts, clock, _, offsets = open_rows(env, 0)[key]
+    check(state == "active", f"{state} after Confirm")
+    start = datetime.combine(starts, time.fromisoformat(clock), IST)
+    check([r[0] for r in occurrences(env, key)] == [start], f"dates {occurrences(env, key)}")
+    slots = env.q("SELECT s.minutes,s.due,s.state FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s ORDER BY 1", (key,))
+    check(slots == [(n, start - timedelta(minutes=n), "pending") for n in sorted(offsets)], f"reminder slots {slots}")
+    press(env, *confirmation([ask(env, f"Cancel {title}", "Cancel", title)]))
+    check(key not in open_rows(env, 0), "the saved schedule was not cancelled")
+
+
+def first_dashami(env, question):
+    """The answer "First date only": the preview has what was asked for in the conversation. Not confirmed; `replay` declines it."""
+    entry = one(tap(env, question, "First date only"))
+    if "Purnimanta or Amanta" in entry["body"]["text"]:
+        entry = ask(env, "Purnimanta; ordinary")
+    key = confirmation([entry])[1].split("/")[1]
+    body, rows = entry["body"]["text"], open_rows(env, 0)
+    check(all(part in body for part in ("yoga", "Krishna Dashami", ui.day(day(6)), "7:00 AM")), f"preview {body!r}")
+    check(rows[key][:5] == ("pending", "yoga", "once", day(6), "07:00"), f"proposal {rows[key]}")
+    return entry
+
+
+def replay(env, talk):
+    """One conversation from an empty state. Returns its mismatches, and leaves no question, preview or schedule behind."""
+    first = env.q("SELECT coalesce(max(request_id),0) FROM beta.proposal")[0][0]
+    said, problems, previews, rows = [], [], {}, {}
+    try:
+        for text, entry in talk:
+            said.append(ahead(text))
+            sent = send(env, said[-1])
+            before, rows = rows, open_rows(env, first)
+            shown = [sent]
+            wrong = turn_problems(entry, sent, before, rows) if entry else []
+            if any(row[0] != "pending" for row in rows.values()):
+                wrong.append(f"saved without the button: {list(rows.values())}")
+            if wrong:
+                problems.append(f"{(entry or {}).get('id', '')} {' >> '.join(said)}: {'; '.join(wrong)}; reply {sent['body']['text']!r}")
+            elif entry and entry["id"] in CONFIRMED:
+                confirm_replayed(env, sent, next(k for k in rows if k not in before))
+            elif entry and entry["expect"].get("about") == "approval":
+                shown.append(first_dashami(env, sent))
+            previews.update({b["callback_data"].split("/")[1]: (e["result"]["message_id"], b["callback_data"])
+                             for e in shown for b in buttons(e) if b["callback_data"].startswith("cancel/")})
+    except Exception as error:                                          # report every conversation, not only the first
+        problems.append(f"{' >> '.join(said)}: {type(error).__name__}: {error}")
+    if env.proc.poll() is not None:
+        env.restart(kill=False)
+    say(env, "/abort", timeout=60)
+    for key in open_rows(env, first):
+        if key in previews:
+            press(env, *previews[key])
+    left = list(open_rows(env, first).values())
+    return problems + ([f"{' >> '.join(said)}: left open {left}"] if left else [])
+
+
+def replay_all(name):
+    def run(env):
+        problems = [p for talk in conversations()[name] for p in replay(env, talk)]
+        check(not problems, " | ".join(problems))
+        check(unsettled(env) == 0, "a reply was left unsettled")
+    return run
+
+
+def replay_lunar(env):
+    """The conversations about Krishna Dashami. The complete request is followed to its preview, on an invented period."""
+    for months in ("purnimanta", "amanta"):
+        lunar.publish(env, 25, -2, 60, (6, 35), months=months)
+    replay_all("lunar")(env)
+
+
+# The replays come first and leave no schedule: their conversations are about an empty calendar, and any other schedule could overlap.
+CASES = [("NL-REPLAY-NEW", replay_all("new")), ("NL-REPLAY-CORRECT", replay_all("correct")), ("NL-REPLAY-ASK", replay_all("ask")),
+         ("NL-REPLAY-LUNAR", replay_lunar),
+         ("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
          ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
          ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
          ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
