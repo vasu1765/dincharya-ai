@@ -5,6 +5,12 @@ from zoneinfo import ZoneInfo
 from dincharya import telegram_ui as ui
 
 
+def question_text(title, starts, count):
+    local = starts.astimezone(ZoneInfo("Asia/Kolkata"))
+    return (f"Scheduling conflict · {title}\n{ui.day(local)}, {ui.clock(local)} (IST) overlaps something else and is on hold."
+            + (f" So {'is' if count == 2 else 'are'} {count - 1} more date{'s' if count > 2 else ''}." if count > 1 else ""))
+
+
 def send_next_review_notice(connection, transport, owner, bot, *, review_entry=False, on_acknowledged=None):
     """Return True for a stored acknowledgement, False for no confirmed send.
 
@@ -25,10 +31,7 @@ def send_next_review_notice(connection, transport, owner, bot, *, review_entry=F
     if row is None:
         return False
     review, ticket, title, starts, count = row
-    local = starts.astimezone(ZoneInfo("Asia/Kolkata"))
-    text = (f"Scheduling conflict · {title}\n{ui.day(local)}, {ui.clock(local)} (IST) overlaps something else and is on hold."
-            + (f" So {'is' if count == 2 else 'are'} {count - 1} more date{'s' if count > 2 else ''}." if count > 1 else ""))
-    args = (owner, text)
+    args = (owner, question_text(title, starts, count))
     if review_entry:
         from dincharya.conflict_action_routing import make_action_data
         args += ([("Review", make_action_data("review", str(review))),          # raises before send on a bad review id

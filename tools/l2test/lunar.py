@@ -301,11 +301,16 @@ def conflict_both_two(env):
     sent = restart(env, t)
     asked = sorted(questions(sent), key=lambda e: ui.day(day(62)) in e["body"]["text"])
     check(len(asked) == 2 and dates(env, pid) == [3, 5, 33, 60], f"{texts(asked)} {dates(env, pid)}")
-    answer(env, asked[0], "Approve")
+    first = one(say(env, "/held"), t, "1 more question is waiting")
+    answer(env, first, "Approve")
+    left = one(say(env, "/held"), t, "is on hold")
+    check("more" not in left["body"]["text"] and first["body"]["text"].splitlines()[1] != left["body"]["text"].splitlines()[1],
+          f"{texts([first, left])}")
     check(dates(env, pid) == [3, 5, 31, 33, 60], f"after Approve {dates(env, pid)}")
     clean(env)
     press(env, *confirmation(say(env, f"Cancel {others[1]}")))
     check(not questions(restart(env, t)) and dates(env, pid) == [3, 5, 31, 33, 60, 62], f"after the overlap ended {dates(env, pid)}")
+    one(say(env, "/held"), "Nothing on hold needs an answer now.")
     check(not restart(env, t) and dates(env, pid) == [3, 5, 31, 33, 60, 62], "changed again")
     clean(env)
 

@@ -75,6 +75,7 @@ free-time database functions.
 - One date of a plain daily, weekly or yearly schedule can now be skipped or moved too (`e0039_02`, `UX-SKIP-PLAIN`). Before, only extended rules could.
 - A schedule or study plan with a skipped or moved date can be changed as a whole (`e0039_03`, `UX-REPLACE-AFTER-SKIP`). The preview names up to
   three single-date changes that are not kept. The new schedule applies to all its dates.
+- `/held` asks the longest waiting overlap question again, with a working Review button, and says how many more are waiting (`UX-SKIP-HELD`).
 
 **WP5. Several items, learning sentences.** Edit `intents.py`, `conversation.py`, `adhyayan/intent.py`, `adhyayan/gateway.py`.
 - D4: one list with a button for each item, up to three. A button that was used does not close the others.

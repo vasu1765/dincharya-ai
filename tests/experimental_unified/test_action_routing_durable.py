@@ -55,6 +55,9 @@ class DurableOccurrence:
     def notice_origin(self, review):
         return ORIGIN
 
+    def dismissal_origins(self, review):
+        return {ORIGIN}
+
     def status(self, review):
         self.events.append(("status", review))
         return None
