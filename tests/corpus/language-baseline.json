@@ -25,6 +25,7 @@
   "M4-create-07",
   "M4-datetime-01",
   "M4-datetime-02",
+  "M4-datetime-03",
   "M4-datetime-04",
   "M4-datetime-05",
   "M4-datetime-06",
@@ -332,7 +333,6 @@
   "UAT-UNS-017"
  ],
  "asks": [
-  "M4-datetime-03",
   "M4-festival-01",
   "M4-festival-02",
   "M4-festival-06",

@@ -396,7 +396,8 @@ def two_reminders(env):
 
         first = reminder(mark)
         mark = env.api.mark()
-        save(env, press(env, *button(first, "ad/done/"))[-1], "Report saved")
+        after = press(env, *button(first, "ad/done/"))               # the second reminder may arrive just now
+        save(env, next(e for e in after if any(b["callback_data"].startswith("ad/yes/") for b in buttons(e))), "Report saved")
         second = reminder(mark)
         check("already reported" in press(env, *button(second, "ad/done/"))[-1]["body"]["text"], "one session counted twice")
         check(events(env, gid) == [("done", 20, None, None)] and item(env, y)[2] == "pending", f"events {events(env, gid)}")
