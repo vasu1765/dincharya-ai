@@ -135,7 +135,7 @@ class World:
         r.reply = lambda request, text, rows=None: self.replies.append(text) or self.show(text, rows) and text
         r.emit = self.emit
         r.record = lambda method, body: {"ok": True, "result": True}
-        r.callback = lambda q: "cancelled"                # withdrawing an earlier preview
+        r.callback = lambda q: "Already cancelled."       # withdrawing an earlier preview
         r.reserve_preview = self.civil
         r.lookup = r.calendar_request = self.calendar
         r.matching_lunar_draft = lambda request, match, *rest: self.lunar(match, *rest) or (1, "row")

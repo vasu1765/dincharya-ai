@@ -181,6 +181,9 @@ class Review:
             raise RuntimeError("UI operation requires inspection")
         return message
 
+    def remember_draft(self,u,m,proposal,message,now,offsets):
+        """The live review keeps the newest preview, so that the next message can change it."""
+
     def remember_recurrence(self,proposal,text):
         """Keep how a previewed schedule repeats, so its confirmation can say it again. In memory only."""
         known=self.__dict__.setdefault("recurrences",{})
@@ -343,9 +346,10 @@ class Review:
             text+="\n"+(self.overlap_advice if known else
                         "If that is the schedule you are replacing, you can confirm. Otherwise choose another time.")
         self.remember_recurrence(p,recurrence)
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
+        message=self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
+        self.remember_draft(u,m,p,message,now,v["offset_minutes"])
         return "preview"
 
     def overlaps(self,day,clock,duration):

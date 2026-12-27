@@ -29,7 +29,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
 
     def test_clarification_completion_never_issues_a_decision(self):
         results, review = run("Schedule UAT 1234 Clarify on 2026-12-13", "02:20", "Schedule UAT 1234 Clarify on 2026-12-13 at 02:20; none; point")
-        self.assertEqual([offline.response_class(o, "") for o in results], ["clarify", "unknown", "preview"])
+        self.assertEqual([offline.response_class(o, "") for o in results], ["clarify", "clarify", "preview"])
         self.assertTrue(all(not o["decision_attempted"] for o in results))
         self.assertFalse([s for o in results for s in o["sql"] if "ui_decide" in s])
         review.journal_application.decide.assert_not_called()

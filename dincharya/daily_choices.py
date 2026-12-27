@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import date, time, timedelta
 import re
 
-from dincharya import telegram_ui as ui
+from dincharya import conversation, telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import TITLE
@@ -23,6 +23,7 @@ GENERIC = r"(?:schedules?|rules?|reminders?|series|appointments?)"
 WITH_KIND = (re.compile(rf"(.+?)\s+({GENERIC})", re.I), re.compile(r"(?P<kind>reminders?)\s+(?:for|of|about)\s+(?P<name>.+)", re.I))
 OPERATION = {"delete": "cancel", "remove": "cancel", "stop": "cancel", "change": "modify", "edit": "modify"}
 KINDS = ("once", "daily", "weekly", "monthly", "yearly", "lunar")
+WITHDRAWN = ("Already cancelled.", "This preview expired. Please send the request again.", "Nothing was changed.")
 RULE_PAGES = 17                 # the most pages the calendar serves
 PAGE = 6
 
@@ -34,10 +35,11 @@ class AnswerButtons:
     def ask(self, request, question, rows, now, templates=()):
         """Reply with a question. `rows` hold (label, answer); see telegram_ui.Choices for answers and templates."""
         choices = getattr(self, "choices", None)
-        if choices is None or not rows:
+        if choices is None or not (rows or templates):
             return self.reply(request, question)
-        choices.day = now.astimezone(IST).date()
-        return self.reply(request, question, choices.open(rows, now.timestamp(), templates))
+        choices.day, choices.question = now.astimezone(IST).date(), question
+        keyboard = choices.open(rows, now.timestamp(), templates)
+        return self.reply(request, question, keyboard) if rows else self.reply(request, question)
 
     def clarify(self, u, text, reason, now):
         """Offer known answers when `text` can be completed, else give the reason."""
@@ -66,12 +68,55 @@ class AnswerButtons:
         if choices is None or not isinstance(text, str) or study is not None and study._waiting(now):
             return None
         answer = choices.option(text, now.timestamp())
-        if answer is not None or not ANSWER.fullmatch(text.strip(" .")):
+        if answer is not None or not choices.waits(text, now.timestamp(), 60):
             return answer
+        if conversation.drops(text):
+            return "/abort"
         from dincharya.clarify_options import Options
         options = Options(now, getattr(self, "gregorian_recurrence", False))
-        return next((answer for answer in choices.filled(text, now.timestamp())
-                     if options.usable(re.sub(r"^(?:replace with |/modify \S+ )", "", answer, flags=re.I), 0)), None)
+
+        def filled(words):
+            words, _, tail = words.partition("; ")                      # reminders go behind everything else, unless the request has them already
+            return next((answer for answer in (first + (f"; {tail}" if tail else "") for first in choices.filled(words, now.timestamp()) if not (tail and ";" in first))
+                         if options.usable(re.sub(r"^(?:replace with |/modify \S+ )", "", answer, flags=re.I), 0)), None)
+
+        local = now.astimezone(IST)
+        title = conversation.activity(text, local) if any(first.endswith('"') for first, _ in choices.templates) else None
+        if title:
+            return next(iter(choices.filled(title, now.timestamp())), None)
+        number = conversation.which(text, choices.answers)
+        if number is not None:
+            return choices.answers[number][1]
+        offered = [n for name, _ in choices.answers for n in ui.minutes(name)]
+        question, said, notes = conversation.answers(text, local, offered)
+        answer = filled(text) if ANSWER.fullmatch(text.strip(" .")) and not (said and one_half(offered)) else None
+        if answer is not None:
+            return answer
+        found = [(name, answer) for name, words in said if (answer := (len(words) == 5 and choices.option(name, now.timestamp())) or filled(words)) not in (None, ui.UNCLEAR)]
+        if not found and " at " in question + "".join(words for _, words in said):      # "4 PM tomorrow", when tomorrow is what was asked for
+            day = {words.partition(" at ")[0] for _, words in said}
+            known = {f"on {d}" for first, _ in choices.templates for d in conversation.read_fields(first, now.astimezone(IST)).days}
+            found = [(name, answer) for name, words in said if day <= known and (answer := filled(words.partition(" at ")[2])) is not None]
+        if not found and choices.templates:
+            first = choices.templates[0][0]
+            begin = re.match(r"(?:replace with |/modify \S+ )?", first, re.I)[0]
+            fields = conversation.restated(text, re.sub(r"(?: at)? $", "", first[len(begin):]), local)
+            if fields:
+                from dincharya import intents
+                meant = intents.complete(text, fields, "", options, local)
+                question, found = meant.reply, [(name, begin + answer) for name, answer in meant.options or (("", meant.text),) if answer]
+        return ("read", question, tuple(found), notes) if found else None
+
+    def no_answer(self, text, now):
+        """Whether `text` neither answers the open question nor asks for something else."""
+        from dincharya import intents
+        study = getattr(self, "study", None)
+        if self.draft and conversation.edited(text, self.draft, now.astimezone(IST)):
+            return False                        # changes the preview that the question is about
+        if self.pending_lunar_natural or self.pending_intent or text.startswith("/") or text.endswith("?") or study is not None and study.claims(text, now):
+            return False
+        meant = intents.understand(text, now, getattr(self, "gregorian_recurrence", False))
+        return intents.out_of_scope(text) if meant is None else bool(meant.reply) and meant.reply.startswith((intents.SCOPE, intents.NO_ACTIVITY))
 
     def answer_button(self, request, q, now):
         """A pressed answer. Old, repeated and unknown buttons only say so."""
@@ -89,6 +134,16 @@ class AnswerButtons:
         """Do what an answer stands for: a request text, or a tuple naming the open conversation or a schedule action."""
         if isinstance(answer, tuple):
             kind, *rest = answer
+            if kind == "read":                                          # an answer in other words: one meaning, or a choice
+                question, found, notes = rest
+                if len(found) > 1:
+                    return self.ask(request, question, ui.rows_of(list(found), 3), now)
+                if isinstance(found[0][1], tuple):
+                    return self.act(request, found[0][1], m, now)
+                m = {**m, "text": found[0][1]}
+                return self.message({"update_id": request, "message": m, "preview_note": "".join("\n" + line for line in notes)}, m, now)
+            if kind == "edit":
+                return self.replace_preview(request, *rest, m, now)
             if kind == "rule":
                 return self.rule_choice(request, *rest, now)
             if kind == "named":
@@ -104,6 +159,66 @@ class AnswerButtons:
             return self.reply(request, ui.EXPIRED)                      # most answers hold dates; this one would shift
         m = {**m, "text": answer}
         return self.message({"update_id": request, "message": m}, m, now)
+
+    # -- changing the newest preview -------------------------------------------------------------------------------
+    def remember_draft(self, u, m, proposal, message, now, offsets):
+        changes = (u["change_target"], u["change_revision"]) if "change_revision" in u else ()
+        kept = self.daily and "schedule" not in u and not u.get("explicit_point") and ("change_target" not in u or changes)
+        self.draft = conversation.remembered(m["text"], proposal, message, now.astimezone(IST), changes, offsets if u.get("explicit_offsets") else None) if kept else None
+
+    def short_reply(self, text, now):
+        """Whether `text` belongs to the open question or to the newest preview."""
+        waits = self.choices.waits(text, now.timestamp(), 1000) if getattr(self, "choices", None) is not None else False
+        return (self.typed_answer(text, now) is not None or waits and self.no_answer(text, now) or self.draft is not None and self.draft.expires > now.timestamp()
+                and (conversation.drops(text) or conversation.edited(text, self.draft, now.astimezone(IST)) is not None))
+
+    def change_preview(self, u, m, text, now):
+        """The reply to "make it 8", "no, Sunday" or "forget it" after a preview, or None when `text` is something else."""
+        draft = self.draft
+        if draft is None or draft.expires <= now.timestamp():
+            self.draft = None
+            return None
+        request = u["update_id"]
+        if conversation.drops(text):
+            return self.reply(request, "The preview is withdrawn. Nothing was saved." if self.withdraw(request, m, now) else self.LEFT_OPEN)
+        edit = conversation.edited(text, draft, now.astimezone(IST))
+        if edit is None or edit.reply:
+            return edit and self.reply(request, edit.reply)
+        from dincharya import intents
+        from dincharya.clarify_options import Options
+        options = Options(now, getattr(self, "gregorian_recurrence", False))
+        meant = intents.complete(text, edit.fields, "", options, now.astimezone(IST))
+        if meant.options:                                               # the old preview stays until the answer
+            result = self.ask(request, meant.reply, ui.rows_of([(name, ("edit", answer, meant.note, edit.another)) for name, answer in meant.options], 3), now)
+            self.draft = draft
+            return result
+        problem = meant.reply or options.problem(meant.text)
+        if problem:
+            return self.reply(request, f"{problem}\nThe preview above is unchanged.")
+        return self.replace_preview(request, meant.text, meant.note, edit.another, m, now)
+
+    LEFT_OPEN = "I can’t change that preview any more. If it still has buttons, press the one that does not save it, then send the request again in full."
+
+    def replace_preview(self, request, text, note, another, m, now):
+        """Withdraw the newest preview and show the changed one. `another`: a second schedule, so the first preview stays."""
+        draft = self.draft
+        if draft is None:
+            return self.reply(request, ui.EXPIRED)
+        if not another and not self.withdraw(request, m, now):
+            return self.reply(request, self.LEFT_OPEN)
+        if draft.change and not another:
+            text, self.rule_edit = "Replace with " + text, (now.timestamp() + 300, *draft.change)
+        m = {**m, "text": text}
+        return self.message({"update_id": request, "message": m, "preview_note": note}, m, now)
+
+    def withdraw(self, request, m, now):
+        """Press Cancel under the newest preview for the owner. Whether it is withdrawn now."""
+        draft, self.draft = self.draft, None
+        bot = {"id": self.bot, "is_bot": True}
+        q = {"id": "withdrawn", "from": m["from"], "data": f"cancel/{draft.proposal}", "message": {"message_id": draft.message, "chat": m["chat"], "from": bot}}
+        if self.offer and self.offer[0] == draft.proposal:              # shown as a page of overlaps, which has its own button
+            return self.series_conflict_callback(request, {**q, "id": None, "data": self.offer[1]}, now) == "cancel"
+        return self.callback(q) in WITHDRAWN
 
     def notice(self, q, text):
         """A short notice on the pressed button. It changes nothing and needs no stored receipt."""
@@ -311,6 +426,11 @@ class AnswerButtons:
         old = next((row for row in self.active_rules() if row[0] == rule), None)
         mine = next((n for n, c in enumerate(clashes) if old and c[0] == old[2] and c[1].astimezone(IST).time() == old[5]), None)
         return [c for n, c in enumerate(clashes) if n != mine], old is not None
+
+
+def one_half(offered):
+    """Whether every offered time is in the same half of the day, so that a bare 7 needs no question."""
+    return len(offered) > 2 and len({n < 720 for n in offered}) == 1
 
 
 def named(title, words):

@@ -137,6 +137,21 @@ def clock(minutes):
     return f"{minutes // 60:02}:{minutes % 60:02}"
 
 
+def short(minutes):
+    """"5 PM", the label of an answer button."""
+    hour = f"{minutes // 60 % 12 or 12}"
+    return f"{hour}{f':{minutes % 60:02}' if minutes % 60 else ''} {'AM' if minutes < 720 else 'PM'}"
+
+
+def which_time(clocks, period):
+    """(question, times to offer) for a time that can mean two, or for a part of the day without an hour."""
+    if clocks:
+        return f"Is that {' or '.join(map(short, clocks))}?", clocks
+    hours = {"morning": range(6, 12), "afternoon": range(12, 17), "evening": range(17, 23)}.get(period, range(18, 23))
+    said = {"night": "at night", "tonight": "tonight"}.get(period, f"in the {period}")
+    return f"What time {said}? Choose one, or type a time such as {short(hours[0] * 60 + 30)}.", [n * 60 for n in hours]
+
+
 # -- lengths and reminders ---------------------------------------------------------------------------------------------
 HALF = "half an|half a|half|aadha|aadhe|adha|adhe|आधा|आधे"
 LENGTH = (rf"(?:(?:{HALF}) hour|(?:{NUMBER}|an?) and a half hour|(?:{NUMBER}|an?) hour and a half|dedh hour|dhai hour|(?:saade|sava|paune) {HOUR} hour|sava hour"
@@ -212,7 +227,7 @@ def read_length(s):
 
 
 # -- times -------------------------------------------------------------------------------------------------------------
-BASE = (rf"(?:half past {HOUR}|(?:quarter|{NUMBER}(?: minute)?) (?:past|to) {HOUR}|(?:saade|sava|paune) {HOUR}|dedh|dhai|\d{{1,2}}[:.]\d\d|{HOUR})")
+BASE = (rf"(?:half past {HOUR}|(?:quarter|{NUMBER}(?: minute)?) (?:past|to) {HOUR}|(?:saade|sava|paune) {HOUR}|dedh|dhai|\d{{1,2}}[:.]\d\d|{HOUR} (?:fifteen|thirty|forty(?: - | |-)five)|{HOUR})")
 NOT_A_TIME = rf"(?! (?:-|(?:and a half )?(?:minute|hour|day|week|month|year|times|occurrences|occurrence|person|people|date|{MONTH})(?!\S)))"
 AT = r"(?:(?:at|by|around|about|@|exactly|sharp) )*"
 IN_PERIOD = rf"(?:(?:in the|in|at|this|ka|ko|early|late) )*(?:{PERIOD})(?: (?:ko|ka|at|time|ka time|in))*"
@@ -239,6 +254,8 @@ def day_times(words, period):
         hour, minute, sure = int(m[1]), int(m[2]), True
     elif m := re.fullmatch(r"(\d{1,2})[:.](\d\d)", words):
         hour, minute, sure = int(m[1]), int(m[2]), len(m[1]) == 2 and not half and not period
+    elif m := re.fullmatch(rf"({HOUR}) (fifteen|thirty|forty.*)", words):
+        hour, minute = number(m[1]), {"fifteen": 15, "thirty": 30}.get(m[2], 45)
     elif m := re.fullmatch(rf"half past ({HOUR})", words):
         hour, minute = number(m[1]), 30
     elif m := re.fullmatch(rf"(quarter|{NUMBER})(?: minute)? (past|to) ({HOUR})", words):

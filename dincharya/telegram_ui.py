@@ -105,12 +105,19 @@ def rows_of(options, width):
     return [options[n:n + width] for n in range(0, len(options), width)]
 
 
+def minutes(label):
+    """[minutes after midnight] for the button "7:30 PM", [] for any other."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d\d))? ([AP])M", label)
+    return [(int(m[1]) % 12 + 12 * (m[3] == "P")) * 60 + int(m[2] or 0)] if m else []
+
+
 # -- one open question -----------------------------------------------------------------------------------------------
 class Choices:
     LIFETIME = 900
 
     def __init__(self):
         self.token = self.answered = None
+        self.question = ""
         self.expires, self.answers, self.templates = 0, [], ()
 
     def open(self, rows, now, templates=()):

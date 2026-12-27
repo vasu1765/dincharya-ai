@@ -326,6 +326,8 @@ def described(description):
 class LiveReview(AnswerButtons,PersonalReview):
     lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
     lunar_notice_after=0
+    draft=None                  # the newest preview, see conversation.Draft
+    offer=None                  # (proposal, button data that declines it) when a page of overlaps replaced its preview
 
     def __init__(self,conn,key,approval,transport,lookup,anniversary=None):
         # Connections already hold both ownership locks. Both channels use the same receipt path.
@@ -368,8 +370,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         if getattr(self,"study",None) is not None and self.study.claims(text,now):
             return None
         from dincharya.daily_choices import NAMED
-        if self.typed_answer(text,now) is not None or NAMED.fullmatch(text):
-            return None     # an answer to the open question, or a schedule by name
+        if self.short_reply(text,now) or NAMED.fullmatch(text):
+            return None     # a reply to the open question or the newest preview, or a schedule by name
         from dincharya import intents
         if intents.understand(text,now,getattr(self,"gregorian_recurrence",False)) is not None:
             return None     # read, asked about or refused here
@@ -492,9 +494,12 @@ class LiveReview(AnswerButtons,PersonalReview):
         text=text.strip()
         choices=getattr(self,"choices",None)
         if choices is not None and self.daily:
+            asked=choices.question if choices.waits(text,now.timestamp(),1000) else None
             answer=self.typed_answer(text,now)
             if answer is ui.UNCLEAR:
                 return reply(answer)                    # the question stays open
+            if answer is None and asked and self.no_answer(text,now):
+                return reply(f"{asked}\nI am still waiting for this answer. To stop, send never mind.")
             if answer is not None or not (text.split(maxsplit=1)[:1] and text.split(maxsplit=1)[0].casefold() in READ_ONLY_COMMANDS
                                           or read_command(text)):
                 choices.close()
@@ -506,10 +511,14 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return studied
         waiting = any(p and p[0]>now.timestamp() for p in (getattr(self,"pending_intent",None),getattr(self,"pending_lunar_natural",None)))
         if getattr(self,"daily",True) and not (waiting and not text.startswith("/")):
+            if self.daily and not text.startswith("/"):
+                changed=self.change_preview(u,m,text,now)
+                if changed is not None:
+                    return changed
             begin="Replace with " if text.casefold().startswith("replace with ") else ""
             meant=intents.understand(text[len(begin):].strip(),now,getattr(self,"gregorian_recurrence",False))
             if meant is not None and meant.reply:
-                if meant.options:
+                if meant.options or meant.templates:
                     options=[(name,begin+answer) for name,answer in meant.options]
                     width=3 if all(len(name)<=8 for name,_ in options) else 1
                     return self.ask(request,meant.reply,ui.rows_of(options,width),now,[(begin+first,last) for first,last in meant.templates])
@@ -561,6 +570,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         if calendar_title:
             self.pending_lunar_natural = None
         if not text.startswith("/") and getattr(self,"daily",True) and not (legacy_followup or calendar_title):
+            from dincharya.conversation import answers
             from dincharya.lunar_natural import NotAnAnswer, expected_field, parse as parse_lunar
             pending = self.pending_lunar_natural
             if pending and pending[0]<=now.timestamp():
@@ -573,6 +583,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 if studied is not None:
                     return studied
                 self.pending_lunar_natural=pending
+            if pending and expected_field(pending[1])=="clock":
+                said=answers(text,now.astimezone(IST))[1]
+                text=said[0][0] if len(said)==1 and said[0][1][:2].isdigit() else text      # "subah 6 baje" is 6 AM
             try:
                 existing_read = (read_command(text) or panchang_question(text,now,remembered_context)) if pending else None
                 try:
@@ -1024,6 +1037,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     buttons.insert(0,("Save anyway",make_callback("approve",offer_id,page)))
                 if not gateway.send_page(offer,pages,page,self.owner,buttons=buttons):
                     return True,None
+            self.offer=(str(proposal),make_callback("cancel",offer_id,offer.page_count))
             stored=gateway.repo.get_offer(offer_id)
             return True,stored.page_message_ids[offer.page_count]
         except (ApprovalRefused,IncompleteRetrieval,NotRenderable):
@@ -1117,6 +1131,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         data=q.get("data") if isinstance(q,dict) else None
         if isinstance(data,str) and data.startswith("ask/"):
             return self.answer_button(request,q,now)
+        self.draft=None                 # decided, or another conversation starts
         choices=getattr(self,"choices",None)
         if choices is not None and isinstance(data,str) and data.startswith(("ad/","rule/","lunar/")):
             choices.close()             # another conversation starts
@@ -1584,6 +1599,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             return
 
     def emit(self,ticket,method,body):
+        if method=="sendMessage" and body.get("reply_markup"):
+            self.draft=None             # a newer preview or question; remember_draft follows for a preview that can be changed
         if ticket is not None and method=="sendMessage" and getattr(self,"series_conflicts",None) is not None:
             keyboard=body.get("reply_markup",{}).get("inline_keyboard",[])
             for row in keyboard:

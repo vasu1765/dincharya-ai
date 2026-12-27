@@ -16,7 +16,7 @@ from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import REMIND, Sentence, negated, reported, uncertain
 from dincharya.questions import question, unanswered
-from dincharya.read_fields import HALVES, POLITE, clock, read_clock, read_fields, read_length, read_reminders, read_title
+from dincharya.read_fields import POLITE, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
 CONFIRM = "A message can’t confirm anything. Press the Confirm button under the preview. If you no longer see one, send the request again."
@@ -119,6 +119,10 @@ def scheduling(text, sentence, now, local, gregorian):
     if ERRAND.match(sentence.plain):
         wish = "Remind me to " + text[0].lower() + text[1:]
         return Meaning(reply=f"I can’t help with that myself, but I can remind you. Send: {ui.label(wish, 200)}")
+    if not (fields.asked or fields.title or fields.unread or text.rstrip().endswith("?")) and (fields.days or fields.clocks or fields.repeat):
+        if fields.days and re.search(r"\d{4}", sentence.plain) and not (fields.clocks or fields.repeat or fields.period):
+            return None                                                 # a full date alone asks for the Panchang of that day
+        return Meaning(reply=NO_ACTIVITY + "Schedule Walk tomorrow at 5 PM")
     if not (fields.asked or fields.title and (fields.clocks or fields.period) and (fields.days or fields.repeat)) or not fields.asked and (
             text.rstrip().endswith("?") or sentence.find(TOLD)):
         return None
@@ -153,7 +157,9 @@ def complete(text, fields, tail, options, local):
         return Meaning(reply=NOTHING)
     if not fields.title:
         when = exact(title="Walk").replace('"', "")
-        return Meaning(reply=NO_ACTIVITY + (when if options.problem(when) is None else "Schedule Walk tomorrow at 5 PM"))
+        before, after = exact(title="Walk").split("Walk")               # the next message may be just the activity
+        return Meaning(reply=NO_ACTIVITY + (when if options.problem(when) is None else "Schedule Walk tomorrow at 5 PM"),
+                       templates=((before, after),) if fields.days or fields.repeat or fields.clocks else ())
     if not (fields.clocks or fields.period) and COMMAND.match(text) and options.find(text):
         return None                                                     # only the time is missing: asked in the owner's own words
     if len(fields.days) > 1:
@@ -162,15 +168,12 @@ def complete(text, fields, tail, options, local):
                        options=tuple((options.near(d), exact(days=(d,))) for d in fields.days if d >= local.date()))
     if len(fields.clocks) > 1:
         at = [n for n in fields.clocks if len(fields.days) != 1 or fields.repeat or later(fields.days[0], n, local)] or fields.clocks
-        names = [ui.clock(datetime.min.replace(hour=n // 60, minute=n % 60)).replace(":00", "") for n in at]
-        return Meaning(reply=f"Is that {' or '.join(names)}?", options=tuple((name, exact(clocks=(n,))) for name, n in zip(names, at)), note=note)
+        question, at = which_time(at, None)
+        return Meaning(reply=question, options=tuple((short(n), exact(clocks=(n,))) for n in at), note=note)
     if fields.period and not fields.clocks and (fields.days or fields.repeat):
-        first, last = HALVES[fields.period]
-        hours = {"morning": (6, 7, 8, 9, 10, 11), "afternoon": (12, 13, 14, 15, 16)}.get(fields.period, range(max(17, first), min(23, last)))
+        question, at = which_time((), fields.period)
         before, after = exact(clocks=(719,)).split("11:59")
-        return Meaning(reply=f"What time in the {fields.period}? Choose one, or type a time such as {hours[0] % 12 or 12}:30 {'AM' if hours[0] < 12 else 'PM'}.".replace(
-            "in the night", "at night").replace("in the tonight", "tonight"), templates=((before, after),),
-            options=tuple((f"{n % 12 or 12} {'AM' if n < 12 else 'PM'}", exact(clocks=(n * 60,))) for n in hours))
+        return Meaning(reply=question, templates=((before, after),), options=tuple((short(n), exact(clocks=(n,))) for n in at))
     return Meaning(exact(), note=note)
 
 
