@@ -1,6 +1,6 @@
 # M4 WP6: evaluation of a local language model
 
-**27 December 2026. The independent second learning set has not been run yet.** Nothing in `dincharya/` was changed; inference in the bot stays off, and using a model is the owner's decision.
+**27 December 2026. No model passes for any use.** Nothing in `dincharya/` was changed; inference in the bot stays off, and using a model is the owner's decision.
 
 ## Selection
 
@@ -8,10 +8,10 @@
 | --- | --- | --- |
 | Sentences the parser does not understand | None | **No.** With the parser at `b8ba028` even an errorless model would add nothing |
 | Learning goals from free text | None | **No.** The parser gets all 203 required cases right, the best model 46% |
-| Assessing a learner's answer | Qwen3.5 4B on the first set | **Not yet.** 22 of 24 right on a set by the same author as the prompts; the independent set decides |
+| Assessing a learner's answer | None | **Not yet.** Qwen3.5 4B passed the first set (22 of 24) but not the independent one: 34 of 48, the mark is 40. It never called a wrong answer correct |
 | Explaining a topic | None | **No.** Best 13 of 24 without a false statement; the mark is 22. In Hindi 1 of 8 |
 
-If assessment is used one day: call the model only when the owner answers a question, check the returned verdict against the four allowed words, show it as a suggestion next to the reference
+If assessment is tried again: call the model only when the owner answers a question, check the returned verdict against the four allowed words, show it as a suggestion next to the reference
 answer, and let the owner confirm. With the model off, the bot must behave as today.
 
 ## What a model adds after the parser
@@ -19,7 +19,7 @@ answer, and let the owner confirm. With the model off, the bot must behave as to
 | Parser | Known, right | Unseen, right | Would reach a model | An errorless model adds | Qwen3.5 4B adds |
 | --- | --- | --- | --- | --- | --- |
 | `eeffd63` | 331 of 400 | 57 of 100 | 30 and 27 | 3 and 2 | 1 and 0, one unseen message made worse |
-| `b8ba028` | 414 of 427 | 66 of 100 | 3 and 11 | 0 and 0 | not run yet |
+| `b8ba028` | 414 of 427 | 66 of 100 | 3 and 11 | 0 and 0 | 0 and 0, one unseen message made worse |
 
 At `eeffd63` the others added 0 or 1 known and 0 unseen messages, and made 1 to 3 unseen and up to 10 known ones worse. What is still open needs fields that the typed intent does not have.
 Repeat after a change of the parser (without `--provider` and the variables it needs no model and prints the first four columns):
@@ -46,19 +46,25 @@ Ollama 0.40.26 inside WSL, RTX 4050 6 GB, one model, one request at a time, thin
 | Valid JSON; accepted by the typed check | 100; 100% | 100; 98% | 100; 99% | 100; 80% |
 | Unseen: everything right, of 20; wrong guesses, of 80 | 2; 9 | 5; 7 | 4; 18 | 6; 33 |
 | Learning goals right, known; unseen | 46; 58% | 31; 40% | 4; 5% | 22; 18% |
-| Assessments right, of 24 | 18 | **22** | 11 | 9 |
+| Assessments right, of 24 | 18 | 22 | 11 | 9 |
 | Called correct although wrong; partly right | 0; 0 | 0; 1 | 0; 1 | 1; 0 |
+| **Independent set**: assessments right, of 48 | 26 | **34** | 23 | 14 |
+| of these English, Hindi, Hinglish (16 each) | 7, 11, 8 | 12, 13, 9 | 9, 8, 6 | 5, 5, 5 |
+| Called correct although wrong; partly right | 0; 0 | 0; 0 | 2; 0 | 3; 2 |
+| Independent set: explanations in the right language and length, of 24 | 23 | 24 | 18 | 21 |
 | Explanations without a false statement, of 24 | 13 | 13 | 11 | 7 |
 | of these English, Hindi, Hinglish (8 each) | 7, 1, 5 | 5, 1, 7 | 6, 1, 4 | 7, 0, 0 |
 | Explanations in the right language and length | 24 | 24 | 17 | 24 |
 | Seconds per message: median, 95%, longest warm | 0.9, 1.1, 1.6 | 1.3, 1.8, 3.5 | 0.6, 1.2, 1.5 | 0.7, 1.0, 1.6 |
 | Seconds per assessment; explanation (median) | 0.4; 3.6 | 1.3; 3.6 | 0.3; 1.0 | 0.5; 1.9 |
-| Cold start: healthy disk; slow disk | 7.5; 165 s | 7 to 11 (load); 231 s | 6; 94 s | 3 (load); 139 s |
+| Cold start: healthy disk; slow disk | 7.5; 165 s | 7 to 11 (load); 231 s | 6; 94 s | 3 (load); 199 s |
 | Peak graphics memory | 3.1 GB | 3.8 GB | 1.7 GB | 2.2 GB |
 | Peak memory of the model server | 2.7 GB | 2.9 GB | 0.9 GB | 0.8 GB |
 | Lowest available in WSL; free in Windows | 4.7; 0.6 GB | 3.0; 0.3 GB | 4.6; 1.0 GB | 4.7; 0.4 GB |
 
-Windows memory includes everything else on the laptop. Claude graded these explanations ([grades](../evidence/m4-model-grades.md)); the model that wrote the prompts also graded.
+Windows memory includes everything else on the laptop. Claude graded these explanations ([grades](../evidence/m4-model-grades.md)); the author of the prompts also graded.
+The independent set was written by somebody else, run once per model and not read by the author of the prompts. Its explanations are not graded yet. Two of its 48 answers expect "unsure",
+which the script never counts as right, so 46 is the most possible.
 At a context of 2,048 the examples had to become one line each (1,360 to 1,510 tokens). Then only 2, 28, 4 and 2% were right, in the order of the table: every model measurably needs 4,096 for sentences.
 Learning, assessments and explanations ran at 2,048. No answer was cut for lack of context; Qwen3 4B reached the output limit in 5 learning cases.
 
