@@ -10,11 +10,12 @@ review. Codex does one review of the whole of M4 before its release, not one per
 
 ## Start point
 
-Measured on 26 December 2026 with `scripts/corpus-report.py` on the M3 candidate, before PR #59:
+Measured on 27 December 2026 with `scripts/corpus-report.py` on the installed release `759800b`, after WP0:
 
-- All 400 cases: 85 right, 307 ask, 8 wrong, 0 unsafe. With PR #59: 87 right, 4 wrong.
-- The 364 cases for M4: 73 right. Hindi 3 of 55, Hinglish 6 of 68.
-- The numbers in section 1 of the specification are older. Run `--update` once at the start of M4.
+- All 400 cases: 90 right, 307 ask, 3 wrong, 0 unsafe. Hindi 6 of 61, Hinglish 9 of 75.
+- The 364 cases for M4: 75 right. The report prints the target of each package.
+- The 100 unseen sentences: 8 right, 92 ask. `scripts/corpus-report.py --unseen` prints totals only.
+- The numbers in section 1 of the specification, and "today" in the packages below, are older.
 
 ## Order
 
@@ -67,6 +68,8 @@ Extend the answer buttons that M3 already has; do not build a second kind.
 free-time database functions.
 - Target: manage, question and hypothetical, 41 of 51 right (6 today). The corpus runner needs a few invented saved schedules for this.
 - `NL-MOVE-RULE`, `NL-SKIP-ONE-DAY`, `NL-TWO-MATCHES`, `NL-AM-I-FREE`, `NL-CANCEL-ALL-ASKS`.
+- `beta.ui_gregorian_occurrence_draft` skips or moves one date only for extended Gregorian rules. "Schedule yoga every day at 6 AM" and
+  "every Monday" are saved as ordinary rules, so one date of them cannot be skipped today. Settle this before the package starts.
 
 **WP5. Several items, learning sentences.** Edit `intents.py`, `conversation.py`, `adhyayan/intent.py`, `adhyayan/gateway.py`.
 - D4: one list with a button for each item, up to three. A button that was used does not close the others.
