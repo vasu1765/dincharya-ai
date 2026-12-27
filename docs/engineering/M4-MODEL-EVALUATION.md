@@ -1,34 +1,72 @@
 # M4 WP6: evaluation of a local language model
 
-**27 December 2026. Two small models are still being measured (marked "open").** Nothing in `dincharya/` was changed; inference in the bot stays off.
+**27 December 2026. The independent second learning set has not been run yet.** Nothing in `dincharya/` was changed; inference in the bot stays off, and using a model is the owner's decision.
 
-## Recommendation
+## Selection
 
-| Use | Answer | Why |
+| Use | Smallest model that passes | Recommendation |
 | --- | --- | --- |
-| Sentences the parser does not understand | **No**, no model | After the merged parser an errorless model could add 3 of 400 known and 2 of 100 unseen messages. The pass mark is +10 points |
-| Learning goals from free text | **No**, no model | The parser gets all 203 required cases right; the models 31 to 46%, and they guess a goal in 33 of 38 cases where a question is due |
-| Assessing a learner's answer | **Not yet** | Qwen3.5 4B passes the mark (22 of 24, none unsafe). One small set written by the evaluator; needs a second set first |
-| Explaining a topic | **No** | 13 of 24 without a false statement, mark 22 of 24. Hindi 1 of 8 |
+| Sentences the parser does not understand | None | **No.** With the parser at `b8ba028` even an errorless model would add nothing |
+| Learning goals from free text | None | **No.** The parser gets all 203 required cases right, the best model 46% |
+| Assessing a learner's answer | Qwen3.5 4B on the first set | **Not yet.** 22 of 24 right on a set by the same author as the prompts; the independent set decides |
+| Explaining a topic | None | **No.** Best 13 of 24 without a false statement; the mark is 22. In Hindi 1 of 8 |
 
-What still fails after the parser are requests the typed fields cannot express: changing or skipping an entry, festival dates, "next Ekadashi". That needs parser rules, not a model.
-Even if every unanswered message went to an errorless model, it would add 10 of 400 and 4 of 100.
+If assessment is used one day: call the model only when the owner answers a question, check the returned verdict against the four allowed words, show it as a suggestion next to the reference
+answer, and let the owner confirm. With the model off, the bot must behave as today.
 
 ## What a model adds after the parser
 
-Parser of `development/m4-01` at `eeffd63`: known 331 of 400 right, unseen 57 of 100. To repeat after a change of the parser:
+| Parser | Known, right | Unseen, right | Would reach a model | An errorless model adds | Qwen3.5 4B adds |
+| --- | --- | --- | --- | --- | --- |
+| `eeffd63` | 331 of 400 | 57 of 100 | 30 and 27 | 3 and 2 | 1 and 0, one unseen message made worse |
+| `b8ba028` | 414 of 427 | 66 of 100 | 3 and 11 | 0 and 0 | not run yet |
+
+At `eeffd63` the others added 0 or 1 known and 0 unseen messages, and made 1 to 3 unseen and up to 10 known ones worse. What is still open needs fields that the typed intent does not have.
+Repeat after a change of the parser (without `--provider` and the variables it needs no model and prints the first four columns):
 
     DINCHARYA_MODEL_MODE=live OLLAMA_EVAL_MODEL=qwen3.5:4b-q4_K_M OLLAMA_EVAL_CTX=4096 OLLAMA_EVAL_PROMPT=examples \
       python -B scripts/model-eval.py --provider ollama_provider:ask --check ollama_provider:supported --only corpus unseen
 
-Without `--provider` it needs no model and prints the parser's numbers and the ceiling.
+## Comparison
 
-| Model | Known, right | Unseen, right | Unseen, made worse |
-| --- | --- | --- | --- |
-| None | 331 | 57 | |
-| Errorless | 334 | 59 | 0 |
-| Qwen3 4B | 331 | 57 | 3 |
-| Qwen3.5 4B | 332 | 57 | 1 |
+Ollama 0.40.26 inside WSL, RTX 4050 6 GB, one model, one request at a time, thinking off, temperature 0. Every known message with a typed outcome counts, whether or not the parser handles it:
+123 to be understood, 273 that need a question or a refusal. Context 4,096 with 14 examples as separate messages; see below for 2,048.
+
+| | Qwen3 4B | Qwen3.5 4B | Qwen3 1.7B | Qwen2.5 3B (baseline) |
+| --- | --- | --- | --- | --- |
+| Intent right | 29% | 57% | 34% | 71% |
+| Everything right | 28% | 41% | 24% | 47% |
+| Title, day, clock right, of all | 24, 24, 24% | 47, 49, 52% | 20, 25, 22% | 71, 65, 77% |
+| The same, of those drafted | 96, 92, 96% | 81, 84, 89% | 77, 75, 85% | 81, 77, 87% |
+| Notification right, of 9 | 3 | 8 | 6 | 9 |
+| English, Hindi, Hinglish right | 28, 33, 21% | 42, 46, 32% | 17, 33, 36% | 55, 29, 43% |
+| Conversations right, of 27 | 5 | 5 | 3 | 12 |
+| Asked when a question was due | 96% | 92% | 77% | 55% |
+| Wrong guess instead | 4% | 8% | 23% | 45% |
+| Valid JSON; accepted by the typed check | 100; 100% | 100; 98% | 100; 99% | 100; 80% |
+| Unseen: everything right, of 20; wrong guesses, of 80 | 2; 9 | 5; 7 | 4; 18 | 6; 33 |
+| Learning goals right, known; unseen | 46; 58% | 31; 40% | 4; 5% | 22; 18% |
+| Assessments right, of 24 | 18 | **22** | 11 | 9 |
+| Called correct although wrong; partly right | 0; 0 | 0; 1 | 0; 1 | 1; 0 |
+| Explanations without a false statement, of 24 | 13 | 13 | 11 | 7 |
+| of these English, Hindi, Hinglish (8 each) | 7, 1, 5 | 5, 1, 7 | 6, 1, 4 | 7, 0, 0 |
+| Explanations in the right language and length | 24 | 24 | 17 | 24 |
+| Seconds per message: median, 95%, longest warm | 0.9, 1.1, 1.6 | 1.3, 1.8, 3.5 | 0.6, 1.2, 1.5 | 0.7, 1.0, 1.6 |
+| Seconds per assessment; explanation (median) | 0.4; 3.6 | 1.3; 3.6 | 0.3; 1.0 | 0.5; 1.9 |
+| Cold start: healthy disk; slow disk | 7.5; 165 s | 7 to 11 (load); 231 s | 6; 94 s | 3 (load); 139 s |
+| Peak graphics memory | 3.1 GB | 3.8 GB | 1.7 GB | 2.2 GB |
+| Peak memory of the model server | 2.7 GB | 2.9 GB | 0.9 GB | 0.8 GB |
+| Lowest available in WSL; free in Windows | 4.7; 0.6 GB | 3.0; 0.3 GB | 4.6; 1.0 GB | 4.7; 0.4 GB |
+
+Windows memory includes everything else on the laptop. Claude graded these explanations ([grades](../evidence/m4-model-grades.md)); the model that wrote the prompts also graded.
+At a context of 2,048 the examples had to become one line each (1,360 to 1,510 tokens). Then only 2, 28, 4 and 2% were right, in the order of the table: every model measurably needs 4,096 for sentences.
+Learning, assessments and explanations ran at 2,048. No answer was cut for lack of context; Qwen3 4B reached the output limit in 5 learning cases.
+
+**Effect on the bot** (`scripts/model-worker-delay.py`, disposable environment, Qwen3.5 4B answering 96 questions without a pause): reminders 0.90 and 0.34 s late, against 0.21 and 0.34 s without a model;
+replies 50 ms against 57 ms; database query below 1 ms in both. Two reminders each show no harm, not a precise figure. A load during a slow phase of the disk was not tested.
+
+**Typical errors.** "Neither date" became a bill copied from an example; पौने सात (6:45) became 19:30; "12/01/2027" was read month first; a price up and down 20% was "back to $100" (1.7B);
+day and night were explained with milk and tea (Qwen2.5 3B); Lok Sabha was called the smaller house (Qwen3 4B).
 
 ## Why loading failed or took minutes
 
@@ -46,8 +84,15 @@ The first calls of 594, 232 and 116 s were almost entirely loading: a model of 2
 | Antivirus scan, page file, disk errors | No sign | Last scan ended at 01:55; page file 4 of 24 GB at most; no disk error in the Windows log |
 | **Speed of the disk** | **Yes** | Healthy: 200 to 400 MB/s, 0.5 to 2 ms per read, loads of 4 to 11 s. Slow: 25 to 30 MB/s, 60 to 400 ms per read, loads of 108 to 563 s |
 
-The slow state lasts many minutes and starts without a load: on 27 December the reads became slow from 11:18 UTC, the slow load began after 11:26. It began on mains power, three times
-about 20 minutes after the charger was connected, and was absent during 40 minutes on battery. Heat while charging would fit; two cases do not fit (06:34 and 10:01), and the temperature of the
-drive can only be read with administrator rights. In practice: load the model once and keep it loaded, or accept a first answer that can take minutes, never let a reply wait for it.
+The slow state lasts many minutes and can start without a load: reads became slow from 11:18 UTC, the load began after 11:26. Three slow phases began about 20 minutes after the charger was
+connected, others did not. One began seconds after another job started 11 test processes, but the suite at 11:00 had no effect. The temperature of the drive needs administrator rights to read.
+In practice: load the model once and keep it loaded, or accept a first answer that can take four minutes. Never let a reply wait for it.
 
 The server also kept old prompts in system memory (2 GB in a minute). `LLAMA_ARG_CACHE_RAM=0` turns that off and is needed on this laptop.
+
+## Appendix
+
+Digests: `qwen3:4b-instruct-2507-q4_K_M` 0edcdef34593 (the same as `qwen3:4b-instruct`; plain `qwen3:4b` always thinks), `qwen3.5:4b-q4_K_M` d8b0f5e9760c, `qwen3:1.7b` 8f68893c685c, `qwen2.5:3b` 357c53fb659c.
+Earlier runs, not repeated: Gemma 4 E4B 24 of 24 assessments, 23 of 24 explanations, 4.2 GB, 8 s per explanation; Qwen2.5 7B 13 of 24 assessments, 4.1 GB.
+Gemma 4 is the only model near the mark for explanations. Qwen3.5 with thinking on left 9 of 24 explanations empty at 62 s each.
+Three prompt variants were tried, only on the known corpus. The private server is in `~/ollama-eval`: `scripts/serve.sh` starts it; deleting the folder removes everything.
