@@ -856,10 +856,11 @@ def new_device_number(stage):
     return manifest["index_stamp"][0]
 
 
-def m4_upgrade(env):
-    """The upgrade to Milestone 4, on a disposable Milestone 3 database with learning data, a paused schedule and a pending
-    reminder: a failing second file and a rollback, then the complete session. Afterwards the pending reminder arrives, the
-    learning data is unchanged, and the paused schedule can be cancelled and one date of a daily one skipped."""
+def m5_upgrade(env):
+    """The upgrade to Milestone 5, on a disposable Milestone 4 database with learning data, a paused schedule and a pending
+    reminder: a failure right after the file and a rollback, then the complete session. Before it, reminders have no buttons and the
+    morning message is unknown. Afterwards the pending reminder arrives with its buttons, Later repeats it once, the morning message
+    can be switched on, and the learning data is unchanged."""
     from . import study
     stage, t = env.stage, tag()
     entry = study.ask(env, "/settings study on")
@@ -868,17 +869,25 @@ def m4_upgrade(env):
     c.approve(env, f"Schedule Early {t} every day at 2:05 AM; none")
     c.approve(env, f"Schedule Later {t} every day at 2:35 AM; none")
     c.press(env, *c.confirmation(c.say(env, f"Pause Early {t}")))
+    study.ask(env, "/settings set morning_message 7:00 AM", "I don’t know that setting")
+    old = c.next_minute_due(20)
+    first, _ = c.approve(env, f"Schedule Before {t} on {old:%Y-%m-%d} at {old:%H:%M}; at start")
+    plain = wait_delivery(env, 0, f"Before {t} · ", 120)
+    check(plain and not c.buttons(plain), "no plain reminder before the upgrade")
+    until = time.monotonic() + 30
+    while [r[0] for r in slots(env, first)] != ["sent"] and time.monotonic() < until:
+        time.sleep(0.5)
     due = c.next_minute_due(330)
-    pid, _ = c.approve(env, f"Schedule L3 upgrade M4 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    pid, _ = c.approve(env, f"Schedule L3 upgrade M5 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.stop_worker()
-    U, R, operator, container, session = session_factory(env, 2, "M4_SCOPE")
+    U, R, operator, container, session = session_factory(env, 3, "M5_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
         before = R["inventory"](live)
         failing = session(1)
         real = failing.R["migrate"]
-        failing.R["migrate"] = lambda plan, chain, output: real(plan, [chain[0], (*chain[1][:2], b"SELECT 1/0;")], output)
+        failing.R["migrate"] = lambda plan, chain, output: real(plan, [chain[0], (*chain[0][:2], b"SELECT 1/0;")], output)
         namespace = real.__globals__
         accept, namespace["read_rehearsal"] = namespace["read_rehearsal"], lambda plan, chain: None
         try:
@@ -889,6 +898,7 @@ def m4_upgrade(env):
             raise Fail("the broken migration was not refused")
         finally:
             namespace["read_rehearsal"] = accept
+        check("daily_notice" in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
         failing.rollback()
         failing.lock.close()
         env.pg.docker("start", container)
@@ -899,24 +909,29 @@ def m4_upgrade(env):
         done.execute()
         after = R["inventory"](live)
         check(all(after[1][name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
-        check("lunar_notice" in after[1] and "adhyayan.goal" in after[1], "the inventory lacks tables")
+        check("daily_notice" in after[1] and "adhyayan.goal" in after[1], "the inventory lacks tables")
         approval = (operator / "approval.json").read_bytes()
     finally:
         os.umask(previous)
     mark = env.api.mark()
     env._t0 = time.time()
     resume_worker(env, done, approval)
-    got = wait_delivery(env, mark, f"L3 upgrade M4 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    got = wait_delivery(env, mark, f"L3 upgrade M5 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
     study.save(env, study.ask(env, "/done First topic 5 min"), "Report saved")
     check(len(study.events(env, gid)) == 1, "learning does not work after the upgrade")
     c.press(env, *c.confirmation(c.say(env, f"Cancel Early {t}")))
     check(c.by_title(env, f"Early {t}")[0][1] == "cancelled", "the paused schedule was not cancelled")
-    later = c.by_title(env, f"Later {t}")[0][0]
-    count, day = len(c.occurrences(env, later)), datetime.now(IST).date() + timedelta(days=3)
-    c.press(env, *c.confirmation(c.say(env, f"/skip-occurrence {later} {day} 02:35")))
-    check(len(c.occurrences(env, later)) == count - 1, "one date was not skipped")
+    check([b["text"] for b in c.buttons(got)] == ["Later 10 min", "Later 1 hour", "Done"], "no buttons on the reminder")
+    c.press(env, got["result"]["message_id"], "rem/10")
+    mark = env.api.mark()
+    env.admin.execute("UPDATE beta.daily_notice SET due=now()")
+    check(wait_delivery(env, mark, f"L3 upgrade M5 {t} · ", 30), "Later sent nothing")
+    time.sleep(8)
+    check(len([x for x in env.api.sent_texts(mark) if t in x]) == 1, "Later sent more than one reminder")
+    c.press(env, *study.button(study.ask(env, "/settings set morning_message 12:00 AM", "off → 12:00 AM"), "pref/yes/"))
+    check(wait_delivery(env, mark, "Tithi at sunrise: ", 60), "no morning message")
 
 
 def code_session(env):
@@ -1009,7 +1024,7 @@ def renewal(env):
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.stop_worker()
     env.db_restart()
-    U, R, operator, container, session = session_factory(env, 3, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, 4, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
@@ -1109,7 +1124,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
-    ("L3-M4-UPGRADE", m4_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-M5-UPGRADE", m5_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
@@ -1129,8 +1144,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m4 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
-        env.pg.learning = env.pg.m4 or cid == "L3-M4-UPGRADE"
+        env.pg.installed, env.pg.m5 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.learning = env.pg.m4 = env.pg.m5 or cid == "L3-M5-UPGRADE"
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:

@@ -102,6 +102,8 @@ SCHEMA_E0037, SCHEMA_LEARNING = (SCHEMA_CURRENT.rstrip(";") + LEARNING.format(*n
 M4 = (" AND to_regclass('beta.lunar_continuation') IS {0} NULL AND to_regprocedure('beta.has_single_dates(beta.proposal)') IS {0} NULL"
       " AND to_regprocedure('beta.ui_single_date_changes(bigint,bigint,uuid)') IS {0} NULL;")
 SCHEMA_E0038, SCHEMA_M4 = (SCHEMA_LEARNING.rstrip(";") + M4.format(n) for n in ("", "NOT"))
+M5 = " AND to_regclass('beta.daily_notice') IS {0} NULL AND to_regprocedure('beta.press_reminder(bigint,bigint,bigint,text)') IS {0} NULL;"
+SCHEMA_E0039, SCHEMA_M5 = (SCHEMA_M4.rstrip(";") + M5.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -123,6 +125,9 @@ DEFAULTS_E0035 = "SELECT count(*) FROM beta.proposal WHERE gregorian IS NOT NULL
 DEFAULTS_E0037 = "SELECT (SELECT count(*) FROM beta.preference_revision WHERE schema_version<>1)+(SELECT count(*) FROM adhyayan.goal);"
 # e0039 changes checks and functions; its two tables start empty.
 DEFAULTS_E0038 = "SELECT (SELECT count(*) FROM beta.lunar_continuation)+(SELECT count(*) FROM beta.lunar_notice);"
+# e0040 adds one table, which starts empty, and one optional setting that no row has.
+DEFAULTS_E0039 = ("SELECT (SELECT count(*) FROM beta.daily_notice)"
+                  "+(SELECT count(*) FROM beta.preference_revision WHERE settings ? 'morning_message');")
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -194,6 +199,11 @@ def m4_chain(checkout):
     return suffix_chain(checkout, ("m4",), ["e0039_00", "e0039_01", "e0039_02", "e0039_03"])
 
 
+def m5_chain(checkout):
+    """The exact pinned bytes the installed Milestone 4 release lacks."""
+    return suffix_chain(checkout, ("m5",), ["e0040_00"])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -204,6 +214,8 @@ STAGES = (
           learning_chain, DEFAULTS_E0037, SCHEMA_LEARNING),
     Stage("schema-e0038 migration rehearsal", "personal e0038 release migration", SCOPE_RELEASE, SCHEMA_E0038, "e0038",
           m4_chain, DEFAULTS_E0038, SCHEMA_M4),
+    Stage("schema-e0039 migration rehearsal", "personal e0039 release migration", SCOPE_RELEASE, SCHEMA_E0039, "e0039",
+          m5_chain, DEFAULTS_E0039, SCHEMA_M5),
 )
 
 
