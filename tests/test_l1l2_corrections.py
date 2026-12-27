@@ -77,11 +77,8 @@ class SignedCivilCorrectionsTests(TestCase):
         for wording, hint in (
                 ("practice this Friday at 7 PM", "passed"),
                 ("practice this Sunday at noon", "time"),
-                ("practice this Sunday at 12:00", "passed"),
-                ("practice next Fridays at 7 PM", "singular"),
-                ("practice parso at 7 PM", "explicit date"),
-                ("practice परसों at 7 PM", "explicit date"),
-                ("a fifteen minute call Friday at 7 PM", "length"),
+                ("practice this Sunday at 12:00", "future"),
+                ("practice next Fridays at 7 PM", "couldn’t read “next”"),
                 ("practice on 2026-12-20 next Friday at 7 PM", "one date"),
                 ("practice on Monday every Friday at 7 PM", "one date"),
                 ("practice at 9 AM Friday at 7 PM", "one date")):
@@ -97,17 +94,14 @@ class SignedCivilCorrectionsTests(TestCase):
     def test_ambiguous_intervals_do_not_become_one_offs(self):
         for interval in ("biweekly", "bi-weekly", "fortnightly", "alternate", "other", "every 2", "every two"):
             with self.subTest(interval=interval):
-                review = self.send(f"Schedule Gym {interval} on Monday at 9:00")
-                self.assertIn("one date or recurrence", review.reply.call_args.args[1])
+                review = self.send(f"Schedule Gym {interval} on Monday at 09:00")
+                self.assertIn("one date or re", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
-        review = self.send("Schedule Gym biweekly on Monday at 9:00", gregorian=True)
-        self.assertIn("one date or recurrence", review.reply.call_args.args[1])
-        review.reserve_preview.assert_not_called()
 
     def test_supported_gregorian_intervals_still_reach_the_extension(self):
-        for interval in ("fortnightly", "every 2 weeks", "every two weeks"):
+        for interval in ("fortnightly", "biweekly", "every 2 weeks", "every two weeks"):
             with self.subTest(interval=interval):
-                review = self.send(f"Schedule Gym {interval} on Monday at 9:00", gregorian=True)
+                review = self.send(f"Schedule Gym {interval} on Monday at 09:00", gregorian=True)
                 review.reply.assert_not_called()
                 update, title, frequency, *_ = review.reserve_preview.call_args.args
                 self.assertEqual((title, frequency, update["gregorian"]["interval"]), ("Gym", "gregorian", 2))
@@ -118,24 +112,31 @@ class SignedCivilCorrectionsTests(TestCase):
                 review = self.send(f"Schedule {name} Friday at 7 PM; none")
                 review.reply.assert_not_called()
                 self.assertEqual(review.reserve_preview.call_args.args[1], name)
-        for name in ("a 30 minute call", "a 30-minute call", "a 30min call", "a twenty-five minute call",
-                     "call for an hour", "half hour call", "an hour long call", "quarter hour",
-                     "a couple of hours", "a minute long call"):
+        for name, minutes in (("a 30 minute call", 30), ("a 30-minute call", 30), ("a 30min call", 30), ("a twenty-five minute call", 25),
+                              ("call for an hour", 60), ("half hour call", 30), ("an hour long call", 60), ("a minute long call", 1),
+                              ("call for 1.5 hours", 90), ("a fifteen minute call", 15)):
+            with self.subTest(title=name):
+                update, title, *_ = self.send(f"Schedule {name} Friday at 7 PM").reserve_preview.call_args.args
+                self.assertEqual((title, update["duration_minutes"]), ("call", minutes))
+        for name in ("quarter hour", "a couple of hours"):          # no activity, or a length that is not read
             with self.subTest(title=name):
                 review = self.send(f"Schedule {name} Friday at 7 PM")
                 review.reply.assert_called_once()
-                self.assertIn("length", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
 
-    def test_relative_range_keeps_the_title_and_rejects_an_extra_on(self):
+    def test_parso_is_the_day_after_tomorrow(self):
+        for word in ("parso", "परसों"):
+            self.assertEqual(self.send(f"Schedule practice {word} at 7 PM").reserve_preview.call_args.args[1:4],
+                             ("practice", "once", date(2026, 12, 15)))
+
+    def test_relative_range_keeps_the_title_and_ignores_an_extra_on(self):
         review = self.send("Schedule practice on tomorrow from 9 AM to 10 AM; none")
         review.reply.assert_not_called()
         update, title, frequency, day, *_ = review.reserve_preview.call_args.args
         self.assertEqual((title, frequency, day, update["duration_minutes"]),
                          ("practice", "once", date(2026, 12, 14), 60))
         review = self.send("Schedule practice on on 2026-12-20 at 19:00")
-        self.assertIn("one date", review.reply.call_args.args[1])
-        review.reserve_preview.assert_not_called()
+        self.assertEqual(review.reserve_preview.call_args.args[1:4], ("practice", "once", date(2026, 12, 20)))
         review = self.send('Schedule "Lights on" tomorrow at 7 PM; none')
         self.assertEqual(review.reserve_preview.call_args.args[1], "Lights on")
 
@@ -144,7 +145,7 @@ class SignedCivilCorrectionsTests(TestCase):
                      "Vaishnavas Ekadashi", "Vaishnavism Ekadashi", "Smartas Ekadashi", "Smarthas Ekadashi",
                      "स्मार्त एकादशी", "वैष्णव एकादशी", '"Smarta Ekadashi"'):
             with self.subTest(title=name):
-                review = self.send(f"Schedule {name} on 2026-12-20 at 6:00")
+                review = self.send(f"Schedule {name} on 2026-12-20 at 06:00")
                 review.reply.assert_called_once()
                 self.assertIn("traditions differ", review.reply.call_args.args[1])
                 review.reserve_preview.assert_not_called()
@@ -152,7 +153,7 @@ class SignedCivilCorrectionsTests(TestCase):
         for name in ("smartphone", "smartwatch"):
             title = f"Ekadashi {name} workshop"
             with self.subTest(title=title):
-                review = self.send(f"Schedule {title} on 2026-12-20 at 6:00; none")
+                review = self.send(f"Schedule {title} on 2026-12-20 at 06:00; none")
                 review.reply.assert_not_called()
                 self.assertEqual(review.reserve_preview.call_args.args[1], title)
 

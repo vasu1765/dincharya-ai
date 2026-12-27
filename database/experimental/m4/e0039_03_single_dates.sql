@@ -115,6 +115,33 @@ BEGIN
  END IF;
 END $$;
 
+-- /held. The question that has waited longest among those that can be answered now, and how many more there are. Its new message is
+-- a dismissal prompt row, so finish_occurrence_dismissal_prompt and occurrence_dismissal_origins serve it as they are. An answer page
+-- that is still open is closed, so that Review on the new message sends a fresh one.
+CREATE FUNCTION beta.reserve_held_question(actor bigint,bot_id bigint)
+RETURNS TABLE(review_id uuid,prompt_ticket uuid,title text,conflict_start timestamptz,candidate_count integer,more integer)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid; rv beta.occurrence_review; snap record;
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ PERFORM pg_advisory_xact_lock(18890421);
+ ep:=beta.ui_owner(actor,bot_id);
+ FOR rv IN SELECT r.* FROM beta.occurrence_review r
+   JOIN beta.projection_conflict c ON (c.rule,c.starts,c.revision)=(r.rule,r.conflict_start,r.rule_revision)
+   WHERE r.epoch=ep ORDER BY r.created_at,r.conflict_start,r.id LOOP
+   SELECT * INTO snap FROM beta.occurrence_review_snapshot(rv);      -- also refuses answered, closed and passed ones
+   CONTINUE WHEN NOT snap.qualified;
+   IF review_id IS NULL THEN
+     review_id:=rv.id; conflict_start:=rv.conflict_start; candidate_count:=jsonb_array_length(rv.candidates); more:=0;
+   ELSE more:=more+1; END IF;
+ END LOOP;
+ IF review_id IS NULL THEN RETURN; END IF;
+ SELECT p.title INTO title FROM beta.occurrence_review r JOIN beta.proposal p ON p.id=r.rule WHERE r.id=review_id;
+ UPDATE beta.occurrence_offer o SET state='stale' WHERE o.review=review_id AND o.state='offered';
+ INSERT INTO beta.occurrence_dismissal_prompt(review,chat) VALUES(review_id,actor) RETURNING ticket INTO prompt_ticket;
+ RETURN NEXT;
+END $$;
+
 -- REPLACEMENT. Skipped and moved dates no longer block it.
 CREATE OR REPLACE FUNCTION beta.modification_unsupported(source_rule uuid,new_rule uuid,new_epoch uuid) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -175,6 +202,6 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION beta.project_lunar_date(beta.proposal,beta.lunar_forecast,boolean),
- beta.ui_single_date_changes(bigint,bigint,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION beta.ui_single_date_changes(bigint,bigint,uuid) TO personal_gateway;
+ beta.ui_single_date_changes(bigint,bigint,uuid), beta.reserve_held_question(bigint,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION beta.ui_single_date_changes(bigint,bigint,uuid), beta.reserve_held_question(bigint,bigint) TO personal_gateway;
 COMMIT;

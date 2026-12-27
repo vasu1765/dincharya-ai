@@ -82,7 +82,6 @@ def panchang_question(text, now, remembered=None):
 
 
 RELATIVE_DATE = re.compile(r"(?<!\w)(?:on\s+)?(?:(today|tomorrow)|(?:the\s+)?day\s+after\s+tomorrow)\s+(at|from)\s+", re.I)
-PARSO = re.compile(r"(?<!\w)(?:parso|परसों)(?!\w)", re.I)
 
 
 def civil_relative(text,now):
@@ -90,8 +89,6 @@ def civil_relative(text,now):
         return text
     core, sep, tail=text.partition(";")
     local=now.astimezone(IST)
-    if PARSO.search(TITLE.sub(" ", core)):
-        raise DefinitiveClarify("Please give an explicit date or say 'day after tomorrow'. Parso can also mean the day before yesterday.")
     match=re.fullmatch(r"(schedule\s+.+?)\s+in\s+(\d{1,3})\s+(minutes?|hours?)",core,re.I)
     if match:
         minutes=int(match[2])*(60 if match[3].lower().startswith("h") else 1)

@@ -367,6 +367,16 @@ def slots(env, pid):
                  "ON o.id=s.occurrence WHERE o.rule=%s ORDER BY s.due,s.id", (pid,))
 
 
+def delivered_once(env, pid, t):
+    """One message, and its row settled. The worker commits the outcome after the send, which can take a while on a busy disk."""
+    until = time.monotonic() + 30
+    while [r[0] for r in slots(env, pid)] == ["sending"] and time.monotonic() < until:
+        time.sleep(0.5)
+    time.sleep(3)                                                    # a second message would come now
+    count, states = c.sent_count(env, t), [r[0] for r in slots(env, pid)]
+    check(count == 1 and states == ["sent"], f"delivered {count} times; rows {states}")
+
+
 def wait_delivery(env, mark, text, timeout):
     return env.api.wait_for(mark, lambda e: e["method"] == "sendMessage" and text in e["body"].get("text", ""), timeout)
 
@@ -898,8 +908,7 @@ def m4_upgrade(env):
     resume_worker(env, done, approval)
     got = wait_delivery(env, mark, f"L3 upgrade M4 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
-    time.sleep(3)
-    check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
+    delivered_once(env, pid, t)
     study.save(env, study.ask(env, "/done First topic 5 min"), "Report saved")
     check(len(study.events(env, gid)) == 1, "learning does not work after the upgrade")
     c.press(env, *c.confirmation(c.say(env, f"Cancel Early {t}")))
@@ -1023,8 +1032,7 @@ def renewal(env):
     resume_worker(env, done, approvals[1])
     check(wait_delivery(env, mark, f"L3 renew {t} · ", (due - datetime.now(IST)).total_seconds() + 90),
           "reminder not delivered after the renewal; log: " + env.worker_log(tail=600))
-    time.sleep(5)
-    check(c.sent_count(env, t) == 1 and [r[0] for r in slots(env, pid)] == ["sent"], "not delivered exactly once")
+    delivered_once(env, pid, t)
     env.shared["renewal"] = dict(sessions=2, delivered=1, weekly_restore=restores)
 
 

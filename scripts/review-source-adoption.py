@@ -13,6 +13,8 @@ ADOPTED_MIGRATIONS_SHA256 = "d1e09f76b2438dd54647d5aee8fff599e93413d971971329803
 OWNER_PACKAGE_SHA256 = "fc2129393525c66eb62a0f1379ed1c458ea6e312f0037dfce50cb4541120885f"
 # The owner approves this exact record digest; see docs/m2-release-readoption.json.
 RELEASE_READOPTION_SHA256 = "5fabbf57a8f3101e26b6c69841a1e2de62ae76a6e46e796507a963a4e2f5143d"
+# Owner decision D31 (27 December 2026): these three change like all other code. See docs/engineering/M4-PARSER-UNLOCK.md.
+UNLOCKED = frozenset(("dincharya/recurring_intent.py", "dincharya/beta_preview.py", "tests/test_beta_cycle1.py"))
 MIGRATIONS = (
     "0001_gregorian_occurrences", "0002_occurrence_reminders", "0003_managed_legacy_boundary",
     "0004_telegram_receipts", "0005_synthetic_reconciliation", "0006_synthetic_lunar_approval",
@@ -155,6 +157,8 @@ def verify_closeout():
         path = ROOT / row["path"]
         if not path.is_relative_to(ROOT) or path.resolve() != path or not path.is_file():
             raise ValueError("Closeout artifact path changed")
+        if row["path"] in UNLOCKED:
+            continue
         content = path.read_bytes()
         expected = readopted.get(row["path"], (row["current_sha256"], row["current_blob"]))
         if (hashlib.sha256(content).hexdigest(), git_blob(content)) != expected:
@@ -177,7 +181,7 @@ def verify_closeout():
         if (not re.fullmatch(rf"database/personal/{number:04d}_[a-z0-9_]+\.sql", name)
                 or path.resolve() != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash):
             raise ValueError("Ordered adopted migration bytes changed")
-    print(f"PASS M2 owner disposition {digest} artifacts=72 adopted_migrations=29")
+    print(f"PASS M2 owner disposition {digest} artifacts=72 unlocked={len(UNLOCKED)} adopted_migrations=29")
 
 
 def main():

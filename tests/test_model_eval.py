@@ -52,8 +52,7 @@ class ModelEvaluationTests(unittest.TestCase):
 
     def judged(self, id, answer):
         case = self.case(id)
-        world, text, context = evaluation.offered(case, report.read())
-        return evaluation.judged(case, world, answer)[0]
+        return evaluation.judged(case, report.world_of(case, report.read()), answer)[0]     # the parser reads these itself since M4
 
     def test_a_typed_intent_goes_through_the_product_and_the_same_judge(self):
         yoga = dict(kind="civil_once", title="yoga", day="tomorrow", clock="06:00", notification="none")

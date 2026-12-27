@@ -1,4 +1,4 @@
-"""Bind working-tree changes to the exact pending owner re-adoption delta."""
+"""Bind working-tree changes to the exact pending owner re-adoption delta. The three files unlocked by D31 may change."""
 import hashlib
 import json
 from pathlib import Path
@@ -43,6 +43,8 @@ class CandidateReadoptionDeltaTests(unittest.TestCase):
             path = root / name
             self.assertTrue(path.is_relative_to(root) and path.resolve() == path and path.is_file(), name)
             candidate_digest = sha256(path.read_bytes())
+            if name in ADOPTION["UNLOCKED"]:
+                continue
             if candidate_digest != prior_digest:
                 rows.append({"path": name, "prior_adopted_sha256": prior_digest, "candidate_sha256": candidate_digest})
 
@@ -66,7 +68,7 @@ class CandidateReadoptionDeltaTests(unittest.TestCase):
             listed = {row["path"] for row in json.loads((ROOT / DELTA).read_bytes())["rows"]}
             unlisted = next(name for name in sorted(self.adopted_digests(ROOT)) if name not in listed
                             and name.endswith(".py"))
-            for name in (unlisted, "dincharya/recurring_intent.py"):     # an unlisted and a listed adopted file
+            for name in (unlisted, "dincharya/attended_runtime.py"):     # a reviewed and a re-adopted file
                 with self.subTest(path=name):
                     target = worktree / name
                     original = target.read_bytes()
@@ -74,3 +76,6 @@ class CandidateReadoptionDeltaTests(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, "Working-tree changes differ"):
                         self.verify_delta(worktree)
                     target.write_bytes(original)
+            for name in ADOPTION["UNLOCKED"]:
+                (worktree / name).write_bytes(b"# changed like other code\n")
+            self.verify_delta(worktree)

@@ -286,10 +286,10 @@ def change_date(env, key, old, new=None):
     press(env, *confirmation([ask(env, words, "once?")]))
 
 
-def clean(env):
+def clean(env, lost=0):
     violations = env.q("SELECT kind,reason FROM e0034_restore.violations('beta')")
     check(violations == [], f"restore check {violations}")
-    check(unsettled(env) == 0, "unfinished replies")
+    check(unsettled(env) == lost, "unfinished replies")
 
 
 def replace_after_skip(env):
@@ -397,16 +397,31 @@ def skip_held(env):
     ask(env, f"/skip-occurrence {key} {held:%Y-%m-%d %H:%M}", "on hold because of an overlap", "press Review", "Skip")
     dismissed = tap(env, question[0], "Dismiss")
     check("Review" in dismissed[0]["body"]["text"], f"{dismissed}")
+    tap(env, question[0], "Review")                          # /held asks again although this question is still open
+    listed = ask(env, "/held", f"Choir {t}", "is on hold")
+    check("more" not in listed["body"]["text"] and [b["text"] for b in buttons(listed)] == ["Review"], f"{listed['body']}")
+    # The worker dies while the question is on its way, so Telegram delivers the same /held again (TD-01).
+    env.api.add_fault("deliver-kill", contains="is on hold")
+    mark = env.api.mark()
+    env.api.user_send("/held")
+    check(env.api.wait_for(mark, lambda e: "is on hold" in e["body"].get("text", ""), 40), "no question")
+    env.proc.wait(10)
+    env.restart(kill=False)
+    time.sleep(5)
+    check(len(env.api.since(mark, ("sendMessage",))) == 1, "a repeated /held asked twice")
+    listed = ask(env, "/held", f"Choir {t}", "is on hold")
+    check({b["text"] for b in buttons(one(tap(env, listed, "Review")))} == {"Approve", "Skip", "Details"}, "Review gave no answer buttons")
     change_date(env, key, at(6, 3, 30))
     again = projected()
     check(len(again) == 1 and "on hold" in again[0]["body"]["text"], f"not asked again: {texts(again)}")
-    offer = one(tap(env, again[0], "Review"))
+    offer = one(tap(env, ask(env, "/held", f"Choir {t}"), "Review"))
     tap(env, offer, "Skip")
+    ask(env, "/held", "Nothing on hold needs an answer now.")
     check(not projected(), "asked after Skip")
     press(env, *confirmation([one(say(env, f"Pause Choir {t}"))]))
     press(env, *confirmation([one(tap(env, ask(env, "/rules paused"), f"Resume Choir {t}"))]))
     check(held not in starts(env, key) and at(6, 3, 30) not in starts(env, key) and at(7, 3, 30) in starts(env, key), "wrong dates")
-    clean(env)
+    clean(env, lost=1)                                       # the one the worker died on
 
 
 CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),

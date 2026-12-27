@@ -38,6 +38,18 @@ class ReleaseReadoptionTests(unittest.TestCase):
                 target.write_bytes(path.read_bytes())
             with patch.dict(ADOPTION["verify_closeout"].__globals__, {"ROOT": snapshot}):
                 ADOPTION["verify_closeout"]()
+                self.assertEqual(ADOPTION["UNLOCKED"], {"dincharya/recurring_intent.py", "dincharya/beta_preview.py", "tests/test_beta_cycle1.py"})
+                reviewed = [row["path"] for row in json.loads(PROPOSAL.read_bytes())["artifacts"]]
+                for name in reviewed:                   # the three unlocked files may change, each of the other 69 may not
+                    with self.subTest(path=name):
+                        original = (snapshot / name).read_bytes()
+                        (snapshot / name).write_bytes(original + b"\n")
+                        if name in ADOPTION["UNLOCKED"]:
+                            ADOPTION["verify_closeout"]()
+                        else:
+                            with self.assertRaisesRegex(ValueError, "artifact bytes changed"):
+                                ADOPTION["verify_closeout"]()
+                        (snapshot / name).write_bytes(original)
 
     def test_record_covers_exactly_the_changed_adopted_files_from_their_reviewed_bytes(self):
         reviewed = {a["path"]: a for a in json.loads(PROPOSAL.read_bytes())["artifacts"]}
