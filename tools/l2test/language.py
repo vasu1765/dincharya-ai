@@ -182,9 +182,13 @@ def edit_overlap(env):
     press(env, *confirmation([shown_last(env, "make it 4:30 PM", "4:30 PM", f"Lunch {t}")]))
     rows = sorted((r[1], r[3]) for r in by_title(env, f"Lunch {t}"))
     check(rows == [("active", "16:30:00"), ("cancelled", "15:15:00")], f"{rows}")
-    ask(env, f"Schedule Stretch {t} every day at 3:15 PM for 10 minutes from {day(4)} until {day(7)}; none", "verlap")
-    press(env, *confirmation([shown_last(env, "make it 5:45 PM", "5:45 PM", f"Stretch {t}")]))
-    check(sorted(r[1] for r in by_title(env, f"Stretch {t}")) == ["active", "cancelled"], f"{by_title(env, f'Stretch {t}')}")
+    page = ask(env, f"Schedule Stretch {t} every day at 3:15 PM for 10 minutes from {day(4)} until {day(7)}; none", "verlap")
+    last = ask(env, "make it 5:45 PM", "5:45 PM", f"Stretch {t}")
+    tap(env, page, "Save anyway")                                   # the page of the withdrawn preview saves nothing
+    check(not [r for r in by_title(env, f"Stretch {t}") if r[1] == "active"], "the withdrawn preview was saved")
+    press(env, *confirmation([last]))
+    rows = [r[3] for r in by_title(env, f"Stretch {t}") if r[1] == "active"]
+    check(rows == ["17:45:00"], f"{rows}")
 
 
 def old_draft_button(env):
