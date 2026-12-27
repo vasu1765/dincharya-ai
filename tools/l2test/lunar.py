@@ -1,0 +1,308 @@
+"""Lunar warning and continuation through the real worker and a disposable database. Invented periods only.
+Run: scripts/l2test.py --suite lunar. Every case uses its own Tithi and hour, so the cases do not touch each other."""
+from datetime import datetime, timedelta
+import hashlib
+import json
+import time
+
+from .cases import IST, PAN15, by_title, buttons, check, confirmation, occurrences, pan15_request, press, say, texts
+from .ux import tag
+
+TITHI = ("", "Pratipada", "Dwitiya", "Tritiya", "Chaturthi", "Panchami", "Shashthi", "Saptami", "Ashtami", "Navami", "Dashami",
+         "Ekadashi", "Dwadashi", "Trayodashi", "Chaturdashi")
+
+
+def day(n):
+    return datetime.now(IST).date() + timedelta(days=n)
+
+
+def publish(env, ordinal, first, end, dates, scope="qualified", withheld=()):
+    """One invented period, days counted from today: covered [first, end), with a Tithi on each of `dates`."""
+    fields = dict(frequency="monthly", ordinal=ordinal, month=None, convention="purnimanta", intercalation="ordinary",
+                  repeated="review", birth_basis="explicit_rule")
+    artifact = json.dumps(dict(scope=scope, provenance={"kind": "algorithm"}, first=str(day(first)), end=str(day(end)), rule=fields,
+                               forecasts=[]))
+    digest = hashlib.sha256(artifact.encode()).hexdigest()
+    env.admin.execute("INSERT INTO beta.lunar_profile VALUES(%s,%s,%s,%s,'monthly',%s,NULL,'purnimanta','ordinary','review','explicit_rule')",
+                      (digest, artifact, day(first), day(end), ordinal))
+    for n in sorted((*dates, *withheld)):
+        cycle = (n + 400) // 28
+        identity = json.dumps(dict(cycle=cycle, ordinal=ordinal))
+        env.admin.execute("INSERT INTO beta.lunar_forecast VALUES(%s,%s,%s,%s,%s,%s,%s)", (digest, identity, cycle, day(n), *(
+            (None, "guarded", None) if n in withheld else (day(n), "selected", 5000))))
+    return digest
+
+
+def fresh(case):
+    """The worker looks for a due message at its start and then once a minute. A case starts right after a look."""
+    def run(env):
+        env.restart(kill=False)
+        case(env)
+    return run
+
+
+def end_on(env, digest, n):
+    """Time passes: the period now ends (exclusive) `n` days from today. The clock itself is never changed."""
+    env.admin.execute("ALTER TABLE beta.lunar_profile DISABLE TRIGGER lunar_profile_immutable")
+    env.admin.execute("UPDATE beta.lunar_profile SET end_day=%s WHERE digest=%s", (day(n), digest))
+    env.admin.execute("ALTER TABLE beta.lunar_profile ENABLE TRIGGER lunar_profile_immutable")
+
+
+def make(env, title, ordinal, clock, *, old=False, both=False, want=""):
+    """Confirm an automatic rule. `old`: as if confirmed under the earlier text that named an end date."""
+    paksha = "" if both else "Shukla " if ordinal <= 15 else "Krishna "
+    mid, confirm, body = pan15_request(env, f"Schedule {title} every {paksha}{TITHI[(ordinal - 1) % 15 + 1]} at {clock} for 1 hour; "
+                                            "Purnimanta; ordinary; review")
+    check(want in body, f"{want!r} not in the preview: {body!r}")
+    done = press(env, mid, confirm)
+    check(any("Confirmed" in x for x in texts(done)), f"no confirmation: {texts(done)}")
+    pid = confirm.split("/", 1)[1]
+    if old:
+        env.admin.execute("DELETE FROM beta.lunar_continuation WHERE rule=%s", (pid,))
+    return pid
+
+
+def dates(env, pid):
+    return [(r[0].astimezone(IST).date() - day(0)).days for r in occurrences(env, pid)]
+
+
+def restart(env, title):
+    """Restart the worker: it projects and sends what is due. Returns the messages that name `title`."""
+    mark = env.api.mark()
+    env.restart(kill=False)
+    time.sleep(4)
+    return [e for e in env.api.since(mark, ("sendMessage",)) if title in e["body"]["text"]]
+
+
+def warnings(env, title):
+    return [x for x in env.api.sent_texts() if x.startswith(f"The checked dates of {title} end")]
+
+
+def one(sent, *parts):
+    check(len(sent) == 1, f"expected one message, got {texts(sent)}")
+    for part in parts:
+        check(part in sent[0]["body"]["text"], f"{part!r} not in {sent[0]['body']['text']!r}")
+    return sent[0]
+
+
+def long_day(n):
+    value = day(n)
+    return f"{value.day} {value:%B} {value.year}"
+
+
+# -- cases -----------------------------------------------------------------------------------------------------------
+def warn_once_and_tap(env):
+    """An earlier rule: one warning, no extension without the tap, then an ordinary preview for the next period."""
+    t = "aarti " + tag()
+    publish(env, 2, -5, 10, (3,))
+    pid = make(env, t, 2, "5 AM", old=True)
+    publish(env, 2, 10, 100, (33, 62, 92), withheld=(12,))
+    entry = one(restart(env, t), f"end on {long_day(9)}", f"continue until {long_day(99)}?")
+    check(dates(env, pid) == [3], f"extended without a tap: {dates(env, pid)}")
+    check(not restart(env, t), "warned twice")
+    mid, data = entry["result"]["message_id"], buttons(entry)[0]["callback_data"]
+    shown = press(env, mid, data)
+    mid2, confirm = confirmation(shown)
+    body = texts(shown)[0]
+    for part in (t, "Shukla Dwitiya", "1 uncertain date is left out", f"for now until {long_day(99)}"):
+        check(part in body, f"{part!r} not in {body!r}")
+    press(env, mid2, confirm)
+    new = confirm.split("/", 1)[1]
+    check((dates(env, pid), dates(env, new)) == ([3], [33, 62, 92]), f"{dates(env, pid)} {dates(env, new)}")
+    check("Nothing to continue" in " ".join(texts(press(env, mid, data))), "a second tap drafted again")
+    check(not restart(env, t), "a message although the continuation is in place")
+
+
+def warn_late(env):
+    """The bot was off on the day the warning was due: sent once afterwards, but not after the end."""
+    t, u = "bhajan " + tag(), "kirtan " + tag()
+    first, second = publish(env, 3, -5, 40, (3, 32)), publish(env, 4, -5, 40, (4, 33))
+    make(env, t, 3, "7 AM", old=True)
+    make(env, u, 4, "8 AM", old=True)
+    check(not restart(env, "until") and not env.q("SELECT 1 FROM beta.lunar_notice n JOIN beta.proposal p ON p.id=n.rule WHERE p.title IN (%s,%s)",
+                                                  (t, u)), "warned too early")
+    env.stop_worker()
+    end_on(env, first, 5)
+    end_on(env, second, 0)
+    one(restart(env, t), f"end on {long_day(4)}", "Later dates are not ready yet")
+    check(not restart(env, u) and not warnings(env, u), "warned after the end")
+    check(not restart(env, t), "warned twice")
+
+
+def warn_crash(env):
+    """The worker dies after the reservation while the message is on its way: never a second message."""
+    t = "havan " + tag()
+    publish(env, 5, -5, 10, (3,))
+    make(env, t, 5, "9 AM", old=True)
+    env.stop_worker()
+    env.api.add_fault("deliver-kill", contains=f"checked dates of {t}")
+    mark = env.api.mark()
+    env.start_worker()
+    check(env.api.wait_for(mark, lambda e: t in e["body"].get("text", ""), 40), "no warning")
+    env.proc.wait(10)
+    check(env.q("SELECT n.message FROM beta.lunar_notice n JOIN beta.proposal p ON p.id=n.rule WHERE p.title=%s", (t,)) == [(None,)], "not reserved")
+    check(not restart(env, t), "sent again after an unknown outcome")
+
+
+def warn_unknown(env):
+    """The request was lost without an answer. The outcome is unknown, so it is not repeated (LUNAR-CONTINUITY.md, Delivery)."""
+    t = "dhyana " + tag()
+    publish(env, 6, -5, 10, (3,))
+    make(env, t, 6, "10 AM", old=True)
+    env.stop_worker()
+    env.api.add_fault("drop", contains=f"checked dates of {t}")        # reached the endpoint, never delivered or answered
+    env._t0 = time.time()
+    env.start_worker()
+    env.wait_ready()
+    time.sleep(6)
+    check(env.q("SELECT n.message FROM beta.lunar_notice n JOIN beta.proposal p ON p.id=n.rule WHERE p.title=%s", (t,)) == [(None,)], "not tried")
+    check(not restart(env, t), "repeated without knowing the outcome")
+    check(not warnings(env, t), "delivered")
+
+
+def warn_never(env):
+    """No warning for a cancelled, paused or first-only rule, a rule already followed by another one, or under STOP."""
+    publish(env, 7, -5, 10, (3,))
+    names = {k: f"{k.lower()} {tag()}" for k in ("Cancelled", "Paused", "Single", "Followed", "Stopped")}
+    make(env, names["Cancelled"], 7, "11 AM", old=True)
+    make(env, names["Paused"], 7, "12:30 PM", old=True)
+    make(env, names["Followed"], 7, "2 PM", old=True)
+    say(env, f"Schedule {names['Single']} every Shukla Saptami at 4 PM for 1 hour; Purnimanta; ordinary; review", timeout=60)
+    press(env, *confirmation(say(env, "first only", timeout=60)))
+    publish(env, 7, 10, 100, (31, 60, 90))
+    for kind, state in (("Cancelled", "cancelled"), ("Paused", "paused")):
+        env.stop_worker()
+        env.admin.execute("UPDATE beta.proposal SET state=%s WHERE title=%s", (state, names[kind]))
+    # The owner already reserved the next period with the exact profile, as LUNAR-PUBLICATION.md describes.
+    digest, = env.q("SELECT digest FROM beta.lunar_profile WHERE ordinal=7 ORDER BY first_day DESC LIMIT 1")[0]
+    # Written before the worker can warn: a second rule row like a confirmed one.
+    env.admin.execute("""WITH p AS (INSERT INTO beta.proposal(request_id,epoch,expires,title,frequency,starts,at_time,offsets,duration_minutes,state)
+      SELECT 900000000,epoch,expires,title,'once',%s,at_time,offsets,duration_minutes,'active' FROM beta.proposal WHERE title=%s RETURNING id)
+      INSERT INTO beta.lunar_generic_rule SELECT p.id,%s,(SELECT identity FROM beta.lunar_forecast WHERE profile=%s ORDER BY selected_day LIMIT 1),true
+      FROM p""", (day(31), names["Followed"], digest, digest))
+    restart(env, "")
+    check(not [n for n in names.values() if warnings(env, n)], "warned")
+    # STOP: the worker leaves without sending or reserving. After STOP is removed the warning arrives.
+    env.stop_worker()
+    env.restart()
+    publish(env, 8, -5, 10, (3,))
+    make(env, names["Stopped"], 8, "5 PM", old=True)
+    env.stop_worker()
+    stop = env.stage.root / "STOP"
+    stop.touch()
+    mark = env.api.mark()
+    env.start_worker()
+    env.proc.wait(30)
+    check(not env.api.since(mark) and not env.q("SELECT 1 FROM beta.lunar_notice n JOIN beta.proposal p ON p.id=n.rule WHERE p.title=%s",
+                                                (names["Stopped"],)), "sent or reserved under STOP")
+    stop.unlink()
+    one(restart(env, names["Stopped"]), "checked dates")
+
+
+def continue_single(env):
+    """The new preview says it continues. The next period is added once, without a gap or a duplicate, with one message."""
+    t = "japa " + tag()
+    publish(env, 9, -5, 10, (3,))
+    last = publish(env, 9, 10, 100, (31, 60, 90))
+    pid = make(env, t, 9, "6 AM", want=f"for now until {long_day(99)}")
+    entry = one(restart(env, t), f"now continues until {long_day(99)}", "3 dates added")
+    check(dates(env, pid) == [3, 31, 60, 90], f"{dates(env, pid)}")
+    slots = env.q("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0]
+    check(slots == len(env.q("SELECT unnest(offsets) FROM beta.proposal WHERE id=%s", (pid,))) * 4, f"{slots} reminders")
+    check(not restart(env, t) and dates(env, pid) == [3, 31, 60, 90], "changed or told twice")
+    end_on(env, last, 12)                                   # the last period is the one that is warned about
+    one(restart(env, t), f"end on {long_day(11)}", "continues by itself")
+    mid, confirm = confirmation(press(env, entry["result"]["message_id"], buttons(entry)[0]["callback_data"]))
+    press(env, mid, confirm)
+    check(by_title(env, t)[0][1] == "cancelled" and not dates(env, pid), "not cancelled")
+    check(not restart(env, t) and not dates(env, pid), "a cancelled rule continued")
+
+
+def continue_both(env):
+    """Both Pakshas continue together, across two further periods, with one message."""
+    t = "path " + tag()
+    for ordinal, shift in ((10, 0), (25, 14)):
+        publish(env, ordinal, -5, 20, (3 + shift,))
+        publish(env, ordinal, 20, 80, (32 + shift, 60 + shift))
+        publish(env, ordinal, 80, 140, (90 + shift, 119 + shift))
+    pid = make(env, t, 10, "6 PM", both=True, want=f"for now until {long_day(139)}")
+    one(restart(env, t), f"now continues until {long_day(139)}", "both Pakshas", "8 dates added")
+    check(dates(env, pid) == [3, 17, 32, 46, 60, 74, 90, 104, 119, 133], f"{dates(env, pid)}")
+    check(not restart(env, t) and len(dates(env, pid)) == 10, "changed or told twice")
+
+
+def tap_both(env):
+    """The tap for an earlier "both Pakshas" rule: one preview, one new rule for both."""
+    t = "stotra " + tag()
+    for ordinal, shift in ((1, 0), (16, 2)):
+        publish(env, ordinal, -5, 10, (3 + shift,))
+        publish(env, ordinal, 10, 100, (31 + shift, 60 + shift))
+    pid = make(env, t, 1, "4 AM", both=True, old=True)
+    entry = one(restart(env, t), "both Pakshas", f"continue until {long_day(99)}?")
+    shown = press(env, entry["result"]["message_id"], buttons(entry)[0]["callback_data"])
+    check("First Shukla date" in texts(shown)[0] and "First Krishna date" in texts(shown)[0], f"{texts(shown)}")
+    mid, confirm = confirmation(shown)
+    press(env, mid, confirm)
+    check((dates(env, pid), dates(env, confirm.split("/", 1)[1])) == ([3, 5], [31, 33, 60, 62]), "wrong dates")
+    check(not restart(env, t), "a message although the continuation is in place")
+
+
+def conflict_both(env):
+    """One overlap holds all new dates of a "both Pakshas" rule, as for any such rule. The message says so."""
+    t, other = "sadhana " + tag(), "bank " + tag()
+    for ordinal, shift in ((14, 0), (29, 2)):
+        publish(env, ordinal, -5, 10, (3 + shift,))
+        publish(env, ordinal, 10, 100, (31 + shift, 60 + shift))
+    press(env, *confirmation(say(env, f"Schedule {other} on {day(33)} at 11:15 PM for 30 minutes")))
+    pid = make(env, t, 14, "11 PM", both=True)
+    sent = restart(env, t)
+    one([e for e in sent if "now continues" in e["body"]["text"]], "4 dates are on hold because of an overlap")
+    one([e for e in sent if "Scheduling conflict" in e["body"]["text"]], "3 more dates")
+    check(dates(env, pid) == [3, 5], f"{dates(env, pid)}")
+
+
+def reviewed_files(env):
+    """The owner's Ekadashi request with the two real reviewed periods: every reviewed date, once, across 15/16 March 2027."""
+    from pathlib import Path
+    from tools.uat.isolated import lunar_fixture as fx
+    _, _, files = fx.load(Path(__file__).resolve().parents[2])
+    ahead = sorted(d for name in PAN15 for d in fx.selected_days(json.loads(files[f"{name}.profile"]))
+                   if datetime.now(IST) < datetime.fromisoformat(d).replace(hour=6, tzinfo=IST))
+    mid, confirm, body = pan15_request(env, "Schedule yoga every Ekadashi at 6 AM for 1 hour")
+    check("for now until 31 December 2027" in body and "2 uncertain dates are left out" in body, body)
+    press(env, mid, confirm)
+    one(restart(env, "yoga"), "now continues until 31 December 2027")
+    got = [r[0].astimezone(IST).date().isoformat() for r in occurrences(env, confirm.split("/", 1)[1])]
+    check(got == ahead and len(set(got)) == len(got), f"{got} expected {ahead}")
+
+
+def gap_and_unqualified(env):
+    """A missing day, or a period that is not qualified, stops the rule there: no extension, a plain warning."""
+    for ordinal, first, scope, clock in ((11, 11, "qualified", "7 PM"), (12, 10, "synthetic", "8 PM")):
+        t = "seva " + tag()
+        publish(env, ordinal, -5, 10, (3,))
+        publish(env, ordinal, first, 100, (31, 60), scope=scope)
+        pid = make(env, t, ordinal, clock, want=f"for now until {long_day(9)}")
+        entry = one(restart(env, t), f"end on {long_day(9)}", "continues by itself when later dates are added")
+        check(not buttons(entry) and dates(env, pid) == [3], f"{buttons(entry)} {dates(env, pid)}")
+
+
+def conflict(env):
+    """One new date overlaps another appointment: it is held and asked about, the others are added."""
+    t, other = "sandhya " + tag(), "dentist " + tag()
+    publish(env, 13, -5, 10, (3,))
+    publish(env, 13, 10, 100, (31, 60, 90))
+    press(env, *confirmation(say(env, f"Schedule {other} on {day(60)} at 9:30 PM for 1 hour")))
+    pid = make(env, t, 13, "9 PM")
+    sent = restart(env, t)
+    told = [e for e in sent if "now continues" in e["body"]["text"]]
+    one(told, "2 dates added", "1 date is on hold because of an overlap")
+    asked = one([e for e in sent if e not in told], "Scheduling conflict")
+    check([b["text"] for b in buttons(asked)] == ["Review", "Dismiss"] and dates(env, pid) == [3, 31, 90], f"{dates(env, pid)}")
+    check(not restart(env, t) and dates(env, pid) == [3, 31, 90], "changed or told twice")
+
+
+CASES = [("LUNAR-WARN-ONCE-TAP", fresh(warn_once_and_tap)), ("LUNAR-WARN-LATE", fresh(warn_late)), ("LUNAR-WARN-CRASH", fresh(warn_crash)),
+         ("LUNAR-WARN-UNKNOWN", fresh(warn_unknown)), ("LUNAR-WARN-NEVER", fresh(warn_never)), ("LUNAR-CONTINUE", fresh(continue_single)),
+         ("LUNAR-CONTINUE-BOTH", fresh(continue_both)), ("LUNAR-GAP", fresh(gap_and_unqualified)), ("LUNAR-CONFLICT", fresh(conflict)),
+         ("LUNAR-TAP-BOTH", fresh(tap_both)), ("LUNAR-CONFLICT-BOTH", fresh(conflict_both)), ("LUNAR-REVIEWED-FILES", reviewed_files)]

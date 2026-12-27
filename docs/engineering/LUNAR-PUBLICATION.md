@@ -44,6 +44,8 @@ your own title and time, and press **Confirm**.
 
 - **A rule ends with its period.** "Automatic" covers the period shown in the preview. An Ekadashi rule made now has its last date on
   17 February 2027. From 16 March, send the same request again. The bot does not remind you to do this yet (BL-15).
+  From the release with `e0039_01`: rules with the new preview text continue by themselves, and earlier rules get a warning with a
+  `Continue until` button. See [Lunar continuity](LUNAR-CONTINUITY.md).
 - **Or reserve the rest of 2027 now** with the exact profiles, one per Paksha. Both were tested next to the first rule:
 
   ```text
@@ -86,9 +88,9 @@ database record, or if a grant expired before its rule was published.
 | --- | --- | --- |
 | See the end date | `lunar-coverage.py`: exit 0 usable, 3 refresh due (60 days before the end), 1 not usable. Done. | Done |
 | Be warned at the computer | `personal-operate.py check` and `start` print its last line. | One line, in the operations branch |
-| Be warned in Telegram | One message 14 days before a lunar rule's period ends, with the request to send again. | Small runtime change, next release |
+| Be warned in Telegram | One message 14 days before a lunar rule's period ends, with the request to send again. | Implemented, waits for a release: [Lunar continuity](LUNAR-CONTINUITY.md) |
 | One command | `refresh-lunar-calendar.py`: `prepare` does steps 1 and 2 and rehearses; `publish` finds the custody folders from the installed configuration, shows the period and counts, and publishes after the owner types `publish`. | Next milestone work |
-| No repeat request | Let an approved rule continue into the next adjacent period. This changes what the approval covers and needs a migration. | Owner decision |
+| No repeat request | Let an approved rule continue into the next adjacent period. This changes what the approval covers and needs a migration. | Implemented for rules whose preview says so: [Lunar continuity](LUNAR-CONTINUITY.md) |
 
 ```bash
 ~/venvs/m2-context-safe/bin/python -B scripts/lunar-coverage.py      # read only, safe at any time

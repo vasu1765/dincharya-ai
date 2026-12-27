@@ -324,6 +324,9 @@ def described(description):
 
 
 class LiveReview(AnswerButtons,PersonalReview):
+    lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
+    lunar_notice_after=0
+
     def __init__(self,conn,key,approval,transport,lookup,anniversary=None):
         # Connections already hold both ownership locks. Both channels use the same receipt path.
         Review.__init__(self,conn,key,approval.owner,approval.bot,transport)
@@ -922,6 +925,14 @@ class LiveReview(AnswerButtons,PersonalReview):
         if self.journal_application is not None and getattr(self,"gregorian_recurrence",False) and Study.installed(self.conn):
             self.study=Study(self)
 
+    def configure_lunar_continuity(self):
+        self.lunar_continuity=self.conn.execute(
+            "SELECT to_regprocedure('beta.reserve_lunar_notice(bigint,bigint)') IS NOT NULL").fetchone()==(True,)
+
+    def send_lunar_notice(self):
+        from dincharya.lunar_continuity import send_notice
+        return send_notice(self,time.monotonic())
+
     def labelled_gregorian_summary(self,rule):
         summary=self.gregorian_summary(rule) if getattr(self,"gregorian_recurrence",False) else ""
         return summary+GREGORIAN_LABEL if summary else ""
@@ -1082,11 +1093,14 @@ class LiveReview(AnswerButtons,PersonalReview):
         if isinstance(data,str) and data.startswith("ask/"):
             return self.answer_button(request,q,now)
         choices=getattr(self,"choices",None)
-        if choices is not None and isinstance(data,str) and data.startswith(("ad/","rule/")):
+        if choices is not None and isinstance(data,str) and data.startswith(("ad/","rule/","lunar/")):
             choices.close()             # another conversation starts
         if isinstance(data,str) and data.startswith("pref/"):
             from dincharya.preference_review import settings_callback
             return settings_callback(self,request,q)
+        if isinstance(data,str) and data.startswith("lunar/"):
+            from dincharya.lunar_continuity import callback
+            return callback(self,request,q,now)
         if isinstance(data,str) and data.startswith("ad/"):
             return self.study.callback(request,q,now) if getattr(self,"study",None) is not None else "denied"
         router=getattr(self,"conflict_router",None)
@@ -1335,16 +1349,47 @@ class LiveReview(AnswerButtons,PersonalReview):
         if ticket is None:
             return "preview"
         repeat=lunar_repeat(intent.frequency,intent.tithi,intent.month,paksha="both")+f" at {ui.clock(clock)}"
-        last=end-timedelta(days=1)
+        later,withheld=self.lunar_until(proposal,end,withheld) if automatic else (
+            "Only the first date in each Paksha is scheduled. Later dates need a new request.",withheld)
         lines=[intent.title,repeat,lunar_policy(convention,kind,repeated),
                f"First Shukla date: {reviewed_time(shukla,clock,duration)}",
                f"First Krishna date: {reviewed_time(krishna,clock,duration)}",
-               f"Reminders: {reminder_text(offsets)}",
-               f"Later dates are scheduled automatically until {ui.long_day(last)}, when the checked dates end." if automatic else
-               "Only the first date in each Paksha is scheduled. Later dates need a new request."]
+               f"Reminders: {reminder_text(offsets)}",later]
         if start>now.astimezone(IST).date():
             lines.append(f"Checked dates begin on {ui.long_day(start)}.")
         self.send_lunar_preview(ticket,proposal,lines,repeat,withheld)
+        return "preview"
+
+    def lunar_until(self,proposal,end,withheld):
+        """(how long later dates follow, uncertain dates until then). With the continuation installed, the calendar records
+        that this preview promises it, before the preview is sent."""
+        row=self.conn.execute("SELECT * FROM beta.ui_lunar_continues(%s,%s,%s)",
+                              (self.owner,self.bot,proposal)).fetchone() if self.lunar_continuity else None
+        if row is None:
+            return f"Later dates are scheduled automatically until {ui.long_day(end-timedelta(days=1))}, when the checked dates end.",withheld
+        return (f"Later dates are scheduled automatically, for now until {ui.long_day(row[0]-timedelta(days=1))}. "
+                "It continues by itself when later checked dates are added, and I tell you."),withheld+row[1]
+
+    def draft_lunar_next(self,request,rule,now):
+        """The ordinary preview for the periods after an earlier rule, with the same choices."""
+        from dincharya.daily_queries import reminder_text
+        from dincharya.daily_review import reviewed_time
+        from dincharya.preference_review import load_preferences
+
+        row=self.preference_draft(request,load_preferences(self,request),
+            "SELECT * FROM beta.ui_draft_lunar_next(%s,%s,%s,%s)",(self.owner,self.bot,request,rule))
+        if row is None:
+            return self.reply(request,"Nothing to continue: this schedule was already continued or cancelled, or no later dates are ready. See /rules.")
+        (proposal,ticket,firsts,_,end,withheld,title,clock,offsets,duration,frequency,ordinal,month,convention,kind,repeated)=row
+        if ticket is None:
+            return "preview"
+        paksha="both" if len(firsts)==2 else "shukla" if ordinal<=15 else "krishna"
+        repeat=lunar_repeat(frequency,(ordinal-1)%15+1,month,paksha=paksha)+f" at {ui.clock(clock)}"
+        later,withheld=self.lunar_until(proposal,end,withheld)
+        names=("First Shukla date","First Krishna date") if len(firsts)==2 else ("First date",)
+        self.send_lunar_preview(ticket,proposal,[title,repeat,lunar_policy(convention,kind,repeated),
+            *(f"{name}: {reviewed_time(day,clock,duration)}" for name,day in zip(names,firsts)),
+            f"Reminders: {reminder_text(offsets)}",later],repeat,withheld)
         return "preview"
 
     def send_lunar_preview(self,ticket,proposal,lines,repeat,withheld):
@@ -1363,10 +1408,11 @@ class LiveReview(AnswerButtons,PersonalReview):
         proposal,ticket,first,end,description,withheld=row
         repeat,policy_text=described(description)
         repeat+=f" at {ui.clock(clock)}"
+        later,withheld=self.lunar_until(proposal,end,withheld) if policy=="auto" else (
+            "Only this first date is scheduled. Later dates need a new request.",withheld)
         self.send_lunar_preview(ticket,proposal,[title,repeat,policy_text,notice.strip(),
             f"First date: {reviewed_time(first,clock,duration)}",f"Reminders: {reminder_text(offsets)}",
-            f"Later dates are scheduled automatically until {ui.long_day(end-timedelta(days=1))}, when the checked dates end." if policy=="auto" else
-            "Only this first date is scheduled. Later dates need a new request."],repeat,withheld)
+            later],repeat,withheld)
         return "preview"
 
     def generic_lunar_preview(self, request, text):
@@ -1663,6 +1709,7 @@ def run(root,revision,host,*,recovery=None):
         review.journal_application=journal_application
         review.configure_conflict_router()
         review.configure_study()
+        review.configure_lunar_continuity()
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
         learning={"learning":True} if review.study is not None else {}
@@ -1703,6 +1750,7 @@ def run(root,revision,host,*,recovery=None):
                 projection=time.monotonic()+3600
             deliver()
             review.send_unified_notice()
+            review.send_lunar_notice()
             if gate("check")<0:
                 return
             if pending is not None:

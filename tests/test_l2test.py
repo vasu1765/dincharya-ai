@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
-from tools.l2test import cases, pg, stage
+from tools.l2test import cases, lunar, pg, stage
 from tools.l2test.botapi import BotApi
 
 REPO = Path(__file__).resolve().parents[1]
@@ -28,7 +28,7 @@ class Pure(unittest.TestCase):
         manifest = {c["id"] for c in json.loads((REPO / "tools/uat/isolated/telegram-e2e-manifest.json").read_text())["cases"]}
         mapped = {name for name, _ in cases.CASES if name in manifest}
         self.assertGreaterEqual(len(mapped), 14)
-        self.assertTrue(set(cases.ISOLATED) <= {n for n, _ in cases.CASES})
+        self.assertTrue(set(cases.ISOLATED) <= {n for n, _ in (*cases.CASES, *lunar.CASES)})
 
     def test_stage_files_are_private_and_synthetic(self):
         with tempfile.TemporaryDirectory() as d:
