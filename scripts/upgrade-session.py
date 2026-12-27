@@ -11,7 +11,7 @@ rehearse-release-migration.py, the cutover is daily-cutover.py in the pinned ima
 STOP stays in place throughout, no application or relay starts and nothing is sent to Telegram. The session ends with
 the release parked and the private Level 3 configuration written. 
 Three procedures share these steps: the e0035 migration (completed on 26 December 2026), the code-only release and
-renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0037 migration that adds learning (LEARNING_STEPS).
+renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0038 migration to Milestone 4 (M4_STEPS).
 `plan` and `upgrade` use the last one and take every location from the installed release's completed session."""
 import argparse
 import fcntl
@@ -39,7 +39,7 @@ LENGTH = 35 * 86400         # planned_cutover.py and e0038_02 accept daily appro
 APP = "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca"
 STATE = Path.home() / ".local/state/dincharya-personal"
 CHAIN = STATE / "m2-stage1/replacement-0031"
-INSTALLED = "902282c53126"
+INSTALLED = "759800b10493"
 STEPS = (
     ("PREFLIGHT", "Read only: exact clean revision, release manifest, source closeout, daemon, images, STOP, container, volumes."),
     ("START-DB", "docker start of the parked database only. It must be e0035, idle, with no uncertain delivery, at the journal's epoch."),
@@ -66,14 +66,14 @@ CODE_STEPS = tuple((name, CODE_TEXT.get(name, text)) for name, text in STEPS
                    if name in ("PREFLIGHT", "START-DB", "SCRUB", "NEW-BACKUP", "NEW-RESTORE", "CUTOVER", "PARK"))
 CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the installed release as it is. After it, recovery is "
                  "forward only: keep STOP and inspect.")
-LEARNING_SCOPE = "personal e0037 upgrade session"
-LEARNING_TEXT = {
-    "START-DB": "docker start of the parked database only. It must be the Milestone 2 schema, idle, with no uncertain delivery.",
-    "REHEARSE": "Restore it again and apply e0038_00, e0038_01 and e0038_02 there; every existing row must be unchanged.",
+M4_SCOPE = "personal e0038 upgrade session"
+M4_TEXT = {
+    "START-DB": "docker start of the parked database only. It must be the Milestone 3 schema, idle, with no uncertain delivery.",
+    "REHEARSE": "Restore it again and apply e0039_00, e0039_01 and e0039_02 there; every existing row must be unchanged.",
     "MIGRATE": "Apply the same three files to the personal database, then verify rows, defaults, constraints and schema."}
-LEARNING_STEPS = tuple((name, LEARNING_TEXT.get(name, text)) for name, text in STEPS)
-PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), LEARNING_SCOPE: (LEARNING_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, LEARNING_SCOPE: 2}        # the entry of the release tool's STAGES a procedure applies
+M4_STEPS = tuple((name, M4_TEXT.get(name, text)) for name, text in STEPS)
+PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M4_SCOPE: (M4_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M4_SCOPE: 3}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -614,7 +614,7 @@ def next_attempt(revision):
             return path, True
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
-    raw = render(target, 72, scope=CODE_SCOPE if migrated else LEARNING_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if migrated else M4_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -671,7 +671,7 @@ def main(argv=None):
     if args.action == "plan":
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
-        raw = render(personal_target(), args.hours, scope=LEARNING_SCOPE)
+        raw = render(personal_target(), args.hours, scope=M4_SCOPE)
         private_file(args.out, raw)
         print("Database files to apply:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

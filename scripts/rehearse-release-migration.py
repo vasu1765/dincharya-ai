@@ -99,6 +99,8 @@ SCHEMA_E0035, SCHEMA_CURRENT = (SCHEMA_RELEASE.rstrip(";") + "".join(" AND " + a
 LEARNING = (" AND to_regclass('adhyayan.goal') IS {0} NULL AND to_regprocedure('beta.valid_learning(jsonb)') IS {0} NULL"
             " AND (SELECT prosrc LIKE '%3024000%' FROM pg_proc WHERE oid='beta.review_cutover(uuid,text,text,text)'::regprocedure)={1};")
 SCHEMA_E0037, SCHEMA_LEARNING = (SCHEMA_CURRENT.rstrip(";") + LEARNING.format(*n) for n in (("", "false"), ("NOT", "true")))
+M4 = " AND to_regclass('beta.lunar_continuation') IS {0} NULL AND to_regprocedure('beta.has_single_dates(beta.proposal)') IS {0} NULL;"
+SCHEMA_E0038, SCHEMA_M4 = (SCHEMA_LEARNING.rstrip(";") + M4.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -118,6 +120,8 @@ DEFAULTS = "SELECT count(*) FILTER (WHERE generation<>1 OR override_offer IS NOT
 DEFAULTS_E0035 = "SELECT count(*) FROM beta.proposal WHERE gregorian IS NOT NULL;"
 # e0038 keeps every stored preference at version one and creates empty learning tables.
 DEFAULTS_E0037 = "SELECT (SELECT count(*) FROM beta.preference_revision WHERE schema_version<>1)+(SELECT count(*) FROM adhyayan.goal);"
+# e0039 changes checks and functions; its two tables start empty.
+DEFAULTS_E0038 = "SELECT (SELECT count(*) FROM beta.lunar_continuation)+(SELECT count(*) FROM beta.lunar_notice);"
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -184,6 +188,11 @@ def learning_chain(checkout):
     return suffix_chain(checkout, ("adhyayan",), ["e0038_00", "e0038_01", "e0038_02"])
 
 
+def m4_chain(checkout):
+    """The exact pinned bytes the installed Milestone 3 release lacks."""
+    return suffix_chain(checkout, ("m4",), ["e0039_00", "e0039_01", "e0039_02"])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -192,6 +201,8 @@ STAGES = (
           current_chain, DEFAULTS_E0035, SCHEMA_CURRENT),
     Stage("schema-e0037 migration rehearsal", "personal e0037 release migration", SCOPE_RELEASE, SCHEMA_E0037, "e0037",
           learning_chain, DEFAULTS_E0037, SCHEMA_LEARNING),
+    Stage("schema-e0038 migration rehearsal", "personal e0038 release migration", SCOPE_RELEASE, SCHEMA_E0038, "e0038",
+          m4_chain, DEFAULTS_E0038, SCHEMA_M4),
 )
 
 
