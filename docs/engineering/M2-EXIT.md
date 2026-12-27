@@ -102,6 +102,18 @@ Use the same line with another last word:
   login or reboot, and any run on the personal installation. If Windows does not start it within 90 seconds, `enable` undoes itself.
   After the first `enable`, close every terminal, wait ten minutes and look at `status`.
 
+### Taking the data out
+
+```bash
+cd ~/dincharya-personal
+~/venvs/m2-context-safe/bin/python -B scripts/personal-export.py ~/dincharya-export-1
+```
+
+This writes schedules, single-date changes, coming dates, reminders and learning as CSV and JSON into a new private folder, and the coming dates as
+a calendar file (`.ics`). It reads once, changes nothing and does not stop the bot. It prints the counts and compares them with the database. It never
+overwrites: name a new folder each time. The files are not encrypted. Do not run it during an upgrade. Lunar and other repeats are in the calendar
+file as single dates, so it ends with the last date planned so far.
+
 ### Renewing the approval
 
 ```bash
