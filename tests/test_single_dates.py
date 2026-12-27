@@ -1,4 +1,6 @@
 """Replacing a schedule with skipped or moved dates, dates on hold and refusals: the texts. Offline, with invented data."""
+from contextlib import redirect_stderr
+from io import StringIO
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
@@ -121,6 +123,13 @@ class MovedNear(unittest.TestCase):
             review = live_review()
             review.conn.execute.side_effect = lambda *_: Mock(fetchall=lambda: rows)
             self.assertEqual(review.move_reminders(RULE), told)
+
+    def test_a_failed_check_is_said(self):
+        review = live_review()
+        review.conn.execute.side_effect = RuntimeError("gone")
+        with redirect_stderr(StringIO()) as log:
+            self.assertIn("could not check the reminders", review.move_reminders(RULE))
+        self.assertEqual(log.getvalue(), "operation=move_reminders error=RuntimeError\n")
 
 
 class OnHold(unittest.TestCase):

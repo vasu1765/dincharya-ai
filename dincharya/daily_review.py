@@ -1,6 +1,7 @@
 """Isolated daily UX candidate. Only injected recording transport; no poll or HTTP client."""
 from datetime import datetime, timedelta
 import hmac
+import sys
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -437,8 +438,9 @@ class Review:
         """What a date moved so near loses: the reminders whose time has passed. As for a new schedule."""
         try:
             rows=self.conn.execute("SELECT * FROM beta.ui_move_reminders(%s,%s,%s)",(self.owner,self.bot,proposal)).fetchall()
-        except Exception:               # an older schema
-            return ""
+        except Exception as error:
+            print(f"operation=move_reminders error={type(error).__name__}",file=sys.stderr,flush=True)
+            return "\nI could not check the reminders of this date. Some may be too late to be sent."
         missed=[minutes for minutes,elapsed in rows if elapsed]
         return ("\nToo late for this date, not sent: "+reminder_notes(missed) if missed else "")+(
             "\nNo reminder will be sent for this date." if missed and len(missed)==len(rows) else "")

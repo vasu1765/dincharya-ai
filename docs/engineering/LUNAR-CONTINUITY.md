@@ -60,3 +60,7 @@ Tests: `scripts/l2test.py --suite lunar` and `tests/test_lunar_continuity.py`.
 - Not covered: the older rules made from a past date (`lunar_schedule`, monthly Dashami). They do not use calendar periods.
 - Withdrawing any period of a continued rule stops the whole rule, as it already does for "both Pakshas".
 - If the bot stays off for one complete later period, continuation stops there: the periods are no longer adjacent.
+
+**Accepted limits.** A stop of the program in the moment between "sending started" and the request to Telegram loses that one expiry warning; `/rules` still
+shows the last date. New lunar periods are published only while the bot is stopped, and every start projects first, so a warning cannot overtake a
+continuation that is about to happen.
