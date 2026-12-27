@@ -174,6 +174,9 @@ def refuses(text):
 
 
 def identify_action(text):
+    """The action word outside a quoted title, and whether the sentence asks for it."""
+    if not QUOTED_COMMAND.search(text):
+        text = TITLE.sub('"title"', text)
     actions = [name for name, pattern in ACTIONS.items() if pattern.search(text)]
     if not actions:
         return None

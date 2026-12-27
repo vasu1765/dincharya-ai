@@ -133,7 +133,7 @@ class DispatcherTest(TestCase):
                        "If I cancel the meeting, what happens?", "kal yoga schedule mat karo"):
             with self.subTest(phrase=phrase):
                 answer = self.route(phrase)
-                self.assertIn("explicitly", answer.lower())
+                self.assertRegex(answer, "state explicitly|Nothing was drafted")
         self.assertFalse(any("draft" in sql or "ui_change_revision" in sql for sql, _ in self.calls))
 
     def test_local_lunar_recognition_preserves_qualification_gate(self):

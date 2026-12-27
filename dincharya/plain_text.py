@@ -1,0 +1,145 @@
+"""One sentence as plain words: spelling, digits, quotes, negation and the words that are still unread.
+
+English, Hindi and Hinglish spellings of a word share one plain form ("subah" and "सुबह" are "morning"), so a reader needs one
+pattern for three languages. A quoted title is one word that no pattern matches. Titles are cut from the original text."""
+import re
+import unicodedata
+
+from dincharya.lunar_intent import DIGITS
+
+# plain form: other spellings. One word each; readers put phrases together.
+SPELLINGS = {
+    "monday": "somvar somwar somvaar somwaar sombar सोमवार", "tuesday": "mangalvar mangalwar mangalvaar mangalwaar मंगलवार",
+    "wednesday": "budhvar budhwar budhvaar budhwaar बुधवार",
+    "thursday": "guruvar guruwar guruvaar guruwaar brihaspativar brihaspativaar veervar गुरुवार बृहस्पतिवार वीरवार",
+    "friday": "shukravar shukrawar shukravaar shukrawaar शुक्रवार", "saturday": "shanivar shaniwar shanivaar shaniwaar शनिवार",
+    "sunday": "ravivar raviwar ravivaar raviwaar itvar itwar itvaar itwaar रविवार इतवार",
+    "morning": "subah subha subh subeh savere mornings सुबह सवेरे प्रातः", "afternoon": "dopahar dopehar dopeher dophar दोपहर",
+    "evening": "shaam sham evenings शाम", "night": "raat रात", "oclock": "baje bje bajey o'clock बजे", "am": "a.m", "pm": "p.m",
+    "today": "aaj आज", "tomorrow": "tmrw tmr tomorow tommorow tommorrow tomorrows", "kal": "kl कल", "parso": "parson parsoon परसों परसो",
+    "every": "har each हर प्रति", "daily": "roz rozana rojana roj everyday रोज रोज़ रोजाना रोज़ाना प्रतिदिन", "next": "agle agla agli अगले अगला अगली",
+    "minute": "minutes min mins minat मिनट", "hour": "hours hr hrs ghanta ghante ghanton घंटा घंटे घंटों घण्टा घण्टे",
+    "day": "days din दिन", "week": "weeks hafta hafte haftey हफ्ता हफ्ते हफ़्ते सप्ताह", "month": "months mahina mahine महीना महीने माह",
+    "year": "years saal साल वर्ष", "date": "tareekh tarikh taareekh तारीख तारीख़", "before": "pehle pahle pehley pahley पहले",
+    "later": "baad बाद", "with": "saath साथ", "yaad": "याद", "dila": "dilao dilana dilaana dilaiye dilaiyega dilayen dilaen दिला दिलाओ दिलाना दिलाएँ दिलाएं दिलाइए दिलाइएगा",
+    "remind": "reminds reminding", "reminder": "reminders रिमाइंडर", "without": "bina बिना",
+    "schedule": "shedule schedul scheduel sechdule शेड्यूल", "and": "aur और एवं तथा", "or": "ya या", "also": "bhi भी",
+    "me": "mujhe mujhko मुझे", "my": "mera meri mere मेरा मेरी मेरे", "not": (
+        "don't dont doesn't didn't won't wouldn't shouldn't wasn't aren't haven't hasn't cannot can't cant isn't never nahi nahin nhi मत नहीं नही न ना"),
+    "yes": "haan han ji haa yeah yep हाँ हां जी", "ok": "okay theek thik ठीक", "confirm": "confirmed confirming confirmation pakka पक्का पुष्टि", "approve": "approved मंजूर मंज़ूर",
+    "if": "agar yadi अगर यदि", "maybe": "perhaps shayad शायद", "what": "kya kaun kaunsa kaunsi क्या कौन", "when": "kab कब", "how": "kaise कैसे",
+    "ko": "को", "ka": "ki ke का की के", "at": "pe par पर", "in": "mein में", "from": "se से", "until": "tak till तक", "is": "hai hain है हैं",
+    "was": "tha thi था थी थे",
+}
+PLAIN = {unicodedata.normalize("NFC", word): name for name, words in SPELLINGS.items() for word in words.split()}
+LETTER = r"(?:[^\W\d_]|[\u0900-\u097f])"
+TOKEN = re.compile(rf"\"[^\"\n]*\"|“[^”\n]*”|\d+(?:st|nd|rd|th)(?!\w)|\d+(?:[:/.\-]\d+)*|{LETTER}(?:{LETTER}|\d)*(?:['’\-.]{LETTER}+)*|[^\w\s]", re.I)
+QUOTE = "“title”"
+USED = "•"
+
+
+def plain_word(word):
+    if word[0] in "\"“" and len(word) > 1:
+        return QUOTE
+    word = word.casefold().replace("’", "'")
+    base = word.removesuffix("'s")
+    return PLAIN.get(word) or PLAIN.get(base) or base
+
+
+class Sentence:
+    """`plain` is the sentence in plain words, one for each word of `text`. `free` is `plain` with the words already read blanked out."""
+
+    def __init__(self, text):
+        self.text = unicodedata.normalize("NFC", text).translate(DIGITS).strip()
+        self.words = [m for m in TOKEN.finditer(self.text) if m[0] not in "।॥"]
+        plain = [plain_word(m[0]) for m in self.words]
+        self.at, position = [], 0
+        for word in plain:
+            self.at.append(position)
+            position += len(word) + 1
+        self.plain = self.free = " ".join(plain)
+
+    def find(self, pattern):
+        """The first match among the unread words. Patterns are written in plain words."""
+        return whole(pattern).search(self.free)
+
+    def every(self, pattern):
+        return list(whole(pattern).finditer(self.free))
+
+    def take(self, match, group=0):
+        """Mark the words of `match` as read."""
+        first, last = match.span(group)
+        self.free = self.free[:first] + re.sub(r"[^\s]", USED, self.free[first:last]) + self.free[last:]
+        return match
+
+    def read(self, pattern):
+        """Find and mark in one step."""
+        match = self.find(pattern)
+        return match and self.take(match)
+
+    def rest(self):
+        """The unread words as (first, last) positions of runs that belong together."""
+        runs = []
+        for n, at in enumerate(self.at):
+            if self.free[at] == USED:
+                continue
+            if runs and runs[-1][1] == n - 1:
+                runs[-1][1] = n
+            else:
+                runs.append([n, n])
+        return runs
+
+    def word(self, n):
+        """Word `n` in its plain form."""
+        return self.plain[self.at[n]:].split(" ", 1)[0]
+
+    def original(self, first, last):
+        return self.text[self.words[first].start():self.words[last].end()]
+
+
+_compiled = {}
+
+
+def whole(pattern):
+    """`pattern` compiled so that it starts and ends at a word."""
+    if pattern not in _compiled:
+        _compiled[pattern] = re.compile(unicodedata.normalize("NFC", rf"(?<!\S)(?:{pattern})(?!\S)"))
+    return _compiled[pattern]
+
+
+# -- what a sentence is not --------------------------------------------------------------------------------------------
+# "mat" and "na" say no only before a verb or at the end: "schedule mat karo", but "buy a yoga mat tomorrow".
+VERB = r"(?:kar|kr|rakh|lag|dila|bhool|hat|ja|do|de|dij|ban|da[al]|bhej|set|schedule|book|add|create|likh|jod|bula|le|badal|cancel|remind|yaad)"
+NOT = rf"(?:not|(?:mat|na)(?= {VERB})|(?<=karo )(?:mat|na))"
+REMIND = r"(?:remind(?: me)?|yaad(?: dila)?|reminder)"
+NO_REMINDER = (rf"(?:(?:and|but|,|;) )*(?:(?:do )?not {REMIND}|(?:no|without)(?: an?| any)? reminder|yaad (?:not|mat|na) dila|reminder {NOT})"
+               r"(?: (?:karo|karna|kar|do|dena|lagao|chahiye|is))*")
+SAID = r"(?:said|says|wrote|writes|told|tells|reads|bola|boli|bole|kaha|likha|likhi|kehta|kehti|बोला|बोली|बोले|कहा|लिखा|लिखी|कहता|कहती)"
+COMMANDED = re.compile(r"schedule|book|create|add|cancel|delete|remind|yaad|rakh|lagao|रख|लगा|रद्द|याद", re.I)
+
+
+def whole_quote(sentence):
+    return bool(re.fullmatch(r"""\s*(?:"[^"]*"|“[^”]*”|'[^']*'|‘[^’]*’)\s*[.!?]*\s*""", sentence.text))
+
+
+def reported(sentence):
+    """Somebody else's words: he said "…", my friend wrote: …, "book a hall" was the message."""
+    if whole_quote(sentence) or sentence.find(rf"{SAID}(?: \S+){{0,3}}(?: [:,])* {QUOTE}|{SAID}(?: \S+){{0,3}} :|{SAID} (?:that|ki|ka|कि)|"
+                                              rf"{QUOTE}(?: .*)? {SAID}"):
+        return True
+    quoted = [m[0] for m in sentence.words if m[0][0] in "\"“" and len(m[0]) > 1]
+    return any(COMMANDED.search(q) for q in quoted) and not re.search(r"\d", sentence.free) and not COMMANDED.search(sentence.free)
+
+
+def negated(sentence):
+    """A no that is not about the reminders, a name ("No Spend Day") or part of the activity ("remind me not to …")."""
+    free = sentence.free
+    if not re.match(r"(?:please )?(?:do )?not ", free):         # "don't remind me about …" refuses the whole request
+        free = whole(NO_REMINDER).sub(" ", free)
+    free = whole(rf"(?:do )?{NOT} (?:let me )?(?:forget|bhool\S*|भूल\S*)(?: to)?|remind me not to").sub(" ", free)
+    return bool(whole(NOT).search(free) or whole("no|nothing").search(free) and not re.search(r"\bNo [A-Z][a-z]", sentence.text))
+
+
+def uncertain(sentence):
+    """A condition or a thought instead of a request."""
+    return bool(sentence.find(r"if|unless|maybe|suppose|supposing|hypothetically|imagine|thinking of|soch (?:raha|rahi)|सोच (?:रहा|रही)"))

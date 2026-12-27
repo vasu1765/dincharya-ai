@@ -57,14 +57,36 @@ def refuse(env):
     t = tag()
     for text in (f"Schedule no {t} meetings tomorrow at 5 PM", f"Mujhe {t} nahi karna har din 6 am", f"मुझे {t} नहीं हर दिन को 6:00 बजे"):
         quiet(env, text, "Nothing was drafted")
-    quiet(env, f"Don't schedule {t} tomorrow at 6 AM")
-    check(not by_title(env, t), "a refusal was saved")
+    for text in (f"Don't schedule {t} tomorrow at 6 AM", f"kal {t} mat rakhna", f"Ravi told me: schedule {t} tomorrow at 6 AM", f"Maybe {t} tomorrow at 6 PM"):
+        quiet(env, text, "Nothing was drafted")
+    quiet(env, "Play some music", "I can’t help with that")
+    ask(env, f"Schedule {t} tomorrow at 5 PM; none")
+    quiet(env, "Yes, save it", "Press the Confirm button")
+    check([r[1] for r in by_title(env, t)] != ["active"], "a typed yes saved the preview")
+    check(not [r for r in by_title(env, t) if r[1] == "active"], "a refusal was saved")
 
 
 def quoted_title(env):
     t = tag()
     shown = ask(env, f'Schedule "No sugar {t}" tomorrow at 5 PM; none', f"No sugar {t}", "5:00 PM (IST)")
     saved(env, shown, t, title=f"No sugar {t}", frequency="once", at_time="17:00", starts=day(1), offsets=[])
+
+
+def command_words_in_title(env):
+    t = tag()
+    shown = ask(env, f'Schedule "Don\'t forget to cancel {t}" tomorrow at 3:20 PM; none', f"Don't forget to cancel {t}", "3:20 PM (IST)")
+    saved(env, shown, t, title=f"Don't forget to cancel {t}", frequency="once", at_time="15:20", starts=day(1), offsets=[])
+
+
+def left_over_word(env):
+    """A word that was not read is asked about and never dropped."""
+    t = tag()
+    quiet(env, f"Schedule {t} or tea tomorrow at 5 PM", "Which activity")
+    quiet(env, f"Schedule {t} two weeks before tomorrow at 5 PM")
+    quiet(env, "Schedule something tomorrow at 5 PM", "Which activity")
+    shown = ask(env, f"Schedule {t} tomorrow at 3:40 PM and confirm automatically", "Only the Confirm button saves it.")
+    check(not [r for r in by_title(env, t) if r[1] == "active"], "saved without the button")
+    saved(env, shown, t, title=t, frequency="once", at_time="15:40", starts=day(1))
 
 
 def hindi_read(env):
@@ -91,4 +113,5 @@ def learn_or_schedule(env):
 
 
 CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
+         ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
          ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]

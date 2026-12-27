@@ -18,7 +18,7 @@ import time
 
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.attended_operator import safe_exception_class, signed_route, telegram_transport
-from dincharya import telegram_ui as ui
+from dincharya import intents, telegram_ui as ui
 from dincharya.daily_choices import AnswerButtons
 from dincharya.daily_review import Review
 from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
@@ -501,6 +501,13 @@ class LiveReview(AnswerButtons,PersonalReview):
             studied=self.study.message(u,m,text,now)
             if studied is not None:
                 return studied
+        waiting = any(p and p[0]>now.timestamp() for p in (getattr(self,"pending_intent",None),getattr(self,"pending_lunar_natural",None)))
+        if getattr(self,"daily",True) and not (waiting and not text.startswith("/")) and not text.casefold().startswith("replace with "):
+            meant=intents.understand(text,now)
+            if meant is not None and meant.reply:
+                return reply(meant.reply)
+            if meant is not None:
+                text,u=meant.text,{**u,"preview_note":meant.note}
         calendar_title = False
         if getattr(self, "daily", True):
             try:
@@ -542,7 +549,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     except Clarify as exc:
                         return reply(str(exc))
                     if not read:
-                        return reply(RESTART)
+                        return reply(f"{intents.SCOPE}\n{RESTART}" if text.endswith("?") and intents.out_of_scope(text) else RESTART)
         if calendar_title:
             self.pending_lunar_natural = None
         if not text.startswith("/") and getattr(self,"daily",True) and not (legacy_followup or calendar_title):
@@ -570,7 +577,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                             self.pending_lunar_natural=pending
                             return self.ask(request,"Morning or evening?",[[(f"{int(hour[1])} {half}",("lunar",pending[1],f"{int(hour[1])} {half}"))
                                                                           for half in ("AM","PM")]],now)
-                        return reply(RESTART)
+                        return reply(f"{intents.SCOPE}\n{RESTART}" if text.endswith("?") and intents.out_of_scope(text) else RESTART)
                     parsed = parse_lunar(text)  # fresh request: no field is inherited from the stale question
             except ValueError as exc:
                 self.pending_lunar_natural=None
@@ -815,6 +822,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             normalized=civil_relative(text,now)
         except Clarify as e:
             return self.clarify(u,text,str(e),now)
+        if not text.startswith("/") and intents.out_of_scope(text):
+            return reply(intents.SCOPE)
         return super().message({**u,"message":{**m,"text":normalized}},{**m,"text":normalized},now)
 
     def rule_page(self,request,rows,total,page,words,now):
