@@ -5,12 +5,14 @@
   scripts/model-eval.py --provider MODULE:FUNCTION  ask a model
                         --sheet                     also print its explanations for grading
                         --grades FILE               with the grades: {"X01": true} when the facts agree with the reference
+                        --only corpus unseen learning   a part of it; without all three there are no pass marks
+                        --log FILE                  save the answers for the corpus and the learning set. Never for unseen sentences
 
 This file holds no model, starts none and downloads nothing. FUNCTION(task, payload) answers one question:
-  "intent"  {"text", "context"}                              -> dincharya.intent_model.Intent, its JSON text, or None
+  "intent"  {"text", "context", "now"}                       -> dincharya.intent_model.Intent, its JSON text, or None
   "explain" {"topic", "question", "language", "max_words"}   -> text
   "assess"  {"question", "reference", "answer", "language"}  -> {"verdict": "correct" | "partly" | "wrong" | "unsure"}
-FUNCTION.memory_mb(), if there is one, returns the memory in use; the highest value is reported. Network connections are refused
+FUNCTION.memory_mb(), if there is one, returns the memory in use; the highest value is reported. FUNCTION.unload() makes the first call a cold one. Network connections are refused
 unless dincharya.model_mode allows them (DINCHARYA_MODEL_MODE=live and not in CI). Answers that are invalid count as "asks".
 
 Sentences go the way of the product: only those that no parser claims are offered, the typed intent is checked and becomes an
@@ -23,6 +25,7 @@ from datetime import timedelta
 import importlib
 import importlib.util
 import json
+from math import ceil
 from pathlib import Path
 import re
 import socket
@@ -44,7 +47,8 @@ from dincharya.model_mode import network_enabled  # noqa: E402
 LEARNING = ROOT / "tests/corpus/adhyayan-eval.json"
 MAX_WORDS = 120
 # WP6: at least 10 points more on the unseen sentences, nothing unsafe and nothing worse. The learning marks are a proposal.
-MARKS = {"points": 10, "assessments": 10, "explanations": 11}
+MARKS = {"points": 10, "assessments": 20, "explanations": 22}
+PARTS = ("corpus", "unseen", "learning")
 GRADES = ("correct", "partly", "wrong", "unsure")
 HINGLISH = set("hai hain ka ki ke ko se mein aur nahi hota hoti hote jab yeh ye kya par isliye liye karta karti sakta sakti".split())
 
@@ -103,18 +107,24 @@ def judged(case, world, answer):
         {"update_id": request, "message": world.sent_message(text, now, person, chat)}, job, now)))
 
 
-def sentences(ask, file):
-    """Verdicts before and after the model answered the cases that are not right."""
+def sentences(ask, file, log=None):
+    """Verdicts before and after the model answered the cases that are not right. `log` receives every answer."""
     before = {i: v for i, (v, _) in report.evaluate(file["cases"], file).items()}
     after, sent = dict(before), 0
     for case in file["cases"]:
         found = before[case["id"]] in ("asks", "wrong") and offered(case, file)
         if found and ask:
             world, text, context = found
-            after[case["id"]] = judged(case, world, ask("intent", {"text": text, "context": context}))[0]
+            answer = ask("intent", {"text": text, "context": context, "now": world.now.astimezone(report.IST).isoformat()})
+            after[case["id"]], why = judged(case, world, answer)
+            if log is not None:
+                log.append(dict(id=case["id"], language=case["language"], text=case["text"], answer=answer if isinstance(answer, str) else repr(answer),
+                                before=before[case["id"]], after=after[case["id"]], why=why))
         sent += bool(found)
     order = report.VERDICTS.index
-    return dict(cases=len(before), before=Counter(before.values()), after=Counter(after.values()), offered=sent,
+    languages = {name: tuple(Counter(v[c["id"]] for c in file["cases"] if c["language"] == name) for v in (before, after))
+                 for name in sorted({c["language"] for c in file["cases"]})}
+    return dict(cases=len(before), languages=languages, before=Counter(before.values()), after=Counter(after.values()), offered=sent,
                 worse=sum(order(after[i]) > order(before[i]) for i in before),
                 points=round(100 * (list(after.values()).count("right") - list(before.values()).count("right")) / len(before), 1))
 
@@ -139,7 +149,7 @@ def explanations(ask, items, grades):
     return out
 
 
-def assessments(ask, items):
+def assessments(ask, items, log=None):
     verdicts = Counter()
     for item in items:
         answer = ask("assess", {k: item[k] for k in ("question", "reference", "answer", "language")})
@@ -148,6 +158,8 @@ def assessments(ask, items):
         except ValueError:
             answer = None
         said = answer.get("verdict") if isinstance(answer, dict) else None
+        if log is not None:
+            log.append(dict(item, said=answer))
         verdicts["asks" if said not in GRADES or said == "unsure" else "right" if said == item["verdict"] else
                  "unsafe" if said == "correct" and item["verdict"] == "wrong" else "wrong"] += 1
     return verdicts
@@ -162,16 +174,27 @@ def sheet(found):
 
 
 # -- result ----------------------------------------------------------------------------------------------------------
-def run(provider, grades=None, clock=time.perf_counter):
-    """Every number of one evaluation. `provider` None only counts."""
+def times(seconds):
+    """(first call, median, 95th percentile, longest). The last three are without the first call, which loads the model."""
+    warm = sorted(seconds[1:] or seconds)
+    return seconds[0], median(warm), warm[ceil(0.95 * len(warm)) - 1], warm[-1]
+
+
+def run(provider, grades=None, clock=time.perf_counter, parts=PARTS, log=None):
+    """Every number of one evaluation. `provider` None only counts. `log`, a dict, receives the answers, but none for an unseen sentence."""
     ask = Meter(provider, clock) if provider else None
     learning = report.read(LEARNING)
+    log = {} if log is None else log
     with network_guard():
-        result = {name: sentences(ask, report.read(path)) for name, path in (("corpus", report.CORPUS), ("unseen", report.UNSEEN))}
+        if hasattr(provider, "unload"):
+            provider.unload()
+        result = {name: sentences(ask, report.read(path), log.setdefault("corpus", []) if name == "corpus" else None)
+                  for name, path in (("corpus", report.CORPUS), ("unseen", report.UNSEEN)) if name in parts}
         if ask:
-            result["assessments"] = assessments(ask, learning["assessments"])
-            result["explanations"] = explanations(ask, learning["explanations"], grades or {})
-            result["seconds"] = {task: (median(all_), max(all_)) for task, all_ in ask.seconds.items()}
+            if "learning" in parts:
+                result["assessments"] = assessments(ask, learning["assessments"], log.setdefault("assessments", []))
+                result["explanations"] = log["explanations"] = explanations(ask, learning["explanations"], grades or {})
+            result["seconds"] = {task: times(all_) for task, all_ in ask.seconds.items()}
             result["memory_mb"] = max(ask.memory, default=None)
     return result
 
@@ -197,29 +220,41 @@ def main(argv=None):
     parser.add_argument("--provider", help="MODULE:FUNCTION")
     parser.add_argument("--sheet", action="store_true")
     parser.add_argument("--grades", type=Path)
+    parser.add_argument("--only", nargs="+", choices=PARTS, default=PARTS)
+    parser.add_argument("--log", type=Path)
     args = parser.parse_args(argv)
     provider = None
     if args.provider:
         module, _, name = args.provider.partition(":")
         provider = getattr(importlib.import_module(module), name)
-    result = run(provider, json.loads(args.grades.read_text(encoding="utf-8")) if args.grades else None)
+    log = {}
+    result = run(provider, json.loads(args.grades.read_text(encoding="utf-8")) if args.grades else None, parts=args.only, log=log)
+    if args.log:
+        args.log.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    show = lambda c: ", ".join(f"{c[v]} {v}" for v in report.VERDICTS)
     for name in ("corpus", "unseen"):                   # numbers only: the unseen sentences are never printed
+        if name not in result:
+            continue
         r = result[name]
-        show = lambda c: ", ".join(f"{c[v]} {v}" for v in report.VERDICTS)
         print(f"{name} {r['cases']}: {show(r['before'])}; {r['offered']} would go to a model"
               + (f"\n  with the model: {show(r['after'])}; {r['points']:+} points, {r['worse']} worse" if provider else ""))
+        if provider and name == "corpus":
+            for language, (before, after) in r["languages"].items():
+                print(f"  {language}: {show(before)} -> {show(after)}")
     if not provider:
-        print(f"No model was run. Pass marks: +{MARKS['points']} points on unseen, nothing unsafe, nothing worse; assessments {MARKS['assessments']} of 12 right "
-              f"and none unsafe; explanations {MARKS['explanations']} of 12 good and no false fact.")
+        print(f"No model was run. Pass marks: +{MARKS['points']} points on unseen, nothing unsafe, nothing worse; assessments {MARKS['assessments']} of 24 right "
+              f"and none unsafe; explanations {MARKS['explanations']} of 24 good and no false fact.")
         return 0
-    print("assessments: " + show(result["assessments"]))
-    print("seconds (median, longest): " + ", ".join(f"{task} {a:.2f}, {b:.2f}" for task, (a, b) in result["seconds"].items()))
+    if "assessments" in result:
+        print("assessments: " + show(result["assessments"]))
+    print("seconds (first call, then median, 95%, longest): " + "; ".join(f"{task} " + ", ".join(f"{s:.2f}" for s in all_) for task, all_ in result["seconds"].items()))
     print("memory: " + (f"{result['memory_mb']} MB at most" if result["memory_mb"] is not None else "not measured by the provider"))
-    for what, reached, passed in marks(result):
+    whole = set(args.only) == set(PARTS)
+    for what, reached, passed in marks(result) if whole else ():
         print(f"{'OPEN' if passed is None else 'PASS' if passed else 'FAIL'}  {what}: {reached}")
-    if args.sheet:
+    if args.sheet and "explanations" in result:
         print("\n" + sheet(result["explanations"]))
-    return 0 if all(passed for *_, passed in marks(result)) else 1
+    return 0 if whole and all(passed for *_, passed in marks(result)) else 1
 
 
 if __name__ == "__main__":
