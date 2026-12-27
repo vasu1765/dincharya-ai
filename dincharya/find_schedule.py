@@ -16,7 +16,7 @@ from dincharya.plain_text import QUOTE, REMIND, USED, Sentence, doubtful, guarde
 from dincharya.read_fields import (DAYS, HALVES, KARO, LENGTH, MONTH, NUMBER, ONE, PERIOD, POLITE, WEEKDAY, Fields, names, nth, read_clock,
                                    read_days, read_fields, read_limits, read_repeat, clock)
 
-START = rf"^(?:(?:{POLITE}|only|just|sirf|सिर्फ|i (?:want|need|have|would like|'d like) to|i'd like to|actually|now) )*"
+START = rf"^(?:(?:{POLITE}|only|just|sirf|सिर्फ|i (?:want|need|have|would like|'d like) to|i'd like to) )*"
 # Words that point to a schedule without naming it.
 POINTS = r"(?:iske|iska|isko|ise|uske|usko|इसके|इसका|इसको|इसे|उसके|उसको)|(?:is|this|that|us|इस|उस) (?:karyakram|kaaryakram|कार्यक्रम|program|event|appointment|meeting|one)"
 # The wish, in the order in which it is looked for. English says it first, Hindi says it last.
@@ -34,20 +34,23 @@ ACTIONS = (
 NEW = r"^(?:make|set|add|keep|put)(?: me| up)? (?:an?|another|new|one more)(?! (?:\S+ )*(?:reminder|alert))"
 # Said as news or in passing: "the meeting got moved to 5", "no yoga tomorrow", "car service ab nahi chahiye". These only count when a saved
 # schedule has that name; otherwise the sentence is read like any other.
+MOVED = r"(?:moved|shifted|postponed|preponed|rescheduled|changed|pushed|delayed|brought forward)"
 FUTURE = r"\S+(?:ga|gi|ge|गा|गी|गे)"
 HINTS = (
     ("resume", rf"{START}(?:undo|end|lift|remove|cancel) (?:the )?(?:pause|hold)(?: on| of| for)?|{START}(?:unpause|continue(?= with))"),
     ("cancel", r"(?:is|was|got|has been|is getting|been) (?:cancelled|canceled|called off|scrapped|off|not (?:happening|on))|(?:cancel|radd|रद्द) (?:ho|हो) \S+(?: is)?|"
                rf"(?:i|we) (?:not|no longer) (?:need|want|do)(?: (?:the|my|to|go|have|for|do))*|(?:ab |अब )?not (?:chahiye|चाहिए)(?: is)?|"
                rf"{START}(?:drop|ditch|scratch|forget(?: about)?|scrap|clear|free up|take(?= .* (?:off|out)(?!\S)))"),
-    ("skip", r"(?:i|we)(?:'ll|'m| am| will| are)? not (?:be able to |going to )?(?:make it to|make|attend|go to|do|doing|be at|come to|join|have|going to|going for|go for)(?: (?:the|my))*|"
+    ("skip", r"^not be able to (?:attend|make it to|make|go to|come to|join|do)(?: (?:the|my))*|(?:i|we)(?:'ll|'m| am| will| are)? not (?:be able to |going to )?(?:make it to|make|attend|go to|do|doing|be at|come to|join|have|going to|going for|go for)(?: (?:the|my))*|"
              rf"^(?:(?:ok|so|,) )*no(?! (?:{REMIND}|need|wait|not|problem|thanks|,))|not (?:\S+ )?{FUTURE}|not (?:(?:ho|ja|kar|aa|हो|जा|कर|आ) )?(?:rahe|raha|rahi|रहे|रहा|रही|payega|jana|karna|जाना|करना)(?: \S+)?$|not(?: is)?$|(?:is|was) not happening|(?:i'm|i am) (?:skipping|missing)"),
-    ("change", r"(?:is|was|got|gets|has|have|had|been|be)(?: (?:now|just|being|been|getting))* (?:moved|shifted|postponed|preponed|rescheduled|changed|pushed|delayed|brought forward)(?: (?:back|up))?|"
-               rf"{START}(?:swap|switch|slide|bump|put(?= .* off(?!\S))|do(?= .* instead of))|(?:badha|bada|बढ़ा|बढा|khiska|खिसका|sarka|सरका|tal|taal|टाल)(?: {KARO})*$|(?:shift|change|badal|बदल) (?:ho|हो) \S+"),
+    ("change", rf"(?:(?:is|was|got|gets|has|have|had|been|be)(?: (?:now|just|being|been|getting))* {MOVED}|{MOVED}(?= (?:to|by)(?!\S)))(?: (?:back|up))?|{LENGTH} (?:later|earlier)$|"
+               rf"{START}(?:swap|switch|slide|bump|put(?= .* off(?!\S))|do(?= .* instead(?: of|$)))|(?:badha|bada|बढ़ा|बढा|khiska|खिसका|sarka|सरका|tal|taal|टाल)(?: {KARO})*$|(?:shift|change|badal|बदल) (?:ho|हो) \S+"),
     ("set", rf"^(?:give|send) me(?=.* (?:{REMIND}).* before$)|(?:needs?|has|have|should|must|will)(?: (?:to|now))* (?:be|start|begin)|(?:is|starts?|begins?|hoga|hogi|होगा|होगी|rahega|rahegi|रहेगा|रहेगी)(?=.* (?:now|instead|onwards|ab|अब|jagah|जगह)(?!\S))|now (?:is|starts?|begins?)|instead of|rather than|from now on|now onwards|"
             r"(?:hoga|hogi|होगा|होगी|rahega|rahegi|रहेगा|रहेगी|(?:hota|hoti|होता|होती) is|is)$|"
             rf"from {LENGTH} before (?:{REMIND})(?: {KARO})*"),
 )
+DAY = rf"(?:{WEEKDAY}|today|tomorrow|kal|parso)"
+FROM_DAY = rf"from (?P<day>(?:(?:next|this) )?{DAY})(?: (?:on|onwards))?|(?P<day2>{DAY}) from(?: hi)?"
 QUESTION = r"^(?:did|does|do|is|are|was|were|has|have|should|shall|what|what's|why|when|which|who|where|how|if|suppose)(?!\S)"
 # Words for any entry. They name a schedule only when its title has nothing better.
 ASIDE = r"(?:any ?more|any longer|from now on|now onwards|(?:from|on|off) (?:the |my )?(?:calendar|list|diary|schedule|plan)|ab|अब)"
@@ -92,6 +95,7 @@ class Plan:
     reply: str = ""
     note: str = ""
     choices: tuple = ()
+    already: bool = False           # `reply` says that the schedule is like that already
 
 
 class Misfit(Clarify):
@@ -175,7 +179,7 @@ def hinted(text):
         return None, s
     for name, pattern in HINTS:
         if (m := s.find(pattern)) and (m.end() < len(s.plain) or name != "set" or REMINDS.search(m[0]) or whole("ab|अब|jagah|जगह|now").search(s.plain)):
-            if not whole("before|instead|rather").search(m[0]):
+            if not whole("before|instead|rather|later|earlier").search(m[0]):
                 s.mark(*m.span())
             for word in (rf"(?:, )?(?:and )?not (?:(?:at|on) )?(?:{ONE}|{WEEKDAY}|today|tomorrow)$", "off|out", ASIDE):
                 s.read(word)
@@ -194,12 +198,12 @@ LETTERS = {letter: sound for letters, sound in (
     ("र", "r"), ("ल", "l"), ("व", "v"), ("शषस", "s"), ("ह", "h")) for letter in letters}
 
 
-def sound(word):
-    """The consonants of a word, alike in both scripts: "हवन" and "Havan", "मीटिंग" and "meeting"."""
+def sound(word, soft=False):
+    """The consonants of a word, alike in both scripts: "हवन" and "Havan", "मीटिंग" and "meeting". `soft`: the g of "gym"."""
     if re.search("[\u0900-\u097f]", word):
         found = "".join(LETTERS.get(letter, "") for letter in word)
     else:
-        found = re.sub("ch", "C", word)
+        found = re.sub("ch", "C", re.sub("g(?=[eiy])", "j", word) if soft else word)
         for old, new in (("ph", "f"), ("([bdgjkst])h", r"\1"), ("[cq]", "k"), ("C", "c"), ("w", "v"), ("z", "j"), ("x", "ks"), ("[^bcdfghjklmnprstvy]", "")):
             found = re.sub(old, new, found)
     return re.sub(r"(.)\1+", r"\1", found[:1] + found[1:].replace("y", ""))
@@ -209,7 +213,7 @@ def same_word(word, words):
     """`word`, or the one of `words` that is the same word in the other script."""
     hindi = bool(re.search("[\u0900-\u097f]", word))
     return word if word in words or len(sound(word)) < 2 else next(
-        (w for w in words if hindi != bool(re.search("[\u0900-\u097f]", w)) and sound(w) == sound(word)), word)
+        (w for w in words if hindi != bool(re.search("[\u0900-\u097f]", w)) and {sound(w), sound(w, True)} & {sound(word), sound(word, True)}), word)
 
 
 def title_words(title):
@@ -247,6 +251,14 @@ def fits(s, schedules):
     return [(one, at, level) for one, at, level in own or found]
 
 
+def elsewhere(text, schedules, said):
+    """The `fits` that `text` names by a word that is not in `said`, the request that is being talked about."""
+    s, known = Sentence(text), title_words(said)
+    unsaid = whole(rf"{SMALL}|{TIMED}|minute|hour|day|week|month|year")
+    return [(one, at, level) for one, at, level in fits(s, schedules) for own in [title_words(one.title)]
+            if any(word in own and same_word(word, known) not in known and not unsaid.fullmatch(word) for n in at for word in [same_word(stem(s.word(n)), own)])]
+
+
 def names_nothing(s):
     """Whether the sentence points to a schedule without naming it: "this one", "kal wala"."""
     s.read(POINTS)
@@ -274,7 +286,7 @@ def read(text, one, name, now, on, said=action):
     wish_ = wish
     reminders = s.find("reminder|alert|remind me" if wish == "stop" else "reminder|alert") and "reminder" not in title_words(one.title)
     if wish == "stop":
-        wish = "pause" if s.find(UNTIL) else "cancel"
+        wish = "pause" if s.find(UNTIL) and not s.find(FROM_DAY) else "cancel"
     if wish in ("cancel", "stop") and reminders and one.kind == "":
         if wish_ == "stop" or whole(rf"(?:remove|hata\S*|हटा\S*)").search(s.plain):
             s = part(s, 0, len(s.plain), name)
@@ -284,12 +296,17 @@ def read(text, one, name, now, on, said=action):
             return Plan("replace", one, replace(one.fields, offsets=())) if one.fields else Plan("modify", one)
     if wish in ("pause", "resume"):
         s = part(s, 0, len(s.plain), name)
-        until = s.read(UNTIL)
+        until = None if s.find(FROM_DAY) else s.read(UNTIL)
         s.read(rf"{REMIND}|on hold")
+        named = one.weekdays and len(one.weekdays) == 1 and s.find(rf"(?<!on )(?<!from )(?<!this )(?<!next ){DAYS[one.weekdays[0]]}(?! (?:ko|from))")      # "Pause the Monday class"
+        days = () if named else read_days(s, now.date(), now)[0]
         where(s, one, now, on)
+        s.read("from|on|onwards")
         finished(s)
-        if until and wish == "resume":
-            return Plan("reply", one, reply=f"I can start {one.title} again only now, not at a later date. To do that, send: Resume {one.title}")
+        if days and days[0] > now.date() or until and wish == "resume":
+            skips = [start for day in days[:1] if wish == "pause" for start in on(day)]
+            return Plan("ask", one, reply=f"Nothing was changed. I can {'start' if wish == 'resume' else 'pause'} {one.title} {'again ' * (wish == 'resume')}only now, not on a later date.", choices=(
+                (f"{wish.capitalize()} it now", Plan(wish, one)), *((f"Skip {ui.day(start)}", Plan("skip", one, start=start)) for start in skips)))
         return Plan(wish, one, note="\nI can’t start it again by myself: resume it in /rules paused." if until else "")
     if wish in ("cancel", "skip"):
         s = part(s, 0, len(s.plain), name)
@@ -299,25 +316,46 @@ def read(text, one, name, now, on, said=action):
             s.take(week)                                                # its only date in that week
             finished(s)
             return Plan("skip", one, start=starts[0])
-        begins = [] if one.once or not one.fields else [d for d in read_limits(copy(s), now.date(), one.fields.repeat) if d.startswith("starting")]
+        begins = None if one.once or not one.fields else ending(s, one, now)
         if begins and wish == "cancel":                                 # "Cancel yoga from 1 January": its last date is the day before
-            read_limits(s, now.date(), one.fields.repeat)
             finished(s)
-            last = date.fromisoformat(begins[0].split()[1]) - timedelta(days=1)
+            last = begins - timedelta(days=1)
+            if begins <= now.date():
+                return Plan("cancel", one)
+            if one.upcoming and one.upcoming.astimezone(IST).date() >= begins:
+                return Plan("ask", one, reply=f"Nothing was changed. {one.title} has no date before {ui.day(begins)}, so only the whole schedule can end. Which one do you want?", choices=(
+                    ("Cancel the whole schedule", Plan("cancel", one)), (f"Skip {ui.day(one.upcoming.astimezone(IST))}", Plan("skip", one, start=one.upcoming.astimezone(IST)))))
             return Plan("replace", one, replace(one.fields, limits=(*(n for n in one.fields.limits if n.startswith("starting")), f"until {last}")))
-        if one.kind != "paused" and s.find(UNTIL):
+        if one.kind != "paused" and (begins or s.find(UNTIL)):
             return Plan("reply", one, reply=f"I can skip one date of {one.title} at a time, such as: Skip {one.title} tomorrow. Or pause it until you resume it: Pause {one.title}")
         start, single = where(s, one, now, on, skip=wish == "skip")
+        if single is None and name and same_word(stem(s.word(name[0])), KIND.split("|")) in KIND.split("|") and whole(WEEKDAY).search(s.plain[:s.at[name[0]]]):
+            single = False                                              # "the Monday class": its day is a part of its name
         finished(s)
+        if start and (single is None or whole("any ?more|any longer").search(s.plain)):      # "Cancel the class on Monday", "I don't need yoga on Monday anymore"
+            return Plan("ask", one, reply=f"Nothing was changed. Which one do you mean: one date of {one.title}, or the whole schedule?", choices=(
+                (f"Skip {ui.day(start)}", Plan("skip", one, start=start)), ("Cancel the whole schedule", Plan("cancel", one))))
         if one.once or one.kind == "paused" or not (single or wish == "skip"):
             return Plan("cancel", one)
         if start is None:
             return Plan("reply", one, reply=f"Which date of {one.title}? For example: Skip {one.title} on {one.upcoming.astimezone(IST).date() if one.upcoming else 'Friday'}")
-        if whole("any ?more|any longer").search(s.plain):               # "I don't need yoga on Monday anymore"
-            return Plan("ask", one, reply=f"Nothing was changed. Which one do you mean: one date of {one.title}, or the whole schedule?", choices=(
-                (f"Skip {ui.day(start)}", Plan("skip", one, start=start)), ("Cancel the whole schedule", Plan("cancel", one))))
         return Plan("skip", one, start=start)
-    return change(s, one, name, now, on)
+    plan = change(s, one, name, now, on)
+    if said is hinted and plan.kind in ("replace", "move") and re.search("baad|बाद", text) and len(plan.fields.clocks) == 1:       # "in an hour", or an hour later than now?
+        at = ui.clock(time(*divmod(plan.fields.clocks[0], 60)))
+        return Plan("ask", one, reply=f"Which one do you mean? I can move {one.title}. For a new entry, send its day and time, such as: Schedule {one.title} today at 5 PM",
+                    choices=((f"Move {one.title} to {at}", plan),))
+    return plan
+
+
+def ending(s, one, now):
+    """The first day without the schedule in "from Monday" or "from 1 January", marked as read, or None."""
+    if m := s.find(FROM_DAY):
+        s.take(m)
+        return read_days(Sentence(m["day"] or m["day2"]), now.date(), now)[0][0]
+    if not any(limit.startswith("starting") for limit in read_limits(copy(s), now.date(), one.fields.repeat)):
+        return None
+    return next(date.fromisoformat(limit.split()[1]) for limit in read_limits(s, now.date(), one.fields.repeat) if limit.startswith("starting"))
 
 
 def finished(s):
@@ -327,10 +365,12 @@ def finished(s):
 
 
 def where(s, one, now, on, skip=False):
-    """(start of the one date that `s` means, whether it means one date). Raises Misfit when day or time belong to another schedule."""
+    """(start of the one date that `s` means, whether it means one date: None when its day may only name the schedule, such as "the Monday
+    class"). Raises Misfit when day or time belong to another schedule."""
     only = bool(s.find("only|just|sirf|सिर्फ|once"))
     weekday, lead = s.find(WEEKDAY), bool(s.find(rf"(?:next|this|coming|upcoming|is|इस) (?:{WEEKDAY})"))
     s.read(rf"(?:this|is|इस)(?= (?:{WEEKDAY}))")            # the coming one, also when that day of this week is over
+    dated = s.find(rf"\d+ (?:{MONTH})")
     repeat = read_repeat(s, now.date())
     if repeat and one.fields and one.fields.repeat != repeat:
         raise Misfit
@@ -348,9 +388,9 @@ def where(s, one, now, on, skip=False):
         if not set(days) & set(one.fields.days):
             raise Misfit
         return None, False
-    if weekday and len(one.weekdays) == 1 and not (only or lead or skip) and days[0].weekday() == one.weekdays[0] and not s.find(rf"\d+ (?:{MONTH})"):
-        return None, False                              # "the Monday class" is the class that is on Mondays
     starts = [start for day in days for start in on(day)]
+    if weekday and len(one.weekdays) == 1 and not (only or lead or skip) and days[0].weekday() == one.weekdays[0] and not dated:
+        return next(iter(starts), None), None
     if not starts:
         raise Misfit
     if len(starts) > 1:
@@ -387,6 +427,7 @@ def change(s, one, name, now, on):
         if one.clock and int(m[0]) % 12 == one.clock.hour % 12:
             old.take(m)
     start, single = where(old, one, now, on)
+    start = start if single else None
     finished(old)
     return apply(new, one, start, single, now, on, bool(whole(WEEKDAY).search(s.plain[:first])))
 

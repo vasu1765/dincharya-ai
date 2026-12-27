@@ -6,7 +6,7 @@ import re
 
 from dincharya.lunar_intent import Clarify
 from dincharya.daily_queries import read_command
-from dincharya.find_schedule import action
+from dincharya.find_schedule import SMALL, action, same_word, stem, title_words
 from dincharya.telegram_ui import minutes
 from dincharya.plain_text import REMIND, USED, Sentence, guarded, negated, uncertain, whole
 from dincharya.read_fields import (COUNT, HALVES, ONE, PERIOD, LENGTH, MONTH, WEEKDAY, Fields, clock, day_times, names, nth, number, read_clock, read_days, read_fields, read_length, read_limits, read_reminders,
@@ -27,6 +27,7 @@ SOONER = ("earlier", "early", "before", "jaldi", "जल्दी", "forward", "
 CHANGE = r"(?:make|change|move|shift|set|push|reschedule|update|badal\S*|बदल\S*|kar|karo|kardo|do|dena|कर|करो|दो|देना|karna|करना|rakho|रखो)"
 WORDS = whole(rf"(?:{CHANGE}|it|that|this|the|a|an|my|i|to|at|on|for|by|of|in|from|with|only|just|once|please|also|too|and|then|same|again|add|is|be|should|will|let|instead|"
               r"take|takes|lasts|lagega|lagenge|lagta|लगेगा|लगेंगे|लगता|ab|अब|extend|longer|shorter|long|wrong|oh|meant|now|yes|ok|appointment|event|meeting|one|time|date|day|reminder|repeat|start|starting|"
+              r"but|actually|rather|fine|good|better|best|great|perfect|would|works?|suits?|thanks|thank|you|badha|bada|badhao|बढ़ा|बढ़ाओ|khiska|khiskao|खिसका|"      # "5 pm is fine, but on Monday"
               r"ko|ka|badalkar|बदलकर|liye|lie|लिए|se|से|ise|isko|iska|इसे|इसको|इसका|hai|bhi|भी|aur|और|wala|vala|wali|वाला|ji|sirf|सिर्फ|galat|गलत|samay|समय|shuru|शुरू|,|\.|!|-)")
 ALSO = r"also|too|add|same|bhi|भी|and|aur|और"
 
@@ -71,6 +72,9 @@ def edited(text, draft, now):
     if text.startswith("/") or text.rstrip().endswith("?") or re.match(r"(?:please\s+)?(?:schedule|book|create|replace with)\s", text, re.I):
         return None                             # a command, a question or a new request
     again = bool(whole(ALSO).search(Sentence(text).plain))
+    if m := re.match(rf"\s*(?:nahi|nahin|nhi|नहीं|नही)\s+(\S.*)", text, re.I):       # "nahi Sunday ko" is "no, Sunday"; "Sunday nahi" is not
+        rest = Sentence(m[1])
+        text = m[1] if rest.find(rf"^(?:{WEEKDAY}|tomorrow|kal|parso|{ONE})") and not rest.find("not") else text
     s = Sentence(re.sub(r"(?<!\S)(?:bhi|भी|also|too)(?!\S)", " ", text, flags=re.I))
     for n, word in enumerate(s.words):
         if n and word[0].casefold() == "not" and s.words[n - 1][0] not in (",", "."):       # "Sunday not Monday": Sunday. In Hindi it is the other way round
@@ -272,15 +276,21 @@ def activity(text, now):
 
 @guarded
 def which(text, options):
-    """The number of the offered option that `text` points to: "the second one", "12 January". None when it names none."""
+    """The number of the offered option that `text` points to: "the second one", "Ravi", "12 January". None when it names none."""
     s = Sentence(text)
+    listed = [m and title_words(m[1]) for label, _ in options for m in [re.match(r"\d+\. ([^,]+)", label)]]
+    said = {stem(w) for w in s.plain.split() if not whole(rf"{SMALL}|one|wala|wale|wali|वाला|वाले|वाली|please|[.!]").fullmatch(w)}
+    fits = [n for n, title in enumerate(listed) if title and said and {same_word(w, title) for w in said} <= title]
+    if len(fits) == 1:
+        return fits[0]
     if m := re.fullmatch(r"(?:the )?(1st|2nd|3rd|first|second|third|last|pehla|pahla|पहला|dusra|doosra|दूसरा)(?: (?:one|wala|वाला|option))?", s.plain):
         place = {"1st": 0, "first": 0, "pehla": 0, "pahla": 0, "पहला": 0, "3rd": 2, "third": 2, "last": len(options) - 1}.get(m[1], 1)
         return place if 0 <= place < len(options) else None
     if m := whole(rf"(?:(?:the|in|this|sorry|no|,|{PERIOD}) )*(?:(?:{PERIOD}) not |not (?:{PERIOD}) (?:, |but )?)?(?:(?:the|in) )*({PERIOD})(?: (?:one|wala|वाला|ko|please|time))*").fullmatch(s.plain):
         first, last = HALVES[m[1]]
-        fits = [n for n, (label, _) in enumerate(options) if (at := minutes(label)) and first * 60 <= at[0] < last * 60]
-        return fits[0] if len(fits) == 1 and len(options) == 2 else None
+        clocks = [minutes(re.sub(r"^\d+\. .*?(\d{1,2}:\d\d [AP]M).*", r"\1", label)) for label, _ in options]      # "7 AM", or the time in "1. Walk, Every day at 6:45 AM"
+        fits = [n for n, at in enumerate(clocks) if at and first * 60 <= at[0] < last * 60]
+        return fits[0] if len(fits) == 1 and (len(options) == 2 or any(listed)) else None
     said = whole(rf"(?:\d{{1,2}}(?:st|nd|rd|th)?(?: of)? (?:{MONTH})|(?:{MONTH}) \d{{1,2}}(?:st|nd|rd|th)?)").fullmatch(s.plain)
     day = said and (int(re.search(r"\d+", s.plain)[0]), next(m for m in MONTH.split("|") if m in s.plain))
     fits = [n for n, (label, _) in enumerate(options) if day and re.search(rf"\b{day[0]} {day[1][:3]}\b", label, re.I)]
@@ -288,7 +298,7 @@ def which(text, options):
 
 
 # Around a typed answer these change nothing: the answer still leads to a preview.
-SOFTLY = re.compile(r"^(?:(?:let'?s|let us|i'?d) say|how about|what about|maybe|perhaps|say|shayad|शायद|i think)\s+|\s+(?:of course|i think|i guess)[.!]?$|\?$", re.I)
+SOFTLY = re.compile(r"^(?:(?:let'?s|let us|i'?d) say|how about|what about|maybe|perhaps|say|shayad|शायद|i think)\s+|\s+(?:of course|i think|i guess|actually|rather)[.!]?$|\?$", re.I)
 
 
 @guarded

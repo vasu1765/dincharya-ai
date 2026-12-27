@@ -49,7 +49,9 @@ _ASKED = {"weekly_minutes": re.compile(rf"(?:about\s+|around\s+)?{_AMOUNT}{_AFTE
           "target_date": re.compile(rf"(?:no|none|never|nahi|नहीं){_AFTER}|(?P<n2>{_COUNT})\s+{_PERIOD.format('p2')}{_AFTER}", re.I)}
 _GAP = re.compile(r"[\s,;.!।]*(?:(?:and|aur|और|with)\s+)?")
 # Words after "by" that mean a date, though not one that can be read.
-DATED = re.compile(rf"\d|\b(?:today|tomorrow|tonight|next|end|week|month|year|summer|winter|spring|autumn|christmas|diwali)\b|{_MONTH}", re.I)
+DATED = re.compile(rf"\d|\b(?:today|tomorrow|tonight|next|end|week|month|year|summer|winter|spring|autumn|christmas|diwali|deepavali|holi|dussehra|navratri|eid|yesterday|kal|parso)\b|{_MONTH}", re.I)
+# A deadline that no detail could read, at the end of a title.
+UNREAD_DATE = re.compile(r"\s+(?:in\s+)?(?:by|before|until|till)\s+(?P<by>\S.*)$|\s+(?:in\s+)?(?:the\s+)?(?:this|next|agle|is)\s+(?:week|month|year|summer|winter|hafte|mahine|saal)$", re.I)
 
 
 class DateQuestion(Clarify):
@@ -217,11 +219,18 @@ def split_goal(raw, today):
     for match in starts.finditer(raw):
         details = read_details(raw[match.start():], today)
         if details and (match[0] == "," or set(details[0]) != {"skill_level"} or details[1]):
-            return raw[:match.start()].strip().rstrip(" ,;:–—-"), *details
+            title = raw[:match.start()].strip().rstrip(" ,;:–—-")
+            if re.search(rf"{_BY}\s*{_DATE}", title, re.I):
+                raise Clarify("Send one goal at a time, for example: I want to learn Algebra by 30 June 2028.")
+            return re.sub(r"\s+for$", "", title, flags=re.I) if match[0] != "," else title, *details
     head, comma, rest = raw.partition(",")
-    words = re.split(r"\s+by(?:\s+|$)", head, flags=re.I)
-    if len(words) > 1 and (not words[-1] or DATED.search(words[-1])):
-        read_date(words[-1], today)                     # says what is wrong with it
+    if (m := UNREAD_DATE.search(head)) and (m["by"] is None or DATED.search(m["by"])) or (m := re.search(r"\s+by$", head, re.I)):
+        try:
+            read_date(m.groupdict().get("by") or "", today)             # says what is wrong with it
+        except DateQuestion as question:
+            if comma or question.partial or not UNREAD_DATE.search(head):
+                raise
+            return head[:m.start()].strip(), {}, question               # the rest of the goal waits for the date
     if comma:
         unread = next((part.strip() for part in rest.split(",") if not read_details(part, today)), rest.strip())
         raise Clarify(f"I could not read “{unread[:60]}”. Try /learn Algebra by 30 June 2028, beginner, 4 hours a week.")

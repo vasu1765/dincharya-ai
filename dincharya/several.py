@@ -11,15 +11,16 @@ import re
 from dincharya import find_schedule, intents, telegram_ui as ui
 from dincharya.daily_queries import read_command
 from dincharya.lunar_intent import Clarify
-from dincharya.plain_text import REMIND, Sentence, doubtful, negated, reported, whole
+from dincharya.plain_text import NO_REMINDER, REMIND, Sentence, doubtful, negated, reported, whole
 from dincharya.questions import question
-from dincharya.read_fields import HALVES, PERIOD, WEEKDAY, read_days, read_fields, short
+from dincharya.read_fields import HALVES, PERIOD, REMINDERS, WEEKDAY, read_days, read_fields, read_reminders, short
 
 LIMIT = 3                       # the most items of one message
 TOO_MANY = f"That is too much for one message. Send one request at a time, or up to {LIMIT} together."
 JOINS = r"(?:and|,|;|\.|then|also|plus|&)(?: (?:and|,|;|then|also|after that|please))*"
 CHANGES = r"(?:please )?(?:cancel|delete|remove|skip|pause|resume|stop|move|shift|change|postpone|reschedule|push)"
 VERBS = {"cancel": "Cancel", "skip": "Skip", "pause": "Pause", "resume": "Resume"}
+ACTIVITY = r"yoga|gym|lunch|dinner|breakfast|tea|coffee|walk|swimming|dentist|doctor|bank|meeting|puja|medicine|shopping|class|haircut|office|home|school"     # no person to call
 ASKS = r"(?:and )?(?:what|what's|when|which|how|am i|is|are|do i|show|tell|list|kya|kab|when's)"
 
 
@@ -40,6 +41,8 @@ def divided(text, titles):
         first, last = s.words[words[0]].start(), s.words[words[-1]].end()
         if 0 < first and last < len(s.text) and not any(a <= first < b for a, b in names):
             cuts.append((first, last))
+    ends = [first for first, _ in cuts[1:]] + [len(s.text)]
+    cuts = [(first, last) for (first, last), end in zip(cuts, ends) if not reminds(s.text[last:end])]       # a reminder belongs to the item before it
     if len(cuts) > 7:
         return
     for count in range(len(cuts), 0, -1):
@@ -48,6 +51,15 @@ def divided(text, titles):
             parts = [s.text[a:b].strip(" ,;.") for a, b in zip(edges[::2], edges[1::2])]
             if all(parts):
                 yield parts
+
+
+def reminds(part):
+    """Whether `part` is nothing but a reminder: "remind me 10 minutes before"."""
+    s = Sentence(part)
+    try:
+        return read_reminders(s) is not None and not re.search(r"\w", s.free)
+    except Clarify:
+        return False
 
 
 def items(text, local, schedules, starts):
@@ -78,7 +90,7 @@ def together(parts, local, schedules, starts, known):
         asked = [a or whole(rf"(?:on )?(?:today|tomorrow|{WEEKDAY})(?: \?)?").fullmatch(Sentence(part).plain) and once(
             "ask", lambda part: asks(part, local), f"What's on {part}") for a, part in zip(asked, parts)]
     changed = changes([None if asked[n] else part for n, part in enumerate(parts)], local, schedules, starts, once)
-    new = added([None if asked[n] or changed[n] else part for n, part in enumerate(parts)], local, once)
+    new = added([None if asked[n] or changed[n] is not None else part for n, part in enumerate(parts)], local, once)
     found = tuple(a or b or c for a, b, c in zip(asked, changed, new))
     return found if all(found) else ()
 
@@ -93,13 +105,22 @@ def asks(part, local):
 
 # -- saved schedules -------------------------------------------------------------------------------------------------------
 def changes(parts, local, schedules, starts, once):
-    """An Item for each part that changes a saved schedule. "Cancel the meeting and the havan" has one verb for both."""
-    def plan(said):
-        wish, s = find_schedule.action(said)
+    """An Item for each part that changes a saved schedule. "Cancel the meeting and the havan" has one verb for both. False for a part that
+    tells of a saved schedule in words that cannot be read: it is no new one."""
+    def wished(part):
+        wish, s = find_schedule.action(part)
+        for how in () if wish else (find_schedule.hinted,):             # "the meeting got moved to 6"
+            passing, s = how(part)
+            if passing and any(level < 3 for *_, level in find_schedule.fits(s, schedules(passing))):
+                return passing, s, how
+        return wish, s, find_schedule.action
+
+    def plan(part):
+        wish, s, how = wished(part)
         for one, at, level in find_schedule.fits(s, schedules(wish)) if wish else ():
             if level < 3:
                 try:
-                    return find_schedule.read(said, one, at, local, lambda day, title=one.title: starts(title, day))
+                    return find_schedule.read(part, one, at, local, lambda day, title=one.title: starts(title, day), how)
                 except (Clarify, find_schedule.Misfit):
                     pass
         return None
@@ -109,7 +130,9 @@ def changes(parts, local, schedules, starts, once):
         return days if len(days) == 1 else ()
 
     said, lent, verb = list(parts), [], ""
-    own = [part and find_schedule.action(part)[0] for part in parts]
+    found = [part and wished(part) for part in parts]
+    own = [f and f[0] for f in found]
+    told = [bool(f) and f[2] is find_schedule.hinted for f in found]
     for n, part in enumerate(parts):
         if part and own[n]:
             lead = whole(CHANGES).match(Sentence(part).plain)
@@ -126,7 +149,7 @@ def changes(parts, local, schedules, starts, once):
     if lent and len({p.kind for p in plans.values() if p.kind in (*VERBS, "reply", "replace")}) > 1:
         return [None] * len(parts)
     named = [re.sub(r"\d{4}-\d\d-\d\d$", lambda m: ui.day(date.fromisoformat(m[0])), part or "") for part in said]
-    return [Item(ui.label(named[n][0].upper() + named[n][1:], 60), said[n]) if n in plans else None for n in range(len(parts))]
+    return [Item(ui.label(named[n][0].upper() + named[n][1:], 60), said[n]) if n in plans else False if told[n] else None for n in range(len(parts))]
 
 
 # -- new schedules ---------------------------------------------------------------------------------------------------------
@@ -138,6 +161,9 @@ def added(parts, local, once):
         verb = part and Sentence(part).find(f"{intents.CREATE}|{intents.DOING}")
         said = f"Remind me {part}" if part and remind is not None and n > remind and not verb else part
         read.append(once("new", lambda words: schedule(words, local), said) if said else None)
+    closing = Sentence(parts[-1] or "")
+    at_end = closing.find(rf"(?:{REMINDERS}|{NO_REMINDER})(?: [.!])*$") and not re.match(rf"(?:please )?(?:{intents.CREATE})(?!\S)", closing.plain) and [
+        n for n, f in enumerate(read) if f and f.offsets is not None] == [len(parts) - 1]
     given = [n for n, f in enumerate(read) if f and (f.days or f.repeat)]
     for n, f in enumerate(read):
         if not f:
@@ -156,9 +182,11 @@ def added(parts, local, once):
         if len(f.clocks) == 2 and (period := next((m[0] for part in reversed(parts[:n]) if part and (m := Sentence(part).find(PERIOD))), None)):
             inside = [at for at in f.clocks if HALVES[period][0] * 60 <= at < HALVES[period][1] * 60]
             f = replace(f, clocks=tuple(inside) if len(inside) == 1 else f.clocks)      # "subah 6 baje yoga aur 8 baje nashta"
-        last = read[-1]
-        if f.offsets is None and last and last.offsets is not None and not re.match(rf"(?:please )?(?:{intents.CREATE})(?!\S)", Sentence(parts[-1]).plain):
-            f = replace(f, offsets=last.offsets)                        # "…, 10 minutes before" at the end is for all of them
+        if at_end:
+            f = replace(f, offsets=read[-1].offsets)                    # "…, 10 minutes before" at the end is for all of them
+        if (m := earlier and re.fullmatch(r"((?i:call|phone|ring|message|text|email|meet|visit)) [A-Z]\w+", earlier.title)) and re.fullmatch(r"[A-Z][a-z]+", f.title) and not (
+                whole(ACTIVITY).search(f.title.casefold())):
+            f = replace(f, title=f"{m[1]} {f.title}")                   # "Call Asha at 5 PM and Ravi at 6 PM"
         read[n] = f
     return [f and Item(shown(f), f.request()) for f in read]
 
@@ -176,4 +204,5 @@ def schedule(part, local):
 
 def shown(f):
     when = f.repeat or (ui.day(f.days[0]) if len(f.days) == 1 else "")
-    return ", ".join(filter(None, (ui.label(f.title, 60), when, " or ".join(map(short, f.clocks)))))
+    return ", ".join(filter(None, (ui.label(f.title, 60), when, " or ".join(map(short, f.clocks)), f.minutes and ui.length(f.minutes),
+                                   f.offsets is not None and (f"reminder {ui.reminders(f.offsets)}" if f.offsets else "no reminder"))))

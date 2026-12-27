@@ -36,7 +36,7 @@ sys.path[:0] = [p for p in (str(ROOT),) if p not in sys.path]
 CORPUS = ROOT / "tests/corpus/language.json"
 UNSEEN = ROOT / "tests/corpus/unseen.json"
 BASELINE = ROOT / "tests/corpus/language-baseline.json"
-REVIEW, REVIEW_BASELINE = ROOT / "tests/corpus/review.json", ROOT / "tests/corpus/review-baseline.json"
+REVIEWS = {n: (ROOT / f"tests/corpus/{name}.json", ROOT / f"tests/corpus/{name}-baseline.json") for n, name in ((1, "review"), (2, "review-2"))}
 NOW = datetime(2026, 12, 11, 6, tzinfo=timezone.utc)      # Friday 11 December 2026, 11:30 IST; "+1d" is relative to it
 IST = ZoneInfo("Asia/Kolkata")
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -60,7 +60,7 @@ GENERIC = re.compile(r"^I couldn’t read the day and time\. For example|^Please
 # What a question or refusal must be about to count as the right one.
 ABOUT = {
     "time": r"what time|start time|local time|a time such|HH:MM|morning or (?:the )?evening|\bAM\b|valid time|one time",
-    "date": r"have that date|the last date|Name the days|By when\?|which (?:day|date)|what (?:day|date)|a date|the date|valid Gregorian|future date|kal mean|Parso|one date",
+    "date": r"have that date|the last date|Name the days|By when\?|which (?:full )?(?:day|date)|what (?:day|date)|a date|the date|valid Gregorian|future date|kal mean|Parso|one date",
     "kal": r"\bkal\b|parso",
     "activity": r"what activity|which activity|activity title|the activity|activity name|call it",
     "duration": r"duration|24 hours|elapsed|\blength\b|how long",
@@ -69,7 +69,7 @@ ABOUT = {
     "approval": r"first date.*automatic", "month": r"lunar month", "paksha": r"paksha", "tithi": r"tithi",
     "frequency": r"every month or every year|how often", "which": r"which (?:one|rule|appointment)|choose the (?:rule|schedule)|open /rules",
     "place": r"location|timezone|Delhi", "scope": r"can(?:’|')?t help|outside|unavailable|not supported",
-    "festival": r"tradition|festival|observance|\bno (?:\w+ )?dates?\b", "button": r"button|Confirm", "one": r"one (?:action|activity|request|answer)",
+    "festival": r"tradition|festival|observance|\bno (?:\w+ )?dates?\b", "button": r"button|Confirm", "one": r"one (?:action|activity|request|answer|goal)",
     "context": r"first ask|ask for (?:one|the)|/panchang", "nothing": r"preview above is unchanged|nothing to change|did not understand that answer|if you want to|nothing was (?:changed|drafted)|state explicitly",
     "bimonthly": r"bimonthly", "setting": r"/settings|setting", "text": r"as text", "interval": r"interval|recurrence", "learn": r"learning goal|\blearn\b",
 }
@@ -455,7 +455,7 @@ def judge(case, seen, today=NOW.astimezone(IST).date()):
             return "wrong", ", ".join(wrong) + " differ: " + short(reached[0])
         return ("right", short(reached[0])) if said else ("wrong", f"the reply does not say {says}: " + short(reached[0]))
     answered = not lost and any(re.search(ABOUT[a], reply, re.I) for a in expect["about"].split("/"))
-    if drafts or did and not (answered and "?" in reply and all("last" in d for d in did)):     # a look at the calendar before a question is fine
+    if drafts or did and not (answered and "(IST)" not in reply and all("last" in d for d in did)):     # a look at the calendar before a question or a refusal is fine
         return "wrong", ("guessed " if drafts else "answered ") + short(did[0])
     if outcome == "ask":
         wrong = [k for k in matches(expect, seen["pending"]) if seen["pending"].get(k) is not None]
@@ -552,7 +552,7 @@ def main():
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--unseen", action="store_true", help="run tests/corpus/unseen.json and print totals only")
     parser.add_argument("--show-unseen", action="store_true", help="with --unseen or --learning: allow its sentences to be printed")
-    parser.add_argument("--review", action="store_true", help="the cases of the independent parser review, tests/corpus/review.json")
+    parser.add_argument("--review", type=int, nargs="?", const=1, choices=tuple(REVIEWS), help="the cases of an independent parser review: 1 or 2")
     parser.add_argument("--learning", action="store_true")
     args = parser.parse_args()
     if args.learning:
@@ -563,7 +563,7 @@ def main():
         parser.error("the sentences of the unseen file stay hidden; the reviewer may add --show-unseen")
     if args.update and (args.only or args.unseen):
         parser.error("--update needs the whole corpus")
-    path, baseline = (REVIEW, REVIEW_BASELINE) if args.review else (UNSEEN if args.unseen else CORPUS, BASELINE)
+    path, baseline = REVIEWS[args.review] if args.review else (UNSEEN if args.unseen else CORPUS, BASELINE)
     file = read(path)
     cases = [c for c in file["cases"] if c["id"].startswith(args.only)]
     results = evaluate(cases, file)

@@ -177,6 +177,8 @@ def negated(sentence):
 
 # A thought, a wish or a plain fact, in three languages.
 HEDGES = (r"in case|provided|assuming|as long as|so long as|hopefully|ideally|probably|possibly|might|(?:i|we) (?:may|could)|too busy|for example|just (?:checking|testing|asking)|"
+          r"considering|contemplating|wondering|would be (?:nice|great|lovely)|(?:my |me )?(?:khayal|khyal|ख़याल|खयाल|ख्याल|ख़्याल) from|me (?:lagta|लगता) is|"
+          r"(?:would|should|could)(?:'ve| have) (?!(?:breakfast|bread)(?!\S))(?:\w+ed|\w+en|gone|been|done|had|met|got|made|left|taken|come|kept|bought|paid|sent|slept|told|said|read|run)|there (?:may|could)|"
           r"wrong (?:chat|person|window|number)|(?:soch|सोच) (?:rahe|raha|rahi|रहे|रहा|रही)|(?:ho|हो) (?:sakti|sakta|sakte|सकती|सकता|सकते)|mushkil|मुश्किल|"
           r"(?:chhod|chod|chhor|छोड़) (?:do|dena|diya|दो|देना|दिया)|(?:rahega|rahegi|rahenge|रहेगा|रहेगी|रहेंगे)(?= \W|$)")
 MAKE = r"(?:schedule|book|create|add|set up|remind me)"
@@ -192,7 +194,7 @@ def introduced(sentence):
         return True
     if re.match(rf"(?:please )?{MAKE}(?!\S)", free):
         return False                                # "Schedule yoga …, remind me 10 minutes before"
-    m = whole(rf"(?P<lead>.+?) [,:] (?:please |so |then )*{MAKE}(?= (?!(?:it|this|that|karo|kar|do)(?!\S))\S)").match(free)
+    m = whole(rf"(?P<lead>.+?) [,:] (?:please |so |then )*(?!remind me (?:\S+ ){{1,6}}before(?!\S)){MAKE}(?= (?!(?:it|this|that|karo|kar|do)(?!\S))\S)").match(free)
     return bool(m) and not whole(rf"(?:(?:please|hey|hi|hello|dear|ok|yes|yeah|no|so|also|and|thanks|great|good|morning|evening|actually|sorry|for|on|at|\S*\d\S*|"
                                  rf"today|tomorrow|kal|parso|am|pm|oclock|noon|next|this|every|{'|'.join(DAY_NAMES)}|{USED}+|,) ?)+(?:\S+)?").fullmatch(m["lead"])
 
@@ -203,4 +205,4 @@ def uncertain(sentence):
 
 
 def doubtful(sentence):
-    return bool(sentence.find(rf"if|unless|{HEDGES}|maybe|suppose|supposing|hypothetically|imagine|thinking of|soch (?:raha|rahi)|सोच (?:रहा|रही)"))
+    return bool(sentence.find(rf"if|unless|{HEDGES}|maybe|suppose|supposing|hypothetically|imagine|thinking (?:of|about)|soch (?:raha|rahi)|सोच (?:रहा|रही)"))
