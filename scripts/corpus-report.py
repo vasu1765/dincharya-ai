@@ -4,6 +4,8 @@
   scripts/corpus-report.py            counts per category, language and origin
   scripts/corpus-report.py --show wrong|unsafe|asks|all [--only ID-PREFIX]
   scripts/corpus-report.py --update   save today's verdicts as the baseline
+  scripts/corpus-report.py --learning [--show failing|VERDICT|all] [--only ID-PREFIX] [--update] [--show-unseen]
+                                      the learning conversations instead (scripts/learning_corpus.py)
 
 right  = what the owner meant (including the right question, or a clear refusal)
 asks   = nothing was drafted, but the bot asked something else or did not understand
@@ -249,10 +251,16 @@ def table(cases, results, key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--show", choices=(*VERDICTS, "all"))
+    parser.add_argument("--show", choices=(*VERDICTS, "failing", "all"))
     parser.add_argument("--only", default="")
     parser.add_argument("--update", action="store_true")
+    parser.add_argument("--learning", action="store_true")
+    parser.add_argument("--show-unseen", action="store_true", help="with --learning: print the unseen cases, not only their totals")
     args = parser.parse_args()
+    if args.learning:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import learning_corpus
+        return learning_corpus.main(args.show, args.only, args.update, args.show_unseen)
     cases = [c for c in load() if c["id"].startswith(args.only)]
     results = evaluate(cases)
     for key in ("category", "language", "origin"):
@@ -262,7 +270,7 @@ def main():
     print(f"all {len(cases)}: " + ", ".join(f"{total[v]} {v}" for v in VERDICTS) + f"; {lost} of the asks are plain 'did not understand' replies")
     for case in cases:
         verdict, reason = results[case["id"]]
-        if verdict == "unsafe" or args.show in (verdict, "all"):
+        if verdict == "unsafe" or args.show in (verdict, "all") or args.show == "failing" and verdict != "right":
             print(f"{verdict.upper():<7}{case['id']}  {' >> '.join([*case.get('context', ()), case['text']])}\n         {reason}")
     if args.update:
         if args.only:

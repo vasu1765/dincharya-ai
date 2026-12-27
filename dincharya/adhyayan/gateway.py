@@ -2,16 +2,18 @@
 existing schedule, conflict and approval path. Attached only when the learning schema is installed."""
 from datetime import date, datetime
 import json
+import re
 from uuid import UUID
 
 from dincharya.adhyayan import plan as planner
 from dincharya.adhyayan.contracts import InvalidContent, MockLearningProvider
-from dincharya.adhyayan.intent import LearningRequest, parse_learning
+from dincharya.adhyayan.goal_text import DateQuestion, read_details, tidy
+from dincharya.adhyayan.intent import LearningRequest, check_plan, goal_request, parse_learning
 from dincharya.adhyayan.revision import ALGORITHM, RevisionPolicy, next_item
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
 from dincharya.gregorian import GregorianRecurrence, WEEKDAYS
-from dincharya.lunar_intent import Clarify
+from dincharya.lunar_intent import Clarify, DIGITS
 
 DEFAULTS = {"session_minutes": None, "study_windows": (), "max_sessions_per_day": 2, "revision_enabled": True,
             "quiz_length": 5, "revision_intervals": RevisionPolicy().intervals, "up_percent": 80, "reset_percent": 50}
@@ -22,6 +24,12 @@ QUESTIONS = {
 }
 MARKS = {"done": "done", "skipped": "skipped", "in_progress": "in progress", "pending": "not started"}
 KINDS = {"done": "Done", "partial": "Partly done", "skipped": "Skipped", "quiz_result": "Practice quiz"}
+# Words of a request that has nothing to do with the open question. Anything else is answered with the question again.
+OTHER = re.compile(r"\?|\d\s*[ap]\.?m\b|\d:\d\d|\b(?:schedule|book|remind(?:er|ers)?|cancel|delete|remove|pause|resume|skip|move|change|show|today|tomorrow|"
+                   r"yesterday|every|daily|tithi|panchang|paksha|sunrise|sunset|what|when|which|how|why|who|kya|kab|kal|aaj|dikhao|batao)\b|"
+                   r"तिथि|पंचांग|क्या|कब|कल|आज|याद|रद्द|दिखाओ|बताओ", re.I)
+STOP = re.compile(r"(?:cancel|stop|abort|quit|never\s*mind|forget it|leave it|rehne do|रहने दो)(?: (?:it|this|that))?", re.I)
+YEAR = re.compile(r"(?:in |the year )?(\d{4})(?=$|[\s,])", re.I)
 CHANGED = "Something changed since this preview. Please send your request again."
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
@@ -79,18 +87,61 @@ class Study:
         return self.pending
 
     def _answer(self, text, today):
-        """The open question completed by `text`, or None when `text` is something else."""
-        _, kind, prior = self.pending
-        try:
-            if kind == "goal":
-                raw = _with_date(prior, text) if text.casefold().startswith("by ") else f"{prior}, {text}"
-                before, request = (parse_learning(t, today) for t in (prior, raw))
-                return (raw, request) if len(request.fields["missing"]) < len(before.fields["missing"]) else None
-            answer = text.casefold().strip(" .")
-            minutes = None if answer == "no minutes" else _minutes(answer)
-            return None if minutes == -1 else (prior, LearningRequest(prior.action, {**prior.fields, "minutes": minutes, "asked": True}))
-        except Clarify:
+        """The open question completed by `text`, or None when `text` does not answer it. An answer that needs one more
+        word (a year, a possible date) is a Clarify, and the question stays open."""
+        expires, kind, prior = self.pending
+        text = tidy(text.translate(DIGITS))
+        if kind == "date":
+            request, field, partial = prior
+            if partial and (year := YEAR.match(text)):
+                text = f"{partial} {year[1]}{text[year.end():]}"
+            try:
+                found = read_details(text, today, "target_date")
+                changing = request.action == "goal_change"
+                if not found or set(found[0]) - ({"target_date", "skill_level", "weekly_minutes"} if changing else {"target_date"}):
+                    return None
+                if not found[1] and ("target_date" not in found[0] or not (changing or found[0]["target_date"])):
+                    return None                                 # a plan needs the date it asked about
+                if found[1]:
+                    raise found[1]
+            except DateQuestion as error:
+                self.pending = (expires, kind, (request, field, error.partial))
+                raise
+            if changing:
+                return LearningRequest(request.action, {**request.fields, "changes": {**request.fields["changes"], **found[0]}})
+            return check_plan(LearningRequest(request.action, {**request.fields, field: found[0]["target_date"]}))
+        if kind != "goal":
+            minutes = None if text.casefold() == "no minutes" else _minutes(text.casefold())
+            return None if minutes == -1 else LearningRequest(prior.action, {**prior.fields, "minutes": minutes, "asked": True})
+        goal, partial = prior
+        fields = goal.fields
+        if partial and (year := YEAR.match(text)):
+            text = f"{partial} {year[1]}{text[year.end():]}"
+        found = read_details(text, today, fields["missing"][0])
+        if not found:
             return None
+        known = {key: value for key, value in fields.items() if key not in ("title", "missing", *fields["missing"])}
+        goal = goal_request(fields["title"], {**known, **found[0]})
+        if found[1]:
+            self.pending = (expires, kind, (goal, found[1].partial))
+            raise found[1]
+        return goal
+
+    def _other(self, text, now):
+        """True when `text` is a request of its own while a question is open."""
+        from dincharya.daily_queries import read_command
+        from dincharya.feedback_intent import panchang_question
+        try:
+            return bool(len(text) > 80 or OTHER.search(text) or read_command(text) or parse_learning(text, now.astimezone(IST).date())
+                        or panchang_question(text, now))
+        except Clarify:
+            return True
+
+    def _question(self):
+        _, kind, prior = self.pending
+        if kind == "date":
+            return "Which full date did you mean? For example, 30 June 2028."
+        return QUESTIONS[prior[0].fields["missing"][0]] if kind == "goal" else "How many minutes did you study? For example, 40 min, or no minutes."
 
     def claims(self, text, now):
         """True when local learning rules own this text, so it never reaches a model fallback."""
@@ -110,14 +161,22 @@ class Study:
             self.pending = None
             return None
         if waiting and not text.startswith("/"):
-            answered = self._answer(text, today)
+            if STOP.fullmatch(tidy(text)):
+                self.pending = None
+                return self.review.reply(request, "Stopped. Nothing was saved.")
+            try:
+                answered = self._answer(text, today)
+            except Clarify as error:
+                return self.review.reply(request, str(error))
+            if not answered and not self._other(text, now):
+                return self.review.reply(request, f"I did not understand that answer. {self._question()} To stop, send /abort.")
         self.pending = None
         busy = any(p and p[0] > now.timestamp() for p in (self.review.pending_intent, self.review.pending_lunar_natural))
         try:
             if answered:
-                raw, learning = answered
+                learning = answered
             elif text.startswith("/") or not busy:
-                raw, learning = text, parse_learning(text, today)
+                learning = parse_learning(text, today)
             else:
                 return None
             if learning is None:
@@ -126,7 +185,7 @@ class Study:
                 return self.review.reply(request, OFF) if text.startswith("/") else None
             self.review.pending_lunar_natural = self.review.pending_intent = self.review.rule_edit = None
             if learning.action == "goal":
-                return self.goal(request, raw, learning, now)
+                return self.goal(request, learning, now)
             if learning.action == "report":
                 return self.report(request, learning, now)
             if learning.action == "session":
@@ -141,17 +200,21 @@ class Study:
         except Clarify as error:
             if not text.startswith("/") and not answered and not self.enabled():
                 return None
+            if isinstance(error, DateQuestion) and error.request:       # the rest of the goal waits for its date
+                if not self.enabled():
+                    return self.review.reply(request, OFF)
+                self.review.pending_lunar_natural = self.review.pending_intent = self.review.rule_edit = None
+                self.pending = (now.timestamp() + 900, *(("goal", (error.request, error.partial)) if error.request.action == "goal" else
+                                                         ("date", (error.request, error.field, error.partial))))
             return self.review.reply(request, fit(str(error)))
 
     # -- goals, topics, resources --------------------------------------------------------------------------------
-    def goal(self, request, raw, learning, now):
+    def goal(self, request, learning, now):
         f = learning.fields
         if any(g["title"].casefold() == f["title"].casefold() for g in self.goals()):
             raise Clarify(f"You already have a goal called {f['title']}. See /progress {f['title']}.")
         if f["missing"]:
-            if not raw.startswith("/"):             # a sentence continues as the equivalent command
-                raw = "/learn " + f["title"] + (f" by {f['target_date']}" if f["target_date"] else "")
-            self.pending = (now.timestamp() + 900, "goal", raw)
+            self.pending = (now.timestamp() + 900, "goal", (learning, None))
             return self.review.reply(request, f"{f['title']}\n{QUESTIONS[f['missing'][0]]}")
         body = {k: f[k] for k in ("title", "skill_level", "weekly_minutes", "domain_tag")}
         body["target_date"] = f["target_date"].isoformat() if f["target_date"] else None
@@ -619,10 +682,11 @@ class Study:
 
 
 def _minutes(answer):
-    parts = answer.split()
-    if not parts or not parts[0].isdecimal() or parts[1:] not in ([], ["min"], ["mins"], ["minute"], ["minutes"]):
-        return -1
-    return int(parts[0]) if int(parts[0]) <= 1440 else -1
+    match = re.fullmatch(r"(?:about |around )?(\d+(?:\.\d+)?) ?(m|mins?|minutes?|मिनट|h|hrs?|hours?|घंटे|घंटा)?", answer)
+    if not match:
+        return {"an hour": 60, "one hour": 60, "half an hour": 30, "half hour": 30}.get(answer, -1)
+    value = float(match[1]) * (60 if match[2] and match[2][0] in "hघ" else 1)
+    return int(value) if value == int(value) and value <= 1440 else -1
 
 
 def _current(goals):
@@ -633,11 +697,6 @@ def _current(goals):
 def _goal_text(level, target, weekly):
     return (f"Level: {level if level and level != 'unspecified' else 'any'} · {'by ' + day_text(target) if target else 'no deadline'} · "
             f"{f'{weekly} min a week' if weekly else 'no weekly limit'}")
-
-
-def _with_date(prior, text):
-    head, comma, rest = prior.partition(",")
-    return f"{head} {text}{comma}{rest}"
 
 
 def _done(goal):
