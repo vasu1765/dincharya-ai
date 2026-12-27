@@ -2,6 +2,7 @@
 Run: scripts/l2test.py --suite ux. The cases build on each other's schedules only through their own unique titles."""
 from datetime import datetime, timedelta
 import re
+import time
 
 from dincharya import telegram_ui as ui
 
@@ -269,9 +270,149 @@ def skip_plain(env):
     check(unsettled(env) == 0, "unfinished replies")
 
 
+def starts(env, key):
+    """The future dates of one schedule, as local date and time."""
+    return [s[0].astimezone(IST).replace(tzinfo=None) for s in occurrences(env, key)]
+
+
+def at(n, hour, minute):
+    today = datetime.now(IST).date()
+    return datetime(today.year, today.month, today.day, hour, minute) + timedelta(days=n)
+
+
+def change_date(env, key, old, new=None):
+    """Skip one date of a schedule, or move it to `new`."""
+    words = f"/{'move' if new else 'skip'}-occurrence {key} {old:%Y-%m-%d %H:%M}" + (f" {new:%Y-%m-%d %H:%M}" if new else "")
+    press(env, *confirmation([ask(env, words, "once?")]))
+
+
+def clean(env):
+    violations = env.q("SELECT kind,reason FROM e0034_restore.violations('beta')")
+    check(violations == [], f"restore check {violations}")
+    check(unsettled(env) == 0, "unfinished replies")
+
+
+def replace_after_skip(env):
+    """A schedule with skipped and moved dates is replaced. The preview says which single-date changes are lost."""
+    t = tag()
+    approve(env, f"Schedule Oboe {t} every day at 2:20 AM; at start")
+    approve(env, f"Schedule Harp {t} every 2 weeks on {at(3, 0, 0):%A} at 2:50 AM; none")
+    oboe, harp = by_title(env, f"Oboe {t}")[0][0], by_title(env, f"Harp {t}")[0][0]
+    change_date(env, oboe, at(2, 2, 20))
+    change_date(env, oboe, at(3, 2, 20), at(3, 2, 35))
+    change_date(env, oboe, at(3, 2, 35), at(4, 2, 40))                       # moved twice: only where it is now counts
+    before = starts(env, oboe)
+    ask(env, f"Change Oboe {t}", "Send the new version in full")
+    shown = ask(env, f"Replace with Schedule Oboe {t} every day at 2:25 AM; at start", "Single-date changes are not kept",
+                f"Skipped: {ui.day(at(2, 0, 0))}, 2:20 AM", f"Moved: {ui.day(at(3, 0, 0))}, 2:20 AM to {ui.day(at(4, 0, 0))}, 2:40 AM")
+    check("2:35 AM" not in shown["body"]["text"] and "more" not in shown["body"]["text"], f"{shown['body']['text']!r}")
+    press(env, shown["result"]["message_id"], next(b["callback_data"] for b in buttons(shown) if b["callback_data"].startswith("cancel/")))
+    check(starts(env, oboe) == before, "Cancel changed the schedule")
+    for n in (5, 6):
+        change_date(env, oboe, at(n, 2, 20))
+    ask(env, f"Change Oboe {t}", "Send the new version in full")
+    shown = ask(env, f"Replace with Schedule Oboe {t} every day at 2:25 AM; at start", "and 1 more")
+    press(env, *confirmation([shown]))
+    new = next(r[0] for r in by_title(env, f"Oboe {t}") if r[1] == "active")
+    check(new != oboe and not starts(env, oboe), "the old schedule still has dates")
+    check(all(at(n, 2, 25) in starts(env, new) for n in range(2, 8)), "the new schedule misses a date")
+    shown = ask(env, f"/modify {new} Schedule Oboe {t} every day at 2:30 AM; at start", "2:30 AM")
+    check("Single-date" not in shown["body"]["text"], "names changes that do not exist")
+    change_date(env, harp, at(3, 2, 50), at(4, 2, 55))
+    ask(env, f"Change Harp {t}", "Send the new version in full")
+    press(env, *confirmation([ask(env, f"Replace with Schedule Harp {t} every 2 weeks on {at(3, 0, 0):%A} at 2:50 AM; none", "Moved: ")]))
+    new = next(r[0] for r in by_title(env, f"Harp {t}") if r[1] == "active")
+    check(starts(env, new)[0] == at(3, 2, 50) and at(4, 2, 55) not in starts(env, new), f"{starts(env, new)[:3]}")
+    env.restart(kill=False)
+    check(starts(env, new)[0] == at(3, 2, 50) and not starts(env, harp), "a restart changed the dates")
+    clean(env)
+
+
+def replace_length(env):
+    """The one ordinary refusal left says what is missing."""
+    t = tag()
+    approve(env, f"Schedule Viola {t} every day at 3:05 AM for 5 minutes; none")
+    ask(env, f"Change Viola {t}", "Send the new version in full")
+    ask(env, f"Replace with Schedule Viola {t} every day at 3:06 AM; none", "The current schedule lasts 5 min", "for 5 minutes")
+
+
+def moved_paused(env):
+    """Pause and resume keep a skipped and a moved date. A paused schedule with a moved date can be cancelled."""
+    t = tag()
+    approve(env, f"Schedule Flute {t} every day at 3:10 AM; at start")
+    key = by_title(env, f"Flute {t}")[0][0]
+    change_date(env, key, at(2, 3, 10))
+    change_date(env, key, at(3, 3, 10), at(3, 3, 12))
+    before = starts(env, key)
+    approve(env, f"Schedule Visit {t} on {at(2, 0, 0):%Y-%m-%d} at 3:10 AM; none")       # uses the skipped time
+    press(env, *confirmation([one(say(env, f"Pause Flute {t}"))]))
+    press(env, *confirmation([one(tap(env, ask(env, "/rules paused"), f"Resume Flute {t}"))]))
+    check(starts(env, key) == before, "resume changed the dates")
+    open_slots = env.q("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s AND s.state='pending' "
+                       "AND o.starts>now()", (key,))[0][0]
+    check(open_slots == len(before), f"{open_slots} reminders for {len(before)} dates")
+    press(env, *confirmation([one(say(env, f"Pause Flute {t}"))]))
+    approve(env, f"Schedule Errand {t} on {at(3, 0, 0):%Y-%m-%d} at 3:12 AM; none")      # uses the moved time while paused
+    refused = one(tap(env, ask(env, "/rules paused"), f"Resume Flute {t}"))
+    check("overlap" in refused["body"]["text"], f"{refused['body']['text']!r}")
+    press(env, *confirmation([one(say(env, f"Cancel Flute {t}"))]))
+    check(by_title(env, f"Flute {t}")[0][1] == "cancelled" and not starts(env, key), "not cancelled")
+    clean(env)
+
+
+def skip_yearly(env):
+    """The one coming date of a yearly schedule is moved, then skipped, and does not come back."""
+    t = tag()
+    approve(env, f"Schedule Gala {t} every year on {at(40, 0, 0):%m-%d} at 3:20 AM; none")
+    key = by_title(env, f"Gala {t}")[0][0]
+    check(starts(env, key)[0] == at(40, 3, 20), f"{starts(env, key)}")
+    later = starts(env, key)[1:]
+    change_date(env, key, at(40, 3, 20), at(42, 3, 25))
+    check(starts(env, key) == [at(42, 3, 25)] + later, f"moved {starts(env, key)}")
+    change_date(env, key, at(42, 3, 25))
+    env.restart(kill=False)
+    check(starts(env, key) == later, f"skipped {starts(env, key)}")
+    ask(env, f"/rules gala {t}", f"Gala {t}")
+    clean(env)
+
+
+def skip_held(env):
+    """A date that is on hold is answered through its question. The question is asked again when another change ended its buttons."""
+    t = tag()
+    approve(env, f"Schedule Choir {t} every day at 3:30 AM; none")
+    key = by_title(env, f"Choir {t}")[0][0]
+    held, name = at(5, 3, 30), f"Guests {t}"
+    # As when a date first comes within reach after the other appointment was made.
+    env.admin.execute("DELETE FROM beta.occurrence WHERE rule=%s AND starts=%s", (key, held.replace(tzinfo=IST)))
+    approve(env, f"Schedule {name} on {held:%Y-%m-%d} at 3:30 AM; none")
+
+    def projected():
+        mark = env.api.mark()
+        env.restart(kill=False)
+        time.sleep(4)
+        return [e for e in env.api.since(mark, ("sendMessage",)) if f"Choir {t}" in e["body"]["text"]]
+
+    question = projected()
+    check(len(question) == 1 and "on hold" in question[0]["body"]["text"], f"{texts(question)}")
+    ask(env, f"/skip-occurrence {key} {held:%Y-%m-%d %H:%M}", "on hold because of an overlap", "press Review", "Skip")
+    dismissed = tap(env, question[0], "Dismiss")
+    check("Review" in dismissed[0]["body"]["text"], f"{dismissed}")
+    change_date(env, key, at(6, 3, 30))
+    again = projected()
+    check(len(again) == 1 and "on hold" in again[0]["body"]["text"], f"not asked again: {texts(again)}")
+    offer = one(tap(env, again[0], "Review"))
+    tap(env, offer, "Skip")
+    check(not projected(), "asked after Skip")
+    press(env, *confirmation([one(say(env, f"Pause Choir {t}"))]))
+    press(env, *confirmation([one(tap(env, ask(env, "/rules paused"), f"Resume Choir {t}"))]))
+    check(held not in starts(env, key) and at(6, 3, 30) not in starts(env, key) and at(7, 3, 30) in starts(env, key), "wrong dates")
+    clean(env)
+
+
 CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
          ("UX-CLARIFY-OLD", clarify_old), ("UX-CLARIFY-OTHER", clarify_other), ("UX-CONFIRMATION", confirmation_text),
          ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help),
          ("UX-CLAUSE-KEPT", clause_kept), ("UX-SAME-NAME", same_name), ("UX-REMINDER-WORDS", reminder_words),
          ("UX-MODIFY-NEW-REQUEST", modify_new_request), ("UX-CANCEL-PAUSED", cancel_paused),
-         ("UX-SKIP-PLAIN", skip_plain)]
+         ("UX-SKIP-PLAIN", skip_plain), ("UX-REPLACE-AFTER-SKIP", replace_after_skip), ("UX-REPLACE-LENGTH", replace_length),
+         ("UX-MOVED-PAUSED", moved_paused), ("UX-SKIP-YEARLY", skip_yearly), ("UX-SKIP-HELD", skip_held)]

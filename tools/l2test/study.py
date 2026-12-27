@@ -181,6 +181,24 @@ def plan_approve(env):
     ask(env, f"/progress {t}", "none planned", "Next topic: Vectors one")
 
 
+def plan_after_skip(env):
+    """A plan with a skipped and a moved session is changed as a whole. The preview names both; the new plan has all its dates."""
+    t = f"Resumed {tag()}"
+    gid = make(env, t, "Only topic")
+    press(env, *plan(env, f"/plan {t} Mon Tue Wed Thu Fri Sat Sun 5:50am 5 min for 20 sessions"))
+    old = active(env, gid)[0]
+    days = [r[0].astimezone(IST) for r in env.q("SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (old,))]
+    press(env, *plan(env, f"/skip-occurrence {old} {days[2]:%Y-%m-%d %H:%M}", "once?"))
+    press(env, *plan(env, f"/move-occurrence {old} {days[3]:%Y-%m-%d %H:%M} {days[3]:%Y-%m-%d} 05:57", "once?"))
+    press(env, *plan(env, f"/plan {t} move to 5:52am", "replaces the current plan", "Single-date changes are not kept", "Skipped: ", "Moved: "))
+    new = active(env, gid)
+    got = [r[0].astimezone(IST).date() for r in env.q("SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (new[0],))]
+    check(new[0] != old and new[2] == "05:52:00" and got[-1] == days[-1].date() and days[2].date() in got, f"{new} {got}")
+    ask(env, f"/progress {t}", "0 of 1 topics done")
+    check(env.q("SELECT kind,reason FROM e0034_restore.violations('beta')") == [], "restore check")
+    press(env, *plan(env, f"/plan cancel {t}"))
+
+
 def plan_reject(env):
     t = f"Reject {tag()}"
     gid = make(env, t, "Only topic")
@@ -528,6 +546,7 @@ def backup(env):
 
 CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
+    ("L2-AD-PLAN-AFTER-SKIP", plan_after_skip),
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),

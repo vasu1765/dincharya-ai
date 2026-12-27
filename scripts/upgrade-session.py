@@ -69,8 +69,8 @@ CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the instal
 M4_SCOPE = "personal e0038 upgrade session"
 M4_TEXT = {
     "START-DB": "docker start of the parked database only. It must be the Milestone 3 schema, idle, with no uncertain delivery.",
-    "REHEARSE": "Restore it again and apply e0039_00, e0039_01 and e0039_02 there; every existing row must be unchanged.",
-    "MIGRATE": "Apply the same three files to the personal database, then verify rows, defaults, constraints and schema."}
+    "REHEARSE": "Restore it again and apply e0039_00 to e0039_03 there; every existing row must be unchanged.",
+    "MIGRATE": "Apply the same four files to the personal database, then verify rows, defaults, constraints and schema."}
 M4_STEPS = tuple((name, M4_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M4_SCOPE: (M4_STEPS, ROLLBACK)}
 STAGE = {SCOPE: 1, CODE_SCOPE: 1, M4_SCOPE: 3}        # the entry of the release tool's STAGES a procedure applies

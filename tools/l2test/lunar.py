@@ -5,6 +5,8 @@ import hashlib
 import json
 import time
 
+from dincharya import telegram_ui as ui
+
 from .cases import IST, PAN15, by_title, buttons, check, confirmation, occurrences, pan15_request, press, say, texts
 from .ux import tag
 
@@ -16,15 +18,15 @@ def day(n):
     return datetime.now(IST).date() + timedelta(days=n)
 
 
-def publish(env, ordinal, first, end, dates, scope="qualified", withheld=()):
+def publish(env, ordinal, first, end, dates, scope="qualified", withheld=(), months="purnimanta"):
     """One invented period, days counted from today: covered [first, end), with a Tithi on each of `dates`."""
-    fields = dict(frequency="monthly", ordinal=ordinal, month=None, convention="purnimanta", intercalation="ordinary",
+    fields = dict(frequency="monthly", ordinal=ordinal, month=None, convention=months, intercalation="ordinary",
                   repeated="review", birth_basis="explicit_rule")
     artifact = json.dumps(dict(scope=scope, provenance={"kind": "algorithm"}, first=str(day(first)), end=str(day(end)), rule=fields,
                                forecasts=[]))
     digest = hashlib.sha256(artifact.encode()).hexdigest()
-    env.admin.execute("INSERT INTO beta.lunar_profile VALUES(%s,%s,%s,%s,'monthly',%s,NULL,'purnimanta','ordinary','review','explicit_rule')",
-                      (digest, artifact, day(first), day(end), ordinal))
+    env.admin.execute("INSERT INTO beta.lunar_profile VALUES(%s,%s,%s,%s,'monthly',%s,NULL,%s,'ordinary','review','explicit_rule')",
+                      (digest, artifact, day(first), day(end), ordinal, months))
     for n in sorted((*dates, *withheld)):
         cycle = (n + 400) // 28
         identity = json.dumps(dict(cycle=cycle, ordinal=ordinal))
@@ -48,11 +50,11 @@ def end_on(env, digest, n):
     env.admin.execute("ALTER TABLE beta.lunar_profile ENABLE TRIGGER lunar_profile_immutable")
 
 
-def make(env, title, ordinal, clock, *, old=False, both=False, want=""):
+def make(env, title, ordinal, clock, *, old=False, both=False, want="", months="purnimanta"):
     """Confirm an automatic rule. `old`: as if confirmed under the earlier text that named an end date."""
     paksha = "" if both else "Shukla " if ordinal <= 15 else "Krishna "
     mid, confirm, body = pan15_request(env, f"Schedule {title} every {paksha}{TITHI[(ordinal - 1) % 15 + 1]} at {clock} for 1 hour; "
-                                            "Purnimanta; ordinary; review")
+                                            f"{months.capitalize()}; ordinary; review")
     check(want in body, f"{want!r} not in the preview: {body!r}")
     done = press(env, mid, confirm)
     check(any("Confirmed" in x for x in texts(done)), f"no confirmation: {texts(done)}")
@@ -247,18 +249,94 @@ def tap_both(env):
     check(not restart(env, t), "a message although the continuation is in place")
 
 
+def both_with_overlaps(env, ordinal, clock, *overlaps, months="purnimanta"):
+    """A "both Pakshas" rule whose next period has four dates, with an appointment in the way on each of `overlaps`."""
+    t = "sadhana " + tag()
+    for paksha, shift in ((ordinal, 0), (ordinal + 15, 2)):
+        publish(env, paksha, -5, 10, (3 + shift,), months=months)
+        publish(env, paksha, 10, 100, (31 + shift, 60 + shift), months=months)
+    others = [f"bank {tag()}" for _ in overlaps]
+    for other, n in zip(others, overlaps):
+        press(env, *confirmation(say(env, f"Schedule {other} on {day(n)} at {clock} for 30 minutes")))
+    return t, others, make(env, t, ordinal, clock, both=True, months=months)
+
+
+def questions(sent):
+    return [e for e in sent if "Scheduling conflict" in e["body"]["text"]]
+
+
+def answer(env, question, name):
+    """Open the question by its Review button and answer it."""
+    shown = one(press(env, question["result"]["message_id"], buttons(question)[0]["callback_data"]), "This decision covers 1 date:")
+    pick = {b["text"]: b["callback_data"] for b in buttons(shown)}
+    if name == "Approve":
+        press(env, shown["result"]["message_id"], pick["Details"])
+    return press(env, shown["result"]["message_id"], pick[name])
+
+
+def clean(env):
+    found = env.q("SELECT kind,reason FROM e0034_restore.violations('beta')")
+    check(found == [], f"restore check {found}")
+
+
 def conflict_both(env):
-    """One overlap holds all new dates of a "both Pakshas" rule, as for any such rule. The message says so."""
-    t, other = "sadhana " + tag(), "bank " + tag()
-    for ordinal, shift in ((14, 0), (29, 2)):
-        publish(env, ordinal, -5, 10, (3 + shift,))
-        publish(env, ordinal, 10, 100, (31 + shift, 60 + shift))
-    press(env, *confirmation(say(env, f"Schedule {other} on {day(33)} at 11:15 PM for 30 minutes")))
-    pid = make(env, t, 14, "11 PM", both=True)
+    """One overlap holds only its own date of a "both Pakshas" rule. Skip drops only that date, for good."""
+    t, _, pid = both_with_overlaps(env, 14, "11 PM", 33)
     sent = restart(env, t)
-    one([e for e in sent if "now continues" in e["body"]["text"]], "4 dates are on hold because of an overlap")
-    one([e for e in sent if "Scheduling conflict" in e["body"]["text"]], "3 more dates")
+    one([e for e in sent if "now continues" in e["body"]["text"]], "3 dates added", "1 date is on hold because of an overlap")
+    question = one(questions(sent), "is on hold")
+    check("more date" not in question["body"]["text"], f"{texts([question])}")
+    check(dates(env, pid) == [3, 5, 31, 60, 62], f"{dates(env, pid)}")
+    check(not restart(env, t) and dates(env, pid) == [3, 5, 31, 60, 62], "changed or asked twice")
+    answer(env, question, "Skip")
+    check(env.q("SELECT decision FROM beta.occurrence_decision d JOIN beta.occurrence_review r ON r.id=d.review WHERE r.rule=%s", (pid,))
+          == [("skipped",)], "not skipped")
+    check(not restart(env, t) and dates(env, pid) == [3, 5, 31, 60, 62], f"after Skip {dates(env, pid)}")
+    clean(env)
+
+
+def conflict_both_two(env):
+    """Two overlaps are two questions. One is approved; the other date is added by itself once the other appointment is gone."""
+    t, others, pid = both_with_overlaps(env, 13, "1:30 AM", 31, 62, months="amanta")
+    sent = restart(env, t)
+    asked = sorted(questions(sent), key=lambda e: ui.day(day(62)) in e["body"]["text"])
+    check(len(asked) == 2 and dates(env, pid) == [3, 5, 33, 60], f"{texts(asked)} {dates(env, pid)}")
+    answer(env, asked[0], "Approve")
+    check(dates(env, pid) == [3, 5, 31, 33, 60], f"after Approve {dates(env, pid)}")
+    clean(env)
+    press(env, *confirmation(say(env, f"Cancel {others[1]}")))
+    check(not questions(restart(env, t)) and dates(env, pid) == [3, 5, 31, 33, 60, 62], f"after the overlap ended {dates(env, pid)}")
+    check(not restart(env, t) and dates(env, pid) == [3, 5, 31, 33, 60, 62], "changed again")
+    clean(env)
+
+
+def conflict_old_batch(env):
+    """A question asked before the upgrade still covers its whole batch, as it said. Later dates are then handled one by one."""
+    t, _, pid = both_with_overlaps(env, 12, "2:45 AM", 33, months="amanta")
+    env.stop_worker()
+    env.admin.execute("SELECT beta.lunar_continue(p) FROM beta.proposal p WHERE p.id=%s", (pid,))
+    batch = """SELECT f.profile,f.identity,(f.selected_day+p.at_time) AT TIME ZONE 'Asia/Kolkata' AS starts FROM beta.proposal p
+      JOIN beta.lunar_rule_member m ON m.rule=p.id JOIN beta.lunar_forecast f ON f.profile=m.profile
+      WHERE p.id=%(rule)s AND f.selected_day>=%(first)s"""
+    values = dict(rule=pid, first=day(10), held=day(33))
+    env.admin.execute(f"""INSERT INTO beta.occurrence_review(epoch,rule,rule_revision,path,conflict_start,candidates)
+      SELECT p.epoch,p.id,p.revision,'paired',(%(held)s::date+p.at_time) AT TIME ZONE 'Asia/Kolkata',
+        (SELECT jsonb_agg(jsonb_build_object('profile',b.profile,'identity',b.identity,'start',
+           to_char(b.starts AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) ORDER BY b.starts) FROM ({batch}) b)
+      FROM beta.proposal p WHERE p.id=%(rule)s""", values)
+    env.admin.execute(f"""INSERT INTO beta.lunar_generic_occurrence SELECT %(rule)s,b.profile,b.identity,NULL,'conflict' FROM ({batch}) b
+      WHERE (b.starts AT TIME ZONE 'Asia/Kolkata')::date=%(held)s""", values)
+    env.admin.execute("INSERT INTO beta.projection_conflict SELECT rule,conflict_start,rule_revision FROM beta.occurrence_review WHERE rule=%s",
+                      (pid,))
+    question = one(questions(restart(env, t)), "So are 3 more dates")
     check(dates(env, pid) == [3, 5], f"{dates(env, pid)}")
+    shown = one(press(env, question["result"]["message_id"], buttons(question)[0]["callback_data"]), "This decision covers 4 dates:")
+    press(env, shown["result"]["message_id"], next(b["callback_data"] for b in buttons(shown) if b["text"] == "Skip"))
+    for ordinal, shift in ((12, 0), (27, 2)):
+        publish(env, ordinal, 100, 180, (120 + shift,), months="amanta")
+    restart(env, t)
+    check(dates(env, pid) == [3, 5, 120, 122], f"{dates(env, pid)}")
+    clean(env)
 
 
 def reviewed_files(env):
@@ -305,4 +383,5 @@ def conflict(env):
 CASES = [("LUNAR-WARN-ONCE-TAP", fresh(warn_once_and_tap)), ("LUNAR-WARN-LATE", fresh(warn_late)), ("LUNAR-WARN-CRASH", fresh(warn_crash)),
          ("LUNAR-WARN-UNKNOWN", fresh(warn_unknown)), ("LUNAR-WARN-NEVER", fresh(warn_never)), ("LUNAR-CONTINUE", fresh(continue_single)),
          ("LUNAR-CONTINUE-BOTH", fresh(continue_both)), ("LUNAR-GAP", fresh(gap_and_unqualified)), ("LUNAR-CONFLICT", fresh(conflict)),
-         ("LUNAR-TAP-BOTH", fresh(tap_both)), ("LUNAR-CONFLICT-BOTH", fresh(conflict_both)), ("LUNAR-REVIEWED-FILES", reviewed_files)]
+         ("LUNAR-TAP-BOTH", fresh(tap_both)), ("LUNAR-CONFLICT-BOTH", fresh(conflict_both)),
+         ("LUNAR-CONFLICT-BOTH-TWO", fresh(conflict_both_two)), ("LUNAR-CONFLICT-OLD-BATCH", fresh(conflict_old_batch)), ("LUNAR-REVIEWED-FILES", reviewed_files)]

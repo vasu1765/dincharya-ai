@@ -48,7 +48,7 @@ def m4_files():
     from tools.uat.isolated.environment import pinned_files
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m4", "MANIFEST.sha256",
                                                     ("e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql",
-                                                     "e0039_02_skip_plain_rules.sql"))]
+                                                     "e0039_02_skip_plain_rules.sql", "e0039_03_single_dates.sql"))]
 
 
 class Postgres:
