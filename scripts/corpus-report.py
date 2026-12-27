@@ -315,6 +315,8 @@ class World:
             row = (False,)
         elif "ui_reply" in statement or "ui_finish" in statement:
             row = ("ticket",)
+        elif "ui_move_reminders" in statement:
+            rows = []                                # nothing is too late
         elif "ui_lunar_dates" in statement:
             ordinals = args[2]
             self.did.append({"kind": "lunar_search", "tithi": (ordinals[0] - 1) % 15 + 1,
