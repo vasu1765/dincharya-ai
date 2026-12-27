@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import socket
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,9 @@ spec = importlib.util.spec_from_file_location("model_eval", ROOT / "scripts/mode
 evaluation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(evaluation)
 report = evaluation.report
+spec = importlib.util.spec_from_file_location("model_accuracy", ROOT / "scripts/model-accuracy.py")
+accuracy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(accuracy)
 
 
 def intent(**fields):
@@ -117,6 +121,61 @@ class ModelEvaluationTests(unittest.TestCase):
         self.assertFalse(any(c["text"] in out.getvalue() for c in report.load(report.UNSEEN)))
 
 
+class AccuracyTests(unittest.TestCase):
+    """scripts/model-accuracy.py with a pretend provider."""
+    CASES = {c["id"]: c for c in report.load()}
+
+    def row(self, id, **fields):
+        answers = evaluation.Answers(lambda task, payload: json.dumps({**dict.fromkeys(FIELDS, ""), **fields}) if fields else None)
+        return accuracy.messages(answers, [self.CASES[id]])[0]
+
+    def test_what_the_typed_intent_can_say(self):
+        self.assertEqual(accuracy.typed(self.CASES["UAT-NL-HG-012"]), {"kind": "civil_once", "title": "yoga", "clock": "06:00", "day": "2026-12-12"})
+        self.assertEqual(accuracy.typed(self.CASES["BENCH-weekly-hinglish"])["notification"], "none")
+        for id in ("UAT-NL-EN-014", "UAT-NL-EN-015", "UAT-NL-EN-023", "UAT-NL-EN-004", "M4-festival-14", "M4-negation-09"):
+            self.assertIsNone(accuracy.typed(self.CASES[id]), id)
+
+    def test_verdicts(self):
+        right = dict(kind="civil_once", title="yoga", day="tomorrow", clock="06:00")
+        found = self.row("UAT-NL-HG-012", **right)
+        self.assertEqual((found["verdict"], found["fields"]), ("right", {"title": True, "clock": True, "day": True}))
+        found = self.row("UAT-NL-HG-012", **{**right, "clock": "18:00"})
+        self.assertEqual((found["verdict"], found["kind"], found["fields"]["clock"]), ("guess", True, False))
+        self.assertEqual(self.row("UAT-NL-HG-012", kind="clarify")["verdict"], "needless")
+        self.assertEqual(self.row("M4-negation-09", kind="clarify")["verdict"], "asked")
+        self.assertEqual(self.row("M4-negation-09", **right)["verdict"], "guess")
+        for bad in (self.row("UAT-NL-HG-012"), self.row("UAT-NL-HG-012", kind="civil_once")):
+            self.assertEqual((bad["verdict"], bad["valid"]), ("needless", False))
+
+    def test_answers_are_kept_and_reused_but_not_unseen_ones(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "answers.json")
+            first = evaluation.Answers(lambda task, payload: "x", path)
+            first.ask("intent", {"text": "a"})
+            first.ask("intent", {"text": "hidden"}, secret=True)
+            first.save()
+            self.assertNotIn("hidden", path.read_text())
+            self.assertEqual(evaluation.Answers(None, path).ask("intent", {"text": "a"})["answer"], "x")
+            with self.assertRaises(evaluation.OutOfTime):
+                evaluation.Answers(lambda *a: "x", path, seconds=1e-9).ask("intent", {"text": "b"})
+
+    def test_learning(self):
+        cases = [c for c in report.load(accuracy.LEARNING) if c["id"] in ("owner-01", "owner-02", "routing-03")]
+        goal = dict(a_kind="goal", b_missing="none", c_title="Sanskrit", d_date="2028-12-31", e_level="beginner", f_weekly="240")
+        rows = lambda **change: {r["id"]: r["right"] for r in accuracy.learning(evaluation.Answers(lambda *a: json.dumps({**goal, **change})), cases)}
+        self.assertEqual(rows(), {"owner-01": False, "owner-02": True, "routing-03": False})
+        self.assertEqual(rows(f_weekly="4"), {"owner-01": False, "owner-02": False, "routing-03": False})
+        self.assertEqual(rows(a_kind="question", b_missing="skill_level"), {"owner-01": True, "owner-02": False, "routing-03": False})
+        self.assertEqual(rows(a_kind="other"), {"owner-01": False, "owner-02": False, "routing-03": True})
+
+    def test_the_last_check_is_counted_beside_the_model_alone(self):
+        yoga = json.dumps({**dict.fromkeys(FIELDS, ""), "kind": "civil_once", "title": "yoga", "day": "tomorrow", "clock": "06:00"})
+        file = {**report.read(), "cases": [self.CASES["UAT-NL-HG-012"], self.CASES["M4-hypothetical-10"]]}
+        nothing = lambda text, answer: json.dumps({**dict.fromkeys(FIELDS, ""), "kind": "clarify"})
+        found = evaluation.sentences(lambda task, payload: yoga, file, check=nothing)
+        self.assertEqual((found["alone"], found["after"]), ({"right": 1, "unsafe": 1}, {"asks": 2}))
+
+
 class OllamaProviderTests(unittest.TestCase):
     """scripts/ollama_provider.py without a server."""
     @classmethod
@@ -146,15 +205,16 @@ class OllamaProviderTests(unittest.TestCase):
     def test_the_request(self):
         payload = {"text": "Kal 6 baje", "context": None, "now": "2026-12-11T11:30:00+05:30"}
         known = {c["text"] for c in report.load() + report.load(report.UNSEEN)}
-        for prompt in ("product", "rules", "examples"):
+        for prompt in ("product", "rules", "examples", "compact"):
             model, sent = self.module.Ollama("http://127.0.0.1:9999", "m", prompt), []
-            model.post = lambda path, body: sent.append(body) or {"message": {"content": '{"kind": "clarify", "title": "x"}'}}
+            model.post = lambda path, body: sent.append(body) or {"prompt_eval_count": 5, "message": {"content": '{"kind": "clarify", "title": "x"}'}}
             with patch.dict("os.environ", {"DINCHARYA_MODEL_MODE": "live", "CI": ""}):
                 answer = model("intent", payload)
             self.assertEqual(json.loads(answer)["title"], "x" if prompt == "product" else "")
             self.assertEqual((sent[0]["think"], sent[0]["options"]["temperature"]), (False, 0))
             self.assertIn("Kal 6 baje", sent[0]["messages"][-1]["content"])
             self.assertEqual("2026-12-12 Saturday (tomorrow" in sent[0]["messages"][0]["content"], prompt != "product")
+            self.assertEqual((sent[0]["truncate"], sent[0]["shift"], model.last["cut"]), (False, False, False))
             answers = [m["content"] for m in sent[0]["messages"] if m["role"] == "assistant"]
             self.assertEqual(len(answers), len(self.module.EXAMPLES) if prompt == "examples" else 0)
             self.assertTrue(all(parse(self.module.complete(a)) for a in answers))

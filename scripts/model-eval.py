@@ -6,6 +6,9 @@
                         --sheet                     also print its explanations for grading
                         --grades FILE               with the grades: {"X01": true} when the facts agree with the reference
                         --only corpus unseen learning   a part of it; without all three there are no pass marks
+                        --answers FILE              keep the answers and use them again: after a change of the parser only new questions are asked
+                        --seconds N                 stop after N seconds with exit code 75; with --answers the next run continues
+                        --check MODULE:FUNCTION     a last check of every typed answer against its message
                         --log FILE                  save the answers for the corpus and the learning set. Never for unseen sentences
 
 This file holds no model, starts none and downloads nothing. FUNCTION(task, payload) answers one question:
@@ -53,14 +56,52 @@ GRADES = ("correct", "partly", "wrong", "unsure")
 HINGLISH = set("hai hain ka ki ke ko se mein aur nahi hota hoti hote jab yeh ye kya par isliye liye karta karti sakta sakti".split())
 
 
+class OutOfTime(Exception):
+    pass
+
+
+class Answers:
+    """Asks the provider once per question and keeps the answer, its time and its tokens."""
+
+    def __init__(self, provider, path=None, seconds=None):
+        self.provider, self.path, self.end = provider, path, time.monotonic() + seconds if seconds else None
+        self.known = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
+
+    def ask(self, task, payload, secret=False):
+        key = json.dumps([task, payload], ensure_ascii=False, sort_keys=True)
+        if key in self.known:
+            return self.known[key]
+        if self.provider is None:
+            raise SystemExit("An answer is missing. Give --provider.")
+        if self.end and time.monotonic() > self.end:
+            raise OutOfTime
+        start = time.perf_counter()
+        try:
+            answer = self.provider(task, payload)
+        except ValueError:
+            answer = None                                 # no JSON
+        found = dict(answer=answer, seconds=round(time.perf_counter() - start, 3), **getattr(self.provider, "last", {}))
+        if not secret:
+            self.known[key] = found
+        return found
+
+    def save(self):
+        if self.path:
+            self.path.write_text(json.dumps(self.known, ensure_ascii=False, indent=0), encoding="utf-8")
+
+
 class Meter:
     """Calls the provider, and keeps the time and memory of every call."""
 
-    def __init__(self, provider, clock=time.perf_counter):
-        self.provider, self.clock, self.seconds, self.memory = provider, clock, {}, []
+    def __init__(self, provider, clock=time.perf_counter, answers=None):
+        self.provider, self.clock, self.seconds, self.memory, self.answers = provider, clock, {}, [], answers
 
-    def __call__(self, task, payload):
+    def __call__(self, task, payload, secret=False):
         start = self.clock()
+        if self.answers:
+            found = self.answers.ask(task, payload, secret)
+            self.seconds.setdefault(task, []).append(found["seconds"])
+            return found["answer"]
         try:
             return self.provider(task, payload)
         except ValueError:                              # Uninterpretable, invalid JSON: no usable answer
@@ -107,24 +148,30 @@ def judged(case, world, answer):
         {"update_id": request, "message": world.sent_message(text, now, person, chat)}, job, now)))
 
 
-def sentences(ask, file, log=None):
-    """Verdicts before and after the model answered the cases that are not right. `log` receives every answer."""
+def sentences(ask, file, log=None, check=None, secret=False):
+    """Verdicts before and after the model answered the cases that are not right. `log` receives every answer.
+    `check(text, answer)` turns an answer into a question when the message does not support it; its verdicts are counted as well."""
     before = {i: v for i, (v, _) in report.evaluate(file["cases"], file).items()}
-    after, sent = dict(before), 0
+    after, checked, sent = dict(before), dict(before), 0
     for case in file["cases"]:
         found = before[case["id"]] in ("asks", "wrong") and offered(case, file)
         if found and ask:
             world, text, context = found
-            answer = ask("intent", {"text": text, "context": context, "now": world.now.astimezone(report.IST).isoformat()})
+            answer = ask("intent", {"text": text, "context": context, "now": world.now.astimezone(report.IST).isoformat()}, **({"secret": True} if secret else {}))
             after[case["id"]], why = judged(case, world, answer)
+            checked[case["id"]] = after[case["id"]]
+            if check and isinstance(answer, str):
+                checked[case["id"]] = judged(case, offered(case, file)[0], check(text, answer))[0]
             if log is not None:
                 log.append(dict(id=case["id"], language=case["language"], text=case["text"], answer=answer if isinstance(answer, str) else repr(answer),
                                 before=before[case["id"]], after=after[case["id"]], why=why))
         sent += bool(found)
     order = report.VERDICTS.index
+    if check:                                             # this is what the owner would get
+        alone, after = Counter(after.values()), checked
     languages = {name: tuple(Counter(v[c["id"]] for c in file["cases"] if c["language"] == name) for v in (before, after))
                  for name in sorted({c["language"] for c in file["cases"]})}
-    return dict(cases=len(before), languages=languages, before=Counter(before.values()), after=Counter(after.values()), offered=sent,
+    return dict(cases=len(before), languages=languages, before=Counter(before.values()), after=Counter(after.values()), offered=sent, **({"alone": alone} if check else {}),
                 worse=sum(order(after[i]) > order(before[i]) for i in before),
                 points=round(100 * (list(after.values()).count("right") - list(before.values()).count("right")) / len(before), 1))
 
@@ -180,15 +227,15 @@ def times(seconds):
     return seconds[0], median(warm), warm[ceil(0.95 * len(warm)) - 1], warm[-1]
 
 
-def run(provider, grades=None, clock=time.perf_counter, parts=PARTS, log=None):
+def run(provider, grades=None, clock=time.perf_counter, parts=PARTS, log=None, answers=None, check=None):
     """Every number of one evaluation. `provider` None only counts. `log`, a dict, receives the answers, but none for an unseen sentence."""
-    ask = Meter(provider, clock) if provider else None
+    ask = Meter(provider, clock, answers) if provider or answers else None
     learning = report.read(LEARNING)
     log = {} if log is None else log
     with network_guard():
-        if hasattr(provider, "unload"):
+        if hasattr(provider, "unload") and not answers:
             provider.unload()
-        result = {name: sentences(ask, report.read(path), log.setdefault("corpus", []) if name == "corpus" else None)
+        result = {name: sentences(ask, report.read(path), log.setdefault("corpus", []) if name == "corpus" else None, check, name == "unseen" and answers is not None)
                   for name, path in (("corpus", report.CORPUS), ("unseen", report.UNSEEN)) if name in parts}
         if ask:
             if "learning" in parts:
@@ -215,6 +262,11 @@ def marks(result):
              f"{good} good, {false} false" if graded else "not graded yet", good >= MARKS["explanations"] and not false if graded else None)]
 
 
+def load(name):
+    module, _, attribute = (name or "").partition(":")
+    return getattr(importlib.import_module(module), attribute) if name else None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--provider", help="MODULE:FUNCTION")
@@ -222,13 +274,20 @@ def main(argv=None):
     parser.add_argument("--grades", type=Path)
     parser.add_argument("--only", nargs="+", choices=PARTS, default=PARTS)
     parser.add_argument("--log", type=Path)
+    parser.add_argument("--answers", type=Path)
+    parser.add_argument("--seconds", type=int)
+    parser.add_argument("--check", help="MODULE:FUNCTION")
     args = parser.parse_args(argv)
-    provider = None
-    if args.provider:
-        module, _, name = args.provider.partition(":")
-        provider = getattr(importlib.import_module(module), name)
-    log = {}
-    result = run(provider, json.loads(args.grades.read_text(encoding="utf-8")) if args.grades else None, parts=args.only, log=log)
+    provider, check = map(load, (args.provider, args.check))
+    log, answers = {}, Answers(provider, args.answers, args.seconds) if args.answers else None
+    try:
+        result = run(provider, json.loads(args.grades.read_text(encoding="utf-8")) if args.grades else None, parts=args.only, log=log, answers=answers, check=check)
+    except OutOfTime:
+        print("time limit: run it again to continue")
+        return 75
+    finally:
+        if answers:
+            answers.save()
     if args.log:
         args.log.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     show = lambda c: ", ".join(f"{c[v]} {v}" for v in report.VERDICTS)
@@ -238,6 +297,8 @@ def main(argv=None):
         r = result[name]
         print(f"{name} {r['cases']}: {show(r['before'])}; {r['offered']} would go to a model"
               + (f"\n  with the model: {show(r['after'])}; {r['points']:+} points, {r['worse']} worse" if provider else ""))
+        if "alone" in r:
+            print(f"  without the last check: {show(r['alone'])}")
         if provider and name == "corpus":
             for language, (before, after) in r["languages"].items():
                 print(f"  {language}: {show(before)} -> {show(after)}")
