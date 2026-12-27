@@ -870,9 +870,9 @@ def m5_upgrade(env):
     c.approve(env, f"Schedule Later {t} every day at 2:35 AM; none")
     c.press(env, *c.confirmation(c.say(env, f"Pause Early {t}")))
     study.ask(env, "/settings set morning_message 7:00 AM", "I don’t know that setting")
-    old = c.next_minute_due(20)
-    first, _ = c.approve(env, f"Schedule Before {t} on {old:%Y-%m-%d} at {old:%H:%M}; at start")
-    plain = wait_delivery(env, 0, f"Before {t} · ", 120)
+    old, name = c.next_minute_due(20), f"Before {tag()}"
+    first, _ = c.approve(env, f"Schedule {name} on {old:%Y-%m-%d} at {old:%H:%M}; at start")
+    plain = wait_delivery(env, 0, f"{name} · ", 120)
     check(plain and not c.buttons(plain), "no plain reminder before the upgrade")
     until = time.monotonic() + 30
     while [r[0] for r in slots(env, first)] != ["sent"] and time.monotonic() < until:
