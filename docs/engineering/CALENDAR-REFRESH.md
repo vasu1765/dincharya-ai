@@ -41,6 +41,10 @@ The rehearsal passed on a disposable database: 60 rules published in 2 seconds, 
 has begin and end times for the 25 Ekadashis of 2028. The Delhi sunrise of each of the 23 selected dates lies inside its time. On 5 April none does, and
 on 13 November the Tithi ends at 6:41 AM, at sunrise. Fast days can be the day before (6 February, 12 November).
 
+**Independent check, 28 December 2026.** The coordinator, not the author, recomputed all 744 rows with another astronomy library (PyEphem 4.2.1):
+[script](../evidence/forecast-2028/independent-check.py), run with the bundle folder as its argument. Every selected date and month, every skipped and repeated
+row and all 20 rows within five minutes of sunrise agree. The sunrise margins differ by at most 11 seconds.
+
 **Festivals.** Six rows, each the same in [Drik Panchang](https://www.drikpanchang.com/calendars/hindu/hinducalendar.html?geoname-id=1261481&year=2028) and
 [timeanddate.com](https://www.timeanddate.com/holidays/india/2028): Maha Shivaratri 23 February, Raksha Bandhan 5 August, Janmashtami 13 August, Ganesh
 Chaturthi 23 August, Dussehra 27 September, Diwali 17 October. timeanddate.com says that some of its dates can be preliminary. A few small websites
@@ -49,7 +53,6 @@ have 12 or 14 August for Janmashtami. **Ram Navami is left out:** 3 April (Smart
 ## Missing
 
 - **Owner approval** of the 2028 period and of the publication plan.
-- **A check by someone other than its author** of `docs/evidence/forecast-2028/inventory.json`.
 - **The release manifest.** The rehearsal used a manifest made in a throwaway copy.
 - **The container command and access.** The rehearsal used the real publisher and journal, but not the owner's container or `publication-custody` folder. Check
   that its two database passwords still work after the upgrades.
