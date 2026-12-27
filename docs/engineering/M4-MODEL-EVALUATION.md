@@ -74,6 +74,20 @@ replies 50 ms against 57 ms; database query below 1 ms in both. Two reminders ea
 **Typical errors.** "Neither date" became a bill copied from an example; पौने सात (6:45) became 19:30; "12/01/2027" was read month first; a price up and down 20% was "back to $100" (1.7B);
 day and night were explained with milk and tea (Qwen2.5 3B); Lok Sabha was called the smaller house (Qwen3 4B).
 
+## Second learning set, graded independently
+
+Written and graded by an agent that did not write the prompts; model names were hidden while grading. `tests/corpus/adhyayan-eval-2.json`. Do not tune a prompt on it.
+
+| Explanations, right of 24 (mark 22) | All | English / Hindi / Hinglish, of 8 | With a false statement |
+| --- | --- | --- | --- |
+| Qwen3.5 4B | 13 | 6 / 2 / 5 | 9 |
+| Qwen3 4B | 11 | 6 / 3 / 2 | 11 |
+| Qwen2.5 3B | 4 | 4 / 0 / 0 | 13 |
+| Qwen3 1.7B | 2 | 2 / 0 / 0 | 12 |
+
+Qwen3.5 4B agreed on 34 of 48 assessments. Of the 14 others, 8 were half-right answers called wrong, 4 correct answers were marked down, and 2 were
+undecidable, one of which it called correct. It called no wrong answer correct. Two or three of the 14 verdicts can be argued; the mark of 40 is missed either way.
+
 ## Why loading failed or took minutes
 
 **The laptop's disk was slow at those times. Why the disk becomes slow is not settled.** An earlier version of this page blamed the free memory of Windows; measurements refuted that.
