@@ -101,12 +101,12 @@ def change(s, old, now, again):
         words = [n for n, at in enumerate(s.at) if m.start(group) <= at < m.end(group)]
         title = s.original(words[0], words[-1]).strip(' ."“”!')
         return Edit(replace(old, title=title)) if 1 <= len(title) <= 80 else None
-    day = old.days[0] if old.days else None
+    day, following = old.days[0] if old.days else None, False
     if m := s.find(r"(?:on )?(?:the )?(?:next day|day after)(?! tomorrow)"):
         if day is None:
             raise Clarify("That schedule repeats. Name the days, such as every Monday.")
         s.take(m)
-        new, read = replace(new, days=(day + timedelta(days=1),)), True
+        new, read, following = replace(new, days=(day + timedelta(days=1),)), True, True
     if day and (m := s.read(SPAN_BY)):
         new, read = replace(new, days=(day + timedelta(days=number(m[1]) * (7 if m[2] == "week" else 1)),)), True
     if day and new is old and (m := s.read(rf"by ({COUNT}) (day|week)")):
@@ -208,7 +208,7 @@ def change(s, old, now, again):
             reply=f"I couldn’t read “{left[:60]}”, so the preview above is unchanged.")
     if whole(REMIND).search(s.plain) and (clocks or days) and offsets is None:
         return None                                 # "remind me at 5" asks for something new
-    another = again and bool(days) and not old.repeat
+    another = again and not old.repeat and (bool(days) or following and bool(whole("same").search(s.plain)))
     if another and not whole("same").search(s.plain):
         return Edit(reply="One preview holds one date. Confirm this one, then send the other date as a new request.")
     return Edit(new, another=another)
