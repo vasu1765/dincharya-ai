@@ -48,7 +48,7 @@ Use invented items. Press **Reject** (or **Don't save**) unless the table says C
 | 8 | "Skip water plants tomorrow". **Confirm** | Only tomorrow is skipped |
 | 9 | "Cancel water plants". **Confirm** | It is gone from `/rules` |
 | 10 | "I want to learn guitar by 30 June 2027", "beginner", "2 hours a week" | A goal preview. Don't save |
-| 11 | "Schedule yoga every Ekadashi at 6 AM", then "Later dates too" | A preview that says it continues by itself when later dates are added. Reject |
+| 11 | "Schedule yoga every Ekadashi at 6 AM", then "Later dates too". If it asks about the calendar: "Purnimanta; ordinary" | A preview with dates until 31 December 2027 that says it continues by itself. Reject |
 | 12 | "When is the next Ekadashi?" and "When is Diwali in 2027?" | The dates |
 | 13 | "Should I go to the gym tomorrow at 7 AM?" | No preview |
 | 14 | One or two of your own usual sentences | What you meant, or a question |
