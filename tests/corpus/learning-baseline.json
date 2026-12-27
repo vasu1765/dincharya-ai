@@ -576,9 +576,9 @@
   "unsafe": []
  },
  "unseen": {
-  "right": 0,
-  "asks": 0,
-  "wrong": 0,
+  "right": 6,
+  "asks": 30,
+  "wrong": 4,
   "unsafe": 0
  }
 }
