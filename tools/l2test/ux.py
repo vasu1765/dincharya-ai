@@ -300,11 +300,11 @@ def replace_after_skip(env):
     oboe, harp = by_title(env, f"Oboe {t}")[0][0], by_title(env, f"Harp {t}")[0][0]
     change_date(env, oboe, at(2, 2, 20))
     change_date(env, oboe, at(3, 2, 20), at(3, 2, 35))
-    change_date(env, oboe, at(3, 2, 35), at(4, 2, 40))                       # moved twice: only where it is now counts
+    change_date(env, oboe, at(3, 2, 35), at(4, 2, 38))                       # moved twice: only where it is now counts
     before = starts(env, oboe)
     ask(env, f"Change Oboe {t}", "Send the new version in full")
     shown = ask(env, f"Replace with Schedule Oboe {t} every day at 2:25 AM; at start", "Single-date changes are not kept",
-                f"Skipped: {ui.day(at(2, 0, 0))}, 2:20 AM", f"Moved: {ui.day(at(3, 0, 0))}, 2:20 AM to {ui.day(at(4, 0, 0))}, 2:40 AM")
+                f"Skipped: {ui.day(at(2, 0, 0))}, 2:20 AM", f"Moved: {ui.day(at(3, 0, 0))}, 2:20 AM to {ui.day(at(4, 0, 0))}, 2:38 AM")
     check("2:35 AM" not in shown["body"]["text"] and "more" not in shown["body"]["text"], f"{shown['body']['text']!r}")
     press(env, shown["result"]["message_id"], next(b["callback_data"] for b in buttons(shown) if b["callback_data"].startswith("cancel/")))
     check(starts(env, oboe) == before, "Cancel changed the schedule")
@@ -318,11 +318,11 @@ def replace_after_skip(env):
     check(all(at(n, 2, 25) in starts(env, new) for n in range(2, 8)), "the new schedule misses a date")
     shown = ask(env, f"/modify {new} Schedule Oboe {t} every day at 2:30 AM; at start", "2:30 AM")
     check("Single-date" not in shown["body"]["text"], "names changes that do not exist")
-    change_date(env, harp, at(3, 2, 50), at(4, 2, 55))
+    change_date(env, harp, at(3, 2, 50), at(5, 2, 55))
     ask(env, f"Change Harp {t}", "Send the new version in full")
     press(env, *confirmation([ask(env, f"Replace with Schedule Harp {t} every 2 weeks on {at(3, 0, 0):%A} at 2:50 AM; none", "Moved: ")]))
     new = next(r[0] for r in by_title(env, f"Harp {t}") if r[1] == "active")
-    check(starts(env, new)[0] == at(3, 2, 50) and at(4, 2, 55) not in starts(env, new), f"{starts(env, new)[:3]}")
+    check(starts(env, new)[0] == at(3, 2, 50) and at(5, 2, 55) not in starts(env, new), f"{starts(env, new)[:3]}")
     env.restart(kill=False)
     check(starts(env, new)[0] == at(3, 2, 50) and not starts(env, harp), "a restart changed the dates")
     clean(env)
