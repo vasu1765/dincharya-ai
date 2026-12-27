@@ -252,9 +252,11 @@ def fits(s, schedules):
 
 
 def elsewhere(text, schedules, said):
-    """The `fits` that `text` names by a word that is not in `said`, the request that is being talked about."""
+    """The `fits` that `text` names by a word that is not in `said`, the request that is being talked about. Words that any correction
+    can hold name nothing: "no, 6 PM" is not about "No sugar"."""
+    from dincharya import conversation
     s, known = Sentence(text), title_words(said)
-    unsaid = whole(rf"{SMALL}|{TIMED}|minute|hour|day|week|month|year")
+    unsaid = whole(rf"{SMALL}|{TIMED}|{NUMBER}|no|not|sorry|wait|half|quarter|noon|midnight|minute|hour|day|week|month|year|(?!(?:{KIND})(?!\S)){conversation.WORDS.pattern}")
     return [(one, at, level) for one, at, level in fits(s, schedules) for own in [title_words(one.title)]
             if any(word in own and same_word(word, known) not in known and not unsaid.fullmatch(word) for n in at for word in [same_word(stem(s.word(n)), own)])]
 

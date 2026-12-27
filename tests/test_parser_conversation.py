@@ -16,6 +16,9 @@ MORE = {
     "violin": {"title": "Violin class", "repeat": "weekly", "weekdays": ["saturday"], "time": "17:00", "minutes": 60},
     "check": {"title": "Dentist", "repeat": "once", "day": "2026-12-16", "time": "16:30"},
     "check2": {"title": "Dentist for Dadi", "repeat": "once", "day": "2026-12-18", "time": "11:00"},
+    "sugar": {"title": "No sugar", "repeat": "daily", "time": "09:00"},
+    "sheet": {"title": "Time sheet", "repeat": "daily", "time": "09:30"},
+    "half": {"title": "Half marathon", "repeat": "daily", "time": "05:30"},
     "walk1": {"title": "Morning walk", "repeat": "daily", "time": "06:45"},
     "walk2": {"title": "Evening walk", "repeat": "daily", "time": "18:30"},
     "asha": {"title": "Meeting with Ravi", "repeat": "once", "day": "2026-12-14", "time": "17:00", "minutes": 30},
@@ -56,6 +59,11 @@ class Conversation(unittest.TestCase):
         self.does("check", DENTIST, "move the dentist to 6 pm", kind="civil_once", time="18:00")
         self.does("yoga", DENTIST, "call it Yoga", kind="civil_once", title="Yoga")
         self.asks("mama", (DENTIST, "move the meeting to 6 pm"), "Which one", "dentist", "Meeting with Asha")
+
+    def test_an_ordinary_word_does_not_name_another_schedule(self):
+        for text, at in (("no, 6 PM", "18:00"), ("change the time to 6 PM", "18:00"), ("make it half past six in the evening", "18:30")):
+            self.does("sugar sheet half", DENTIST, text, title="dentist", time=at)
+        self.does("sugar", DENTIST, "move sugar to 10 AM", target="No sugar")
 
     def test_a_number_means_the_open_list_first(self):
         text = "Schedule tea tomorrow at 1 PM and soup tomorrow at 5 PM"
