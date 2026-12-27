@@ -3,6 +3,16 @@
 **Release `759800b` was installed on 27 December 2026.** Its personal acceptance found two failures in learning requests. This corrective release fixes them.
 It changes no database file, so the upgrade is shorter. Installing it needs the owner's approval.
 
+## Result of the personal acceptance
+
+Corrective release `ad4bb3f` was installed by the owner on 28 December 2026 (IST); every stage passed. The approval ends on 1 February 2027, 00:12 IST.
+
+The owner reported on 28 December that these work in the personal Telegram: the Sanskrit goal and its topics, a recurring study session, the reminder on time
+with the right topic, reporting it as done, the next revision date, the next topic, progress and history.
+
+Open: the owner's confirmation of both original messages (step 4 and one line ending with a full stop), and the first nightly maintenance with the
+weekly restore check.
+
 ## Corrective release
 
 | You sent | What happened | Cause |

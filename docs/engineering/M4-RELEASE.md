@@ -34,28 +34,36 @@ database, compares every existing row and renews the approval for 35 days. What 
 
 ## 2. Personal acceptance (about fifteen minutes, in Telegram)
 
-Use invented items; press Reject unless the table says Confirm.
+Use invented items. Press **Reject** (or **Don't save**) unless the table says Confirm.
 
 | # | You send | You should see |
 | --- | --- | --- |
 | 1 | `/today` and `/rules` | The same schedules as before |
-| 2 | "Remind me to call Ravi tomorrow at 5", then "PM" | A question, then a preview for 5 PM |
-| 3 | "make it 6 PM" | A new preview for 6 PM; the old one is closed |
-| 4 | "कल शाम 6 बजे रवि को फ़ोन करना याद दिलाना" | A preview for tomorrow, 6 PM |
+| 2 | "Remind me to call Ravi tomorrow at 5", then "PM", then "make it 6 PM" | A question, a preview for 5 PM, then a new one for 6 PM. Reject |
+| 3 | "कल शाम 6 बजे रवि को फ़ोन करना याद दिलाना" | A preview for tomorrow, 6 PM, with "Kal = tomorrow". Reject |
+| 4 | "kal shaam 6 baje Ravi ko call karna yaad dilana", then "7 baje kar do" | A preview for 6 PM, then for 7 PM. Reject |
 | 5 | "Lunch on Sunday at 1 PM and dentist on Monday at 5 PM" | A list with one button for each |
-| 6 | "Remind me to water plants every day at" and a time 15 minutes from now, then Confirm | "Reminders: at start" in the preview, and one reminder at that time |
-| 7 | "Skip water plants tomorrow", then Confirm | Only tomorrow's date is skipped |
-| 8 | "Cancel water plants", then Confirm | Cancelled; no longer in `/rules` |
-| 9 | "Should I go to the gym tomorrow at 7 AM?" | No preview |
-| 10 | "When is the next Ekadashi?" and "When is Diwali in 2027?" | The dates |
-| 11 | One of your own usual sentences | What you meant, or a question |
+| 6 | "Remind me to water plants every day at" and a time 15 minutes from now. **Confirm** | "Reminders: at start", and one reminder at that time |
+| 7 | "Move water plants to 9 PM". **Confirm** | The preview shows the old and the new time |
+| 8 | "Skip water plants tomorrow". **Confirm** | Only tomorrow is skipped |
+| 9 | "Cancel water plants". **Confirm** | It is gone from `/rules` |
+| 10 | "I want to learn guitar by 30 June 2027", "beginner", "2 hours a week" | A goal preview. Don't save |
+| 11 | "Schedule yoga every Ekadashi at 6 AM", then "Later dates too" | A preview that says it continues by itself when later dates are added. Reject |
+| 12 | "When is the next Ekadashi?" and "When is Diwali in 2027?" | The dates |
+| 13 | "Should I go to the gym tomorrow at 7 AM?" | No preview |
+| 14 | One or two of your own usual sentences | What you meant, or a question |
 
-M4 is ready to accept when all eleven work and the next morning's `personal-operate.py check` shows a maintenance run.
+Send "kal" messages after 4 AM: just after midnight the bot asks which day is meant.
+
+The real continuation of a lunar schedule can only be seen when dates for 2028 are published. It was tested on a separate database.
+
+M4 is ready to accept when all steps work and, after the next 03:30, `personal-operate.py status` shows that night's maintenance and a restore check that has not failed.
 
 ## Known limits
 
 - Unusual wordings still get a question. On 100 sentences the parser's author never saw, 81 were understood, 19 got a question and none was wrong.
 - "Stop gym from Monday" asks when no date is left before Monday: cancel the whole schedule, or skip Monday.
+- "And the same for the day after" replaces the open preview instead of keeping both. Fixed for the next release.
 - One message has room for 400 characters; commands for 1,000.
 - Festival dates are in a table for 2026 and 2027. Holi is left out because the sources differ. 2028 is added by hand.
 - If the program stops in the moment in which an expiry warning is being sent, that one warning is lost.
