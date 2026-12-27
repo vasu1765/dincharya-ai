@@ -73,7 +73,8 @@ free-time database functions.
 - Target: manage, question and hypothetical, 41 of 51 right (6 today). The corpus runner has invented saved schedules for this.
 - `NL-MOVE-RULE`, `NL-SKIP-ONE-DAY`, `NL-TWO-MATCHES`, `NL-AM-I-FREE`, `NL-CANCEL-ALL-ASKS`.
 - One date of a plain daily, weekly or yearly schedule can now be skipped or moved too (`e0039_02`, `UX-SKIP-PLAIN`). Before, only extended rules could.
-- Still open here: a schedule with a skipped or moved date cannot be changed as a whole. The reply must say so and offer cancel and create.
+- A schedule or study plan with a skipped or moved date can be changed as a whole (`e0039_03`, `UX-REPLACE-AFTER-SKIP`). The preview names up to
+  three single-date changes that are not kept. The new schedule applies to all its dates.
 
 **WP5. Several items, learning sentences.** Edit `intents.py`, `conversation.py`, `adhyayan/intent.py`, `adhyayan/gateway.py`.
 - D4: one list with a button for each item, up to three. A button that was used does not close the others.
