@@ -161,7 +161,8 @@ for _name in set(DOCUMENTED_ORDER):
 def tree_state(root, skip):
     state = {}
     for base, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__") and os.path.join(base, d) != skip]
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__") and not d.startswith(".l2r-sup-")      # test_uat_l2r_supervisor
+                   and os.path.join(base, d) != skip]
         for name in files:
             path = os.path.join(base, name)
             try:
