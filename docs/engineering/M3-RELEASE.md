@@ -43,7 +43,7 @@ STOP stays in place until you type `enable`.
 | 1 | `/today` and `/rules` | The same schedules, in the new layout |
 | 2 | `/learn Test` | "Learning is off" |
 | 3 | `/settings study on`, then Save | Learning settings, on |
-| 4 | `/learn Sanskrit`, then `31st December 2028`, `beginner`, `4 hours a week.` | A preview with 31 Dec 2028; press No |
+| 4 | `/learn Sanskrit`, then `31st December 2028`, `beginner`, `4 hours a week.` | A preview with 31 Dec 2028; press Don't save |
 | 4b | `/learn` with your real goal in one line, ending with a full stop, then Save | The goal |
 | 5 | `/topics GOAL: first; second`, then Save | Topics saved |
 | 6 | `/plan GOAL` with today's weekday, a time 10 minutes from now, `20 min for 1 session` | A preview; confirm it |
