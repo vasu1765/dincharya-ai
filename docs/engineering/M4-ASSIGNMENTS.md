@@ -1,12 +1,12 @@
 # M4 work packages: understanding ordinary sentences
 
-**Not started.** M4 starts only after the owner accepts Milestone 3. Design: [M4 specification](../M4_INTELLIGENCE_SPEC.md), with the owner's seven
-decisions (D1 to D7 below) in its section 8. Where the two differ, this file and section 8 are right.
+**In preparation.** WP1 to WP8 start when M3 personal acceptance has passed; WP0 and WP9 to WP11 are prepared now. Design:
+[M4 specification](../M4_INTELLIGENCE_SPEC.md). Its section 8 has the seven decisions (D1 to D7 below), all approved as recommended (decision D31). Where the two differ, this file and section 8 are right.
 
 **Who:** Claude implements and reviews every package. A second Claude session, which did not write the parser, writes the unseen sentences and does the
 review. Codex does one review of the whole of M4 before its release, not one per package.
 
-**Database:** no package needs a migration. If one seems to need it, stop and ask the owner.
+**Database:** one migration step for all of M4, in `database/experimental/m4`. Only WP9 and, if necessary, WP10 use it. The language packages need none.
 
 ## Start point
 
@@ -26,9 +26,12 @@ Measured on 26 December 2026 with `scripts/corpus-report.py` on the M3 candidate
 | WP3 | Open question and last draft | M | WP2 | D3 | WP7 |
 | WP4 | Find and change saved schedules | M | WP3 | none | WP5, WP7 |
 | WP5 | Several items, learning sentences | S | WP3 | D4 | WP4, WP7 |
-| WP6 | Look at a model | S | WP5 | D5 | WP8 |
+| WP6 | Evaluate a local model | M | WP5 | D5 | WP8 |
 | WP7 | Festival dates from a table | S | a: WP1, b: WP2 | D6 | WP2 to WP5 |
 | WP8 | Last fixes and release | M | WP4, WP5 | none | WP6 |
+| WP9 | Cancel a paused schedule | S | none | approved | all |
+| WP10 | Lunar expiry warning, then continuation | M | none | approved | all |
+| WP11 | Remove the three parser approval locks | S | M3 accepted | approved | before WP1 |
 
 Packages that run together use separate branches. Only one of them edits `daily_live.py` at a time. Merge WP4 before WP5.
 
@@ -48,7 +51,7 @@ read them before the package is measured. Add the empty suite `tools/l2test/lang
 left-over words). Move the routing out of `daily_live.py`; the old parsers stay behind it. Edit `local_intent.py`, `recurring_intent.py`, `beta_preview.py`, `feedback_intent.py`.
 - Target: negation, quoted, confirm and out-of-scope, 43 of 50 right (12 today). No single message gives a wrong result.
 - Also correct the festival reply that says lunar scheduling is withheld.
-- `NL-REFUSE`, `NL-QUOTED-TITLE`, `NL-LEFT-OVER-WORD`. If D7 is not answered, `recurring_intent.py` waits and the rest goes on.
+- `NL-REFUSE`, `NL-QUOTED-TITLE`, `NL-LEFT-OVER-WORD`.
 
 **WP2. Dates, times and words.** New `dincharya/read_fields.py`: finds date, time, length and reminder anywhere in English, Hindi or Hinglish.
 Edit `local_intent.py`, `clarify_options.py`, `gregorian_intent.py`, `lunar_natural.py`, `daily_queries.py`, `historical_intent.py`, `preference_review.py`.
@@ -75,8 +78,12 @@ free-time database functions.
   with learning on. Today it runs them with learning off, so the study number says nothing yet.
 - `NL-TWO-ITEMS`, `NL-LEARN-OR-SCHEDULE`.
 
-**WP6. Look at a model.** List what still fails and say what a local model could fix. Stop there. Add nothing unless the owner asks for it. If he does, it must gain 10 points on
-the unseen sentences, with nothing unsafe and nothing worse.
+**WP6. Evaluate a local model.** Prepared now as `scripts/model-eval.py`; it runs after WP5 has been measured. Two separate questions:
+- **Sentences the parser does not understand.** The model only proposes typed fields; the same checks, preview and Confirm follow. To be used, it must gain
+  10 points on the unseen sentences, with nothing unsafe and nothing worse.
+- **Adhyayan explanations and assessments.** Marked against reference answers. The model never changes a score or a topic by itself.
+- Candidates must fit the laptop (6 GB of graphics memory) and leave the bot and its database enough memory. If the model is off or slow, everything
+  else works as before. The owner sees the result, with its speed and memory, before a model becomes part of regular operation.
 
 **WP7. Festival dates from a table.** Change `daily_observance.py` into one small table: festival, year, tradition, date and source. (a) "When is Diwali in 2027?".
 (b) "2 days before Diwali at 9 AM": one ordinary dated preview that names the festival date.
@@ -86,6 +93,15 @@ the unseen sentences, with nothing unsafe and nothing worse.
 **WP8. Last fixes and release.** The targets above add up to 299 of 364, and M4 needs 310 (85%). So plan one round of fixes for about 11 cases.
 - M4 is ready when 310 of 364 are right, Hindi and Hinglish are each 80%, nothing is wrong or unsafe, and all four suites pass.
 - Then the one Codex review, its corrections, and the owner's short personal run in Telegram. The owner installs the release.
+
+**WP9. Cancel a paused schedule.** Built on `development/m4-01`: Cancel beside Resume in `/rules paused`, "Cancel yoga" also finds a paused one, a paused
+study plan can be cancelled, and a paused lunar schedule is listed so that it can be cancelled. `e0039_00`, `UX-CANCEL-PAUSED`.
+
+**WP10. Lunar schedules that run out.** (a) One Telegram message 14 days before the last date. (b) Automatic continuation into the next adjacent, qualified and
+published period. No gap, no repeated date, and never past published dates.
+
+**WP11. Remove the approval locks.** Three M2 locks refuse any edit to the old parser. The byte comparison goes for `recurring_intent.py`, `beta_preview.py` and
+`test_beta_cycle1.py` only; their tests, the other 69 reviewed files and review stay.
 
 ## Do not build
 

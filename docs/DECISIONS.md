@@ -1,5 +1,18 @@
 # Development decisions
 
+## D31 — Milestone 4 decisions; release 759800b approved (27 December 2026)
+
+- The owner approves installing M3 release `759800b`, with its source re-adoption record.
+- All seven M4 questions are approved as recommended ([specification, section 8](M4_INTELLIGENCE_SPEC.md)).
+- **The hybrid design stays.** The deterministic parser comes first and is measured on the 400 sentences. Then a local model is evaluated for two uses:
+  the sentences that are still not understood, and Adhyayan's explanations and assessments. No cloud or paid model.
+- Approved features: a warning 14 days before a lunar schedule's dates run out, cancelling a paused schedule, and automatic continuation of a lunar
+  schedule across adjacent qualified calendar periods.
+- After M3 personal acceptance, the M2 approval locks on the parser are removed from `dincharya/recurring_intent.py`, `dincharya/beta_preview.py` and
+  `tests/test_beta_cycle1.py`. Ordinary regression tests and review still apply to them.
+- M4 may be prepared now. Its main packages start, without further approval, when M3 personal acceptance has passed. Merging and installing stay
+  owner decisions. Claude and its subagents do the work until 3 January; Codex reviews only critical integration and database changes.
+
 ## D30 — 35-day approvals, weekly restore check, date corrections (27 December 2026)
 
 - The owner approved approvals of 35 days. `e0038_02` lets the database accept exactly 7 or 35 days; releases and renewals now ask for 35.

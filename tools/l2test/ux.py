@@ -218,8 +218,31 @@ def settings_help(env):
     check(any("Settings approved" in x for x in texts(done)) and unsettled(env) == 0, f"{texts(done)}")
 
 
+def cancel_paused(env):
+    """A paused schedule is cancelled from the paused list or by its name, without resuming it, and stays cancelled."""
+    t = tag()
+    approve(env, f"Schedule Walk {t} every day at 2:05 AM; none")
+    approve(env, f"Schedule Swim {t} every 2 weeks on Friday at 2:10 AM; none")
+    for name in ("Walk", "Swim"):
+        press(env, *confirmation([one(say(env, f"Pause {name} {t}"))]))
+        check(by_title(env, f"{name} {t}")[0][1] == "paused", f"{name} not paused")
+    listed = ask(env, "/rules paused", f"Walk {t}", f"Swim {t}")
+    first = one(tap(env, listed, f"Cancel Walk {t}"))
+    check(f"Cancel Walk {t}?" in first["body"]["text"], f"preview {first['body']['text']!r}")
+    kept = next(b["callback_data"] for b in buttons(first) if b["text"] == "Keep it")
+    press(env, first["result"]["message_id"], kept)
+    check(by_title(env, f"Walk {t}")[0][1] == "paused", "Keep it changed the schedule")
+    press(env, *confirmation([one(tap(env, ask(env, "/rules paused"), f"Cancel Walk {t}"))]))
+    env.restart(kill=False)
+    press(env, *confirmation([one(say(env, f"Cancel Swim {t}"))]))
+    for name in ("Walk", "Swim"):
+        state = [r[1] for r in by_title(env, f"{name} {t}") if r[1] in ("active", "paused")]
+        check(state == [] and not occurrences(env, by_title(env, f"{name} {t}")[0][0]), f"{name} not cancelled: {state}")
+    check(unsettled(env) == 0, "unfinished replies")
+
+
 CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
          ("UX-CLARIFY-OLD", clarify_old), ("UX-CLARIFY-OTHER", clarify_other), ("UX-CONFIRMATION", confirmation_text),
          ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help),
          ("UX-CLAUSE-KEPT", clause_kept), ("UX-SAME-NAME", same_name), ("UX-REMINDER-WORDS", reminder_words),
-         ("UX-MODIFY-NEW-REQUEST", modify_new_request)]
+         ("UX-MODIFY-NEW-REQUEST", modify_new_request), ("UX-CANCEL-PAUSED", cancel_paused)]

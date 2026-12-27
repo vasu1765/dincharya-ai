@@ -174,7 +174,6 @@ def plan_approve(env):
     press(env, *plan(env, f"/plan pause {t}"))
     check(sum(r[1] == "paused" for r in rules(env, gid)) == 1, f"pause {rules(env, gid)}")
     ask(env, f"/progress {t}", "plan paused")
-    ask(env, f"/plan cancel {t}", "Resume it before")
     press(env, *plan(env, f"/plan resume {t}"))
     active(env, gid)
     press(env, *plan(env, f"/plan cancel {t}", "Its future dates and reminders stop"))
@@ -309,8 +308,7 @@ def lifecycle(env):
     press(env, *plan(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions"))
     ask(env, f"/goal finish {t}", f"/plan cancel {t}")                  # the calendar changes only by its own confirmation
     press(env, *plan(env, f"/plan pause {t}"))
-    ask(env, f"/goal archive {t}", f"/plan resume {t} and then /plan cancel {t}")     # a paused plan could be resumed later
-    press(env, *plan(env, f"/plan resume {t}"))
+    ask(env, f"/goal archive {t}", f"Send /plan cancel {t} first")      # a paused plan could be resumed later
     press(env, *plan(env, f"/plan cancel {t}"))
     save(env, ask(env, f"/goal change {t} by 30 June 2030, advanced, 3 hours a week", "Level: advanced · by 30 Jun 2030 · 180 min a week"), "180 min a week")
     check(state()[2:4] == ("advanced", 180) and str(state()[4]) == "2030-06-30", f"goal {state()}")

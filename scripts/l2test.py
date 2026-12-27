@@ -25,7 +25,7 @@ def main(argv=None):
         suite = {"study": study, "ux": ux}[args.suite].CASES
         if args.mode == "live":
             p.error(f"the {args.suite} suite runs offline only")
-        args.learning = args.learning or args.suite == "study"
+        args.learning = True            # both need the current schema
         chosen = [c for c in suite if not args.case or c[0] in args.case]
         if len(chosen) != len(set(args.case or [c[0] for c in suite])):
             p.error("unknown case id")

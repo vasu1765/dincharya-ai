@@ -864,9 +864,13 @@ class LiveReview(AnswerButtons,PersonalReview):
         actions={}
         keyboard=[]
         for rule,revision,title in rows:
-            token=f"rule/{uuid4()}"
-            actions[token]=(now.timestamp()+900,"resume",rule,revision)
-            keyboard.append([(f"Resume {title}",token)])
+            lunar=self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()==(True,)
+            line=[]
+            for action in ("cancel",) if lunar else ("resume","cancel"):    # a paused lunar schedule cannot start again
+                token=f"rule/{uuid4()}"
+                actions[token]=(now.timestamp()+900,action,rule,revision)
+                line.append((f"{action.capitalize()} {title}",token))
+            keyboard.append(line)
         more=f"\nNext page: /rules paused {page+1}" if len(rows)==6 and page<17 else ""
         return self.send_rules(request,"Paused schedules\n"+"\n".join(title for _,_,title in rows)+more,keyboard,actions)
 

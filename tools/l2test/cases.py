@@ -628,7 +628,14 @@ def lunar_schedule(env):
     check(slots == len(starts), f"{slots} slots for {len(starts)} occurrences")
     listing = say(env, "/rules")
     check(any(t in x and "Every lunar month at 6:00 AM" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
-    cmid, cdata = rule_button(env, t, "Cancel")
+    if env.pg.learning:                         # the current schema: a paused lunar schedule is listed, only to be cancelled
+        press(env, *confirmation(press(env, *rule_button(env, t, "Pause"))))
+        check(by_title(env, t)[0][1] == "paused" and not occurrences(env, pid), "lunar rule not paused")
+        paused = next(e for e in say(env, "/rules paused") if t in e["body"]["text"])
+        check([b["text"] for b in buttons(paused)] == [f"Cancel {by_title(env, t)[0][5]}"], f"paused lunar buttons {buttons(paused)}")
+        cmid, cdata = paused["result"]["message_id"], buttons(paused)[0]["callback_data"]
+    else:
+        cmid, cdata = rule_button(env, t, "Cancel")
     pv = press(env, cmid, cdata)
     press(env, *confirmation(pv))
     check(by_title(env, t)[0][1] == "cancelled" and not occurrences(env, pid), "lunar rule not cancelled")

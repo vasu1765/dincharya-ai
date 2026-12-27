@@ -150,7 +150,7 @@ class AnswerButtons:
         name, kind = (after["name"], after["kind"]) if after else before.groups() if before else (said, "")
         only_reminders = kind.casefold().startswith("reminder")
         if only_reminders and operation in ("cancel", "pause"):
-            titles = [title for title, *_ in self.known(operation, lambda title: named(title, name), brief=True)]
+            titles = [title for title, *_ in self.known("pause", lambda title: named(title, name), brief=True)]
             if titles:
                 shown = ui.label(plain(name, False))
                 return self.ask(request, f"Do you mean only the reminders of {shown}, or the whole schedule?",
@@ -187,13 +187,17 @@ class AnswerButtons:
                      for rule, revision, title in self.paused_rules() if wanted(title)]
         else:
             found = [(row[2], "" if brief else self.details(row), row[0], row[1]) for row in self.active_rules() if wanted(row[2])]
+            if operation == "cancel" and getattr(self, "conflict_router", None) is not None:
+                found += [(title, "Paused", rule, revision) for rule, revision, title in self.paused_rules() if wanted(title)]
         same = Counter((plain(title), details) for title, details, *_ in found)
         return [(title, details if same[plain(title), details] == 1 else " · ".join(filter(None, (details, f"ID {str(rule)[:8]}"))), rule, revision)
                 for title, details, rule, revision in found]
 
     def about(self, operation, rule):
         """(title, details) of one schedule, with the same details as in a list of schedules with its title."""
-        rows = [(row[2], row[0]) for row in self.active_rules()] if operation != "resume" else [(row[2], row[0]) for row in self.paused_rules()]
+        rows = [(row[2], row[0]) for row in self.active_rules()] if operation != "resume" else []
+        if operation == "resume" or (operation == "cancel" and getattr(self, "conflict_router", None) is not None):
+            rows += [(row[2], row[0]) for row in self.paused_rules()]
         title = next((title for title, key in rows if str(key) == str(rule)), None)
         if title is None:
             return None, ""

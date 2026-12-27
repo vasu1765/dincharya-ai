@@ -201,8 +201,7 @@ class Study:
         if state == goal["state"]:
             raise Clarify(f"{title} is already {'active' if state == 'active' else 'finished'}.")
         if state in ("completed", "archived") and goal["plan"] and goal["plan"]["state"] in ("active", "paused"):
-            raise Clarify(f"{title} still has a study plan in your calendar. Send " + (
-                f"/plan resume {title} and then " if goal["plan"]["state"] == "paused" else "") + f"/plan cancel {title} first.")
+            raise Clarify(f"{title} still has a study plan in your calendar. Send /plan cancel {title} first.")
         if goal["state"] == "archived" or "title" in changes:
             if any(g["id"] != goal["id"] and g["state"] != "archived" and g["title"].casefold() == wanted.casefold() for g in goals):
                 raise Clarify(f"You already have a goal called {wanted}. Rename that one first.")
@@ -295,8 +294,8 @@ class Study:
                 raise Clarify(f"{goal['title']} has no study plan.")
             if action in ("plan_pause", "plan_resume", "plan_cancel"):
                 word = action[5:]
-                if word != "resume" and current["state"] == "paused":
-                    raise Clarify("This plan is paused." + (" Resume it before you cancel it." if word == "cancel" else ""))
+                if word == "pause" and current["state"] == "paused":
+                    raise Clarify("This plan is already paused.")
                 if word == "resume" and current["state"] == "active":
                     raise Clarify("This plan is already active.")
                 return self.review.rule_operation(request, word, UUID(current["rule"]), current["revision"])

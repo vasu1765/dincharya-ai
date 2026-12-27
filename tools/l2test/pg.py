@@ -43,6 +43,12 @@ def learning_files():
                                                     ("e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql"))]
 
 
+def m4_files():
+    """The M4 migration (manifest-pinned), applied after the learning package."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m4", "MANIFEST.sha256", ("e0039_00_cancel_paused.sql",))]
+
+
 class Postgres:
     def __init__(self, learning=False):
         self.learning = learning
@@ -105,7 +111,7 @@ class Postgres:
         return len(files)
 
     def migration_files(self):
-        return migration_files() + (learning_files() if self.learning else [])
+        return migration_files() + (learning_files() + m4_files() if self.learning else [])
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg
