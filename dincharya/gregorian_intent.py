@@ -107,7 +107,7 @@ def _rule_text(raw):
             quoted = TITLE.fullmatch(title)
             if not quoted and _SIGNAL.search(title):
                 raise Clarify("Give one activity and one recurrence interval.")
-            title = next(x for x in quoted.groups() if x is not None) if quoted else re.sub('["“”]', "", title)
+            title = next(x for x in quoted.groups() if x is not None) if quoted else title
             fields = found.groupdict()
             cadence = (fields.get("freq") or "weekly").casefold()
             if cadence in ("weekdays", "weekends"):

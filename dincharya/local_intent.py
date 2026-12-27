@@ -281,6 +281,8 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
         return Recognition("clarify", "create", reason=REFUSED)
     action = identify_action(text)
     parameters = extract_parameters(text)
+    if "observance" in parameters and "observance" not in extract_parameters(TITLE.sub("x", text)):
+        del parameters["observance"]            # "Holi shopping" in quotes is only a name
     if action and not action.affirmative:
         return Recognition("clarify", action.kind, parameters, reason=action.reason)
     missing = MISSING_CLOCK.fullmatch(text.strip().rstrip(".!")) if action and action.kind=="create" else None

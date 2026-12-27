@@ -285,6 +285,18 @@ def cancel_all_asks(env):
     check([r[1] for r in by_title(env, t)] == ["active"], "a schedule was cancelled")
 
 
+def said_in_passing(env):
+    """A sentence without a command word still means the saved schedule. Its name can be in the other script."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Meeting {t} every day at 5:20 AM; none"), t)
+    skip = ask(env, f"I don't want to do Meeting {t} tomorrow", "Skip", ui.day(day(1)))
+    press(env, *confirmation([skip]))
+    stop = ask(env, f"मीटिंग {t} ab nahi chahiye", "Cancel", f"Meeting {t}")
+    check([r[1] for r in by_title(env, t)] == ["active"], "changed before Confirm")
+    press(env, *confirmation([stop]))
+    check("active" not in [r[1] for r in by_title(env, t)], "the schedule is still active")
+
+
 def festival():
     """The next festival of the table that is at least five days ahead: (name, date)."""
     return min(((name.title(), date.fromisoformat(d)) for name, _, d, _ in TABLE if date.fromisoformat(d) >= day(5)), key=lambda row: row[1])
@@ -333,5 +345,5 @@ CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily),
          ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
          ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
          ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
-         ("NL-CANCEL-ALL-ASKS", cancel_all_asks),
+         ("NL-CANCEL-ALL-ASKS", cancel_all_asks), ("NL-SAID-IN-PASSING", said_in_passing),
          ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]

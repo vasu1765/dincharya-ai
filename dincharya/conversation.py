@@ -27,7 +27,7 @@ SOONER = ("earlier", "early", "before", "jaldi", "जल्दी", "forward", "
 CHANGE = r"(?:make|change|move|shift|set|push|reschedule|update|badal\S*|बदल\S*|kar|karo|kardo|do|dena|कर|करो|दो|देना|karna|करना|rakho|रखो)"
 WORDS = whole(rf"(?:{CHANGE}|it|that|this|the|a|an|my|i|to|at|on|for|by|of|in|from|with|only|just|once|please|also|too|and|then|same|again|add|is|be|should|will|let|instead|"
               r"take|takes|lasts|lagega|lagenge|lagta|लगेगा|लगेंगे|लगता|ab|अब|extend|longer|shorter|long|wrong|oh|meant|now|yes|ok|appointment|event|meeting|one|time|date|day|reminder|repeat|start|starting|"
-              r"ko|ka|se|से|ise|isko|iska|इसे|इसको|इसका|hai|bhi|भी|aur|और|wala|vala|wali|वाला|ji|sirf|सिर्फ|galat|गलत|samay|समय|shuru|शुरू|,|\.|!|-)")
+              r"ko|ka|badalkar|बदलकर|liye|lie|लिए|se|से|ise|isko|iska|इसे|इसको|इसका|hai|bhi|भी|aur|और|wala|vala|wali|वाला|ji|sirf|सिर्फ|galat|गलत|samay|समय|shuru|शुरू|,|\.|!|-)")
 ALSO = r"also|too|add|same|bhi|भी|and|aur|और"
 
 
@@ -105,7 +105,10 @@ def change(s, old, now, again):
         new, read = replace(new, days=(day + timedelta(days=1),)), True
     if day and (m := s.read(SPAN_BY)):
         new, read = replace(new, days=(day + timedelta(days=number(m[1]) * (7 if m[2] == "week" else 1)),)), True
-    if m := s.read(rf"({COUNT}) (day|week) (later|earlier|before(?= kar| karo| kardo| कर))|(next) (week)(?: instead)?$"):
+    if day and new is old and (m := s.read(rf"by ({COUNT}) (day|week)")):
+        ahead = number(m[1]) * (7 if m[2] == "week" else 1)
+        new, read = replace(new, days=(day + timedelta(days=-ahead if whole("prepone|preponed|bring|brought|advance").search(s.plain) else ahead),)), True
+    if m := s.read(rf"({COUNT}) (day|week) (?:ka )?(later|earlier|aage|आगे|peeche|पीछे|before(?= kar| karo| kardo| कर))|(next) (week)(?: instead)?$"):
         if day is None:
             raise Clarify("That schedule repeats. Name the days, such as every Monday.")
         ahead = (1 if m[4] else number(m[1])) * (7 if (m[2] or m[5]) == "week" else 1)
@@ -128,7 +131,7 @@ def change(s, old, now, again):
         new, read = replace(new, minutes=minutes), True
     if not s.find(REMIND) and (m := s.read(SHIFT)):
         minutes, way = span(m[1] or m[4] or m[5]), m[2] or m[3]
-        at = old.clocks[0] + (-minutes if way in SOONER or not way and whole("prepone|bring|advance").search(s.plain) else minutes)
+        at = old.clocks[0] + (-minutes if way in SOONER or not way and whole("prepone|preponed|bring|brought|advance").search(s.plain) else minutes)
         if not 0 <= at < 1440:
             raise Clarify("That moves it to another day. Give the date and time.")
         new, read = replace(new, clocks=(at,)), True
@@ -136,6 +139,7 @@ def change(s, old, now, again):
     if offsets is None and (m := s.read(rf"({LENGTH}) before")):
         offsets = (span(m[1]),)
     if offsets is not None:
+        s.read(REMIND)
         if again and old.offsets and offsets:
             offsets = tuple(sorted({*old.offsets, *offsets}))
         new, read = replace(new, offsets=offsets), True
@@ -146,6 +150,8 @@ def change(s, old, now, again):
         repeat = {"week": f"every {names([day.weekday()])}", "month": f"every month on the {nth(day.day)}", "year": f"every year on {day:%m-%d}"}[unit]
     else:
         repeat = read_repeat(s, today)
+    if repeat and re.fullmatch(r"every \d+ weeks", repeat) and (on := weekday_numbers(old.repeat.casefold()) if old.repeat else [day.weekday()]):
+        repeat += f" on {names(on)}"                 # "make it fortnightly" keeps the weekday
     if repeat:
         limits = kept(old.limits, read_limits(s, today, repeat))
         if day and starts_before(repeat, today, day) and not any(limit.startswith("starting") for limit in limits):
@@ -241,7 +247,7 @@ def restated(text, request, now, offered=()):
     if new.period and offered:
         first, last = HALVES[new.period]
         return replace(new, clocks=tuple(n for n in offered if first * 60 <= n < last * 60) or tuple(offered), period=None)
-    return replace(new, clocks=tuple(offered) if new.clocks == (UNKNOWN,) else new.clocks)
+    return replace(new, clocks=(tuple(offered) or fields.clocks) if new.clocks == (UNKNOWN,) else new.clocks)
 
 
 STALLS = whole(r"(?:(?:please|ok|just|hm+|um+|uh+|wait|hold on|ruko|रुको|रुकिए|rukiye|thehro|ठहरो|(?:one|a|ek|एक|just) (?:second|sec|minute|moment|मिनट|सेकंड)|good question|let me (?:think|see|check)|thinking|"

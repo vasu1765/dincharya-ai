@@ -28,6 +28,8 @@ KINDS = ("once", "daily", "weekly", "monthly", "yearly", "lunar")
 WITHDRAWN = ("Already cancelled.", "This preview expired. Please send the request again.", "Nothing was changed.")
 RULE_PAGES = 17                 # the most pages the calendar serves
 PAGE = 6
+CAN_I = re.compile(r"\s*can\s+(?:i|we)\s+((?:please\s+)?(?:move|shift|change|cancel|skip|pause|resume|reschedule|postpone|push|delete|remove)\s.+?)\s*\??", re.I)
+NONE_OF_THEM = whole(r"(?:(?:neither|none|not either|(?:in|inme|इनमें|dono|दोनों|koi|कोई)(?: from)?(?: (?:koi|कोई|dono|दोनों))? not)(?: of (?:them|these|those|the two))?(?: (?:date|day|time|one|is))*(?: \.)?)")
 
 
 class AnswerButtons:
@@ -100,7 +102,7 @@ class AnswerButtons:
             known = {f"on {d}" for first, _ in choices.templates for d in conversation.read_fields(first, now.astimezone(IST)).days}
             found = [(name, answer) for name, words in said if day <= known and (answer := filled(words.partition(" at ")[2])) is not None]
         texts = [answer for _, answer in choices.answers]
-        if not found and (choices.templates or len(offered) == 2 == len(texts) and all(isinstance(answer, str) for answer in texts)):
+        if not found and (choices.templates or (len(offered) == 2 == len(texts) or not offered and texts) and all(isinstance(answer, str) for answer in texts)):
             first, _, tail = (choices.templates[0][0], "", "") if choices.templates else texts[0].partition("; ")
             begin = re.match(r"(?:replace with |/modify \S+ )?", first, re.I)[0]
             fields = conversation.restated(text, re.sub(r"(?: at)? $", "", first[len(begin):]), local, () if choices.templates else offered)
@@ -114,6 +116,8 @@ class AnswerButtons:
         """Whether `text` neither answers the open question nor asks for something else."""
         from dincharya import intents
         study = getattr(self, "study", None)
+        if NONE_OF_THEM.fullmatch(find_schedule.Sentence(text).plain):
+            return True                         # the question again: another answer can be typed
         if find_schedule.action(text)[0] in ("cancel", "skip", "resume", "pause"):
             return False
         if self.draft and conversation.edited(text, self.draft, now.astimezone(IST)):
@@ -260,31 +264,61 @@ class AnswerButtons:
         if (said := NAMED.fullmatch(text)) and self.plainly_named(OPERATION.get(said[1].casefold(), said[1].casefold()), re.sub(r"^(?:my|the)\s+", "", said[2], flags=re.I)):
             return None                         # named_schedule knows this one
         text, _ = intents.without_shortcut(text)
-        wish, s = find_schedule.action(text)
-        if wish is None or intents.refusal(find_schedule.Sentence(text)):
+        text = find_schedule.REASON.sub("", text)
+        if asked := CAN_I.fullmatch(text):
+            text = asked[1]
+        for said in (find_schedule.action, find_schedule.hinted):       # a plain command first, then what is said in passing
+            wish, s = said(text)
+            if wish and not (said is find_schedule.action and intents.refusal(find_schedule.Sentence(text))) and (
+                    answer := self.change_saved(request, m, text, said, wish, s, now)) is not None:
+                return answer
+        return self.about_saved(request, text, now)
+
+    def about_saved(self, request, text, now):
+        """The answer to a question that names a saved schedule and that nothing else answers: the day it asks about, or the schedule."""
+        from dincharya import intents
+        s, local = find_schedule.Sentence(text), now.astimezone(IST)
+        if (not (text.rstrip().endswith("?") or s.find(r"what|when|how|which|kis|किस|kitne|कितने|kitni|कितनी")) or s.find(r"^(?:if|suppose|should|shall|would|could|can)|if|suppose|every .+ (?:remind|schedule)")
+                or intents.refusal(s) or intents.read_command(text) or intents.question(text, local) or intents.lunar_question(text, local) or intents.festival_question(text, local)):
             return None
-        local = now.astimezone(IST)
+        named_ones = [one for one, _, level in find_schedule.fits(s, self.saved("change", local.date())) if level < 3]
+        if len(named_ones) != 1:
+            return None
+        try:
+            days, _ = find_schedule.read_days(s, local.date(), local)
+        except Clarify:
+            return None
+        if len(days) == 1:
+            return self.reply(request, self.calendar_answer(f"/day {days[0]}", now))
+        return self.rules_command(request, plain(named_ones[0].title), 1, now)
+
+    def change_saved(self, request, m, text, said, wish, s, now):
+        from dincharya import intents
+        local, passing = now.astimezone(IST), said is find_schedule.hinted
         if intents.question(text, local):
             return None                         # a setting, such as the default length
         schedules = self.saved(wish, local.date())
         named_ones = find_schedule.fits(s, schedules)
-        pointed = not named_ones and not whole(EVERYTHING).search(s.plain) and find_schedule.names_nothing(s)
-        if pointed and (wish != "set" or whole(find_schedule.POINTS).search(s.plain)):
+        timed = s.find(find_schedule.TIMED_ONE)                         # "the 9:30 one"
+        pointed = not named_ones and not whole(EVERYTHING).search(s.plain) and find_schedule.names_nothing(s) and (timed or not passing)
+        if pointed and (wish != "set" or timed or whole(find_schedule.POINTS).search(s.plain)):
             named_ones = [(one, (), 3) for one in schedules]        # "Cancel it": ask which one
         if not named_ones and whole("yaad").search(s.plain):
             return None                         # "gas band karne ki yaad dilana" is something to be reminded of
         if not named_ones:
-            return self.not_found(request, wish, s, schedules) if wish != "set" else None
+            return self.not_found(request, wish, s, schedules) if wish != "set" and not passing else None
         plans, problem = [], None
         for one, at, level in named_ones:
             try:
-                plans.append((level, find_schedule.read(text, one, at, local, lambda day, title=one.title: self.starts(title, day, now))))
+                plans.append((level, find_schedule.read(text, one, at, local, lambda day, title=one.title: self.starts(title, day, now), said)))
             except find_schedule.Misfit:
                 continue
+            except find_schedule.Already as error:
+                return self.reply(request, str(error))
             except Clarify as error:
                 problem = problem or str(error)
         if not plans:
-            if wish == "set":
+            if wish == "set" or passing:
                 return None                     # a new schedule with a similar name
             if pointed:
                 return self.not_found(request, wish, s, schedules)
@@ -292,7 +326,7 @@ class AnswerButtons:
             return self.reply(request, problem or f"No schedule called {ui.label(title, 80)} fits that day and time. See /rules {ui.label(title, 80)}.")
         best = min(level for level, _ in plans)
         plans = [plan for level, plan in plans if level == best]
-        if len(plans) == 1 and not pointed:
+        if len(plans) == 1 and (timed or not pointed):
             return self.follow(request, plans[0], m, now)
         verb = {"set": "change"}.get(wish, wish)
         return self.which_schedule(request, verb, plans, now)

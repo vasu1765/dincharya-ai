@@ -64,6 +64,15 @@ class ReviewCasesTests(unittest.TestCase):
         self.assertEqual({i: results[i] for i in right if results[i][0] != "right"}, {})
 
 
+class PhrasesTests(unittest.TestCase):
+    """The parser author's own sentences, each written before the code that reads it."""
+
+    def test_all_are_right(self):
+        file = report.read(ROOT / "tests/corpus/phrases.json")
+        results = report.evaluate([c for c in file["cases"] if c["id"].startswith("OWN-manage")], file)
+        self.assertEqual({i: r for i, r in results.items() if r[0] != "right"}, {})
+
+
 class UnseenSentencesTests(unittest.TestCase):
     """Shape only. The author of the parser must not read the sentences, so nothing here prints one."""
 

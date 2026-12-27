@@ -224,6 +224,7 @@
   "UAT-CTX-019#3",
   "UAT-CTX-020#2",
   "UAT-CTX-021",
+  "UAT-CTX-021#2",
   "UAT-CTX-027#2",
   "UAT-CTX-028#2",
   "UAT-CTX-029#2",
@@ -405,6 +406,7 @@
   "UAT-UNS-005",
   "UAT-UNS-006",
   "UAT-UNS-007",
+  "UAT-UNS-008",
   "UAT-UNS-009",
   "UAT-UNS-010",
   "UAT-UNS-011",
@@ -424,11 +426,9 @@
   "M4-several-05",
   "M4-several-06",
   "M4-study-04",
-  "UAT-CTX-021#2",
   "UAT-NL-EN-023",
   "UAT-NL-EN-024",
-  "UAT-PAN-L-021",
-  "UAT-UNS-008"
+  "UAT-PAN-L-021"
  ],
  "wrong": [],
  "unsafe": []

@@ -119,7 +119,8 @@ class Fields:
         title = self.title or ""
         # A title in quotes is never searched for other meanings. One with a festival or tithi stays open to the checks for those.
         plain = re.sub(r'["“”]', "", title)
-        words = ["Schedule", plain if not title or CALENDAR_NAME.search(TITLE.sub("", title)) else f'"{plain}"']
+        partly = plain != title and not TITLE.fullmatch(title)          # "Deep work" block: its marks belong to the name
+        words = ["Schedule", plain if not title or CALENDAR_NAME.search(TITLE.sub("", title)) else f"“{re.sub('[“”]', chr(34), title)}”" if partly else f'"{plain}"']
         if self.repeat:
             words.append(self.repeat)
         elif len(self.days) == 1:
@@ -573,8 +574,8 @@ def read_delay(s, now):
 KARO = r"(?:karo|kar|karna|karni|karne|krna|krni|kardo|do|dena|dijiye|dijiyega|kijiye|kiya|jaye|jaaye|karen|karein|lo|lena|करो|कर|करना|करनी|करने|दो|देना|दें|दीजिए|कीजिए|किया|जाए|करें|लो|लेना)"
 PUT = (rf"(?:(?:schedule|set|fix|book|add|plan|note|block|pakka|tay|तय|सेट|बुक|jod|जोड़|जोड़ो)(?: {KARO})+|"
        rf"(?:rakho|rakhna|rakhni|rakhen|rakhein|rakhiye|rakhlo|lagao|lagana|laga|rakh|rakhwa|रखो|रखना|रखनी|रखें|रखिए|रख|लगाओ|लगाना|लगा|daalo|daal|dalo|dal|डालो|डाल|banao|bana|बनाओ|बना)(?: {KARO})*(?: is)?)")
-ENDS = (rf"(?:(?:ko )?{REMEMBER}|(?:(?:karne|करने) )?(?:ka )?{REMIND}(?: {KARO}| set| lagao| laga)*(?: is)?|{PUT}|(?:karna|karni|krna|krni|करना|करनी) is|is|please|thanks|thank you|कृपया|plz|ji|yes|chahiye|चाहिए|also|only)")
-WANT = r"(?:i|we)(?:'ve| have| need| want| would like|'d like| am going| plan| am)?(?: got| to)*(?: do(?= ))?(?: have)?(?: to)?"
+ENDS = (rf"(?:(?:needs?|has|have) to be|(?:should|must|will) be|(?:ko )?{REMEMBER}|(?:(?:karne|करने) )?(?:ka )?{REMIND}(?: {KARO}| set| lagao| laga)*(?: is)?|{PUT}|(?:karna|karni|krna|krni|करना|करनी) is|is|please|thanks|thank you|कृपया|plz|ji|yes|chahiye|चाहिए|also|only)")
+WANT = r"(?:i|we)(?:'ve|'ll| will| have| need| want| would like|'d like| am going| plan| am)?(?: got| to)*(?: do(?= ))?(?: have)?(?: to)?"
 POLITE = (r"(?:please|actually|kindly|hey|hi|hello|ok|yes|so|also|and|then|me|my|कृपया|plz|(?:can|could|would|will) you(?: please)?|let(?:'s| us)|(?:what )?(?:tum|aap|तुम|आप)|,)")
 VERB = (rf"(?:(?:set|create|add|put|schedule|make)(?: up)?(?: an?| the)? {REMIND}|{REMIND}|(?:schedule|book|create|add|plan|set up|set|arrange|put|fix|keep|block|reserve|make|pencil in|note)(?! {KARO}(?!\S))(?: me| in| out| up)?|"
         rf"{REMEMBER})")
@@ -590,7 +591,7 @@ ASKS = (rf"{REMIND}|{PUT}|schedule|book|create|add|plan|arrange|set|put|keep|blo
 LOADED = (rf"except|excluding|unless|until|if|when|instead|either|or|not|no|without|before|after|later|every|daily|weekly|monthly|yearly|annually|alternate|fortnightly|biweekly|bi-weekly|bi-monthly|other$|quarterly|hourly|nightly|half-yearly|"
           rf"today|tomorrow|tonight|yesterday|kal|parso|{PERIOD}|{WEEKDAY}|next|last|starting|ago|usual|sometime|twice|thrice|oclock|am|pm|{REMIND}|cancel|skip|by|छोड़कर|chhodkar|sivay|सिवाय|"
           r"(?<!the )(?<!my )(?:minute|hour|day|week|month|year)|bimonthly|\d{4}-\d\d-\d\d|\d+[/.:]\S+")
-VAGUE = r"(?:an? )?alarm|something|anything|some thing|it|this|that|thing|the thing|kuch|कुछ|one|someone"
+VAGUE = r"(?:an? )?alarm|something|anything|some thing|(?:do )?(?:it|this|that)|thing|the thing|kuch|कुछ|one|someone"
 
 
 def read_title(s, sure, repeated=False):
