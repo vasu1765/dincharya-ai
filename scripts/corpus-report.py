@@ -307,6 +307,11 @@ class World:
             row = (False,)
         elif "ui_reply" in statement or "ui_finish" in statement:
             row = ("ticket",)
+        elif "ui_lunar_dates" in statement:
+            ordinals = args[2]
+            self.did.append({"kind": "lunar_search", "tithi": (ordinals[0] - 1) % 15 + 1,
+                             "paksha": "both" if len(ordinals) > 1 else "shukla" if ordinals[0] <= 15 else "krishna"})
+            rows = [row for ordinal in ordinals for row in reviewed_lunar(ordinal)]
         elif "adhyayan.load" in statement:
             row = ([{"id": str(uuid5(NAMESPACE_URL, title)), "title": title, "state": "active", "version": 1, "skill_level": "unspecified",
                      "target_date": "2027-06-30", "weekly_minutes": None, "minutes": 0, "plan": None, "resources": [],
@@ -365,6 +370,18 @@ class World:
         return "preview"
 
 
+def reviewed_lunar(ordinal):
+    """The rows of beta.ui_lunar_dates for one Tithi, from the reviewed files: December 2026 to 15 March 2027, and for some Tithis all of 2027."""
+    first = json.loads((ROOT / "docs/evidence/lunar-functional/inventory-comparison.json").read_text())["expected_incident_rows"]
+    periods = [("2026-12-04", "2027-03-16", first[f"purnimanta-{ordinal:02}"])]
+    later = ROOT / f"tools/uat/isolated/fixtures/lunar/forecast/purnimanta-{ordinal:02}.profile"
+    if later.exists():
+        profile = json.loads(later.read_text())
+        periods.append((profile["first"], profile["end"], profile["forecasts"]))
+    return [(ordinal, *(day and date.fromisoformat(day) for day in (start, end, row["anchor"], row["day"])), row["status"])
+            for start, end, rows in periods for row in rows]
+
+
 def lunar_fields(intent):
     return {"kind": "lunar_" + (intent.frequency or "unknown"), "title": intent.title, "tithi": intent.tithi, "paksha": intent.paksha,
             "month": intent.month, "time": intent.clock, "duration": intent.duration,
@@ -393,7 +410,7 @@ def matches(want, got):
 
 
 def is_change(d):
-    return d["kind"].startswith(DRAFTS) or d["kind"] in CHANGES
+    return d["kind"].startswith(DRAFTS) and d["kind"] != "lunar_search" or d["kind"] in CHANGES
 
 
 def judge(case, seen, today=NOW.astimezone(IST).date()):

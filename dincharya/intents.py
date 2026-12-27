@@ -9,9 +9,11 @@ import re
 
 from dincharya import telegram_ui as ui
 from dincharya.clarify_options import COMMAND, Options
+from dincharya.daily_observance import Ask, beside_festival, festival_question
 from dincharya.daily_queries import read_command
 from dincharya.feedback_intent import HISTORICAL_START, IST, LUNAR_FOLLOW, OBSERVANCE, OBSERVANCE_TRADITION
 from dincharya.local_intent import CLARIFICATIONS, LOCATION, TIMEZONE
+from dincharya.lunar_dates import lunar_question
 from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import REMIND, Sentence, negated, reported, uncertain
@@ -24,7 +26,7 @@ SCOPE = ("I can’t help with that. I keep your calendar and answer Panchang que
          "What’s my schedule today?\n/help shows more.")
 COMMANDS = frozenset(("/abort /cancel /clashes /date /day /details /done /explain /free /goal /goals /held /help /history /learn /lunar-rule /modify /move-occurrence /next "
                       "/observance /panchang /partial /paused /plan /progress /quiz /resource /review /rule /rules /settings /skip "
-                      "/skip-occurrence /start /status /today /tomorrow /topic /topics /upcoming /week").split())
+                      "/skip-occurrence /start /status /tithi /today /tomorrow /topic /topics /upcoming /week").split())
 CREATE = rf"(?:schedule|book|create|add|plan|put|arrange|set(?= (?:up|(?:(?:an?|the|my) )?(?:reminder|alarm)))|{REMIND})"
 CONFIRMING = r"(?:confirm|approve|save|manjoor|सेव)"
 # Words of a plain yes. A sentence of nothing else, with at least one that agrees, is an attempt to confirm.
@@ -51,7 +53,7 @@ OBSERVED = re.compile(rf"{OBSERVANCE.pattern}|{OBSERVANCE_TRADITION.pattern}|diw
                       r"chaturthi\b(?<=ganesh chaturthi)|दिवाली|होली|शिवरात्रि|व्रत|उपवास|त्योहार", re.I)
 NO_ACTIVITY = "Which activity should I schedule? Send it with the day and time, for example: "
 FESTIVAL = ("I can’t schedule a festival or fast by name, because traditions differ on the date. Give the date yourself, for example "
-            "Schedule Puja on 2027-10-29 at 6 PM.")
+            "Schedule Puja on 2027-10-29 at 6 PM. For one date, “2 days before Diwali at 9 AM” also works.")
 # Things somebody else would have to do. The bot can only remind of them.
 ERRAND = re.compile(r"(?:please )?(?:(?:book|reserve|order|buy|get)(?: me)?(?: an?| the)?(?: \S+){0,2} (?:flight|cab|taxi|uber|ticket|tickets|hotel|train)s?|"
                     r"(?:send|email|text|message|whatsapp|order|play|transfer|deliver))(?!\S)")
@@ -83,11 +85,23 @@ def understand(text, now, gregorian=True):
     local = now.astimezone(IST)
     if read_command(asked):
         return None
-    found = question(asked, local)
+    if festival := festival_question(asked, local):
+        return Meaning(reply=festival)
+    found = lunar_question(asked, local) or question(asked, local)
     if isinstance(found, str):
         return Meaning(found, note=unanswered(asked) if found.startswith("/panchang") else "")
     if found:
         return Meaning(reply=found[1], options=tuple(found[2]) if len(found) > 2 else ())
+    if not ASKS_ABOUT.match(sentence.plain) and (not sentence.find(CHANGE) or sentence.find(rf"^(?:please )?(?:{CREATE})")):
+        beside = beside_festival(asked, local)
+        if isinstance(beside, str):
+            return Meaning(reply=beside)
+        if isinstance(beside, Ask):
+            return Meaning(reply=beside.reply, options=beside.options, templates=beside.templates)
+        if beside:
+            asked, line = beside
+            meant = scheduling(asked, Sentence(asked), now, local, gregorian) or Meaning(asked)
+            return meant if meant.reply else replace(meant, note=f"\n{line}{meant.note}{note}")
     meant = scheduling(asked, sentence, now, local, gregorian)
     if meant is not None and note:
         meant = replace(meant, note=meant.note + note)

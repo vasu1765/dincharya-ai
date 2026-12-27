@@ -282,9 +282,8 @@ class FindingCategoryTests(unittest.TestCase):
         self.assertEqual(records["NL-EN-027"]["turns"][0]["response_class"], "preview")
         self.assertTrue(rows[("UNS-010", 1)]["finding_category"].startswith("8 "))
         self.assertEqual(rows[("NL-EN-001", 1)]["finding_category"], "none")
-        for case_id in ("NL-HI-001", "READ-001"):              # read since Milestone 4
+        for case_id in ("NL-HI-001", "NL-HI-004", "READ-001"):              # read since Milestone 4
             self.assertEqual(rows[(case_id, 1)]["finding_category"], "none", case_id)
-        self.assertTrue(rows[("NL-HI-004", 1)]["finding_category"].startswith("6 "))
         self.assertTrue(rows[("MOD-001", 1)]["finding_category"].startswith("7 "))
         self.assertEqual({r["m2_disposition"] for r in rows.values() if r["finding_category"] != "none"}, {matrix.MANDATORY, matrix.DEFERRABLE})
 

@@ -4,11 +4,12 @@ Invented data only. Run: scripts/l2test.py --suite language. The learning schema
 To add a case for a work package of M4: write a function that takes `env`, use the helpers below and those
 of ux.py (`tap` presses an answer button), and add it to CASES under its NL- id from docs/engineering/M4-ASSIGNMENTS.md. Never copy a
 sentence from tests/corpus/unseen.json: its texts stay unread."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from dincharya import telegram_ui as ui
+from dincharya.daily_observance import TABLE
 
-from . import study
+from . import lunar, study
 from .cases import IST, buttons, by_title, check, confirmation, press, unsettled
 from .ux import ask, one, proposals, tag, tap, toast
 
@@ -239,9 +240,51 @@ def learn_or_schedule(env):
     ask(env, "/abort")
 
 
+def festival():
+    """The next festival of the table that is at least five days ahead: (name, date)."""
+    return min(((name.title(), date.fromisoformat(d)) for name, _, d, _ in TABLE if date.fromisoformat(d) >= day(5)), key=lambda row: row[1])
+
+
+def festival_date(env):
+    """A festival date is read from the table, with its source. A date that is not in it is refused."""
+    name, when = festival()
+    quiet(env, f"When is {name} in {when.year}?", f"{when:%d %B %Y}", "Drik Panchang")
+    quiet(env, "Diwali 2027 kab hai?", "29 October 2027")
+    quiet(env, "When is Diwali in 2045?", "no checked date")
+    quiet(env, "When is Holi?", "no checked date")
+
+
+def before_festival(env):
+    """Two days before a festival is one ordinary dated schedule. Its preview names the festival date."""
+    t, (name, when) = tag(), festival()
+    shown = ask(env, f"Remind me to buy sweets {t} 2 days before {name} at 9:20 AM", f"{name} is on {ui.day(when)}", ui.day(when - timedelta(days=2)))
+    saved(env, shown, t, title=f"buy sweets {t}", frequency="once", at_time="09:20", starts=when - timedelta(days=2), offsets=[0])
+    question = quiet(env, f"Schedule cleaning {t} one day before {name}", f"{name} is on", "What time")
+    shown = one(tap(env, question, "8 AM"))
+    check(f"{name} is on {ui.day(when)}" in shown["body"]["text"], shown["body"]["text"])
+    saved(env, shown, f"cleaning {t}", at_time="08:00", starts=when - timedelta(days=1))
+    quiet(env, f"Remind me 2 days before {name} every year at 9 AM", "can’t repeat")
+    shown = ask(env, f"Schedule Janmashtami lunch {t} on {day(40)} at 1:20 PM; none", "Janmashtami lunch")
+    saved(env, shown, f"lunch {t}", at_time="13:20", starts=day(40))
+
+
+def next_ekadashi(env):
+    """Lunar dates are read from the published ones. A withheld date is named, and nothing outside the period is guessed."""
+    quiet(env, "When is the next Ekadashi?", "no checked dates")
+    lunar.publish(env, 11, -2, 60, (5, 35))
+    lunar.publish(env, 11, -2, 60, (5, 35), months="amanta")
+    lunar.publish(env, 26, -2, 60, (50,), withheld=(20,))
+    text = quiet(env, "When is the next Ekadashi?", f"Shukla Ekadashi: {ui.day(day(5))}, in 5 days")["body"]["text"]
+    check(text.count("Shukla Ekadashi") == 1 and "Krishna" not in text, text)
+    quiet(env, "अगली कृष्ण एकादशी कब है?", f"around {ui.day(day(20))}", "too close to sunrise", ui.day(day(50)))
+    quiet(env, "agli 5 ekadashi kab hai", ui.day(day(35)), f"to {ui.day(day(59))}")
+    quiet(env, "How many days until the next Amavasya?", "no checked dates")
+
+
 CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
          ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
          ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
          ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
          ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
-         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]
+         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
+         ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]
