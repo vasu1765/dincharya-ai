@@ -10,7 +10,9 @@ _HINDI = "जनवरी फरवरी|फ़रवरी मार्च अ
 _NUMBER = {name.lower(): i for i, full in enumerate(MONTHS, 1) for name in (full, full[:3])}
 _NUMBER.update({"sept": 9, **{name: i for i, names in enumerate(_HINDI, 1) for name in names.split("|")}})
 _MONTH = "(?:" + "|".join(sorted(map(re.escape, _NUMBER), key=len, reverse=True)) + r")(?![\w\u0900-\u097f])\.?"
-_YEAR = r"(?:['’]?\d{4}|['’]?\d{2})(?!\d)"
+_UNIT = r"(?:hours?|hrs?|h|minutes?|mins?|घंटे|घंटा|ghante|ghanta|मिनट)"
+# In "31 December, 10 hours a week" the 10 is not a year.
+_YEAR = rf"(?:['’]?\d{{4}}|['’]?\d{{2}})(?!\d)(?!(?:\.\d+)?\s*{_UNIT}(?!\w))"
 _DAY = r"\d{1,2}(?:\s*(?:st|nd|rd|th))?(?!\d)"
 _NUMERIC = r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)|\d{1,2}([-/.])\d{1,2}[-/.](?:\d{4}|\d{2})(?!\d)"
 _WORDS = (rf"(?:the\s+)?{_DAY}(?:\s+of)?[\s-]*{_MONTH}(?:[\s,-]*{_YEAR})?|{_MONTH}\s*(?:the\s+)?{_DAY}(?:(?:\s*,\s*|\s+){_YEAR})?")
@@ -20,7 +22,6 @@ _BY = r"(?:(?:on\s+or\s+before|no\s+later\s+than|by|before|until|till|deadline(?
 _NOTHING = r"(?:(?:there\s+is\s+)?(?:no|without)\s+(?:a\s+|any\s+)?(?:deadline|end\s+date|target\s+date)|(?:koi|कोई)\s+(?:deadline|समय\s*सीमा)\s+(?:nahi|nahin|नहीं)(?:\s+(?:hai|है))?)"
 _LEVEL = (r"(?:(?:i\s+am|i['’]?m|main|मैं)\s+)?(?:(?:an?|at|as)\s+)?(?:(?:complete|total|absolute)\s+)?"
           r"(?P<level>beginner|intermediate|advanced|any|शुरुआती)(?:\s+level|\s+hoon|\s+hun|\s+हूँ)*")
-_UNIT = r"(?:hours?|hrs?|h|minutes?|mins?|घंटे|घंटा|ghante|ghanta|मिनट)"
 _WEEK = r"(?:\s*(?:(?:a|per|each|every|/|in\s+a|har|हर)\s*(?:week|wk|hafte|हफ्ते|सप्ताह)|weekly)(?!\w))"
 _AMOUNT = rf"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT})"
 _TIME = (rf"(?:(?:about|around)\s+)?(?:{_AMOUNT}(?:\s*(?:and\s+)?(?P<extra>\d+)\s*(?:minutes?|mins?|m|मिनट))?{_WEEK}|"
@@ -151,8 +152,9 @@ def read_details(text, today, asked=None):
 
 def split_goal(raw, today):
     """(title, details, open date question): the longest run of details at the end. It starts after a comma, or with a date, a weekly
-    time or a level. A level alone needs its comma: "English advanced" is a title."""
-    starts = re.compile(rf",|\s(?={_BY}\s*{_DATE}|{_NOTHING}|{_TIME}|{_FREE}|{_LEVEL}\s)", re.I)
+    time or a level. A level alone needs its comma, and so does a bare "no limit":
+    "English advanced" and "Life without limit" are titles."""
+    starts = re.compile(rf",|\s(?={_BY}\s*{_DATE}|{_NOTHING}|{_TIME}|(?=[^,]*\b(?:weekly|time|week)\b){_FREE}|{_LEVEL}\s)", re.I)
     for match in starts.finditer(raw):
         details = read_details(raw[match.start():], today)
         if details and (match[0] == "," or set(details[0]) != {"skill_level"} or details[1]):

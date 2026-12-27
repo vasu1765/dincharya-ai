@@ -191,6 +191,13 @@ class OpenQuestion(unittest.TestCase):
         self.say("/learn Sanskrit by 31 December, beginner, 4 hours a week", "2028")
         self.assertEqual([(d["title"], d["target_date"]) for d in self.drafts], [("Sanskrit", "2028-12-31")])
 
+    def test_a_plan_date_question_needs_a_date(self):
+        fields = gateway.parse_learning("/plan G Mon 7pm 45 min", date(2026, 12, 27)).fields
+        for field in ("start", "until"):
+            self.study.pending = (NOW.timestamp() + 900, "date", (gateway.LearningRequest("plan", fields), field, "31 December"))
+            self.assertIsNone(self.study._answer("no deadline", date(2026, 12, 27)))
+            self.assertEqual(self.study._answer("2027", date(2026, 12, 27)).fields[field], date(2027, 12, 31))
+
     def test_other_requests_leave_the_question(self):
         for other in ("Schedule yoga tomorrow at 6 AM", "What is the tithi today?", "Kal ki tithi batao", "show my rules", "today"):
             with self.subTest(other=other):

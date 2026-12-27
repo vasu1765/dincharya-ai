@@ -29,7 +29,7 @@ OTHER = re.compile(r"\?|\d\s*[ap]\.?m\b|\d:\d\d|\b(?:schedule|book|remind(?:er|e
                    r"yesterday|every|daily|tithi|panchang|paksha|sunrise|sunset|what|when|which|how|why|who|kya|kab|kal|aaj|dikhao|batao)\b|"
                    r"तिथि|पंचांग|क्या|कब|कल|आज|याद|रद्द|दिखाओ|बताओ", re.I)
 STOP = re.compile(r"(?:cancel|stop|abort|quit|never\s*mind|forget it|leave it|rehne do|रहने दो)(?: (?:it|this|that))?", re.I)
-YEAR = re.compile(r"(?:in |the year )?(\d{4})", re.I)
+YEAR = re.compile(r"(?:in |the year )?(\d{4})(?=$|[\s,])", re.I)
 CHANGED = "Something changed since this preview. Please send your request again."
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
@@ -93,18 +93,21 @@ class Study:
         text = tidy(text.translate(DIGITS))
         if kind == "date":
             request, field, partial = prior
-            if partial and (year := YEAR.fullmatch(text)):
-                text = f"{partial} {year[1]}"
+            if partial and (year := YEAR.match(text)):
+                text = f"{partial} {year[1]}{text[year.end():]}"
             try:
                 found = read_details(text, today, "target_date")
-                if not found or set(found[0]) - {"target_date"}:
+                changing = request.action == "goal_change"
+                if not found or set(found[0]) - ({"target_date", "skill_level", "weekly_minutes"} if changing else {"target_date"}):
                     return None
+                if not found[1] and ("target_date" not in found[0] or not (changing or found[0]["target_date"])):
+                    return None                                 # a plan needs the date it asked about
                 if found[1]:
                     raise found[1]
             except DateQuestion as error:
                 self.pending = (expires, kind, (request, field, error.partial))
                 raise
-            if request.action == "goal_change":
+            if changing:
                 return LearningRequest(request.action, {**request.fields, "changes": {**request.fields["changes"], **found[0]}})
             return check_plan(LearningRequest(request.action, {**request.fields, field: found[0]["target_date"]}))
         if kind != "goal":
@@ -112,8 +115,8 @@ class Study:
             return None if minutes == -1 else LearningRequest(prior.action, {**prior.fields, "minutes": minutes, "asked": True})
         goal, partial = prior
         fields = goal.fields
-        if partial and (year := YEAR.fullmatch(text)):
-            text = f"{partial} {year[1]}"
+        if partial and (year := YEAR.match(text)):
+            text = f"{partial} {year[1]}{text[year.end():]}"
         found = read_details(text, today, fields["missing"][0])
         if not found:
             return None
