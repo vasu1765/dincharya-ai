@@ -289,12 +289,16 @@ def said_in_passing(env):
     """A sentence without a command word still means the saved schedule. Its name can be in the other script."""
     t = tag()
     saved(env, ask(env, f"Schedule Meeting {t} every day at 5:20 AM; none"), t)
+    rule = by_title(env, t)[0][0]
+
+    def state():
+        return next(r[1] for r in by_title(env, t) if r[0] == rule)     # a skipped date has a row of its own
     skip = ask(env, f"I don't want to do Meeting {t} tomorrow", "Skip", ui.day(day(1)))
     press(env, *confirmation([skip]))
     stop = ask(env, f"मीटिंग {t} ab nahi chahiye", "Cancel", f"Meeting {t}")
-    check([r[1] for r in by_title(env, t)] == ["active"], "changed before Confirm")
+    check(state() == "active", f"changed before Confirm: {state()}")
     press(env, *confirmation([stop]))
-    check("active" not in [r[1] for r in by_title(env, t)], "the schedule is still active")
+    check(state() != "active", "the schedule is still active")
 
 
 def several_requests(env):
