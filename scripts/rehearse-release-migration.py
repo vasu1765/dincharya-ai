@@ -99,7 +99,8 @@ SCHEMA_E0035, SCHEMA_CURRENT = (SCHEMA_RELEASE.rstrip(";") + "".join(" AND " + a
 LEARNING = (" AND to_regclass('adhyayan.goal') IS {0} NULL AND to_regprocedure('beta.valid_learning(jsonb)') IS {0} NULL"
             " AND (SELECT prosrc LIKE '%3024000%' FROM pg_proc WHERE oid='beta.review_cutover(uuid,text,text,text)'::regprocedure)={1};")
 SCHEMA_E0037, SCHEMA_LEARNING = (SCHEMA_CURRENT.rstrip(";") + LEARNING.format(*n) for n in (("", "false"), ("NOT", "true")))
-M4 = " AND to_regclass('beta.lunar_continuation') IS {0} NULL AND to_regprocedure('beta.has_single_dates(beta.proposal)') IS {0} NULL;"
+M4 = (" AND to_regclass('beta.lunar_continuation') IS {0} NULL AND to_regprocedure('beta.has_single_dates(beta.proposal)') IS {0} NULL"
+      " AND to_regprocedure('beta.ui_single_date_changes(bigint,bigint,uuid)') IS {0} NULL;")
 SCHEMA_E0038, SCHEMA_M4 = (SCHEMA_LEARNING.rstrip(";") + M4.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
@@ -190,7 +191,7 @@ def learning_chain(checkout):
 
 def m4_chain(checkout):
     """The exact pinned bytes the installed Milestone 3 release lacks."""
-    return suffix_chain(checkout, ("m4",), ["e0039_00", "e0039_01", "e0039_02"])
+    return suffix_chain(checkout, ("m4",), ["e0039_00", "e0039_01", "e0039_02", "e0039_03"])
 
 
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.

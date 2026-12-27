@@ -130,7 +130,7 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth])
         self.assertIn("beta.lunar_continuation') IS  NULL", fourth.schema)
         self.assertIn("beta.lunar_continuation') IS NOT NULL", fourth.result)
-        self.assertEqual([name[:8] for name, _, _ in fourth.chain(ROOT)], ["e0039_00", "e0039_01", "e0039_02"])
+        self.assertEqual([name[:8] for name, _, _ in fourth.chain(ROOT)], ["e0039_00", "e0039_01", "e0039_02", "e0039_03"])
         self.assertIn("adhyayan.goal') IS  NULL", third.schema)
         self.assertIn("adhyayan.goal') IS NOT NULL", third.result)
         self.assertEqual([name[:8] for name, _, _ in third.chain(ROOT)], ["e0038_00", "e0038_01", "e0038_02"])

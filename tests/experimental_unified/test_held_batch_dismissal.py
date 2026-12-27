@@ -137,6 +137,9 @@ class DismissOccurrence(SpyOccurrence):
         self.events.append("reserve_prompt")
         return getattr(self, "prompt_row", self.PROMPT)
 
+    def reserve_held_question(self):
+        return None
+
     def finish_dismissal_prompt(self, ticket, message):
         self.events.append(("finish_prompt", ticket, message))
         if getattr(self, "prompt_ack", True):

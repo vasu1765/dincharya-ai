@@ -12,7 +12,8 @@ STOP stays in place throughout, no application or relay starts and nothing is se
 the release parked and the private Level 3 configuration written. 
 Three procedures share these steps: the e0035 migration (completed on 26 December 2026), the code-only release and
 renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0038 migration to Milestone 4 (M4_STEPS).
-`plan` and `upgrade` use the last one and take every location from the installed release's completed session."""
+`plan` and `upgrade` use the last one when the release changes the database, otherwise the code-only one, and take every
+location from the installed release's completed session."""
 import argparse
 import fcntl
 import getpass
@@ -39,7 +40,6 @@ LENGTH = 35 * 86400         # planned_cutover.py and e0038_02 accept daily appro
 APP = "sha256:fff0b1b58321339ad0de04804548cb8ff14c9a929e6eead08ce3cd96535493ca"
 STATE = Path.home() / ".local/state/dincharya-personal"
 CHAIN = STATE / "m2-stage1/replacement-0031"
-INSTALLED = "759800b10493"
 STEPS = (
     ("PREFLIGHT", "Read only: exact clean revision, release manifest, source closeout, daemon, images, STOP, container, volumes."),
     ("START-DB", "docker start of the parked database only. It must be e0035, idle, with no uncertain delivery, at the journal's epoch."),
@@ -69,8 +69,8 @@ CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the instal
 M4_SCOPE = "personal e0038 upgrade session"
 M4_TEXT = {
     "START-DB": "docker start of the parked database only. It must be the Milestone 3 schema, idle, with no uncertain delivery.",
-    "REHEARSE": "Restore it again and apply e0039_00, e0039_01 and e0039_02 there; every existing row must be unchanged.",
-    "MIGRATE": "Apply the same three files to the personal database, then verify rows, defaults, constraints and schema."}
+    "REHEARSE": "Restore it again and apply e0039_00 to e0039_03 there; every existing row must be unchanged.",
+    "MIGRATE": "Apply the same four files to the personal database, then verify rows, defaults, constraints and schema."}
 M4_STEPS = tuple((name, M4_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M4_SCOPE: (M4_STEPS, ROLLBACK)}
 STAGE = {SCOPE: 1, CODE_SCOPE: 1, M4_SCOPE: 3}        # the entry of the release tool's STAGES a procedure applies
@@ -114,11 +114,11 @@ def installed_session():
     """(work directory, its private configuration, progress) of the session that wrote the approval now in force: the
     installed release's own, or its latest renewal."""
     approval = sha256((STATE / "operator/approval.json").read_bytes()).hexdigest()
-    for work in sorted(STATE.glob(f"m2-release-{INSTALLED}*")):
+    for work in sorted(STATE.glob("m2-release-*")):
         if (work / "l3-config.json").exists():
             pins, state = (json.loads(private_bytes(private_root(work), name, 65536)) for name in ("l3-config.json", "progress.json"))
             if state["results"].get("CUTOVER", {}).get("approval_sha256") == approval:
-                require("PARK" in state["done"] and pins["revision"][:12] == INSTALLED, "the installed session is not complete")
+                require("PARK" in state["done"] and work.name.startswith("m2-release-" + pins["revision"][:12]), "the installed session is not complete")
                 launch = private_bytes(private_root(Path(pins["env_file"]).parent / "launch-custody"), "launch.json", 8192)
                 require(sha256(launch).hexdigest() == state["results"]["PARK"]["custody_sha256"] == pins["custody_sha256"],
                         "the installed launch differs from the completed session")
@@ -152,6 +152,12 @@ def personal_target(attempt=1):
         bootstrap=str(STATE / "admin/pg-bootstrap"), migration=migration_record(),
         **{name: pins[name] for name in ("recipient_pem", "recipient_sha256", "recovery_key", "recovery_key_sha256")},
         work=str(STATE / f"m2-release-{name}"), renewal=str(CHAIN / f"renewal-{name}"))
+
+
+def database_changed(operator_root):
+    """True when this release has other database files than the release approved now."""
+    approved_now = json.loads((Path(operator_root) / "approval.json").read_bytes())["revision"]
+    return bool(run("git", "-C", str(REPO), "diff", "--name-only", approved_now, "HEAD", "--", "database"))
 
 
 def changed_files(operator_root, database=False):
@@ -614,7 +620,8 @@ def next_attempt(revision):
             return path, True
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
-    raw = render(target, 72, scope=CODE_SCOPE if migrated else M4_SCOPE, migrated=migrated)
+    code_only = migrated or not database_changed(target["operator_root"])
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else M4_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -632,10 +639,10 @@ def rollback_plan(revision):
 def upgrade(ask=input, unlock=None):
     """The whole upgrade under one typed word. The caller holds the operation lock."""
     revision = run("git", "-C", str(REPO), "rev-parse", "HEAD")
-    print(f"Upgrade the personal database and release to {revision[:12]}, then renew the approval for 35 days.\n"
-          "It makes an encrypted backup, proves that the backup restores, tries the change on a copy, keeps a copy of the current\n"
-          "database, applies the change and checks that every existing row is the same. It stops at the first problem.\n"
-          "Nothing is sent. It takes about ten minutes.")
+    print(f"Upgrade the personal installation to release {revision[:12]}, then renew the approval for 35 days.\n"
+          "It makes an encrypted backup and proves that the backup restores. If the release changes the database, it first tries\n"
+          "the change on a copy, keeps a copy of the current database, and checks that every existing row stays the same.\n"
+          "It stops at the first problem. Nothing is sent. It takes about ten minutes.")
     require(ask("Type upgrade to continue: ").strip() == "upgrade", "not started")
     for _ in range(3):
         path, begun = next_attempt(revision)
@@ -671,9 +678,10 @@ def main(argv=None):
     if args.action == "plan":
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
-        raw = render(personal_target(), args.hours, scope=M4_SCOPE)
+        target = personal_target()
+        raw = render(target, args.hours, scope=M4_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
-        print("Database files to apply:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
+        print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")
         return
     lock = operation_lock()                     # held until this program ends

@@ -311,6 +311,9 @@ def reminder_delivery(env):
     time.sleep(3)
     n = len([x for x in env.api.sent_texts(mark) if f"L2 bell {t} · " in x])
     check(n == 1, f"reminder delivered {n} times")
+    until = time.monotonic() + 30                                    # the worker commits the outcome after the send
+    while slot_state(env, pid) == ["sending"] and time.monotonic() < until:
+        time.sleep(0.5)
     st = env.q("SELECT s.state,s.chat,s.message FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))
     check(len(st) == 1 and st[0][0] == "sent", f"slot row {st}")
     if getattr(env.api, "same_message_ids", True):

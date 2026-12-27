@@ -24,8 +24,10 @@ Rejected: extending old rules in place (the owner approved an end date), and cre
 - The next period must be published, qualified, not withdrawn, start exactly on the day the last one ends, and be the only one covering its
   days. A lunar date chosen by both periods stops the continuation. Both Pakshas continue together or not at all.
 - It happens at the next hourly projection, not at the boundary, so the times are reserved and conflicts appear early (400-day horizon).
-- A conflict is an ordinary one: nothing is double-booked and the usual conflict message asks. As today, one conflict holds the whole
-  batch of a "both Pakshas" rule.
+- A conflict is an ordinary one: nothing is double-booked and the usual conflict message asks. Only the overlapping date is held, also for
+  a "both Pakshas" rule (`e0039_03`). Skip leaves out only that date. If the overlap ends before the owner answers, the next hourly
+  projection adds the date by itself.
+- A question about a whole "both Pakshas" batch that was open before `e0039_03` still covers that batch, as its message says.
 - If the next period is published only after the old one ended, the rule still continues with the dates ahead.
 
 ## Warning

@@ -2,6 +2,7 @@
 from datetime import date, datetime
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 from dincharya.adhyayan import gateway, plan
@@ -148,9 +149,63 @@ class Text(unittest.TestCase):
                 parse_learning(bad, today)
 
     def test_minutes_answer_and_long_replies(self):
-        self.assertEqual([gateway._minutes(x) for x in ("² min", "40", "40 min", "1441", "", "4 cats")], [-1, 40, 40, -1, -1, -1])
+        self.assertEqual([gateway._minutes(x) for x in ("² min", "40", "40 min", "1441", "", "4 cats", "about 40 minutes", "1.5 hours", "an hour")],
+                         [-1, 40, 40, -1, -1, -1, 40, 90, 60])
         for text in ("x" * 9000, "\n".join(["y" * 80] * 60), "z" * 9000 + "\nq"):
             self.assertLess(len(gateway.fit(text)), 3950)
+
+
+class OpenQuestion(unittest.TestCase):
+    """The owner's conversations of 27 December 2026, and what may and may not answer an open question."""
+
+    def setUp(self):
+        self.replies, self.drafts = [], []
+        review = SimpleNamespace(owner=1, bot=2, pending_intent=None, pending_lunar_natural=None, rule_edit=None,
+                                 reply=lambda request, text, *_: self.replies.append(text) or "reply")
+        self.study = gateway.Study(review)
+        self.study.enabled, self.study.goals = lambda: True, lambda archived=False: []
+        self.study.draft = lambda request, kind, goal, body, text: self.drafts.append(body) or "draft"
+
+    def say(self, *texts):
+        self.replies.clear(), self.drafts.clear()
+        return [self.study.message({"update_id": 1}, {}, text, NOW) for text in texts]
+
+    def test_a_date_answers_the_deadline_question(self):
+        want = dict(title="Sanskrit", skill_level="beginner", weekly_minutes=240, domain_tag=None, target_date="2028-12-31")
+        for answer in ("31st December 2028", "31 December 2028", "by 31 December 2028.", "2028-12-31", "31/12/2028"):
+            with self.subTest(answer=answer):
+                self.say("/learn Sanskrit", answer, "beginner.", "4 hours")
+                self.assertEqual(self.drafts, [want])
+        self.say("/learn Sanskrit by 31 December 2028, beginner, 4 hours a week.")
+        self.assertEqual(self.drafts, [want])
+        self.say("/learn Sanskrit", "31st December 2028, I am a beginner", "4 hours a week")
+        self.assertEqual(self.drafts, [want])
+
+    def test_an_unclear_answer_keeps_the_question_open(self):
+        for unclear, said, answer in (("31 December", "Which year", "2028"), ("31 June 2028", "not in the calendar", "31 December 2028"),
+                                      ("maybe later", "did not understand", "31 December 2028"), ("1 Jan 2020", "in the past", "31 December 2028")):
+            with self.subTest(unclear=unclear):
+                self.say("/learn Sanskrit", unclear, answer, "beginner", "4 hours a week")
+                self.assertIn(said, self.replies[1])
+                self.assertEqual([d["target_date"] for d in self.drafts], ["2028-12-31"])
+        self.say("/learn Sanskrit by 31 December, beginner, 4 hours a week", "2028")
+        self.assertEqual([(d["title"], d["target_date"]) for d in self.drafts], [("Sanskrit", "2028-12-31")])
+
+    def test_a_plan_date_question_needs_a_date(self):
+        fields = gateway.parse_learning("/plan G Mon 7pm 45 min", date(2026, 12, 27)).fields
+        for field in ("start", "until"):
+            self.study.pending = (NOW.timestamp() + 900, "date", (gateway.LearningRequest("plan", fields), field, "31 December"))
+            self.assertIsNone(self.study._answer("no deadline", date(2026, 12, 27)))
+            self.assertEqual(self.study._answer("2027", date(2026, 12, 27)).fields[field], date(2027, 12, 31))
+
+    def test_other_requests_leave_the_question(self):
+        for other in ("Schedule yoga tomorrow at 6 AM", "What is the tithi today?", "Kal ki tithi batao", "show my rules", "today"):
+            with self.subTest(other=other):
+                self.assertEqual(self.say("/learn Sanskrit", other)[1], None)
+                self.assertIsNone(self.study.pending)
+                self.assertIsNone(self.say("31st December 2028")[0])            # with no open question a date is not learning
+        self.say("/learn Sanskrit", "never mind")
+        self.assertEqual((self.replies[-1], self.study.pending), ("Stopped. Nothing was saved.", None))
 
 
 class PreferencesVersionTwo(unittest.TestCase):
@@ -183,7 +238,8 @@ class Package(unittest.TestCase):
         learning = ["e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql"]
         self.assertEqual([p.name for p in pg.Postgres(learning=True).migration_files()[56:]], learning)
         self.assertEqual([p.name for p in pg.Postgres(learning=True, m4=True).migration_files()[56:]],
-                         learning + ["e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql", "e0039_02_skip_plain_rules.sql"])
+                         learning + ["e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql", "e0039_02_skip_plain_rules.sql",
+                                     "e0039_03_single_dates.sql"])
 
     def test_fixtures_are_valid_json(self):
         path = Path(__file__).resolve().parents[1] / "dincharya/adhyayan/fixtures.json"

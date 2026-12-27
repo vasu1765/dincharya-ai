@@ -48,6 +48,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = ("applied",)
         elif "ui_bind_preferences" in sql:
             pass
+        elif "to_regprocedure('beta.ui_single_date_changes" in sql:
+            result.fetchone.return_value = (False,)
         elif "ui_reply" in sql:
             result.fetchone.return_value = (uuid4(),)
         elif "ui_finish" in sql:

@@ -427,6 +427,29 @@ class AnswerButtons:
         mine = next((n for n, c in enumerate(clashes) if old and c[0] == old[2] and c[1].astimezone(IST).time() == old[5]), None)
         return [c for n, c in enumerate(clashes) if n != mine], old is not None
 
+    # -- replacing a schedule --------------------------------------------------------------------------------------
+    def lost_changes(self, rule):
+        """The preview lines that name the skipped and moved dates of `rule`, which its replacement does not keep."""
+        if self.conn.execute("SELECT to_regprocedure('beta.ui_single_date_changes(bigint,bigint,uuid)') IS NOT NULL").fetchone() != (True,):
+            return ""
+        rows = self.conn.execute("SELECT * FROM beta.ui_single_date_changes(%s,%s,%s)", (self.owner, self.bot, rule)).fetchall()
+        if not rows:
+            return ""
+
+        def shown(value):
+            return f"{ui.day(value.astimezone(IST))}, {ui.clock(value.astimezone(IST))}"
+        return ("\nSingle-date changes are not kept. The new schedule applies to all its dates:"
+                + "".join(f"\nMoved: {shown(old)} to {shown(new)}" if new else f"\nSkipped: {shown(old)}" for old, new in rows[:3])
+                + (f"\nand {len(rows) - 3} more" if len(rows) > 3 else ""))
+
+    def not_replaced(self, u):
+        """Why a replacement could not be prepared."""
+        row = next((row for row in self.active_rules() if row[0] == u["change_target"]), None)
+        if row and row[1] == u.get("change_revision", row[1]) and row[8] and not u.get("duration_minutes"):
+            return (f"The current schedule lasts {ui.length(row[8])}, so the new one needs a length too, for example: for {row[8]} minutes. "
+                    "To have no length, cancel it and create a new one.")
+        return "That schedule changed or ended in the meantime, so nothing was prepared. Open /rules and try again."
+
 
 def one_half(offered):
     """Whether every offered time is in the same half of the day, so that a bare 7 needs no question."""
