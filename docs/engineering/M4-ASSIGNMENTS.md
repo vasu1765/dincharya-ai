@@ -94,6 +94,11 @@ free-time database functions.
 (b) "2 days before Diwali at 9 AM": one ordinary dated preview that names the festival date.
 - Target: 20 of the 25 festival cases. First update the cases that expect a refusal and now have a date. A year that is not in the table is refused.
 - `NL-FESTIVAL-DATE`, `NL-BEFORE-FESTIVAL`. This package may ship after M4.
+- Built on `development/m4-recurrence-01`. The table has Diwali, Janmashtami, Ram Navami, Maha Shivaratri, Ganesh Chaturthi, Raksha Bandhan and
+  Dussehra for 2026 and 2027, with the source of each date. Holi is left out, because the sources differ for 2027. Add the next year's rows by hand.
+  "On Diwali", "a week after Diwali" and `/observance diwali 2027` work too.
+- Also built: "When is the next Ekadashi?" and other read-only questions about Tithi dates (`/tithi`, `NL-NEXT-EKADASHI`). They read the published
+  lunar dates through `beta.ui_lunar_dates` in `e0039_03`. A withheld date is named as such, and nothing outside the published period is guessed.
 
 **WP8. Last fixes and release.** The targets above add up to 299 of 364, and M4 needs 310 (85%). So plan one round of fixes for about 11 cases.
 - M4 is ready when 310 of 364 are right, Hindi and Hinglish are each 80%, nothing is wrong or unsafe, and all four suites pass.

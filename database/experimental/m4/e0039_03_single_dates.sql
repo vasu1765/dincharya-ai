@@ -201,7 +201,25 @@ BEGIN
  END LOOP;
 END $$;
 
+-- "When is the next Ekadashi?" Read-only: every published date of these Tithis, with the covered days (end_day is not covered).
+-- A withheld date has no selected_day; its disposition says why. A published period without any date still has one row.
+CREATE FUNCTION beta.ui_lunar_dates(actor bigint,bot_id bigint,ordinals integer[])
+RETURNS TABLE(ordinal integer,first_day date,end_day date,anchor date,selected_day date,disposition text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
+ PERFORM beta.ui_owner(actor,bot_id);
+ RETURN QUERY SELECT DISTINCT p.ordinal,p.first_day,p.end_day,f.anchor,f.selected_day,f.disposition
+ FROM beta.lunar_profile p LEFT JOIN beta.lunar_forecast f ON f.profile=p.digest
+ WHERE p.frequency='monthly' AND p.ordinal=ANY(ordinals) AND p.repeated='review' AND p.birth_basis='explicit_rule'
+   AND beta.lunar_profile_allowed(p.digest)
+   AND NOT EXISTS(SELECT FROM beta.lunar_profile_withdrawal w WHERE w.profile=p.digest)
+ ORDER BY 1,2,4;
+END $$;
+
 REVOKE ALL ON FUNCTION beta.project_lunar_date(beta.proposal,beta.lunar_forecast,boolean),
- beta.ui_single_date_changes(bigint,bigint,uuid), beta.reserve_held_question(bigint,bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION beta.ui_single_date_changes(bigint,bigint,uuid), beta.reserve_held_question(bigint,bigint) TO personal_gateway;
+ beta.ui_single_date_changes(bigint,bigint,uuid), beta.reserve_held_question(bigint,bigint),
+ beta.ui_lunar_dates(bigint,bigint,integer[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION beta.ui_single_date_changes(bigint,bigint,uuid), beta.reserve_held_question(bigint,bigint),
+ beta.ui_lunar_dates(bigint,bigint,integer[]) TO personal_gateway;
 COMMIT;

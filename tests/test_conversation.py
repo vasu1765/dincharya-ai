@@ -28,7 +28,7 @@ class Edits(unittest.TestCase):
     def test_each_part_of_a_preview_can_change(self):
         self.check(draft(), *((text, f'Schedule "tea" {wanted}') for text, wanted in (
             ("make it 5 PM", "on 2026-12-12 at 17:00"), ("no, Tuesday", "on 2026-12-15 at 07:00"), ("मंगलवार को कर दो", "on 2026-12-15 at 07:00"),
-            ("quarter of an hour later", "on 2026-12-12 at 07:15"), ("1 ghanta pehle kar do", "on 2026-12-12 at 06:00"), ("make it weekdays", "weekdays at 07:00"),
+            ("quarter of an hour later", "on 2026-12-12 at 07:15"), ("1 ghanta pehle kar do", "on 2026-12-12 at 06:00"), ("make it weekdays", "weekdays at 07:00 starting 2026-12-12"),
             ("for 20 minutes", "on 2026-12-12 at 07:00 for 20 minutes"), ("5 minute pehle yaad dilana", "on 2026-12-12 at 07:00; 5 minutes before"),
             ("without a reminder", "on 2026-12-12 at 07:00; none"), ("Sunday, no, Monday", "on 2026-12-14 at 07:00"), ("make it 9 PM, sorry, 8 PM", "on 2026-12-12 at 20:00"),
             ("Sunday not Monday", "on 2026-12-13 at 07:00"), ("I meant PM", "on 2026-12-12 at 19:00"), ("one week later", "on 2026-12-19 at 07:00"),

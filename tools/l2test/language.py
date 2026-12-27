@@ -4,12 +4,13 @@ Invented data only. Run: scripts/l2test.py --suite language. The learning schema
 To add a case for a work package of M4: write a function that takes `env`, use the helpers below and those
 of ux.py (`tap` presses an answer button), and add it to CASES under its NL- id from docs/engineering/M4-ASSIGNMENTS.md. Never copy a
 sentence from tests/corpus/unseen.json: its texts stay unread."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from dincharya import telegram_ui as ui
+from dincharya.daily_observance import TABLE
 
-from . import study
-from .cases import IST, buttons, by_title, check, confirmation, press, unsettled
+from . import lunar, study
+from .cases import IST, buttons, by_title, check, confirmation, occurrences, press, unsettled
 from .ux import ask, one, proposals, tag, tap, toast
 
 
@@ -239,9 +240,98 @@ def learn_or_schedule(env):
     ask(env, "/abort")
 
 
+def move_rule(env):
+    """"Move … to 7:20 AM" replaces the schedule and keeps its length and reminders. Nothing changes before Confirm."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Rowing {t} every day at 6:20 AM for 15 minutes; 10 minutes before"), t, at_time="06:20")
+    shown = shown_last(env, f"Move my rowing {t} to 7:20 AM", f"Replace Rowing {t}", "7:20 AM", "Before: ")
+    check([r[3] for r in by_title(env, t) if r[1] == "active"] == ["06:20:00"], "changed before the confirmation")
+    saved(env, shown, t, title=f"Rowing {t}", at_time="07:20", minutes=15, offsets=[10], frequency="daily")
+
+
+def skip_one_day(env):
+    """"Skip … tomorrow" leaves out one date of a plain daily schedule and keeps the rest."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Juggling {t} every day at 4:10 AM; none"), t)
+    entry = ask(env, f"Skip juggling {t} on {day(3)}", f"Skip Juggling {t} once?")
+    press(env, *confirmation([entry]))
+    dates = [r[0].astimezone(IST).date() for r in occurrences(env, by_title(env, t)[0][0])]
+    check(day(3) not in dates and day(4) in dates, f"scheduled dates: {dates[:6]}")
+
+
+def two_matches(env):
+    """Two schedules fit: the bot asks, and only the chosen one is cancelled."""
+    t = tag()
+    saved(env, ask(env, f"Schedule Team lunch {t} on {day(9)} at 5:10 AM; none"), f"lunch {t}")
+    saved(env, ask(env, f"Schedule Team walk {t} on {day(9)} at 5:40 AM; none"), f"walk {t}")
+    question = quiet(env, f"Cancel the team {t} one", "Which one do you want to cancel?", "1. ", "2. ")
+    label = next(b["text"] for b in buttons(question) if "walk" in b["text"])
+    press(env, *confirmation([one(tap(env, question, label))]))
+    states = {name: [r[1] for r in by_title(env, f"{name} {t}")] for name in ("walk", "lunch")}
+    check(states["lunch"] == ["active"] and "active" not in states["walk"], f"the wrong schedule was cancelled: {states}")
+
+
+def am_i_free(env):
+    t = tag()
+    saved(env, ask(env, f"Schedule Interview {t} on {day(11)} at 3 PM for 30 minutes; none"), t)
+    quiet(env, f"Am I free on {day(11)} at 3:10 PM?", f"Interview {t}")
+    quiet(env, f"If I schedule tea on {day(11)} at 3:10 PM, will it clash?", f"Interview {t}")
+
+
+def cancel_all_asks(env):
+    t = tag()
+    saved(env, ask(env, f"Schedule Tea {t} on {day(12)} at 5:10 AM; none"), t)
+    quiet(env, "Cancel all my schedules", "/rules")
+    check([r[1] for r in by_title(env, t)] == ["active"], "a schedule was cancelled")
+
+
+def festival():
+    """The next festival of the table that is at least five days ahead: (name, date)."""
+    return min(((name.title(), date.fromisoformat(d)) for name, _, d, _ in TABLE if date.fromisoformat(d) >= day(5)), key=lambda row: row[1])
+
+
+def festival_date(env):
+    """A festival date is read from the table, with its source. A date that is not in it is refused."""
+    name, when = festival()
+    quiet(env, f"When is {name} in {when.year}?", f"{when:%d %B %Y}", "Drik Panchang")
+    quiet(env, "Diwali 2027 kab hai?", "29 October 2027")
+    quiet(env, "When is Diwali in 2045?", "no checked date")
+    quiet(env, "When is Holi?", "no checked date")
+
+
+def before_festival(env):
+    """Two days before a festival is one ordinary dated schedule. Its preview names the festival date."""
+    t, (name, when) = tag(), festival()
+    shown = ask(env, f"Remind me to buy sweets {t} 2 days before {name} at 9:20 AM", f"{name} is on {ui.day(when)}", ui.day(when - timedelta(days=2)))
+    saved(env, shown, t, title=f"buy sweets {t}", frequency="once", at_time="09:20", starts=when - timedelta(days=2), offsets=[0])
+    question = quiet(env, f"Schedule cleaning {t} one day before {name}", f"{name} is on", "What time")
+    shown = one(tap(env, question, "8 AM"))
+    check(f"{name} is on {ui.day(when)}" in shown["body"]["text"], shown["body"]["text"])
+    saved(env, shown, f"cleaning {t}", at_time="08:00", starts=when - timedelta(days=1))
+    quiet(env, f"Remind me 2 days before {name} every year at 9 AM", "can’t repeat")
+    shown = ask(env, f"Schedule Janmashtami lunch {t} on {day(40)} at 1:20 PM; none", "Janmashtami lunch")
+    saved(env, shown, f"lunch {t}", at_time="13:20", starts=day(40))
+
+
+def next_ekadashi(env):
+    """Lunar dates are read from the published ones. A withheld date is named, and nothing outside the period is guessed."""
+    quiet(env, "When is the next Ekadashi?", "no checked dates")
+    lunar.publish(env, 11, -2, 60, (5, 35))
+    lunar.publish(env, 11, -2, 60, (5, 35), months="amanta")
+    lunar.publish(env, 26, -2, 60, (50,), withheld=(20,))
+    text = quiet(env, "When is the next Ekadashi?", f"Shukla Ekadashi: {ui.day(day(5))}, in 5 days")["body"]["text"]
+    check(text.count("Shukla Ekadashi") == 1 and "Krishna" not in text, text)
+    quiet(env, "अगली कृष्ण एकादशी कब है?", f"around {ui.day(day(20))}", "too close to sunrise", ui.day(day(50)))
+    quiet(env, "agli 5 ekadashi kab hai", ui.day(day(35)), f"to {ui.day(day(59))}")
+    quiet(env, "How many days until the next Amavasya?", "no checked dates")
+
+
 CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
          ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
          ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
          ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
          ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
-         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]
+         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
+         ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
+         ("NL-CANCEL-ALL-ASKS", cancel_all_asks),
+         ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]

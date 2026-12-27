@@ -144,7 +144,7 @@ class Conversation(unittest.TestCase):
     def test_what_is_no_request(self):
         for text in ("Did you schedule tea tomorrow at 6 AM?", "Tea with Tara was nice today at 4 PM", "Should I schedule tea tomorrow at 6 AM?",
                      "Move tea to 7 PM", "Schedule tea every Diwali at 6 PM"):
-            self.assertEqual(report.World().say(text)["did"], [], text)
+            self.assertEqual([d for d in report.World().say(text)["did"] if report.is_change(d)], [], text)
 
     def test_reads_in_ordinary_words(self):
         saved = {"tea": dict(title="Tea", repeat="once", day="2026-12-14", time="16:00", minutes=30), "walk": dict(title="Walk", repeat="once", day="2026-12-14", time="16:15")}

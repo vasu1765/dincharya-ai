@@ -2,10 +2,33 @@
 
 English, Hindi and Hinglish spellings of a word share one plain form ("subah" and "सुबह" are "morning"), so a reader needs one
 pattern for three languages. A quoted title is one word that no pattern matches. Titles are cut from the original text."""
+from functools import wraps
 import re
+import sys
 import unicodedata
 
-from dincharya.lunar_intent import DIGITS
+from dincharya.lunar_intent import DIGITS, Clarify
+
+UNREADABLE = "I could not read that message, so nothing was changed. Please say it in other words, for example: Schedule Dentist tomorrow at 5 PM"
+
+
+class Unreadable(Exception):
+    """An unexpected error while reading a sentence. The owner gets UNREADABLE, and the bot goes on."""
+
+
+def guarded(read):
+    """For functions that only read words: an unexpected exception becomes Unreadable and one log line with its type, never the text."""
+    @wraps(read)
+    def reader(*args, **kwargs):
+        try:
+            return read(*args, **kwargs)
+        except (Clarify, Unreadable):
+            raise
+        except Exception as error:
+            print(f"operation=read_sentence exception={type(error).__name__}", file=sys.stderr, flush=True)
+            raise Unreadable from error
+    return reader
+
 
 # plain form: other spellings. One word each; readers put phrases together.
 SPELLINGS = {
@@ -21,29 +44,31 @@ SPELLINGS = {
     "minute": "minutes min mins minat मिनट", "hour": "hours hr hrs ghanta ghante ghanton घंटा घंटे घंटों घण्टा घण्टे",
     "day": "days din दिन", "week": "weeks hafta hafte haftey हफ्ता हफ्ते हफ़्ते सप्ताह", "month": "months mahina mahine महीना महीने माह",
     "year": "years saal साल वर्ष", "date": "tareekh tarikh taareekh तारीख तारीख़", "before": "pehle pahle pehley pahley पहले",
-    "later": "baad बाद", "with": "saath साथ", "yaad": "याद", "dila": "dilao dilana dilaana dilaiye dilaiyega dilayen dilaen दिला दिलाओ दिलाना दिलाएँ दिलाएं दिलाइए दिलाइएगा",
+    "later": "baad बाद", "with": "saath sath साथ", "yaad": "याद", "dila": "dilao dilana dilaana dilaiye dilaiyega dilayen dilaen दिला दिलाओ दिलाना दिलाएँ दिलाएं दिलाइए दिलाइएगा",
     "remind": "reminds reminding", "reminder": "reminders रिमाइंडर", "without": "bina बिना",
     "schedule": "shedule schedul scheduel sechdule शेड्यूल", "and": "aur और एवं तथा", "or": "ya या", "also": "bhi भी",
     "me": "mujhe mujhko मुझे", "my": "mera meri mere मेरा मेरी मेरे", "not": (
         "don't dont doesn't didn't won't wouldn't shouldn't wasn't aren't haven't hasn't cannot can't cant isn't never nahi nahin nhi मत नहीं नही न ना"),
     "yes": "haan han ji haa yeah yep हाँ हां जी", "kar": "kr", "ok": "okay theek thik ठीक", "confirm": "confirmed confirming confirmation pakka पक्का पुष्टि", "approve": "approved मंजूर मंज़ूर",
+    "please": "pls plz plzz kripya kripaya",
     "if": "agar yadi अगर यदि", "maybe": "perhaps shayad शायद", "where": "kahan kahaan कहाँ कहां", "what": "kya kaun kaunsa kaunsi क्या कौन", "when": "kab कब", "default": "डिफ़ॉल्ट डिफॉल्ट", "length": "avadhi अवधि", "how": "kaise कैसे",
     "saade": "sadhe sade saadhe साढ़े साढे", "sava": "savaa sawa sawaa सवा", "paune": "pone pauney पौने", "dedh": "derh dedhh डेढ़ डेढ", "dhai": "dhaai adhai ढाई अढ़ाई",
     "ko": "को", "ka": "ki ke का की के", "at": "pe par पर", "in": "mein में", "from": "se से", "until": "tak till तक", "is": "h hai hain है हैं",
     "january": "jan janvari janwari जनवरी", "february": "feb farvari farwari फरवरी फ़रवरी", "march": "mar मार्च", "april": "apr aprail अप्रैल", "may": "मई",
     "june": "jun joon जून", "july": "jul julai जुलाई", "august": "aug agast अगस्त", "september": "sep sept sitambar सितंबर सितम्बर",
     "october": "oct aktubar अक्टूबर अक्तूबर", "november": "nov navambar नवंबर नवम्बर", "december": "dec disambar दिसंबर दिसम्बर",
-    "first": "pehla pehli pahla pahli पहला पहली", "last": "aakhri aakhiri akhri आखिरी आख़िरी अंतिम", "was": "tha thi था थी थे",
+    "first": "pehla pehli pahla pahli पहला पहली", "last": "aakhri aakhiri akhri आखिरी आख़िरी अंतिम", "tonight": "tonite", "was": "tha thi था थी थे",
 }
 PLAIN = {unicodedata.normalize("NFC", word): name for name, words in SPELLINGS.items() for word in words.split()}
 LETTER = r"(?:[^\W\d_]|[\u0900-\u0963\u0970-\u097f])"
-TOKEN = re.compile(rf"\"[^\"\n]*\"|“[^”\n]*”|\d+(?:st|nd|rd|th)(?!\w)|\d+(?:[:/.\-]\d+)*|{LETTER}(?:{LETTER}|\d)*(?:['’\-.]{LETTER}+)*|[^\w\s]", re.I)
+TOKEN = re.compile(rf"\"[^\"\n]*\"|“[^”\n]*”|(?<!\S)['‘][^'‘’\n]+ [^'‘’\n]+['’](?!\w)|\d+(?:st|nd|rd|th)(?!\w)|\d+(?:[:/.\-]\d+)*|{LETTER}(?:{LETTER}|\d)*(?:['’\-.]{LETTER}+)*|[^\w\s]", re.I)
+DAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 QUOTE = "“title”"
 USED = "•"
 
 
 def plain_word(word):
-    if word[0] in "\"“" and len(word) > 1:
+    if word[0] in "\"“" and len(word) > 1 or word[0] in "'‘" and " " in word:
         return QUOTE
     word = word.casefold().replace("’", "'")
     base = word.removesuffix("'s")
@@ -116,7 +141,7 @@ def whole(pattern):
 
 # -- what a sentence is not --------------------------------------------------------------------------------------------
 # "mat" and "na" say no only before a verb or at the end: "schedule mat karo", but "buy a yoga mat tomorrow".
-VERB = r"(?:kar|kr|rakh|lag|dila|bhool|hat|ja|do|de|dij|ban|da[al]|bhej|set|schedule|book|add|create|likh|jod|bula|le|badal|cancel|remind|yaad)"
+VERB = r"(?:kar|kr|rakh|lag|dila|bhool|hat|ja|do|de|dij|ban|da[al]|bhej|set|schedule|book|add|create|likh|jod|bula|le|badal|cancel|remind|yaad|uth|jag|jaga|bol|pada|padh|khol|bhul|mila|(?<!yoga mat )\w{2,}(?:na|naa|iye|iyega|ना|ओ|इए|इएगा)(?!\S))"
 NOT = rf"(?:not|(?:mat|na)(?= {VERB})|(?<=karo )(?:mat|na))"
 REMIND = r"(?:remind(?: me)?|yaad(?: dila)?|reminder|(?:alert|notify)(?: me)?|(?:bata|बता) (?:dena|do|देना|दो))"
 NO_REMINDER = (rf"(?:(?:and|but|,|;) )*(?:(?:do )?not {REMIND}|(?:no|without)(?: an?| any)? reminder|yaad (?:not|mat|na) dila|reminder {NOT})"
@@ -144,10 +169,32 @@ def negated(sentence):
     free = sentence.free
     if not re.match(r"(?:please )?(?:do )?not ", free):         # "don't remind me about …" refuses the whole request
         free = whole(NO_REMINDER).sub(" ", free)
-    free = whole(rf"(?:do )?{REMEMBER}|remind me not to").sub(" ", free)
+    free = whole(rf"(?:do )?{REMEMBER}|remind me not to|but not(?= (?:on )?(?:{'|'.join(DAY_NAMES)}))").sub(" ", free)
     return bool(whole(NOT).search(free) or whole("no|nothing").search(free) and not re.search(r"\bNo [A-Z][a-z]", sentence.text))
+
+
+# A thought, a wish or a plain fact, in three languages.
+HEDGES = (r"in case|provided|assuming|as long as|so long as|hopefully|ideally|probably|possibly|might|(?:i|we) (?:may|could)|too busy|for example|just (?:checking|testing|asking)|"
+          r"wrong (?:chat|person|window|number)|(?:soch|सोच) (?:rahe|raha|rahi|रहे|रहा|रही)|(?:ho|हो) (?:sakti|sakta|sakte|सकती|सकता|सकते)|mushkil|मुश्किल|"
+          r"(?:chhod|chod|chhor|छोड़) (?:do|dena|diya|दो|देना|दिया)|(?:rahega|rahegi|rahenge|रहेगा|रहेगी|रहेंगे)(?= \W|$)")
+MAKE = r"(?:schedule|book|create|add|set up|remind me)"
+
+
+def introduced(sentence):
+    """A command that something else comes before: "Once the parcel arrives, schedule …", "Ravi: schedule …", "You could schedule …"."""
+    s, free = sentence, sentence.free
+    if re.match(r"(?:please )?(?:forget|ignore|avoid)(?!\S)(?! (?:it|that|this)(?!\S))", free):
+        return True
+    if whole(rf"(?:will|could|should|would|must|may|can|to) {MAKE}(?! (?:karo|kar|it|this|that)(?!\S))").search(free) and not re.match(
+            r"(?:(?:please|hey|hi|hello|ok|yes|so|also|and|,) )*(?:(?:can|could|will|would) you|i|we|remind|not|let|help)(?!\S)", free):
+        return True
+    if re.match(rf"(?:please )?{MAKE}(?!\S)", free):
+        return False                                # "Schedule yoga …, remind me 10 minutes before"
+    m = whole(rf"(?P<lead>.+?) [,:] (?:please |so |then )*{MAKE}(?= (?!(?:it|this|that|karo|kar|do)(?!\S))\S)").match(free)
+    return bool(m) and not whole(rf"(?:(?:please|hey|hi|hello|dear|ok|yes|yeah|no|so|also|and|thanks|great|good|morning|evening|actually|sorry|for|on|at|\S*\d\S*|"
+                                 rf"today|tomorrow|kal|parso|am|pm|oclock|noon|next|this|every|{'|'.join(DAY_NAMES)}|{USED}+|,) ?)+(?:\S+)?").fullmatch(m["lead"])
 
 
 def uncertain(sentence):
     """A condition or a thought instead of a request."""
-    return bool(sentence.find(r"if|unless|maybe|suppose|supposing|hypothetically|imagine|thinking of|soch (?:raha|rahi)|सोच (?:रहा|रही)"))
+    return bool(introduced(sentence)) or bool(sentence.find(rf"if|unless|{HEDGES}|maybe|suppose|supposing|hypothetically|imagine|thinking of|soch (?:raha|rahi)|सोच (?:रहा|रही)"))

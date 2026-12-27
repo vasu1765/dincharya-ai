@@ -3,6 +3,7 @@ Run: scripts/l2test.py --suite lunar. Every case uses its own Tithi and hour, so
 from datetime import datetime, timedelta
 import hashlib
 import json
+import re
 import time
 
 from dincharya import telegram_ui as ui
@@ -349,11 +350,47 @@ def conflict_old_batch(env):
     clean(env)
 
 
+def reviewed_purnima(env):
+    """Publish the reviewed Purnima profile of December 2026 to March 2027 and return its rows. The repository has no copy of the
+    file, only its rows and its digest: put together again it must be the same file, byte for byte."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    folder = root / "tools/uat/isolated/fixtures/lunar"
+    rows = json.loads((root / "docs/evidence/lunar-functional/inventory-comparison.json").read_text())["expected_incident_rows"]["purnimanta-15"]
+    profile = json.loads((folder / "incident/purnimanta-11.profile").read_text())
+    profile["rule"]["ordinal"] = 15
+    profile["forecasts"] = [{**{k: r[k] for k in ("anchor", "day", "intercalation", "month", "status")}, "cycle": 333 + n,
+                             "margin_seconds": r["selected_margin_seconds"] and int(r["selected_margin_seconds"])} for n, r in enumerate(rows)]
+    artifact = json.dumps(profile, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(artifact.encode()).hexdigest()
+    check(digest == json.loads((folder / "incident-inventory.json").read_text())["purnimanta-15.profile"], "not the reviewed Purnima file")
+    env.admin.execute("INSERT INTO beta.lunar_profile VALUES(%s,%s,%s,%s,'monthly',15,NULL,'purnimanta','ordinary','review','explicit_rule')",
+                      (digest, artifact, profile["first"], profile["end"]))
+    for f in profile["forecasts"]:
+        env.admin.execute("INSERT INTO beta.lunar_forecast VALUES(%s,%s,%s,%s,%s,%s,%s)", (
+            digest, json.dumps(dict(cycle=f["cycle"], ordinal=15)), f["cycle"], f["anchor"], f["day"], f["status"], f["margin_seconds"]))
+    return profile["forecasts"]
+
+
+def look_up(env, text, rows):
+    """The answer lists exactly `rows` of the reviewed files, in order: a date, or a withheld date named as such."""
+    from .language import quiet
+    said = [line for line in quiet(env, text)["body"]["text"].splitlines() if re.search(r"(?:Purnima|Ekadashi)(?: around|:)", line)]
+    want = [f"{' around' if r['day'] is None else ':'} {ui.day(datetime.fromisoformat(r['anchor']))}" for r in sorted(rows, key=lambda r: r["anchor"])]
+    check(len(said) == len(want) and all(w in s and (" around " not in w or "no single date" in s) for s, w in zip(said, want)), f"{text}: {said} expected {want}")
+
+
 def reviewed_files(env):
     """The owner's Ekadashi request with the two real reviewed periods: every reviewed date, once, across 15/16 March 2027."""
     from pathlib import Path
     from tools.uat.isolated import lunar_fixture as fx
     _, _, files = fx.load(Path(__file__).resolve().parents[2])
+    purnima = reviewed_purnima(env)
+    ekadashi = [f for name in PAN15 for f in json.loads(files[f"{name}.profile"])["forecasts"]]
+    look_up(env, "Purnima dates in December 2026", [r for r in purnima if r["anchor"] == "2026-12-23"])
+    look_up(env, "Purnima January 2027", [r for r in purnima if r["anchor"] == "2027-01-22"])
+    look_up(env, "Ekadashi dates in March 2027", [r for r in ekadashi if r["anchor"][:7] == "2027-03"])
+    look_up(env, "List the Ekadashi dates in 2027", [r for r in ekadashi if r["anchor"][:4] == "2027"])
     ahead = sorted(d for name in PAN15 for d in fx.selected_days(json.loads(files[f"{name}.profile"]))
                    if datetime.now(IST) < datetime.fromisoformat(d).replace(hour=6, tzinfo=IST))
     mid, confirm, body = pan15_request(env, "Schedule yoga every Ekadashi at 6 AM for 1 hour")

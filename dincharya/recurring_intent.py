@@ -21,7 +21,7 @@ CIVIL_SCHEDULE = re.compile(
     r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
     r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}(?::[0-9]{2}\s*(?:am|pm)?|\s*[ap]m))"
     r"(?:\s+(?:बजे|baje|IST))?(?:,\s*but\s+don\x27t remind me\.?)?", re.I)
-CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
+CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|janma?shtami|rama? ?navami|जन्माष्टमी|राम ?नवमी|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
 GREGORIAN_LABEL = " (Gregorian calendar)"
 
 
@@ -239,7 +239,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         raise Clarify("The request gives conflicting reminder preferences.")
     name, day, at = match.groups()
     check_title_residue(name)
-    title = name.strip('"“” ')
+    title = re.sub('["“”]', "", name).strip()          # "Deep work" block: both marks go, not only the first
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
     clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", at, flags=re.I))
