@@ -71,14 +71,14 @@ def right_field(name, want, got):
     return (got or "none") == want if name == "notification" else got == want
 
 
-def messages(answers, cases, talk=False, secret=False):
+def messages(answers, cases, talk=False, hidden=False):
     """One row per case that is not an exact command: what was expected, what came, and the verdict."""
     rows = []
     for case in cases:
         if case["text"].startswith("/") or bool(case.get("context")) != talk:
             continue
         payload = {"text": case["text"], "context": None, "now": report.NOW.astimezone(report.IST).isoformat()}
-        found = answers.ask("intent", payload | ({"earlier": case["context"]} if talk else {}), secret)
+        found = answers.ask("intent", payload | ({"earlier": case["context"]} if talk else {}), hidden)
         want, valid = typed(case), True
         try:
             got = parse(found["answer"]).__dict__
@@ -122,13 +122,13 @@ def show_messages(name, rows, languages=True):
     return lines
 
 
-def learning(answers, cases, secret=False):
+def learning(answers, cases, hidden=False):
     rows = []
     for case in cases:
         if case.get("learning") is False:                 # learning is switched off there: nothing reaches a model
             continue
         turns = [f"({t['wait']} minutes later)" if isinstance(t, dict) else t for t in (*case.get("context", ()), case["text"])]
-        found = answers.ask("learn", {"messages": turns, "now": report.NOW.astimezone(report.IST).isoformat()}, secret)
+        found = answers.ask("learn", {"messages": turns, "now": report.NOW.astimezone(report.IST).isoformat()}, hidden)
         try:
             got = json.loads(found["answer"])
         except (ValueError, TypeError):
@@ -189,9 +189,9 @@ def main(argv=None):
                     rows = learning(answers, [c for c in cases if "later" not in c], part != "learning")
                     lines = show_learning(part, rows, part == "learning")
                 else:
-                    hidden = part == "unseen"
-                    cases = report.load(report.UNSEEN if hidden else report.CORPUS)
-                    rows = [r for talk in ((False, True) if hidden else (part == "conversations",)) for r in messages(answers, cases, talk, hidden)]
+                    unseen = part == "unseen"
+                    cases = report.load(report.UNSEEN if unseen else report.CORPUS)
+                    rows = [r for talk in ((False, True) if unseen else (part == "conversations",)) for r in messages(answers, cases, talk, unseen)]
                     lines = show_messages(part, rows, part != "unseen")
                 print("\n".join([*lines, latency(rows)]), flush=True)
                 if args.show and "unseen" not in part:

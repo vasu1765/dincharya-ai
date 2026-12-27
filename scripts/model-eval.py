@@ -67,7 +67,7 @@ class Answers:
         self.provider, self.path, self.end = provider, path, time.monotonic() + seconds if seconds else None
         self.known = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
 
-    def ask(self, task, payload, secret=False):
+    def ask(self, task, payload, hidden=False):
         key = json.dumps([task, payload], ensure_ascii=False, sort_keys=True)
         if key in self.known:
             return self.known[key]
@@ -81,7 +81,7 @@ class Answers:
         except ValueError:
             answer = None                                 # no JSON
         found = dict(answer=answer, seconds=round(time.perf_counter() - start, 3), **getattr(self.provider, "last", {}))
-        if not secret:
+        if not hidden:
             self.known[key] = found
         return found
 
@@ -96,10 +96,10 @@ class Meter:
     def __init__(self, provider, clock=time.perf_counter, answers=None):
         self.provider, self.clock, self.seconds, self.memory, self.answers = provider, clock, {}, [], answers
 
-    def __call__(self, task, payload, secret=False):
+    def __call__(self, task, payload, hidden=False):
         start = self.clock()
         if self.answers:
-            found = self.answers.ask(task, payload, secret)
+            found = self.answers.ask(task, payload, hidden)
             self.seconds.setdefault(task, []).append(found["seconds"])
             return found["answer"]
         try:
@@ -148,7 +148,7 @@ def judged(case, world, answer):
         {"update_id": request, "message": world.sent_message(text, now, person, chat)}, job, now)))
 
 
-def sentences(ask, file, log=None, check=None, secret=False):
+def sentences(ask, file, log=None, check=None, hidden=False):
     """Verdicts before and after the model answered the cases that are not right. `log` receives every answer.
     `check(text, answer)` turns an answer into a question when the message does not support it; its verdicts are counted as well."""
     before = {i: v for i, (v, _) in report.evaluate(file["cases"], file).items()}
@@ -157,7 +157,7 @@ def sentences(ask, file, log=None, check=None, secret=False):
         found = before[case["id"]] in ("asks", "wrong") and offered(case, file)
         if found and ask:
             world, text, context = found
-            answer = ask("intent", {"text": text, "context": context, "now": world.now.astimezone(report.IST).isoformat()}, **({"secret": True} if secret else {}))
+            answer = ask("intent", {"text": text, "context": context, "now": world.now.astimezone(report.IST).isoformat()}, **({"hidden": True} if hidden else {}))
             after[case["id"]], why = judged(case, world, answer)
             checked[case["id"]] = after[case["id"]]
             if check and isinstance(answer, str):

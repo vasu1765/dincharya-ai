@@ -152,7 +152,7 @@ class AccuracyTests(unittest.TestCase):
             path = Path(folder, "answers.json")
             first = evaluation.Answers(lambda task, payload: "x", path)
             first.ask("intent", {"text": "a"})
-            first.ask("intent", {"text": "hidden"}, secret=True)
+            first.ask("intent", {"text": "hidden"}, hidden=True)
             first.save()
             self.assertNotIn("hidden", path.read_text())
             self.assertEqual(evaluation.Answers(None, path).ask("intent", {"text": "a"})["answer"], "x")
