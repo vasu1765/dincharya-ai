@@ -611,7 +611,7 @@ def lunar_schedule(env):
     after_days = lunar_upcoming()
     firsts = {before_days[0], after_days[0]}
     shown = {d for d in firsts if ui.day(datetime.fromisoformat(d)) in body}
-    check(shown and "scheduled automatically until" in body and "reviewed astronomical calculation" in body,
+    check(shown and "scheduled automatically" in body and "reviewed astronomical calculation" in body,
           f"preview does not show the reviewed first occurrence {sorted(firsts)}: {body!r}")
     confirm = next(b["callback_data"] for b in buttons(page) if b["callback_data"].startswith("confirm/"))
     pid = confirm.split("/", 1)[1]
@@ -628,7 +628,7 @@ def lunar_schedule(env):
     check(slots == len(starts), f"{slots} slots for {len(starts)} occurrences")
     listing = say(env, "/rules")
     check(any(t in x and "Every lunar month at 6:00 AM" in x for x in texts(listing)), "rule not inspectable on /rules: %r" % texts(listing))
-    if env.pg.learning:                         # the current schema: a paused lunar schedule is listed, only to be cancelled
+    if env.pg.m4:                               # the current schema: a paused lunar schedule is listed, only to be cancelled
         press(env, *confirmation(press(env, *rule_button(env, t, "Pause"))))
         check(by_title(env, t)[0][1] == "paused" and not occurrences(env, pid), "lunar rule not paused")
         paused = next(e for e in say(env, "/rules paused") if t in e["body"]["text"])
@@ -697,15 +697,18 @@ def pan15_journey(env):
 
     shukla, krishna, first, end = pan15_dates()
     last = ui.long_day(datetime.fromisoformat(end) - timedelta(days=1))
+    until = f"scheduled automatically until {last}"
+    if getattr(env.pg, "m4", False):        # the rule continues by itself, so the preview names the last published day
+        until = "scheduled automatically, for now until 31 December 2027"
     mid, confirm, body = pan15_request(env, "Schedule UAT-M Yoga every Ekadashi at 6 AM for 1 hour")
-    for want in ("Shukla", "Krishna", day(shukla[0]), day(krishna[0]), f"scheduled automatically until {last}", "reviewed astronomical calculation"):
+    for want in ("Shukla", "Krishna", day(shukla[0]), day(krishna[0]), until, "reviewed astronomical calculation"):
         check(want in body, f"{want!r} not in the preview: {body!r}")
     cancelled("uat-m yoga", created(mid, confirm, shukla + krishna))
     rules = []
     for name, dates in (("Shukla", shukla), ("Krishna", krishna)):
         mid, confirm, body = pan15_request(
             env, f"Schedule UAT-M {name} every {name} Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review")
-        for want in (day(dates[0]), f"scheduled automatically until {last}"):
+        for want in (day(dates[0]), until):
             check(want in body, f"{want!r} not in the {name} preview: {body!r}")
         rules.append((f"uat-m {name.lower()}", created(mid, confirm, dates)))
     for title, pid in rules:
@@ -735,10 +738,11 @@ def lunar_pan15(env):
 
 # Cases that deliberately leave the database fenced for inspection run in their own fresh environment.
 ISOLATED = ("L2-FAULT-KILL-AFTER-SEND", "L2-FAULT-UNKNOWN-OUTCOME", "L2-DISCONNECT-RESTORE", "L2-LUNAR-SCHEDULE",
-            "L2-LUNAR-PAN15")
+            "L2-LUNAR-PAN15", "LUNAR-REVIEWED-FILES")
 # Per-case environment options and prechecks (a precheck returns None or the exact reason the case cannot run now).
-ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,)), "L2-LUNAR-PAN15": dict(lunar=PAN15)}
-PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck, "L2-LUNAR-PAN15": pan15_precheck}
+ENV_OPTIONS = {"L2-LUNAR-SCHEDULE": dict(lunar=(LUNAR_PROFILE,)), "L2-LUNAR-PAN15": dict(lunar=PAN15),
+               "LUNAR-REVIEWED-FILES": dict(lunar=PAN15)}
+PRECHECKS = {"L2-LUNAR-SCHEDULE": lunar_precheck, "L2-LUNAR-PAN15": pan15_precheck, "LUNAR-REVIEWED-FILES": pan15_precheck}
 # Order matters: shared rules first, then real-time reminder faults (each leaves the worker in its designed state).
 CASES = [
     ("L2-BIND", bind), ("L2-LOOKUP-CIVIL", lookup_civil), ("L2-LOOKUP-PANCHANG", lookup_panchang),

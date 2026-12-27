@@ -180,9 +180,10 @@ class Package(unittest.TestCase):
     def test_chain_is_the_accepted_prefix_plus_the_pinned_learning_package(self):
         from tools.l2test import pg
         self.assertEqual(len(pg.Postgres().migration_files()), 56)
-        self.assertEqual([p.name for p in pg.Postgres(learning=True).migration_files()[56:]],
-                         ["e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql",
-                          "e0039_00_cancel_paused.sql", "e0039_02_skip_plain_rules.sql"])
+        learning = ["e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql"]
+        self.assertEqual([p.name for p in pg.Postgres(learning=True).migration_files()[56:]], learning)
+        self.assertEqual([p.name for p in pg.Postgres(learning=True, m4=True).migration_files()[56:]],
+                         learning + ["e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql", "e0039_02_skip_plain_rules.sql"])
 
     def test_fixtures_are_valid_json(self):
         path = Path(__file__).resolve().parents[1] / "dincharya/adhyayan/fixtures.json"

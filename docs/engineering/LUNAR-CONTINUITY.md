@@ -1,0 +1,54 @@
+# Lunar continuity: warning and continuation
+
+Problem: a repeating lunar rule ended silently with the calendar period it was created in, although the next checked period was published.
+
+## Which design fits the approval contract
+
+An approval covers a typed rule (Tithi, Paksha, month naming, time, length, reminders) and "first only" or "later dates too". The bot already
+adds later dates under that approval without a new journal entry: a yearly rule is projected 400 days ahead by `roll_forward`. Continuing a
+lunar rule into the next checked period is the same kind of projection, **if the preview said so**. Previews until now named an end date.
+
+| Rule | What happens |
+| --- | --- |
+| Confirmed with the new preview text | Continues by itself. One message says what was added, until when, with a Cancel button. |
+| Confirmed earlier ("until 15 March 2027") | Never extended without a tap. The warning has one button, `Continue until …`, which opens the ordinary preview. Confirm creates a new rule for the next period, through the ordinary journaled approval. |
+| First date only, or one-time | No continuation and no warning. |
+
+Rejected: extending old rules in place (the owner approved an end date), and creating new rules automatically (a journal approval without a tap).
+
+## Continuation
+
+- The same rule gets one more member per Paksha in `beta.lunar_rule_member`. Projection, conflict review, withdrawal and the delivery check
+  already work per member, so only four functions change. Added members use positions 0, -1, … (first Paksha) and 3, 4, … (second),
+  so `position > 1` still means "both Pakshas".
+- The next period must be published, qualified, not withdrawn, start exactly on the day the last one ends, and be the only one covering its
+  days. A lunar date chosen by both periods stops the continuation. Both Pakshas continue together or not at all.
+- It happens at the next hourly projection, not at the boundary, so the times are reserved and conflicts appear early (400-day horizon).
+- A conflict is an ordinary one: nothing is double-booked and the usual conflict message asks. As today, one conflict holds the whole
+  batch of a "both Pakshas" rule.
+- If the next period is published only after the old one ended, the rule still continues with the dates ahead.
+
+## Warning
+
+- From 14 days before the last covered day until that day: active, automatic rules whose calendar cannot be continued by itself.
+- Not when another active schedule with the same title and time already covers the following period for each Paksha.
+- Late after downtime, never after the last covered day, never under STOP.
+
+## Delivery
+
+`beta.lunar_notice` holds one row per rule, kind and end date. The row is committed before the message is sent, as for conflict notices, so a
+crash or a lost answer never sends it twice. The cost: if the process dies in that instant, the message is not repeated. When Telegram
+certainly got nothing (STOP, no connection, a refusal), the row is removed and the message is tried again after five minutes.
+
+## Database file
+
+`database/experimental/m4/e0039_01_lunar_continuity.sql` is needed: the approved wording and the sent messages must survive a restart and a
+restore, and the projection functions live in the database. It adds two tables and changes no stored row. Without it the bot behaves as before.
+
+Tests: `scripts/l2test.py --suite lunar` and `tests/test_lunar_continuity.py`.
+
+## Limits
+
+- Not covered: the older rules made from a past date (`lunar_schedule`, monthly Dashami). They do not use calendar periods.
+- Withdrawing any period of a continued rule stops the whole rule, as it already does for "both Pakshas".
+- If the bot stays off for one complete later period, continuation stops there: the periods are no longer adjacent.
