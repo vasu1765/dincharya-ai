@@ -1,9 +1,28 @@
 # M5: morning message and reminder buttons (P1, P2)
 
-**Design, 28 December 2026. Not approved for release.** Built on `development/m5-companion-01`.
+**Built, not approved for release.** Branch `development/m5-companion-01`.
 
 **Changed from the text below:** no separate "did not confirm" message and no `check_started_at` column. An unconfirmed morning message or Later reminder is
 never sent again and is counted in `/status`; the health message (P3) may name it.
+
+## 0. As built (27 December 2026)
+
+Files: `e0040_00_daily_companion.sql`, `dincharya/daily_notice.py`, `tests/test_daily_notice.py`, `tools/l2test/companion.py` (`--suite companion`).
+The sections below are the design. These points differ:
+
+- **Lookup:** a press finds the reminder by its Telegram message, also for a repeated reminder, which has the same three buttons.
+- **"Another reminder comes first"** covers every reminder of the event up to 5 minutes after the chosen time. Later is still stored: it is sent if that other
+  reminder is dropped.
+- **Done** works on a message of any age, and also ends a Later that waits. Only Later has the 24-hour limit.
+- **Morning message** waits while an ordinary reminder is due within 45 seconds, because the calendar can take up to 30 seconds.
+- **`/status`** counts unconfirmed messages of the last 7 days, and shows the line only when there are any.
+- **Setting:** `7:00 AM`, `7 am`, `07:00` or `off`. An open preview or question stays open when a reminder button is pressed.
+- **An error in the new code** is logged and tried again after a minute. A failed press says `That did not work. Please press again.`
+- **Not journaled (decision):** Later only repeats an approved reminder, and rows of another epoch never send. A restore therefore loses open Later presses.
+- **Rehearsal:** the upgrade has one file, so the failure is a second, broken step after it has been committed. `L3-M5-UPGRADE` replaces `L3-M4-UPGRADE`.
+- **Rollback:** to the M4 code only with the database snapshot, as `upgrade-session.py rollback` does. M4 code refuses a saved `morning_message`.
+
+---
 
 Design only: I changed nothing and ran no tests. M5 is "Not assigned" until M4 is accepted (`docs/M5_PLAN.md`).
 

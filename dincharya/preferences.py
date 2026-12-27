@@ -15,8 +15,8 @@ MAX_BYTES = 8192
 FIELDS = frozenset(("language", "location", "timezone", "lunar_convention",
                     "intercalation", "repeat_policy", "birth_basis",
                     "observance_preferences", "default_duration", "reminder_offsets"))
-# Version two adds the optional learning domain. A snapshot without these keys stays version one, byte for byte.
-STUDY_FIELDS = frozenset(("enabled_domains", "learning"))
+# Version two adds the optional learning domain and the morning message. A snapshot without these keys stays version one, byte for byte.
+STUDY_FIELDS = frozenset(("enabled_domains", "learning", "morning_message"))
 DOMAINS = frozenset(("adhyayan",))
 LEARNING_LIMITS = {"session_minutes": (5, 480), "max_sessions_per_day": (1, 6), "quiz_length": (1, 10),
                    "up_percent": (1, 100), "reset_percent": (0, 99)}
@@ -121,6 +121,10 @@ def _validate(settings):
             if type(value) not in (list, tuple) or list(value) != sorted(set(value) & DOMAINS):
                 raise InvalidPreference("invalid enabled_domains")
             result[key] = tuple(value)
+        elif key == "morning_message":
+            if type(value) is not str or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
+                raise InvalidPreference("invalid morning_message")
+            result[key] = value
         elif value is None:
             result[key] = None
         elif key in ENUMS:

@@ -1,0 +1,135 @@
+"""The morning message, and Later and Done on ordinary reminders. The database decides what is due (e0040_00); see
+docs/engineering/M5-COMPANION.md. Nothing here may stop or delay the ordinary reminders."""
+from datetime import datetime
+
+from dincharya import telegram_ui as ui
+from dincharya.attended_gateway import identity, positive, private
+from dincharya.feedback_intent import IST
+from dincharya.lunar_continuity import _not_sent
+
+EVERY = 5       # seconds between looks
+RETRY = 60      # after an error, or when Telegram certainly got nothing
+DONE = ("Done", "rem/done")
+BUTTONS = ui.keyboard([[("Later 10 min", "rem/10"), ("Later 1 hour", "rem/60"), DONE]])
+NO_CALENDAR = "Tithi and sunrise are not available now. Try /panchang."
+GONE = "This schedule was cancelled or changed. No later reminder."
+
+
+def reminder_text(title, starts):
+    return f"{title} · {starts.astimezone(IST):%d %b %Y, %I:%M %p} IST"
+
+
+def _log(error):
+    from dincharya.daily_live import model_failure
+    model_failure(error, "daily_notice")
+
+
+def morning_text(review, now):
+    """/today with the Tithi and the sun. The calendar may fail, the rest is still sent."""
+    from dincharya.daily_queries import agenda
+    day = now.astimezone(IST).date()
+    rows = review.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)", (review.owner, review.bot, day, day, True)).fetchall()
+    text = agenda(rows, now, "/today") + (review.study.agenda_note(now) if review.study is not None else "")
+    try:
+        answer = review.lookup(f"{day.isoformat()} Delhi", False)["text"]
+        calendar = "\n".join(line for line in answer.split("\n") if line.startswith(("Sunrise: ", "Tithi at sunrise: ")))
+    except Exception as error:
+        _log(error)
+        calendar = ""
+    return ui.fit(text, 3700) + "\n\n" + (calendar or NO_CALENDAR)
+
+
+def send_due(review, now):
+    """Send the one message that is due. True once its delivery is stored. `now` is a monotonic time. The start of sending is
+    committed first, so an unknown outcome is never followed by a second message; /status counts it."""
+    if not review.daily_notices or now < review.daily_notice_after:
+        return False
+    review.daily_notice_after = now + EVERY
+    try:
+        return _send(review)
+    except Exception as error:
+        _log(error)
+        review.daily_notice_after = now + RETRY
+        return False
+
+
+def _send(review):
+    who = review.owner, review.bot
+    row = review.conn.execute("SELECT * FROM beta.reserve_daily_notice(%s,%s)", who).fetchone()
+    if row is None:
+        return False
+    ticket, what, _, title, starts, origin = row
+    if what == "cancelled":
+        _edit(review, origin, f"{reminder_text(title, starts)}\n{GONE}", [])
+        return False
+    body = dict(chat_id=review.owner)
+    if what == "morning":
+        body["text"] = morning_text(review, datetime.now(IST))
+    else:
+        body.update(text=reminder_text(title, starts), reply_markup=BUTTONS)
+    if review.conn.execute("SELECT beta.start_daily_notice(%s,%s,%s)", (*who, ticket)).fetchone() != (True,):
+        return False
+    try:
+        reply = review.record("sendMessage", body)
+    except Exception as error:
+        if _not_sent(error):
+            review.conn.execute("SELECT beta.finish_daily_notice(%s,%s,%s,%s)", (*who, ticket, None))
+        raise
+    result = reply["result"]
+    if not (reply["ok"] is True and positive(result["message_id"]) and private(result["chat"], review.owner)
+            and identity(result["from"], review.bot, True) and result.get("text") == body["text"]):
+        raise ValueError("Daily message receipt mismatch")
+    return review.conn.execute("SELECT beta.finish_daily_notice(%s,%s,%s,%s)", (*who, ticket, result["message_id"])).fetchone() == (True,)
+
+
+def _edit(review, message, text, rows):
+    """A pressed reminder says what happens next. A failed edit changes nothing."""
+    try:
+        review.record("editMessageText", dict(chat_id=review.owner, message_id=message, text=text, reply_markup=ui.keyboard(rows)))
+    except Exception as error:
+        _log(error)
+
+
+def callback(review, query):
+    """Later or Done. The database finds the reminder by the pressed message, so the buttons work after a restart."""
+    origin = query.get("message") if isinstance(query, dict) else None
+    if (not isinstance(origin, dict) or not identity(query.get("from"), review.owner, False) or not private(origin.get("chat"), review.owner)
+            or not identity(origin.get("from"), review.bot, True) or not positive(origin.get("message_id"))
+            or query.get("data") not in ("rem/10", "rem/60", "rem/done") or not review.daily_notices):
+        return "denied"
+    title = line = None
+    try:
+        outcome, again, title, starts = review.conn.execute(
+            "SELECT * FROM beta.press_reminder(%s,%s,%s,%s)",
+            (review.owner, review.bot, origin["message_id"], query["data"].removeprefix("rem/"))).fetchone()
+    except Exception as error:
+        _log(error)
+        outcome = "failed"
+    at = ui.clock(again.astimezone(IST)) if title and again else ""
+    if outcome in ("set", "already"):
+        line = f"Again at {at}."
+    elif outcome == "next":
+        line = f"Your next reminder for this comes at {at}."
+    elif outcome in ("done", "closed"):
+        line = "Done."
+    elif outcome == "gone":
+        line = GONE
+    notice = {"already": f"Already set: again at {at}.", "closed": "Already closed.", "covered": "Already closed.",
+              "old": "This reminder is too old. Please schedule it again.",
+              "failed": "That did not work. Please press again."}.get(outcome, line)
+    try:
+        review.notice(query, notice)
+    except Exception as error:
+        _log(error)
+    if line:        # also for a repeated press: the first one may have ended before its edit
+        _edit(review, origin["message_id"], f"{reminder_text(title, starts)}\n{line}",
+              [[DONE]] if outcome in ("set", "already", "next") else [])
+    return outcome
+
+
+def status_note(review):
+    """The line in /status, only when something was not confirmed."""
+    if not review.daily_notices:
+        return ""
+    lost, = review.conn.execute("SELECT beta.unconfirmed_daily_notices(%s,%s)", (review.owner, review.bot)).fetchone()
+    return f"\nMorning messages and later reminders that may not have arrived (last 7 days): {lost}" if lost else ""
