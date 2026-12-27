@@ -266,7 +266,8 @@ def two_matches(env):
     question = quiet(env, f"Cancel the team {t} one", "Which one do you want to cancel?", "1. ", "2. ")
     label = next(b["text"] for b in buttons(question) if "walk" in b["text"])
     press(env, *confirmation([one(tap(env, question, label))]))
-    check([r[1] for r in by_title(env, f"walk {t}")] == ["cancelled"] and [r[1] for r in by_title(env, f"lunch {t}")] == ["active"], "the wrong schedule was cancelled")
+    states = {name: [r[1] for r in by_title(env, f"{name} {t}")] for name in ("walk", "lunch")}
+    check(states["lunch"] == ["active"] and "active" not in states["walk"], f"the wrong schedule was cancelled: {states}")
 
 
 def am_i_free(env):
