@@ -317,6 +317,20 @@ def several_requests(env):
     check({r[5]: r[1] == "active" for r in by_title(env, t)} == {f"Rowing {t}": False, f"Baking {t}": True}, "the wrong schedule was cancelled")
 
 
+def other_schedule(env):
+    """With one preview open, a change that names another saved schedule is a change of that one. "From Tuesday" ends it the day before."""
+    t, u = tag(), tag()
+    saved(env, ask(env, f"Schedule Weaving {t} every day at 5:20 AM; none"), t)
+    ask(env, f"Schedule Dentist {u} on {day(13)} at 5:40 AM", f"Dentist {u}")
+    saved(env, shown_last(env, f"Move weaving {t} to 6:20 AM", f"Replace Weaving {t}", "6:20 AM"), t, at_time="06:20", frequency="daily")
+    check("active" not in [r[1] for r in by_title(env, u)], "the preview of the other schedule was saved")
+    end = day(3)
+    saved(env, shown_last(env, f"Stop weaving {t} from {end:%A}", f"Replace Weaving {t}", f"until {day(2):%-d %B %Y}"), t, at_time="06:20")
+    rule = next(r[0] for r in by_title(env, t) if r[1] == "active")
+    dates = [r[0].astimezone(IST).date() for r in occurrences(env, rule)]
+    check(dates and max(dates) == day(2), f"scheduled dates: {dates[:6]}")
+
+
 def counted_deadline(env):
     """"In 3 months" is shown as a full date in the next question and in the preview, before Save."""
     study.on(env)
@@ -376,5 +390,6 @@ CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily),
          ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
          ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
          ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
-         ("NL-CANCEL-ALL-ASKS", cancel_all_asks), ("NL-SAID-IN-PASSING", said_in_passing), ("NL-SEVERAL", several_requests), ("NL-COUNTED-DEADLINE", counted_deadline),
+         ("NL-CANCEL-ALL-ASKS", cancel_all_asks), ("NL-SAID-IN-PASSING", said_in_passing), ("NL-SEVERAL", several_requests), ("NL-OTHER-SCHEDULE", other_schedule),
+         ("NL-COUNTED-DEADLINE", counted_deadline),
          ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]

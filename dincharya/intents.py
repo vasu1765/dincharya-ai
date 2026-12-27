@@ -18,7 +18,7 @@ from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import REMIND, Sentence, guarded, negated, reported, uncertain
 from dincharya.questions import question, why_reminded, would_clash, unanswered
-from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
+from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, VERB_NAME, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
 CONFIRM = "A message can’t confirm anything. Press the Confirm button under the preview. If you no longer see one, send the request again."
@@ -31,8 +31,8 @@ CREATE = rf"(?:schedule|book|create|add|plan|put|arrange|set(?= (?:up|(?:(?:an?|
 CONFIRMING = r"(?:confirm|approve|save|manjoor|सेव)"
 # Words of a plain yes. A sentence of nothing else, with at least one that agrees, is an attempt to confirm.
 AGREES = rf"yes|ok|{CONFIRMING}|go ahead|do it|book it|agreed|sahi|सही|perfect|looks good|chalega|bilkul|बिल्कुल|kar do|kardo|कर दो"
-ASSENT = re.compile(rf"(?:(?:{AGREES}|it|that|this|go|ahead|and|do|kar|karo|karen|karein|kijiye|dijiye|dena|please|now|sure|all|everything|the|is|for|me|my|"
-                    r"button|press|fine|great|thanks|कर|दो|करो|करें|करना|दीजिए|दीजिये|कृपया|[,.!]) ?)+")
+ASSENT = frozenset(("yes ok confirm approve save manjoor सेव go ahead do it book agreed sahi सही perfect looks good chalega bilkul बिल्कुल kar kardo कर दो that this and karo karen karein "
+                    "kijiye dijiye dena please now sure all everything the is for me my button press fine great thanks करो करें करना दीजिए दीजिये कृपया , . !").split())
 DOING = r"(?:schedule|book|create|add|plan|rakh\S*|laga\S*|set|fix|रख\S*|लगा\S*|बुक)"
 # A wish to do without the button. The request itself is still read, and the preview still waits for the button.
 UNASKED = (re.compile(r"\s*(?:,|\band\b|\baur\b)\s*(?:confirm|approve|save)\s+(?:it\s*)?(?:automatically|directly|yourself|(?<=it )now)?\s*[.!]*$", re.I),
@@ -120,7 +120,7 @@ def scheduling(text, sentence, now, local, gregorian):
     """The request in `text` as one exact command, or the question that is still open. None when it is no new schedule, or
     when the exact wording is already there."""
     options = Options(now, gregorian)
-    if ASKS_ABOUT.match(sentence.plain) or HISTORICAL_START.match(text) or COMMAND.match(text) and options.problem(text) is None and not sentence.find(DATED_REPEAT) and not HALF_DAY.search(sentence.plain) or sentence.find(CHANGE) and not sentence.find(rf"^(?:please )?(?:{CREATE})"):
+    if ASKS_ABOUT.match(sentence.plain) or HISTORICAL_START.match(text) or COMMAND.match(text) and options.problem(text) is None and not sentence.find(rf"^{VERB_NAME}") and not sentence.find(DATED_REPEAT) and not HALF_DAY.search(sentence.plain) or sentence.find(CHANGE) and not sentence.find(rf"^(?:please )?(?:{CREATE})"):
         return None
     if sentence.find(r"what|when|where|how|who|kitne|कितने|\?$") and not sentence.find(rf"^(?:{POLITE} )*(?:{CREATE})"):
         return None                                                     # a question that nothing here could answer
@@ -292,7 +292,7 @@ def refusal(sentence):
     """The reply to a sentence that asks for nothing, or None."""
     if reported(sentence) or negated(sentence) and not sentence.find(CONFIRMING):
         return NOTHING
-    if sentence.find(AGREES) and ASSENT.fullmatch(sentence.plain) or sentence.find(CONFIRMING) and not sentence.find(CREATE):
+    if sentence.find(AGREES) and ASSENT.issuperset(sentence.plain.split()) or sentence.find(CONFIRMING) and not sentence.find(CREATE):
         return CONFIRM
     if uncertain(sentence):
         return NOTHING

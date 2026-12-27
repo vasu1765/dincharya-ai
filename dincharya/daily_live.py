@@ -253,6 +253,7 @@ class Interpretation:
         self.provider.client.close()
 
 
+LONGEST = 400                   # characters of a sentence. Commands such as /topics can be longer.
 READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
                                 "/details","/observance","/settings","/tithi"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
@@ -507,7 +508,9 @@ class LiveReview(AnswerButtons,PersonalReview):
             return super().message(u,m,now)
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
-        text=text.strip()
+        text=re.sub(r"[^\S\n]{2,}"," ",text.strip())
+        if len(text)>LONGEST and not text.startswith("/"):
+            return reply(f"That message is too long. Send one request of at most {LONGEST} characters.")
         choices=getattr(self,"choices",None)
         if choices is not None and self.daily:
             asked=choices.question if choices.waits(text,now.timestamp(),1000) else None
@@ -517,7 +520,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             if answer is None and asked and self.no_answer(text,now):
                 return reply(f"{asked}\nI am still waiting for this answer. To stop, send never mind.")
             if answer is not None or not (text.split(maxsplit=1)[:1] and text.split(maxsplit=1)[0].casefold() in READ_ONLY_COMMANDS
-                                          or read_command(text)):
+                                          or read_command(text) or intents.festival_question(text,now.astimezone(IST))):
                 choices.close()
             if answer is not None:
                 return self.act(request,answer,m,now)
@@ -528,6 +531,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         waiting = any(p and p[0]>now.timestamp() for p in (getattr(self,"pending_intent",None),getattr(self,"pending_lunar_natural",None)))
         if getattr(self,"daily",True) and not (waiting and not text.startswith("/")):
             if self.daily and not text.startswith("/"):
+                if choices is not None and (item:=choices.item(text,now.timestamp())):
+                    return self.act(request,item,m,now)     # the open list comes before the preview of one of its items
                 changed=self.change_preview(u,m,text,now)
                 if changed is None:
                     changed=self.several_requests(u,m,text,now)

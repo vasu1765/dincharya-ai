@@ -76,6 +76,8 @@ class AnswerButtons:
             return answer
         if conversation.drops(text):
             return "/abort"
+        if self.about_another(text, now):
+            return None
         from dincharya.clarify_options import Options
         options = Options(now, getattr(self, "gregorian_recurrence", False))
 
@@ -112,13 +114,26 @@ class AnswerButtons:
                 question, found = meant.reply, [(name, begin + answer) for name, answer in meant.options or (("", meant.text),) if answer]
         return ("read", question, tuple(found), notes) if found else None
 
+    def about_another(self, text, now):
+        """Whether `text` changes a saved schedule that the open question does not name: "move yoga to 7" after "Is that 5 AM or 5 PM?" """
+        said = [answer[1] if isinstance(answer, tuple) and answer[0] == "edit" else answer for _, answer in self.choices.answers] + [first for first, _ in self.choices.templates]
+        said = " ".join(words for words in said if isinstance(words, str))
+        return bool(said) and any(how(text)[0] for how in (find_schedule.action, find_schedule.hinted)) and bool(self.elsewhere(text, now, said))
+
+    def elsewhere(self, text, now, said):
+        """The saved schedules, as find_schedule.fits has them, that `text` names and the request `said` does not."""
+        if text.startswith("/") or find_schedule.Sentence(text).find(conversation.NAME):
+            return []
+        replaced = self.draft.change[:1] if self.draft else ()
+        return find_schedule.elsewhere(text, [one for one in self.saved("cancel", now.astimezone(IST).date()) if one.rule not in replaced], said)
+
     def no_answer(self, text, now):
         """Whether `text` neither answers the open question nor asks for something else."""
         from dincharya import intents
         study = getattr(self, "study", None)
         if NONE_OF_THEM.fullmatch(find_schedule.Sentence(text).plain):
             return True                         # the question again: another answer can be typed
-        if find_schedule.action(text)[0] in ("cancel", "skip", "resume", "pause"):
+        if find_schedule.action(text)[0] in ("cancel", "skip", "resume", "pause") or self.about_another(text, now):
             return False
         if self.draft and conversation.edited(text, self.draft, now.astimezone(IST)):
             return False                        # changes the preview that the question is about
@@ -199,6 +214,9 @@ class AnswerButtons:
         request = u["update_id"]
         if conversation.drops(text):
             return self.reply(request, "The preview is withdrawn. Nothing was saved." if self.withdraw(request, m, now) else self.LEFT_OPEN)
+        others = self.elsewhere(text, now, draft.fields.title)
+        if any(level < 3 for *_, level in others):
+            return None                                                 # "move yoga to 7" while the preview is about the dentist
         edit = conversation.edited(text, draft, now.astimezone(IST))
         if edit is None or edit.reply:
             return edit and self.reply(request, edit.reply)
@@ -206,6 +224,12 @@ class AnswerButtons:
         from dincharya.clarify_options import Options
         options = Options(now, getattr(self, "gregorian_recurrence", False))
         meant = intents.complete(text, edit.fields, "", options, now.astimezone(IST))
+        if others and (meant.options or meant.text) and (plans := self.plans(text, others, now)[0]):       # "the meeting": the preview, or "Meeting with Asha"
+            day = now.astimezone(IST).date()
+            rows = [(", ".join(filter(None, (draft.fields.title, name))), ("edit", answer, meant.note, edit.another)) for name, answer in meant.options or (("", meant.text),)]
+            result = self.ask(request, "Which one do you want to change?", [[row] for row in rows + [(plan.saved.title, ("saved", day, plan)) for _, plan in plans]], now)
+            self.draft = draft
+            return result
         if meant.options:                                               # the old preview stays until the answer
             result = self.ask(request, meant.reply, ui.rows_of([(name, ("edit", answer, meant.note, edit.another)) for name, answer in meant.options], 3), now)
             self.draft = draft
@@ -248,9 +272,6 @@ class AnswerButtons:
     def several_requests(self, u, m, text, now):
         """A button for each request in `text`, or one reply to several questions. None when it is one request."""
         request, local = u["update_id"], now.astimezone(IST)
-        typed = getattr(self, "choices", None) is not None and self.choices.item(text, now.timestamp())
-        if typed:
-            return self.act(request, typed, m, now)
         if getattr(self, "choices", None) is None or not whole(several.JOINS).search(find_schedule.Sentence(text).plain):
             return None
         saved = {}
@@ -351,16 +372,7 @@ class AnswerButtons:
             return None                         # "gas band karne ki yaad dilana" is something to be reminded of
         if not named_ones:
             return self.not_found(request, wish, s, schedules) if wish != "set" and not passing else None
-        plans, problem = [], None
-        for one, at, level in named_ones:
-            try:
-                plans.append((level, find_schedule.read(text, one, at, local, lambda day, title=one.title: self.starts(title, day, now), said)))
-            except find_schedule.Misfit:
-                continue
-            except find_schedule.Already as error:
-                return self.reply(request, str(error))
-            except Clarify as error:
-                problem = problem or str(error)
+        plans, problem = self.plans(text, named_ones, now, said)
         if not plans:
             if wish == "set" or passing:
                 return None                     # a new schedule with a similar name
@@ -370,10 +382,26 @@ class AnswerButtons:
             return self.reply(request, problem or f"No schedule called {ui.label(title, 80)} fits that day and time. See /rules {ui.label(title, 80)}.")
         best = min(level for level, _ in plans)
         plans = [plan for level, plan in plans if level == best]
+        plans = [plan for plan in plans if not plan.already] or plans[:1]
         if len(plans) == 1 and (timed or not pointed):
             return self.follow(request, plans[0], m, now)
         verb = {"set": "change"}.get(wish, wish)
         return self.which_schedule(request, verb, plans, now)
+
+    def plans(self, text, named_ones, now, said=None):
+        """([(level, plan)] for the schedules that `text` fits, the first problem). `said` is find_schedule.action or hinted."""
+        local, plans, problem = now.astimezone(IST), [], None
+        said = said or (find_schedule.action if find_schedule.action(text)[0] else find_schedule.hinted)
+        for one, at, level in named_ones:
+            try:
+                plans.append((level, find_schedule.read(text, one, at, local, lambda day, title=one.title: self.starts(title, day, now), said)))
+            except find_schedule.Misfit:
+                continue
+            except find_schedule.Already as error:
+                plans.append((level, find_schedule.Plan("reply", one, reply=str(error), already=True)))
+            except Clarify as error:
+                problem = problem or str(error)
+        return plans, problem
 
     def plainly_named(self, operation, said):
         """Whether `said` is exactly a title, or the reminders of one: "only the reminders, or the whole schedule?" """

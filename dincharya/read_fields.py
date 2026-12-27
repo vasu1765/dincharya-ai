@@ -579,21 +579,23 @@ PUT = (rf"(?:(?:schedule|set|fix|book|add|plan|note|block|pakka|tay|तय|स�
        rf"(?:rakho|rakhna|rakhni|rakhen|rakhein|rakhiye|rakhlo|lagao|lagana|laga|rakh|rakhwa|रखो|रखना|रखनी|रखें|रखिए|रख|लगाओ|लगाना|लगा|daalo|daal|dalo|dal|डालो|डाल|banao|bana|बनाओ|बना)(?: {KARO})*(?: is)?)")
 ENDS = (rf"(?:(?:needs?|has|have) to be|(?:should|must|will) be|(?:ko )?{REMEMBER}|(?:(?:karne|करने) )?(?:ka )?{REMIND}(?: {KARO}| set| lagao| laga)*(?: is)?|{PUT}|(?:karna|karni|krna|krni|करना|करनी) is|is|please|thanks|thank you|कृपया|plz|ji|yes|chahiye|चाहिए|also|only)")
 WANT = r"(?:i|we)(?:'ve|'ll| will| have| need| want| would like|'d like| am going| plan| am)?(?: got| to)*(?: do(?= ))?(?: have)?(?: to)?"
-POLITE = (r"(?:please|actually|kindly|hey|hi|hello|ok|yes|so|also|and|then|me|my|कृपया|plz|(?:can|could|would|will) you(?: please)?|let(?:'s| us)|(?:what )?(?:tum|aap|तुम|आप)|,)")
-VERB = (rf"(?:(?:set|create|add|put|schedule|make)(?: up)?(?: an?| the)? {REMIND}|{REMIND}|(?:schedule|book|create|add|plan|set up|set|arrange|put|fix|keep|block|reserve|make|pencil in|note)(?! {KARO}(?!\S))(?: me| in| out| up)?|"
+POLITE = (r"(?:please|actually|kindly|hey|hi|hello|ok|yes|so|also|and|then|me|my|कृपया|plz|(?:can|could|would|will) you(?: please)?|let(?:'s| us)|(?:what )?(?:tum|aap|तुम|आप)|,|"
+          r"(?:thanks|thank you|great|good|nice|perfect|fine|cool|super|accha|achha|अच्छा)(?= [,.!])|[.!]|now)")       # "great, now lunch …", but "Great Wall talk"
+VERB_NAME = r"(?:book (?:club|reading|review|fair|launch|swap|exchange)|plan review)(?: (?:meeting|session|with .*))?"      # an activity, not a wish
+VERB = (rf"(?:(?:set|create|add|put|schedule|make)(?: up)?(?: an?| the)? {REMIND}|{REMIND}|(?!{VERB_NAME} $)(?:schedule|book|create|add|plan|set up|set|arrange|put|fix|keep|block|reserve|make|pencil in|note)(?! {KARO}(?!\S))(?: me| in| out| up)?|"
         rf"{REMEMBER})")
 GLUE = r"(?:for|to|about|on|of|at|ko|ka|in|from|that|an?|the|(?:free|time|aside|an? slot|slot|space)(?= (?:for|to))|,|and|-|:|is|\.)"
 # "Please | I want to | remind me | to …": each at most once, so that "book club" keeps its first word.
-LEAD = re.compile(rf"(?:{POLITE} )*(?:{WANT} )?(?:{POLITE} )*(?:{VERB} )?(?:{GLUE} )*")
+LEAD = re.compile(rf"(?:{POLITE} )*+(?:{WANT} )?(?:{POLITE} )*+(?:{VERB} )?(?:{GLUE} )*+")
 EDGES = r"(?:,|\.|!|:|;|-|–|\?|and|for|to|on|at|ko|ka|in|from|of|is|ji|an?|the)"
-UNSAID = r"(?:(?:at |as )?(?:the |my )?usual(?: time)?|(?:at )?some ?time(?: soon| later)?|soon|(?<= )later|whenever(?: possible)?|kabhi|कभी)"
+UNSAID = r"(?:(?:at |as )?(?:the |my )?usual(?: time)?|(?:at )?some ?time(?: soon| later)?|soon|(?<= )later|(?<= )again|^again|whenever(?: possible)?|kabhi|कभी)"
 SKIPPED = rf"ist|indian (?:standard )?time|(?:on|in|to|into) (?:my |the )?(?:calendar|calender|diary|schedule|planner)|calendar (?:in|at)|कैलेंडर in|(?:ka )?(?:liye|lie|लिए)(?= (?:{USED}|{PUT}|\d)|$)"
 ASKS = (rf"{REMIND}|{PUT}|schedule|book|create|add|plan|arrange|set|put|keep|block|reserve|fix|pencil in|i have|i've|i need|i want|have to|need to|"
         r"(?:jana|jaana|karna|karni|krna|krni|lena|leni|dena|deni|uthna|milna|peena|peeni|pina|khana|padhna|rakhna|chalna|bulana|bhejna|banana|\S+na|\S+ni|\S+ना|\S+नी) is")
 # Words that change the meaning when they are only half understood. Inside quotes they are part of a title.
 LOADED = (rf"except|excluding|unless|until|if|when|instead|either|or|not|no|without|before|after|later|every|daily|weekly|monthly|yearly|annually|alternate|fortnightly|biweekly|bi-weekly|bi-monthly|other$|quarterly|hourly|nightly|half-yearly|"
           rf"today|tomorrow|tonight|yesterday|kal|parso|{PERIOD}|{WEEKDAY}|next|last|starting|ago|usual|sometime|twice|thrice|oclock|am|pm|{REMIND}|cancel|skip|by|छोड़कर|chhodkar|sivay|सिवाय|"
-          r"(?<!the )(?<!my )(?:minute|hour|day|week|month|year)|bimonthly|\d{4}-\d\d-\d\d|\d+[/.:]\S+")
+          r"(?<!the )(?<!my )(?<!annual )(?<!sports )(?<!open )(?:minute|hour|day|week|month|year)|bimonthly|\d{4}-\d\d-\d\d|\d+[/.:]\S+")
 VAGUE = r"(?:an? )?alarm|something|anything|some thing|(?:do )?(?:it|this|that)|thing|the thing|kuch|कुछ|one|someone"
 
 

@@ -53,15 +53,17 @@ class LanguageCorpusTests(unittest.TestCase):
 
 
 class ReviewCasesTests(unittest.TestCase):
-    """The cases of the independent parser review. None may draft something unwanted or wrong, or stop the bot."""
+    """The cases of the independent parser reviews. None may draft something unwanted or wrong, or stop the bot."""
 
     def test_nothing_wrong_and_nothing_worse(self):
-        file = report.read(report.REVIEW)
-        self.assertEqual(len({c["id"] for c in file["cases"]}), len(file["cases"]))
-        results = report.evaluate(file["cases"], file)
-        self.assertEqual({i: r for i, r in results.items() if r[0] in ("wrong", "unsafe")}, {})
-        right = set(json.loads(report.REVIEW_BASELINE.read_text())["right"])
-        self.assertEqual({i: results[i] for i in right if results[i][0] != "right"}, {})
+        for number, (cases, baseline) in report.REVIEWS.items():
+            with self.subTest(review=number):
+                file = report.read(cases)
+                self.assertEqual(len({c["id"] for c in file["cases"]}), len(file["cases"]))
+                results = report.evaluate(file["cases"], file)
+                self.assertEqual({i: r for i, r in results.items() if r[0] in ("wrong", "unsafe")}, {})
+                right = set(json.loads(baseline.read_text())["right"])
+                self.assertEqual({i: results[i] for i in right if results[i][0] != "right"}, {})
 
 
 class PhrasesTests(unittest.TestCase):
