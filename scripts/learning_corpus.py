@@ -110,6 +110,8 @@ class LearningWorld(base.World):
             return row(deepcopy(list(GOALS)))
         if "adhyayan.history" in statement:
             return row([])
+        if "ui_single_date_changes" in statement:         # no goal here has a skipped or moved date
+            return row(False)
         if "adhyayan.record_usage" in statement:
             return row(None)
         if "adhyayan.draft(" in statement:
