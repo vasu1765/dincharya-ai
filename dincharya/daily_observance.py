@@ -49,7 +49,7 @@ SPELLINGS = {
 NAMED = "|".join(SPELLINGS.values())
 OTHERS = r"holi|होली|holika dahan|dhanteras|धनतेरस|navratri|navaratri|नवरात्रि|karva chauth|karwa chauth|करवा चौथ|bhai dooj|govardhan puja|lohri|makar sankranti|chhath|eid|christmas"
 YEAR = r"(?:(?:in |of |for )?(?:the )?(?P<year>20\d\d|(?:next|this|last) year))"
-WHEN = r"when|(?:what|which) (?:date|day)|how many (?:more )?day|how long|(?:kitne|कितने) day|date"
+WHEN = r"when|(?:what|which) (?:date|day)|how many (?:more )?day|how long|(?:kitne|कितने) day|date|next|day (?:left |remaining )?(?:until|to|till)|day (?:left|remaining|baaki|बाकी)"
 FASTS = ("Smarta and Vaishnava Ekadashi are two ways to choose the day of the fast.\nSmarta: usually the day with Ekadashi at sunrise.\n"
          "Vaishnava: only a day on which Dashami ended before dawn. Otherwise the fast moves to the next day.\n"
          "So the two can differ by one day. My Ekadashi dates are the Tithi at sunrise in Delhi. For a fast, follow your own calendar.")
@@ -98,7 +98,7 @@ def festival_question(text, now):
         return FASTS
     name = s.read(NAMED)
     other = not name and s.read(OTHERS)
-    if not (name or other) or not s.find(WHEN):
+    if not (name or other) or not s.find(rf"{WHEN}|{YEAR}"):
         return None
     year = s.read(YEAR)
     if not known(s, f"{WHEN}|next|until|left|remaining|baaki|बाकी|falls?|celebrated|days?|festival|delhi|दिल्ली|exact"):

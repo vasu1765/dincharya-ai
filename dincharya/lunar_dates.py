@@ -13,7 +13,7 @@ from dincharya.questions import known
 from dincharya.read_fields import MONTH, MONTHS, NUMBER, number
 
 NEW_MOON = ("amavasya", "अमावस्या")
-WANTED = r"when|next|list|show|date|dates|how many|how long|(?:what|which) day|coming|upcoming|kitne|कितने"
+WANTED = r"when|next|list|show|date|dates|how many|how long|(?:what|which) day|coming|upcoming|kitne|कितने|day (?:left |remaining )?(?:until|to|till)|day (?:left|remaining|baaki|बाकी)"
 WORDS = (rf"{WANTED}|until|left|remaining|baaki|बाकी|day|falls?|tithi|तिथि|तिथियां|तिथियाँ|paksha|पक्ष|few|kuch|कुछ|tareekhen|tarikhen|तारीखें|delhi|दिल्ली|"
          r"aayegi|aayega|aaegi|aaega|आएगी|आएगा|padegi|पड़ेगी|padti|पड़ती|aane|wali|आने|वाली|both|dono|दोनों")
 MOST = 12
@@ -26,8 +26,9 @@ def lunar_question(text, now):
     """The /tithi command for a question about coming lunar dates, or None. `now` is the local time."""
     s = Sentence(re.sub(r"\b(ekadashi|purnima|poornima|amavasya)(?:s|yan|yaan)\b", r"\1", text, flags=re.I))
     tithi = s.read("|".join(TITHI))
-    if not tithi or not s.find(WANTED):
+    if not tithi:
         return None
+    asked = s.find(WANTED)
     sides = {PAKSHA[m[0]] for m in s.every("|".join(PAKSHA))}
     while s.read("|".join(PAKSHA)):
         pass
@@ -41,8 +42,8 @@ def lunar_question(text, now):
         period = f"{(first + timedelta(days=32) if m[1] == 'next' else first):%Y-%m}"
     elif m := s.read(r"(?:in |of |for )?(?:the )?(20\d\d|(?:next|this) year)"):
         period = m[1] if m[1].isdigit() else str(today.year + (m[1] == "next year"))
-    count = not period and s.read(NUMBER)
-    if s.find("|".join(TITHI)) or not known(s, WORDS):
+    count = not period and s.read(rf"{NUMBER}(?! (?:am|pm|oclock))")
+    if not (asked or period or sides) or s.find("|".join(TITHI)) or not known(s, WORDS):
         return None
     side = next(iter(sides)) + " " if len(sides) == 1 else ""
     return f"/tithi {side}{tithi[0]}" + (f" {period}" if period else f" {min(number(count[0]), MOST)}" if count else " 4" if several else "")

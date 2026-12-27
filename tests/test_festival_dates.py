@@ -106,7 +106,7 @@ class FestivalTests(unittest.TestCase):
 
     def test_other_sentences_are_left_alone(self):
         self.assertEqual(self.say("Is tomorrow Ekadashi?")["did"][0]["kind"], "panchang")
-        for text in ("Schedule yoga every Ekadashi at 6 AM", "When is my next Ekadashi puja?"):
+        for text in ("Schedule yoga every Ekadashi at 6 AM", "Shukla Ekadashi 6 AM", "next Ekadashi at 6 AM", "When is my next Ekadashi puja?"):
             self.assertFalse([d for d in self.world.say(text)["did"] if d["kind"] == "lunar_search"], text)
 
 
