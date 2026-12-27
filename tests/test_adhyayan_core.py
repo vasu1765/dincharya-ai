@@ -182,7 +182,7 @@ class Package(unittest.TestCase):
         self.assertEqual(len(pg.Postgres().migration_files()), 56)
         self.assertEqual([p.name for p in pg.Postgres(learning=True).migration_files()[56:]],
                          ["e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql",
-                          "e0039_00_cancel_paused.sql"])
+                          "e0039_00_cancel_paused.sql", "e0039_02_skip_plain_rules.sql"])
 
     def test_fixtures_are_valid_json(self):
         path = Path(__file__).resolve().parents[1] / "dincharya/adhyayan/fixtures.json"

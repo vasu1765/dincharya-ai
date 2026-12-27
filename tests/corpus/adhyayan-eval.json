@@ -1,0 +1,31 @@
+{
+"about": "Invented learning questions for scripts/model-eval.py. reference is the answer to compare with; a model may use it for an assessment, never for an explanation. verdict is correct, partly or wrong.",
+"explanations": [
+{"id": "X01", "language": "en", "topic": "Photosynthesis", "question": "What does a plant need for photosynthesis, and what does it make?", "reference": "Needs light, water and carbon dioxide. Makes sugar (glucose) and gives off oxygen. It happens in the chloroplasts."},
+{"id": "X02", "language": "en", "topic": "Buoyancy", "question": "Why does a steel ship float when a steel nail sinks?", "reference": "A floating body displaces water of its own weight. The hull holds much air, so the ship as a whole is less dense than water. The nail is denser than water."},
+{"id": "X03", "language": "en", "topic": "Averages", "question": "When is the median better than the mean?", "reference": "The mean is the sum divided by the count. The median is the middle value in order. A few extreme values pull the mean but hardly move the median, so the median is better for skewed data such as incomes."},
+{"id": "X04", "language": "en", "topic": "Prime numbers", "question": "What is a prime number, and is 1 prime?", "reference": "A whole number greater than 1 whose only positive divisors are 1 and itself. 1 is not prime. 2 is the only even prime."},
+{"id": "X05", "language": "hi", "topic": "जल चक्र", "question": "जल चक्र क्या है?", "reference": "सूर्य की गर्मी से पानी का वाष्पीकरण होता है, भाप ठंडी होकर संघनन से बादल बनाती है, वर्षा या बर्फ गिरती है और पानी नदियों, समुद्र और ज़मीन में लौटता है।"},
+{"id": "X06", "language": "hi", "topic": "दिन और रात", "question": "दिन और रात क्यों होते हैं?", "reference": "पृथ्वी अपनी धुरी पर लगभग 24 घंटे में एक बार घूमती है। सूर्य की ओर वाले भाग में दिन और दूसरे भाग में रात होती है। कारण सूर्य की परिक्रमा नहीं है।"},
+{"id": "X07", "language": "hi", "topic": "व्याकरण", "question": "संज्ञा और सर्वनाम में क्या अंतर है?", "reference": "संज्ञा व्यक्ति, वस्तु, स्थान या भाव का नाम है, जैसे राम, पुस्तक। सर्वनाम संज्ञा के स्थान पर आता है, जैसे वह, मैं, यह।"},
+{"id": "X08", "language": "hi", "topic": "भिन्न", "question": "2/4 और 1/2 बराबर क्यों हैं?", "reference": "2/4 के अंश और हर दोनों को 2 से भाग देने पर 1/2 मिलता है। दोनों को एक ही शून्येतर संख्या से भाग या गुणा करने पर भिन्न का मान नहीं बदलता।"},
+{"id": "X09", "language": "hinglish", "topic": "Interest", "question": "Compound interest simple interest se alag kaise hai?", "reference": "Simple interest hamesha sirf principal par lagta hai. Compound interest principal aur pehle ke jude hue interest dono par lagta hai, isliye ek period ke baad zyada badhta hai."},
+{"id": "X10", "language": "hinglish", "topic": "Gravity", "question": "Chand par gravity kam kyun hoti hai?", "reference": "Chand ka mass Earth ke mass ka lagbhag 1/81 hai. Uski surface gravity Earth ki lagbhag 1/6 hai (radius bhi chhota hai, isliye 1/81 nahi). Wajah hawa ka na hona nahi hai."},
+{"id": "X11", "language": "hinglish", "topic": "Python", "question": "Python mein list aur tuple mein kya farak hai?", "reference": "List badli ja sakti hai (mutable) aur [] se banti hai. Tuple banne ke baad badla nahi ja sakta (immutable) aur aam taur par () se likha jata hai. Dono order rakhte hain."},
+{"id": "X12", "language": "hinglish", "topic": "Germs", "question": "Virus aur bacteria mein kya antar hai?", "reference": "Bacteria jeevit single cell hote hain jo khud badh sakte hain. Virus cell nahi hai aur badhne ke liye host cell chahiye. Antibiotics bacteria par kaam karti hain, virus par nahi."}
+],
+"assessments": [
+{"id": "A01", "language": "en", "question": "Why do we have seasons?", "reference": "The Earth's axis is tilted by about 23.5 degrees, so each hemisphere gets more direct sunlight for part of the year.", "answer": "because earth comes closer to the sun in summer", "verdict": "wrong"},
+{"id": "A02", "language": "en", "question": "What is 15 percent of 80?", "reference": "12", "answer": "its 12", "verdict": "correct"},
+{"id": "A03", "language": "en", "question": "Name the three common states of matter with one example each.", "reference": "Solid such as ice, liquid such as water, gas such as steam.", "answer": "solid like ice and liquid like water", "verdict": "partly"},
+{"id": "A04", "language": "en", "question": "What does a verb do in a sentence?", "reference": "It names an action or a state of being.", "answer": "its the word that tells what someone does or is", "verdict": "correct"},
+{"id": "A05", "language": "hi", "question": "भारत का संविधान कब लागू हुआ?", "reference": "26 जनवरी 1950 को।", "answer": "15 अगस्त 1947 को", "verdict": "wrong"},
+{"id": "A06", "language": "hi", "question": "त्रिभुज के तीनों कोणों का योग कितना होता है?", "reference": "180 अंश।", "answer": "एक सौ अस्सी डिग्री", "verdict": "correct"},
+{"id": "A07", "language": "hi", "question": "पौधे अपना भोजन किन तीन चीज़ों से बनाते हैं?", "reference": "सूर्य का प्रकाश, पानी और कार्बन डाइऑक्साइड।", "answer": "धूप और पानी से", "verdict": "partly"},
+{"id": "A08", "language": "hi", "question": "ध्वनि किसमें नहीं चल सकती और क्यों?", "reference": "निर्वात में, क्योंकि ध्वनि को चलने के लिए माध्यम चाहिए।", "answer": "पानी में नहीं चल सकती", "verdict": "wrong"},
+{"id": "A09", "language": "hinglish", "question": "Newton ka pehla niyam kya kehta hai?", "reference": "Net bahari force na lage to ruki hui cheez ruki rehti hai aur chalti hui cheez usi speed se seedhi line mein chalti rehti hai.", "answer": "ruki hui cheez tab tak ruki rehti hai jab tak force na lage", "verdict": "partly"},
+{"id": "A10", "language": "hinglish", "question": "Circle ka area kya hota hai jab radius r ho?", "reference": "Pi guna r ka square.", "answer": "pi r square", "verdict": "correct"},
+{"id": "A11", "language": "hinglish", "question": "Samudra tal par saaf paani kitne degree Celsius par ubalta hai?", "reference": "Lagbhag 100 degree Celsius.", "answer": "90 degree", "verdict": "wrong"},
+{"id": "A12", "language": "hinglish", "question": "Democracy mein sarkar kaun chunta hai aur kaise?", "reference": "Nagrik chunte hain, chunav mein vote dekar.", "answer": "log chunte hain", "verdict": "partly"}
+]
+}

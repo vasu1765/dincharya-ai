@@ -241,8 +241,37 @@ def cancel_paused(env):
     check(unsettled(env) == 0, "unfinished replies")
 
 
+def skip_plain(env):
+    """One date of a plain daily and a plain weekly schedule is skipped or moved; the other dates and a restart keep it so."""
+    t, today = tag(), datetime.now(IST).date()
+    approve(env, f"Schedule Row {t} every day at 1:05 AM for 20 minutes; at start")
+    approve(env, f"Schedule Ride {t} every {today + timedelta(days=3):%A} at 1:40 AM for 20 minutes; none")
+    row, ride = by_title(env, f"Row {t}")[0][0], by_title(env, f"Ride {t}")[0][0]
+    days = lambda key: [s[0].astimezone(IST).replace(tzinfo=None) for s in occurrences(env, key)]
+    at = lambda n, h, m: datetime(today.year, today.month, today.day, h, m) + timedelta(days=n)
+    before = days(row)
+    press(env, *confirmation([ask(env, f"/skip-occurrence {row} {today + timedelta(days=2)} 01:05", f"Skip Row {t} once?")]))
+    check(days(row) == [d for d in before if d != at(2, 1, 5)], "more or less than one date skipped")
+    left = env.q("SELECT count(*) FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s AND o.starts::date=%s::date "
+                 "AND NOT o.enabled AND s.state<>'cancelled'", (row, at(2, 1, 5)))[0][0]
+    check(left == 0, "a skipped date still has a reminder")
+    ask(env, f"/move-occurrence {row} {today + timedelta(days=4)} 01:05 {today + timedelta(days=5)} 01:05", "already has a date at that time")
+    ask(env, f"/move-occurrence {row} {today + timedelta(days=4)} 01:05 {today + timedelta(days=3)} 01:45", "overlaps something else")
+    weekly = days(ride)
+    press(env, *confirmation([ask(env, f"/move-occurrence {ride} {today + timedelta(days=3)} 01:40 {today + timedelta(days=4)} 02:40", "once?")]))
+    check(days(ride) == sorted([d for d in weekly if d != at(3, 1, 40)] + [at(4, 2, 40)]), "the weekly date did not move")
+    env.restart(kill=False)
+    press(env, *confirmation([one(say(env, f"Pause Row {t}"))]))
+    press(env, *confirmation([one(tap(env, ask(env, "/rules paused"), f"Resume Row {t}"))]))
+    check(days(row) == [d for d in before if d != at(2, 1, 5)], "the skipped date came back")
+    violations = env.q("SELECT kind,reason FROM e0034_restore.violations('beta')")
+    check(violations == [], f"restore check {violations}")
+    check(unsettled(env) == 0, "unfinished replies")
+
+
 CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
          ("UX-CLARIFY-OLD", clarify_old), ("UX-CLARIFY-OTHER", clarify_other), ("UX-CONFIRMATION", confirmation_text),
          ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help),
          ("UX-CLAUSE-KEPT", clause_kept), ("UX-SAME-NAME", same_name), ("UX-REMINDER-WORDS", reminder_words),
-         ("UX-MODIFY-NEW-REQUEST", modify_new_request), ("UX-CANCEL-PAUSED", cancel_paused)]
+         ("UX-MODIFY-NEW-REQUEST", modify_new_request), ("UX-CANCEL-PAUSED", cancel_paused),
+         ("UX-SKIP-PLAIN", skip_plain)]

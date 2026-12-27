@@ -6,15 +6,17 @@
 **Who:** Claude implements and reviews every package. A second Claude session, which did not write the parser, writes the unseen sentences and does the
 review. Codex does one review of the whole of M4 before its release, not one per package.
 
-**Database:** one migration step for all of M4, in `database/experimental/m4`. Only WP9 and, if necessary, WP10 use it. The language packages need none.
+**Database:** one migration step for all of M4, in `database/experimental/m4`. It holds WP9, single dates of
+plain schedules (for WP4) and, if necessary, WP10. The parser itself needs none.
 
 ## Start point
 
-Measured on 26 December 2026 with `scripts/corpus-report.py` on the M3 candidate, before PR #59:
+Measured on 27 December 2026 with `scripts/corpus-report.py` on the installed release `759800b`, after WP0:
 
-- All 400 cases: 85 right, 307 ask, 8 wrong, 0 unsafe. With PR #59: 87 right, 4 wrong.
-- The 364 cases for M4: 73 right. Hindi 3 of 55, Hinglish 6 of 68.
-- The numbers in section 1 of the specification are older. Run `--update` once at the start of M4.
+- All 400 cases: 90 right, 307 ask, 3 wrong, 0 unsafe. Hindi 6 of 61, Hinglish 9 of 75.
+- The 364 cases for M4: 75 right. The report prints the target of each package.
+- The 100 unseen sentences: 8 right, 92 ask. `scripts/corpus-report.py --unseen` prints totals only.
+- The numbers in section 1 of the specification, and "today" in the packages below, are older.
 
 ## Order
 
@@ -68,14 +70,15 @@ Extend the answer buttons that M3 already has; do not build a second kind.
 
 **WP4. Find and change saved schedules.** New `dincharya/find_schedule.py`. Edit `daily_choices.py`, `daily_queries.py`. Use today's replacement, skip, move and
 free-time database functions.
-- Target: manage, question and hypothetical, 41 of 51 right (6 today). The corpus runner needs a few invented saved schedules for this.
+- Target: manage, question and hypothetical, 41 of 51 right (6 today). The corpus runner has invented saved schedules for this.
 - `NL-MOVE-RULE`, `NL-SKIP-ONE-DAY`, `NL-TWO-MATCHES`, `NL-AM-I-FREE`, `NL-CANCEL-ALL-ASKS`.
+- One date of a plain daily, weekly or yearly schedule can now be skipped or moved too (`e0039_02`, `UX-SKIP-PLAIN`). Before, only extended rules could.
+- Still open here: a schedule with a skipped or moved date cannot be changed as a whole. The reply must say so and offer cancel and create.
 
 **WP5. Several items, learning sentences.** Edit `intents.py`, `conversation.py`, `adhyayan/intent.py`, `adhyayan/gateway.py`.
 - D4: one list with a button for each item, up to three. A button that was used does not close the others.
   Do not try to prepare two previews for one message: `beta.proposal.request_id` is unique.
-- Target: several, 7 of 9 right (0 today); study, 9 of 10 (0 today). First change the corpus runner: it must press the item buttons, and it must run the study cases
-  with learning on. Today it runs them with learning off, so the study number says nothing yet.
+- Target: several, 7 of 9 right (0 today); study, 9 of 10 (7 today, with learning on).
 - `NL-TWO-ITEMS`, `NL-LEARN-OR-SCHEDULE`.
 
 **WP6. Evaluate a local model.** Prepared now as `scripts/model-eval.py`; it runs after WP5 has been measured. Two separate questions:

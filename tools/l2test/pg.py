@@ -46,7 +46,8 @@ def learning_files():
 def m4_files():
     """The M4 migration (manifest-pinned), applied after the learning package."""
     from tools.uat.isolated.environment import pinned_files
-    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m4", "MANIFEST.sha256", ("e0039_00_cancel_paused.sql",))]
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m4", "MANIFEST.sha256",
+                                                    ("e0039_00_cancel_paused.sql", "e0039_02_skip_plain_rules.sql"))]
 
 
 class Postgres:
