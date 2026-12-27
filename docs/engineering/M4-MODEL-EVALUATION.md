@@ -4,7 +4,9 @@
 
 ## Why loading failed or took minutes
 
-Windows ran out of memory. The graphics card and the context length were not the cause.
+**Not settled yet.** The graphics card and the context length were not the cause. The first version of this page named the memory of Windows as the cause.
+A controlled load refuted that as the whole explanation: Qwen3 4B took 155 s with 3.2 GB free on Windows. During the slow loads that followed, the disk gave
+8 MB/s for an unrelated file; two minutes later the disk ran at 400 MB/s and a larger model loaded in 13 s. Slow loads are slow disk reads. Why the disk is slow at those times is being measured.
 
 | Suspected cause | Verdict | Evidence |
 | --- | --- | --- |
@@ -12,7 +14,7 @@ Windows ran out of memory. The graphics card and the context length were not the
 | Context too large | No | At 4,096 tokens the context takes 576 MB (Qwen3 4B) or 128 MB (Qwen3.5 4B), all on the card |
 | Several models at once | No | The server was limited to one model, and the log shows one at a time |
 | Memory inside WSL | No | 3.0 GB or more was available in every run |
-| **Memory of Windows** | **Yes** | At the first hang Windows had 0.6 GB free of 15.7 and held 3.8 GB compressed. WSL showed 5 GB available at that moment, but Windows had not backed it with real memory. Reading a file inside WSL ran at 25 MB/s, against 1,600 MB/s once Windows had 2.2 GB free |
+| Memory of Windows | Contributes at most | At the first hang Windows had 0.6 GB free of 15.7 and held 3.8 GB compressed. WSL showed 5 GB available at that moment, but Windows had not backed it with real memory. Reading a file inside WSL ran at 25 MB/s, against 1,600 MB/s once Windows had 2.2 GB free |
 
 Load times against the free memory of Windows (MB, sampled every 30 s):
 
