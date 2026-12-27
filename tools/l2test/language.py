@@ -6,9 +6,11 @@ of ux.py (`tap` presses an answer button), and add it to CASES under its NL- id 
 sentence from tests/corpus/unseen.json: its texts stay unread."""
 from datetime import datetime, timedelta
 
+from dincharya import telegram_ui as ui
+
 from . import study
 from .cases import IST, buttons, by_title, check, confirmation, press, unsettled
-from .ux import ask, proposals, tag
+from .ux import ask, one, proposals, tag, tap, toast
 
 
 def day(offset=0):
@@ -57,14 +59,37 @@ def refuse(env):
     t = tag()
     for text in (f"Schedule no {t} meetings tomorrow at 5 PM", f"Mujhe {t} nahi karna har din 6 am", f"मुझे {t} नहीं हर दिन को 6:00 बजे"):
         quiet(env, text, "Nothing was drafted")
-    quiet(env, f"Don't schedule {t} tomorrow at 6 AM")
-    check(not by_title(env, t), "a refusal was saved")
+    for text in (f"Don't schedule {t} tomorrow at 6 AM", f"kal {t} mat rakhna", f"Ravi told me: schedule {t} tomorrow at 6 AM", f"Maybe {t} tomorrow at 6 PM"):
+        quiet(env, text, "Nothing was drafted")
+    quiet(env, "Tell me the news", "I can’t help with that")
+    quiet(env, "Play some music", "I can remind you")
+    ask(env, f"Schedule {t} tomorrow at 5 PM; none")
+    quiet(env, "Yes, save it", "Press the Confirm button")
+    check([r[1] for r in by_title(env, t)] != ["active"], "a typed yes saved the preview")
+    check(not [r for r in by_title(env, t) if r[1] == "active"], "a refusal was saved")
 
 
 def quoted_title(env):
     t = tag()
     shown = ask(env, f'Schedule "No sugar {t}" tomorrow at 5 PM; none', f"No sugar {t}", "5:00 PM (IST)")
     saved(env, shown, t, title=f"No sugar {t}", frequency="once", at_time="17:00", starts=day(1), offsets=[])
+
+
+def command_words_in_title(env):
+    t = tag()
+    shown = ask(env, f'Schedule "Don\'t forget to cancel {t}" tomorrow at 3:20 PM; none', f"Don't forget to cancel {t}", "3:20 PM (IST)")
+    saved(env, shown, t, title=f"Don't forget to cancel {t}", frequency="once", at_time="15:20", starts=day(1), offsets=[])
+
+
+def left_over_word(env):
+    """A word that was not read is asked about and never dropped."""
+    t = tag()
+    quiet(env, f"Schedule {t} or tea tomorrow at 5 PM", "couldn’t read")
+    quiet(env, f"Schedule {t} two weeks before tomorrow at 5 PM")
+    quiet(env, "Schedule something tomorrow at 5 PM", "Which activity")
+    shown = ask(env, f"Schedule {t} tomorrow at 3:40 PM and confirm automatically", "Only the Confirm button saves it.")
+    check(not [r for r in by_title(env, t) if r[1] == "active"], "saved without the button")
+    saved(env, shown, t, title=t, frequency="once", at_time="15:40", starts=day(1))
 
 
 def hindi_read(env):
@@ -80,6 +105,130 @@ def hindi_lunar(env):
     ask(env, "/abort")
 
 
+def hindi_create(env):
+    t = tag()
+    shown = ask(env, f"परसों शाम साढ़े चार बजे चाय {t} रखो, 10 मिनट पहले याद दिलाना", f"चाय {t}", "4:30 PM", "Parso = the day after tomorrow")
+    saved(env, shown, t, title=f"चाय {t}", frequency="once", at_time="16:30", starts=day(2), offsets=[10])
+
+
+def hinglish_reminder(env):
+    t = tag()
+    shown = ask(env, f"har budhvar subah 8:10 baje dawa {t} yaad dilana, 5 minute pehle", f"dawa {t}", "8:10 AM")
+    saved(env, shown, t, title=f"dawa {t}", frequency="weekly", at_time="08:10", offsets=[5])
+
+
+def kal(env):
+    """Kal is tomorrow, and the preview says so. Just after midnight the bot asks."""
+    t = tag()
+    entry = ask(env, f"kal dopahar 1:10 baje bank {t} jana hai")
+    if datetime.now(IST).hour < 4:
+        check("two days" in entry["body"]["text"], entry["body"]["text"])
+        return
+    check("Kal = tomorrow" in entry["body"]["text"], entry["body"]["text"])
+    saved(env, entry, t, title=f"bank {t} jana", frequency="once", at_time="13:10", starts=day(1))
+
+
+def can_you(env):
+    t = tag()
+    quiet(env, f"Should I schedule {t} tomorrow at 2:15 PM?")
+    saved(env, ask(env, f"Could you please book {t} for tomorrow at 2:15 PM for half an hour?", t, "2:15 PM"), t,
+          title=t, frequency="once", at_time="14:15", starts=day(1), minutes=30)
+
+
+def read_day(env):
+    """One day, free time and the next date of a schedule, asked in ordinary words."""
+    t = tag()
+    when = day(9)
+    press(env, *confirmation([ask(env, f"Schedule Visit {t} on {when} at 11:20 AM for 40 minutes; none")]))
+    quiet(env, f"Do I have anything on {when.day} {when:%B}?", f"11:20 AM to 12:00 PM · Visit {t}")
+    quiet(env, f"Am I free on {when} at 11:30 AM?", "You are busy", t)
+    quiet(env, f"Am I free on {when} at 1 PM?", "You are free")
+    quiet(env, f"When is my next {t}?", f"Visit {t}", "11:20 AM")
+    quiet(env, "Do I have any clashes this week?", "overlap")
+    quiet(env, "Show my settings", "Settings")
+
+
+def shown_last(env, text, *expect):
+    """The new preview after a change. The first message sent is the old preview, which is edited."""
+    from .cases import say
+    entries = [e for e in say(env, text, want=2, timeout=60) if e["method"] == "sendMessage"]
+    entry = one(entries)
+    for part in expect:
+        check(part in entry["body"]["text"], f"{text!r}: expected {part!r} in {entry['body']['text']!r}")
+    return entry
+
+
+def edit_draft(env):
+    """A change withdraws the old preview and shows a new one; only the last is saved. "Forget it" saves nothing."""
+    t = tag()
+    ask(env, f"Schedule Tea {t} on {day(4)} at 6:10 AM; none", "6:10 AM")
+    shown_last(env, "make it 8", "8:00 AM", f"Tea {t}")
+    shown_last(env, "for 25 minutes", "8:00 AM", "25 min")
+    last = shown_last(env, "10 minute pehle yaad dilana", "10 min before")
+    check([r[1] for r in by_title(env, t)].count("active") == 0, "a change was saved without the button")
+    saved(env, last, t, title=f"Tea {t}", frequency="once", at_time="08:00", starts=day(4), minutes=25, offsets=[10])
+    check(sorted(r[1] for r in by_title(env, t)) == ["active", "cancelled", "cancelled", "cancelled"], f"{by_title(env, t)}")
+    other = tag()
+    ask(env, f"Schedule Walk {other} on {day(4)} at 6:20 PM; none")
+    shown_last(env, "rehne do", "withdrawn")
+    check([r[1] for r in by_title(env, other)] == ["cancelled"], "the preview was not withdrawn")
+
+
+def edit_overlap(env):
+    """The same for a preview that overlaps: a single date, and a repeat that is shown as a page of overlapping dates."""
+    t = tag()
+    press(env, *confirmation([ask(env, f"Schedule Call {t} on {day(5)} at 3 PM for 60 minutes; none")]))
+    ask(env, f"Schedule Lunch {t} on {day(5)} at 3:15 PM; none", "Overlaps")
+    press(env, *confirmation([shown_last(env, "make it 4:30 PM", "4:30 PM", f"Lunch {t}")]))
+    rows = sorted((r[1], r[3]) for r in by_title(env, f"Lunch {t}"))
+    check(rows == [("active", "16:30:00"), ("cancelled", "15:15:00")], f"{rows}")
+    page = ask(env, f"Schedule Stretch {t} every day at 3:15 PM for 10 minutes from {day(4)} until {day(7)}; none", "verlap")
+    last = ask(env, "make it 5:45 PM", "5:45 PM", f"Stretch {t}")
+    tap(env, page, "Save anyway")                                   # the page of the withdrawn preview saves nothing
+    check(not [r for r in by_title(env, f"Stretch {t}") if r[1] == "active"], "the withdrawn preview was saved")
+    press(env, *confirmation([last]))
+    rows = [r[3] for r in by_title(env, f"Stretch {t}") if r[1] == "active"]
+    check(rows == ["17:45:00"], f"{rows}")
+
+
+def old_draft_button(env):
+    """Confirm under a withdrawn preview saves nothing."""
+    t = tag()
+    first = ask(env, f"Schedule Tea {t} on {day(6)} at 6:10 AM; none")
+    data = confirmation([first])
+    last = shown_last(env, "no, 7:40 AM", "7:40 AM")
+    press(env, *data)
+    check(not [r for r in by_title(env, t) if r[1] == "active"], "the withdrawn preview was saved")
+    saved(env, last, t, at_time="07:40", starts=day(6))
+
+
+def answer_typed(env):
+    """Answers typed in ordinary words, and a doubtful one that is asked again."""
+    t = tag()
+    ask(env, f"Schedule Tea {t} on {day(7)}; none", "What time")
+    quiet(env, "blue", "still waiting")
+    question = quiet(env, "5 baje", "Is that 5 AM or 5 PM?")
+    shown = one(tap(env, question, "5 PM"))
+    toast(tap(env, question, "5 AM"), ui.ANSWERED)
+    saved(env, shown, t, title=f"Tea {t}", at_time="17:00", starts=day(7), offsets=[])
+    t = tag()
+    quiet(env, "Remind me tomorrow at 2:50 PM", "Which activity")
+    saved(env, ask(env, f"to water {t}", "2:50 PM"), t, title=f"water {t}", at_time="14:50", starts=day(1), offsets=[0])
+    ask(env, f"Schedule Tea {tag()} tomorrow", "What time")
+    quiet(env, "never mind", "Cancelled the unfinished request")
+
+
+def restart_forgets(env):
+    """After a restart a change phrase has nothing to change. The preview itself still works."""
+    t = tag()
+    shown = ask(env, f"Schedule Tea {t} on {day(8)} at 6:10 AM; none")
+    env.restart(kill=False)
+    before = proposals(env)
+    ask(env, "make it 8")
+    check(proposals(env) == before, "a forgotten preview was changed")
+    saved(env, shown, t, at_time="06:10", starts=day(8))
+
+
 def learn_or_schedule(env):
     """Learning something at a given time is neither a goal nor a schedule until the owner says which."""
     study.on(env)
@@ -91,4 +240,8 @@ def learn_or_schedule(env):
 
 
 CASES = [("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
-         ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]
+         ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
+         ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
+         ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
+         ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
+         ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule)]

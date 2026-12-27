@@ -67,7 +67,6 @@ CREATES = (
     ("Schedule exercise every Saturday at 5 PM", "exercise", "17:00"),
     ("Schedule reading every Sunday at 11 AM", "reading", "11:00"),
     ("Book appointment tomorrow at 11 AM", "appointment", "11:00"),
-    ("aaj subah 7 baje yoga schedule karo", "yoga", "07:00"),
 )
 CLARIFY = (
     ("Schedule yoga tomorrow at 6 AM for one hour", "duration_not_supported_by_backend"),
@@ -77,7 +76,6 @@ CLARIFY = (
     ("Schedule class tomorrow at 6 AM Asia/Kolkata", "location_timezone_requires_review"),
     ("Schedule class tomorrow at 6 AM in Paris", "location_timezone_requires_review"),
     ("Schedule class tomorrow at 6 AM America/New_York", "location_timezone_requires_review"),
-    ("Kal subah 7 baje yoga schedule karo", "ambiguous_kal"),
     ("Schedule yoga on 2026-02-30 at 6 AM", "invalid_date_time_or_offsets"),
     ("Schedule yoga tomorrow at 27 PM", "Give a valid AM/PM time."),
     ("Schedule yoga every Ekadashi at 6 AM", "lunar_qualification_required"),

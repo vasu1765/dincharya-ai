@@ -138,7 +138,7 @@ class World:
         r.reply = lambda request, text, rows=None: self.replies.append(text) or self.show(text, rows) and text
         r.emit = self.emit
         r.record = lambda method, body: {"ok": True, "result": True}
-        r.callback = lambda q: "cancelled"                # withdrawing an earlier preview
+        r.callback = lambda q: "Already cancelled."       # withdrawing an earlier preview
         r.reserve_preview = self.civil
         r.lookup = r.calendar_request = self.calendar
         r.matching_lunar_draft = lambda request, match, *rest: self.lunar(match, *rest) or (1, "row")
@@ -261,6 +261,8 @@ class World:
         row, rows, today = None, [], self.today
         if "ui_agenda" in statement:
             first, last = args[2:4]
+            if args[4] and (first != last or first != today):
+                raise ValueError("invalid agenda window")               # as beta.ui_agenda_v2 does
             self.did.append({"kind": "agenda_upcoming" if last > first else "agenda_today" if first == today else
                              "agenda_tomorrow" if first == today + timedelta(days=1) else "agenda_day", "date": first.isoformat(), "last": last.isoformat()})
             rows = self.agenda(first, last, args[4])

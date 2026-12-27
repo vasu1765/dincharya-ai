@@ -1,0 +1,181 @@
+"""Questions about the calendar, the settings and the Panchang, turned into the command that answers them.
+
+Each reader recognises a sentence only when it knows every word of it. One unknown word, and the sentence is something else."""
+from datetime import timedelta
+
+from dincharya.lunar_intent import Clarify
+from dincharya.lunar_natural import TITHI
+from dincharya.plain_text import REMIND, Sentence, whole
+from dincharya.read_fields import FUTURE_KAL, MONTH, PAST_KAL, WEEKDAY, clock, read_clock, read_days, read_length, read_reminders
+
+FILLER = (r"(?:what|which|when|do|does|did|am|are|i|me|my|we|the|a|an|is|will|be|have|has|got|there|on|for|at|in|of|to|ko|ka|please|tell|show|see|list|give|check|let|find|"
+          r"get|can|you|view|open|display|dikhao|dikha|dikhado|batao|bata|bataiye|do|dena|kar|karo|hu|hun|hoon|main|mai|कर|रही|saare|saari|sare|सारे|सारी|सभी|मैंने|दिखाओ|दिखा|दिखाइए|बताओ|बता|बताइए|दो|हूँ|हूं|मैं|yes|"
+          r"and|or|with|all|any|how|many|everything|everyone|read|liye|लिए|where|jana|जाना|this|got|look|looks|yeah|agenda|look|looking|like|up|coming|now|hoga|hogi|honge|होगा|होगी|रहा|raha|rahi|rahega|sab|सब|\?|\.|,|!)")
+ASKING = r"what|which|when|do i|am i|^is|show|tell|list|see|check|anything|view|open|find|dikhao|dikha|dikhado|batao|bata|bataiye|दिखाओ|दिखा|दिखाइए|बताओ|बता|बताइए|how|\?"
+AGENDA = r"read out|schedule|calendar|calender|agenda|plan|plans|planned|scheduled|appointment|appointments|meeting|meetings|event|events|doing|anything|something|kaam|काम|karna|करना|karyakram|kaaryakram|कार्यक्रम|program|programme|dincharya|दिनचर्या|busy|day|kuch|कुछ|happening|booked|commitments?"
+FREE = r"free|available|availability|khali|khaali|खाली|फ्री|slot|slots|space|time|gap|gaps|busy|फुर्सत|fursat"
+CLASH = r"clash|clashes|clashing|conflict|conflicts|conflicting|overlap|overlaps|overlapping|double[ -]booked|takrav|टकराव"
+HELD = r"held|hold|occurrence|occurrences|because|due|date|dates"
+RULES = r"recurring|repeating|active|rule|rules|schedules|reminder|routine|routines|modify|change|cancel|edit|pause|stop|activities|regular|saved|every|weekly|monthly"
+FESTIVALS = r"diwali|holi|janmashtami|navami|shivaratri|chaturthi|festival|eid|christmas|दिवाली|होली|जन्माष्टमी|शिवरात्रि"
+SETTING = r"setting|settings|preference|preferences|default|defaults|usual|सेटिंग|सेटिंग्स|language|bhasha|भाषा|using|explain|duration|length|current|currently|set|convention|lunar|month|reminder|timezone"
+LANGUAGES = {"hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi", "english": "en", "angrezi": "en", "अंग्रेज़ी": "en", "अंग्रेजी": "en", "hinglish": "hinglish", "हिंग्लिश": "hinglish"}
+CHANGE = r"(?:change|set|switch|make|update|use|always|every time|by default|from now on|hamesha|हमेशा|keep|kar|karo|kardo|do|dena|to|को|rakho|rakh|कर|करो|दो|देना|रखो|रख|only|as|instead|onwards|should|be|new|automatically|months?|(?:for )?(?:all|every) (?:schedules|activities)|se|ab|अब|from|minute|me)"
+PANCHANG = r"tithi|panchang|panchaang|nakshatra|sunrise|sunset|तिथि|पंचांग|नक्षत्र|सूर्योदय|सूर्यास्त|paksha|पक्ष|maah|vaar"
+PANCHANG_FILLER = r"delhi|दिल्ली|time|today|date|full|hindu|my|birthday|birth|wedding|anniversary|falls?|lunar|kaunsi|si|सी|sa|सा|see|exact|was|moon|it|details"
+
+
+def known(sentence, words):
+    """Whether every unread word is a filler or one of `words`."""
+    return not whole(rf"(?!(?:{FILLER}|{words})(?!\S))[^\s•]+").search(sentence.free)
+
+
+def question(text, now):
+    """The command that answers `text`, (None, reply) or (None, reply, [(label, command)]) for a problem or a choice, or None.
+    `now` is the local time."""
+    for reader in (explanation, settings, panchang, next_named, clashes, availability, agenda, rules):
+        found = reader(text, now)
+        if found:
+            return found
+    return None
+
+
+def explanation(text, now):
+    s = Sentence(text)
+    if s.find(r"what|explain|difference|how|meaning|why") and s.find(r"held|on hold") and s.find("happens|happen|mean|explain|meaning|why") and not s.find("tomorrow|today"):
+        return "/help held"
+    return s.find("difference|differ|explain|meaning|mean|antar|अंतर|farq|फर्क|matlab|मतलब") and s.find("shukla|krishna|शुक्ल|कृष्ण|purnimanta|amanta|adhika") and known(
+        s, r"difference|differ|between|explain|meaning|mean|shukla|krishna|शुक्ल|कृष्ण|purnimanta|amanta|adhika|paksha|पक्ष|month|months|अंतर|antar|farq|फर्क|matlab|मतलब") and "/help lunar"
+
+
+def settings(text, now):
+    s = Sentence(text)
+    language = s.find("|".join(LANGUAGES))
+    if language and s.find("language|bhasha|भाषा|settings?|सेटिंग्स|सेटिंग|preferences|answer|reply|speak|talk|jawab|जवाब|bolo"):
+        s.take(language)
+        return known(s, f"{CHANGE}|answer|reply|speak|talk|jawab|जवाब|bolo|language|bhasha|भाषा|settings?|सेटिंग्स|सेटिंग|preferences") and f"/settings set language {LANGUAGES[language[0]]}"
+    if (month := s.read("purnimanta|amanta")) and s.find(r"use|set|change|switch|default|always|from now on"):
+        return known(s, f"{CHANGE}|months?|lunar|convention|calendar|settings?|default|names?|system") and f"/settings set lunar_convention {month[0]}"
+    if s.find("default|by default|usual|normal|always|hamesha|हमेशा") and s.find(rf"{REMIND}|duration|length"):
+        try:
+            offsets = () if s.read(rf"(?:turn off|switch off|disable|stop|no|without) (?:the |all |my )*(?:default )?{REMIND}") else read_reminders(s)
+            minutes = read_length(s) if offsets is None else None
+        except Clarify as error:
+            return None, str(error)
+        if offsets is not None and known(s, rf"{CHANGE}|{REMIND}|default|usual|settings?|time"):
+            return "/settings set reminder_offsets " + (", ".join("at start" if n == 0 else f"{n} minutes before" for n in offsets) or "none")
+        if minutes and Sentence(text).find("duration|length") and known(s, rf"{CHANGE}|default|usual|duration|length|settings?|activity|activities|normal"):
+            return f"/settings set default_duration {minutes}"
+    if s.find("settings?|सेटिंग्स|सेटिंग|preferences|default|language|bhasha|भाषा|convention") and not s.find("change|set(?! to)|kar|कर|switch|make") and known(s, SETTING):
+        return "/settings"
+    return None
+
+
+def one_day(s, now, *, verb=False):
+    """(dates the sentence names, today when it names none). With `verb`, "Kal … thi" is yesterday and "… hai" is ahead."""
+    today = now.date()
+    if m := s.read(PAST_KAL):
+        return (today - timedelta(days=1),)
+    if verb and not s.find(FUTURE_KAL) and (m := s.find("kal|parso")):
+        n, past, ahead = 1 if m[0] == "kal" else 2, s.find("was"), s.find("is|hoga|hogi|होगा|होगी|will")
+        s.take(m)
+        return (today - timedelta(days=n),) if past else (today + timedelta(days=n),) if ahead else (today - timedelta(days=n), today + timedelta(days=n))
+    days, _ = read_days(s, today, now, past=True)
+    return days or (today,)
+
+
+def unanswered(text):
+    """What a Panchang question asks for and the answer does not have."""
+    s = Sentence(text)
+    names = [name for name, word in (("the Nakshatra", "nakshatra|नक्षत्र"), ("sunrise times", "sunrise|सूर्योदय"), ("sunset times", "sunset|सूर्यास्त")) if s.find(word)]
+    return f"I don’t have {' or '.join(names)} yet. This is what I know about that date:\n" if names else ""
+
+
+def which_day(command, days, text, now):
+    if len(days) == 1:
+        return command.format(days[0])
+    names = {-2: "Two days ago", -1: "Yesterday", 0: "Today", 1: "Tomorrow", 2: "Day after tomorrow"}
+    word = "Parso" if Sentence(text).find("parso") else "Kal" if Sentence(text).find("kal") else "That date"
+    return None, f"{word} can mean two days. Which day do you mean?", [
+        (f"{names.get((d - now.date()).days, d.strftime('%B'))}, {d.day} {d:%b}", command.format(d)) for d in days]
+
+
+def panchang(text, now):
+    s = Sentence(text)
+    tithi = s.find("|".join(TITHI)) if s.find(rf"{ASKING}|is") and s.find(rf"today|tomorrow|kal|parso|{WEEKDAY}|{MONTH}|\d\S*") else None
+    if tithi:
+        s.take(tithi)                               # "Is tomorrow Ekadashi?": the Panchang of that day answers it
+    if not (tithi or s.find(PANCHANG)) or s.find(r"every|schedule|\d{1,2}:\d\d|am|pm|oclock") or s.find(REMIND):
+        return None
+    s.read("in delhi|delhi (?:in|ka)?")
+    try:
+        days = one_day(s, now, verb=True)
+    except Clarify:
+        return None
+    return known(s, f"{PANCHANG}|{PANCHANG_FILLER}") and which_day("/panchang {}", days, text, now)
+
+
+def next_named(text, now):
+    """The next date of a schedule by its name: "When is my next Havan?" """
+    s = Sentence(text)
+    if s.find(rf"{'|'.join(TITHI)}|{FESTIVALS}|did|schedule") or s.find(rf"\d+|today|tomorrow|kal|parso|{WEEKDAY}"):
+        return None
+    m = s.find(r"(?:when|what time|which day|what day) (?:is|do i have) (?:my |the )?(?:next )?(?P<name>\S.*?)(?: next)?(?: \?)?|(?:my )?(?:next )?(?P<name2>\S.*?) (?:when|kitne oclock|कितने oclock|what day) (?:is|hota is|hoga|होगा)(?: \?)?")
+    if not m:
+        return None
+    group = "name" if m["name"] else "name2"
+    words = [n for n, at in enumerate(s.at) if m.start(group) <= at < m.end(group)]
+    name = s.original(words[0], words[-1])
+    return None if whole(rf"{AGENDA}|{FREE}").fullmatch(m[group]) else f"/next {name}"
+
+
+def clashes(text, now):
+    s = Sentence(text)
+    if s.find(HELD.replace("|because|due|date|dates", "")) and s.find("held|on hold|hold") and known(s, f"{HELD}|{CLASH}|on"):
+        return "/held"
+    s.read("this week|next week|today|tomorrow")
+    return s.find(CLASH) and known(s, f"{CLASH}|{AGENDA}|week|schedules|between") and "/clashes"
+
+
+def availability(text, now):
+    s = Sentence(text)
+    if not s.find(r"free|available|availability|khali|khaali|खाली|फ्री|gap|gaps|फुर्सत|fursat|busy") or not s.find(ASKING) or s.find("not free up"):
+        return None
+    try:
+        days = one_day(s, now)
+        s.read("find(?: me)?")
+        times, minutes, period = read_clock(s)
+        minutes = minutes or read_length(s)
+        minutes = minutes or (s.read(r"(?:an? )?hour") and 60)
+    except Clarify as error:
+        return (None, str(error)) if known(s, f"{FREE}|{AGENDA}|between") else None
+    if not known(s, f"{FREE}|{AGENDA}|between"):
+        return None
+    if times:                                       # "at 3": the hour of the day, not of the night
+        start = next((n for n in times if n >= 420), times[-1])
+        return which_day(f"/free {{}} {clock(start)} {minutes or 0}", days, text, now)
+    return which_day(f"/free {{}}{' ' + period if period else ''}{f' for {minutes}' if minutes else ''}", days, text, now)
+
+
+def agenda(text, now):
+    s = Sentence(text)
+    if not (s.find(rf"{ASKING}|where|read out|check") or s.find(r"(?:schedule|calendar|plan|plans|agenda|karyakram|kaaryakram|कार्यक्रम|program)$")):
+        return None
+    week = s.read(r"(?:the |my )?(?:next|coming|upcoming) (?:7|seven) day|(?:this |the |my |next |is |इस )*(?:week|weekend)|upcoming|coming up|what next(?: \?)?$|next (?:appointment|meeting|event|activity)|(?:next|coming) few day")
+    try:
+        days = () if week else read_days(s, now.date(), now, past=True)[0]
+        if read_clock(s)[0] and not s.find(rf"{ASKING}|have"):
+            return None                             # "meeting on Friday at 5 PM" states one, it does not ask
+    except Clarify as error:
+        return (None, str(error)) if known(s, AGENDA) else None
+    if not (week or days) or not known(s, AGENDA) or not (week or s.find(rf"{AGENDA}|what|on|have|look|looks|where|everything")):
+        return None
+    if week:
+        return "/upcoming"
+    names = {now.date(): "/today", now.date() + timedelta(days=1): "/tomorrow"}
+    return names.get(days[0]) or f"/day {days[0]}" if len(days) == 1 else which_day("/day {}", days, text, now)
+
+
+def rules(text, now):
+    s = Sentence(text)
+    return s.find(r"rules?|schedules|recurring|routines?|reminder") and s.find(ASKING) and known(s, RULES) and "/rules"
