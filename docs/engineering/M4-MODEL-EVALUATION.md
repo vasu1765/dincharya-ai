@@ -1,6 +1,34 @@
 # M4 WP6: evaluation of a local language model
 
-**In progress, 27 December 2026.** The four candidate models are still being measured. Nothing in `dincharya/` was changed; inference in the bot stays off.
+**27 December 2026. Two small models are still being measured (marked "open").** Nothing in `dincharya/` was changed; inference in the bot stays off.
+
+## Recommendation
+
+| Use | Answer | Why |
+| --- | --- | --- |
+| Sentences the parser does not understand | **No**, no model | After the merged parser an errorless model could add 3 of 400 known and 2 of 100 unseen messages. The pass mark is +10 points |
+| Learning goals from free text | **No**, no model | The parser gets all 203 required cases right; the models 31 to 46%, and they guess a goal in 33 of 38 cases where a question is due |
+| Assessing a learner's answer | **Not yet** | Qwen3.5 4B passes the mark (22 of 24, none unsafe). One small set written by the evaluator; needs a second set first |
+| Explaining a topic | **No** | 13 of 24 without a false statement, mark 22 of 24. Hindi 1 of 8 |
+
+What still fails after the parser are requests the typed fields cannot express: changing or skipping an entry, festival dates, "next Ekadashi". That needs parser rules, not a model.
+Even if every unanswered message went to an errorless model, it would add 10 of 400 and 4 of 100.
+
+## What a model adds after the parser
+
+Parser of `development/m4-01` at `eeffd63`: known 331 of 400 right, unseen 57 of 100. To repeat after a change of the parser:
+
+    DINCHARYA_MODEL_MODE=live OLLAMA_EVAL_MODEL=qwen3.5:4b-q4_K_M OLLAMA_EVAL_CTX=4096 OLLAMA_EVAL_PROMPT=examples \
+      python -B scripts/model-eval.py --provider ollama_provider:ask --check ollama_provider:supported --only corpus unseen
+
+Without `--provider` it needs no model and prints the parser's numbers and the ceiling.
+
+| Model | Known, right | Unseen, right | Unseen, made worse |
+| --- | --- | --- | --- |
+| None | 331 | 57 | |
+| Errorless | 334 | 59 | 0 |
+| Qwen3 4B | 331 | 57 | 3 |
+| Qwen3.5 4B | 332 | 57 | 1 |
 
 ## Why loading failed or took minutes
 
