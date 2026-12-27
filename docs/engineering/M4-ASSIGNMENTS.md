@@ -1,6 +1,7 @@
 # M4 work packages: understanding ordinary sentences
 
-**In preparation.** WP1 to WP8 start when M3 personal acceptance has passed; WP0 and WP9 to WP11 are prepared now. Design:
+**Built** on `development/m4-01`, all packages; [release and owner steps](M4-RELEASE.md). The owner lifted the wait for M3 acceptance for this branch only. The text
+below is the plan it was built from. Design:
 [M4 specification](../M4_INTELLIGENCE_SPEC.md). Its section 8 has the seven decisions (D1 to D7 below), all approved as recommended (decision D31). Where the two differ, this file and section 8 are right.
 
 **Who:** Claude implements and reviews every package. A second Claude session, which did not write the parser, writes the unseen sentences and does the
