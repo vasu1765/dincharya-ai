@@ -86,7 +86,7 @@ Use the same line with another last word:
   again. If the last 03:30 run was missed, it does this before starting.
 - **After a reboot or power loss** it puts STOP back, waits up to an hour for Docker and the database, then goes on. It also waits for the
   internet, and for Docker if that restarts.
-- **It stops and stays off** if a delivery is uncertain, the runtime stops five times in a row, maintenance fails, or STOP is put in place by hand.
+- **It stops and stays off** if the runtime stops five times in a row, maintenance fails, or STOP is put in place by hand. From [Milestone 6](M6-RELIABILITY.md) on, a delivery with an unknown result does not stop it.
   A login does not try again. Read `status`, solve the cause, then run `enable`.
 - **While it is off, or the laptop sleeps,** nothing is sent. Reminders more than five minutes late are cancelled, not sent later.
 - **Before installing a release or any attended test,** run `disable`. Otherwise a login could lift STOP in between.

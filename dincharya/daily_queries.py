@@ -84,6 +84,10 @@ def health_lines(path, approval_end, now):
                  "Weekly restore check: " + ("not yet" if checked is None else f"passed {moment(checked)}" if checked == passed else
                                              f"FAILED {moment(checked)}. Last passed: {moment(passed) if passed else 'never'}. "
                                              "It is repeated every night.")]
+        if copy := facts.get("copy"):           # only when the owner set it up
+            made = copy["passed"]
+            lines.append("Backup copy outside the laptop: " + (f"made {moment(made)}" if copy["at"] == made else
+                         f"FAILED {moment(copy['at'])}. Last made: {moment(made) if made else 'never'}. The next one is tried tomorrow."))
     except Exception:
         lines = ["Last backup, maintenance and restore check: not known"]
     soon = approval_end - now.timestamp() < 5 * 86400

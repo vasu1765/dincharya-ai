@@ -70,7 +70,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reminders", type=int, default=3)
     args = parser.parse_args()
-    env = Env(m5=True)
+    env = Env(m6=True)
     try:
         env.up()
         env.boot()

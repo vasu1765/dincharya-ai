@@ -39,6 +39,12 @@ class StatusHealth(unittest.TestCase):
         self.assertEqual(lines[2], "Approval ends: Thu, 31 Dec 2026, 12:00 PM. Run renew on the laptop before then, or the bot stops.")
         self.assertIn("Last passed: never.", self.lines(dict(maintenance=at(27, 3, 31), check=at(27, 3, 35), passed=None))[1])
 
+    def test_the_copy_outside_the_laptop(self):
+        facts = dict(maintenance=at(27, 3, 31), check=None, passed=None)
+        good, bad = dict(at=at(27, 3, 40), passed=at(27, 3, 40)), dict(at=at(27, 3, 40), passed=None)
+        self.assertEqual(self.lines(dict(facts, copy=good))[2], "Backup copy outside the laptop: made Sun, 27 Dec 2026, 3:40 AM")
+        self.assertIn("FAILED Sun, 27 Dec 2026, 3:40 AM. Last made: never.", self.lines(dict(facts, copy=bad))[2])
+
     def test_not_checked_yet(self):
         self.assertEqual(self.lines(dict(maintenance=at(27, 3, 31), check=None, passed=None))[1], "Weekly restore check: not yet")
 

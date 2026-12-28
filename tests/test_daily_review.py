@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock
 from uuid import uuid4
 
-from dincharya.daily_review import Review,concise
+from dincharya.daily_review import Review,Unconfirmed,concise
 from dincharya.lunar_service import envelope
 
 
@@ -100,7 +100,7 @@ class DailyTests(unittest.TestCase):
     def test_lost_edit_quarantines(self):
         self.rows(("cancelled","editMessageText",uuid4(),"Study",date(2027,5,6),time(7)),(False,))
         self.call.side_effect=TimeoutError()
-        with self.assertRaises(TimeoutError):
+        with self.assertRaises(Unconfirmed):
             self.submit(callback_query=self.callback("cancel"))
         self.assertIs(self.db.execute.call_args.args[1][3],False)
         self.call.assert_called_once()
@@ -134,7 +134,7 @@ class DailyTests(unittest.TestCase):
             response["result"]["message_id"]=999
             return response
         self.call.side_effect=wrong
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(Unconfirmed):
             self.submit(callback_query=self.callback())
         # The scoped SQL function independently checks the original message ID.
         self.assertEqual(self.db.execute.call_args.args[1][-2:],(False,None))
