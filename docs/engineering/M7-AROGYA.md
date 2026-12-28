@@ -1,28 +1,29 @@
 # M7 Arogya: routines, the smallest version
 
-Status: design, 28 December 2026, on `938786f`. Scope: section 4 of `PERSONAL-REQUIREMENTS-B.md`. No code yet.
-Two roadmap answers are still open. This design assumes the recommended ones and marks what depends on them:
+Status: built on `development/m7-arogya-01`, 28 December 2026; this page describes the code. Scope: section 4 of `PERSONAL-REQUIREMENTS-B.md`.
+Two roadmap answers are still open. The recommended ones are built, and what depends on them is marked:
 **[A]** Done counts for chosen routines, **[B]** records are saved at once, with Undo.
-Arogya counts what the owner says he did. No health advice, dose, diet or judgement; no model (D32).
+Arogya counts what the owner says they did. No health advice, dose, diet or judgement; no model (D32).
 
 ## 1. What the owner sees
 
-| He sends | Answer |
+| The owner sends | Answer |
 |---|---|
 | `/settings arogya on` | "Routines: off → on. Existing schedules and reminders stay as they are." [Confirm] [Reject] (the present settings preview) |
-| "Track yoga, 5 times a week" / "Yoga track karo, hafte mein 5 baar" | "Routine: Yoga · goal 5 days a week. **[A]** Done on this reminder counts: do yoga, daily 6:00 AM." [Save] [Don't save], then "Saved. /arogya shows your week." |
+| "Track yoga, 5 times a week" / "Yoga track karo, hafte mein 5 baar" | "Routine: Yoga · goal 5 days a week. **[A]** Done on this reminder counts: do yoga · Every day at 6:00 AM." [Save] [Don’t save], then "Saved. /arogya shows your week." |
 | the same without a number | "On how many days a week?" with buttons 1 to 7 |
-| several schedules fit | "Which schedule belongs to Yoga?" one button each. A second one is added by sending the sentence again. |
-| the schedule has no reminder | the preview says "This schedule has no reminder, so there is no Done button. Tell me: yoga done." |
+| several schedules fit | "Which schedule belongs to Yoga?" one button each, and "None of these". A second one is added by sending the sentence again; "None of these" then changes only the goal. |
+| the schedule has no reminder | the preview says "This schedule has no reminder, so there is no Done button: … Tell me: yoga done." |
 | no schedule fits | the preview says "No schedule is called yoga. Only what you tell me counts." |
-| the schedule is a study plan | "That is a study plan. /progress counts it." |
+| the schedule is a study plan | after Save: "That is a study plan. /progress counts it." Nothing is saved. |
 | "did yoga 40 minutes" / "yoga ho gaya 40 minute" / "योग हो गया 40 मिनट" | **[B]** "Saved: Yoga · today · 40 min." [Undo], then "Removed: Yoga · today · 40 min." The minutes are optional; "yesterday" and "kal … ho gaya" work. |
 | `/arogya` | "This week (Mon 14 to Sun 20 Dec)⏎Yoga: 4 of 5 days · 2 h 10 min reported⏎Not marked: Tue, Thu⏎⏎Last week (7 to 13 Dec)⏎Yoga: 5 of 5 days" |
+| "How often did I do yoga this week?" / "Is hafte kitni baar yoga kiya?" | the `/arogya` answer for that routine. A name that is no active routine gets the answer it gets today. |
 | "Stop tracking yoga" | "Yoga is no longer tracked. Its records and schedule stay." |
 | routines off | `/arogya`: "Routines are off. /settings arogya on turns them on." Sentences get the answer they get today. |
 
 Morning message, one line after the day's list: "Routines this week: Yoga 3 of 5 · Walk 2 of 4." On Monday: "Routines last week: …".
-Without a routine, or with routines off, the line is absent. "Not marked" never means "not done".
+Without a routine, or with routines off, the line is absent. A routine that began after a week is not shown for it, unless something counts there. "Not marked" never means "not done".
 
 ## 2. Count: days, one per routine and date in India
 
@@ -44,7 +45,7 @@ Done of earlier days of the week counts also when the routine is created later. 
 | skipped date | the occurrence is disabled (`:158`), so it is not planned. After an attempted reminder a skip or move is refused (`:117`) |
 | paused | only future dates are disabled (`e0036_01:194`); dates that pass meanwhile are not planned. Earlier days stay |
 | cancelled, or ended by a restore | earlier days stay, no new ones. Count without the epoch filter. "Track yoga" again links the new schedule; so for a lunar one, which cannot be replaced (`daily_choices.py:560`) |
-| reminder not delivered or uncertain | no button to press: "not marked", unless he types it |
+| reminder not delivered or uncertain | no button to press: "not marked", unless the owner types it |
 | goal changed ("Track" again) | the new goal is shown for both weeks |
 
 ## 3. Data: `database/experimental/m7/e0042_00_arogya.sql`
@@ -59,57 +60,58 @@ Tables go into schema `beta`, like M5 and M6: a new schema would change the sche
 
 `owner_scope` is the owner's id (`adhyayan.scope`, `e0038_00:84`), so data survives a restore. Done is read from
 `beta.daily_notice` and never copied. Functions, `SECURITY DEFINER`, EXECUTE only for `personal_gateway`: `routines`, `save_routine`,
-`stop_routine`, `record_routine`, `undo_routine_record`, `routine_days(actor,bot,first,last)` (routine, day, planned, done, minutes).
+`stop_routine`, `record_routine`, `undo_routine_record`, `routine_days(actor,bot,first,last)` (routine, day, planned, marked, minutes).
 `save_routine` refuses a rule that is not active in this epoch, has a study goal (`adhyayan.goal_of`), or whose replacement line is
 already linked to another routine. Tables: SELECT for `personal_backup` only. Not journaled: no reminder can come from it (D29).
 `beta.valid_preferences` (last in `e0040_00:179`) also accepts `["arogya"]` and `["adhyayan","arogya"]`. Guard: `beta.take_trouble` exists.
 
 ## 4. Code
 
-- New `dincharya/arogya.py`: whole-sentence patterns (reuse `goal_text.SPENT` and `spent`), texts, `message`, `claims`, `callback`,
-  `morning_line`. A routine name is matched whole, ignoring case. No transliteration exists in the code, so "योग" needs a short fixed
+- `dincharya/arogya.py`: whole-sentence patterns (with `goal_text.SPENT` and `spent`), texts, `message`, `claims`, `callback`,
+  `morning_line`. An error in it becomes one reply; a lost database connection is handled as everywhere. A routine name is matched whole, ignoring case. No transliteration exists in the code, so "योग" needs a short fixed
   list of pairs (yoga/योग, walk/वॉक, exercise/व्यायाम, meditation/ध्यान).
 - `daily_live.py`: `configure_arogya` beside `:1848`; call Arogya after the open question (`:535-547`) and **before** learning (`:548`):
-  with learning on, "yoga ho gaya 40 minute" is answered today with "I can't find a topic called yoga" (tried). Skip it while
+  with learning on, "yoga ho gaya 40 minute" would otherwise be answered with "I can't find a topic called yoga" (tried). Skip it while
   learning or a calendar question waits for an answer, as learning does (`gateway.py:209`). `callback_update:1205`: prefix `ar/undo/<id>`, next to `rem/`, so an open preview stays.
-  `emit:1685` clears `self.draft` for every message with buttons: keep it for the Undo reply. `READ_ONLY_COMMANDS:271`: `/arogya`.
+  `emit` clears `self.draft` for every message with buttons: Arogya puts it back after the Undo reply, so `emit` is unchanged. `candidate` asks `claims`, so no model reads such a sentence. `READ_ONLY_COMMANDS:271`: `/arogya`.
 - `daily_choices.py:130` `no_answer`: ask `arogya.claims`, or a record sent while a question is open gets "I am still waiting".
   The question then closes, as for every other new request. The Track preview uses `ask` with tuple answers in `act:157` (no draft table;
   after a restart the button says it is out of date). Schedules come from `active_rules:307`, by name; the link is the rule id.
 - A name that is a routine **and** a study topic (learning on): "Is Yoga here the routine or the study topic?" with two buttons.
-- Claimed only when Arogya is on, the whole sentence fits and the name is an active routine. Never: a clock time, tomorrow, a question,
+- Claimed only when Arogya is on, the whole sentence fits and the name is an active routine. Never: a clock time, tomorrow, a question other than the weekly one,
   a negation, "Schedule …", "Remind me …". Everything else is answered exactly as before. The day comes from the message date.
   A message sent while the bot was off is not saved (`dispatch:1746`); the present notice says so.
 - `preferences.py:20` `DOMAINS`; **`adhyayan/gateway.py:679` replaces the whole list**, so switching learning would switch routines off:
   change only its own entry. `preference_review.py`: `/settings arogya on|off` at `:133`; `saved_policy:222` shows the learning text for
-  any domain: test for `adhyayan`, add "Routines: on".
+  any domain: test for `adhyayan`, adds "Routines: on".
 - `daily_notice.py:35` `morning_text`: the line, at most 250 characters, after the fitted list and in its own `try`: a failure drops
-  the line, not the message, and the line cuts nothing of the day. `daily_queries.py:34` `/help`: `/arogya`.
+  the line, not the message, and the line cuts nothing of the day. `/help` names `/arogya` only while routines are on.
 - `personal-export.py` `PARTS`: `routines`, `routine-schedules`, `routine-records` (undone ones marked), and `done-marks`: every row with
-  `closed='done'`. Today a Done without Later is in no file (`:77-85`).
+  `closed='done'`. Before, a Done without Later was in no file.
 - Release tools: `regenerate-release-manifest.py:32`, `rehearse-release-migration.py:107,134,211,228` (a Stage from e0041),
   `upgrade-session.py:69-76`, `tools/l2test/pg.py:60-68,131`, `runner.py:83-88`, `scripts/l2test.py:16-31`, `tools/l2test/l3.py:861,1132`.
 
 Rollback: older code refuses `arogya` in `enabled_domains`, so program and database go back together: `upgrade-session.py rollback`,
 which works only before CUTOVER. After it, recovery is forward only; `/settings arogya off` is the ordinary way out and keeps all data.
 
-## 5. Tests to write first
+## 5. Tests
 
 1. `tests/test_arogya.py` (offline): the three record sentences, with and without minutes, yesterday; the Track sentences; about 20 sentences
-   that must stay as they are ("yoga tomorrow at 6 AM", "yoga nahi hua", "yoga ho gaya kya", "Schedule yoga …", unknown name, Arogya off).
+   that stay as they are ("yoga tomorrow at 6 AM", "yoga nahi hua", "yoga ho gaya kya", "Schedule yoga …", unknown name, Arogya off).
 2. Order: learning on with no such topic, the same topic (two buttons), learning waiting for an answer, an open question, an open preview
    that can still be changed by a sentence after a record and after Undo.
 3. Texts: week over a month and a year, singular ("1 of 1 day"), Monday line, no routine, failed read keeps the morning message.
 4. Settings: learning on and off keeps `arogya`, and the reverse; old snapshots stay version one.
-5. `tools/l2test/arogya.py` (PostgreSQL): **every row of the table in section 2**, at 23:59 Sunday and 00:01 Monday IST; Undo twice;
-   the same update twice; restart between record and Undo; Undo beside a Done; study plan refused; new epoch keeps the count; grants; e0042 on filled e0041.
-6. Extend `test_personal_export`, `test_daily_notice`, `test_help_surface`, `test_language_corpus`, `test_learning_corpus`,
-   `test_adhyayan_core:244`, `test_release_rehearsal`, `test_l3test`, preference tests.
+5. `tools/l2test/arogya.py` (PostgreSQL, `scripts/l2test.py --suite arogya`): **every row of the table in section 2**, at 23:59 Sunday and 00:01 Monday IST; Undo twice;
+   the same update twice; restart between record and Undo; Undo beside a Done; study plan refused; new epoch keeps the count; grants; e0042 on filled e0041 is `L3-M7-UPGRADE`.
+6. Off means unchanged: the four corpora of `scripts/corpus-report.py` give byte-identical reports before M7, with it, and with it installed but off.
+7. Extended: `test_personal_export` (its rules cover the new parts), `test_daily_notice`, `test_help_surface`, `test_adhyayan_core`, `test_release_rehearsal`, `test_l3test`.
 
 ## 6. Left out
 
 Notes, sleep, water, weight, minute goals, editing a record (Undo and send again), days before yesterday, streaks, charts, goal
 history, nudges, free questions about routines, a line in `/today`, anything about symptoms.
+Questions about health or medicine get the neutral reply they already had ("I can’t help with that. I keep your calendar …").
 
 ## 7. If the owner decides otherwise
 

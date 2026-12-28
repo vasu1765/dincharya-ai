@@ -858,26 +858,22 @@ def new_device_number(stage):
     return manifest["index_stamp"][0]
 
 
-def m6_upgrade(env):
-    """The upgrade to Milestone 6, on a disposable Milestone 5 database that stopped as it does today: one reminder has an unknown
-    result. There are also learning data, a late reminder and a pending one. A failure right after the file and a rollback, then the
-    complete session. Afterwards the bot runs with the held reminder: the pending one arrives once, the held one never, and one
-    message names the held and the late one."""
-    from . import study
+def m7_upgrade(env):
+    """The upgrade to Milestone 7, on a disposable Milestone 6 database with learning on, one reminder that was closed with Done and a
+    pending one. A failure right after the file and a rollback, then the complete session. Afterwards the pending reminder arrives
+    once, routines can be switched on beside learning, and the Done from before the upgrade counts."""
+    from . import companion, study, ux
     stage, t = env.stage, tag()
     entry = study.ask(env, "/settings study on")
     c.press(env, *study.button(entry, "pref/yes/"))
     gid = study.make(env, f"Kept {t}", "First topic")
-    late, _ = c.approve(env, f"Schedule Late {t} tomorrow at 2:05 AM; at start")
-    due = c.next_minute_due(400)
-    pid, _ = c.approve(env, f"Schedule L3 upgrade M6 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
-    old = c.next_minute_due(20)
-    held, _ = c.approve(env, f"Schedule Held {t} on {old:%Y-%m-%d} at {old:%H:%M}; at start")
-    env.api.add_fault("drop", contains=f"Held {t} · ")
-    check(c.wait_exit(env, 120) not in (None, 0), "Milestone 5 did not stop after an unknown result")
-    check([r[0] for r in slots(env, held)] == ["uncertain"], f"{slots(env, held)}")
-    env.admin.execute("UPDATE beta.slot s SET due=now()-interval '6 minutes' FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s", (late,))
-    U, R, operator, container, session = session_factory(env, 4, "M6_SCOPE")
+    title, done_pid = companion.make(env, "Walk", 5)
+    companion.pressed(env, companion.remind(env, title, done_pid), "Done", "Done.")
+    due = c.next_minute_due(260)
+    pid, _ = c.approve(env, f"Schedule L3 upgrade M7 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    env.kill_worker()
+    env.admin.execute("UPDATE beta.occurrence SET starts=now()-interval '1 minute' WHERE rule=%s", (done_pid,))       # the event is today
+    U, R, operator, container, session = session_factory(env, 5, "M7_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
@@ -895,7 +891,7 @@ def m6_upgrade(env):
             raise Fail("the broken migration was not refused")
         finally:
             namespace["read_rehearsal"] = accept
-        check("trouble" in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
+        check("routine" in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
         failing.rollback()
         failing.lock.close()
         env.pg.docker("start", container)
@@ -906,25 +902,27 @@ def m6_upgrade(env):
         done.execute()
         after = R["inventory"](live)
         check(all(after[1][name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
-        check(after[1]["trouble"][0] == after[1]["last_look"][0] == 0, "the new tables do not start empty")
+        check(all(after[1][name][0] == 0 for name in ("routine", "routine_schedule", "routine_record")), "the new tables do not start empty")
         approval = (operator / "approval.json").read_bytes()
     finally:
         os.umask(previous)
     mark = env.api.mark()
     env._t0 = time.time()
     resume_worker(env, done, approval)
-    told = wait_delivery(env, mark, "This may not have arrived: ", 60)
-    check(told and f"Held {t}, {ui_clock(old)}" in told["body"]["text"] and f"Late {t}, " in told["body"]["text"]
-          and "too late to send" in told["body"]["text"], f"message after the upgrade: {told and told['body']['text']!r}")
-    got = wait_delivery(env, mark, f"L3 upgrade M6 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    got = wait_delivery(env, mark, f"L3 upgrade M7 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
-    check([b["text"] for b in c.buttons(got)] == ["Later 10 min", "Later 1 hour", "Done"], "no buttons on the reminder")
-    check([r[0] for r in slots(env, held)] == ["uncertain"] and not [x for x in env.api.sent_texts() if x.startswith((f"Held {t} · ", f"Late {t} · "))],
-          "the held or the late reminder was sent")
+    study.ask(env, "/arogya", "Routines are off.")
+    entry = study.ask(env, "/settings arogya on", "Routines: off → on.")
+    c.press(env, *study.button(entry, "pref/yes/"))
+    kept = f"Reading {ux.tag()}"          # a name has no digits
+    entry = study.ask(env, f"Track {kept}, 3 times a week", f"Routine: {kept} · goal 3 days a week.")
+    c.press(env, *study.button(entry, "ask/"))
+    env.admin.execute("INSERT INTO beta.routine_schedule(rule,routine) SELECT %s,id FROM beta.routine WHERE name=%s", (done_pid, kept))
+    study.ask(env, "/arogya", f"{kept}: 1 of 3 days")
+    study.ask(env, f"did {kept} 20 minutes", f"Saved: {kept} · today · 20 min.")
     study.save(env, study.ask(env, "/done First topic 5 min"), "Report saved")
     check(len(study.events(env, gid)) == 1, "learning does not work after the upgrade")
-    check(len([x for x in env.api.sent_texts(mark) if "may not have arrived: " in x]) == 1, "told more than once")
 
 
 def code_session(env):
@@ -1129,7 +1127,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
-    ("L3-M6-UPGRADE", m6_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-M7-UPGRADE", m7_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
@@ -1149,8 +1147,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m6 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
-        env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 or cid == "L3-M6-UPGRADE"
+        env.pg.installed, env.pg.m7 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 = env.pg.m7 or cid == "L3-M7-UPGRADE"
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:
