@@ -11,9 +11,12 @@ The owner reported on 28 December that these work in the personal Telegram: the 
 with the right topic, reporting it as done, the next revision date, the next topic, progress and history.
 
 The first nightly maintenance and the first weekly restore check passed on 28 December: the restored backup equals the database (4,555 rows in 79 tables).
-The laptop slept in between, so maintenance ran at 05:43 instead of 03:30 and the bot went on when the laptop woke. This is the intended behaviour.
+The owner confirms operational acceptance: poller and worker healthy, no pending, uncertain or unsettled delivery.
 
-Open: the owner's confirmation of both original messages (step 4, and one line ending with a full stop).
+**Observation, not a release blocker:** maintenance completed at 05:43 IST instead of shortly after 03:30, and the bot ran again at about 08:58. The laptop
+slept in between. No action is planned.
+
+**Milestone 3 closes** when the owner confirms both original messages (step 4, and one line ending with a full stop). That is the only open item.
 
 ## Corrective release
 

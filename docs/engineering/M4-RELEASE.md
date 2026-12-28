@@ -3,6 +3,9 @@
 M4 lets the bot understand ordinary sentences in English, Hindi and Hinglish, and keeps lunar schedules going. It uses no language model: the
 [evaluation](M4-MODEL-EVALUATION.md) found no local model that is good enough. Installing it needs the owner's approval, after Milestone 3 is accepted.
 
+**Installed by the owner on 28 December 2026.** Release `89e603b` runs since 14:22 IST; the approval ends on 1 February 2027, 14:17 IST. The copy of the earlier
+database is the Docker volume `dincharya_personal_pg17_pre_89e603bb251e`. The personal acceptance below is open.
+
 ## What is new
 
 - **Create** in ordinary words: "कल शाम 6 बजे रवि को फ़ोन करना याद दिलाना", "gym every Monday at 7 AM".
