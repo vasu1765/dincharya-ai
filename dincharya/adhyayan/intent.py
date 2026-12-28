@@ -299,8 +299,12 @@ _TOLD = re.compile(r"(?<!\S)(?:maine|मैंने|studied|practi[sc]ed|revise
 _ON = r"(?:(?:on|ko|,) )*"
 
 
+WHICH_DAY = "Which day did you study? A report is for today or an earlier day, for example: /done Matrices 40 min yesterday, or on 8 December."
+
+
 def _said_day(raw, today, command):
-    """(`raw` without its day, the date) of "Vectors yesterday, 40 min", or None without a day. Clarify for a day that a report cannot have."""
+    """(`raw` without its day, the date) of "Vectors yesterday, 40 min", or None without a day. For a day that a report cannot have: Clarify
+    in a command, and None as the date in a sentence, which counts only when it names a topic."""
     s, found = Sentence(raw), []
     def add(m, day):
         words = [n for n, at in enumerate(s.at) if m.start() <= at < m.end()]
@@ -313,7 +317,8 @@ def _said_day(raw, today, command):
                 return None                                                             # "kal Vectors …": it can be tomorrow
             add(m, today - timedelta(days=back))
     if m := s.find(rf"({COUNT}) (day|week) (?:ago|before)"):
-        add(m, today - timedelta(days=number(m[1]) * (7 if m[2] == "week" else 1)))
+        back = number(m[1]) * (7 if m[2] == "week" else 1)
+        add(m, today - timedelta(days=back) if 0 < back <= 3650 else None)
     for m, days, year in dates_in(s.free, today):
         before = [day for back in (0, 1) if (day := a_date(today.year - back, days[0].month, days[0].day)) and day <= today] if days and not year else list(days)
         near = before if year else [day for day in before if (today - day).days <= 100]
@@ -325,9 +330,12 @@ def _said_day(raw, today, command):
         add(m, None)
     if not found:
         return None
-    if len(found) > 1 or found[0][2] is None or found[0][2] > today:
-        raise Clarify("Which day did you study? A report is for today or an earlier day, for example: /done Matrices 40 min yesterday, or on 8 December.")
     first, last, day = found[0]
+    if len(found) > 1 or day is None or day > today:
+        if not command and len(found) == 1:
+            day = None
+        else:
+            raise Clarify(WHICH_DAY)
     return re.sub(r"\s+([,.!।])", r"\1", " ".join(f"{s.text[:first].rstrip(' ,')} {s.text[last:].lstrip(' ,') if not s.text[:first].strip() else s.text[last:]}".split())).strip(" ,"), day
 
 
@@ -344,7 +352,7 @@ def _dated(raw, today, result=None):
             if not natural or not (natural[0] == "done" or natural[0].startswith("studied ")):
                 return None
             rest, result = natural[1], natural[0].split()[-1]
-            return LearningRequest("report", {**_report(tidy(rest), result).fields, "day": day, "if_known": True})
+            return LearningRequest("report", {**_report(tidy(rest), result).fields, "day": day, "if_known": True, **({} if day else {"impossible": WHICH_DAY})})
         try:
             whole_name = _report(raw, result)                       # a topic can be called "Yesterday"
         except Clarify:

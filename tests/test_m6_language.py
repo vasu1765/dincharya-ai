@@ -121,6 +121,38 @@ class StartInWordsTests(Sentences):
                 self.assertIn(says, seen["reply"])
 
 
+class ImpossibleCountTests(Sentences):
+    """A count, interval or period that is zero, negative or absurdly large is asked about: never read as 1, never an error."""
+
+    def test_it_is_asked_in_a_plain_sentence(self):
+        for text in ("Remind me every 0 weeks on Monday for 2 weeks at 8 AM", "Schedule yoga every 0 days at 6 AM", "Schedule rent every 0 months for 6 months at 10 AM",
+                     "har 0 din subah 6 baje yoga", "हर 0 दिन सुबह 6 बजे योग", "Schedule yoga every -2 days for 10 days at 6 AM", "Schedule yoga for -5 days every day at 6 AM",
+                     "Schedule yoga for 0 weeks every Monday at 6 AM", "Schedule yoga for 9999 years every Monday at 6 AM", "Schedule yoga for 9999 months every Monday at 6 AM",
+                     "Schedule yoga for 999999999999 days every day at 6 AM", "Schedule yoga every 99999 days at 6 AM", "Schedule walk in 9999 weeks at 6 PM", "Schedule walk in 0 days at 6 PM",
+                     "Schedule walk 9999 weeks from tomorrow at 6 PM", "Schedule yoga every 0 days from Monday at 6 AM", "Shopping 0 days before Diwali at 9 AM", "Shopping 9999 weeks after Diwali at 9 AM",
+                     "Schedule dentist tomorrow at 5 PM >> push it by 9999 weeks", "Schedule dentist tomorrow at 5 PM >> every 0 days", "Schedule dentist tomorrow at 5 PM >> 0 days later",
+                     "Make gym every 0 days", "Pause gym for 0 days"):
+            with self.subTest(text=text):
+                _, seen = self.said(text, ("gym",))
+                self.assertFalse([d for d in seen["did"] if not d["kind"].startswith("agenda")], seen["did"])
+                self.assertIsNone(seen["error"])
+                self.assertRegex(seen["reply"], "(?i)is not possible|between 1 and")
+
+    def test_a_report_long_ago_is_asked(self):
+        for text in ("I studied Vectors 9999 weeks ago for 40 minutes", "/done Vectors 40 min 9999 weeks ago", "/done Vectors 40 min 0 days ago"):
+            with self.subTest(text=text):
+                world, seen = self.said(text, world=self.world(goals=GOALS))
+                self.assertIsNone(world.saved_study)
+                self.assertRegex(seen["reply"], "(?i)which day did you study")
+
+    def test_possible_counts_and_names_stay(self):
+        self.drafts(("Schedule yoga every 2 days for 10 days at 6 AM", (), dict(kind="civil_daily", title="yoga", interval=2, count=5)),
+                    ("Schedule walk in 10 weeks at 6 PM", (), dict(kind="civil_once", title="walk", date="2027-02-19")),
+                    ('Schedule "0 day review" every Monday at 6 PM', (), dict(kind="civil_weekly", title="0 day review")),
+                    ("Schedule 100 Days of Code every day at 9 PM", (), dict(kind="civil_daily", title="100 Days of Code")),
+                    ("Schedule review in 2027 every Monday at 6 PM", (), dict(kind="civil_weekly", title="review", until="2027-12-31")))
+
+
 class EverydaySentencesTests(Sentences):
     """Item 7: more ways to say an ordinary thing."""
 
@@ -207,6 +239,24 @@ class ReportOfAnEarlierDayTests(Sentences):
         saved, seen = self.reported("I studied Vectors yesterday, 40 min", world)
         self.assertEqual((saved[1]["day"], saved[1]["revision"]), ("2026-12-10", None))
         self.assertIn("newer report", seen["shown"])
+
+    def test_a_full_history_leaves_the_revision_date(self):
+        """100 rows are the most that can be read, newest report first. If the oldest is after the reported day, a later report can be
+        missing; if it is not, the list reaches back far enough and a daily learner keeps getting revision dates."""
+        def world(rows, day):
+            world = self.world(goals=GOALS)
+            world.reports = [dict(id=n, day=day, kind="done", minutes=30, score=None, out_of=None, topic="Matrices", goal="Algebra") for n in range(rows, 0, -1)]
+            return world
+
+        for rows, day, kept in ((100, "2026-12-11", True), (100, "2026-12-10", False), (100, "2026-12-01", False), (99, "2026-12-11", False)):
+            with self.subTest(rows=rows, day=day):
+                full = world(rows, day)
+                full.revisions = {"Vectors": (1, "2026-12-14")}
+                saved, seen = self.reported("I studied Vectors yesterday, 40 min", full)
+                self.assertEqual((saved[1]["day"], saved[1]["minutes"], saved[1]["revision"] is None), ("2026-12-10", 40, kept))
+                self.assertEqual("stays as it is: 14 Dec 2026" in seen["shown"], kept, seen["shown"])
+        saved, _ = self.reported("I studied Vectors yesterday, 40 min", world(100, "2026-12-11"))      # its first date: there is none to keep
+        self.assertEqual(saved[1]["revision"]["due"], "2026-12-11")
 
     def test_today_and_the_future_stay(self):
         for text in ("I studied Vectors, 40 min", "/done Vectors 40 min", "I studied Vectors today for 40 minutes"):

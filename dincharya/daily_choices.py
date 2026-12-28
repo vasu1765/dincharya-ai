@@ -9,6 +9,7 @@ from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import TITLE, Clarify
 from dincharya.plain_text import whole
+from dincharya.read_fields import counted
 
 # A typed answer to an open question holds only times, dates and repeat words. Anything else is a new request.
 ANSWER = re.compile(
@@ -368,6 +369,11 @@ class AnswerButtons:
         pointed = not named_ones and not whole(EVERYTHING).search(s.plain) and find_schedule.names_nothing(s) and (timed or not passing)
         if pointed and (wish != "set" or timed or whole(find_schedule.POINTS).search(s.plain)):
             named_ones = [(one, (), 3) for one in schedules]        # "Cancel it": ask which one
+        if wish == "set" and any(level < 3 for *_, level in named_ones):
+            try:
+                counted(find_schedule.Sentence(text))
+            except Clarify as error:
+                return self.reply(request, str(error))
         if not named_ones and whole("yaad").search(s.plain):
             return None                         # "gas band karne ki yaad dilana" is something to be reminded of
         if not named_ones:

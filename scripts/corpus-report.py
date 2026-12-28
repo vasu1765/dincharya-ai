@@ -131,6 +131,7 @@ class World:
         self.now, self.today = now, now.astimezone(IST).date()
         self.rules = [Rule(name, resolve(spec, self.today), now) for name, spec in (saved or {}).items()]
         self.settings, self.goals = dict(SETTINGS), goals
+        self.revisions = {}                     # topic -> (box, due)
         self.references, self.reports, self.saved_study = {}, [], None      # topic -> [(kind, title, locator)], earlier reports, the last study draft
         r = self.review = object.__new__(LiveReview)
         r.__dict__.update(daily=True, calendar=None, gregorian_recurrence=True, conflict_router=None, study=None, owner=101, bot=102,
@@ -328,8 +329,8 @@ class World:
                      "target_date": "2027-06-30", "weekly_minutes": None, "minutes": 0, "plan": None,
                      "resources": [{"topic": str(uuid5(NAMESPACE_URL, title + "/" + t)), "kind": kind, "title": name, "locator": locator}
                                    for t in topics for kind, name, locator in self.references.get(t, ())],
-                     "topics": [{"id": str(uuid5(NAMESPACE_URL, title + "/" + t)), "title": t, "position": n, "state": "pending", "box": None,
-                                 "due": None, "score": None} for n, t in enumerate(topics, 1)]} for title, topics in self.goals.items()],)
+                     "topics": [{"id": str(uuid5(NAMESPACE_URL, title + "/" + t)), "title": t, "position": n, "state": "pending", "box": self.revisions.get(t, (None, None))[0],
+                                 "due": self.revisions.get(t, (None, None))[1], "score": None} for n, t in enumerate(topics, 1)]} for title, topics in self.goals.items()],)
         elif "adhyayan.history" in statement:
             row = (list(self.reports),)
         elif "adhyayan.draft" in statement:

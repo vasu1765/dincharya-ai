@@ -86,6 +86,9 @@ def study_plan(text, titles, local):
                                         count=int(count) if count else None))
 
 
+HISTORY = 100                   # the most rows that adhyayan.history returns
+
+
 class Study:
     def __init__(self, review):
         self.review, self.pending = review, None
@@ -489,6 +492,8 @@ class Study:
     # -- progress and revision -----------------------------------------------------------------------------------
     def report(self, request, learning, now):
         f = learning.fields
+        if f.get("impossible"):
+            raise Clarify(f["impossible"])
         if f.get("whole_name") or f.get("or_ask"):          # the day, or a topic called "Yesterday"
             titles = {t["title"].casefold() for g in self.goals() for t in g["topics"]}
             if f.get("or_ask") and f["topic"].casefold() not in titles:
@@ -522,8 +527,14 @@ class Study:
                  + (f" · {minutes} min" if minutes is not None else "") + (f" · score {score}/{out_of}" if score is not None else "")
                  + (f" · on {day_text(day)}" if day < today else "")]
         revision = None
-        newer = day < today and any(r["topic"] == topic["title"] and r["day"] > day.isoformat() for r in self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"], 100)[0])
-        if newer:
+        rows = self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"], HISTORY)[0] if day < today else ()
+        newer = any(r["topic"] == topic["title"] and r["day"] > day.isoformat() for r in rows)
+        # Newest report first. A later report can be missing only if 100 were made since; then the oldest
+        # row is normally after this day too (not if it was itself reported late: accepted).
+        short = len(rows) >= HISTORY and rows[-1]["day"] > day.isoformat()
+        if not newer and short and topic["box"] and settings["revision_enabled"]:
+            lines.append(f"Next revision stays as it is: {day_text(topic['due'])}, because I can’t check all your reports.")
+        elif newer:
             lines.append("Next revision stays as it is" + (f": {day_text(topic['due'])}" if topic["due"] else "") + ", because there is a newer report.")
         elif settings["revision_enabled"]:
             policy = RevisionPolicy.from_settings(settings)
