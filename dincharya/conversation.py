@@ -9,7 +9,7 @@ from dincharya.daily_queries import read_command
 from dincharya.find_schedule import SMALL, action, same_word, stem, title_words
 from dincharya.telegram_ui import minutes
 from dincharya.plain_text import REMIND, USED, Sentence, guarded, negated, uncertain, whole
-from dincharya.read_fields import (COUNT, HALVES, ONE, PERIOD, LENGTH, MONTH, WEEKDAY, Fields, clock, day_times, names, nth, number, read_clock, read_days, read_fields, read_length, read_limits, read_reminders,
+from dincharya.read_fields import (COUNT, HALVES, ONE, PERIOD, LENGTH, MONTH, WEEKDAY, Fields, clock, counted, day_times, names, nth, number, read_clock, read_days, read_fields, read_length, read_limits, read_reminders,
                                    read_repeat, short, span, weekday_numbers, which_time)
 
 LIFETIME = 900
@@ -89,6 +89,7 @@ def edited(text, draft, now):
     if corrections and not whole(rf"no (?:{REMIND}|limit)|not {REMIND}|yaad not dila").search(s.plain):
         s.mark(0, corrections[-1].end())
     try:
+        counted(s)
         return change(s, old, now, again)
     except Clarify as error:
         return Edit(reply=f"{error} The preview above is unchanged.") if not unknown(s, old) else None

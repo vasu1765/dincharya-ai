@@ -1,11 +1,14 @@
 """What Telegram did not confirm, what came too late, and messages from the time the bot was off. The database decides what is told
 and that it is told once (e0041_00); see docs/engineering/M6-RELIABILITY.md. Nothing here may stop or delay the ordinary reminders."""
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 
 from dincharya import telegram_ui as ui
+from dincharya.authority_journal import InvalidTransition
+from dincharya.daily_review import Unconfirmed
 from dincharya.feedback_intent import IST
+from dincharya.journal_delivery import Claim, NotSent
 from dincharya.lunar_continuity import _not_sent
 
 EVERY = 5       # seconds between looks
@@ -23,14 +26,39 @@ def configure(review):
         "SELECT to_regprocedure('beta.take_trouble(bigint,bigint)') IS NOT NULL").fetchone() == (True,)
 
 
+class AskAgain(Exception):
+    """The answer of a gap certainly was not sent. The message stays in Telegram's queue."""
+
+
 def settle_interrupted(gateway, worker, journal):
-    """Before anything is sent: a crash during a send or a reply left it open. Its result is unknown, so it is held."""
-    if worker.execute("SELECT to_regprocedure('beta.settle_interrupted()') IS NOT NULL").fetchone() != (True,):
+    """Before anything is sent: a crash left a reminder or a reply open. The journal entry and the row must be the same attempt, or
+    nothing is closed and the runtime stops. The table of crash points is in docs/engineering/M6-RELIABILITY.md."""
+    if worker.execute("SELECT to_regprocedure('beta.settle_interrupted(uuid,text)') IS NOT NULL").fetchone() != (True,):
         return
     from dincharya.journal_replacement import assert_replacement_stream
     assert_replacement_stream(gateway, journal)
-    journal.settle_interrupted_reminder()
-    worker.execute("SELECT beta.settle_interrupted()")
+    entry = journal.interrupted_reminder()
+    row = worker.execute("SELECT * FROM beta.interrupted_reminder(%s)", (entry and entry["object"]["attempt_lease"],)).fetchone()
+    claim = sending = verdict = None
+    if row is not None:
+        epoch, rule, starts, minutes, lease, attempt, sending = row
+        claim = Claim(str(epoch), str(rule), starts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), minutes, str(lease), attempt)
+    if entry is not None and (claim is None or (claim.epoch, claim.journal_object()) != (entry["authority_epoch"], entry["object"])):
+        raise InvalidTransition("The open journal entry and the interrupted reminder are not the same attempt")
+    if sending:
+        outcome = "uncertain" if entry is not None else journal.attempt_outcome(claim.epoch, claim.journal_object())
+        verdict = {None: "unclaimed", "rejected": "rejected"}.get(outcome, "uncertain")      # `sent` too: its message number is not stored
+    if entry is not None:
+        journal.close_interrupted(entry["operation_id"])
+    if worker.execute("SELECT beta.settle_interrupted(%s,%s)", (claim.lease if sending else None, verdict)).fetchone() != (True,):
+        raise InvalidTransition("The interrupted reminder was not closed")
+
+
+def resume_pause(review, now):
+    """The pause after three unconfirmed messages, from the stored outcomes. `now` is a monotonic time."""
+    if review.reliable:
+        lost, ago = review.conn.execute("SELECT * FROM beta.lost_in_a_row(%s,%s)", (review.owner, review.bot)).fetchone()
+        review.tg.lost, review.tg.lost_at = lost, now - ago if lost >= IN_A_ROW else -HOLD      # fewer: nothing waits, only the count goes on
 
 
 def may_send(tg, now):
@@ -96,8 +124,18 @@ def send_trouble(review, now):
 def was_off(review, update, pressed):
     """The one answer to the messages and button presses of a gap. They are never acted upon."""
     ticket, = review.conn.execute("SELECT beta.off_answer(%s,%s,%s)", (review.owner, review.bot, update)).fetchone()
-    if ticket is not None:
+    if ticket is None:
+        return
+    try:
         review.emit(ticket, "sendMessage", dict(chat_id=review.owner, text=OFF_PRESS if pressed else OFF_MESSAGE))
+    except (Unconfirmed, NotSent) as error:
+        refused = isinstance(error, NotSent)        # by the database or the journal: the runtime ends, and the next start asks again
+        if not refused and not isinstance(error.__cause__, (NotSent, httpx.ConnectError, httpx.ConnectTimeout)):
+            raise
+        review.conn.execute("SELECT beta.off_release(%s,%s,%s)", (review.owner, review.bot, ticket))
+        if refused:
+            raise
+        raise AskAgain("The answer was not sent") from error
 
 
 def looked(review, caught_up):

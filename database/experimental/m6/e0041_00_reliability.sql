@@ -61,14 +61,48 @@ BEGIN
  FROM picked WHERE s.id=picked.id RETURNING s.id,s.lease,a.recipient;
 END $$;
 
--- At the start of a runtime that owns both locks nothing can be under way: what a crash left open has an unknown outcome.
-CREATE FUNCTION beta.settle_interrupted() RETURNS void
+-- At the start of a runtime that owns both locks nothing can be under way. The reminder a crash left in `sending`, or else the one
+-- that is already held and had this lease. The runtime compares it with the journal before it closes either.
+CREATE FUNCTION beta.interrupted_reminder(lease_arg uuid)
+RETURNS TABLE(epoch uuid,rule uuid,starts timestamptz,minutes integer,lease uuid,attempt integer,sending boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
  IF NOT beta.owned('personal_worker') THEN RAISE EXCEPTION 'worker fenced' USING ERRCODE='42501'; END IF;
+ IF (SELECT count(*) FROM beta.slot s WHERE s.state='sending')>1 THEN RAISE EXCEPTION 'more than one reminder is being sent'; END IF;
+ RETURN QUERY SELECT a.epoch,o.rule,o.starts,s.minutes,s.lease,s.attempts,true
+  FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence CROSS JOIN beta.authority a WHERE a.enabled AND s.state='sending';
+ IF FOUND THEN RETURN; END IF;
+ RETURN QUERY SELECT a.epoch,o.rule,o.starts,s.minutes,t.token,s.attempts,false
+  FROM beta.attempt t JOIN beta.slot s ON s.id=t.slot_id JOIN beta.occurrence o ON o.id=s.occurrence CROSS JOIN beta.authority a
+  WHERE a.enabled AND t.token=lease_arg AND t.outcome='uncertain' AND s.state='uncertain';
+END $$;
+
+-- `unclaimed`: never in the journal, so the claim is undone. `rejected`: certainly not sent, so it may be tried again.
+CREATE FUNCTION beta.settle_interrupted(lease_arg uuid,verdict text) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF NOT beta.owned('personal_worker') THEN RAISE EXCEPTION 'worker fenced' USING ERRCODE='42501'; END IF;
+ IF (lease_arg IS NULL)<>(verdict IS NULL) OR verdict NOT IN ('unclaimed','rejected','uncertain') THEN RAISE EXCEPTION 'invalid verdict'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
- UPDATE beta.slot SET state='uncertain',lease=NULL,deadline=NULL WHERE state='sending';
+ UPDATE beta.slot s SET state=CASE WHEN verdict='uncertain' THEN 'uncertain' WHEN verdict='rejected' AND s.attempts>=5 THEN 'dead' ELSE 'pending' END,
+  attempts=s.attempts-(verdict='unclaimed')::integer,retry_after=NULL,lease=NULL,deadline=NULL
+  WHERE s.state='sending' AND s.lease=lease_arg;
+ IF EXISTS(SELECT FROM beta.slot WHERE state='sending') THEN RAISE EXCEPTION 'the interrupted reminder is another one'; END IF;
  UPDATE beta.ui_call SET state='uncertain' WHERE state='reserved';
+ RETURN true;
+END $$;
+
+-- How many messages in a row had no confirmation, and how many seconds ago the last one was. For the pause after a restart.
+CREATE FUNCTION beta.lost_in_a_row(actor bigint,bot_id bigint) RETURNS TABLE(lost integer,ago double precision)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ PERFORM beta.ui_owner(actor,bot_id);
+ RETURN QUERY WITH told AS (
+  SELECT t.at,t.outcome='sent' AS arrived FROM beta.attempt t WHERE t.at>clock_timestamp()-interval '1 hour'
+  UNION ALL SELECT c.reserved_at,c.state<>'uncertain' FROM beta.ui_call c
+  WHERE c.state<>'reserved' AND c.reserved_at>clock_timestamp()-interval '1 hour')
+ SELECT count(*)::integer,greatest(0,extract(epoch FROM clock_timestamp()-max(x.at)))::double precision FROM told x
+  WHERE NOT x.arrived AND x.at>coalesce((SELECT max(y.at) FROM told y WHERE y.arrived),'-infinity');
 END $$;
 
 -- Everything to tell now, marked as told. No row while an ordinary reminder is due: those come first. The answer to a button press
@@ -83,7 +117,7 @@ BEGIN
  IF EXISTS(SELECT FROM beta.slot s WHERE s.state='sending' OR s.state='pending' AND s.due<=clock_timestamp()) THEN RETURN; END IF;
  INSERT INTO beta.trouble(epoch,kind,slot,ticket) SELECT ep,'held',s.id,mark
   FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule
-  WHERE s.state='uncertain' AND p.epoch=ep ON CONFLICT DO NOTHING;
+  WHERE s.state IN ('uncertain','dead') AND p.epoch=ep ON CONFLICT DO NOTHING;
  INSERT INTO beta.trouble(epoch,kind,call,ticket) SELECT ep,'reply',c.id,mark
   FROM beta.ui_call c WHERE c.state='uncertain' AND c.epoch=ep AND c.method<>'answerCallbackQuery' ON CONFLICT DO NOTHING;
  UPDATE beta.trouble t SET ticket=mark WHERE t.epoch=ep AND t.kind='late' AND t.ticket IS NULL;
@@ -107,16 +141,17 @@ CREATE FUNCTION beta.recent_trouble(actor bigint,bot_id bigint) RETURNS TABLE(ki
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid:=beta.ui_owner(actor,bot_id);
 BEGIN
- RETURN QUERY SELECT CASE s.state WHEN 'uncertain' THEN 'held' ELSE 'late' END,p.title,o.starts
+ RETURN QUERY SELECT CASE s.state WHEN 'cancelled' THEN 'late' ELSE 'held' END,p.title,o.starts
   FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule
   WHERE p.epoch=ep AND s.due>clock_timestamp()-interval '7 days'
-   AND (s.state='uncertain' OR s.state='cancelled' AND EXISTS(SELECT FROM beta.trouble t WHERE t.slot=s.id AND t.kind='late'))
+   AND (s.state IN ('uncertain','dead') OR s.state='cancelled' AND EXISTS(SELECT FROM beta.trouble t WHERE t.slot=s.id AND t.kind='late'))
   UNION ALL SELECT 'reply',NULL,c.reserved_at FROM beta.ui_call c
   WHERE c.epoch=ep AND c.state='uncertain' AND c.reserved_at>clock_timestamp()-interval '7 days' ORDER BY 3;
 END $$;
 
 -- Called after every look at the queue. True while a gap of more than a minute lasts, which ends when `caught_up`: the queue is
--- empty or its next message is fresh. A crash in between does not begin a new gap.
+-- empty or its next message is fresh. A crash in between does not begin a new gap. Every look is stored, so a gap is never measured
+-- too long; it need not wait for the disk.
 CREATE FUNCTION beta.looked(actor bigint,bot_id bigint,caught_up boolean) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE last timestamptz; moment timestamptz:=clock_timestamp();
@@ -125,7 +160,8 @@ BEGIN
  INSERT INTO beta.last_look DEFAULT VALUES ON CONFLICT DO NOTHING;
  SELECT l.at INTO last FROM beta.last_look l;
  IF NOT caught_up AND (last IS NULL OR last<moment-interval '60 seconds') THEN RETURN true; END IF;
- UPDATE beta.last_look l SET at=moment,answered=false WHERE l.at IS NULL OR l.at<moment-interval '15 seconds' OR l.at>moment;
+ PERFORM set_config('synchronous_commit','off',true);
+ UPDATE beta.last_look l SET at=moment,answered=false;
  RETURN false;
 END $$;
 
@@ -141,9 +177,19 @@ BEGIN
  RETURN given;
 END $$;
 
-REVOKE ALL ON FUNCTION beta.settle_interrupted(),beta.take_trouble(bigint,bigint),beta.untake_trouble(bigint,bigint,uuid),
+-- The answer certainly was not sent: this gap has none yet, and the same update may ask again.
+CREATE FUNCTION beta.off_release(actor bigint,bot_id bigint,ticket_arg uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid:=beta.ui_owner(actor,bot_id);
+BEGIN
+ DELETE FROM beta.ui_call c WHERE c.id=ticket_arg AND c.epoch=ep AND c.state='uncertain' AND c.reply_update IS NOT NULL;
+ IF NOT FOUND THEN RAISE EXCEPTION 'no such answer'; END IF;
+ UPDATE beta.last_look SET answered=false;
+END $$;
+
+REVOKE ALL ON FUNCTION beta.interrupted_reminder(uuid),beta.settle_interrupted(uuid,text),beta.lost_in_a_row(bigint,bigint),beta.off_release(bigint,bigint,uuid),beta.take_trouble(bigint,bigint),beta.untake_trouble(bigint,bigint,uuid),
  beta.recent_trouble(bigint,bigint),beta.looked(bigint,bigint,boolean),beta.off_answer(bigint,bigint,bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION beta.settle_interrupted() TO personal_worker;
+GRANT EXECUTE ON FUNCTION beta.interrupted_reminder(uuid),beta.settle_interrupted(uuid,text) TO personal_worker;
 GRANT EXECUTE ON FUNCTION beta.take_trouble(bigint,bigint),beta.untake_trouble(bigint,bigint,uuid),beta.recent_trouble(bigint,bigint),
- beta.looked(bigint,bigint,boolean),beta.off_answer(bigint,bigint,bigint) TO personal_gateway;
+ beta.looked(bigint,bigint,boolean),beta.off_answer(bigint,bigint,bigint),beta.lost_in_a_row(bigint,bigint),beta.off_release(bigint,bigint,uuid) TO personal_gateway;
 COMMIT;

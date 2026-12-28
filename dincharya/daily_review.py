@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from dincharya import telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.beta_preview import preview
+from dincharya.journal_delivery import NotSent
 from dincharya.lunar_service import sign
 from dincharya.recurring_intent import gregorian_label
 
@@ -184,6 +185,8 @@ class Review:
             failure=error
         settled=self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
             (self.owner,self.bot,ticket,valid,message if valid else None)).fetchone()[0]
+        if isinstance(failure,NotSent) and failure.__cause__ is not None:
+            raise failure                       # not Telegram: the database or the journal refused
         if not valid:
             raise Unconfirmed("UI operation requires inspection") from failure
         if not settled:

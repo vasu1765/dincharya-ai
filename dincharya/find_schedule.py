@@ -13,7 +13,7 @@ from dincharya.feedback_intent import IST
 from dincharya.gregorian import ORDINALS
 from dincharya.lunar_intent import Clarify
 from dincharya.plain_text import QUOTE, REMIND, USED, Sentence, doubtful, guarded, reported, whole
-from dincharya.read_fields import (DAYS, HALVES, KARO, LENGTH, MONTH, NUMBER, ONE, PERIOD, POLITE, WEEKDAY, Fields, names, nth, read_clock,
+from dincharya.read_fields import (DAYS, HALVES, KARO, LENGTH, MONTH, NUMBER, ONE, PERIOD, POLITE, WEEKDAY, Fields, counted, names, nth, read_clock,
                                    read_days, read_fields, read_limits, read_repeat, clock)
 
 START = rf"^(?:(?:{POLITE}|only|just|sirf|सिर्फ|i (?:want|need|have|would like|'d like) to|i'd like to) )*"
@@ -290,6 +290,7 @@ def part(s, first, last, name):
 def read(text, one, name, now, on, said=action):
     """The Plan for schedule `one`. `on(day)` gives the starts of its title on a day. `said` is `action` or `hinted`. Raises Misfit and Clarify."""
     wish, s = said(text)
+    counted(s)
     wish_ = wish
     reminders = s.find("reminder|alert|remind me" if wish == "stop" else "reminder|alert") and "reminder" not in title_words(one.title)
     if wish == "stop":

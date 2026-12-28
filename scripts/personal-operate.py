@@ -355,18 +355,40 @@ class Installation:
 
 
 def notify(root, problem, text):
-    """One Telegram message to the owner per problem, also after a restart. Nothing depends on it."""
+    """One Telegram message to the owner per problem, also after a restart. Nothing depends on it. One that certainly was not sent waits
+    in the same file, as its text and time; see send_waiting()."""
     try:
-        sent = read_json("health-notices.json") or {}
-        if problem in sent:
-            return
-        approval = json.loads((root / "approval.json").read_bytes())
-        token = (root / "bot.key").read_text().strip()
-        write_json("health-notices.json", {**sent, problem: time.time()})      # first, so it is never sent twice
-        if not telegram(token, approval["owner"], text):
-            write_json("health-notices.json", sent)
+        with open(os.open(STATE / "health-notices.lock", os.O_RDWR | os.O_CREAT, 0o600), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)    # two threads or two runs may tell at the same time
+            sent = read_json("health-notices.json") or {}
+            waiting = sent.get(problem)
+            if waiting is not None and not isinstance(waiting, dict):
+                return
+            waiting = waiting or dict(at=time.time(), text=text)
+            approval = json.loads((root / "approval.json").read_bytes())
+            token = (root / "bot.key").read_text().strip()
+            write_json("health-notices.json", {**sent, problem: time.time()})      # first, so it is never sent twice
+            if not telegram(token, approval["owner"], text):
+                write_json("health-notices.json", {**sent, problem: waiting})
     except Exception as exc:                # the address of a failed request holds the token: only the type
         say(f"A Telegram message about the operation may not have arrived: {type(exc).__name__}.")
+
+
+def send_waiting(root):
+    """Try again what certainly was not sent. True when nothing waits any more."""
+    def waiting():
+        return {k: v for k, v in (read_json("health-notices.json") or {}).items() if isinstance(v, dict)}
+
+    for problem, notice in waiting().items():
+        notify(root, problem, f"{when(notice['at'])}: {notice['text']}")
+    return not waiting()
+
+
+def wait_to_tell():
+    """After the end of a background run, without the operation lock: until the connection is back, or the owner made a new choice."""
+    wanted = autostart()
+    while not send_waiting(STATE / "operator") and autostart() == wanted:
+        time.sleep(60)
 
 
 def telegram(token, owner, text):
@@ -390,6 +412,7 @@ def telegram(token, owner, text):
 
 def tell_problems(it, now, ends):
     """After the start of the runtime and beside it: what needs the owner although the bot runs."""
+    send_waiting(it.root)
     if ends - now < WARN:
         it.notify(f"approval {ends}", f"The approval ends {when(ends)}. Run renew before then, or the bot stops.")
     checked = read_json("restore-check.json") or {}
@@ -829,6 +852,9 @@ def run():
     put_stop(STATE / "operator/STOP")           # after a power loss it can be absent
     if autostart() != "on":
         say(f"Not started: the background run is {autostart()}.")
+        lock.close()
+        if autostart() == "halted":
+            wait_to_tell()
         return 0
     try:
         it = Installation()
@@ -838,9 +864,17 @@ def run():
         write_json("operation-status.json", dict(state="stopped", at=time.time(), reason=reason, stopped=time.time()))
         say(f"Stopped: {reason}.")
         notify(STATE / "operator", f"stop {time.time()}", stopped_text(reason))
+        lock.close()
+        wait_to_tell()
         return 1
     it.lock, it.background = lock, True
-    return supervise(it, background)
+    code = supervise(it, background)
+    if not it.asked:                            # a runtime that is still closing keeps the lock through its own copy
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, signal.SIG_DFL)
+        lock.close()
+        wait_to_tell()
+    return code
 
 
 def renewal(ask=input):

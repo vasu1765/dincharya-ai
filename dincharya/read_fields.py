@@ -393,6 +393,16 @@ STARTS = (rf"(?:starting|beginning|start from|from)(?: from| on)? (?:the )?(?P<d
 NEXT_WEEK = r"(?:starting|beginning|start from|from)(?: from| in)? next week|next week from(?: (?:shuru|शुरू))?"
 
 
+def counted(s):
+    """Asks when the sentence counts days, weeks, months or years with a zero, a negative or an absurdly large number."""
+    m = s.find(r"(?:every|for|in|by|next|only|just) (?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year)") or s.find(
+        r"(?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year) (?:later|from|ago|after|before|until|ka|aage|आगे|peeche|पीछे)")
+    if m and not 0 < int(m["n"].replace(" ", "")) * {"day": 1, "week": 7, "month": 30, "year": 365}[m["unit"]] <= 36500:
+        n = m["n"].replace(" ", "") if len(m["n"]) <= 12 else "That many"
+        s.take(m)
+        raise Clarify(f"{n} {m['unit']}s is not possible here. Give a number from 1 up, and not more than 100 years.")
+
+
 def read_start(s, now, repeat):
     """The first day of a repeat when it is said in words: "starting Monday", "kal se". None when it is not."""
     today = now.date()
@@ -545,6 +555,10 @@ UNITS_OF_SPAN = ("day", "week", "month", "year")
 def lasting(text, today):
     """Whether a repeat in `text` says how long it goes on, or how often, in words that would otherwise stay in its title."""
     s = Sentence(text)
+    try:
+        counted(s)
+    except Clarify:                                                      # read_fields asks
+        return True
     try:
         repeat = read_repeat(s, today)
     except Clarify:
@@ -802,6 +816,7 @@ def read_fields(text, now):
     s, today = Sentence(text), now.date()
     asked, other = bool(s.find(rf"{ASKS}|{REMEMBER}")), None
     try:
+        counted(s)
         other = s.read(rf"{REMIND} ({SPAN}) before(?= (?:my|the|an?) )")
         offsets = (span(other[1]),) if other else read_reminders(s)
         delay = read_delay(s, now)

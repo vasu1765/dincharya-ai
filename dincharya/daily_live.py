@@ -22,6 +22,7 @@ from dincharya import intents, reliability, telegram_ui as ui
 from dincharya.daily_choices import AnswerButtons
 from dincharya.daily_review import Review, Unconfirmed
 from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
+from dincharya.journal_delivery import NotSent
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
 from dincharya.personal_service import deliver_due, roll_forward
@@ -154,7 +155,7 @@ class DailyTelegram:
             while not self.stopped() and deadline>time.monotonic():
                 time.sleep(min(0.2,max(0,deadline-time.monotonic())))
             if self.stopped():
-                raise RuntimeError("Transport stopped")
+                raise NotSent("Transport stopped")
             try:
                 with operation_diagnostic(operation or method,report_success=method!="getUpdates" or n>0):
                     return self._request(method,body)
@@ -164,9 +165,9 @@ class DailyTelegram:
 
     def _request(self,method,body):
         if self.stopped() or method not in ("getMe","getUpdates","sendMessage","editMessageText","answerCallbackQuery"):
-            raise RuntimeError("Transport stopped")
+            raise NotSent("Transport stopped")
         if method!="getMe" and not self.verified:
-            raise RuntimeError("Bot identity unverified")
+            raise NotSent("Bot identity unverified")
         reply=self.client.post(self.base+method,json=body,timeout=6 if method=="getUpdates" else 4)
         if method=="answerCallbackQuery" and reply.status_code==400:
             error=reply.json()
@@ -192,13 +193,18 @@ class DailyTelegram:
 
     def outbound(self,method,body,kind):
         if self.stopped() or not self.verified:
-            raise RuntimeError("Transport unavailable")
+            raise NotSent("Transport unavailable")
         if method=="answerCallbackQuery":
             if not self.callback_id or body.get("callback_query_id")!=self.callback_id:
                 raise ValueError("Callback origin mismatch")
         elif method not in ("sendMessage","editMessageText") or body.get("chat_id")!=self.approval.owner:
             raise ValueError("Destination mismatch")
-        self.gate(kind)
+        try:
+            self.gate(kind)
+        except NotSent:
+            raise
+        except Exception as error:
+            raise NotSent("The database or the journal refused the send") from error
         try:
             reply=self._call(method,body,operation="reminder" if kind=="reminder" else None)
             if method=="sendMessage" and body.get("reply_markup") and reply["result"].get("reply_markup")!=body["reply_markup"]:
@@ -1720,6 +1726,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             sql="SELECT beta.ui_finish(%s,%s,%s,%s,NULL)"
             params=(self.owner,self.bot,ticket,valid)
         settled=self.conn.execute(sql,params).fetchone()==(True,)
+        if isinstance(failure,NotSent) and failure.__cause__ is not None:
+            raise failure
         if not valid and not expired:
             raise Unconfirmed("Callback settlement requires inspection") from failure
         if not settled:
@@ -1818,7 +1826,7 @@ def run(root,revision,host,*,recovery=None):
 
         def gate(op,next_id=None):
             if stopped():
-                raise RuntimeError("Release stopped")
+                raise NotSent("Release stopped")
             if journal_application:
                 recovery.journal.require_authority_tip()
             return gateway.execute(gate_statement,
@@ -1849,6 +1857,7 @@ def run(root,revision,host,*,recovery=None):
         review.configure_daily_notices()
         reliability.configure(review)
         review.tg=tg
+        reliability.resume_pause(review,time.monotonic())
         review.host_status,review.approval_end=root/"host-status.json",a.end
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
@@ -1929,6 +1938,9 @@ def run(root,revision,host,*,recovery=None):
                     raise ValueError("Invalid update sequence")
                 try:
                     pending=dispatch(review,tg,update,datetime.now(timezone.utc),route,interpret,gap)
+                except reliability.AskAgain as error:
+                    model_failure(error,"off_answer")
+                    break
                 except (Unconfirmed,httpx.HTTPError) as error:
                     if not review.reliable:
                         raise
