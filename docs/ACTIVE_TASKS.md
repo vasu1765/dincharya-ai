@@ -1,6 +1,6 @@
 # Active task register
 
-**Primary development moved to Codex on 28 December 2026.** Start with the [handoff](engineering/CODEX-HANDOFF.md): state of M3 to M9, running tests, commands, open decisions and work packages. It replaces older status lines below.
+**Primary development moved to Codex on 28 December 2026.** Start with the [handoff](engineering/CODEX-HANDOFF.md): state of M3 to M9, tests, commands, open decisions and work packages. It replaces older status lines below.
 
 **Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](engineering/M2-EXIT.md) has the evidence and the command for regular operation.
 Milestone 3 Adhyayan: `ad4bb3f` is installed and works in operation; two messages are left to confirm: [M3 release](engineering/M3-RELEASE.md).

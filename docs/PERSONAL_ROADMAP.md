@@ -18,7 +18,7 @@ only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PER
 | M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Installed 28 December 2026; two checks left | |
 | M5 Daily companion | Later and Done, morning message, health in Telegram, export | Ready to install after M4 is accepted | |
 | **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Built, reviewed and tested; after M5 | M |
-| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Built; last tests running | S |
+| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Built, reviewed and tested; after M6 | S |
 | **M8 Vittiya** | Bills: open or paid, amounts, yearly total | Designed; waits for decision 5 | M |
 | **M9 Atma-Chintan** | The owner's own question each evening, Written or Not today; no reflection text in Telegram | After M8 | S |
 

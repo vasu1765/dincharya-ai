@@ -12,7 +12,7 @@ The repository is **public**: no names, bot names, ids, tokens or personal data 
 | **M4, installed** | release `89e603b`; `development/m4-01` `755b65e` adds documents and tests only | runs from `~/dincharya-release-89e603bb251e`; work: `~/dincharya-m4-main` | #60 | Installed 28 Dec, 14:22 IST. Ten core Telegram checks passed. **Open:** one request in the owner's own words; the maintenance of 29 Dec |
 | M5 Daily companion | `development/m5-integration-01` `e63985e` | `~/dincharya-m4-replay` (sic); release folder ready: `~/dincharya-release-e63985edc0f0` | #62 | Qualified, reviewed, not installed |
 | M6 Reliability | `development/m6-integration-01` `95a5397` (code `7854e91`) | `~/dincharya-m6` | #63 | Qualified, reviewed, not installed; no release folder yet |
-| M7 Arogya | `development/m7-arogya-01` `0dbb337` | `~/dincharya-m7` | none | Built, review findings fixed, final tests running (section 2) |
+| M7 Arogya | `development/m7-arogya-01` (code `0dbb337`) | `~/dincharya-m7` | on top of #63 | Qualified, reviewed, not installed; no release folder yet |
 | M8 Vittiya | `development/m8-vittiya-01` `597b9d6` | `~/dincharya-m8` | none | Design only: `docs/engineering/M8-VITTIYA.md` there. Its base is `5732cc4`, older than the last M7 commit |
 | M9 Atma-Chintan | | | none | Requirements only: section 5 of [requirements B](PERSONAL-REQUIREMENTS-B.md) |
 | This page, roadmap | `docs/codex-handoff-01` | `~/dincharya-codex` | see the PR list | Documents only, on top of M6 |
@@ -20,32 +20,17 @@ The repository is **public**: no names, bot names, ids, tokens or personal data 
 Each branch contains the one before it. No worktree listed here had uncommitted changes; all listed branches are pushed. All PRs are drafts; none may be merged without the owner. Source branches that are already contained and need
 no work: `m5-01`, `m5-companion-01`, `m5-calendar-01`, `m5-fixes-01`, `m6-reliability-01`, `m6-fixes-01`, `m4-replay-01`, `docs/personal-roadmap-01`.
 
-## 2. The running Arogya tests
+## 2. The Arogya tests are finished
 
-A background script started by Claude tests `0dbb337` in `~/dincharya-m7`. **Do not change, commit or switch anything in that folder until it has finished.** It starts nothing between 02:45 and
-04:15 IST and stops by itself when the owner runs an upgrade. Logs are copied every minute to `~/dincharya-handoff/logs/m7-final/`; `done.txt` ends with `finished`.
-The files are named by the start time in IST instead of the suite:
-
-| File | Suite | Result at the handoff |
-| --- | --- | --- |
-| 2224 | offline, 3,076 tests | Pass |
-| 2225, 2227, 2235 | arogya 7, companion 16, ux 24 | Pass |
-| 2242, 2256, 2304 | study 29, language 35, reliability 13 | Pass |
-| 2318 | m2, 24 cases | Running |
-| next, in this order | lunar 20, L3-M7-UPGRADE, L3-RENEWAL | Not started |
-
-If the script died (no `finished`, and `pgrep -af l2test.py` shows nothing), run only what is missing: remove the finished ones from `~/dincharya-handoff/tools/m7-remaining.sh`, then start it.
-The Claude agent that built M7 may still commit the evidence to this branch itself when the script ends, if allowance is left. So look at `git log` and `git status` in `~/dincharya-m7` first; anything
-after `0dbb337` that touches only documents needs no new test. The tests need the Claude session and WSL to stay open; if either is closed, use `m7-remaining.sh`.
-Before the review fixes the same suites, L3-M7-UPGRADE and L3-RENEWAL had all passed (`logs/m7-before-review-fixes`).
-No correction is outstanding in M7. Still to do: evidence, release manifest, push, PR (work package 1).
+Everything passed on `0dbb337`; later commits change documents and the manifest only: offline 3,076 tests (10 skipped); arogya 7, companion 16, ux 24, study 29, language 35, reliability 13, m2 24, lunar 20;
+L3-M7-UPGRADE and L3-RENEWAL. Logs: `~/dincharya-handoff/logs/m7-final` (named by start time in IST). Nothing of this needs to be repeated, and no test is running.
 
 ## 3. Rules that hold
 
 - **Owner only:** installing, `disable`, `enable`, `renew`, `upgrade`, `rollback`, STOP, merging, anything paid, reading production credentials. Codex may run the read-only `status`.
 - **Never touch** containers, volumes or networks named `dincharya-personal*`, `dincharya_personal*` or `dincharya-ai*`, `~/.local/state/dincharya-personal`, or `~/ollama-eval`. Do not delete old volumes or worktrees without asking.
 - **Nightly maintenance** at 03:30 IST: no Docker, L2, L3 or full offline run from 02:45 to 04:15, and none while the owner upgrades. `~/dincharya-handoff/tools/idle-run.sh COMMAND` enforces both and runs one heavy
-  job at a time (exit 75: try again after ten minutes). It also refuses while the script of section 2 has a test running; between two of its tests it could start, so wait for `finished`.
+  job at a time (exit 75: try again after ten minutes).
 - **D26:** simplest working solution for one user. No repeated qualification: rerun only what a change affects. No language model (D32).
 - A defect gets a failing test first. The files `tests/corpus/*unseen*` and `adhyayan-eval-2.json` are never opened by whoever writes the parser.
 - Now that Codex writes the code, the independent review comes from the other provider when Claude is available again. Until then use a fresh Codex session that did not write it, and say so.
@@ -114,8 +99,7 @@ Assumed for M8 and told to the owner: totals by calendar year and day of payment
 
 ## 8. Work packages for Codex, in this order
 
-1. **Close M7.** When `finished` is written and everything has exit 0: in `~/dincharya-m7` write the results into the evidence part of `M7-AROGYA.md`, merge `docs/codex-handoff-01`, regenerate the release manifest, commit, push, open a
-   draft PR on `development/m6-integration-01`. A failure: read the log, repeat that one suite once, then fix the cause.
+1. **M7 is closed** by Claude: evidence, release manifest and draft PR are done. Nothing to do; start with package 2.
 2. **Morning of 29 December: M4.** Run `status`. Expected: running, last maintenance 29 Dec, restore check passed, STOP absent. A late run after sleep is only an observation. Record it in `M4-RELEASE.md` on `development/m4-01`, push. With the owner's sentence
    it completes M4; record that as D34 in `docs/DECISIONS.md`. A misread sentence becomes a permanent test first (`tools/l2test/language.py`, NL-REPLAY).
 3. **Close M3** in `M3-RELEASE.md` only after the owner confirms both Sanskrit messages.
