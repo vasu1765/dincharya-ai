@@ -15,11 +15,11 @@ only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PER
 | --- | --- | --- | --- |
 | M2 | Calendar, reminders, Panchang, lunar schedules | Accepted | |
 | M3 Adhyayan | Goals, topics, study plans, revision | Working; closes when two messages are confirmed | |
-| M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Ready to install | |
-| M5 Daily companion | Later and Done, morning message, health in Telegram, export | Built and tested | |
-| **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Next | M |
-| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | After M6 | S |
-| **M8 Vittiya** | Bills: open or paid, amounts, yearly total | After M7 | M |
+| M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Installed 28 December 2026; two checks left | |
+| M5 Daily companion | Later and Done, morning message, health in Telegram, export | Ready to install after M4 is accepted | |
+| **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Built, reviewed and tested; after M5 | M |
+| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Built, reviewed and tested; after M6 | S |
+| **M8 Vittiya** | Bills: open or paid, amounts, yearly total | Designed; waits for decision 5 | M |
 | **M9 Atma-Chintan** | The owner's own question each evening, Written or Not today; no reflection text in Telegram | After M8 | S |
 
 **Between them, by real use:** a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", own question cards for `/quiz`, more festivals.
@@ -42,5 +42,4 @@ Reasons are in section 2 of the open items.
 | 4 | The order M6 Reliability, M7 Arogya, M8 Vittiya, M9 Atma-Chintan? | Yes |
 | 5 | Vittiya first version: bills, invoices or budgets? | Bills |
 | 6 | May Done on a chosen routine count as "did it", and small records be saved at once with Undo? | Yes to both; schedules and bills keep the preview |
-
-Two questions of M5 remain: the scope "daily companion", and the one message that may be sent while STOP is in place. Recommended: yes to both.
+| 7 | M5: the scope "daily companion", and one message that may be sent while STOP is in place, when the maintenance failed? | Yes to both |
