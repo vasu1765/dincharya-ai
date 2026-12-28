@@ -33,7 +33,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
+import urllib.request
 
 IST = timezone(timedelta(hours=5, minutes=30))
 STATE = Path.home() / ".local/state/dincharya-personal"
@@ -162,6 +165,7 @@ class Installation:
         sys.path[:0] = [str(self.release), str(self.release / "scripts")]
         self.tools = runpy.run_path("scripts/rehearse-release-migration.py", run_name="personal_operate")
         self.child, self.lock, self.background, self.asked, self.began = None, None, False, False, time.time()
+        self.failing = None
 
     @property
     def stopping(self):
@@ -288,6 +292,31 @@ class Installation:
             except OSError:
                 pass
 
+    def publish(self):
+        """The facts for /status, in a folder the bot can only read. The bot works without them."""
+        try:
+            checked = read_json("restore-check.json") or {}
+            draft = self.root / "host-status.tmp"
+            with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
+                json.dump(dict(maintenance=self.scrubbed(), check=checked.get("at"), passed=checked.get("passed")), out)
+            os.replace(draft, self.root / "host-status.json")
+        except Exception as exc:
+            say(f"The facts for /status were not written: {type(exc).__name__}.")
+
+    def notify(self, problem, text):
+        """One Telegram message to the owner per problem, also after a restart. Nothing depends on it."""
+        try:
+            sent = read_json("health-notices.json") or {}
+            if problem in sent:
+                return
+            approval = json.loads((self.root / "approval.json").read_bytes())
+            token = (self.root / "bot.key").read_text().strip()
+            write_json("health-notices.json", {**sent, problem: time.time()})      # first, so it is never sent twice
+            if not telegram(token, approval["owner"], text):
+                write_json("health-notices.json", sent)
+        except Exception as exc:                # the address of a failed request holds the token: only the type
+            say(f"A Telegram message about the operation may not have arrived: {type(exc).__name__}.")
+
     def launch(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
         with open(os.open(self.work / "operation.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "wb") as log:
@@ -297,6 +326,35 @@ class Installation:
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                 pass_fds=(self.lock.fileno(),))      # the lock lasts as long as this runtime, not only this program
         return self.child
+
+
+def telegram(token, owner, text):
+    """False when Telegram certainly did not take the message. An unknown outcome raises."""
+    silent = datetime.fromtimestamp(time.time(), IST).hour < 7         # the maintenance runs at 03:30
+    request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", headers={"Content-Type": "application/json"},
+                                     data=json.dumps(dict(chat_id=owner, text=text, disable_notification=silent)).encode())
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            json.loads(reply.read())
+        return True
+    except urllib.error.HTTPError as exc:
+        if exc.code < 500:
+            return False
+        raise
+    except urllib.error.URLError as exc:        # raised only while connecting or sending
+        if isinstance(exc.reason, (socket.gaierror, ConnectionRefusedError)):
+            return False
+        raise
+
+
+def tell_problems(it, now, ends):
+    """After the start of the runtime and beside it: what needs the owner although the bot runs."""
+    if ends - now < WARN:
+        it.notify(f"approval {ends}", f"The approval ends {when(ends)}. Run renew before then, or the bot stops.")
+    checked = read_json("restore-check.json") or {}
+    if checked and checked.get("at") != checked.get("passed"):
+        it.notify(f"restore check since {checked.get('passed')}", "The weekly check that your backup can be restored failed "
+                  f"{when(checked['at'])}. The bot goes on, and the check is repeated every night. /status shows when it passes.")
 
 
 def park(it):
@@ -439,7 +497,9 @@ def operate(it, clock=time.time, pause=time.sleep):
         due = next_maintenance(now)
         if it.scrubbed() < due - DAY:
             it.note("maintenance")
+            it.failing = it.scrubbed()          # until it is done; supervise() tells it
             it.maintain()
+            it.failing = None
             say("Maintenance done: encrypted backup and journal check.")
             if not it.stopping:
                 weekly_check(it, clock())
@@ -457,9 +517,11 @@ def operate(it, clock=time.time, pause=time.sleep):
             pause(15)
             continue
         offline = False
+        it.publish()
         it.stop.unlink()
         child, began = it.launch(), clock()
         it.note("running")
+        threading.Thread(target=tell_problems, args=(it, now, ends), daemon=True).start()
         say(f"Running. Next maintenance {when(due)}. Approval ends {when(ends)}."
             + (" That is soon: run renew." if ends - now < WARN else ""))
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
@@ -542,6 +604,9 @@ def supervise(it, work):
         it.note("stopped", reason or "interrupted")
         if not asked:
             it.tell(f"The bot has stopped: {reason or 'interrupted'}. Reminders are not sent until it runs again.")
+            if it.failing is not None:
+                it.notify(f"maintenance since {it.failing}", "The nightly maintenance with the backup failed, and the bot has stopped. "
+                          "Reminders are not sent until it runs again. On the laptop, status shows the reason.")
         say(f"Stopped: {reason}. STOP is in place.")
     return code
 

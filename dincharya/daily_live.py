@@ -329,6 +329,8 @@ class LiveReview(AnswerButtons,PersonalReview):
     lunar_notice_after=0
     daily_notices=False         # set by configure_daily_notices when e0040_00 is installed
     daily_notice_after=0
+    host_status=None            # the file of the host script and the end of the approval, set by run()
+    approval_end=None
     draft=None                  # the newest preview, see conversation.Draft
     offer=None                  # (proposal, button data that declines it) when a page of overlaps replaced its preview
 
@@ -489,7 +491,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             return self.reply(u["update_id"],UNREADABLE)
 
     def read_message(self,u,m,now):
-        from dincharya.daily_queries import EXAMPLES, agenda, read_command
+        from dincharya.daily_queries import EXAMPLES, agenda, health_lines, read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
                                                MEDIA, civil_relative, lunar_followup, panchang_question, parse_followup,
                                                pending_clock, reviewed_observance)
@@ -724,9 +726,10 @@ class LiveReview(AnswerButtons,PersonalReview):
             pending,uncertain,unsettled=self.conn.execute("SELECT * FROM beta.ui_status(%s,%s)",(self.owner,self.bot)).fetchone()
             conflicts, = self.conn.execute(
                 "SELECT beta.ui_projection_conflicts(%s,%s)", (self.owner,self.bot)).fetchone()
+            health="\n\n"+health_lines(self.host_status,self.approval_end,now) if self.host_status else ""
             return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
                          f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
-                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note())
+                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health)
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
         if lower in ("/today","/tomorrow","/upcoming"):
@@ -1813,6 +1816,7 @@ def run(root,revision,host,*,recovery=None):
         review.configure_study()
         review.configure_lunar_continuity()
         review.configure_daily_notices()
+        review.host_status,review.approval_end=root/"host-status.json",a.end
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
         options={**({"learning":True} if review.study is not None else {}),**({"buttons":True} if review.daily_notices else {})}
