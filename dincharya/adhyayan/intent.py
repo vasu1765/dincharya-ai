@@ -18,7 +18,7 @@ class LearningRequest:
 
 
 _COMMAND = re.compile(
-    r"/(learn|goals|goal|topics|topic|history|resource|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
+    r"/(learn|goals|goal|topics|topic|history|resources?|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
 _DAYS = {key.lower(): i for i, day in enumerate(WEEKDAYS) for key in (day, day[:3])}
 _CLOCK = r"(?:\d{1,2}(?::\d{2})?\s*[ap]m|\d{1,2}:\d{2})"
 _MINUTES = r"(?:min(?:ute)?s?|मिनट)"
@@ -124,7 +124,9 @@ def _topics(raw):
 def _resource(raw):
     match = re.fullmatch(r"(.+?)\s+(?:(link|book|note|video|other)\s+(.+)|(\S+://\S+))", raw, re.I)
     if not match:
-        raise Clarify("Which reference should I add? Try /resource Matrices book Chapter 2.")
+        if re.search(r"\s(?:link|book|note|video|other)$|\w:\S", raw, re.I):
+            raise Clarify("Which reference should I add? Try /resource Matrices book Chapter 2.")
+        return LearningRequest("references", dict(_topic(raw)) if raw else dict(topic=None, goal=None))
     kind = _word(match[2] or "link")
     title, locator = match[3], None
     if kind == "link" or (kind == "video" and "://" in title):
@@ -140,6 +142,20 @@ def _resource(raw):
         raise Clarify("Which link should I save? Try /resource Matrices https://example.org/x.")
     return LearningRequest("resource", dict(**_topic(match[1]), kind=kind,
                                             title=_title(title) if title else None, locator=locator))
+
+
+# "What references do I have for Vectors?", "Vectors ke notes dikhao". The gateway goes on only when the topic or goal exists.
+_REFERENCE = r"(?:references?|resources?|links?|books?|notes?|videos?|study material|material|रेफरेंस|संदर्भ|किताबें|नोट्स|लिंक|वीडियो)"
+_REFERENCES = tuple(re.compile(pattern, re.I) for pattern in (
+    rf"(?:please )?(?:show|list|open|see|give|find)(?: me)? (?:all )?(?:the |my )?(?:saved )?{_REFERENCE} (?:for|of|on|about|in) (?P<name>.+)",
+    rf"(?:what|which) (?:saved )?{_REFERENCE} (?:do i have|have i(?: got| saved)?|did i (?:save|add)|are (?:saved|there)) (?:for|on|about|in) (?P<name>.+)",
+    r"what (?:did i save|have i saved) (?:for|under|about) (?P<name>.+)",
+    rf"(?P<name>.+?) (?:ke|ki|ka|के|की|का) {_REFERENCE} (?:dikhao|dikha do|batao|bata do|dikhaiye|दिखाओ|दिखा दो|बताओ|दिखाइए)"))
+
+
+def _references(raw):
+    found = next((m for pattern in _REFERENCES if (m := pattern.fullmatch(raw.rstrip("?.!। ")))), None)
+    return found and found["name"]
 
 
 def _days(raw):
@@ -396,6 +412,8 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
     else:
         if raw.startswith("/"):
             return None
+        if name := _references(raw):
+            return LearningRequest("references", {**_topic(re.sub(r"^(?:the|my|meri|mere|mera) ", "", tidy(name), flags=re.I)), "if_known": True})
         natural = _natural(raw)
         if not natural:
             return None
@@ -431,7 +449,7 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
         return LearningRequest("history", dict(goal=_title(value) if value else None))
     if name == "topics":
         return _topics(value)
-    if name == "resource":
+    if name in ("resource", "resources"):
         return _resource(value)
     if name == "plan":
         return _plan(value, today)

@@ -70,6 +70,37 @@ class SunTests(Sentences):
         self.drafts(("Schedule sunset walk tomorrow at 5 PM", (), dict(kind="civil_once", title="sunset walk")))
 
 
+class ReferencesTests(Sentences):
+    """Item 12: what /resource saved can be read back."""
+
+    def asked(self, text):
+        world = self.world(goals=GOALS)
+        world.references = {"Vectors": [("book", "Chapter 2", None), ("link", "https://example.org/x", "https://example.org/x"), ("video", "Lecture 3", "https://example.org/v")]}
+        _, seen = self.said(text, world=world)
+        return world, seen
+
+    def test_they_are_listed(self):
+        for text in ("/resource Vectors", "/resource Algebra / Vectors", "Show my references for Vectors", "What references do I have for Vectors?", "Vectors ke references dikhao",
+                     "What did I save for Vectors?", "Which books did I save for Vectors?", "/resource Algebra", "/resource", "/resources", "List the links for Vectors", "Vectors के रेफरेंस दिखाओ"):
+            with self.subTest(text=text):
+                world, seen = self.asked(text)
+                self.assertIsNone(world.saved_study)
+                self.assertRegex(seen["reply"], r"Algebra / Vectors\nbook · Chapter 2\nlink · https://example.org/x\nvideo · Lecture 3 · https://example.org/v$")
+        self.assertRegex(self.asked("/resource Matrices")[1]["reply"], "^No references are saved for Algebra / Matrices")
+
+    def test_saving_and_other_sentences_stay(self):
+        for text, title in (("/resource Vectors book Chapter 5", "Chapter 5"), ("/resource Vectors https://example.org/y", "https://example.org/y")):
+            with self.subTest(text=text):
+                self.assertEqual(self.asked(text)[0].saved_study[1]["title"], title)
+        for text in ("/resource Vectors book", "What did I save for dinner?", "/resource Botany"):
+            with self.subTest(text=text):
+                world, seen = self.asked(text)
+                self.assertIsNone(world.saved_study)
+                self.assertNotIn("Chapter 2", seen["reply"].replace("book Chapter 2.", ""))
+        _, seen = self.asked("Read Vectors notes tomorrow at 5 PM")
+        self.assertEqual(seen["did"][0]["kind"], "civil_once")
+
+
 class MorningMessageTests(Sentences):
     """Item 21: the morning message in ordinary words leads to the preview of the setting."""
 

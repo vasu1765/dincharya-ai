@@ -25,7 +25,7 @@ CONFIRM = "A message can’t confirm anything. Press the Confirm button under th
 SCOPE = ("I can’t help with that. I keep your calendar and answer Panchang questions. For example:\nSchedule Dentist tomorrow at 5 PM\n"
          "What’s my schedule today?\n/help shows more.")
 COMMANDS = frozenset(("/abort /cancel /clashes /date /day /details /done /explain /free /goal /goals /held /help /history /learn /lunar-rule /modify /move-occurrence /next "
-                      "/observance /panchang /partial /paused /plan /progress /quiz /resource /review /rule /rules /settings /skip "
+                      "/observance /panchang /partial /paused /plan /progress /quiz /resource /resources /review /rule /rules /settings /skip "
                       "/skip-occurrence /start /status /tithi /today /tomorrow /topic /topics /upcoming /week /why").split())
 CREATE = rf"(?:schedule|book|create|add|plan|put|arrange|set(?= (?:up|(?:(?:an?|the|my) )?(?:reminder|alarm)))|{REMIND})"
 CONFIRMING = r"(?:confirm|approve|save|manjoor|सेव)"

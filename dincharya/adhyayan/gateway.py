@@ -46,7 +46,7 @@ CHANGED = "Something changed since this preview. Please send your request again.
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
         "\n/goal finish, archive, reopen, rename or change · /history"
-        "\n/topics · /resource · /plan · /done · /quiz · /explain · /review · /progress · /settings study")
+        "\n/topics · /resource (with only a topic it lists what you saved) · /plan · /done · /quiz · /explain · /review · /progress · /settings study")
 
 
 def fit(text, limit=3900):
@@ -231,7 +231,7 @@ class Study:
                 return self.plan(u, m, learning, now)
             if learning.action in ("goal_change", "topic_change"):
                 return getattr(self, learning.action)(request, learning.fields, now)
-            handler = {"history": self.history, "goals": self.goals_command, "topics": self.topics, "resource": self.resource, "review": self.review_command,
+            handler = {"history": self.history, "goals": self.goals_command, "topics": self.topics, "resource": self.resource, "references": self.references, "review": self.review_command,
                        "progress": self.progress, "explain": self.explain, "quiz": self.quiz, "settings": self.settings_command}
             return handler[learning.action](request, learning.fields, now)
         except Clarify as error:
@@ -248,7 +248,9 @@ class Study:
     def spoken(self, learning, text, now):
         """`learning`, or what a sentence about an existing goal asks for. A report of an unknown topic is no report."""
         if learning is not None:
-            known = {t["title"].casefold() for g in self.goals() for t in g["topics"]} if learning.fields.get("if_known") else ()
+            known = {t["title"].casefold() for g in self.goals() for t in g["topics"]} if learning.fields.get("if_known") else set()
+            if learning.action == "references":
+                known |= {g["title"].casefold() for g in self.goals()}
             return learning if not learning.fields.get("if_known") or learning.fields["topic"].casefold() in known else None
         if TODAY.fullmatch(text.strip()):
             return LearningRequest("progress", dict(goal=None)) if self.goals() else None
@@ -399,6 +401,20 @@ class Study:
         text = (f"Save a reference for {goal['title']} / {topic['title']}:\n{f['kind']}: {title}"
                 + (f"\n{f['locator']}" if f["locator"] and f["locator"] != title else "") + "\nIt is stored as text and is not opened.")
         return self.draft(request, "resource", goal, dict(topic=topic["id"], kind=f["kind"], title=title, locator=f["locator"]), text)
+
+    def references(self, request, f, now):
+        """What /resource saved for one topic, for a goal, or for everything."""
+        goals = self.goals()
+        named = [g for g in goals if f["topic"] and not f["goal"] and g["title"].casefold() == f["topic"].casefold()]
+        topics = [(g, t) for g in named or goals for t in g["topics"]] if named or not f["topic"] else [self.find_topic(f)]
+        about = f"{topics[0][0]['title']} / {topics[0][1]['title']}" if f["topic"] and not named else named[0]["title"] if named else ""
+        blocks = []
+        for g, t in topics:
+            found = [f"{r['kind']} · {r['title']}" + (f" · {r['locator']}" if r["locator"] not in (None, r["title"]) else "") for r in g["resources"] if r["topic"] == t["id"]]
+            if found:
+                blocks.append("\n".join([f"{g['title']} / {t['title']}", *found]))
+        return self.review.reply(request, fit("Your saved references\n\n" + "\n\n".join(blocks)) if blocks else
+                                 f"No references are saved{' for ' + about if about else ''}. To add one: /resource {topics[0][1]['title'] if topics else 'Matrices'} book Chapter 2.")
 
     # -- plans ---------------------------------------------------------------------------------------------------
     def plan(self, u, m, learning, now):
