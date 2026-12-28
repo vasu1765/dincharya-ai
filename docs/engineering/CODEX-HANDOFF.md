@@ -35,6 +35,8 @@ The files are named by the start time in IST instead of the suite:
 | next, in this order | lunar 20, L3-M7-UPGRADE, L3-RENEWAL | Not started |
 
 If the script died (no `finished`, and `pgrep -af l2test.py` shows nothing), run only what is missing: remove the finished ones from `~/dincharya-handoff/tools/m7-remaining.sh`, then start it.
+The Claude agent that built M7 may still commit the evidence to this branch itself when the script ends, if allowance is left. So look at `git log` and `git status` in `~/dincharya-m7` first; anything
+after `0dbb337` that touches only documents needs no new test. The tests need the Claude session and WSL to stay open; if either is closed, use `m7-remaining.sh`.
 Before the review fixes the same suites, L3-M7-UPGRADE and L3-RENEWAL had all passed (`logs/m7-before-review-fixes`).
 No correction is outstanding in M7. Still to do: evidence, release manifest, push, PR (work package 1).
 
