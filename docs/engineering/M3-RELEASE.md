@@ -10,8 +10,10 @@ Corrective release `ad4bb3f` was installed by the owner on 28 December 2026 (IST
 The owner reported on 28 December that these work in the personal Telegram: the Sanskrit goal and its topics, a recurring study session, the reminder on time
 with the right topic, reporting it as done, the next revision date, the next topic, progress and history.
 
-Open: the owner's confirmation of both original messages (step 4 and one line ending with a full stop), and the first nightly maintenance with the
-weekly restore check.
+The first nightly maintenance and the first weekly restore check passed on 28 December: the restored backup equals the database (4,555 rows in 79 tables).
+The laptop slept in between, so maintenance ran at 05:43 instead of 03:30 and the bot went on when the laptop woke. This is the intended behaviour.
+
+Open: the owner's confirmation of both original messages (step 4, and one line ending with a full stop).
 
 ## Corrective release
 
