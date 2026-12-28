@@ -13,7 +13,13 @@ The sections below are the design. These points differ:
 - **Lookup:** a press finds the reminder by its Telegram message, also for a repeated reminder, which has the same three buttons.
 - **"Another reminder comes first"** covers every reminder of the event up to 5 minutes after the chosen time. Later is still stored: it is sent if that other
   reminder is dropped.
-- **Done** works on a message of any age, and also ends a Later that waits. Only Later has the 24-hour limit.
+- **Done** works on a message of any age, and also ends every Later of that event that waits. Only Later has the 24-hour limit, counted from when the
+  message was sent (`beta.attempt.at` for ordinary reminders).
+- **Later is replaced** when another reminder of the event was really sent after the press, even one that was due before it. A time that has passed is
+  never shown: the answer then says `now`.
+- **Other messages of the event:** when Done or a newer Later ends their waiting Later, they are edited once to `Done.` or `Replaced by a newer Later.`
+- **Unknown message:** if Telegram delivered a repeated reminder but its answer was lost, its buttons say
+  `I can’t match this message to a reminder. See /today.`
 - **Morning message** waits while an ordinary reminder is due within 45 seconds, because the calendar can take up to 30 seconds.
 - **`/status`** counts unconfirmed messages of the last 7 days, and shows the line only when there are any.
 - **Setting:** `7:00 AM`, `7 am`, `07:00` or `off`. An open preview or question stays open when a reminder button is pressed.

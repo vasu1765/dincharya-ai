@@ -157,8 +157,8 @@ class Morning(unittest.TestCase):
 
 
 class Buttons(unittest.TestCase):
-    def press(self, data, outcome=None, *, again=None, answer=None, sender=101):
-        review = Fake(press=(outcome, again, "Yoga", STARTS) if outcome else None, answer=answer)
+    def press(self, data, outcome=None, *, again=None, answer=None, sender=101, replaced=None):
+        review = Fake(press=(outcome, again, "Yoga", STARTS, replaced) if outcome else None, answer=answer)
         query = {"id": "cb", "data": data, "from": {"id": sender, "is_bot": False}, "message": {
             "message_id": 77, "chat": {"type": "private", "id": 101}, "from": {"id": 102, "is_bot": True}}}
         return review, dn.callback(review, query)
@@ -169,6 +169,9 @@ class Buttons(unittest.TestCase):
                 ("set", AGAIN, "Again at 7:10 PM.", "Again at 7:10 PM.", done),
                 ("already", AGAIN, "Already set: again at 7:10 PM.", "Again at 7:10 PM.", done),
                 ("next", AGAIN, "Your next reminder for this comes at 7:10 PM.", "Your next reminder for this comes at 7:10 PM.", done),
+                ("set", None, "Again now.", "Again now.", done), ("already", None, "Already set: again now.", "Again now.", done),
+                ("next", None, "Your next reminder for this comes now.", "Your next reminder for this comes now.", done),
+                ("sent", AGAIN, "I already sent this reminder again.", None, []), ("unknown", None, dn.UNKNOWN, None, []),
                 ("done", None, "Done.", "Done.", []), ("closed", None, "Already closed.", "Done.", []),
                 ("gone", None, dn.GONE, dn.GONE, []), ("covered", None, "Already closed.", None, []),
                 ("old", None, "This reminder is too old. Please schedule it again.", None, [])):
@@ -177,6 +180,12 @@ class Buttons(unittest.TestCase):
                 self.assertEqual((result, review.log[:2]), (outcome, [("press", 77, "10"), ("notice", notice)]))
                 edit = [("editMessageText", {"chat_id": 101, "message_id": 77, "text": f"{TEXT}\n{line}", "reply_markup": dn.ui.keyboard(rows)})]
                 self.assertEqual(review.log[2:], edit if line else [])
+
+    def test_the_other_message_of_the_event_says_what_became_of_it(self):
+        for data, outcome, line in (("rem/done", "done", "Done."), ("rem/10", "set", dn.REPLACED)):
+            review, _ = self.press(data, outcome, again=AGAIN, replaced=[70, 71])
+            self.assertEqual([(body["message_id"], body["text"], body["reply_markup"]) for _, body in review.log[3:]],
+                             [(n, f"{TEXT}\n{line}", dn.ui.keyboard([])) for n in (70, 71)])
 
     def test_a_failed_edit_or_database_never_stops_the_service(self):
         self.assertEqual(self.press("rem/done", "done", answer=httpx.ReadTimeout("x"))[1], "done")

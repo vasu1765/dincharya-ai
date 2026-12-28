@@ -12,6 +12,8 @@ RETRY = 60      # after an error, or when Telegram certainly got nothing
 DONE = ("Done", "rem/done")
 BUTTONS = ui.keyboard([[("Later 10 min", "rem/10"), ("Later 1 hour", "rem/60"), DONE]])
 NO_CALENDAR = "Tithi and sunrise are not available now. Try /panchang."
+UNKNOWN = "I can’t match this message to a reminder. See /today."
+REPLACED = "Replaced by a newer Later."
 GONE = "This schedule was cancelled or changed. No later reminder."
 
 
@@ -97,24 +99,25 @@ def callback(review, query):
             or not identity(origin.get("from"), review.bot, True) or not positive(origin.get("message_id"))
             or query.get("data") not in ("rem/10", "rem/60", "rem/done") or not review.daily_notices):
         return "denied"
-    title = line = None
+    title = line = replaced = None
     try:
-        outcome, again, title, starts = review.conn.execute(
+        outcome, again, title, starts, replaced = review.conn.execute(
             "SELECT * FROM beta.press_reminder(%s,%s,%s,%s)",
             (review.owner, review.bot, origin["message_id"], query["data"].removeprefix("rem/"))).fetchone()
     except Exception as error:
         _log(error)
         outcome = "failed"
-    at = ui.clock(again.astimezone(IST)) if title and again else ""
+    at = f"at {ui.clock(again.astimezone(IST))}" if title and again else "now"
     if outcome in ("set", "already"):
-        line = f"Again at {at}."
+        line = f"Again {at}."
     elif outcome == "next":
-        line = f"Your next reminder for this comes at {at}."
+        line = f"Your next reminder for this comes {at}."
     elif outcome in ("done", "closed"):
         line = "Done."
     elif outcome == "gone":
         line = GONE
-    notice = {"already": f"Already set: again at {at}.", "closed": "Already closed.", "covered": "Already closed.",
+    notice = {"already": f"Already set: again {at}.", "closed": "Already closed.", "covered": "Already closed.",
+              "sent": "I already sent this reminder again.", "unknown": UNKNOWN,
               "old": "This reminder is too old. Please schedule it again.",
               "failed": "That did not work. Please press again."}.get(outcome, line)
     try:
@@ -124,6 +127,8 @@ def callback(review, query):
     if line:        # also for a repeated press: the first one may have ended before its edit
         _edit(review, origin["message_id"], f"{reminder_text(title, starts)}\n{line}",
               [[DONE]] if outcome in ("set", "already", "next") else [])
+    for message in replaced or ():
+        _edit(review, message, f"{reminder_text(title, starts)}\n{'Done.' if outcome in ('done', 'closed') else REPLACED}", [])
     return outcome
 
 

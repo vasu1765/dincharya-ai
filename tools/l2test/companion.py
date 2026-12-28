@@ -3,7 +3,7 @@ Run: scripts/l2test.py --suite companion. A reminder or message is made due by c
 from datetime import datetime, timedelta
 import time
 
-from dincharya import telegram_ui as ui
+from dincharya import daily_notice as dn, telegram_ui as ui
 
 from .cases import IST, approve, buttons, check, confirmation, press, say, texts, unsettled
 from .ux import ask, one, tag, tap
@@ -196,7 +196,8 @@ def later_gone(env):
         check(rows(env, entry)[0][1] == "cancelled", f"{rows(env, entry)}")
     title, pid = make(env, "Bell", 14)
     entry = remind(env, title, pid)
-    env.admin.execute("UPDATE beta.slot s SET due=now()-interval '25 hours' FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s", (pid,))
+    env.admin.execute("UPDATE beta.attempt a SET at=now()-interval '25 hours' FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence "
+                      "WHERE a.slot_id=s.id AND o.rule=%s", (pid,))
     pressed(env, entry, "Later 10 min", "This reminder is too old. Please schedule it again.")
     pressed(env, entry, "Done", "Done.")
 
@@ -227,6 +228,79 @@ def later_broken(env):
             env.admin.execute(f"GRANT EXECUTE ON FUNCTION beta.{name} TO personal_gateway")
     check(env.proc.poll() is None, "worker exited")
     env.restart(kill=False)
+
+
+def shown(env, entry):
+    return env.api.messages[entry["result"]["message_id"]]["text"]
+
+
+def later_done_all(env):
+    """Done on one message of an event also ends the Later on its other message, and that message says so."""
+    title, pid = make(env, "Lute", 17, "1 hour before, at start")
+    first, second = remind(env, title, pid, 60), remind(env, title, pid, 0)
+    pressed(env, second, "Later 10 min", "Again at ")
+    pressed(env, first, "Done", "Done.")
+    make_due(env, second)
+    nothing(env, title)
+    check(rows(env, second)[0][1] == "done" and shown(env, second).endswith("\nDone."), f"{rows(env, second)} {shown(env, second)!r}")
+
+
+def later_replaced(env):
+    """The message of a Later that a newer one replaced no longer names a time."""
+    title, pid = make(env, "Santoor", 18, "1 hour before, at start")
+    first, second = remind(env, title, pid, 60), remind(env, title, pid, 0)
+    pressed(env, first, "Later 1 hour", "Again at ")
+    pressed(env, second, "Later 10 min", "Again at ")
+    check(shown(env, first).endswith("\n" + dn.REPLACED) and "Again at" in shown(env, second), f"{shown(env, first)!r} {shown(env, second)!r}")
+
+
+def later_late(env):
+    """A Later that comes a day late can be put off again: its age counts from when it came."""
+    title, pid = make(env, "Sarod", 19)
+    entry = remind(env, title, pid)
+    pressed(env, entry, "Later 10 min", "Again at ")
+    mark = env.api.mark()
+    env.admin.execute("UPDATE beta.daily_notice SET due=now()-interval '25 hours' WHERE source_message=%s", (entry["result"]["message_id"],))
+    again = one(wait_named(env, mark, title))
+    pressed(env, again, "Later 10 min", "Again at ")
+    env.admin.execute("UPDATE beta.daily_notice SET started_at=now()-interval '25 hours' WHERE message=%s", (again["result"]["message_id"],))
+    env.admin.execute("DELETE FROM beta.daily_notice WHERE source_message=%s", (again["result"]["message_id"],))
+    pressed(env, again, "Later 10 min", "This reminder is too old. Please schedule it again.")
+
+
+def later_overdue(env):
+    """After a sleep the press is handled between two overdue reminders. The second one replaces Later, and no past time is shown."""
+    title, pid = make(env, "Mridangam", 20, "2 hours before, 1 hour before, 30 minutes before")
+    entry = remind(env, title, pid, 120)
+    env.stop_worker()
+    due_in(env, pid, 60, -100)
+    due_in(env, pid, 30, -90)
+    mark = env.api.mark()
+    env.api.user_press(entry["result"]["message_id"], "rem/10")
+    env.restart(kill=False)
+    time.sleep(8)
+    check(len(named(env, mark, title)) == 2, f"{texts(named(env, mark, title))}")
+    check(shown(env, entry).endswith("\nYour next reminder for this comes now."), f"{shown(env, entry)!r}")
+    make_due(env, entry)
+    nothing(env, title)
+    check(rows(env, entry)[0][1] == "covered", f"{rows(env, entry)}")
+
+
+def later_unmatched(env):
+    """The repeated reminder came, but its number was lost: its buttons say that the message is not known."""
+    title, pid = make(env, "Kora", 21)
+    entry = remind(env, title, pid)
+    pressed(env, entry, "Later 10 min", "Again at ")
+    env.api.add_fault("deliver-drop", contains=f"{title} · ")
+    make_due(env, entry)
+    time.sleep(10)
+    found = [i for i, m in env.api.messages.items() if m.get("text", "").startswith(f"{title} · ") and i != entry["result"]["message_id"]]
+    check(len(found) == 1, f"{found}")
+    for data in ("rem/10", "rem/done"):
+        got = [e["body"].get("text") for e in press(env, found[0], data)]
+        check(got == [dn.UNKNOWN], f"{data}: {got}")
+    got = [e["body"].get("text") for e in press(env, entry["result"]["message_id"], "rem/10")]
+    check(got == ["I already sent this reminder again."], f"{got}")
 
 
 def setting(env, value, *expect):
@@ -286,4 +360,5 @@ def morning(env):
 
 CASES = [("CP-LATER-ONCE", later_once), ("CP-LATER-CRASH", later_crash), ("CP-LATER-SECOND", later_second), ("CP-LATER-NEWEST", later_newest),
          ("CP-LATER-GONE", later_gone), ("CP-LATER-EPOCH", later_epoch), ("CP-LATER-BROKEN", later_broken), ("CP-LATER-UNKNOWN", later_unknown),
-         ("CP-MORNING", morning)]
+         ("CP-LATER-DONE-ALL", later_done_all), ("CP-LATER-REPLACED", later_replaced), ("CP-LATER-LATE", later_late),
+         ("CP-LATER-OVERDUE", later_overdue), ("CP-LATER-UNMATCHED", later_unmatched), ("CP-MORNING", morning)]

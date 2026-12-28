@@ -42,10 +42,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
  WHERE s.id=slot_arg AND p.epoch=ep
 $$;
 
--- A button on a reminder. The same press gives the same answer. Outcomes: set, already, next (another reminder of this event comes
--- first), done, closed (Done was pressed before), covered, gone (schedule cancelled, changed or paused), old (or unknown).
+-- A button on a reminder. The same press gives the same answer. Outcomes: set, already, sent (it was repeated already), next (another
+-- reminder of this event comes first), done, closed (Done was pressed before), covered, gone (schedule cancelled, changed or paused),
+-- old, unknown (no stored reminder has this message number). `again` is NULL when that time has passed: the reminder comes now.
+-- `replaced` are the other messages of this event whose waiting Later this press ended.
 CREATE FUNCTION beta.press_reminder(actor bigint,bot_id bigint,message_arg bigint,choice text)
-RETURNS TABLE(outcome text,again timestamptz,title text,starts timestamptz)
+RETURNS TABLE(outcome text,again timestamptz,title text,starts timestamptz,replaced bigint[])
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid; reminder bigint; shown timestamptz; event record; n beta.daily_notice; other timestamptz;
  moment timestamptz:=clock_timestamp();
@@ -53,10 +55,14 @@ BEGIN
  IF choice IS NULL OR choice NOT IN ('10','60','done') THEN RAISE EXCEPTION 'invalid reminder button'; END IF;
  PERFORM pg_advisory_xact_lock(18890421);
  ep:=beta.ui_owner(actor,bot_id);
- SELECT l.slot,l.due INTO reminder,shown FROM beta.daily_notice l WHERE l.epoch=ep AND l.kind='later' AND l.message=message_arg;
- IF NOT FOUND THEN SELECT s.id,s.due INTO reminder,shown FROM beta.slot s WHERE s.chat=actor AND s.message=message_arg; END IF;
+ -- `shown` is when the message was sent, which can be long after its due time.
+ SELECT l.slot,l.started_at INTO reminder,shown FROM beta.daily_notice l WHERE l.epoch=ep AND l.kind='later' AND l.message=message_arg;
+ IF NOT FOUND THEN
+   SELECT s.id,coalesce((SELECT max(a.at) FROM beta.attempt a WHERE a.slot_id=s.id AND a.outcome='sent'),s.due) INTO reminder,shown
+    FROM beta.slot s WHERE s.chat=actor AND s.message=message_arg;
+ END IF;
  SELECT * INTO event FROM beta.reminder_event(ep,reminder);
- IF NOT FOUND THEN outcome:='old'; RETURN NEXT; RETURN; END IF;
+ IF NOT FOUND THEN outcome:='unknown'; RETURN NEXT; RETURN; END IF;
  title:=event.title; starts:=event.starts;
  SELECT * INTO n FROM beta.daily_notice l WHERE l.epoch=ep AND l.source_message=message_arg;
  IF choice='done' THEN
@@ -65,6 +71,9 @@ BEGIN
      INSERT INTO beta.daily_notice(epoch,kind,slot,source_message,due,pressed_at,closed)
      VALUES(ep,'later',reminder,message_arg,moment,moment,'done');
    ELSE UPDATE beta.daily_notice l SET closed='done' WHERE l.id=n.id; END IF;
+   WITH ended AS (UPDATE beta.daily_notice l SET closed='done' FROM beta.slot s WHERE s.id=l.slot AND s.occurrence=event.occurrence
+     AND l.epoch=ep AND l.closed IS NULL AND l.started_at IS NULL RETURNING l.source_message)
+   SELECT array_agg(source_message) INTO replaced FROM ended;
    RETURN NEXT; RETURN;
  END IF;
  outcome:=CASE n.closed WHEN 'done' THEN 'closed' WHEN 'cancelled' THEN 'gone' WHEN 'covered' THEN 'covered' END;
@@ -75,16 +84,20 @@ BEGIN
  IF n.id IS NULL THEN
    outcome:='set';
    -- The newest press wins when the event has more than one reminder message.
-   UPDATE beta.daily_notice l SET closed='covered' FROM beta.slot s WHERE s.id=l.slot AND s.occurrence=event.occurrence
-    AND l.epoch=ep AND l.closed IS NULL AND l.started_at IS NULL;
+   WITH ended AS (UPDATE beta.daily_notice l SET closed='covered' FROM beta.slot s WHERE s.id=l.slot AND s.occurrence=event.occurrence
+     AND l.epoch=ep AND l.closed IS NULL AND l.started_at IS NULL RETURNING l.source_message)
+   SELECT array_agg(source_message) INTO replaced FROM ended;
    INSERT INTO beta.daily_notice(epoch,kind,slot,source_message,due,pressed_at)
    VALUES(ep,'later',reminder,message_arg,moment+choice::integer*interval '1 minute',moment) RETURNING * INTO n;
  END IF;
  again:=n.due;
- IF n.started_at IS NULL THEN
+ IF n.started_at IS NOT NULL THEN outcome:='sent';
+ ELSE
    SELECT min(s.due) INTO other FROM beta.slot s
-    WHERE s.occurrence=event.occurrence AND s.state='pending' AND s.due<=n.due+interval '5 minutes';
+    WHERE s.occurrence=event.occurrence AND s.state='pending' AND s.due<=n.due+interval '5 minutes'
+     AND s.due>=moment-(SELECT a.lookback FROM beta.authority a WHERE a.epoch=ep);      -- an older one is dropped, not sent
    IF other IS NOT NULL THEN outcome:='next'; again:=other; END IF;
+   IF again<=moment THEN again:=NULL; END IF;
  END IF;
  RETURN NEXT;
 END $$;
@@ -106,7 +119,8 @@ BEGIN
    IF event.stands IS NOT TRUE THEN
      UPDATE beta.daily_notice l SET closed='cancelled' WHERE l.id=n.id;
      what:='cancelled'; RETURN NEXT; RETURN;
-   ELSIF EXISTS(SELECT FROM beta.slot s WHERE s.occurrence=event.occurrence AND s.state='sent' AND s.due>n.pressed_at) THEN
+   ELSIF EXISTS(SELECT FROM beta.slot s JOIN beta.attempt a ON a.slot_id=s.id WHERE s.occurrence=event.occurrence
+                AND a.outcome='sent' AND a.at>n.pressed_at) THEN
      UPDATE beta.daily_notice l SET closed='covered' WHERE l.id=n.id;
    ELSIF NOT EXISTS(SELECT FROM beta.slot s WHERE s.occurrence=event.occurrence AND s.state IN ('pending','sending')
                     AND s.due<=clock_timestamp()+interval '5 minutes') THEN
