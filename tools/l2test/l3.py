@@ -1013,15 +1013,15 @@ def renewal(env):
     """`personal-operate.py renew`: a second code-only session at the same revision, taking its custody from the first one's
     parked launch, with a held reminder and an unconfirmed reply. The worker then delivers under the second approval, and an archive is
     never reused. Between them the weekly restore check runs."""
-    stage, t = env.stage, tag()
+    stage, t, h = env.stage, tag(), tag()
     due = c.next_minute_due(400)
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
-    held, _ = c.approve(env, f"Schedule Held {t} tomorrow at 6:00 AM; at start")
-    env.api.add_fault("deliver-kill", contains=f"Held {t} · ")        # a crash during the send: the hardest way to become held
+    held, _ = c.approve(env, f"Schedule Held {h} tomorrow at 6:00 AM; at start")
+    env.api.add_fault("deliver-kill", contains=f"Held {h} · ")        # a crash during the send: the hardest way to become held
     env.admin.execute("UPDATE beta.slot s SET due=now() FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s", (held,))
     env.proc.wait(30)
     env.restart(kill=False)
-    check(wait_delivery(env, 0, f"may not have arrived: Held {t}", 90), "the held reminder was not told")
+    check(wait_delivery(env, 0, f"may not have arrived: Held {h}", 90), "the held reminder was not told")
     env.api.add_fault("drop", contains="")
     env.api.user_send("/today")
     time.sleep(5)
@@ -1052,7 +1052,7 @@ def renewal(env):
     check(wait_delivery(env, mark, f"L3 renew {t} · ", (due - datetime.now(IST)).total_seconds() + 90),
           "reminder not delivered after the renewal; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
-    check([r[0] for r in slots(env, held)] == ["uncertain"], "the held reminder changed")
+    check([r[0] for r in slots(env, held)] == ["uncertain"] and c.sent_count(env, h) == 1, "the held reminder changed or was sent again")
     env.shared["renewal"] = dict(sessions=2, delivered=1, weekly_restore=restores)
 
 
