@@ -84,6 +84,43 @@ class PeriodInTheSentenceTests(Sentences):
             ("Schedule yoga every day at 6 AM for 10 days", (), dict(title="yoga", count=10)))
 
 
+class StartInWordsTests(Sentences):
+    """A repeat that starts on a day said in words."""
+
+    def test_the_first_day_is_understood(self):
+        daily = dict(kind="civil_daily", time="06:00")
+        self.drafts(
+            ("Yoga every day at 6 AM starting Monday", (), dict(daily, title="Yoga", date="2026-12-14")),
+            ("Schedule yoga every day from tomorrow at 6 AM", (), dict(daily, title="yoga", date="2026-12-12")),
+            ("Schedule swimming every Tuesday at 7 AM starting next week", (), dict(kind="civil_weekly", title="swimming", date="2026-12-15")),
+            ("somvar se roz subah 6 baje yoga", (), dict(daily, title="yoga", date="2026-12-14")),
+            ("सोमवार से रोज़ सुबह 6 बजे योग", (), dict(daily, title="योग", date="2026-12-14")),
+            ("Schedule walk daily from Monday for 10 days at 6 PM", (), dict(title="walk", date="2026-12-14", time="18:00", count=10)),
+            ("Schedule walk daily at 6 PM from Monday until 31 January", (), dict(title="walk", date="2026-12-14", until="2027-01-31")),
+            ("Schedule yoga every day for 10 days starting tomorrow at 6 AM", (), dict(daily, title="yoga", date="2026-12-12", count=10)),
+            ("कल से 5 दिन तक रोज रात 9 बजे दवाई", (), dict(title="दवाई", date="2026-12-12", time="21:00", count=5)),
+            ("Starting Wednesday, remind me every day at 8 AM to take vitamins", (), dict(kind="civil_daily", title="take vitamins", date="2026-12-16")),
+            ("Schedule call Ravi every Friday from tomorrow at 5 PM", (), dict(kind="civil_weekly", title="call Ravi", date="2026-12-18")),
+            ("Schedule yoga every 2 days starting Monday at 6 AM", (), dict(kind="civil_daily", title="yoga", date="2026-12-14", interval=2)))
+
+    def test_an_unclear_start_is_asked(self):
+        self.asks(("Schedule swimming every day at 7 AM starting next week", (), "(?i)which day next week"),
+                  ("Schedule yoga every day at 6 AM starting Friday", (), "(?i)today"),
+                  ("Schedule yoga daily from Monday to Friday at 6 AM", (), "every week"))
+
+    def test_other_sentences_stay(self):
+        self.drafts(('Schedule "Starting Monday" every day at 6 AM', (), dict(kind="civil_daily", title="Starting Monday", date="2026-12-12")),
+                    ("Schedule walk from Monday at 6 PM", (), dict(kind="civil_once", title="walk", date="2026-12-14")),
+                    ("Schedule yoga every day from Monday to 31 January at 6 AM", (), dict(kind="civil_daily", title="yoga", date="2026-12-14", until="2027-01-31")),
+                    ("Schedule work from home every Monday at 9 AM", (), dict(kind="civil_weekly", title="work from home", date="2026-12-14")),
+                    ("Schedule yoga every day from 14 December at 6 AM", (), dict(kind="civil_daily", title="yoga", date="2026-12-14")))
+        self.asks(("Schedule Fresh start Monday every Monday at 6 AM", (), "."))
+        for text, says in (("Stop gym from Monday", "no date before Mon, 14 Dec 2026"), ("Pause gym from Monday", "only now, not on a later date"), ("gym somvar se band karo", "no date before Mon, 14 Dec 2026")):
+            with self.subTest(text=text):
+                _, seen = self.said(text, ("gym", "ravi"))
+                self.assertIn(says, seen["reply"])
+
+
 class EverydaySentencesTests(Sentences):
     """Item 7: more ways to say an ordinary thing."""
 

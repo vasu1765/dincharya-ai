@@ -387,7 +387,34 @@ def nth(n):
     return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def read_limits(s, today, repeat):
+START_DAY = rf"(?:(?:this|next|coming) )?(?:{WEEKDAY})|day after tomorrow|today|tomorrow|kal|parso"
+STARTS = (rf"(?:starting|beginning|start from|from)(?: from| on)? (?:the )?(?P<day>{START_DAY})(?! (?:to|until|-|and|,) (?:{WEEKDAY}))",
+          rf"(?P<day>{START_DAY}) from(?: (?:shuru|शुरू))?(?! \d\S* (?:am|pm|oclock|to|until))")
+NEXT_WEEK = r"(?:starting|beginning|start from|from)(?: from| in)? next week|next week from(?: (?:shuru|शुरू))?"
+
+
+def read_start(s, now, repeat):
+    """The first day of a repeat when it is said in words: "starting Monday", "kal se". None when it is not."""
+    today = now.date()
+    if m := s.find(NEXT_WEEK):
+        s.take(m)
+        if not (weekday_numbers(re.sub("[^a-z ]", " ", repeat.casefold())) or repeat in ("weekdays", "weekends")):
+            raise Clarify("Which day next week should it start? For example: starting Monday.")
+        return today + timedelta(days=7 - today.weekday())
+    for pattern in STARTS:
+        if m := s.find(pattern):
+            s.take(m)
+            days, _ = read_days(Sentence(m["day"]), today, now)
+            if len(days) != 1:
+                raise Clarify("Which date should it start on? For example: starting 14 December.")
+            if days[0] == today and whole(WEEKDAY).search(m["day"]):
+                raise Clarify("Should it start today or next week? Write starting today, or give the date, such as "
+                              f"starting {(today + timedelta(days=7)):%-d %B}.")
+            return days[0]
+    return None
+
+
+def read_limits(s, today, repeat, begun=False):
     """A first and a last date of a repeat, or its number of times."""
     found = []
     first = today.replace(day=1)
@@ -399,7 +426,7 @@ def read_limits(s, today, repeat):
         for m, days, _ in dates_in(s.free, today):
             lead = re.search(rf"(?:^| )({before}) $", s.free[:m.start()])
             tail = re.match(rf" ({after})(?!\S)", s.free[m.end():])
-            if not (lead or tail) or lead and lead[1] == "to" and not found or word == "starting" and not repeat:
+            if not (lead or tail) or lead and lead[1] == "to" and not (found or begun) or word == "starting" and not repeat:
                 continue
             if len(days) != 1:
                 raise Clarify("That date does not exist. Use a date such as 2027-01-15." if not days else "Write that date with the month as a word, such as 5 June 2027.")
@@ -780,7 +807,12 @@ def read_fields(text, now):
         delay = read_delay(s, now)
         yearly = read_yearly(s, today)
         repeat = yearly or read_repeat(s, today)
-        limits = read_limits(s, today, repeat)
+        start = read_start(s, now, repeat) if repeat and not yearly else None
+        limits = read_limits(s, today, repeat, bool(start))
+        if start:
+            if any(limit.startswith("starting") for limit in limits):
+                raise Clarify("Give one first date.")
+            limits = (f"starting {start}", *limits)
         lasts = read_span(s, repeat) if repeat and not yearly else None
         if delay:
             days, notes, clocks, length, period = (delay[0],), (), (delay[1],), None, None
