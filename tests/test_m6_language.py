@@ -148,6 +148,32 @@ class ReferencesTests(Sentences):
         self.assertEqual(seen["did"][0]["kind"], "civil_once")
 
 
+class LunarTitleTests(Sentences):
+    """Item 20: a lunar title is written as the owner wrote it."""
+
+    def pending(self, text):
+        _, seen = self.said(text)
+        return seen["pending"].get("title"), seen["pending"].get("tithi"), seen
+
+    def test_titles_as_written(self):
+        for text, title, tithi in (
+                ("Schedule Yoga every Ekadashi at 6 AM", "Yoga", 11), ("Remind me to Call Ravi every Purnima at 7 PM", "Call Ravi", 15),
+                ("Schedule Truth or Dare every Purnima at 8 PM", "Truth or Dare", 15), ('Schedule "Truth or Dare" every Purnima at 8 PM', "Truth or Dare", 15),
+                ("हर पूर्णिमा को सुबह 6 बजे Satyanarayan Puja", "Satyanarayan Puja", 15), ("Har Ekadashi subah 6 baje Vishnu Puja", "Vishnu Puja", 11),
+                ("Schedule Ganga Snan yearly on Kartika Purnima at 5 AM", "Ganga Snan", 15), ('Schedule "Puja in Kitchen" every Purnima at 6 AM', "Puja in Kitchen", 15),
+                ('Schedule “Do not disturb” every Amavasya at 9 PM for 30 mins', "Do not disturb", 15), ('Schedule "Ekadashi katha" every Purnima at 6 AM; 30 mins before', "Ekadashi katha", 15),
+                ("Schedule every Purnima at 6 AM >> Meet Asha", "Meet Asha", 15), ("schedule मंदिर Visit every Purnima at 6 AM", "मंदिर Visit", 15)):
+            with self.subTest(text=text):
+                got, number, seen = self.pending(text)
+                self.assertEqual((got, number), (title, tithi), seen["reply"])
+
+    def test_alternatives_and_refusals_stay(self):
+        self.asks(("Schedule Puja every Purnima or Amavasya at 6 AM", (), "."), ("Schedule puja or yoga every Purnima at 6 AM", (), "one answer"),
+                  ("Schedule Puja in Mumbai every Purnima at 6 AM", (), "Delhi"), ("Schedule Puja every Purnima at 6 or 7 AM", (), "."),
+                  ("Schedule Puja every Purnima at 6 AM until 31 January", (), "end date"), ("Don't schedule Yoga every Ekadashi at 6 AM", (), "."))
+        self.assertEqual(self.pending("schedule yoga every Ekadashi at 6 AM")[0], "yoga")
+
+
 class MorningMessageTests(Sentences):
     """Item 21: the morning message in ordinary words leads to the preview of the setting."""
 

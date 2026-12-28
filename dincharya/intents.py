@@ -16,7 +16,7 @@ from dincharya.local_intent import CLARIFICATIONS, LOCATION, TIMEZONE
 from dincharya.lunar_dates import lunar_question
 from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
-from dincharya.plain_text import REMIND, Sentence, guarded, negated, reported, uncertain
+from dincharya.plain_text import QUOTE, REMIND, Sentence, guarded, negated, reported, uncertain
 from dincharya.questions import only_sun, question, why_reminded, would_clash, unanswered
 from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, VERB_NAME, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
 
@@ -254,6 +254,8 @@ def lunar(text):
         return None
     if offsets is None and Sentence(text).find(REMIND):
         offsets = (0,)
+    if QUOTE in Sentence(text).plain:
+        title = '"' + re.sub('["“”]', "", title) + '"'
     words = ["Schedule", title, "yearly on" if yearly else "every" if every else "on", month, paksha, named[0]]
     if clocks:
         words.append(f"at {clocks[0] // 60 % 12 or 12}:{clocks[0] % 60:02} {'am' if clocks[0] < 720 else 'pm'}")
