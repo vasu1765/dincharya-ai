@@ -24,7 +24,7 @@ SPAN_BY = rf"(?:push|delay|postpone|move|shift)(?: (?:it|that))?(?: back)? by ({
 NAME = r"^(?:(?:change|make|and|please|the|•+) )*(?:(?:call|name|rename) it(?: as| to)?|(?:title|name)(?: to| is| should be| :)) (?P<name>\S.*)|^(?:(?:iska|इसका) )?(?:naam|नाम)(?: (?:ko|ka|badal kar|badalkar|badal|बदल कर|बदलकर|बदल))* (?P<name2>\S.*?) (?:rakho|rakh do|kar do|karo|रखो|रख दो|कर दो|करो)"
 SHIFT = rf"(?:by )?({LENGTH}) (?:ka )?(later|late|earlier|early|before(?= kar| kardo| कर)|aage|आगे|der se|देर से|jaldi|जल्दी|peeche|पीछे|forward|back)|(later|earlier|forward|ahead|back|up) by ({LENGTH})|(?:(?:push|delay|postpone|prepone|move|shift|bring)(?: (?:it|that))? )?by ({LENGTH})"
 SOONER = ("earlier", "early", "before", "jaldi", "जल्दी", "forward", "up", "ahead")          # in English "forward" is earlier; Hindi "aage" is later
-CHANGE = r"(?:make|change|move|shift|set|push|reschedule|update|badal\S*|बदल\S*|kar|karo|kardo|do|dena|कर|करो|दो|देना|karna|करना|rakho|रखो)"
+CHANGE = r"(?:make|change|move|shift|set|push|reschedule|update|badal\S*|बदल\S*|kar|karo|kardo|do|dena|dijiye|कर|करो|दो|देना|दीजिए|karna|करना|rakho|रखो)"
 WORDS = whole(rf"(?:{CHANGE}|it|that|this|the|a|an|my|i|to|at|on|for|by|of|in|from|with|only|just|once|please|also|too|and|then|same|again|add|is|be|should|will|let|instead|"
               r"take|takes|lasts|lagega|lagenge|lagta|लगेगा|लगेंगे|लगता|ab|अब|extend|longer|shorter|long|wrong|oh|meant|now|yes|ok|appointment|event|meeting|one|time|date|day|reminder|repeat|start|starting|"
               r"but|actually|rather|fine|good|better|best|great|perfect|would|works?|suits?|thanks|thank|you|badha|bada|badhao|बढ़ा|बढ़ाओ|khiska|khiskao|खिसका|"      # "5 pm is fine, but on Monday"
@@ -71,6 +71,7 @@ def edited(text, draft, now):
     text = re.sub(r"^\s*(?:please\s+)?(?:can|could|will|would)\s+you\s+(.+?)\??\s*$", r"\1", text, flags=re.I)
     if text.startswith("/") or text.rstrip().endswith("?") or re.match(r"(?:please\s+)?(?:schedule|book|create|replace with)\s", text, re.I):
         return None                             # a command, a question or a new request
+    text = re.sub(r"\btoo (?=early\b|late\b)", "", text, flags=re.I)
     again = bool(whole(ALSO).search(Sentence(text).plain))
     if m := re.match(rf"\s*(?:nahi|nahin|nhi|नहीं|नही)\s+(\S.*)", text, re.I):       # "nahi Sunday ko" is "no, Sunday"; "Sunday nahi" is not
         rest = Sentence(m[1])
@@ -80,6 +81,8 @@ def edited(text, draft, now):
         if n and word[0].casefold() == "not" and s.words[n - 1][0] not in (",", "."):       # "Sunday not Monday": Sunday. In Hindi it is the other way round
             s.mark(s.at[n], len(s.plain))
             break
+    if (m := s.find(rf"(?:, |and |because )?({ONE}) is (?:early|late)$")) and draft.fields.clocks[0] in day_times(m[1], None):
+        s.mark(*m.span())                       # "7 tomorrow, 5 is too early"
     if m := s.find(r"^(?:no ,? ?)?not (?:\S+ ){1,4}?(?:,|but|instead)"):          # "not tomorrow, Monday"
         s.mark(0, m.end())
     corrections = [m for m in INSTEAD.finditer(s.plain) if s.free[m.end():].strip(" ,.!" + USED) and s.free[m.start()] != USED and (m.start() or not re.match("not(?! ,)", m[0]))]
@@ -182,7 +185,7 @@ def change(s, old, now, again):
     elif days:
         new, read = replace(new, days=days, notes=notes), True
     clocks, length, period = read_clock(s)
-    if not clocks and not period and (m := s.find(r"(?:to|it|at|time) (\d{1,2})(?= (?:instead|please|then|now|,|\.|!|kar|karo|do|•+)|$)|^(?:(?:•+|ok|no|and|,|make|so) )*(\d{1,2})(?= instead| ko| then|$)")):
+    if not clocks and not period and (m := s.find(r"(?:to|it|at|time) (\d{1,2})(?= (?:instead|please|then|now|,|\.|!|kar|karo|do|•+)|$)|^(?:(?:•+|ok|no|and|,|make|so) )*(\d{1,2})(?= instead| ko| then| •|$)")):
         s.take(m)
         n = int(m[1] or m[2])
         if not 1 <= n <= 12:

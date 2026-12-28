@@ -12,6 +12,7 @@ from dincharya import find_schedule, intents, telegram_ui as ui
 from dincharya.daily_queries import read_command
 from dincharya.lunar_intent import Clarify
 from dincharya.plain_text import NO_REMINDER, REMIND, Sentence, doubtful, negated, reported, whole
+from dincharya.daily_observance import festival_question
 from dincharya.questions import question
 from dincharya.read_fields import HALVES, PERIOD, REMINDERS, WEEKDAY, read_days, read_fields, read_reminders, short
 
@@ -99,7 +100,7 @@ def asks(part, local):
     """A question that the calendar or the Panchang answers."""
     if not re.match(rf"{ASKS}(?!\S)", Sentence(part).plain):
         return None
-    found = read_command(part) or question(part, local)
+    found = read_command(part) or question(part, local) or festival_question(part, local) and "festival"
     return Item(ui.label(part, 60), part, found) if isinstance(found, str) else None
 
 
@@ -164,6 +165,7 @@ def added(parts, local, once):
     closing = Sentence(parts[-1] or "")
     at_end = closing.find(rf"(?:{REMINDERS}|{NO_REMINDER})(?: [.!])*$") and not re.match(rf"(?:please )?(?:{intents.CREATE})(?!\S)", closing.plain) and [
         n for n, f in enumerate(read) if f and f.offsets is not None] == [len(parts) - 1]
+    whole_day = (m := closing.find(rf"(?:today|tomorrow|{WEEKDAY}) (?P<period>{PERIOD})(?: [.!])*$")) and m["period"]       # "Wake up at 5 and yoga at 6 tomorrow morning"
     given = [n for n, f in enumerate(read) if f and (f.days or f.repeat)]
     for n, f in enumerate(read):
         if not f:
@@ -179,7 +181,7 @@ def added(parts, local, once):
         if given and n not in given:
             of = read[max((g for g in given if g < n), default=min(given))]
             f = replace(f, days=of.days, repeat=of.repeat, limits=of.limits)
-        if len(f.clocks) == 2 and (period := next((m[0] for part in reversed(parts[:n]) if part and (m := Sentence(part).find(PERIOD))), None)):
+        if len(f.clocks) == 2 and (period := next((m[0] for part in reversed(parts[:n]) if part and (m := Sentence(part).find(PERIOD))), whole_day)):
             inside = [at for at in f.clocks if HALVES[period][0] * 60 <= at < HALVES[period][1] * 60]
             f = replace(f, clocks=tuple(inside) if len(inside) == 1 else f.clocks)      # "subah 6 baje yoga aur 8 baje nashta"
         if at_end:

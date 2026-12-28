@@ -443,7 +443,7 @@ _OPENINGS = (
     r"(?:I want to|I['’]d like to|I(?: am|['’]m) (?:going|planning|hoping) to|I (?:plan|wish|need|have decided|hope) to|"
     r"my (?:goal|aim|target|plan|resolution) is to|help me(?: to)?|I['’]m trying to) (?:start (?:learning|to learn)|learn) (.+)",
     rf"(?:mujhe|मुझे) (.+?) {_LEARN} (?:hai|है)(?:,? ({SPAN}|{DATED_UNTIL}))?",
-    rf"(?:(?:main|mai|mein|मैं) )?(.+?) {_LEARN} (?:chahta|chahti|चाहता|चाहती) (?:hoon|hun|hu|हूँ|हूं)")
+    rf"(?:(?:main|mai|mein|मैं) )?(.+?) {_LEARN} (?:chahta|chahti|चाहता|चाहती) (?:hoon|hun|hu|हूँ|हूं)(?:,? ({SPAN}|{DATED_UNTIL}))?")
 # A finished topic, or time spent on one. The gateway goes on only when the topic exists.
 _DONE_HI = r"(?:(?:is |are )?(?:done|finished|completed)|ho gay[ai]|हो (?:गया|गई|गयी)|padh (?:liya|li)|पढ़ (?:लिया|ली)|(?:khatam|khatm|complete|poora|pura|poori|puri|finish|ख़त्म|खत्म|पूरा|पूरी|समाप्त)(?: (?:ho gay[ai]|kar (?:liya|li|di|diya)|kiya|हो (?:गया|गई|गयी)|कर (?:लिया|ली|दिया|दी)|किया))?)"
 _READ_HI = r"(?:padh[ai]|padh (?:liya|li)|kiya|ki|seekh[ai]|पढ़[ाी]|पढ़ (?:लिया|ली)|किया|की|सीख[ाी])"
@@ -479,6 +479,7 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
             return None
         if name := _references(raw):
             return LearningRequest("references", {**_topic(re.sub(r"^(?:the|my|meri|mere|mera) ", "", tidy(name), flags=re.I)), "if_known": True})
+        raw = re.sub(r"(?<=\blearn )how to (?=\w)", "", raw, flags=re.I)
         if found := _dated(raw, today):
             return found
         natural = _natural(raw)

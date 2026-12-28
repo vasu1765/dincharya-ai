@@ -378,6 +378,9 @@ class Study:
             raise Clarify("Which one?\n" + "\n".join(f"{g['title']} / {t['title']}" for g, t in found))
         if not f["goal"] and any(g["title"].casefold() == f["topic"].casefold() for g in goals):
             raise Clarify(f"{f['topic']} is a goal, not a topic. Name one of its topics, or send /goal to see how to change the whole goal.")
+        parts = [p.casefold() for p in re.split(r",? (?:and|aur|और|&) |, ", f["topic"])]
+        if len(parts) > 1 and all(any(t["title"].casefold() == p for g in goals for t in g["topics"]) for p in parts):
+            raise Clarify("Which one? Give one topic at a time, each with its own minutes. For example: /done " + f["topic"][:len(parts[0])] + " 40 min")
         raise Clarify(f"I can't find a topic called {f['topic']}. Send /topics with a goal name to list its topics.")
 
     def topics(self, request, f, now):

@@ -82,6 +82,37 @@ class PeriodInTheSentenceTests(Sentences):
             ("Schedule yoga every day at 6 AM for 10 days", (), dict(title="yoga", count=10)))
 
 
+class EverydaySentencesTests(Sentences):
+    """Item 7: more ways to say an ordinary thing."""
+
+    def test_they_are_understood(self):
+        self.drafts(
+            ("Asha ke saath wali meeting cancel", ("asha", "ravi", "standup"), dict(kind="cancel", target="Meeting with Asha")),
+            ("रवि वाली मीटिंग रद्द करो", ("asha", "ravi"), dict(kind="cancel", target="Meeting with Ravi")),
+            ("subah wali walk 7 baje kar dijiye", ("mwalk", "ewalk", "yoga"), dict(kind="modify", target="Morning walk", time="07:00")),
+            ("Gym 45 minutes instead of 60", ("gym", "yoga"), dict(kind="modify", target="Gym", duration=45, time="07:00")),
+            ("Gym at 8 am instead", ("gym", "yoga"), dict(kind="modify", target="Gym", time="08:00")),
+            ("डेंटिस्ट का अपॉइंटमेंट शनिवार को कर दो", ("dentist", "gym"), dict(kind="modify", target="Dentist", date="2026-12-12", time="16:30")),
+            ("दिवाली से दो दिन पहले सुबह 9 बजे सफाई", (), dict(kind="civil_once", title="सफाई", date="2027-10-27", time="09:00")),
+            ("Schedule call tomorrow at 5 PM >> 6 tomorrow, 5 is too early", (), dict(kind="civil_once", title="call", date="2026-12-12", time="18:00")))
+
+    def test_questions_and_lists_are_answered(self):
+        for text, says in (("What do I have on Monday and when is Diwali?", r"14 Dec[\s\S]*29 October 2027|29 Oct 2027"), ("Is Dussehra in September or October next year?", "October 2027"),
+                           ("दिवाली कितने दिन बाद है?", "29 October 2027"), ("How many days until Diwali?", "29 October 2027")):
+            with self.subTest(text=text):
+                _, seen = self.said(text)
+                self.assertRegex(seen["reply"], says)
+        world, seen = self.said("Wake up at 6 and gym at 7 on Sunday morning")
+        found = [world.press(message, data)["did"][0] for message, _, data in seen["buttons"]]
+        self.assertEqual([(d["title"], d["date"], d["time"]) for d in found], [("Wake up", "2026-12-13", "06:00"), ("gym", "2026-12-13", "07:00")])
+
+    def test_what_is_no_wish_still_asks(self):
+        self.asks(("I finished Sandhi and Samasa", (), "(?i)one"), ("Ravi said cancel the meeting", ("asha", "ravi"), "."), ("I finished the laundry", (), "."),
+                  ("If I am free tomorrow, gym at 7 AM and yoga at 8 AM", (), "."), ("Ravi ko tabla seekhna hai", (), "."))
+        self.drafts(("Lunch with Asha tomorrow at 1 PM", ("asha", "ravi"), dict(kind="civil_once", title="Lunch with Asha")),
+                    ("Meeting with Neha at 5 PM tomorrow", ("asha", "ravi"), dict(kind="civil_once", title="Meeting with Neha")))
+
+
 class SunTests(Sentences):
     """Item 9: sunrise and sunset are the answer, not an apology."""
 
