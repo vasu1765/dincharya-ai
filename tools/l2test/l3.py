@@ -877,7 +877,7 @@ def m6_upgrade(env):
     check(c.wait_exit(env, 120) not in (None, 0), "Milestone 5 did not stop after an unknown result")
     check([r[0] for r in slots(env, held)] == ["uncertain"], f"{slots(env, held)}")
     env.admin.execute("UPDATE beta.slot s SET due=now()-interval '6 minutes' FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s", (late,))
-    U, R, operator, container, session = session_factory(env, 5, "M6_SCOPE")
+    U, R, operator, container, session = session_factory(env, 4, "M6_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
@@ -1028,7 +1028,7 @@ def renewal(env):
     check(env.proc.poll() is None and [r[0] for r in slots(env, held)] == ["uncertain"] and c.unsettled(env) == 1, "the bot did not go on")
     env.stop_worker()
     env.db_restart()
-    U, R, operator, container, session = session_factory(env, 4, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, 5, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
