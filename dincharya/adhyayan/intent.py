@@ -1,6 +1,6 @@
 """Local, deterministic study requests for preview and clarification."""
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 import re
 from urllib.parse import urlsplit
 
@@ -8,6 +8,8 @@ from dincharya.adhyayan.goal_text import DATED_UNTIL, SPAN, SPENT, DateQuestion,
 from dincharya.gregorian import WEEKDAYS
 from dincharya.local_intent import NEGATIVE, WRITE
 from dincharya.lunar_intent import Clarify, DIGITS
+from dincharya.plain_text import Sentence, whole
+from dincharya.read_fields import COUNT, WEEKDAY, a_date, dates_in, number
 from dincharya.recurring_intent import clock_text
 
 
@@ -291,6 +293,69 @@ def _report(raw, result):
                                           tail=full[len(raw):] if longer else ""))
 
 
+# The day of a report. "Kal" is yesterday only beside a word that tells of something done.
+_TOLD = re.compile(r"(?<!\S)(?:maine|मैंने|studied|practi[sc]ed|revised|read|worked|did|spent|finished|completed|done|gay[aie]|liya|li|diya|kiya|padh[ai]|seekh[ai]|hu[ai]|"
+                   r"गया|गई|गयी|लिया|ली|दिया|किया|पढ़[ाी]|सीख[ाी]|हुआ|हुई)(?![^\s,.!।])", re.I)
+_ON = r"(?:(?:on|ko|,) )*"
+
+
+def _said_day(raw, today, command):
+    """(`raw` without its day, the date) of "Vectors yesterday, 40 min", or None without a day. Clarify for a day that a report cannot have."""
+    s, found = Sentence(raw), []
+    def add(m, day):
+        words = [n for n, at in enumerate(s.at) if m.start() <= at < m.end()]
+        if not re.search(r"['’]s$", s.words[words[-1]][0], re.I):                      # "yesterday's homework" is a name
+            s.take(m)
+            found.append((s.words[words[0]].start(), s.words[words[-1]].end(), day))
+    for pattern, back in ((rf"{_ON}(?:the )?day before yesterday", 2), (rf"{_ON}yesterday", 1), ("(?:beete |बीते )?kal(?: ko)?", 1), ("parso(?: ko)?", 2), ("today", 0)):
+        if m := s.find(pattern):
+            if back and whole("kal|parso").search(m[0]) and not (command or _TOLD.search(raw)):
+                return None                                                             # "kal Vectors …": it can be tomorrow
+            add(m, today - timedelta(days=back))
+    if m := s.find(rf"({COUNT}) (day|week) (?:ago|before)"):
+        add(m, today - timedelta(days=number(m[1]) * (7 if m[2] == "week" else 1)))
+    for m, days, year in dates_in(s.free, today):
+        before = [day for back in (0, 1) if (day := a_date(today.year - back, days[0].month, days[0].day)) and day <= today] if days and not year else list(days)
+        near = before if year else [day for day in before if (today - day).days <= 100]
+        add(s.find(rf"{_ON}{re.escape(m[0])}(?: ko)?"), near[0] if len(near) == 1 or near and not year else None)
+    if m := s.find(rf"{_ON}(next )?(?:(?:last|this|past) )?({WEEKDAY})(?: ko)?"):
+        back = (today.weekday() - next(n for n, name in enumerate(WEEKDAYS) if name.lower() == m[2])) % 7
+        add(m, None if m[1] or not back and "last" not in m[0] else today - timedelta(days=back or 7))
+    if m := s.find("tomorrow"):
+        add(m, None)
+    if not found:
+        return None
+    if len(found) > 1 or found[0][2] is None or found[0][2] > today:
+        raise Clarify("Which day did you study? A report is for today or an earlier day, for example: /done Matrices 40 min yesterday, or on 8 December.")
+    first, last, day = found[0]
+    return re.sub(r"\s+([,.!।])", r"\1", " ".join(f"{s.text[:first].rstrip(' ,')} {s.text[last:].lstrip(' ,') if not s.text[:first].strip() else s.text[last:]}".split())).strip(" ,"), day
+
+
+def _dated(raw, today, result=None):
+    """The report in `raw` when it names its day, else None. `result` is that of a command."""
+    try:
+        said = _said_day(raw, today, result is not None)
+        if said is None:
+            return None
+        rest, day = said
+        if result is None:
+            natural = _natural(rest)
+            natural = natural and (_studied(rest) or natural)
+            if not natural or not (natural[0] == "done" or natural[0].startswith("studied ")):
+                return None
+            rest, result = natural[1], natural[0].split()[-1]
+            return LearningRequest("report", {**_report(tidy(rest), result).fields, "day": day, "if_known": True})
+        try:
+            whole_name = _report(raw, result)                       # a topic can be called "Yesterday"
+        except Clarify:
+            whole_name = None
+        return LearningRequest("report", {**_report(tidy(rest), result).fields, "day": day, "whole_name": whole_name})
+    except Clarify:
+        if result is None:
+            return None
+        raise
+
+
 def _setting(value):
     if match := re.fullmatch(rf"(\d+)\s*{_MINUTES}", value):
         return "session_minutes", _duration(match[1])
@@ -414,6 +479,8 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
             return None
         if name := _references(raw):
             return LearningRequest("references", {**_topic(re.sub(r"^(?:the|my|meri|mere|mera) ", "", tidy(name), flags=re.I)), "if_known": True})
+        if found := _dated(raw, today):
+            return found
         natural = _natural(raw)
         if not natural:
             return None
@@ -454,7 +521,14 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
     if name == "plan":
         return _plan(value, today)
     if name in ("done", "partial", "skip"):
-        return _report(value, {"done": "done", "partial": "partial", "skip": "skipped"}[name])
+        result = {"done": "done", "partial": "partial", "skip": "skipped"}[name]
+        try:
+            return _dated(value, today, result) or _report(value, result)
+        except Clarify as error:
+            try:
+                return LearningRequest("report", {**_report(value, result).fields, "or_ask": str(error)})
+            except Clarify:
+                raise error from None
     if name == "quiz":
         return LearningRequest("quiz", _topic(value))
     if name == "explain":

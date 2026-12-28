@@ -70,6 +70,53 @@ class SunTests(Sentences):
         self.drafts(("Schedule sunset walk tomorrow at 5 PM", (), dict(kind="civil_once", title="sunset walk")))
 
 
+class ReportOfAnEarlierDayTests(Sentences):
+    """Item 11: a report counts for the day that it names, and the revision date follows."""
+
+    def reported(self, text, world=None):
+        world, seen = self.said(text, world=world or self.world(goals=GOALS))
+        return world.saved_study, seen
+
+    def test_the_day_counts(self):
+        for text, kind, minutes, day, due in (
+                ("I studied Vectors yesterday, 40 min", "partial", 40, "2026-12-10", "2026-12-11"),
+                ("Yesterday I finished Vectors in 1 hour", "done", 60, "2026-12-10", "2026-12-11"),
+                ("kal maine Vectors 40 minute padha", "partial", 40, "2026-12-10", "2026-12-11"),
+                ("Vectors kal khatam ho gaya, 30 min", "done", 30, "2026-12-10", "2026-12-11"),
+                ("I practised Vectors on Wednesday for 30 minutes", "partial", 30, "2026-12-09", "2026-12-10"),
+                ("/done Vectors 40 min yesterday", "done", 40, "2026-12-10", "2026-12-11"),
+                ("/partial Vectors 20 min on 8 December", "partial", 20, "2026-12-08", "2026-12-09"),
+                ("I studied Vectors two days ago for 25 min", "partial", 25, "2026-12-09", "2026-12-10"),
+                ("कल मैंने Vectors 40 मिनट पढ़ा", "partial", 40, "2026-12-10", "2026-12-11"),
+                ("I revised Vectors for 30 min last Monday", "partial", 30, "2026-12-07", "2026-12-08"),
+                ("Day before yesterday I read Vectors for 45 minutes", "partial", 45, "2026-12-09", "2026-12-10"),
+                ("I finished Vectors yesterday >> 40 min", "done", 40, "2026-12-10", "2026-12-11")):
+            with self.subTest(text=text):
+                saved, seen = self.reported(text)
+                self.assertIsNotNone(saved, seen["reply"])
+                body = saved[1]
+                self.assertEqual((body["kind"], body["minutes"], body["day"], body["revision"]["due"]), (kind, minutes, day, due))
+                self.assertIn(f"{date.fromisoformat(day):%d %b %Y}", seen["shown"])
+
+    def test_a_newer_report_keeps_its_revision_date(self):
+        world = self.world(goals=GOALS)
+        world.reports = [dict(id=2, day="2026-12-11", kind="done", minutes=30, score=None, out_of=None, topic="Vectors", goal="Algebra")]
+        saved, seen = self.reported("I studied Vectors yesterday, 40 min", world)
+        self.assertEqual((saved[1]["day"], saved[1]["revision"]), ("2026-12-10", None))
+        self.assertIn("newer report", seen["shown"])
+
+    def test_today_and_the_future_stay(self):
+        for text in ("I studied Vectors, 40 min", "/done Vectors 40 min", "I studied Vectors today for 40 minutes"):
+            with self.subTest(text=text):
+                saved, _ = self.reported(text)
+                self.assertEqual((saved[1]["day"], saved[1]["revision"]["due"]), ("2026-12-11", "2026-12-12"))
+        saved, _ = self.reported("/done Yesterday 20 min")
+        self.assertEqual((saved[1]["day"], saved[1]["minutes"]), ("2026-12-11", 20))
+        for text in ("/done Vectors 40 min tomorrow", "kal Vectors padhna hai", "I finished the laundry yesterday", "Study Vectors tomorrow at 7 PM", "I will study Vectors on Monday for 40 min"):
+            with self.subTest(text=text):
+                self.assertIsNone(self.reported(text)[0])
+
+
 class ReferencesTests(Sentences):
     """Item 12: what /resource saved can be read back."""
 

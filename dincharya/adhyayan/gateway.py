@@ -486,6 +486,14 @@ class Study:
     # -- progress and revision -----------------------------------------------------------------------------------
     def report(self, request, learning, now):
         f = learning.fields
+        if f.get("whole_name") or f.get("or_ask"):          # the day, or a topic called "Yesterday"
+            titles = {t["title"].casefold() for g in self.goals() for t in g["topics"]}
+            if f.get("or_ask") and f["topic"].casefold() not in titles:
+                raise Clarify(f["or_ask"])
+            if f.get("whole_name") and f["whole_name"].fields["topic"].casefold() in titles:
+                learning = f["whole_name"]
+                f = learning.fields
+        day = f.get("day")
         if f["longer"]:                             # "Chapter 1/2" can be a topic, or a score for Chapter
             scope = [g for g in self.goals() if not f["goal"] or g["title"].casefold() == f["goal"].casefold()]
             titles = {t["title"].casefold() for g in scope for t in g["topics"]}
@@ -500,24 +508,30 @@ class Study:
         if f["minutes"] is None and f["score"] is None and f["result"] != "skipped" and not f.get("asked"):
             self.pending = (now.timestamp() + 900, "report", learning)
             return self.review.reply(request, f"How many minutes did you study {topic['title']}? For example, 40 min, or no minutes.")
-        return self.draft_report(request, goal, topic, f["result"], now, minutes=f["minutes"], score=f["score"], out_of=f["out_of"])
+        return self.draft_report(request, goal, topic, f["result"], now, minutes=f["minutes"], score=f["score"], out_of=f["out_of"], day=day)
 
-    def draft_report(self, request, goal, topic, kind, now, *, minutes=None, score=None, out_of=None, session=None, attempt=None, intro=""):
+    def draft_report(self, request, goal, topic, kind, now, *, minutes=None, score=None, out_of=None, session=None, attempt=None, intro="", day=None):
+        """`day`: the day that it counts for, today when none is said."""
         settings, today = self.settings(), now.astimezone(IST).date()
+        day = min(day or today, today)
         lines = [f"{goal['title']} / {topic['title']}",
                  KINDS[kind]
-                 + (f" · {minutes} min" if minutes is not None else "") + (f" · score {score}/{out_of}" if score is not None else "")]
+                 + (f" · {minutes} min" if minutes is not None else "") + (f" · score {score}/{out_of}" if score is not None else "")
+                 + (f" · on {day_text(day)}" if day < today else "")]
         revision = None
-        if settings["revision_enabled"]:
+        newer = day < today and any(r["topic"] == topic["title"] and r["day"] > day.isoformat() for r in self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"], 100)[0])
+        if newer:
+            lines.append("Next revision stays as it is" + (f": {day_text(topic['due'])}" if topic["due"] else "") + ", because there is a newer report.")
+        elif settings["revision_enabled"]:
             policy = RevisionPolicy.from_settings(settings)
-            box, due = next_item(topic["box"], kind, today, policy, score, out_of)
+            box, due = next_item(topic["box"], kind, day, policy, score, out_of)
             revision = dict(algorithm=ALGORITHM, box=box, due=due.isoformat())
             lines.append(f"Next revision: {day_text(due)} · step {box} of {len(policy.intervals)}")
         if topic["state"] != "done" and kind in ("done", "skipped"):
             left = [t["title"] for t in goal["topics"] if t["state"] in ("pending", "in_progress") and t["id"] != topic["id"]]
             lines.append(f"Next topic: {left[0]}" if left else "That was the last open topic.")
         body = dict(topic=topic["id"], kind=kind, minutes=minutes, score=score, out_of=out_of, session=session, attempt=attempt,
-                    day=today.isoformat(), revision=revision)
+                    day=day.isoformat(), revision=revision)
         return self.draft(request, "report", goal, body, intro + "\n".join(lines))
 
     def progress(self, request, f, now):
@@ -726,7 +740,7 @@ class Study:
             return self.review.reply(request, f"How many minutes did you study {topic['title']}? For example, 20 min, or no minutes.")
         if action == "done" and duration and duration <= 1440:
             minutes = duration
-        return self.draft_report(request, goal, topic, action, now, minutes=minutes, session=str(token),
+        return self.draft_report(request, goal, topic, action, now, minutes=minutes, session=str(token), day=starts.astimezone(IST).date(),
                                  intro=f"Session on {starts.astimezone(IST):%a %d %b, %H:%M}\n")
 
     def decide(self, request, token, origin, accept):

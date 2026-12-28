@@ -169,7 +169,7 @@ class World:
                            target_date=learning.fields["target_date"] and learning.fields["target_date"].isoformat())
 
             def report(self, request, learning, now):
-                return did(super().report(request, learning, now), kind="study_report", **{k: learning.fields[k] for k in ("topic", "minutes")})
+                return did(super().report(request, learning, now), kind="study_report", day=learning.fields.get("day") and learning.fields["day"].isoformat(), **{k: learning.fields[k] for k in ("topic", "minutes")})
 
             def review_command(self, request, f, now):
                 return did(super().review_command(request, f, now), kind="study_review")
