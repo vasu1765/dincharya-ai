@@ -70,4 +70,16 @@ the bot.
 ## Evidence
 
 Failing first: `test_reliability.py` did not import (no module), then 10 of the 64 tests of `test_personal_operate.py` failed. Then the code was written.
-The worker suite is `scripts/l2test.py --suite reliability`; the upgrade and the renewal with a held reminder are `L3-M6-UPGRADE` and `L3-RENEWAL`.
+
+Full run on 28 December 2026:
+
+| Run | Result |
+| --- | --- |
+| Offline, 2,871 tests in six parallel parts | 3 failures: `test_attended_operator`, `test_uat_l2r_native_graph`, `test_uat_l2r_supervisor`. A shared port and shared files; each of the three files passes alone |
+| Worker suites | `m2 --m4` 24/24, `reliability` 9/9, `study` 29/29, `lunar` 20/20, `language` 35/35, `companion` 14/14 |
+| `ux` | 22/24, then 24/24. After a crash during a reply the owner is now told; the test expected silence, and the next case failed because of it |
+| L3 upgrades and renewal | 4/5, then the fifth alone: `L3-M6-UPGRADE` could not start its container once (Docker exit 125, cause not found) |
+
+`L3-M6-UPGRADE` starts from a Milestone 5 database that stopped after an unknown result. `L3-RENEWAL` renews twice with a reminder that a crash left open.
+
+Not run: any real installation, real sleep of the laptop (a stopped process stood in for it), and Google Drive.
