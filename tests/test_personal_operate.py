@@ -1,11 +1,13 @@
 """Regular operation: STOP, maintenance, restarts and the end of the approval, with a fake installation and clock."""
 from datetime import datetime
+import errno
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import runpy
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -617,25 +619,31 @@ class TelegramNotices(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_what_telegram_certainly_did_not_take(self):
-        urllib = self.g["urllib"]
-
-        def outcome(error):
-            with mock.patch.object(urllib.request, "urlopen", side_effect=error):
+        def outcome(status=200, **errors):
+            with mock.patch("http.client.HTTPSConnection") as opened:
+                line = opened.return_value
+                line.getresponse.return_value.status = status
+                for name, error in errors.items():
+                    getattr(line, name).side_effect = error
                 return M["telegram"]("t", 101, "text")
 
-        self.assertFalse(outcome(urllib.error.URLError(ConnectionRefusedError())))
-        self.assertFalse(outcome(urllib.error.HTTPError("u", 429, "m", {}, None)))
-        for error in (urllib.error.HTTPError("u", 502, "m", {}, None), urllib.error.URLError(TimeoutError()), TimeoutError()):
+        for error in (socket.gaierror(), ConnectionRefusedError(), OSError(errno.ENETUNREACH, "x"), OSError(errno.EHOSTUNREACH, "x"),
+                      TimeoutError(), TimeoutError(errno.ETIMEDOUT, "x")):
+            self.assertIs(outcome(connect=error), False)
+        self.assertIs(outcome(429), False)
+        self.assertIs(outcome(), True)
+        for case in (dict(status=502), dict(request=TimeoutError()), dict(request=OSError(errno.ENETUNREACH, "x")),
+                     dict(getresponse=TimeoutError()), dict(getresponse=ConnectionResetError())):
             with self.assertRaises(OSError):
-                outcome(error)
+                outcome(**case)
 
     def test_at_night_it_makes_no_sound(self):
         for hour, silent in ((3, True), (9, False)):
-            with mock.patch.object(self.g["urllib"].request, "urlopen") as opened, \
+            with mock.patch("http.client.HTTPSConnection") as opened, \
                     mock.patch.object(self.g["time"], "time", return_value=datetime(2026, 12, 27, hour, 33, tzinfo=IST).timestamp()):
-                opened.return_value.__enter__.return_value.read.return_value = b"{}"
+                opened.return_value.getresponse.return_value.status = 200
                 self.assertTrue(M["telegram"]("t", 101, "text"))
-            self.assertEqual(json.loads(opened.call_args.args[0].data), dict(chat_id=101, text="text", disable_notification=silent))
+            self.assertEqual(json.loads(opened.return_value.request.call_args.args[2]), dict(chat_id=101, text="text", disable_notification=silent))
 
     def operate(self, it):
         M["operate"](it, clock=lambda: it.now, pause=it.pause)
@@ -671,6 +679,23 @@ class TelegramNotices(unittest.TestCase):
             self.assertEqual([p for p, _ in it.notices], [] if asked else [f"maintenance since {it.last}"])
             self.assertTrue(it.stop.exists())
             self.assertNotIn("run", it.log)
+
+    def test_a_recovered_maintenance_is_not_told_after_a_later_stop(self):
+        """Docker went away after the maintenance was recorded. The next attempt finds it done; then the runtime keeps stopping."""
+        it = Fake(scrub_age=20 * 3600, lives=[60] * 9, ends=T0 + 86400 * 20)
+        done, broken = it.maintain, [1]
+
+        def maintain():
+            done()
+            if broken.pop():
+                it.docker = it.now + 600
+                raise ValueError
+
+        it.maintain = maintain
+        work = lambda it: M["background"](it, clock=lambda: it.now, pause=it.pause)
+        with mock.patch.object(M["signal"], "signal"):
+            self.assertEqual(M["supervise"](it, work), 1)
+        self.assertEqual((it.log.count("run"), it.notices), (5, []))
 
     def test_the_facts_for_status_are_written_before_every_start(self):
         it = Fake(lives=[120], ends=T0 + 7200, scrub_age=600)

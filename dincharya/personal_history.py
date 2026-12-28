@@ -6,11 +6,29 @@ import os
 import sys
 import sysconfig
 import json
+import time
 
 
-def child(command, **options):
+def child(command, *, seconds=None, **options):
+    """`seconds` also counts the time the laptop sleeps, so that nothing waits for this calculation after waking."""
     try:
-        return subprocess.run(command,**options)
+        if seconds is None:
+            return subprocess.run(command,**options)
+        began=time.time()
+        text=options.pop("input")
+        options.update(stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        for name in ("timeout","capture_output"):
+            options.pop(name)
+        with subprocess.Popen(command,**options) as process:
+            while True:
+                try:
+                    out,err=process.communicate(text,timeout=0.5)
+                    return subprocess.CompletedProcess(command,process.returncode,out,err)
+                except TimeoutExpired:
+                    text=None
+                    if not 0<=time.time()-began<seconds:
+                        process.kill()
+                        raise
     except TimeoutExpired:
         raise TimeoutError("Calendar calculation timed out") from None
 
@@ -29,14 +47,14 @@ def _child_env():
     return env
 
 
-def lookup(question,detailed,kernel,wheel,*,structured=False):
+def lookup(question,detailed,kernel,wheel,*,structured=False,seconds=None):
     from dincharya.attended_runtime import verify_wheel
     verify_wheel(wheel)
     if len(question)>160:
         return {"text":"Please give one Delhi date and optional local time.","context":None} if structured else "Please give one Delhi date and optional local time."
     r=child([sys.executable,"-I","-S","-B",str(Path(__file__).resolve()),str(wheel),
                       str(kernel),("structured-" if structured else "")+("detail" if detailed else "brief")],input=question,text=True,
-                     env=_child_env(),cwd="/",timeout=30,capture_output=True,close_fds=True)
+                     env=_child_env(),cwd="/",timeout=30,seconds=seconds,capture_output=True,close_fds=True)
     if r.returncode or not 0<len(r.stdout)<=4096:
         raise RuntimeError("Historical calculation unavailable")
     return json.loads(r.stdout) if structured else r.stdout

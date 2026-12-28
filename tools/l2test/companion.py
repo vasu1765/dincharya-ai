@@ -214,7 +214,7 @@ def later_epoch(env):
 def later_broken(env):
     """An error in the new database functions leaves ordinary reminders as they are."""
     title, pid = make(env, "Drum", 16)
-    changed = ("reserve_daily_notice(bigint,bigint)", "press_reminder(bigint,bigint,bigint,text)")
+    changed = ("reserve_daily_notice(bigint,bigint,uuid[])", "press_reminder(bigint,bigint,bigint,text)")
     for name in changed:
         env.admin.execute(f"REVOKE EXECUTE ON FUNCTION beta.{name} FROM personal_gateway")
     try:
@@ -303,6 +303,44 @@ def later_unmatched(env):
     check(got == ["I already sent this reminder again."], f"{got}")
 
 
+def later_refused(env):
+    """Telegram refuses one Later. Another that is due goes at once, and the refused one comes a minute later. Early in the day:
+    the overlap check refuses a time after the first 16 appointments of a day."""
+    names = [make(env, name, 5, minute=15 * n) for n, name in enumerate(("Rebab", "Banjo"))]
+    entries = [remind(env, *name) for name in names]
+    for entry in entries:
+        pressed(env, entry, "Later 10 min", "Again at ")
+    env.api.add_fault("refuse", contains=f"{names[0][0]} · ")
+    mark = env.api.mark()
+    for entry in entries:
+        make_due(env, entry)
+    one(wait_named(env, mark, names[1][0], 20))
+    check([e["outcome"] for e in named(env, mark, names[0][0])] == ["refused"], "not refused, or tried again at once")
+    until = time.monotonic() + 75
+    while len(named(env, mark, names[0][0])) < 2 and time.monotonic() < until:
+        time.sleep(0.5)
+    nothing(env, names[0][0], 6)
+    check([e["outcome"] for e in named(env, mark, names[0][0])] == ["refused", "ok"], "not exactly once")
+
+
+def day_over(env):
+    """A morning message prepared before midnight cannot start after it. The one of today can."""
+    env.stop_worker()
+    with env.pg.connect() as conn:
+        who = conn.execute("SELECT epoch,recipient,bot FROM beta.authority").fetchone()
+        conn.execute("DELETE FROM beta.daily_notice WHERE kind='morning'")
+        for days, starts in ((1, False), (0, True)):
+            ticket, = conn.execute("INSERT INTO beta.daily_notice(epoch,kind,day,due) VALUES(%s,'morning',"
+                                   "(now() AT TIME ZONE 'Asia/Kolkata')::date-%s,now()) RETURNING id", (who[0], days)).fetchone()
+            conn.execute("SET SESSION AUTHORIZATION personal_gateway")
+            conn.execute("SELECT beta.acquire()")
+            got, = conn.execute("SELECT beta.start_daily_notice(%s,%s,%s)", (*who[1:], ticket)).fetchone()
+            conn.execute("RESET SESSION AUTHORIZATION")
+            check(got is starts, f"{days} days ago: started {got}")
+        conn.execute("DELETE FROM beta.daily_notice WHERE kind='morning'")
+    env.restart(kill=False)
+
+
 def setting(env, value, *expect):
     shown = ask(env, f"/settings set morning_message {value}", *expect)
     mark = env.api.mark()
@@ -322,7 +360,8 @@ def mornings(env, mark, seconds=0):
 
 
 def next_day(env):
-    env.admin.execute("UPDATE beta.daily_notice SET day=day-1 WHERE kind='morning'")
+    for days in (-1000, 999):                               # two steps: the days are unique
+        env.admin.execute("UPDATE beta.daily_notice SET day=day+%s WHERE kind='morning'", (days,))
 
 
 def morning(env):
@@ -361,4 +400,4 @@ def morning(env):
 CASES = [("CP-LATER-ONCE", later_once), ("CP-LATER-CRASH", later_crash), ("CP-LATER-SECOND", later_second), ("CP-LATER-NEWEST", later_newest),
          ("CP-LATER-GONE", later_gone), ("CP-LATER-EPOCH", later_epoch), ("CP-LATER-BROKEN", later_broken), ("CP-LATER-UNKNOWN", later_unknown),
          ("CP-LATER-DONE-ALL", later_done_all), ("CP-LATER-REPLACED", later_replaced), ("CP-LATER-LATE", later_late),
-         ("CP-LATER-OVERDUE", later_overdue), ("CP-LATER-UNMATCHED", later_unmatched), ("CP-MORNING", morning)]
+         ("CP-LATER-OVERDUE", later_overdue), ("CP-LATER-UNMATCHED", later_unmatched), ("CP-LATER-REFUSED", later_refused), ("CP-MORNING", morning), ("CP-MORNING-OVER", day_over)]

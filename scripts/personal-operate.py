@@ -23,6 +23,7 @@ stays off until the owner types `enable`. A shutdown, or Docker or the internet 
 from datetime import datetime, timedelta, timezone
 import fcntl
 from hashlib import sha256
+import http.client
 import json
 import os
 from pathlib import Path
@@ -35,8 +36,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 
 IST = timezone(timedelta(hours=5, minutes=30))
 STATE = Path.home() / ".local/state/dincharya-personal"
@@ -331,20 +330,20 @@ class Installation:
 def telegram(token, owner, text):
     """False when Telegram certainly did not take the message. An unknown outcome raises."""
     silent = datetime.fromtimestamp(time.time(), IST).hour < 7         # the maintenance runs at 03:30
-    request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", headers={"Content-Type": "application/json"},
-                                     data=json.dumps(dict(chat_id=owner, text=text, disable_notification=silent)).encode())
+    line = http.client.HTTPSConnection("api.telegram.org", timeout=10)
     try:
-        with urllib.request.urlopen(request, timeout=10) as reply:
-            json.loads(reply.read())
-        return True
-    except urllib.error.HTTPError as exc:
-        if exc.code < 500:
+        try:
+            line.connect()
+        except OSError:                         # no network, no route, no answer: nothing was sent yet
             return False
-        raise
-    except urllib.error.URLError as exc:        # raised only while connecting or sending
-        if isinstance(exc.reason, (socket.gaierror, ConnectionRefusedError)):
-            return False
-        raise
+        line.request("POST", f"/bot{token}/sendMessage", json.dumps(dict(chat_id=owner, text=text, disable_notification=silent)),
+                     {"Content-Type": "application/json"})
+        status = line.getresponse().status
+    finally:
+        line.close()
+    if status >= 500:
+        raise OSError(f"HTTP {status}")
+    return status == 200
 
 
 def tell_problems(it, now, ends):
@@ -472,6 +471,7 @@ def weekly_check(it, now):
 
 
 def operate(it, clock=time.time, pause=time.sleep):
+    it.failing = None                           # an earlier attempt that Docker interrupted says nothing about this one
     refuse_unfinished_upgrade()
     opens, ends = it.approval()
     if clock() < opens <= clock() + 900:        # a renewal opens ten minutes after its cutover

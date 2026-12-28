@@ -329,6 +329,7 @@ class LiveReview(AnswerButtons,PersonalReview):
     lunar_notice_after=0
     daily_notices=False         # set by configure_daily_notices when e0040_00 is installed
     daily_notice_after=0
+    daily_notice_retry,daily_notice_text={},None    # when a failed message is tried again; the prepared morning text
     host_status=None            # the file of the host script and the end of the approval, set by run()
     approval_end=None
     draft=None                  # the newest preview, see conversation.Draft
@@ -1809,7 +1810,7 @@ def run(root,revision,host,*,recovery=None):
             return stack.enter_context(httpx.Client(transport=transport,timeout=4,trust_env=False,follow_redirects=False))
         tg=DailyTelegram(client(telegram_transport(tls,"laptop-beta")),(root/"bot.key").read_text().strip(),a,gate,stopped,api_base)
         review=LiveReview(gateway,key,a,tg,
-            lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily"),
+            lambda q,d,**limit:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily",**limit),
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
         review.journal_application=journal_application
         review.configure_conflict_router()

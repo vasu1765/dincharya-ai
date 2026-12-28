@@ -8,7 +8,9 @@ from dincharya.feedback_intent import IST
 from dincharya.lunar_continuity import _not_sent
 
 EVERY = 5       # seconds between looks
-RETRY = 60      # after an error, or when Telegram certainly got nothing
+RETRY = 60      # after an error; for one message, when Telegram certainly got nothing
+FRESH = 30      # the prepared morning text is sent within this time, or prepared again
+CALENDAR = 10   # seconds for its calendar lines
 DONE = ("Done", "rem/done")
 BUTTONS = ui.keyboard([[("Later 10 min", "rem/10"), ("Later 1 hour", "rem/60"), DONE]])
 NO_CALENDAR = "Tithi and sunrise are not available now. Try /panchang."
@@ -19,6 +21,10 @@ GONE = "This schedule was cancelled or changed. No later reminder."
 
 def reminder_text(title, starts):
     return f"{title} · {starts.astimezone(IST):%d %b %Y, %I:%M %p} IST"
+
+
+def _now():
+    return datetime.now(IST)
 
 
 def _log(error):
@@ -33,7 +39,7 @@ def morning_text(review, now):
     rows = review.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)", (review.owner, review.bot, day, day, True)).fetchall()
     text = agenda(rows, now, "/today") + (review.study.agenda_note(now) if review.study is not None else "")
     try:
-        answer = review.lookup(f"{day.isoformat()} Delhi", False)["text"]
+        answer = review.lookup(f"{day.isoformat()} Delhi", False, seconds=CALENDAR)["text"]
         calendar = "\n".join(line for line in answer.split("\n") if line.startswith(("Sunrise: ", "Tithi at sunrise: ")))
     except Exception as error:
         _log(error)
@@ -43,30 +49,55 @@ def morning_text(review, now):
 
 def send_due(review, now):
     """Send the one message that is due. True once its delivery is stored. `now` is a monotonic time. The start of sending is
-    committed first, so an unknown outcome is never followed by a second message; /status counts it."""
+    committed first, so an unknown outcome is never followed by a second message; /status counts it. A message that failed waits
+    for its own next attempt and holds up no other."""
     if not review.daily_notices or now < review.daily_notice_after:
         return False
     review.daily_notice_after = now + EVERY
     try:
-        return _send(review)
+        return _send(review, now)
     except Exception as error:
         _log(error)
         review.daily_notice_after = now + RETRY
         return False
 
 
-def _send(review):
+def _send(review, now):
     who = review.owner, review.bot
-    row = review.conn.execute("SELECT * FROM beta.reserve_daily_notice(%s,%s)", who).fetchone()
+    review.daily_notice_retry = {ticket: at for ticket, at in review.daily_notice_retry.items() if at > now}
+    row = review.conn.execute("SELECT * FROM beta.reserve_daily_notice(%s,%s,%s)", (*who, list(review.daily_notice_retry))).fetchone()
     if row is None:
         return False
-    ticket, what, _, title, starts, origin = row
+    try:
+        return _deliver(review, now, who, *row)
+    except Exception as error:
+        _log(error)
+        review.daily_notice_retry[row[0]] = now + RETRY
+        return False
+
+
+def _prepared(review, now, ticket, day):
+    """The morning text, or None after preparing it: the loop first looks after ordinary reminders, then this message is due again."""
+    clock, ready = _now(), review.daily_notice_text
+    review.daily_notice_text = None
+    if clock.date() != day:             # just after midnight: this day is over
+        return None
+    if ready and ready[0] == ticket and 0 <= (clock - ready[1]).total_seconds() < FRESH:
+        return ready[2]
+    review.daily_notice_text = ticket, clock, morning_text(review, clock)
+    review.daily_notice_after = now
+    return None
+
+
+def _deliver(review, now, who, ticket, what, day, title, starts, origin):
     if what == "cancelled":
         _edit(review, origin, f"{reminder_text(title, starts)}\n{GONE}", [])
         return False
     body = dict(chat_id=review.owner)
     if what == "morning":
-        body["text"] = morning_text(review, datetime.now(IST))
+        body["text"] = _prepared(review, now, ticket, day)
+        if body["text"] is None:
+            return False
     else:
         body.update(text=reminder_text(title, starts), reply_markup=BUTTONS)
     if review.conn.execute("SELECT beta.start_daily_notice(%s,%s,%s)", (*who, ticket)).fetchone() != (True,):

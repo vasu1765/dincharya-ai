@@ -20,7 +20,10 @@ The sections below are the design. These points differ:
 - **Other messages of the event:** when Done or a newer Later ends their waiting Later, they are edited once to `Done.` or `Replaced by a newer Later.`
 - **Unknown message:** if Telegram delivered a repeated reminder but its answer was lost, its buttons say
   `I can’t match this message to a reminder. See /today.`
-- **Morning message** waits while an ordinary reminder is due within 45 seconds, because the calendar can take up to 30 seconds.
+- **Morning message** is prepared in one pass of the loop and sent in the next, so ordinary reminders come in between. It waits while one is due within
+  45 seconds. Its calendar lines get 10 seconds, counted by the clock on the wall, so a sleep ends them. A text older than 30 seconds is prepared again.
+- **Midnight:** a morning message whose day is over never starts. That day is missed; the next one comes at its time.
+- **Refused messages** wait a minute each and hold up no other. Later comes before the morning message.
 - **`/status`** counts unconfirmed messages of the last 7 days, and shows the line only when there are any.
 - **Setting:** `7:00 AM`, `7 am`, `07:00` or `off`. An open preview or question stays open when a reminder button is pressed.
 - **An error in the new code** is logged and tried again after a minute. A failed press says `That did not work. Please press again.`

@@ -1,5 +1,5 @@
 """The morning message, Later and Done: texts, buttons and delivery outcomes. Offline, with fakes and invented data."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import unittest
 from unittest.mock import Mock, patch
 from uuid import UUID
@@ -18,13 +18,19 @@ AGAIN = datetime(2026, 12, 27, 13, 40, tzinfo=timezone.utc)
 NOW = datetime(2026, 12, 27, 1, 30, tzinfo=timezone.utc)          # 7:00 AM in India
 TEXT = "Yoga · 27 Dec 2026, 07:00 PM IST"
 LATER = (TICKET, "later", None, "Yoga", STARTS, 41)
-MORNING = (TICKET, "morning", date(2026, 12, 27), None, None, None)
+MORNING = (UUID("44444444-4444-4444-8444-444444444444"), "morning", date(2026, 12, 27), None, None, None)
+OTHER = (UUID("33333333-3333-4333-8333-333333333333"), *LATER[1:])
 SKY = {"text": "Sun, 27 Dec 2026 · New Delhi (IST)\nSunrise: 7:12 AM · Sunset: 5:32 PM\nTithi at sunrise: Krishna Chaturthi\nPausha"}
+
+
+def at(moment):
+    return patch.object(dn, "_now", return_value=moment.astimezone(dn.IST), create=True)
 
 
 class Fake:
     """A review whose database hands out `rows` in turn and whose transport answers with `answer`."""
     owner, bot, daily_notices, daily_notice_after, can_start, study = 101, 102, True, 0, True, None
+    daily_notice_retry, daily_notice_text = {}, None
 
     def __init__(self, *rows, answer=None, press=None, agenda=()):
         self.rows, self.answer, self.pressed, self.agenda = list(rows), answer, press, list(agenda)
@@ -34,12 +40,19 @@ class Fake:
     def execute(self, sql, args=()):
         result = Mock()
         if "reserve_daily_notice" in sql:
-            result.fetchone.return_value = self.rows.pop(0) if self.rows else None
+            row = next((row for row in self.rows if row[0] not in (args[2] if args[2:] else ())), None)      # as the database: it stays due until it starts
+            result.fetchone.return_value = row
+            self.reserved = row and row[0]
         elif "start_daily_notice" in sql:
             self.log.append("start")
             result.fetchone.return_value = (self.can_start,)
+            if self.can_start:
+                self.started = next(row for row in self.rows if row[0] == args[2])
+                self.rows.remove(self.started)
         elif "finish_daily_notice" in sql:
             self.log.append(("finish", args[3]))
+            if args[3] is None:
+                self.rows.append(self.started)
             result.fetchone.return_value = (True,)
         elif "press_reminder" in sql:
             self.log.append(("press", *args[2:]))
@@ -85,13 +98,29 @@ class Delivery(unittest.TestCase):
         refused = httpx.HTTPStatusError("x", request=Mock(), response=Mock(status_code=429))
         for error in (RuntimeError("Transport stopped"), httpx.ConnectError("x"), httpx.ConnectTimeout("x"), refused):
             with self.subTest(error=error):
-                review = Fake(LATER, LATER, answer=error)
+                review = Fake(LATER, answer=error)
                 self.assertFalse(dn.send_due(review, 100))
                 self.assertEqual(review.finished(), [None])
                 self.assertFalse(dn.send_due(review, 100 + dn.RETRY - 1))
                 self.assertEqual(len(review.sent()), 1)
                 review.answer = None
-                self.assertTrue(dn.send_due(review, 100 + dn.RETRY))
+                self.assertTrue(dn.send_due(review, 100 + dn.RETRY + dn.EVERY))
+
+    def test_a_refused_message_holds_up_no_other(self):
+        """A refused morning message or Later waits a minute; another one goes at the next look."""
+        for first, second in ((MORNING, LATER), (LATER, OTHER)):
+            review = Fake(first, answer=httpx.ConnectError("x"))
+            with at(NOW):
+                for look in (100, 105):                     # a morning message is prepared at the first look
+                    dn.send_due(review, look)
+                self.assertEqual(review.finished(), [None])
+                review.answer = None
+                review.rows.insert(0, second)
+                self.assertTrue(dn.send_due(review, 110))
+                self.assertEqual(review.sent()[-1]["text"], TEXT)
+                self.assertFalse(dn.send_due(review, 115))
+                self.assertEqual([dn.send_due(review, look) for look in (165, 170)], [first is LATER, first is MORNING])     # prepared again
+            self.assertEqual(review.rows, [])
 
     def test_an_unknown_outcome_is_never_given_back(self):
         broken = httpx.HTTPStatusError("x", request=Mock(), response=Mock(status_code=502))
@@ -136,7 +165,7 @@ class Morning(unittest.TestCase):
         self.assertEqual(dn.morning_text(review, NOW),
                          "Today, Sun, 27 Dec 2026 (IST)\n7:15 AM · Walk\n\nStudy\nMaths: next topic Matrices\nRevision due: 2 · /review\n\n"
                          "Sunrise: 7:12 AM · Sunset: 5:32 PM\nTithi at sunrise: Krishna Chaturthi")
-        review.lookup.assert_called_once_with("2026-12-27 Delhi", False)
+        review.lookup.assert_called_once_with("2026-12-27 Delhi", False, seconds=10)
 
     def test_empty_and_without_learning(self):
         self.assertEqual(dn.morning_text(Fake(), NOW), "Today, Sun, 27 Dec 2026 (IST)\nNo appointments.\n\n"
@@ -148,12 +177,47 @@ class Morning(unittest.TestCase):
             review.lookup = lookup
             self.assertEqual(dn.morning_text(review, NOW), "Today, Sun, 27 Dec 2026 (IST)\nNo appointments.\n\n" + dn.NO_CALENDAR)
 
-    def test_it_is_built_before_the_start_and_has_no_buttons(self):
+    def test_it_is_prepared_in_one_pass_and_sent_in_the_next(self):
+        """Between the two, the loop delivers ordinary reminders. The database is asked again before the message goes out."""
         review = Fake(MORNING)
-        review.lookup.side_effect = lambda *_: review.log.append("lookup") or SKY
-        self.assertTrue(dn.send_due(review, 100))
-        self.assertEqual(review.log[:2], ["lookup", "start"])
+        review.lookup.side_effect = lambda *_, **__: review.log.append("lookup") or SKY
+        with at(NOW):
+            self.assertFalse(dn.send_due(review, 100))
+            self.assertEqual(review.log, ["lookup"])
+            waiting, review.rows = review.rows, []          # an ordinary reminder is due now
+            self.assertFalse(dn.send_due(review, 100))
+            review.rows, review.daily_notice_after = waiting, 0
+            self.assertTrue(dn.send_due(review, 100))
+        self.assertEqual([x if isinstance(x, str) else x[0] for x in review.log], ["lookup", "start", "sendMessage", "finish"])
         self.assertEqual(set(review.sent()[0]), {"chat_id", "text"})
+
+    def test_an_old_text_is_prepared_again(self):
+        """The laptop slept after or during the preparation."""
+        review = Fake(MORNING)
+        with at(NOW):
+            dn.send_due(review, 100)
+        with at(NOW + timedelta(hours=1)):
+            self.assertFalse(dn.send_due(review, 100))
+            self.assertEqual((review.lookup.call_count, review.log), (2, []))
+            self.assertTrue(dn.send_due(review, 100))
+
+    def test_never_for_a_day_that_is_over(self):
+        review = Fake(MORNING)
+        with at(NOW + timedelta(days=1)):
+            self.assertFalse(dn.send_due(review, 100))
+        review.lookup.assert_not_called()
+        self.assertEqual(review.log, [])
+
+    def test_a_sleep_during_the_calendar_step_ends_it(self):
+        """The clock jumps while the calculation runs: it is stopped at once, not after its full time."""
+        import sys, time
+        from dincharya import personal_history as ph
+        began, clock = time.monotonic(), Mock(side_effect=[1000.0] + [5000.0] * 20)
+        with patch.object(ph, "time", Mock(time=clock)), self.assertRaises(TimeoutError):
+            ph.child([sys.executable, "-c", "import time; time.sleep(8)"], input="x", text=True, capture_output=True, timeout=30, seconds=10)
+        self.assertLess(time.monotonic() - began, 5)
+        done = ph.child([sys.executable, "-c", "import time; time.sleep(1.2); print(input())"], input="x", text=True, capture_output=True, timeout=30, seconds=10)
+        self.assertEqual((done.returncode, done.stdout), (0, "x\n"))
 
 
 class Buttons(unittest.TestCase):

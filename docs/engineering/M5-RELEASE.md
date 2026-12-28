@@ -43,6 +43,6 @@ Interruption and rollback are as in [the M3 release](M3-RELEASE.md#1-upgrade-abo
 ## Known limits
 
 - An unconfirmed morning message or Later reminder is never sent again; `/status` counts it.
-- A morning message for a day on which the laptop was off all day is not sent later.
+- A morning message for a day on which the laptop was off all day, or that could not start before midnight, is not sent later.
 - After a rollback to Milestone 4 the new settings are gone, because the earlier database comes back.
 - Problems other than maintenance, restore check and approval are still told by the Windows message only.

@@ -84,7 +84,7 @@ class Export(unittest.TestCase):
         self.assertTrue(sql.startswith("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;") and sql.endswith("ROLLBACK;\n"))
         self.assertEqual(sql.count(";"), 5)
         for private in ("recipient", "bot", "chat", "message", "sha256", "lease", "journal", "request"):
-            self.assertNotIn(private, sql)
+            self.assertNotIn(private, sql.replace("n.message IS NULL", ""))        # whether it arrived, never its number
 
     def test_repeats_in_words(self):
         def words(**changes):
@@ -96,6 +96,17 @@ class Export(unittest.TestCase):
         lunar = dict(frequency="monthly", month=None, convention="amanta", ordinals=[11])
         self.assertEqual(words(lunar=lunar), "Every month on Shukla Ekadashi (Amanta months)")
         self.assertEqual(words(lunar=dict(lunar, ordinals=[11, 26])), "Every month on Ekadashi in both Pakshas (Amanta months)")
+
+    def test_the_lunar_choices_are_in_both_files(self):
+        lunar = dict(frequency="monthly", month=None, convention="amanta", ordinals=[25], months="ordinary", repeated="review", basis="sunrise")
+        code, _ = self.export(report(schedules=[schedule(repeat="once", lunar=lunar), schedule()]))
+        self.assertEqual(code, 0)
+        rows = json.loads((self.folder / "schedules.json").read_text())
+        with open(self.folder / "schedules.csv", encoding="utf-8-sig", newline="") as file:
+            sheet = list(csv.DictReader(file))
+        self.assertEqual((rows[0]["repeat"], rows[0]["lunar"]), ("Every month on Krishna Dashami (Amanta months)", dict(lunar, paksha="krishna")))
+        self.assertEqual(json.loads(sheet[0]["lunar"]), rows[0]["lunar"])
+        self.assertEqual((rows[1]["lunar"], sheet[1]["lunar"]), (None, ""))
 
     def test_the_calendar_has_one_utc_event_a_date_in_short_lines(self):
         text = T["calendar"]([dict(number=7, title="पूजा; a, b " * 9, starts="2027-01-01 03:30", ends=None, schedule=RULE)])

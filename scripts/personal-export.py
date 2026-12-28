@@ -43,12 +43,16 @@ PARTS = {
         to_char(s.at_time,'HH24:MI') AS time,s.duration_minutes AS minutes,s.offsets AS reminders_minutes_before,
         c.target AS replaces,s.gregorian AS repeat_rule,
         coalesce((SELECT json_build_object('frequency',min(q.frequency),'month',min(q.month),'convention',min(q.convention),
-                    'ordinals',json_agg(DISTINCT q.ordinal))
+                    'ordinals',json_agg(DISTINCT q.ordinal),'months',min(q.intercalation),'repeated',min(q.repeated),'basis',min(q.birth_basis))
            FROM (SELECT g.profile FROM beta.lunar_generic_rule g WHERE g.rule=s.id
                  UNION SELECT m.profile FROM beta.lunar_rule_member m WHERE m.rule=s.id) x
            JOIN beta.lunar_profile q ON q.digest=x.profile HAVING count(*)>0),
-          (SELECT json_build_object('name',l.lunar_key,'annual',l.annual) FROM beta.lunar_schedule l WHERE l.rule=s.id),
-          (SELECT json_build_object('name','Dashami','annual',false) FROM beta.monthly_dashami_rule d WHERE d.rule=s.id)) AS lunar
+          -- before the next one: an early monthly rule has a row there too
+          (SELECT json_build_object('frequency','monthly','month',NULL,'convention',d.convention,'ordinals',json_build_array(25),
+                    'months',l.month_kind,'repeated',l.repeated,'basis',l.basis)
+           FROM beta.monthly_dashami_rule d JOIN beta.lunar_schedule l ON l.rule=d.rule WHERE d.rule=s.id),
+          (SELECT json_build_object('name',l.lunar_key,'annual',l.annual,'months',l.month_kind,'repeated',l.repeated,'basis',l.basis)
+           FROM beta.lunar_schedule l WHERE l.rule=s.id)) AS lunar
         FROM saved s LEFT JOIN beta.ui_change c ON c.proposal=s.id AND c.action='replace' AND c.outcome='replaced'""",
                   "first_day,time,schedule", "SELECT count(*) FROM saved"),
     "single-date-changes": (f"""SELECT s.id AS schedule,s.title,{ist('o.starts')} AS date,
@@ -70,6 +74,13 @@ PARTS = {
         (SELECT {ist('max(a.at)')} FROM beta.attempt a WHERE a.slot_id=l.id AND a.outcome='sent') AS sent,s.id AS schedule
         FROM beta.slot l JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule""",
                   "due,title,minutes_before", "SELECT count(*) FROM beta.slot"),
+    "later-reminders": (f"""SELECT s.title,{ist('o.starts')} AS event,{ist('n.pressed_at')} AS pressed,{ist('n.due')} AS due,
+        CASE WHEN n.closed='done' THEN 'done' WHEN n.closed='covered' THEN 'replaced by another reminder' WHEN n.closed='cancelled' THEN 'not sent'
+             WHEN n.started_at IS NULL THEN CASE WHEN n.epoch=(SELECT epoch FROM beta.authority) THEN 'planned' ELSE 'ended by a restore' END
+             WHEN n.message IS NULL THEN 'may not have arrived' ELSE 'sent' END AS state,
+        CASE WHEN NOT n.message IS NULL THEN {ist('n.started_at')} END AS sent,s.id AS schedule
+        FROM beta.daily_notice n JOIN beta.slot l ON l.id=n.slot JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule""",
+                        "due,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE kind='later'"),
     "learning-goals": (f"""SELECT g.id AS goal_id,g.title AS goal,g.state,g.domain_tag AS area,g.skill_level AS level,g.target_date::text AS deadline,
         g.weekly_minutes,{ist('g.created')} AS created FROM adhyayan.goal g""", "created,goal_id", "SELECT count(*) FROM adhyayan.goal"),
     "learning-topics": ("""SELECT g.title AS goal,t.position,t.title AS topic,t.state,t.estimated_minutes,t.goal AS goal_id
@@ -114,14 +125,17 @@ def read(container):
     return json.loads(run.stdout)
 
 
+def paksha(ordinals):
+    return "both" if len(ordinals) == 2 else "shukla" if ordinals[0] <= 15 else "krishna"
+
+
 def repeat(row):
     """The repeat of one schedule in words."""
     lunar, first = row["lunar"], datetime.fromisoformat(row["first_day"])
     if lunar and "ordinals" in lunar:
         from dincharya.daily_live import lunar_repeat
         n = lunar["ordinals"]
-        paksha = "both" if len(n) == 2 else "shukla" if n[0] <= 15 else "krishna"
-        return f"{lunar_repeat(lunar['frequency'], (n[0] - 1) % 15 + 1, lunar['month'], paksha=paksha)} ({lunar['convention'].title()} months)"
+        return f"{lunar_repeat(lunar['frequency'], (n[0] - 1) % 15 + 1, lunar['month'], paksha=paksha(n))} ({lunar['convention'].title()} months)"
     if lunar:
         return f"{'Every year' if lunar['annual'] else 'Lunar date'}: {lunar['name'].replace('_', ' ')}"
     if row["repeat_rule"]:
@@ -162,7 +176,8 @@ def write(folder, report):
     folder.mkdir(mode=0o700)
     for row in report["schedules"]["rows"]:
         row["repeat"] = repeat(row)
-        del row["lunar"]
+        if row["lunar"] and "ordinals" in row["lunar"]:
+            row["lunar"]["paksha"] = paksha(row["lunar"]["ordinals"])
     found = {}
     for name, part in report.items():
         rows = part["rows"]

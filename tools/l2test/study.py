@@ -550,7 +550,7 @@ def backup(env):
 def export(env):
     """scripts/personal-export.py beside the running worker: every file holds what the database holds, and nothing changes."""
     from .lunar import make as lunar_rule, publish
-    t, x, old, gone, never = (f"{name} {tag()}" for name in ("Taken", "Out", "Walk", "Gone", "Unsure"))
+    t, x, old, gone, never, legacy = (f"{name} {tag()}" for name in ("Taken", "Out", "Walk", "Gone", "Unsure", "Legacy"))
     gid = make(env, t, x)
     save(env, ask(env, f"/resource {x} book Chapter 3"), "Reference saved")
     save(env, ask(env, f"/done {x} 25 min"), "Report saved")
@@ -567,12 +567,19 @@ def export(env):
     publish(env, 6, -5, 40, (7, 36), months="amanta")
     lunar = f"vrata {tag()}"
     lunar_rule(env, lunar, 6, "1:45 AM", months="amanta")
+    press(env, *confirmation(say(env, f"Schedule {legacy} every day at 1:55 AM; none")))        # then as an early release stored it
+    early = one(env, "SELECT id FROM beta.proposal WHERE title=%s", legacy)[0]
+    env.admin.execute("INSERT INTO beta.lunar_schedule VALUES(%s,'delhi-krishna-dashami-monthly-2027-2028-v1','ordinary',false,'sunrise','review')", (early,))
+    env.admin.execute("INSERT INTO beta.monthly_dashami_rule VALUES(%s,'purnimanta')", (early,))
     end, state = time.monotonic() + 150, None
     while state != ("sent",) and time.monotonic() < end:
         time.sleep(1)
         state = one(env, """SELECT s.state FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule
                             WHERE p.title=%s""", old)
     check(state == ("sent",), f"the reminder did not come: {state}")
+    time.sleep(1.5)
+    came = max(i for i, m in env.api.messages.items() if m.get("text", "").startswith(f"{old} · "))
+    press(env, came, "rem/10")
     env.admin.execute("ALTER ROLE personal_backup LOGIN")       # as provisioned on the laptop
     folder, before = env.run_dir / "export", env.snapshot()
     done = subprocess.run([sys.executable, "-B", str(REPO / "scripts/personal-export.py"), str(folder), env.pg.name],
@@ -582,6 +589,7 @@ def export(env):
     for name, table in {"learning-goals": "adhyayan.goal", "learning-topics": "adhyayan.topic", "learning-resources": "adhyayan.resource",
                         "learning-reports": "adhyayan.progress_event", "learning-quizzes": "adhyayan.quiz_attempt",
                         "learning-revision": "adhyayan.revision_item", "reminders": "beta.slot",
+                        "later-reminders": "beta.daily_notice WHERE kind='later'",
                         "single-date-changes": "beta.gregorian_occurrence_edit WHERE operation IS NOT NULL"}.items():
         check(len(got[name]) == one(env, f"SELECT count(*) FROM {table}")[0] and f"{len(got[name]):6}  {name}\n" in done.stdout,
               f"{name}: {len(got[name])} {done.stdout}")
@@ -598,9 +606,20 @@ def export(env):
                       (f"{days[3]:%Y-%m-%d %H:%M}", "moved", f"{days[3]:%Y-%m-%d} 01:17")], f"{changes}")
     sent = [(r["state"], bool(r["sent"])) for r in got["reminders"] if r["title"] == old]
     check(sent == [("sent", True)], f"{sent}")
+    again = one(env, "SELECT due FROM beta.daily_notice WHERE source_message=%s", came)[0].astimezone(IST)
+    later = [(r["due"], r["state"], r["sent"]) for r in got["later-reminders"] if r["title"] == old]
+    check(later == [(f"{again:%Y-%m-%d %H:%M}", "planned", None)], f"{later}")
+    choices = {r["title"]: r["lunar"] for r in got["schedules"]}
+    check((states[legacy][1], choices[legacy]) == ("Every month on Krishna Dashami (Purnimanta months)", dict(
+        frequency="monthly", month=None, convention="purnimanta", ordinals=[25], months="ordinary", repeated="review", basis="sunrise",
+        paksha="krishna")), f"{states[legacy]} {choices[legacy]}")
+    check((choices[lunar]["ordinals"], choices[lunar]["repeated"], choices[lunar]["convention"], choices[lunar]["paksha"], choices[old])
+          == ([6], "review", "amanta", "shukla", None), f"{choices[lunar]}")
     check([r["state"] for r in got["learning-plans"] if r["goal"] == t] == ["active"], f"{got['learning-plans']}")
     check(env.stage.token.encode() not in b"".join(p.read_bytes() for p in folder.iterdir()), "the bot token is in a file")
     check(env.snapshot() == before and env.proc.poll() is None, "the export changed something or stopped the worker")
+    press(env, came, "rem/done")
+    press(env, *confirmation(say(env, f"Cancel {legacy}")))
     press(env, *plan(env, f"/plan cancel {t}"))
     save(env, ask(env, f"/goal archive {t}"), "archived")      # later cases read the list of goals
 

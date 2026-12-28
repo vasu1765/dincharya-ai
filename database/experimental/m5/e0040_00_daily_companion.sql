@@ -103,17 +103,18 @@ BEGIN
 END $$;
 
 -- The one message that is due now, or no row: `morning` with its day, `later` with the event, or `cancelled` with the message that
--- should say why no reminder comes. A morning row whose sending never began is dropped, so that message is due again.
-CREATE FUNCTION beta.reserve_daily_notice(actor bigint,bot_id bigint)
+-- should say why no reminder comes. A Later comes before the morning message. `skip` are tickets that wait for another attempt.
+-- The morning row of today is kept until its message starts; one of an earlier day that never started is dropped.
+CREATE FUNCTION beta.reserve_daily_notice(actor bigint,bot_id bigint,skip uuid[])
 RETURNS TABLE(ticket uuid,what text,on_day date,title text,starts timestamptz,origin bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid; n beta.daily_notice; event record; chosen time; today timestamp:=clock_timestamp() AT TIME ZONE 'Asia/Kolkata';
 BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
  ep:=beta.ui_owner(actor,bot_id);
- DELETE FROM beta.daily_notice l WHERE l.kind='morning' AND l.started_at IS NULL;
+ DELETE FROM beta.daily_notice l WHERE l.kind='morning' AND l.started_at IS NULL AND (l.epoch<>ep OR l.day<>today::date);
  FOR n IN SELECT * FROM beta.daily_notice l WHERE l.epoch=ep AND l.kind='later' AND l.closed IS NULL AND l.started_at IS NULL
-   AND l.due<=clock_timestamp() ORDER BY l.due LOOP
+   AND l.due<=clock_timestamp() AND l.id<>ALL(skip) ORDER BY l.due LOOP
    SELECT * INTO event FROM beta.reminder_event(ep,n.slot);
    ticket:=n.id; title:=event.title; starts:=event.starts; origin:=n.source_message;
    IF event.stands IS NOT TRUE THEN
@@ -129,17 +130,18 @@ BEGIN
  END LOOP;
  SELECT (r.settings->>'morning_message')::time INTO chosen FROM beta.preference_head h
   JOIN beta.preference_revision r USING(epoch,revision) WHERE h.epoch=ep;
- IF chosen IS NULL OR today::time<chosen OR EXISTS(SELECT FROM beta.daily_notice l WHERE l.epoch=ep AND l.day=today::date)
+ IF chosen IS NULL OR today::time<chosen OR EXISTS(SELECT FROM beta.daily_notice l WHERE l.epoch=ep AND l.day=today::date
+                                                AND (l.started_at IS NOT NULL OR l.id=ANY(skip)))
     -- Its calendar lines can take up to 30 seconds, so it waits while an ordinary reminder is due.
     OR EXISTS(SELECT FROM beta.slot s WHERE s.state IN ('pending','sending') AND s.due<=clock_timestamp()+interval '45 seconds')
  THEN RETURN; END IF;
  INSERT INTO beta.daily_notice(epoch,kind,day,due) VALUES(ep,'morning',today::date,(today::date+chosen) AT TIME ZONE 'Asia/Kolkata')
- RETURNING id INTO ticket;
+ ON CONFLICT(epoch,day) DO UPDATE SET due=EXCLUDED.due RETURNING id INTO ticket;
  what:='morning'; on_day:=today::date; title:=NULL; starts:=NULL; origin:=NULL;
  RETURN NEXT;
 END $$;
 
--- Called immediately before the message goes to Telegram.
+-- Called immediately before the message goes to Telegram. A morning message whose day is over never starts.
 CREATE FUNCTION beta.start_daily_notice(actor bigint,bot_id bigint,ticket_arg uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid;
@@ -147,7 +149,8 @@ BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
  ep:=beta.ui_owner(actor,bot_id);
  UPDATE beta.daily_notice l SET started_at=clock_timestamp()
-  WHERE l.id=ticket_arg AND l.epoch=ep AND l.started_at IS NULL AND l.closed IS NULL;
+  WHERE l.id=ticket_arg AND l.epoch=ep AND l.started_at IS NULL AND l.closed IS NULL
+   AND (l.kind='later' OR l.day=(clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date);
  RETURN FOUND;
 END $$;
 
@@ -192,9 +195,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION beta.reminder_event(uuid,bigint),beta.press_reminder(bigint,bigint,bigint,text),
- beta.reserve_daily_notice(bigint,bigint),beta.start_daily_notice(bigint,bigint,uuid),
+ beta.reserve_daily_notice(bigint,bigint,uuid[]),beta.start_daily_notice(bigint,bigint,uuid),
  beta.finish_daily_notice(bigint,bigint,uuid,bigint),beta.unconfirmed_daily_notices(bigint,bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION beta.press_reminder(bigint,bigint,bigint,text),beta.reserve_daily_notice(bigint,bigint),
+GRANT EXECUTE ON FUNCTION beta.press_reminder(bigint,bigint,bigint,text),beta.reserve_daily_notice(bigint,bigint,uuid[]),
  beta.start_daily_notice(bigint,bigint,uuid),beta.finish_daily_notice(bigint,bigint,uuid,bigint),
  beta.unconfirmed_daily_notices(bigint,bigint) TO personal_gateway;
 COMMIT;
