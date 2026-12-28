@@ -49,6 +49,27 @@ class Sentences(unittest.TestCase):
                 self.assertRegex(seen["reply"], about)
 
 
+class SunTests(Sentences):
+    """Item 9: sunrise and sunset are the answer, not an apology."""
+
+    def test_only_the_sun_is_answered(self):
+        for text, day in (("When is sunrise tomorrow?", "12 Dec"), ("What time is sunset today?", "11 Dec"), ("kal suryoday kab hai?", "12 Dec"), ("कल सूर्योदय कब है?", "12 Dec"),
+                          ("Sunrise and sunset on Sunday", "13 Dec"), ("Sunrise time on 25 December", "25 Dec"), ("aaj suryast kitne baje hai", "11 Dec"),
+                          ("When does the sun rise tomorrow?", "12 Dec"), ("What time will the sun set on Sunday?", "13 Dec"), ("आज सूर्यास्त कितने बजे है?", "11 Dec"), ("sunset", "11 Dec")):
+            with self.subTest(text=text):
+                _, seen = self.said(text)
+                self.assertRegex(seen["reply"], rf"^\w+, {day} 2026 · New Delhi \(IST\)\nSunrise: 7:04 AM · Sunset: 5:25 PM$")
+
+    def test_other_questions_stay(self):
+        for text, begins in (("What is the tithi tomorrow?", "Sat, 12 Dec"), ("What is the sunrise and tithi tomorrow?", "Sat, 12 Dec"), ("/panchang 2026-12-12", "Sat, 12 Dec"),
+                             ("What is the nakshatra tomorrow?", "I don’t have the Nakshatra yet"), ("Sunrise and nakshatra tomorrow?", "I don’t have the Nakshatra yet")):
+            with self.subTest(text=text):
+                _, seen = self.said(text)
+                self.assertTrue(seen["reply"].startswith(begins) and "Tithi at sunrise" in seen["reply"], seen["reply"])
+        self.asks(("Remind me at sunrise tomorrow to do yoga", (), "."))
+        self.drafts(("Schedule sunset walk tomorrow at 5 PM", (), dict(kind="civil_once", title="sunset walk")))
+
+
 class ConfirmedRepeatTests(Sentences):
     """Item 8: Confirm replaces the preview, so it repeats the reminders."""
 

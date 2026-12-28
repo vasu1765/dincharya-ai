@@ -59,6 +59,7 @@ SPELLINGS = {
     "january": "jan janvari janwari जनवरी", "february": "feb farvari farwari फरवरी फ़रवरी", "march": "mar मार्च", "april": "apr aprail अप्रैल", "may": "मई",
     "june": "jun joon जून", "july": "jul julai जुलाई", "august": "aug agast अगस्त", "september": "sep sept sitambar सितंबर सितम्बर",
     "october": "oct aktubar अक्टूबर अक्तूबर", "november": "nov navambar नवंबर नवम्बर", "december": "dec disambar दिसंबर दिसम्बर",
+    "sunrise": "suryoday suryodaya suryodya सूर्योदय", "sunset": "suryast suryasta सूर्यास्त",
     "first": "pehla pehli pahla pahli पहला पहली", "last": "aakhri aakhiri akhri आखिरी आख़िरी अंतिम", "tonight": "tonite", "was": "tha thi था थी थे",
 }
 PLAIN = {unicodedata.normalize("NFC", word): name for name, words in SPELLINGS.items() for word in words.split()}

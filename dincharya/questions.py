@@ -23,7 +23,8 @@ LANGUAGES = {"hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi",
 SAVE = r"(?:schedule|book|add|create|set|plan|make|change|modify|move|cancel|delete|remove|pause|skip|remind|get reminder)"
 SAVED = r"(?:scheduled?|booked?|add(?:ed)?|set(?: up)?|plan(?:ned)?|saved?|creat(?:ed?)|put|rakha|rakhi|रखा|रखी|laga|lagaya|लगा|लगाया|on (?:my|the) (?:calendar|schedule))"
 CHANGE = r"(?:change|set|switch|make|update|use|always|every time|by default|from now on|hamesha|हमेशा|keep|kar|karo|kardo|do|dena|to|को|rakho|rakh|कर|करो|दो|देना|रखो|रख|only|as|instead|onwards|should|be|new|automatically|months?|(?:for )?(?:all|every) (?:schedules|activities)|se|ab|अब|from|minute|me)"
-PANCHANG = r"tithi|panchang|panchaang|nakshatra|sunrise|sunset|तिथि|पंचांग|नक्षत्र|सूर्योदय|सूर्यास्त|paksha|पक्ष|maah|vaar"
+SUN = r"sunrise|sunset|sun (?:rises?|sets?)"
+PANCHANG = rf"tithi|panchang|panchaang|nakshatra|{SUN}|तिथि|पंचांग|नक्षत्र|paksha|पक्ष|maah|vaar"
 PANCHANG_FILLER = r"delhi|दिल्ली|time|today|date|full|hindu|my|birthday|birth|wedding|anniversary|falls?|lunar|kaunsi|si|सी|sa|सा|see|exact|was|moon|it|details"
 
 
@@ -158,9 +159,13 @@ def one_day(s, now, *, verb=False):
 
 def unanswered(text):
     """What a Panchang question asks for and the answer does not have."""
+    return "I don’t have the Nakshatra yet. This is what I know about that date:\n" if Sentence(text).find("nakshatra|नक्षत्र") else ""
+
+
+def only_sun(text):
+    """Whether a Panchang question asks for nothing but sunrise or sunset."""
     s = Sentence(text)
-    names = [name for name, word in (("the Nakshatra", "nakshatra|नक्षत्र"), ("sunrise times", "sunrise|सूर्योदय"), ("sunset times", "sunset|सूर्यास्त")) if s.find(word)]
-    return f"I don’t have {' or '.join(names)} yet. This is what I know about that date:\n" if names else ""
+    return bool(s.read(SUN)) and not s.find(rf"(?!(?:{SUN})(?!\S))(?:{PANCHANG}|{'|'.join(TITHI)}|details|moon|full)")
 
 
 def which_day(command, days, text, now):
@@ -177,9 +182,13 @@ def panchang(text, now):
     tithi = s.find("|".join(TITHI)) if s.find(rf"{ASKING}|is") and s.find(rf"today|tomorrow|kal|parso|{WEEKDAY}|{MONTH}|\d\S*") else None
     if tithi:
         s.take(tithi)                               # "Is tomorrow Ekadashi?": the Panchang of that day answers it
+    if s.find(SUN):
+        s.read("(?:kitne|कितने) oclock(?: at)?")
     if not (tithi or s.find(PANCHANG)) or s.find(r"every|schedule|\d{1,2}:\d\d|am|pm|oclock") or s.find(REMIND):
         return None
     s.read("in delhi|delhi (?:in|ka)?")
+    while s.read(SUN):
+        pass
     try:
         days = one_day(s, now, verb=True)
     except Clarify:

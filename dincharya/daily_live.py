@@ -553,7 +553,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     return self.ask(request,meant.reply,ui.rows_of(options,width),now,[(begin+first,last) for first,last in meant.templates])
                 return reply(meant.reply)
             if meant is not None and not (begin and meant.text.startswith("/")):
-                text,u=begin+meant.text,{**u,"preview_note":meant.note}
+                text,u=begin+meant.text,{**u,"preview_note":meant.note,"only_sun":meant.only_sun}
                 m={**m,"text":text}                      # a later "make it 8" changes what was understood
         calendar_title = False
         if getattr(self, "daily", True):
@@ -875,7 +875,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                     result=self.calendar_request(q,text.startswith("/details "))
                     if isinstance(result,str):
                         return reply(result)
-                    answer=reply(u.get("preview_note","")+result["text"])
+                    said="\n".join(result["text"].split("\n")[:2]) if u.get("only_sun") else result["text"]      # the date and the sun times
+                    answer=reply(u.get("preview_note","")+said)
                     if result.get("context"):
                         self.context=(now.timestamp()+900,result["context"])
                     return answer
