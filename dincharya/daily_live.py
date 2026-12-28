@@ -550,7 +550,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             if answer is None and asked and self.no_answer(text,now):
                 return reply(f"{asked}\nI am still waiting for this answer. To stop, send never mind.")
             if answer is not None or not (text.split(maxsplit=1)[:1] and text.split(maxsplit=1)[0].casefold() in READ_ONLY_COMMANDS
-                                          or read_command(text) or intents.festival_question(text,now.astimezone(IST))):
+                                          or read_command(text) or intents.festival_question(text,now.astimezone(IST))
+                                          or self.arogya is not None and self.arogya.beside(text,now)):
                 choices.close()
             if answer is not None:
                 return self.act(request,answer,m,now)

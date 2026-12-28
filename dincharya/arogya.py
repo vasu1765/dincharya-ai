@@ -1,5 +1,6 @@
 """Routines: on how many days of a week the owner did something. Counted from Done on linked schedules and from what the owner says; see
 docs/engineering/M7-AROGYA.md. No advice and no judgement: "not marked" never means "not done"."""
+from dataclasses import replace
 from datetime import datetime, timedelta
 import re
 from uuid import UUID
@@ -9,6 +10,7 @@ from dincharya.adhyayan.goal_text import SPENT, spent, tidy
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import DIGITS
+from dincharya.plain_text import guarded
 from dincharya.read_fields import NUMBERS
 
 OFF = "Routines are off. /settings arogya on turns them on."
@@ -26,26 +28,31 @@ PAIRS = {"योग": "yoga", "वॉक": "walk", "व्यायाम": "exe
 
 _NAME = r"(?P<name>[^\d\"“”,;:?]{1,40}?)"
 _WEEK = "(?:week|haft[ea]y?|(?:ह(?:फ\u093c?|\u095e)्त[ेा])|सप्ताह)"
-_IN_WEEK = rf"(?:(?:(?:a|per|each|every|in a) |/ ?){_WEEK}|weekly|(?:har )?{_WEEK} (?:mein|me|में)|हर {_WEEK})"
-_GOAL = re.compile(rf"(?:^|[, ]+)(?:(?:daily|every ?day|roz|rozana|har din|हर दिन|रोज|रोज\u093c|\u0930\u094b\u095b)|{_IN_WEEK} (?:(?P<n1>\w+) (?:baar|bar|din|times|days?)|(?P<n2>\S+) (?:बार|दिन))"
-                   rf"|(?:(?P<n3>\w+) (?:times|days?|baar|bar|din)|(?P<n4>\S+) (?:बार|दिन)|(?P<word>once|twice|thrice))(?: {_IN_WEEK})?"
-                   r"|(?P<daily>daily|every ?day|roz|rozana|har din|हर दिन|रोज|रोज़|रोज़))(?=[, ]|$)", re.I)
+_IN_WEEK = rf"(?:(?:(?:a|per|each|every|in a|in the|of the|of every|har|हर) |/ ?){_WEEK}|weekly|{_WEEK})(?: (?:mein|me|में))?"
+_COUNT = r"(?:\d+|" + "|".join(sorted((re.escape(word) for word in NUMBERS if word not in ("a", "an")), key=len, reverse=True)) + ")"
+# Small words around the number: "for five days", "kam se kam 5 din", "5 दिन के लिए".
+_ABOUT = r"(?:(?:for|on|at least|at most|up to|about|around|only|just|max|maximum|minimum|nearly|roughly|kam se kam|lagbhag|kare?eb|sirf|कम से कम|लगभग|करीब|सिर्फ\u093c?) )*"
+_SAID = rf"(?:{_ABOUT}(?P<low>{_COUNT}(?: (?:to|or|se|ya|से|या) | ?[-–] ?))?(?P<n>{_COUNT})(?: (?:times|days?|baar|bar|din|बार|दिन)| ?x)|{_ABOUT}(?P<word>once|twice|thrice))(?: (?:ke liye|tak|के लिए|तक))?"
+_GOAL = re.compile(rf"(?:^|[, ]+)(?:(?:{_IN_WEEK} )?{_SAID}(?: {_IN_WEEK})?|(?:daily|every ?day|roz|rozana|har din|हर दिन|रोज\u093c?|\u0930\u094b\u095b))(?=[, ]|$)", re.I)
+_A_WEEK = re.compile(rf"(?:^|[, ]+){_IN_WEEK}(?=[, ]|$)", re.I)
 _KARO = r"(?:track|ट्रैक) (?:karo|karna|kar|kijiye|karein|करो|करना|करें|कीजिए)"
-_TRACK = tuple(re.compile(pattern, re.I) for pattern in (rf"(?:please )?(?:start )?track(?:ing)? (?:my )?{_NAME}", rf"{_NAME}(?: ko| को)? {_KARO}", rf"{_KARO} {_NAME}"))
-_STOP = tuple(re.compile(pattern, re.I) for pattern in (r"(?:please )?stop tracking (?:my )?" + _NAME, rf"{_NAME}(?: ko| को)? (?:track|ट्रैक) (?:karna|करना) (?:band|बंद) (?:karo|kar do|करो|कर दो)"))
+_TRACK = tuple(re.compile(pattern, re.I) for pattern in (rf"(?:please )?(?:start )?track(?:ing)? (?:of )?{_NAME}", rf"{_NAME}(?: ko| को)? {_KARO}", rf"{_KARO} {_NAME}"))
+_STOP = tuple(re.compile(pattern, re.I) for pattern in (r"(?:please )?stop tracking " + _NAME, rf"{_NAME}(?: ko| को)? (?:track|ट्रैक) (?:karna|करना) (?:band|बंद) (?:karo|kar do|करो|कर दो)"))
 # Words of a time, a date or a reminder: such a sentence is about the calendar.
-_CALENDAR = re.compile(r"(?:^| )(?:a|an|per|each|every|day|days|week|month|year|today|tomorrow|yesterday|tonight|kal|aaj|parso|कल|आज|at|on|by|from|until|baje|बजे|times?|baar|बार|"
-                       r"morning|evening|remind(?:er)?s?|schedules?|appointments?|not|nahi|nahin|mat|नहीं|मत)(?= |$)", re.I)
+_CALENDAR = re.compile(r"(?:^| )(?:a|an|per|each|every|day|days|week|month|year|today|tomorrow|yesterday|tonight|kal|aaj|parso|कल|आज|at|on|by|from|until|baje|बजे|times?|baar|बार|in|"
+                       r"remind(?:er)?s?|schedules?|appointments?|not|nahi|nahin|mat|नहीं|मत)(?= |$)", re.I)
 _DAY = re.compile(r"(?:^|[, ]+)(?:(?P<today>today|aaj|आज)|yesterday|kal|कल)(?=[, ]|$)", re.I)
 _TIME = re.compile(rf"(?:^|[, ]+)(?:for )?(?P<time>{SPENT})(?! and )(?=[, ]|$)", re.I)
 _KIYA = r"(?:kiya|ki|hua|hui|ho gay[ai]|kar (?:liya|li)|किया|की|हुआ|हुई|हो (?:गया|गई|गयी)|कर (?:लिया|ली))(?: (?:hai|tha|thi|है|था|थी))?"
 _DONE = tuple(re.compile(pattern, re.I) for pattern in (
-    rf"(?:I(?: have|['’]ve)? )?(?:just )?(?:did|done|finished|completed) (?:of )?(?:my |some )?{_NAME}", rf"(?:I(?: have|['’]ve)? )?spent (?:on|doing) {_NAME}",
+    rf"(?:I(?: have|['’]ve)? )?(?:just )?(?:did|done|finished|completed) (?:of )?(?:some )?{_NAME}", rf"(?:I(?: have|['’]ve)? )?spent (?:on|doing) {_NAME}",
     rf"{_NAME} (?:is )?(?:done|finished|completed)", rf"(?:maine |मैंने )?{_NAME} {_KIYA}"))
 _WHICH_WEEK = re.compile(rf"(?:^|[, ]+)(?:in )?(?:this|last|is|pichh?le|इस|पिछले) {_WEEK}(?: (?:mein|me|में))?(?=[, ]|$)", re.I)
 _TIMES = r"(?:kitni (?:baar|bar)|kitne din|कितनी बार|कितने दिन)"
-_ASKED = tuple(re.compile(pattern, re.I) for pattern in (rf"how (?:often|many (?:times|days)) (?:did I do|have I done|did I) (?:my )?{_NAME}",
+_ASKED = tuple(re.compile(pattern, re.I) for pattern in (rf"how (?:often|many (?:times|days)) (?:did I do|have I done|did I) {_NAME}",
                                                          rf"(?:maine |मैंने )?{_TIMES} {_NAME} {_KIYA}", rf"(?:maine |मैंने )?{_NAME} {_TIMES} {_KIYA}"))
+
+_MY = re.compile(r"(?:my|mera|meri|mere|apna|apni|apne|मेरा|मेरी|मेरे|अपना|अपनी|अपने) (?=\S)", re.I)
 
 
 def without(pattern, text):
@@ -58,8 +65,9 @@ def name_in(patterns, text):
     return next((m["name"].strip() for pattern in patterns if (m := pattern.fullmatch(text))), None)
 
 
-def read(text):
-    """What a whole sentence says: ("show",), ("asked", name), ("track", name, goal or None), ("stop", name) or
+@guarded
+def read(text, now):
+    """What a whole sentence says, with the name as it is written: ("show",), ("asked", name), ("track", name, goal or None), ("stop", name) or
     ("done", name, days ago, minutes; None without a length, 0 for one that no day has). None for everything else."""
     if text.casefold().strip() == "/arogya":
         return ("show",)
@@ -75,10 +83,11 @@ def read(text):
     if name := name_in(_STOP, text):
         return "stop", name
     found, rest = without(_GOAL, text)
-    if (name := name_in(_TRACK, rest)) and not _CALENDAR.search(name):
-        words = {"once": 1, "twice": 2, "thrice": 3}
-        said = found and next((found[key].casefold() for key in ("n1", "n2", "n3", "n4", "word") if found[key]), "7")
-        goal = said and (int(said) if said.isdigit() else words.get(said) or NUMBERS.get(said))
+    if found and found["n"]:
+        rest = without(_A_WEEK, rest)[1]            # "5 days of yoga a week"
+    if (name := name_in(_TRACK, rest)) and not _CALENDAR.search(name) and not dated(rest, now):
+        goal = found and not found["low"] and (int(n) if (n := found["n"] or "").isdigit() else NUMBERS[n.casefold()] if n else
+                          {"once": 1, "twice": 2, "thrice": 3}.get((found["word"] or "").casefold(), 7))
         return "track", name, goal if goal and goal <= 7 else None
     day, rest = without(_DAY, text)
     time, rest = without(_TIME, rest)
@@ -86,6 +95,13 @@ def read(text):
         minutes = spent(time["time"]) or 0 if time else None
         return "done", name, int(bool(day) and not day["today"]), minutes if minutes is None or minutes <= 1440 else 0
     return None
+
+
+def dated(text, now):
+    """Whether the calendar reads a date, a time of day or a repeat in `text`."""
+    from dincharya.read_fields import read_fields
+    said = read_fields(text, now.astimezone(IST))
+    return bool(said.days or said.clocks or said.period or said.repeat or said.problem)
 
 
 def key(name):
@@ -130,12 +146,14 @@ class Arogya:
         return self.sql("routines(%s,%s)").fetchall()
 
     def routine(self, name):
-        return next((row for row in self.routines() if key(row[1]) == key(name)), None)
+        """The active routine that `name` means: with its "my" when a routine is called so, else without."""
+        rows = self.routines()
+        return next((row for said in (name, _MY.sub("", name, count=1)) for row in rows if key(row[1]) == key(said)), None)
 
     # -- messages ------------------------------------------------------------------------------------------------
     def meant(self, text, now):
         """What `text` asks of routines, or None when it is something else, a question is waiting or routines are off."""
-        found = read(text)
+        found = read(text, now)
         if found is None or found == ("show",):
             return found
         review, study = self.review, self.review.study
@@ -146,14 +164,19 @@ class Arogya:
     def claims(self, text, now):
         return self.meant(text, now) is not None
 
+    def beside(self, text, now):
+        """Whether the answer to `text` asks nothing, so that an open question can stay open."""
+        found = self.meant(text, now)
+        return found is not None and found[0] != "track"
+
     def message(self, request, text, m, now):
         """The reply to a sentence about a routine, or None when `text` is something else."""
         found = self.meant(text, now)
         if found is None:
             return None
-        return self.answered(request, now, lambda: self.reply_to(found, text, datetime.fromtimestamp(m["date"], IST).date(), now))
+        return self.answered(request, now, lambda: self.reply_to(found, text, datetime.fromtimestamp(m["date"], IST), now))
 
-    def reply_to(self, found, text, day, now):
+    def reply_to(self, found, text, sent, now):
         what, *rest = found
         if what == "show":
             return (self.week(now) if self.enabled() else OFF), None
@@ -168,11 +191,21 @@ class Arogya:
         _, ago, minutes = rest
         if minutes == 0:
             return TOO_LONG, None
-        record = "record", key_, name, day - timedelta(days=ago), minutes
-        study = self.review.study
-        if study is not None and study.claims(text, now) and any(key(t["title"]) == key(name) for g in study.goals() for t in g["topics"]):
-            return f"Is {name} here the routine or the study topic?", [[("Routine", ("routine", *record)), ("Study topic", ("routine", "study", text))]]
+        record = "record", key_, name, sent.date() - timedelta(days=ago), minutes
+        if as_study := self.as_study(text, rest[0], now):
+            return f"Is {name} here the routine or the study topic?", [[("Routine", ("routine", *record)), ("Study topic", ("routine", "study", as_study, int(sent.timestamp())))]]
         return record
+
+    def as_study(self, text, name, now):
+        """`text` with the study topic that `name` can also mean, or None. The name counts as written and without its "my"."""
+        study = self.review.study
+        if study is None or not study.enabled():
+            return None
+        titles = [t["title"] for g in study.goals() for t in g["topics"]]
+        title = next((title for said in (name, _MY.sub("", name, count=1)) for title in titles if key(title) == key(said)), None)
+        text = re.sub(r"\s+", " ", text.translate(DIGITS))
+        text = title and re.sub(re.escape(name), lambda _: title, text, count=1, flags=re.I)
+        return text if text and study.claims(text, now) else None
 
     def answered(self, request, now, answer):
         """Send what `answer` returns: a text with None or rows of answers, or a record to save. A failure becomes a reply; a lost
@@ -210,15 +243,18 @@ class Arogya:
     # -- starting a routine --------------------------------------------------------------------------------------
     def track(self, name, goal):
         known = self.routine(name)
+        name = _MY.sub("", name, count=1)
         name = known[1] if known else name[0].upper() + name[1:]
         if goal is None:
             return "On how many days a week?", [[(str(n), ("routine", "track", name, n)) for n in days] for days in (range(1, 5), range(5, 8))]
         from dincharya.daily_choices import named
         names = {name, key(name), *(other for other, latin in PAIRS.items() if latin == key(name))}
-        rows = [row for row in self.review.active_rules() if any(named(row[2], one) for one in names) and not (known and row[0] in known[4])][:8]
+        found = [row for row in self.review.active_rules() if any(named(row[2], one) for one in names) and not (known and row[0] in known[4])]
+        rows = found[:8]
         if len(rows) > 1 or rows and known and known[4]:
             labels = [self.schedule(row) for row in rows]
-            return ("\n".join([f"Which schedule belongs to {name}?", *(labels if any(len(label) > 40 for label in labels) else ())]),
+            more = " More than eight fit. For another one, name the schedule more exactly." if len(found) > 8 else ""
+            return ("\n".join([f"Which schedule belongs to {name}?{more}", *(labels if any(len(label) > 40 for label in labels) else ())]),
                     [[(label, ("routine", "link", name, goal, row[0]))] for label, row in zip(labels, rows)] + [[("None of these", ("routine", "link", name, goal, None))]])
         return self.preview(name, goal, rows[0] if rows else None, known, False)
 
@@ -240,10 +276,11 @@ class Arogya:
         """Do what a pressed or typed answer to a question above stands for."""
         what, *rest = answer
         if what == "study":
-            m = {**m, "text": rest[0]}
-            return self.review.study.message({"update_id": request, "message": m}, m, rest[0], now)
+            return self.study(request, *rest, m, now)
 
         def reply():
+            if not self.enabled():
+                return OFF, None
             if what == "record":
                 return answer
             if what == "track":
@@ -257,6 +294,17 @@ class Arogya:
             return "Nothing was saved.", None
 
         return self.answered(request, now, reply)
+
+    def study(self, request, text, date, m, now):
+        """Hand a report to learning as it was written: its days are those of the original message, also when midnight has passed since."""
+        study, sent, m = self.review.study, datetime.fromtimestamp(date, IST), {**m, "text": text, "date": date}
+        result = study.message({"update_id": request, "message": m}, m, text, sent)
+        if study.pending:                               # learning asks for the length: the full time to answer, for the same day
+            _, what, learning = study.pending
+            if what == "report" and not learning.fields.get("day"):
+                learning = replace(learning, fields={**learning.fields, "day": sent.date()})
+            study.pending = now.timestamp() + 900, what, learning
+        return result
 
     def callback(self, q, now):
         """Undo. The record is found by its id, so the button works after a restart."""

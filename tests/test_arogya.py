@@ -156,21 +156,60 @@ class Order(unittest.TestCase):
                 self.assertEqual((seen["reply"], seen["did"]), ("Is Yoga here the routine or the study topic?", []))
                 self.assertEqual([d["kind"] for d in world.button(seen, pressed)["did"]], [wanted])
 
+    def test_a_topic_is_found_by_the_words_as_written_too(self):
+        for topic, text in (("My Yoga", "I completed my yoga 30 min"), ("Yoga", "did my yoga 30 minutes"), ("Meri yoga", "meri yoga ho gayi"), ("Yoga", "mera yoga ho gaya"),
+                            ("yoga", "मेरा योग हो गया ३० मिनट"), ("मेरा योग", "मेरा योग हो गया")):
+            with self.subTest(topic=topic, text=text):
+                world = World(goals={"Health": [topic]}, routines=[("Yoga", 5)])
+                seen = world.say(text)
+                self.assertEqual((seen["reply"], seen["did"]), ("Is Yoga here the routine or the study topic?", []))
+                chosen = world.button(seen, "Study topic")
+                self.assertRegex(chosen["reply"] + chosen["shown"], f"(?i){topic}")
+                self.assertNotIn("find a topic", chosen["shown"])
+        self.assertEqual(len(saves(World(goals={"Health": ["My Yoga"]}, routines=[("Yoga", 5)]), "yoga ho gaya")[0]), 1)       # only the routine fits
+
+    def test_the_study_choice_keeps_the_day_of_the_message(self):
+        late = datetime(2026, 12, 20, 18, 29, 30, tzinfo=timezone.utc)                  # Sunday, 23:59:30 in India; the press comes on Monday
+        for text, day in (("did yoga 40 minutes", "2026-12-20"), ("did yoga yesterday 40 minutes", "2026-12-19"), ("yoga ho gaya", "2026-12-20")):
+            with self.subTest(text=text):
+                world = World(goals=self.HEALTH, routines=[("Yoga", 5)], now=late - timedelta(seconds=20))
+                seen = world.say(text)
+                world.now = late + timedelta(minutes=10)
+                world.button(seen, "Study topic")
+                if text == "yoga ho gaya":                                              # learning asks how long it was
+                    self.assertGreater(world.review.study.pending[0], (world.now + timedelta(minutes=14)).timestamp())
+                    world.say("40 min")
+                self.assertEqual(world.saved_study[1]["day"], day)
+
     def test_learning_that_waits_for_an_answer_comes_first(self):
         world = World(goals=self.ALGEBRA, routines=[("Yoga", 5)])
         world.say("I want to learn Sanskrit")
         self.assertTrue(world.review.study.pending)
         self.assertEqual(saves(world, "did yoga 40 minutes")[0], [])
 
-    def test_an_open_question_closes(self):
-        for before in ("Schedule tea tomorrow at 6", "Schedule tea at 7 PM", "Schedule tea tomorrow"):
-            with self.subTest(before=before):
-                world = World(routines=[("Yoga", 5)])
-                world.say(before)
-                self.assertTrue(world.review.choices.token)
-                found, seen = saves(world, "did yoga 40 minutes")
-                self.assertEqual((len(found), seen["reply"]), (1, "Saved: Yoga · today · 40 min."))
-                self.assertFalse(world.review.choices.token)
+    def test_an_open_question_stays_open(self):
+        for before, answer in (("Schedule tea tomorrow at 6", "6 PM"), ("Schedule tea at 7 PM", None), ("Schedule tea tomorrow", None)):
+            for text in ("did yoga 40 minutes", "How often did I do yoga this week?", "/arogya"):
+                with self.subTest(before=before, text=text):
+                    world = World(YOGA, routines=[("Yoga", 5)])
+                    asked = world.say(before)
+                    seen = world.say(text)
+                    self.assertNotIn("still waiting", seen["shown"])
+                    drafted = world.button(asked, answer or next(label for _, label, _ in asked["buttons"]))
+                    self.assertEqual([(d["kind"], d["title"]) for d in drafted["did"]], [("civil_once", "tea")])
+        world = World(YOGA)                                                             # a question of its own takes its place
+        asked = world.say("Schedule tea tomorrow at 6")
+        world.say("Track yoga")
+        self.assertEqual(world.button(asked, "6 PM")["did"], [])
+
+    def test_a_button_after_routines_were_switched_off(self):
+        for text, label in (("Track yoga daily", "Save"), ("Track yoga", "5"), ("yoga ho gaya", "Routine")):
+            with self.subTest(text=text):
+                world = World(goals=self.HEALTH, routines=[("Yoga", 5)] if "gaya" in text else [])
+                seen = world.say(text)
+                world.settings["enabled_domains"] = ["adhyayan"]
+                pressed = world.button(seen, label)
+                self.assertEqual((pressed["reply"], pressed["did"]), (OFF, []))
 
     def test_an_open_preview_stays_and_can_still_be_changed(self):
         for press in (False, True):
@@ -215,13 +254,34 @@ class Track(unittest.TestCase):
                 self.assertEqual([(d["name"], d["goal"], d["rule"]) for d in done["did"]], [(name, goal, world.rules[0].id)])
                 self.assertEqual(done["reply"], "Saved. /arogya shows your week.")
 
+    def test_small_words_before_the_number(self):
+        for text in ("Track yoga for five days a week", "Track yoga at least 5 times a week", "track yoga about 5 days every week", "Track yoga, for 5 days in a week", "Track yoga on five days of the week",
+                     "Track yoga for up to 5 days per week", "Track 5 days of yoga a week", "yoga ko hafte mein kam se kam 5 din track karo", "yoga track karo har hafte 5 din ke liye",
+                     "yoga hafte mein lagbhag paanch baar track karo", "योग ट्रैक करो, हफ्ते में कम से कम 5 बार", "योग ट्रैक करो हर हफ्ते पाँच दिन के लिए", "योग को सप्ताह में लगभग 5 दिन ट्रैक करो",
+                     "mera yoga track karo hafte mein sirf 5 baar"):
+            with self.subTest(text=text):
+                self.assertRegex(World(YOGA).say(text)["reply"], r"^Routine: (Yoga|योग) · goal 5 days a week\. Done on this reminder counts: do yoga")
+
+    def test_a_date_or_a_time_is_for_the_calendar(self):
+        for text in ("Track practice Sunday noon", "Track practice in two hours", "Track swimming next Friday 7 pm", "Track the match tonight", "Track running at half past six",
+                     "track meditation on 25 December", "Track the parcel Monday", "Track yoga daily noon", "शनिवार शाम को दौड़ ट्रैक करो", "रविवार दोपहर को अभ्यास ट्रैक करो", "कल सुबह योग ट्रैक करो",
+                     "ravivar dopahar ko practice track karo", "somvar ko yoga track karo", "shanivar shaam ko daud track karo", "Track running weekends", "Track yoga every Monday", "Track walk in the morning", "shaam ko walk track karo", "Track walking at sunrise", "हर मंगलवार योग ट्रैक करो"):
+            with self.subTest(text=text):
+                self.assertEqual(Records.answer(self, text, True, ()), Records.answer(self, text, None, ()))
+
+    def test_more_than_eight_schedules(self):
+        world = World({f"y{n}": {"title": f"Yoga {word}", "repeat": "daily", "time": f"{n + 5:02}:00"} for n, word in enumerate("one two three four five six seven eight nine".split())})
+        seen = world.say("Track yoga daily")
+        self.assertEqual(seen["reply"], "Which schedule belongs to Yoga? More than eight fit. For another one, name the schedule more exactly.")
+        self.assertEqual(len(seen["buttons"]), 9)
+
     def test_not_saved(self):
         world = World(YOGA)
         self.assertEqual(world.button(world.say("Track yoga, 5 times a week"), "Don’t save")["reply"], "Nothing was saved.")
         self.assertEqual(world.routines, {})
 
     def test_without_a_number_it_asks(self):
-        for text in ("Track yoga", "Yoga track karo", "Track yoga 9 times a week"):
+        for text in ("Track yoga", "Yoga track karo", "Track yoga 9 times a week", "Track yoga three to four times a week", "Track yoga 3-4 days a week", "yoga hafte mein 3 ya 4 baar track karo"):
             with self.subTest(text=text):
                 world = World(YOGA)
                 seen = world.say(text)

@@ -12,11 +12,11 @@ Arogya counts what the owner says they did. No health advice, dose, diet or judg
 | `/settings arogya on` | "Routines: off → on. Existing schedules and reminders stay as they are." [Confirm] [Reject] (the present settings preview) |
 | "Track yoga, 5 times a week" / "Yoga track karo, hafte mein 5 baar" | "Routine: Yoga · goal 5 days a week. **[A]** Done on this reminder counts: do yoga · Every day at 6:00 AM." [Save] [Don’t save], then "Saved. /arogya shows your week." |
 | the same without a number | "On how many days a week?" with buttons 1 to 7 |
-| several schedules fit | "Which schedule belongs to Yoga?" one button each, and "None of these". A second one is added by sending the sentence again; "None of these" then changes only the goal. |
+| several schedules fit | "Which schedule belongs to Yoga?" one button each (at most eight; with more, the question says that the schedule can be named more exactly), and "None of these". A second one is added by sending the sentence again; "None of these" then changes only the goal. |
 | the schedule has no reminder | the preview says "This schedule has no reminder, so there is no Done button: … Tell me: yoga done." |
 | no schedule fits | the preview says "No schedule is called yoga. Only what you tell me counts." |
 | the schedule is a study plan | after Save: "That is a study plan. /progress counts it." Nothing is saved. |
-| "did yoga 40 minutes" / "yoga ho gaya 40 minute" / "योग हो गया 40 मिनट" | **[B]** "Saved: Yoga · today · 40 min." [Undo], then "Removed: Yoga · today · 40 min." The minutes are optional; "yesterday" and "kal … ho gaya" work. |
+| "did yoga 40 minutes" / "yoga ho gaya 40 minute" / "योग हो गया 40 मिनट" | **[B]** "Saved: Yoga · today · 40 min." [Undo], then "Removed: Yoga · today · 40 min." The minutes are optional; "yesterday" and "kal … ho gaya" work, and so does "my" or "mera/meri" before the name. |
 | `/arogya` | "This week (Mon 14 to Sun 20 Dec)⏎Yoga: 4 of 5 days · 2 h 10 min reported⏎Not marked: Tue, Thu⏎⏎Last week (7 to 13 Dec)⏎Yoga: 5 of 5 days" |
 | "How often did I do yoga this week?" / "Is hafte kitni baar yoga kiya?" | the `/arogya` answer for that routine. A name that is no active routine gets the answer it gets today. |
 | "Stop tracking yoga" | "Yoga is no longer tracked. Its records and schedule stay." |
@@ -75,9 +75,12 @@ already linked to another routine. Tables: SELECT for `personal_backup` only. No
   learning or a calendar question waits for an answer, as learning does (`gateway.py:209`). `callback_update:1205`: prefix `ar/undo/<id>`, next to `rem/`, so an open preview stays.
   `emit` clears `self.draft` for every message with buttons: Arogya puts it back after the Undo reply, so `emit` is unchanged. `candidate` asks `claims`, so no model reads such a sentence. `READ_ONLY_COMMANDS:271`: `/arogya`.
 - `daily_choices.py:130` `no_answer`: ask `arogya.claims`, or a record sent while a question is open gets "I am still waiting".
-  The question then closes, as for every other new request. The Track preview uses `ask` with tuple answers in `act:157` (no draft table;
+  Its buttons keep working after a record, "Stop tracking" or a question about the week; only Track closes it, because Track asks itself. The Track preview uses `ask` with tuple answers in `act:157` (no draft table;
   after a restart the button says it is out of date). Schedules come from `active_rules:307`, by name; the link is the rule id.
 - A name that is a routine **and** a study topic (learning on): "Is Yoga here the routine or the study topic?" with two buttons.
+  Topics are compared with the name as written and without its "my" ("My Yoga", "mera yoga"). "Study topic" keeps the time of the original message, so midnight changes no day.
+- A pressed or typed answer first checks that routines are still on. Undo works also while they are off: it only takes a record back.
+- A Track sentence in which the calendar reader (`read_fields`) finds a date, a clock time, a part of the day or a repeat other than the weekly goal is left to the calendar.
 - Claimed only when Arogya is on, the whole sentence fits and the name is an active routine. Never: a clock time, tomorrow, a question other than the weekly one,
   a negation, "Schedule …", "Remind me …". Everything else is answered exactly as before. The day comes from the message date.
   A message sent while the bot was off is not saved (`dispatch:1746`); the present notice says so.
@@ -110,7 +113,7 @@ which works only before CUTOVER. After it, recovery is forward only; `/settings 
 ## 6. Left out
 
 Notes, sleep, water, weight, minute goals, editing a record (Undo and send again), days before yesterday, streaks, charts, goal
-history, nudges, free questions about routines, a line in `/today`, anything about symptoms.
+history, nudges, a routine whose name has a digit or a part of the day ("Evening walk") or begins with "daily", a ninth button for schedules, free questions about routines, a line in `/today`, anything about symptoms.
 Questions about health or medicine get the neutral reply they already had ("I can’t help with that. I keep your calendar …").
 
 ## 7. If the owner decides otherwise
