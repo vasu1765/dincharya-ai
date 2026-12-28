@@ -493,7 +493,7 @@ class LunarWords(unittest.TestCase):
                               ("; none", ()), ("", None)):
             with self.subTest(tail=tail):
                 self.assertEqual(tuple(sorted(parse(request + tail).offsets or ())), tuple(sorted(offsets or ())))
-        self.assertEqual(parse("Schedule Reading before bed every Ekadashi at 9 PM").title, "reading before bed")
+        self.assertEqual(parse("Schedule Reading before bed every Ekadashi at 9 PM").title, "Reading before bed")
         self.assertEqual(parse("Schedule Puja every Ekadashi starting at 6 AM").clock, "06:00")
         for tail in (" at 6", " at 18:00; 15 minutes before", ""):                    # the time question follows
             self.assertIsNone(parse("Schedule Puja every Shukla Ekadashi" + tail).clock)

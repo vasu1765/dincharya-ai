@@ -44,7 +44,7 @@ def say(review, text, update_id=1, now=NOW):
 
 class ExpectedFieldAnswerTests(unittest.TestCase):
     def test_valid_answers_to_each_expected_field(self):
-        self.assertEqual(parse("Yoga", parse("Schedule every Krishna Dashami at 7 AM")).title, "yoga")
+        self.assertEqual(parse("Yoga", parse("Schedule every Krishna Dashami at 7 AM")).title, "Yoga")
         self.assertEqual(parse("7 AM", parse("Schedule yoga every Krishna Dashami")).clock, "07:00")
         self.assertEqual(parse("automatic", parse(LUNAR_REQUEST)).approval, "auto")
         # The approval mode is answered at its own question (tests/test_lunar_approval_contract.py).

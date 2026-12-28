@@ -373,11 +373,11 @@ class SignedJourney(TestCase):
             send(ts.AUTOMATIC, 41002)
         self.assertEqual(review.reply.call_count, 1)
         args = review.preference_draft.call_args.args[-1]
-        self.assertEqual(args, (101, 102, 41002, "uat adhika", self.pin, True,
+        self.assertEqual(args, (101, 102, 41002, "UAT Adhika", self.pin, True,
                                 ts.wall_time(9), [15], None))
         self.assertEqual(ts.TITLE, args[3])
         text = review.emit.call_args.args[2]["text"]
-        self.assertEqual(text, "uat adhika\nLunar schedule at 9:00 AM\nReviewed Adhika fixture\n"
+        self.assertEqual(text, "UAT Adhika\nLunar schedule at 9:00 AM\nReviewed Adhika fixture\n"
                                "First date: Mon, 25 Aug 2031, 9:00 AM (IST)\nReminders: 15 min before\n"
                                "Later dates are scheduled automatically until 14 October 2031, when the checked dates end.\n"
                                "Dates come from the reviewed astronomical calculation.")
