@@ -74,6 +74,19 @@ inspection. The same holds for an open entry without a row and for two rows in `
 | quarantine, before the journal outcome | open | `uncertain` | The entry is closed; the row is found by its lease |
 | this settlement, between journal and database | closed as `uncertain` | `sending` | Held |
 
+## The internet is away when a reminder is due
+
+The runtime ends at the first look at Telegram that fails, and tries no reminder before Telegram has answered again. At most the reminder that was just due is
+tried once without a connection. The host script looks for the connection every 5 seconds and then starts the runtime at once; its longer waits (15, 30 and
+60 seconds) are only for a Telegram that does not answer although the internet is there. Every start clears the waiting time of the next attempt.
+
+## Accepted limits
+
+- A database error while the send is being reserved: the unsent reminder is held and the owner is told.
+- Repeated crashes within seconds can use up the five attempts.
+- Three crashes between claim and journal can cause a two-minute pause; so can three attempts in a row without a connection.
+- A refusal by Telegram, such as 429, uses up the one answer of a gap.
+
 ## What still stops the bot
 
 - The journal or its tip does not verify, or an open entry other than a reminder's exists (a crash while a Confirm is being stored).
