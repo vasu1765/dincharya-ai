@@ -1,5 +1,18 @@
 # Development decisions
 
+## D32 — No language model in M4; M3 corrective release approved; order of the next steps (27 December 2026)
+
+- **Language-model inference is deferred** until the owner has a machine with more memory or a better graphics card, or decides to use cloud inference.
+  None of the four local models was accurate enough ([evaluation](engineering/M4-MODEL-EVALUATION.md)). M4 is deterministic, and inference stays off.
+- **Kept for that day:** the typed provider boundary (`scripts/ollama_provider.py` and the interpretation interface), `scripts/model-eval.py`,
+  `scripts/model-accuracy.py`, `scripts/model-worker-delay.py`, the results, and the independent sets `tests/corpus/adhyayan-eval.json`,
+  `adhyayan-eval-2.json` and `unseen.json`. The second set and the unseen sentences stay held out. No more work on small models now.
+- **M3 corrective release `ad4bb3f`** is approved for installation by the owner.
+- **M4 release `89e603b`** follows after M3 is accepted, with backup, trial migration, snapshot, rollback and restore check as rehearsed.
+- The lost expiry warning in one rare moment is accepted for personal use (BL-33).
+- No further comprehensive review or repeated full test run unless source changes or a new functional defect is found.
+- Heavy tests do not run while the owner upgrades the personal system.
+
 ## D31 — Milestone 4 decisions; release 759800b approved (27 December 2026)
 
 - The owner approves installing M3 release `759800b`, with its source re-adoption record.

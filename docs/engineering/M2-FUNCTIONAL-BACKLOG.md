@@ -51,6 +51,8 @@ Priority key: **P0** blocks M2 exit. **P1** needs an owner decision, or is manda
 | BL-26 | Defence in depth: lunar SQL approval functions do not re-check calendar eligibility (TD-07). Needs owner approval for the SQL change. | TD-07 | Low | No | M5 trust |
 | BL-27 | Publication recovery: no automated recovery for a pending publication without a marker, or for an expired unpublished grant (TD-08). | TD-08 | Low | No | M5 |
 | BL-28 | Observance and festival automation, Mahadvadashi, Parana/Hari Vasara, unsupported Kshaya. | OD-06, [owner exit decisions](../M2_OWNER_EXIT_DECISIONS.md) | n/a | No | Unscheduled; needs a new owner scope decision |
+| BL-33 | **Accepted (D32).** If the program stops in the moment in which a lunar expiry warning is being sent, that one warning is lost. Sending it again could send it twice. `/rules` still shows the last date. | [Known limits](M4-RELEASE.md#known-limits) | Low | No | Not planned |
+| BL-34 | Language-model help for sentences that are not understood, and for explanations and assessments. Waits for better hardware or a decision for cloud inference (D32). | [Evaluation](M4-MODEL-EVALUATION.md) | Low | No | Not planned |
 
 ## P3: documentation and traceability
 
