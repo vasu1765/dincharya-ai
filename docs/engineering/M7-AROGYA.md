@@ -120,3 +120,17 @@ Questions about health or medicine get the neutral reply they already had ("I ca
 
 **[A]** no: drop `routine_schedule`, the schedule question and all Done rules; only typed records count and "Not marked" goes away.
 **[B]** no: "Save Yoga · today · 40 min?" [Save] [Don't save] through the same `ask`; `removed_at` and `ar/undo` go away.
+
+## Evidence
+
+28 December 2026, on `0dbb337` (later commits change only this page).
+
+| Check | Result |
+|---|---|
+| Offline suite, in ten parts | 3076 passed, 10 skipped |
+| `scripts/l2test.py` suites | arogya 7/7, companion 16/16, ux 24/24, study 29/29, language 35/35, reliability 13/13, lunar 20/20, m2 with `--m4` 24/24 |
+| Level 3 | `L3-M7-UPGRADE` (with a failure after the file and a rollback) and `L3-RENEWAL` passed |
+| Four corpora | byte-identical to before M7, both without the feature and with it installed but off |
+
+An independent review by Codex found no defect in the count and seven in reading sentences. Six are fixed with a test that failed first; the seventh (more
+than eight schedules that fit) is an accepted limit.
