@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from dincharya.daily_review import IST
+from dincharya.daily_review import IST, Unconfirmed
 from dincharya.personal_recorded import Recorder
 from dincharya.preference_review import PreferenceSnapshot
 from tools.uat.isolated import environment, native_functional as functional, oracle, target, timeshift
@@ -651,7 +651,7 @@ class ReleasedDispatcherTests(unittest.TestCase):
         f = self.conflict_callback_fixture()
         f.review.record.side_effect = TimeoutError("edit outcome unknown")
         f.settlement.fetchone.return_value = (False,)
-        with self.assertRaisesRegex(TimeoutError, "outcome unknown"):
+        with self.assertRaisesRegex(Unconfirmed, "requires inspection"):
             f.invoke()
         f.review.record.assert_called_once()
         f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
@@ -672,7 +672,7 @@ class ReleasedDispatcherTests(unittest.TestCase):
 
                 f.review.record.side_effect = ambiguous
                 f.settlement.fetchone.return_value = (False,)
-                with self.assertRaisesRegex(RuntimeError, "UI operation requires inspection"):
+                with self.assertRaisesRegex(Unconfirmed, "UI operation requires inspection"):
                     f.invoke()
                 f.review.conn.execute.assert_called_once_with("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
                                                               (101, 102, f.ticket, False, None))
