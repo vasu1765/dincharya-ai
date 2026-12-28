@@ -136,6 +136,8 @@ class AnswerButtons:
             return True                         # the question again: another answer can be typed
         if find_schedule.action(text)[0] in ("cancel", "skip", "resume", "pause") or self.about_another(text, now):
             return False
+        if getattr(self, "arogya", None) is not None and self.arogya.claims(text, now):
+            return False
         if self.draft and conversation.edited(text, self.draft, now.astimezone(IST)):
             return False                        # changes the preview that the question is about
         if self.pending_lunar_natural or self.pending_intent or text.startswith("/") or text.endswith("?") or study is not None and study.claims(text, now):
@@ -182,6 +184,8 @@ class AnswerButtons:
                 return self.message({"update_id": request, "message": m}, m, now)
             if kind == "named":
                 return self.choose(request, *rest, now) or self.reply(request, "That schedule changed in the meantime. Open /rules again.")
+            if kind == "routine":
+                return self.arogya.act(request, rest, m, now)
             if kind == "lunar":
                 self.pending_lunar_natural, answer = (now.timestamp() + 900, rest[0]), rest[1]
             else:                                                       # the time of a lunar follow-up

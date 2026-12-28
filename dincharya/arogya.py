@@ -1,0 +1,315 @@
+"""Routines: on how many days of a week the owner did something. Counted from Done on linked schedules and from what the owner says; see
+docs/engineering/M7-AROGYA.md. No advice and no judgement: "not marked" never means "not done"."""
+from datetime import datetime, timedelta
+import re
+from uuid import UUID
+
+from dincharya import telegram_ui as ui
+from dincharya.adhyayan.goal_text import SPENT, spent, tidy
+from dincharya.attended_gateway import identity, positive, private
+from dincharya.feedback_intent import IST
+from dincharya.lunar_intent import DIGITS
+from dincharya.read_fields import NUMBERS
+
+OFF = "Routines are off. /settings arogya on turns them on."
+HELP = """
+
+Routines: Track yoga, 5 times a week · Did yoga 40 minutes · Stop tracking yoga
+/arogya shows your week."""
+TOO_LONG = "A day has at most 24 hours, so nothing was saved."
+FAILED = "That did not work. Look at /arogya, then try again."
+OUTCOMES = {"saved": "Saved. /arogya shows your week.", "study": "That is a study plan. /progress counts it.",
+            "full": "You already have 10 routines. Stop one first, for example: Stop tracking yoga.",
+            "taken": "That schedule already counts for another routine.", "gone": "That schedule changed in the meantime. Please send it again."}
+# The same routine in both scripts. There is no general transliteration.
+PAIRS = {"योग": "yoga", "वॉक": "walk", "व्यायाम": "exercise", "ध्यान": "meditation"}
+
+_NAME = r"(?P<name>[^\d\"“”,;:?]{1,40}?)"
+_WEEK = "(?:week|haft[ea]y?|(?:ह(?:फ\u093c?|\u095e)्त[ेा])|सप्ताह)"
+_IN_WEEK = rf"(?:(?:(?:a|per|each|every|in a) |/ ?){_WEEK}|weekly|(?:har )?{_WEEK} (?:mein|me|में)|हर {_WEEK})"
+_GOAL = re.compile(rf"(?:^|[, ]+)(?:(?:daily|every ?day|roz|rozana|har din|हर दिन|रोज|रोज\u093c|\u0930\u094b\u095b)|{_IN_WEEK} (?:(?P<n1>\w+) (?:baar|bar|din|times|days?)|(?P<n2>\S+) (?:बार|दिन))"
+                   rf"|(?:(?P<n3>\w+) (?:times|days?|baar|bar|din)|(?P<n4>\S+) (?:बार|दिन)|(?P<word>once|twice|thrice))(?: {_IN_WEEK})?"
+                   r"|(?P<daily>daily|every ?day|roz|rozana|har din|हर दिन|रोज|रोज़|रोज़))(?=[, ]|$)", re.I)
+_KARO = r"(?:track|ट्रैक) (?:karo|karna|kar|kijiye|karein|करो|करना|करें|कीजिए)"
+_TRACK = tuple(re.compile(pattern, re.I) for pattern in (rf"(?:please )?(?:start )?track(?:ing)? (?:my )?{_NAME}", rf"{_NAME}(?: ko| को)? {_KARO}", rf"{_KARO} {_NAME}"))
+_STOP = tuple(re.compile(pattern, re.I) for pattern in (r"(?:please )?stop tracking (?:my )?" + _NAME, rf"{_NAME}(?: ko| को)? (?:track|ट्रैक) (?:karna|करना) (?:band|बंद) (?:karo|kar do|करो|कर दो)"))
+# Words of a time, a date or a reminder: such a sentence is about the calendar.
+_CALENDAR = re.compile(r"(?:^| )(?:a|an|per|each|every|day|days|week|month|year|today|tomorrow|yesterday|tonight|kal|aaj|parso|कल|आज|at|on|by|from|until|baje|बजे|times?|baar|बार|"
+                       r"morning|evening|remind(?:er)?s?|schedules?|appointments?|not|nahi|nahin|mat|नहीं|मत)(?= |$)", re.I)
+_DAY = re.compile(r"(?:^|[, ]+)(?:(?P<today>today|aaj|आज)|yesterday|kal|कल)(?=[, ]|$)", re.I)
+_TIME = re.compile(rf"(?:^|[, ]+)(?:for )?(?P<time>{SPENT})(?! and )(?=[, ]|$)", re.I)
+_KIYA = r"(?:kiya|ki|hua|hui|ho gay[ai]|kar (?:liya|li)|किया|की|हुआ|हुई|हो (?:गया|गई|गयी)|कर (?:लिया|ली))(?: (?:hai|tha|thi|है|था|थी))?"
+_DONE = tuple(re.compile(pattern, re.I) for pattern in (
+    rf"(?:I(?: have|['’]ve)? )?(?:just )?(?:did|done|finished|completed) (?:of )?(?:my |some )?{_NAME}", rf"(?:I(?: have|['’]ve)? )?spent (?:on|doing) {_NAME}",
+    rf"{_NAME} (?:is )?(?:done|finished|completed)", rf"(?:maine |मैंने )?{_NAME} {_KIYA}"))
+_WHICH_WEEK = re.compile(rf"(?:^|[, ]+)(?:in )?(?:this|last|is|pichh?le|इस|पिछले) {_WEEK}(?: (?:mein|me|में))?(?=[, ]|$)", re.I)
+_TIMES = r"(?:kitni (?:baar|bar)|kitne din|कितनी बार|कितने दिन)"
+_ASKED = tuple(re.compile(pattern, re.I) for pattern in (rf"how (?:often|many (?:times|days)) (?:did I do|have I done|did I) (?:my )?{_NAME}",
+                                                         rf"(?:maine |मैंने )?{_TIMES} {_NAME} {_KIYA}", rf"(?:maine |मैंने )?{_NAME} {_TIMES} {_KIYA}"))
+
+
+def without(pattern, text):
+    """(the match of `pattern`, `text` without it)."""
+    found = pattern.search(text)
+    return found, re.sub(r" +", " ", text[:found.start()] + " " + text[found.end():]).strip(" ,") if found else text
+
+
+def name_in(patterns, text):
+    return next((m["name"].strip() for pattern in patterns if (m := pattern.fullmatch(text))), None)
+
+
+def read(text):
+    """What a whole sentence says: ("show",), ("asked", name), ("track", name, goal or None), ("stop", name) or
+    ("done", name, days ago, minutes; None without a length, 0 for one that no day has). None for everything else."""
+    if text.casefold().strip() == "/arogya":
+        return ("show",)
+    if text.startswith("/") or len(text) > 200:
+        return None
+    text = re.sub(r"\s+", " ", text.translate(DIGITS)).strip()
+    week, rest = without(_WHICH_WEEK, tidy(text.rstrip("? ")))
+    if week and (name := name_in(_ASKED, rest)):
+        return "asked", name
+    if "?" in text:
+        return None
+    text = tidy(text)
+    if name := name_in(_STOP, text):
+        return "stop", name
+    found, rest = without(_GOAL, text)
+    if (name := name_in(_TRACK, rest)) and not _CALENDAR.search(name):
+        words = {"once": 1, "twice": 2, "thrice": 3}
+        said = found and next((found[key].casefold() for key in ("n1", "n2", "n3", "n4", "word") if found[key]), "7")
+        goal = said and (int(said) if said.isdigit() else words.get(said) or NUMBERS.get(said))
+        return "track", name, goal if goal and goal <= 7 else None
+    day, rest = without(_DAY, text)
+    time, rest = without(_TIME, rest)
+    if name := name_in(_DONE, rest):
+        minutes = spent(time["time"]) or 0 if time else None
+        return "done", name, int(bool(day) and not day["today"]), minutes if minutes is None or minutes <= 1440 else 0
+    return None
+
+
+def key(name):
+    name = " ".join(name.casefold().split())
+    return PAIRS.get(name, name)
+
+
+def spoken(minutes):
+    hours, rest = divmod(minutes, 60)
+    return " ".join(([f"{hours} h"] if hours else []) + ([f"{rest} min"] if rest or not hours else []))
+
+
+def when(day, today):
+    return {0: "today", 1: "yesterday"}.get((today - day).days) or ui.day(day)
+
+
+def span(monday, names):
+    """"Mon 14 to Sun 20 Dec", "28 Dec to 3 Jan"; the years only when there are two."""
+    sunday = monday + timedelta(days=6)
+    first, last = (f"{d:%a} " * names + str(d.day) for d in (monday, sunday))
+    years = monday.year != sunday.year
+    return f"{first}{f' {monday:%b}' if monday.month != sunday.month else ''}{f' {monday.year}' if years else ''} to {last} {sunday:%b}{f' {sunday.year}' if years else ''}"
+
+
+class Arogya:
+    def __init__(self, review):
+        self.review = review
+
+    @staticmethod
+    def installed(conn):
+        return conn.execute("SELECT to_regprocedure('beta.routine_days(bigint,bigint,date,date)') IS NOT NULL").fetchone() == (True,)
+
+    def sql(self, call, *args):
+        return self.review.conn.execute(f"SELECT * FROM beta.{call}", (self.review.owner, self.review.bot, *args))
+
+    def enabled(self):
+        from dincharya.preference_review import load_preferences
+        return "arogya" in load_preferences(self.review).settings.get("enabled_domains", ())
+
+    def routines(self):
+        """Rows of (id, name, weekly goal, created, linked schedules with their earlier and later versions)."""
+        return self.sql("routines(%s,%s)").fetchall()
+
+    def routine(self, name):
+        return next((row for row in self.routines() if key(row[1]) == key(name)), None)
+
+    # -- messages ------------------------------------------------------------------------------------------------
+    def meant(self, text, now):
+        """What `text` asks of routines, or None when it is something else, a question is waiting or routines are off."""
+        found = read(text)
+        if found is None or found == ("show",):
+            return found
+        review, study = self.review, self.review.study
+        if any(p and p[0] > now.timestamp() for p in (review.pending_intent, review.pending_lunar_natural)) or study is not None and study._waiting(now):
+            return None
+        return found if self.enabled() and (found[0] == "track" or self.routine(found[1])) else None
+
+    def claims(self, text, now):
+        return self.meant(text, now) is not None
+
+    def message(self, request, text, m, now):
+        """The reply to a sentence about a routine, or None when `text` is something else."""
+        found = self.meant(text, now)
+        if found is None:
+            return None
+        return self.answered(request, now, lambda: self.reply_to(found, text, datetime.fromtimestamp(m["date"], IST).date(), now))
+
+    def reply_to(self, found, text, day, now):
+        what, *rest = found
+        if what == "show":
+            return (self.week(now) if self.enabled() else OFF), None
+        if what == "track":
+            return self.track(*rest)
+        key_, name, *_ = self.routine(rest[0])
+        if what == "asked":
+            return self.week(now, key_), None
+        if what == "stop":
+            self.sql("stop_routine(%s,%s,%s)", key_)
+            return f"{name} is no longer tracked. Its records and schedule stay.", None
+        _, ago, minutes = rest
+        if minutes == 0:
+            return TOO_LONG, None
+        record = "record", key_, name, day - timedelta(days=ago), minutes
+        study = self.review.study
+        if study is not None and study.claims(text, now) and any(key(t["title"]) == key(name) for g in study.goals() for t in g["topics"]):
+            return f"Is {name} here the routine or the study topic?", [[("Routine", ("routine", *record)), ("Study topic", ("routine", "study", text))]]
+        return record
+
+    def answered(self, request, now, answer):
+        """Send what `answer` returns: a text with None or rows of answers, or a record to save. A failure becomes a reply; a lost
+        database connection is left to the caller, as everywhere."""
+        from psycopg import OperationalError
+        try:
+            said = answer()
+            undo = None
+            if said[0] == "record":
+                _, routine, name, day, minutes = said
+                saved, = self.sql("record_routine(%s,%s,%s,%s,%s,%s)", request, routine, day, minutes).fetchone()
+                undo = [[("Undo", f"ar/undo/{saved}")]] if saved else None
+                said = (f"Saved: {self.done(name, day, minutes, now)}" if saved else f"{name} is no longer tracked. Nothing was saved."), None
+        except OperationalError:
+            raise
+        except Exception as error:
+            self.log(error)
+            said, undo = (FAILED, None), None
+        if said[1]:
+            return self.review.ask(request, said[0], said[1], now)
+        draft = self.review.draft
+        result = self.review.reply(request, said[0], undo)
+        self.review.draft = draft                   # Undo is no preview: the open one can still be changed
+        return result
+
+    @staticmethod
+    def log(error):
+        from dincharya.daily_live import model_failure
+        model_failure(error, "arogya")
+
+    @staticmethod
+    def done(name, day, minutes, now):
+        return f"{name} · {when(day, now.astimezone(IST).date())}" + (f" · {spoken(minutes)}." if minutes else ".")
+
+    # -- starting a routine --------------------------------------------------------------------------------------
+    def track(self, name, goal):
+        known = self.routine(name)
+        name = known[1] if known else name[0].upper() + name[1:]
+        if goal is None:
+            return "On how many days a week?", [[(str(n), ("routine", "track", name, n)) for n in days] for days in (range(1, 5), range(5, 8))]
+        from dincharya.daily_choices import named
+        names = {name, key(name), *(other for other, latin in PAIRS.items() if latin == key(name))}
+        rows = [row for row in self.review.active_rules() if any(named(row[2], one) for one in names) and not (known and row[0] in known[4])][:8]
+        if len(rows) > 1 or rows and known and known[4]:
+            labels = [self.schedule(row) for row in rows]
+            return ("\n".join([f"Which schedule belongs to {name}?", *(labels if any(len(label) > 40 for label in labels) else ())]),
+                    [[(label, ("routine", "link", name, goal, row[0]))] for label, row in zip(labels, rows)] + [[("None of these", ("routine", "link", name, goal, None))]])
+        return self.preview(name, goal, rows[0] if rows else None, known, False)
+
+    def schedule(self, row):
+        return f"{ui.label(row[2], 60)} · {ui.label(self.review.repeat_text(row), 160)}"
+
+    def preview(self, name, goal, row, known, refused):
+        if row is None:
+            about = ("Its schedules stay." if known and known[4] else
+                     ("No schedule belongs to it." if refused else f"No schedule is called {name.casefold()}.") + " Only what you tell me counts.")
+        elif row[6]:
+            about = f"Done on this reminder counts: {self.schedule(row)}."
+        else:
+            about = f"This schedule has no reminder, so there is no Done button: {self.schedule(row)}. Tell me: {name.casefold()} done."
+        return (f"Routine: {name} · goal {goal} day{'s' * (goal != 1)} a week. {about}",
+                [[("Save", ("routine", "save", name, goal, row and row[0])), ("Don’t save", ("routine", "no"))]])
+
+    def act(self, request, answer, m, now):
+        """Do what a pressed or typed answer to a question above stands for."""
+        what, *rest = answer
+        if what == "study":
+            m = {**m, "text": rest[0]}
+            return self.review.study.message({"update_id": request, "message": m}, m, rest[0], now)
+
+        def reply():
+            if what == "record":
+                return answer
+            if what == "track":
+                return self.track(*rest)
+            if what == "link":
+                name, goal, rule = rest
+                row = next((row for row in self.review.active_rules() if row[0] == rule), None)
+                return (OUTCOMES["gone"], None) if rule and row is None else self.preview(name, goal, row, self.routine(name), True)
+            if what == "save":
+                return OUTCOMES[self.sql("save_routine(%s,%s,%s,%s,%s)", *rest).fetchone()[0]], None
+            return "Nothing was saved.", None
+
+        return self.answered(request, now, reply)
+
+    def callback(self, q, now):
+        """Undo. The record is found by its id, so the button works after a restart."""
+        from dincharya.daily_notice import _edit
+        origin = q.get("message")
+        if (not isinstance(origin, dict) or not identity(q.get("from"), self.review.owner, False) or not private(origin.get("chat"), self.review.owner)
+                or not identity(origin.get("from"), self.review.bot, True) or not positive(origin.get("message_id"))):
+            return "denied"
+        try:
+            row = self.sql("undo_routine_record(%s,%s,%s)", UUID(q["data"].removeprefix("ar/undo/"))).fetchone()
+        except ValueError:
+            row = None
+        self.review.notice(q, "Removed." if row else ui.EXPIRED)
+        if row:
+            _edit(self.review, origin["message_id"], f"Removed: {self.done(*row, now)}", [])
+        return "removed" if row else "denied"
+
+    # -- the week ------------------------------------------------------------------------------------------------
+    def weeks(self, now):
+        """Two weeks, this one first: (Monday, [(id, name, goal, marked days, minutes, days without a mark)])."""
+        today = now.astimezone(IST).date()
+        monday = today - timedelta(days=today.weekday())
+        routines, found = self.routines(), self.sql("routine_days(%s,%s,%s,%s)", monday - timedelta(days=7), today).fetchall()
+        result = []
+        for first in (monday, monday - timedelta(days=7)):
+            last, lines = first + timedelta(days=6), []
+            for routine, name, goal, created, _ in routines:
+                days = [row for row in found if row[0] == routine and first <= row[1] <= last]
+                marked = {row[1] for row in days if row[3]}
+                if marked or created.astimezone(IST).date() <= last:
+                    lines.append((routine, name, goal, len(marked), sum(row[4] or 0 for row in days),
+                                  sorted({row[1] for row in days if row[2] and row[1] < today} - marked)))
+            result.append((first, lines))
+        return result
+
+    def week(self, now, only=None):
+        if not self.routines():
+            return "You have no routines yet. For example: Track yoga, 5 times a week"
+        parts = []
+        for title, names, (monday, lines) in zip(("This week", "Last week"), (True, False), self.weeks(now)):
+            told = []
+            for routine, name, goal, marked, minutes, missing in lines:
+                if only in (None, routine):
+                    told.append(f"{name}: {marked} of {goal} day{'s' * (goal != 1)}" + (f" · {spoken(minutes)} reported" if minutes else ""))
+                    told += ["Not marked: " + ", ".join(f"{d:%a}" for d in missing)] if missing else []
+            if told:
+                parts.append("\n".join([f"{title} ({span(monday, names)})", *told]))
+        return "\n\n".join(parts)
+
+    def morning_line(self, now):
+        """One line for the morning message, "" without a routine or with routines off. On Monday it is about last week."""
+        if not self.enabled():
+            return ""
+        last = now.astimezone(IST).weekday() == 0
+        _, lines = self.weeks(now)[last]
+        return ui.label(f"Routines {'last' if last else 'this'} week: " + " · ".join(f"{name} {marked} of {goal}" for _, name, goal, marked, *_ in lines) + ".", 250) if lines else ""

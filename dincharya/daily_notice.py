@@ -44,7 +44,12 @@ def morning_text(review, now):
     except Exception as error:
         _log(error)
         calendar = ""
-    return ui.fit(text, 3700) + "\n\n" + (calendar or NO_CALENDAR)
+    text = ui.fit(text, 3700)
+    try:
+        text += f"\n\n{line}" if review.arogya is not None and (line := review.arogya.morning_line(now)) else ""
+    except Exception as error:
+        _log(error)
+    return text + "\n\n" + (calendar or NO_CALENDAR)
 
 
 def send_due(review, now):

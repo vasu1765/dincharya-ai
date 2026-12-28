@@ -131,6 +131,9 @@ def explain_setting(field, settings, unset):
 
 
 def settings_message(review, request, text, now=None):
+    said = re.fullmatch(r"/settings arogya (on|off)", " ".join(text.casefold().split()))
+    if said and getattr(review, "arogya", None) is not None:
+        return switch_routines(review, request, said[1] == "on")
     snapshot = load_preferences(review, request if text.startswith("/settings set ") else None)
     settings = snapshot.settings
     heading, unset, effect, _, _ = LABELS[settings.get("language", "en")]
@@ -163,6 +166,19 @@ def settings_message(review, request, text, now=None):
         effect = morning_effect(values.get(field))
     return propose_settings(review, request, snapshot, values,
         f"{heading}\n{name_of(field)} ({field}) · {shown(settings,field,unset)} → {shown(values,field,unset)}\n{effect}")
+
+
+def switched(settings, domain, on):
+    """The optional parts that are on after switching `domain`. The others stay."""
+    return sorted({*settings.get("enabled_domains", ())} - {domain} | ({domain} if on else set()))
+
+
+def switch_routines(review, request, on):
+    snapshot = load_preferences(review, request)
+    if on == ("arogya" in snapshot.settings.get("enabled_domains", ())):
+        return review.reply(request, f"Routines are already {'on' if on else 'off'}.")
+    return propose_settings(review, request, snapshot, {**snapshot.settings, "enabled_domains": switched(snapshot.settings, "arogya", on)},
+                            f"Routines: {'off → on' if on else 'on → off'}. Existing schedules and reminders stay as they are.")
 
 
 def propose_settings(review, request, snapshot, values, text):
@@ -208,7 +224,7 @@ def settings_callback(review, request, query):
         "expired":"This settings preview expired. Please send the change again.",
         "stale":"Your settings changed since this preview. Open /settings and try again.",
     }[outcome]
-    if outcome == "applied" and "(morning_message)" in str(message.get("text")):
+    if outcome == "applied" and ("(morning_message)" in str(message.get("text")) or str(message.get("text")).startswith("Routines: ")):
         text = "Settings approved and saved."
     return review.reply(request, text + (saved_policy(review) if outcome == "applied" else ""))
 
@@ -219,9 +235,11 @@ def saved_policy(review):
         settings = load_preferences(review).settings
         unset = LABELS[settings.get("language","en")][1]
         lines = ["", "", "Now in force", *settings_lines(settings,unset,fields(review))]
-        if settings.get("learning") or settings.get("enabled_domains"):
+        if settings.get("learning") or "adhyayan" in settings.get("enabled_domains", ()):
             from dincharya.adhyayan.gateway import DEFAULTS, _settings_text
             lines += ["", _settings_text({**DEFAULTS, **settings.get("learning",{})}, "adhyayan" in settings.get("enabled_domains",()))]
+        if "arogya" in settings.get("enabled_domains", ()):
+            lines += ["", "Routines: on"]
         return "\n".join(lines)
     except Exception:
         return " Open /settings to see them."
