@@ -1,5 +1,7 @@
 # Dincharya AI roadmap
 
+**Current plan: [personal roadmap](PERSONAL_ROADMAP.md).** Everything below is history.
+
 **Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](engineering/M2-EXIT.md) has the evidence and the command for regular operation.
 Milestone 3 Adhyayan is assigned: branch `development/m3-adhyayan-01`, synthetic data only, [assignments](engineering/M3-ADHYAYAN-ASSIGNMENTS.md).
 This replaces every older statement below that holds M3 or lists an open M2 gate. Merge, release installation and live operation stay owner actions.

@@ -1,9 +1,9 @@
 # Dincharya AI — repository instructions
 
 **Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](docs/engineering/M2-EXIT.md) has the evidence and the command for regular operation.
-Milestone 3 Adhyayan: `759800b` is installed; the corrective release `ad4bb3f` is approved and its acceptance is [owner steps](docs/engineering/M3-RELEASE.md).
+Milestone 3 Adhyayan: `ad4bb3f` is installed and works in operation; two messages are left to confirm: [M3 release](docs/engineering/M3-RELEASE.md).
 Milestone 4 is a complete release candidate, `89e603b`, on `development/m4-01`; it is installed after M3 is accepted: [release and owner steps](docs/engineering/M4-RELEASE.md), [D32](docs/DECISIONS.md).
-The next milestone is a [plan for a decision](docs/M5_PLAN.md).
+Milestone 5 is a tested candidate on `development/m5-integration-01`: [M5 release](docs/engineering/M5-RELEASE.md). The plan after it is the [personal roadmap](docs/PERSONAL_ROADMAP.md).
 This replaces every older statement below that holds M3 or lists an open M2 gate. Merge, release installation and live operation stay owner actions.
 [FINAL-05](docs/engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](docs/engineering/FINAL-04.md), [FINAL-03](docs/engineering/FINAL-03.md), [FINAL-01 ledger](docs/engineering/FINAL-01.md) and its
@@ -81,7 +81,7 @@ Owner direction: accelerate delivery and avoid weekly/daily quota bottlenecks us
 
 ## Current product roadmap
 
-Follow [commercial MVP roadmap](docs/COMMERCIAL_MVP_ROADMAP.md) for future milestone order and scope. Finish existing M2 acceptance first; M3 is general-purpose Adhyayan, not spiritual-only. Design reusable local parsing, versioned preferences and tenant-aware/privacy-preserving interfaces now; do not activate multi-user operation or change live data without approval. M4 intelligence, M5 trust and M6 closed beta precede optional M7–M9 domains. Codex and other coding agents follow the same isolation, mock-only, review and approval rules. Older roadmap sequencing is historical.
+Follow the [personal roadmap](docs/PERSONAL_ROADMAP.md) (D33) for milestone order and scope. The rest of this section is history. Finish existing M2 acceptance first; M3 is general-purpose Adhyayan, not spiritual-only. Design reusable local parsing, versioned preferences and tenant-aware/privacy-preserving interfaces now; do not activate multi-user operation or change live data without approval. M4 intelligence, M5 trust and M6 closed beta precede optional M7–M9 domains. Codex and other coding agents follow the same isolation, mock-only, review and approval rules. Older roadmap sequencing is historical.
 
 ## Generic lunar calendar
 

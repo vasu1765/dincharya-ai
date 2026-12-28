@@ -1,5 +1,12 @@
 # Development decisions
 
+## D33 — A personal roadmap replaces the commercial one (28 December 2026)
+
+- The owner asked for a roadmap for personal use instead of the outdated commercial sequence: [personal roadmap](PERSONAL_ROADMAP.md). Its order and its
+  open questions are proposals until the owner answers them.
+- Claude and Codex both work on it; significant changes are reviewed by the other provider.
+- Milestone 3 is accepted in operation. It closes when the owner confirms the two original goal messages.
+
 ## D32 — No language model in M4; M3 corrective release approved; order of the next steps (27 December 2026)
 
 - **Language-model inference is deferred** until the owner has a machine with more memory or a better graphics card, or decides to use cloud inference.

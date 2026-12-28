@@ -1,5 +1,7 @@
 # M2 outstanding functional backlog
 
+**The current list of open items is [PERSONAL-REQUIREMENTS-A](PERSONAL-REQUIREMENTS-A.md),** checked against the code on 28 December 2026. This file is kept as the record.
+
 **M2 is accepted (D28), so P0 is closed.** Items below are carried forward to the milestone in their last column. The "Blocks M2 exit" column is history.
 
 Documentation only. This file lists the open functional work and decisions left after [FINAL-01](FINAL-01.md),
