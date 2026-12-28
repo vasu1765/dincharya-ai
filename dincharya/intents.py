@@ -18,7 +18,7 @@ from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import QUOTE, REMIND, Sentence, guarded, negated, reported, uncertain
 from dincharya.questions import only_sun, question, why_reminded, would_clash, unanswered
-from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, VERB_NAME, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, short, which_time
+from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, VERB_NAME, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, lasting, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
 CONFIRM = "A message can’t confirm anything. Press the Confirm button under the preview. If you no longer see one, send the request again."
@@ -121,7 +121,7 @@ def scheduling(text, sentence, now, local, gregorian):
     """The request in `text` as one exact command, or the question that is still open. None when it is no new schedule, or
     when the exact wording is already there."""
     options = Options(now, gregorian)
-    if ASKS_ABOUT.match(sentence.plain) or HISTORICAL_START.match(text) or COMMAND.match(text) and options.problem(text) is None and not sentence.find(rf"^{VERB_NAME}") and not sentence.find(DATED_REPEAT) and not HALF_DAY.search(sentence.plain) or sentence.find(CHANGE) and not sentence.find(rf"^(?:please )?(?:{CREATE})"):
+    if ASKS_ABOUT.match(sentence.plain) or HISTORICAL_START.match(text) or COMMAND.match(text) and options.problem(text) is None and not sentence.find(rf"^{VERB_NAME}") and not sentence.find(DATED_REPEAT) and not lasting(text, local.date()) and not HALF_DAY.search(sentence.plain) or sentence.find(CHANGE) and not sentence.find(rf"^(?:please )?(?:{CREATE})"):
         return None
     if sentence.find(r"what|when|where|how|who|kitne|कितने|\?$") and not sentence.find(rf"^(?:{POLITE} )*(?:{CREATE})"):
         return None                                                     # a question that nothing here could answer
@@ -130,7 +130,7 @@ def scheduling(text, sentence, now, local, gregorian):
         return lunar(text)
     core, _, tail = text.partition(";") if '"' not in text and "“" not in text else (text, "", "")
     fields = either_day(core, local) or read_fields(core, local)
-    if LUNAR_FOLLOW.search(text) and not (fields.title and (fields.days or fields.repeat)):
+    if LUNAR_FOLLOW.search(text) and not (fields.title and (fields.days or fields.repeat)) and not (fields.asked and fields.problem):
         return None                                                     # goes on from the last Panchang answer
     if OBSERVED.search(unquoted) and not (fields.days or fields.problem) and (fields.asked or fields.repeat):
         return Meaning(reply=FESTIVAL)
@@ -151,7 +151,7 @@ def scheduling(text, sentence, now, local, gregorian):
     told = not fields.asked and (text.rstrip().endswith("?") or sentence.find(TOLD))
     timed = sentence.find(rf"(?:{ONE}) (?:am|pm|oclock)|{NUMBER} oclock|at \d\S*|\d\d?:\d\d|noon|daily|every \S+")
     if told or not (fields.asked or timed and (fields.problem or fields.title and fields.clocks or fields.unread and (fields.days or fields.repeat))
-                    or fields.title and (fields.clocks or fields.period) and (fields.days or fields.repeat)):
+                    or fields.title and (fields.clocks or fields.period or fields.limits) and (fields.days or fields.repeat)):
         return None
     if tail.strip():
         clause = Sentence(tail)

@@ -49,6 +49,39 @@ class Sentences(unittest.TestCase):
                 self.assertRegex(seen["reply"], about)
 
 
+class PeriodInTheSentenceTests(Sentences):
+    """Item 6: a number of days or a month belongs to the repeat, not to the title."""
+
+    def test_the_end_is_understood(self):
+        tuesday, daily = dict(kind="civil_weekly", weekdays=["tuesday"], date="2027-01-05", until="2027-01-31", time="17:00"), dict(kind="civil_daily", until=None)
+        self.drafts(
+            ("Schedule yoga for 10 days every day at 6 AM", (), dict(daily, title="yoga", count=10, time="06:00")),
+            ("Remind me every Tuesday in January to call Ravi at 5 PM", (), dict(tuesday, title="call Ravi", offsets=[0])),
+            ("Schedule physiotherapy every Monday for 6 weeks at 10 AM", (), dict(kind="civil_weekly", title="physiotherapy", count=6, date="2026-12-14")),
+            ("Schedule swimming for 3 months every Saturday at 8 AM", (), dict(kind="civil_weekly", title="swimming", until="2027-03-11", date="2026-12-12")),
+            ("agle do hafte roz shaam 7 baje walk", (), dict(daily, title="walk", count=14, time="19:00")),
+            ("जनवरी में हर मंगलवार शाम 5 बजे रवि को फोन", (), dict(tuesday, title="रवि को फोन")),
+            ("Book a strength class for 4 weeks every Monday and Thursday at 7 AM", (), dict(title="strength class", count=8, weekdays=["monday", "thursday"])),
+            ("Schedule evening walk daily this month at 6 PM", (), dict(kind="civil_daily", title="evening walk", until="2026-12-31", date="2026-12-11")),
+            ("Schedule yoga for 10 days with Ravi every day at 6 AM", (), dict(daily, title="yoga with Ravi", count=10)),
+            ("Schedule rent reminder every month on the 1st for 6 months at 9 AM", (), dict(kind="civil_monthly", count=6, date="2027-01-01")))
+
+    def test_a_doubt_is_asked_and_never_an_endless_title(self):
+        self.asks(("every Tuesday in January to call Ravi", (), "(?i)time"), ("Schedule gym 5 times every Monday at 6 AM", (), "5 times"),
+                  ("Schedule yoga for 10 days challenge every day at 6 AM", (), "challenge"), ("Schedule yoga every month in January at 6 AM", (), "January"),
+                  ("Schedule yoga for 10 days every day at 6 AM until 31 January", (), "(?i)last date|not both"))
+
+    def test_names_with_numbers_and_months_stay(self):
+        self.drafts(
+            ('Schedule "yoga for 10 days" every day at 6 AM', (), dict(title="yoga for 10 days", count=None)),
+            ("Schedule Class for 10 year olds every Monday at 6 AM", (), dict(title="Class for 10 year olds")),
+            ("Schedule March for Peace every Sunday at 7 PM", (), dict(title="March for Peace")),
+            ("Schedule dinner for 10 every Sunday at 8 PM", (), dict(title="dinner for 10")),
+            ("Schedule Spanish course for 3 months tomorrow at 6 PM", (), dict(kind="civil_once", title="Spanish course for 3 months")),
+            ("Schedule 100 Days of Code every day at 9 PM", (), dict(title="100 Days of Code", count=None)),
+            ("Schedule yoga every day at 6 AM for 10 days", (), dict(title="yoga", count=10)))
+
+
 class SunTests(Sentences):
     """Item 9: sunrise and sunset are the answer, not an apology."""
 
