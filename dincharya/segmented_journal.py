@@ -11,7 +11,7 @@ from uuid import uuid4
 from dincharya.authority_journal import (
     AppendIndeterminate, AuthenticationError, AuthorityJournal, EncodingError, HeadMismatchError,
     InvalidTransition, MAX_RECORD_BYTES, MissingHistoryError, TrustedHeadRequired, Verification, ZERO_DIGEST,
-    WriterLocked, _RECORD_FIELDS, _atomic_write, _check_tag, _digest, _exact, _head, _integer, _key,
+    WriterLocked, _RECORD_FIELDS, _atomic_write, _check_tag, _delivery_key, _digest, _exact, _head, _integer, _key,
     _open_file, _parse, _record, _root, _tag, _verified_head, _verify_frame, _write_all, canonical, record_bytes,
 )
 from dincharya.journal_replay_index import EMPTY_ROOT, ReplayBuild, ReplayIndex
@@ -360,25 +360,37 @@ class SegmentedJournal(AuthorityJournal):
             if self._index.get("counter", "unresolved", 0):
                 raise InvalidTransition("Unresolved journal operations require inspection")
 
-    def settle_interrupted_reminder(self):
-        """Close the reminder that a crash interrupted: its result is unknown, so the outcome is `uncertain` and no later attempt is
-        accepted. True when there was one. Only the newest entry can be it; any other open operation is left for inspection."""
+    def interrupted_reminder(self):
+        """The intent of the reminder that a crash left open, or None when nothing is open. Only the newest entry can be it; any other
+        open operation needs inspection."""
         with self._mutex:
             self.require_authority_tip()
-            if self._index.get("counter", "unresolved", 0) != 1:
-                return False
+            unresolved = self._index.get("counter", "unresolved", 0)
+            if not unresolved:
+                return None
             fd = _open_segment(self._root,len(self._manifest["segments"])-1,os.O_RDONLY)
             with os.fdopen(fd,"rb") as handle:
                 raw = handle.read().splitlines(keepends=True)[-1]
             if hashlib.sha256(raw).hexdigest() != self._head["record_digest"]:
                 raise AuthenticationError("Newest authority record differs from the verified head")
             record = _frame_auth(self._key,raw)
-            if (record["event"],record["phase"]) != ("reminder","intent"):
-                return False
-            operation = record["operation_id"]
-            self.reminder_outcome(operation,"uncertain",
-                                  hashlib.sha256(canonical(dict(operation=operation,outcome="uncertain"))).hexdigest())
-            return True
+            if unresolved != 1 or (record["event"],record["phase"]) != ("reminder","intent"):
+                raise InvalidTransition("Unresolved journal operations require inspection")
+            return record
+
+    def close_interrupted(self, operation):
+        """Its result is unknown: the outcome is `uncertain`, and no later attempt is accepted."""
+        self.reminder_outcome(operation,"uncertain",hashlib.sha256(canonical(dict(operation=operation,outcome="uncertain"))).hexdigest())
+
+    def attempt_outcome(self, epoch, obj):
+        """The recorded outcome of exactly this attempt, or None when it is not in the journal and would be the next one."""
+        with self._mutex:
+            self.require_authority_tip()
+            known = self._index.get("lease", obj["attempt_lease"])
+            attempt, outcome, at = self._index.get("delivery", _delivery_key(dict(object=obj)), (0, "rejected", epoch))
+            if at != epoch or (attempt != obj["attempt_number"] if known else (attempt,outcome) != (obj["attempt_number"]-1,"rejected")):
+                raise InvalidTransition("The interrupted reminder is not the attempt in the journal")
+            return outcome if known else None
 
     def cutover_state(self):
         """Return the authenticated pending and committed cutover operation IDs."""

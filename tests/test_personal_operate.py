@@ -50,6 +50,7 @@ class Fake:
         self.told, self.notices, self.failing = [], [], None
         self.docker, self.notes = T0, []            # when Docker is up
         self.copying = threading.Lock()
+        self.root, self.asked = Path(self.dir.name) / "operator", False
         self.code, self.began = 1, T0               # how a runtime ends by itself
 
     def approval(self): return T0 - 60, self.ends
@@ -663,6 +664,43 @@ class TelegramNotices(unittest.TestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertNotIn("invented-token", " ".join(self.said))
 
+    def test_a_message_certainly_not_sent_waits_also_while_halted(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("stop 1", "The bot has stopped.")
+            self.assertFalse(M["send_waiting"](self.state / "operator"))
+        M["set_autostart"]("halted")
+        answers, waits = [False, False, True], []
+        with mock.patch.dict(self.g, telegram=lambda token, owner, text: self.sent.append(text) or answers.pop(0)), \
+                mock.patch.object(self.g["time"], "sleep", waits.append):
+            M["wait_to_tell"]()
+        self.assertEqual((len(self.sent), len(waits)), (3, 2))
+        self.assertRegex(self.sent[-1], r"^\d\d \w{3} \d\d:\d\d: The bot has stopped\.$")
+        self.assertTrue(M["send_waiting"](self.state / "operator"))
+        self.assertEqual(len(self.sent), 3)
+
+    def test_an_unknown_outcome_of_a_waiting_message_is_not_repeated(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("stop 1", "x")
+        with mock.patch.dict(self.g, telegram=mock.Mock(side_effect=TimeoutError)):
+            self.assertTrue(M["send_waiting"](self.state / "operator"))
+        self.assertTrue(M["send_waiting"](self.state / "operator"))
+        self.assertEqual(self.sent, [])
+
+    def test_a_choice_of_the_owner_ends_the_waiting(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("stop 1", "x")
+            M["set_autostart"]("halted")
+            with mock.patch.object(self.g["time"], "sleep", lambda _: M["set_autostart"]("off")):
+                M["wait_to_tell"]()
+
+    def test_the_next_start_sends_what_waits(self):
+        it = self.installation()
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            it.notify("stop 1", "x")
+        it.copy_backup = mock.Mock()
+        M["tell_problems"](it, T0, T0 + 86400 * 20)
+        self.assertEqual(len(self.sent), 1)
+
     def test_nothing_is_sent_that_cannot_be_recorded(self):
         with mock.patch.dict(self.g, write_json=mock.Mock(side_effect=OSError)):
             self.installation().notify("a", "text")
@@ -745,7 +783,7 @@ class TelegramNotices(unittest.TestCase):
         work = lambda it: M["background"](it, clock=lambda: it.now, pause=it.pause)
         with mock.patch.object(M["signal"], "signal"):
             self.assertEqual(M["supervise"](it, work), 1)
-        self.assertEqual((it.log.count("run"), it.notices), (5, []))
+        self.assertEqual((it.log.count("run"), [p for p, _ in it.notices]), (5, [f"stop {T0}"]))
 
     def test_the_facts_for_status_are_written_before_every_start(self):
         it = Fake(lives=[120], ends=T0 + 7200, scrub_age=600)

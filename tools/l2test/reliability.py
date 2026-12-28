@@ -125,6 +125,80 @@ def crash_after_send(env):
     running(env)
 
 
+def refuses(env, title, pid):
+    """This start ends before anything is sent or closed."""
+    mark = env.api.mark()
+    crash(env)
+    check("not the same attempt" in (env.worker_cause() or env.worker_log()), f"{env.worker_log(tail=800)}")
+    check(slot_state(env, pid) == ["sending"] and not named(env, mark, title), "the open reminder was closed or sent")
+
+
+def crash_points(env):
+    """A claim without a journal entry was never sent, so it is sent now. An open entry and another row stop the start."""
+    set_slot = "UPDATE beta.slot s SET {} FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s"
+    title, pid = make(env, "Harp", 6)
+    env.stop_worker()
+    due_in(env, pid, 0, 0)
+    env.admin.execute(set_slot.format("state='sending',attempts=attempts+1,lease=gen_random_uuid(),deadline=now()+interval '2 minutes'"), (pid,))
+    mark = env.api.mark()
+    env.restart(kill=False)
+    wait_state(env, pid, "sent")
+    check(len(named(env, mark, title)) == 1, "not sent once")
+    title, pid = make(env, "Oboe", 7)
+    env.api.add_fault("deliver-kill", contains=f"{title} · ")
+    due_in(env, pid, 0, 0)
+    env.proc.wait(30)
+    lease = env.q("SELECT s.lease FROM beta.slot s WHERE s.state='sending'")[0][0]
+    env.admin.execute(set_slot.format("lease=gen_random_uuid()"), (pid,))
+    refuses(env, title, pid)
+    env.admin.execute(set_slot.format("lease=%s"), (lease, pid))
+    mark = env.api.mark()
+    env.restart(kill=False)
+    wait_state(env, pid, "uncertain")
+    quiet(env, mark, title + " · ")
+    running(env)
+
+
+def refused_by_database(env):
+    """The database refuses the text of a due reminder: nothing was sent, the bot ends, and the next start sends it once."""
+    title, pid = make(env, "Cello", 6)
+    body = "beta.journal_reminder_body(uuid,uuid,timestamptz,integer,uuid)"
+    mark = env.api.mark()
+    env.admin.execute(f"REVOKE EXECUTE ON FUNCTION {body} FROM personal_worker")
+    try:
+        due_in(env, pid, 0, 0)
+        env.proc.wait(30)
+        check(slot_state(env, pid) == ["pending"] and not named(env, mark, title), f"{slot_state(env, pid)}")
+    finally:
+        env.admin.execute(f"GRANT EXECUTE ON FUNCTION {body} TO personal_worker")
+    env.restart(kill=False)
+    wait_state(env, pid, "sent", 60)
+    check(len(named(env, mark, title)) == 1, "not sent once")
+
+
+def off_released(env):
+    """A released gap answer can be asked for again with the same message; and every look at Telegram is stored."""
+    env.stop_worker()
+    env.api.user_send("/today")
+    age(env, 300)
+    off_for(env, 300)
+    mark = env.api.mark()
+    env.admin.execute("ALTER FUNCTION beta.off_answer(bigint,bigint,bigint) RENAME TO off_answer_kept")
+    env.admin.execute("CREATE FUNCTION beta.off_answer(a bigint,b bigint,c bigint) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER AS $$ "
+                      "DECLARE t uuid:=beta.off_answer_kept(a,b,c); BEGIN UPDATE beta.ui_call SET state='uncertain' WHERE id=t; "
+                      "PERFORM beta.off_release(a,b,t); RETURN beta.off_answer_kept(a,b,c); END $$")
+    try:
+        env.restart(kill=False)
+        time.sleep(5)
+    finally:
+        env.admin.execute("DROP FUNCTION beta.off_answer(bigint,bigint,bigint)")
+        env.admin.execute("ALTER FUNCTION beta.off_answer_kept(bigint,bigint,bigint) RENAME TO off_answer")
+    check(notices(env, mark, "I was off") == [OFF_MESSAGE], f"{env.api.sent_texts(mark)}; {env.worker_log(tail=600)}")
+    time.sleep(20)                                          # quiet, yet every look is stored
+    ago, = env.q("SELECT extract(epoch FROM clock_timestamp()-at) FROM beta.last_look")[0]
+    check(ago < 5, f"the last look is {ago} s old")
+
+
 def reply_lost(env):
     """The answer to a message is lost: the bot goes on, tells it once, and does not handle the message twice."""
     mark = env.api.mark()
@@ -259,6 +333,7 @@ def three(env):
         drop(env, title, rule)
     began = time.monotonic()
     due_in(env, pid, 0, 0)
+    env.restart()                                           # a crash does not end the pause
     time.sleep(20)
     check(slot_state(env, pid) == ["pending"], f"{slot_state(env, pid)}")
     check(wait_named(env, mark, good, HOLD + 30), "the reminder never came")
@@ -284,5 +359,6 @@ def notice_lost(env):
     running(env)
 
 
-CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
+CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+         ("RL-REFUSED", refused_by_database), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]
