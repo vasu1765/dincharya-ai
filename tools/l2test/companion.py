@@ -349,7 +349,7 @@ def morning(env):
     env.proc.wait(45)
     env.restart(kill=False)
     check(len(mornings(env, mark, 10)) == 2, "sent again after a crash")          # the first day's and the one it died on
-    ask(env, "/status", "may not have arrived (last 7 days): ")
+    ask(env, "/status", "Morning messages and later reminders that may not have arrived (last 7 days): ")
     setting(env, "off", "12:01 AM → off", "No morning message from now on.")
     next_day(env)
     mark = env.api.mark()
