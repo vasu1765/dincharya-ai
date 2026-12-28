@@ -172,8 +172,43 @@ def refused_by_database(env):
     finally:
         env.admin.execute(f"GRANT EXECUTE ON FUNCTION {body} TO personal_worker")
     env.restart(kill=False)
-    wait_state(env, pid, "sent", 60)
+    wait_state(env, pid, "sent", 10)                        # a new start does not wait for the time of the next attempt
     check(len(named(env, mark, title)) == 1, "not sent once")
+
+
+def outage(env):
+    """The connection is lost at the moment a reminder is sent, for 230 seconds. The case starts the bot again as the host does. The
+    reminder arrives within seconds of the return, once."""
+    title, pid = make(env, "Flugel", 6)
+    mark, due, worker = env.api.mark(), 0, None
+    until = time.monotonic() + 60
+    while worker is None and time.monotonic() < until:      # hold the bot at its claim, after its last look at Telegram
+        with env.admin.transaction():
+            env.admin.execute("SELECT pg_advisory_xact_lock(18890421)")
+            held_until = time.monotonic() + 1.2
+            while worker is None and time.monotonic() < held_until:
+                worker = env.admin.execute("SELECT pid FROM pg_stat_activity WHERE wait_event='advisory' AND query LIKE '%claim()%'").fetchone()
+            if worker is not None:
+                due_in(env, pid, 0, 0)
+                due = time.monotonic()
+                env.api.outage()
+        time.sleep(0.3)
+    check(worker, "the bot was never at its claim")
+    try:
+        env.proc.wait(40)
+        check(env.proc.returncode == 75, f"exit {env.proc.returncode}: {env.worker_log(tail=600)}")
+        attempts = lambda: env.q("SELECT s.attempts FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0]
+        check(slot_state(env, pid) == ["pending"] and attempts() == 1, f"{slot_state(env, pid)}, {attempts()} attempts")
+        crash(env)                                          # a start without a connection tries no reminder
+        check(env.proc.returncode == 75 and attempts() == 1, f"exit {env.proc.returncode}, {attempts()} attempts")
+        time.sleep(max(0, 230 - (time.monotonic() - due)))
+    finally:
+        env.api.resume()
+    env.restart(kill=False)
+    wait_state(env, pid, "sent", 10)
+    time.sleep(5)
+    check(len(named(env, mark, title)) == 1 and not notices(env, mark, LATE, HELD), f"{env.api.sent_texts(mark)}")
+    running(env)
 
 
 def off_released(env):
@@ -360,5 +395,5 @@ def notice_lost(env):
 
 
 CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
-         ("RL-REFUSED", refused_by_database), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
+         ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]

@@ -168,6 +168,24 @@ class PersonalOperateTests(unittest.TestCase):
         self.operate(it)
         self.assertEqual(it.log, ["db", "run", "run", "maintain 27 03:30", "run"])
 
+    def test_the_runtime_starts_within_seconds_of_the_connection_also_after_several_outages(self):
+        """The waits after an exit are for a Telegram that does not answer, not for a lost connection."""
+        it = Fake(lives=[90, 90, 90], ends=T0 + 7200, scrub_age=600)
+        it.code, starts, back = 75, [], []
+        launch = it.launch
+
+        def started():
+            starts.append(it.now)
+            it.offline = it.now + 90 + 70           # away when this runtime ends
+            back.append(it.offline)
+            return launch()
+
+        it.launch = started
+        it.pause = lambda seconds: setattr(it, "now", it.now + seconds)
+        self.operate(it)
+        self.assertEqual(len(starts), 4)
+        self.assertLessEqual(max(start - at for start, at in zip(starts[1:], back)), 5)
+
     def test_telegram_away_is_waited_for_without_an_end(self):
         it = Fake(lives=[60] * 30, ends=T0 + 86400, scrub_age=600)
         it.code, waits, pause = 75, [], it.pause
