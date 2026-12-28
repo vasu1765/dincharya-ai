@@ -115,11 +115,11 @@ class CallbackOutcomeTests(unittest.TestCase):
         replay.conn.execute.assert_not_called()
 
     def test_unknown_answer_is_quarantined(self):
-        from dincharya.daily_live import LiveReview
+        from dincharya.daily_live import LiveReview, Unconfirmed
         review=Mock(owner=903,bot=904)
         review.record.side_effect=httpx.ReadTimeout("synthetic")
         review.conn.execute.return_value.fetchone.return_value=(False,)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(Unconfirmed):
             LiveReview.emit(review,17,"answerCallbackQuery",{})
         sql,params=review.conn.execute.call_args.args
         self.assertIn("ui_finish",sql)

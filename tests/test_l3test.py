@@ -76,7 +76,7 @@ class Rehearsal(unittest.TestCase):
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-CODE-SESSION",     # a release without a migration, across a device-number change
-                                    "L3-M5-UPGRADE",       # the release that adds e0040, with a failure and rollback
+                                    "L3-M6-UPGRADE",       # the release that adds e0041, with a failure and rollback
                                     "L3-RENEWAL",          # two approvals in a row for one release
                                     "L3-RELEASE-UPGRADE"})  # BL-08: the installed e0035 schema reaches this release
         plan = (REPO / "docs/engineering/FINAL-01.md").read_text()

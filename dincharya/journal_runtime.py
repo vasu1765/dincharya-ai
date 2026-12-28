@@ -107,7 +107,7 @@ class RuntimeCustody:
         self.journal.bind_tip_custodian(self.tip)
         return JournalGateway(self.journal,self.attestor,gateway,runtime=True)
 
-    def worker(self, connection, record, owner, bot, learning=False, buttons=False):
+    def worker(self, connection, record, owner, bot, learning=False, buttons=False, hold=False):
         from dincharya.daily_notice import BUTTONS, reminder_text
 
         store = PostgresJournalDelivery(self.attestor,connection)
@@ -142,7 +142,7 @@ class RuntimeCustody:
         delivery = JournalDelivery(self.journal,store,transport,self.receipts)
 
         def run():
-            if delivery.run_once() == "uncertain":
+            if delivery.run_once() == "uncertain" and not hold:     # `hold`: this one is held, everything else goes on
                 raise InvalidTransition("Journaled delivery requires inspection")
 
         return run

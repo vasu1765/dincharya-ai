@@ -360,6 +360,26 @@ class SegmentedJournal(AuthorityJournal):
             if self._index.get("counter", "unresolved", 0):
                 raise InvalidTransition("Unresolved journal operations require inspection")
 
+    def settle_interrupted_reminder(self):
+        """Close the reminder that a crash interrupted: its result is unknown, so the outcome is `uncertain` and no later attempt is
+        accepted. True when there was one. Only the newest entry can be it; any other open operation is left for inspection."""
+        with self._mutex:
+            self.require_authority_tip()
+            if self._index.get("counter", "unresolved", 0) != 1:
+                return False
+            fd = _open_segment(self._root,len(self._manifest["segments"])-1,os.O_RDONLY)
+            with os.fdopen(fd,"rb") as handle:
+                raw = handle.read().splitlines(keepends=True)[-1]
+            if hashlib.sha256(raw).hexdigest() != self._head["record_digest"]:
+                raise AuthenticationError("Newest authority record differs from the verified head")
+            record = _frame_auth(self._key,raw)
+            if (record["event"],record["phase"]) != ("reminder","intent"):
+                return False
+            operation = record["operation_id"]
+            self.reminder_outcome(operation,"uncertain",
+                                  hashlib.sha256(canonical(dict(operation=operation,outcome="uncertain"))).hexdigest())
+            return True
+
     def cutover_state(self):
         """Return the authenticated pending and committed cutover operation IDs."""
         with self._mutex:

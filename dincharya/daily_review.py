@@ -147,6 +147,10 @@ def endless(rule):
     return rule["frequency"]!="once" and not (bounds.get("until") or bounds.get("count"))
 
 
+class Unconfirmed(Exception):
+    """Telegram did not confirm a reply. The database already has it as uncertain."""
+
+
 class Review:
     database_identity=("dincharya_beta_rehearsal","daily_gateway","daily_gateway")
     decision_reminders=False
@@ -164,6 +168,7 @@ class Review:
             return
         valid=False
         message=None
+        failure=None
         try:
             response=self.record(method,body)
             result=response["result"]
@@ -175,9 +180,12 @@ class Review:
                        and identity(result["from"],self.bot,True) and result.get("text")==body["text"])
                 if method=="editMessageText":
                     valid=valid and message==body["message_id"] and not (result.get("reply_markup") or {}).get("inline_keyboard")
-        finally:
-            settled=self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
-                (self.owner,self.bot,ticket,valid,message if valid else None)).fetchone()[0]
+        except Exception as error:
+            failure=error
+        settled=self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,%s,%s)",
+            (self.owner,self.bot,ticket,valid,message if valid else None)).fetchone()[0]
+        if not valid:
+            raise Unconfirmed("UI operation requires inspection") from failure
         if not settled:
             raise RuntimeError("UI operation requires inspection")
         return message

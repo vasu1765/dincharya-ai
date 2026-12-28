@@ -1,0 +1,288 @@
+"""Unconfirmed messages, gaps and crashes, through the real worker and a disposable database. Invented data only.
+Run: scripts/l2test.py --suite reliability. A crash is a killed worker; a sleeping laptop is a worker stopped by SIGSTOP for more than
+a minute. Reminders are made due or late by changing their stored due time; the clock is never changed."""
+from datetime import datetime, timedelta
+import signal
+import time
+
+from dincharya.reliability import HOLD, OFF_MESSAGE, OFF_PRESS, QUIET
+
+from .cases import IST, approve, bookkeeping, by_title, check, slot_state, texts
+from .companion import due_in, named, remind, wait_named
+from .ux import ask, tag
+
+HELD, LATE = "may not have arrived: ", "You missed these reminders."
+
+
+def make(env, name, hour, reminders="at start"):
+    """(title, schedule) of one appointment on a day of its own, so that none overlaps another."""
+    title = f"{name} {tag()}"
+    env.shared["day"] = env.shared.get("day", 1) + 1
+    when = datetime.now(IST) + timedelta(days=env.shared["day"])
+    pid, _ = approve(env, f"Schedule {title} on {when:%Y-%m-%d} at {hour:02d}:00; {reminders}")
+    return title, pid
+
+
+def notices(env, mark, *needles):
+    return [x for x in env.api.sent_texts(mark) if any(n in x for n in needles)]
+
+
+def wait_notice(env, mark, needle, timeout=QUIET + 30):
+    until = time.monotonic() + timeout
+    while not notices(env, mark, needle) and time.monotonic() < until:
+        time.sleep(0.3)
+    time.sleep(1)
+    got = notices(env, mark, needle)
+    check(len(got) == 1, f"{len(got)} messages with {needle!r}; log: {env.worker_log(tail=600)}")
+    return got[0]
+
+
+def quiet(env, mark, *needles, seconds=12):
+    time.sleep(seconds)
+    check(not notices(env, mark, *needles), f"told again: {notices(env, mark, *needles)}")
+
+
+def wait_state(env, pid, state, timeout=30):
+    until = time.monotonic() + timeout
+    while slot_state(env, pid) != [state] and time.monotonic() < until:
+        time.sleep(0.2)
+    check(slot_state(env, pid) == [state], f"{slot_state(env, pid)} instead of {state}; log: {env.worker_log(tail=600)}")
+
+
+def running(env):
+    check(env.proc.poll() is None, f"the bot stopped: {env.worker_cause()}; {env.worker_log(tail=600)}")
+
+
+def drop(env, title, pid):
+    """This reminder is due now, and Telegram never answers it."""
+    env.api.add_fault("drop", contains=f"{title} · ")
+    due_in(env, pid, 0, 0)
+    wait_state(env, pid, "uncertain")
+
+
+def crash(env):
+    """Start the bot, which dies at the prepared send. That can be before its first look at Telegram."""
+    env.stop_worker()
+    env._t0 = time.time()
+    env.start_worker()
+    env.proc.wait(60)
+
+
+def make_late(env, pid, minutes=10):
+    env.admin.execute("UPDATE beta.slot s SET due=now()-%s*interval '1 minute' FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s "
+                      "AND s.state='pending'", (minutes, pid))
+
+
+def age(env, seconds):
+    """Everything that waits in Telegram's queue was sent this long ago."""
+    with env.api.cond:
+        for update in env.api.updates:
+            (update.get("message") or update["callback_query"]["message"])["date"] -= seconds
+
+
+def off_for(env, seconds):
+    """The last look at Telegram was this long ago."""
+    env.admin.execute("UPDATE beta.last_look SET at=at-%s*interval '1 second'", (seconds,))
+
+
+def held(env):
+    """One reminder without an answer: the next ones go on, the owner is told once, a restart changes nothing, /status lists it."""
+    title, pid = make(env, "Yoga", 6)
+    on = datetime.now(IST) + timedelta(days=env.shared["day"])
+    other, second = make(env, "Tabla", 7)
+    mark = env.api.mark()
+    drop(env, title, pid)
+    remind(env, other, second)
+    running(env)
+    text = wait_notice(env, mark, HELD)
+    check(text == f"This may not have arrived: {title}, {on.day} {on:%b}, 6:00 AM\nI don’t send it again.", text)
+    before, mark = bookkeeping(env), env.api.mark()
+    for kill in (True, False):
+        env.restart(kill=kill)
+        quiet(env, mark, title)
+    check(bookkeeping(env) == before, "a restart changed the held reminder")
+    reply = ask(env, "/status")["body"]["text"]
+    check("Reminders that may not have arrived (last 7 days): 1\n" in reply and title in reply, reply)
+
+
+def crash_after_send(env):
+    """Killed while the send is under way, so the journal and the reminder are open. The next start closes both, tells it once and
+    goes on. A second crash right after that message does not repeat it."""
+    title, pid = make(env, "Sitar", 6)
+    other, second = make(env, "Veena", 7)
+    env.api.add_fault("deliver-kill", contains=f"{title} · ")
+    due_in(env, pid, 0, 0)
+    env.proc.wait(30)
+    check(slot_state(env, pid) == ["sending"], f"{slot_state(env, pid)}")
+    mark = env.api.mark()
+    env.api.add_fault("deliver-kill", contains=HELD)
+    crash(env)
+    check(slot_state(env, pid) == ["uncertain"] and len(named(env, 0, title)) == 1, "the open reminder was not closed")
+    env.restart(kill=False)
+    remind(env, other, second)
+    quiet(env, mark, title + " · ")
+    check(len(notices(env, mark, HELD)) == 1, f"{notices(env, mark, HELD)}")
+    running(env)
+
+
+def reply_lost(env):
+    """The answer to a message is lost: the bot goes on, tells it once, and does not handle the message twice."""
+    mark = env.api.mark()
+    env.api.add_fault("drop", contains="")
+    name = f"Lamp {tag()}"
+    env.api.user_send(f"Schedule {name} tomorrow at 6:00 AM")
+    time.sleep(3)
+    ask(env, "/today", "Today")
+    running(env)
+    check("My answer from " in wait_notice(env, mark, HELD.rstrip(": ")), "not the reply")
+    check(len(by_title(env, name)) == 1, "handled twice")
+    mark = env.api.mark()
+    env.api.add_fault("deliver-kill", contains="")          # and a crash between the reply and the next message
+    env.api.user_send("/today")
+    env.proc.wait(20)
+    env.restart(kill=False)
+    wait_notice(env, mark, "My answer from ")
+    check(len([x for x in env.api.sent_texts(mark) if x.startswith("Today")]) <= 1, "the reply was repeated")
+    ask(env, "/status", "Replies Telegram did not confirm (last 7 days): 2")
+
+
+def press_lost(env):
+    """Confirm was saved and only its answer is lost: the schedule stands once, and the bot goes on."""
+    from .cases import occurrences, preview
+    name = f"Bell {tag()}"
+    mid, confirm, _, pid, _ = preview(env, f"Schedule {name} tomorrow at 6:00 AM; none")
+    mark = env.api.mark()
+    env.api.add_fault("drop", method="editMessageText")
+    env.api.user_press(mid, confirm)
+    wait_notice(env, mark, "My answer from ")
+    running(env)
+    check(len(occurrences(env, pid)) == 1, "not saved once")
+
+
+def missed(env):
+    """Reminders that came too late are listed once, after the ones still due; with two reminders an event is named once."""
+    first, one_ = make(env, "Medicine", 8, reminders="10 minutes before, at start")
+    second, two = make(env, "Call", 9)
+    now_, three = make(env, "Now", 10)
+    env.stop_worker()
+    for pid in (one_, two):
+        make_late(env, pid)
+    due_in(env, three, 0, 0)
+    mark = env.api.mark()
+    env.api.add_fault("deliver-kill", contains=LATE)
+    crash(env)
+    sent = env.api.sent_texts(mark)
+    check([x.split(" ")[0] for x in sent] == ["Now", "You"], f"{sent}")
+    lines = sent[1].split("\n")
+    check(len(lines) == 3 and lines[1].startswith(first) and lines[2].startswith(second) and "(still to come)" in lines[1], sent[1])
+    env.restart(kill=False)
+    quiet(env, mark, *[f"{t} · " for t in (first, second)])
+    check(len(notices(env, mark, LATE)) == 1, "the list came twice")
+    reply = ask(env, "/status")["body"]["text"]
+    check("Reminders missed while I was off (last 7 days): 2\n" in reply, reply)
+    mark = env.api.mark()
+    env.restart(kill=False)
+    quiet(env, mark, LATE)                                  # an empty list says nothing
+
+
+def off(env):
+    """Messages and a button press from a gap: one answer, nothing done, also after a crash in between. A new gap has its own answer."""
+    title, pid = make(env, "Drum", 6)
+    entry = remind(env, title, pid)
+    env.stop_worker()
+    names = [f"Lost {tag()}" for _ in range(2)]
+    env.api.user_press(entry["result"]["message_id"], "rem/done")
+    for name in names:
+        env.api.user_send(f"Schedule {name} tomorrow at 6:00 AM")
+    age(env, 300)
+    off_for(env, 300)
+    mark = env.api.mark()
+    env.api.add_fault("deliver-kill", contains="I was off")
+    crash(env)
+    env.restart(kill=False)
+    time.sleep(8)
+    check(notices(env, mark, "I was off") == [OFF_PRESS], f"{notices(env, mark, 'I was off')}")
+    check(not any(by_title(env, name) for name in names), "an old message was acted upon")
+    check(env.q("SELECT count(*) FROM beta.daily_notice WHERE closed='done'") == [(0,)], "an old press was acted upon")
+    ask(env, "/today", "Today")
+    env.stop_worker()
+    env.api.user_send(f"Schedule {names[0]} tomorrow at 6:00 AM")
+    env.api.user_send("/today")
+    age(env, 300)
+    off_for(env, 300)
+    env.api.user_send("/help")                              # written after waking
+    mark = env.api.mark()
+    env.restart(kill=False)
+    time.sleep(8)
+    check(notices(env, mark, "I was off") == [OFF_MESSAGE] and len(env.api.sent_texts(mark)) == 2, f"{env.api.sent_texts(mark)}")
+    check(not by_title(env, names[0]), "an old message was acted upon")
+    mark = env.api.mark()
+    env.stop_worker()
+    off_for(env, 300)
+    env.restart(kill=False)
+    quiet(env, mark, "I was off")                           # nothing waited, nothing to say
+
+
+def slept(env):
+    """The laptop sleeps for over a minute in the middle of operation. No crash: one list, one answer, and the due reminder arrives."""
+    late, first = make(env, "Early", 6)
+    due, second = make(env, "Soon", 7)
+    env.proc.send_signal(signal.SIGSTOP)
+    try:
+        make_late(env, first)
+        due_in(env, second, 0, 60)
+        name = f"Lost {tag()}"
+        env.api.user_send(f"Schedule {name} tomorrow at 6:00 AM")
+        mark = env.api.mark()
+        time.sleep(80)
+    finally:
+        env.proc.send_signal(signal.SIGCONT)
+    until = time.monotonic() + 40
+    while len(env.api.sent_texts(mark)) < 3 and time.monotonic() < until and env.proc.poll() is None:
+        time.sleep(0.5)
+    if env.proc.poll() is not None:                         # the open connection was lost: the host starts it again
+        check(env.proc.returncode == 75, f"exit {env.proc.returncode}")
+        env.restart(kill=False)
+        time.sleep(15)
+    time.sleep(8)
+    check(len(notices(env, mark, LATE)) == 1 and late in notices(env, mark, LATE)[0] and len(notices(env, mark, "I was off")) == 1
+          and len(named(env, mark, due)) == 1 and not named(env, mark, late), f"{env.api.sent_texts(mark)}; {env.worker_log(tail=500)}")
+    check(not by_title(env, name), "an old message was acted upon")
+
+
+def three(env):
+    """Three without an answer in a row: the next reminder waits two minutes and then arrives."""
+    lost = [make(env, f"Gong{n}", 6 + n) for n in range(3)]
+    good, pid = make(env, "Flute", 11)
+    mark = env.api.mark()
+    for title, rule in lost:
+        drop(env, title, rule)
+    began = time.monotonic()
+    due_in(env, pid, 0, 0)
+    time.sleep(20)
+    check(slot_state(env, pid) == ["pending"], f"{slot_state(env, pid)}")
+    check(wait_named(env, mark, good, HOLD + 30), "the reminder never came")
+    check(time.monotonic() - began > HOLD - 20, "it did not wait")
+    text = wait_notice(env, mark, "These may not have arrived:")
+    check(all(title in text for title, _ in lost), text)
+    running(env)
+
+
+def notice_lost(env):
+    """Even the message about it is lost. It is not repeated; /status has the facts."""
+    title, pid = make(env, "Horn", 6)
+    drop(env, title, pid)
+    env.api.add_fault("drop", contains=HELD)
+    mark = env.api.mark()
+    until = time.monotonic() + QUIET + 30
+    while not env.q("SELECT count(*) FROM beta.trouble WHERE kind='held'")[0][0] and time.monotonic() < until:
+        time.sleep(0.5)
+    quiet(env, mark, HELD, seconds=QUIET + 15)
+    env.restart(kill=False)
+    quiet(env, mark, HELD)
+    ask(env, "/status", "Reminders that may not have arrived (last 7 days): ", title)
+    running(env)
+
+
+CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
+         ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]

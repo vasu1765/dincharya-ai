@@ -533,7 +533,7 @@ def slow_duplicates(env):
 
 def disconnect_restore(env):
     """Bot API unreachable when the reminder is due, then restored. Observed product behaviour: the worker stops
-    fail-closed on the transport error (no in-process retry/backoff), the slot stays pending (nothing reserved or
+    on the transport error with the exit code that makes the host start it again, the slot stays pending (nothing reserved or
     attempted), and a restart after restoration delivers exactly once."""
     t = tag()
     due = next_minute_due(60)
@@ -546,7 +546,7 @@ def disconnect_restore(env):
         check(code not in (None, 0), f"worker kept running with the endpoint unreachable (exit {code})")
         cause = env.worker_cause()
         check(cause and cause.startswith("httpx.ConnectError"), f"worker stopped for the wrong reason: {cause!r}")
-        check(env.worker_log(tail=300).strip().splitlines()[-1] == "Daily release stopped: ConnectError", "no fail-closed stop line")
+        check(code == 75 and "Daily release stopped: ConnectError" in env.worker_log(tail=600).splitlines(), f"no stop line, or exit {code}")
         time.sleep(max(0, (due - datetime.now(IST)).total_seconds()) + 8)    # past the due minute, still unreachable
     finally:
         env.api.resume()
