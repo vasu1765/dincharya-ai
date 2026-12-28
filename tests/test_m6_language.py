@@ -69,7 +69,9 @@ class PeriodInTheSentenceTests(Sentences):
     def test_a_doubt_is_asked_and_never_an_endless_title(self):
         self.asks(("every Tuesday in January to call Ravi", (), "(?i)time"), ("Schedule gym 5 times every Monday at 6 AM", (), "5 times"),
                   ("Schedule yoga for 10 days challenge every day at 6 AM", (), "challenge"), ("Schedule yoga every month in January at 6 AM", (), "January"),
-                  ("Schedule yoga for 10 days every day at 6 AM until 31 January", (), "(?i)last date|not both"))
+                  ("Schedule yoga for 10 days every day at 6 AM until 31 January", (), "(?i)last date|not both"),
+                  ("Schedule yoga daily from January to March at 6 AM", (), "last date"), ("Schedule yoga for 10 days from tomorrow at 6 AM", (), "every day for 10 days"),
+                  ("Schedule plan next month every Sunday at 6 PM", (), "next month"))
 
     def test_names_with_numbers_and_months_stay(self):
         self.drafts(

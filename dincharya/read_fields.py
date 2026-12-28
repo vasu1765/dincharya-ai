@@ -450,6 +450,8 @@ def read_span(s, repeat):
                 clear(m)
             s.take(m)
             return number(m["n"]) if m["n"] else 1, m["unit"]
+    if s.find(rf"(?:from|between|in|during) ({MONTH}) (?:to|until|and|-) ({MONTH})(?! \d)"):
+        raise Clarify("Give the first and the last date, such as from 1 January until 31 March.")
     if m := s.find(r"(?:in|during|throughout)(?: the year)? (?P<year>20\d\d)"):
         s.take(m)
         return "year", int(m["year"])
@@ -619,6 +621,10 @@ def read_days(s, today, now, past=False):
             s.take(m)
             raise Clarify("That day has already passed. Give a day in the future.")
         add(m, today - timedelta(days=1))
+    if m := s.find(rf"for ({COUNT}) (day|week) from (?:today|tomorrow|now)"):       # not one date in ten days
+        n = number(m[1])
+        s.take(m)
+        raise Clarify(f"Do you mean every day? Then write every day for {n} {m[2]}{'s' * (n > 1)}. For one date, give the date.")
     if m := s.find(rf"(?:{COUNT} (?:day|week) (?:after|from) tomorrow)"):
         amount, unit = m[0].split()[:2]
         add(m, today + timedelta(days=1 + number(amount) * (7 if unit == "week" else 1)))
