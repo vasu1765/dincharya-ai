@@ -132,9 +132,9 @@ def reply_lost(env):
     name = f"Lamp {tag()}"
     env.api.user_send(f"Schedule {name} tomorrow at 6:00 AM")
     time.sleep(3)
-    ask(env, "/today", "Today")
+    env.api.user_send("/today")                             # answered, so Telegram works again and the lost one is told at once
+    wait_notice(env, mark, "My answer from ", 10)
     running(env)
-    check("My answer from " in wait_notice(env, mark, HELD.rstrip(": ")), "not the reply")
     check(len(by_title(env, name)) == 1, "handled twice")
     mark = env.api.mark()
     env.api.add_fault("deliver-kill", contains="")          # and a crash between the reply and the next message

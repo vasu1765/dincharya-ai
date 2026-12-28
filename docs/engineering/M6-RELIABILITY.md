@@ -24,7 +24,7 @@ backup. Here nothing has to be proved: a held message stays held.
 | Reply with an unknown result | Marked, the update is finished, the rest goes on |
 | Three unknown results in a row | No reminder is tried for 2 minutes, then again. A runtime that ends because Telegram cannot be reached is started again without limit |
 | Crash during a send or reply | The next start closes that one open entry as `uncertain`, before anything else |
-| Something held | One message, at the earliest a minute later: "This may not have arrived: Yoga, 6:00 AM". `/status` lists the last 7 days |
+| Something held | One message, as soon as another message got through, otherwise after a minute: "This may not have arrived: Yoga, 6:00 AM". `/status` lists the last 7 days |
 | Reminders over 5 minutes late | `beta.claim()` cancels them as before and now also notes them. One list, after everything that is due was sent |
 | Message or button press from a gap | Never acted upon. One answer per gap: "I was off when you wrote. Please send it again." |
 | A stop that needs the owner | One Telegram message, by the method of [M5](M5-HEALTH.md) |
