@@ -7,9 +7,10 @@ from datetime import date, timedelta
 import re
 
 from dincharya import telegram_ui as ui
+from dincharya.lunar_intent import Clarify
 from dincharya.plain_text import Sentence
 from dincharya.questions import known
-from dincharya.read_fields import NUMBER, PERIOD, clock, number, read_fields, short, which_time
+from dincharya.read_fields import MONTH, NUMBER, PERIOD, clock, counted, number, read_fields, short, which_time
 
 # Festival, tradition, date, source. All dates are for Delhi. Add a row only after reading its source. Where two good sources differ,
 # give each its own row and tradition, or leave the festival out. Holi is left out: for 2027 Drik Panchang has 22 March, the other two 23 March.
@@ -53,7 +54,7 @@ SPELLINGS = {
     "maha shivaratri": r"(?:maha )?(?:shivaratri|shivratri|shiv ratri)|mahashivratri|mahashivaratri|(?:महा )?शिवरात्रि|महाशिवरात्रि",
     "ganesh chaturthi": r"ganesha? chaturthi|गणेश चतुर्थी",
     "raksha bandhan": r"raksha ?bandhan|rakhi|रक्षाबंधन|रक्षा बंधन|राखी",
-    "dussehra": r"dussehra|dusshera|dussera|dashahara|dashera|vijaya ?dashami|दशहरा|विजयादशमी",
+    "dussehra": r"dussehr[ae]|dusshera|dussera|dashahara|dashera|vijaya ?dashami|दशहर[ाे]|विजयादशमी",
 }
 NAMED = "|".join(SPELLINGS.values())
 OTHERS = r"holi|होली|holika dahan|dhanteras|धनतेरस|navratri|navaratri|नवरात्रि|karva chauth|karwa chauth|करवा चौथ|bhai dooj|govardhan puja|lohri|makar sankranti|chhath|eid|christmas"
@@ -107,10 +108,10 @@ def festival_question(text, now):
         return FASTS
     name = s.read(NAMED)
     other = not name and s.read(OTHERS)
-    if not (name or other) or not s.find(rf"{WHEN}|{YEAR}"):
+    if not (name or other) or not s.find(rf"{WHEN}|{YEAR}|^is"):
         return None
     year = s.read(YEAR)
-    if not known(s, f"{WHEN}|next|until|left|remaining|baaki|बाकी|falls?|celebrated|days?|festival|delhi|दिल्ली|exact"):
+    if not known(s, f"{WHEN}|next|until|left|remaining|baaki|बाकी|falls?|celebrated|days?|festival|delhi|दिल्ली|exact|later|after|away|{MONTH}|or"):
         return None
     if other:
         return (f"I have no checked date for {other[0].title()}." + (" Published calendars differ for 2027." if other[0] in ("holi", "होली", "holika dahan") else "")
@@ -141,6 +142,10 @@ def beside_festival(text, now):
     m = next(filter(None, map(s.find, BESIDE)), None)
     if not m:
         return None
+    try:
+        counted(s)
+    except Clarify as error:
+        return str(error)
     if s.find("every|yearly|annually|daily|weekly|monthly"):
         return ("I can’t repeat a schedule around a festival, because its date changes and I know only the next dates. "
                 "Ask for one date, for example: Remind me 2 days before Diwali at 9 AM")

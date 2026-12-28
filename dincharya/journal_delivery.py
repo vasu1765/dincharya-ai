@@ -34,6 +34,10 @@ class DeliveryEvidence:
     tag: str
 
 
+class NotSent(RuntimeError):
+    """The message certainly never left for Telegram. The cause, if any, says why."""
+
+
 class DeliveryStore(Protocol):
     def claim(self) -> Claim | None: ...
     def reserve_transport(self, claim: Claim, operation: str, intent_sha256: str) -> bool: ...
@@ -72,10 +76,12 @@ def evidence_digest(evidence):
 class JournalDelivery:
     """Coordinate one new claim; prior intents never run through the transport."""
 
-    def __init__(self, journal, store: DeliveryStore, transport: Callable, verifier):
+    def __init__(self, journal, store: DeliveryStore, transport: Callable, verifier, *, retry_unsent=False):
         if not callable(transport) or not callable(getattr(verifier,"authenticate",None)):
             raise ValueError("Transport and receipt verifier are required")
         self.journal, self.store, self.transport, self.verifier = journal, store, transport, verifier
+        self.retry_unsent = retry_unsent        # record NotSent as a definite rejection, so a later attempt is allowed
+        self.failure = None                     # what the transport of the last run raised
 
     def run_once(self):
         self.journal.require_authority_tip()
@@ -94,17 +100,19 @@ class JournalDelivery:
             self.store.quarantine(claim, operation)
             raise
 
+        self.failure, unsent = None, False
         # A failure at or after this boundary leaves a consumed reservation.
         # Process death must be handled by inspection, never by replaying this method on that lease.
         try:
             self.journal.require_authority_tip()
             result = self.transport(claim, operation)
             valid = self.verifier.authenticate(claim, operation, result)
-        except Exception:
-            valid = False
-        outcome = result.outcome if valid else "uncertain"
+        except Exception as error:
+            valid, self.failure = False, error
+            unsent = self.retry_unsent and isinstance(error, NotSent)
+        outcome = result.outcome if valid else "rejected" if unsent else "uncertain"
         receipt_sha = evidence_digest(result) if valid else sha256(
-            canonical(dict(operation=operation, outcome="uncertain"))).hexdigest()
+            canonical(dict(operation=operation, outcome=outcome))).hexdigest()
         try:
             self.journal.reminder_outcome(operation,outcome,receipt_sha)
             self.store.finish(claim,operation,outcome,receipt_sha,result if valid else None)

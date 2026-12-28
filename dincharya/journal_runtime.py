@@ -4,11 +4,17 @@ from datetime import datetime
 import json
 from uuid import uuid4
 
+import httpx
+
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.authority_journal import AuthorityJournal, InvalidTransition, canonical
-from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery
+from dincharya.journal_delivery import DeliveryEvidence, JournalDelivery, NotSent
 from dincharya.journal_delivery_pg import PostgresJournalDelivery
 from dincharya.journal_operations import JournalOperations, _idle
+
+
+class NotConfirmed(Exception):
+    """Telegram was asked to send and did not confirm it."""
 
 
 class JournalGateway:
@@ -107,12 +113,12 @@ class RuntimeCustody:
         self.journal.bind_tip_custodian(self.tip)
         return JournalGateway(self.journal,self.attestor,gateway,runtime=True)
 
-    def worker(self, connection, record, owner, bot, learning=False, buttons=False):
+    def worker(self, connection, record, owner, bot, learning=False, buttons=False, hold=False):
         from dincharya.daily_notice import BUTTONS, reminder_text
 
         store = PostgresJournalDelivery(self.attestor,connection)
 
-        def transport(claim, operation):
+        def prepare(claim):
             body = store.body(claim)
             if body is None or body[0] != owner:
                 raise InvalidTransition("Journaled reminder destination or lease mismatch")
@@ -127,23 +133,45 @@ class RuntimeCustody:
                     for label,action in (("Done","done"),("Partly","partial"),("Skip","skipped"))]]}
             elif buttons:               # an ordinary reminder: Later and Done
                 message["reply_markup"] = BUTTONS
-            reply = record("sendMessage", {**message,"text":text})
-            result = reply["result"]
-            if not (reply["ok"] is True and identity(result.get("from"),bot,True)
-                    and private(result.get("chat"),owner) and positive(result.get("message_id"))
-                    and result.get("text") == text):
-                raise InvalidTransition("Journaled reminder receipt mismatch")
+            return {**message,"text":text}
+
+        def transport(claim, operation):
+            try:
+                message = prepare(claim)
+            except Exception as error:
+                raise NotSent("Reminder could not be prepared") from error
+            try:
+                reply = record("sendMessage", message)
+                result = reply["result"]
+                if not (reply["ok"] is True and identity(result.get("from"),bot,True)
+                        and private(result.get("chat"),owner) and positive(result.get("message_id"))
+                        and result.get("text") == message["text"]):
+                    raise ValueError("Journaled reminder receipt mismatch")
+            except (httpx.ConnectError,httpx.ConnectTimeout) as error:
+                raise NotSent("No connection to Telegram") from error
+            except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError) as error:
+                raise NotConfirmed("Telegram did not confirm the reminder") from error
             payload = canonical({"chat":owner,"message":result["message_id"]})
             receipt = self.receipts.record(claim,operation,payload)
             if not isinstance(receipt,DeliveryEvidence) or receipt.outcome != "sent" or receipt.payload != payload:
                 raise InvalidTransition("Receipt custody did not preserve the exact send result")
             return receipt
 
-        delivery = JournalDelivery(self.journal,store,transport,self.receipts)
+        delivery = JournalDelivery(self.journal,store,transport,self.receipts,retry_unsent=hold)
 
         def run():
-            if delivery.run_once() == "uncertain":
-                raise InvalidTransition("Journaled delivery requires inspection")
+            outcome, failure = delivery.run_once(), delivery.failure
+            if not hold:
+                if outcome == "uncertain":
+                    raise InvalidTransition("Journaled delivery requires inspection")
+                return
+            # Only what Telegram did, or no connection to it, is passed over. A database, journal or receipt error ends the runtime.
+            if outcome is None or failure is None or isinstance(failure,NotConfirmed):
+                return
+            if not isinstance(failure,NotSent):
+                raise failure
+            if failure.__cause__ is not None and not isinstance(failure.__cause__,httpx.HTTPError):
+                raise failure.__cause__
 
         return run
 

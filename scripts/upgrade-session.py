@@ -11,7 +11,7 @@ rehearse-release-migration.py, the cutover is daily-cutover.py in the pinned ima
 STOP stays in place throughout, no application or relay starts and nothing is sent to Telegram. The session ends with
 the release parked and the private Level 3 configuration written. 
 Three procedures share these steps: the e0035 migration (completed on 26 December 2026), the code-only release and
-renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0039 migration to Milestone 5 (M5_STEPS).
+renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0040 migration to Milestone 6 (M6_STEPS).
 `plan` and `upgrade` use the last one when the release changes the database, otherwise the code-only one, and take every
 location from the installed release's completed session."""
 import argparse
@@ -42,7 +42,7 @@ STATE = Path.home() / ".local/state/dincharya-personal"
 CHAIN = STATE / "m2-stage1/replacement-0031"
 STEPS = (
     ("PREFLIGHT", "Read only: exact clean revision, release manifest, source closeout, daemon, images, STOP, container, volumes."),
-    ("START-DB", "docker start of the parked database only. It must be e0035, idle, with no uncertain delivery, at the journal's epoch."),
+    ("START-DB", "docker start of the parked database only. It must be e0035, idle, at the journal's epoch."),
     ("SCRUB", "Full integrity scrub of the authority journal. Refreshes its 24-hour scrub stamp; the head and tip stay equal."),
     ("BACKUP", "Encrypted archive with the unchanged daily-backup.sh and its capture; the database must not change meanwhile."),
     ("BACKUP-RESTORE", "Restore that archive into a networkless disposable PostgreSQL; rows, sequences and history must be equal."),
@@ -59,21 +59,21 @@ ROLLBACK = ("Only before CUTOVER starts: stop the database, keep the current vol
             "back, require its digest and an inventory equal to the backup capture, then stop the database.")
 CODE_SCOPE = "personal code-only release session"
 CODE_TEXT = {
-    "START-DB": "docker start of the parked database only. It must already have this release's schema, be idle, with no uncertain "
-                "delivery, at the journal's epoch.",
+    "START-DB": "docker start of the parked database only. It must already have this release's schema and be idle, "
+                "at the journal's epoch.",
     "NEW-BACKUP": "Encrypted archive and capture of the unchanged database. A cutover accepts only an archive no earlier cutover used."}
 CODE_STEPS = tuple((name, CODE_TEXT.get(name, text)) for name, text in STEPS
                    if name in ("PREFLIGHT", "START-DB", "SCRUB", "NEW-BACKUP", "NEW-RESTORE", "CUTOVER", "PARK"))
 CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the installed release as it is. After it, recovery is "
                  "forward only: keep STOP and inspect.")
-M5_SCOPE = "personal e0039 upgrade session"
-M5_TEXT = {
-    "START-DB": "docker start of the parked database only. It must be the Milestone 4 schema, idle, with no uncertain delivery.",
-    "REHEARSE": "Restore it again and apply e0040_00 there; every existing row must be unchanged.",
+M6_SCOPE = "personal e0040 upgrade session"
+M6_TEXT = {
+    "START-DB": "docker start of the parked database only. It must be the Milestone 5 schema and idle.",
+    "REHEARSE": "Restore it again and apply e0041_00 there; every existing row must be unchanged.",
     "MIGRATE": "Apply the same file to the personal database, then verify rows, defaults, constraints and schema."}
-M5_STEPS = tuple((name, M5_TEXT.get(name, text)) for name, text in STEPS)
-PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M5_SCOPE: (M5_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M5_SCOPE: 4}        # the entry of the release tool's STAGES a procedure applies
+M6_STEPS = tuple((name, M6_TEXT.get(name, text)) for name, text in STEPS)
+PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M6_SCOPE: (M6_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M6_SCOPE: 5}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -347,7 +347,10 @@ class Session:
         with open(REPO / "scripts/daily-health.sh", "rb") as script:
             health = json.loads(run("docker", "exec", "-i", self.container, "bash", "-s", data=script.read()))
         require(not health["poller"] and not health["worker"], "the personal runtime is running")
-        require(health["uncertain"] == 0, "an uncertain delivery needs inspection first")
+        # A held delivery is settled and stays held. One that a crash left open is closed by the runtime, which has the journal.
+        require(self.live("SELECT NOT EXISTS(SELECT FROM beta.slot WHERE state='sending') AND NOT EXISTS(SELECT FROM beta.ui_call "
+                          "WHERE state='reserved');") == "t",
+                "the bot was cut off while sending; run personal-operate.py enable, wait two minutes, run disable, then try again")
         schema = self.R["SCHEMA_CURRENT"] if self.code_only else self.stage.schema
         require(self.live(schema) == "t", "the installed database does not have the expected schema")
         authority = json.loads(self.live(self.R["AUTHORITY"]))
@@ -621,7 +624,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else M5_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else M6_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -679,7 +682,7 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=M5_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=M6_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
         print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

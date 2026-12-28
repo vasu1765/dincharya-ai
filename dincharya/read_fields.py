@@ -387,7 +387,45 @@ def nth(n):
     return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def read_limits(s, today, repeat):
+START_DAY = rf"(?:(?:this|next|coming) )?(?:{WEEKDAY})|day after tomorrow|today|tomorrow|kal|parso"
+STARTS = (rf"(?:starting|beginning|start from|from)(?: from| on)? (?:the )?(?P<day>{START_DAY})(?! (?:to|until|-|and|,) (?:{WEEKDAY}))",
+          rf"(?P<day>{START_DAY}) from(?: (?:shuru|शुरू))?(?! \d\S* (?:am|pm|oclock|to|until))")
+NEXT_WEEK = r"(?:starting|beginning|start from|from)(?: from| in)? next week|next week from(?: (?:shuru|शुरू))?"
+
+
+def counted(s):
+    """Asks when the sentence counts days, weeks, months or years with a zero, a negative or an absurdly large number."""
+    size = {"day": 1, "week": 7, "month": 30, "year": 365}
+    for m in (*s.every(r"(?:every|for|in|by|next|only|just) (?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year)"),
+              *s.every(r"(?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year) (?:later|from|ago|after|before|until|ka|aage|आगे|peeche|पीछे)")):
+        n = m["n"].replace(" ", "")
+        if not 0 < int(n) * size[m["unit"]] <= 36500:
+            s.take(m)
+            raise Clarify(f"{n if len(n) <= 12 else 'That many'} {m['unit']}s is not possible here. Give a number from 1 up, and not more than 100 years.")
+
+
+def read_start(s, now, repeat):
+    """The first day of a repeat when it is said in words: "starting Monday", "kal se". None when it is not."""
+    today = now.date()
+    if m := s.find(NEXT_WEEK):
+        s.take(m)
+        if not (weekday_numbers(re.sub("[^a-z ]", " ", repeat.casefold())) or repeat in ("weekdays", "weekends")):
+            raise Clarify("Which day next week should it start? For example: starting Monday.")
+        return today + timedelta(days=7 - today.weekday())
+    for pattern in STARTS:
+        if m := s.find(pattern):
+            s.take(m)
+            days, _ = read_days(Sentence(m["day"]), today, now)
+            if len(days) != 1:
+                raise Clarify("Which date should it start on? For example: starting 14 December.")
+            if days[0] == today and whole(WEEKDAY).search(m["day"]):
+                raise Clarify("Should it start today or next week? Write starting today, or give the date, such as "
+                              f"starting {(today + timedelta(days=7)):%-d %B}.")
+            return days[0]
+    return None
+
+
+def read_limits(s, today, repeat, begun=False):
     """A first and a last date of a repeat, or its number of times."""
     found = []
     first = today.replace(day=1)
@@ -399,7 +437,7 @@ def read_limits(s, today, repeat):
         for m, days, _ in dates_in(s.free, today):
             lead = re.search(rf"(?:^| )({before}) $", s.free[:m.start()])
             tail = re.match(rf" ({after})(?!\S)", s.free[m.end():])
-            if not (lead or tail) or lead and lead[1] == "to" and not found or word == "starting" and not repeat:
+            if not (lead or tail) or lead and lead[1] == "to" and not (found or begun) or word == "starting" and not repeat:
                 continue
             if len(days) != 1:
                 raise Clarify("That date does not exist. Use a date such as 2027-01-15." if not days else "Write that date with the month as a word, such as 5 June 2027.")
@@ -418,6 +456,123 @@ def read_limits(s, today, repeat):
     return tuple(found)
 
 
+# "For 10 days", "agle do hafte", "in January", "this month": how long a repeat goes on.
+_ENDS_HERE = rf"(?= (?:{USED}+|at|by|around|from|starting|until|with|to|daily|every|also|please|[,.;!])(?!\S)|$)"
+_MANY = rf"(?P<n>{COUNT}) (?P<unit>day|week|month|year)"
+SPANS = (rf"(?:only |just )?(?:for |over |during )?(?:the )?(?:next|coming) (?:(?P<n>{COUNT}) )?(?P<unit>day|week|month|year)(?: (?:ka (?:liye|lie|लिए)|until))?(?<!^next day){_ENDS_HERE}",
+         rf"(?:only |just )?for (?:only |just |about )?{_MANY}{_ENDS_HERE}", rf"(?:only |just )?{_MANY} (?:until|ka (?:liye|lie|लिए))")
+WITHIN = (rf"(?:in|during|throughout)(?: the)?(?: month of)? (?P<month>{MONTH})(?: (?P<year>20\d\d))?(?! \d)", rf"(?P<month>{MONTH})(?: (?P<year>20\d\d))?(?: ka)?(?: month)? in")
+COMING = r"(?:in |during |for )?(?P<which>this|next|is|इस) (?P<unit>week|month|year)"
+
+
+IN_ONE_MONTH = rf"(?:every month|monthly) (?:in|during) ({MONTH})|(?:in|during) ({MONTH}) (?:every month|monthly)"
+ONE_MONTH = "Every month, or only in {}? Give the repeat and its first date, such as every month on the 5th starting 5 January."
+
+
+def read_span(s, repeat):
+    """How long the repeat lasts, marked as read: (number, unit), (month, year) or ("this", unit). None when it does not say."""
+    def clear(m):                                                        # "plan next month every Sunday": the month can be part of the name
+        if s.free[:m.start()].strip() and not s.free[:m.start()].rstrip(" ,").endswith(USED):
+            said = re.sub(r"^(?:for|in|during|over) (?:the )?", "", m[0])
+            raise Clarify(f"Is “{said}” how long it goes on, or part of the activity? Put the activity in quotes, or give the last date, such as until 31 January.")
+    for m in [m for m in [s.find(f"{COMING}(?= {USED}+)") or (s.find(COMING) if s.free.count(USED) else None)] if m]:
+        if re.search(rf"{USED} $", s.free[:m.start()]) or re.match(rf" {USED}", s.free[m.end():]):
+            clear(m)
+            s.take(m)
+            return "next" if m["which"] == "next" else "this", m["unit"]
+    for pattern in SPANS:
+        if m := s.find(pattern):
+            if not m["n"] and whole("day").search(m[0]):
+                continue
+            if not m["n"]:
+                clear(m)
+            s.take(m)
+            return number(m["n"]) if m["n"] else 1, m["unit"]
+    if s.find(rf"(?:from|between|in|during) ({MONTH}) (?:to|until|and|-) ({MONTH})(?! \d)"):
+        raise Clarify("Give the first and the last date, such as from 1 January until 31 March.")
+    if m := s.find(r"(?:in|during|throughout)(?: the year)? (?P<year>20\d\d)"):
+        s.take(m)
+        return "year", int(m["year"])
+    for pattern in WITHIN:
+        if m := s.find(pattern):
+            if "month" in repeat or "year" in repeat:
+                raise Clarify(ONE_MONTH.format(m["month"].capitalize()))
+            s.take(m)
+            return MONTHS.index(m["month"]) + 1, m["year"] and int(m["year"])
+    return None
+
+
+def spanned(span, repeat, limits, today, passed):
+    """The limits of `repeat` when it lasts for `span`. `passed`: its time is over for today."""
+    if any(not limit.startswith("starting") for limit in limits):
+        raise Clarify("Give a number of days or a last date, not both.")
+    first, plain = next((date.fromisoformat(limit.split()[1]) for limit in limits if limit.startswith("starting")), None), repeat.casefold()
+    n, unit = span
+    if n == "year":
+        if unit < today.year:
+            raise Clarify(f"{unit} is over. Give a first and a last date, such as from 5 January until 31 January.")
+        begin = max(first or today, date(unit, 1, 1))
+        if begin.year != unit:
+            raise Clarify("That time does not fit the first date. Give a first and a last date, such as from 5 January until 31 January.")
+        return ((f"starting {begin}",) if begin > today else ()) + (f"until {date(unit, 12, 31)}",)
+    if isinstance(n, str) or unit not in UNITS_OF_SPAN:                  # "this month", "in January"
+        year = unit if not isinstance(n, str) else None
+        begin = (today - timedelta(days=today.weekday()) if unit == "week" else today.replace(day=1) if unit == "month" else today.replace(month=1, day=1)) if isinstance(n, str) else (
+            date(year, n, 1) if year else date(today.year + (n < today.month), n, 1))
+        def after(day):
+            return day + timedelta(days=7) if unit == "week" else date(day.year + 1, 1, 1) if unit == "year" else (day + timedelta(days=32)).replace(day=1)
+        begin = after(begin) if n == "next" else begin
+        last = after(begin) - timedelta(days=1)
+        if last < today or first and not begin <= first <= last:
+            raise Clarify("That time has passed or does not fit the first date. Give a first and a last date, such as from 5 January until 31 January.")
+        return ((f"starting {max(first or begin, begin)}",) if (first or begin) > today else ()) + (f"until {last}",)
+    every = int(m[1]) if (m := re.match(r"every (\d+) ", plain)) else 1
+    kind = "year" if "year" in plain else "month" if "month" in plain else "day" if re.fullmatch(r"every (?:\d+ )?days?", plain) else "week"
+    on = weekday_numbers(re.sub("[^a-z ]", " ", plain)) or {"weekdays": range(5), "weekends": (5, 6)}.get(plain) or (None,)
+    times, days = None, n * {"day": 1, "week": 7}.get(unit, 0)
+    if kind == "day" and days:
+        times = -(-days // every)
+    elif kind == "week" and days and days % (7 * every) == 0:
+        times = days // (7 * every) * len(on)
+    elif kind == "month" and not days and "first" not in plain and "last" not in plain and " and " not in plain and (months := n * (12 if unit == "year" else 1)) % every == 0:
+        times = months // every
+    elif kind == "year" and unit == "year":
+        times = n
+    if times:
+        return (*limits, f"for {times} occurrences")
+    if kind in ("month", "year") or days:
+        raise Clarify("When should it end? Give the last date, such as until 31 January, or a number of times, such as for 6 times.")
+    first = max(first or today, today + timedelta(days=1) if passed else today)
+    first = next(day for day in (first + timedelta(days=k) for k in range(7)) if on == (None,) or day.weekday() in on)
+    month = first.month - 1 + n * (12 if unit == "year" else 1)
+    year, month = first.year + month // 12, month % 12 + 1
+    end = next(day for back in range(4) if (day := a_date(year, month, first.day - back)))
+    return (*limits, f"until {end - timedelta(days=1)}")
+
+
+UNITS_OF_SPAN = ("day", "week", "month", "year")
+
+
+def lasting(text, today):
+    """Whether a repeat in `text` says how long it goes on, or how often, in words that would otherwise stay in its title."""
+    s = Sentence(text)
+    try:
+        counted(s)
+    except Clarify:                                                      # read_fields asks
+        return True
+    try:
+        repeat = read_repeat(s, today)
+    except Clarify:
+        return s.find(IN_ONE_MONTH) is not None
+    try:
+        return bool(repeat and (s.find(HOW_OFTEN) or read_span(s, repeat) or s.find(rf"for {_MANY}(?! olds?)")))
+    except Clarify:                                                      # read_fields asks
+        return True
+
+
+HOW_OFTEN = rf"(?<!for )(?:{NUMBER}) (?:times|sessions|occurrences|baar|bar|बार)"
+
+
 def read_repeat(s, today):
     """The repeat in the words of the repeat grammar, or None."""
     s.read(r"(?:and|,|then)(?: then)?(?= (?:every|daily) .*(?:after that|after this|afterwards|thereafter|from then|onwards))")
@@ -432,6 +587,8 @@ def read_repeat(s, today):
         return "every month on the 1st"
     if m := s.read(rf"(?:fortnightly|biweekly|bi-weekly|every fortnight)(?: on)?(?: ({LIST}))?{OF}"):
         return "every 2 weeks" + (f" on {names(weekday_numbers(m[1]))}" if m[1] else "")
+    if m := s.find(IN_ONE_MONTH):
+        raise Clarify(ONE_MONTH.format((m[1] or m[2]).capitalize()))
     if s.read("quarterly|every quarter"):
         return "every 3 months"
     if m := (s.read(rf"{ON}({MONTH_DAYS})(?: date)? (?:of )?(?:every month|monthly){OF}") or s.read(rf"(?:every month|monthly) (?:ko |ka )?{ON}({MONTH_DAYS})(?: date)?{OF}")):
@@ -506,6 +663,10 @@ def read_days(s, today, now, past=False):
             s.take(m)
             raise Clarify("That day has already passed. Give a day in the future.")
         add(m, today - timedelta(days=1))
+    if m := s.find(rf"for ({COUNT}) (day|week) from (?:today|tomorrow|now)"):       # not one date in ten days
+        n = number(m[1])
+        s.take(m)
+        raise Clarify(f"Do you mean every day? Then write every day for {n} {m[2]}{'s' * (n > 1)}. For one date, give the date.")
     if m := s.find(rf"(?:{COUNT} (?:day|week) (?:after|from) tomorrow)"):
         amount, unit = m[0].split()[:2]
         add(m, today + timedelta(days=1 + number(amount) * (7 if unit == "week" else 1)))
@@ -638,6 +799,9 @@ def read_title(s, sure, repeated=False):
     checked = whole(PERIOD).sub("x", plain) if sure else plain
     if repeated:
         checked = re.sub(r"^(?:daily|weekly|monthly|yearly)(?= \S)", "x", checked)
+    if repeated and (m := whole(HOW_OFTEN).search(plain)):        # "gym 5 times every Monday": five in all, or each time?
+        n = first + plain[:m.start()].count(" ")
+        return None, s.original(n, n + m[0].count(" "))
     if m := re.search(r"(?<!\S)for \d+$", plain):                 # "for 90": people or minutes?
         return None, s.original(last - 1, last)
     if found := whole(LOADED).search(re.sub(r"^not to ", "x to ", checked)):
@@ -653,12 +817,19 @@ def read_fields(text, now):
     s, today = Sentence(text), now.date()
     asked, other = bool(s.find(rf"{ASKS}|{REMEMBER}")), None
     try:
+        counted(s)
         other = s.read(rf"{REMIND} ({SPAN}) before(?= (?:my|the|an?) )")
         offsets = (span(other[1]),) if other else read_reminders(s)
         delay = read_delay(s, now)
         yearly = read_yearly(s, today)
         repeat = yearly or read_repeat(s, today)
-        limits = read_limits(s, today, repeat)
+        start = read_start(s, now, repeat) if repeat and not yearly else None
+        limits = read_limits(s, today, repeat, bool(start))
+        if start:
+            if any(limit.startswith("starting") for limit in limits):
+                raise Clarify("Give one first date.")
+            limits = (f"starting {start}", *limits)
+        lasts = read_span(s, repeat) if repeat and not yearly else None
         if delay:
             days, notes, clocks, length, period = (delay[0],), (), (delay[1],), None, None
         else:
@@ -672,6 +843,12 @@ def read_fields(text, now):
         said = read_length(s)
         if said and length and said != length:
             raise Clarify("Choose an end time or a length, not both.")
+        if lasts:
+            if len(days) == 1 and not limits:
+                limits, days = (f"starting {days[0]}",), ()
+            limits = spanned(lasts, repeat, limits, today, bool(clocks) and max(clocks) <= now.hour * 60 + now.minute)
+        elif len([limit for limit in limits if not limit.startswith("starting")]) > 1:
+            raise Clarify("Give a number of days or a last date, not both.")
     except Clarify as error:
         return Fields(asked=asked, problem=str(error))
     title, unread = read_title(s, len(clocks) == 1, bool(repeat))

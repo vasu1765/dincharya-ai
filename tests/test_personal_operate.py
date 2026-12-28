@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -29,7 +30,7 @@ class Child:
 
     def poll(self):
         if self.returncode is None and (self.it.stop.exists() or self.it.now >= self.dies):
-            self.returncode = 0 if self.it.stop.exists() else 1
+            self.returncode = 0 if self.it.stop.exists() else self.it.code
         return self.returncode
 
     def wait(self, _timeout):
@@ -48,6 +49,9 @@ class Fake:
         self.uncertain, self.stopping, self.background, self.offline = 0, False, False, 0
         self.told, self.notices, self.failing = [], [], None
         self.docker, self.notes = T0, []            # when Docker is up
+        self.copying = threading.Lock()
+        self.root, self.asked = Path(self.dir.name) / "operator", False
+        self.code, self.began = 1, T0               # how a runtime ends by itself
 
     def approval(self): return T0 - 60, self.ends
     def scrubbed(self): return self.last
@@ -72,6 +76,8 @@ class Fake:
     def notify(self, problem, text): self.notices.append((problem, text))
     def publish(self): self.log += ["publish"] * self.publishes
     publishes = False
+    def copy_backup(self): self.log += ["copy"] * self.copies
+    copies = False
 
     def launch(self):
         assert not self.stop.exists()
@@ -156,19 +162,38 @@ class PersonalOperateTests(unittest.TestCase):
         self.assertEqual(it.log.count("run"), 5)
         self.assertTrue(it.stop.exists())
 
-    def test_never_restarts_over_an_uncertain_delivery(self):
-        it = Fake(lives=[120])
+    def test_a_held_delivery_does_not_end_operation_or_maintenance(self):
+        it = Fake(lives=[120], ends=T0 + 86400)
+        it.uncertain = 1
+        self.operate(it)
+        self.assertEqual(it.log, ["db", "run", "run", "maintain 27 03:30", "run"])
+
+    def test_the_runtime_starts_within_seconds_of_the_connection_also_after_several_outages(self):
+        """The waits after an exit are for a Telegram that does not answer, not for a lost connection."""
+        it = Fake(lives=[90, 90, 90], ends=T0 + 7200, scrub_age=600)
+        it.code, starts, back = 75, [], []
         launch = it.launch
 
-        def once():
-            it.uncertain = 1
+        def started():
+            starts.append(it.now)
+            it.offline = it.now + 90 + 70           # away when this runtime ends
+            back.append(it.offline)
             return launch()
 
-        it.launch = once
-        with self.assertRaisesRegex(Halt, "needs inspection"):
-            self.operate(it)
-        self.assertEqual(it.log.count("run"), 1)
-        self.assertTrue(it.stop.exists())
+        it.launch = started
+        it.pause = lambda seconds: setattr(it, "now", it.now + seconds)
+        self.operate(it)
+        self.assertEqual(len(starts), 4)
+        self.assertLessEqual(max(start - at for start, at in zip(starts[1:], back)), 5)
+
+    def test_telegram_away_is_waited_for_without_an_end(self):
+        it = Fake(lives=[60] * 30, ends=T0 + 86400, scrub_age=600)
+        it.code, waits, pause = 75, [], it.pause
+        it.pause = lambda seconds: (waits.append(it.now), pause(seconds))
+        self.operate(it)
+        self.assertEqual(it.log.count("run"), 32)               # 30, one more, and one after the maintenance
+        self.assertIn(("waiting for Telegram", None), it.notes)
+        self.assertFalse([p for p, _ in it.notices if not p.startswith("approval")])
 
     def test_a_stop_placed_by_someone_else_is_not_lifted(self):
         it = Fake()
@@ -384,10 +409,55 @@ class BackgroundTests(State):
             stopping = property(lambda it: M["autostart"]() != "on", lambda it, value: None)
 
         M["set_autostart"]("on")
-        self.it.__class__, self.it.uncertain = Real, 1
+        self.it.__class__, self.it.lives = Real, [60] * 9
         self.boot()
         self.assertEqual(self.wanted(), "halted")
-        self.assertIn("The bot has stopped: a delivery needs inspection", self.it.told[-1])
+        self.assertIn("The bot has stopped: the runtime keeps stopping", self.it.told[-1])
+        (problem, text), = [n for n in self.it.notices if n[0].startswith("stop")]
+        self.assertEqual(problem, f"stop {T0}")
+        self.assertIn("The bot has stopped: the runtime keeps stopping", text)
+        self.assertIn("run enable", text)
+
+    def test_the_end_of_the_approval_and_docker_away_are_told_in_telegram(self):
+        M["set_autostart"]("on")
+        self.it.docker = T0 * 2
+        self.it.ends = T0 + 5 * 3600
+        self.boot()
+        self.assertEqual([p for p, _ in self.it.notices], [f"stop {T0}"])
+        self.assertIn("Docker", self.it.notices[0][1])
+        self.it.docker, self.it.notices = T0, []
+        for _login in range(2):
+            self.boot()                         # Installation.notify sends one problem once
+        self.assertEqual({p for p, _ in self.it.notices}, {f"approval {self.it.ends}", f"ended {self.it.ends}"})
+        self.assertIn("Run renew", self.it.notices[-1][1])
+
+    def test_a_stop_by_hand_is_not_told_in_telegram(self):
+        M["set_autostart"]("on")
+        launch = self.it.launch
+        self.it.ends = T0 + 86400 * 20
+
+        def launched():
+            child = launch()
+            self.stop.touch()
+            return child
+
+        self.it.launch = launched
+        self.assertEqual(self.boot(), 1)
+        self.assertRegex(self.it.notes[-1][1], "STOP was put in place")
+        self.assertEqual(self.it.notices, [])
+
+    def test_an_installation_that_cannot_be_read_is_told_in_telegram(self):
+        M["set_autostart"]("on")
+        (self.state / "operator/approval.json").write_text(json.dumps(dict(owner=101)))
+        (self.state / "operator/bot.key").write_text("invented-token\n")
+        sent = []
+        with mock.patch.dict(self.g, Installation=mock.Mock(side_effect=Halt("no completed release")),
+                             telegram=lambda token, owner, text: sent.append((owner, text)) or True):
+            self.assertEqual(M["run"](), 1)
+        self.assertEqual(self.wanted(), "halted")
+        (owner, text), = sent
+        self.assertEqual(owner, 101)
+        self.assertIn("no completed release", text)
 
     def test_a_shutdown_is_not_told(self):
         M["set_autostart"]("on")
@@ -397,14 +467,14 @@ class BackgroundTests(State):
         self.assertEqual(self.it.told, [])
 
     def test_a_halt_is_not_retried_by_the_next_login(self):
-        def uncertain():
-            self.it.uncertain = 1
+        def refused():
+            self.it.start_db = mock.Mock(side_effect=Halt("the database did not become healthy"))
 
         def failing():
             self.it.lives = [60] * 9
 
-        for arrange, reason, runs in ((uncertain, "needs inspection", 0), (failing, "keeps stopping", 5)):
-            self.it.log, self.it.uncertain, self.it.now = [], 0, T0
+        for arrange, reason, runs in ((failing, "keeps stopping", 5), (refused, "did not become healthy", 0)):
+            self.it.log, self.it.now, self.it.child = [], T0, None
             M["set_autostart"]("on")
             arrange()
             self.assertEqual(self.boot(), 1)
@@ -416,8 +486,7 @@ class BackgroundTests(State):
 
     def test_a_halt_in_a_terminal_is_not_retried_either(self):
         M["set_autostart"]("on")
-        self.it.uncertain = 1
-        with mock.patch.dict(self.g, operate=lambda it: M["park"](it)):
+        with mock.patch.dict(self.g, operate=mock.Mock(side_effect=Halt("a runtime is still running"))):
             self.assertEqual(M["start"](ask=lambda text: "start"), 1)
         self.assertEqual(self.wanted(), "halted")
 
@@ -581,7 +650,7 @@ class TelegramNotices(unittest.TestCase):
         self.said, self.sent = [], []
         patch = mock.patch.dict(M["operate"].__globals__, STATE=self.state, say=self.said.append,
                                 telegram=lambda token, owner, text: self.sent.append((token, owner, text)) or True,
-                                threading=types.SimpleNamespace(Thread=Direct))
+                                threading=types.SimpleNamespace(Thread=Direct, Lock=threading.Lock))
         patch.start()
         self.addCleanup(patch.stop)
         self.g = M["operate"].__globals__
@@ -592,7 +661,7 @@ class TelegramNotices(unittest.TestCase):
         it.root.mkdir(exist_ok=True)
         (it.root / "approval.json").write_text(json.dumps(dict(owner=101)))
         (it.root / "bot.key").write_text("invented-token\n")
-        it.scrubbed = lambda: T0
+        it.scrubbed, it.copying = lambda: T0, threading.Lock()
         return it
 
     def test_once_per_problem_also_after_a_restart(self):
@@ -612,6 +681,43 @@ class TelegramNotices(unittest.TestCase):
         self.installation().notify("b", "text")
         self.assertEqual(len(self.sent), 1)
         self.assertNotIn("invented-token", " ".join(self.said))
+
+    def test_a_message_certainly_not_sent_waits_also_while_halted(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("stop 1", "The bot has stopped.")
+            self.assertFalse(M["send_waiting"](self.state / "operator"))
+        M["set_autostart"]("halted")
+        answers, waits = [False, False, True], []
+        with mock.patch.dict(self.g, telegram=lambda token, owner, text: self.sent.append(text) or answers.pop(0)), \
+                mock.patch.object(self.g["time"], "sleep", waits.append):
+            M["wait_to_tell"]()
+        self.assertEqual((len(self.sent), len(waits)), (3, 2))
+        self.assertRegex(self.sent[-1], r"^\d\d \w{3} \d\d:\d\d: The bot has stopped\.$")
+        self.assertTrue(M["send_waiting"](self.state / "operator"))
+        self.assertEqual(len(self.sent), 3)
+
+    def test_an_unknown_outcome_of_a_waiting_message_is_not_repeated(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("stop 1", "x")
+        with mock.patch.dict(self.g, telegram=mock.Mock(side_effect=TimeoutError)):
+            self.assertTrue(M["send_waiting"](self.state / "operator"))
+        self.assertTrue(M["send_waiting"](self.state / "operator"))
+        self.assertEqual(self.sent, [])
+
+    def test_a_choice_of_the_owner_ends_the_waiting(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("stop 1", "x")
+            M["set_autostart"]("halted")
+            with mock.patch.object(self.g["time"], "sleep", lambda _: M["set_autostart"]("off")):
+                M["wait_to_tell"]()
+
+    def test_the_next_start_sends_what_waits(self):
+        it = self.installation()
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            it.notify("stop 1", "x")
+        it.copy_backup = mock.Mock()
+        M["tell_problems"](it, T0, T0 + 86400 * 20)
+        self.assertEqual(len(self.sent), 1)
 
     def test_nothing_is_sent_that_cannot_be_recorded(self):
         with mock.patch.dict(self.g, write_json=mock.Mock(side_effect=OSError)):
@@ -695,7 +801,7 @@ class TelegramNotices(unittest.TestCase):
         work = lambda it: M["background"](it, clock=lambda: it.now, pause=it.pause)
         with mock.patch.object(M["signal"], "signal"):
             self.assertEqual(M["supervise"](it, work), 1)
-        self.assertEqual((it.log.count("run"), it.notices), (5, []))
+        self.assertEqual((it.log.count("run"), [p for p, _ in it.notices]), (5, [f"stop {T0}"]))
 
     def test_the_facts_for_status_are_written_before_every_start(self):
         it = Fake(lives=[120], ends=T0 + 7200, scrub_age=600)
@@ -715,6 +821,80 @@ class TelegramNotices(unittest.TestCase):
         self.assertIn("not written: OSError", self.said[-1])
 
 
+class BackupCopyTests(unittest.TestCase):
+    """The copy outside the laptop: only when the owner set it up, once per nightly backup, beside the running bot."""
+    setUp, installation, operate = TelegramNotices.setUp, TelegramNotices.installation, TelegramNotices.operate
+
+    def installed(self, setup=True):
+        it = self.installation()
+        it.work = self.state / "work"
+        (it.work / "daily-backups").mkdir(parents=True, exist_ok=True)
+        if setup:
+            M["write_json"]("backup-copy.json", dict(folder="f" * 20, config="/c", rclone="/r"))
+        return it
+
+    def archive(self, it, name, at):
+        path = it.work / "daily-backups" / (name * 64 + ".cms")
+        path.write_bytes(b"x")
+        os.utime(path, (at, at))
+        return path
+
+    def copy(self, it, **outcome):
+        with mock.patch.object(self.g["subprocess"], "run", **outcome) as run:
+            it.copy_backup()
+        return [call.args[0] for call in run.call_args_list]
+
+    def test_off_without_the_setup_and_without_a_backup(self):
+        it = self.installed(setup=False)
+        self.archive(it, "a", T0)
+        self.assertEqual(self.copy(it), [])
+        self.assertEqual(self.copy(self.installed()) != [], True)
+        (it.work / "daily-backups" / ("a" * 64 + ".cms")).unlink()
+        (self.state / "backup-copy-status.json").unlink()
+        self.assertEqual(self.copy(it), [])
+
+    def test_the_newest_backup_once(self):
+        it = self.installed()
+        self.archive(it, "a", T0 - 86400)
+        new = self.archive(it, "b", T0)
+        self.assertEqual(self.copy(it), [[sys.executable, "-B", "scripts/daily-drive-upload.py", str(new), "--config", "/c",
+                                          "--folder", "f" * 20, "--rclone", "/r"]])
+        self.assertEqual(self.copy(it), [])
+        done = json.loads((self.state / "backup-copy-status.json").read_bytes())
+        self.assertEqual(done["at"], done["passed"])
+        self.assertEqual(json.loads((it.root / "host-status.json").read_bytes())["copy"], dict(at=done["at"], passed=done["at"]))
+        self.assertEqual(self.sent, [])
+
+    def test_a_failure_is_told_once_and_the_next_night_tries_again(self):
+        it = self.installed()
+        for night, name in enumerate("abc"):
+            self.archive(it, name, T0 + night)
+            wrong = subprocess.CalledProcessError(1, "invented-secret") if night < 2 else None
+            self.assertEqual(len(self.copy(it, side_effect=wrong)), 1)
+            self.assertEqual(self.copy(it), [])
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("copy of your backup outside the laptop failed", self.sent[0][2])
+        self.assertNotIn("invented-secret", " ".join(self.said))
+        self.archive(it, "d", T0 + 9)
+        self.copy(it, side_effect=OSError)
+        self.assertEqual(len(self.sent), 2)                     # a new problem after a success
+
+    def test_a_broken_setup_or_disk_stops_nothing(self):
+        it = self.installed()
+        self.archive(it, "a", T0)
+        M["write_json"]("backup-copy.json", dict(folder="f"))
+        self.assertEqual(self.copy(it), [])
+        self.assertEqual(len(self.sent), 1)
+        with mock.patch.dict(self.g, write_json=mock.Mock(side_effect=OSError)):
+            it.copy_backup()
+
+    def test_it_follows_the_start_of_the_bot(self):
+        it = Fake(ends=T0 + 7200, scrub_age=20 * 3600)
+        it.copies = it.publishes = True
+        self.operate(it)
+        self.assertEqual(it.log, ["db", "maintain 26 22:00", "publish", "run", "copy"])
+
+
 # The real program and real processes; only the installation is a stand-in: a shell that runs until STOP.
 STAND_IN = """
 import json, runpy, subprocess, sys, time
@@ -723,6 +903,7 @@ class Stand(M["Installation"]):
     def __init__(self, renewing=False):
         self.root = g["STATE"] / "operator"; self.stop = self.root / "STOP"; self.config = dict(revision="a" * 40)
         self.child, self.lock, self.background, self.asked, self.began = None, None, False, False, time.time()
+        self.failing, self.copying = None, g["threading"].Lock()
     def approval(self): return time.time() - 60, time.time() + 86400 * 3
     def scrubbed(self): return time.time()
     def start_db(self): pass

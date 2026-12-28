@@ -104,6 +104,8 @@ M4 = (" AND to_regclass('beta.lunar_continuation') IS {0} NULL AND to_regprocedu
 SCHEMA_E0038, SCHEMA_M4 = (SCHEMA_LEARNING.rstrip(";") + M4.format(n) for n in ("", "NOT"))
 M5 = " AND to_regclass('beta.daily_notice') IS {0} NULL AND to_regprocedure('beta.press_reminder(bigint,bigint,bigint,text)') IS {0} NULL;"
 SCHEMA_E0039, SCHEMA_M5 = (SCHEMA_M4.rstrip(";") + M5.format(n) for n in ("", "NOT"))
+M6 = " AND to_regclass('beta.trouble') IS {0} NULL AND to_regprocedure('beta.take_trouble(bigint,bigint)') IS {0} NULL;"
+SCHEMA_E0040, SCHEMA_M6 = (SCHEMA_M5.rstrip(";") + M6.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -128,6 +130,8 @@ DEFAULTS_E0038 = "SELECT (SELECT count(*) FROM beta.lunar_continuation)+(SELECT 
 # e0040 adds one table, which starts empty, and one optional setting that no row has.
 DEFAULTS_E0039 = ("SELECT (SELECT count(*) FROM beta.daily_notice)"
                   "+(SELECT count(*) FROM beta.preference_revision WHERE settings ? 'morning_message');")
+# e0041 adds two tables, which start empty.
+DEFAULTS_E0040 = "SELECT (SELECT count(*) FROM beta.trouble)+(SELECT count(*) FROM beta.last_look);"
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -204,6 +208,11 @@ def m5_chain(checkout):
     return suffix_chain(checkout, ("m5",), ["e0040_00"])
 
 
+def m6_chain(checkout):
+    """The exact pinned bytes the installed Milestone 5 release lacks."""
+    return suffix_chain(checkout, ("m6",), ["e0041_00"])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -216,6 +225,8 @@ STAGES = (
           m4_chain, DEFAULTS_E0038, SCHEMA_M4),
     Stage("schema-e0039 migration rehearsal", "personal e0039 release migration", SCOPE_RELEASE, SCHEMA_E0039, "e0039",
           m5_chain, DEFAULTS_E0039, SCHEMA_M5),
+    Stage("schema-e0040 migration rehearsal", "personal e0040 release migration", SCOPE_RELEASE, SCHEMA_E0040, "e0040",
+          m6_chain, DEFAULTS_E0040, SCHEMA_M6),
 )
 
 

@@ -18,8 +18,10 @@ journal scrub, without which the runtime stops itself after 24 hours. Maintenanc
 STOP is absent only while the runtime runs, and is put back however this program ends; after a power loss `run` puts it back
 first. Once a week, after that maintenance, a new encrypted backup is restored into a disposable database and compared with the
 personal one. A failed check never holds back reminders: `status` and a Windows message report it, and it is repeated every
-night. The background run also shows a Windows message when the approval ends soon and when it stopped by itself. An uncertain delivery, five failures in a row or a STOP placed by someone else ends operation: the background run then
-stays off until the owner types `enable`. A shutdown, or Docker or the internet being away, does not."""
+night. The background run also shows a Windows message when the approval ends soon and when it stopped by itself. A stop that needs the
+owner is also told once in Telegram. Five failures in a row or a STOP placed by someone else ends operation: the background run then
+stays off until the owner types `enable`. A held delivery, a shutdown, or Docker, the internet or Telegram being away, does not.
+After a start, the newest nightly backup is copied outside the laptop if the owner set that up; docs/engineering/M6-RELIABILITY.md."""
 from datetime import datetime, timedelta, timezone
 import fcntl
 from hashlib import sha256
@@ -41,12 +43,18 @@ IST = timezone(timedelta(hours=5, minutes=30))
 STATE = Path.home() / ".local/state/dincharya-personal"
 DAY = 86400
 PAUSE, STABLE, MAX_FAILURES = 60, 600, 5
+NO_TELEGRAM, AWAY = 75, (15, 30, PAUSE)        # the runtime's exit code for it, and the waits after one, two, and more in a row
 WEEK, WARN = 7 * DAY, 5 * DAY
+ENDED = "the approval has ended; run renew"
 DOCKER_WAIT = 3600          # Docker Desktop and the database after a login
 
 
 class Halt(Exception):
     """Operation ends here; STOP goes back."""
+
+
+class OwnStop(Halt):
+    """Someone placed STOP by hand: nothing to tell."""
 
 
 class Again(Exception):
@@ -164,7 +172,7 @@ class Installation:
         sys.path[:0] = [str(self.release), str(self.release / "scripts")]
         self.tools = runpy.run_path("scripts/rehearse-release-migration.py", run_name="personal_operate")
         self.child, self.lock, self.background, self.asked, self.began = None, None, False, False, time.time()
-        self.failing = None
+        self.failing, self.copying = None, threading.Lock()
 
     @property
     def stopping(self):
@@ -294,27 +302,46 @@ class Installation:
     def publish(self):
         """The facts for /status, in a folder the bot can only read. The bot works without them."""
         try:
+            copied = read_json("backup-copy-status.json") if (STATE / "backup-copy.json").exists() else None
             checked = read_json("restore-check.json") or {}
             draft = self.root / "host-status.tmp"
             with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
-                json.dump(dict(maintenance=self.scrubbed(), check=checked.get("at"), passed=checked.get("passed")), out)
+                json.dump(dict(maintenance=self.scrubbed(), check=checked.get("at"), passed=checked.get("passed"),
+                               **({"copy": {k: copied.get(k) for k in ("at", "passed")}} if copied else {})), out)
             os.replace(draft, self.root / "host-status.json")
         except Exception as exc:
             say(f"The facts for /status were not written: {type(exc).__name__}.")
 
     def notify(self, problem, text):
-        """One Telegram message to the owner per problem, also after a restart. Nothing depends on it."""
+        notify(self.root, problem, text)
+
+    def copy_backup(self):
+        """The newest nightly backup, which is encrypted, outside the laptop. Off without backup-copy.json. Each backup is tried once;
+        the next night is the next try. Nothing depends on it."""
         try:
-            sent = read_json("health-notices.json") or {}
-            if problem in sent:
+            if not (STATE / "backup-copy.json").exists():
                 return
-            approval = json.loads((self.root / "approval.json").read_bytes())
-            token = (self.root / "bot.key").read_text().strip()
-            write_json("health-notices.json", {**sent, problem: time.time()})      # first, so it is never sent twice
-            if not telegram(token, approval["owner"], text):
-                write_json("health-notices.json", sent)
-        except Exception as exc:                # the address of a failed request holds the token: only the type
-            say(f"A Telegram message about the operation may not have arrived: {type(exc).__name__}.")
+            newest = max((self.work / "daily-backups").glob("*.cms"), key=lambda path: path.stat().st_mtime, default=None)
+            last = read_json("backup-copy-status.json") or {}
+            if newest is None or last.get("archive") == newest.name:
+                return
+            last.update(archive=newest.name, at=time.time())
+            try:
+                setup = read_json("backup-copy.json")
+                subprocess.run([sys.executable, "-B", "scripts/daily-drive-upload.py", str(newest), "--config", setup["config"],
+                                "--folder", setup["folder"], "--rclone", setup["rclone"]], check=True, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400)
+                last["passed"] = last["at"]
+                say("The newest backup was copied outside the laptop.")
+            except Exception as exc:
+                say(f"The copy of the backup outside the laptop FAILED: {type(exc).__name__}. The next nightly backup is tried again.")
+                self.notify(f"backup copy since {last.get('passed')}", "The copy of your backup outside the laptop failed. The backup on "
+                            "the laptop was made, the bot goes on, and the next copy is tried after the next nightly backup. "
+                            "/status shows when it passes.")
+            write_json("backup-copy-status.json", last)
+            self.publish()
+        except Exception as exc:
+            say(f"The copy of the backup was not recorded: {type(exc).__name__}.")
 
     def launch(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
@@ -325,6 +352,43 @@ class Installation:
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                 pass_fds=(self.lock.fileno(),))      # the lock lasts as long as this runtime, not only this program
         return self.child
+
+
+def notify(root, problem, text):
+    """One Telegram message to the owner per problem, also after a restart. Nothing depends on it. One that certainly was not sent waits
+    in the same file, as its text and time; see send_waiting()."""
+    try:
+        with open(os.open(STATE / "health-notices.lock", os.O_RDWR | os.O_CREAT, 0o600), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)    # two threads or two runs may tell at the same time
+            sent = read_json("health-notices.json") or {}
+            waiting = sent.get(problem)
+            if waiting is not None and not isinstance(waiting, dict):
+                return
+            waiting = waiting or dict(at=time.time(), text=text)
+            approval = json.loads((root / "approval.json").read_bytes())
+            token = (root / "bot.key").read_text().strip()
+            write_json("health-notices.json", {**sent, problem: time.time()})      # first, so it is never sent twice
+            if not telegram(token, approval["owner"], text):
+                write_json("health-notices.json", {**sent, problem: waiting})
+    except Exception as exc:                # the address of a failed request holds the token: only the type
+        say(f"A Telegram message about the operation may not have arrived: {type(exc).__name__}.")
+
+
+def send_waiting(root):
+    """Try again what certainly was not sent. True when nothing waits any more."""
+    def waiting():
+        return {k: v for k, v in (read_json("health-notices.json") or {}).items() if isinstance(v, dict)}
+
+    for problem, notice in waiting().items():
+        notify(root, problem, f"{when(notice['at'])}: {notice['text']}")
+    return not waiting()
+
+
+def wait_to_tell():
+    """After the end of a background run, without the operation lock: until the connection is back, or the owner made a new choice."""
+    wanted = autostart()
+    while not send_waiting(STATE / "operator") and autostart() == wanted:
+        time.sleep(60)
 
 
 def telegram(token, owner, text):
@@ -348,16 +412,22 @@ def telegram(token, owner, text):
 
 def tell_problems(it, now, ends):
     """After the start of the runtime and beside it: what needs the owner although the bot runs."""
+    send_waiting(it.root)
     if ends - now < WARN:
         it.notify(f"approval {ends}", f"The approval ends {when(ends)}. Run renew before then, or the bot stops.")
     checked = read_json("restore-check.json") or {}
     if checked and checked.get("at") != checked.get("passed"):
         it.notify(f"restore check since {checked.get('passed')}", "The weekly check that your backup can be restored failed "
                   f"{when(checked['at'])}. The bot goes on, and the check is repeated every night. /status shows when it passes.")
+    if it.copying.acquire(blocking=False):      # the copy of the start before can still be under way
+        try:
+            it.copy_backup()
+        finally:
+            it.copying.release()
 
 
 def park(it):
-    """STOP back, runtime gone, nothing uncertain."""
+    """STOP back, runtime gone. A held delivery stays held and stops nothing."""
     it.put_stop()
     if it.child is not None:
         it.child.wait(120)
@@ -371,8 +441,6 @@ def park(it):
         time.sleep(3)
     else:
         raise Halt("a runtime is still running; STOP is in place")
-    if health["uncertain"] or health["ui_unsettled"]:
-        raise Halt(f"a delivery needs inspection: {health}")
 
 
 def renewal_target(it, tool, number):
@@ -483,7 +551,7 @@ def operate(it, clock=time.time, pause=time.sleep):
         raise Halt("stopped by you")
     if not opens <= clock() < ends:
         raise Halt("the approval is not open; run renew")
-    failures, offline = 0, False
+    failures, away, offline = 0, 0, False
     it.put_stop()
     it.start_db()
     while True:
@@ -514,7 +582,10 @@ def operate(it, clock=time.time, pause=time.sleep):
                 it.note("waiting for the internet")
                 say("No internet connection. Waiting for it.")
             offline = True
-            pause(15)
+            for _ in range(12):                 # a reminder may be due: its limit is five minutes
+                pause(5)
+                if it.stopping or it.online():
+                    break
             continue
         offline = False
         it.publish()
@@ -527,16 +598,24 @@ def operate(it, clock=time.time, pause=time.sleep):
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
             pause(1)
         if os.path.lexists(it.stop) and not it.stopping:    # not ours: only the owner or another command lifts it again
-            raise Halt("STOP was put in place")
+            raise OwnStop("STOP was put in place")
         if child.poll() is None or it.stopping or clock() >= min(due, ends):
             continue
         it.put_stop()
-        it.note("waiting after a failure")
-        failures = 1 if clock() - began >= STABLE else failures + 1
-        say(f"The runtime stopped by itself (exit {child.returncode}, attempt {failures} of {MAX_FAILURES}).")
-        if failures >= MAX_FAILURES:
-            raise Halt("the runtime keeps stopping; see operation.log")
-        again = clock() + PAUSE
+        if child.returncode == NO_TELEGRAM:     # nothing is wrong here: wait, however long it takes
+            away = 1 if clock() - began >= STABLE else away + 1
+            it.note("waiting for Telegram")
+            say("The runtime could not reach Telegram.")
+            if not it.online():                 # start again as soon as the connection is back
+                continue
+            again = clock() + AWAY[min(away, len(AWAY)) - 1]
+        else:
+            it.note("waiting after a failure")
+            failures = 1 if clock() - began >= STABLE else failures + 1
+            say(f"The runtime stopped by itself (exit {child.returncode}, attempt {failures} of {MAX_FAILURES}).")
+            if failures >= MAX_FAILURES:
+                raise Halt("the runtime keeps stopping; see operation.log")
+            again = clock() + PAUSE
         while clock() < again and not it.stopping:
             pause(1)
 
@@ -546,7 +625,7 @@ def background(it, clock=time.time, pause=time.sleep):
     outages = 0
     while True:
         if clock() >= it.approval()[1]:
-            return "the approval has ended; run renew"
+            return ENDED
         it.note("waiting for Docker and the database")
         until = clock() + DOCKER_WAIT
         while not it.ready():
@@ -558,7 +637,7 @@ def background(it, clock=time.time, pause=time.sleep):
         began = clock()
         try:
             operate(it, clock, pause)
-            return "the approval has ended; run renew"
+            return ENDED
         except Halt:
             raise
         except Exception as exc:                # Docker going away looks like this; anything else needs the owner
@@ -574,6 +653,22 @@ def background(it, clock=time.time, pause=time.sleep):
                 raise Halt(f"unexpected {type(exc).__name__}; see operation.log") from None
 
 
+def tell_stop(it, reason):
+    """The one Telegram message for a stop that nobody asked for."""
+    if it.failing is not None:
+        return it.notify(f"maintenance since {it.failing}", "The nightly maintenance with the backup failed, and the bot has stopped. "
+                         "Reminders are not sent until it runs again. On the laptop, status shows the reason.")
+    if reason == ENDED:
+        return it.notify(f"ended {it.approval()[1]}", "The approval has ended, and the bot has stopped. Reminders are not sent until it "
+                         "runs again. Run renew on the laptop.")
+    it.notify(f"stop {it.began}", stopped_text(reason))
+
+
+def stopped_text(reason):
+    return (f"The bot has stopped: {reason}. Reminders are not sent until it runs again. On the laptop, look at status, "
+            "then run enable.")
+
+
 def supervise(it, work):
     """Run the operation to its end, whatever ends it: STOP back, runtime gone, reason recorded."""
     def interrupted(*_):         # only a flag, so it can interrupt neither a launch nor putting STOP back
@@ -581,9 +676,11 @@ def supervise(it, work):
 
     for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, interrupted)
-    reason, code = None, 1
+    reason, code, told = None, 1, True
     try:
-        reason, code = work(it) or "the approval has ended; run renew", 0
+        reason, code = work(it) or ENDED, 0
+    except OwnStop as exc:
+        reason, told = str(exc), False
     except Halt as exc:
         reason = str(exc)
     except Exception as exc:     # never print command lines or database output
@@ -604,9 +701,11 @@ def supervise(it, work):
         it.note("stopped", reason or "interrupted")
         if not asked:
             it.tell(f"The bot has stopped: {reason or 'interrupted'}. Reminders are not sent until it runs again.")
-            if it.failing is not None:
-                it.notify(f"maintenance since {it.failing}", "The nightly maintenance with the backup failed, and the bot has stopped. "
-                          "Reminders are not sent until it runs again. On the laptop, status shows the reason.")
+            if told:
+                try:
+                    tell_stop(it, reason or "interrupted")
+                except Exception as exc:
+                    say(f"The stop was not told in Telegram: {type(exc).__name__}.")
         say(f"Stopped: {reason}. STOP is in place.")
     return code
 
@@ -731,6 +830,16 @@ def status():
     else:
         print(f"WARNING: the weekly restore check failed {when(checked['at'])} ({checked['problem']}). Last passed: "
               + (when(checked["passed"]) if "passed" in checked else "never") + ". It is repeated every night.")
+    copied = read_json("backup-copy-status.json") or {}
+    if not (STATE / "backup-copy.json").exists():
+        print("Backup copy outside the laptop: not set up.")
+    elif not copied:
+        print("Backup copy outside the laptop: not yet; it follows the next nightly maintenance.")
+    elif copied["at"] == copied.get("passed"):
+        print(f"Backup copy outside the laptop: made {when(copied['at'])}.")
+    else:
+        print(f"WARNING: the backup copy outside the laptop failed {when(copied['at'])}. Last made: "
+              + (when(copied["passed"]) if "passed" in copied else "never") + ". It is tried again after the next nightly backup.")
     if ends - time.time() < WARN:
         print("WARNING: the approval " + ("has ended" if ends <= time.time() else "ends soon") + ". Run renew.")
     return 0
@@ -748,6 +857,9 @@ def run():
     put_stop(STATE / "operator/STOP")           # after a power loss it can be absent
     if autostart() != "on":
         say(f"Not started: the background run is {autostart()}.")
+        lock.close()
+        if autostart() == "halted":
+            wait_to_tell()
         return 0
     try:
         it = Installation()
@@ -756,9 +868,18 @@ def run():
         reason = str(exc) if isinstance(exc, Halt) else type(exc).__name__
         write_json("operation-status.json", dict(state="stopped", at=time.time(), reason=reason, stopped=time.time()))
         say(f"Stopped: {reason}.")
+        notify(STATE / "operator", f"stop {time.time()}", stopped_text(reason))
+        lock.close()
+        wait_to_tell()
         return 1
     it.lock, it.background = lock, True
-    return supervise(it, background)
+    code = supervise(it, background)
+    if not it.asked:                            # a runtime that is still closing keeps the lock through its own copy
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, signal.SIG_DFL)
+        lock.close()
+        wait_to_tell()
+    return code
 
 
 def renewal(ask=input):

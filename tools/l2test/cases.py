@@ -533,7 +533,7 @@ def slow_duplicates(env):
 
 def disconnect_restore(env):
     """Bot API unreachable when the reminder is due, then restored. Observed product behaviour: the worker stops
-    fail-closed on the transport error (no in-process retry/backoff), the slot stays pending (nothing reserved or
+    on the transport error with the exit code that makes the host start it again, the slot stays pending (nothing reserved or
     attempted), and a restart after restoration delivers exactly once."""
     t = tag()
     due = next_minute_due(60)
@@ -546,7 +546,7 @@ def disconnect_restore(env):
         check(code not in (None, 0), f"worker kept running with the endpoint unreachable (exit {code})")
         cause = env.worker_cause()
         check(cause and cause.startswith("httpx.ConnectError"), f"worker stopped for the wrong reason: {cause!r}")
-        check(env.worker_log(tail=300).strip().splitlines()[-1] == "Daily release stopped: ConnectError", "no fail-closed stop line")
+        check(code == 75 and "Daily release stopped: ConnectError" in env.worker_log(tail=600).splitlines(), f"no stop line, or exit {code}")
         time.sleep(max(0, (due - datetime.now(IST)).total_seconds()) + 8)    # past the due minute, still unreachable
     finally:
         env.api.resume()
@@ -707,14 +707,14 @@ def pan15_journey(env, reach="31 December 2027"):
     mid, confirm, body = pan15_request(env, "Schedule UAT-M Yoga every Ekadashi at 6 AM for 1 hour")
     for want in ("Shukla", "Krishna", day(shukla[0]), day(krishna[0]), until, "reviewed astronomical calculation"):
         check(want in body, f"{want!r} not in the preview: {body!r}")
-    cancelled("uat-m yoga", created(mid, confirm, shukla + krishna))
+    cancelled("UAT-M Yoga", created(mid, confirm, shukla + krishna))
     rules = []
     for name, dates in (("Shukla", shukla), ("Krishna", krishna)):
         mid, confirm, body = pan15_request(
             env, f"Schedule UAT-M {name} every {name} Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review")
         for want in (day(dates[0]), until):
             check(want in body, f"{want!r} not in the {name} preview: {body!r}")
-        rules.append((f"uat-m {name.lower()}", created(mid, confirm, dates)))
+        rules.append((f"UAT-M {name}", created(mid, confirm, dates)))
     for title, pid in rules:
         cancelled(title, pid)
 

@@ -13,7 +13,7 @@ from dincharya.feedback_intent import IST
 from dincharya.gregorian import ORDINALS
 from dincharya.lunar_intent import Clarify
 from dincharya.plain_text import QUOTE, REMIND, USED, Sentence, doubtful, guarded, reported, whole
-from dincharya.read_fields import (DAYS, HALVES, KARO, LENGTH, MONTH, NUMBER, ONE, PERIOD, POLITE, WEEKDAY, Fields, names, nth, read_clock,
+from dincharya.read_fields import (DAYS, HALVES, KARO, LENGTH, MONTH, NUMBER, ONE, PERIOD, POLITE, WEEKDAY, Fields, counted, names, nth, read_clock,
                                    read_days, read_fields, read_limits, read_repeat, clock)
 
 START = rf"^(?:(?:{POLITE}|only|just|sirf|सिर्फ|i (?:want|need|have|would like|'d like) to|i'd like to) )*"
@@ -35,21 +35,23 @@ NEW = r"^(?:make|set|add|keep|put)(?: me| up)? (?:an?|another|new|one more)(?! (
 # Said as news or in passing: "the meeting got moved to 5", "no yoga tomorrow", "car service ab nahi chahiye". These only count when a saved
 # schedule has that name; otherwise the sentence is read like any other.
 MOVED = r"(?:moved|shifted|postponed|preponed|rescheduled|changed|pushed|delayed|brought forward)"
+DAY = rf"(?:{WEEKDAY}|today|tomorrow|kal|parso)"
+REST_STAYS = r"(?:, )?(?:and )?(?:baaki|baki|बाकी)(?: (?:sab|सब))? (?:rehne|rahne|रहने) (?:do|dijiye|दो|दीजिए)"
 FUTURE = r"\S+(?:ga|gi|ge|गा|गी|गे)"
 HINTS = (
     ("resume", rf"{START}(?:undo|end|lift|remove|cancel) (?:the )?(?:pause|hold)(?: on| of| for)?|{START}(?:unpause|continue(?= with))"),
-    ("cancel", r"(?:is|was|got|has been|is getting|been) (?:cancelled|canceled|called off|scrapped|off|not (?:happening|on))|(?:cancel|radd|रद्द) (?:ho|हो) \S+(?: is)?|"
+    ("cancel", rf"(?:cancel|radd|रद्द)(?=$| [,.!])|"                                             # "Ravi ke saath wali meeting cancel"
+               r"(?:is|was|got|has been|is getting|been) (?:cancelled|canceled|called off|scrapped|off|not (?:happening|on))|(?:cancel|radd|रद्द) (?:ho|हो) \S+(?: is)?|"
                rf"(?:i|we) (?:not|no longer) (?:need|want|do)(?: (?:the|my|to|go|have|for|do))*|(?:ab |अब )?not (?:chahiye|चाहिए)(?: is)?|"
                rf"{START}(?:drop|ditch|scratch|forget(?: about)?|scrap|clear|free up|take(?= .* (?:off|out)(?!\S)))"),
     ("skip", r"^not be able to (?:attend|make it to|make|go to|come to|join|do)(?: (?:the|my))*|(?:i|we)(?:'ll|'m| am| will| are)? not (?:be able to |going to )?(?:make it to|make|attend|go to|do|doing|be at|come to|join|have|going to|going for|go for)(?: (?:the|my))*|"
              rf"^(?:(?:ok|so|,) )*no(?! (?:{REMIND}|need|wait|not|problem|thanks|,))|not (?:\S+ )?{FUTURE}|not (?:(?:ho|ja|kar|aa|हो|जा|कर|आ) )?(?:rahe|raha|rahi|रहे|रहा|रही|payega|jana|karna|जाना|करना)(?: \S+)?$|not(?: is)?$|(?:is|was) not happening|(?:i'm|i am) (?:skipping|missing)"),
     ("change", rf"(?:(?:is|was|got|gets|has|have|had|been|be)(?: (?:now|just|being|been|getting))* {MOVED}|{MOVED}(?= (?:to|by)(?!\S)))(?: (?:back|up))?|{LENGTH} (?:later|earlier)$|"
                rf"{START}(?:swap|switch|slide|bump|put(?= .* off(?!\S))|do(?= .* instead(?: of|$)))|(?:badha|bada|बढ़ा|बढा|khiska|खिसका|sarka|सरका|tal|taal|टाल)(?: {KARO})*$|(?:shift|change|badal|बदल) (?:ho|हो) \S+"),
-    ("set", rf"^(?:give|send) me(?=.* (?:{REMIND}).* before$)|(?:needs?|has|have|should|must|will)(?: (?:to|now))* (?:be|start|begin)|(?:is|starts?|begins?|hoga|hogi|होगा|होगी|rahega|rahegi|रहेगा|रहेगी)(?=.* (?:now|instead|onwards|ab|अब|jagah|जगह)(?!\S))|now (?:is|starts?|begins?)|instead of|rather than|from now on|now onwards|"
+    ("set", rf"^(?:give|send) me(?=.* (?:{REMIND}).* before$)|(?:needs?|has|have|should|must|will)(?: (?:to|now))* (?:be|start|begin)|(?:is|starts?|begins?|hoga|hogi|होगा|होगी|rahega|rahegi|रहेगा|रहेगी)(?=.* (?:now|instead|onwards|ab|अब|jagah|जगह)(?!\S))|now (?:is|starts?|begins?)|instead of|rather than|instead$|from now on|now onwards|(?:{DAY})(?: ko)? not ,(?= (?:{DAY})(?!\S))|"
             r"(?:hoga|hogi|होगा|होगी|rahega|rahegi|रहेगा|रहेगी|(?:hota|hoti|होता|होती) is|is)$|"
-            rf"from {LENGTH} before (?:{REMIND})(?: {KARO})*"),
+            rf"from (?:{LENGTH}|{NUMBER} day) before (?:{REMIND})(?: {KARO})*"),
 )
-DAY = rf"(?:{WEEKDAY}|today|tomorrow|kal|parso)"
 FROM_DAY = rf"from (?P<day>(?:(?:next|this) )?{DAY})(?: (?:on|onwards))?|(?P<day2>{DAY}) from(?: hi)?"
 QUESTION = r"^(?:did|does|do|is|are|was|were|has|have|should|shall|what|what's|why|when|which|who|where|how|if|suppose)(?!\S)"
 # Words for any entry. They name a schedule only when its title has nothing better.
@@ -178,10 +180,10 @@ def hinted(text):
             r"(?:not|never) (?:cancel|skip|delete|remove|stop|pause|move|change|shift)"):
         return None, s
     for name, pattern in HINTS:
-        if (m := s.find(pattern)) and (m.end() < len(s.plain) or name != "set" or REMINDS.search(m[0]) or whole("ab|अब|jagah|जगह|now").search(s.plain)):
+        if (m := s.find(pattern)) and (m.end() < len(s.plain) or name != "set" or REMINDS.search(m[0]) or whole("ab|अब|jagah|जगह|now|instead|not ,").search(s.plain)):
             if not whole("before|instead|rather|later|earlier").search(m[0]):
                 s.mark(*m.span())
-            for word in (rf"(?:, )?(?:and )?not (?:(?:at|on) )?(?:{ONE}|{WEEKDAY}|today|tomorrow)$", "off|out", ASIDE):
+            for word in (rf"(?:, )?(?:and )?not (?:(?:at|on) )?(?:{ONE}|{WEEKDAY}|today|tomorrow)$", "off|out", ASIDE, REST_STAYS):
                 s.read(word)
             return name, s
     return None, s
@@ -212,6 +214,9 @@ def sound(word, soft=False):
 def same_word(word, words):
     """`word`, or the one of `words` that is the same word in the other script."""
     hindi = bool(re.search("[\u0900-\u097f]", word))
+    if word not in words and len(sound(word)) == 1:                     # "आशा" and "Asha": one consonant, and the same first vowel
+        vowel = lambda w: next((v for v, letters in (("a", "aअआ"), ("i", "iइई"), ("u", "uउऊ"), ("e", "eएऐ"), ("o", "oओऔ")) if w[0] in letters), None)
+        return next((w for w in words if vowel(word) and len(w) > 2 and hindi != bool(re.search("[\u0900-\u097f]", w)) and sound(w) == sound(word) and vowel(w) == vowel(word)), word)
     return word if word in words or len(sound(word)) < 2 else next(
         (w for w in words if hindi != bool(re.search("[\u0900-\u097f]", w)) and {sound(w), sound(w, True)} & {sound(word), sound(word, True)}), word)
 
@@ -285,6 +290,7 @@ def part(s, first, last, name):
 def read(text, one, name, now, on, said=action):
     """The Plan for schedule `one`. `on(day)` gives the starts of its title on a day. `said` is `action` or `hinted`. Raises Misfit and Clarify."""
     wish, s = said(text)
+    counted(s)
     wish_ = wish
     reminders = s.find("reminder|alert|remind me" if wish == "stop" else "reminder|alert") and "reminder" not in title_words(one.title)
     if wish == "stop":
@@ -428,6 +434,8 @@ def change(s, one, name, now, on):
     for m in old.every(r"\d{1,2}(?! (?:am|pm|oclock|hour|minute|day|week))"):                         # "from 4", "4 ki jagah": the time it has now
         if one.clock and int(m[0]) % 12 == one.clock.hour % 12:
             old.take(m)
+        elif one.fields.minutes and int(m[0]) == one.fields.minutes and new.find(LENGTH):             # "45 minutes instead of 60"
+            old.take(m)
     start, single = where(old, one, now, on)
     start = start if single else None
     finished(old)
@@ -441,6 +449,9 @@ def split(s, ends):
     found = found or [m for m in s.every(rf"to(?= {WHEN})")]
     if found:
         return found[-1].start(), found[-1].start()
+    if m := s.find(rf"(?:{DAY})(?: ko)? not ,(?= (?:{DAY})(?!\S))"):        # "kal nahi, Sunday ko"
+        s.mark(m.end() - 5, m.end())
+        return m.end(), m.end()
     if m := s.find(rf"(?:{ONE}|{WEEKDAY}|today|tomorrow|kal|parso) ka (?:jagah|जगह|badle|बदले|bajay|bajaye|बजाय)(?: (?:at|in|ab|अब))?"):       # "4 ki jagah 5 baje"
         return m.end(), m.end()
     if m := s.find(rf"(?:{ONE}|{WEEKDAY}) from(?= (?:{ONE}|{WEEKDAY})(?!\S))"):

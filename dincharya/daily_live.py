@@ -18,16 +18,18 @@ import time
 
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.attended_operator import safe_exception_class, signed_route, telegram_transport
-from dincharya import intents, telegram_ui as ui
+from dincharya import intents, reliability, telegram_ui as ui
 from dincharya.daily_choices import AnswerButtons
-from dincharya.daily_review import Review
+from dincharya.daily_review import Review, Unconfirmed
 from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
+from dincharya.journal_delivery import NotSent
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
 from dincharya.personal_service import deliver_due, roll_forward
 
 
 TELEGRAM_API="https://api.telegram.org"
+NO_TELEGRAM=75              # exit code: Telegram could not be reached; the host starts the runtime again
 # Test-run overrides. The release entry point reads none from its environment; only the L2/L3 harness launcher
 # (tools/l2test/runner.LAUNCHER) sets this mapping before calling main(), so an ambient variable cannot redirect the
 # bot token, the trust bundle or the database target of a release process.
@@ -126,6 +128,12 @@ class ExpiredCallback(Exception):
     """Telegram definitively rejected the callback notification."""
 
 
+def telegram_answered(error):
+    """True when Telegram refused, which shows that it can be reached."""
+    return isinstance(error,ExpiredCallback) or (isinstance(error,httpx.HTTPStatusError)
+        and error.response.status_code<500 and error.response.status_code!=429)
+
+
 class DailyTelegram:
     def __init__(self,client,token,approval,gate,stopped,api_base=TELEGRAM_API):
         if not re.fullmatch(str(approval.bot)+r":[A-Za-z0-9_-]{20,}",token):
@@ -136,6 +144,7 @@ class DailyTelegram:
         self.callback_id=None
         self.verified=False
         self.consumed=set()
+        self.lost,self.lost_at=0,0          # messages in a row without a known outcome, and when the last one was
 
     def _call(self,method,body,*,operation=None):
         # Repeat only read operations at the same durable cursor. Never re-reserve
@@ -146,7 +155,7 @@ class DailyTelegram:
             while not self.stopped() and deadline>time.monotonic():
                 time.sleep(min(0.2,max(0,deadline-time.monotonic())))
             if self.stopped():
-                raise RuntimeError("Transport stopped")
+                raise NotSent("Transport stopped")
             try:
                 with operation_diagnostic(operation or method,report_success=method!="getUpdates" or n>0):
                     return self._request(method,body)
@@ -156,9 +165,9 @@ class DailyTelegram:
 
     def _request(self,method,body):
         if self.stopped() or method not in ("getMe","getUpdates","sendMessage","editMessageText","answerCallbackQuery"):
-            raise RuntimeError("Transport stopped")
+            raise NotSent("Transport stopped")
         if method!="getMe" and not self.verified:
-            raise RuntimeError("Bot identity unverified")
+            raise NotSent("Bot identity unverified")
         reply=self.client.post(self.base+method,json=body,timeout=6 if method=="getUpdates" else 4)
         if method=="answerCallbackQuery" and reply.status_code==400:
             error=reply.json()
@@ -184,16 +193,27 @@ class DailyTelegram:
 
     def outbound(self,method,body,kind):
         if self.stopped() or not self.verified:
-            raise RuntimeError("Transport unavailable")
+            raise NotSent("Transport unavailable")
         if method=="answerCallbackQuery":
             if not self.callback_id or body.get("callback_query_id")!=self.callback_id:
                 raise ValueError("Callback origin mismatch")
         elif method not in ("sendMessage","editMessageText") or body.get("chat_id")!=self.approval.owner:
             raise ValueError("Destination mismatch")
-        self.gate(kind)
-        reply=self._call(method,body,operation="reminder" if kind=="reminder" else None)
-        if method=="sendMessage" and body.get("reply_markup") and reply["result"].get("reply_markup")!=body["reply_markup"]:
-            raise ValueError("Unexpected preview controls")
+        try:
+            self.gate(kind)
+        except NotSent:
+            raise
+        except Exception as error:
+            raise NotSent("The database or the journal refused the send") from error
+        try:
+            reply=self._call(method,body,operation="reminder" if kind=="reminder" else None)
+            if method=="sendMessage" and body.get("reply_markup") and reply["result"].get("reply_markup")!=body["reply_markup"]:
+                raise ValueError("Unexpected preview controls")
+        except Exception as error:
+            if not telegram_answered(error):
+                self.lost,self.lost_at=self.lost+1,time.monotonic()
+            raise
+        self.lost=0
         return reply
 
     def __call__(self,method,body):
@@ -328,6 +348,8 @@ class LiveReview(AnswerButtons,PersonalReview):
     lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
     lunar_notice_after=0
     daily_notices=False         # set by configure_daily_notices when e0040_00 is installed
+    reliable=False              # set by reliability.configure when e0041_00 is installed
+    trouble_after=0
     daily_notice_after=0
     daily_notice_retry,daily_notice_text={},None    # when a failed message is tried again; the prepared morning text
     host_status=None            # the file of the host script and the end of the approval, set by run()
@@ -554,7 +576,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     return self.ask(request,meant.reply,ui.rows_of(options,width),now,[(begin+first,last) for first,last in meant.templates])
                 return reply(meant.reply)
             if meant is not None and not (begin and meant.text.startswith("/")):
-                text,u=begin+meant.text,{**u,"preview_note":meant.note}
+                text,u=begin+meant.text,{**u,"preview_note":meant.note,"only_sun":meant.only_sun}
                 m={**m,"text":text}                      # a later "make it 8" changes what was understood
         calendar_title = False
         if getattr(self, "daily", True):
@@ -728,8 +750,10 @@ class LiveReview(AnswerButtons,PersonalReview):
             conflicts, = self.conn.execute(
                 "SELECT beta.ui_projection_conflicts(%s,%s)", (self.owner,self.bot)).fetchone()
             health="\n\n"+health_lines(self.host_status,self.approval_end,now) if self.host_status else ""
-            return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
-                         f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
+            from dincharya.reliability import status_lines
+            held=(status_lines(self,now) if self.reliable else
+                  f"Reminders that may not have arrived: {uncertain}\nReplies Telegram did not confirm: {unsettled}")
+            return reply(f"Reminders waiting to be sent: {pending}\n{held}\nDates on hold because of an overlap: {conflicts}"
                          +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health)
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
@@ -876,7 +900,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                     result=self.calendar_request(q,text.startswith("/details "))
                     if isinstance(result,str):
                         return reply(result)
-                    answer=reply(u.get("preview_note","")+result["text"])
+                    said="\n".join(result["text"].split("\n")[:2]) if u.get("only_sun") else result["text"]      # the date and the sun times
+                    answer=reply(u.get("preview_note","")+said)
                     if result.get("context"):
                         self.context=(now.timestamp()+900,result["context"])
                     return answer
@@ -1461,7 +1486,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                f"Reminders: {reminder_text(offsets)}",later]
         if start>now.astimezone(IST).date():
             lines.append(f"Checked dates begin on {ui.long_day(start)}.")
-        self.send_lunar_preview(ticket,proposal,lines,repeat,withheld)
+        self.send_lunar_preview(ticket,proposal,lines,repeat,withheld,offsets)
         return "preview"
 
     def lunar_until(self,proposal,end,withheld):
@@ -1493,14 +1518,14 @@ class LiveReview(AnswerButtons,PersonalReview):
         names=("First Shukla date","First Krishna date") if len(firsts)==2 else ("First date",)
         self.send_lunar_preview(ticket,proposal,[title,repeat,lunar_policy(convention,kind,repeated),
             *(f"{name}: {reviewed_time(day,clock,duration)}" for name,day in zip(names,firsts)),
-            f"Reminders: {reminder_text(offsets)}",later],repeat,withheld)
+            f"Reminders: {reminder_text(offsets)}",later],repeat,withheld,offsets)
         return "preview"
 
-    def send_lunar_preview(self,ticket,proposal,lines,repeat,withheld):
+    def send_lunar_preview(self,ticket,proposal,lines,repeat,withheld,offsets):
         source=self.lunar_provenance(proposal)
         left_out=f"{withheld} uncertain date{'s are' if withheld!=1 else ' is'} left out." if withheld else ""
         text="\n".join([line for line in (*lines," ".join(x for x in (source,left_out) if x)) if line])
-        self.remember_recurrence(proposal,repeat)
+        self.remember_recurrence(proposal,repeat,offsets)
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup=ui.keyboard([[(v.title(),f"{v}/{proposal}") for v in ("confirm","cancel")]])))
 
@@ -1516,7 +1541,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             "Only this first date is scheduled. Later dates need a new request.",withheld)
         self.send_lunar_preview(ticket,proposal,[title,repeat,policy_text,notice.strip(),
             f"First date: {reviewed_time(first,clock,duration)}",f"Reminders: {reminder_text(offsets)}",
-            later],repeat,withheld)
+            later],repeat,withheld,offsets)
         return "preview"
 
     def generic_lunar_preview(self, request, text):
@@ -1623,7 +1648,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                f"{'First date' if intent['annual'] else 'Date'}: {when(day,clock)}",f"Reminders: {ui.reminders(intent['offsets'])}",
                {"instant":"Uses the Tithi at the time of the event.","sunrise":"Uses the Tithi at sunrise on the day of the event."}.get(rule["birth_basis"],""),
                "Later years are scheduled only when their date is checked." if intent["annual"] else ""]
-        self.remember_recurrence(p,repeat)
+        self.remember_recurrence(p,repeat,intent['offsets'])
         self.emit(t,"sendMessage",dict(chat_id=self.owner,text="\n".join(line for line in lines if line),
             reply_markup=ui.keyboard([[(v.title(),f"{v}/{p}") for v in ("confirm","cancel")]])))
         self.pending_intent=(now.timestamp()+900,("approval",p))
@@ -1648,7 +1673,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         text=(f"{intent['title']}\n{repeat}\n{lunar_policy(rule['convention'],'ordinary','review')}\n"
               f"First date: {when(first,intent['clock'])}\nReminders: {reminder_text(intent['offsets'])}\n"
               "Checked dates cover 2027 and 2028. Uncertain dates are left out.")
-        self.remember_recurrence(proposal,repeat)
+        self.remember_recurrence(proposal,repeat,intent['offsets'])
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup={"inline_keyboard":[[{"text":action.title(),"callback_data":f"{action}/{proposal}"}
                                               for action in ("confirm","cancel")]]}))
@@ -1686,23 +1711,31 @@ class LiveReview(AnswerButtons,PersonalReview):
             return super().emit(ticket,method,body)
         expired=False
         valid=False
+        failure=None
         try:
             reply=self.record(method,body)
             valid=reply.get("ok") is True and reply.get("result") is True
         except ExpiredCallback:
             expired=True
-        finally:
-            if expired:
-                sql="SELECT beta.expire_callback(%s,%s,%s)"
-                params=(self.owner,self.bot,ticket)
-            else:
-                sql="SELECT beta.ui_finish(%s,%s,%s,%s,NULL)"
-                params=(self.owner,self.bot,ticket,valid)
-            if self.conn.execute(sql,params).fetchone()!=(True,):
-                raise RuntimeError("Callback settlement requires inspection")
+        except Exception as error:
+            failure=error
+        if expired:
+            sql="SELECT beta.expire_callback(%s,%s,%s)"
+            params=(self.owner,self.bot,ticket)
+        else:
+            sql="SELECT beta.ui_finish(%s,%s,%s,%s,NULL)"
+            params=(self.owner,self.bot,ticket,valid)
+        settled=self.conn.execute(sql,params).fetchone()==(True,)
+        if isinstance(failure,NotSent) and failure.__cause__ is not None:
+            raise failure
+        if not valid and not expired:
+            raise Unconfirmed("Callback settlement requires inspection") from failure
+        if not settled:
+            raise RuntimeError("Callback settlement requires inspection")
 
 
-def dispatch(review,tg,update,now,relay,interpret=None):
+def dispatch(review,tg,update,now,relay,interpret=None,gap=False):
+    """`gap`: the bot was off or asleep and still catches up. What waited in the queue is answered once, never acted upon."""
     a=tg.approval
     if (not isinstance(update,dict) or set(update) not in ({"message","update_id"},{"callback_query","update_id"})
             or not positive(update.get("update_id"))):
@@ -1719,13 +1752,17 @@ def dispatch(review,tg,update,now,relay,interpret=None):
     if callback is None:
         stamp=msg.get("date")
         if type(stamp)!=int or not 0<=now.timestamp()-stamp<=60 or stamp<a.start:
-            return
+            return reliability.was_off(review,update["update_id"],False) if gap else None
+        if gap:
+            reliability.looked(review,True)     # everything older was read
         if a.profile=="bounded":
             command=msg.get("text")
             if command not in a.commands or command in tg.consumed:
                 return
             # The bounded database gate prohibits restarting a consumed session.
             tg.consumed.add(command)
+    elif gap:                                   # a press has no time of its own
+        return reliability.was_off(review,update["update_id"],True)
     value,sig=envelope(review.key,dict(operation="daily_review",recipient=a.owner,bot_id=a.bot,update=update),
                        update["update_id"],now.timestamp)
     relay(value,sig)
@@ -1782,13 +1819,14 @@ def run(root,revision,host,*,recovery=None):
                 raise RuntimeError("Release ownership unavailable")
         if journal_application and a.profile == "daily":
             from dincharya.planned_cutover import assert_daily_binding
+            reliability.settle_interrupted(gateway,worker,recovery.journal)
             assert_daily_binding(gateway,recovery.journal,pin)
         gate_statement=("SELECT beta.journal_live_gate(%s,%s,%s,%s,%s,%s)" if journal_application
                         else "SELECT beta.live_gate(%s,%s,%s,%s,%s,%s)")
 
         def gate(op,next_id=None):
             if stopped():
-                raise RuntimeError("Release stopped")
+                raise NotSent("Release stopped")
             if journal_application:
                 recovery.journal.require_authority_tip()
             return gateway.execute(gate_statement,
@@ -1817,10 +1855,14 @@ def run(root,revision,host,*,recovery=None):
         review.configure_study()
         review.configure_lunar_continuity()
         review.configure_daily_notices()
+        reliability.configure(review)
+        review.tg=tg
+        reliability.resume_pause(review,time.monotonic())
         review.host_status,review.approval_end=root/"host-status.json",a.end
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
-        options={**({"learning":True} if review.study is not None else {}),**({"buttons":True} if review.daily_notices else {})}
+        options={**({"learning":True} if review.study is not None else {}),**({"buttons":True} if review.daily_notices else {}),
+                 **({"hold":True} if review.reliable else {})}
         deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot,**options) if journal_application
                  else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
@@ -1847,7 +1889,11 @@ def run(root,revision,host,*,recovery=None):
                            else Interpretation(provider,reserve,meter))
                 stack.callback(interpret.close)
         projection=0
+        looked=time.time()
         while not stopped():
+            if review.reliable and time.time()-looked>reliability.IDLE:
+                tg.verify()     # the laptop slept: without a connection this ends the run before a reminder is tried
+            looked=time.time()
             offset=gate("check")
             if offset<0:
                 return
@@ -1856,7 +1902,9 @@ def run(root,revision,host,*,recovery=None):
             if time.monotonic()>=projection:
                 review.not_projected=roll_forward(worker)
                 projection=time.monotonic()+3600
-            deliver()
+            if reliability.may_send(tg,time.monotonic()):
+                deliver()
+            reliability.send_trouble(review,time.monotonic())
             review.send_unified_notice()
             review.send_lunar_notice()
             review.send_daily_notice()
@@ -1870,7 +1918,12 @@ def run(root,revision,host,*,recovery=None):
                 if stopped():
                     return
                 interpret.record_usage(job)
-                review.model_result(original,job,datetime.now(timezone.utc))
+                try:
+                    review.model_result(original,job,datetime.now(timezone.utc))
+                except (Unconfirmed,httpx.HTTPError) as error:
+                    if not review.reliable:
+                        raise
+                    reliability.unconfirmed(review,original["update_id"],error)
                 gate("ack",original["update_id"]+1)
                 pending=None
                 continue
@@ -1879,10 +1932,20 @@ def run(root,revision,host,*,recovery=None):
                 return
             if not isinstance(batch,list) or len(batch)>1:
                 raise ValueError("Unexpected polling batch")
+            gap=reliability.looked(review,not batch)
             for update in batch:
                 if not positive(update.get("update_id")) or update["update_id"]<offset:
                     raise ValueError("Invalid update sequence")
-                pending=dispatch(review,tg,update,datetime.now(timezone.utc),route,interpret)
+                try:
+                    pending=dispatch(review,tg,update,datetime.now(timezone.utc),route,interpret,gap)
+                except reliability.AskAgain as error:
+                    model_failure(error,"off_answer")
+                    break
+                except (Unconfirmed,httpx.HTTPError) as error:
+                    if not review.reliable:
+                        raise
+                    reliability.unconfirmed(review,update["update_id"],error)
+                    pending=None
                 if pending is None:
                     gate("ack",update["update_id"]+1)
 
@@ -1911,7 +1974,11 @@ def main(argv=None):
             with provision(args.authorized_root,args.custody_root,args.custody_sha256,args.revision,args.host) as custody:
                 run(args.authorized_root,args.revision,args.host,recovery=custody)
     except Exception as exc:
-        raise SystemExit("Daily release stopped: "+safe_exception_class(exc)) from None
+        text="Daily release stopped: "+safe_exception_class(exc)
+        if isinstance(exc,httpx.HTTPError) and not telegram_answered(exc):
+            print(text,file=sys.stderr,flush=True)
+            raise SystemExit(NO_TELEGRAM) from None
+        raise SystemExit(text) from None
 
 
 if __name__=="__main__":

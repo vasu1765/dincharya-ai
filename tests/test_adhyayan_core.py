@@ -241,6 +241,7 @@ class Package(unittest.TestCase):
                          learning + ["e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql", "e0039_02_skip_plain_rules.sql",
                                      "e0039_03_single_dates.sql"])
         self.assertEqual([p.name for p in pg.Postgres(m5=True).migration_files()[63:]], ["e0040_00_daily_companion.sql"])
+        self.assertEqual([p.name for p in pg.Postgres(m6=True).migration_files()[64:]], ["e0041_00_reliability.sql"])
 
     def test_fixtures_are_valid_json(self):
         path = Path(__file__).resolve().parents[1] / "dincharya/adhyayan/fixtures.json"

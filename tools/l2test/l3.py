@@ -17,6 +17,8 @@ import sys
 import tempfile
 import time
 
+from dincharya.telegram_ui import clock as ui_clock
+
 from . import cases as c, pg as pgmod, stage as stg
 from .runner import Env, free_port
 
@@ -856,31 +858,26 @@ def new_device_number(stage):
     return manifest["index_stamp"][0]
 
 
-def m5_upgrade(env):
-    """The upgrade to Milestone 5, on a disposable Milestone 4 database with learning data, a paused schedule and a pending
-    reminder: a failure right after the file and a rollback, then the complete session. Before it, reminders have no buttons and the
-    morning message is unknown. Afterwards the pending reminder arrives with its buttons, Later repeats it once, the morning message
-    can be switched on, and the learning data is unchanged."""
+def m6_upgrade(env):
+    """The upgrade to Milestone 6, on a disposable Milestone 5 database that stopped as it does today: one reminder has an unknown
+    result. There are also learning data, a late reminder and a pending one. A failure right after the file and a rollback, then the
+    complete session. Afterwards the bot runs with the held reminder: the pending one arrives once, the held one never, and one
+    message names the held and the late one."""
     from . import study
     stage, t = env.stage, tag()
     entry = study.ask(env, "/settings study on")
     c.press(env, *study.button(entry, "pref/yes/"))
     gid = study.make(env, f"Kept {t}", "First topic")
-    c.approve(env, f"Schedule Early {t} every day at 2:05 AM; none")
-    c.approve(env, f"Schedule Later {t} every day at 2:35 AM; none")
-    c.press(env, *c.confirmation(c.say(env, f"Pause Early {t}")))
-    study.ask(env, "/settings set morning_message 7:00 AM", "I don’t know that setting")
-    old, name = c.next_minute_due(20), f"Before {tag()}"
-    first, _ = c.approve(env, f"Schedule {name} on {old:%Y-%m-%d} at {old:%H:%M}; at start")
-    plain = wait_delivery(env, 0, f"{name} · ", 120)
-    check(plain and not c.buttons(plain), "no plain reminder before the upgrade")
-    until = time.monotonic() + 30
-    while [r[0] for r in slots(env, first)] != ["sent"] and time.monotonic() < until:
-        time.sleep(0.5)
-    due = c.next_minute_due(330)
-    pid, _ = c.approve(env, f"Schedule L3 upgrade M5 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
-    env.stop_worker()
-    U, R, operator, container, session = session_factory(env, 3, "M5_SCOPE")
+    late, _ = c.approve(env, f"Schedule Late {t} tomorrow at 2:05 AM; at start")
+    due = c.next_minute_due(400)
+    pid, _ = c.approve(env, f"Schedule L3 upgrade M6 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    old = c.next_minute_due(20)
+    held, _ = c.approve(env, f"Schedule Held {t} on {old:%Y-%m-%d} at {old:%H:%M}; at start")
+    env.api.add_fault("drop", contains=f"Held {t} · ")
+    check(c.wait_exit(env, 120) not in (None, 0), "Milestone 5 did not stop after an unknown result")
+    check([r[0] for r in slots(env, held)] == ["uncertain"], f"{slots(env, held)}")
+    env.admin.execute("UPDATE beta.slot s SET due=now()-interval '6 minutes' FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s", (late,))
+    U, R, operator, container, session = session_factory(env, 4, "M6_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
@@ -898,7 +895,7 @@ def m5_upgrade(env):
             raise Fail("the broken migration was not refused")
         finally:
             namespace["read_rehearsal"] = accept
-        check("daily_notice" in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
+        check("trouble" in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
         failing.rollback()
         failing.lock.close()
         env.pg.docker("start", container)
@@ -909,29 +906,25 @@ def m5_upgrade(env):
         done.execute()
         after = R["inventory"](live)
         check(all(after[1][name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
-        check("daily_notice" in after[1] and "adhyayan.goal" in after[1], "the inventory lacks tables")
+        check(after[1]["trouble"][0] == after[1]["last_look"][0] == 0, "the new tables do not start empty")
         approval = (operator / "approval.json").read_bytes()
     finally:
         os.umask(previous)
     mark = env.api.mark()
     env._t0 = time.time()
     resume_worker(env, done, approval)
-    got = wait_delivery(env, mark, f"L3 upgrade M5 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
+    told = wait_delivery(env, mark, "This may not have arrived: ", 60)
+    check(told and f"Held {t}, {ui_clock(old)}" in told["body"]["text"] and f"Late {t}, " in told["body"]["text"]
+          and "too late to send" in told["body"]["text"], f"message after the upgrade: {told and told['body']['text']!r}")
+    got = wait_delivery(env, mark, f"L3 upgrade M6 {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
+    check([b["text"] for b in c.buttons(got)] == ["Later 10 min", "Later 1 hour", "Done"], "no buttons on the reminder")
+    check([r[0] for r in slots(env, held)] == ["uncertain"] and not [x for x in env.api.sent_texts() if x.startswith((f"Held {t} · ", f"Late {t} · "))],
+          "the held or the late reminder was sent")
     study.save(env, study.ask(env, "/done First topic 5 min"), "Report saved")
     check(len(study.events(env, gid)) == 1, "learning does not work after the upgrade")
-    c.press(env, *c.confirmation(c.say(env, f"Cancel Early {t}")))
-    check(c.by_title(env, f"Early {t}")[0][1] == "cancelled", "the paused schedule was not cancelled")
-    check([b["text"] for b in c.buttons(got)] == ["Later 10 min", "Later 1 hour", "Done"], "no buttons on the reminder")
-    c.press(env, got["result"]["message_id"], "rem/10")
-    mark = env.api.mark()
-    env.admin.execute("UPDATE beta.daily_notice SET due=now()")
-    check(wait_delivery(env, mark, f"L3 upgrade M5 {t} · ", 30), "Later sent nothing")
-    time.sleep(8)
-    check(len([x for x in env.api.sent_texts(mark) if t in x]) == 1, "Later sent more than one reminder")
-    c.press(env, *study.button(study.ask(env, "/settings set morning_message 12:00 AM", "off → 12:00 AM"), "pref/yes/"))
-    check(wait_delivery(env, mark, "Tithi at sunrise: ", 60), "no morning message")
+    check(len([x for x in env.api.sent_texts(mark) if "may not have arrived: " in x]) == 1, "told more than once")
 
 
 def code_session(env):
@@ -1018,13 +1011,24 @@ def weekly_restore(env, session, R, operator, container):
 
 def renewal(env):
     """`personal-operate.py renew`: a second code-only session at the same revision, taking its custody from the first one's
-    parked launch. The worker then delivers under the second approval, and an archive is never reused. Between them the weekly restore check runs."""
-    stage, t = env.stage, tag()
-    due = c.next_minute_due(260)
+    parked launch, with a held reminder and an unconfirmed reply. The worker then delivers under the second approval, and an archive is
+    never reused. Between them the weekly restore check runs."""
+    stage, t, h = env.stage, tag(), tag()
+    due = c.next_minute_due(400)
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    held, _ = c.approve(env, f"Schedule Held {h} tomorrow at 6:00 AM; at start")
+    env.api.add_fault("deliver-kill", contains=f"Held {h} · ")        # a crash during the send: the hardest way to become held
+    env.admin.execute("UPDATE beta.slot s SET due=now() FROM beta.occurrence o WHERE o.id=s.occurrence AND o.rule=%s", (held,))
+    env.proc.wait(30)
+    env.restart(kill=False)
+    check(wait_delivery(env, 0, f"may not have arrived: Held {h}", 90), "the held reminder was not told")
+    env.api.add_fault("drop", contains="")
+    env.api.user_send("/today")
+    time.sleep(5)
+    check(env.proc.poll() is None and [r[0] for r in slots(env, held)] == ["uncertain"] and c.unsettled(env) == 1, "the bot did not go on")
     env.stop_worker()
     env.db_restart()
-    U, R, operator, container, session = session_factory(env, 4, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, 5, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
@@ -1048,6 +1052,7 @@ def renewal(env):
     check(wait_delivery(env, mark, f"L3 renew {t} · ", (due - datetime.now(IST)).total_seconds() + 90),
           "reminder not delivered after the renewal; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
+    check([r[0] for r in slots(env, held)] == ["uncertain"] and c.sent_count(env, h) == 1, "the held reminder changed or was sent again")
     env.shared["renewal"] = dict(sessions=2, delivered=1, weekly_restore=restores)
 
 
@@ -1124,7 +1129,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
-    ("L3-M5-UPGRADE", m5_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-M6-UPGRADE", m6_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
@@ -1144,8 +1149,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m5 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
-        env.pg.learning = env.pg.m4 = env.pg.m5 or cid == "L3-M5-UPGRADE"
+        env.pg.installed, env.pg.m6 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 or cid == "L3-M6-UPGRADE"
         created |= {env.pg.name, env.pg.volume}
         status, detail = "PASS", ""
         try:
