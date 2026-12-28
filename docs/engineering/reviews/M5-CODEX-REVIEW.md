@@ -19,3 +19,11 @@ I found **seven defects worth fixing**. The first two can delay or lose reminder
 7. **Minor · Certain — A recovered maintenance failure can trigger a false Telegram alert.** If maintenance throws while Docker is down, the supervisor can retry with `it.failing` still set. If the next run finds maintenance already recorded as complete, it skips the block that clears the flag. A later unrelated stop then reports a failed backup. Reset the marker when each retry begins and set it only around the current maintenance attempt. [personal-operate.py:498](../../../scripts/personal-operate.py) · [personal-operate.py:560](../../../scripts/personal-operate.py) · [personal-operate.py:607](../../../scripts/personal-operate.py)
 
 **Areas where I found no defect** include ordinary reminder text and study-button routing, Later’s cancellation and replacement checks, replay of the same button press, suppression of unconfirmed sends, existing preference versions, export snapshot consistency and overwrite protection, token handling in the host’s error logs, renewal and enable/disable control flow, and the e0039 → e0040 migration, snapshot rollback, and rerun selection. I also found no defect in the lunar refresh or publication changes.
+
+## Second look, 28 December 2026
+
+Codex read the fixes (`5de2867..412aa54`) once more, read-only. Findings 2, 3, 5, 6 and 7: fixed. The rest:
+
+- **Finding 1, not fully fixed: accepted.** Preparing the calendar text can still hold the loop for up to 10 seconds, and a Later message or edit is sent in the same loop. A reminder that becomes due in that time comes that much later; it is not lost.
+- **Finding 4, two mistakes in the new export part: fixed.** Done without Later was listed as a Later reminder, and a repeat of a cancelled event as planned. L2-AD-EXPORT failed on both with the earlier export and passes now.
+- **New, accepted:** a morning message set for the last minute before midnight, with an ordinary reminder due at midnight, can be left out that day.

@@ -74,13 +74,16 @@ PARTS = {
         (SELECT {ist('max(a.at)')} FROM beta.attempt a WHERE a.slot_id=l.id AND a.outcome='sent') AS sent,s.id AS schedule
         FROM beta.slot l JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule""",
                   "due,title,minutes_before", "SELECT count(*) FROM beta.slot"),
+    # Done without Later is stored with its due time equal to the press; it is no reminder.
     "later-reminders": (f"""SELECT s.title,{ist('o.starts')} AS event,{ist('n.pressed_at')} AS pressed,{ist('n.due')} AS due,
         CASE WHEN n.closed='done' THEN 'done' WHEN n.closed='covered' THEN 'replaced by another reminder' WHEN n.closed='cancelled' THEN 'not sent'
-             WHEN n.started_at IS NULL THEN CASE WHEN n.epoch=(SELECT epoch FROM beta.authority) THEN 'planned' ELSE 'ended by a restore' END
+             WHEN n.started_at IS NULL THEN CASE WHEN n.epoch<>(SELECT epoch FROM beta.authority) THEN 'ended by a restore'
+                  WHEN s.state='active' AND o.enabled THEN 'planned' ELSE 'not sent' END
              WHEN n.message IS NULL THEN 'may not have arrived' ELSE 'sent' END AS state,
         CASE WHEN NOT n.message IS NULL THEN {ist('n.started_at')} END AS sent,s.id AS schedule
-        FROM beta.daily_notice n JOIN beta.slot l ON l.id=n.slot JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule""",
-                        "due,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE kind='later'"),
+        FROM beta.daily_notice n JOIN beta.slot l ON l.id=n.slot JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule
+        WHERE n.due>n.pressed_at""",
+                        "due,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE kind='later' AND due>pressed_at"),
     "learning-goals": (f"""SELECT g.id AS goal_id,g.title AS goal,g.state,g.domain_tag AS area,g.skill_level AS level,g.target_date::text AS deadline,
         g.weekly_minutes,{ist('g.created')} AS created FROM adhyayan.goal g""", "created,goal_id", "SELECT count(*) FROM adhyayan.goal"),
     "learning-topics": ("""SELECT g.title AS goal,t.position,t.title AS topic,t.state,t.estimated_minutes,t.goal AS goal_id

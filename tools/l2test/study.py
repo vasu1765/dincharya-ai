@@ -589,7 +589,7 @@ def export(env):
     for name, table in {"learning-goals": "adhyayan.goal", "learning-topics": "adhyayan.topic", "learning-resources": "adhyayan.resource",
                         "learning-reports": "adhyayan.progress_event", "learning-quizzes": "adhyayan.quiz_attempt",
                         "learning-revision": "adhyayan.revision_item", "reminders": "beta.slot",
-                        "later-reminders": "beta.daily_notice WHERE kind='later'",
+                        "later-reminders": "beta.daily_notice WHERE kind='later' AND due>pressed_at",
                         "single-date-changes": "beta.gregorian_occurrence_edit WHERE operation IS NOT NULL"}.items():
         check(len(got[name]) == one(env, f"SELECT count(*) FROM {table}")[0] and f"{len(got[name]):6}  {name}\n" in done.stdout,
               f"{name}: {len(got[name])} {done.stdout}")
@@ -618,7 +618,20 @@ def export(env):
     check([r["state"] for r in got["learning-plans"] if r["goal"] == t] == ["active"], f"{got['learning-plans']}")
     check(env.stage.token.encode() not in b"".join(p.read_bytes() for p in folder.iterdir()), "the bot token is in a file")
     check(env.snapshot() == before and env.proc.poll() is None, "the export changed something or stopped the worker")
+    def again(name):                                    # the row of this event, after the change made just before
+        run = subprocess.run([sys.executable, "-B", str(REPO / "scripts/personal-export.py"), str(env.run_dir / name), env.pg.name],
+                             capture_output=True, text=True, timeout=120)
+        check(run.returncode == 0, run.stdout + run.stderr[-500:])
+        return [r["state"] for r in json.loads((env.run_dir / name / "later-reminders.json").read_text()) if r["title"] == old]
+
+    event = one(env, "SELECT o.id FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.title=%s", old)[0]
+    env.admin.execute("UPDATE beta.occurrence SET enabled=false WHERE id=%s", (event,))
+    cancelled = again("export-cancelled")
+    env.admin.execute("UPDATE beta.occurrence SET enabled=true WHERE id=%s", (event,))
     press(env, came, "rem/done")
+    env.admin.execute("UPDATE beta.daily_notice SET due=pressed_at WHERE source_message=%s", (came,))   # as Done without Later is stored
+    done_only = again("export-done")
+    check((cancelled, done_only) == (["not sent"], []), f"a cancelled event {cancelled}, Done without Later {done_only}")
     press(env, *confirmation(say(env, f"Cancel {legacy}")))
     press(env, *plan(env, f"/plan cancel {t}"))
     save(env, ask(env, f"/goal archive {t}"), "archived")      # later cases read the list of goals
