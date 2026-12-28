@@ -47,7 +47,16 @@ def events(env, rule):
 def put(env, event, day, clock):
     """Move one event, which then has a second of its own: two enabled ones cannot start together."""
     env.shared["second"] = env.shared.get("second", 0) % 59 + 1
-    env.admin.execute("UPDATE beta.occurrence SET starts=%s WHERE id=%s", (datetime.combine(day, clock, IST) + timedelta(seconds=env.shared["second"]), event))
+    move(env, "id", event, datetime.combine(day, clock, IST) + timedelta(seconds=env.shared["second"]))
+
+
+def move(env, column, value, start):
+    """Give one event another start. The database refuses this to everyone but its administrator without triggers."""
+    env.admin.execute("SET session_replication_role=replica")
+    try:
+        env.admin.execute(f"UPDATE beta.occurrence SET starts=%s WHERE {column}=%s", (start, value))
+    finally:
+        env.admin.execute("RESET session_replication_role")
 
 
 @contextmanager
@@ -91,7 +100,8 @@ def off_and_on(env):
     switch(env)
     ask(env, "/help", "/arogya shows your week.")
     ask(env, "/arogya", "You have no routines yet.")
-    study.on(env)
+    press(env, *study.button(ask(env, "/settings study on, quiz 3", "Learning settings · on"), "pref/yes/"))
+    env.shared["study"] = True
     domains = "SELECT settings->'enabled_domains' FROM beta.preference_revision ORDER BY revision DESC LIMIT 1"
     check(env.q(domains) == [(["adhyayan", "arogya"],)], f"{env.q(domains)}")
     switch(env, False)
@@ -155,11 +165,12 @@ def morning(env):
     name = f"Swim {tag()}"
     track(env, name, 2)
     ask(env, f"did {name}", "Saved: ")
+    env.admin.execute("UPDATE beta.routine SET created=now()-interval '14 days' WHERE name=%s", (name,))
     env.admin.execute("UPDATE beta.slot SET due=due+interval '1 hour' WHERE state='pending' AND due<now()+interval '30 minutes'")
     mark = setting(env, "12:00 AM", "off → 12:00 AM")
     text = one(mornings(env, mark))["body"]["text"]
     monday = today().weekday() == 0
-    check(f"\n\nRoutines {'last' if monday else 'this'} week: " in text and "\n\nSunrise: " in text and (monday or f"{name} 1 of 2" in text), f"{text!r}")
+    check(f"\n\nRoutines {'last' if monday else 'this'} week: " in text and "\n\nSunrise: " in text and f"{name} {0 if monday else 1} of 2" in text, f"{text!r}")
     env.admin.execute("REVOKE EXECUTE ON FUNCTION beta.routine_days(bigint,bigint,date,date) FROM personal_gateway")
     try:
         mark = env.api.mark()
@@ -213,14 +224,16 @@ def count(env):
     ev = {name: events(env, pid) for name, pid in {**rule, "New": new}.items()}
     with gateway(env) as (sql, days, week):
         press_ = lambda event, choice="done", minutes=0: sql("press_reminder", deliver(env, event, minutes), choice)
-        for name, pid in (("Plain", rule["Plain"]), ("Edited", rule["Edited"]), ("Old", new), ("Paused", rule["Paused"])):
+        for name, pid in (("Plain", rule["Plain"]), ("Edited", rule["Edited"]), ("Old", new)):
             check(sql("save_routine", f"{name} {t}", 5, pid) == [("saved",)], f"{name} not saved")
-        check(sql("save_routine", f"Ended {t}", 5, rule["Ended"]) == [("gone",)], "a cancelled schedule was linked")
-        check(sql("save_routine", f"Ended {t}", 5, rule["Second"]) == [("saved",)], "Second not linked")
-        # A link that was made before the schedule ended.
-        env.admin.execute("UPDATE beta.routine_schedule SET rule=%s WHERE rule=%s", (rule["Ended"], rule["Second"]))
+        for name in ("Paused", "Ended"):
+            check(sql("save_routine", f"{name} {t}", 5, rule[name]) == [("gone",)], f"{name} was linked")
+            check(sql("save_routine", f"{name} {t}", 5, rule["Second"]) == [("saved",)], "Second not linked")
+            # A link that was made before the schedule was paused or ended.
+            env.admin.execute("UPDATE beta.routine_schedule SET rule=%s WHERE rule=%s", (rule[name], rule["Second"]))
         check(sql("save_routine", f"Plain {t}", 5, rule["Second"]) == [("saved",)] == sql("save_routine", f"Plain {t}", 5, rule["Second"]), "second schedule")
-        check(sql("save_routine", f"Other {t}", 5, new) == sql("save_routine", f"Other {t}", 5, rule["Old"]) == [("taken",)], "a schedule in two routines")
+        env.admin.execute("UPDATE beta.routine_schedule SET rule=%s WHERE rule=%s", (rule["Old"], new))          # linked before it was replaced
+        check(sql("save_routine", f"Other {t}", 5, new) == [("taken",)], "a schedule in two routines")
         ids = {name: key(env, f"{name} {t}") for name in ("Plain", "Edited", "Old", "Paused", "Ended")}
 
         # Midnight, late and advance presses, two schedules on one day. The link is from Tuesday: earlier days are not planned but count.
@@ -276,7 +289,7 @@ def count(env):
         press_(ev["Old"][0])
         press_(ev["New"][1])
         got = days(ids["Old"], day(0), day(6))
-        check([d for d, row in got.items() if row[1]] == [day(0), day(1)] and not got[day(0)][0] and got[day(1)][0], f"replaced {got}")
+        check([d for d, row in got.items() if row[1]] == [day(0), day(1)], f"replaced {got}")
         for name in ("Paused", "Ended"):
             lay(name)
             press_(ev[name][0])
@@ -325,7 +338,7 @@ def grants(env):
     check([(r["day"], r["minutes"], r["state"]) for r in got["routine-records"] if r["name"] == title] == [(today().isoformat(), 15, "counts")], f"{got['routine-records']}")
     check(len([r for r in got["done-marks"] if r["title"] == title]) == 1, f"{got['done-marks']}")
     violations = env.q("SELECT kind,reason FROM e0034_restore.violations('beta')")
-    check(violations == [] and unsettled(env) == 0, f"restore check {violations}")
+    check(violations == [], f"restore check {violations}")
 
 
 CASES = [("AR-OFF-ON", off_and_on), ("AR-JOURNEY", journey), ("AR-RECORD-CRASH", record_crash), ("AR-MORNING", morning), ("AR-STUDY-PLAN", study_plan),

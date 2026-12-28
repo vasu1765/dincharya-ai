@@ -862,7 +862,7 @@ def m7_upgrade(env):
     """The upgrade to Milestone 7, on a disposable Milestone 6 database with learning on, one reminder that was closed with Done and a
     pending one. A failure right after the file and a rollback, then the complete session. Afterwards the pending reminder arrives
     once, routines can be switched on beside learning, and the Done from before the upgrade counts."""
-    from . import companion, study, ux
+    from . import arogya, companion, study, ux
     stage, t = env.stage, tag()
     entry = study.ask(env, "/settings study on")
     c.press(env, *study.button(entry, "pref/yes/"))
@@ -872,7 +872,7 @@ def m7_upgrade(env):
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 upgrade M7 {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.kill_worker()
-    env.admin.execute("UPDATE beta.occurrence SET starts=now()-interval '1 minute' WHERE rule=%s", (done_pid,))       # the event is today
+    arogya.move(env, "rule", done_pid, datetime.now(IST).replace(hour=0, minute=0, second=7, microsecond=0))     # the event is today
     U, R, operator, container, session = session_factory(env, 5, "M7_SCOPE")
     previous = os.umask(0o077)
     try:
