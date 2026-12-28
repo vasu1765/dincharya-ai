@@ -86,6 +86,9 @@ def study_plan(text, titles, local):
                                         count=int(count) if count else None))
 
 
+HISTORY = 100                   # the most rows that adhyayan.history returns
+
+
 class Study:
     def __init__(self, review):
         self.review, self.pending = review, None
@@ -524,8 +527,11 @@ class Study:
                  + (f" · {minutes} min" if minutes is not None else "") + (f" · score {score}/{out_of}" if score is not None else "")
                  + (f" · on {day_text(day)}" if day < today else "")]
         revision = None
-        newer = day < today and any(r["topic"] == topic["title"] and r["day"] > day.isoformat() for r in self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"], 100)[0])
-        if newer:
+        rows = self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"], HISTORY)[0] if day < today else ()
+        newer = any(r["topic"] == topic["title"] and r["day"] > day.isoformat() for r in rows)
+        if not newer and len(rows) >= HISTORY and topic["box"] and settings["revision_enabled"]:          # newest report first, whatever its day: an older row can be missing
+            lines.append(f"Next revision stays as it is: {day_text(topic['due'])}, because I can’t check all your reports.")
+        elif newer:
             lines.append("Next revision stays as it is" + (f": {day_text(topic['due'])}" if topic["due"] else "") + ", because there is a newer report.")
         elif settings["revision_enabled"]:
             policy = RevisionPolicy.from_settings(settings)
