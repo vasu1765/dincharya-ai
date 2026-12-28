@@ -395,12 +395,13 @@ NEXT_WEEK = r"(?:starting|beginning|start from|from)(?: from| in)? next week|nex
 
 def counted(s):
     """Asks when the sentence counts days, weeks, months or years with a zero, a negative or an absurdly large number."""
-    m = s.find(r"(?:every|for|in|by|next|only|just) (?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year)") or s.find(
-        r"(?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year) (?:later|from|ago|after|before|until|ka|aage|आगे|peeche|पीछे)")
-    if m and not 0 < int(m["n"].replace(" ", "")) * {"day": 1, "week": 7, "month": 30, "year": 365}[m["unit"]] <= 36500:
-        n = m["n"].replace(" ", "") if len(m["n"]) <= 12 else "That many"
-        s.take(m)
-        raise Clarify(f"{n} {m['unit']}s is not possible here. Give a number from 1 up, and not more than 100 years.")
+    size = {"day": 1, "week": 7, "month": 30, "year": 365}
+    for m in (*s.every(r"(?:every|for|in|by|next|only|just) (?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year)"),
+              *s.every(r"(?P<n>(?:- ?)?\d+) (?P<unit>day|week|month|year) (?:later|from|ago|after|before|until|ka|aage|आगे|peeche|पीछे)")):
+        n = m["n"].replace(" ", "")
+        if not 0 < int(n) * size[m["unit"]] <= 36500:
+            s.take(m)
+            raise Clarify(f"{n if len(n) <= 12 else 'That many'} {m['unit']}s is not possible here. Give a number from 1 up, and not more than 100 years.")
 
 
 def read_start(s, now, repeat):

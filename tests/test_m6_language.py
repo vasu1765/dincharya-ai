@@ -131,7 +131,11 @@ class ImpossibleCountTests(Sentences):
                      "Schedule yoga for 999999999999 days every day at 6 AM", "Schedule yoga every 99999 days at 6 AM", "Schedule walk in 9999 weeks at 6 PM", "Schedule walk in 0 days at 6 PM",
                      "Schedule walk 9999 weeks from tomorrow at 6 PM", "Schedule yoga every 0 days from Monday at 6 AM", "Shopping 0 days before Diwali at 9 AM", "Shopping 9999 weeks after Diwali at 9 AM",
                      "Schedule dentist tomorrow at 5 PM >> push it by 9999 weeks", "Schedule dentist tomorrow at 5 PM >> every 0 days", "Schedule dentist tomorrow at 5 PM >> 0 days later",
-                     "Make gym every 0 days", "Pause gym for 0 days"):
+                     "Make gym every 0 days", "Pause gym for 0 days",
+                     "Schedule yoga every 2 days for 0 weeks at 6 AM", "Schedule yoga every 2 days for 9999 years at 6 AM", "Schedule yoga for 10 days every 0 days at 6 AM",
+                     "Schedule yoga every 2 weeks on Monday for -3 months at 6 AM", "har 2 din 0 hafte tak subah 6 baje yoga", "har 2 din 9999 saal tak subah 6 baje yoga",
+                     "0 hafte tak har 2 din subah 6 baje yoga", "हर 2 दिन 0 हफ्ते तक सुबह 6 बजे योग", "हर 2 दिन 9999 साल के लिए सुबह 6 बजे योग",
+                     "Schedule dentist tomorrow at 5 PM >> every 2 days for 0 weeks", "Make gym every 2 days for 9999 years"):
             with self.subTest(text=text):
                 _, seen = self.said(text, ("gym",))
                 self.assertFalse([d for d in seen["did"] if not d["kind"].startswith("agenda")], seen["did"])
