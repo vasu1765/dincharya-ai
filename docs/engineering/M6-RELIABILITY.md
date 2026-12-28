@@ -74,6 +74,19 @@ inspection. The same holds for an open entry without a row and for two rows in `
 | quarantine, before the journal outcome | open | `uncertain` | The entry is closed; the row is found by its lease |
 | this settlement, between journal and database | closed as `uncertain` | `sending` | Held |
 
+## The internet is away when a reminder is due
+
+The runtime ends at the first look at Telegram that fails, and tries no reminder before Telegram has answered again. At most the reminder that was just due is
+tried once without a connection. The host script looks for the connection every 5 seconds and then starts the runtime at once; its longer waits (15, 30 and
+60 seconds) are only for a Telegram that does not answer although the internet is there. Every start clears the waiting time of the next attempt.
+
+## Accepted limits
+
+- A database error while the send is being reserved: the unsent reminder is held and the owner is told.
+- Repeated crashes within seconds can use up the five attempts.
+- Three crashes between claim and journal can cause a two-minute pause; so can three attempts in a row without a connection.
+- A refusal by Telegram, such as 429, uses up the one answer of a gap.
+
 ## What still stops the bot
 
 - The journal or its tip does not verify, or an open entry other than a reminder's exists (a crash while a Confirm is being stored).
@@ -105,24 +118,19 @@ the bot.
 
 ## Evidence
 
-Failing first: `test_reliability.py` did not import (no module), then 10 of the 64 tests of `test_personal_operate.py` failed. Then the code was written.
+Tests were written first and failed first, except three worker cases that were written after their code (`RL-CRASH-POINTS`, `RL-OFF-RELEASED` and the restart in `RL-THREE`).
+Two [Codex reviews](reviews/M6-CODEX-REVIEW.md) found what the first tests had missed.
 
-Full run on 28 December 2026:
+Runs on 28 December 2026. `7854e91` is the combined version with all fixes:
 
-| Run | Result |
-| --- | --- |
-| Offline, 2,871 tests in six parallel parts | 3 failures: `test_attended_operator`, `test_uat_l2r_native_graph`, `test_uat_l2r_supervisor`. A shared port and shared files; each of the three files passes alone |
-| Worker suites | `m2 --m4` 24/24, `reliability` 9/9, `study` 29/29, `lunar` 20/20, `language` 35/35, `companion` 14/14 |
-| `ux` | 22/24, then 24/24. After a crash during a reply the owner is now told; the test expected silence, and the next case failed because of it |
-| L3 upgrades and renewal | 4/5, then the fifth alone: `L3-M6-UPGRADE` could not start its container once (Docker exit 125, cause not found) |
+| Run | Version | Result |
+| --- | --- | --- |
+| Offline, 3,036 tests (10 skipped) | `7854e91` | Pass |
+| Worker suites: reliability 13, ux 24, study 29, lunar 20, language 35, companion 16 | `7854e91` | All pass |
+| Worker suite m2, 24 cases | `1951a06` | All pass |
+| `L3-RENEWAL`, twice with a reminder that a crash left open | reliability branch with the last fix | Pass |
+| `L3-M6-UPGRADE`, from a Milestone 5 database that stopped after an unknown result | `1951a06`, and again on `7854e91` | Pass both times |
 
-`L3-M6-UPGRADE` starts from a Milestone 5 database that stopped after an unknown result. `L3-RENEWAL` renews twice with a reminder that a crash left open.
+Earlier, once: `L3-M6-UPGRADE` could not start its container (Docker exit 125, cause not found); it passed every time since.
 
-After the cross-review (findings 1 to 6), failing first: 14 of the 38 tests of `test_reliability.py` and 4 of the 69 of `test_personal_operate.py`; then the
-code was written. A fifth, `test_a_recovered_maintenance_is_not_told_after_a_later_stop`, already failed in the merge of M5 and M6: it expected no message at all, while
-M6 tells the stop itself. Its expectation now names that one message. Both files pass, and so do the related offline files. New worker cases: `RL-CRASH-POINTS`, `RL-REFUSED`, `RL-OFF-RELEASED`; `RL-THREE` now
-restarts during the pause. The new worker cases were written after the code. Single worker cases after the change: all twelve
-of the reliability suite but `RL-MISSED` and `RL-PRESS-LOST` were run and pass. `RL-CRASH-AFTER-SEND` failed first and took two later cases with it: the restored count
-delayed the message about trouble by a minute; it now does so only during a pause. The full run above is older than these changes.
-
-Not run: any real installation, real sleep of the laptop (a stopped process stood in for it), and Google Drive.
+Not run: any real installation, real sleep of the laptop (a stopped process stood in for it), Google Drive, and the time the real container needs to start after an outage.

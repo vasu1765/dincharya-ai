@@ -88,6 +88,8 @@ BEGIN
   attempts=s.attempts-(verdict='unclaimed')::integer,retry_after=NULL,lease=NULL,deadline=NULL
   WHERE s.state='sending' AND s.lease=lease_arg;
  IF EXISTS(SELECT FROM beta.slot WHERE state='sending') THEN RAISE EXCEPTION 'the interrupted reminder is another one'; END IF;
+ -- The runtime sends nothing before Telegram has answered it, so what was never sent need not wait any longer.
+ UPDATE beta.slot SET retry_after=NULL WHERE state='pending' AND retry_after IS NOT NULL;
  UPDATE beta.ui_call SET state='uncertain' WHERE state='reserved';
  RETURN true;
 END $$;

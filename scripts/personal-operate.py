@@ -43,7 +43,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 STATE = Path.home() / ".local/state/dincharya-personal"
 DAY = 86400
 PAUSE, STABLE, MAX_FAILURES = 60, 600, 5
-NO_TELEGRAM, AWAY = 75, (15, PAUSE, 180)       # the runtime's exit code for it, and the waits after one, two, and more in a row
+NO_TELEGRAM, AWAY = 75, (15, 30, PAUSE)        # the runtime's exit code for it, and the waits after one, two, and more in a row
 WEEK, WARN = 7 * DAY, 5 * DAY
 ENDED = "the approval has ended; run renew"
 DOCKER_WAIT = 3600          # Docker Desktop and the database after a login
@@ -582,7 +582,10 @@ def operate(it, clock=time.time, pause=time.sleep):
                 it.note("waiting for the internet")
                 say("No internet connection. Waiting for it.")
             offline = True
-            pause(15)
+            for _ in range(12):                 # a reminder may be due: its limit is five minutes
+                pause(5)
+                if it.stopping or it.online():
+                    break
             continue
         offline = False
         it.publish()
@@ -603,6 +606,8 @@ def operate(it, clock=time.time, pause=time.sleep):
             away = 1 if clock() - began >= STABLE else away + 1
             it.note("waiting for Telegram")
             say("The runtime could not reach Telegram.")
+            if not it.online():                 # start again as soon as the connection is back
+                continue
             again = clock() + AWAY[min(away, len(AWAY)) - 1]
         else:
             it.note("waiting after a failure")
