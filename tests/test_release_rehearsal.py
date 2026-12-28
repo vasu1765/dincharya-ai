@@ -123,11 +123,15 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second, third, fourth = RUNNER["STAGES"]
+        first, second, third, fourth, fifth = RUNNER["STAGES"]
         scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration, fourth.rehearsal,
-                  fourth.migration]
-        self.assertEqual(len(set(scopes)), 8)
-        self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth])
+                  fourth.migration, fifth.rehearsal, fifth.migration]
+        self.assertEqual(len(set(scopes)), 10)
+        self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth,
+                                                                               fifth, fifth])
+        self.assertIn("beta.daily_notice') IS  NULL", fifth.schema)
+        self.assertIn("beta.daily_notice') IS NOT NULL", fifth.result)
+        self.assertEqual([name[:8] for name, _, _ in fifth.chain(ROOT)], ["e0040_00"])
         self.assertIn("beta.lunar_continuation') IS  NULL", fourth.schema)
         self.assertIn("beta.lunar_continuation') IS NOT NULL", fourth.result)
         self.assertEqual([name[:8] for name, _, _ in fourth.chain(ROOT)], ["e0039_00", "e0039_01", "e0039_02", "e0039_03"])

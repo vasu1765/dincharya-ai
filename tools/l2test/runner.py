@@ -80,12 +80,12 @@ class Relay:
 
 class Env:
     def __init__(self, keep_on_failure=False, base_dir=None, live=None, lunar=(), pg=None, source=None,
-                 prefix="l2test-", learning=False, m4=False):
+                 prefix="l2test-", learning=False, m4=False, m5=False):
         self.live, self.lunar = live, tuple(lunar)
         self.keep, self.failed = keep_on_failure, False
         self.run_dir = Path(tempfile.mkdtemp(prefix=prefix, dir=base_dir)).resolve()
         os.chmod(self.run_dir, 0o700)
-        self.pg = pg or pgmod.Postgres(learning=learning, m4=m4)
+        self.pg = pg or pgmod.Postgres(learning=learning, m4=m4, m5=m5)
         self.source = Path(source or REPO)   # the checkout the worker runs from (the repository by default)
         self.api = self.relay = self.stage = None
         self.proc = None
