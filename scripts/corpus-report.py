@@ -131,10 +131,11 @@ class World:
         self.now, self.today = now, now.astimezone(IST).date()
         self.rules = [Rule(name, resolve(spec, self.today), now) for name, spec in (saved or {}).items()]
         self.settings, self.goals = dict(SETTINGS), goals
+        self.references, self.reports, self.saved_study = {}, [], None      # topic -> [(kind, title, locator)], earlier reports, the last study draft
         r = self.review = object.__new__(LiveReview)
         r.__dict__.update(daily=True, calendar=None, gregorian_recurrence=True, conflict_router=None, study=None, owner=101, bot=102,
                           context=None, pending_intent=None, pending_lunar_natural=None, rule_edit=None, rule_actions={}, choices=Choices(),
-                          journal_application=Mock(), conn=MagicMock(), decision_reminders=False)
+                          journal_application=Mock(), conn=MagicMock(), decision_reminders=False, daily_notices=True)
         r.conn.execute.side_effect = self.sql
         r.reply = lambda request, text, rows=None: self.replies.append(text) or self.show(text, rows) and text
         r.emit = self.emit
@@ -168,7 +169,7 @@ class World:
                            target_date=learning.fields["target_date"] and learning.fields["target_date"].isoformat())
 
             def report(self, request, learning, now):
-                return did(super().report(request, learning, now), kind="study_report", **{k: learning.fields[k] for k in ("topic", "minutes")})
+                return did(super().report(request, learning, now), kind="study_report", day=learning.fields.get("day") and learning.fields["day"].isoformat(), **{k: learning.fields[k] for k in ("topic", "minutes")})
 
             def review_command(self, request, f, now):
                 return did(super().review_command(request, f, now), kind="study_review")
@@ -324,12 +325,15 @@ class World:
             rows = [row for ordinal in ordinals for row in reviewed_lunar(ordinal)]
         elif "adhyayan.load" in statement:
             row = ([{"id": str(uuid5(NAMESPACE_URL, title)), "title": title, "state": "active", "version": 1, "skill_level": "unspecified",
-                     "target_date": "2027-06-30", "weekly_minutes": None, "minutes": 0, "plan": None, "resources": [],
+                     "target_date": "2027-06-30", "weekly_minutes": None, "minutes": 0, "plan": None,
+                     "resources": [{"topic": str(uuid5(NAMESPACE_URL, title + "/" + t)), "kind": kind, "title": name, "locator": locator}
+                                   for t in topics for kind, name, locator in self.references.get(t, ())],
                      "topics": [{"id": str(uuid5(NAMESPACE_URL, title + "/" + t)), "title": t, "position": n, "state": "pending", "box": None,
                                  "due": None, "score": None} for n, t in enumerate(topics, 1)]} for title, topics in self.goals.items()],)
         elif "adhyayan.history" in statement:
-            row = ([],)
+            row = (list(self.reports),)
         elif "adhyayan.draft" in statement:
+            self.saved_study = (args[3], json.loads(args[6]))
             row = ("token", "ticket")
         else:
             raise AssertionError("Unexpected statement: " + statement[:60])
@@ -342,7 +346,8 @@ class World:
         self.did.append({"kind": "panchang", "date": asked.day.isoformat(), "time": clock})
         basis = {name: {"month": "chaitra", "tithi": 12, "paksha": "shukla", "convention": name, "intercalation": "ordinary",
                         "birth_basis": "instant" if clock else "sunrise"} for name in ("amanta", "purnimanta")}
-        return {"text": "Panchang", "context": {"day": asked.day.isoformat(), "clock": clock, "basis": basis}}
+        text = f"{asked.day:%a}, {asked.day.day} {asked.day:%b %Y} · New Delhi (IST)\nSunrise: 7:04 AM · Sunset: 5:25 PM\nTithi at sunrise: Shukla Tritiya"
+        return {"text": text, "context": {"day": asked.day.isoformat(), "clock": clock, "basis": basis}}
 
     def civil(self, u, title, frequency, day, clock, offsets):
         if "change_target" in u:                          # a replacement: the real method, whose database call is recorded

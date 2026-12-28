@@ -193,21 +193,23 @@ class Review:
     def remember_draft(self,u,m,proposal,message,now,offsets):
         """The live review keeps the newest preview, so that the next message can change it."""
 
-    def remember_recurrence(self,proposal,text):
-        """Keep how a previewed schedule repeats, so its confirmation can say it again. In memory only."""
+    def remember_recurrence(self,proposal,text,offsets):
+        """Keep how a previewed schedule repeats and its reminders, so its confirmation can say them again. In memory only."""
         known=self.__dict__.setdefault("recurrences",{})
-        known[str(proposal)]=text
+        known[str(proposal)]=text,tuple(offsets)
         while len(known)>64:
             known.pop(next(iter(known)))
 
     def recurrence_of(self,proposal):
-        return self.__dict__.get("recurrences",{}).get(str(proposal),"")
+        return self.__dict__.get("recurrences",{}).get(str(proposal),("",()))
 
     def decided_text(self,status,title,proposal,day,clock,duration):
-        """The edited preview: what happened, to which schedule, and when it starts."""
-        repeat=self.recurrence_of(proposal)
+        """The edited preview: what happened, to which schedule, when it starts, and the reminders of a repeat that is saved now.
+        Those of a single date come from committed_reminders."""
+        repeat,offsets=self.recurrence_of(proposal)
         first=("First: " if repeat else "")+reviewed_time(day,clock,duration)
-        return "\n".join(line for line in (f"{STATUS[status]} · {title}",repeat,first) if line)
+        reminders="Reminders: "+reminder_notes(offsets) if repeat and status in ("active","replaced") else ""
+        return "\n".join(line for line in (f"{STATUS[status]} · {title}",repeat,first,reminders) if line)
 
     def without_replaced(self,clashes,rule):
         """(overlaps, whether the schedule being replaced was left out). Only the live review can tell them apart."""
@@ -355,7 +357,7 @@ class Review:
                 text+=f"\nand {more} more overlapping appointment{'s' if more>1 else ''}"
             text+="\n"+(self.overlap_advice if known else
                         "If that is the schedule you are replacing, you can confirm. Otherwise choose another time.")
-        self.remember_recurrence(p,recurrence)
+        self.remember_recurrence(p,recurrence,offsets)
         message=self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))

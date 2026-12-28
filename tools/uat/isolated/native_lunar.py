@@ -241,7 +241,7 @@ class LunarFunctional(CivilFunctional):
             ("Shukla ", "Amanta", self.amanta, fixture.MATERIALIZED_SHUKLA, 8),
         ):
             self.ask_monthly(paksha, clock=f"{hour} AM", convention=convention)
-            draft = self.calendar_draft("automatic future occurrences", self.spec("uat-m yoga", days, hour, 60, (15,)),
+            draft = self.calendar_draft("automatic future occurrences", self.spec("UAT-M Yoga", days, hour, 60, (15,)),
                 profiles=(pin,), contains=(convention.lower(), "60 min", BEFORE, "Profile ends 15 Mar 2027"))
             proofs[convention + paksha.strip()] = self.approve(draft)
         next_krishna = self.index["files"]["forecast/purnimanta-26.profile"]
@@ -256,7 +256,7 @@ class LunarFunctional(CivilFunctional):
         days = fixture.MATERIALIZED_SHUKLA + fixture.MATERIALIZED_KRISHNA
         if not automatic:
             days = (fixture.MATERIALIZED_SHUKLA[0], fixture.MATERIALIZED_KRISHNA[0])
-        return self.spec("uat-m yoga", days, hour, 60, (0, 15))
+        return self.spec("UAT-M Yoga", days, hour, 60, (0, 15))
 
     def pair_draft(self, hour, automatic):
         spec = self.pair_spec(hour, automatic)

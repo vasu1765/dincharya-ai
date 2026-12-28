@@ -20,7 +20,7 @@
     {
       "id": "ADH-TS-POSITIVE",
       "expect": "pass",
-      "checks": "Preview uat adhika on 25 Aug 2031 at 09:00 AM IST, with the calculation notice and 15-minute advance reminder. Explicit confirmation materializes the Bhadrapada Adhika occurrence and exactly one pending 08:45 IST slot, verified by the SQL, journal and receipt oracles."
+      "checks": "Preview UAT Adhika on 25 Aug 2031 at 09:00 AM IST, with the calculation notice and 15-minute advance reminder. Explicit confirmation materializes the Bhadrapada Adhika occurrence and exactly one pending 08:45 IST slot, verified by the SQL, journal and receipt oracles."
     }
   ]
 }

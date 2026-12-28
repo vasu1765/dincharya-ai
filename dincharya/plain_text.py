@@ -59,6 +59,7 @@ SPELLINGS = {
     "january": "jan janvari janwari जनवरी", "february": "feb farvari farwari फरवरी फ़रवरी", "march": "mar मार्च", "april": "apr aprail अप्रैल", "may": "मई",
     "june": "jun joon जून", "july": "jul julai जुलाई", "august": "aug agast अगस्त", "september": "sep sept sitambar सितंबर सितम्बर",
     "october": "oct aktubar अक्टूबर अक्तूबर", "november": "nov navambar नवंबर नवम्बर", "december": "dec disambar दिसंबर दिसम्बर",
+    "appointment": "अपॉइंटमेंट अपॉइन्टमेंट अपाइंटमेंट", "sunrise": "suryoday suryodaya suryodya सूर्योदय", "sunset": "suryast suryasta सूर्यास्त",
     "first": "pehla pehli pahla pahli पहला पहली", "last": "aakhri aakhiri akhri आखिरी आख़िरी अंतिम", "tonight": "tonite", "was": "tha thi था थी थे",
 }
 PLAIN = {unicodedata.normalize("NFC", word): name for name, words in SPELLINGS.items() for word in words.split()}
@@ -195,7 +196,7 @@ def introduced(sentence):
     if re.match(rf"(?:please )?{MAKE}(?!\S)", free):
         return False                                # "Schedule yoga …, remind me 10 minutes before"
     m = whole(rf"(?P<lead>.+?) [,:] (?:please |so |then )*(?!remind me (?:\S+ ){{1,6}}before(?!\S)){MAKE}(?= (?!(?:it|this|that|karo|kar|do)(?!\S))\S)").match(free)
-    return bool(m) and not whole(rf"(?:(?:please|hey|hi|hello|dear|ok|yes|yeah|no|so|also|and|thanks|great|good|morning|evening|actually|sorry|for|on|at|\S*\d\S*|"
+    return bool(m) and not whole(rf"(?:(?:please|hey|hi|hello|dear|ok|yes|yeah|no|so|also|and|thanks|great|good|morning|evening|actually|sorry|for|on|at|starting|beginning|from|\S*\d\S*|"
                                  rf"today|tomorrow|kal|parso|am|pm|oclock|noon|next|this|every|{'|'.join(DAY_NAMES)}|{USED}+|,) ?)+(?:\S+)?").fullmatch(m["lead"])
 
 

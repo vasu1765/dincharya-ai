@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 import re
 
 from dincharya.feedback_intent import OBSERVANCE_TRADITION, OBSERVANCE_WINDOWS
-from dincharya.lunar_intent import DIGITS, FIELDS, TITHIS
+from dincharya.lunar_intent import DIGITS, FIELDS, TITHIS, TITLE
 from dincharya.local_intent import extract_parameters, identify_action
 from dincharya.recurring_intent import clock_text, notification
 
@@ -112,11 +112,32 @@ def check_unread(raw, offsets, *read):
                          "Ekadashi at 6 AM for 1 hour; 1 day before, 15 minutes before.")
 
 
+# "Truth or Dare" and "No Sugar Day": names, not alternatives or a no.
+NAMED = re.compile(r"\b[A-Z][\w'’]* (?:\S+ )*?or (?:\S+ )*?[A-Z]|\bNo [A-Z]")
+
+
+def titled(cased):
+    """((first, last) of the activity in a new request, or None; whether its words are only a name)."""
+    quoted = TITLE.search(cased)
+    masked = cased[:quoted.start()]+"x"*len(quoted[0])+cased[quoted.end():] if quoted else cased
+    found = (re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)", masked, re.I)
+             or re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)", masked, re.I))
+    if quoted:                                  # `call "Ravi"` is one name
+        return (found.span(1) if found and found.start(1) <= quoted.start() and quoted.end() <= found.end(1) else quoted.span()), True
+    return (found.span(1), False) if found else (None, False)
+
+
 def parse(text, prior=None):
     if not isinstance(text,str) or len(text)>1000 or "\n" in text:
         return None
-    raw = text.translate(DIGITS).casefold().strip()
-    raw = re.sub(r"(\d\s*)mins?\b",r"\1minutes",re.sub(r"(\d\s*)hrs?\b",r"\1hours",raw))
+    written = text.translate(DIGITS).strip()
+    cased = re.sub(r"(\d\s*)mins?\b",r"\1minutes",re.sub(r"(\d\s*)hrs?\b",r"\1hours",written,flags=re.I),flags=re.I)
+    if len(cased.casefold()) != len(cased):
+        cased = cased.casefold()
+    raw = cased.casefold()
+    span, quoted = titled(cased) if not (prior and prior.title) else (None, False)
+    if quoted:                                  # its words say nothing about the date, the time or a yes and no
+        raw = raw[:span[0]]+"x".ljust(span[1]-span[0])+raw[span[1]:]
     action = identify_action(raw)
     if prior and action:
         raise NotAnAnswer("Please answer the current lunar scheduling question.", action.affirmative)
@@ -156,8 +177,11 @@ def parse(text, prior=None):
     if tithis and frequency=="monthly" and not paksha:
         paksha = "both"
     # Alternatives and negation are never resolved by picking one value.
-    if re.search(r"\bor\b|\beither\b|/|(?<![\w\u0900-\u097f])या(?![\w\u0900-\u097f])",raw) or re.search(
-            r"\b(?:not|never|no)\b",re.sub(r"\b(?:don't|do not) remind\b|\bno reminders?\b","",raw)):
+    named = span or prior and not prior.title and (0,len(raw))
+    plain = raw[:named[0]]+" "+raw[named[1]:] if named and NAMED.search(cased[slice(*named)]) and not (
+        len(words) == 1 or any(w in TITHI for w in re.findall(r"[\w\u0900-\u097f]+",raw[slice(*named)]))) else raw
+    if re.search(r"\bor\b|\beither\b|/|(?<![\w\u0900-\u097f])या(?![\w\u0900-\u097f])",plain) or re.search(
+            r"\b(?:not|never|no)\b",re.sub(r"\b(?:don't|do not) remind\b|\bno reminders?\b","",plain)):
         raise ValueError("Give one answer.")
     clock_pattern = r"(?:at |subah |shaam |सुबह |शाम )?(\d{1,2}(?::\d{2})?)\s*(am|pm|बजे|baje)"
     if len(re.findall(clock_pattern,raw)) > 1:
@@ -190,21 +214,18 @@ def parse(text, prior=None):
         if offsets is None and "at start" in raw: offsets=(0,)
     if offsets is None and re.search(r"\bremind\b|याद दिला|yaad dilao",raw):
         offsets = (0,)
-    title_match = re.search(r"(?:schedule|book)\s+(?:a\s+)?(.+?)\s+(?:every|on|yearly|annually)",raw)
-    if not title_match:
-        title_match = re.search(r"(?:baje|बजे)\s+(.+?)\s+(?:schedule karo|करना है)",raw)
-    title = title_match[1].strip() if title_match else None
+    title = re.sub('["“”]',"",written[slice(*titled(written)[0])]).strip() if span and (quoted or not prior) else None
     if not prior:
-        at, to = title_match.span(1) if title_match else (0, 0)
+        at, to = span or (0, 0)
         check_unread(raw[:at]+" "*(to-at)+raw[to:], offsets,
                      clock or re.search(r"\bat\s+\d{1,2}(?::\d{2})?(?=\s*(?:$|[;,]|for\b))",raw),      # no AM or PM: asked next
                      duration_match, REMINDERS.search(raw) if offsets else None)
     bare_title = False
-    if prior and not prior.title and re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw):
+    if prior and not prior.title and (quoted and not raw[:span[0]]+raw[span[1]:].strip(" .") or re.fullmatch(r"[\w\u0900-\u097f][\w\u0900-\u097f -]{0,59}", raw)):
         if not (tithis or pakshas or months or clock or frequency or duration_match or point or offsets is not None
                 or EXPLICIT_DATE.search(raw)
                 or raw in ("first","auto","automatic","purnimanta","amanta","ordinary","adhika")):
-            title = raw
+            title = title or written
             bare_title = True
     # Approval-mode contract: a mode is selected only in reply to the approval question, and only when the whole
     # reply is one supported mode answer plus optional repeat-policy clauses. Any other reply there that mentions a

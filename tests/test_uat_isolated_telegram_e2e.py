@@ -2261,12 +2261,12 @@ class DispatcherReplayOfManifest(unittest.TestCase):
         approve = e2e.render_text(steps["L2-LUNAR-SCHEDULE-APPROVE"][0]["text"], self.TAG, self.DUE)
         first = parse(approve)
         self.assertEqual((first.title, first.tithi, first.paksha, first.clock, first.duration, first.offsets),
-                         ("l2 orbit l2abcdef", 11, "shukla", "06:00", 60, (15,)))
+                         ("L2 Orbit L2abcdef", 11, "shukla", "06:00", 60, (15,)))
         self.assertIn("only the first date, or later dates automatically", missing(first))
         answer = parse(e2e.render_text(steps["L2-LUNAR-SCHEDULE-APPROVE"][1]["text"], self.TAG, self.DUE), first)
         self.assertEqual((answer.approval, missing(answer)), ("auto", None))
         withheld = parse(e2e.render_text(steps["L2-LUNAR-WITHHELD"][0]["text"], self.TAG, self.DUE))
-        self.assertEqual((withheld.title, withheld.tithi), ("l2 moon l2abcdef", 13))
+        self.assertEqual((withheld.title, withheld.tithi), ("L2 Moon L2abcdef", 13))
         for word in ("Vrat", "Fast", "Festival", "Ekadashi Vrat"):   # the parser's own observance refusal (never a title)
             with self.subTest(word), self.assertRaises(ValueError):
                 parse(f"Schedule L2 {word} {self.TAG} every Shukla Ekadashi at 6 AM for 1 hour; Purnimanta; ordinary; review; "
