@@ -138,4 +138,8 @@ restarts during the pause. The new worker cases were written after the code. Sin
 of the reliability suite but `RL-MISSED` and `RL-PRESS-LOST` were run and pass. `RL-CRASH-AFTER-SEND` failed first and took two later cases with it: the restored count
 delayed the message about trouble by a minute; it now does so only during a pause. The full run above is older than these changes.
 
+After the second re-check (a lost connection), failing first: the host test, where the third short outage delayed the start by 110 seconds after the return, and
+`RL-REFUSED`, which waited for the next attempt after a restart. `RL-OUTAGE` (230 seconds away) already passed before the change: one long outage lost nothing.
+Then the whole reliability suite passed 13/13, and `L3-RENEWAL` passed. The start of the real container after an outage was not timed.
+
 Not run: any real installation, real sleep of the laptop (a stopped process stood in for it), and Google Drive.
