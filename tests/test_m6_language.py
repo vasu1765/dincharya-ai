@@ -70,6 +70,40 @@ class SunTests(Sentences):
         self.drafts(("Schedule sunset walk tomorrow at 5 PM", (), dict(kind="civil_once", title="sunset walk")))
 
 
+class MorningMessageTests(Sentences):
+    """Item 21: the morning message in ordinary words leads to the preview of the setting."""
+
+    def test_the_setting_is_previewed(self):
+        for text, at in (("Send me the morning message at 7", "07:00"), ("Morning message at 6:30 AM please", "06:30"), ("Subah ka message 7 baje bhejo", "07:00"),
+                         ("सुबह का संदेश 7 बजे भेजना", "07:00"), ("Change the morning message to 8 AM", "08:00"), ("Turn on the morning message at 7:15", "07:15"),
+                         ("I want the morning message at 6 every day", "06:00"), ("Can you send me the morning summary at 7 AM?", "07:00"), ("Set my morning message to 07:45", "07:45"),
+                         ("morning message saade saat baje bhejo", "07:30")):
+            with self.subTest(text=text):
+                _, seen = self.said(text, ("mwalk", "yoga"))
+                self.assertEqual([(d["kind"], d["settings"].get("morning_message")) for d in seen["did"]], [("settings_change", at)], seen["reply"])
+
+    def test_it_can_be_turned_off(self):
+        for text in ("Turn off the morning message", "Stop the morning message", "morning message band karo"):
+            with self.subTest(text=text):
+                world = self.world(("mwalk",))
+                world.settings["morning_message"] = "07:00"
+                _, seen = self.said(text, world=world)
+                self.assertEqual([(d["kind"], "morning_message" in d["settings"]) for d in seen["did"]], [("settings_change", False)], seen["reply"])
+
+    def test_without_a_time_or_the_function(self):
+        self.asks(("Send me a morning message", (), "(?i)time"))
+        world = self.world()
+        world.review.daily_notices = False
+        _, seen = self.said("Send me the morning message at 7", world=world)
+        self.assertEqual(seen["did"], [])
+
+    def test_other_messages_stay(self):
+        self.drafts(("Schedule morning message to team at 7 AM tomorrow", (), dict(kind="civil_once", title="morning message to team")),
+                    ("Remind me to send the morning message to Ravi tomorrow at 7 AM", (), dict(kind="civil_once", time="07:00")),
+                    ("Move the morning walk to 7 AM", ("mwalk",), dict(kind="modify", target="Morning walk", time="07:00")))
+        self.asks(("Send Ravi a good morning message at 7", (), "."), ("Did you send the morning message to Asha at 7?", (), "."), ("My morning message to Ravi was at 7", (), "."))
+
+
 class ConfirmedRepeatTests(Sentences):
     """Item 8: Confirm replaces the preview, so it repeats the reminders."""
 

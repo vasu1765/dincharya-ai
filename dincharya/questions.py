@@ -23,6 +23,9 @@ LANGUAGES = {"hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi",
 SAVE = r"(?:schedule|book|add|create|set|plan|make|change|modify|move|cancel|delete|remove|pause|skip|remind|get reminder)"
 SAVED = r"(?:scheduled?|booked?|add(?:ed)?|set(?: up)?|plan(?:ned)?|saved?|creat(?:ed?)|put|rakha|rakhi|रखा|रखी|laga|lagaya|लगा|लगाया|on (?:my|the) (?:calendar|schedule))"
 CHANGE = r"(?:change|set|switch|make|update|use|always|every time|by default|from now on|hamesha|हमेशा|keep|kar|karo|kardo|do|dena|to|को|rakho|rakh|कर|करो|दो|देना|रखो|रख|only|as|instead|onwards|should|be|new|automatically|months?|(?:for )?(?:all|every) (?:schedules|activities)|se|ab|अब|from|minute|me)"
+MORNING_MESSAGE = r"(?:the |my |your |an? )*(?:daily )?morning (?:ka |wala |वाला )?(?:message|sandesh|मैसेज|मेसेज|संदेश|सन्देश|summary)"
+OFF = r"(?:turn|switch)(?: it)? off|off|stop|disable|cancel|remove|delete|(?:band|bandh|बंद|बन्द)(?: (?:kar|karo|kardo|do|dena|कर|करो|दो|देना))*|no more"
+SENT = r"time|send|start|starting|turn|enable|want|would|like|could|bhej|bhejo|bhejna|bhejiye|भेज|भेजो|भेजना|भेजिए|chalu|चालू|chahiye|चाहिए|it"
 SUN = r"sunrise|sunset|sun (?:rises?|sets?)"
 PANCHANG = rf"tithi|panchang|panchaang|nakshatra|{SUN}|तिथि|पंचांग|नक्षत्र|paksha|पक्ष|maah|vaar"
 PANCHANG_FILLER = r"delhi|दिल्ली|time|today|date|full|hindu|my|birthday|birth|wedding|anniversary|falls?|lunar|kaunsi|si|सी|sa|सा|see|exact|was|moon|it|details"
@@ -36,7 +39,7 @@ def known(sentence, words):
 def question(text, now):
     """The command that answers `text`, (None, reply) or (None, reply, [(label, command)]) for a problem or a choice, or None.
     `now` is the local time."""
-    for reader in (explanation, how_to, why_reminded, is_saved, settings, panchang, next_named, clashes, availability, agenda, rules):
+    for reader in (explanation, how_to, why_reminded, morning_message, is_saved, settings, panchang, next_named, clashes, availability, agenda, rules):
         found = reader(text, now)
         if found:
             return found
@@ -119,6 +122,22 @@ def would_clash(text, now):
     if len(times) == 1:                             # else 6 AM or 6 PM: show the whole day
         return which_day(f"/free {{}} {clock(times[0])} {minutes or 0}", days, text, now)
     return which_day(f"/free {{}}{' ' + period if period else ''}", days, text, now)
+
+
+def morning_message(text, now):
+    """"Send me the morning message at 7": its setting, off, or what it is set to when no time is said."""
+    s = Sentence(text)
+    if s.find("summary") and not s.find("send") or not s.read(MORNING_MESSAGE) or s.find(r"^(?:did|does|was|why|how|if)"):
+        return None
+    off = s.read(OFF)
+    try:
+        times = read_clock(s)[0]
+    except Clarify as error:
+        return known(s, rf"{CHANGE}|{SENT}|\S*\d\S*") and (None, str(error)) or None
+    s.read("every day|daily|every")
+    if not known(s, f"{CHANGE}|{SENT}") or off and times:
+        return None
+    return "/settings set morning_message off" if off else f"/settings set morning_message {clock(times[0])}" if times else "/settings morning_message"
 
 
 def settings(text, now):
