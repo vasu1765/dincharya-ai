@@ -63,9 +63,16 @@ def m6_files():
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m6", "MANIFEST.sha256", ("e0041_00_reliability.sql",))]
 
 
+def m7_files():
+    """The M7 migration (manifest-pinned), applied after M6."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m7", "MANIFEST.sha256", ("e0042_00_arogya.sql",))]
+
+
 class Postgres:
-    def __init__(self, learning=False, m4=False, m5=False, m6=False):
-        self.m6, self.m5 = m6, m5 or m6
+    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False):
+        self.m7, self.m6 = m7, m6 or m7
+        self.m5 = m5 or self.m6
         self.m4 = m4 or self.m5
         self.learning = learning or self.m4
         self.name = PREFIX + secrets.token_hex(4)
@@ -128,7 +135,7 @@ class Postgres:
 
     def migration_files(self):
         return (migration_files() + (learning_files() if self.learning else []) + (m4_files() if self.m4 else [])
-                + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []))
+                + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else []))
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

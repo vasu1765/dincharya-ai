@@ -84,6 +84,18 @@ PARTS = {
         FROM beta.daily_notice n JOIN beta.slot l ON l.id=n.slot JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule
         WHERE n.due>n.pressed_at""",
                         "due,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE kind='later' AND due>pressed_at"),
+    # Every press of Done, one for each reminder of an event.
+    "done-marks": (f"""SELECT s.title,{ist('o.starts')} AS event,{ist('n.pressed_at')} AS pressed,s.id AS schedule
+        FROM beta.daily_notice n JOIN beta.slot l ON l.id=n.slot JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule
+        WHERE n.closed='done'""", "event,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE closed='done'"),
+    "routines": (f"""SELECT r.name,r.weekly_goal AS days_a_week,r.state,{ist('r.created')} AS created,r.id AS routine
+        FROM beta.routine r""", "created,routine", "SELECT count(*) FROM beta.routine"),
+    "routine-schedules": (f"""SELECT r.name,s.title,{ist('l.linked')} AS linked,l.rule AS schedule,l.routine
+        FROM beta.routine_schedule l JOIN beta.routine r ON r.id=l.routine JOIN beta.proposal s ON s.id=l.rule""",
+                          "name,linked,schedule", "SELECT count(*) FROM beta.routine_schedule"),
+    "routine-records": (f"""SELECT x.day::text AS day,r.name,x.minutes,{ist('x.said_at')} AS said,
+        CASE WHEN x.removed_at IS NULL THEN 'counts' ELSE 'undone' END AS state,x.routine
+        FROM beta.routine_record x JOIN beta.routine r ON r.id=x.routine""", "day,said,routine", "SELECT count(*) FROM beta.routine_record"),
     "learning-goals": (f"""SELECT g.id AS goal_id,g.title AS goal,g.state,g.domain_tag AS area,g.skill_level AS level,g.target_date::text AS deadline,
         g.weekly_minutes,{ist('g.created')} AS created FROM adhyayan.goal g""", "created,goal_id", "SELECT count(*) FROM adhyayan.goal"),
     "learning-topics": ("""SELECT g.title AS goal,t.position,t.title AS topic,t.state,t.estimated_minutes,t.goal AS goal_id

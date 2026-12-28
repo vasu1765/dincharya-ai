@@ -1,5 +1,7 @@
 # Compact agent context
 
+**Primary development moved to Codex on 28 December 2026.** Start with the [handoff](engineering/CODEX-HANDOFF.md): state of M3 to M9, tests, commands, open decisions and work packages. It replaces older status lines below.
+
 **Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](engineering/M2-EXIT.md) has the evidence and the command for regular operation.
 Milestone 3 Adhyayan: `ad4bb3f` is installed and works in operation; two messages are left to confirm: [M3 release](engineering/M3-RELEASE.md).
 Milestone 4 is a complete release candidate, `89e603b`, on `development/m4-01`; it is installed after M3 is accepted: [release and owner steps](engineering/M4-RELEASE.md), [D32](DECISIONS.md).

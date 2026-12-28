@@ -29,7 +29,7 @@ def at(moment):
 
 class Fake:
     """A review whose database hands out `rows` in turn and whose transport answers with `answer`."""
-    owner, bot, daily_notices, daily_notice_after, can_start, study = 101, 102, True, 0, True, None
+    owner, bot, daily_notices, daily_notice_after, can_start, study, arogya = 101, 102, True, 0, True, None, None
     daily_notice_retry, daily_notice_text = {}, None
 
     def __init__(self, *rows, answer=None, press=None, agenda=()):

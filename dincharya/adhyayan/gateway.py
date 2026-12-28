@@ -674,7 +674,7 @@ class Study:
 
     # -- settings ------------------------------------------------------------------------------------------------
     def settings_command(self, request, f, now):
-        from dincharya.preference_review import propose_settings
+        from dincharya.preference_review import propose_settings, switched
         from dincharya.preferences import InvalidPreference
         snapshot = self.preferences(request if f["changes"] or f["enabled"] is not None else None)
         prior = dict(snapshot.settings.get("learning", {}))
@@ -687,7 +687,7 @@ class Study:
         if learning:
             values["learning"] = learning
         if f["enabled"] is not None:
-            values["enabled_domains"] = ["adhyayan"] if enabled else []
+            values["enabled_domains"] = switched(snapshot.settings, "adhyayan", enabled)
         if f["enabled"] is False:
             active = [g["title"] for g in self.goals() if g["plan"] and g["plan"]["state"] == "active"][:10]
             if active:

@@ -29,7 +29,8 @@ SUFFIX = {
     "database/experimental/m4/MANIFEST.sha256": ["e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql", "e0039_02_skip_plain_rules.sql",
                                                  "e0039_03_single_dates.sql"],
     "database/experimental/m5/MANIFEST.sha256": ["e0040_00_daily_companion.sql"],
-    "database/experimental/m6/MANIFEST.sha256": ["e0041_00_reliability.sql"]}
+    "database/experimental/m6/MANIFEST.sha256": ["e0041_00_reliability.sql"],
+    "database/experimental/m7/MANIFEST.sha256": ["e0042_00_arogya.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",

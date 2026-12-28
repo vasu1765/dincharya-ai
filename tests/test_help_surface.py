@@ -2,19 +2,20 @@
 import unittest
 from unittest.mock import Mock
 
+from dincharya.arogya import HELP as ROUTINES
 from dincharya.daily_live import READ_ONLY_COMMANDS
 from dincharya.daily_queries import EXAMPLES
 from test_m2_context_safe import NOW, make_review, say
 
 # /abort has its own handler in LiveReview.message; /modify and /lunar-rule are generated internally by
-# the rule-action buttons and lunar previews, not typed by the user from /help.
+# the rule-action buttons and lunar previews, not typed by the user from /help. /arogya is named only while routines are on.
 ROUTED_COMMANDS = frozenset(READ_ONLY_COMMANDS) | {"/abort"}
 NATURAL_PREFIXES = ("Once:", "Daily:", "Weekly:", "Yearly:", "Multiple:")
 
 
 class HelpSurfaceTests(unittest.TestCase):
     def test_help_names_every_routed_command(self):
-        missing = sorted(c for c in ROUTED_COMMANDS if c not in EXAMPLES)
+        missing = sorted(c for c in ROUTED_COMMANDS if c not in EXAMPLES + ROUTINES)
         self.assertEqual(missing, [])
 
     def test_help_reply_is_the_examples_text(self):
