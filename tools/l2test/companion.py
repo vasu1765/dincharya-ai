@@ -121,7 +121,7 @@ def later_unknown(env):
     """The answer of Telegram is lost: never repeated, counted in /status, and ordinary reminders go on."""
     title, pid = make(env, "Sitar", 8)
     entry = remind(env, title, pid)
-    check("may not have arrived (last" not in ask(env, "/status")["body"]["text"], "counted too early")
+    check("Morning messages and later reminders that may" not in ask(env, "/status")["body"]["text"], "counted too early")
     pressed(env, entry, "Later 10 min", "Again at ")
     env.api.add_fault("drop", contains=f"{title} · ")
     make_due(env, entry)
@@ -132,7 +132,7 @@ def later_unknown(env):
     env.restart(kill=False)
     nothing(env, title)
     check(rows(env, entry)[0][1:] == (None, True, None), f"{rows(env, entry)}")
-    ask(env, "/status", "Morning messages and later reminders that may not have arrived (last 7 days): 1", "Reminders that may not have arrived: 0")
+    ask(env, "/status", "Morning messages and later reminders that may not have arrived (last 7 days): 1", "\nReminders that may not have arrived (last 7 days): 0")
     other, key = make(env, "Veena", 9)
     remind(env, other, key)
 

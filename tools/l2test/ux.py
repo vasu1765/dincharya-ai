@@ -409,7 +409,8 @@ def skip_held(env):
     env.proc.wait(10)
     env.restart(kill=False)
     time.sleep(5)
-    check(len(env.api.since(mark, ("sendMessage",))) == 1, "a repeated /held asked twice")
+    after = env.api.sent_texts(mark)                        # the crash is told: "My answer from ... may not have arrived"
+    check(len([x for x in after if "is on hold" in x]) == 1 and all("My answer from" in x for x in after[1:]), f"a repeated /held: {after}")
     listed = ask(env, "/held", f"Choir {t}", "is on hold")
     check({b["text"] for b in buttons(one(tap(env, listed, "Review")))} == {"Approve", "Skip", "Details"}, "Review gave no answer buttons")
     change_date(env, key, at(6, 3, 30))
