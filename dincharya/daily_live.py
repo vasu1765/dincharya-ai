@@ -1460,7 +1460,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                f"Reminders: {reminder_text(offsets)}",later]
         if start>now.astimezone(IST).date():
             lines.append(f"Checked dates begin on {ui.long_day(start)}.")
-        self.send_lunar_preview(ticket,proposal,lines,repeat,withheld)
+        self.send_lunar_preview(ticket,proposal,lines,repeat,withheld,offsets)
         return "preview"
 
     def lunar_until(self,proposal,end,withheld):
@@ -1492,14 +1492,14 @@ class LiveReview(AnswerButtons,PersonalReview):
         names=("First Shukla date","First Krishna date") if len(firsts)==2 else ("First date",)
         self.send_lunar_preview(ticket,proposal,[title,repeat,lunar_policy(convention,kind,repeated),
             *(f"{name}: {reviewed_time(day,clock,duration)}" for name,day in zip(names,firsts)),
-            f"Reminders: {reminder_text(offsets)}",later],repeat,withheld)
+            f"Reminders: {reminder_text(offsets)}",later],repeat,withheld,offsets)
         return "preview"
 
-    def send_lunar_preview(self,ticket,proposal,lines,repeat,withheld):
+    def send_lunar_preview(self,ticket,proposal,lines,repeat,withheld,offsets):
         source=self.lunar_provenance(proposal)
         left_out=f"{withheld} uncertain date{'s are' if withheld!=1 else ' is'} left out." if withheld else ""
         text="\n".join([line for line in (*lines," ".join(x for x in (source,left_out) if x)) if line])
-        self.remember_recurrence(proposal,repeat)
+        self.remember_recurrence(proposal,repeat,offsets)
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup=ui.keyboard([[(v.title(),f"{v}/{proposal}") for v in ("confirm","cancel")]])))
 
@@ -1515,7 +1515,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             "Only this first date is scheduled. Later dates need a new request.",withheld)
         self.send_lunar_preview(ticket,proposal,[title,repeat,policy_text,notice.strip(),
             f"First date: {reviewed_time(first,clock,duration)}",f"Reminders: {reminder_text(offsets)}",
-            later],repeat,withheld)
+            later],repeat,withheld,offsets)
         return "preview"
 
     def generic_lunar_preview(self, request, text):
@@ -1622,7 +1622,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                f"{'First date' if intent['annual'] else 'Date'}: {when(day,clock)}",f"Reminders: {ui.reminders(intent['offsets'])}",
                {"instant":"Uses the Tithi at the time of the event.","sunrise":"Uses the Tithi at sunrise on the day of the event."}.get(rule["birth_basis"],""),
                "Later years are scheduled only when their date is checked." if intent["annual"] else ""]
-        self.remember_recurrence(p,repeat)
+        self.remember_recurrence(p,repeat,intent['offsets'])
         self.emit(t,"sendMessage",dict(chat_id=self.owner,text="\n".join(line for line in lines if line),
             reply_markup=ui.keyboard([[(v.title(),f"{v}/{p}") for v in ("confirm","cancel")]])))
         self.pending_intent=(now.timestamp()+900,("approval",p))
@@ -1647,7 +1647,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         text=(f"{intent['title']}\n{repeat}\n{lunar_policy(rule['convention'],'ordinary','review')}\n"
               f"First date: {when(first,intent['clock'])}\nReminders: {reminder_text(intent['offsets'])}\n"
               "Checked dates cover 2027 and 2028. Uncertain dates are left out.")
-        self.remember_recurrence(proposal,repeat)
+        self.remember_recurrence(proposal,repeat,intent['offsets'])
         self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup={"inline_keyboard":[[{"text":action.title(),"callback_data":f"{action}/{proposal}"}
                                               for action in ("confirm","cancel")]]}))
