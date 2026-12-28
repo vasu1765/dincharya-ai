@@ -241,14 +241,14 @@ class ReportOfAnEarlierDayTests(Sentences):
         self.assertIn("newer report", seen["shown"])
 
     def test_a_full_history_leaves_the_revision_date(self):
-        """100 rows are the most that can be read, newest report first, so an older one can be missing. A row for an earlier day proves
-        nothing: it can have been reported late."""
+        """100 rows are the most that can be read, newest report first. If the oldest is after the reported day, a later report can be
+        missing; if it is not, the list reaches back far enough and a daily learner keeps getting revision dates."""
         def world(rows, day):
             world = self.world(goals=GOALS)
             world.reports = [dict(id=n, day=day, kind="done", minutes=30, score=None, out_of=None, topic="Matrices", goal="Algebra") for n in range(rows, 0, -1)]
             return world
 
-        for rows, day, kept in ((100, "2026-12-11", True), (100, "2026-12-01", True), (99, "2026-12-11", False)):
+        for rows, day, kept in ((100, "2026-12-11", True), (100, "2026-12-10", False), (100, "2026-12-01", False), (99, "2026-12-11", False)):
             with self.subTest(rows=rows, day=day):
                 full = world(rows, day)
                 full.revisions = {"Vectors": (1, "2026-12-14")}

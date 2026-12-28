@@ -529,7 +529,10 @@ class Study:
         revision = None
         rows = self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"], HISTORY)[0] if day < today else ()
         newer = any(r["topic"] == topic["title"] and r["day"] > day.isoformat() for r in rows)
-        if not newer and len(rows) >= HISTORY and topic["box"] and settings["revision_enabled"]:          # newest report first, whatever its day: an older row can be missing
+        # Newest report first. A later report can be missing only if 100 were made since; then the oldest
+        # row is normally after this day too (not if it was itself reported late: accepted).
+        short = len(rows) >= HISTORY and rows[-1]["day"] > day.isoformat()
+        if not newer and short and topic["box"] and settings["revision_enabled"]:
             lines.append(f"Next revision stays as it is: {day_text(topic['due'])}, because I can’t check all your reports.")
         elif newer:
             lines.append("Next revision stays as it is" + (f": {day_text(topic['due'])}" if topic["due"] else "") + ", because there is a newer report.")
