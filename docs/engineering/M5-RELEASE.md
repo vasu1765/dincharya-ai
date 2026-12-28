@@ -37,7 +37,7 @@ Interruption and rollback are as in [the M3 release](M3-RELEASE.md#1-upgrade-abo
 | 3 | "Remind me to drink water today at" and a time 5 minutes from now. Confirm | One reminder with three buttons |
 | 4 | Press Later 10 min | "Again at …", then exactly one more reminder at that time |
 | 5 | Press Done on it | "Done." and no buttons |
-| 6 | `/settings morning_message 7:00 AM`, then confirm | If it is later than 7:00 AM, today's message comes at once; from then on one each morning |
+| 6 | `/settings set morning_message 7:00 AM`, then confirm | If it is later than 7:00 AM, today's message comes at once; from then on one each morning |
 | 7 | `$P -B scripts/personal-export.py ~/dincharya-export` | The counts, and readable files in that folder. They are not encrypted |
 
 ## Known limits
