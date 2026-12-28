@@ -489,6 +489,8 @@ class Study:
     # -- progress and revision -----------------------------------------------------------------------------------
     def report(self, request, learning, now):
         f = learning.fields
+        if f.get("impossible"):
+            raise Clarify(f["impossible"])
         if f.get("whole_name") or f.get("or_ask"):          # the day, or a topic called "Yesterday"
             titles = {t["title"].casefold() for g in self.goals() for t in g["topics"]}
             if f.get("or_ask") and f["topic"].casefold() not in titles:

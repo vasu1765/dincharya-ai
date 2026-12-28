@@ -7,9 +7,10 @@ from datetime import date, timedelta
 import re
 
 from dincharya import telegram_ui as ui
+from dincharya.lunar_intent import Clarify
 from dincharya.plain_text import Sentence
 from dincharya.questions import known
-from dincharya.read_fields import MONTH, NUMBER, PERIOD, clock, number, read_fields, short, which_time
+from dincharya.read_fields import MONTH, NUMBER, PERIOD, clock, counted, number, read_fields, short, which_time
 
 # Festival, tradition, date, source. All dates are for Delhi. Add a row only after reading its source. Where two good sources differ,
 # give each its own row and tradition, or leave the festival out. Holi is left out: for 2027 Drik Panchang has 22 March, the other two 23 March.
@@ -141,6 +142,10 @@ def beside_festival(text, now):
     m = next(filter(None, map(s.find, BESIDE)), None)
     if not m:
         return None
+    try:
+        counted(s)
+    except Clarify as error:
+        return str(error)
     if s.find("every|yearly|annually|daily|weekly|monthly"):
         return ("I can’t repeat a schedule around a festival, because its date changes and I know only the next dates. "
                 "Ask for one date, for example: Remind me 2 days before Diwali at 9 AM")
