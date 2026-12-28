@@ -6,7 +6,8 @@ worker run against a throwaway PostgreSQL and a fake Telegram. Nothing here can 
 publisher's connections are redirected to the throwaway server. docs/engineering/LUNAR-PUBLICATION.md has the procedure.
 
 Order: worker runs under its approval; publishing without STOP is refused; STOP; publish 60 rules; run again (nothing new);
-STOP lifted; the worker continues under the same approval; the PAN-15 requests pass.
+STOP lifted; the worker continues under the same approval; a schedule made before continues into the new period; the PAN-15
+requests pass.
 """
 from hashlib import sha256
 import json
@@ -31,7 +32,17 @@ def main(bundle):
 
     publisher = runpy.run_path(str(ROOT / "scripts/publish-lunar-inventory.py"), run_name="rehearsal")
     coverage = runpy.run_path(str(ROOT / "scripts/lunar-coverage.py"), run_name="rehearsal")
-    env = Env(lunar=cases.PAN15[:2])            # the current period; the publisher adds the next one
+    from tools.l2test.ux import tag
+    from tools.uat.isolated import lunar_fixture
+    from datetime import date, datetime, timedelta
+
+    new = [json.loads((bundle / f"purnimanta-{n}.profile").read_bytes()) for n in (11, 26)]
+    _, _, files = lunar_fixture.load(ROOT)
+    old = [json.loads(files[f"{name}.profile"]) for name in cases.PAN15]
+    if new[0]["first"] != old[-1]["end"]:
+        raise SystemExit("The rehearsal database has Ekadashi only up to the day before " + old[-1]["end"])
+    reach = cases.ui.long_day(date.fromisoformat(new[0]["end"]) - timedelta(days=1))
+    env = Env(lunar=cases.PAN15, m4=True)       # the periods until now; the publisher adds the next one
     real, attempt = psycopg.connect, 0
     try:
         env.up()
@@ -75,19 +86,32 @@ def main(bundle):
             cases.check(got == want, f"{what}: {got}, expected {want}")
             print("ok", what, flush=True)
 
+        title = "japa " + tag()
+        mid, confirm, _ = cases.pan15_request(env, f"Schedule {title} every Ekadashi at 9 PM for 30 minutes")
+        cases.press(env, mid, confirm)
+        rule = confirm.split("/", 1)[1]
         expect(publish(), "FileNotFoundError", "refused while STOP is absent")
-        expect(windows(), ([2], 0), "nothing was published")
+        expect(windows(), ([2, 2], 0), "nothing was published")
         env.stop_worker()
         stg.private_file(env.stage.root / "STOP", b"")
         started = time.monotonic()
         expect(publish(), {"published": 60, "already-published": 0}, "60 rules published under STOP")
         print(f"   {time.monotonic() - started:.0f} seconds", flush=True)
         expect(publish(), {"published": 0, "already-published": 60}, "a second run changes nothing")
-        expect(windows(), ([2, 60], 0), "both periods are in the database, no open grant")
+        expect(windows(), ([2, 2, 60], 0), "the new period is in the database, no open grant")
         (env.stage.root / "STOP").unlink()
+        mark = env.api.mark()
         env.boot()
         print("ok the worker continues under the same approval and journal", flush=True)
-        cases.pan15_journey(env)
+        told = f"{title} now continues until {reach}."
+        cases.check(env.api.wait_for(mark, lambda e: told in e["body"].get("text", ""), 60), "no message about the continuation")
+        # Every date of the reviewed files that is ahead and at most 400 days away, once. Withheld dates are not in these files.
+        now = datetime.now(cases.IST)
+        want = sorted(d for p in (*old, *new) for d in lunar_fixture.selected_days(p)
+                      if now < datetime.fromisoformat(d).replace(hour=21, tzinfo=cases.IST) and date.fromisoformat(d) <= now.date() + timedelta(days=400))
+        expect([r[0].astimezone(cases.IST).date().isoformat() for r in cases.occurrences(env, rule)], want,
+               f"{title.split()[0]} continues over the boundary, {sum(d >= new[0]['first'] for d in want)} dates in the new period so far")
+        cases.pan15_journey(env, reach)
         print("ok PAN-15: one request for every Ekadashi, then Shukla and Krishna separately", flush=True)
     finally:
         env.close()

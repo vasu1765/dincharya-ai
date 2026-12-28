@@ -14,7 +14,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTAINER = "dincharya-personal-db-1"
-INVENTORIES = ("docs/evidence/lunar-functional/incident-inventory.json", "docs/evidence/forecast-2027/inventory.json")
+INVENTORIES = ("docs/evidence/lunar-functional/incident-inventory.json",
+               *sorted(p.relative_to(ROOT).as_posix() for p in ROOT.glob("docs/evidence/forecast-*/inventory.json")))
 RULES = 60              # Tithi 1 to 30, Amanta and Purnimanta
 REFRESH = 60            # days before the last published date
 

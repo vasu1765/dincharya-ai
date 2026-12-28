@@ -680,8 +680,9 @@ def pan15_request(env, text):
                                               b["callback_data"].startswith("confirm/")), page["body"]["text"]
 
 
-def pan15_journey(env):
-    """One request for every Ekadashi, then Shukla and Krishna separately. All dates come from the reviewed files."""
+def pan15_journey(env, reach="31 December 2027"):
+    """One request for every Ekadashi, then Shukla and Krishna separately. All dates come from the reviewed files. `reach`: the last
+    published day."""
     def created(mid, confirm, expected):
         done = press(env, mid, confirm)
         check(any("Confirmed" in x for x in texts(done)), "no confirmation: %r" % texts(done))
@@ -702,7 +703,7 @@ def pan15_journey(env):
     last = ui.long_day(datetime.fromisoformat(end) - timedelta(days=1))
     until = f"scheduled automatically until {last}"
     if getattr(env.pg, "m4", False):        # the rule continues by itself, so the preview names the last published day
-        until = "scheduled automatically, for now until 31 December 2027"
+        until = f"scheduled automatically, for now until {reach}"
     mid, confirm, body = pan15_request(env, "Schedule UAT-M Yoga every Ekadashi at 6 AM for 1 hour")
     for want in ("Shukla", "Krishna", day(shukla[0]), day(krishna[0]), until, "reviewed astronomical calculation"):
         check(want in body, f"{want!r} not in the preview: {body!r}")

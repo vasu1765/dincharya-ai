@@ -40,6 +40,7 @@ and the attended route.
 ## Refresh procedure
 
 Repeat before the active window's last 60 days. The next refresh is due by 1 November 2027 for 2028.
+The one-page procedure and its script are in [Yearly calendar refresh](engineering/CALENDAR-REFRESH.md).
 
 1. **Build a clean astronomy interpreter.** This must be a fresh Python 3.12 venv without pip. Install only the six
    wheels pinned in `docs/evidence/algorithm/scope.json`, with `pip --no-index --no-deps --no-compile --target`.

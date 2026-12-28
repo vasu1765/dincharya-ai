@@ -62,8 +62,9 @@ class Query(unittest.TestCase):
         for private in ("proposal", "occurrence", "slot", "ui_call", "authority", "title"):
             self.assertNotIn(private, sql)
 
-    def test_all_120_reviewed_profiles_are_compared(self):
-        self.assertEqual(len(TOOL["query"]().split("'{")[1].split("}'")[0].split(",")), 120)
+    def test_all_reviewed_profiles_are_compared(self):
+        self.assertEqual(len(TOOL["query"]().split("'{")[1].split("}'")[0].split(",")), 60 * len(TOOL["INVENTORIES"]))
+        self.assertGreaterEqual(len(TOOL["INVENTORIES"]), 3)
 
 
 class Pan15Dates(unittest.TestCase):
