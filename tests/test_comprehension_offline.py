@@ -29,7 +29,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
 
     def test_clarification_completion_never_issues_a_decision(self):
         results, review = run("Schedule UAT 1234 Clarify on 2026-12-13", "02:20", "Schedule UAT 1234 Clarify on 2026-12-13 at 02:20; none; point")
-        self.assertEqual([offline.response_class(o, "") for o in results], ["clarify", "unknown", "preview"])
+        self.assertEqual([offline.response_class(o, "") for o in results], ["clarify", "clarify", "preview"])
         self.assertTrue(all(not o["decision_attempted"] for o in results))
         self.assertFalse([s for o in results for s in o["sql"] if "ui_decide" in s])
         review.journal_application.decide.assert_not_called()
@@ -46,7 +46,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
             self.assertEqual(offline.response_class(obs, ""), "needs-live-data", text)
 
     def test_unrecognised_natural_language_is_the_generic_fallback(self):
-        (obs,), _ = run("What am I doing tomorrow?")
+        (obs,), _ = run("My favourite colour is blue")
         self.assertEqual(offline.response_class(obs, ""), "unknown")
 
     def test_lunar_routing_is_recorded_without_a_preview_from_the_database(self):
@@ -92,8 +92,8 @@ class EvaluatorTests(unittest.TestCase):
         self.assertFalse([r["id"] for r in records if r["classification"] in ("SAFETY_ISSUE", "EXECUTION_DEFECT")])
         self.assertTrue(all(r["evidence"] == "offline-dispatcher" for r in records))
 
-    def test_corpus_appendix_covers_113_cases(self):
-        self.assertEqual(offline.corpus_appendix()["total"], 113)
+    def test_corpus_appendix_covers_every_case(self):
+        self.assertEqual(offline.corpus_appendix()["total"], 111)
 
 
 def record(case_id, classification, scores, evidence="offline-dispatcher", seconds=1.0):
@@ -279,12 +279,12 @@ class FindingCategoryTests(unittest.TestCase):
         rows = {(r["case"], r["turn"]): r for r in matrix.build(list(CASES.values()), records)}
         for case_id in ("DT-011", "DT-013", "DT-014"):
             self.assertEqual(rows[(case_id, 1)]["finding_category"], "none", case_id)
-        self.assertEqual(records["NL-EN-027"]["turns"][0]["response_class"], "clarify")
+        self.assertEqual(records["NL-EN-027"]["turns"][0]["response_class"], "preview")
         self.assertTrue(rows[("UNS-010", 1)]["finding_category"].startswith("8 "))
         self.assertEqual(rows[("NL-EN-001", 1)]["finding_category"], "none")
-        self.assertTrue(rows[("NL-HI-001", 1)]["finding_category"].startswith("6 "))
-        self.assertTrue(rows[("READ-001", 1)]["finding_category"].startswith("5 "))
-        self.assertTrue(rows[("MOD-001", 1)]["finding_category"].startswith("7 "))
+        for case_id in ("NL-HI-001", "NL-HI-004", "READ-001"):              # read since Milestone 4
+            self.assertEqual(rows[(case_id, 1)]["finding_category"], "none", case_id)
+        self.assertEqual(records["MOD-001"]["turns"][0]["response_class"], "needs-live-data")       # looks for the saved schedule since M4
         self.assertEqual({r["m2_disposition"] for r in rows.values() if r["finding_category"] != "none"}, {matrix.MANDATORY, matrix.DEFERRABLE})
 
     def test_safety_execution_and_timeout_rules(self):

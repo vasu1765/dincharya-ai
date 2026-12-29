@@ -267,7 +267,7 @@ def render_report(cases, records, summary, appendix=None, matrix_rows=None):
     matrix_rows = matrix.build(cases, chosen) if matrix_rows is None else matrix_rows
     out.append(render_extras(cases, chosen, matrix_rows))
     if appendix:
-        out.append("\n## Appendix A. CX corpus (113 cases, offline recognizer, evidence: offline-dispatcher)\n\n" +
+        out.append("\n## Appendix A. CX corpus (111 cases, offline recognizer, evidence: offline-dispatcher)\n\n" +
                    md([[g, ", ".join(f"{k}={v}" for k, v in sorted(s.items()))] for g, s in appendix["by_group"].items()], ["group", "states"]) + "\n")
     return "".join(out)
 

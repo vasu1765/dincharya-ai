@@ -486,7 +486,8 @@ def gate(env, plan, now, **values):
 def classify(text, buttons, manifest):
     """Reply class from text AND controls. Controls are recognised only in the exact shapes the application emits:
     a Confirm/Cancel pair on one proposal (preview), a rule page (`Your schedules · page`, `rule/<uuid>` controls
-    labelled Modify/Cancel/Pause n), the paused page (`Resume <title>`), or a conflict disclosure page
+    labelled Modify/Cancel/Pause n), the paused page (`Resume <title>`,
+    `Cancel <title>`), or a conflict disclosure page
     (`Conflicts: Page i of N`, Details/Don’t save and, on the last page only, Save anyway)."""
     text = text or ""
     if buttons:
@@ -500,7 +501,7 @@ def classify(text, buttons, manifest):
                     re.fullmatch(r"(Modify|Cancel|Pause) [1-9][0-9]*", label) for label in labels):
                 return "rules-page"
             if re.match(r"Paused schedules(?:\n|$)", text) and all(
-                    label.startswith("Resume ") and len(label) > 7 for label in labels):
+                    re.fullmatch(r"(?:Resume|Cancel) .+", label, re.S) for label in labels):
                 return "paused-page"
         lines = text.splitlines()
         headings = [i for i, line in enumerate(lines) if line.startswith("Conflicts: Page")]

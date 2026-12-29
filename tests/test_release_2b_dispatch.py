@@ -48,6 +48,8 @@ class DispatcherTest(TestCase):
             result.fetchone.return_value = ("applied",)
         elif "ui_bind_preferences" in sql:
             pass
+        elif "to_regprocedure('beta.ui_single_date_changes" in sql:
+            result.fetchone.return_value = (False,)
         elif "ui_reply" in sql:
             result.fetchone.return_value = (uuid4(),)
         elif "ui_finish" in sql:
@@ -133,7 +135,7 @@ class DispatcherTest(TestCase):
                        "If I cancel the meeting, what happens?", "kal yoga schedule mat karo"):
             with self.subTest(phrase=phrase):
                 answer = self.route(phrase)
-                self.assertIn("explicitly", answer.lower())
+                self.assertRegex(answer, "state explicitly|Nothing was drafted")
         self.assertFalse(any("draft" in sql or "ui_change_revision" in sql for sql, _ in self.calls))
 
     def test_local_lunar_recognition_preserves_qualification_gate(self):
@@ -571,6 +573,6 @@ class DispatcherTest(TestCase):
         self.assertIn("Smarta (Drik Panchang): 15 August",choice)
         self.assertIn("Vaishnava (ISKCON Delhi): 16 August",choice)
         self.assertEqual(self.route("/observance janmashtami 2026").count("04 September"),1)
-        self.assertIn("need a reviewed",self.route("/observance janmashtami 2028"))
+        self.assertIn("no checked date",self.route("/observance janmashtami 2028"))
         self.lookup.assert_not_called()
         self.assertFalse(any("draft" in sql for sql,_ in self.calls))

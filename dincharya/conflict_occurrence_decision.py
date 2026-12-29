@@ -196,6 +196,15 @@ class OccurrenceGateway:
         UUID(review), UUID(ticket)
         return (review, ticket) + tuple(row[2:6])
 
+    def reserve_held_question(self):
+        """Reserve a new message for the longest waiting question that can be answered, or None.
+
+        Row: (review_id, ticket, title, conflict_start, candidate_count, more)."""
+        _idle(self.gateway)
+        if self.gateway.execute("SELECT to_regprocedure('beta.reserve_held_question(bigint,bigint)') IS NOT NULL").fetchone() != (True,):
+            return None
+        return self.gateway.execute("SELECT * FROM beta.reserve_held_question(%s,%s)", (self.owner, self.bot)).fetchone()
+
     def finish_dismissal_prompt(self, ticket, message):
         _idle(self.gateway)
         if type(message) is not int or message <= 0:

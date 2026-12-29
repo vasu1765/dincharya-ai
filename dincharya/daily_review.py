@@ -1,6 +1,7 @@
 """Isolated daily UX candidate. Only injected recording transport; no poll or HTTP client."""
 from datetime import datetime, timedelta
 import hmac
+import sys
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -181,6 +182,9 @@ class Review:
             raise RuntimeError("UI operation requires inspection")
         return message
 
+    def remember_draft(self,u,m,proposal,message,now,offsets):
+        """The live review keeps the newest preview, so that the next message can change it."""
+
     def remember_recurrence(self,proposal,text):
         """Keep how a previewed schedule repeats, so its confirmation can say it again. In memory only."""
         known=self.__dict__.setdefault("recurrences",{})
@@ -316,8 +320,7 @@ class Review:
             return reply("The first date passed before the preview was ready. Please send the request again.")
         if row is None:
             if "change_target" in u and getattr(self,"gregorian_recurrence",False):
-                return reply("That schedule can’t be replaced. It may have changed: open /rules and try again. "
-                             "If you skipped or moved one of its dates, cancel it and create a new one.")
+                return reply(self.not_replaced(u))
             return reply("That schedule is no longer active. Open /rules for the current list.")
         p,ticket,heading=row
         lines=[heading,recurrence or reviewed_time(day,clock,duration)]
@@ -331,6 +334,8 @@ class Review:
         if outside_projection:
             lines.append("The first date is more than 400 days away. It appears in your agenda closer to the time.")
         text="\n".join(lines)+u.get("preview_note","")
+        if "change_target" in u and getattr(self,"daily",False):
+            text+=self.lost_changes(u["change_target"])
         confirm,cancel = ("Confirm","Cancel")
         if "preference_snapshot" in u:
             from dincharya.preference_review import LABELS
@@ -343,9 +348,10 @@ class Review:
             text+="\n"+(self.overlap_advice if known else
                         "If that is the schedule you are replacing, you can confirm. Otherwise choose another time.")
         self.remember_recurrence(p,recurrence)
-        self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
+        message=self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text=text,
             reply_markup={"inline_keyboard":[[{"text":label,"callback_data":f"{action}/{p}"}
                 for label,action in ((confirm,"confirm"),(cancel,"cancel"))]]}))
+        self.remember_draft(u,m,p,message,now,v["offset_minutes"])
         return "preview"
 
     def overlaps(self,day,clock,duration):
@@ -415,6 +421,8 @@ class Review:
             text=self.decided_text(status,title,token,day,clock,timing[0] if timing else None)
             if status=="active" and self.decision_reminders:
                 text+=self.committed_reminders(token)
+            elif status=="occurrence_moved":
+                text+=self.move_reminders(token)
             body=dict(chat_id=self.owner,message_id=m["message_id"],text=text,reply_markup={"inline_keyboard":[]})
         elif method=="answerCallbackQuery":
             body=dict(callback_query_id=q["id"],text=NOTICE[status])
@@ -425,6 +433,17 @@ class Review:
             raise RuntimeError("Unexpected UI operation")
         self.emit(ticket,method,body)
         return NOTICE[status]
+
+    def move_reminders(self,proposal):
+        """What a date moved so near loses: the reminders whose time has passed. As for a new schedule."""
+        try:
+            rows=self.conn.execute("SELECT * FROM beta.ui_move_reminders(%s,%s,%s)",(self.owner,self.bot,proposal)).fetchall()
+        except Exception as error:
+            print(f"operation=move_reminders error={type(error).__name__}",file=sys.stderr,flush=True)
+            return "\nI could not check the reminders of this date. Some may be too late to be sent."
+        missed=[minutes for minutes,elapsed in rows if elapsed]
+        return ("\nToo late for this date, not sent: "+reminder_notes(missed) if missed else "")+(
+            "\nNo reminder will be sent for this date." if missed and len(missed)==len(rows) else "")
 
     def committed_reminders(self,proposal):
         # The decision and edit reservation are already committed. This optional

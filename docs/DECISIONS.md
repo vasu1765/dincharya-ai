@@ -1,5 +1,31 @@
 # Development decisions
 
+## D32 — No language model in M4; M3 corrective release approved; order of the next steps (27 December 2026)
+
+- **Language-model inference is deferred** until the owner has a machine with more memory or a better graphics card, or decides to use cloud inference.
+  None of the four local models was accurate enough ([evaluation](engineering/M4-MODEL-EVALUATION.md)). M4 is deterministic, and inference stays off.
+- **Kept for that day:** the typed provider boundary (`scripts/ollama_provider.py` and the interpretation interface), `scripts/model-eval.py`,
+  `scripts/model-accuracy.py`, `scripts/model-worker-delay.py`, the results, and the independent sets `tests/corpus/adhyayan-eval.json`,
+  `adhyayan-eval-2.json` and `unseen.json`. The second set and the unseen sentences stay held out. No more work on small models now.
+- **M3 corrective release `ad4bb3f`** is approved for installation by the owner.
+- **M4 release `89e603b`** follows after M3 is accepted, with backup, trial migration, snapshot, rollback and restore check as rehearsed.
+- The lost expiry warning in one rare moment is accepted for personal use (BL-33).
+- No further comprehensive review or repeated full test run unless source changes or a new functional defect is found.
+- Heavy tests do not run while the owner upgrades the personal system.
+
+## D31 — Milestone 4 decisions; release 759800b approved (27 December 2026)
+
+- The owner approves installing M3 release `759800b`, with its source re-adoption record.
+- All seven M4 questions are approved as recommended ([specification, section 8](M4_INTELLIGENCE_SPEC.md)).
+- **The hybrid design stays.** The deterministic parser comes first and is measured on the 400 sentences. Then a local model is evaluated for two uses:
+  the sentences that are still not understood, and Adhyayan's explanations and assessments. No cloud or paid model.
+- Approved features: a warning 14 days before a lunar schedule's dates run out, cancelling a paused schedule, and automatic continuation of a lunar
+  schedule across adjacent qualified calendar periods.
+- After M3 personal acceptance, the M2 approval locks on the parser are removed from `dincharya/recurring_intent.py`, `dincharya/beta_preview.py` and
+  `tests/test_beta_cycle1.py`. Ordinary regression tests and review still apply to them.
+- M4 may be prepared now. Its main packages start, without further approval, when M3 personal acceptance has passed. Merging and installing stay
+  owner decisions. Claude and its subagents do the work until 3 January; Codex reviews only critical integration and database changes.
+
 ## D30 — 35-day approvals, weekly restore check, date corrections (27 December 2026)
 
 - The owner approved approvals of 35 days. `e0038_02` lets the database accept exactly 7 or 35 days; releases and renewals now ask for 35.

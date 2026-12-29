@@ -14,6 +14,7 @@ from dincharya.authority_journal import canonical
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/upgrade-session.py"
 U = runpy.run_path(str(SCRIPT), run_name="upgrade_session_test")
 
+INSTALLED = "0123456789ab"
 
 class UpgradeSession(unittest.TestCase):
     def setUp(self):
@@ -87,13 +88,13 @@ class UpgradeSession(unittest.TestCase):
 
     def installed(self, suffix="", approval=b"now", record=None, **state):
         """A completed session directory of the installed release (or of one of its renewals)."""
-        work, custody = self.dir / f"state/m2-release-{U['INSTALLED']}{suffix}", self.dir / f"chain/renewal{suffix}/launch-custody"
+        work, custody = self.dir / f"state/m2-release-{INSTALLED}{suffix}", self.dir / f"chain/renewal{suffix}/launch-custody"
         for folder in (work, custody, self.dir / "state/operator"):
             folder.mkdir(parents=True, mode=0o700, exist_ok=True)
         for folder in (self.dir / "state", self.dir / "chain", custody.parent):
             folder.chmod(0o700)
         launch = suffix.encode() + b"{}"
-        pins = dict(revision=U["INSTALLED"] + "0" * 28, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p",
+        pins = dict(revision=INSTALLED + "0" * 28, operator_root=str(self.dir / "operator"), db_container="c", recipient_pem="p",
                     recipient_sha256="q", recovery_key="r", recovery_key_sha256="s", custody_sha256=sha256(launch).hexdigest(),
                     env_file=str(custody.parent / "compose.env"))
         progress = dict(done=["CUTOVER", "PARK"], results=dict(PARK=dict(custody_sha256=pins["custody_sha256"]),
@@ -149,10 +150,10 @@ class UpgradeSession(unittest.TestCase):
                 U["operation_lock"]()
 
     def test_an_interrupted_upgrade_starts_again_until_its_cutover(self):
-        space, revision, made = U["next_attempt"].__globals__, "b" * 40, []
+        space, revision, made, changed = U["next_attempt"].__globals__, "b" * 40, [], [True]
 
         def target(number):
-            return dict(work=str(self.dir / f"m2-release-{'b' * 12}{f'-attempt-{number}' if number > 1 else ''}"))
+            return dict(operator_root="", work=str(self.dir / f"m2-release-{'b' * 12}{f'-attempt-{number}' if number > 1 else ''}"))
 
         def render(target, hours, scope, migrated):
             made.append((scope == U["CODE_SCOPE"], migrated))
@@ -163,7 +164,7 @@ class UpgradeSession(unittest.TestCase):
             self.write(f"{work.name}/progress.json", canonical(dict(state, done=list(done), started=started, results={})))
             return work / "session-plan.json"
 
-        with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render):
+        with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render, database_changed=lambda _: changed[0]):
             plan = lambda: U["next_attempt"](revision)[0]
             self.assertEqual(plan().parent.name, "m2-release-" + "b" * 12)
             ends(1, ["BACKUP"])                                  # nothing changed yet: afresh, with the migration
@@ -185,7 +186,12 @@ class UpgradeSession(unittest.TestCase):
             for done, started in (((), "CUTOVER"), (("CUTOVER",), None)):
                 fourth = ends(4, done, started)
                 self.assertEqual(U["next_attempt"](revision), (fourth, True))                 # the same plan goes on
-            ends(4, ["CUTOVER", "PARK"])
+            changed[0] = False                                    # a release without database files is code only
+            ends(4, ["BACKUP"])
+            self.assertEqual((plan().parent.name[-9:], made[-1]), ("attempt-5", (True, True)))
+            ends(3, ["BACKUP"])
+            self.assertEqual((plan(), made[-1])[1], (True, False))
+            ends(5, ["CUTOVER", "PARK"])
             with self.assertRaisesRegex(U["Stop"], "already installed"):
                 plan()
 

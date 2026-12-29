@@ -1,5 +1,5 @@
 """Bounded daily read intents and their deterministic presentation."""
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 import re
 
 from dincharya import telegram_ui as ui
@@ -45,8 +45,10 @@ If something is missing, I ask and offer buttons. You can also type the answer.
 Change or stop: open /rules, or say Cancel Yoga, Pause Yoga or Modify Yoga.
 Find one: /rules yoga · /rules weekly · /rules paused
 Explained: /settings help · /help lunar · /details before a Panchang question
-/abort drops an unfinished request. /observance janmashtami 2026 shows checked festival dates.
-I can’t schedule festivals or read photos and voice messages."""
+/abort drops an unfinished request. /observance diwali 2027 shows checked festival dates.
+Lunar dates: /tithi ekadashi, or “When is the next Ekadashi?”
+Beside a festival: Remind me 2 days before Diwali at 9 AM
+I can’t repeat festivals every year, or read photos and voice messages."""
 LUNAR_HELP = """Lunar words, in short
 
 Tithi: a lunar day. There are 30 in a lunar month, and the one at sunrise names the day.
@@ -56,6 +58,10 @@ Adhika: an extra lunar month, added about every third year. An ordinary month is
 
 Example: Schedule Puja every Shukla Ekadashi at 6 AM
 Set your usual choice once: /settings lunar_convention"""
+
+HELD_HELP = """When two dates overlap, the later one can be put on hold: it is kept, but it sends no reminder.
+/held asks about each clash. Keep it, and that date goes ahead with its reminders. Leave it out, and only that date is dropped.
+Every other date of the schedule stays as it is."""
 
 
 AGENDA_ROWS = 15        # the calendar returns one more than this for a day when there are others
@@ -76,13 +82,13 @@ def reminder_text(offsets):
     return ui.reminders(offsets)
 
 
-def agenda(rows, now, command, more=None):
-    """Appointments by day: a time, a length when one was given, and the title. IST throughout."""
-    first = now.astimezone(IST).date() + timedelta(days=command == "/tomorrow")
+def agenda(rows, now, command, more=None, day=None):
+    """Appointments by day: a time, a length when one was given, and the title. IST throughout. `day` is for "/day"."""
+    first = day or now.astimezone(IST).date() + timedelta(days=command == "/tomorrow")
     week = command == "/upcoming"
     last = first + timedelta(days=6 if week else 0)
     lines = [f"Next 7 days: {ui.day(first, year=False)} to {ui.day(last)} (IST)" if week else
-             f"{command[1:].title()}, {ui.day(first)} (IST)"]
+             (f"{ui.day(first)} (IST)" if day else f"{command[1:].title()}, {ui.day(first)} (IST)")]
     shown = first if not week else None
     if more is None:
         rows, more = rows[:AGENDA_ROWS], len(rows) > AGENDA_ROWS
@@ -102,3 +108,39 @@ def agenda(rows, now, command, more=None):
     if not rows:
         lines.append("No appointments.")
     return ui.fit("\n".join(lines))
+
+
+WINDOWS = {"morning": (6, 12), "afternoon": (12, 17), "evening": (17, 21), "night": (21, 24), "tonight": (21, 24), "": (6, 22)}
+
+
+def availability(rows, day, now, period="", minutes=0, start=None):
+    """What is free on `day`: in a part of the day, or for `minutes` from the clock `start`."""
+    midnight = datetime.combine(day, time(), IST)
+    first, last = (midnight + timedelta(hours=n) for n in WINDOWS[period])
+    if start is not None:
+        first = datetime.combine(day, start, IST)
+        last = first + timedelta(minutes=minutes)
+    items = [(begins.astimezone(IST), (ends or begins).astimezone(IST), title) for title, begins, ends, *_ in rows]
+    moment = timedelta(minutes=1)                               # what has no length counts for its first minute
+    busy = [item for item in items if item[0] < max(last, first + moment) and max(item[1], item[0] + moment) > first]
+    head = f"{ui.day(day)} (IST)"
+    shown = [f"{ui.clock(b)}{f' to {ui.clock(e)}' if e > b else ''} · {title}" for b, e, title in busy]
+    if start is not None:
+        when = ui.clock(first) + (f" to {ui.clock(last)}" if minutes else "")
+        return "\n".join([head, f"You are busy at {when}:" if busy else f"You are free at {when}. Nothing is scheduled.", *shown])
+    gaps, at = [], max(first, now.astimezone(IST).replace(second=0, microsecond=0))
+    for begins, ends, _ in sorted(busy):
+        gaps.append((at, begins))
+        at = max(at, ends)
+    gaps = [f"{ui.clock(a)} to {ui.clock(b)}" for a, b in [*gaps, (at, last)] if (b - a) >= timedelta(minutes=minutes or 1)]
+    need = f" for {ui.length(minutes)}" if minutes else ""
+    lines = [head, f"Free{need}: {', '.join(gaps)}" if gaps else f"Nothing is free{need} between {ui.clock(first)} and {ui.clock(last)}.", *(["Busy:"] + shown if shown else [])]
+    if any(e == b for b, e, _ in busy):
+        lines.append("An entry with one time has no length, so I count only its start.")
+    return ui.fit("\n".join(lines))
+
+
+def overlapping(rows):
+    """Pairs of appointments that run at the same time."""
+    items = sorted((b.astimezone(IST), (e or b).astimezone(IST), title) for title, b, e, *_ in rows)
+    return [(a, b) for n, a in enumerate(items) for b in items[n + 1:] if b[0] < a[1] or b[0] == a[0]]

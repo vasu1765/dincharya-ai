@@ -1,4 +1,4 @@
-"""Run the existing 113-case CX-001 corpus through the offline recognizer."""
+"""Run the existing 111-case CX-001 corpus through the offline recognizer."""
 import ast
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +17,7 @@ def fixtures():
             key = node.targets[0].id
             if key in GROUPS:
                 assignments[key] = ast.literal_eval(node.value)
-    if set(assignments) != set(GROUPS) or sum(map(len, assignments.values())) != 113:
+    if set(assignments) != set(GROUPS) or sum(map(len, assignments.values())) != 111:
         raise Refused("The offline corpus inventory is incomplete")
     return assignments
 

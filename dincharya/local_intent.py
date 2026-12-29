@@ -1,6 +1,6 @@
 """Conservative local language recognition. Results never authorize writes."""
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 import re
 
 from dincharya.daily_queries import read_command
@@ -29,9 +29,6 @@ MISSING_CLOCK = re.compile(
     rf"(?:please\s+)?(?:schedule|book|create|add)\s+(?P<title>[\w][\w '\-]{{0,59}}?)\s+"
     rf"(?P<when>{CIVIL_WHEN}|{WEEKDAY_CLAUSE})", re.I)
 WEEKDAY_WITH_CLOCK = re.compile(rf"Schedule\s+.+?\s+{WEEKDAY_CLAUSE}\s+(?:at|from)\b", re.I)
-HINGLISH = re.compile(
-    r"^(?P<when>aaj|kal)\s+(?P<period>subah|shaam)\s+(?P<hour>\d{1,2})\s+baje\s+"
-    r"(?P<title>[\w][\w '\-]{0,59}?)\s+schedule\s+karo[.!]?$", re.I)
 LUNAR = re.compile(r"\b(?:tithi|ekadashi|purnima|amavasya|lunar)\b|तिथि|एकादशी|पूर्णिमा|अमावस्या", re.I)
 
 
@@ -90,12 +87,7 @@ def _legacy_recognize(text, now, preferences=None):
         return Recognition("clarify", "cancel" if re.search(r"cancel|delete|remove|रद्द", raw, re.I) else "modify",
                            reason="select_owner_bound_rule")
     match = PATTERN.fullmatch(raw.rstrip(".!"))
-    hindi = HINGLISH.fullmatch(raw)
-    if hindi:
-        if hindi["when"].casefold() == "kal":
-            return Recognition("clarify", "create", reason="ambiguous_kal")
-        match_data = (hindi["title"], "today", hindi["hour"] + (" AM" if hindi["period"].casefold() == "subah" else " PM"), "")
-    elif match:
+    if match:
         match_data = (match["title"], match["when"], match["clock"], match["tail"])
     else:
         return Recognition("unresolved")
@@ -174,6 +166,9 @@ def refuses(text):
 
 
 def identify_action(text):
+    """The action word outside a quoted title, and whether the sentence asks for it."""
+    if not QUOTED_COMMAND.search(text):
+        text = TITLE.sub('"title"', text)
     actions = [name for name, pattern in ACTIONS.items() if pattern.search(text)]
     if not actions:
         return None
@@ -286,6 +281,8 @@ def recognize(text, now, preferences=None, *, allow_duration=False):
         return Recognition("clarify", "create", reason=REFUSED)
     action = identify_action(text)
     parameters = extract_parameters(text)
+    if "observance" in parameters and "observance" not in extract_parameters(TITLE.sub("x", text)):
+        del parameters["observance"]            # "Holi shopping" in quotes is only a name
     if action and not action.affirmative:
         return Recognition("clarify", action.kind, parameters, reason=action.reason)
     missing = MISSING_CLOCK.fullmatch(text.strip().rstrip(".!")) if action and action.kind=="create" else None

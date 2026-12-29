@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from dincharya import conflict_disclosure_receipt as disclosure
 from dincharya import telegram_ui as ui
 from dincharya.conflict_occurrence_decision import OccurrenceRefused, PreviewReceipt
+from dincharya.conflict_review_notice import question_text
 from dincharya.conflict_rule_transition import TransitionRefused
 
 MAX_CALLBACK_BYTES = 64
@@ -186,19 +187,29 @@ class ActionRouter:
     def present_held_review(self):
         """Owner-requested recovery entry (B2.1): reserve a fresh dismissal prompt for a still-held review that can no longer
         be decided, send it with one Dismiss button, then acknowledge the message so it becomes a valid dismissal origin.
+        Without one, ask the longest waiting open question again, with a Review button.
         Independent of the original notice, its acknowledgement and the withheld conflict row. Returns the review id or None.
         """
+        self.held_unsent = False
         row = self.occurrence.reserve_dismissal_prompt()
-        if row is None:
-            return None
-        review, ticket, title, start, count, reason = row
-        text = dismissal_prompt_text(title, start, count, reason)
+        if row is not None:
+            review, ticket, title, start, count, reason = row
+            text, button = dismissal_prompt_text(title, start, count, reason), ("Dismiss", make_action_data("dismiss", review))
+        else:
+            row = self.occurrence.reserve_held_question()
+            if row is None:
+                return None
+            review, ticket, title, start, count, more = row
+            review, button = str(review), ("Review", make_action_data("review", str(review)))
+            text = question_text(title, start, count) + (
+                f"\n{more} more {'question is' if more == 1 else 'questions are'} waiting. Answer this one, then send /held again." if more else "")
         try:
-            sent = self.transport.send(self.owner, text, [("Dismiss", make_action_data("dismiss", review))])
+            sent = self.transport.send(self.owner, text, [button])
         except Exception:
-            return None                              # uncertain: the prompt stays unacknowledged; the owner may ask again
+            sent = None                              # uncertain: the prompt stays unacknowledged; the owner may ask again
         origin = sent.get("message_id") if isinstance(sent, dict) else None
         if not _positive(origin) or not self.occurrence.finish_dismissal_prompt(ticket, origin):
+            self.held_unsent = True
             return None
         self._dismissal_prompts.setdefault(review, set()).add(origin)
         return review
@@ -298,8 +309,13 @@ class ActionRouter:
                 expected = self.occurrence.notice_origin(review)
             except Exception:
                 return ActionResult(False, "review", "notice unavailable")
-        if (self.durable or expected is not None) and origin != expected:
-            return ActionResult(False, "review", "mismatch: origin")
+        if (self.durable or expected is not None) and origin != expected and origin not in self._dismissal_prompts.get(review, ()):
+            try:                                     # after a restart: a message that /held sent
+                known = self.durable and origin in self.occurrence.dismissal_origins(review)
+            except Exception:
+                return ActionResult(False, "review", "origin unavailable")
+            if not known:
+                return ActionResult(False, "review", "mismatch: origin")
         try:
             receipt = self.present_offer(review)
         except Exception:

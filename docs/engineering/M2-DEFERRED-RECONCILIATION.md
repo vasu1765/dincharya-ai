@@ -86,4 +86,4 @@ So 18 + 1 + 5 = 24. The register alone never had 24. The last five waited for lu
 | Laptop asleep or bot off | Messages older than 60 seconds get no reply. Reminders more than five minutes late are cancelled, not sent | Accept while it runs on the laptop. Send again if there is no answer |
 | A send with an unknown result (BL-11) | Never sent again; background operation stops until you look | Decided: keep. Revisit in M5 |
 | Lunar schedules | They can only be cancelled and made again, not modified | Accept for now |
-| A paused study plan or schedule | Resume it before cancelling, so also before finishing its goal | **Decide:** allow cancelling while paused. Recommended for the next small release |
+| A paused study plan or schedule | Resume it before cancelling, so also before finishing its goal | Approved (D31). Built for M4: [WP9](M4-ASSIGNMENTS.md) |

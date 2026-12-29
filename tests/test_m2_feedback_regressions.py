@@ -114,7 +114,7 @@ class StrictTimeAndDuration(unittest.TestCase):
                      "Schedule Dentist tomorrow at 0 AM", "Schedule Dentist tomorrow at 5",
                      "Schedule Dentist tomorrow at 5 PM for 0 minutes", "Schedule Dentist tomorrow at 5 PM for 25 hours",
                      "Schedule Dentist tomorrow at 5 PM for 1441 minutes", "Schedule Dentist tomorrow at 5 PM for -1 hours",
-                     "Schedule Dentist tomorrow at 5 PM for 1.5 hours", "Schedule Dentist tomorrow from 5 PM to 4 PM",
+                     "Schedule Dentist tomorrow from 5 PM to 4 PM",
                      "Schedule Dentist tomorrow from 5 PM to 6:61 PM", "Schedule Walk every day at 13:30 PM; none",
                      "Schedule Study every Friday at 4:30 PM; 8 days before", "Schedule Dentist on 2026-02-30 at 5 PM"):
             with self.subTest(text=text):

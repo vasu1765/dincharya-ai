@@ -12,14 +12,13 @@ from dincharya.feedback_intent import IST, OBSERVANCE, civil_relative
 from dincharya.gregorian_intent import gregorian_request, parse_gregorian
 from dincharya.historical_intent import MONTH_NUMBER
 from dincharya.lunar_intent import Clarify, DIGITS, LUNAR, TITLE
-from dincharya.local_intent import HINGLISH, recognize, schedule_command
+from dincharya.local_intent import recognize, schedule_command
 from dincharya.recurring_intent import CALENDAR_WORD, DAYS, calendar_word_in_civil_title, parse_recurring, weekday_schedule
 
 TIMES = ("7 AM", "9 AM", "1 PM", "5 PM", "7 PM", "9 PM")
 REMINDERS = (("At start", "at start"), ("15 min before", "15 minutes before"), ("1 hour before", "1 hour before"),
              ("1 day before", "1 day before"), ("No reminder", "none"))
 COMMAND = re.compile(r"(?:please\s+)?(?:schedule|book|create|add)\s+\S", re.I)
-ASKED = re.compile(r"(?:can|could|would|will) you (?:please )?((?:schedule|book|create|add)\s.+?)\s*\?*", re.I)
 POINT = re.compile(r";\s*point\s*$", re.I)
 BARE_HOUR = re.compile(r"\b(at|from|to)\s+(\d{1,2})(?![\d:./-]|\s*(?:am|pm|st|nd|rd|th|of|" + "|".join(MONTH_NUMBER)
                        + r"|min\w*|hours?|hrs?|days?|weeks?|months?|years?|times?|occurrences?)\b)", re.I)
@@ -28,11 +27,6 @@ LEAD = r"(?:\b(every year on|annually on|yearly on|on|until|through|starting(?: 
 WRITTEN = (re.compile(LEAD + rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>{MONTHS})\b(?:,?\s+(?P<year>\d{{4}})\b)?", re.I),
            re.compile(LEAD + rf"\b(?P<month>{MONTHS})\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\b(?!:)(?:,?\s+(?P<year>\d{{4}})\b)?", re.I))
 NUMERIC = re.compile(LEAD + r"(?<![\d/.-])(\d{1,2})([/.-])(\d{1,2})\3(\d{4})(?![\d/.-])", re.I)
-SHORT_DAY = re.compile(r"\b(mon|tues?|wed|thur?s?|fri|sat|sun)\b", re.I)
-AMOUNT = r"(\d{1,4}(?:\.5)?|an?|one|two|three|half an?|one and a half)"
-VAGUE = re.compile(rf"\s(?:for|lasting)\s+(?:about\s+)?{AMOUNT}(?:\s*(hours?|hrs?|h|min(?:ute)?s?|m))?"
-                   r"(?:\s+(?:and\s+)?(\d{1,2}|a half|half)(?:\s*(?:minutes?|mins?|m))?)?$", re.I)
-OVERNIGHT = re.compile(r"\sfrom\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})\s+to\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})$", re.I)
 TIMED = re.compile(r"(.+?)\s+((?:at|from)\s+\d.*)", re.I)
 LATER = re.compile(r"\s(?:for|until|through|starting|anchored|lasting)\s", re.I)
 RELATIVE = re.compile(r"(?:\b(starting|anchored|until|through|from)\s+)?(?:\bon\s+)?\b(?:(today|tomorrow|(?:the\s+)?day\s+after\s+tomorrow)|"
@@ -89,10 +83,8 @@ class Options:
         if not depth and COMMAND.match(core):
             core = self.dated(core)
             text = core + tail
-        polite = ASKED.fullmatch(text)
-        rules = ((self.asked,) if polite else (self.kal,) if HINGLISH.fullmatch(text) else (
-            self.hour, self.written_date, self.short_days, self.vague_length, self.overnight, self.bad_length, self.passed,
-            self.short_month, self.twice, self.clause, self.reminder, self.no_time, self.no_day) if COMMAND.match(text) else ())
+        rules = (self.hour, self.written_date, self.bad_length, self.passed, self.short_month, self.twice, self.clause, self.reminder,
+                 self.no_time, self.no_day) if COMMAND.match(text) else ()
         for rule in rules:
             found = rule(core, tail)
             if not found:
@@ -130,19 +122,6 @@ class Options:
         name = {0: "Today, ", 1: "Tomorrow, "}.get((day - self.local.date()).days, "")
         return name + ui.day(day, year=not name)
 
-    def asked(self, core, tail):
-        return "Do you want me to schedule this?", [("Yes, show me the preview", ASKED.fullmatch(core + tail)[1])]
-
-    def kal(self, core, tail):
-        m = HINGLISH.fullmatch(core)
-        if m["when"].casefold() != "kal":
-            return None
-        at = f"{m['hour']} {'AM' if m['period'].casefold() == 'subah' else 'PM'}"
-        today = self.local.date()
-        return ("Kal can mean two days. Which day do you mean?",
-                [(f"{name}, {ui.day(today + timedelta(days=n), year=False)}", f"Schedule {m['title']} on {today + timedelta(days=n)} at {at}")
-                 for name, n in (("Tomorrow", 1), ("Today", 0))])
-
     def hour(self, core, tail):
         found = [m for m in BARE_HOUR.finditer(_unquoted(core)) if 1 <= int(m[2]) <= 12]
         if not 1 <= len(found) <= 2:
@@ -177,46 +156,6 @@ class Options:
             first, second, year = int(m[2]), int(m[4]), int(m[5])
             return _dates(core, tail, m, dict.fromkeys((_date(year, second, first), _date(year, first, second))), today)
         return None
-
-    def short_days(self, core, tail):
-        names, plain = {name[:3]: name.title() for name in DAYS}, _unquoted(core)
-        found = list(SHORT_DAY.finditer(plain))
-        if not found:
-            return None
-        text = core
-        for m in reversed(found):
-            text = text[:m.start()] + names[m[1][:3].casefold()] + text[m.end():]
-        said = ui.words(dict.fromkeys(names[m[1][:3].casefold()] for m in found))
-        return f"Do you mean {said}?", [(f"Yes, {said}", text + tail)]
-
-    def vague_length(self, core, tail):
-        m = VAGUE.search(core)
-        if not m or m[1].isdigit() and m[2] and not m[3] and len(m[2]) > 1:
-            return None                             # already an ordinary length: something else is missing
-        amount = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "half a": .5, "half an": .5, "one and a half": 1.5}.get(m[1].casefold())
-        amount = float(m[1]) if amount is None else amount
-        more = 0 if not m[3] else 30 if "half" in m[3].casefold() else int(m[3])
-        head = core[:m.start()]
-        if m[2]:
-            hours = m[2].casefold().startswith("h")
-            if m[3] and not hours:
-                return None                         # "45 minutes 30": not a length
-            found = [round(amount * 60) + more if hours else round(amount)]
-        else:
-            found = [round(amount)] * (not m[3]) + ([round(amount * 60) + more] if amount <= 12 else [])
-        return "How long should it last?", [(ui.length(n), f"{head} for {n} minutes{tail}") for n in found if 1 <= n <= 1440]
-
-    def overnight(self, core, tail):
-        m = OVERNIGHT.search(core)
-        if not m:
-            return None
-        try:
-            start, end = (_minutes(value) for value in m.groups())
-        except Clarify:
-            return None
-        minutes = (end - start) % 1440 or 1440
-        return ("The end is before the start time. Does it end the next day?",
-                [(f"Yes, {ui.length(minutes)}", f"{core[:m.start()]} at {start // 60:02}:{start % 60:02} for {minutes} minutes{tail}")])
 
     def bad_length(self, core, tail):
         m = re.search(r"\s(?:for|lasting)\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)$", core, re.I)
@@ -312,7 +251,7 @@ class Options:
         head = re.sub(r"\s+(?:some ?time(?:\s+(?:soon|later))?|soon|later)$", "", head, flags=re.I)
         title = re.sub(r"^schedule\s+", "", head, flags=re.I)
         plain = _unquoted(title)
-        if (not 1 <= len(title.split()) <= 6 or SAYS_WHEN.search(plain) or not re.fullmatch(r'["“”\w][\w \'’"“”&.\-]*', title)
+        if (not 1 <= len(title.split()) <= 6 or SAYS_WHEN.search(plain) or not re.fullmatch(r'["“”\w][\w\u0900-\u0963 \'’"“”&.\-]*', title)
                 or any(found.search(title) for found in (LUNAR, CALENDAR_WORD, OBSERVANCE))):
             return None
         today = self.local.date()
@@ -334,12 +273,6 @@ def _joined(clauses):
 
 def _swap(text, match, value):
     return text[:match.start()] + value + text[match.end():]
-
-
-def _minutes(value):
-    from dincharya.recurring_intent import clock_text
-    hour, minute = map(int, clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", value.strip(), flags=re.I)).split(":"))
-    return hour * 60 + minute
 
 
 def _date(year, month, number):

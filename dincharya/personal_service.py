@@ -16,6 +16,24 @@ from dincharya.daily_review import IST
 from dincharya.personal_recorded import PersonalReview,Recorder,dispatch_recorded
 
 
+def roll_forward(worker):
+    """Add the coming dates of every schedule. Returns the ids of schedules that failed; each is also one log line."""
+    failed=[]
+
+    def warned(diagnostic):
+        text=diagnostic.message_primary or ""
+        if text.startswith("projection failed: "):
+            rule,state=text.split()[2:4]
+            failed.append(rule)
+            print(f"operation=projection rule={rule} sqlstate={state}",file=sys.stderr,flush=True)
+    worker.add_notice_handler(warned)
+    try:
+        worker.execute("SELECT beta.roll_forward()")
+    finally:
+        worker.remove_notice_handler(warned)
+    return failed
+
+
 def deliver_due(worker,record,owner,bot):
     item=worker.execute("SELECT * FROM beta.recording_claim()").fetchone()
     if item is None:
@@ -89,7 +107,7 @@ def main(*,recovery=None):
             if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
                 raise RuntimeError("Recording requires inspection")
             if time.monotonic()>=projection:
-                worker.execute("SELECT beta.roll_forward()")
+                roll_forward(worker)
                 projection=time.monotonic()+3600
             deliver()
             if b"\n" not in pending:

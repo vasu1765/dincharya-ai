@@ -1,10 +1,10 @@
 """Local, deterministic study requests for preview and clarification."""
-from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
 import re
 from urllib.parse import urlsplit
 
+from dincharya.adhyayan.goal_text import DATED_UNTIL, SPAN, SPENT, DateQuestion, read_date, spent, split_goal, tidy
 from dincharya.gregorian import WEEKDAYS
 from dincharya.local_intent import NEGATIVE, WRITE
 from dincharya.lunar_intent import Clarify, DIGITS
@@ -19,12 +19,11 @@ class LearningRequest:
 
 _COMMAND = re.compile(
     r"/(learn|goals|goal|topics|topic|history|resource|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
-_MONTHS = "January February March April May June July August September October November December".split()
 _DAYS = {key.lower(): i for i, day in enumerate(WEEKDAYS) for key in (day, day[:3])}
 _CLOCK = r"(?:\d{1,2}(?::\d{2})?\s*[ap]m|\d{1,2}:\d{2})"
 _MINUTES = r"(?:min(?:ute)?s?|मिनट)"
+_HOURS = r"(?:hours?|hrs?|h|ghant[ae]|घंट[ाे])"
 _PLAN_HELP = "Which days and time work? Try /plan Algebra Mon Wed 7pm 45 min."
-_GOAL_HELP = "What would you like to learn? Try /learn Algebra by 30 June 2028, beginner, 4 hours a week."
 _CHANGE_HELP = ("What should I change? Try /goal finish Algebra, /goal archive Algebra, /goal reopen Algebra, "
                 "/goal rename Algebra to Linear algebra, or /goal change Algebra by 30 July 2028, 3 hours a week.")
 _REPORT_HELP = (
@@ -39,6 +38,8 @@ def _word(value):
 
 def _title(value):
     value = value.strip()
+    if quoted := re.fullmatch(r"[\"“]([^\"“”]+)[\"”]", value):
+        value = quoted[1].strip()
     if not 1 <= len(value) <= 80 or not value.isprintable():
         raise Clarify("Which short title should I use? Try Linear algebra (1–80 characters).")
     return value
@@ -51,74 +52,27 @@ def _topic(value):
     return dict(topic=_title(parts[-1]), goal=_title(parts[0]) if len(parts) == 2 else None)
 
 
-def _date(raw, today):
-    try:
-        if re.fullmatch(r"\d{4}-\d\d-\d\d", raw):
-            result = date.fromisoformat(raw)
-        else:
-            match = re.fullmatch(r"(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?", raw, re.I)
-            if not match:
-                raise ValueError
-            day = int(match[1])
-            month = next((i for i, name in enumerate(_MONTHS, 1)
-                          if match[2].lower() in (name.lower(), name[:3].lower())), None)
-            if month is None:
-                raise ValueError
-            if not match[3]:
-                # Include the next leap day even across a non-leap century.
-                for year in range(today.year, min(today.year + 9, 10000)):
-                    if 1 <= day <= monthrange(year, month)[1] and date(year, month, day) >= today:
-                        raise Clarify(f"Which year did you mean? For example, {day} {_MONTHS[month-1]} {year}.")
-                raise ValueError
-            result = date(int(match[3]), month, day)
-    except Clarify:
-        raise
-    except ValueError:
-        raise Clarify("Which full date did you mean? Try 30 June 2028.") from None
-    if result < today:
-        raise Clarify(f"Which date from today onward works? Try {today.isoformat()}.")
-    return result
-
-
 def _goal(raw, today, change=False):
-    head, *options = re.split(r"\s*,\s*", raw)
-    if head.lower().endswith(" no deadline"):
-        head = head[:-len(" no deadline")]
-        options.insert(0, "no deadline")
-    parts = re.split(r"\s+by(?:\s+|$)", head, flags=re.I)
-    if len(parts) > 2:
-        raise Clarify(_GOAL_HELP)
-    given = {}
-    if len(parts) == 2:
-        given["target_date"] = _date(parts[1], today)
-    for option in options:
-        value = option.lower()
-        if value == "no deadline":
-            name, answer = "target_date", None
-        elif value in ("beginner", "intermediate", "advanced", "any level"):
-            name = "skill_level"
-            answer = None if value == "any level" else value
-        elif value in ("academic", "career", "language", "spiritual", "general"):
-            name, answer = "domain_tag", value
-        elif value == "no weekly limit":
-            name, answer = "weekly_minutes", None
-        elif match := re.fullmatch(rf"(\d+)\s*(hours?|hrs?|{_MINUTES})\s+(?:a week|per week|weekly)", value):
-            name = "weekly_minutes"
-            answer = int(match[1]) * (60 if match[2].startswith("h") else 1)
-            if not 1 <= answer <= 7 * 1440:
-                raise Clarify("How much time per week? Try 4 hours a week.")
-        else:
-            raise Clarify(_GOAL_HELP)
-        if name in given:
-            raise Clarify("Which single value should I use? Try /learn Algebra, beginner, 4 hours a week.")
-        given[name] = answer
-    required = ("target_date", "skill_level", "weekly_minutes")
+    """The goal in `raw`. An unreadable date is a DateQuestion that carries the rest of the goal, so one answer completes it."""
+    title, given, question = split_goal(tidy(raw), today)
     if change:
-        if not given or "domain_tag" in given:
+        if not (given or question) or "domain_tag" in given:
             raise Clarify(_CHANGE_HELP)
-        return LearningRequest("goal_change", dict(goal=_title(parts[0]), changes=given))
-    fields = {key: given.get(key) for key in (*required, "domain_tag")}
-    return LearningRequest("goal", dict(title=_title(parts[0]), **fields,
+        request = LearningRequest("goal_change", dict(goal=_title(title), changes=given))
+        if question:
+            question.request = request
+            raise question
+        return request
+    request = goal_request(_title(title), given)
+    if question:
+        question.request = request
+        raise question
+    return request
+
+
+def goal_request(title, given):
+    required = ("target_date", "skill_level", "weekly_minutes")
+    return LearningRequest("goal", dict(title=title, **{key: given.get(key) for key in (*required, "domain_tag")},
                                         missing=tuple(key for key in required if key not in given)))
 
 
@@ -241,30 +195,51 @@ def _plan(raw, today):
     weekdays = _days(match[2])
     clock = _clock(match[3])
     tail = match[4] or ""
-    duration = start = until = count = None
+    duration = start = until = count = question = None
     if length := re.match(rf"(\d+)\s*{_MINUTES}\b\s*", tail, re.I):
         duration = _duration(length[1])
         tail = tail[length.end():]
-    for clause in re.split(r"\s+(?=from |until |for )", tail, flags=re.I) if tail else ():
+    for clause in re.split(r"\s+(?=from |until |till |for )", tail, flags=re.I) if tail else ():
         if clause.lower().startswith("from ") and start is None:
-            start = _date(clause[5:].strip(), today)
-        elif clause.lower().startswith("until ") and until is None and count is None:
-            until = _date(clause[6:].strip(), today)
+            start, question = _open_date(clause[5:], today, question, "start")
+        elif clause.lower().startswith(("until ", "till ")) and until is None and count is None:
+            until, question = _open_date(clause.split(" ", 1)[1], today, question, "until")
         elif (sessions := re.fullmatch(r"for\s+(\d+)\s+sessions?", clause, re.I)) and not count and not until:
             count = int(sessions[1])
             if count < 1:
                 raise Clarify("How many sessions? Try for 12 sessions.")
         else:
             raise Clarify("Which single ending works? Try until 30 June 2028 or for 12 sessions.")
+    request = LearningRequest("plan", dict(goal=_title(match[1]), weekdays=weekdays, clock=clock,
+                                           duration=duration, start=start, until=until, count=count))
+    if question:
+        question.request = request
+        raise question
+    return check_plan(request)
+
+
+def _open_date(raw, today, question, field):
+    """(date, None), or (None, what to ask about it). Only one date of a request can wait for an answer."""
+    try:
+        return read_date(raw, today), question
+    except DateQuestion as error:
+        if question:
+            raise
+        error.field = field
+        return None, error
+
+
+def check_plan(request):
+    start, until = request.fields["start"], request.fields["until"]
     if start and until and until < start:
         raise Clarify("When should the plan end? Try until " + start.isoformat() + ".")
-    return LearningRequest("plan", dict(goal=_title(match[1]), weekdays=weekdays, clock=clock,
-                                        duration=duration, start=start, until=until, count=count))
+    return request
 
 
 def _report(raw, result):
     """`longer` holds the longer names the numbers at the end could belong to. A name in quotes is exact."""
     minutes = score = out_of = None
+    raw = raw.translate(str.maketrans("“”", '""'))
     quoted = re.fullmatch(r'(?:(.+?)\s+/\s+)?"(.+)"(?:[,\s]\s*(.*))?', raw)
     if quoted:
         names, raw = dict(topic=_title(quoted[2]), goal=_title(quoted[1]) if quoted[1] else None), quoted[3] or ""
@@ -276,9 +251,13 @@ def _report(raw, result):
             raise Clarify("What was your score? Try /done Matrices 4/5.")
         longer.append(raw)
         raw = raw[:points.start()]
-    elapsed = re.search(rf"(?:^|[,\s]+)(\d+)\s*{_MINUTES}$", raw, re.I)
+    elapsed = (re.search(rf"(?:^|[,\s]+)(\d+(?:\.\d+)?)\s*{_HOURS}(?:\s*(?:and\s+)?(\d+)\s*{_MINUTES})?$", raw, re.I)
+               or re.search(rf"(?:^|[,\s]+)()(\d+)\s*{_MINUTES}$", raw, re.I))
     if elapsed:
-        minutes = int(elapsed[1])
+        minutes = float(elapsed[1] or 0) * 60 + int(elapsed[2] or 0)
+        if minutes != int(minutes):
+            raise Clarify("How many minutes did you study? Try /done Matrices 40 min.")
+        minutes = int(minutes)
         longer.append(raw)
         raw = raw[:elapsed.start()]
         if minutes > 1440:
@@ -344,11 +323,14 @@ def _settings(raw):
 
 
 def _natural(raw):
+    raw = re.sub(r"^I would like", "I'd like", raw, flags=re.I)
     if re.fullmatch(r"(?:show (?:my )?(?:study |learning )?progress|(?:meri )?progress dikhao|"
                     r"(?:मेरी )?प्रगति दिखाओ)[.!।]?", raw, re.I):
         return "progress", ""
     if re.fullmatch(r"(?:what should I review(?: today)?|what(?:'s| is) due for review|"
-                    r"aaj kya revise karun?|आज क्या दोहराऊँ)[?.।]?", raw, re.I):
+                    r"(?:what|which topics?) (?:do|should) I (?:have to |need to )?(?:review|revise)(?: (?:today|now|next))?|(?:is there )?anything (?:to|due for) (?:review|revise|revision)(?: today)?|"
+                    r"(?:aaj )?(?:kya|kaun ?sa topic) (?:revise|dohra(?:na|un|u)?|repeat)(?: (?:karna|karun?|karoon))?(?: hai)?|aaj kya revise karun?|"
+                    r"(?:आज )?क्या (?:दोहराऊँ|दोहराऊं|दोहराना है|रिवाइज करना है|रिवाइज करूँ))[?.।]?", raw, re.I):
         return "review", ""
     if (WRITE.search(raw) or NEGATIVE.search(raw) or re.search(
             r"[?？;]|\b(?:if|unless|maybe|might|would|could|should|kya|agar|na|mat|nahi|nahin|reminder|"
@@ -357,11 +339,13 @@ def _natural(raw):
             r"remind|baje|hota|hoti|hote)\b|n['’]t\b|अगर|क्या|नही|मत |याद दिल|रिमाइंड|शायद|यदि|"
             r"कैसे|कब |बजे|होता|होती|होते|(?:^| )ना ", raw, re.I)):
         return None
-    for pattern in (r"I want to learn (.+)", r"mujhe (.+) seekhna hai", r"मुझे (.+) सीखना है"):
+    for pattern in _OPENINGS:
         if match := re.fullmatch(pattern, raw.rstrip(".!।"), re.I):
-            return "learn", match[1]
+            return "learn", ", ".join(filter(None, match.groups()))
+    if match := re.fullmatch(r"(?:start learning|learn) (.+)", raw.rstrip(".!।"), re.I):
+        return "maybe learn", match[1]
     match = re.fullmatch(rf"(?:I (?:finished|completed) (.+?)|(.+?) ho gaya|(.+?) पूरा हो गया)"
-                         rf"(?:,? (\d+ {_MINUTES}))?[.!।]?", raw, re.I)
+                         rf"(?:,?(?: in| after)? (\d+ {_MINUTES}))?[.!।]?", raw, re.I)
     if match:
         topic = match[1] or match[2] or match[3]
         if re.match(r"/|(?:i|you|he|she|we|they|can|did|do|is|are|has|have|was|were|"
@@ -370,6 +354,35 @@ def _natural(raw):
         if re.search(r"[,!।]|\.\s|\bat \d|\b(?:or|but|and then|tomorrow|every)\b", topic, re.I):
             return None
         return "done", topic + (f" {match[4]}" if match[4] else "")
+    return _studied(raw)
+
+
+_LEARN = r"(?:seekhna|sikhna|seekhni|sikhni|seekhne|सीखना|सीखनी|सीखने)"
+_OPENINGS = (
+    r"(?:I want to|I['’]d like to|I(?: am|['’]m) (?:going|planning|hoping) to|I (?:plan|wish|need|have decided|hope) to|"
+    r"my (?:goal|aim|target|plan|resolution) is to|help me(?: to)?|I['’]m trying to) (?:start (?:learning|to learn)|learn) (.+)",
+    rf"(?:mujhe|मुझे) (.+?) {_LEARN} (?:hai|है)(?:,? ({SPAN}|{DATED_UNTIL}))?",
+    rf"(?:(?:main|mai|mein|मैं) )?(.+?) {_LEARN} (?:chahta|chahti|चाहता|चाहती) (?:hoon|hun|hu|हूँ|हूं)")
+# A finished topic, or time spent on one. The gateway goes on only when the topic exists.
+_DONE_HI = r"(?:(?:is |are )?(?:done|finished|completed)|ho gay[ai]|हो (?:गया|गई|गयी)|padh (?:liya|li)|पढ़ (?:लिया|ली)|(?:khatam|khatm|complete|poora|pura|poori|puri|finish|ख़त्म|खत्म|पूरा|पूरी|समाप्त)(?: (?:ho gay[ai]|kar (?:liya|li|di|diya)|kiya|हो (?:गया|गई|गयी)|कर (?:लिया|ली|दिया|दी)|किया))?)"
+_READ_HI = r"(?:padh[ai]|padh (?:liya|li)|kiya|ki|seekh[ai]|पढ़[ाी]|पढ़ (?:लिया|ली)|किया|की|सीख[ाी])"
+_TOOK = r"(?:,? (?:(?:in|it took|took) )?(?:me )?(?P<time>{0})(?: (?:laga|lage|lag gaya|mein|me|में|लगा|लगे))?)?".format(SPENT)
+_STUDIED = tuple((result, re.compile(pattern, re.I)) for result, pattern in (
+    ("done", rf"(?:I(?: have|['’]ve)? (?:just )?)?(?:finished|completed|done|done with|finished with|(?:am|['’]m) done with)(?: with)? (?P<topic>.+?){_TOOK}"),
+    ("partial", rf"(?:I(?: have|['’]ve)? (?:just )?)?(?:studied|practi[sc]ed|revised|read|worked on|did) (?P<topic>.+?),? (?:for )?(?P<time>{SPENT})"),
+    ("partial", rf"(?:I(?: have|['’]ve)? (?:just )?)?(?:spent|did|put in) (?P<time>{SPENT}) (?:on|of|into|in|studying|learning|reading|practi[sc]ing|revising|with) (?P<topic>.+?)"),
+    ("done", rf"(?:(?:maine|मैंने) )?(?P<topic>.+?) {_DONE_HI}{_TOOK}"),
+    ("partial", rf"(?:(?:maine|मैंने) )?(?P<topic>.+?) (?P<time>{SPENT}) (?:tak |तक )?{_READ_HI}"),
+    ("partial", rf"(?:(?:maine|मैंने) )?(?P<time>{SPENT}) (?:tak |तक )?(?P<topic>.+?) {_READ_HI}")))
+
+
+def _studied(raw):
+    raw = re.sub(r"^(?:today|aaj|आज),? | (?:today|just now|aaj|आज)$", "", raw.rstrip(".!। "), flags=re.I)
+    for result, pattern in _STUDIED:
+        match = pattern.fullmatch(re.sub(r"(?<=maine |मैंने )(?:aaj|आज) ", "", raw))
+        minutes = match and match["time"] and spent(match["time"])
+        if match and (minutes or not match["time"]):
+            return "studied " + result, match["topic"] + (f" {minutes} min" if minutes else "")
     return None
 
 
@@ -387,11 +400,27 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
         if not natural:
             return None
         name, value = natural
+        if name == "maybe learn":                       # "Learn Sanskrit by 31 December 2028, beginner": only the details make it a goal
+            try:
+                _, given, question = split_goal(tidy(value), today)
+            except Clarify:
+                return None
+            if not (given or question) or re.search(r"\d\s*(?:am|pm)\b|\d:\d\d", value, re.I):
+                return None
+            name = "learn"
+        if name.startswith("studied "):
+            try:
+                found = _report(tidy(value), name.split()[1])
+            except Clarify:
+                return None
+            return LearningRequest("report", {**found.fields, "if_known": True})
         if name == "learn" and re.search(r"\d\s*(?:am|pm)\b|\d:\d\d", value, re.I):
             raise Clarify("Is that a learning goal or a time in your calendar? For a goal, send /learn and what you want to learn. "
                           "For the calendar, start with Schedule, for example: Schedule yoga tomorrow at 6 AM.")
     if len(text) > 1000 or not text.isprintable():
         raise Clarify("Could you use one line of up to 1000 characters? Try /learn Algebra.")
+    if name in ("goal", "goals", "topic", "topics", "plan", "done", "partial", "skip", "progress", "history", "settings study"):
+        value = tidy(value)
     if name == "learn":
         return _goal(value, today) if value else LearningRequest("goals", dict(archived=False))
     if name in ("goal", "goals"):

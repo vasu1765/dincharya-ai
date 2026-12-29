@@ -217,6 +217,9 @@ Main risks: a wider grammar can start to accept what it should refuse, which the
 
 ## 8. Owner decisions
 
+**Answered on 27 December 2026 (D31): all seven as recommended.** One clarification to question 5: a local model is evaluated after the improved parser has
+been measured, for the remaining sentences and for Adhyayan's explanations and assessments.
+
 Seven questions. You can answer "all as recommended", or name the ones you want different.
 "Today" is what the Milestone 3 candidate really does. It was run on 26 December 2026 with the corpus clock (Friday 11 December 2026, 11:30), without a
 database or a model. Where sections 3 to 6 say something else, this section and the [work packages](engineering/M4-ASSIGNMENTS.md) are right.

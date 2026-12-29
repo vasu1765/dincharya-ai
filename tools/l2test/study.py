@@ -1,6 +1,6 @@
 """Adhyayan journeys through the real worker, a disposable database and the local Bot API. Invented data only.
 Run: scripts/l2test.py --suite study. Each case is independent except that `opt_in` runs first when present."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import subprocess
 import time
 
@@ -174,12 +174,29 @@ def plan_approve(env):
     press(env, *plan(env, f"/plan pause {t}"))
     check(sum(r[1] == "paused" for r in rules(env, gid)) == 1, f"pause {rules(env, gid)}")
     ask(env, f"/progress {t}", "plan paused")
-    ask(env, f"/plan cancel {t}", "Resume it before")
     press(env, *plan(env, f"/plan resume {t}"))
     active(env, gid)
     press(env, *plan(env, f"/plan cancel {t}", "Its future dates and reminders stop"))
     check(not any(r[1] in ("active", "paused") for r in rules(env, gid)), f"cancel {rules(env, gid)}")
     ask(env, f"/progress {t}", "none planned", "Next topic: Vectors one")
+
+
+def plan_after_skip(env):
+    """A plan with a skipped and a moved session is changed as a whole. The preview names both; the new plan has all its dates."""
+    t = f"Resumed {tag()}"
+    gid = make(env, t, "Only topic")
+    press(env, *plan(env, f"/plan {t} Mon Tue Wed Thu Fri Sat Sun 5:50am 5 min for 20 sessions"))
+    old = active(env, gid)[0]
+    days = [r[0].astimezone(IST) for r in env.q("SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (old,))]
+    press(env, *plan(env, f"/skip-occurrence {old} {days[2]:%Y-%m-%d %H:%M}", "once?"))
+    press(env, *plan(env, f"/move-occurrence {old} {days[3]:%Y-%m-%d %H:%M} {days[3]:%Y-%m-%d} 05:57", "once?"))
+    press(env, *plan(env, f"/plan {t} move to 5:52am", "replaces the current plan", "Single-date changes are not kept", "Skipped: ", "Moved: "))
+    new = active(env, gid)
+    got = [r[0].astimezone(IST).date() for r in env.q("SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (new[0],))]
+    check(new[0] != old and new[2] == "05:52:00" and got[-1] == days[-1].date() and days[2].date() in got, f"{new} {got}")
+    ask(env, f"/progress {t}", "0 of 1 topics done")
+    check(env.q("SELECT kind,reason FROM e0034_restore.violations('beta')") == [], "restore check")
+    press(env, *plan(env, f"/plan cancel {t}"))
 
 
 def plan_reject(env):
@@ -309,8 +326,7 @@ def lifecycle(env):
     press(env, *plan(env, f"/plan {t} Tue 3:05am 30 min for 5 sessions"))
     ask(env, f"/goal finish {t}", f"/plan cancel {t}")                  # the calendar changes only by its own confirmation
     press(env, *plan(env, f"/plan pause {t}"))
-    ask(env, f"/goal archive {t}", f"/plan resume {t} and then /plan cancel {t}")     # a paused plan could be resumed later
-    press(env, *plan(env, f"/plan resume {t}"))
+    ask(env, f"/goal archive {t}", f"Send /plan cancel {t} first")      # a paused plan could be resumed later
     press(env, *plan(env, f"/plan cancel {t}"))
     save(env, ask(env, f"/goal change {t} by 30 June 2030, advanced, 3 hours a week", "Level: advanced · by 30 Jun 2030 · 180 min a week"), "180 min a week")
     check(state()[2:4] == ("advanced", 180) and str(state()[4]) == "2030-06-30", f"goal {state()}")
@@ -380,7 +396,8 @@ def two_reminders(env):
 
         first = reminder(mark)
         mark = env.api.mark()
-        save(env, press(env, *button(first, "ad/done/"))[-1], "Report saved")
+        after = press(env, *button(first, "ad/done/"))               # the second reminder may arrive just now
+        save(env, next(e for e in after if any(b["callback_data"].startswith("ad/yes/") for b in buttons(e))), "Report saved")
         second = reminder(mark)
         check("already reported" in press(env, *button(second, "ad/done/"))[-1]["body"]["text"], "one session counted twice")
         check(events(env, gid) == [("done", 20, None, None)] and item(env, y)[2] == "pending", f"events {events(env, gid)}")
@@ -528,10 +545,144 @@ def backup(env):
     press(env, *plan(env, f"/plan cancel {t}"))
 
 
+# -- deadlines as people write them -----------------------------------------------------------------------------------
+YEAR = max(2028, datetime.now(IST).year + 1)        # the owner's own year while it lies ahead
+
+
+def saved_goal(env, title):
+    return env.q("SELECT target_date,skill_level,weekly_minutes FROM adhyayan.goal WHERE title=%s AND state='active'", (title,))
+
+
+def free(env, title):
+    """The name is unused again, so each conversation runs alone or after the others."""
+    on(env)
+    if saved_goal(env, title):
+        save(env, ask(env, f"/goal archive {title}"), "archived")
+
+
+def deadline_answer(env):
+    """The owner's first message pair in the Milestone 3 acceptance, word for word."""
+    free(env, "Sanskrit")
+    ask(env, "/learn Sanskrit", "Sanskrit", "By when?")
+    ask(env, f"31st December {YEAR}", "What is your level?")
+    ask(env, "beginner", "How much time each week?")
+    entry = ask(env, "4 hours a week", "New goal: Sanskrit", f"by 31 Dec {YEAR}", "240 min a week")
+    check(not saved_goal(env, "Sanskrit"), "goal saved before confirmation")
+    save(env, entry, "Goal saved: Sanskrit")
+    check(saved_goal(env, "Sanskrit") == [(date(YEAR, 12, 31), "beginner", 240)], f"goal {saved_goal(env, 'Sanskrit')}")
+
+
+def deadline_one_line(env):
+    """The owner's second message, with its final full stop."""
+    free(env, "Sanskrit")
+    save(env, ask(env, f"/learn Sanskrit by 31 December {YEAR}, beginner, 4 hours a week.", "New goal: Sanskrit", f"by 31 Dec {YEAR}"), "Goal saved: Sanskrit")
+    check(saved_goal(env, "Sanskrit") == [(date(YEAR, 12, 31), "beginner", 240)], f"goal {saved_goal(env, 'Sanskrit')}")
+
+
+def answer_formats(env):
+    on(env)
+    wrong = []
+    for n, (deadline, level, weekly, row) in enumerate((
+            (f"December 31, {YEAR}.", "I’m a beginner", "4 hrs/week", (date(YEAR, 12, 31), "beginner", 240)),
+            (f"by the 3rd of March {YEAR}", "Intermediate.", "90 minutes per week", (date(YEAR, 3, 3), "intermediate", 90)),
+            (f"31/12/{YEAR}", "advanced level", "4h weekly", (date(YEAR, 12, 31), "advanced", 240)),
+            (f"31 दिसंबर {YEAR} तक", "any level.", "no weekly limit.", (date(YEAR, 12, 31), "unspecified", None)),
+            ("No deadline.", "Beginner!", "4 hours a week.", (None, "beginner", 240)))):
+        t = f"Formats {n} {tag()}"
+        try:
+            ask(env, f"/learn {t}", "By when?")
+            ask(env, deadline, "What is your level?")
+            ask(env, level, "How much time each week?")
+            save(env, ask(env, weekly, f"New goal: {t}"), "Goal saved")
+            check(saved_goal(env, t) == [row], f"goal {saved_goal(env, t)}, expected {row}")
+        except AssertionError as error:                             # report every format, not only the first
+            wrong.append(str(error))
+    check(not wrong, " | ".join(wrong))
+
+
+def later_dates(env):
+    """A date question from /goal change and from /plan: the next bare date answers it."""
+    on(env)
+    t = f"Later {tag()}"
+    gid = make(env, t, "Only topic")
+    ask(env, f"/goal change {t} by 31 December", "Which year")
+    save(env, ask(env, f"31st December {YEAR}", f"by 31 Dec {YEAR}"), f"by 31 Dec {YEAR}")
+    check(saved_goal(env, t)[0][0] == date(YEAR, 12, 31), f"goal {saved_goal(env, t)}")
+    ask(env, f"/plan {t} Tue 3:15am 30 min until 31 December", "Which year")
+    press(env, *plan(env, str(YEAR), f"until 31 December {YEAR}"))
+    check(len(rules(env, gid)) == 1, f"plan {rules(env, gid)}")
+
+
+def date_questions(env):
+    """A date that cannot be used gets a question about it, and the next answer still belongs to the goal."""
+    on(env)
+    t = f"Dates {tag()}"
+    ask(env, f"/learn {t}", "By when?")
+    ask(env, "31 December", "year")
+    for text in (f"05/06/{YEAR}", f"31 June {YEAR}", "31 December 2020"):
+        reply = ask(env, text)["body"]["text"]
+        check("Tithi" not in reply and "couldn’t read the day and time" not in reply and "New goal" not in reply, f"{text!r}: {reply!r}")
+    ask(env, f"5 June {YEAR}, beginner", "How much time each week?")
+    save(env, ask(env, "4 hours a week", f"New goal: {t}"), "Goal saved")
+    check(saved_goal(env, t) == [(date(YEAR, 6, 5), "beginner", 240)], f"goal {saved_goal(env, t)}")
+
+
+def unrelated_request(env):
+    """Complete requests of other domains during an open learning question are answered there and never enter the goal."""
+    on(env)
+    t, y = f"Open {tag()}", f"yoga {tag()}"
+    for text, expected in ((f"schedule {y} tomorrow at 6 AM", y), ("What was the tithi in Delhi on 2023-12-06?", "Tithi"), ("/today", "Today"),
+                           ("/progress", "progress")):
+        if text == "/progress":
+            make(env, f"Other {t}", "One topic")
+            expected = f"Other {t}"
+        ask(env, f"/learn {t}", "By when?")
+        entries = say(env, text, timeout=40)
+        check(any(expected in x for x in texts(entries)) and not any(f"New goal: {t}" in x for x in texts(entries)), f"{text!r}: {texts(entries)}")
+        if y in text:
+            check(confirmation(entries), "no calendar preview")
+    check(one(env, "SELECT count(*) FROM adhyayan.goal WHERE title LIKE %s", f"{t}%") == (0,), "goal without a confirmation")
+    check(one(env, "SELECT count(*) FROM beta.proposal WHERE title=%s", y) == (1,), "calendar draft")
+
+
+def calendar_question(env):
+    """The last question asked owns a bare date."""
+    on(env)
+    letters = tag().translate(str.maketrans("0123456789", "ghijklmnop"))        # the calendar asks for the day only when no digit is in the name
+    day, t, y = today() + timedelta(days=30), f"Asked {tag()}", f"walk {letters}"
+    ask(env, f"/learn {t}", "By when?")
+    ask(env, f"schedule {y} at 6 AM", "Which day?")
+    entries = say(env, day.isoformat(), timeout=30)
+    check(any(y in x for x in texts(entries)) and confirmation(entries), f"calendar answer: {texts(entries)}")
+    check(one(env, "SELECT starts FROM beta.proposal WHERE title=%s", y) == (day,), "calendar draft date")
+    ask(env, f"schedule again {y} at 6 AM", "Which day?")
+    ask(env, f"/learn {t}", "By when?")
+    ask(env, f"31st December {YEAR}", "What is your level?")
+    check(one(env, "SELECT count(*) FROM beta.proposal WHERE title=%s", f"again {y}") == (0,), "learning answer reached the calendar")
+    check(not saved_goal(env, t), "goal without a confirmation")
+
+
+def restart_question(env):
+    """Open questions live in memory. After a restart a late answer changes nothing, and the full request works."""
+    on(env)
+    t = f"Resume {tag()}"
+    ask(env, f"/learn {t}", "By when?")
+    env.restart()
+    reply = ask(env, f"31st December {YEAR}")["body"]["text"]
+    check("New goal" not in reply and not saved_goal(env, t), f"answer after restart: {reply!r}")
+    save(env, ask(env, f"/learn {t} by 31st December {YEAR}, beginner, 4 hours a week.", f"New goal: {t}"), "Goal saved")
+    env.restart()
+    check(saved_goal(env, t) == [(date(YEAR, 12, 31), "beginner", 240)], f"goal {saved_goal(env, t)}")
+
+
 CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
+    ("L2-AD-PLAN-AFTER-SKIP", plan_after_skip),
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
     ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup),
+    ("L2-AD-DEADLINE-ANSWER", deadline_answer), ("L2-AD-DEADLINE-ONE-LINE", deadline_one_line), ("L2-AD-ANSWER-FORMATS", answer_formats),
+    ("L2-AD-DATE-QUESTIONS", date_questions), ("L2-AD-LATER-DATES", later_dates), ("L2-AD-UNRELATED-REQUEST", unrelated_request), ("L2-AD-CALENDAR-QUESTION", calendar_question),
+    ("L2-AD-RESTART-QUESTION", restart_question),
 ]

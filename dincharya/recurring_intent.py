@@ -21,7 +21,7 @@ CIVIL_SCHEDULE = re.compile(
     r"(?:on|दिनांक|tareekh)\s+[0-9]{4}-[0-9]{2}-[0-9]{2})"
     r"(?:\s+(?:at|को|ko))?\s+([0-9]{1,2}(?::[0-9]{2}\s*(?:am|pm)?|\s*[ap]m))"
     r"(?:\s+(?:बजे|baje|IST))?(?:,\s*but\s+don\x27t remind me\.?)?", re.I)
-CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
+CALENDAR_WORD = re.compile(r"festival|ekadashi|purnima|amavasya|diwali|janma?shtami|rama? ?navami|जन्माष्टमी|राम ?नवमी|एकादशी|पूर्णिमा|अमावस्या|दिवाली", re.I)
 GREGORIAN_LABEL = " (Gregorian calendar)"
 
 
@@ -130,8 +130,16 @@ class DefinitiveClarify(Clarify):
     """Recognized civil input that must be clarified locally."""
 
 
+NO_ACTIVITY = re.compile(r"(?:some|any)thing|(?:the )?thing|it|this|that|for|on|to|at|kuch|कुछ", re.I)
+ALTERNATIVES = re.compile(r"(?<![\w\u0900-\u097f])(?:or|ya|या|either)(?![\w\u0900-\u097f])", re.I)
+
+
 def check_title_residue(name):
     unquoted = TITLE.sub(" ", name).strip()
+    if NO_ACTIVITY.fullmatch(unquoted):
+        raise DefinitiveClarify("Which activity should I schedule? Send the request again with its name.")
+    if ALTERNATIVES.search(unquoted):
+        raise DefinitiveClarify("Which activity should I schedule? Give one activity, or quote the whole title.")
     if unquoted.casefold() == "on":
         raise DefinitiveClarify("Give the activity title.")
     if DURATION_RESIDUE.search(unquoted):
@@ -200,8 +208,8 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         seen.add(field)
     civil_title = allow_calendar_title and calendar_word_in_civil_title(raw)
     if civil_only and not civil_title and (LUNAR.search(raw) or CALENDAR_WORD.search(raw)):
-        raise Clarify("A lunar or festival date in that wording is withheld. Name the Tithi and a time, "
-                      "for example Schedule Puja every Shukla Ekadashi at 6 AM.")
+        raise Clarify("I couldn’t read that lunar date. I have no dates for festivals or fasts, but an ordinary Tithi works: name it "
+                      "with a time, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
     if not civil_title and LUNAR.search(TITLE.sub("", raw)):
         from prototypes.panchang.recurrence import LunarRule
 
@@ -231,7 +239,8 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
         raise Clarify("The request gives conflicting reminder preferences.")
     name, day, at = match.groups()
     check_title_residue(name)
-    title = name.strip('"“” ')
+    quoted = TITLE.fullmatch(name.strip())
+    title = (quoted[0][1:-1] if quoted else name).strip()              # "Deep work" block keeps both marks
     if not title or len(title) > 80 or any(not c.isprintable() for c in title):
         raise Clarify("Use a short activity title.")
     clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", at, flags=re.I))

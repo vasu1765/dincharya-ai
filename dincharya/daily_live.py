@@ -18,13 +18,13 @@ import time
 
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.attended_operator import safe_exception_class, signed_route, telegram_transport
-from dincharya import telegram_ui as ui
+from dincharya import intents, telegram_ui as ui
 from dincharya.daily_choices import AnswerButtons
 from dincharya.daily_review import Review
 from dincharya.recurring_intent import GREGORIAN_LABEL, gregorian_label
 from dincharya.lunar_service import envelope
 from dincharya.personal_recorded import PersonalReview
-from dincharya.personal_service import deliver_due
+from dincharya.personal_service import deliver_due, roll_forward
 
 
 TELEGRAM_API="https://api.telegram.org"
@@ -253,8 +253,9 @@ class Interpretation:
         self.provider.client.close()
 
 
+LONGEST = 400                   # characters of a sentence. Commands such as /topics can be longer.
 READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
-                                "/details","/observance","/settings"))
+                                "/details","/observance","/settings","/tithi"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
                     "or name a Tithi, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
 NO_LUNAR_DATES = ("I have no checked dates for that lunar schedule, so nothing was saved. Try the other month naming "
@@ -324,6 +325,11 @@ def described(description):
 
 
 class LiveReview(AnswerButtons,PersonalReview):
+    lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
+    lunar_notice_after=0
+    draft=None                  # the newest preview, see conversation.Draft
+    offer=None                  # (proposal, button data that declines it) when a page of overlaps replaced its preview
+
     def __init__(self,conn,key,approval,transport,lookup,anniversary=None):
         # Connections already hold both ownership locks. Both channels use the same receipt path.
         Review.__init__(self,conn,key,approval.owner,approval.bot,transport)
@@ -350,6 +356,13 @@ class LiveReview(AnswerButtons,PersonalReview):
         return self.context[1] if self.context and self.context[0]>now.timestamp() else None
 
     def model_candidate(self,update,now):
+        from dincharya.plain_text import Unreadable
+        try:
+            return self.candidate(update,now)
+        except Unreadable:
+            return None     # message() answers it
+
+    def candidate(self,update,now):
         from dincharya.beta_preview import preview
         from dincharya.daily_queries import read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, INCOMPLETE_LUNAR, OBSERVANCE_WINDOWS, civil_relative, lunar_followup,
@@ -365,8 +378,12 @@ class LiveReview(AnswerButtons,PersonalReview):
         if getattr(self,"study",None) is not None and self.study.claims(text,now):
             return None
         from dincharya.daily_choices import NAMED
-        if self.typed_answer(text,now) is not None or NAMED.fullmatch(text):
-            return None     # an answer to the open question, or a schedule by name
+        from dincharya.find_schedule import action as wish
+        if self.short_reply(text,now) or NAMED.fullmatch(text) or wish(text)[0]:
+            return None     # a reply to the open question or the newest preview, or a schedule by name
+        from dincharya import intents
+        if intents.understand(text,now,getattr(self,"gregorian_recurrence",False)) is not None:
+            return None     # read, asked about or refused here
         if getattr(self,"gregorian_recurrence",False):
             from dincharya.gregorian_intent import gregorian_request
             if gregorian_request(text):
@@ -462,6 +479,14 @@ class LiveReview(AnswerButtons,PersonalReview):
         return True
 
     def message(self,u,m,now):
+        """Answer one message. A failure while only reading its words becomes a reply, so that the bot goes on."""
+        from dincharya.plain_text import UNREADABLE, Unreadable
+        try:
+            return self.read_message(u,m,now)
+        except Unreadable:
+            return self.reply(u["update_id"],UNREADABLE)
+
+    def read_message(self,u,m,now):
         from dincharya.daily_queries import EXAMPLES, agenda, read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
                                                MEDIA, civil_relative, lunar_followup, panchang_question, parse_followup,
@@ -483,14 +508,19 @@ class LiveReview(AnswerButtons,PersonalReview):
             return super().message(u,m,now)
         if len(text)>1000 or "\n" in text:
             return reply("Send one short text request.")
-        text=text.strip()
+        text=re.sub(r"[^\S\n]{2,}"," ",text.strip())
+        if len(text)>LONGEST and not text.startswith("/"):
+            return reply(f"That message is too long. Send one request of at most {LONGEST} characters.")
         choices=getattr(self,"choices",None)
         if choices is not None and self.daily:
+            asked=choices.question if choices.waits(text,now.timestamp(),1000) else None
             answer=self.typed_answer(text,now)
             if answer is ui.UNCLEAR:
                 return reply(answer)                    # the question stays open
+            if answer is None and asked and self.no_answer(text,now):
+                return reply(f"{asked}\nI am still waiting for this answer. To stop, send never mind.")
             if answer is not None or not (text.split(maxsplit=1)[:1] and text.split(maxsplit=1)[0].casefold() in READ_ONLY_COMMANDS
-                                          or read_command(text)):
+                                          or read_command(text) or intents.festival_question(text,now.astimezone(IST))):
                 choices.close()
             if answer is not None:
                 return self.act(request,answer,m,now)
@@ -498,6 +528,29 @@ class LiveReview(AnswerButtons,PersonalReview):
             studied=self.study.message(u,m,text,now)
             if studied is not None:
                 return studied
+        waiting = any(p and p[0]>now.timestamp() for p in (getattr(self,"pending_intent",None),getattr(self,"pending_lunar_natural",None)))
+        if getattr(self,"daily",True) and not (waiting and not text.startswith("/")):
+            if self.daily and not text.startswith("/"):
+                if choices is not None and (item:=choices.item(text,now.timestamp())):
+                    return self.act(request,item,m,now)     # the open list comes before the preview of one of its items
+                changed=self.change_preview(u,m,text,now)
+                if changed is None:
+                    changed=self.several_requests(u,m,text,now)
+                if changed is None:
+                    changed=self.saved_schedule(request,m,text,now)
+                if changed is not None:
+                    return changed
+            begin="Replace with " if text.casefold().startswith("replace with ") else ""
+            meant=intents.understand(text[len(begin):].strip(),now,getattr(self,"gregorian_recurrence",False))
+            if meant is not None and meant.reply:
+                if meant.options or meant.templates:
+                    options=[(name,begin+answer) for name,answer in meant.options]
+                    width=3 if all(len(name)<=8 for name,_ in options) else 1
+                    return self.ask(request,meant.reply,ui.rows_of(options,width),now,[(begin+first,last) for first,last in meant.templates])
+                return reply(meant.reply)
+            if meant is not None and not (begin and meant.text.startswith("/")):
+                text,u=begin+meant.text,{**u,"preview_note":meant.note}
+                m={**m,"text":text}                      # a later "make it 8" changes what was understood
         calendar_title = False
         if getattr(self, "daily", True):
             try:
@@ -539,10 +592,11 @@ class LiveReview(AnswerButtons,PersonalReview):
                     except Clarify as exc:
                         return reply(str(exc))
                     if not read:
-                        return reply(RESTART)
+                        return reply(f"{intents.SCOPE}\n{RESTART}" if text.endswith("?") and intents.out_of_scope(text) else RESTART)
         if calendar_title:
             self.pending_lunar_natural = None
         if not text.startswith("/") and getattr(self,"daily",True) and not (legacy_followup or calendar_title):
+            from dincharya.conversation import answers
             from dincharya.lunar_natural import NotAnAnswer, expected_field, parse as parse_lunar
             pending = self.pending_lunar_natural
             if pending and pending[0]<=now.timestamp():
@@ -555,6 +609,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 if studied is not None:
                     return studied
                 self.pending_lunar_natural=pending
+            if pending and expected_field(pending[1])=="clock":
+                said=answers(text,now.astimezone(IST))[1]
+                text=said[0][0] if len(said)==1 and said[0][1][:2].isdigit() else text      # "subah 6 baje" is 6 AM
             try:
                 existing_read = (read_command(text) or panchang_question(text,now,remembered_context)) if pending else None
                 try:
@@ -567,7 +624,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                             self.pending_lunar_natural=pending
                             return self.ask(request,"Morning or evening?",[[(f"{int(hour[1])} {half}",("lunar",pending[1],f"{int(hour[1])} {half}"))
                                                                           for half in ("AM","PM")]],now)
-                        return reply(RESTART)
+                        return reply(f"{intents.SCOPE}\n{RESTART}" if text.endswith("?") and intents.out_of_scope(text) else RESTART)
                     parsed = parse_lunar(text)  # fresh request: no field is inherited from the stale question
             except ValueError as exc:
                 self.pending_lunar_natural=None
@@ -634,13 +691,18 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return reply(EXAMPLES+HELP)
             return reply(EXAMPLES)
         if lower.startswith("/help "):
-            from dincharya.daily_queries import LUNAR_HELP
+            from dincharya.daily_queries import HELD_HELP, LUNAR_HELP
+            if lower=="/help held":
+                return reply(HELD_HELP)
             return reply(LUNAR_HELP if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika",lower) else EXAMPLES)
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
         if lower=="/observance" or lower.startswith("/observance "):
             from dincharya.daily_observance import observance_reply
             return reply(observance_reply(text))
+        if lower.split(maxsplit=1)[:1]==["/tithi"]:
+            from dincharya.lunar_dates import lunar_dates
+            return reply(lunar_dates(self.conn,self.owner,self.bot,text,now.astimezone(IST)))
         if lower=="/held":
             router=getattr(self,"conflict_router",None)
             if router is None:
@@ -651,7 +713,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return "held"
             review=router.present_held_review()
             if review is None:
-                self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text="Nothing on hold needs an answer now."))
+                self.emit(ticket,"sendMessage",dict(chat_id=self.owner,text="The question may not have arrived. Send /held again."
+                    if getattr(router,"held_unsent",None) is True else "Nothing on hold needs an answer now."))
                 return "held"
             self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,true,%s)",(self.owner,self.bot,ticket,router.dismissal_message(review)))
             return "held"
@@ -661,7 +724,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 "SELECT beta.ui_projection_conflicts(%s,%s)", (self.owner,self.bot)).fetchone()
             return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
                          f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
-                         +("\nOpen /held to answer about them." if conflicts else ""))
+                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note())
+        if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
+            return reply(self.calendar_answer(text,now))
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
             if lower=="/upcoming":
@@ -805,13 +870,15 @@ class LiveReview(AnswerButtons,PersonalReview):
                     result=self.calendar_request(q,text.startswith("/details "))
                     if isinstance(result,str):
                         return reply(result)
-                    answer=reply(result["text"])
+                    answer=reply(u.get("preview_note","")+result["text"])
                     if result.get("context"):
                         self.context=(now.timestamp()+900,result["context"])
                     return answer
             normalized=civil_relative(text,now)
         except Clarify as e:
             return self.clarify(u,text,str(e),now)
+        if not text.startswith("/") and intents.out_of_scope(text):
+            return reply(intents.SCOPE)
         return super().message({**u,"message":{**m,"text":normalized}},{**m,"text":normalized},now)
 
     def rule_page(self,request,rows,total,page,words,now):
@@ -864,9 +931,13 @@ class LiveReview(AnswerButtons,PersonalReview):
         actions={}
         keyboard=[]
         for rule,revision,title in rows:
-            token=f"rule/{uuid4()}"
-            actions[token]=(now.timestamp()+900,"resume",rule,revision)
-            keyboard.append([(f"Resume {title}",token)])
+            lunar=self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()==(True,)
+            line=[]
+            for action in ("cancel",) if lunar else ("resume","cancel"):    # a paused lunar schedule cannot start again
+                token=f"rule/{uuid4()}"
+                actions[token]=(now.timestamp()+900,action,rule,revision)
+                line.append((f"{action.capitalize()} {title}",token))
+            keyboard.append(line)
         more=f"\nNext page: /rules paused {page+1}" if len(rows)==6 and page<17 else ""
         return self.send_rules(request,"Paused schedules\n"+"\n".join(title for _,_,title in rows)+more,keyboard,actions)
 
@@ -921,6 +992,21 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.adhyayan.gateway import Study
         if self.journal_application is not None and getattr(self,"gregorian_recurrence",False) and Study.installed(self.conn):
             self.study=Study(self)
+
+    def projection_note(self):
+        """The schedules whose coming dates could not be added at the last hourly update."""
+        failed=set(getattr(self,"not_projected",()))
+        names=[row[2] for row in self.active_rules() if str(row[0]) in failed] if failed else []
+        return (f"\nSchedules that could not be updated: {', '.join(names)}. The dates they already have stay. I try again every hour."
+                if names else "")
+
+    def configure_lunar_continuity(self):
+        self.lunar_continuity=self.conn.execute(
+            "SELECT to_regprocedure('beta.reserve_lunar_notice(bigint,bigint)') IS NOT NULL").fetchone()==(True,)
+
+    def send_lunar_notice(self):
+        from dincharya.lunar_continuity import send_notice
+        return send_notice(self,time.monotonic())
 
     def labelled_gregorian_summary(self,rule):
         summary=self.gregorian_summary(rule) if getattr(self,"gregorian_recurrence",False) else ""
@@ -988,6 +1074,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     buttons.insert(0,("Save anyway",make_callback("approve",offer_id,page)))
                 if not gateway.send_page(offer,pages,page,self.owner,buttons=buttons):
                     return True,None
+            self.offer=(str(proposal),make_callback("cancel",offer_id,offer.page_count))
             stored=gateway.repo.get_offer(offer_id)
             return True,stored.page_message_ids[offer.page_count]
         except (ApprovalRefused,IncompleteRetrieval,NotRenderable):
@@ -1069,6 +1156,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                                     update_id=request))
         if not result.ok:
             self.notice(q,"Press Details first, then Approve." if result.reason=="inspection required" else
+                        "This still needs an answer. Press Review." if result.action=="dismiss" and result.reason in ("decidable","path_not_enabled") else
                         "This button is no longer current. Open /held or /rules.")
             return "denied"
         done={"approve":"Approved. It is scheduled despite the overlap.","skip":"Skipped. It will not be scheduled.",
@@ -1081,12 +1169,16 @@ class LiveReview(AnswerButtons,PersonalReview):
         data=q.get("data") if isinstance(q,dict) else None
         if isinstance(data,str) and data.startswith("ask/"):
             return self.answer_button(request,q,now)
+        self.draft=None                 # decided, or another conversation starts
         choices=getattr(self,"choices",None)
-        if choices is not None and isinstance(data,str) and data.startswith(("ad/","rule/")):
+        if choices is not None and isinstance(data,str) and data.startswith(("ad/","rule/","lunar/")):
             choices.close()             # another conversation starts
         if isinstance(data,str) and data.startswith("pref/"):
             from dincharya.preference_review import settings_callback
             return settings_callback(self,request,q)
+        if isinstance(data,str) and data.startswith("lunar/"):
+            from dincharya.lunar_continuity import callback
+            return callback(self,request,q,now)
         if isinstance(data,str) and data.startswith("ad/"):
             return self.study.callback(request,q,now) if getattr(self,"study",None) is not None else "denied"
         router=getattr(self,"conflict_router",None)
@@ -1113,7 +1205,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         self.rule_actions.pop(data,None)
         return self.rule_choice(request,operation,rule,revision,now)
 
-    def rule_operation(self,request,operation,rule,revision):
+    def rule_operation(self,request,operation,rule,revision,note=""):
         """Preview pausing, resuming or cancelling one rule."""
         router=getattr(self,"conflict_router",None)
         about,details=self.about(operation,rule)
@@ -1122,8 +1214,11 @@ class LiveReview(AnswerButtons,PersonalReview):
             from uuid import uuid4
             try:
                 preview=router.present_transition(str(rule),operation,str(uuid4()),expected_revision=revision,
-                                                 about=(about or "",details))
-            except TransitionRefused:
+                                                 about=(about or "",details+note if details else note.strip()))
+            except TransitionRefused as refused:
+                if refused.reason=="conflict":
+                    return self.reply(request,"One of its dates now overlaps something else, so it can’t be resumed. Change or cancel "
+                                      "the other appointment first. Or cancel this schedule and create a new one.")
                 preview=None
             if preview is None:
                 return self.reply(request,"That schedule changed in the meantime. Open /rules again.")
@@ -1235,9 +1330,11 @@ class LiveReview(AnswerButtons,PersonalReview):
                 "outside_limits":"Choose a date between the first and last date of this schedule.",
                 "same_series":"This schedule already has a date at that time. Choose another time.",
                 "conflict":"That time overlaps something else. Choose another time.",
+                "on_hold":"That date is on hold because of an overlap, so it is not scheduled. To leave it out, press Review on my "
+                          "question about it, then Skip.",
             }[reason])
         if ticket is not None:
-            change=((f"Move {title} once?\nFrom: {ui.timing(*source)}\nTo: {ui.timing(*new)}" if moving else
+            change=((f"Move {title} once?\nFrom: {ui.timing(*source)}\nTo: {ui.timing(*new)}"+self.move_reminders(proposal) if moving else
                      f"Skip {title} once?\n{ui.timing(*source)}")+"\nAll other dates stay the same.")
             self.emit(ticket,"sendMessage",dict(chat_id=self.owner,
                 text=change,
@@ -1335,16 +1432,47 @@ class LiveReview(AnswerButtons,PersonalReview):
         if ticket is None:
             return "preview"
         repeat=lunar_repeat(intent.frequency,intent.tithi,intent.month,paksha="both")+f" at {ui.clock(clock)}"
-        last=end-timedelta(days=1)
+        later,withheld=self.lunar_until(proposal,end,withheld) if automatic else (
+            "Only the first date in each Paksha is scheduled. Later dates need a new request.",withheld)
         lines=[intent.title,repeat,lunar_policy(convention,kind,repeated),
                f"First Shukla date: {reviewed_time(shukla,clock,duration)}",
                f"First Krishna date: {reviewed_time(krishna,clock,duration)}",
-               f"Reminders: {reminder_text(offsets)}",
-               f"Later dates are scheduled automatically until {ui.long_day(last)}, when the checked dates end." if automatic else
-               "Only the first date in each Paksha is scheduled. Later dates need a new request."]
+               f"Reminders: {reminder_text(offsets)}",later]
         if start>now.astimezone(IST).date():
             lines.append(f"Checked dates begin on {ui.long_day(start)}.")
         self.send_lunar_preview(ticket,proposal,lines,repeat,withheld)
+        return "preview"
+
+    def lunar_until(self,proposal,end,withheld):
+        """(how long later dates follow, uncertain dates until then). With the continuation installed, the calendar records
+        that this preview promises it, before the preview is sent."""
+        row=self.conn.execute("SELECT * FROM beta.ui_lunar_continues(%s,%s,%s)",
+                              (self.owner,self.bot,proposal)).fetchone() if self.lunar_continuity else None
+        if row is None:
+            return f"Later dates are scheduled automatically until {ui.long_day(end-timedelta(days=1))}, when the checked dates end.",withheld
+        return (f"Later dates are scheduled automatically, for now until {ui.long_day(row[0]-timedelta(days=1))}. "
+                "It continues by itself when later checked dates are added, and I tell you."),withheld+row[1]
+
+    def draft_lunar_next(self,request,rule,now):
+        """The ordinary preview for the periods after an earlier rule, with the same choices."""
+        from dincharya.daily_queries import reminder_text
+        from dincharya.daily_review import reviewed_time
+        from dincharya.preference_review import load_preferences
+
+        row=self.preference_draft(request,load_preferences(self,request),
+            "SELECT * FROM beta.ui_draft_lunar_next(%s,%s,%s,%s)",(self.owner,self.bot,request,rule))
+        if row is None:
+            return self.reply(request,"Nothing to continue: this schedule was already continued or cancelled, or no later dates are ready. See /rules.")
+        (proposal,ticket,firsts,_,end,withheld,title,clock,offsets,duration,frequency,ordinal,month,convention,kind,repeated)=row
+        if ticket is None:
+            return "preview"
+        paksha="both" if len(firsts)==2 else "shukla" if ordinal<=15 else "krishna"
+        repeat=lunar_repeat(frequency,(ordinal-1)%15+1,month,paksha=paksha)+f" at {ui.clock(clock)}"
+        later,withheld=self.lunar_until(proposal,end,withheld)
+        names=("First Shukla date","First Krishna date") if len(firsts)==2 else ("First date",)
+        self.send_lunar_preview(ticket,proposal,[title,repeat,lunar_policy(convention,kind,repeated),
+            *(f"{name}: {reviewed_time(day,clock,duration)}" for name,day in zip(names,firsts)),
+            f"Reminders: {reminder_text(offsets)}",later],repeat,withheld)
         return "preview"
 
     def send_lunar_preview(self,ticket,proposal,lines,repeat,withheld):
@@ -1363,10 +1491,11 @@ class LiveReview(AnswerButtons,PersonalReview):
         proposal,ticket,first,end,description,withheld=row
         repeat,policy_text=described(description)
         repeat+=f" at {ui.clock(clock)}"
+        later,withheld=self.lunar_until(proposal,end,withheld) if policy=="auto" else (
+            "Only this first date is scheduled. Later dates need a new request.",withheld)
         self.send_lunar_preview(ticket,proposal,[title,repeat,policy_text,notice.strip(),
             f"First date: {reviewed_time(first,clock,duration)}",f"Reminders: {reminder_text(offsets)}",
-            f"Later dates are scheduled automatically until {ui.long_day(end-timedelta(days=1))}, when the checked dates end." if policy=="auto" else
-            "Only this first date is scheduled. Later dates need a new request."],repeat,withheld)
+            later],repeat,withheld)
         return "preview"
 
     def generic_lunar_preview(self, request, text):
@@ -1513,6 +1642,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             return
 
     def emit(self,ticket,method,body):
+        if method=="sendMessage" and body.get("reply_markup"):
+            self.draft=None             # a newer preview or question; remember_draft follows for a preview that can be changed
         if ticket is not None and method=="sendMessage" and getattr(self,"series_conflicts",None) is not None:
             keyboard=body.get("reply_markup",{}).get("inline_keyboard",[])
             for row in keyboard:
@@ -1663,6 +1794,7 @@ def run(root,revision,host,*,recovery=None):
         review.journal_application=journal_application
         review.configure_conflict_router()
         review.configure_study()
+        review.configure_lunar_continuity()
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
         learning={"learning":True} if review.study is not None else {}
@@ -1699,10 +1831,11 @@ def run(root,revision,host,*,recovery=None):
             if worker.execute("SELECT beta.recording_ready()").fetchone()!=(True,):
                 raise RuntimeError("Release requires inspection")
             if time.monotonic()>=projection:
-                worker.execute("SELECT beta.roll_forward()")
+                review.not_projected=roll_forward(worker)
                 projection=time.monotonic()+3600
             deliver()
             review.send_unified_notice()
+            review.send_lunar_notice()
             if gate("check")<0:
                 return
             if pending is not None:
