@@ -76,6 +76,7 @@ class Rehearsal(unittest.TestCase):
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-CODE-SESSION",     # a release without a migration, across a device-number change
+                                    "L3-M8-UPGRADE",       # e0043, with rollback and the original routine
                                     "L3-M7-UPGRADE",       # the release that adds e0042, with a failure and rollback
                                     "L3-RENEWAL",          # two approvals in a row for one release
                                     "L3-RELEASE-UPGRADE"})  # BL-08: the installed e0035 schema reaches this release
@@ -93,7 +94,7 @@ class Rehearsal(unittest.TestCase):
                 mock.patch.object(l3, "L3Env", side_effect=AssertionError("no environment without Docker")):
             code = l3.run(l3.CASES, out=lambda *a, **k: lines.append(a[0]))
         self.assertEqual(code, 3)
-        self.assertTrue(lines[-1].startswith("0/12 passed, 0 failed, 12 not run"))
+        self.assertTrue(lines[-1].startswith(f"0/{len(l3.CASES)} passed, 0 failed, {len(l3.CASES)} not run"))
 
     def test_leftovers_of_this_run_fail_and_other_runs_are_only_noted(self):
         class FakeEnv:

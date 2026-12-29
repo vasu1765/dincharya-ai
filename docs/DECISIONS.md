@@ -1,5 +1,14 @@
 # Development decisions
 
+## D34 — Personal roadmap answers (29 December 2026)
+
+The owner accepted all seven [recommendations](PERSONAL_ROADMAP.md) in the Codex continuation request. They cover continued operation after an uncertain send,
+a single missed list, encrypted off-device copies and paper recovery, M6 through M9 in order, bills first, Done and immediate records with Undo, and the
+M5 daily companion including one maintenance failure notice under STOP. M8 and M9 engineering can proceed before personal acceptance of earlier releases.
+
+Google Drive implementation is authorized. Connecting the account and transferring personal backups each require explicit authorization.
+The owner retains personal installation, migration, restoration, live operation and merging to main. M3 and M4 personal checks are tracked [separately](engineering/PERSONAL-UPGRADES.md).
+
 ## D33 — A personal roadmap replaces the commercial one (28 December 2026)
 
 - The owner asked for a roadmap for personal use instead of the outdated commercial sequence: [personal roadmap](PERSONAL_ROADMAP.md). Its order and its

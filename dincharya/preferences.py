@@ -17,7 +17,7 @@ FIELDS = frozenset(("language", "location", "timezone", "lunar_convention",
                     "observance_preferences", "default_duration", "reminder_offsets"))
 # Version two adds the optional learning domain and the morning message. A snapshot without these keys stays version one, byte for byte.
 STUDY_FIELDS = frozenset(("enabled_domains", "learning", "morning_message"))
-DOMAINS = frozenset(("adhyayan", "arogya"))
+DOMAINS = frozenset(("adhyayan", "arogya", "vittiya"))
 LEARNING_LIMITS = {"session_minutes": (5, 480), "max_sessions_per_day": (1, 6), "quiz_length": (1, 10),
                    "up_percent": (1, 100), "reset_percent": (0, 99)}
 ENUMS = {

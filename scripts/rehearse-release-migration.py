@@ -108,6 +108,8 @@ M6 = " AND to_regclass('beta.trouble') IS {0} NULL AND to_regprocedure('beta.tak
 SCHEMA_E0040, SCHEMA_M6 = (SCHEMA_M5.rstrip(";") + M6.format(n) for n in ("", "NOT"))
 M7 = " AND to_regclass('beta.routine') IS {0} NULL AND to_regprocedure('beta.routine_days(bigint,bigint,date,date)') IS {0} NULL;"
 SCHEMA_E0041, SCHEMA_M7 = (SCHEMA_M6.rstrip(";") + M7.format(n) for n in ("", "NOT"))
+M8 = " AND to_regclass('beta.bill') IS {0} NULL AND to_regprocedure('beta.bills(bigint,bigint)') IS {0} NULL;"
+SCHEMA_E0042, SCHEMA_M8 = (SCHEMA_M7.rstrip(";") + M8.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -137,6 +139,8 @@ DEFAULTS_E0040 = "SELECT (SELECT count(*) FROM beta.trouble)+(SELECT count(*) FR
 # e0042 adds three tables, which start empty, and one more optional part in the settings that no row has.
 DEFAULTS_E0041 = ("SELECT (SELECT count(*) FROM beta.routine)+(SELECT count(*) FROM beta.routine_schedule)+(SELECT count(*) FROM beta.routine_record)"
                   "+(SELECT count(*) FROM beta.preference_revision WHERE settings->'enabled_domains' ? 'arogya');")
+DEFAULTS_E0042 = ("SELECT (SELECT count(*) FROM beta.bill)+(SELECT count(*) FROM beta.bill_schedule)+(SELECT count(*) FROM beta.bill_payment)"
+                  "+(SELECT count(*) FROM beta.preference_revision WHERE settings->'enabled_domains' ? 'vittiya');")
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -223,6 +227,10 @@ def m7_chain(checkout):
     return suffix_chain(checkout, ("m7",), ["e0042_00"])
 
 
+def m8_chain(checkout):
+    return suffix_chain(checkout, ("m8",), ["e0043_00"])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -239,6 +247,8 @@ STAGES = (
           m6_chain, DEFAULTS_E0040, SCHEMA_M6),
     Stage("schema-e0041 migration rehearsal", "personal e0041 release migration", SCOPE_RELEASE, SCHEMA_E0041, "e0041",
           m7_chain, DEFAULTS_E0041, SCHEMA_M7),
+    Stage("schema-e0042 migration rehearsal", "personal e0042 release migration", SCOPE_RELEASE, SCHEMA_E0042, "e0042",
+          m8_chain, DEFAULTS_E0042, SCHEMA_M8),
 )
 
 

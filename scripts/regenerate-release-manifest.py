@@ -30,7 +30,8 @@ SUFFIX = {
                                                  "e0039_03_single_dates.sql"],
     "database/experimental/m5/MANIFEST.sha256": ["e0040_00_daily_companion.sql"],
     "database/experimental/m6/MANIFEST.sha256": ["e0041_00_reliability.sql"],
-    "database/experimental/m7/MANIFEST.sha256": ["e0042_00_arogya.sql"]}
+    "database/experimental/m7/MANIFEST.sha256": ["e0042_00_arogya.sql"],
+    "database/experimental/m8/MANIFEST.sha256": ["e0043_00_vittiya.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",

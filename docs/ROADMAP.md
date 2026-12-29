@@ -2,9 +2,12 @@
 
 **Current plan: [personal roadmap](PERSONAL_ROADMAP.md).** Everything below is history.
 
-**Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](engineering/M2-EXIT.md) has the evidence and the command for regular operation.
-Milestone 3 Adhyayan is assigned: branch `development/m3-adhyayan-01`, synthetic data only, [assignments](engineering/M3-ADHYAYAN-ASSIGNMENTS.md).
-This replaces every older statement below that holds M3 or lists an open M2 gate. Merge, release installation and live operation stay owner actions.
+**29 December 2026.** M2 accepted (D28). M3 operates successfully, with two goal previews awaiting owner confirmation.
+M4 `89e603b` is installed. The 29 December maintenance passed. One request in the owner's own words is left.
+All seven [roadmap decisions](PERSONAL_ROADMAP.md) are accepted (D34). M5–M7 passed engineering qualification.
+Follow the [personal checks and sequential upgrades](engineering/PERSONAL-UPGRADES.md). The owner controls installation, live operation and merge to main.
+Independent M8 and M9 development may proceed. See [handoff](engineering/CODEX-HANDOFF.md) and [remaining work](engineering/PERSONAL-PACKAGES.md).
+Earlier status and commercial milestone sequencing below are historical.
 [FINAL-05](engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](engineering/FINAL-04.md), [FINAL-03](engineering/FINAL-03.md), [FINAL-01 ledger](engineering/FINAL-01.md) and its
 [consumption record](engineering/FINAL-01-GRANTS.md). Read them as history.

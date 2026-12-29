@@ -1,6 +1,6 @@
 # M6 reliability: design
 
-Prepared 28 December 2026 for the recommended answers to decisions 1 to 3 of the [personal roadmap](../PERSONAL_ROADMAP.md). The owner has not answered them yet.
+Prepared 28 December 2026 for the recommended answers to decisions 1 to 3 of the [personal roadmap](../PERSONAL_ROADMAP.md). The owner accepted them on 29 December 2026. Connection and uploads need separate permission.
 
 ## The path today: one unknown answer stops everything
 

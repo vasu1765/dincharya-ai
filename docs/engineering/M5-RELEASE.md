@@ -1,7 +1,7 @@
 # Milestone 5 release and personal acceptance
 
-**Prepared, not approved.** It can be installed after Milestone 4 is accepted. The owner still decides whether Milestone 5 is the "daily companion"
-([plan](../M5_PLAN.md)). It uses no language model.
+**Engineering qualified.** The [roadmap choices](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026) are approved.
+Personal installation follows M4 acceptance and owner approval. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
 
 ## What is new
 

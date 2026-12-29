@@ -86,6 +86,14 @@ class Export(unittest.TestCase):
         for private in ("recipient", "bot", "chat", "message", "sha256", "lease", "journal", "request"):
             self.assertNotIn(private, sql.replace("n.message IS NULL", ""))        # whether it arrived, never its number
 
+    def test_bills_keep_the_final_moved_date_and_exact_paise(self):
+        sql = T["PARTS"]["bill-payments"][0]
+        self.assertIn("e.original=x.occurrence", sql)
+        self.assertIn("n.source=e.replacement", sql)
+        self.assertIn("amount_paise::numeric / 100", sql)
+        self.assertIn("removed_at IS NULL", sql)
+        self.assertIn("bill-schedules", T["PARTS"])
+
     def test_repeats_in_words(self):
         def words(**changes):
             return T["repeat"](schedule(**changes))
