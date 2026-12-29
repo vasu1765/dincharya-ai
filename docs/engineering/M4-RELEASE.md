@@ -11,6 +11,8 @@ Hindi, questions over several messages, correcting a preview, several requests i
 Panchang questions. Two checks remain: one request in the owner's own words (step 14) and the nightly maintenance of 29 December. No further M4 development
 unless actual use shows a defect.
 
+**29 December 2026:** the nightly maintenance ran at 03:30 IST and the bot is running again; STOP is absent and the last weekly restore check (28 December) passed. Only step 14 is left.
+
 ## What is new
 
 - **Create** in ordinary words: "कल शाम 6 बजे रवि को फ़ोन करना याद दिलाना", "gym every Monday at 7 AM".
