@@ -123,13 +123,16 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second, third, fourth, fifth, sixth, seventh, eighth = RUNNER["STAGES"]
+        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth = RUNNER["STAGES"]
         scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration, fourth.rehearsal,
                   fourth.migration, fifth.rehearsal, fifth.migration, sixth.rehearsal, sixth.migration, seventh.rehearsal, seventh.migration,
-                  eighth.rehearsal, eighth.migration]
-        self.assertEqual(len(set(scopes)), 16)
+                  eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration]
+        self.assertEqual(len(set(scopes)), 18)
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth,
-                                                                               fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth])
+                                                                               fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth])
+        self.assertIn("beta.reflection_question') IS  NULL", ninth.schema)
+        self.assertIn("beta.reflection_question') IS NOT NULL", ninth.result)
+        self.assertEqual([name[:8] for name, _, _ in ninth.chain(ROOT)], ["e0044_00"])
         self.assertIn("beta.bill') IS  NULL", eighth.schema)
         self.assertIn("beta.bill') IS NOT NULL", eighth.result)
         self.assertEqual([name[:8] for name, _, _ in eighth.chain(ROOT)], ["e0043_00"])

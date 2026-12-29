@@ -20,7 +20,7 @@ only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PER
 | **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Built, reviewed and tested; after M5 | M |
 | **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Built, reviewed and tested; after M6 | S |
 | **M8 Vittiya** | Bills by due date and year, Undo, export | [Offline candidate](engineering/M8-RELEASE.md). Database checks pending | M |
-| **M9 Atma-Chintan** | The owner's own question each evening, Written or Not today; no reflection text in Telegram | Development authorized alongside M8. Install after M8 | S |
+| **M9 Atma-Chintan** | The owner's own question each evening, Written or Not today; no reflection text in Telegram | [Offline candidate](engineering/M9-CHINTAN.md) after M8. Database checks pending | S |
 
 **[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", own question cards for `/quiz`, more festivals.
 

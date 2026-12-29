@@ -76,6 +76,8 @@ def _send(review, now):
     who = review.owner, review.bot
     review.daily_notice_retry = {ticket: at for ticket, at in review.daily_notice_retry.items() if at > now}
     row = review.conn.execute("SELECT * FROM beta.reserve_daily_notice(%s,%s,%s)", (*who, list(review.daily_notice_retry))).fetchone()
+    if row is None and getattr(review, "chintan", None) is not None:
+        row = review.conn.execute("SELECT * FROM beta.reserve_reflection(%s,%s,%s)", (*who, list(review.daily_notice_retry))).fetchone()
     if row is None:
         return False
     try:
@@ -104,7 +106,10 @@ def _deliver(review, now, who, ticket, what, day, title, starts, origin):
         _edit(review, origin, f"{reminder_text(title, starts)}\n{GONE}", [])
         return False
     body = dict(chat_id=review.owner)
-    if what == "morning":
+    if what == "reflection":
+        from dincharya.chintan import BUTTONS as marks, prompt
+        body.update(text=prompt(title), reply_markup=marks)
+    elif what == "morning":
         body["text"] = _prepared(review, now, ticket, day)
         if body["text"] is None:
             return False
@@ -183,4 +188,6 @@ def status_note(review):
     if not review.daily_notices:
         return ""
     lost, = review.conn.execute("SELECT beta.unconfirmed_daily_notices(%s,%s)", (review.owner, review.bot)).fetchone()
+    if lost and getattr(review, "chintan", None) is not None:
+        return f"\nDaily messages and later reminders that may not have arrived (last 7 days): {lost}"
     return f"\nMorning messages and later reminders that may not have arrived (last 7 days): {lost}" if lost else ""

@@ -868,6 +868,11 @@ def m8_upgrade(env):
     optional_upgrade(env, 8, ("bill", "bill_schedule", "bill_payment"))
 
 
+def m9_upgrade(env):
+    """M8 to M9 with a recorded payment, a morning notice and a reflection opt-in."""
+    optional_upgrade(env, 9, ("reflection_question", "reflection_setting"))
+
+
 def optional_upgrade(env, milestone, tables):
     """A disposable database with learning on, one reminder that was closed with Done and a
     pending one. A failure right after the file and a rollback, then the complete session. Afterwards the pending reminder arrives
@@ -882,6 +887,13 @@ def optional_upgrade(env, milestone, tables):
     if milestone >= 8:
         arogya.switch(env)
         arogya.track(env, "Walk", 3, f"Done on this reminder counts: {title}")
+    if milestone == 9:
+        from . import vittiya
+        vittiya.switch(env)
+        vittiya.link(env, "Walk")
+        ux.ask(env, "Paid walk bill 42", "Saved:", "₹42")
+        env.admin.execute("INSERT INTO beta.daily_notice(epoch,kind,day,due,started_at,message) "
+                          "SELECT epoch,'morning',current_date-3,now(),now(),123456 FROM beta.authority")
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 upgrade M{milestone} {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.kill_worker()
@@ -914,7 +926,9 @@ def optional_upgrade(env, milestone, tables):
         done.cutover.__globals__["LEAD"] = 45
         done.execute()
         after = R["inventory"](live)
-        check(all(after[1][name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
+        # e0044 adds nullable notice columns. Compare each pre-existing column, including earlier morning deliveries.
+        previous_rows = R["parse_fingerprints"](live(R["SETTINGS"] + R["fingerprint_sql"](before[0])))
+        check(all(previous_rows[name] == before[1][name] for name in before[1] if not name.startswith("cutover_")), "existing rows changed")
         check(all(after[1][name][0] == 0 for name in tables), "the new tables do not start empty")
         approval = (operator / "approval.json").read_bytes()
     finally:
@@ -925,6 +939,13 @@ def optional_upgrade(env, milestone, tables):
     got = wait_delivery(env, mark, f"L3 upgrade M{milestone} {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
+    if milestone == 9:
+        from . import chintan
+        ux.ask(env, "/bills", "1 paid", "₹42")
+        ux.ask(env, "/chintan", "off")
+        chintan.confirm(env, "add What went well today?")
+        ux.ask(env, "/chintan", "What went well today?")
+        return
     if milestone >= 8:
         from . import vittiya
         ux.ask(env, "/arogya", "Walk: 1 of 3 days")
@@ -1149,6 +1170,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-M9-UPGRADE", m9_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M8-UPGRADE", m8_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M7-UPGRADE", m7_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
@@ -1170,7 +1192,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m8 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.installed, env.pg.m9 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.m8 = env.pg.m9 or cid == "L3-M9-UPGRADE"
         env.pg.m7 = env.pg.m8 or cid == "L3-M8-UPGRADE"
         env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 = env.pg.m7 or cid == "L3-M7-UPGRADE"
         created |= {env.pg.name, env.pg.volume}

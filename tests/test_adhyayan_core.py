@@ -244,6 +244,7 @@ class Package(unittest.TestCase):
         self.assertEqual([p.name for p in pg.Postgres(m6=True).migration_files()[64:]], ["e0041_00_reliability.sql"])
         self.assertEqual([p.name for p in pg.Postgres(m7=True).migration_files()[65:]], ["e0042_00_arogya.sql"])
         self.assertEqual([p.name for p in pg.Postgres(m8=True).migration_files()[66:]], ["e0043_00_vittiya.sql"])
+        self.assertEqual([p.name for p in pg.Postgres(m9=True).migration_files()[67:]], ["e0044_00_chintan.sql"])
 
     def test_fixtures_are_valid_json(self):
         path = Path(__file__).resolve().parents[1] / "dincharya/adhyayan/fixtures.json"
