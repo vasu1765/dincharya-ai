@@ -27,13 +27,14 @@ SUFFIX = {
     "database/experimental/panchang/MANIFEST.sha256": ["e0037_00_lunar_profile_windows.sql"],
     "database/experimental/adhyayan/MANIFEST.sha256": ["e0038_00_learning.sql", "e0038_01_preferences.sql", "e0038_02_approval_length.sql"],
     "database/experimental/m4/MANIFEST.sha256": ["e0039_00_cancel_paused.sql", "e0039_01_lunar_continuity.sql", "e0039_02_skip_plain_rules.sql",
-                                                 "e0039_03_single_dates.sql"]}
+                                                 "e0039_03_single_dates.sql"],
+    "database/experimental/m5/MANIFEST.sha256": ["e0040_00_daily_companion.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",
     "tests/test_forecast_inventory_manifest.py",
     "tests/calendar_publication_inventory.py",
-    "docs/evidence/forecast-2027/inventory.json",
+    *sorted(p.relative_to(ROOT).as_posix() for p in ROOT.glob("docs/evidence/forecast-*/inventory.json")),
     # Native completion packet runners (docs/M2_COMPLETION_NATIVE_PACKET.md); daily_feedback_delta.sh is already listed.
     "tests/integration/rem01_confirmation_native.py",
     "tests/integration/m2_completion_native.py",

@@ -1,9 +1,9 @@
 # Active task register
 
 **Milestone 2 is accepted (D28, 26 December 2026)** at release `902282c`. [M2 exit](engineering/M2-EXIT.md) has the evidence and the command for regular operation.
-Milestone 3 Adhyayan: `759800b` is installed; the corrective release `ad4bb3f` is approved and its acceptance is [owner steps](engineering/M3-RELEASE.md).
+Milestone 3 Adhyayan: `ad4bb3f` is installed and works in operation; two messages are left to confirm: [M3 release](engineering/M3-RELEASE.md).
 Milestone 4 is a complete release candidate, `89e603b`, on `development/m4-01`; it is installed after M3 is accepted: [release and owner steps](engineering/M4-RELEASE.md), [D32](DECISIONS.md).
-The next milestone is a [plan for a decision](M5_PLAN.md).
+Milestone 5 is a tested candidate on `development/m5-integration-01`: [M5 release](engineering/M5-RELEASE.md). The plan after it is the [personal roadmap](PERSONAL_ROADMAP.md).
 This replaces every older statement below that holds M3 or lists an open M2 gate. Merge, release installation and live operation stay owner actions.
 [FINAL-05](engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](engineering/FINAL-04.md), [FINAL-03](engineering/FINAL-03.md), [FINAL-01 ledger](engineering/FINAL-01.md) and its

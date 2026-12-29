@@ -1,11 +1,13 @@
 """Adhyayan journeys through the real worker, a disposable database and the local Bot API. Invented data only.
 Run: scripts/l2test.py --suite study. Each case is independent except that `opt_in` runs first when present."""
 from datetime import date, datetime, timedelta
+import json
 import subprocess
+import sys
 import time
 
 from .cases import IST, buttons, check, confirmation, next_minute_due, press, say, tag, texts
-from .pg import DB
+from .pg import DB, REPO
 from .stage import OTHER
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -545,6 +547,96 @@ def backup(env):
     press(env, *plan(env, f"/plan cancel {t}"))
 
 
+def export(env):
+    """scripts/personal-export.py beside the running worker: every file holds what the database holds, and nothing changes."""
+    from .lunar import make as lunar_rule, publish
+    t, x, old, gone, never, legacy = (f"{name} {tag()}" for name in ("Taken", "Out", "Walk", "Gone", "Unsure", "Legacy"))
+    gid = make(env, t, x)
+    save(env, ask(env, f"/resource {x} book Chapter 3"), "Reference saved")
+    save(env, ask(env, f"/done {x} 25 min"), "Report saved")
+    press(env, *plan(env, f"/plan {t} Mon Tue Wed Thu Fri Sat Sun 1:10am 5 min for 20 sessions"))
+    first = active(env, gid)[0]
+    days = [r[0].astimezone(IST) for r in env.q("SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (first,))]
+    press(env, *plan(env, f"/skip-occurrence {first} {days[2]:%Y-%m-%d %H:%M}", "once?"))
+    press(env, *plan(env, f"/move-occurrence {first} {days[3]:%Y-%m-%d %H:%M} {days[3]:%Y-%m-%d} 01:17", "once?"))
+    due = next_minute_due(70)
+    press(env, *confirmation(say(env, f"Schedule {old} on {due:%Y-%m-%d} at {due:%H:%M}; at start")))
+    press(env, *confirmation(say(env, f"Schedule {gone} every day at 1:25 AM for 5 minutes; none")))
+    press(env, *confirmation(say(env, f"Cancel {gone}")))
+    confirmation(say(env, f"Schedule {never} every day at 1:35 AM; none"))              # a preview that nobody confirms
+    publish(env, 6, -5, 40, (7, 36), months="amanta")
+    lunar = f"vrata {tag()}"
+    lunar_rule(env, lunar, 6, "1:45 AM", months="amanta")
+    press(env, *confirmation(say(env, f"Schedule {legacy} every day at 1:55 AM; none")))        # then as an early release stored it
+    early = one(env, "SELECT id FROM beta.proposal WHERE title=%s", legacy)[0]
+    env.admin.execute("INSERT INTO beta.lunar_schedule VALUES(%s,'delhi-krishna-dashami-monthly-2027-2028-v1','ordinary',false,'sunrise','review')", (early,))
+    env.admin.execute("INSERT INTO beta.monthly_dashami_rule VALUES(%s,'purnimanta')", (early,))
+    end, state = time.monotonic() + 150, None
+    while state != ("sent",) and time.monotonic() < end:
+        time.sleep(1)
+        state = one(env, """SELECT s.state FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule
+                            WHERE p.title=%s""", old)
+    check(state == ("sent",), f"the reminder did not come: {state}")
+    time.sleep(1.5)
+    came = max(i for i, m in env.api.messages.items() if m.get("text", "").startswith(f"{old} · "))
+    press(env, came, "rem/10")
+    env.admin.execute("ALTER ROLE personal_backup LOGIN")       # as provisioned on the laptop
+    folder, before = env.run_dir / "export", env.snapshot()
+    done = subprocess.run([sys.executable, "-B", str(REPO / "scripts/personal-export.py"), str(folder), env.pg.name],
+                          capture_output=True, text=True, timeout=120)
+    check(done.returncode == 0 and "Every count equals the database" in done.stdout, done.stdout + done.stderr[-500:])
+    got = {p.stem: json.loads(p.read_text()) for p in folder.glob("*.json")}
+    for name, table in {"learning-goals": "adhyayan.goal", "learning-topics": "adhyayan.topic", "learning-resources": "adhyayan.resource",
+                        "learning-reports": "adhyayan.progress_event", "learning-quizzes": "adhyayan.quiz_attempt",
+                        "learning-revision": "adhyayan.revision_item", "reminders": "beta.slot",
+                        "later-reminders": "beta.daily_notice WHERE kind='later' AND due>pressed_at",
+                        "single-date-changes": "beta.gregorian_occurrence_edit WHERE operation IS NOT NULL"}.items():
+        check(len(got[name]) == one(env, f"SELECT count(*) FROM {table}")[0] and f"{len(got[name]):6}  {name}\n" in done.stdout,
+              f"{name}: {len(got[name])} {done.stdout}")
+    check(len(got["coming-dates"]) == (folder / "coming-dates.ics").read_bytes().count(b"BEGIN:VEVENT")
+          == one(env, "SELECT count(*) FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE o.enabled AND o.starts>now() AND p.state='active'")[0],
+          "coming dates")
+    states = {r["title"]: (r["state"], r["repeat"]) for r in got["schedules"]}
+    check({r["title"]: r["state"] for r in got["schedules"] if r["state"] in ("active", "paused")}
+          == dict(env.q("SELECT title,state FROM beta.proposal WHERE state IN ('active','paused')")), f"schedules {states}")
+    check((states[old], states[gone], states[lunar], never in states) == (
+        ("active", "Once"), ("cancelled", "Every day"), ("active", "Every month on Shukla Shashthi (Amanta months)"), False), f"{states}")
+    changes = [(r["date"], r["change"], r["moved_to"]) for r in got["single-date-changes"] if r["schedule"] == str(first)]
+    check(changes == [(f"{days[2]:%Y-%m-%d %H:%M}", "skipped", None),
+                      (f"{days[3]:%Y-%m-%d %H:%M}", "moved", f"{days[3]:%Y-%m-%d} 01:17")], f"{changes}")
+    sent = [(r["state"], bool(r["sent"])) for r in got["reminders"] if r["title"] == old]
+    check(sent == [("sent", True)], f"{sent}")
+    again = one(env, "SELECT due FROM beta.daily_notice WHERE source_message=%s", came)[0].astimezone(IST)
+    later = [(r["due"], r["state"], r["sent"]) for r in got["later-reminders"] if r["title"] == old]
+    check(later == [(f"{again:%Y-%m-%d %H:%M}", "planned", None)], f"{later}")
+    choices = {r["title"]: r["lunar"] for r in got["schedules"]}
+    check((states[legacy][1], choices[legacy]) == ("Every month on Krishna Dashami (Purnimanta months)", dict(
+        frequency="monthly", month=None, convention="purnimanta", ordinals=[25], months="ordinary", repeated="review", basis="sunrise",
+        paksha="krishna")), f"{states[legacy]} {choices[legacy]}")
+    check((choices[lunar]["ordinals"], choices[lunar]["repeated"], choices[lunar]["convention"], choices[lunar]["paksha"], choices[old])
+          == ([6], "review", "amanta", "shukla", None), f"{choices[lunar]}")
+    check([r["state"] for r in got["learning-plans"] if r["goal"] == t] == ["active"], f"{got['learning-plans']}")
+    check(env.stage.token.encode() not in b"".join(p.read_bytes() for p in folder.iterdir()), "the bot token is in a file")
+    check(env.snapshot() == before and env.proc.poll() is None, "the export changed something or stopped the worker")
+    def again(name):                                    # the row of this event, after the change made just before
+        run = subprocess.run([sys.executable, "-B", str(REPO / "scripts/personal-export.py"), str(env.run_dir / name), env.pg.name],
+                             capture_output=True, text=True, timeout=120)
+        check(run.returncode == 0, run.stdout + run.stderr[-500:])
+        return [r["state"] for r in json.loads((env.run_dir / name / "later-reminders.json").read_text()) if r["title"] == old]
+
+    event = one(env, "SELECT o.id FROM beta.occurrence o JOIN beta.proposal p ON p.id=o.rule WHERE p.title=%s", old)[0]
+    env.admin.execute("UPDATE beta.occurrence SET enabled=false WHERE id=%s", (event,))
+    cancelled = again("export-cancelled")
+    env.admin.execute("UPDATE beta.occurrence SET enabled=true WHERE id=%s", (event,))
+    press(env, came, "rem/done")
+    env.admin.execute("UPDATE beta.daily_notice SET due=pressed_at WHERE source_message=%s", (came,))   # as Done without Later is stored
+    done_only = again("export-done")
+    check((cancelled, done_only) == (["not sent"], []), f"a cancelled event {cancelled}, Done without Later {done_only}")
+    press(env, *confirmation(say(env, f"Cancel {legacy}")))
+    press(env, *plan(env, f"/plan cancel {t}"))
+    save(env, ask(env, f"/goal archive {t}"), "archived")      # later cases read the list of goals
+
+
 # -- deadlines as people write them -----------------------------------------------------------------------------------
 YEAR = max(2028, datetime.now(IST).year + 1)        # the owner's own year while it lies ahead
 
@@ -681,7 +773,7 @@ CASES = [
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
-    ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup),
+    ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup), ("L2-AD-EXPORT", export),
     ("L2-AD-DEADLINE-ANSWER", deadline_answer), ("L2-AD-DEADLINE-ONE-LINE", deadline_one_line), ("L2-AD-ANSWER-FORMATS", answer_formats),
     ("L2-AD-DATE-QUESTIONS", date_questions), ("L2-AD-LATER-DATES", later_dates), ("L2-AD-UNRELATED-REQUEST", unrelated_request), ("L2-AD-CALENDAR-QUESTION", calendar_question),
     ("L2-AD-RESTART-QUESTION", restart_question),

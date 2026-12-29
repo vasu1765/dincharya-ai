@@ -1,5 +1,7 @@
 # Commercial MVP roadmap — owner direction, 30 November 2026
 
+**History.** Its milestone sequence is replaced by the [personal roadmap](PERSONAL_ROADMAP.md) (D33, 28 December 2026). The owner is the only user.
+
 Milestone 2 engineering is complete under the revised owner scope. The
 [closeout report](M2_CLOSEOUT_RESULTS.md) records adopted source, isolated
 acceptance and approved deferrals. [Personal operational acceptance and

@@ -68,16 +68,7 @@ Due by **2 November 2027** for 2028. Rehearsed on a disposable database with the
   approval and continued the same journal, and the PAN-15 requests passed.
 - No new release is installed. The publisher runs from its own reviewed checkout.
 
-Steps today:
-
-1. **Engineering:** build the clean astronomy environment and generate the period twice, under `umask 077`
-   ([commands](../M2_PANCHANG_FORECAST_REFRESH.md#refresh-procedure)). Generation takes about 12 seconds. The 2028 period already
-   generates without error: 120 files. It has not been reviewed or recorded.
-2. **Engineering:** commit its `inventory.json`, point `INVENTORY` in `scripts/publish-lunar-inventory.py` and the rehearsal at it, add it to
-   `scripts/lunar-coverage.py` and the release manifest, then rehearse.
-3. **Owner:** approve the period and the plan digest. With operation stopped and STOP present, run the publisher in the application image as
-   on 11 December: the private `publication-custody` folder, the journal, the tip and a plan of at most two hours.
-4. **Owner:** `lunar-coverage.py` must print `VALID` with the new end date. Then `start`.
+The steps are on one page: [Yearly calendar refresh](CALENDAR-REFRESH.md).
 
 If publishing is interrupted, run it again with a new plan. It continues from the journal. It stops for inspection if a step has no matching
 database record, or if a grant expired before its rule was published.
@@ -89,7 +80,7 @@ database record, or if a grant expired before its rule was published.
 | See the end date | `lunar-coverage.py`: exit 0 usable, 3 refresh due (60 days before the end), 1 not usable. Done. | Done |
 | Be warned at the computer | `personal-operate.py check` and `start` print its last line. | One line, in the operations branch |
 | Be warned in Telegram | One message 14 days before a lunar rule's period ends, with the request to send again. | Implemented, waits for a release: [Lunar continuity](LUNAR-CONTINUITY.md) |
-| One command | `refresh-lunar-calendar.py`: `prepare` does steps 1 and 2 and rehearses; `publish` finds the custody folders from the installed configuration, shows the period and counts, and publishes after the owner types `publish`. | Next milestone work |
+| One command | `refresh-lunar-calendar.py YEAR FOLDER` generates, checks and records the period. Publishing still needs a prepared plan. | Preparing is done: [Yearly calendar refresh](CALENDAR-REFRESH.md) |
 | No repeat request | Let an approved rule continue into the next adjacent period. This changes what the approval covers and needs a migration. | Implemented for rules whose preview says so: [Lunar continuity](LUNAR-CONTINUITY.md) |
 
 ```bash

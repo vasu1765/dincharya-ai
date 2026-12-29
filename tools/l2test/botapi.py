@@ -44,7 +44,7 @@ class BotApi:
                     self.close_connection = True
                     self.connection.shutdown(2)
                     return
-                self.reply(200, payload)
+                self.reply(429 if action == "refuse" else 200, payload)
             def reply(self, status, payload):
                 data = json.dumps(payload).encode()
                 self.send_response(status)
@@ -108,6 +108,9 @@ class BotApi:
         if fault == "drop":          # unknown outcome: never answered, never delivered
             self.record(method, body, "dropped-undelivered")
             return "drop", None
+        if fault == "refuse":        # certainly not taken
+            self.record(method, body, "refused")
+            return "refuse", {"ok": False, "error_code": 429, "description": "Too Many Requests"}
         if fault in ("deliver-drop", "deliver-kill"):   # delivered to the user, but the worker never sees the answer
             self.deliver(method, body)
             self.record(method, body, fault)
@@ -154,7 +157,7 @@ class BotApi:
     # -- fault injection ----------------------------------------------------------------------------------
     def add_fault(self, mode, method="sendMessage", contains="", seconds=0):
         """One-shot: the next `method` whose text contains `contains` is handled per `mode`
-        (drop | deliver-drop | deliver-kill | delay, which answers normally after `seconds`)."""
+        (drop | refuse | deliver-drop | deliver-kill | delay, which answers normally after `seconds`)."""
         with self.cond:
             self.faults.append(dict(mode=mode, method=method, contains=contains, seconds=seconds))
 

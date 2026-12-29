@@ -42,6 +42,14 @@ class FestivalTests(unittest.TestCase):
         self.assertEqual({name for name, *_ in TABLE}, set(SPELLINGS))
         self.assertTrue(all(tradition and source and date.fromisoformat(day) for _, tradition, day, source in TABLE))
 
+    def test_every_date_of_2028_has_two_sources(self):
+        rows = {name: (day, source) for name, _, day, source in TABLE if day.startswith("2028")}
+        self.assertEqual({name: day for name, (day, _) in rows.items()}, {
+            "maha shivaratri": "2028-02-23", "raksha bandhan": "2028-08-05", "janmashtami": "2028-08-13", "ganesh chaturthi": "2028-08-23",
+            "dussehra": "2028-09-27", "diwali": "2028-10-17"})
+        self.assertTrue(all(source.count(",") == 1 for _, source in rows.values()))
+        self.say("When is Diwali in 2028?", "17 October 2028, Tuesday", "Drik Panchang, timeanddate.com")
+
     def test_a_question_is_answered_from_the_table(self):
         for text, *expect in (
                 ("When is Diwali in 2027?", "29 October 2027, Friday", "Drik Panchang", "in 322 days"), ("When is Diwali?", "29 October 2027"),
@@ -51,10 +59,11 @@ class FestivalTests(unittest.TestCase):
             self.say(text, *expect)
 
     def test_a_date_outside_the_table_is_refused_and_never_calculated(self):
-        self.say("When is Diwali in 2028?", "no checked date for Diwali in 2028", "2026 and 2027")
+        self.say("When is Diwali in 2029?", "no checked date for Diwali in 2029", "2026, 2027 and 2028")
+        self.say("When is Ram Navami in 2028?", "no checked date for Ram Navami in 2028")     # one source only for ISKCON
         self.say("When is Holi?", "no checked date for Holi", "calendars differ")
         self.say("When is Dhanteras?", "no checked date for Dhanteras")
-        self.say("Remind me 2 days before Diwali 2028 at 9 AM", "no checked date")
+        self.say("Remind me 2 days before Diwali 2029 at 9 AM", "no checked date")
         self.say("Remind me one week before Diwali 2026 at 9 AM", "already passed")
         self.say("Remind me one day before Ram Navami 2026 at 9 AM", "traditions differ")
         self.assertIn("no checked date", observance_reply("/observance ram navami 2040"))

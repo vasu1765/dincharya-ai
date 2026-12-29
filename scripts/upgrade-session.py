@@ -11,7 +11,7 @@ rehearse-release-migration.py, the cutover is daily-cutover.py in the pinned ima
 STOP stays in place throughout, no application or relay starts and nothing is sent to Telegram. The session ends with
 the release parked and the private Level 3 configuration written. 
 Three procedures share these steps: the e0035 migration (completed on 26 December 2026), the code-only release and
-renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0038 migration to Milestone 4 (M4_STEPS).
+renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0039 migration to Milestone 5 (M5_STEPS).
 `plan` and `upgrade` use the last one when the release changes the database, otherwise the code-only one, and take every
 location from the installed release's completed session."""
 import argparse
@@ -66,14 +66,14 @@ CODE_STEPS = tuple((name, CODE_TEXT.get(name, text)) for name, text in STEPS
                    if name in ("PREFLIGHT", "START-DB", "SCRUB", "NEW-BACKUP", "NEW-RESTORE", "CUTOVER", "PARK"))
 CODE_ROLLBACK = ("Nothing is migrated. Stopping before CUTOVER leaves the installed release as it is. After it, recovery is "
                  "forward only: keep STOP and inspect.")
-M4_SCOPE = "personal e0038 upgrade session"
-M4_TEXT = {
-    "START-DB": "docker start of the parked database only. It must be the Milestone 3 schema, idle, with no uncertain delivery.",
-    "REHEARSE": "Restore it again and apply e0039_00 to e0039_03 there; every existing row must be unchanged.",
-    "MIGRATE": "Apply the same four files to the personal database, then verify rows, defaults, constraints and schema."}
-M4_STEPS = tuple((name, M4_TEXT.get(name, text)) for name, text in STEPS)
-PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M4_SCOPE: (M4_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M4_SCOPE: 3}        # the entry of the release tool's STAGES a procedure applies
+M5_SCOPE = "personal e0039 upgrade session"
+M5_TEXT = {
+    "START-DB": "docker start of the parked database only. It must be the Milestone 4 schema, idle, with no uncertain delivery.",
+    "REHEARSE": "Restore it again and apply e0040_00 there; every existing row must be unchanged.",
+    "MIGRATE": "Apply the same file to the personal database, then verify rows, defaults, constraints and schema."}
+M5_STEPS = tuple((name, M5_TEXT.get(name, text)) for name, text in STEPS)
+PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M5_SCOPE: (M5_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M5_SCOPE: 4}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -621,7 +621,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else M4_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else M5_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -679,7 +679,7 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=M4_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=M5_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
         print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

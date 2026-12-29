@@ -1,5 +1,6 @@
 """Bounded daily read intents and their deterministic presentation."""
 from datetime import datetime, time, timedelta
+import json
 import re
 
 from dincharya import telegram_ui as ui
@@ -67,6 +68,26 @@ Every other date of the schedule stays as it is."""
 AGENDA_ROWS = 15        # the calendar returns one more than this for a day when there are others
 LUNAR_QUESTION = (r"(?:what (?:is|are|does)|explain|meaning of)(?: an?| the)? (?:tithi|paksha|shukla|krishna|purnimanta|amanta|adhika|"
                   r"shukla paksha|krishna paksha|purnimanta and amanta|amanta and purnimanta|adhika month)(?: mean)?")
+
+
+def health_lines(path, approval_end, now):
+    """The operation facts in /status. The host script writes `path` before each start of the bot (docs/engineering/M5-HEALTH.md);
+    whatever is wrong with that file, only these lines say so."""
+    def moment(value):
+        at = datetime.fromtimestamp(value, IST)
+        return f"{ui.day(at)}, {ui.clock(at)}"
+
+    try:
+        facts = json.loads(path.read_bytes())
+        checked, passed = facts["check"], facts["passed"]
+        lines = [f"Last backup and maintenance: {moment(facts['maintenance'])}",
+                 "Weekly restore check: " + ("not yet" if checked is None else f"passed {moment(checked)}" if checked == passed else
+                                             f"FAILED {moment(checked)}. Last passed: {moment(passed) if passed else 'never'}. "
+                                             "It is repeated every night.")]
+    except Exception:
+        lines = ["Last backup, maintenance and restore check: not known"]
+    soon = approval_end - now.timestamp() < 5 * 86400
+    return "\n".join([*lines, f"Approval ends: {moment(approval_end)}" + (". Run renew on the laptop before then, or the bot stops." if soon else "")])
 
 
 def read_command(text):

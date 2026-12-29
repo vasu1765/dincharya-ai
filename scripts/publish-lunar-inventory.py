@@ -45,7 +45,9 @@ FIELDS = {
 MANIFEST = "docs/daily-release.sha256"
 SELF = "scripts/publish-lunar-inventory.py"
 LINE = re.compile("([0-9a-f]{64})  ([^\\x00-\\x1f\\\\]+)")
-INVENTORY = "docs/evidence/forecast-2027/inventory.json"
+# The newest reviewed period of this checkout: docs/evidence/forecast-YEAR/inventory.json.
+INVENTORY = max(p.relative_to(Path(__file__).resolve().parents[1]).as_posix()
+                for p in Path(__file__).resolve().parents[1].glob("docs/evidence/forecast-*/inventory.json"))
 HEX = re.compile("[0-9a-f]{64}")
 AUTHORIZATION_VERSION = 1
 MARGIN = 30

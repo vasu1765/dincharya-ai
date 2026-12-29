@@ -95,12 +95,26 @@ Use the same line with another last word:
   a Windows message and `status` say so, and it is repeated every night.
 - **When the approval ends,** operation stops. `status`, the log and a Windows message warn during the last five days. A Windows message also appears
   when the background run stops by itself.
+- **In Telegram** (from the first M5 release): `/status` shows the last maintenance, the restore check and the end of the approval. One message per
+  problem comes when the approval ends within five days, or the restore check or the maintenance failed. [Design](M5-HEALTH.md).
 - Backups go to `daily-backups` and `weekly-backups` in the release's private state folder and are not deleted automatically. The background log is
   `operation-background.log` in the private state folder. Model use stays mock-only.
 - **Tested** with a fake installation and clock, and with real processes around a stand-in runtime: a detached run outlives its shell, SIGTERM puts STOP
   back, `disable` ends it, also after its supervisor was killed. A read-only `check` ran here. **Not tested:** the Windows shortcut (only parsed), a real
   login or reboot, and any run on the personal installation. If Windows does not start it within 90 seconds, `enable` undoes itself.
   After the first `enable`, close every terminal, wait ten minutes and look at `status`.
+
+### Taking the data out
+
+```bash
+cd ~/dincharya-personal
+~/venvs/m2-context-safe/bin/python -B scripts/personal-export.py ~/dincharya-export-1
+```
+
+This writes schedules, single-date changes, coming dates, reminders and learning as CSV and JSON into a new private folder, and the coming dates as
+a calendar file (`.ics`). It reads once, changes nothing and does not stop the bot. It prints the counts and compares them with the database. It never
+overwrites: name a new folder each time. The files are not encrypted. Do not run it during an upgrade. Lunar and other repeats are in the calendar
+file as single dates, so it ends with the last date planned so far.
 
 ### Renewing the approval
 

@@ -1,13 +1,14 @@
 """Telegram UX journeys through the real worker, a disposable database and the local Bot API. Invented data only.
 Run: scripts/l2test.py --suite ux. The cases build on each other's schedules only through their own unique titles."""
 from datetime import datetime, timedelta
+import json
 import re
 import time
 
 from dincharya import telegram_ui as ui
 
 from . import cases
-from .cases import IST, approve, buttons, by_title, check, clarify, confirmation, occurrences, press, rule, say, texts, unsettled
+from .cases import IST, approve, buttons, by_title, check, clarify, confirmation, next_minute_due, occurrences, press, rule, say, texts, unsettled
 
 
 def tag():
@@ -470,7 +471,29 @@ def held_not_sent(env):
     clean(env, lost)
 
 
-CASES = [("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
+def status_health(env):
+    """/status shows the facts of the host script. Without them, or with a broken file, the bot starts, answers and sends as before."""
+    t, lost, path = tag(), unsettled(env), env.stage.root / "host-status.json"
+    unknown = "Last backup, maintenance and restore check: not known"
+    ask(env, "/status", "Reminders waiting to be sent: ", unknown, "Approval ends: ")
+    done = datetime.now(IST).replace(hour=3, minute=31, second=0, microsecond=0)
+    path.write_text(json.dumps(dict(maintenance=done.timestamp(), check=done.timestamp(), passed=None)))
+    ask(env, "/status", f"Last backup and maintenance: {ui.day(done)}, 3:31 AM", "Weekly restore check: FAILED", "Last passed: never")
+    path.write_text("{")
+    env.restart(kill=False)
+    due = next_minute_due()
+    approve(env, f"Schedule Bell {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    ask(env, "/status", unknown)
+    key, end = by_title(env, f"Bell {t}")[0][0], time.monotonic() + 150
+    while cases.slot_state(env, key) != ["sent"] and time.monotonic() < end:
+        time.sleep(1)
+    check(cases.slot_state(env, key) == ["sent"], f"the reminder did not come: {cases.slot_state(env, key)}, worker {env.proc.poll()} {env.worker_cause()}")
+    path.unlink()
+    clean(env, lost)
+
+
+CASES = [("UX-STATUS-HEALTH", status_health),        # first: a killed worker of a later case can end the bot after two minutes
+         ("UX-CLARIFY-MISSING-TIME", clarify), ("UX-CLARIFY-BUTTON", clarify_buttons), ("UX-CLARIFY-TYPED", clarify_typed),
          ("UX-CLARIFY-OLD", clarify_old), ("UX-CLARIFY-OTHER", clarify_other), ("UX-CONFIRMATION", confirmation_text),
          ("UX-AGENDA", agenda), ("UX-FILTERS", filters), ("UX-SUN", sun), ("UX-SETTINGS", settings_help),
          ("UX-CLAUSE-KEPT", clause_kept), ("UX-SAME-NAME", same_name), ("UX-REMINDER-WORDS", reminder_words),

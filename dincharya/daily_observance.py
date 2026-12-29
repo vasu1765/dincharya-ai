@@ -17,25 +17,34 @@ from dincharya.read_fields import NUMBER, PERIOD, clock, number, read_fields, sh
 #   Drik Panchang        https://www.drikpanchang.com/calendars/hindu/hinducalendar.html?geoname-id=1261481&year=2027 (and 2026), and
 #                        for ISKCON https://www.drikpanchang.com/iskcon/iskcon-event-calendar.html?geoname-id=1261481&year=2027
 #   Government of India  Holidays for Delhi offices, DoPT F.No.12/2/2023-JCA of 3 July 2025 (for 2026) and 16 July 2026 (for 2027), as copied at staffnews.in
+# For 2028, read on 27 December 2026: the same Drik Panchang page with year=2028, and timeanddate.com https://www.timeanddate.com/holidays/india/2028
+# The government list for 2028 and the Rashtriya Panchang do not exist yet. Ram Navami 2028 is left out: both have 3 April for Smarta, but the
+# ISKCON date, 4 April, has one source only. Check these rows again when the government list appears (docs/engineering/CALENDAR-REFRESH.md).
 # Already in the repository: IMD Rashtriya Panchang 2026-27, prototypes/panchang/festival-reference-evidence.json.
 TABLE = (
     ("janmashtami", "Smarta", "2025-08-15", "Drik Panchang"),
     ("janmashtami", "Vaishnava", "2025-08-16", "ISKCON Delhi"),
     ("janmashtami", "Smarta and Vaishnava", "2026-09-04", "IMD Rashtriya Panchang"),
     ("janmashtami", "Smarta and Vaishnava", "2027-08-25", "Drik Panchang, Government of India"),
+    ("janmashtami", "Smarta and Vaishnava", "2028-08-13", "Drik Panchang, timeanddate.com"),
     ("diwali", "Lakshmi Puja", "2026-11-08", "IMD Rashtriya Panchang, Drik Panchang"),
     ("diwali", "Lakshmi Puja", "2027-10-29", "Drik Panchang, Government of India"),
+    ("diwali", "Lakshmi Puja", "2028-10-17", "Drik Panchang, timeanddate.com"),
     ("ram navami", "Smarta", "2026-03-26", "IMD Rashtriya Panchang, Drik Panchang"),
     ("ram navami", "ISKCON", "2026-03-27", "Drik Panchang"),
     ("ram navami", "Smarta and ISKCON", "2027-04-15", "Drik Panchang, Government of India"),
     ("maha shivaratri", "Delhi", "2026-02-15", "Drik Panchang, Government of India"),
     ("maha shivaratri", "Delhi", "2027-03-06", "IMD Rashtriya Panchang, Drik Panchang"),
+    ("maha shivaratri", "Delhi", "2028-02-23", "Drik Panchang, timeanddate.com"),
     ("ganesh chaturthi", "Delhi", "2026-09-14", "IMD Rashtriya Panchang, Drik Panchang"),
     ("ganesh chaturthi", "Delhi", "2027-09-04", "Drik Panchang, Government of India"),
+    ("ganesh chaturthi", "Delhi", "2028-08-23", "Drik Panchang, timeanddate.com"),
     ("raksha bandhan", "Delhi", "2026-08-28", "IMD Rashtriya Panchang, Drik Panchang"),
     ("raksha bandhan", "Delhi", "2027-08-17", "Drik Panchang, Government of India"),
+    ("raksha bandhan", "Delhi", "2028-08-05", "Drik Panchang, timeanddate.com"),
     ("dussehra", "Delhi", "2026-10-20", "IMD Rashtriya Panchang, Drik Panchang"),
     ("dussehra", "Delhi", "2027-10-09", "Drik Panchang, Government of India"),
+    ("dussehra", "Delhi", "2028-09-27", "Drik Panchang, timeanddate.com"),
 )
 SPELLINGS = {
     "janmashtami": r"(?:krishna )?(?:janmashtami|janmashtmi|janamashtami|janmastami)|(?:कृष्ण )?जन्माष्टमी",

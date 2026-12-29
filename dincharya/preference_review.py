@@ -1,4 +1,5 @@
 """Owner settings review using the existing gateway receipt transport."""
+from datetime import datetime, time
 import re
 from uuid import UUID
 
@@ -31,7 +32,27 @@ EXPLAIN = {
     "observance_preferences": ("Festival traditions", "Reserved for later. It can’t be changed yet.", "", "", ()),
     "location": ("Place", "The place used for sunrise and Tithi. Only Delhi is available.", "delhi", "delhi", ()),
     "timezone": ("Timezone", "The timezone of every time I show. Only Indian Standard Time is available.", "Asia/Kolkata", "Asia/Kolkata", ()),
+    "morning_message": ("Morning message", "One message each morning with your day, study that is due, sunrise and the Tithi.",
+                        "off, or a time such as 7:00 AM", "7:00 AM", ("6:00 AM", "7:00 AM", "8:00 AM", "off")),
 }
+
+
+def fields(review):
+    """The settings this installation has. The morning message needs e0040_00."""
+    return [field for field in EXPLAIN if field != "morning_message" or getattr(review, "daily_notices", False) is True]
+
+
+def day_time(value):
+    """"7:00 AM", "7 pm" or "19:00" as "HH:MM", else None."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d\d))? ?([ap])\.?m\.?|(\d{1,2}):(\d\d)", value.strip(), re.I)
+    if m is None:
+        return None
+    hour, minute = int(m[1] or m[4]), int(m[2] or m[5] or 0)
+    if m[3]:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + 12 * (m[3].lower() == "p")
+    return f"{hour:02d}:{minute:02d}" if hour < 24 and minute < 60 else None
 
 
 def name_of(field):
@@ -46,11 +67,13 @@ def load_preferences(review, request=None):
 
 
 def change_value(settings, field, value):
-    if field not in FIELDS:
+    if field not in FIELDS and field != "morning_message":
         raise Clarify("I don’t know that setting. See the names in /settings.")
     updated = dict(settings)
-    if value == "unset":
+    if value == "unset" or (field == "morning_message" and value.casefold() == "off"):
         updated.pop(field, None)
+    elif field == "morning_message" and day_time(value):
+        updated[field] = day_time(value)
     elif field in ENUMS and value in ENUMS[field]:
         updated[field] = value
     elif field == "default_duration" and (value == "point" or re.fullmatch(r"[0-9]{1,4}", value)
@@ -80,11 +103,22 @@ def shown(settings, field, unset):
     """The saved value in words. A usual length can be saved as "no length"."""
     if field == "default_duration" and field in settings and settings[field] is None:
         return "point (no length)"
+    if field == "morning_message":
+        from dincharya.telegram_ui import clock
+        return clock(time.fromisoformat(settings[field])) if field in settings else "off"
     return display(settings.get(field), unset, field)
 
 
-def settings_lines(settings, unset):
-    return [f"{name_of(field)} ({field}) · {shown(settings,field,unset)}" for field in EXPLAIN if field != "observance_preferences"]
+def settings_lines(settings, unset, names):
+    return [f"{name_of(field)} ({field}) · {shown(settings,field,unset)}" for field in names if field != "observance_preferences"]
+
+
+def morning_effect(value):
+    if value is None:
+        return "No morning message from now on."
+    from dincharya.feedback_intent import IST
+    late = f"{datetime.now(IST):%H:%M}" >= value
+    return "It comes every day at this time, or later that day if I was off." + (" If today’s was not sent yet, it comes when you confirm." if late else "")
 
 
 def explain_setting(field, settings, unset):
@@ -100,16 +134,18 @@ def settings_message(review, request, text, now=None):
     snapshot = load_preferences(review, request if text.startswith("/settings set ") else None)
     settings = snapshot.settings
     heading, unset, effect, _, _ = LABELS[settings.get("language", "en")]
+    names = fields(review)
     if text == "/settings":
-        return review.reply(request, "\n".join([heading, *settings_lines(settings,unset), "", effect,
+        return review.reply(request, "\n".join([heading, *settings_lines(settings,unset,names), "",
+            effect + (" The morning message changes at once." if "morning_message" in names else ""),
             "Change one: /settings set FIELD VALUE, for example /settings set default_duration 45",
             "What each one does: /settings help"]))
     parts = text.split(maxsplit=3)
     if parts[1:] == ["help"]:
         return review.reply(request, "\n".join(["What each setting does", *(
-            f"{name} ({field}): {purpose}" for field, (name, purpose, *_) in EXPLAIN.items() if field != "observance_preferences"),
+            f"{name} ({field}): {purpose}" for field in names if field != "observance_preferences" for name, purpose, *_ in [EXPLAIN[field]]),
             "", "Send /settings and a name for its values and an example, such as /settings default_duration"]))
-    if len(parts) in (2, 3) and parts[-1] in EXPLAIN and (len(parts) == 2 or parts[1] == "set"):
+    if len(parts) in (2, 3) and parts[-1] in names and (len(parts) == 2 or parts[1] == "set"):
         answer, choices = explain_setting(parts[-1], settings, unset)
         ask = getattr(review, "ask", None)
         if choices and now is not None and ask is not None:
@@ -120,9 +156,11 @@ def settings_message(review, request, text, now=None):
                                      "/settings help explains every setting.")
     _, _, field, value = parts
     try:
-        values = change_value(settings, field, value)
+        values = change_value(settings, field if field in names else "", value)
     except Clarify as exc:
         return review.reply(request, str(exc))
+    if field == "morning_message":
+        effect = morning_effect(values.get(field))
     return propose_settings(review, request, snapshot, values,
         f"{heading}\n{name_of(field)} ({field}) · {shown(settings,field,unset)} → {shown(values,field,unset)}\n{effect}")
 
@@ -170,6 +208,8 @@ def settings_callback(review, request, query):
         "expired":"This settings preview expired. Please send the change again.",
         "stale":"Your settings changed since this preview. Open /settings and try again.",
     }[outcome]
+    if outcome == "applied" and "(morning_message)" in str(message.get("text")):
+        text = "Settings approved and saved."
     return review.reply(request, text + (saved_policy(review) if outcome == "applied" else ""))
 
 
@@ -178,7 +218,7 @@ def saved_policy(review):
     try:
         settings = load_preferences(review).settings
         unset = LABELS[settings.get("language","en")][1]
-        lines = ["", "", "Now in force", *settings_lines(settings,unset)]
+        lines = ["", "", "Now in force", *settings_lines(settings,unset,fields(review))]
         if settings.get("learning") or settings.get("enabled_domains"):
             from dincharya.adhyayan.gateway import DEFAULTS, _settings_text
             lines += ["", _settings_text({**DEFAULTS, **settings.get("learning",{})}, "adhyayan" in settings.get("enabled_domains",()))]

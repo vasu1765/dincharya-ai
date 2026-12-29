@@ -1,11 +1,13 @@
 """Regular operation: STOP, maintenance, restarts and the end of the approval, with a fake installation and clock."""
 from datetime import datetime
+import errno
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import runpy
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -44,7 +46,7 @@ class Fake:
         self.now, self.ends, self.last = T0, ends, T0 - scrub_age
         self.lives, self.child, self.log = list(lives), None, []
         self.uncertain, self.stopping, self.background, self.offline = 0, False, False, 0
-        self.told = []
+        self.told, self.notices, self.failing = [], [], None
         self.docker, self.notes = T0, []            # when Docker is up
 
     def approval(self): return T0 - 60, self.ends
@@ -67,6 +69,9 @@ class Fake:
 
     def restore_check(self): return 5, 2
     def tell(self, text): self.told.append(text)
+    def notify(self, problem, text): self.notices.append((problem, text))
+    def publish(self): self.log += ["publish"] * self.publishes
+    publishes = False
 
     def launch(self):
         assert not self.stop.exists()
@@ -560,6 +565,156 @@ class BackgroundTests(State):
         self.assertEqual((self.wanted(), self.windows), ("halted", []))
 
 
+class Direct:
+    """A thread that has finished when it was started."""
+    def __init__(self, target, args, daemon):
+        self.start = lambda: target(*args)
+
+
+class TelegramNotices(unittest.TestCase):
+    """What needs the owner is told in Telegram once per problem. Neither it nor the facts for /status can hold up the bot."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.state = Path(self.dir.name)
+        self.said, self.sent = [], []
+        patch = mock.patch.dict(M["operate"].__globals__, STATE=self.state, say=self.said.append,
+                                telegram=lambda token, owner, text: self.sent.append((token, owner, text)) or True,
+                                threading=types.SimpleNamespace(Thread=Direct))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.g = M["operate"].__globals__
+
+    def installation(self):
+        it = object.__new__(M["Installation"])
+        it.root = self.state / "operator"
+        it.root.mkdir(exist_ok=True)
+        (it.root / "approval.json").write_text(json.dumps(dict(owner=101)))
+        (it.root / "bot.key").write_text("invented-token\n")
+        it.scrubbed = lambda: T0
+        return it
+
+    def test_once_per_problem_also_after_a_restart(self):
+        for _start in range(2):
+            self.installation().notify("approval 1", "ends")
+        self.assertEqual(self.sent, [("invented-token", 101, "ends")])
+        self.installation().notify("approval 2", "ends again")
+        self.assertEqual(len(self.sent), 2)
+
+    def test_not_sent_is_tried_again_and_an_unknown_outcome_is_not(self):
+        with mock.patch.dict(self.g, telegram=lambda *a: False):
+            self.installation().notify("a", "text")
+        self.installation().notify("a", "text")
+        self.assertEqual(len(self.sent), 1)
+        with mock.patch.dict(self.g, telegram=mock.Mock(side_effect=TimeoutError("invented-token"))):
+            self.installation().notify("b", "text")
+        self.installation().notify("b", "text")
+        self.assertEqual(len(self.sent), 1)
+        self.assertNotIn("invented-token", " ".join(self.said))
+
+    def test_nothing_is_sent_that_cannot_be_recorded(self):
+        with mock.patch.dict(self.g, write_json=mock.Mock(side_effect=OSError)):
+            self.installation().notify("a", "text")
+        self.assertEqual(self.sent, [])
+
+    def test_what_telegram_certainly_did_not_take(self):
+        def outcome(status=200, **errors):
+            with mock.patch("http.client.HTTPSConnection") as opened:
+                line = opened.return_value
+                line.getresponse.return_value.status = status
+                for name, error in errors.items():
+                    getattr(line, name).side_effect = error
+                return M["telegram"]("t", 101, "text")
+
+        for error in (socket.gaierror(), ConnectionRefusedError(), OSError(errno.ENETUNREACH, "x"), OSError(errno.EHOSTUNREACH, "x"),
+                      TimeoutError(), TimeoutError(errno.ETIMEDOUT, "x")):
+            self.assertIs(outcome(connect=error), False)
+        self.assertIs(outcome(429), False)
+        self.assertIs(outcome(), True)
+        for case in (dict(status=502), dict(request=TimeoutError()), dict(request=OSError(errno.ENETUNREACH, "x")),
+                     dict(getresponse=TimeoutError()), dict(getresponse=ConnectionResetError())):
+            with self.assertRaises(OSError):
+                outcome(**case)
+
+    def test_at_night_it_makes_no_sound(self):
+        for hour, silent in ((3, True), (9, False)):
+            with mock.patch("http.client.HTTPSConnection") as opened, \
+                    mock.patch.object(self.g["time"], "time", return_value=datetime(2026, 12, 27, hour, 33, tzinfo=IST).timestamp()):
+                opened.return_value.getresponse.return_value.status = 200
+                self.assertTrue(M["telegram"]("t", 101, "text"))
+            self.assertEqual(json.loads(opened.return_value.request.call_args.args[2]), dict(chat_id=101, text="text", disable_notification=silent))
+
+    def operate(self, it):
+        M["operate"](it, clock=lambda: it.now, pause=it.pause)
+
+    def test_the_approval_and_a_failed_restore_check_are_told_beside_the_running_bot(self):
+        it = Fake(ends=T0 + 86400 * 6, scrub_age=600)
+        it.notify = lambda problem, text: (it.notices.append((problem, text)), self.assertFalse(it.stop.exists()))
+        it.restore_check = mock.Mock(side_effect=ValueError)
+        self.operate(it)
+        self.assertEqual({p for p, _ in it.notices}, {f"approval {it.ends}", "restore check since None"})
+        self.assertIn("Run renew", dict(it.notices)[f"approval {it.ends}"])
+        self.assertGreater(it.log.count("run"), 4)
+
+    def test_nothing_is_told_when_all_is_well(self):
+        it = Fake(ends=T0 + 86400 * 20, scrub_age=600)
+        launch = it.launch
+        it.launch = lambda: (setattr(it, "stopping", len(it.log) > 8), launch())[1]
+        with self.assertRaises(Halt):
+            self.operate(it)
+        self.assertEqual((it.notices, it.failing), ([], None))
+
+    def test_a_failed_maintenance_is_told_after_the_stop(self):
+        for asked in (False, True):
+            it = Fake(scrub_age=20 * 3600)
+
+            def maintain():
+                it.stopping = asked
+                raise ValueError
+
+            it.maintain, it.asked = maintain, False
+            with mock.patch.object(M["signal"], "signal"):
+                self.assertEqual(M["supervise"](it, self.operate), 1)
+            self.assertEqual([p for p, _ in it.notices], [] if asked else [f"maintenance since {it.last}"])
+            self.assertTrue(it.stop.exists())
+            self.assertNotIn("run", it.log)
+
+    def test_a_recovered_maintenance_is_not_told_after_a_later_stop(self):
+        """Docker went away after the maintenance was recorded. The next attempt finds it done; then the runtime keeps stopping."""
+        it = Fake(scrub_age=20 * 3600, lives=[60] * 9, ends=T0 + 86400 * 20)
+        done, broken = it.maintain, [1]
+
+        def maintain():
+            done()
+            if broken.pop():
+                it.docker = it.now + 600
+                raise ValueError
+
+        it.maintain = maintain
+        work = lambda it: M["background"](it, clock=lambda: it.now, pause=it.pause)
+        with mock.patch.object(M["signal"], "signal"):
+            self.assertEqual(M["supervise"](it, work), 1)
+        self.assertEqual((it.log.count("run"), it.notices), (5, []))
+
+    def test_the_facts_for_status_are_written_before_every_start(self):
+        it = Fake(lives=[120], ends=T0 + 7200, scrub_age=600)
+        it.publishes = True
+        self.operate(it)
+        self.assertEqual(it.log, ["db", "publish", "run", "publish", "run"])
+
+    def test_the_facts_and_a_disk_that_refuses_them(self):
+        it = self.installation()
+        M["write_json"]("restore-check.json", dict(at=T0, passed=T0 - 9, problem="ValueError"))
+        it.publish()
+        path = it.root / "host-status.json"
+        self.assertEqual(json.loads(path.read_bytes()), dict(maintenance=T0, check=T0, passed=T0 - 9))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        with mock.patch.object(self.g["os"], "replace", side_effect=OSError):
+            it.publish()
+        self.assertIn("not written: OSError", self.said[-1])
+
+
 # The real program and real processes; only the installation is a stand-in: a shell that runs until STOP.
 STAND_IN = """
 import json, runpy, subprocess, sys, time
@@ -574,6 +729,7 @@ class Stand(M["Installation"]):
     def db_up(self): return True
     def online(self): return True
     def health(self): return dict(poller=False, worker=False, uncertain=0, ui_unsettled=0)
+    def notify(self, problem, text): pass
     def launch(self):
         self.child = subprocess.Popen(["bash", "-c", 'echo x >> "$1/launches"; until [ -e "$1/STOP" ]; do sleep 0.1; done', "-",
                                        str(self.root)], start_new_session=True, pass_fds=(self.lock.fileno(),))

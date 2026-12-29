@@ -35,6 +35,12 @@ class Edits(unittest.TestCase):
             ("until 8:30 AM", "on 2026-12-12 at 07:00 for 90 minutes"), ("make it weekly", "every Saturday at 07:00"), ("remove the reminder", "on 2026-12-12 at 07:00; none"),
             ("the day after", "on 2026-12-13 at 07:00"), ("move the tea to 6:30 PM", "on 2026-12-12 at 18:30"))), ("call it green tea", 'Schedule "green tea" on 2026-12-12 at 07:00'))
 
+    def test_the_same_for_the_day_after_is_a_second_schedule(self):
+        for text, another in (("and the same for the day after", True), ("the same on Sunday too", True), ("the day after", False), ("and make it the day after", False)):
+            with self.subTest(text=text):
+                edit = conversation.edited(text, draft(), NOW)
+                self.assertEqual((edit.fields.request(), edit.another), ('Schedule "tea" on 2026-12-13 at 07:00', another))
+
     def test_a_weekly_preview(self):
         self.check(draft('Schedule "tea" every Monday at 07:00', [10]), ("aur shukravar bhi", 'Schedule "tea" every Monday and Friday at 07:00; 10 minutes before'),
                    ("Tuesday instead", 'Schedule "tea" every Tuesday at 07:00; 10 minutes before'), ("until 1 March 2027", 'Schedule "tea" every Monday at 07:00 until 2027-03-01; 10 minutes before'),

@@ -327,6 +327,11 @@ def described(description):
 class LiveReview(AnswerButtons,PersonalReview):
     lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
     lunar_notice_after=0
+    daily_notices=False         # set by configure_daily_notices when e0040_00 is installed
+    daily_notice_after=0
+    daily_notice_retry,daily_notice_text={},None    # when a failed message is tried again; the prepared morning text
+    host_status=None            # the file of the host script and the end of the approval, set by run()
+    approval_end=None
     draft=None                  # the newest preview, see conversation.Draft
     offer=None                  # (proposal, button data that declines it) when a page of overlaps replaced its preview
 
@@ -487,7 +492,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             return self.reply(u["update_id"],UNREADABLE)
 
     def read_message(self,u,m,now):
-        from dincharya.daily_queries import EXAMPLES, agenda, read_command
+        from dincharya.daily_queries import EXAMPLES, agenda, health_lines, read_command
         from dincharya.feedback_intent import (CALENDAR_CHANGE, HISTORICAL_START, INCOMPLETE_LUNAR, IST, LUNAR_FOLLOW,
                                                MEDIA, civil_relative, lunar_followup, panchang_question, parse_followup,
                                                pending_clock, reviewed_observance)
@@ -722,9 +727,10 @@ class LiveReview(AnswerButtons,PersonalReview):
             pending,uncertain,unsettled=self.conn.execute("SELECT * FROM beta.ui_status(%s,%s)",(self.owner,self.bot)).fetchone()
             conflicts, = self.conn.execute(
                 "SELECT beta.ui_projection_conflicts(%s,%s)", (self.owner,self.bot)).fetchone()
+            health="\n\n"+health_lines(self.host_status,self.approval_end,now) if self.host_status else ""
             return reply(f"Reminders waiting to be sent: {pending}\nReminders that may not have arrived: {uncertain}\n"
                          f"Replies Telegram did not confirm: {unsettled}\nDates on hold because of an overlap: {conflicts}"
-                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note())
+                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health)
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
         if lower in ("/today","/tomorrow","/upcoming"):
@@ -1008,6 +1014,18 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.lunar_continuity import send_notice
         return send_notice(self,time.monotonic())
 
+    def configure_daily_notices(self):
+        self.daily_notices=self.daily and self.journal_application is not None and self.conn.execute(
+            "SELECT to_regprocedure('beta.press_reminder(bigint,bigint,bigint,text)') IS NOT NULL").fetchone()==(True,)
+
+    def send_daily_notice(self):
+        from dincharya.daily_notice import send_due
+        return send_due(self,time.monotonic())
+
+    def daily_notice_note(self):
+        from dincharya.daily_notice import status_note
+        return status_note(self)
+
     def labelled_gregorian_summary(self,rule):
         summary=self.gregorian_summary(rule) if getattr(self,"gregorian_recurrence",False) else ""
         return summary+GREGORIAN_LABEL if summary else ""
@@ -1169,6 +1187,9 @@ class LiveReview(AnswerButtons,PersonalReview):
         data=q.get("data") if isinstance(q,dict) else None
         if isinstance(data,str) and data.startswith("ask/"):
             return self.answer_button(request,q,now)
+        if isinstance(data,str) and data.startswith("rem/"):
+            from dincharya.daily_notice import callback
+            return callback(self,q)     # an open preview or question stays open
         self.draft=None                 # decided, or another conversation starts
         choices=getattr(self,"choices",None)
         if choices is not None and isinstance(data,str) and data.startswith(("ad/","rule/","lunar/")):
@@ -1789,16 +1810,18 @@ def run(root,revision,host,*,recovery=None):
             return stack.enter_context(httpx.Client(transport=transport,timeout=4,trust_env=False,follow_redirects=False))
         tg=DailyTelegram(client(telegram_transport(tls,"laptop-beta")),(root/"bot.key").read_text().strip(),a,gate,stopped,api_base)
         review=LiveReview(gateway,key,a,tg,
-            lambda q,d:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily"),
+            lambda q,d,**limit:lookup(q,d,root/"de440s.bsp",root/WHEEL,structured=a.profile=="daily",**limit),
             lambda rule,year:anniversary(rule,year,root/"de440s.bsp",root/WHEEL,diagnostics=True))
         review.journal_application=journal_application
         review.configure_conflict_router()
         review.configure_study()
         review.configure_lunar_continuity()
+        review.configure_daily_notices()
+        review.host_status,review.approval_end=root/"host-status.json",a.end
         review.algorithm_provenance=gateway.execute(
             "SELECT to_regprocedure('beta.ui_lunar_preview_source(bigint,bigint,uuid)') IS NOT NULL").fetchone()==(True,)
-        learning={"learning":True} if review.study is not None else {}
-        deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot,**learning) if journal_application
+        options={**({"learning":True} if review.study is not None else {}),**({"buttons":True} if review.daily_notices else {})}
+        deliver=(recovery.worker(worker,tg.reminder,a.owner,a.bot,**options) if journal_application
                  else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
         gate("start")
@@ -1836,6 +1859,7 @@ def run(root,revision,host,*,recovery=None):
             deliver()
             review.send_unified_notice()
             review.send_lunar_notice()
+            review.send_daily_notice()
             if gate("check")<0:
                 return
             if pending is not None:
