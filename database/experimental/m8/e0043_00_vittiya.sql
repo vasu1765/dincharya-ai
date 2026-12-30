@@ -86,7 +86,7 @@ BEGIN
  IF other IS NULL THEN
    INSERT INTO beta.bill_schedule(rule,bill,first_due) VALUES(rule_arg,b.id,first_arg);
  ELSE
-   UPDATE beta.bill_schedule SET first_due=first_arg,linked=clock_timestamp()
+   UPDATE beta.bill_schedule SET first_due=least(first_due,first_arg),linked=clock_timestamp()
     WHERE bill=b.id AND rule IN (SELECT beta.rule_versions(rule_arg));
  END IF;
  RETURN 'saved';
@@ -123,18 +123,23 @@ BEGIN
 END $$;
 
 -- One live payment per original occurrence. The request id also handles a Telegram retry after a crash or Undo.
-CREATE FUNCTION beta.pay_bill(actor bigint,bot_id bigint,request_arg bigint,bill_arg uuid,occurrence_arg bigint,day_arg date,paise_arg bigint)
+CREATE FUNCTION beta.pay_bill(actor bigint,bot_id bigint,request_arg bigint,bill_arg uuid,occurrence_arg bigint,day_arg date,paise_arg bigint,expected_arg timestamptz DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE saved uuid;
 BEGIN
  PERFORM pg_advisory_xact_lock(18890421);
  PERFORM beta.ui_owner(actor,bot_id);
- SELECT p.id INTO saved FROM beta.bill_payment p WHERE p.owner_scope=actor::text AND p.request=request_arg;
+ -- A retry only represents the original, still-live payment. Never attach an old Undo id to a different receipt.
+ SELECT p.id INTO saved FROM beta.bill_payment p WHERE p.owner_scope=actor::text AND p.request=request_arg
+  AND p.bill=bill_arg AND p.occurrence=occurrence_arg AND p.paid_on=day_arg AND p.amount_paise=paise_arg AND p.removed_at IS NULL
+  AND (expected_arg IS NULL OR EXISTS (SELECT FROM beta.bill_dues(actor,bot_id,'infinity'::date) d
+                                      WHERE d.payment=p.id AND d.starts=expected_arg));
  IF FOUND THEN RETURN saved; END IF;
  INSERT INTO beta.bill_payment(owner_scope,bill,occurrence,request,paid_on,amount_paise)
   SELECT actor::text,bill_arg,occurrence_arg,request_arg,day_arg,paise_arg
   FROM beta.bill_dues(actor,bot_id,'infinity'::date) d
   WHERE d.bill=bill_arg AND d.occurrence=occurrence_arg AND d.payment IS NULL
+   AND (expected_arg IS NULL OR d.starts=expected_arg)
   ON CONFLICT DO NOTHING RETURNING id INTO saved;
  RETURN saved;
 END $$;
@@ -182,9 +187,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION beta.bills(bigint,bigint),beta.bill_dates(bigint,bigint,uuid),beta.save_bill(bigint,bigint,text,uuid,date),
- beta.stop_bill(bigint,bigint,uuid),beta.bill_dues(bigint,bigint,date),beta.pay_bill(bigint,bigint,bigint,uuid,bigint,date,bigint),
+ beta.stop_bill(bigint,bigint,uuid),beta.bill_dues(bigint,bigint,date),beta.pay_bill(bigint,bigint,bigint,uuid,bigint,date,bigint,timestamp with time zone),
  beta.undo_bill_payment(bigint,bigint,uuid),beta.bill_totals(bigint,bigint,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION beta.bills(bigint,bigint),beta.bill_dates(bigint,bigint,uuid),beta.save_bill(bigint,bigint,text,uuid,date),
- beta.stop_bill(bigint,bigint,uuid),beta.bill_dues(bigint,bigint,date),beta.pay_bill(bigint,bigint,bigint,uuid,bigint,date,bigint),
+ beta.stop_bill(bigint,bigint,uuid),beta.bill_dues(bigint,bigint,date),beta.pay_bill(bigint,bigint,bigint,uuid,bigint,date,bigint,timestamp with time zone),
  beta.undo_bill_payment(bigint,bigint,uuid),beta.bill_totals(bigint,bigint,integer) TO personal_gateway;
 COMMIT;

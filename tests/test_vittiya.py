@@ -21,9 +21,9 @@ class Bills(World):
         if "beta.bills(" in statement:
             return Mock(fetchall=lambda: [(self.bill, "Electricity", [])])
         if "beta.bill_dues(" in statement:
-            return Mock(fetchall=lambda: [(self.bill, i, NOW + timedelta(days=n), None, "Power") for i, n in enumerate(self.dues)])
+            return Mock(fetchall=lambda: [(self.bill, i, NOW + timedelta(days=n, hours=i), None, "Power") for i, n in enumerate(self.dues)])
         if "beta.pay_bill(" in statement:
-            self.paid.append(args[3:])
+            self.paid.append(args[3:-1])
             return Mock(fetchone=lambda: (uuid4(),))
         if "beta.undo_bill_payment(" in statement:
             return Mock(fetchone=lambda: ("Electricity", TODAY, 124000))
@@ -35,6 +35,23 @@ class Bills(World):
 
 
 class Payments(unittest.TestCase):
+    def test_confirm_frequent_early_payments_and_show_same_day_times(self):
+        world = Bills()
+        world.dues = [0, 1, 2]
+        world.say("Paid electricity bill 500")
+        world.dues = [1, 2]
+        self.assertIn("next date", world.say("Paid electricity bill 500")["reply"])
+        self.assertEqual(len(world.paid), 1)
+        world = Bills()
+        world.dues = [0, 0, 1]
+        seen = world.say("Paid electricity bill 500")
+        labels = [row[1] for row in seen["buttons"][:2]]
+        self.assertEqual(len(set(labels)), 2)
+        self.assertTrue(all(":" in label for label in labels))
+        self.assertFalse(world.paid)
+        world.press(seen["buttons"][1][0], seen["buttons"][1][2])
+        self.assertEqual(world.paid, [(world.bill, 1, TODAY, 50000)])
+
     def test_amounts(self):
         for text, paise in (("1240", 124000), ("₹1,240.50", 124050), ("Rs 1,24,000", 12400000),
                             ("१० रुपये", 1000), ("1,00,00,000", 10**9), ("0", 0), ("12.01 rupees", 1201)):
