@@ -78,6 +78,15 @@ Rollback is possible only before the cutover of an upgrade; afterwards recovery 
 
 ## 6. Reviews and evidence to keep
 
+- M8 (#66) and M9 (#67) remain drafts. The detached source trees match the reviewed local versions and the trees published to GitHub.
+  Final checks used disposable PostgreSQL 17 and simulated Telegram on WSL. No personal stop, real send or database access.
+- Independent reviews led to new failing replays for the bill amount, retries after Undo and old reflection buttons after off/on.
+  The corrected candidates passed affected L2 journeys. L3-M8-UPGRADE and L3-M9-UPGRADE passed after the fixes.
+  The shared morning counter tests use the wording of the installed schema. Keep the earlier evidence and repeat only on changed paths.
+- The [five-domain inventory](FIVE-DOMAINS.md) and [current work packages](PERSONAL-PACKAGES.md) list work beyond these versions.
+  A13 adds e0045 in #71. The separate A14 draft stacks its read function on that schema. Keep both out of personal M9.
+
+
 - [M5 Codex](reviews/M5-CODEX-REVIEW.md), [M6 Codex](reviews/M6-CODEX-REVIEW.md), [M7 Codex](reviews/M7-CODEX-REVIEW.md). Claude's own review of M5 (four findings, all fixed) is described in PR #62.
 - Accepted limits: end of the M5 review, [M6 release](M6-RELEASE.md#known-limits), `M7-RELEASE.md` on the M7 branch. Do not reopen them without a real case.
 - Evidence tables: [M4](M4-RELEASE.md), PR #62, [M6](M6-RELIABILITY.md#evidence). Raw outputs and prompts: `~/dincharya-handoff/reviews` and `logs` (not in Git).
@@ -93,8 +102,8 @@ M3 and M4 are accepted (D35). Reopen only on a new defect.
 
 1. Preserve [M7 qualification](M7-AROGYA.md#evidence) and the [M4 maintenance result](M4-RELEASE.md) from `d495bac`.
 2. Keep the accepted M3 and M4 record. A new defect gets a failing synthetic example first.
-3. Detached M5–M7 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) after M4. The next owner action is M5.
-4. M8 bills and M9 reflection can advance independently of personal acceptance. Serialize schema changes and rehearse from each previous release.
+3. Detached M5–M9 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) after M4. The next owner action is M5.
+4. Retain M8 and M9 worker and migration results. See #69–#72 for separate drafts. Serialize schema changes and rehearse from each previous release.
 5. Select remaining [personal work packages](PERSONAL-PACKAGES.md) by use. Track renewal before 1 February 2027 and the [calendar refresh](CALENDAR-REFRESH.md) by 2 November 2027.
 
 Tidying the old draft PRs #31 to #53 and #56 to #59 and the old worktrees can wait; ask the owner first.

@@ -26,8 +26,10 @@ Use the existing expiry warning and the weekly restore result for routine checks
 
 ## Candidate implementation tracks
 
+- A24 in #72 adds Hindi help per request. The worker returned a preview with confirmation buttons for its Hindi example. Full reply translation is open.
+- A14 exercises the previous Indian calendar day on the disposable A13 schema. Its synthetic worker case passed for local midnight, intentional cancellation, successful, uncertain and late reminders. Weekday routing and long history remain open.
 - A17 and the Ekadashi portion of A19 are independent code-only work. Three synthetic worker journeys passed with checked Delhi dates. New festival publication still needs reviewed data.
-- A13 is a separate opt-in study candidate after M9. Its isolated schema starts at e0045. Two PG17 worker journeys passed with simulated Telegram. Personal installation and upgrade rehearsal are separate from M9.
+- A13 is a separate opt-in study candidate after M9. Its isolated schema starts at e0045. Two PG17 worker journeys passed with simulated Telegram. Upgrade rehearsal passed from populated M9 with injected failure, rollback, retry, restore and a reminder delivered once. Keep this draft out of the five attended releases.
 - A23 measures potential space savings on invented archives, with no deletion. The report can protect a named restore and hide filenames. Five synthetic checks passed.
 - See [domain comparison](FIVE-DOMAINS.md) and [upgrade order](PERSONAL-UPGRADES.md). The local model stays deferred.
 

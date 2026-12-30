@@ -6,6 +6,9 @@ These gates are closed. [D35](../DECISIONS.md#d35) authorizes preparation in ord
 
 ## Starting point
 
+On WSL the complete copy is `~/dincharya-upgrade-guide/docs/engineering/PERSONAL-UPGRADES.md`. Open the guide there.
+Run each release command in its own detached release directory. The first block below verifies M5 while the installed bot runs.
+
 M4 is the installed release. The pinned schemas below cannot be skipped. M5 is next.
 M5 through M9 are prepared in detached release folders, all verified clean with the release manifest check.
 Use one folder per release. Avoid 02:45–04:15 IST, imminent reminders and a test or maintenance session.

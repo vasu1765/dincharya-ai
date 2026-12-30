@@ -15,11 +15,14 @@ M5, M6 and M7 passed engineering qualification. M8 and M9 passed disposable PG17
 - **Qualified for later installation.** [M5](M5-RELEASE.md) adds Later and Done, an optional morning message, Telegram health and personal export.
   [M6](M6-RELEASE.md) isolates uncertain sends, lists missed reminders after waking, handles messages from downtime and alerts on stops.
   The encrypted Drive copy starts off. Connecting the account and uploading personal backups require separate owner approval.
-- **Open work.** [Packages 7, 14, 24 and 25](PERSONAL-PACKAGES.md#daily-operation-and-telegram) cover ordinary phrasing and reply language,
-  yesterday's plans versus delivery history, and a possible cursor reset after a long idle period. Reproduce a reset before changing ordering.
-  The retention tool already lists old copies. Package 23 would add space estimates and a protected restore. Deletion needs approval.
+- **Development drafts.** #69 lists reviewed Delhi dates and explains Ekadashi. #72 adds Hindi help and a reminder example.
+  #70 shows logical archive bytes and can protect a named restore. Deletion and automatic cleanup stay separate.
+  A14 reads yesterday’s retained appointments and the worker status of each ordinary reminder associated with those appointments.
+  Message confirmation only indicates whether Telegram acknowledged the send.
+- **Open work.** Broader everyday language, translated follow-ups, history by specific past weekday and a possible update cursor reset after
+  a week without activity. Reproduce the reset before changing ordering. See [daily work](PERSONAL-PACKAGES.md#daily-operation-and-telegram).
 - **Calendar gaps.** [Packages 10, 16–19 and G1–G5](PERSONAL-PACKAGES.md#calendar-and-reminders) cover changing lunar rules, limits and exceptions,
-  advance warnings for withheld dates, festival lists, Panchang terminology, undated tasks, timed resumption, longer notice, sunrise or sunset
+  advance warnings for withheld dates, broader festival coverage, Panchang terminology, undated tasks, timed resumption, longer notice, sunrise or sunset
   scheduling and within-day intervals. A sunrise lookup already works. A daily event that follows changing sunrise times is separate.
   [Package 22](CALENDAR-REFRESH.md) still requires publication of the 2028 lunar data by 2 November 2027.
 
@@ -30,7 +33,8 @@ history and deterministic spaced revision. M6 adds dated reports for yesterday a
 The [plan allocator](../../dincharya/adhyayan/plan.py) uses one start time and duration across a plan's selected weekdays.
 A preview can show a study window or limit without enforcing it. Explanations and quizzes use a small fixture set.
 
-[Package 13](PERSONAL-PACKAGES.md#adhyayan) now has an independent owner-card prototype with explicit reveal and one rating per attempt. Its migration and installation remain separate from M9.
+[Package 13](PERSONAL-PACKAGES.md#adhyayan) has an optional draft in #71. Save an owner-authored question and answer with `/card`,
+then use `/recall` to reveal and rate it once. Ordinary `/quiz` still works. Both synthetic worker journeys, export and migration recovery passed.
 Package 15 would support different times on different days in one confirmed plan.
 The [original learning scope](../M3_ADHYAYAN_SPEC.md#2-scope) also discussed broader learning content.
 Uploaded materials, model-written lessons and generated assessment stay deferred. Owner-authored cards need no inference.
@@ -46,7 +50,7 @@ also suggests meal notes, owner-written steps and numeric water or sleep records
 
 [M8](M8-RELEASE.md) links a bill to a schedule and accepts a full amount with Undo. The design covers due-date choice, including early and overdue payments,
 open bills, the next date, calendar-year totals by payment date and export. **Done closes the reminder. Only an explicit payment closes the bill.**
-Run the [bill journeys](../../tools/l2test/vittiya.py) on disposable PostgreSQL. Check duplicate requests, Undo after restart, moved and skipped dates, replacements and export totals.
+The [bill journeys](../../tools/l2test/vittiya.py) passed on disposable PostgreSQL. Coverage includes duplicate requests, Undo after restart, moved and skipped dates, replacements and export totals.
 [Limits of the first version](M8-VITTIYA.md) include partial payments, expected amounts, notes and bills without schedules.
 The invoice register and budgets are separate possibilities in [requirements B §6](PERSONAL-REQUIREMENTS-B.md#6-vittiya-personal-finance-administration).
 The accepted scope is bills first. No money movement, bank connection or financial advice.
@@ -55,7 +59,7 @@ The accepted scope is bills first. No money movement, bank connection or financi
 
 [M9](M9-CHINTAN.md) rotates the owner's questions at one chosen time. The first Written or Not today button records one mark.
 The owner can inspect seven-day counts, retire a question or turn delivery off. Questions and marks appear in Telegram and backups.
-The journal stays outside the chat. Run the [reflection journeys](../../tools/l2test/chintan.py) against the worker. Check delivery after restart, unknown outcomes, stale buttons, duplicate presses, off and coexistence with the morning message.
+The journal stays outside the chat. The [reflection journeys](../../tools/l2test/chintan.py) passed with restart, unknown outcomes, stale buttons, duplicate presses, off and the morning message.
 The weekly intention and its later check-in in [requirements B §5](PERSONAL-REQUIREMENTS-B.md#5-atma-chintan-private-reflection) remain a possible second step.
 Private journal analysis, passive monitoring and scoring stay outside scope.
 
