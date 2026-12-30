@@ -755,7 +755,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             return reply(f"{day:%A, %d %B %Y} · IST")
         if lower=="/observance" or lower.startswith("/observance "):
             from dincharya.daily_observance import observance_reply
-            return reply(observance_reply(text))
+            return reply(observance_reply(text,day))
         if lower.split(maxsplit=1)[:1]==["/tithi"]:
             from dincharya.lunar_dates import lunar_dates
             return reply(lunar_dates(self.conn,self.owner,self.bot,text,now.astimezone(IST)))
