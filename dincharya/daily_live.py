@@ -747,7 +747,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 more+=HELP
             return reply(EXAMPLES+more)
         if lower.startswith("/help "):
-            from dincharya.daily_queries import HELD_HELP, LUNAR_HELP
+            from dincharya.daily_queries import HELD_HELP, HINDI_HELP, LUNAR_HELP
+            if lower.split()[1:] in (["hi"], ["hindi"], ["हिंदी"], ["हिन्दी"]):
+                return reply(HINDI_HELP)
             if lower=="/help held":
                 return reply(HELD_HELP)
             return reply(LUNAR_HELP if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika",lower) else EXAMPLES)

@@ -45,11 +45,23 @@ Lunar: Schedule Puja every Shukla Ekadashi at 6 AM
 If something is missing, I ask and offer buttons. You can also type the answer.
 Change or stop: open /rules, or say Cancel Yoga, Pause Yoga or Modify Yoga.
 Find one: /rules yoga · /rules weekly · /rules paused
+हिंदी में मदद · /help हिंदी
 Explained: /settings help · /help lunar · /details before a Panchang question
 /abort drops an unfinished request. /observance upcoming lists checked festivals. For one: /observance diwali 2027.
 Lunar dates: /tithi ekadashi, or “When is the next Ekadashi?”
 Beside a festival: Remind me 2 days before Diwali at 9 AM
 I can’t repeat festivals every year, or read photos and voice messages."""
+HINDI_HELP = """पहले समय और काम की जाँच करें। पुष्टि करने पर ही रिमाइंडर बनेगा।
+उदाहरण के लिए यह संदेश भेजें
+सोमवार से रोज़ सुबह 6 बजे योग
+
+आज की सूची /today · कल की सूची /tomorrow · इस हफ़्ते /week
+समय बदलने या रोकने के लिए /rules खोलें।
+अधूरा अनुरोध छोड़ने के लिए /abort भेजें।
+पंचांग /panchang · त्योहार /observance upcoming · तारीख /date
+सभी कमांड अंग्रेज़ी में देखने के लिए /help भेजें।"""
+
+
 LUNAR_HELP = """Lunar words, in short
 
 Tithi: a lunar day. There are 30 in a lunar month, and the one at sunrise names the day.

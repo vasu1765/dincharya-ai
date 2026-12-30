@@ -354,6 +354,15 @@ def festival():
     return min(((name.title(), date.fromisoformat(d)) for name, _, d, _ in TABLE if date.fromisoformat(d) >= day(5)), key=lambda row: row[1])
 
 
+def hindi_help(env):
+    """Read-only language choice for this reply only."""
+    for text in ("/help हिंदी", "/help hi"):
+        quiet(env, text, "आज की सूची", "/rules", "/abort", "सोमवार से रोज़ सुबह 6 बजे योग")
+    quiet(env, "/help", "Schedule in IST", "/help हिंदी")
+    shown = ask(env, "सोमवार से रोज़ सुबह 6 बजे योग", "योग", "Every day at 6:00 AM")
+    confirmation([shown])
+
+
 def festival_date(env):
     """A festival date is read from the table, with its source. A date that is not in it is refused."""
     name, when = festival()
@@ -562,4 +571,4 @@ CASES = [("NL-REPLAY-NEW", replay_all("new")), ("NL-REPLAY-CORRECT", replay_all(
          ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
          ("NL-CANCEL-ALL-ASKS", cancel_all_asks), ("NL-SAID-IN-PASSING", said_in_passing), ("NL-SEVERAL", several_requests), ("NL-OTHER-SCHEDULE", other_schedule),
          ("NL-COUNTED-DEADLINE", counted_deadline),
-         ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]
+         ("NL-HINDI-HELP", hindi_help), ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]

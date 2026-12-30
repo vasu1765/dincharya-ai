@@ -23,6 +23,13 @@ class HelpSurfaceTests(unittest.TestCase):
     def test_help_reply_is_the_examples_text(self):
         self.assertEqual(say(make_review(), "/help"), EXAMPLES)
 
+    def test_hindi_help_is_read_only_and_applies_to_one_reply(self):
+        review = make_review()
+        for command in ("/help हिंदी", "/help हिन्दी", "/help hi", "/help Hindi"):
+            self.assertIn("आज", say(review, command))
+        self.assertEqual(say(review, "/help"), EXAMPLES)
+        review.reserve_preview.assert_not_called()
+
     def test_natural_examples_parse_offline(self):
         lines = [l.split(": ", 1)[1] for l in EXAMPLES.splitlines() if l.startswith(NATURAL_PREFIXES)]
         self.assertGreaterEqual(len(lines), 5)
