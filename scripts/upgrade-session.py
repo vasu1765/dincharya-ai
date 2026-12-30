@@ -87,9 +87,14 @@ CARDS_TEXT = {**M7_TEXT,
               "START-DB": "Start only the parked database. It must be the idle Milestone 9 schema.",
               "REHEARSE": "Restore it again and apply e0045_00 there. Compare every pre-existing row."}
 CARDS_STEPS = tuple((name, CARDS_TEXT.get(name, text)) for name, text in STEPS)
+HISTORY_SCOPE = "personal e0045 upgrade session"
+HISTORY_TEXT = {**M7_TEXT,
+                "START-DB": "Start only the parked database. It must be the idle e0045 study card schema.",
+                "REHEARSE": "Restore it again and apply e0046_00 there. Compare every pre-existing row."}
+HISTORY_STEPS = tuple((name, HISTORY_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK), M9_SCOPE: (M9_STEPS, ROLLBACK),
-              CARDS_SCOPE: (CARDS_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, CARDS_SCOPE: 9}        # the entry of the release tool's STAGES a procedure applies
+              CARDS_SCOPE: (CARDS_STEPS, ROLLBACK), HISTORY_SCOPE: (HISTORY_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, CARDS_SCOPE: 9, HISTORY_SCOPE: 10}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -640,7 +645,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else CARDS_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else HISTORY_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -698,7 +703,7 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=CARDS_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=HISTORY_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
         print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

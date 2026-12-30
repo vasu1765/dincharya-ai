@@ -274,7 +274,7 @@ class Interpretation:
 
 
 LONGEST = 400                   # characters of a sentence. Commands such as /topics can be longer.
-READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
+READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/yesterday","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
                                 "/details","/observance","/settings","/tithi","/arogya","/bills","/chintan"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
                     "or name a Tithi, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
@@ -788,6 +788,12 @@ class LiveReview(AnswerButtons,PersonalReview):
                          +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health)
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
+        if lower=="/yesterday":
+            from dincharya.daily_queries import yesterday
+            if self.conn.execute("SELECT to_regprocedure('beta.yesterday(bigint,bigint)') IS NOT NULL").fetchone() != (True,):
+                return reply("Yesterday’s schedule is unavailable on this version.")
+            rows=self.conn.execute("SELECT * FROM beta.yesterday(%s,%s)",(self.owner,self.bot)).fetchall()
+            return reply(yesterday(rows, now))
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
             if lower=="/upcoming":

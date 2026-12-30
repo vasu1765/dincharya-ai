@@ -26,7 +26,7 @@ SCOPE = ("I can’t help with that. I keep your calendar and answer Panchang que
          "What’s my schedule today?\n/help shows more.")
 COMMANDS = frozenset(("/abort /cancel /clashes /date /day /details /done /explain /free /goal /goals /held /help /history /learn /lunar-rule /modify /move-occurrence /next "
                       "/observance /panchang /partial /paused /plan /progress /quiz /resource /resources /review /rule /rules /settings /skip "
-                      "/skip-occurrence /start /status /tithi /today /tomorrow /topic /topics /upcoming /week /why").split())
+                      "/skip-occurrence /start /status /tithi /yesterday /today /tomorrow /topic /topics /upcoming /week /why").split())
 CREATE = rf"(?:schedule|book|create|add|plan|put|arrange|set(?= (?:up|(?:(?:an?|the|my) )?(?:reminder|alarm)))|{REMIND})"
 CONFIRMING = r"(?:confirm|approve|save|manjoor|सेव)"
 # Words of a plain yes. A sentence of nothing else, with at least one that agrees, is an attempt to confirm.
