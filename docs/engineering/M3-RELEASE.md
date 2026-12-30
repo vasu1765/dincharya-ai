@@ -16,7 +16,8 @@ The owner confirms operational acceptance: poller and worker healthy, no pending
 **Observation, not a release blocker:** maintenance completed at 05:43 IST instead of shortly after 03:30, and the bot ran again at about 08:58. The laptop
 slept in between. No action is planned.
 
-**Milestone 3 closes** when the owner confirms both original messages (step 4, and one line ending with a full stop). The [combined checklist](PERSONAL-UPGRADES.md) gives both forms. The learning journey above proves operational use. The two parser examples still need personal confirmation.
+**Accepted on owner report ([D35](../DECISIONS.md#d35)).** The owner confirmed PASS for the guided Sanskrit goal and the single-line Sanskrit goal.
+Earlier operational, maintenance, restore and functional checks all passed. Both parser findings are closed.
 
 ## Corrective release
 

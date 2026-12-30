@@ -24,6 +24,13 @@ An authorized setup would check a disposable synthetic transfer first, then obta
 The owner keeps the recovery key and passphrase off the laptop. Check `/status` for held messages and renewal dates and the host status for copy results.
 Use the existing expiry warning and the weekly restore result for routine checks. Keep heavy jobs behind `idle-run.sh`.
 
+## Candidate implementation tracks
+
+- A17 and the Ekadashi portion of A19 are independent code-only work. Three synthetic worker journeys passed with checked Delhi dates. New festival publication still needs reviewed data.
+- A13 is a separate opt-in study candidate after M9. Its isolated schema starts at e0045. Two PG17 worker journeys passed with simulated Telegram. Personal installation and upgrade rehearsal are separate from M9.
+- A23 measures potential space savings on invented archives, with no deletion. The report can protect a named restore and hide filenames. Five synthetic checks passed.
+- See [domain comparison](FIVE-DOMAINS.md) and [upgrade order](PERSONAL-UPGRADES.md). The local model stays deferred.
+
 ## Calendar and reminders
 
 | Work and files | Acceptance and dependencies |
