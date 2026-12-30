@@ -24,7 +24,7 @@ See the [five-domain comparison](engineering/FIVE-DOMAINS.md) for installed func
 | **M8 Vittiya** | Bills by due date and year, Undo, export | [PG17 qualified](engineering/M8-RELEASE.md). Owner installation pending | M |
 | **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | [PG17 qualified](engineering/M9-CHINTAN.md) after M8. Owner installation pending | S |
 
-**[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", own question cards for `/quiz`, more festivals.
+**[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", owner-written questions for `/recall` in draft #71, more festivals.
 
 **Fixed dates:** renew the approval before 1 February 2027 (each installed release also renews it). Publish the lunar dates for 2028 by 2 November 2027
 ([procedure](engineering/CALENDAR-REFRESH.md)).

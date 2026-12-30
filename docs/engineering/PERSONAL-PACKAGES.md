@@ -36,6 +36,7 @@ All are development drafts. The five [attended releases](PERSONAL-UPGRADES.md) e
 | A24 | #72 on #69 | Hindi help for one request. The worker reached a confirmation preview from the Hindi example. | Follow-up language and remaining bilingual controls. |
 | A14 | #73 on #71 | e0046, local midnight and retained reminder outcomes. Upgrade failure, rollback, retry, restore and single pending delivery passed with an existing study card. | Past weekdays and long history. |
 | A15 | #74 after M9 | Six allocator checks. The worker previewed two clocks and rejected an overlap without changing an active schedule or an earlier report. | One shared revision and confirmation for all times, atomic rollback and individual changes. |
+| A25 | #75 after M9 | A synthetic lower /today disappeared before dispatch after an eight-day gap. A higher control worked. An expired Confirm replay scheduled nothing. | First read after inactivity, durable identity across sequence changes and crash tests. This is a reproduced defect on the simulated adapter. |
 
 The local model stays deferred. See [the domain comparison](FIVE-DOMAINS.md) for scope beyond these drafts.
 

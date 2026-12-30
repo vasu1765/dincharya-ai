@@ -19,8 +19,8 @@ M5, M6 and M7 passed engineering qualification. M8 and M9 passed disposable PG17
   #70 shows logical archive bytes and can protect a named restore. Deletion and automatic cleanup stay separate.
   A14 (#73) reads yesterday’s retained appointments and the worker status of each ordinary reminder associated with those appointments.
   Message confirmation only indicates whether Telegram acknowledged the send.
-- **Open work.** Broader everyday language, translated follow-ups, history by specific past weekday and a possible update cursor reset after
-  a week without activity. Reproduce the reset before changing ordering. See [daily work](PERSONAL-PACKAGES.md#daily-operation-and-telegram).
+- **Open work.** Broader everyday language, translated follow-ups, history by specific past weekday and handling a lower update number after inactivity.
+  #75 reproduced a dropped message through the simulated Telegram adapter. No owner incident is known. See [daily work](PERSONAL-PACKAGES.md#daily-operation-and-telegram).
 - **Calendar gaps.** [Packages 10, 16–19 and G1–G5](PERSONAL-PACKAGES.md#calendar-and-reminders) cover changing lunar rules, limits and exceptions,
   advance warnings for withheld dates, broader festival coverage, Panchang terminology, undated tasks, timed resumption, longer notice, sunrise or sunset
   scheduling and within-day intervals. A sunrise lookup already works. A daily event that follows changing sunrise times is separate.

@@ -103,7 +103,7 @@ M3 and M4 are accepted (D35). Reopen only on a new defect.
 1. Preserve [M7 qualification](M7-AROGYA.md#evidence) and the [M4 maintenance result](M4-RELEASE.md) from `d495bac`.
 2. Keep the accepted M3 and M4 record. A new defect gets a failing synthetic example first.
 3. Detached M5–M9 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) after M4. The next owner action is M5.
-4. Retain M8 and M9 worker and migration results. See #69–#74 for separate drafts. Serialize schema changes and rehearse from each previous release.
+4. Retain M8 and M9 worker and migration results. See #69–#75 for separate drafts. Serialize schema changes and rehearse from each previous release.
 5. Select remaining [personal work packages](PERSONAL-PACKAGES.md) by use. Track renewal before 1 February 2027 and the [calendar refresh](CALENDAR-REFRESH.md) by 2 November 2027.
 
 Tidying the old draft PRs #31 to #53 and #56 to #59 and the old worktrees can wait; ask the owner first.
