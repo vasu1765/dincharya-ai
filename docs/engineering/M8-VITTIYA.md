@@ -37,7 +37,8 @@ payment has a date to belong to. "Paid …" without a date chooses:
 
 1. exactly one open date: that one, except when the next date is nearer to today than the open one: then ask;
 2. several open dates: "Which one did you pay?" one button for each date, oldest first;
-3. none open, the next is at most 14 days ahead: that one, saved at once (paid early);
+3. none open, there is only one date in the next 14 days: that date, saved at once. If several are close, confirm the next one first.
+   This keeps a repeated payment from automatically closing the following week;
 4. none open, the next is later: "Electricity is paid up to 5 Jan. Is this for 5 Feb?" [5 Feb] [Don't save]. This also catches a payment
    that is typed twice.
 
@@ -60,6 +61,10 @@ payment has a date to belong to. "Paid …" without a date chooses:
 **Done on a bill reminder does not mean paid.** It ends the reminder as today; `beta.press_reminder` does not change. When the date is still
 unpaid the message then reads "Done. The bill is still open. When it is paid, send: Paid electricity bill and the amount." The callback knows only
 title and start (`daily_notice.py:140`); two enabled events never share a start (`0001_civil.sql:48`), so the start finds the bill.
+
+**Review corrections before installation.** When two occurrences fall on the same Indian day the buttons include the clock.
+A save checks the selected start again. A Telegram retry only matches the exact active bill, occurrence, payment date and paise.
+An old button after a move requires a fresh selection. Re-linking the same schedule can extend its coverage earlier but never hide open dates.
 
 ## 3. Data: `database/experimental/m8/e0043_00_vittiya.sql`
 

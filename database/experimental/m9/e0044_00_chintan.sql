@@ -80,6 +80,14 @@ BEGIN
  ELSE RETURN 'invalid'; END IF;
  -- An unsent ticket may contain a removed question. Invalidate it and choose again on the next pass.
  DELETE FROM beta.daily_notice l WHERE l.kind='reflection' AND l.epoch=ep AND l.started_at IS NULL;
+ -- A delivered button stays closed across off/on and remove/add. Retain both the start and the receipt
+ -- to fence a second send today. A missing receipt stays uncertain in /status. Never erase an earlier mark.
+ IF action_arg IN ('off','remove') THEN
+   UPDATE beta.daily_notice l SET closed='cancelled' FROM beta.reflection_question q
+    WHERE l.kind='reflection' AND l.epoch=ep AND l.question_id=q.id AND q.owner_scope=actor::text
+      AND l.message IS NOT NULL AND l.answer IS NULL AND l.closed IS NULL
+      AND (action_arg='off' OR q.question=value_arg);
+ END IF;
  RETURN 'saved';
 END $$;
 
@@ -135,7 +143,7 @@ BEGIN
  IF choice_arg IS NULL OR choice_arg NOT IN ('written','skip') THEN RETURN NULL; END IF;
  UPDATE beta.daily_notice l SET answer=coalesce(l.answer,choice_arg)
   FROM beta.reflection_question q JOIN beta.reflection_setting s USING(owner_scope)
-  WHERE l.kind='reflection' AND l.epoch=ep AND l.message=message_arg AND l.question_id=q.id AND q.owner_scope=actor::text
+  WHERE l.kind='reflection' AND l.epoch=ep AND l.message=message_arg AND l.closed IS NULL AND l.question_id=q.id AND q.owner_scope=actor::text
     AND s.epoch=ep AND s.reflection_time IS NOT NULL AND q.active
     AND l.reflection_day=(clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date
   RETURNING l.answer INTO result;

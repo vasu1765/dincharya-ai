@@ -65,6 +65,11 @@ def day_text(day):
     return f"{day.day} {day:%b %Y}"
 
 
+def due_text(starts):
+    """Two occurrences moved onto the same local day still have different clocks."""
+    return f"{day_text(starts)} · {ui.clock(starts)}"
+
+
 def read(text, now):
     text = " ".join(text.translate(DIGITS).casefold().split())
     if match := re.fullmatch(r"/bills(?: ([1-9]\d{3}))?", text):
@@ -113,16 +118,18 @@ def payment(text, name):
 
 def choose(dues, today):
     """One automatic date, or the alternatives that need the owner's choice."""
-    opened = [row for row in dues if row[1] <= today]
-    coming = next((row for row in dues if row[1] > today), None)
+    opened = [row for row in dues if row[1].date() <= today]
+    coming = next((row for row in dues if row[1].date() > today), None)
     if len(opened) > 1:
         return None, opened
     if opened:
-        if coming and coming[1] - today < today - opened[0][1]:
+        if coming and coming[1].date() - today < today - opened[0][1].date():
             return None, opened + [coming]
         return opened[0], []
-    if coming and coming[1] - today > timedelta(days=14):
-        return None, [coming]
+    # Frequent bills can make a duplicate look like payment for the following period.
+    threshold = today + timedelta(days=14)
+    if coming and (coming[1].date() > threshold or len(dues) > 1 and dues[1][1].date() <= threshold):
+        return None, [row for row in dues if row[1].date() == coming[1].date()]
     return coming, []
 
 
@@ -192,17 +199,17 @@ class Vittiya(Tracker):
 
     def pick(self, bill, name, paid_on, value, options):
         question = "Which one did you pay?" if len(options) > 1 else "Is this payment for the next date?"
-        rows = [[(day_text(day), ("bill", "record", bill, name, oid, day, paid_on, value))] for oid, day in options[:8]]
+        rows = [[(due_text(day), ("bill", "record", bill, name, oid, day, paid_on, value))] for oid, day in options[:8]]
         if len(options) > 8:
             rows += [[("More dates", ("bill", "more", bill, name, paid_on, value, options[8:]))]]
         return f"{name} · {money(value)} · {question}", rows + [[("Don’t save", ("bill", "no"))]]
 
     def record(self, request, now, bill, name, occurrence, due, paid_on, value):
-        saved, = self.sql("pay_bill(%s,%s,%s,%s,%s,%s,%s)", request, bill, occurrence, paid_on, value).fetchone()
+        saved, = self.sql("pay_bill(%s,%s,%s,%s,%s,%s,%s,%s)", request, bill, occurrence, paid_on, value, due).fetchone()
         if not saved:
             return CHANGED, None
         paid = f"paid {when(paid_on, now.astimezone(IST).date())} · {money(value)}" if value else "nothing to pay"
-        return f"Saved: {name} · due {day_text(due)} · {paid}.", saved
+        return f"Saved: {name} · due {due_text(due)} · {paid}.", saved
 
     @staticmethod
     def done(name, day, value, now):
@@ -247,7 +254,7 @@ class Vittiya(Tracker):
         if last:
             options.append((f"Save, {day_text(last)} is still open", ("bill", "save", name, row[0], last)))
         options.append(("Don’t save", ("bill", "no")))
-        return (f"Bill: {name} · {ui.label(row[2], 60)} · {self.review.repeat_text(row)}. First due date: {day_text(first or last)}.",
+        return (f"Bill: {name} · {ui.label(row[2], 60)} · {self.review.repeat_text(row)}. First due date: {day_text(first or last)}. Earlier unpaid dates stay open if re-linked.",
                 ui.rows_of(options, 2))
 
     def act(self, request, answer, m, now):
@@ -274,7 +281,7 @@ class Vittiya(Tracker):
         result = {}
         for bill, occurrence, starts, paid, _ in self.sql("bill_dues(%s,%s,coalesce(%s::date,'infinity'::date))", last).fetchall():
             if not paid:
-                result.setdefault(bill, []).append((occurrence, starts.astimezone(IST).date()))
+                result.setdefault(bill, []).append((occurrence, starts.astimezone(IST)))
         return result
 
     def totals(self, year, only=None):
@@ -289,9 +296,9 @@ class Vittiya(Tracker):
         opened, coming = [], []
         for bill, name, _ in self.bills():
             days = [day for _, day in dates.get(bill, [])]
-            opened.extend(f"{name} · was due {day_text(day)}" for day in days if day <= today)
-            if upcoming := next((day for day in days if day > today), None):
-                coming.append(f"{name} · due {day_text(upcoming)}")
+            opened.extend(f"{name} · was due {due_text(day)}" for day in days if day.date() <= today)
+            if upcoming := next((day for day in days if day.date() > today), None):
+                coming.append(f"{name} · due {due_text(upcoming)}")
         return ui.fit("\n\n".join(["\n".join(["Open", *(opened or ["None."])]),
                                    "\n".join(["Coming", *(coming or ["None."])]), self.totals(today.year)]))
 
@@ -303,7 +310,7 @@ class Vittiya(Tracker):
         items = []
         for bill, name, _ in self.bills():
             if dues.get(bill):
-                day = dues[bill][0][1]
+                day = dues[bill][0][1].date()
                 about = f"open since {day_text(day)}" if day < today else f"due {when(day, today)}"
                 items.append(f"{name} {about}")
         return ui.label("Bills: " + " · ".join(items), 250) if items else ""

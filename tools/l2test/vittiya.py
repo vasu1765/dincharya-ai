@@ -91,6 +91,9 @@ def edits(env):
         args = (8_001_001, bill, due, arogya.today(), 250)
         pay = sql("pay_bill", *args)
         check(pay != [(None,)] and pay == sql("pay_bill", *args), "repeated request")
+        later = next(r[1] for r in sql("bill_dues", second.date()) if r[0] == bill and r[2].astimezone(arogya.IST).date() == second.date())
+        for replay in ((args[0], bill, later, args[3], 250), (*args[:4], 275), (*args[:3], args[3]-timedelta(days=1), 250)):
+            check(sql("pay_bill", *replay) == [(None,)], "replayed request returned a receipt for different data")
         check(sql("pay_bill", 8_001_002, *args[1:]) == [(None,)], "double payment")
     change_date(env, rule, first, at(4, 2, 13))
     change_date(env, rule, at(4, 2, 13), at(5, 2, 14))
@@ -127,6 +130,11 @@ def history(env):
             check(sql("save_bill", title, key, companion.tomorrow(4).date()) == [("gone",)], "linked inactive schedule")
         check(sql("save_bill", title, new, companion.tomorrow(3).date()) == [("saved",)], "link")
         bill = next(r[0] for r in sql("bills") if r[1] == title)
+        check(sql("stop_bill", bill) == [(True,)], "stop before re-link")
+        # A later date on the same schedule must not hide an older open bill.
+        env.admin.execute("UPDATE beta.bill_schedule SET first_due=%s WHERE bill=%s", (first, bill))
+        check(sql("save_bill", title, new, companion.tomorrow(3).date()) == [("saved",)], "re-link")
+        check(env.q("SELECT first_due FROM beta.bill_schedule WHERE bill=%s", (bill,)) == [(first,)], "history lost on re-link")
         # Simulate a link before pausing with two old, open occurrences at midnight IST.
         env.admin.execute("UPDATE beta.bill_schedule SET rule=%s,first_due=%s WHERE bill=%s", (rule, first, bill))
         for n, event in enumerate(arogya.events(env, rule)[:2]):
@@ -138,6 +146,8 @@ def history(env):
         pay, = sql("pay_bill", 8_002_001, bill, event, date(2025, 1, 1), 190)
         check((bill, title, 1, 190) in sql("bill_totals", 2025) and not any(r[0] == bill for r in sql("bill_totals", 2024)), "year")
         check(sql("undo_bill_payment", *pay) == [(title, first, 190)] == sql("undo_bill_payment", *pay), "Undo")
+        check(sql("pay_bill", 8_002_001, bill, event, date(2025, 1, 1), 190) == [(None,)], "replayed after Undo")
+        check(sql("pay_bill", 8_002_004, bill, event, first, 190, rows[0][2] + timedelta(minutes=1)) == [(None,)], "stale preview")
         check(sql("pay_bill", 8_002_002, bill, event, date(2025, 1, 1), 195) != [(None,)], "corrected")
         env.admin.execute("UPDATE beta.proposal SET epoch=gen_random_uuid() WHERE id=%s", (rule,))
         check(sql("save_bill", title, new, companion.tomorrow(3).date()) == [("saved",)], "restore lost link")
