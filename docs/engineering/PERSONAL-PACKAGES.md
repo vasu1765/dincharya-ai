@@ -26,12 +26,18 @@ Use the existing expiry warning and the weekly restore result for routine checks
 
 ## Candidate implementation tracks
 
-- A24 in #72 adds Hindi help per request. The worker returned a preview with confirmation buttons for its Hindi example. Full reply translation is open.
-- A14 exercises the previous Indian calendar day on the disposable A13 schema. Its synthetic worker case passed for local midnight, intentional cancellation, successful, uncertain and late reminders. Weekday routing and long history remain open.
-- A17 and the Ekadashi portion of A19 are independent code-only work. Three synthetic worker journeys passed with checked Delhi dates. New festival publication still needs reviewed data.
-- A13 is a separate opt-in study candidate after M9. Its isolated schema starts at e0045. Two PG17 worker journeys passed with simulated Telegram. Upgrade rehearsal passed from populated M9 with injected failure, rollback, retry, restore and a reminder delivered once. Keep this draft out of the five attended releases.
-- A23 measures potential space savings on invented archives, with no deletion. The report can protect a named restore and hide filenames. Five synthetic checks passed.
-- See [domain comparison](FIVE-DOMAINS.md) and [upgrade order](PERSONAL-UPGRADES.md). The local model stays deferred.
+All are development drafts. The five [attended releases](PERSONAL-UPGRADES.md) end at M9. Keep later schemas on the development stack.
+
+| Package | Draft and base | Worker or test evidence | Next gap |
+| --- | --- | --- | --- |
+| A17 and part of A19 | #69 after M9 | Three worker journeys on existing Delhi dates. Deterministic upcoming lists and an Ekadashi explanation. | Additional festival publication, Nakshatra and Pradosh time need dated evidence. |
+| A23 | #70 after M9 | Five synthetic retention checks. `--protect` retains a verified archive and `--summary-only` gives counts and logical bytes. | The owner controls deletion. No live backup directory was inspected. |
+| A13 | #71 after M9 | e0045, two worker cases, reveal, duplicate rating after restart, export, populated rollback and retry. `/recall` is separate from `/quiz`. | Local cards only. Keep generated learning and external material deferred. |
+| A24 | #72 on #69 | Hindi help for one request. The worker reached a confirmation preview from the Hindi example. | Follow-up language and remaining bilingual controls. |
+| A14 | #73 on #71 | e0046, local midnight and retained reminder outcomes. Upgrade failure, rollback, retry, restore and single pending delivery passed with an existing study card. | Past weekdays and long history. |
+| A15 | #74 after M9 | Six allocator checks. The worker previewed two clocks and rejected an overlap without changing an active schedule or an earlier report. | One shared revision and confirmation for all times, atomic rollback and individual changes. |
+
+The local model stays deferred. See [the domain comparison](FIVE-DOMAINS.md) for scope beyond these drafts.
 
 ## Calendar and reminders
 

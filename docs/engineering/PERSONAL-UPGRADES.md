@@ -75,7 +75,7 @@ Rollback is possible only before cutover and before further use. Keep the origin
 
 ## Later installations after acceptance of the preceding release
 
-Use REV=`dfbf65a214d6` for M8 and REV=`febc954a045f` for M9. Both detached checkouts match the exact source trees qualified on WSL. Use the same commands above,
+Use `REV=dfbf65a214d6` for M8 and `REV=febc954a045f` for M9. Both detached checkouts match the exact source trees qualified on WSL. Use the same commands above,
 against the clean detached target. Check the current schema first. A draft branch head is not an installation pin.
 
 - [M8 after M7](M8-RELEASE.md): e0042 → e0043_00. Check a single scheduled bill, payment, Undo, total and disable. Report `M8 1–5 PASS` if all five checks pass.

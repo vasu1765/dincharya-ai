@@ -17,7 +17,7 @@ M5, M6 and M7 passed engineering qualification. M8 and M9 passed disposable PG17
   The encrypted Drive copy starts off. Connecting the account and uploading personal backups require separate owner approval.
 - **Development drafts.** #69 lists reviewed Delhi dates and explains Ekadashi. #72 adds Hindi help and a reminder example.
   #70 shows logical archive bytes and can protect a named restore. Deletion and automatic cleanup stay separate.
-  A14 reads yesterday’s retained appointments and the worker status of each ordinary reminder associated with those appointments.
+  A14 (#73) reads yesterday’s retained appointments and the worker status of each ordinary reminder associated with those appointments.
   Message confirmation only indicates whether Telegram acknowledged the send.
 - **Open work.** Broader everyday language, translated follow-ups, history by specific past weekday and a possible update cursor reset after
   a week without activity. Reproduce the reset before changing ordering. See [daily work](PERSONAL-PACKAGES.md#daily-operation-and-telegram).
@@ -35,7 +35,7 @@ A preview can show a study window or limit without enforcing it. Explanations an
 
 [Package 13](PERSONAL-PACKAGES.md#adhyayan) has an optional draft in #71. Save an owner-authored question and answer with `/card`,
 then use `/recall` to reveal and rate it once. Ordinary `/quiz` still works. Both synthetic worker journeys, export and migration recovery passed.
-Package 15 would support different times on different days in one confirmed plan.
+#74 adds a weekly preview for two or more times. Saving the group with one confirmation, moving one member and retaining all earlier reports across a group replacement remain open.
 The [original learning scope](../M3_ADHYAYAN_SPEC.md#2-scope) also discussed broader learning content.
 Uploaded materials, model-written lessons and generated assessment stay deferred. Owner-authored cards need no inference.
 
