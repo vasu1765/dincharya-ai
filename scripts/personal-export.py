@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Take the personal data out as readable files: schedules, single-date changes, coming dates, reminders and learning.
+"""Take the personal data out as readable files: schedules, single-date changes, coming dates, reminders, learning, routines and bills.
 
 Usage: personal-export.py NEW_FOLDER [CONTAINER]
 
@@ -96,6 +96,20 @@ PARTS = {
     "routine-records": (f"""SELECT x.day::text AS day,r.name,x.minutes,{ist('x.said_at')} AS said,
         CASE WHEN x.removed_at IS NULL THEN 'counts' ELSE 'undone' END AS state,x.routine
         FROM beta.routine_record x JOIN beta.routine r ON r.id=x.routine""", "day,said,routine", "SELECT count(*) FROM beta.routine_record"),
+    "bills": (f"""SELECT name,state,{ist('created')} AS created,id AS bill FROM beta.bill""",
+              "created,bill", "SELECT count(*) FROM beta.bill"),
+    "bill-schedules": (f"""SELECT b.name,p.title,s.first_due::text AS first_due,{ist('s.linked')} AS linked,s.rule AS schedule,s.bill
+        FROM beta.bill_schedule s JOIN beta.bill b ON b.id=s.bill JOIN beta.proposal p ON p.id=s.rule""",
+                       "name,linked,schedule", "SELECT count(*) FROM beta.bill_schedule"),
+    "bill-payments": (f"""SELECT b.name,(o.starts AT TIME ZONE 'Asia/Kolkata')::date::text AS due,x.paid_on::text AS paid,
+        (x.amount_paise::numeric / 100)::numeric(12,2)::text AS rupees,{ist('x.said_at')} AS said,
+        CASE WHEN x.removed_at IS NULL THEN 'counts' ELSE 'removed' END AS state,x.bill
+        FROM beta.bill_payment x JOIN beta.bill b ON b.id=x.bill
+        JOIN beta.occurrence o ON o.id=coalesce((
+            SELECT e.replacement FROM beta.gregorian_occurrence_edit e WHERE e.original=x.occurrence AND e.replacement IS NOT NULL
+            AND NOT EXISTS(SELECT FROM beta.gregorian_occurrence_edit n WHERE n.source=e.replacement AND n.replacement IS NOT NULL)
+        ),x.occurrence)""",
+                      "paid,said,bill", "SELECT count(*) FROM beta.bill_payment"),
     "learning-goals": (f"""SELECT g.id AS goal_id,g.title AS goal,g.state,g.domain_tag AS area,g.skill_level AS level,g.target_date::text AS deadline,
         g.weekly_minutes,{ist('g.created')} AS created FROM adhyayan.goal g""", "created,goal_id", "SELECT count(*) FROM adhyayan.goal"),
     "learning-topics": ("""SELECT g.title AS goal,t.position,t.title AS topic,t.state,t.estimated_minutes,t.goal AS goal_id

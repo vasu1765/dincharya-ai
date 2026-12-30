@@ -13,23 +13,24 @@ from tools.l2test.runner import Env  # noqa: E402
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("offline", "live"), default="offline")
-    p.add_argument("--suite", choices=("m2", "study", "ux", "language", "lunar", "companion", "reliability", "arogya"), default="m2",
-                   help="study: the Adhyayan journeys; ux: buttons, lists and wording; language: ordinary sentences; lunar: warning and continuation; companion: reminder buttons and the morning message; reliability: unconfirmed messages, gaps and crashes; arogya: routines (all offline only)")
+    p.add_argument("--suite", choices=("m2", "study", "ux", "language", "lunar", "companion", "reliability", "arogya", "vittiya"), default="m2",
+                   help="study: the Adhyayan journeys; ux: buttons, lists and wording; language: ordinary sentences; lunar: warning and continuation; companion: reminder buttons and the morning message; reliability: unconfirmed messages, gaps and crashes; arogya: routines; vittiya: bills (all offline only)")
     p.add_argument("--learning", action="store_true", help="run the m2 suite with the learning schema installed and learning off")
     p.add_argument("--m4", action="store_true", help="run any suite with the learning and M4 schema installed")
     p.add_argument("--m5", action="store_true", help="run the m2 suite with the learning, M4 and M5 schema installed")
     p.add_argument("--m6", action="store_true", help="run the m2 suite with the schema up to M6 installed")
-    p.add_argument("--m7", action="store_true", help="run any suite with the M7 schema installed as well (every suite but m2 always does)")
+    p.add_argument("--m7", action="store_true", help="run any suite with the M7 schema installed as well")
+    p.add_argument("--m8", action="store_true", help="include the M8 bills migration")
     p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
     p.add_argument("--keep-on-failure", action="store_true")
     p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
     args = p.parse_args(argv)
     if args.suite != "m2":
-        from tools.l2test import arogya, companion, language, lunar, reliability, study, ux
-        suite = {"study": study, "ux": ux, "language": language, "lunar": lunar, "companion": companion, "reliability": reliability, "arogya": arogya}[args.suite].CASES
+        from tools.l2test import arogya, vittiya, companion, language, lunar, reliability, study, ux
+        suite = {"study": study, "ux": ux, "language": language, "lunar": lunar, "companion": companion, "reliability": reliability, "arogya": arogya, "vittiya": vittiya}[args.suite].CASES
         if args.mode == "live":
             p.error(f"the {args.suite} suite runs offline only")
-        args.m7 = True                  # all need the current schema
+        args.m8 = True                  # all need the current schema
         chosen = [c for c in suite if not args.case or c[0] in args.case]
         if len(chosen) != len(set(args.case or [c[0] for c in suite])):
             p.error("unknown case id")
@@ -81,6 +82,8 @@ def run_group(group, args, live=None, api_factory=None):
         options = {**options, "m6": True}
     if getattr(args, "m7", False):
         options = {**options, "m7": True}
+    if getattr(args, "m8", False):
+        options = {**options, "m8": True}
     env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
     results = []
     try:

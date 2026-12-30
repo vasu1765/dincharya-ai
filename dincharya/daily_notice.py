@@ -44,9 +44,14 @@ def morning_text(review, now):
     except Exception as error:
         _log(error)
         calendar = ""
-    text = ui.fit(text, 3700)
+    text = ui.fit(text, 3600)
     try:
         text += f"\n\n{line}" if review.arogya is not None and (line := review.arogya.morning_line(now)) else ""
+    except Exception as error:
+        _log(error)
+    try:
+        if getattr(review, "vittiya", None) is not None and (line := review.vittiya.morning_line(now)):
+            text = ui.fit(text + "\n\n" + line, 3900)
     except Exception as error:
         _log(error)
     return text + "\n\n" + (calendar or NO_CALENDAR)
@@ -150,6 +155,11 @@ def callback(review, query):
         line = f"Your next reminder for this comes {at}."
     elif outcome in ("done", "closed"):
         line = "Done."
+        try:
+            if getattr(review, "vittiya", None) is not None:
+                line += review.vittiya.done_note(title, starts)
+        except Exception as error:
+            _log(error)
     elif outcome == "gone":
         line = GONE
     notice = {"already": f"Already set: again {at}.", "closed": "Already closed.", "covered": "Already closed.",

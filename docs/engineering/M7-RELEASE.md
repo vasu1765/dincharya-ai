@@ -1,7 +1,7 @@
 # Milestone 7 release and personal acceptance
 
-**Prepared, not approved.** It can be installed after Milestone 6 is accepted and the owner has answered the two open points of
-[Arogya](M7-AROGYA.md#7-if-the-owner-decides-otherwise). It is built for the recommended answers. It uses no language model and gives no advice.
+**Engineering qualified.** The [roadmap choices](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026) are approved.
+Personal installation follows M6 acceptance and owner approval. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
 
 ## What is new
 

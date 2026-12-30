@@ -1,7 +1,7 @@
 # Milestone 6 release and personal acceptance
 
-**Prepared, not approved.** It can be installed after Milestone 5 is accepted and the owner has answered decisions 1 to 3 of the
-[roadmap](../PERSONAL_ROADMAP.md). It is built for the recommended answers. It uses no language model.
+**Engineering qualified.** The [roadmap choices](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026) are approved.
+Personal installation follows M5 acceptance and owner approval. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
 
 ## What is new
 

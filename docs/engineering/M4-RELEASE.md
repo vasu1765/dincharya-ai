@@ -1,10 +1,17 @@
 # Milestone 4 release and personal acceptance
 
 M4 lets the bot understand ordinary sentences in English, Hindi and Hinglish, and keeps lunar schedules going. It uses no language model: the
-[evaluation](M4-MODEL-EVALUATION.md) found no local model that is good enough. Installing it needs the owner's approval, after Milestone 3 is accepted.
+[evaluation](M4-MODEL-EVALUATION.md) found no local model that is good enough. The owner installed it while the final M3 language checks were open.
 
 **Installed by the owner on 28 December 2026.** Release `89e603b` runs since 14:22 IST; the approval ends on 1 February 2027, 14:17 IST. The copy of the earlier
-database is the Docker volume `dincharya_personal_pg17_pre_89e603bb251e`. The personal acceptance below is open.
+database is the Docker volume `dincharya_personal_pg17_pre_89e603bb251e`.
+
+**Personal acceptance, reported by the owner on 28 December 2026:** the installation is healthy and all ten core Telegram checks passed, among them scheduling in
+Hindi, questions over several messages, correcting a preview, several requests in one message, delivery of a reminder, skipping one date, cancelling and
+Panchang questions. At that point two checks remained, one request in the owner's own words (step 14) and the nightly maintenance of 29 December. No further M4 development
+unless actual use shows a defect.
+
+**29 December 2026:** the nightly maintenance ran at 03:30 IST and the bot is running again; STOP is absent and the last weekly restore check (28 December) passed. Only step 14 is left.
 
 ## What is new
 

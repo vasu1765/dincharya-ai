@@ -69,9 +69,16 @@ def m7_files():
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m7", "MANIFEST.sha256", ("e0042_00_arogya.sql",))]
 
 
+def m8_files():
+    """Pinned payments migration, applied after routines."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m8", "MANIFEST.sha256", ("e0043_00_vittiya.sql",))]
+
+
 class Postgres:
-    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False):
-        self.m7, self.m6 = m7, m6 or m7
+    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False):
+        self.m8 = m8
+        self.m7, self.m6 = m7 or self.m8, m6 or m7 or self.m8
         self.m5 = m5 or self.m6
         self.m4 = m4 or self.m5
         self.learning = learning or self.m4
@@ -135,7 +142,8 @@ class Postgres:
 
     def migration_files(self):
         return (migration_files() + (learning_files() if self.learning else []) + (m4_files() if self.m4 else [])
-                + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else []))
+                + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else [])
+                + (m8_files() if self.m8 else []))
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

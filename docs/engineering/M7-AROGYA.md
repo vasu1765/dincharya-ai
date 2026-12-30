@@ -1,7 +1,7 @@
 # M7 Arogya: routines, the smallest version
 
 Status: built on `development/m7-arogya-01`, 28 December 2026; this page describes the code. Scope: section 4 of `PERSONAL-REQUIREMENTS-B.md`.
-Two roadmap answers are still open. The recommended ones are built, and what depends on them is marked:
+The owner accepted both recommendations on 29 December 2026.
 **[A]** Done counts for chosen routines, **[B]** records are saved at once, with Undo.
 Arogya counts what the owner says they did. No health advice, dose, diet or judgement; no model (D32).
 
@@ -115,11 +115,6 @@ which works only before CUTOVER. After it, recovery is forward only; `/settings 
 Notes, sleep, water, weight, minute goals, editing a record (Undo and send again), days before yesterday, streaks, charts, goal
 history, nudges, a routine whose name has a digit or a part of the day ("Evening walk") or begins with "daily", a ninth button for schedules, free questions about routines, a line in `/today`, anything about symptoms.
 Questions about health or medicine get the neutral reply they already had ("I can’t help with that. I keep your calendar …").
-
-## 7. If the owner decides otherwise
-
-**[A]** no: drop `routine_schedule`, the schedule question and all Done rules; only typed records count and "Not marked" goes away.
-**[B]** no: "Save Yoga · today · 40 min?" [Save] [Don't save] through the same `ask`; `removed_at` and `ar/undo` go away.
 
 ## Evidence
 

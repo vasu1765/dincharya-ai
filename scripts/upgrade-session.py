@@ -11,7 +11,7 @@ rehearse-release-migration.py, the cutover is daily-cutover.py in the pinned ima
 STOP stays in place throughout, no application or relay starts and nothing is sent to Telegram. The session ends with
 the release parked and the private Level 3 configuration written. 
 Three procedures share these steps: the e0035 migration (completed on 26 December 2026), the code-only release and
-renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the e0041 migration to Milestone 7 (M7_STEPS).
+renewal (CODE_STEPS: no migration, snapshot or rehearsal), and the one-step database upgrades from Milestone 6 onward.
 `plan` and `upgrade` use the last one when the release changes the database, otherwise the code-only one, and take every
 location from the installed release's completed session."""
 import argparse
@@ -72,8 +72,13 @@ M7_TEXT = {
     "REHEARSE": "Restore it again and apply e0042_00 there; every existing row must be unchanged.",
     "MIGRATE": "Apply the same file to the personal database, then verify rows, defaults, constraints and schema."}
 M7_STEPS = tuple((name, M7_TEXT.get(name, text)) for name, text in STEPS)
-PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6}        # the entry of the release tool's STAGES a procedure applies
+M8_SCOPE = "personal e0042 upgrade session"
+M8_TEXT = {**M7_TEXT,
+           "START-DB": "docker start of the parked database only. It must be the Milestone 7 schema and idle.",
+           "REHEARSE": "Restore it again and apply e0043_00 there; every existing row must be unchanged."}
+M8_STEPS = tuple((name, M8_TEXT.get(name, text)) for name, text in STEPS)
+PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -624,7 +629,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else M7_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else M8_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -682,7 +687,7 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=M7_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=M8_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
         print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

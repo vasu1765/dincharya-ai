@@ -275,7 +275,7 @@ class Interpretation:
 
 LONGEST = 400                   # characters of a sentence. Commands such as /topics can be longer.
 READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
-                                "/details","/observance","/settings","/tithi","/arogya"))
+                                "/details","/observance","/settings","/tithi","/arogya","/bills"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
                     "or name a Tithi, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
 NO_LUNAR_DATES = ("I have no checked dates for that lunar schedule, so nothing was saved. Try the other month naming "
@@ -348,6 +348,7 @@ class LiveReview(AnswerButtons,PersonalReview):
     lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
     lunar_notice_after=0
     daily_notices=False         # set by configure_daily_notices when e0040_00 is installed
+    vittiya=None
     arogya=None                 # set by configure_arogya when e0042_00 is installed
     reliable=False              # set by reliability.configure when e0041_00 is installed
     trouble_after=0
@@ -404,6 +405,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             return None
         text=text.strip()
         if getattr(self,"study",None) is not None and self.study.claims(text,now):
+            return None
+        if self.vittiya is not None and self.vittiya.claims(text,now):
             return None
         if self.arogya is not None and self.arogya.claims(text,now):
             return None
@@ -551,10 +554,15 @@ class LiveReview(AnswerButtons,PersonalReview):
                 return reply(f"{asked}\nI am still waiting for this answer. To stop, send never mind.")
             if answer is not None or not (text.split(maxsplit=1)[:1] and text.split(maxsplit=1)[0].casefold() in READ_ONLY_COMMANDS
                                           or read_command(text) or intents.festival_question(text,now.astimezone(IST))
+                                          or self.vittiya is not None and self.vittiya.beside(text,now)
                                           or self.arogya is not None and self.arogya.beside(text,now)):
                 choices.close()
             if answer is not None:
                 return self.act(request,answer,m,now)
+        if self.vittiya is not None:
+            bill=self.vittiya.message(request,text,m,now)
+            if bill is not None:
+                return bill
         if self.arogya is not None:
             routine=self.arogya.message(request,text,m,now)
             if routine is not None:
@@ -727,6 +735,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 more=HELP
             if self.arogya is not None and self.arogya.enabled():
                 from dincharya.arogya import HELP
+                more+=HELP
+            if self.vittiya is not None and self.vittiya.enabled():
+                from dincharya.vittiya import HELP
                 more+=HELP
             return reply(EXAMPLES+more)
         if lower.startswith("/help "):
@@ -1055,6 +1066,11 @@ class LiveReview(AnswerButtons,PersonalReview):
         self.daily_notices=self.daily and self.journal_application is not None and self.conn.execute(
             "SELECT to_regprocedure('beta.press_reminder(bigint,bigint,bigint,text)') IS NOT NULL").fetchone()==(True,)
 
+    def configure_vittiya(self):
+        from dincharya.vittiya import Vittiya
+        if self.daily and Vittiya.installed(self.conn):
+            self.vittiya=Vittiya(self)
+
     def configure_arogya(self):
         from dincharya.arogya import Arogya
         if self.daily and Arogya.installed(self.conn):
@@ -1232,6 +1248,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         if isinstance(data,str) and data.startswith("rem/"):
             from dincharya.daily_notice import callback
             return callback(self,q)     # an open preview or question stays open
+        if isinstance(data,str) and data.startswith("bi/undo/") and self.vittiya is not None:
+            return self.vittiya.callback(q,now)
         if isinstance(data,str) and data.startswith("ar/") and self.arogya is not None:
             return self.arogya.callback(q,now)
         self.draft=None                 # decided, or another conversation starts
@@ -1875,6 +1893,7 @@ def run(root,revision,host,*,recovery=None):
         review.configure_lunar_continuity()
         review.configure_daily_notices()
         review.configure_arogya()
+        review.configure_vittiya()
         reliability.configure(review)
         review.tg=tg
         reliability.resume_pause(review,time.monotonic())

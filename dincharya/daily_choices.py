@@ -136,6 +136,8 @@ class AnswerButtons:
             return True                         # the question again: another answer can be typed
         if find_schedule.action(text)[0] in ("cancel", "skip", "resume", "pause") or self.about_another(text, now):
             return False
+        if getattr(self, "vittiya", None) is not None and self.vittiya.claims(text, now):
+            return False
         if getattr(self, "arogya", None) is not None and self.arogya.claims(text, now):
             return False
         if self.draft and conversation.edited(text, self.draft, now.astimezone(IST)):
@@ -184,6 +186,8 @@ class AnswerButtons:
                 return self.message({"update_id": request, "message": m}, m, now)
             if kind == "named":
                 return self.choose(request, *rest, now) or self.reply(request, "That schedule changed in the meantime. Open /rules again.")
+            if kind == "bill":
+                return self.vittiya.act(request, rest, m, now)
             if kind == "routine":
                 return self.arogya.act(request, rest, m, now)
             if kind == "lunar":
