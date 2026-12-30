@@ -394,6 +394,65 @@ def notice_lost(env):
     running(env)
 
 
-CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+def idle_cursor(env):
+    """A25 diagnostic. Model the first queued lower update after inactivity without changing a production watermark."""
+    from .ux import proposals
+    from .cases import confirmation, occurrences, press, say
+
+    api = env.api
+    # Only the local adapter may be rewound. Track poll parameters without logging message bodies.
+    check(hasattr(api, "next_update") and hasattr(api, "updates"), "fake adapter required")
+    title = f"Practice {tag()}"
+    preview = say(env, f"Schedule {title} tomorrow at 8 AM")
+    message, payload = confirmation(preview)
+    before = proposals(env)
+    pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
+    with api.cond:
+        previous = api.next_update
+        check(api.cond.wait_for(lambda: not api.updates, timeout=15), "first message was not acknowledged")
+    env.stop_worker()
+    off_for(env, 8 * 86400)
+    env.admin.execute("UPDATE beta.proposal SET expires=now()-interval '8 days' WHERE title=%s", (title,))
+    with api.cond:
+        api.next_update = previous - 100
+        api.user_press(message, payload)
+        low = api.user_send("/today")
+    observed = []
+    original = api.get_updates
+
+    def poll(body):
+        with api.cond:
+            observed.append(body.get("offset", 0))
+            api.cond.notify_all()
+        return original(body)
+
+    api.get_updates = poll
+    mark = api.mark()
+    try:
+        env.boot()
+        with api.cond:
+            check(api.cond.wait_for(lambda: len(observed) >= 2, timeout=30), "no two polls after a restart")
+            removed = not api.updates
+        check(observed[0] > low and removed, "cursor behaviour changed, check whether the first message survived")
+        check(not any("Today," in text for text in api.sent_texts(mark)), "the lower update unexpectedly reached the worker")
+        check(proposals(env) == before, "an earlier button added a proposal")
+        check(env.q("SELECT state FROM beta.proposal WHERE id=%s", (pid,)) in ([("pending",)], [("expired",)]),
+              "a stale button approved a proposal")
+        # A rising sequence remains a control. Its response proves that the transport is still working.
+        with api.cond:
+            api.next_update = previous + 100
+        ask(env, "/tomorrow", "Tomorrow")
+        # A repeat of the same Telegram button with a fresh update number really reaches the callback code.
+        press(env, message, payload)
+        env.restart(kill=False)
+        ask(env, "/today", "Today")
+        check(not occurrences(env, pid), "expired confirmation scheduled an event on replay")
+        check(proposals(env) == before, "replay created an additional proposal")
+        running(env)
+    finally:
+        api.get_updates = original
+
+
+CASES = [("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]
