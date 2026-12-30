@@ -76,6 +76,7 @@ class Rehearsal(unittest.TestCase):
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-CODE-SESSION",     # a release without a migration, across a device-number change
+                                    "L3-M9-UPGRADE",       # e0044, with rollback, earlier payments and morning history
                                     "L3-M8-UPGRADE",       # e0043, with rollback and the original routine
                                     "L3-M7-UPGRADE",       # the release that adds e0042, with a failure and rollback
                                     "L3-RENEWAL",          # two approvals in a row for one release
