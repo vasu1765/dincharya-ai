@@ -1,6 +1,6 @@
 """Study plan allocator (`civil.v1`): one Gregorian weekly rule per plan. Pure: clock and settings are supplied."""
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from dincharya.gregorian import GregorianRecurrence, MAX_WINDOW_DAYS, WEEKDAYS
 from dincharya.lunar_intent import Clarify
@@ -104,3 +104,52 @@ def outside_windows(weekdays, clock, duration, windows):
 
     return tuple(day for day in weekdays if windows and not any(
         day in days and minutes(first) <= start and start + duration <= minutes(last) for days, first, last in windows))
+
+
+@dataclass(frozen=True, order=True)
+class Meeting:
+    day: date
+    clock: str
+    minutes: int
+
+    def starts(self):
+        return datetime.combine(self.day, time.fromisoformat(self.clock))
+
+
+@dataclass(frozen=True)
+class WeekPreview:
+    sessions: tuple[Meeting, ...]
+
+    @property
+    def minutes(self):
+        return sum(s.minutes for s in self.sessions)
+
+    def occurrences(self, first, last, *, excluded=()):
+        """Project from each first local start. A skipped day never shifts the next study time."""
+        result = []
+        for item in self.sessions:
+            rule = GregorianRecurrence(item.day, "week", 1, (item.day.weekday(),))
+            result.extend(replace(item, day=d) for d in rule.dates(first, last) if d not in excluded)
+        return tuple(sorted(result))
+
+
+def preview_week(goal, slots, now):
+    """Compare the next seven days in IST. This preview creates no calendar proposal."""
+    if not 2 <= len(slots) <= 7:
+        raise Clarify("Give between two and seven study times.")
+    end = now.date() + timedelta(days=7)
+    drafts = [build(goal, days, clock, minutes, now, until=end) for days, clock, minutes in slots]
+    entries = []
+    for draft in drafts:
+        first = draft.rule.anchor
+        for day in draft.rule.dates(first, end):
+            if day - first < timedelta(days=7):
+                entries.append(Meeting(day, draft.clock, draft.duration))
+    entries.sort()
+    # The last session may extend into the first one of the next week.
+    first = entries[0]
+    next_week = replace(first, day=first.day + timedelta(days=7))
+    for earlier, later in zip(entries, entries[1:] + [next_week]):
+        if earlier.starts() + timedelta(minutes=earlier.minutes) > later.starts():
+            raise Clarify(f"Your study times overlap: {earlier.day:%a} {earlier.clock} and {later.day:%a} {later.clock}. Change one time.")
+    return WeekPreview(tuple(entries))

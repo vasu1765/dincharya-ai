@@ -46,7 +46,8 @@ CHANGED = "Something changed since this preview. Please send your request again.
 OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
         "\n/goal finish, archive, reopen, rename or change · /history"
-        "\n/topics · /resource (with only a topic it lists what you saved) · /plan · /done · /quiz · /explain · /review · /progress · /settings study")
+        "\n/topics · /resource (with only a topic it lists what you saved) · /plan · /done · /quiz · /explain · /review · /progress · /settings study"
+        "\nCompare times only: /plan preview Algebra | Mon 7pm 45 min | Sat 10am 60 min")
 
 
 def fit(text, limit=3900):
@@ -426,7 +427,20 @@ class Study:
     def plan(self, u, m, learning, now):
         f, request, action = learning.fields, u["update_id"], learning.action
         goals = self.goals()
-        goal = self.find_goal(f["goal"], goals, having_plan=action != "plan")
+        goal = self.find_goal(f["goal"], goals, having_plan=action not in ("plan", "plan_preview"))
+        if action == "plan_preview":
+            self.open_goal(goal)
+            week = planner.preview_week(goal["title"], f["slots"], now.astimezone(IST))
+            settings = self.settings()
+            lines = [f"Weekly preview · {goal['title']} (IST)"]
+            budget = goal["weekly_minutes"]
+            lines.append(f"{week.minutes} min a week" + (f" · over your {budget} min limit" if budget and week.minutes > budget else ""))
+            for item in week.sessions:
+                day = item.day.weekday()
+                outside = planner.outside_windows((day,), item.clock, item.minutes, settings["study_windows"])
+                lines.append(f"{WEEKDAYS[day]} {item.clock} · {item.minutes} min" + (" · outside study windows" if outside else ""))
+            lines.append("Preview only. Calendar conflicts are checked when scheduling. /plan can save one time per goal.")
+            return self.review.reply(request, "\n".join(lines))
         current = goal["plan"]
         if action != "plan":
             if not current:

@@ -149,6 +149,24 @@ def topics(env):
     check([r[0] for r in env.q("SELECT title FROM adhyayan.topic WHERE goal=%s ORDER BY position", (gid,))] == [t, "Second", "Third"], "order")
 
 
+def week_preview(env):
+    """Compare two clocks without creating a proposal, replacing an active rule or altering earlier reports."""
+    title = f"Times {tag()}"
+    gid = make(env, title, "First lesson", options="no deadline, beginner, 1 hour a week")
+    save(env, ask(env, f"/done {title} / First lesson 15 min"), "Report saved")
+    before = events(env, gid)
+    check(len(before) == 1, "an earlier report must be present")
+    press(env, *plan(env, f"/plan {title} Wed 3pm 20 min for 4 sessions", "Study:"))
+    original = active(env, gid)
+    prior = rules(env, gid)
+    entry = ask(env, f"/plan preview {title} | Mon 7pm 45 min | Sat 10am 60 min",
+                "Monday 19:00", "Saturday 10:00", "105 min a week", "over your 60 min", "Preview only")
+    check(not buttons(entry), "a read-only comparison offered approval")
+    ask(env, f"/plan preview {title} | Mon 7pm 45 min | Mon 7:15pm 30 min", "overlap")
+    check(rules(env, gid) == prior and active(env, gid) == original, "preview altered the existing plan")
+    check(events(env, gid) == before, "preview altered prior reports")
+
+
 def plan_approve(env):
     t = f"Plan {tag()}"
     gid = make(env, t, "Vectors one", "Matrices one", options="no deadline, beginner, 4 hours a week")
@@ -770,7 +788,7 @@ def restart_question(env):
 CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
     ("L2-AD-PLAN-AFTER-SKIP", plan_after_skip),
-    ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
+    ("L2-AD-WEEK-PREVIEW", week_preview), ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
     ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup), ("L2-AD-EXPORT", export),
