@@ -81,10 +81,17 @@ def m9_files():
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m9", "MANIFEST.sha256", ("e0044_00_chintan.sql",))]
 
 
+def card_files():
+    """A13 is a separate opt-in fixture following the M9 schema."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/cards", "MANIFEST.sha256", ("e0045_00_cards.sql",))]
+
+
 class Postgres:
-    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False):
-        self.m9 = m9
-        self.m8 = m8 or m9
+    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, cards=False):
+        self.cards = cards
+        self.m9 = m9 or cards
+        self.m8 = m8 or self.m9
         self.m7 = m7 or self.m8
         self.m6 = m6 or self.m7
         self.m5 = m5 or self.m6
@@ -151,7 +158,8 @@ class Postgres:
     def migration_files(self):
         return (migration_files() + (learning_files() if self.learning else []) + (m4_files() if self.m4 else [])
                 + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else [])
-                + (m8_files() if self.m8 else []) + (m9_files() if self.m9 else []))
+                + (m8_files() if self.m8 else []) + (m9_files() if self.m9 else [])
+                + (card_files() if self.cards else []))
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

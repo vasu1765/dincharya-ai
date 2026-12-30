@@ -86,6 +86,17 @@ class Export(unittest.TestCase):
         for private in ("recipient", "bot", "chat", "message", "sha256", "lease", "journal", "request"):
             self.assertNotIn(private, sql.replace("n.message IS NULL", ""))        # whether it arrived, never its number
 
+    def test_export_local_cards_and_ratings_without_chat_identifiers(self):
+        cards = [{"card": RULE, "question": "Which case?", "answer": "द्वितीया २"}]
+        tries = [{"attempt": RULE, "card": RULE, "revealed": True, "rating": "again"}]
+        rows = {"learning-cards": cards, "learning-card-attempts": tries}
+        self.assertEqual(self.export(report(**rows))[0], 0)
+        for name, values in rows.items():
+            self.assertEqual(json.loads((self.folder / (name + ".json")).read_text(encoding="utf-8")), values)
+            self.assertIn(name, T["PARTS"])
+        self.assertIn("c.answer", T["PARTS"]["learning-cards"][0])
+        self.assertIn("a.rating", T["PARTS"]["learning-card-attempts"][0])
+
     def test_bills_keep_the_final_moved_date_and_exact_paise(self):
         sql = T["PARTS"]["bill-payments"][0]
         self.assertIn("e.original=x.occurrence", sql)

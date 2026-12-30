@@ -873,6 +873,11 @@ def m9_upgrade(env):
     optional_upgrade(env, 9, ("reflection_question", "reflection_setting"))
 
 
+def cards_upgrade(env):
+    """A13 after M9. Preserve reflection settings and the study goal across rollback and retry."""
+    optional_upgrade(env, 10, ("adhyayan.card", "adhyayan.card_attempt"))
+
+
 def optional_upgrade(env, milestone, tables):
     """A disposable database with learning on, one reminder that was closed with Done and a
     pending one. A failure right after the file and a rollback, then the complete session. Afterwards the pending reminder arrives
@@ -887,18 +892,21 @@ def optional_upgrade(env, milestone, tables):
     if milestone >= 8:
         arogya.switch(env)
         arogya.track(env, "Walk", 3, f"Done on this reminder counts: {title}")
-    if milestone == 9:
+    if milestone >= 9:
         from . import vittiya
         vittiya.switch(env)
         vittiya.link(env, "Walk")
         ux.ask(env, "Paid walk bill 42", "Saved:", "₹42")
         env.admin.execute("INSERT INTO beta.daily_notice(epoch,kind,day,due,started_at,message) "
                           "SELECT epoch,'morning',current_date-3,now(),now(),123456 FROM beta.authority")
+    if milestone == 10:
+        from . import chintan
+        chintan.confirm(env, "add What went well today?")
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 upgrade M{milestone} {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.kill_worker()
     arogya.move(env, "rule", done_pid, datetime.now(IST).replace(hour=0, minute=0, second=7, microsecond=0))     # the event is today
-    U, R, operator, container, session = session_factory(env, milestone - 2, f"M{milestone}_SCOPE")
+    U, R, operator, container, session = session_factory(env, milestone - 2, "CARDS_SCOPE" if milestone == 10 else f"M{milestone}_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
@@ -939,6 +947,17 @@ def optional_upgrade(env, milestone, tables):
     got = wait_delivery(env, mark, f"L3 upgrade M{milestone} {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
+    if milestone == 10:
+        from . import cards
+        ux.ask(env, "/bills", "1 paid", "₹42")
+        ux.ask(env, "/chintan", "What went well today?")
+        study.ask(env, "/recall First topic", "No cards yet")
+        preview = study.ask(env, f"/card First topic | {cards.QUESTION} | {cards.ANSWER}", cards.QUESTION)
+        saved = c.texts(ux.tap(env, preview, "Save"))
+        check(any("Card saved." in line for line in saved), f"save after recovery: {saved!r}")
+        front = study.ask(env, "/recall First topic", cards.QUESTION)
+        check(any(cards.ANSWER in line for line in c.texts(ux.tap(env, front, "Reveal"))), "answer after recovery")
+        return
     if milestone == 9:
         from . import chintan
         ux.ask(env, "/bills", "1 paid", "₹42")
@@ -1170,6 +1189,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-CARDS-UPGRADE", cards_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M9-UPGRADE", m9_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M8-UPGRADE", m8_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M7-UPGRADE", m7_upgrade, ("OPS-01", "OPS-04"), False),
@@ -1192,7 +1212,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m9 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.installed, env.pg.m9 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CARDS-UPGRADE")     # renewed at the current schema
         env.pg.m8 = env.pg.m9 or cid == "L3-M9-UPGRADE"
         env.pg.m7 = env.pg.m8 or cid == "L3-M8-UPGRADE"
         env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 = env.pg.m7 or cid == "L3-M7-UPGRADE"

@@ -90,6 +90,8 @@ HISTORY = 100                   # the most rows that adhyayan.history returns
 
 
 class Study:
+    cards = False                 # older installed study schemas keep their original journeys
+
     def __init__(self, review):
         self.review, self.pending = review, None
         self.args = (review.owner, review.bot)
@@ -235,7 +237,7 @@ class Study:
             if learning.action in ("goal_change", "topic_change"):
                 return getattr(self, learning.action)(request, learning.fields, now)
             handler = {"history": self.history, "goals": self.goals_command, "topics": self.topics, "resource": self.resource, "references": self.references, "review": self.review_command,
-                       "progress": self.progress, "explain": self.explain, "quiz": self.quiz, "settings": self.settings_command}
+                       "progress": self.progress, "explain": self.explain, "card": self.card, "recall": self.recall, "quiz": self.quiz, "settings": self.settings_command}
             return handler[learning.action](request, learning.fields, now)
         except Clarify as error:
             if not text.startswith("/") and not answered and not self.enabled():
@@ -629,6 +631,33 @@ class Study:
                                                                for r in related[:5])
         return self.review.reply(request, fit(text))
 
+    def card(self, request, f, now):
+        if not self.cards:
+            return self.review.reply(request, "Question cards are unavailable on this release.")
+        goal, topic = self.find_topic(f)
+        action = ("card", topic["id"], goal["version"], f["question"], f["answer"])
+        return self.review.ask(request, f"Save a card for {goal['title']} / {topic['title']}?\n"
+                              f"Question: {f['question']}\nAnswer: {f['answer']}", [[("Save", action), ("Discard", ("card",))]], now)
+
+    def save_card(self, request, *fields):
+        if not fields:
+            return self.review.reply(request, "Nothing saved.")
+        if not self.cards or not self.enabled():
+            return self.review.reply(request, OFF)
+        status, = self.sql("SELECT adhyayan.save_card(%s,%s,%s,%s::integer,%s,%s)", *fields)
+        text = {"off": OFF, "saved": "Card saved. Try /recall with the topic.", "duplicate": "This topic already has that question."}
+        return self.review.reply(request, text.get(status, CHANGED))
+
+    def recall(self, request, f, now):
+        if not self.cards:
+            return self.review.reply(request, "Question cards are unavailable on this release.")
+        goal, topic = self.find_topic(f)
+        row = self.sql("SELECT * FROM adhyayan.draw_card(%s,%s,%s,%s)", request, topic["id"])
+        if not row:
+            return self.review.reply(request, f"No cards yet. To add one, send /card {goal['title']} / {topic['title']} | Question | Answer")
+        token, question = row
+        return self.send(request, f"{goal['title']} / {topic['title']}\n\n{question}", [[("Reveal", f"ad/reveal/{token}")]])
+
     def quiz(self, request, f, now):
         goal, topic = self.find_topic(f)
         level = goal["skill_level"] if goal["skill_level"] != "unspecified" else None
@@ -665,6 +694,18 @@ class Study:
             return self.review.reply(request, f"This quiz is finished. For a new one, send /quiz {topic['title']}.")
         score = sum(a == i["answer"] for a, i in zip(answers, items))
         return self.draft_report(request, goal, topic, "quiz_result", now, score=score, out_of=len(items), attempt=str(attempt), intro=intro)
+
+    def turn_card(self, request, token, origin, action):
+        if not self.cards or not self.enabled():
+            return self.review.reply(request, OFF)
+        row = self.sql("SELECT * FROM adhyayan.turn_card(%s,%s,%s,%s,%s,%s)", request, token, origin, action)
+        if row is None:
+            return self.review.reply(request, "This card is closed. Start a fresh /recall with its topic.")
+        result, value = row
+        if result == "answer":
+            return self.send(request, f"Your answer: {value}\n\nHow did you do?", [[("Recalled", f"ad/recalled/{token}"), ("Again", f"ad/again/{token}")]])
+        mark = "Recalled" if value == "recalled" else "Again"
+        return self.review.reply(request, f"{'Already rated' if result == 'repeat' else 'Rated'}: {mark}. Send /recall with the topic for another card.")
 
     def by_id(self, goal_id, topic_id):
         goal = next(g for g in self.goals(archived=True) if g["id"] == str(goal_id))
@@ -724,7 +765,7 @@ class Study:
         try:
             _, action, raw, *rest = q["data"].split("/")
             token = UUID(raw)
-            if str(token) != raw or action not in ("yes", "no", "done", "partial", "skipped", "q") or len(rest) != (2 if action == "q" else 0):
+            if str(token) != raw or action not in ("yes", "no", "done", "partial", "skipped", "q", "reveal", "recalled", "again") or len(rest) != (2 if action == "q" else 0):
                 return "denied"
             if any(n not in tuple("0123456789") for n in rest):
                 return "denied"
@@ -732,6 +773,8 @@ class Study:
         except ValueError:
             return "denied"
         try:
+            if action in ("reveal", "recalled", "again"):
+                return self.turn_card(request, token, m["message_id"], action)
             if action == "q":
                 return self.answer(request, token, *rest, now)
             if action in ("yes", "no"):

@@ -20,7 +20,7 @@ class LearningRequest:
 
 
 _COMMAND = re.compile(
-    r"/(learn|goals|goal|topics|topic|history|resources?|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
+    r"/(learn|goals|goal|topics|topic|history|resources?|plan|done|partial|skip|card|recall|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
 _DAYS = {key.lower(): i for i, day in enumerate(WEEKDAYS) for key in (day, day[:3])}
 _CLOCK = r"(?:\d{1,2}(?::\d{2})?\s*[ap]m|\d{1,2}:\d{2})"
 _MINUTES = r"(?:min(?:ute)?s?|मिनट)"
@@ -538,8 +538,14 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
                 return LearningRequest("report", {**_report(value, result).fields, "or_ask": str(error)})
             except Clarify:
                 raise error from None
-    if name == "quiz":
-        return LearningRequest("quiz", _topic(value))
+    if name == "card":
+        # Unlike timing fields, the owner's text must retain its own script, digits and punctuation.
+        parts = [part.strip() for part in text.strip()[len("/card"):].split("|")]
+        if len(parts) != 3 or not all(parts) or len(parts[1]) > 240 or len(parts[2]) > 500:
+            raise Clarify("Send /card Topic | Question | Answer on one line. Use up to 240 characters for the question and 500 for the answer.")
+        return LearningRequest("card", dict(**_topic(parts[0]), question=parts[1], answer=parts[2]))
+    if name in ("quiz", "recall"):
+        return LearningRequest(name, _topic(value))
     if name == "explain":
         parts = re.split(r"[:?]", value, maxsplit=1)
         question = parts[1].strip() if len(parts) == 2 else None
