@@ -107,7 +107,9 @@ The worker replayed an undone payment at a lower update number beside a fresh co
 Keep the same personal release pins.
 #71 tracks a card reveal only after a confirmed reply. The card receipt amendment passed the populated rollback and restore.
 #73 carries both card files before the history reader. #74 created and replaced a pair in a rolled-back trial.
-The progress report survived and failure on the second replacement restored the old reminders. Chat remains preview-only.
+The progress report survived and failure on the second replacement restored the old reminders.
+A second fixture made a pair visible to the worker. Skipping one date and moving another survived a stale
+group replacement attempt. The chat command for creating a group remains preview-only.
 #76 passed the populated M9 routine steps upgrade, rollback, retry and export with invented data.
 #72 used saved Hindi and Hinglish through a dated choice and preview. #70 verified one warning across two failed
 synthetic copies and success on the third night. These drafts stay separate from the personal sequence.

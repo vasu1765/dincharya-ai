@@ -38,7 +38,9 @@ A preview can show a study window or limit without enforcing it. Explanations an
 then use `/recall` to reveal and rate it once. Ordinary `/quiz` still works. Both synthetic worker journeys, export and migration recovery passed.
 #74 adds a weekly preview for two or more times. A transaction trial saved and replaced a pair while retaining the earlier progress report.
 A bad second receipt restored the original pair and reminders. The chat preview is read-only.
-One confirmation for the whole week, moving a single member and showing all members in reports and exports remain open.
+On a pair installed by the test fixture, the worker skipped a Monday and moved one Saturday.
+It rejected a stale week while retaining both changes, reminders and progress. Confirming a whole week in chat
+and showing all members in reports and exports remain open.
 The [original learning scope](../M3_ADHYAYAN_SPEC.md#2-scope) also discussed broader learning content.
 Uploaded materials, model-written lessons and generated assessment stay deferred. Owner-authored cards need no inference.
 
