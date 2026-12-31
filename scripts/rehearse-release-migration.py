@@ -113,6 +113,9 @@ SCHEMA_E0042, SCHEMA_M8 = (SCHEMA_M7.rstrip(";") + M8.format(n) for n in ("", "N
 M9 = (" AND to_regclass('beta.reflection_question') IS {0} NULL AND to_regclass('beta.reflection_setting') IS {0} NULL"
       " AND to_regprocedure('beta.reserve_reflection(bigint,bigint,uuid[])') IS {0} NULL;")
 SCHEMA_E0043, SCHEMA_M9 = (SCHEMA_M8.rstrip(";") + M9.format(n) for n in ("", "NOT"))
+CARDS = (" AND to_regclass('adhyayan.card') IS {0} NULL AND to_regclass('adhyayan.card_attempt') IS {0} NULL"
+         " AND to_regprocedure('adhyayan.turn_card(bigint,bigint,bigint,uuid,bigint,text)') IS {0} NULL;")
+SCHEMA_E0044, SCHEMA_CARDS = (SCHEMA_M9.rstrip(";") + CARDS.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -146,6 +149,7 @@ DEFAULTS_E0042 = ("SELECT (SELECT count(*) FROM beta.bill)+(SELECT count(*) FROM
                   "+(SELECT count(*) FROM beta.preference_revision WHERE settings->'enabled_domains' ? 'vittiya');")
 DEFAULTS_E0043 = ("SELECT (SELECT count(*) FROM beta.reflection_setting)+(SELECT count(*) FROM beta.reflection_question)"
                   "+(SELECT count(*) FROM beta.daily_notice WHERE reflection_day IS NOT NULL OR question_id IS NOT NULL OR answer IS NOT NULL);")
+DEFAULTS_E0044 = "SELECT (SELECT count(*) FROM adhyayan.card)+(SELECT count(*) FROM adhyayan.card_attempt);"
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -240,6 +244,10 @@ def m9_chain(checkout):
     return suffix_chain(checkout, ("m9",), ["e0044_00"])
 
 
+def card_chain(checkout):
+    return suffix_chain(checkout, ("cards",), ["e0045_00", "e0045_01"])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -260,6 +268,8 @@ STAGES = (
           m8_chain, DEFAULTS_E0042, SCHEMA_M8),
     Stage("schema-e0043 migration rehearsal", "personal e0043 release migration", SCOPE_RELEASE, SCHEMA_E0043, "e0043",
           m9_chain, DEFAULTS_E0043, SCHEMA_M9),
+    Stage("schema-e0044 migration rehearsal", "personal e0044 release migration", SCOPE_RELEASE, SCHEMA_E0044, "e0044",
+          card_chain, DEFAULTS_E0044, SCHEMA_CARDS),
 )
 
 
