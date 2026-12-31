@@ -739,6 +739,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             if self.arogya is not None and self.arogya.enabled():
                 from dincharya.arogya import HELP
                 more+=HELP
+                if self.arogya.steps_available:
+                    more+="\n"+self.arogya.steps_help
             if self.chintan is not None:
                 from dincharya.chintan import HELP
                 more+=HELP
@@ -1081,6 +1083,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.arogya import Arogya
         if self.daily and Arogya.installed(self.conn):
             self.arogya=Arogya(self)
+            self.arogya.steps_available=self.conn.execute("SELECT to_regclass('beta.routine_step_list') IS NOT NULL").fetchone()==(True,)
 
     def send_daily_notice(self):
         from dincharya.daily_notice import send_due

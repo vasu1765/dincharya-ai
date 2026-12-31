@@ -90,6 +90,9 @@ PARTS = {
         WHERE n.closed='done'""", "event,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE closed='done'"),
     "routines": (f"""SELECT r.name,r.weekly_goal AS days_a_week,r.state,{ist('r.created')} AS created,r.id AS routine
         FROM beta.routine r""", "created,routine", "SELECT count(*) FROM beta.routine"),
+    "routine-steps": (f"""SELECT s.routine,r.name,r.state,s.items AS steps,{ist('s.changed')} AS changed
+        FROM beta.routine_step_list s JOIN beta.routine r ON r.id=s.routine WHERE cardinality(s.items)>0""",
+                      "name,routine", "SELECT count(*) FROM beta.routine_step_list WHERE cardinality(items)>0"),
     "routine-schedules": (f"""SELECT r.name,s.title,{ist('l.linked')} AS linked,l.rule AS schedule,l.routine
         FROM beta.routine_schedule l JOIN beta.routine r ON r.id=l.routine JOIN beta.proposal s ON s.id=l.rule""",
                           "name,linked,schedule", "SELECT count(*) FROM beta.routine_schedule"),
