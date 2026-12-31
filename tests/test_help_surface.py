@@ -30,6 +30,28 @@ class HelpSurfaceTests(unittest.TestCase):
         self.assertEqual(say(review, "/help"), EXAMPLES)
         review.reserve_preview.assert_not_called()
 
+    def test_saved_language_and_one_reply_override(self):
+        review = make_review()
+        review.daily_notices = True
+        for language, sample in (("hi", "आज की सूची"), ("hinglish", "Aaj ki list")):
+            review.conn.execute.return_value.fetchone.return_value = ("owner", 2, {"language": language})
+            self.assertIn(sample, say(review, "/help"))
+            self.assertEqual(say(review, "/help en"), EXAMPLES)
+            self.assertIn(sample, say(review, "/help"))
+            self.assertIn("आज की सूची", say(review, "/help हिंदी"))
+        review.reserve_preview.assert_not_called()
+
+    def test_day_labels_keep_the_same_answer_and_reminder(self):
+        from dincharya.clarify_options import Options
+        request = "Schedule Walk at 7 pm; 10 minutes before"
+        _, original, templates = Options(NOW, False).find(request)
+        self.assertEqual(len(original), 3)
+        for language, label in (("hi", "कल"), ("hinglish", "Kal")):
+            _, choices, typed = Options(NOW, False, lambda: language).find(request)
+            self.assertTrue(choices[1][0].startswith(label))
+            self.assertEqual([value for _, value in choices], [value for _, value in original])
+            self.assertEqual(typed, templates)
+
     def test_natural_examples_parse_offline(self):
         lines = [l.split(": ", 1)[1] for l in EXAMPLES.splitlines() if l.startswith(NATURAL_PREFIXES)]
         self.assertGreaterEqual(len(lines), 5)

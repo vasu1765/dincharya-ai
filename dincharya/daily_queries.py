@@ -45,7 +45,7 @@ Lunar: Schedule Puja every Shukla Ekadashi at 6 AM
 If something is missing, I ask and offer buttons. You can also type the answer.
 Change or stop: open /rules, or say Cancel Yoga, Pause Yoga or Modify Yoga.
 Find one: /rules yoga · /rules weekly · /rules paused
-हिंदी में मदद · /help हिंदी
+हिंदी में मदद · /help हिंदी · Hinglish /help hinglish
 Explained: /settings help · /help lunar · /details before a Panchang question
 /abort drops an unfinished request. /observance upcoming lists checked festivals. For one: /observance diwali 2027.
 Lunar dates: /tithi ekadashi, or “When is the next Ekadashi?”
@@ -59,7 +59,18 @@ HINDI_HELP = """पहले समय और काम की जाँच क�
 समय बदलने या रोकने के लिए /rules खोलें।
 अधूरा अनुरोध छोड़ने के लिए /abort भेजें।
 पंचांग /panchang · त्योहार /observance upcoming · तारीख /date
-सभी कमांड अंग्रेज़ी में देखने के लिए /help भेजें।"""
+सभी कमांड अंग्रेज़ी में देखने के लिए /help en भेजें।"""
+
+
+HINGLISH_HELP = """Reminder save karne se pehle din, samay aur kaam check karein.
+Misal ke liye bhejein
+mujhe yoga har din 6 am
+
+Aaj ki list /today · Kal ki list /tomorrow · Is hafte /week
+Samay badalne ya reminder rokne ke liye /rules kholein.
+Adhoori request chhodne ke liye /abort bhejein.
+Panchang /panchang · Tyohar /observance upcoming · Tarikh /date
+Saare commands English mein dekhne ke liye /help en bhejein."""
 
 
 LUNAR_HELP = """Lunar words, in short
