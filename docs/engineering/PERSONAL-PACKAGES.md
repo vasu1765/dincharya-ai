@@ -32,11 +32,14 @@ All are development drafts. The five [attended releases](PERSONAL-UPGRADES.md) e
 | --- | --- | --- | --- |
 | A17 and part of A19 | #69 after M9 | Three worker journeys on existing Delhi dates. Deterministic upcoming lists and an Ekadashi explanation. | Additional festival publication, Nakshatra and Pradosh time need dated evidence. |
 | A23 | #70 after M9 | Five synthetic retention checks. `--protect` retains a verified archive and `--summary-only` gives counts and logical bytes. | The owner controls deletion. No live backup directory was inspected. |
-| A13 | #71 after M9 | e0045, two worker cases, reveal, duplicate rating after restart, export, populated rollback and retry. `/recall` is separate from `/quiz`. | Local cards only. Keep generated learning and external material deferred. |
+| A13 | #71 after M9 | e0045_00 plus e0045_01, two worker cases, reveal, duplicate rating after restart, export, populated rollback and retry. Lost answer receipts stay unrevealed in export. `/recall` is separate from `/quiz`. | Local cards only. Keep generated learning and external material deferred. |
 | A24 | #72 on #69 | Hindi help for one request. The worker reached a confirmation preview from the Hindi example. | Follow-up language and remaining bilingual controls. |
 | A14 | #73 on #71 | e0046, local midnight and retained reminder outcomes. Upgrade failure, rollback, retry, restore and single pending delivery passed with an existing study card. | Past weekdays and long history. |
-| A15 | #74 after M9 | Six allocator checks. The worker previewed two clocks and rejected an overlap without changing an active schedule or an earlier report. | One shared revision and confirmation for all times, atomic rollback and individual changes. |
-| A25 | #75 after M9 | A synthetic lower /today disappeared before dispatch after an eight-day gap. A higher control worked. An expired Confirm replay scheduled nothing. | First read after inactivity, durable identity across sequence changes and crash tests. This is a reproduced defect on the simulated adapter. |
+| A15 | #74 after M9 | Six allocator checks. The group transaction on a disposable calendar accepted both proposals together or neither, including a late conflict. The worker previewed two clocks and rejected an overlap without changing an active schedule or an earlier report. | Bind group confirmation to the displayed plan in chat. Move or skip a member without losing any earlier reports. |
+| A25 | #75 after M9 | Simulated eight-day interruption reproduced a lost /today. The new worker recovered a lower command, deduplicated a restart, handled a transport-number collision and did not repeat an uncertain send. | A quick restart mid-drain, M9 handover at an unacknowledged receipt and withholding a stale press now have native regression cases. Keep idle state out of the M7–M9 installation pins. |
+| Arogya routine steps | #76 after M9 | Read back an owner-written bilingual checklist after a restart. The worker exported it, rejected a stale edit and checked opt-out. | Incorporate the separate e0047 migration and matching exporter in a future candidate. |
+
+The reviewed date list, archive calculations and study preview reuse the M9 schema. A13 → A14 use one ordered chain. #75 and #76 are independent M9 development rehearsals. Integration has to compose and recheck each draft step before any later owner installation.
 
 The local model stays deferred. See [the domain comparison](FIVE-DOMAINS.md) for scope beyond these drafts.
 

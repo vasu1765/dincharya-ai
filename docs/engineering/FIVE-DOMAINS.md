@@ -19,8 +19,9 @@ M8 and M9 passed disposable PG17 worker journeys and upgrade rehearsals, includi
   #70 shows logical archive bytes and can protect a named restore. Deletion and automatic cleanup stay separate.
   A14 (#73) reads yesterday’s retained appointments and the worker status of each ordinary reminder associated with those appointments.
   Message confirmation only indicates whether Telegram acknowledged the send.
-- **Open work.** Broader everyday language, translated follow-ups, history by specific past weekday and handling a lower update number after inactivity.
-  #75 reproduced a dropped message through the simulated Telegram adapter. No owner incident is known. See [daily work](PERSONAL-PACKAGES.md#daily-operation-and-telegram).
+- **Open work.** Broader everyday language, translated follow-ups, history by specific past weekday and combining the independent drafts for a later release.
+  The #75 worker responded to a fresh lower-numbered update and suppressed a replay after restart on disposable PostgreSQL.
+  The owner has reported no personal loss. See [daily work](PERSONAL-PACKAGES.md#daily-operation-and-telegram).
 - **Calendar gaps.** [Packages 10, 16–19 and G1–G5](PERSONAL-PACKAGES.md#calendar-and-reminders) cover changing lunar rules, limits and exceptions,
   advance warnings for withheld dates, broader festival coverage, Panchang terminology, undated tasks, timed resumption, longer notice, sunrise or sunset
   scheduling and within-day intervals. A sunrise lookup already works. A daily event that follows changing sunrise times is separate.
@@ -35,7 +36,7 @@ A preview can show a study window or limit without enforcing it. Explanations an
 
 [Package 13](PERSONAL-PACKAGES.md#adhyayan) has an optional draft in #71. Save an owner-authored question and answer with `/card`,
 then use `/recall` to reveal and rate it once. Ordinary `/quiz` still works. Both synthetic worker journeys, export and migration recovery passed.
-#74 adds a weekly preview for two or more times. Saving the group with one confirmation, moving one member and retaining all earlier reports across a group replacement remain open.
+#74 adds a weekly preview for two or more times. A calendar transaction trial passed including an injected conflict. Saving the group from chat with one confirmation, moving one member and retaining all earlier reports across a group replacement remain open.
 The [original learning scope](../M3_ADHYAYAN_SPEC.md#2-scope) also discussed broader learning content.
 Uploaded materials, model-written lessons and generated assessment stay deferred. Owner-authored cards need no inference.
 
@@ -44,7 +45,9 @@ Uploaded materials, model-written lessons and generated assessment stay deferred
 [M7](M7-AROGYA.md) counts distinct Indian dates toward a weekly goal. A Done on a chosen reminder and a typed report on the same date count once.
 Undo removes the typed record. This week, last week, the morning line and export use these records.
 An unmarked day says nothing about what happened. [Requirements B §4](PERSONAL-REQUIREMENTS-B.md#4-arogya-wellness-yoga-nutrition)
-also suggests meal notes, owner-written steps and numeric water or sleep records. These remain optional extensions. Medical guidance and passive tracking stay outside scope.
+also suggests meal notes and numeric water or sleep records. Draft #76 accepts owner-authored instructions for an existing routine with `/steps`.
+The owner can preview, replace, clear and export the ordered list. Saving it leaves the weekly count alone. The qualified M7 revision predates this draft.
+Meal notes and numeric tracking remain optional. Medical guidance and passive tracking stay outside scope.
 
 ## Vittiya · bills
 

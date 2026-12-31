@@ -100,10 +100,18 @@ M1 through M6 are accepted (D35 and D36). Reopen only on a new defect.
 
 ## 8. Work packages
 
+The #75 Telegram defect reproduced against M9. WSL PG17 passed lower numbers, press expiry, restart and duplicate tests after the correction.
+The first rehearsal from M9 passed. The independent review led to a second pinned SQL file for identity and restart handling.
+Follow the published head of #75 for amended rehearsal evidence. Keep the same personal release pins.
+#71 tracks a card reveal only after a confirmed reply. The card receipt amendment passed the populated rollback and restore.
+#73 carries both card files before the history reader. #74 exercised real proposal conflicts in a rolled-back transaction.
+#76 qualified optional routine steps and export with invented data. All remain development work.
+
+
 1. Preserve [M7 qualification](M7-AROGYA.md#evidence) and the [M4 maintenance result](M4-RELEASE.md) from `d495bac`.
 2. Keep the accepted M3 and M4 record. A new defect gets a failing synthetic example first.
 3. Detached M7–M9 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) starting at M7.
-4. Retain M8 and M9 worker and migration results. See #69–#75 for separate drafts. Serialize schema changes and rehearse from each previous release.
+4. Retain M8 and M9 worker and migration results. See #69–#76 for separate drafts. Serialize schema changes and rehearse from each previous release.
 5. Select remaining [personal work packages](PERSONAL-PACKAGES.md) by use. Track renewal before 1 February 2027 and the [calendar refresh](CALENDAR-REFRESH.md) by 2 November 2027.
 
 Tidying the old draft PRs #31 to #53 and #56 to #59 and the old worktrees can wait; ask the owner first.
