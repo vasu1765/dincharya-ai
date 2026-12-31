@@ -1,4 +1,4 @@
--- A15 trial under L2's disposable administrator, in a force-rollback transaction.
+-- A15 trial under L2's disposable administrator, in a disposable test database.
 -- The harness supplies the two received previews. A real approval must instead
 -- load this snapshot from a group review bound to one journal operation.
 CREATE FUNCTION pg_temp.apply_study_week(actor bigint, bot_id bigint, goal_id uuid,

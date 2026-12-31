@@ -71,3 +71,16 @@ The outer rollback discarded the temporary function and all changes it made.
 
 The owner-visible confirmation, crash recovery around an actual group send, editing individual dates across the linked rules and
 reading the full group from the regular plan, export and restore views still require integration. The preview remains read-only.
+
+## One date on each member
+
+`scripts/l2test.py --suite study --case L2-AD-GROUP-DATES` passed on disposable PG17 in 15.0 seconds.
+The fixture committed a two-member week inside the temporary database so the separate worker could see it.
+Only the test administrator session could invoke the temporary group function. The worker used ordinary calendar
+buttons on simulated Telegram to skip a Monday and move one Saturday. The other dates stayed at the original times.
+
+A trial replacement used the current goal version but the membership snapshot from before both edits.
+It failed with P1501. The complete calendar snapshot, reminder ids, states and due times, prior report
+and goal version matched the edited week. The restore validator found zero violations.
+The harness disposed of the database. Linking one chat approval to all members and reading them as one
+editable study plan still require the group integration above.

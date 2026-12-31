@@ -167,7 +167,11 @@ def week_preview(env):
     check(events(env, gid) == before, "preview altered prior reports")
 
 
-def group_atomic(env):
+def group_dates(env):
+    group_atomic(env, date_edits=True)
+
+
+def group_atomic(env, *, date_edits=False):
     """Exercise two genuine received calendar previews without clicking either individual Confirm."""
     title = f"Study {tag()}"
     gid = make(env, title, "Preexisting lesson")
@@ -270,6 +274,49 @@ def group_atomic(env):
 
     baseline = state()
     check(baseline[1:] == (0, 0, version), "preview already materialized")
+    if date_edits:
+        # Let the worker see a complete week in this disposable database. The helper remains session-local.
+        with db.transaction():
+            db.execute((REPO / "tools/l2test/study_group.sql").read_text())
+            check(apply() == (2,), "pair creation failed")
+        earlier = live_week()
+        report = events(env, gid)
+        check(len(report) == 1, "missing baseline progress")
+
+        def meetings(rule):
+            return [row[0].astimezone(IST) for row in env.q(
+                "SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (rule,))]
+
+        def reminders():
+            return env.q("""SELECT s.id,s.state,s.due FROM beta.slot s JOIN beta.occurrence o ON s.occurrence=o.id
+                            WHERE o.rule IN (%s,%s) ORDER BY s.id""", ids)
+
+        monday, saturday = map(meetings, ids)
+        check(len(monday) >= 4 and len(saturday) >= 4, "missing dates in paired plan")
+        press(env, *plan(env, f"/skip-occurrence {ids[0]} {monday[2]:%Y-%m-%d %H:%M}", "once?"))
+        check(meetings(ids[0]) == monday[:2] + monday[3:] and meetings(ids[1]) == saturday, "skip crossed members")
+        old = saturday[2]
+        moved = old.replace(hour=5, minute=55)
+        press(env, *plan(env, f"/move-occurrence {ids[1]} {old:%Y-%m-%d %H:%M} {moved:%Y-%m-%d %H:%M}", "once?"))
+        check(meetings(ids[1]) == saturday[:2] + [moved] + saturday[3:], "move changed another date")
+        check(meetings(ids[0]) == monday[:2] + monday[3:], "move restored the skipped day")
+        actual, alerts = live_week(), reminders()
+        current_version = state()[3]
+        check(actual != earlier, "week snapshot missed the date changes")
+        try:
+            with db.transaction(force_rollback=True):
+                one(env, "SELECT pg_temp.apply_study_week(%s,%s,%s,%s,%s::jsonb,%s::jsonb)",
+                    OWNER, BOT, gid, current_version, revised, earlier)
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) != "P1501":
+                raise
+        else:
+            raise AssertionError("stale group preview overwrote a one-date edit")
+        check(live_week() == actual and reminders() == alerts, "stale replacement changed dates or alerts")
+        check(events(env, gid) == report and state()[3] == current_version, "progress or version changed")
+        check(not env.q("SELECT kind,reason FROM e0034_restore.violations('beta')"), "restore check")
+        return
+
     # Only this disposable session can call the candidate. Even its success is rolled back.
     with db.transaction(force_rollback=True):
         db.execute((REPO / "tools/l2test/study_group.sql").read_text())
@@ -923,7 +970,7 @@ def restart_question(env):
 CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
     ("L2-AD-PLAN-AFTER-SKIP", plan_after_skip),
-    ("L2-AD-WEEK-PREVIEW", week_preview), ("L2-AD-GROUP-ATOMIC", group_atomic),
+    ("L2-AD-WEEK-PREVIEW", week_preview), ("L2-AD-GROUP-ATOMIC", group_atomic), ("L2-AD-GROUP-DATES", group_dates),
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
