@@ -3,6 +3,8 @@
 **Accepted 29 December 2026 ([D34](DECISIONS.md#d34--personal-roadmap-answers-29-december-2026)).** It replaces the milestone sequence of the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md) (D33), because the owner is and stays the
 only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PERSONAL-REQUIREMENTS-A.md), [Arogya, Atma-Chintan and Vittiya](engineering/PERSONAL-REQUIREMENTS-B.md).
 
+See the [five-domain comparison](engineering/FIVE-DOMAINS.md) for installed functionality, qualified releases and the remaining scope.
+
 ## Rules
 
 - Install one release at a time and use it for some weeks before the next. Independent M8 and M9 engineering can run in parallel. What still annoys the owner then decides the next work.
@@ -14,15 +16,15 @@ only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PER
 | | What the owner gets | State | Size |
 | --- | --- | --- | --- |
 | M2 | Calendar, reminders, Panchang, lunar schedules | Accepted | |
-| M3 Adhyayan | Goals, topics, study plans, revision | Working; closes when two messages are confirmed | |
-| M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Installed 28 December 2026. Maintenance passed. One ordinary request left | |
-| M5 Daily companion | Later and Done, morning message, health in Telegram, export | Ready to install after M4 is accepted | |
-| **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Built, reviewed and tested; after M5 | M |
-| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Built, reviewed and tested; after M6 | S |
-| **M8 Vittiya** | Bills by due date and year, Undo, export | [Offline candidate](engineering/M8-RELEASE.md). Database checks pending | M |
-| **M9 Atma-Chintan** | The owner's own question each evening, Written or Not today; no reflection text in Telegram | [Offline candidate](engineering/M9-CHINTAN.md) after M8. Database checks pending | S |
+| M3 Adhyayan | Goals, topics, study plans, revision | Personally accepted (D35) | |
+| M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Personally accepted (D35) | |
+| M5 Daily companion | Later and Done, morning message, health in Telegram, export | Accepted · 7/7 (D36) | |
+| **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Installed and accepted · 6/6 (D36) | M |
+| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Qualified · next attended upgrade (D36) | S |
+| **M8 Vittiya** | Bills by due date and year, Undo, export | [PG17 qualified](engineering/M8-RELEASE.md). Owner installation pending | M |
+| **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | [PG17 qualified](engineering/M9-CHINTAN.md) after M8. Owner installation pending | S |
 
-**[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", own question cards for `/quiz`, more festivals.
+**[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", owner-written questions for `/recall` in draft #71, more festivals.
 
 **Fixed dates:** renew the approval before 1 February 2027 (each installed release also renews it). Publish the lunar dates for 2028 by 2 November 2027
 ([procedure](engineering/CALENDAR-REFRESH.md)).

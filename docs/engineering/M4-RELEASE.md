@@ -11,7 +11,7 @@ Hindi, questions over several messages, correcting a preview, several requests i
 Panchang questions. At that point two checks remained, one request in the owner's own words (step 14) and the nightly maintenance of 29 December. No further M4 development
 unless actual use shows a defect.
 
-**29 December 2026:** the nightly maintenance ran at 03:30 IST and the bot is running again; STOP is absent and the last weekly restore check (28 December) passed. Only step 14 is left.
+**29 December 2026:** the nightly maintenance ran at 03:30 IST and the bot is running again; STOP is absent and the last weekly restore check (28 December) passed. The final acceptance is recorded below.
 
 ## What is new
 
@@ -67,7 +67,8 @@ Send "kal" messages after 4 AM: just after midnight the bot asks which day is me
 
 The real continuation of a lunar schedule can only be seen when dates for 2028 are published. It was tested on a separate database.
 
-M4 is ready to accept when all steps work and, after the next 03:30, `personal-operate.py status` shows that night's maintenance and a restore check that has not failed.
+**M4 accepted on owner report ([D35](../DECISIONS.md#d35)).** The owner confirmed the request in their own words, maintenance, restore and all functional checks. Preserve these results unless a new defect appears.
+
 
 ## Known limits
 

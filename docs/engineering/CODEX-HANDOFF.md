@@ -1,4 +1,4 @@
-# Handoff to Codex, updated 29 December 2026
+# Handoff to Codex, updated 30 December 2026
 
 Codex is the primary developer while Claude is unavailable. This page is complete without the Claude conversation. Detail is in the linked pages; do not repeat accepted work.
 The repository is **public**: no names, bot names, ids, tokens or personal data in files, commits or pull requests.
@@ -6,23 +6,22 @@ The repository is **public**: no names, bot names, ids, tokens or personal data 
 ## 1. State
 
 PRs #60, #61 and #65 checked against GitHub. [M8 draft #66](https://github.com/vasu1765/dincharya-ai/pull/66) targets M7. M4 maintenance is recorded in d495bac.
-M3's two goal previews and M4 step 14 await the owner. Use the [short acceptance run](PERSONAL-UPGRADES.md).
-M8 and M9 require the [bills](M8-RELEASE.md) and [reflection](M9-CHINTAN.md) checks on a disposable database.
-The engineering environment refused local sockets and Docker access. No native result is recorded.
+M1–M6 personally accepted ([D36](../DECISIONS.md#d36)). Start the [sequential plan](PERSONAL-UPGRADES.md) at M7.
+Use the idle runner on WSL for native tests. The reviewed M8 and M9 revisions passed L2 and upgrade rollback. See the candidate release notes for the review fixes and retest evidence.
 
 | | Branch and commit | Folder | PR | Status |
 | --- | --- | --- | --- | --- |
 | M2 | release `902282c` | | | Accepted (D28) |
-| M3 Adhyayan | `development/m3-fix-01` `ad4bb3f` | `~/dincharya-m3-fix` | #61 (on #55) | Used successfully. **Open:** the owner has not confirmed the two Sanskrit messages |
-| **M4, installed** | release `89e603b`; `development/m4-01` `d495bac` adds documents and tests only | runs from `~/dincharya-release-89e603bb251e`; work: `~/dincharya-m4-main` | #60 | Installed 28 Dec, 14:22 IST. Ten core Telegram checks passed. **Open:** one request in the owner's own words. Maintenance passed on 29 Dec at 03:30 IST |
-| M5 Daily companion | `development/m5-integration-01` `e63985e` | `~/dincharya-m4-replay` (sic); release folder ready: `~/dincharya-release-e63985edc0f0` | #62 | Qualified, reviewed, not installed |
-| M6 Reliability | `development/m6-integration-01` `95a5397` (code `7854e91`) | `~/dincharya-m6` | #63 | Qualified, reviewed, not installed; no release folder yet |
-| M7 Arogya | `development/m7-arogya-01` `47d016d` (code `0dbb337`) | `~/dincharya-m7` | on top of #63 | Qualified, reviewed, not installed; no release folder yet |
-| M8 Vittiya | `development/m8-vittiya-02` | | #66 | [Bills](M8-RELEASE.md) implemented after M7. Offline checks only. [Qualification pending](M8-RELEASE.md#candidate-checks) |
-| M9 Atma-Chintan | `development/m9-chintan-01` | | | [Daily reflection](M9-CHINTAN.md) after M8. Focused offline checks only, synthetic PostgreSQL and rehearsal pending |
+| M3 Adhyayan | `development/m3-fix-01` `ad4bb3f` | `~/dincharya-m3-fix` | #61 (on #55) | Accepted. Both Sanskrit examples passed |
+| M4 | release `89e603b`; `development/m4-01` `d495bac` adds documents and tests only | historical release `~/dincharya-release-89e603bb251e`; work: `~/dincharya-m4-main` | #60 | Installed and accepted. Step 14, maintenance and weekly restore passed |
+| M5 Daily companion | `development/m5-integration-01` `e63985e` | `~/dincharya-m4-replay` (sic); release folder: `~/dincharya-release-e63985edc0f0` | #62 | Accepted · all seven owner checks passed |
+| **M6 Reliability, installed** | `development/m6-integration-01` `95a5397` (code `7854e91`) | `~/dincharya-m6` | #63 | Accepted at `95a539772795`. Six checks passed including actual sleep and network recovery |
+| M7 Arogya | `development/m7-arogya-01` `47d016d` (code `0dbb337`) | `~/dincharya-m7` |  #65 | Qualified, reviewed. Detached release verified, next attended upgrade |
+| M8 Vittiya | `development/m8-vittiya-02` `dfbf65a214d6` | `~/dincharya-release-dfbf65a214d6` | #66 | [Bill tracking](M8-RELEASE.md) with replay, timing and re-link corrections. See native evidence |
+| M9 Atma-Chintan | `development/m9-chintan-01` `febc954a045f` | `~/dincharya-release-febc954a045f` | #67 | [Reflection](M9-CHINTAN.md), old unanswered buttons close after opt-out. See native evidence |
 | This page, roadmap | `docs/codex-handoff-01` | `~/dincharya-codex` | see the PR list | Documents only, on top of M6 |
 
-Each branch contains the one before it. No worktree listed here had uncommitted changes; the earlier M3–M7 branches are on GitHub. Verify publication of new candidates independently. All PRs are drafts; none may be merged without the owner. Source branches that are already contained and need
+Each branch contains the one before it. No worktree listed here had uncommitted changes; the earlier M3–M7 branches are on GitHub. Draft #66 targets #65. Draft #67 targets #66. All PRs are drafts; none may be merged without the owner. Source branches that are already contained and need
 no work: `m5-01`, `m5-companion-01`, `m5-calendar-01`, `m5-fixes-01`, `m6-reliability-01`, `m6-fixes-01`, `m4-replay-01`, `docs/personal-roadmap-01`.
 
 ## 2. The Arogya tests are finished
@@ -70,7 +69,7 @@ One additive step for each release. The upgrade tool applies exactly one step, s
 | --- | --- | --- |
 | up to `e0039_03` | M4, installed | Frozen, never edited |
 | `m5/e0040_00` | M5 | One table, `beta.daily_notice`, for Later, Done and the morning message. Frozen, because M5 is sealed |
-| `m6/e0041_00` | M6 | `beta.trouble`, `beta.last_look`; held messages no longer block `recording_ready()`. Frozen unless a defect is found before the installation |
+| `m6/e0041_00` | M6 | `beta.trouble`, `beta.last_look`; held messages no longer block `recording_ready()`. Installed and accepted at e0041. Keep the migration frozen |
 | `m7/e0042_00` | M7 | `beta.routine`, `routine_schedule`, `routine_record` in schema `beta` (a new schema would change the rehearsal tool). Not journaled: no reminder comes from it (D29) |
 | `m8/e0043_00` | M8 | `beta.bill`, `bill_schedule`, `bill_payment`; amounts in whole paise |
 | `m9/e0044_00` | M9 | `beta.reflection_question`, `reflection_setting` and three nullable columns on `daily_notice` |
@@ -78,6 +77,15 @@ One additive step for each release. The upgrade tool applies exactly one step, s
 Rollback is possible only before the cutover of an upgrade; afterwards recovery is forward only. Each step has its `MANIFEST.sha256`.
 
 ## 6. Reviews and evidence to keep
+
+- M8 (#66) and M9 (#67) remain drafts. The detached source trees match the reviewed local versions and the trees published to GitHub.
+  Final checks used disposable PostgreSQL 17 and simulated Telegram on WSL. No personal stop, real send or database access.
+- Independent reviews led to new failing replays for the bill amount, retries after Undo and old reflection buttons after off/on.
+  The corrected candidates passed affected L2 journeys. L3-M8-UPGRADE and L3-M9-UPGRADE passed after the fixes.
+  The shared morning counter tests use the wording of the installed schema. Keep the earlier evidence and repeat only on changed paths.
+- The [five-domain inventory](FIVE-DOMAINS.md) and [current work packages](PERSONAL-PACKAGES.md) list work beyond these versions.
+  A13 adds e0045 in #71. The separate A14 draft stacks its read function on that schema. Keep both out of personal M9.
+
 
 - [M5 Codex](reviews/M5-CODEX-REVIEW.md), [M6 Codex](reviews/M6-CODEX-REVIEW.md), [M7 Codex](reviews/M7-CODEX-REVIEW.md). Claude's own review of M5 (four findings, all fixed) is described in PR #62.
 - Accepted limits: end of the M5 review, [M6 release](M6-RELEASE.md#known-limits), `M7-RELEASE.md` on the M7 branch. Do not reopen them without a real case.
@@ -88,14 +96,29 @@ Rollback is possible only before the cutover of an upgrade; afterwards recovery 
 
 On 29 December the owner accepted all seven recommendations ([D34](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026)).
 M6 includes the Google Drive copy, off by default. The owner must authorize account connection and personal uploads separately.
-M3 lacks two goal preview reports. M4 lacks one ordinary request. [Personal upgrades](PERSONAL-UPGRADES.md) combines these and compares release strategies.
+M1 through M6 are accepted (D35 and D36). Reopen only on a new defect.
 
 ## 8. Work packages
 
+The #75 Telegram defect reproduced against M9. WSL PG17 passed lower numbers, press expiry, restart and duplicate tests after the correction.
+The first rehearsal from M9 passed. The independent review led to a second pinned SQL file for identity and restart handling.
+Both SQL files passed the populated upgrade together, including injected failure, recovery and one pending send.
+The worker replayed an undone payment at a lower update number beside a fresh command. Only the fresh amount counted.
+Keep the same personal release pins.
+#71 tracks a card reveal only after a confirmed reply. The card receipt amendment passed the populated rollback and restore.
+#73 carries both card files before the history reader. #74 created and replaced a pair in a rolled-back trial.
+The progress report survived and failure on the second replacement restored the old reminders.
+A second fixture made a pair visible to the worker. Skipping one date and moving another survived a stale
+group replacement attempt. The chat command for creating a group remains preview-only.
+#76 passed the populated M9 routine steps upgrade, rollback, retry and export with invented data.
+#72 used saved Hindi and Hinglish through a dated choice and preview. #70 verified one warning across two failed
+synthetic copies and success on the third night. These drafts stay separate from the personal sequence.
+
+
 1. Preserve [M7 qualification](M7-AROGYA.md#evidence) and the [M4 maintenance result](M4-RELEASE.md) from `d495bac`.
-2. Close M3 and M4 individually after owner evidence. For a misread, reproduce it first in `tools/l2test/language.py` with synthetic details (NL-REPLAY).
-3. Prepare M5, then M6 and M7 in sequence using the [owner checklist](PERSONAL-UPGRADES.md). Leave weeks of regular use between releases.
-4. M8 bills and M9 reflection can advance independently of personal acceptance. Serialize schema changes and rehearse from each previous release.
+2. Keep the accepted M3 and M4 record. A new defect gets a failing synthetic example first.
+3. Detached M7–M9 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) starting at M7.
+4. Retain M8 and M9 worker and migration results. See #69–#76 for separate drafts. Serialize schema changes and rehearse from each previous release.
 5. Select remaining [personal work packages](PERSONAL-PACKAGES.md) by use. Track renewal before 1 February 2027 and the [calendar refresh](CALENDAR-REFRESH.md) by 2 November 2027.
 
 Tidying the old draft PRs #31 to #53 and #56 to #59 and the old worktrees can wait; ask the owner first.

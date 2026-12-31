@@ -1,5 +1,25 @@
 # Development decisions
 
+<a id="d36"></a>
+## D36 — Acceptance through M6 and next personal release (31 December 2026)
+
+The owner accepts M1 through M6. Preserve M3 and M4 under D35 and the earlier maintenance and restore evidence.
+All seven M5 checks passed. The owner installed M6 at `95a539772795` after a populated migration rehearsal preserved the full inventory.
+Backup, restore, migration and cutover passed. The later report closes all six M6 checks, including physical laptop sleep,
+late reminders, commands while offline and internet outage recovery. Personal participation is complete through M6.
+
+Use the [attended guide](engineering/PERSONAL-UPGRADES.md) starting at M7, followed by M8 and M9 in order.
+Keep the three qualified candidates and native evidence pinned. Continue independent development in drafts.
+Google Drive connection and transfers and local inference stay deferred.
+
+<a id="d35"></a>
+## D35 — Owner acceptance of M3 and M4 and release order
+
+The owner reported PASS for the guided and one-message Sanskrit goals and for an ordinary request in their own words, and confirmed all prior maintenance, restore and functional checks. M3 and M4 are accepted. Reopen only for a new defect.
+
+Proceed in order with [M5, M6 and M7](engineering/PERSONAL-UPGRADES.md). Keep each pinned migration, rehearsal, backup, restore, rollback and personal check.
+The owner runs each personal upgrade. Engineering qualification of M8 and M9 can proceed independently. Local inference stays deferred.
+
 ## D34 — Personal roadmap answers (29 December 2026)
 
 The owner accepted all seven [recommendations](PERSONAL_ROADMAP.md) in the Codex continuation request. They cover continued operation after an uncertain send,
@@ -7,7 +27,7 @@ a single missed list, encrypted off-device copies and paper recovery, M6 through
 M5 daily companion including one maintenance failure notice under STOP. M8 and M9 engineering can proceed before personal acceptance of earlier releases.
 
 Google Drive implementation is authorized. Connecting the account and transferring personal backups each require explicit authorization.
-The owner retains personal installation, migration, restoration, live operation and merging to main. M3 and M4 personal checks are tracked [separately](engineering/PERSONAL-UPGRADES.md).
+The owner retains personal installation, migration, restoration, live operation and merging to main. M3 and M4 personal results are recorded [together](engineering/PERSONAL-UPGRADES.md).
 
 ## D33 — A personal roadmap replaces the commercial one (28 December 2026)
 
