@@ -85,3 +85,10 @@ After the review patch the same three notification uncertainty and downtime case
 The provisional files in `database/experimental/poll_order` form one candidate upgrade over M9, with an ordered suffix check and matching release pin.
 The rehearsal scope is synthetic. Telegram confirmation cannot recover a message which the provider already removed. Persistent replay protection
 starts with new receipts, with the separate M9 handover control for an unfinished acknowledgement at the old gate floor.
+
+## Payment after Undo
+
+`scripts/l2test.py --suite reliability --case RL-IDLE-PAYMENT` passed on disposable PG17 with simulated Telegram.
+After Undo and a worker restart, the fixture delivered the original paid message again under a lower wire number,
+followed by a new payment for the same bill with a different amount. Only the fresh command received a new
+receipt. The database held the original removed payment and one active payment for the new amount.

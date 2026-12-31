@@ -458,6 +458,45 @@ def idle_cursor(env):
         api.get_updates = original
 
 
+def idle_payment(env):
+    """A settled reply can reappear after Undo. A reused transport number must still allow a genuinely new amount."""
+    from copy import deepcopy
+    from . import companion, vittiya, study
+    from .ux import one
+    from .cases import press, settle
+
+    api = env.api
+    check(hasattr(api, "next_update"), "local simulator required")
+    vittiya.switch(env)
+    title, pid = companion.make(env, "Bus", 10)
+    key = vittiya.link(env, title)
+    mark = api.mark()
+    with api.cond:
+        old = api.user_send(f"Paid {title} bill 210")
+        settled = deepcopy(api.updates[-1])
+    receipt = one(settle(env, mark))
+    check("Saved:" in receipt["body"]["text"], "payment missing")
+    press(env, *study.button(receipt, "bi/undo/"))
+    check("Removed" in api.messages[receipt["result"]["message_id"]]["text"], "before replay")
+    env.stop_worker()
+    mark = api.mark()
+    with api.cond:
+        # Telegram has retained a duplicate. Its new wire number no longer matches the number of the original command.
+        api.updates.clear()
+        api.next_update = old - 80
+        settled["update_id"] = api.next_update
+        api.updates.append(settled)
+        fresh = api.user_send(f"Paid {title} bill 260")
+    env.boot()
+    wait_notice(env, mark, "Saved:", timeout=20)
+    ask(env, "/bills", "1 paid", "₹260")
+    rows = env.q("SELECT amount_paise,removed_at IS NULL FROM beta.bill_payment WHERE bill=%s ORDER BY said_at", (key,))
+    check(rows == [(21000, False), (26000, True)], "replay revived the old amount or fresh request lost")
+    check(sum("Saved:" in body for body in api.sent_texts(mark)) == 1, "replayed the receipt")
+    check(len(env.q("SELECT FROM beta.poll_receipt WHERE transport=%s", (fresh,))) == 1, "missing fresh receipt")
+    running(env)
+
+
 def idle_cutover(env):
     """M9 crash after a durable reply but before its release gate ack. Only synthetic development rows."""
     check(hasattr(env.api, "next_update"), "simulator required")
@@ -581,6 +620,6 @@ def idle_replay(env):
     running(env)
 
 
-CASES = [("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-DRAIN", idle_drain), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay), ("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+CASES = [("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-PAYMENT", idle_payment), ("RL-IDLE-DRAIN", idle_drain), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay), ("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]
