@@ -87,6 +87,8 @@ def run_group(group, args, live=None, api_factory=None):
         options = {**options, "m8": True}
     if getattr(args, "m9", False):
         options = {**options, "m9": True}
+    if args.suite == "reliability":
+        options = {**options, "cursor": True}
     env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
     results = []
     try:

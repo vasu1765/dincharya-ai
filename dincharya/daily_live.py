@@ -187,8 +187,8 @@ class DailyTelegram:
             raise ValueError("Dedicated bot identity mismatch")
         self.verified=True
 
-    def poll(self,offset):
-        return self._call("getUpdates",dict(offset=offset,limit=1,timeout=1,
+    def poll(self,offset,*,limit=1):
+        return self._call("getUpdates",dict(offset=offset,limit=limit,timeout=1,
                           allowed_updates=["message","callback_query"]))["result"]
 
     def outbound(self,method,body,kind):
@@ -1906,6 +1906,17 @@ def run(root,revision,host,*,recovery=None):
             review.chintan=Chintan(review)
         review.configure_vittiya()
         reliability.configure(review)
+        from dincharya.telegram_cursor import Queue
+        ordered = (a.profile == "daily" and review.reliable and
+                   gateway.execute("SELECT to_regclass('beta.poll_receipt') IS NOT NULL").fetchone() == (True,))
+        queue = Queue(gateway, a.owner, a.bot, gate) if ordered else None
+
+        def acknowledge(request):
+            if queue is None:
+                gate("ack",request+1)
+            else:
+                queue.ack(request)
+
         review.tg=tg
         reliability.resume_pause(review,time.monotonic())
         review.host_status,review.approval_end=root/"host-status.json",a.end
@@ -1974,15 +1985,19 @@ def run(root,revision,host,*,recovery=None):
                     if not review.reliable:
                         raise
                     reliability.unconfirmed(review,original["update_id"],error)
-                gate("ack",original["update_id"]+1)
+                acknowledge(original["update_id"])
                 pending=None
                 continue
-            batch=tg.poll(offset)
+            batch=queue.poll(tg,offset) if queue else tg.poll(offset)
             if stopped():
                 return
             if not isinstance(batch,list) or len(batch)>1:
                 raise ValueError("Unexpected polling batch")
+            if queue and queue.duplicate:
+                continue
             gap=reliability.looked(review,not batch)
+            if queue and queue.reset:
+                gap=True
             for update in batch:
                 if not positive(update.get("update_id")) or update["update_id"]<offset:
                     raise ValueError("Invalid update sequence")
@@ -1997,7 +2012,7 @@ def run(root,revision,host,*,recovery=None):
                     reliability.unconfirmed(review,update["update_id"],error)
                     pending=None
                 if pending is None:
-                    gate("ack",update["update_id"]+1)
+                    acknowledge(update["update_id"])
 
 
 def main(argv=None):

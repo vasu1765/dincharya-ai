@@ -395,7 +395,7 @@ def notice_lost(env):
 
 
 def idle_cursor(env):
-    """A25 diagnostic. Model the first queued lower update after inactivity without changing a production watermark."""
+    """A fresh lower request survives an idle restart without reviving an old approval."""
     from .ux import proposals
     from .cases import confirmation, occurrences, press, say
 
@@ -432,9 +432,14 @@ def idle_cursor(env):
         env.boot()
         with api.cond:
             check(api.cond.wait_for(lambda: len(observed) >= 2, timeout=30), "no two polls after a restart")
-            removed = not api.updates
-        check(observed[0] > low and removed, "cursor behaviour changed, check whether the first message survived")
-        check(not any("Today," in text for text in api.sent_texts(mark)), "the lower update unexpectedly reached the worker")
+        check(observed[0] == 0, "a stale high number could confirm unread updates")
+        wait_notice(env, mark, "Today,", timeout=20)
+        with api.cond:
+            check(api.cond.wait_for(lambda: not api.updates, timeout=20), "lower update left on the wire")
+        check(sum("Today," in text for text in api.sent_texts(mark)) == 1, "fresh request lost or sent twice")
+        rows = env.q("SELECT request,transport,completed FROM beta.poll_receipt ORDER BY request DESC LIMIT 3")
+        check([r[1] for r in rows] == [low, low - 1, previous], "transport ordering")
+        check(rows[0][0] > rows[1][0] > rows[2][0] and all(row[2] for row in rows), "request ordering")
         check(proposals(env) == before, "an earlier button added a proposal")
         check(env.q("SELECT state FROM beta.proposal WHERE id=%s", (pid,)) in ([("pending",)], [("expired",)]),
               "a stale button approved a proposal")
@@ -453,6 +458,53 @@ def idle_cursor(env):
         api.get_updates = original
 
 
-CASES = [("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+def idle_in_flight(env):
+    """Crash immediately after Telegram took a fresh reply, before the worker finished the input receipt."""
+    api = env.api
+    mark = api.mark()
+    api.add_fault("deliver-kill", contains="Today,")
+    transport = api.user_send("/today")
+    crash(env)
+    saved = env.q("SELECT request,completed FROM beta.poll_receipt WHERE transport=%s", (transport,))
+    check(len(saved) == 1 and not saved[0][1], "did not interrupt this receipt")
+    env.restart(kill=False)
+    ask(env, "/tomorrow", "Tomorrow")
+    check(len(notices(env, mark, "Today,")) == 1, "restart repeated a delivered reply")
+    check(env.q("SELECT request,completed FROM beta.poll_receipt WHERE transport=%s", (transport,))
+          == [(saved[0][0], True)], "restart allocated another request")
+    running(env)
+
+
+def idle_replay(env):
+    """Replay an acknowledged delivery after restart, then reuse its number for a different message."""
+    from copy import deepcopy
+    from .ux import proposals
+
+    api = env.api
+    before = proposals(env)
+    mark = api.mark()
+    with api.cond:
+        raw = api.user_send("/today")
+        duplicate = deepcopy(api.updates[-1])
+    wait_notice(env, mark, "Today,")
+    env.stop_worker()
+    check(env.q("SELECT completed FROM beta.poll_receipt WHERE transport=%s ORDER BY request DESC LIMIT 1", (raw,)) == [(True,)],
+          "lost the committed receipt")
+    # Re-deliver the committed head as if Telegram had missed the poll confirming it.
+    with api.cond:
+        api.updates[:] = [duplicate]
+        api.next_update = raw - 1
+        same = api.user_send("/tomorrow")
+    check(raw == same, "need the actual id collision")
+    env.boot()
+    wait_notice(env, mark, "Tomorrow,", timeout=20)
+    check(sum("Today," in text for text in api.sent_texts(mark)) == 1, "replayed a confirmed reply")
+    check(len(env.q("SELECT request FROM beta.poll_receipt WHERE transport=%s AND completed", (raw,))) == 2,
+          "two real messages sharing a transport number need two completed requests")
+    check(proposals(env) == before, "replay changed a proposal")
+    running(env)
+
+
+CASES = [("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay), ("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]
