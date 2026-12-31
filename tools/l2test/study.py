@@ -8,7 +8,7 @@ import time
 
 from .cases import IST, buttons, check, confirmation, next_minute_due, press, say, tag, texts
 from .pg import DB, REPO
-from .stage import OTHER
+from .stage import BOT, OTHER, OWNER
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -147,6 +147,206 @@ def topics(env):
     save(env, first, "Topics saved")
     save(env, second, "Something changed")                     # built on an older version of the goal
     check([r[0] for r in env.q("SELECT title FROM adhyayan.topic WHERE goal=%s ORDER BY position", (gid,))] == [t, "Second", "Third"], "order")
+
+
+def week_preview(env):
+    """Compare two clocks without creating a proposal, replacing an active rule or altering earlier reports."""
+    title = f"Times {tag()}"
+    gid = make(env, title, "First lesson", options="no deadline, beginner, 1 hour a week")
+    save(env, ask(env, f"/done {title} / First lesson 15 min"), "Report saved")
+    before = events(env, gid)
+    check(len(before) == 1, "an earlier report must be present")
+    press(env, *plan(env, f"/plan {title} Wed 3pm 20 min for 4 sessions", "Study:"))
+    original = active(env, gid)
+    prior = rules(env, gid)
+    entry = ask(env, f"/plan preview {title} | Mon 7pm 45 min | Sat 10am 60 min",
+                "Monday 19:00", "Saturday 10:00", "105 min a week", "over your 60 min", "Preview only")
+    check(not buttons(entry), "a read-only comparison offered approval")
+    ask(env, f"/plan preview {title} | Mon 7pm 45 min | Mon 7:15pm 30 min", "overlap")
+    check(rules(env, gid) == prior and active(env, gid) == original, "preview altered the existing plan")
+    check(events(env, gid) == before, "preview altered prior reports")
+
+
+def group_dates(env):
+    group_atomic(env, date_edits=True)
+
+
+def group_atomic(env, *, date_edits=False):
+    """Exercise two genuine received calendar previews without clicking either individual Confirm."""
+    title = f"Study {tag()}"
+    gid = make(env, title, "Preexisting lesson")
+    save(env, ask(env, f"/done {title} / Preexisting lesson 15 min"), "Report saved")
+    before = env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,))
+    check(len(before) == 1, "missing earlier report")
+    end = today() + timedelta(days=36)
+    first, _ = plan(env, f"Schedule {title} every Monday at 3:25 AM for 30 minutes until {end}; 15 minutes before")
+    second, _ = plan(env, f"Schedule {title} every Saturday at 3:25 AM for 40 minutes until {end}; 15 minutes before")
+    version = one(env, "SELECT version FROM adhyayan.goal WHERE id=%s", gid)[0]
+
+    def preview_rows(a, b):
+        return one(env, """SELECT jsonb_agg(jsonb_build_object('call',c.id,'message',c.message,'rule',to_jsonb(p))
+                         ORDER BY c.message)::text
+                         FROM beta.ui_call c JOIN beta.proposal p ON p.id=c.proposal
+                         WHERE c.chat=%s AND c.message IN (%s,%s) AND c.method='sendMessage' AND c.state='received'""",
+                 OWNER, a, b)[0]
+
+    frozen = preview_rows(first, second)
+    # Different weekdays so that the existing plan can stay active while the replacement is inspected.
+    third, _ = plan(env, f"Schedule {title} every Tuesday at 4:15 AM for 30 minutes until {end}; 15 minutes before")
+    fourth, _ = plan(env, f"Schedule {title} every Thursday at 6:25 AM for 45 minutes until {end}; 15 minutes before")
+    revised = preview_rows(third, fourth)
+    replacement = [m["rule"]["id"] for m in json.loads(revised)]
+    members = json.loads(frozen)
+    check([m["message"] for m in members] == [first, second], "missing paired previews")
+    ids = [m["rule"]["id"] for m in members]
+    db = env.admin
+
+    def apply(snapshot=frozen):
+        return one(env, "SELECT pg_temp.apply_study_week(%s,%s,%s,%s,%s::jsonb)", OWNER, BOT, gid, version, snapshot)
+
+    def state():
+        return one(env, """WITH pair AS (SELECT * FROM beta.proposal WHERE id IN (%s,%s)),
+                                dates AS (SELECT * FROM beta.occurrence WHERE rule IN (SELECT id FROM pair))
+                            SELECT (SELECT jsonb_agg(p ORDER BY p.id) FROM pair p),
+                                   (SELECT count(*) FROM dates),
+                                   (SELECT count(*) FROM beta.slot WHERE occurrence IN (SELECT id FROM dates)),
+                                   (SELECT version FROM adhyayan.goal WHERE id=%s)""", *ids, gid)
+
+    def unchanged():
+        check(not rules(env, gid) and state() == baseline, "partial plan or reminder survived")
+        check(env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,)) == before,
+              "previous report changed")
+
+    def refused(expected, snapshot=frozen):
+        try:
+            with db.transaction():
+                apply(snapshot)
+        except Exception as error:
+            if getattr(error, "sqlstate", None) != expected:
+                raise
+        else:
+            raise AssertionError(f"expected refusal {expected}")
+
+    def live_week():
+        return one(env, """SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id)::text FROM (
+            SELECT r.id,r.revision,r.state,r.epoch,r.title,
+                (SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM beta.occurrence o WHERE o.rule=r.id) AS dates
+            FROM beta.proposal r JOIN adhyayan.plan l ON l.proposal=r.id
+            WHERE l.goal=%s AND r.state IN ('active','paused','pending')) x""", gid)[0]
+
+    def replace_week():
+        earlier = live_week()
+        pending = one(env, """SELECT array_agg(s.id ORDER BY s.id) FROM beta.slot s
+                             JOIN beta.occurrence o ON s.occurrence=o.id WHERE o.rule IN (%s,%s) AND s.state='pending'""", *ids)[0]
+        v = one(env, "SELECT version FROM adhyayan.goal WHERE id=%s", gid)[0]
+
+        def replace(snapshot=earlier, changed=revised):
+            return one(env, "SELECT pg_temp.apply_study_week(%s,%s,%s,%s,%s::jsonb,%s::jsonb)",
+                       OWNER, BOT, gid, v, changed, snapshot)
+
+        def intact():
+            check(live_week() == earlier and state()[3] == v, "failed replacement changed the prior plan or version")
+            check(env.q("SELECT id FROM beta.slot WHERE id=ANY(%s) AND state='pending' ORDER BY id", (pending,))
+                  == [(index,) for index in pending], "old reminders cancelled by failed replacement")
+            check(events(env, gid) == earlier_reports, "replacement changed completed work")
+
+        # Reject incomplete groups and duplicates. A mismatched second origin exercises rollback after both retirements.
+        earlier_reports = events(env, gid)
+        proposed = json.loads(revised)
+        for snapshot, new, expected in ((json.dumps(json.loads(earlier)[:1]), revised, "P1501"),
+                                         (earlier, json.dumps([proposed[0]] * 2), "P1502"),
+                                         (earlier, json.dumps([proposed[0], {**proposed[1], "message": third}]), "P1502")):
+            try:
+                with db.transaction():
+                    replace(snapshot, new)
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) != expected:
+                    raise
+            else:
+                raise AssertionError("invalid replacement accepted")
+            intact()
+        with db.transaction(force_rollback=True):
+            check(replace() == (2,), "group replacement did not install both")
+            check({str(r[0]) for r in rules(env, gid) if r[1] == "active"} == set(replacement), "mixed group")
+            check(not env.q("SELECT FROM beta.slot WHERE id=ANY(%s) AND state='pending'", (pending,)), "earlier times still due")
+            check(events(env, gid) == earlier_reports and state()[3] == v + 1, "report or goal revision changed twice")
+        intact()
+
+    baseline = state()
+    check(baseline[1:] == (0, 0, version), "preview already materialized")
+    if date_edits:
+        # Let the worker see a complete week in this disposable database. The helper remains session-local.
+        with db.transaction():
+            db.execute((REPO / "tools/l2test/study_group.sql").read_text())
+            check(apply() == (2,), "pair creation failed")
+        earlier = live_week()
+        report = events(env, gid)
+        check(len(report) == 1, "missing baseline progress")
+
+        def meetings(rule):
+            return [row[0].astimezone(IST) for row in env.q(
+                "SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled ORDER BY starts", (rule,))]
+
+        def reminders():
+            return env.q("""SELECT s.id,s.state,s.due FROM beta.slot s JOIN beta.occurrence o ON s.occurrence=o.id
+                            WHERE o.rule IN (%s,%s) ORDER BY s.id""", ids)
+
+        monday, saturday = map(meetings, ids)
+        check(len(monday) >= 4 and len(saturday) >= 4, "missing dates in paired plan")
+        press(env, *plan(env, f"/skip-occurrence {ids[0]} {monday[2]:%Y-%m-%d %H:%M}", "once?"))
+        check(meetings(ids[0]) == monday[:2] + monday[3:] and meetings(ids[1]) == saturday, "skip crossed members")
+        old = saturday[2]
+        moved = old.replace(hour=5, minute=55)
+        press(env, *plan(env, f"/move-occurrence {ids[1]} {old:%Y-%m-%d %H:%M} {moved:%Y-%m-%d %H:%M}", "once?"))
+        check(meetings(ids[1]) == saturday[:2] + [moved] + saturday[3:], "move changed another date")
+        check(meetings(ids[0]) == monday[:2] + monday[3:], "move restored the skipped day")
+        actual, alerts = live_week(), reminders()
+        current_version = state()[3]
+        check(actual != earlier, "week snapshot missed the date changes")
+        try:
+            with db.transaction(force_rollback=True):
+                one(env, "SELECT pg_temp.apply_study_week(%s,%s,%s,%s,%s::jsonb,%s::jsonb)",
+                    OWNER, BOT, gid, current_version, revised, earlier)
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) != "P1501":
+                raise
+        else:
+            raise AssertionError("stale group preview overwrote a one-date edit")
+        check(live_week() == actual and reminders() == alerts, "stale replacement changed dates or alerts")
+        check(events(env, gid) == report and state()[3] == current_version, "progress or version changed")
+        check(not env.q("SELECT kind,reason FROM e0034_restore.violations('beta')"), "restore check")
+        return
+
+    # Only this disposable session can call the candidate. Even its success is rolled back.
+    with db.transaction(force_rollback=True):
+        db.execute((REPO / "tools/l2test/study_group.sql").read_text())
+        with db.transaction(force_rollback=True):
+            db.execute("UPDATE adhyayan.goal SET version=version+1 WHERE id=%s", (gid,))
+            refused("P1501")
+        with db.transaction(force_rollback=True):
+            db.execute("UPDATE beta.proposal SET expires=clock_timestamp() WHERE id=%s", (ids[1],))
+            refused("P1502")
+        refused("P1502", json.dumps([members[0], members[0]]))
+        refused("P1502", json.dumps([members[0], {**members[1], "message": first}]))
+        unchanged()
+        with db.transaction(force_rollback=True):
+            check(apply() == (2,), "expected both members")
+            check(len(rules(env, gid)) == 2 and all(row[1] == "active" for row in rules(env, gid)), "partial save")
+            for rule in ids:
+                check(one(env, """SELECT count(*) FROM beta.occurrence o JOIN beta.slot s ON s.occurrence=o.id
+                                  WHERE o.rule=%s AND o.enabled AND s.state='pending'""", rule)[0] >= 4, "missing reminders")
+            refused("P1501")
+            replace_week()
+            check(env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,)) == before,
+                  "success or replay altered a previous report")
+        unchanged()
+    # Approve a real calendar obstacle after both previews, outside the rollback trial.
+    saturday = today() + timedelta(days=7 + (5 - today().weekday()) % 7)
+    press(env, *plan(env, f"Schedule obstacle {tag()} on {saturday} at 03:45 for 25 minutes; none"))
+    with db.transaction(force_rollback=True):
+        db.execute((REPO / "tools/l2test/study_group.sql").read_text())
+        refused("23P01")
+        unchanged()
 
 
 def plan_approve(env):
@@ -770,6 +970,7 @@ def restart_question(env):
 CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
     ("L2-AD-PLAN-AFTER-SKIP", plan_after_skip),
+    ("L2-AD-WEEK-PREVIEW", week_preview), ("L2-AD-GROUP-ATOMIC", group_atomic), ("L2-AD-GROUP-DATES", group_dates),
     ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),

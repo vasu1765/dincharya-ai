@@ -528,6 +528,18 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
     if name in ("resource", "resources"):
         return _resource(value)
     if name == "plan":
+        if value.casefold().startswith("preview ") and "|" in value:
+            goal, *parts = [s.strip() for s in value[8:].split("|")]
+            usage = "Try /plan preview Algebra | Mon 7pm 45 min | Sat 10am 60 min."
+            if not 2 <= len(parts) <= 7:
+                raise Clarify(usage)
+            slots = []
+            for part in parts:
+                match = re.fullmatch(rf"(.+?)\s+(?:at\s+)?({_CLOCK})\s+(\d+)\s*{_MINUTES}", part, re.I)
+                if not match:
+                    raise Clarify(usage)
+                slots.append((_days(match[1]), _clock(match[2]), _duration(match[3])))
+            return LearningRequest("plan_preview", dict(goal=_title(goal), slots=tuple(slots)))
         return _plan(value, today)
     if name in ("done", "partial", "skip"):
         result = {"done": "done", "partial": "partial", "skip": "skipped"}[name]
