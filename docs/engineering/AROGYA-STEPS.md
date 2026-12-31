@@ -24,4 +24,8 @@ rejected an old preview after an intervening edit, cleared the list and rejected
 The zero-record check verifies that saving a list never counts as completing the activity. Fifty-five focused checks passed.
 
 This branch starts at the M9 draft and applies only its own routine migration on the opt-in fixture.
-The backup reader and worker are tested together. Upgrade recovery and a composed sequence with the other optional drafts remain open.
+The populated M9 to e0047 rehearsal passed with `scripts/l3test.py rehearsal --case L3-STEPS-UPGRADE`
+in 369.4 seconds on disposable PG17. Injected failure rolled back to the original inventory.
+After retry and restore, the worker delivered one pending reminder once, retained the payment, question
+and routine count, and saved and read back an English and Hindi list. The completion rows matched before
+and after Save. The scoped inventory ended empty. Combining optional drafts still needs a separate rehearsal.
