@@ -394,6 +394,232 @@ def notice_lost(env):
     running(env)
 
 
-CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+def idle_cursor(env):
+    """A fresh lower request survives an idle restart without reviving an old approval."""
+    from .ux import proposals
+    from .cases import confirmation, occurrences, press, say
+
+    api = env.api
+    # Only the local adapter may be rewound. Track poll parameters without logging message bodies.
+    check(hasattr(api, "next_update") and hasattr(api, "updates"), "fake adapter required")
+    title = f"Practice {tag()}"
+    preview = say(env, f"Schedule {title} tomorrow at 8 AM")
+    message, payload = confirmation(preview)
+    before = proposals(env)
+    pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
+    with api.cond:
+        previous = api.next_update
+        check(api.cond.wait_for(lambda: not api.updates, timeout=15), "first message was not acknowledged")
+    env.stop_worker()
+    off_for(env, 8 * 86400)
+    env.admin.execute("UPDATE beta.proposal SET expires=now()-interval '8 days' WHERE title=%s", (title,))
+    with api.cond:
+        api.next_update = previous - 100
+        api.user_press(message, payload)
+        low = api.user_send("/today")
+    observed = []
+    original = api.get_updates
+
+    def poll(body):
+        with api.cond:
+            observed.append(body.get("offset", 0))
+            api.cond.notify_all()
+        return original(body)
+
+    api.get_updates = poll
+    mark = api.mark()
+    try:
+        env.boot()
+        with api.cond:
+            check(api.cond.wait_for(lambda: len(observed) >= 2, timeout=30), "no two polls after a restart")
+        check(observed[0] == 0, "a stale high number could confirm unread updates")
+        wait_notice(env, mark, "Today,", timeout=20)
+        with api.cond:
+            check(api.cond.wait_for(lambda: not api.updates, timeout=20), "lower update left on the wire")
+        check(sum("Today," in text for text in api.sent_texts(mark)) == 1, "fresh request lost or sent twice")
+        rows = env.q("SELECT request,transport,completed FROM beta.poll_receipt ORDER BY request DESC LIMIT 3")
+        check([r[1] for r in rows] == [low, low - 1, previous], "transport ordering")
+        check(rows[0][0] > rows[1][0] > rows[2][0] and all(row[2] for row in rows), "request ordering")
+        check(proposals(env) == before, "an earlier button added a proposal")
+        check(env.q("SELECT state FROM beta.proposal WHERE id=%s", (pid,)) in ([("pending",)], [("expired",)]),
+              "a stale button approved a proposal")
+        # A rising sequence remains a control. Its response proves that the transport is still working.
+        with api.cond:
+            api.next_update = previous + 100
+        ask(env, "/tomorrow", "Tomorrow")
+        # A repeat of the same Telegram button with a fresh update number really reaches the callback code.
+        press(env, message, payload)
+        env.restart(kill=False)
+        ask(env, "/today", "Today")
+        check(not occurrences(env, pid), "expired confirmation scheduled an event on replay")
+        check(proposals(env) == before, "replay created an additional proposal")
+        running(env)
+    finally:
+        api.get_updates = original
+
+
+def idle_payment(env):
+    """A settled reply can reappear after Undo. A reused transport number must still allow a genuinely new amount."""
+    from copy import deepcopy
+    from . import companion, vittiya, study
+    from .ux import one
+    from .cases import press, settle
+
+    api = env.api
+    check(hasattr(api, "next_update"), "local simulator required")
+    vittiya.switch(env)
+    title, pid = companion.make(env, "Bus", 10)
+    key = vittiya.link(env, title)
+    mark = api.mark()
+    with api.cond:
+        old = api.user_send(f"Paid {title} bill 210")
+        settled = deepcopy(api.updates[-1])
+    receipt = one(settle(env, mark))
+    check("Saved:" in receipt["body"]["text"], "payment missing")
+    press(env, *study.button(receipt, "bi/undo/"))
+    check("Removed" in api.messages[receipt["result"]["message_id"]]["text"], "before replay")
+    env.stop_worker()
+    mark = api.mark()
+    with api.cond:
+        # Telegram has retained a duplicate. Its new wire number no longer matches the number of the original command.
+        api.updates.clear()
+        api.next_update = old - 80
+        settled["update_id"] = api.next_update
+        api.updates.append(settled)
+        fresh = api.user_send(f"Paid {title} bill 260")
+    env.boot()
+    wait_notice(env, mark, "Saved:", timeout=20)
+    ask(env, "/bills", "1 paid", "₹260")
+    rows = env.q("SELECT amount_paise,removed_at IS NULL FROM beta.bill_payment WHERE bill=%s ORDER BY said_at", (key,))
+    check(rows == [(21000, False), (26000, True)], "replay revived the old amount or fresh request lost")
+    check(sum("Saved:" in body for body in api.sent_texts(mark)) == 1, "replayed the receipt")
+    check(len(env.q("SELECT FROM beta.poll_receipt WHERE transport=%s", (fresh,))) == 1, "missing fresh receipt")
+    running(env)
+
+
+def idle_cutover(env):
+    """M9 crash after a durable reply but before its release gate ack. Only synthetic development rows."""
+    check(hasattr(env.api, "next_update"), "simulator required")
+    api = env.api
+    env.stop_worker()
+    check(env.q("SELECT count(*) FROM beta.poll_receipt") == [(0,)], "a clean cutover fixture is required")
+    # The predecessor's response was reserved, received, but its final ack did not commit.
+    with api.cond:
+        number = api.user_send("/tomorrow")
+        api.updates[-1]["message"]["date"] -= 120
+        api.next_update = number - 110
+        low = api.user_send("/today")
+    env.admin.execute("UPDATE beta.cutover_progress SET cursor_id=%s", (number,))
+    env.admin.execute("INSERT INTO beta.ui_call(epoch,reply_update,method,state) "
+                      "SELECT epoch,%s,'sendMessage','received' FROM beta.authority", (number,))
+    mark = api.mark()
+    env.boot()
+    wait_notice(env, mark, "Today,", timeout=20)
+    check(not notices(env, mark, "Tomorrow,"), "a prior reply was run again")
+    items = env.q("SELECT request,transport,completed FROM beta.poll_receipt ORDER BY request")
+    check(len(items)==2 and [x[1] for x in items]==[number,low] and all(x[0]>number and x[2] for x in items),
+          "a pending number from the old program was assigned to a fresh command")
+    check(len(env.q("SELECT FROM beta.ui_call WHERE reply_update=%s", (number,))) == 1, "prior receipt changed")
+    running(env)
+
+
+def idle_drain(env):
+    """A crash after the first durable commit doesn't enable other queued presses. An empty poll ends recovery."""
+    from threading import Event
+    from .cases import confirmation, occurrences, press, say
+
+    check(hasattr(env.api, "next_update"), "local adapter required")
+    title = f"Idle {tag()}"
+    mid, payload = confirmation(say(env, f"Schedule {title} tomorrow at 9 AM"))
+    pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
+    api = env.api
+    env.stop_worker()
+    with api.cond:
+        api.updates.clear()                 # the saved preview was already confirmed
+        api.next_update -= 150
+        low = api.user_send("/today")
+        api.user_press(mid, payload)
+    committed, release = Event(), Event()
+    original = api.get_updates
+
+    def pause_confirmation(body):
+        if body.get("offset") == low + 1:
+            committed.set()
+            release.wait(30)
+            return {"ok": True, "result": []}
+        return original(body)
+
+    mark = api.mark()
+    api.get_updates = pause_confirmation
+    try:
+        env.boot()
+        check(committed.wait(20), "did not reach the confirmation boundary")
+        env.kill_worker()
+        check(env.q("SELECT recovering,completed FROM beta.poll_receipt ORDER BY request DESC LIMIT 1") == [(True, True)],
+              "first reply failed to persist the reset fence")
+    finally:
+        api.get_updates = original
+        release.set()
+    env.boot()
+    wait_notice(env, mark, OFF_PRESS, timeout=20)
+    check(sum("Today," in t for t in api.sent_texts(mark)) == 1, "restart repeated the first action")
+    check(not occurrences(env, pid), "restart lost the recovery fence")
+    until = time.monotonic() + 15
+    while env.q("SELECT recovering FROM beta.poll_receipt ORDER BY request DESC LIMIT 1") == [(True,)]:
+        check(time.monotonic() < until, "recovery remained after an empty queue")
+        time.sleep(0.1)
+    press(env, mid, payload)
+    check(len(occurrences(env, pid)) == 1, "a new press after a confirmed empty queue was ignored")
+    running(env)
+
+
+def idle_in_flight(env):
+    """Crash immediately after Telegram took a fresh reply, before the worker finished the input receipt."""
+    api = env.api
+    mark = api.mark()
+    api.add_fault("deliver-kill", contains="Today,")
+    transport = api.user_send("/today")
+    crash(env)
+    saved = env.q("SELECT request,completed FROM beta.poll_receipt WHERE transport=%s", (transport,))
+    check(len(saved) == 1 and not saved[0][1], "did not interrupt this receipt")
+    env.restart(kill=False)
+    ask(env, "/tomorrow", "Tomorrow")
+    check(len(notices(env, mark, "Today,")) == 1, "restart repeated a delivered reply")
+    check(env.q("SELECT request,completed FROM beta.poll_receipt WHERE transport=%s", (transport,))
+          == [(saved[0][0], True)], "restart allocated another request")
+    running(env)
+
+
+def idle_replay(env):
+    """Replay an acknowledged delivery after restart, then reuse its number for a different message."""
+    from copy import deepcopy
+    from .ux import proposals
+
+    api = env.api
+    before = proposals(env)
+    mark = api.mark()
+    with api.cond:
+        raw = api.user_send("/today")
+        duplicate = deepcopy(api.updates[-1])
+    wait_notice(env, mark, "Today,")
+    env.stop_worker()
+    check(env.q("SELECT completed FROM beta.poll_receipt WHERE transport=%s ORDER BY request DESC LIMIT 1", (raw,)) == [(True,)],
+          "lost the committed receipt")
+    # Re-deliver the committed head as if Telegram had missed the poll confirming it.
+    with api.cond:
+        api.updates[:] = [duplicate]
+        api.next_update = raw - 1
+        same = api.user_send("/tomorrow")
+    check(raw == same, "need the actual id collision")
+    env.boot()
+    wait_notice(env, mark, "Tomorrow,", timeout=20)
+    check(sum("Today," in text for text in api.sent_texts(mark)) == 1, "replayed a confirmed reply")
+    check(len(env.q("SELECT request FROM beta.poll_receipt WHERE transport=%s AND completed", (raw,))) == 2,
+          "two real messages sharing a transport number need two completed requests")
+    check(proposals(env) == before, "replay changed a proposal")
+    running(env)
+
+
+CASES = [("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-PAYMENT", idle_payment), ("RL-IDLE-DRAIN", idle_drain), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay), ("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]

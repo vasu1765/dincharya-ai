@@ -150,6 +150,10 @@ class DailyTelegram:
         # Repeat only read operations at the same durable cursor. Never re-reserve
         # or replay a Telegram write, an n8n submission, or a database operation.
         delays = (0, 0.5, 1, 2) if self.approval.profile=="daily" and method in ("getMe","getUpdates") else (0,)
+        watch = method == "getUpdates" and body.get("limit", 1) > 1 and body.get("offset")
+        if watch:
+            from dincharya.telegram_cursor import CONFIRM_FOR_SECONDS
+            began = time.time()
         for n, delay in enumerate(delays):
             deadline=time.monotonic()+delay
             while not self.stopped() and deadline>time.monotonic():
@@ -158,6 +162,8 @@ class DailyTelegram:
                 raise NotSent("Transport stopped")
             try:
                 with operation_diagnostic(operation or method,report_success=method!="getUpdates" or n>0):
+                    if watch and not 0 <= time.time() - began < CONFIRM_FOR_SECONDS:
+                        body = {**body, "offset": 0}
                     return self._request(method,body)
             except (httpx.ReadTimeout,httpx.ConnectTimeout,httpx.ReadError,httpx.RemoteProtocolError):
                 if n+1==len(delays):
@@ -187,8 +193,8 @@ class DailyTelegram:
             raise ValueError("Dedicated bot identity mismatch")
         self.verified=True
 
-    def poll(self,offset):
-        return self._call("getUpdates",dict(offset=offset,limit=1,timeout=1,
+    def poll(self,offset,*,limit=1):
+        return self._call("getUpdates",dict(offset=offset,limit=limit,timeout=1,
                           allowed_updates=["message","callback_query"]))["result"]
 
     def outbound(self,method,body,kind):
@@ -1782,18 +1788,11 @@ class LiveReview(AnswerButtons,PersonalReview):
 def dispatch(review,tg,update,now,relay,interpret=None,gap=False):
     """`gap`: the bot was off or asleep and still catches up. What waited in the queue is answered once, never acted upon."""
     a=tg.approval
-    if (not isinstance(update,dict) or set(update) not in ({"message","update_id"},{"callback_query","update_id"})
-            or not positive(update.get("update_id"))):
+    from dincharya.telegram_cursor import owner_event
+    event = owner_event(update, a.owner, a.bot)
+    if event is None:
         return
-    callback=update.get("callback_query")
-    item=callback if "callback_query" in update else update["message"]
-    if not isinstance(item,dict) or not identity(item.get("from"),a.owner,False):
-        return
-    msg=item.get("message") if callback is not None else item
-    if not isinstance(msg,dict) or not private(msg.get("chat"),a.owner):
-        return
-    if callback is not None and not identity(msg.get("from"),a.bot,True):
-        return
+    msg,callback = event
     if callback is None:
         stamp=msg.get("date")
         if type(stamp)!=int or not 0<=now.timestamp()-stamp<=60 or stamp<a.start:
@@ -1815,7 +1814,7 @@ def dispatch(review,tg,update,now,relay,interpret=None,gap=False):
         candidate=review.model_candidate(update,now)
         if candidate is not None:
             return interpret.offer(*candidate),update,time.monotonic()+22
-    tg.callback_id=item.get("id") if callback is not None else None
+    tg.callback_id=callback.get("id") if callback is not None else None
     try:
         review.handle(value,sig,now)
     finally:
@@ -1906,6 +1905,17 @@ def run(root,revision,host,*,recovery=None):
             review.chintan=Chintan(review)
         review.configure_vittiya()
         reliability.configure(review)
+        from dincharya.telegram_cursor import Queue
+        ordered = (a.profile == "daily" and review.reliable and
+                   gateway.execute("SELECT to_regprocedure('beta.poll_reserve_v2(bigint,bigint,bigint,bigint,bytea,bigint)') IS NOT NULL").fetchone() == (True,))
+        queue = Queue(gateway, a.owner, a.bot, gate) if ordered else None
+
+        def acknowledge(request):
+            if queue is None:
+                gate("ack",request+1)
+            else:
+                queue.ack(request)
+
         review.tg=tg
         reliability.resume_pause(review,time.monotonic())
         review.host_status,review.approval_end=root/"host-status.json",a.end
@@ -1974,15 +1984,19 @@ def run(root,revision,host,*,recovery=None):
                     if not review.reliable:
                         raise
                     reliability.unconfirmed(review,original["update_id"],error)
-                gate("ack",original["update_id"]+1)
+                acknowledge(original["update_id"])
                 pending=None
                 continue
-            batch=tg.poll(offset)
+            batch=queue.poll(tg,offset) if queue else tg.poll(offset)
             if stopped():
                 return
             if not isinstance(batch,list) or len(batch)>1:
                 raise ValueError("Unexpected polling batch")
+            if queue and queue.duplicate:
+                continue
             gap=reliability.looked(review,not batch)
+            if queue and queue.reset:
+                gap=True
             for update in batch:
                 if not positive(update.get("update_id")) or update["update_id"]<offset:
                     raise ValueError("Invalid update sequence")
@@ -1997,7 +2011,7 @@ def run(root,revision,host,*,recovery=None):
                     reliability.unconfirmed(review,update["update_id"],error)
                     pending=None
                 if pending is None:
-                    gate("ack",update["update_id"]+1)
+                    acknowledge(update["update_id"])
 
 
 def main(argv=None):
