@@ -248,7 +248,7 @@ def m9_chain(checkout):
 
 
 def card_chain(checkout):
-    return suffix_chain(checkout, ("cards",), ["e0045_00"])
+    return suffix_chain(checkout, ("cards",), ["e0045_00", "e0045_01"])
 
 
 def history_chain(checkout):

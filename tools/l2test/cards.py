@@ -69,8 +69,36 @@ def exported(env):
     goal = study.make(env, name, topic)
     entry = study.ask(env, f"/card {topic} | {QUESTION} | {ANSWER}", QUESTION, ANSWER)
     tap(env, entry, "Save")
-    back = tap(env, study.ask(env, f"/recall {topic}", QUESTION), "Reveal")[-1]
+    recall = f"/recall {topic}"
+    front = study.ask(env, recall, QUESTION)
+    msg, reveal = study.button(front, "ad/reveal/")
+
+    # Synthetic crash after committing turn_card but before reserving a sendMessage.
+    # A replay of the very same update must never give a "closed" reply an answer receipt.
+    missing = reveal.split("/")[-1]
+    request = env.api.next_update + 1
+    env.admin.execute("UPDATE adhyayan.card_attempt SET back=%s WHERE id=%s::uuid", (request, missing))
+    env.api.user_press(msg, reveal)
+    front = study.ask(env, recall, QUESTION)   # queue barrier
+    check(not env.q("SELECT FROM beta.ui_call WHERE reply_update=%s", (request,)), "false answer receipt on replay")
+    check(any("confirm delivery" in s for s in texts(press(env, msg, reveal))), "missing receipt")
+
+    uncertain = study.button(front, "ad/reveal/")[1].split("/")[-1]
+    env.api.add_fault("deliver-drop", contains=ANSWER)
+    lost = tap(env, front, "Reveal")
+    check(any(e["outcome"] == "deliver-drop" for e in lost), "lost acknowledgement fault unused")
+    answer = next(m for m in env.api.messages.values() if ANSWER in m["text"] and m["text"].startswith("Your answer:"))
+    button = answer["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    env.restart(kill=True)
+    check(any("closed" in s for s in texts(press(env, answer["message_id"], button))), "accepted an uncertain answer")
+    check(any("confirm delivery" in s for s in texts(tap(env, front, "Reveal"))), "uncertain retry")
+
+    front = study.ask(env, recall, QUESTION)
+    proven = study.button(front, "ad/reveal/")[1].split("/")[-1]
+    back = tap(env, front, "Reveal")[-1]
+    check(any("Already revealed" in s for s in texts(tap(env, front, "Reveal"))), "lost confirmed answer")
     tap(env, back, "Again")
+    check(any("Already rated: Again" in s for s in texts(tap(env, front, "Reveal"))), "lost first mark")
     env.admin.execute("ALTER ROLE personal_backup LOGIN")
     folder = env.run_dir / "study-cards-export"
     run = subprocess.run([sys.executable, "-B", str(REPO / "scripts/personal-export.py"), str(folder), env.pg.name],
@@ -80,7 +108,10 @@ def exported(env):
     days = json.loads((folder / "learning-card-attempts.json").read_text())
     mine = [row for row in cards if row["goal"] == name and row["topic"] == topic]
     check(len(mine) == 1 and (mine[0]["question"], mine[0]["answer"]) == (QUESTION, ANSWER), "lost card")
-    check([row["rating"] for row in days if row["card"] == mine[0]["card"]] == ["again"], "lost rating")
+    # Export timestamps are local minutes. UUID tie-breaking is independent of delivery order.
+    attempts = {row["attempt"]: (row["revealed"], row["rating"]) for row in days if row["card"] == mine[0]["card"]}
+    check(attempts == {missing: (False, None), uncertain: (False, None), proven: (True, "again")},
+          "the card export confused a reserved send with a confirmed reveal")
     check(study.one(env, "SELECT count(*) FROM adhyayan.card WHERE goal=%s", goal) == (1,), "card count")
 
 

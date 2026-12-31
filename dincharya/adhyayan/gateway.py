@@ -702,10 +702,16 @@ class Study:
         if row is None:
             return self.review.reply(request, "This card is closed. Start a fresh /recall with its topic.")
         result, value = row
+        if result == "replay":
+            return "preview"
+        if result == "unconfirmed":
+            return self.review.reply(request, "I couldn't confirm delivery of the answer. Start a fresh /recall with its topic.")
+        if result == "shown" and value is None:
+            return self.review.reply(request, "Already revealed. Tap Recalled or Again on the answer to rate it.")
         if result == "answer":
             return self.send(request, f"Your answer: {value}\n\nHow did you do?", [[("Recalled", f"ad/recalled/{token}"), ("Again", f"ad/again/{token}")]])
         mark = "Recalled" if value == "recalled" else "Again"
-        return self.review.reply(request, f"{'Already rated' if result == 'repeat' else 'Rated'}: {mark}. Send /recall with the topic for another card.")
+        return self.review.reply(request, f"{'Already rated' if result in ('repeat', 'shown') else 'Rated'}: {mark}. Send /recall with the topic for another card.")
 
     def by_id(self, goal_id, topic_id):
         goal = next(g for g in self.goals(archived=True) if g["id"] == str(goal_id))

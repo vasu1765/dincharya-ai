@@ -21,3 +21,9 @@ The focused presentation and help checks passed. Sixty-seven upgrade and rehears
 a reflection question, a bill payment, activity and a pending reminder. The runner injected failure after e0046, verified presence of the function,
 rolled back and verified its absence and the original inventory. After retry and restore it checked one delivery, read yesterday
 and revealed the retained answer. Scoped containers, volumes and restore directories were empty after cleanup.
+
+## Stack after the A13 follow-up
+
+The e0045_00 checksum is unchanged. Include e0045_01 after it, before e0046. The two-file A13 stage passed its own full populated recovery rehearsal.
+After carrying the additional function into the input fixture, the previous-day worker case passed again in 13.7 seconds. The e0046 reader is unchanged.
+The earlier L3 result above used the original populated e0045 fixture. Both candidate layers remain outside personal M9.
