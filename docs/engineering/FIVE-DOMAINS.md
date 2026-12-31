@@ -1,18 +1,18 @@
 # What each of the five personal domains can do
 
-The [personal roadmap](../PERSONAL_ROADMAP.md) and [decisions D32–D35](../DECISIONS.md) set the order and limits.
+The [personal roadmap](../PERSONAL_ROADMAP.md) and [decisions D32–D36](../DECISIONS.md) set the order and limits.
 The [Dincharya and Adhyayan assessment](PERSONAL-REQUIREMENTS-A.md) and the [other three domains](PERSONAL-REQUIREMENTS-B.md)
 describe the M5 baseline. Their examples include suggestions. Use the release records below to tell which features actually shipped.
 
-**Personal acceptance through M4.** The owner passed both Sanskrit requests in M3 and the ordinary request in M4, plus all required maintenance,
-restore and functional checks. M4 is the last recorded installation. The [sequential upgrades](PERSONAL-UPGRADES.md) start at M5.
-M5, M6 and M7 passed engineering qualification. M8 and M9 passed disposable PG17 worker journeys and upgrade rehearsals, including rollback and recovery. Use the fixed revisions in the sequential procedure. Each milestone delivers one usable part of the personal roadmap.
+**M1–M6 personally accepted.** M6 is installed. The owner confirmed all required checks, including laptop sleep and an internet outage.
+[M7 is next](PERSONAL-UPGRADES.md), then M8 and M9 after each preceding release passes. M7, M8 and M9 have engineering evidence.
+M8 and M9 passed disposable PG17 worker journeys and upgrade rehearsals, including rollback and recovery. Use the fixed revisions in the sequential procedure. Each milestone delivers one usable part of the personal roadmap.
 
 ## Dincharya · calendar and daily operation
 
-- **In use through M4.** Civil and supported lunar schedules, reminders, previews, changes, skip or move a date, agenda, Panchang,
+- **Calendar in M1–M4.** Civil and supported lunar schedules, reminders, previews, changes, skip or move a date, agenda, Panchang,
   checked festival dates and lunar continuation. English, Hindi and Hinglish requests use deterministic parsing. See [M4](M4-RELEASE.md).
-- **Qualified for later installation.** [M5](M5-RELEASE.md) adds Later and Done, an optional morning message, Telegram health and personal export.
+- **Accepted on the laptop.** [M5](M5-RELEASE.md) adds Later and Done, an optional morning message, Telegram health and personal export.
   [M6](M6-RELEASE.md) isolates uncertain sends, lists missed reminders after waking, handles messages from downtime and alerts on stops.
   The encrypted Drive copy starts off. Connecting the account and uploading personal backups require separate owner approval.
 - **Development drafts.** #69 lists reviewed Delhi dates and explains Ekadashi. #72 adds Hindi help and a reminder example.

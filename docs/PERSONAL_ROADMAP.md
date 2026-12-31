@@ -18,9 +18,9 @@ See the [five-domain comparison](engineering/FIVE-DOMAINS.md) for installed func
 | M2 | Calendar, reminders, Panchang, lunar schedules | Accepted | |
 | M3 Adhyayan | Goals, topics, study plans, revision | Personally accepted (D35) | |
 | M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Personally accepted (D35) | |
-| M5 Daily companion | Later and Done, morning message, health in Telegram, export | Next attended upgrade after M4 (D35) | |
-| **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Built, reviewed and tested; after M5 | M |
-| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Built, reviewed and tested; after M6 | S |
+| M5 Daily companion | Later and Done, morning message, health in Telegram, export | Accepted · 7/7 (D36) | |
+| **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Installed and accepted · 6/6 (D36) | M |
+| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Qualified · next attended upgrade (D36) | S |
 | **M8 Vittiya** | Bills by due date and year, Undo, export | [PG17 qualified](engineering/M8-RELEASE.md). Owner installation pending | M |
 | **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | [PG17 qualified](engineering/M9-CHINTAN.md) after M8. Owner installation pending | S |
 

@@ -6,17 +6,17 @@ The repository is **public**: no names, bot names, ids, tokens or personal data 
 ## 1. State
 
 PRs #60, #61 and #65 checked against GitHub. [M8 draft #66](https://github.com/vasu1765/dincharya-ai/pull/66) targets M7. M4 maintenance is recorded in d495bac.
-M3 and M4 accepted on the owner's report (D35). Start the [sequential plan](PERSONAL-UPGRADES.md) at M5.
+M1–M6 personally accepted ([D36](../DECISIONS.md#d36)). Start the [sequential plan](PERSONAL-UPGRADES.md) at M7.
 Use the idle runner on WSL for native tests. The reviewed M8 and M9 revisions passed L2 and upgrade rollback. See the candidate release notes for the review fixes and retest evidence.
 
 | | Branch and commit | Folder | PR | Status |
 | --- | --- | --- | --- | --- |
 | M2 | release `902282c` | | | Accepted (D28) |
 | M3 Adhyayan | `development/m3-fix-01` `ad4bb3f` | `~/dincharya-m3-fix` | #61 (on #55) | Accepted. Both Sanskrit examples passed |
-| **M4, installed** | release `89e603b`; `development/m4-01` `d495bac` adds documents and tests only | runs from `~/dincharya-release-89e603bb251e`; work: `~/dincharya-m4-main` | #60 | Installed and accepted. Step 14, maintenance and weekly restore passed |
-| M5 Daily companion | `development/m5-integration-01` `e63985e` | `~/dincharya-m4-replay` (sic); release folder ready: `~/dincharya-release-e63985edc0f0` | #62 | Qualified, reviewed, not installed |
-| M6 Reliability | `development/m6-integration-01` `95a5397` (code `7854e91`) | `~/dincharya-m6` | #63 | Qualified, reviewed. Detached release verified, awaiting prior acceptance |
-| M7 Arogya | `development/m7-arogya-01` `47d016d` (code `0dbb337`) | `~/dincharya-m7` |  #65 | Qualified, reviewed. Detached release verified, awaiting prior acceptance |
+| M4 | release `89e603b`; `development/m4-01` `d495bac` adds documents and tests only | historical release `~/dincharya-release-89e603bb251e`; work: `~/dincharya-m4-main` | #60 | Installed and accepted. Step 14, maintenance and weekly restore passed |
+| M5 Daily companion | `development/m5-integration-01` `e63985e` | `~/dincharya-m4-replay` (sic); release folder: `~/dincharya-release-e63985edc0f0` | #62 | Accepted · all seven owner checks passed |
+| **M6 Reliability, installed** | `development/m6-integration-01` `95a5397` (code `7854e91`) | `~/dincharya-m6` | #63 | Accepted at `95a539772795`. Six checks passed including actual sleep and network recovery |
+| M7 Arogya | `development/m7-arogya-01` `47d016d` (code `0dbb337`) | `~/dincharya-m7` |  #65 | Qualified, reviewed. Detached release verified, next attended upgrade |
 | M8 Vittiya | `development/m8-vittiya-02` `dfbf65a214d6` | `~/dincharya-release-dfbf65a214d6` | #66 | [Bill tracking](M8-RELEASE.md) with replay, timing and re-link corrections. See native evidence |
 | M9 Atma-Chintan | `development/m9-chintan-01` `febc954a045f` | `~/dincharya-release-febc954a045f` | #67 | [Reflection](M9-CHINTAN.md), old unanswered buttons close after opt-out. See native evidence |
 | This page, roadmap | `docs/codex-handoff-01` | `~/dincharya-codex` | see the PR list | Documents only, on top of M6 |
@@ -69,7 +69,7 @@ One additive step for each release. The upgrade tool applies exactly one step, s
 | --- | --- | --- |
 | up to `e0039_03` | M4, installed | Frozen, never edited |
 | `m5/e0040_00` | M5 | One table, `beta.daily_notice`, for Later, Done and the morning message. Frozen, because M5 is sealed |
-| `m6/e0041_00` | M6 | `beta.trouble`, `beta.last_look`; held messages no longer block `recording_ready()`. Frozen unless a defect is found before the installation |
+| `m6/e0041_00` | M6 | `beta.trouble`, `beta.last_look`; held messages no longer block `recording_ready()`. Installed and accepted at e0041. Keep the migration frozen |
 | `m7/e0042_00` | M7 | `beta.routine`, `routine_schedule`, `routine_record` in schema `beta` (a new schema would change the rehearsal tool). Not journaled: no reminder comes from it (D29) |
 | `m8/e0043_00` | M8 | `beta.bill`, `bill_schedule`, `bill_payment`; amounts in whole paise |
 | `m9/e0044_00` | M9 | `beta.reflection_question`, `reflection_setting` and three nullable columns on `daily_notice` |
@@ -96,13 +96,13 @@ Rollback is possible only before the cutover of an upgrade; afterwards recovery 
 
 On 29 December the owner accepted all seven recommendations ([D34](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026)).
 M6 includes the Google Drive copy, off by default. The owner must authorize account connection and personal uploads separately.
-M3 and M4 are accepted (D35). Reopen only on a new defect.
+M1 through M6 are accepted (D35 and D36). Reopen only on a new defect.
 
 ## 8. Work packages
 
 1. Preserve [M7 qualification](M7-AROGYA.md#evidence) and the [M4 maintenance result](M4-RELEASE.md) from `d495bac`.
 2. Keep the accepted M3 and M4 record. A new defect gets a failing synthetic example first.
-3. Detached M5–M9 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) after M4. The next owner action is M5.
+3. Detached M7–M9 candidates and pins are checked. Follow the [attended sequence](PERSONAL-UPGRADES.md) starting at M7.
 4. Retain M8 and M9 worker and migration results. See #69–#75 for separate drafts. Serialize schema changes and rehearse from each previous release.
 5. Select remaining [personal work packages](PERSONAL-PACKAGES.md) by use. Track renewal before 1 February 2027 and the [calendar refresh](CALENDAR-REFRESH.md) by 2 November 2027.
 

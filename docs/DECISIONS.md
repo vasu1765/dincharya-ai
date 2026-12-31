@@ -1,5 +1,17 @@
 # Development decisions
 
+<a id="d36"></a>
+## D36 — Acceptance through M6 and next personal release (31 December 2026)
+
+The owner accepts M1 through M6. Preserve M3 and M4 under D35 and the earlier maintenance and restore evidence.
+All seven M5 checks passed. The owner installed M6 at `95a539772795` after a populated migration rehearsal preserved the full inventory.
+Backup, restore, migration and cutover passed. The later report closes all six M6 checks, including physical laptop sleep,
+late reminders, commands while offline and internet outage recovery. Personal participation is complete through M6.
+
+Use the [attended guide](engineering/PERSONAL-UPGRADES.md) starting at M7, followed by M8 and M9 in order.
+Keep the three qualified candidates and native evidence pinned. Continue independent development in drafts.
+Google Drive connection and transfers and local inference stay deferred.
+
 <a id="d35"></a>
 ## D35 — Owner acceptance of M3 and M4 and release order
 

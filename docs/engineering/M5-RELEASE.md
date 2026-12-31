@@ -1,7 +1,7 @@
 # Milestone 5 release and personal acceptance
 
-**Engineering qualified.** The [roadmap choices](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026) are approved.
-M4 acceptance is complete ([D35](../DECISIONS.md#d35)). M5 is the first attended installation. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
+**Accepted on owner evidence, 31 December 2026 ([D36](../DECISIONS.md#d36)).** All seven personal checks passed. Keep the earlier backup and restore evidence.
+The attended sequence continues with [M7](PERSONAL-UPGRADES.md). Retain the steps below for reference.
 
 ## What is new
 

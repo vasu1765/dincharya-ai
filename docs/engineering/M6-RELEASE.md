@@ -1,7 +1,7 @@
 # Milestone 6 release and personal acceptance
 
-**Engineering qualified.** The [roadmap choices](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026) are approved.
-Under D35, M6 installation follows personal acceptance of M5. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
+**Accepted on owner evidence, 31 December 2026 ([D36](../DECISIONS.md#d36)).** Installed at `95a539772795`. The owner confirmed the migration rehearsal preserved the inventory, backup, restore, migration and cutover passed, and all six personal checks passed, including real laptop sleep, missed reminders, an offline command and an internet outage.
+The attended sequence continues with [M7](PERSONAL-UPGRADES.md). Retain the steps below for reference.
 
 ## What is new
 
@@ -37,4 +37,4 @@ release's own folder. If the bot stopped in the middle of sending, look at that 
 - Several crashes within seconds can use up the tries of one reminder, or cause a pause of two minutes.
 - If Telegram refuses the answer about being off, it is not repeated.
 - From 100 newer study reports in one goal on, a report for an earlier day leaves the revision date as it is.
-- The sleep of the laptop was only simulated in the tests.
+- Engineering simulated sleep. The owner later confirmed recovery after actual laptop sleep.

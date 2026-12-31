@@ -1,7 +1,7 @@
 # Milestone 7 release and personal acceptance
 
 **Engineering qualified.** The [roadmap choices](../DECISIONS.md#d34--personal-roadmap-answers-29-december-2026) are approved.
-Under D35, M7 installation follows personal acceptance of M6. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
+M6 is accepted ([D36](../DECISIONS.md#d36)). M7 is the next attended upgrade. See the [combined checklist](PERSONAL-UPGRADES.md) for the exact revision and commands.
 
 ## What is new
 

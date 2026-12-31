@@ -1,7 +1,8 @@
 # Dincharya AI — handoff
 
 **29 December 2026.** M2 accepted (D28). The owner accepted M3 and M4 including both Sanskrit checks, the natural-language request and maintenance (D35).
-M4 is the installed release. M5, M6 and M7 have verified detached candidate folders for the sequential owner upgrades.
+**31 December 2026.** M1 through M6 are personally accepted (D36). The installed release is M6 `95a539772795`.
+M7 Arogya is next, followed by M8 and M9. Keep all three qualified pins and the native engineering records.
 All seven [roadmap decisions](PERSONAL_ROADMAP.md) are accepted (D34). M5–M7 passed engineering qualification.
 Follow the [personal checks and sequential upgrades](engineering/PERSONAL-UPGRADES.md). The owner controls installation, live operation and merge to main.
 M8 and M9 passed disposable PG17 and worker qualification. See [handoff](engineering/CODEX-HANDOFF.md) and [remaining work](engineering/PERSONAL-PACKAGES.md).
