@@ -127,6 +127,8 @@ def span(monday, names):
 
 class Arogya(Tracker):
     domain = "arogya"
+    steps_available = False
+    steps_help = "/steps Yoga shows your own steps. To add or replace them, send /steps Yoga | First step | Next step. To clear, send /steps Yoga | -"
     failed = FAILED
     prefix = "ar/undo/"
     undo_call = "undo_routine_record(%s,%s,%s)"
@@ -147,6 +149,8 @@ class Arogya(Tracker):
     # -- messages ------------------------------------------------------------------------------------------------
     def meant(self, text, now):
         """What `text` asks of routines, or None when it is something else, a question is waiting or routines are off."""
+        if self.steps_available and text.partition(" ")[0].casefold() == "/steps":
+            return "steps", text.partition(" ")[2]
         found = read(text, now)
         if found is None or found == ("show",):
             return found
@@ -157,7 +161,7 @@ class Arogya(Tracker):
     def beside(self, text, now):
         """Whether the answer to `text` asks nothing, so that an open question can stay open."""
         found = self.meant(text, now)
-        return found is not None and found[0] != "track"
+        return found is not None and found[0] not in ("track", "steps")
 
     def message(self, request, text, m, now):
         """The reply to a sentence about a routine, or None when `text` is something else."""
@@ -168,6 +172,8 @@ class Arogya(Tracker):
 
     def reply_to(self, found, text, sent, now):
         what, *rest = found
+        if what == "steps":
+            return self.steps(*rest) if self.enabled() else (OFF, None)
         if what == "show":
             return (self.week(now) if self.enabled() else OFF), None
         if what == "track":
@@ -204,6 +210,37 @@ class Arogya(Tracker):
     @staticmethod
     def done(name, day, minutes, now):
         return f"{name} · {when(day, now.astimezone(IST).date())}" + (f" · {spoken(minutes)}." if minutes else ".")
+
+    # -- owner-written routine steps -----------------------------------------------------------------------------
+    def steps(self, command):
+        """The owner's own checklist, displayed on request. The preview keeps the revision it showed."""
+        title, *items = [part.strip() for part in command.split("|")]
+        if not title or len(items) > 8 or any(not step.isprintable() or not 1 <= len(step) <= 120 for step in items):
+            return self.steps_help + " Use up to 8 steps of 120 characters each.", None
+        found = self.routine(title)
+        if not found:
+            return "Choose a tracked routine from /arogya.", None
+        routine, name, *_ = found
+        row = self.sql("routine_steps(%s,%s,%s)", routine).fetchone()
+        if not row:
+            return "That routine changed. Check /arogya.", None
+        version, saved = row
+
+        def numbered(lines):
+            return "\n".join(f"{i}. {line}" for i, line in enumerate(lines, 1))
+
+        if not items:
+            return (f"Your steps for {name}\n{numbered(saved)}" if saved else f"No steps for {name} yet. {self.steps_help}"), None
+        if items == ["-"]:
+            items = []
+        if items == saved:
+            return f"Your steps for {name} are already the same.", None
+        before = f"\nCurrent steps\n{numbered(saved)}" if saved else ""
+        after = f"\nNew steps\n{numbered(items)}" if items else ""
+        action = ("routine", "steps", routine, version, items)
+        button = "Save" if items else "Clear"
+        return (f"{button} your steps for {name}?{before}{after}",
+                [[(button, action), ("Cancel", ("routine", "no"))]])
 
     # -- starting a routine --------------------------------------------------------------------------------------
     def track(self, name, goal):
@@ -246,6 +283,11 @@ class Arogya(Tracker):
         def reply():
             if not self.enabled():
                 return OFF, None
+            if what == "steps":
+                saved, = self.sql("set_routine_steps(%s,%s,%s,%s::integer,%s::text[])", *rest).fetchone()
+                if not saved:
+                    return "That routine changed. Check /steps with its name.", None
+                return ("Steps saved." if rest[-1] else "Steps cleared."), None
             if what == "record":
                 return answer
             if what == "track":

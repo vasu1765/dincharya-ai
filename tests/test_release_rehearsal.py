@@ -123,13 +123,16 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth = RUNNER["STAGES"]
+        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, routine = RUNNER["STAGES"]
         scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration, fourth.rehearsal,
                   fourth.migration, fifth.rehearsal, fifth.migration, sixth.rehearsal, sixth.migration, seventh.rehearsal, seventh.migration,
-                  eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration]
-        self.assertEqual(len(set(scopes)), 18)
+                  eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration, routine.rehearsal, routine.migration]
+        self.assertEqual(len(set(scopes)), 20)
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth,
-                                                                               fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth])
+                                                                               fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth, routine, routine])
+        self.assertIn("beta.routine_step_list') IS  NULL", routine.schema)
+        self.assertIn("beta.routine_step_list') IS NOT NULL", routine.result)
+        self.assertEqual([name[:8] for name, _, _ in routine.chain(ROOT)], ["e0047_00"])
         self.assertIn("beta.reflection_question') IS  NULL", ninth.schema)
         self.assertIn("beta.reflection_question') IS NOT NULL", ninth.result)
         self.assertEqual([name[:8] for name, _, _ in ninth.chain(ROOT)], ["e0044_00"])
