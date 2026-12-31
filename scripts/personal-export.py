@@ -135,7 +135,9 @@ PARTS = {
     "learning-cards": (f"""SELECT c.id AS card,g.title AS goal,t.title AS topic,c.question,c.answer,{ist('c.created')} AS created
         FROM adhyayan.card c JOIN adhyayan.goal g ON g.id=c.goal JOIN adhyayan.topic t ON t.id=c.topic""",
                        "goal,topic,created,card", "SELECT count(*) FROM adhyayan.card"),
-    "learning-card-attempts": (f"""SELECT a.id AS attempt,a.card,{ist('a.started')} AS started,a.back IS NOT NULL AS revealed,
+    "learning-card-attempts": (f"""SELECT a.id AS attempt,a.card,{ist('a.started')} AS started,
+        EXISTS(SELECT FROM beta.ui_call u WHERE u.reply_update=a.back AND u.epoch=a.epoch
+               AND u.method='sendMessage' AND u.state='received') AS revealed,
         a.rating,{ist('a.rated_at')} AS rated FROM adhyayan.card_attempt a""",
                                "started,attempt", "SELECT count(*) FROM adhyayan.card_attempt"),
     "learning-revision": ("""SELECT i.due::text AS due,g.title AS goal,t.title AS topic,i.box AS step,i.last_result,i.goal AS goal_id

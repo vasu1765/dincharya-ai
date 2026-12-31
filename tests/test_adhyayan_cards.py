@@ -80,6 +80,20 @@ class Cards(TestCase):
         action.return_value = ("repeat", "again")
         self.assertIn("Already rated: Again", w.press(mid, f"ad/recalled/{w.attempt}")["reply"])
 
+    def test_reveal_replay_never_fabricates_a_rating_or_an_answer_receipt(self):
+        w = World()
+        mid, _, reveal = w.say("/recall " + TITLE)["buttons"][0]
+        action = Mock()
+        w.review.study.sql = action
+        for status, value, text in (("shown", None, "Already revealed"), ("shown", "again", "Already rated: Again"),
+                                    ("unconfirmed", None, "confirm delivery")):
+            action.return_value = (status, value)
+            self.assertIn(text, w.press(mid, reveal)["reply"])
+        action.return_value = ("replay", None)
+        w.review.reply = Mock(side_effect=AssertionError("answer update reused for a different reply"))
+        w.press(mid, reveal)
+        w.review.reply.assert_not_called()
+
     def test_off_before_save_and_no_deck_fallback(self):
         w = World()
         w.attempt = None

@@ -84,7 +84,7 @@ def m9_files():
 def card_files():
     """A13 is a separate opt-in fixture following the M9 schema."""
     from tools.uat.isolated.environment import pinned_files
-    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/cards", "MANIFEST.sha256", ("e0045_00_cards.sql",))]
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/cards", "MANIFEST.sha256", ("e0045_00_cards.sql", "e0045_01_reveal_receipts.sql"))]
 
 
 class Postgres:

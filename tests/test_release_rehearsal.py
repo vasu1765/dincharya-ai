@@ -132,7 +132,7 @@ class ReleaseChainTests(unittest.TestCase):
                 self.assertEqual(RUNNER["stage_of"]({"scope": scope}), stage)
         self.assertIn("adhyayan.card') IS  NULL", cards.schema)
         self.assertIn("adhyayan.card') IS NOT NULL", cards.result)
-        self.assertEqual([name[:8] for name, _, _ in cards.chain(ROOT)], ["e0045_00"])
+        self.assertEqual([name[:8] for name, _, _ in cards.chain(ROOT)], ["e0045_00", "e0045_01"])
         self.assertIn("beta.reflection_question') IS  NULL", ninth.schema)
         self.assertIn("beta.reflection_question') IS NOT NULL", ninth.result)
         self.assertEqual([name[:8] for name, _, _ in ninth.chain(ROOT)], ["e0044_00"])

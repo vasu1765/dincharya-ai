@@ -22,3 +22,18 @@ and saving and revealing a card on the earlier topic. Final scoped inventory was
 The e0045 schema and procedure belong to this draft only. Keep personal upgrades through M9 on their own revisions.
 
 The first version uses plain text and a vertical bar as a field separator. Card editing, bulk import and automatic plan changes are outside this draft.
+
+## Answer delivery and self-rating after a crash
+
+An attempt reserves the answer before Telegram returns its receipt. The first implementation treated this reservation as a reveal in the export.
+The follow-up e0045_01 keeps e0045_00 byte-for-byte and fences the original request. It cannot reserve a second reply using the same update number.
+A later Reveal with no confirmed send directs the owner to a fresh /recall. A confirmed send directs the owner to the answer's rating controls.
+A repeated rating reports the original choice. Export sets revealed only for a received sendMessage matching the original answer request and epoch.
+
+The revised L2-AD-CARDS-EXPORT exercised a crash window before the outgoing answer ticket, a delivered answer with a lost receipt,
+a failed rating on that unconfirmed message, a restart and an ordinary reveal with Again. The first synthetic check assumed chronological
+order within one exported minute. Comparing by the attempt UUID instead verifies precisely which answer has the receipt.
+The final case passed on disposable PostgreSQL 17 through the actual worker. The export contained three attempts, one confirmed answer and one rating.
+The populated M9 → card rehearsal was repeated only for the changed migration path. Both pinned files, e0045_00 and e0045_01,
+passed L3-CARDS-UPGRADE in 356.3 seconds including failure injection, rollback, retry, backup comparison and retained-topic use.
+The scoped inventory was empty. The earlier result above covers the initial draft only.

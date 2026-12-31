@@ -245,7 +245,7 @@ def m9_chain(checkout):
 
 
 def card_chain(checkout):
-    return suffix_chain(checkout, ("cards",), ["e0045_00"])
+    return suffix_chain(checkout, ("cards",), ["e0045_00", "e0045_01"])
 
 
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
