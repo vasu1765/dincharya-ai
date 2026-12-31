@@ -132,7 +132,7 @@ class ReleaseChainTests(unittest.TestCase):
                                                                                fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth, poll, poll])
         self.assertIn("beta.poll_receipt') IS  NULL", poll.schema)
         self.assertIn("beta.poll_receipt') IS NOT NULL", poll.result)
-        self.assertEqual([name[:8] for name, _, _ in poll.chain(ROOT)], ["e0048_00"])
+        self.assertEqual([name[:8] for name, _, _ in poll.chain(ROOT)], ["e0048_00", "e0048_01"])
         self.assertIn("beta.reflection_question') IS  NULL", ninth.schema)
         self.assertIn("beta.reflection_question') IS NOT NULL", ninth.result)
         self.assertEqual([name[:8] for name, _, _ in ninth.chain(ROOT)], ["e0044_00"])

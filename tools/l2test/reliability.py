@@ -458,6 +458,82 @@ def idle_cursor(env):
         api.get_updates = original
 
 
+def idle_cutover(env):
+    """M9 crash after a durable reply but before its release gate ack. Only synthetic development rows."""
+    check(hasattr(env.api, "next_update"), "simulator required")
+    api = env.api
+    env.stop_worker()
+    check(env.q("SELECT count(*) FROM beta.poll_receipt") == [(0,)], "a clean cutover fixture is required")
+    # The predecessor's response was reserved, received, but its final ack did not commit.
+    with api.cond:
+        number = api.user_send("/tomorrow")
+        api.updates[-1]["message"]["date"] -= 120
+        api.next_update = number - 110
+        low = api.user_send("/today")
+    env.admin.execute("UPDATE beta.cutover_progress SET cursor_id=%s", (number,))
+    env.admin.execute("INSERT INTO beta.ui_call(epoch,reply_update,method,state) "
+                      "SELECT epoch,%s,'sendMessage','received' FROM beta.authority", (number,))
+    mark = api.mark()
+    env.boot()
+    wait_notice(env, mark, "Today,", timeout=20)
+    check(not notices(env, mark, "Tomorrow,"), "a prior reply was run again")
+    items = env.q("SELECT request,transport,completed FROM beta.poll_receipt ORDER BY request")
+    check(len(items)==2 and [x[1] for x in items]==[number,low] and all(x[0]>number and x[2] for x in items),
+          "a pending number from the old program was assigned to a fresh command")
+    check(len(env.q("SELECT FROM beta.ui_call WHERE reply_update=%s", (number,))) == 1, "prior receipt changed")
+    running(env)
+
+
+def idle_drain(env):
+    """A crash after the first durable commit doesn't enable other queued presses. An empty poll ends recovery."""
+    from threading import Event
+    from .cases import confirmation, occurrences, press, say
+
+    check(hasattr(env.api, "next_update"), "local adapter required")
+    title = f"Idle {tag()}"
+    mid, payload = confirmation(say(env, f"Schedule {title} tomorrow at 9 AM"))
+    pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
+    api = env.api
+    env.stop_worker()
+    with api.cond:
+        api.updates.clear()                 # the saved preview was already confirmed
+        api.next_update -= 150
+        low = api.user_send("/today")
+        api.user_press(mid, payload)
+    committed, release = Event(), Event()
+    original = api.get_updates
+
+    def pause_confirmation(body):
+        if body.get("offset") == low + 1:
+            committed.set()
+            release.wait(30)
+            return {"ok": True, "result": []}
+        return original(body)
+
+    mark = api.mark()
+    api.get_updates = pause_confirmation
+    try:
+        env.boot()
+        check(committed.wait(20), "did not reach the confirmation boundary")
+        env.kill_worker()
+        check(env.q("SELECT recovering,completed FROM beta.poll_receipt ORDER BY request DESC LIMIT 1") == [(True, True)],
+              "first reply failed to persist the reset fence")
+    finally:
+        api.get_updates = original
+        release.set()
+    env.boot()
+    wait_notice(env, mark, OFF_PRESS, timeout=20)
+    check(sum("Today," in t for t in api.sent_texts(mark)) == 1, "restart repeated the first action")
+    check(not occurrences(env, pid), "restart lost the recovery fence")
+    until = time.monotonic() + 15
+    while env.q("SELECT recovering FROM beta.poll_receipt ORDER BY request DESC LIMIT 1") == [(True,)]:
+        check(time.monotonic() < until, "recovery remained after an empty queue")
+        time.sleep(0.1)
+    press(env, mid, payload)
+    check(len(occurrences(env, pid)) == 1, "a new press after a confirmed empty queue was ignored")
+    running(env)
+
+
 def idle_in_flight(env):
     """Crash immediately after Telegram took a fresh reply, before the worker finished the input receipt."""
     api = env.api
@@ -505,6 +581,6 @@ def idle_replay(env):
     running(env)
 
 
-CASES = [("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay), ("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+CASES = [("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-DRAIN", idle_drain), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay), ("RL-IDLE-CURSOR", idle_cursor), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]

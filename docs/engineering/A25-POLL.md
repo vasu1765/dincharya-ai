@@ -50,3 +50,38 @@ Integrate earlier optional suffixes explicitly before a shared candidate. Preser
 The upgrade starts recording identities only at installation. It cannot recover updates already confirmed away or expired at the provider.
 Data presented before the new ledger remains subject to existing freshness and downtime controls.
 The transport tests use a local adapter and synthetic identities throughout. Live delivery needs owner-operated rollout.
+
+## Second independent cursor review
+
+A read-only reviewer identified four failure windows. The harness now covers all four.
+The new worker activates only when the follow-up reader is present. Preserve the first experimental file and apply the two in order.
+
+1. The same owner, chat, message and button checks now run for receipt identity and for dispatch.
+   A malformed packet or a different sender cannot occupy the normalized key of the later valid private input.
+   A repeated press id resolves to the same request. A genuinely new press still requires the correct bot message and a live control.
+2. L2 RL-IDLE-DRAIN killed the disposable worker after the first lower input had committed, immediately before queue confirmation.
+   After restart the delivered input was recognized, the next queued press stayed fenced, and the worker accepted a new press
+   after a confirmed empty poll. The receipt fence survives a process death. The test uses a transport barrier.
+3. RL-IDLE-CUTOVER placed an M9 reply ticket at the old acknowledged floor. The old command had its receipt before the worker died.
+   The previous queue replay and a fresh lower request were both in the synthetic adapter. Only the new request got a reply.
+   A cold ledger skips the potentially occupied boundary when allocating new work. An exact pre-ledger message at the floor with an
+   earlier Telegram timestamp and an existing reply ticket is already consumed. Buttons carry no reliable press time.
+4. An expired confirmation on a retry becomes a fresh read, including after a backward clock jump. The release gate is checked again
+   after the long poll, before selecting or dispatching an item.
+
+An interrupted delivery, an interrupted callback acknowledgement and a genuine off interval were also checked on the new reader
+using RL-REPLY-LOST, RL-PRESS-LOST and RL-OFF. All three passed. Local tests include the receipt collision, invalid owner and bot input,
+restart, idle expiry, transaction abort and a release revoked during the long poll.
+
+## Final amended rehearsal
+
+`scripts/l3test.py rehearsal --case L3-POLL-UPGRADE` passed from a filled e0044 database with both e0048_00 and e0048_01 (383.5 seconds).
+The maintenance lock protected the worker and restore. The first container start attempt for this revision ended at the local Docker
+boundary, exit 125. Its scoped inventory was empty. The engine responded to a version read and the targeted case then passed with a fresh fixture.
+The previous stage was checked after injected failure. The restored result retained reports, a reflection question and the payment total,
+delivered its protected reminder once and then passed the idle cursor journey. No scoped containers, volumes or restore scratch directories remained.
+After the review patch the same three notification uncertainty and downtime cases passed on the new receipt schema.
+
+The provisional files in `database/experimental/poll_order` form one candidate upgrade over M9, with an ordered suffix check and matching release pin.
+The rehearsal scope is synthetic. Telegram confirmation cannot recover a message which the provider already removed. Persistent replay protection
+starts with new receipts, with the separate M9 handover control for an unfinished acknowledgement at the old gate floor.

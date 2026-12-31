@@ -3,19 +3,50 @@ import hashlib
 import json
 import time
 
+from dincharya.attended_gateway import identity, positive, private
+
 
 BATCH_LIMIT = 100
 CONFIRM_FOR_SECONDS = 60
 
 
-def event_key(update):
-    """Keep a stable replay key without storing text, schedule data or button payloads."""
+def owner_event(update, owner, bot):
+    """Return a routable owner message or press. Rejected input cannot consume a valid receipt identity."""
+    if not isinstance(update, dict) or not positive(update.get("update_id")):
+        return None
+    if set(update) == {"message", "update_id"}:
+        item = msg = update["message"]
+        callback = None
+    elif set(update) == {"callback_query", "update_id"}:
+        item = callback = update["callback_query"]
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]
+                or not isinstance(item.get("data"), str) or not item["data"]):
+            return None
+        msg = callback.get("message")
+        if not isinstance(msg, dict) or not identity(msg.get("from"), bot, True):
+            return None
+    else:
+        return None
+    if (not isinstance(msg, dict) or not positive(msg.get("message_id"))
+            or not identity(item.get("from"), owner, False) or not private(msg.get("chat"), owner)):
+        return None
+    if callback is None and type(msg.get("date")) is not int:
+        return None
+    return msg, callback
+
+
+def event_stamp(update):
     msg = update.get("message")
-    press = update.get("callback_query")
-    if isinstance(msg, dict) and isinstance(msg.get("chat"), dict) and msg.get("message_id"):
-        key = ("message", msg["chat"].get("id"), msg["message_id"])
-    elif isinstance(press, dict) and press.get("id"):
-        key = ("callback", press["id"])
+    stamp = msg.get("date") if isinstance(msg, dict) else None
+    return stamp if type(stamp) is int and 0 < stamp < 2**32 else None
+
+
+def event_key(update, owner, bot):
+    """Keep a stable replay key without retaining text, schedule data or button payloads."""
+    routed = owner_event(update, owner, bot)
+    if routed is not None:
+        msg, press = routed
+        key = ("callback", press["id"]) if press is not None else ("message", owner, msg["message_id"])
     else:
         # Unroutable input is still terminal. Keep malformed redeliveries separate from a later valid event.
         key = ("other", update)
@@ -31,7 +62,7 @@ class Queue:
         self.gate = gate
         self.confirm = 0
         self.observed_at = 0
-        self.reset = False
+        self.reset = None   # a restart may inherit a reset with more buttons queued
 
     def poll(self, telegram, floor):
         # Confirm only an exact, durably finished head that we just observed, never a saved high number on an idle queue.
@@ -39,9 +70,13 @@ class Queue:
         self.confirm = 0
         self.duplicate = False
         batch = telegram.poll(offset, limit=BATCH_LIMIT)
+        if self.gate("check") < 0:
+            raise RuntimeError("Worker stopped during poll")
         if not isinstance(batch, list) or len(batch) > BATCH_LIMIT:
             raise ValueError("Unexpected polling batch")
         if not batch:
+            if self.reset is not False:
+                self.conn.execute("SELECT beta.poll_drained(%s,%s)", self.actor)
             self.reset = False
             return []
         self.observed_at = time.time()
@@ -53,7 +88,7 @@ class Queue:
         for i, original in enumerate(batch):
             raw = ids[i]
             request, done, recovering = self.conn.execute(
-                "SELECT * FROM beta.poll_reserve(%s,%s,%s,%s,%s)", (*self.actor, floor, raw, event_key(original))).fetchone()
+                "SELECT * FROM beta.poll_reserve_v2(%s,%s,%s,%s,%s,%s)", (*self.actor, floor, raw, event_key(original, *self.actor), event_stamp(original))).fetchone()
             if done:
                 continue
             if request < floor:

@@ -113,8 +113,9 @@ SCHEMA_E0042, SCHEMA_M8 = (SCHEMA_M7.rstrip(";") + M8.format(n) for n in ("", "N
 M9 = (" AND to_regclass('beta.reflection_question') IS {0} NULL AND to_regclass('beta.reflection_setting') IS {0} NULL"
       " AND to_regprocedure('beta.reserve_reflection(bigint,bigint,uuid[])') IS {0} NULL;")
 SCHEMA_E0043, SCHEMA_M9 = (SCHEMA_M8.rstrip(";") + M9.format(n) for n in ("", "NOT"))
-POLL_ORDER = (" AND to_regclass('beta.poll_receipt') IS {0} NULL"
-              " AND to_regprocedure('beta.poll_reserve(bigint,bigint,bigint,bigint,bytea)') IS {0} NULL"
+POLL_ORDER = (" AND to_regprocedure('beta.poll_drained(bigint,bigint)') IS {0} NULL"
+              " AND to_regclass('beta.poll_receipt') IS {0} NULL"
+              " AND to_regprocedure('beta.poll_reserve_v2(bigint,bigint,bigint,bigint,bytea,bigint)') IS {0} NULL"
               " AND to_regprocedure('beta.poll_finish(bigint,bigint,bigint)') IS {0} NULL;")
 SCHEMA_E0044, SCHEMA_POLL = (SCHEMA_M9.rstrip(";") + POLL_ORDER.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
@@ -246,7 +247,7 @@ def m9_chain(checkout):
 
 
 def poll_chain(checkout):
-    return suffix_chain(checkout, ("poll_order",), ["e0048_00"])
+    return suffix_chain(checkout, ("poll_order",), ["e0048_00", "e0048_01"])
 
 
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.

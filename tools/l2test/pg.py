@@ -83,7 +83,7 @@ def m9_files():
 
 def cursor_files():
     from tools.uat.isolated.environment import pinned_files
-    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/poll_order", "MANIFEST.sha256", ("e0048_00_poll_order.sql",))]
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/poll_order", "MANIFEST.sha256", ("e0048_00_poll_order.sql", "e0048_01_epoch_recovery.sql"))]
 
 
 class Postgres:
