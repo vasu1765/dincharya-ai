@@ -124,12 +124,15 @@ class ReleaseChainTests(unittest.TestCase):
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
         stages = RUNNER["STAGES"]
-        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, cards = stages
+        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, cards, history = stages
         scopes = [scope for stage in stages for scope in (stage.rehearsal, stage.migration)]
-        self.assertEqual(len(set(scopes)), 20)
+        self.assertEqual(len(set(scopes)), 22)
         for stage in stages:
             for scope in (stage.rehearsal, stage.migration):
                 self.assertEqual(RUNNER["stage_of"]({"scope": scope}), stage)
+        self.assertIn("beta.yesterday(bigint,bigint)') IS  NULL", history.schema)
+        self.assertIn("beta.yesterday(bigint,bigint)') IS NOT NULL", history.result)
+        self.assertEqual([name[:8] for name, _, _ in history.chain(ROOT)], ["e0046_00"])
         self.assertIn("adhyayan.card') IS  NULL", cards.schema)
         self.assertIn("adhyayan.card') IS NOT NULL", cards.result)
         self.assertEqual([name[:8] for name, _, _ in cards.chain(ROOT)], ["e0045_00", "e0045_01"])

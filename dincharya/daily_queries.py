@@ -19,6 +19,9 @@ ALIASES = {
         "are there any appointments scheduled for today", "what is scheduled for today", "what is on today",
         "आज मेरी दिनचर्या क्या है", "aaj mera schedule kya hai",
     ),
+    "/yesterday": ("what did i have yesterday", "what was on yesterday", "what was scheduled yesterday",
+                   "what was my schedule yesterday", "which reminders did i get yesterday",
+                   "kal kya tha", "कल क्या था", "कल कौन से रिमाइंडर आए"),
     "/tomorrow": ("what is scheduled for tomorrow", "what is my schedule tomorrow", "what is on tomorrow"),
     "/upcoming": ("what are my upcoming appointments", "what have i planned for the next seven days", "/week", "what is my schedule this week",
                   "what is on this week", "this week", "week"),
@@ -31,7 +34,7 @@ ALIASES = {
 }
 EXAMPLES = """Schedule in IST. You see a preview before anything is saved.
 
-/today · /tomorrow · /week · /upcoming · /rules · /panchang · /status · /date · /settings · /help
+/yesterday · /today · /tomorrow · /week · /upcoming · /rules · /panchang · /status · /date · /settings · /help
 Or ask “What’s my schedule today?” or “What’s the tithi today?”
 
 Once: Schedule Dentist tomorrow at 5 PM; 1 hour before
@@ -105,6 +108,22 @@ def read_command(text):
 
 def reminder_text(offsets):
     return ui.reminders(offsets)
+
+
+def yesterday(rows, now):
+    """One line per retained appointment, one status per reminder in due order."""
+    day = now.astimezone(IST).date() - timedelta(days=1)
+    lines = [f"Yesterday · {ui.day(day)} (IST)", "Scheduled times · reminder results in due order"]
+    for title, starts, statuses in rows[:AGENDA_ROWS]:
+        marks = ", ".join(statuses) or "no reminders recorded"
+        lines.append(f"{ui.clock(starts.astimezone(IST))} · {title} · {marks}")
+    if not rows:
+        lines.append("No retained appointments for that day.")
+    if len(rows) > AGENDA_ROWS:
+        lines.append("More appointments exist.")
+    if rows:
+        lines.append("Sent means Telegram confirmed the message. Unconfirmed means delivery is unknown.")
+    return ui.fit("\n".join(lines))
 
 
 def agenda(rows, now, command, more=None, day=None):
