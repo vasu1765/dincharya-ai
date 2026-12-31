@@ -53,3 +53,21 @@ and crossed-message checks. PG17 and the worker produced two calendar previews. 
 the exact proposal versions and receipts together. A late conflict left both proposals uncommitted. Earlier progress and calendar
 slots matched the prior state. The enclosing test transaction rolled back every activation. Keep the chat preview read-only
 until an owner-visible group control binds both proposals and replacement of an existing plan is atomic.
+
+## Replacement on a populated week
+
+The follow-up also tests replacing a pair after initial creation. Four real preview receipts come from the locally simulated conversation.
+The session-local allocator locks the goal and active or paused plan members before comparing their whole revision,
+coverage and individual dates. It retires the two outgoing rules with the existing calendar change function,
+then rechecks and inserts both incoming rules inside the same statement. One goal version advances. The test fixture
+supplies the group snapshot, so this trial grants no application role the ability to confirm either group.
+
+The first replacement test reached a conflicting change-review id when the same member was supplied twice.
+The function now refuses duplicate transport requests before retiring anything. The PG17 journey passed in 13.2 seconds with
+a partial old member set, duplicate new member, wrong receipt on member two after retirement, a valid replacement, replay
+and a conflicting external appointment. Failure left the original active times and every outstanding reminder in place.
+The temporary successful path left exactly the requested two times active and the same earlier study report.
+The outer rollback discarded the temporary function and all changes it made.
+
+The owner-visible confirmation, crash recovery around an actual group send, editing individual dates across the linked rules and
+reading the full group from the regular plan, export and restore views still require integration. The preview remains read-only.

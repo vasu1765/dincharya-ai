@@ -178,11 +178,20 @@ def group_atomic(env):
     first, _ = plan(env, f"Schedule {title} every Monday at 3:25 AM for 30 minutes until {end}; 15 minutes before")
     second, _ = plan(env, f"Schedule {title} every Saturday at 3:25 AM for 40 minutes until {end}; 15 minutes before")
     version = one(env, "SELECT version FROM adhyayan.goal WHERE id=%s", gid)[0]
-    frozen = one(env, """SELECT jsonb_agg(jsonb_build_object('call',c.id,'message',c.message,'rule',to_jsonb(p))
+
+    def preview_rows(a, b):
+        return one(env, """SELECT jsonb_agg(jsonb_build_object('call',c.id,'message',c.message,'rule',to_jsonb(p))
                          ORDER BY c.message)::text
                          FROM beta.ui_call c JOIN beta.proposal p ON p.id=c.proposal
                          WHERE c.chat=%s AND c.message IN (%s,%s) AND c.method='sendMessage' AND c.state='received'""",
-                 OWNER, first, second)[0]
+                 OWNER, a, b)[0]
+
+    frozen = preview_rows(first, second)
+    # Different weekdays so that the existing plan can stay active while the replacement is inspected.
+    third, _ = plan(env, f"Schedule {title} every Tuesday at 4:15 AM for 30 minutes until {end}; 15 minutes before")
+    fourth, _ = plan(env, f"Schedule {title} every Thursday at 6:25 AM for 45 minutes until {end}; 15 minutes before")
+    revised = preview_rows(third, fourth)
+    replacement = [m["rule"]["id"] for m in json.loads(revised)]
     members = json.loads(frozen)
     check([m["message"] for m in members] == [first, second], "missing paired previews")
     ids = [m["rule"]["id"] for m in members]
@@ -214,6 +223,51 @@ def group_atomic(env):
         else:
             raise AssertionError(f"expected refusal {expected}")
 
+    def live_week():
+        return one(env, """SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id)::text FROM (
+            SELECT r.id,r.revision,r.state,r.epoch,r.title,
+                (SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM beta.occurrence o WHERE o.rule=r.id) AS dates
+            FROM beta.proposal r JOIN adhyayan.plan l ON l.proposal=r.id
+            WHERE l.goal=%s AND r.state IN ('active','paused','pending')) x""", gid)[0]
+
+    def replace_week():
+        earlier = live_week()
+        pending = one(env, """SELECT array_agg(s.id ORDER BY s.id) FROM beta.slot s
+                             JOIN beta.occurrence o ON s.occurrence=o.id WHERE o.rule IN (%s,%s) AND s.state='pending'""", *ids)[0]
+        v = one(env, "SELECT version FROM adhyayan.goal WHERE id=%s", gid)[0]
+
+        def replace(snapshot=earlier, changed=revised):
+            return one(env, "SELECT pg_temp.apply_study_week(%s,%s,%s,%s,%s::jsonb,%s::jsonb)",
+                       OWNER, BOT, gid, v, changed, snapshot)
+
+        def intact():
+            check(live_week() == earlier and state()[3] == v, "failed replacement changed the prior plan or version")
+            check(env.q("SELECT id FROM beta.slot WHERE id=ANY(%s) AND state='pending' ORDER BY id", (pending,))
+                  == [(index,) for index in pending], "old reminders cancelled by failed replacement")
+            check(events(env, gid) == earlier_reports, "replacement changed completed work")
+
+        # Reject incomplete groups and duplicates. A mismatched second origin exercises rollback after both retirements.
+        earlier_reports = events(env, gid)
+        proposed = json.loads(revised)
+        for snapshot, new, expected in ((json.dumps(json.loads(earlier)[:1]), revised, "P1501"),
+                                         (earlier, json.dumps([proposed[0]] * 2), "P1502"),
+                                         (earlier, json.dumps([proposed[0], {**proposed[1], "message": third}]), "P1502")):
+            try:
+                with db.transaction():
+                    replace(snapshot, new)
+            except Exception as exc:
+                if getattr(exc, "sqlstate", None) != expected:
+                    raise
+            else:
+                raise AssertionError("invalid replacement accepted")
+            intact()
+        with db.transaction(force_rollback=True):
+            check(replace() == (2,), "group replacement did not install both")
+            check({str(r[0]) for r in rules(env, gid) if r[1] == "active"} == set(replacement), "mixed group")
+            check(not env.q("SELECT FROM beta.slot WHERE id=ANY(%s) AND state='pending'", (pending,)), "earlier times still due")
+            check(events(env, gid) == earlier_reports and state()[3] == v + 1, "report or goal revision changed twice")
+        intact()
+
     baseline = state()
     check(baseline[1:] == (0, 0, version), "preview already materialized")
     # Only this disposable session can call the candidate. Even its success is rolled back.
@@ -235,6 +289,7 @@ def group_atomic(env):
                 check(one(env, """SELECT count(*) FROM beta.occurrence o JOIN beta.slot s ON s.occurrence=o.id
                                   WHERE o.rule=%s AND o.enabled AND s.state='pending'""", rule)[0] >= 4, "missing reminders")
             refused("P1501")
+            replace_week()
             check(env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,)) == before,
                   "success or replay altered a previous report")
         unchanged()
