@@ -24,3 +24,32 @@ A single confirmation must recheck the goal version, every old revision and cale
 An error on the second member must restore the original group, all existing sessions and every earlier report.
 Move, skip and progress callbacks must resolve the member by its rule and session. Test a Sunday boundary and a stale preview across restart.
 Exercise a filled upgrade, rollback and export before making the new option writable. No personal data or model access is needed for this work.
+
+## Atomic creation trial
+
+Run `scripts/l2test.py --suite study --case L2-AD-GROUP-ATOMIC` in the existing disposable PG17 harness.
+The worker sends two ordinary weekly calendar previews for an invented goal through the local Telegram simulator.
+After both arrive, the harness captures the goal version, complete proposal rows and received message IDs.
+The case exercises initial creation on a goal with an earlier report and no previous plan.
+
+The test administrator creates a temporary SQL function in a rollback-only transaction.
+Under the calendar lock it rechecks the actor, bot, epoch, goal, exact receipts, full rules and expiry.
+Each member goes through the ordinary calendar decision and reminder materializer.
+A changed goal, expired second preview, duplicate member, mismatched message or replay must fail.
+An ordinary appointment approved after preview overlaps only the second member.
+The resulting range conflict must undo the first member, its dates, reminders and study link.
+The case compares the prior report and goal version and rolls back even the successful trial.
+
+The temporary function takes the harness snapshot as input. No application role receives access.
+For chat approval, persist that exact member set and goal revision at review time, bind them to a single
+received group preview and journal operation, and prevent individual approvals. Integrate replacement,
+member selection, restore and export before enabling Confirm. The ordinary single-rule read currently
+selects just the newest active or paused proposal. The trial deliberately keeps paired rules out of that view after rollback.
+
+## Transaction trial on a disposable database
+
+The last version of L2-AD-GROUP-ATOMIC passed in 11.4 seconds on WSL, including the duplicate-member
+and crossed-message checks. PG17 and the worker produced two calendar previews. A temporary SQL function then checked
+the exact proposal versions and receipts together. A late conflict left both proposals uncommitted. Earlier progress and calendar
+slots matched the prior state. The enclosing test transaction rolled back every activation. Keep the chat preview read-only
+until an owner-visible group control binds both proposals and replacement of an existing plan is atomic.

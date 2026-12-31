@@ -8,7 +8,7 @@ import time
 
 from .cases import IST, buttons, check, confirmation, next_minute_due, press, say, tag, texts
 from .pg import DB, REPO
-from .stage import OTHER
+from .stage import BOT, OTHER, OWNER
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -165,6 +165,86 @@ def week_preview(env):
     ask(env, f"/plan preview {title} | Mon 7pm 45 min | Mon 7:15pm 30 min", "overlap")
     check(rules(env, gid) == prior and active(env, gid) == original, "preview altered the existing plan")
     check(events(env, gid) == before, "preview altered prior reports")
+
+
+def group_atomic(env):
+    """Exercise two genuine received calendar previews without clicking either individual Confirm."""
+    title = f"Study {tag()}"
+    gid = make(env, title, "Preexisting lesson")
+    save(env, ask(env, f"/done {title} / Preexisting lesson 15 min"), "Report saved")
+    before = env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,))
+    check(len(before) == 1, "missing earlier report")
+    end = today() + timedelta(days=36)
+    first, _ = plan(env, f"Schedule {title} every Monday at 3:25 AM for 30 minutes until {end}; 15 minutes before")
+    second, _ = plan(env, f"Schedule {title} every Saturday at 3:25 AM for 40 minutes until {end}; 15 minutes before")
+    version = one(env, "SELECT version FROM adhyayan.goal WHERE id=%s", gid)[0]
+    frozen = one(env, """SELECT jsonb_agg(jsonb_build_object('call',c.id,'message',c.message,'rule',to_jsonb(p))
+                         ORDER BY c.message)::text
+                         FROM beta.ui_call c JOIN beta.proposal p ON p.id=c.proposal
+                         WHERE c.chat=%s AND c.message IN (%s,%s) AND c.method='sendMessage' AND c.state='received'""",
+                 OWNER, first, second)[0]
+    members = json.loads(frozen)
+    check([m["message"] for m in members] == [first, second], "missing paired previews")
+    ids = [m["rule"]["id"] for m in members]
+    db = env.admin
+
+    def apply(snapshot=frozen):
+        return one(env, "SELECT pg_temp.apply_study_week(%s,%s,%s,%s,%s::jsonb)", OWNER, BOT, gid, version, snapshot)
+
+    def state():
+        return one(env, """WITH pair AS (SELECT * FROM beta.proposal WHERE id IN (%s,%s)),
+                                dates AS (SELECT * FROM beta.occurrence WHERE rule IN (SELECT id FROM pair))
+                            SELECT (SELECT jsonb_agg(p ORDER BY p.id) FROM pair p),
+                                   (SELECT count(*) FROM dates),
+                                   (SELECT count(*) FROM beta.slot WHERE occurrence IN (SELECT id FROM dates)),
+                                   (SELECT version FROM adhyayan.goal WHERE id=%s)""", *ids, gid)
+
+    def unchanged():
+        check(not rules(env, gid) and state() == baseline, "partial plan or reminder survived")
+        check(env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,)) == before,
+              "previous report changed")
+
+    def refused(expected, snapshot=frozen):
+        try:
+            with db.transaction():
+                apply(snapshot)
+        except Exception as error:
+            if getattr(error, "sqlstate", None) != expected:
+                raise
+        else:
+            raise AssertionError(f"expected refusal {expected}")
+
+    baseline = state()
+    check(baseline[1:] == (0, 0, version), "preview already materialized")
+    # Only this disposable session can call the candidate. Even its success is rolled back.
+    with db.transaction(force_rollback=True):
+        db.execute((REPO / "tools/l2test/study_group.sql").read_text())
+        with db.transaction(force_rollback=True):
+            db.execute("UPDATE adhyayan.goal SET version=version+1 WHERE id=%s", (gid,))
+            refused("P1501")
+        with db.transaction(force_rollback=True):
+            db.execute("UPDATE beta.proposal SET expires=clock_timestamp() WHERE id=%s", (ids[1],))
+            refused("P1502")
+        refused("P1502", json.dumps([members[0], members[0]]))
+        refused("P1502", json.dumps([members[0], {**members[1], "message": first}]))
+        unchanged()
+        with db.transaction(force_rollback=True):
+            check(apply() == (2,), "expected both members")
+            check(len(rules(env, gid)) == 2 and all(row[1] == "active" for row in rules(env, gid)), "partial save")
+            for rule in ids:
+                check(one(env, """SELECT count(*) FROM beta.occurrence o JOIN beta.slot s ON s.occurrence=o.id
+                                  WHERE o.rule=%s AND o.enabled AND s.state='pending'""", rule)[0] >= 4, "missing reminders")
+            refused("P1501")
+            check(env.q("SELECT * FROM adhyayan.progress_event WHERE goal=%s ORDER BY id", (gid,)) == before,
+                  "success or replay altered a previous report")
+        unchanged()
+    # Approve a real calendar obstacle after both previews, outside the rollback trial.
+    saturday = today() + timedelta(days=7 + (5 - today().weekday()) % 7)
+    press(env, *plan(env, f"Schedule obstacle {tag()} on {saturday} at 03:45 for 25 minutes; none"))
+    with db.transaction(force_rollback=True):
+        db.execute((REPO / "tools/l2test/study_group.sql").read_text())
+        refused("23P01")
+        unchanged()
 
 
 def plan_approve(env):
@@ -788,7 +868,8 @@ def restart_question(env):
 CASES = [
     ("L2-AD-OPT-IN", opt_in), ("L2-AD-GOAL", goal), ("L2-AD-TOPICS-RESOURCES", topics), ("L2-AD-PLAN-APPROVE", plan_approve),
     ("L2-AD-PLAN-AFTER-SKIP", plan_after_skip),
-    ("L2-AD-WEEK-PREVIEW", week_preview), ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
+    ("L2-AD-WEEK-PREVIEW", week_preview), ("L2-AD-GROUP-ATOMIC", group_atomic),
+    ("L2-AD-PLAN-REJECT", plan_reject), ("L2-AD-PLAN-CONFLICT", plan_conflict), ("L2-AD-REPORT", report), ("L2-AD-REVIEW-DUE", review_due),
     ("L2-AD-QUIZ", quiz), ("L2-AD-SESSION-REMINDER", session_reminder), ("L2-AD-DONE-BUTTON", done_button), ("L2-AD-TWO-REMINDERS", two_reminders),
     ("L2-AD-EDGES", edges), ("L2-AD-LIFECYCLE", lifecycle), ("L2-AD-RESTART", restart),
     ("L2-AD-FOREIGN-ACTOR", foreign), ("L2-AD-PERSONAS", personas), ("L2-AD-DATA-RULES", data_rules), ("L2-AD-BACKUP", backup), ("L2-AD-EXPORT", export),
