@@ -102,10 +102,15 @@ M1 through M6 are accepted (D35 and D36). Reopen only on a new defect.
 
 The #75 Telegram defect reproduced against M9. WSL PG17 passed lower numbers, press expiry, restart and duplicate tests after the correction.
 The first rehearsal from M9 passed. The independent review led to a second pinned SQL file for identity and restart handling.
-Follow the published head of #75 for amended rehearsal evidence. Keep the same personal release pins.
+Both SQL files passed the populated upgrade together, including injected failure, recovery and one pending send.
+The worker replayed an undone payment at a lower update number beside a fresh command. Only the fresh amount counted.
+Keep the same personal release pins.
 #71 tracks a card reveal only after a confirmed reply. The card receipt amendment passed the populated rollback and restore.
-#73 carries both card files before the history reader. #74 exercised real proposal conflicts in a rolled-back transaction.
-#76 qualified optional routine steps and export with invented data. All remain development work.
+#73 carries both card files before the history reader. #74 created and replaced a pair in a rolled-back trial.
+The progress report survived and failure on the second replacement restored the old reminders. Chat remains preview-only.
+#76 passed the populated M9 routine steps upgrade, rollback, retry and export with invented data.
+#72 used saved Hindi and Hinglish through a dated choice and preview. #70 verified one warning across two failed
+synthetic copies and success on the third night. These drafts stay separate from the personal sequence.
 
 
 1. Preserve [M7 qualification](M7-AROGYA.md#evidence) and the [M4 maintenance result](M4-RELEASE.md) from `d495bac`.
