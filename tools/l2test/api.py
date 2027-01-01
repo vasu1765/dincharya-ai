@@ -3,7 +3,10 @@ The calendar, the schedules and the parts are made through the simulated Telegra
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 import re
+import runpy
 import secrets
+import sys
+from unittest.mock import patch
 from uuid import UUID
 
 from psycopg import sql
@@ -147,6 +150,11 @@ def lock(env):
         check((enabled, poller) == (True, True), "health")
         who = conn.execute("SELECT * FROM beta.reader_scope()").fetchone()
         refused(conn, "SELECT * FROM beta.bills(%s,%s)", (who[0] + 1, who[1]), "NoDataFound")
+        with patch.object(sys, "path", [str(REPO / "scripts"), *sys.path]):
+            tool = runpy.run_path(str(REPO / "scripts/rehearse-release-migration.py"))
+        count = lambda statement: env.q(tool[statement].rstrip(";"))[0][0]
+        everyone, others = count("SESSIONS"), count("SCRUB_SESSIONS")
+        check(others == everyone - 1 > 0, f"the nightly journal check must see the bot, and not the app's reader: {everyone} {others}")
     with env.pg.connect("personal_gateway", env.stage.keys["personal_gateway"]) as second:
         check(second.execute("SELECT beta.acquire()").fetchone() == (False,), "a second connection got the lock")
         refused(second, "SELECT * FROM beta.bills(%s,%s)", who, "NoDataFound")
@@ -189,6 +197,14 @@ def calendar(env):
     check(not on("Nap") and not on("Kirtan"), "a paused schedule has dates")
     check(on("Aarti") == [at(3, 5, 0), at(32, 5, 0)] and len(on("Harp")) in (2, 3) and on("Rent") and len(on("Chess")) in (5, 6) and on("Gala") == [at(20, 3, 20)], "repeated dates")
     check([row[3] for row in whole if row[1] == names["Aarti"]] == [True, True] and sum(row[3] for row in whole) == 2, "lunar mark")
+    who = env.q("SELECT recipient,bot FROM beta.authority")[0]
+    with env.pg.connect() as conn:              # a lunar birthday has its mark in the older table; nothing of this stays
+        conn.execute("BEGIN")
+        conn.execute("INSERT INTO beta.lunar_schedule VALUES(%s,'invented-birthday','ordinary',true,'sunrise','review')", (names["Gala"],))
+        conn.execute("SET LOCAL SESSION AUTHORIZATION personal_observer")
+        marks = conn.execute("SELECT lunar FROM beta.calendar(%s,%s,%s,%s) WHERE rule=%s", (*who, days[0], days[-1], names["Gala"])).fetchall()
+        conn.execute("ROLLBACK")
+    check(marks == [(True,)], f"a lunar birthday is not marked as lunar: {marks}")
     vigil = [n for n, rows in enumerate(daily) if any(row[1] == names["Vigil"] for row in rows)]
     check(vigil == [2, 3], f"overnight {vigil}")
     planned = next(row for row in whole if row[1] == names["Swim"] and row[4].astimezone(IST).replace(tzinfo=None) == at(6, 2, 20))

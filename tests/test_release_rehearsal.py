@@ -812,7 +812,7 @@ class ScrubTests(unittest.TestCase):
             if args[1] == "ps":
                 return b"db"
             statement = kwargs["data"].decode()
-            if RUNNER["SESSIONS"].rstrip(";") in statement:
+            if RUNNER["SCRUB_SESSIONS"].rstrip(";") in statement:
                 seen.append("s")
                 return (sessions if len(seen) == 1 or sessions_after is None else sessions_after).encode()
             if RUNNER["LOCKS"].rstrip(";") in statement:

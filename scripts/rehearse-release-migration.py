@@ -170,6 +170,8 @@ UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
 SESSIONS = ("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'"
             " AND pid<>pg_backend_pid();")
+# The app's service stays up at night. Its login only reads, so the journal check does not mind it; a migration does.
+SCRUB_SESSIONS = SESSIONS[:-1] + " AND usename IS DISTINCT FROM 'personal_observer';"
 AUTHORITY = "SELECT jsonb_build_object('epoch',epoch::text,'enabled',enabled) FROM beta.authority WHERE singleton;"
 
 
@@ -826,7 +828,7 @@ def scrub(container, operator_root, journal, tip, journal_custody):
     live, admin = reader(container), reader(container, "postgres")
 
     def quiet():
-        require(admin(SESSIONS) == "0", "no other client session on the parked database")
+        require(admin(SCRUB_SESSIONS) == "0", "no other client session on the parked database")
         require(live(LOCKS) == "0", "no checkpoint or authority advisory lock is held")
 
     quiet()

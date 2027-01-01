@@ -351,7 +351,7 @@ An own project is necessary: the release tools accept only `db` and `relay` in `
 | `personal-api.py start`, `stop` | Now, and from then on with the bot (`STATE/api/enabled`). `start` refuses beside an upgrade or renewal |
 | `enable`, Windows login | After the database is up, if `STATE/api/enabled` exists: the API starts in its own process. The bot does not wait; a failure stands in `STATE/api/service.log` and in `personal-api.py status` |
 | Bot stops, no internet, approval ended | API keeps reading. `/health` shows that the bot is not running. After the end of the approval the next Windows login starts neither |
-| Nightly maintenance 03:30 | API stays up. The database runs, and reads do not change what the backup compares |
+| Nightly maintenance 03:30 | API stays up. The database runs, and reads do not change what the backup compares. The journal check counts other connections, but not those of `personal_observer` |
 | Database stops | 503 `database_unavailable`; the next request tries again. No crash, no retry loop |
 | `disable`, `renew` | The API is stopped before the database is used: a renewal demands that no other client is connected (`upgrade-session.py:311`). A start still under way holds the operation lock, so the stop always comes after it |
 | `upgrade` | Refuses until `disable` was run, which stops the API. `personal-api.py start` refuses while an upgrade or renewal is at work |
