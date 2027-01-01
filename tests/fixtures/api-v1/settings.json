@@ -1,0 +1,43 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "language": "hinglish",
+  "place": "New Delhi",
+  "timezone": "Asia/Kolkata",
+  "lunar_convention": "purnimanta",
+  "intercalation": "ordinary",
+  "reminders_before": [
+   0,
+   15
+  ],
+  "usual_minutes": 45,
+  "morning_message": "07:00",
+  "parts": {
+   "learning": true,
+   "routines": true,
+   "bills": true,
+   "reflection": true
+  },
+  "study_windows": [
+   {
+    "weekdays": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "from": "18:00",
+    "to": "21:00"
+   },
+   {
+    "weekdays": [
+     7
+    ],
+    "from": "09:00",
+    "to": "12:00"
+   }
+  ]
+ }
+}

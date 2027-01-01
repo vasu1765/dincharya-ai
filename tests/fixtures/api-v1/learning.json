@@ -1,0 +1,51 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "enabled": true,
+  "goals": [
+   {
+    "id": "5b0e6c1e-0000-4000-8000-000000000041",
+    "title": "Algebra",
+    "state": "active",
+    "target_date": "2027-06-30",
+    "weekly_minutes": 240,
+    "minutes": 95,
+    "topics_done": 1,
+    "topics": 6,
+    "next_topic": "Matrices",
+    "next_session": "2027-02-09T18:00:00+05:30",
+    "plan_state": "active",
+    "revision_due": 2
+   },
+   {
+    "id": "5b0e6c1e-0000-4000-8000-000000000042",
+    "title": "संस्कृत",
+    "state": "active",
+    "target_date": null,
+    "weekly_minutes": null,
+    "minutes": 0,
+    "topics_done": 0,
+    "topics": 0,
+    "next_topic": null,
+    "next_session": null,
+    "plan_state": null,
+    "revision_due": 0
+   },
+   {
+    "id": "5b0e6c1e-0000-4000-8000-000000000043",
+    "title": "Databases",
+    "state": "completed",
+    "target_date": "2027-01-31",
+    "weekly_minutes": null,
+    "minutes": 610,
+    "topics_done": 4,
+    "topics": 4,
+    "next_topic": null,
+    "next_session": null,
+    "plan_state": null,
+    "revision_due": 0
+   }
+  ]
+ }
+}

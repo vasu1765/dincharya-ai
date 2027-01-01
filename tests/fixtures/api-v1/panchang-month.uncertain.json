@@ -1,0 +1,287 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "month": "2027-02",
+  "place": "New Delhi",
+  "days": [
+   {
+    "date": "2027-02-01",
+    "sunrise": "2027-02-01T07:10:00+05:30",
+    "sunset": "2027-02-01T18:00:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 25,
+     "paksha": "krishna",
+     "name": "Krishna Dashami"
+    }
+   },
+   {
+    "date": "2027-02-02",
+    "sunrise": "2027-02-02T07:09:00+05:30",
+    "sunset": "2027-02-02T18:01:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 26,
+     "paksha": "krishna",
+     "name": "Krishna Ekadashi"
+    }
+   },
+   {
+    "date": "2027-02-03",
+    "sunrise": "2027-02-03T07:08:00+05:30",
+    "sunset": "2027-02-03T18:02:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 27,
+     "paksha": "krishna",
+     "name": "Krishna Dwadashi"
+    }
+   },
+   {
+    "date": "2027-02-04",
+    "sunrise": "2027-02-04T07:08:00+05:30",
+    "sunset": "2027-02-04T18:03:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 28,
+     "paksha": "krishna",
+     "name": "Krishna Trayodashi"
+    }
+   },
+   {
+    "date": "2027-02-05",
+    "sunrise": "2027-02-05T07:07:00+05:30",
+    "sunset": "2027-02-05T18:03:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 29,
+     "paksha": "krishna",
+     "name": "Krishna Chaturdashi"
+    }
+   },
+   {
+    "date": "2027-02-06",
+    "sunrise": "2027-02-06T07:07:00+05:30",
+    "sunset": "2027-02-06T18:04:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 30,
+     "paksha": "krishna",
+     "name": "Krishna Amavasya"
+    }
+   },
+   {
+    "date": "2027-02-07",
+    "sunrise": "2027-02-07T07:06:00+05:30",
+    "sunset": "2027-02-07T18:05:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 1,
+     "paksha": "shukla",
+     "name": "Shukla Pratipada"
+    }
+   },
+   {
+    "date": "2027-02-08",
+    "sunrise": "2027-02-08T07:05:00+05:30",
+    "sunset": "2027-02-08T18:06:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 2,
+     "paksha": "shukla",
+     "name": "Shukla Dwitiya"
+    }
+   },
+   {
+    "date": "2027-02-09",
+    "sunrise": "2027-02-09T07:04:00+05:30",
+    "sunset": "2027-02-09T18:06:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 3,
+     "paksha": "shukla",
+     "name": "Shukla Tritiya"
+    }
+   },
+   {
+    "date": "2027-02-10",
+    "sunrise": "2027-02-10T07:04:00+05:30",
+    "sunset": "2027-02-10T18:07:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 4,
+     "paksha": "shukla",
+     "name": "Shukla Chaturthi"
+    }
+   },
+   {
+    "date": "2027-02-11",
+    "sunrise": "2027-02-11T07:03:00+05:30",
+    "sunset": "2027-02-11T18:08:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 5,
+     "paksha": "shukla",
+     "name": "Shukla Panchami"
+    }
+   },
+   {
+    "date": "2027-02-12",
+    "sunrise": "2027-02-12T07:02:00+05:30",
+    "sunset": "2027-02-12T18:09:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 6,
+     "paksha": "shukla",
+     "name": "Shukla Shashthi"
+    }
+   },
+   {
+    "date": "2027-02-13",
+    "sunrise": "2027-02-13T07:01:00+05:30",
+    "sunset": "2027-02-13T18:10:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 7,
+     "paksha": "shukla",
+     "name": "Shukla Saptami"
+    }
+   },
+   {
+    "date": "2027-02-14",
+    "sunrise": "2027-02-14T07:01:00+05:30",
+    "sunset": "2027-02-14T18:10:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 8,
+     "paksha": "shukla",
+     "name": "Shukla Ashtami"
+    }
+   },
+   {
+    "date": "2027-02-15",
+    "sunrise": "2027-02-15T07:00:00+05:30",
+    "sunset": "2027-02-15T18:11:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 9,
+     "paksha": "shukla",
+     "name": "Shukla Navami"
+    }
+   },
+   {
+    "date": "2027-02-16",
+    "sunrise": "2027-02-16T06:59:00+05:30",
+    "sunset": "2027-02-16T18:12:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 10,
+     "paksha": "shukla",
+     "name": "Shukla Dashami"
+    }
+   },
+   {
+    "date": "2027-02-17",
+    "sunrise": "2027-02-17T06:58:00+05:30",
+    "sunset": "2027-02-17T18:13:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 11,
+     "paksha": "shukla",
+     "name": "Shukla Ekadashi"
+    }
+   },
+   {
+    "date": "2027-02-18",
+    "sunrise": "2027-02-18T06:57:00+05:30",
+    "sunset": "2027-02-18T18:13:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 12,
+     "paksha": "shukla",
+     "name": "Shukla Dwadashi"
+    }
+   },
+   {
+    "date": "2027-02-19",
+    "sunrise": "2027-02-19T06:56:00+05:30",
+    "sunset": "2027-02-19T18:14:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 13,
+     "paksha": "shukla",
+     "name": "Shukla Trayodashi"
+    }
+   },
+   {
+    "date": "2027-02-20",
+    "sunrise": "2027-02-20T06:56:00+05:30",
+    "sunset": "2027-02-20T18:15:00+05:30",
+    "tithi_at_sunrise": null
+   },
+   {
+    "date": "2027-02-21",
+    "sunrise": "2027-02-21T06:55:00+05:30",
+    "sunset": "2027-02-21T18:15:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 16,
+     "paksha": "krishna",
+     "name": "Krishna Pratipada"
+    }
+   },
+   {
+    "date": "2027-02-22",
+    "sunrise": "2027-02-22T06:54:00+05:30",
+    "sunset": "2027-02-22T18:16:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 17,
+     "paksha": "krishna",
+     "name": "Krishna Dwitiya"
+    }
+   },
+   {
+    "date": "2027-02-23",
+    "sunrise": "2027-02-23T06:53:00+05:30",
+    "sunset": "2027-02-23T18:17:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 18,
+     "paksha": "krishna",
+     "name": "Krishna Tritiya"
+    }
+   },
+   {
+    "date": "2027-02-24",
+    "sunrise": "2027-02-24T06:52:00+05:30",
+    "sunset": "2027-02-24T18:17:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 19,
+     "paksha": "krishna",
+     "name": "Krishna Chaturthi"
+    }
+   },
+   {
+    "date": "2027-02-25",
+    "sunrise": "2027-02-25T06:51:00+05:30",
+    "sunset": "2027-02-25T18:18:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 20,
+     "paksha": "krishna",
+     "name": "Krishna Panchami"
+    }
+   },
+   {
+    "date": "2027-02-26",
+    "sunrise": "2027-02-26T06:50:00+05:30",
+    "sunset": "2027-02-26T18:19:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 21,
+     "paksha": "krishna",
+     "name": "Krishna Shashthi"
+    }
+   },
+   {
+    "date": "2027-02-27",
+    "sunrise": "2027-02-27T06:49:00+05:30",
+    "sunset": "2027-02-27T18:19:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 22,
+     "paksha": "krishna",
+     "name": "Krishna Saptami"
+    }
+   },
+   {
+    "date": "2027-02-28",
+    "sunrise": "2027-02-28T06:48:00+05:30",
+    "sunset": "2027-02-28T18:20:00+05:30",
+    "tithi_at_sunrise": {
+     "ordinal": 23,
+     "paksha": "krishna",
+     "name": "Krishna Ashtami"
+    }
+   }
+  ],
+  "festivals": []
+ }
+}

@@ -30,6 +30,10 @@ REPO = Path(__file__).resolve().parents[1]
 PROJECT, PORT = "dincharya-api", 8787
 WHEEL = "certifi-2025.10.5-py3-none-any.whl"
 NETWORK = "dincharya-personal_private"
+RECIPE = """FROM dincharya-api-base:latest
+COPY api-requirements.txt /opt/api-requirements.txt
+RUN python -m pip install --no-cache-dir --no-deps --only-binary :all: --require-hashes -r /opt/api-requirements.txt && python -m pip check
+"""
 TEST_DATABASES = ("dincharya-l2test-", "dincharya-l3test-", "dincharya-m11")
 
 
@@ -58,7 +62,7 @@ def base(repo):
 
 def image(repo):
     """The name says what is in it, so a release with other packages asks for `setup` and never runs with the old ones."""
-    content = base(repo).encode() + b"".join((repo / name).read_bytes() for name in ("ops/api.Dockerfile", "ops/api-requirements.txt"))
+    content = (base(repo) + RECIPE).encode() + (repo / "ops/api-requirements.txt").read_bytes()
     return f"dincharya-api:{sha256(content).hexdigest()[:12]}"
 
 
@@ -70,8 +74,8 @@ def build(repo):
     """The name on the bot's image stays: without any name, removing the service's image could remove the bot's as well."""
     if not built(repo):
         docker("tag", base(repo), "dincharya-api-base:latest", what="Finding the image of the bot")
-        docker("build", "-q", "-t", image(repo), "--build-arg", "BASE=dincharya-api-base:latest", "-f", str(repo / "ops/api.Dockerfile"),
-               str(repo / "ops"), what="Building the image (it needs the internet once)", seconds=900)
+        docker("build", "-q", "-t", image(repo), "-f", "-", str(repo / "ops"), input=RECIPE,
+               what="Building the image (it needs the internet once)", seconds=900)
 
 
 def new_token(folder):
@@ -84,7 +88,8 @@ def database_key(container, folder):
     """A new random key for the read-only login, over the container's own socket."""
     key = secrets.token_hex(32)
     docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "dincharya_personal_candidate",
-           input=f"SET log_statement='none'; SET log_min_error_statement='panic';\nALTER ROLE personal_observer LOGIN PASSWORD '{key}';\n",
+           input=f"\\set key {key}\nSET log_statement='none'; SET log_min_error_statement='panic';\n"
+                 "ALTER ROLE personal_observer LOGIN PASSWORD :'key';\n",
            what="Setting the key of the read-only login")
     private(folder / "db.key", key)
 
