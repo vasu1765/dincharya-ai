@@ -35,7 +35,7 @@ One database step, from Milestone 9 (`e0044`) to Milestone 10. It applies four f
 3. `e0046_00_yesterday.sql`: one function that only reads
 4. `e0047_00_routine_steps.sql`: the steps
 
-Existing rows stay as they are, and the three new tables start empty. An older database is refused, M9 is already in place.
+Existing rows stay as they are, and the three new tables start empty. An older database than M9 is refused.
 Only the owner installs, outside 02:45 to 04:15 IST. Replace REV with the revision of the release folder:
 
 ```bash
@@ -83,7 +83,9 @@ Only invented data, disposable PostgreSQL 17 databases and a simulated Telegram 
 | Live journeys: cards, yesterday, steps | all passed |
 | Live journeys: study 29, arogya 7, reflection 2, bills 7 | all passed |
 | Morning message, Later and Done (16) | passed before the last corrections, which do not touch them |
-| Language and calendar journeys, upgrade from a filled M9 database | see the pull request |
+| Language journeys: 38, calendar journeys: 24 | all passed; one language test needed a correction of its own |
+| Upgrade from a filled M9 database, with an injected failure, rollback and retry | passed |
+| Renewal of the approval, and an upgrade without a database step | passed |
 
 An independent Claude review found no blocker and six small points; all are corrected. The language journeys then found one real defect, the missing answer about many overlaps
 described above; it is corrected and tested.
