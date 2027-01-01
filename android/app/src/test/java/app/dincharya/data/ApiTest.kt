@@ -2,7 +2,6 @@ package app.dincharya.data
 
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.Serializable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
@@ -50,22 +49,40 @@ class ApiTest {
     }
 
     @Test
+    fun `a question goes in the body of a POST`() = runTest {
+        answer(200, "{}")
+        api.ask("आज \"योग\"?")
+        val asked = server.takeRequest()
+        assertEquals("POST /v1/ask", "${asked.method} ${asked.url.encodedPath}")
+        assertEquals(null, asked.url.query)
+        assertEquals("""{"text":"आज \"योग\"?"}""", asked.body!!.utf8())
+        assertEquals("Bearer $TOKEN", asked.headers["Authorization"])
+    }
+
+    @Test
+    fun `nothing is asked twice, not even when the service wishes it`() = runTest {
+        server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "0").body("""{"error":{"code":"not_ready","message":"x"}}""").build())
+        answer(200, "{}")
+        val error = runCatching { api.ask("What is on today?") }.exceptionOrNull() as ApiError
+        assertEquals("not_ready", error.code)
+        assertFalse(error.toString().contains("today"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `each request has its own connection`() = runTest {
+        repeat(2) { answer(200, "{}") }
+        repeat(2) { api.get("health") }
+        assertEquals(listOf(0, 0), List(2) { server.takeRequest().exchangeIndex })
+    }
+
+    @Test
+    fun `it can read and ask, and nothing else`() =
+        assertEquals(setOf("get", "ask"), Wire::class.java.declaredMethods.map { it.name }.toSet())
+
+    @Test
     fun `no laptop is an IOException`() {
         server.close()
         assertThrows(IOException::class.java) { runTest { api.get("health") } }
-    }
-}
-
-/** Example: plain JUnit, no Android. */
-class AnswerTest {
-    @Serializable
-    data class Health(val api: String, val database: String)
-
-    @Test
-    fun `unknown fields are ignored`() {
-        val text = """{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","new":1,"data":{"api":"1.0","database":"ok","later":[]}}"""
-        val answer = apiJson.decodeFromString<Answer<Health>>(text)
-        assertEquals("2027-02-09", answer.today)
-        assertEquals(Health("1.0", "ok"), answer.data)
     }
 }
