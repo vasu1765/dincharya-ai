@@ -28,7 +28,11 @@ import java.time.OffsetDateTime
 @Composable
 internal fun List<Appointment>.events(next: List<NextTopic> = emptyList()): List<DayEvent> = map { one ->
     val topic = next.find { one.title == it.goal || one.title == "Study: ${it.goal}" || one.title.endsWith("…") && "Study: ${it.goal}".startsWith(one.title.dropLast(1)) }
-    val detail = if (one.cancelled) stringResource(R.string.skipped_date) else topic?.let { stringResource(R.string.next_topic_is, it.topic) }
+    val detail = when {
+        one.cancelled -> stringResource(R.string.skipped_date)
+        one.done -> stringResource(R.string.topic_done)                  // Done was pressed; a time that has passed is only "over"
+        else -> topic?.let { stringResource(R.string.next_topic_is, it.topic) }
+    }
     DayEvent(one.id, one.title, one.starts.inIndia(), one.ends?.inIndia(), detail)
 }
 

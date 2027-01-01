@@ -26,6 +26,10 @@
     <string name="panchang_missing">Tithi and sunrise are not available now.</string>
     <string name="sunrise">Sunrise %1$s</string>
     <string name="sunset">Sunset %1$s</string>
+    <string name="next">Next</string>
+    <string name="next_running">Running now</string>
+    <string name="next_now">now</string>
+    <string name="next_in">in %1$s</string>
     <string name="now">Now %1$s</string>
     <string name="until">to %1$s</string>
     <string name="from_to">%1$s to %2$s</string>
@@ -99,6 +103,7 @@
         <item quantity="one">%1$d earlier today</item>
         <item quantity="other">%1$d earlier today</item>
     </plurals>
+    <string name="date_without_appointments">no appointments</string>
     <plurals name="appointments">
         <item quantity="one">%1$d appointment</item>
         <item quantity="other">%1$d appointments</item>

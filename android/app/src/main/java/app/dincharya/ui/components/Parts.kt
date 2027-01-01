@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -195,23 +196,25 @@ fun RoutineBlock(
 
 /** Seven places from Monday. Each says its state in words. */
 @Composable
-fun WeekMarks(days: List<Pair<LocalDate, DayMark>>, modifier: Modifier = Modifier) =
-    Row(modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+fun WeekMarks(days: List<Pair<LocalDate, DayMark>>, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val scale = weekdayScale(maxWidth / 7)
+    Row(Modifier.fillMaxWidth()) {
         val words = words()
         for ((date, mark) in days) Column(
             Modifier.weight(1f).sentence(words.weekday(date), stringResource(mark.word)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TextAtMost(words.weekdayLimit) {
+            TextAtMost(scale) {
                 AppText(
                     words.shortWeekday(date), maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                    style = weekdayStyle,
                 )
             }
             Spacer(Modifier.height(2.dp))
             MarkSign(mark, 32)
         }
     }
+}
 
 /** A filled disc with a tick, a dashed ring, a ring, or nothing: shapes, not only colours. */
 @Composable

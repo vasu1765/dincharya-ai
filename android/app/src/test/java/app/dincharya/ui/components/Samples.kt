@@ -3,16 +3,21 @@ package app.dincharya.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.dincharya.R
 import app.dincharya.ui.Language
+import app.dincharya.ui.Place
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -49,6 +54,23 @@ internal object Samples {
         }
     }
 
+    /** The highlighted row: soon, running, and on another day. */
+    @Composable
+    fun Next() = Column {
+        NextRow(events[2], today.atTime(12, 20), {})
+        NextRow(events[4], today.atTime(19, 5), {})
+        NextRow(events[0].copy(start = today.plusDays(2).atTime(6, 0), end = null), now, {})
+    }
+
+    /** The bar on three widths with three sizes of text, each with its first, a middle and its last entry chosen. */
+    @Composable
+    fun Bars() = Column {
+        for (width in listOf(320, 360, 412)) for (text in listOf(1f, 1.3f, 2f))
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, text)) {
+                for (place in listOf(Place.Today, Place.Assistant, Place.Settings)) Box(Modifier.width(width.dp).padding(bottom = 4.dp)) { MainBar(place, {}) }
+            }
+    }
+
     @Composable
     fun Day() = Screen(
         { DateHeader(words().day(today), subtitle = words().weekday(today), onTitle = {}) { Arrows("before", {}, "after", {}) } },
@@ -71,11 +93,11 @@ internal object Samples {
             ViewSwitch(calendarViews(), 2, {})
             AllSchedulesRow({})
             val first = today.withDayOfMonth(1)
-            val days = (0L..30L).map { first.plusDays(it) }.associateWith { MonthDate(it, tithis[it.dayOfMonth - 1], it.dayOfMonth % 5) }
+            val days = (0L..30L).map { first.plusDays(it) }.associateWith { MonthDate(it, tithis[it.dayOfMonth - 1], if (it.dayOfMonth == 30) null else it.dayOfMonth % 5, if (it.dayOfMonth == 6) "Maha Shivaratri" else null) }
             MonthGrid(YearMonth.of(2027, 3), days + (today.withDayOfMonth(31) to MonthDate(today.withDayOfMonth(31), null, 1)), today, onDay)
             SectionTitle("Lunar dates and festivals")
             LunarDateRow(listOf(today.minusDays(1), today), 26, words().tithi(26))
-            LunarDateRow(listOf(today.plusDays(2)), 28, "Maha Shivaratri", note = "checked date for Delhi")
+            LunarDateRow(listOf(today.plusDays(2)), 28, "Maha Shivaratri", note = "checked date for Delhi", festival = true)
             LunarDateRow(listOf(today.plusDays(4)), 30, words().tithi(30), onClick = {})
             LunarDateRow(listOf(today.plusDays(18)), 15, words().tithi(15))
         }

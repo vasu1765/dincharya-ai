@@ -1,9 +1,11 @@
 package app.dincharya.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,30 +20,46 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.dincharya.R
+import app.dincharya.ui.LocalLanguage
 import app.dincharya.ui.Place
+import app.dincharya.ui.inVoice
 import app.dincharya.ui.theme.extra
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -60,35 +78,60 @@ fun AppScaffold(selected: Place, onSelect: (Place) -> Unit, content: @Composable
     }
 }
 
-/** Five entries. Each has 72 dp on a small phone, so the labels grow to 120 % at most. */
+/**
+ * Five entries. The labels grow with the phone's setting and may take two lines. Where one of them does not fit, all
+ * entries show only their sign and the chosen one its label as well, which may then be wider than its fifth.
+ * TalkBack reads every name.
+ */
 @Composable
-fun MainBar(selected: Place, onSelect: (Place) -> Unit) = NavigationBar(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    tonalElevation = 0.dp,
-) {
-    val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    for (place in Place.entries) NavigationBarItem(
-        selected = place == selected,
-        onClick = { onSelect(place) },
-        icon = { AppIcon(place.icon) },
-        label = {
-            TextAtMost(1.2f) {
-                AppText(
-                    stringResource(place.label), maxLines = 1,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (place == selected) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                )
+fun MainBar(selected: Place, onSelect: (Place) -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    val labels = Place.entries.associateWith { stringResource(it.label) }
+    val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    val measurer = rememberTextMeasurer()
+    val language = LocalLanguage.current
+    BoxWithConstraints(Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets).fillMaxWidth()) {
+        val bar = constraints.maxWidth
+        val fifth = bar / Place.entries.size
+        val edge = with(LocalDensity.current) { 2.dp.roundToPx() }
+        val fit = labels.values.all {
+            val text = measurer.measure(it.inVoice(language), LocalTextStyle.current.merge(style), constraints = Constraints(maxWidth = fifth - 2 * edge))
+            text.lineCount <= 2 && text.multiParagraph.intrinsics.minIntrinsicWidth <= fifth - 2 * edge          // no word is broken
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            for (place in Place.entries) BarEntry(
+                place, labels.getValue(place), place == selected, fit, style, { onSelect(place) }, Modifier.weight(1f),
+            ) { text, space ->
+                // the label under its sign, but inside the bar
+                val label = text.measure(Constraints(maxWidth = if (fit) fifth - 2 * edge else bar - 8 * edge))
+                val left = place.ordinal * fifth
+                val x = ((space.maxWidth - label.width) / 2)
+                layout(space.maxWidth, label.height) {
+                    label.place(if (fit) x else x.coerceIn(4 * edge - left, bar - 4 * edge - label.width - left), 0)
+                }
             }
-        },
-        colors = colors,
-    )
+        }
+    }
+}
+
+@Composable
+private fun BarEntry(
+    place: Place, label: String, chosen: Boolean, fit: Boolean, style: TextStyle, onClick: () -> Unit, modifier: Modifier,
+    position: MeasureScope.(Measurable, Constraints) -> MeasureResult,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val name = if (fit || chosen) Modifier else Modifier.semantics { contentDescription = label }
+    Column(
+        modifier.selectable(chosen, role = Role.Tab, onClick = onClick).then(name).heightIn(min = 80.dp).padding(top = 10.dp, bottom = 8.dp),
+        Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(56.dp, 32.dp).background(if (chosen) scheme.primaryContainer else Color.Transparent, CircleShape), Alignment.Center,
+        ) { AppIcon(place.icon, tint = if (chosen) scheme.onPrimaryContainer else scheme.onSurfaceVariant) }
+        if (fit || chosen) AppText(
+            label, Modifier.layout(position), if (chosen) style else style.copy(fontWeight = FontWeight.Medium),
+            if (chosen) scheme.onSurface else scheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** Inside, text grows with the phone's setting up to this factor only. For the few places with a fixed width. */

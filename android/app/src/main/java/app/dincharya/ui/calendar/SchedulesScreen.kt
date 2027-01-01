@@ -214,13 +214,14 @@ private fun LazyListScope.nearDates(one: Schedule, agenda: Agenda, today: LocalD
 @Composable
 private fun result(one: Appointment): String {
     val states = one.reminders.map { it.state }
-    return when {
+    val reminders = when {
         one.cancelled -> stringResource(R.string.skipped_date)
         states.isEmpty() -> stringResource(R.string.no_reminder)
         states.size == 1 -> stringResource(states[0].word)
         states.all { it == ReminderState.Sent } -> stringResource(if (states.size == 2) R.string.both_sent else R.string.all_sent)
         else -> one.reminders.map { "${before(it.minutesBefore)}: ${stringResource(it.state.word)}" }.joinToString(", ")
-    }.capital()
+    }
+    return listOfNotNull(if (one.done) stringResource(R.string.topic_done) else null, reminders).joinToString(" · ").capital()
 }
 
 private val ReminderState.word get() = when (this) {

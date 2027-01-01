@@ -80,9 +80,6 @@ class Words(private val resources: Resources) {
 
     fun shortWeekday(date: LocalDate) = name(R.array.weekdays_short, date.dayOfWeek.value - 1)
 
-    /** How far the short names may grow in a seventh of the width: "Mangal" has less room than "Tue". */
-    val weekdayLimit get() = if ((0..6).any { name(R.array.weekdays_short, it).length > 5 }) 1.1f else 1.5f
-
     /** 1 h 10 min */
     fun duration(minutes: Int): String = when {
         minutes < 60 -> resources.getString(R.string.minutes, minutes)
