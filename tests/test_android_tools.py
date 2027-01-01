@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,26 @@ class AppId(Base):
                     install.verify(self.root, apk, winrun.APP)
                 else:
                     self.assertRaises(winrun.Refused, install.verify, self.root, apk, winrun.APP)
+
+
+class Ending(Base):
+    def test_idle_run_can_end_a_script_and_its_cleaning_still_runs(self):
+        # idle-run.sh starts its job in the background: SIGINT is ignored there, and SIGTERM would end Python at once
+        code = (f"import sys, time; sys.path.insert(0, {str(TOOLS)!r}); import winrun\n"
+                "def work():\n    print('started', flush=True)\n    try: time.sleep(20)\n    finally: print('cleaned', flush=True)\n"
+                "sys.exit(winrun.main_guard(work))")
+        for name in ("SIGINT", "SIGTERM"):
+            with self.subTest(name=name), subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, text=True,
+                                                           preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)) as job:
+                self.addCleanup(job.kill)
+                job.stdout.readline()
+                job.send_signal(getattr(signal, name))
+                try:
+                    out, _ = job.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    job.kill()
+                    self.fail("the signal was ignored")
+                self.assertEqual((job.returncode, "cleaned" in out), (130, True))
 
 
 class Device(Base):
@@ -139,6 +160,13 @@ class Build(Base):
         run = lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20).stdout.strip()
         self.assertEqual(run(["bash", str(script), *command]), "True")
         self.assertEqual(run(["bash", "-c", '"$@"; true', "x", *command]), str(winrun.under_idle_run()))
+
+    def test_uncommitted_changes_matter_only_without_a_named_revision(self):
+        answers = {"status": b" M android/x\n", "rev-parse": b"c" * 40 + b"\n"}
+        listed = {"c" * 40 + ":android": b"app/a.kt\0", "tests/fixtures/api-v1": b"tests/fixtures/api-v1/health.json\0"}
+        self.patch(build, "git", lambda *a: answers.get(a[0]) or listed[a[-1]])
+        self.assertRaises(winrun.Refused, build.committed_files, None)
+        self.assertEqual(build.committed_files("abc"), ("c" * 40, ["app/a.kt", "fixtures/api-v1/health.json"]))
 
     def test_stale_files(self):
         self.assertEqual(build.stale(["a", "b/c"], ["a"]), ["b/c"])
