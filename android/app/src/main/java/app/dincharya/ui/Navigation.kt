@@ -27,7 +27,7 @@ import java.time.YearMonth
 
 /** The five entries of the bar. */
 enum class Place(val route: String, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
-    Today("today", R.string.today, R.drawable.light_mode),
+    Today("today", R.string.today, R.drawable.today),
     Calendar("calendar", R.string.calendar, R.drawable.calendar_month),
     Assistant("assistant", R.string.assistant, R.drawable.chat_bubble),
     Areas("areas", R.string.areas, R.drawable.category),

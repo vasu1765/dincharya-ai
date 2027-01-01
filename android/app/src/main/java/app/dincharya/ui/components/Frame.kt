@@ -137,12 +137,13 @@ private fun Arrow(icon: Int, label: String, onClick: (() -> Unit)?) =
     if (onClick == null) Spacer(Modifier.size(48.dp))
     else IconButton(onClick, Modifier.size(48.dp)) { AppIcon(icon, label) }
 
-/** The title of every other screen. Without [onBack] it is the first screen of its entry. */
+/** The title of every other screen. Without [onBack] it is the first screen of its entry. [off]: the part is switched off. */
 @Composable
 fun PartTopBar(
     title: String,
     modifier: Modifier = Modifier,
     part: Part? = null,
+    off: Boolean = false,
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) = Row(
@@ -151,7 +152,7 @@ fun PartTopBar(
 ) {
     if (onBack != null) IconButton(onBack, Modifier.size(48.dp)) { AppIcon(R.drawable.arrow_back, stringResource(R.string.back)) }
     if (part != null) {
-        AppIcon(part.icon, tint = part.color)
+        AppIcon(part.icon, tint = if (off) MaterialTheme.colorScheme.onSurfaceVariant else part.color)
         Spacer(Modifier.width(8.dp))
     }
     AppText(title, Modifier.weight(1f).semantics { heading() }, MaterialTheme.typography.headlineSmall)
