@@ -103,6 +103,7 @@
         <item quantity="one">Aaj pehle ka %1$d</item>
         <item quantity="other">Aaj pehle ke %1$d</item>
     </plurals>
+    <string name="date_without_appointments">koi appointment nahi</string>
     <plurals name="appointments">
         <item quantity="one">%1$d appointment</item>
         <item quantity="other">%1$d appointments</item>

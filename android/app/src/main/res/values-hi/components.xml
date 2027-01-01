@@ -103,6 +103,7 @@
         <item quantity="one">आज पहले का %1$d</item>
         <item quantity="other">आज पहले के %1$d</item>
     </plurals>
+    <string name="date_without_appointments">कोई अपॉइंटमेंट नहीं</string>
     <plurals name="appointments">
         <item quantity="one">%1$d अपॉइंटमेंट</item>
         <item quantity="other">%1$d अपॉइंटमेंट</item>
