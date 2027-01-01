@@ -36,7 +36,7 @@ class SettingsTest : ScreenTest() {
         fact("Bot", "running")
         fact("Waiting to be sent", "none")
         fact("May not have arrived", "none in 7 days")
-        fact("Last backup", "3:31 AM")
+        fact("Last backup", "Tue, 9 Feb, 3:31 AM")
         fact("Approval ends", "Wed, 10 Mar")
         fact("Language", "Hinglish")
         fact("Lunar months", "Purnimanta")

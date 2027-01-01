@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 internal object March : Repository by FakeRepository() {
     val today: LocalDate = LocalDate.of(2027, 3, 4)
     private fun at(date: LocalDate, hour: Int, minute: Int): OffsetDateTime = date.atTime(hour, minute).atZone(IST).toOffsetDateTime()
-    private val now = at(today, 12, 10)
+    val now = at(today, 12, 10)
     val clock: Clock = Clock.fixed(now.toInstant(), IST)
     private fun <T> answer(data: T) = flowOf(Loaded(data, now))
 

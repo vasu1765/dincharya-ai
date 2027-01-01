@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 /** The screens of this package with the invented data of screens.html. `routines-200` is reference state 4 of DESIGN section 10. */
 class AreasScreenshotTest : ScreenTest() {
-    private val march = AppData(March, FakeConnections(), FakePhoneChoices(), March.clock)
+    private val march = AppData(March, FakeConnections().apply { lastSaved.value = March.now }, FakePhoneChoices(), March.clock)
 
     private fun picture(name: String, dark: Boolean = false, said: Language = Language.English, text: Float = 1f, content: @Composable () -> Unit) {
         language = said
@@ -33,7 +33,8 @@ class AreasScreenshotTest : ScreenTest() {
 
     @Test fun areas() = picture("areas-light") { AreasScreen(march, way) }
     @Test @Config(qualifiers = "+h1040dp") fun learning() = picture("learning-light") { LearningScreen(march, way) }
-    @Test @Config(qualifiers = "+h1300dp") fun goal() = picture("goal-hinglish-dark", true, Language.Hinglish) { GoalScreen(march, way, "1") }
+    @Test @Config(qualifiers = "+h1420dp") fun goal() = picture("goal-hinglish-dark", true, Language.Hinglish) { GoalScreen(march, way, "1") }
+    @Test @Config(qualifiers = "+h2400dp") fun goalLarge() = picture("goal-200", text = 2f) { GoalScreen(data(), way, "1") }
     @Test @Config(qualifiers = "+h1500dp") fun routinesLarge() = picture("routines-200", text = 2f) { RoutinesScreen(march, way) }
     @Test @Config(qualifiers = "+h960dp") fun routinesHindi() = picture("routines-hindi-dark", true, Language.Hindi) { RoutinesScreen(march, way) }
     @Test fun bills() = picture("bills-light") { BillsScreen(march, way) }

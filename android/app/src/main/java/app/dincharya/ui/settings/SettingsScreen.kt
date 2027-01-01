@@ -132,7 +132,7 @@ private fun HealthRows(health: Health, now: LocalDateTime, onDetails: () -> Unit
         FactRow(stringResource(R.string.settings_waiting), count(it.dueNow))
         FactRow(stringResource(R.string.settings_unconfirmed), stringResource(R.string.settings_in_seven_days, count(it.unconfirmed)))
     }
-    FactRow(stringResource(R.string.settings_backup), moment(health.maintenanceAt, today))
+    FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
     ApprovalRow(health.approvalEnds, now)
     LinkRow(stringResource(R.string.settings_details), onDetails)
 }

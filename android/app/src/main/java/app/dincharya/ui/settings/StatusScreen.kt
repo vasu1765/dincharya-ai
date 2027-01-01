@@ -54,7 +54,7 @@ fun StatusScreen(data: AppData, nav: Navigator) {
             }
             health.reminders?.let { Reminders(it, today) }
             SettingsGroup(stringResource(R.string.settings_nightly)) {
-                FactRow(stringResource(R.string.settings_backup), moment(health.maintenanceAt, today))
+                FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
                 FactRow(stringResource(R.string.settings_restore_check), health.restoreCheck?.inWords(today) ?: stringResource(R.string.not_available))
                 FactRow(stringResource(R.string.settings_backup_copy), health.backupCopy?.inWords(today) ?: stringResource(R.string.settings_no_copy))
                 ApprovalRow(health.approvalEnds, now)
