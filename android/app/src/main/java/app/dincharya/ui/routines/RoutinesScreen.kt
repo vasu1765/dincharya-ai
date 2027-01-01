@@ -2,7 +2,6 @@ package app.dincharya.ui.routines
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,7 +45,7 @@ fun RoutinesScreen(data: AppData, nav: Navigator) {
     val answer by loaded(data) { data.repository.routines() }
     val today = rememberNow(data.clock).toLocalDate()
     val ids = answer.data?.weeks?.firstOrNull()?.items.orEmpty().map { it.id }
-    val steps by key(data, ids) { remember { data.repository.stepsOf(ids) }.collectAsStateWithLifecycle(emptyMap()) }
+    val steps by remember(data, ids) { data.repository.stepsOf(ids) }.collectAsStateWithLifecycle(emptyMap())
     Screen(
         { PartTopBar(stringResource(R.string.routines), part = Part.Routines, off = answer.data?.enabled == false, onBack = nav::back) },
         answer.screenState(), today, data.repository::refresh, { nav.open(Routes.CONNECTION) },

@@ -2,7 +2,6 @@ package app.dincharya.ui.learning
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -51,7 +50,7 @@ fun LearningScreen(data: AppData, nav: Navigator) {
     val open = goals.find { it.state != GoalState.Completed }
     // the list has only numbers; the names of the topics are in the answer of each goal
     val wanted = goals.filter { it.revisionDue > 0 || it == open }.map { it.id }
-    val details by key(data, wanted) { remember { data.repository.goalsOf(wanted) }.collectAsStateWithLifecycle(emptyMap()) }
+    val details by remember(data, wanted) { data.repository.goalsOf(wanted) }.collectAsStateWithLifecycle(emptyMap())
     Screen(
         { PartTopBar(stringResource(R.string.learning), part = Part.Learning, off = answer.data?.enabled == false, onBack = nav::back) },
         answer.screenState(), now.toLocalDate(), data.repository::refresh, { nav.open(Routes.CONNECTION) },
