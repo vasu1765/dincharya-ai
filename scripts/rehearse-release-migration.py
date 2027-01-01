@@ -118,6 +118,11 @@ M10 = (" AND to_regclass('adhyayan.card') IS {0} NULL AND to_regclass('adhyayan.
        " AND to_regprocedure('beta.yesterday(bigint,bigint)') IS {0} NULL AND to_regclass('beta.routine_step_list') IS {0} NULL"
        " AND to_regprocedure('beta.set_routine_steps(bigint,bigint,uuid,integer,text[])') IS {0} NULL;")
 SCHEMA_E0044, SCHEMA_M10 = (SCHEMA_M9.rstrip(";") + M10.format(n) for n in ("", "NOT"))
+# M11 starts from whatever is installed before it: Milestone 10 here. With R1 (e0048) in between, this line becomes "e0048", SCHEMA_R1.
+BEFORE_M11, SCHEMA_BEFORE_M11 = "e0047", SCHEMA_M10
+M11 = (" AND to_regprocedure('beta.reading()') IS {0} NULL AND to_regprocedure('beta.reader_scope()') IS {0} NULL"
+       " AND to_regprocedure('beta.calendar(bigint,bigint,date,date)') IS {0} NULL;")
+SCHEMA_WITHOUT_M11, SCHEMA_M11 = (SCHEMA_BEFORE_M11.rstrip(";") + M11.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -153,6 +158,9 @@ DEFAULTS_E0043 = ("SELECT (SELECT count(*) FROM beta.reflection_setting)+(SELECT
                   "+(SELECT count(*) FROM beta.daily_notice WHERE reflection_day IS NOT NULL OR question_id IS NOT NULL OR answer IS NOT NULL);")
 DEFAULTS_E0044 = ("SELECT (SELECT count(*) FROM adhyayan.card)+(SELECT count(*) FROM adhyayan.card_attempt)"
                   "+(SELECT count(*) FROM beta.routine_step_list);")
+# e0049 adds no table and no column. What must hold instead: the observer still reads no table.
+DEFAULTS_BEFORE_M11 = ("SELECT count(*) FROM pg_class WHERE relnamespace IN ('beta'::regnamespace,'adhyayan'::regnamespace) AND relkind IN ('r','v','p')"
+                       " AND has_table_privilege('personal_observer',oid,'SELECT,INSERT,UPDATE,DELETE');")
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -252,6 +260,11 @@ def m10_chain(checkout):
     return suffix_chain(checkout, ("m10",), ["e0045_00", "e0045_01", "e0046_00", "e0047_00"])
 
 
+def m11_chain(checkout):
+    """The reads of the app's service."""
+    return suffix_chain(checkout, ("m11",), ["e0049_00"])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -274,6 +287,8 @@ STAGES = (
           m9_chain, DEFAULTS_E0043, SCHEMA_M9),
     Stage("schema-e0044 migration rehearsal", "personal e0044 release migration", SCOPE_RELEASE, SCHEMA_E0044, "e0044",
           m10_chain, DEFAULTS_E0044, SCHEMA_M10),
+    Stage(f"schema-{BEFORE_M11} migration rehearsal", f"personal {BEFORE_M11} release migration", SCOPE_RELEASE, SCHEMA_WITHOUT_M11, BEFORE_M11,
+          m11_chain, DEFAULTS_BEFORE_M11, SCHEMA_M11),
 )
 
 

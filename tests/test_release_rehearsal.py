@@ -123,14 +123,20 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth = RUNNER["STAGES"]
+        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh = RUNNER["STAGES"]
         scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration, fourth.rehearsal,
                   fourth.migration, fifth.rehearsal, fifth.migration, sixth.rehearsal, sixth.migration, seventh.rehearsal, seventh.migration,
-                  eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration, tenth.rehearsal, tenth.migration]
-        self.assertEqual(len(set(scopes)), 20)
+                  eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration, tenth.rehearsal, tenth.migration,
+                  eleventh.rehearsal, eleventh.migration]
+        self.assertEqual(len(set(scopes)), 22)
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth,
                                                                                fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth,
-                                                                               tenth, tenth])
+                                                                               tenth, tenth, eleventh, eleventh])
+        for name in ("beta.reading()", "beta.reader_scope()", "beta.calendar(bigint,bigint,date,date)"):
+            self.assertIn(f"{name}') IS  NULL", eleventh.schema)
+            self.assertIn(f"{name}') IS NOT NULL", eleventh.result)
+        self.assertTrue(eleventh.schema.startswith(tenth.result.rstrip(";")))
+        self.assertEqual([name[:8] for name, _, _ in eleventh.chain(ROOT)], ["e0049_00"])
         for name in ("adhyayan.card", "adhyayan.card_attempt", "beta.yesterday(bigint,bigint)", "beta.routine_step_list"):
             self.assertIn(f"{name}') IS  NULL", tenth.schema)
             self.assertIn(f"{name}') IS NOT NULL", tenth.result)
