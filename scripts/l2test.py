@@ -13,8 +13,8 @@ from tools.l2test.runner import Env  # noqa: E402
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("offline", "live"), default="offline")
-    p.add_argument("--suite", choices=("m2", "study", "ux", "language", "lunar", "companion", "reliability", "arogya", "vittiya", "chintan", "cards", "history", "steps", "api"), default="m2",
-                   help="study: the Adhyayan journeys; ux: buttons, lists and wording; language: ordinary sentences; lunar: warning and continuation; companion: reminder buttons and the morning message; reliability: unconfirmed messages, gaps and crashes; arogya: routines; vittiya: bills; chintan: reflection; cards: the owner's study cards; history: yesterday; steps: the steps of a routine; api: the reads of the app's service (all offline only)")
+    p.add_argument("--suite", choices=("m2", "study", "ux", "language", "lunar", "companion", "reliability", "arogya", "vittiya", "chintan", "cards", "history", "steps", "api", "api-http"), default="m2",
+                   help="study: the Adhyayan journeys; ux: buttons, lists and wording; language: ordinary sentences; lunar: warning and continuation; companion: reminder buttons and the morning message; reliability: unconfirmed messages, gaps and crashes; arogya: routines; vittiya: bills; chintan: reflection; cards: the owner's study cards; history: yesterday; steps: the steps of a routine; api: the reads of the app's service; api-http: the service itself over HTTP (all offline only)")
     p.add_argument("--learning", action="store_true", help="run the m2 suite with the learning schema installed and learning off")
     p.add_argument("--m4", action="store_true", help="run any suite with the learning and M4 schema installed")
     p.add_argument("--m5", action="store_true", help="run the m2 suite with the learning, M4 and M5 schema installed")
@@ -29,9 +29,9 @@ def main(argv=None):
     p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
     args = p.parse_args(argv)
     if args.suite != "m2":
-        from tools.l2test import api, arogya, cards, chintan, companion, history, language, lunar, reliability, routine_steps, study, ux, vittiya
+        from tools.l2test import api, api_http, arogya, cards, chintan, companion, history, language, lunar, reliability, routine_steps, study, ux, vittiya
         suite = {"study": study, "ux": ux, "language": language, "lunar": lunar, "companion": companion, "reliability": reliability, "arogya": arogya, "vittiya": vittiya, "chintan": chintan,
-                 "cards": cards, "history": history, "steps": routine_steps, "api": api}[args.suite].CASES
+                 "cards": cards, "history": history, "steps": routine_steps, "api": api, "api-http": api_http}[args.suite].CASES
         if args.mode == "live":
             p.error(f"the {args.suite} suite runs offline only")
         args.m11 = True                 # all need the current schema

@@ -212,7 +212,7 @@ class Personal:
 
 @contextmanager
 def development(container, port=8788, repo=REPO, assets=None):
-    """The same image, mounts and limits beside one disposable test database. Gives dict(url, token, release, container)."""
+    """The same image, mounts and limits beside one disposable test database. Gives dict(url, token, release, container, folder)."""
     if not container.startswith(TEST_DATABASES):
         raise Problem("only a disposable test database: " + ", ".join(name + "..." for name in TEST_DATABASES))
     assets = Path(assets or os.environ.get("DINCHARYA_ASTRO_ASSETS", Path.home() / "dincharya-public-astro-assets"))
@@ -237,7 +237,7 @@ def development(container, port=8788, repo=REPO, assets=None):
             token = new_token(folder)
             up(repo, project, dict(API_SOURCE=str(repo), API_STATE=str(folder), API_KERNEL=str(assets / "de440s.bsp"),
                                    API_WHEEL=str(assets / "wheels" / WHEEL), API_NETWORK=network, API_RELEASE=release), port)
-            yield dict(url=f"http://127.0.0.1:{port}", token=token, release=release, container=f"{project}-api-1")
+            yield dict(url=f"http://127.0.0.1:{port}", token=token, release=release, container=f"{project}-api-1", folder=str(folder))
         finally:
             clear()
 
