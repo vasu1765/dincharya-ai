@@ -157,6 +157,8 @@ class DailyTelegram:
                 time.sleep(min(0.2,max(0,deadline-time.monotonic())))
             if self.stopped():
                 raise NotSent("Transport stopped")
+            if n and body.get("limit",1)>1:
+                body=dict(body,offset=0)        # the laptop may have slept in between: a repeated look confirms nothing
             try:
                 with operation_diagnostic(operation or method,report_success=method!="getUpdates" or n>0):
                     return self._request(method,body)
@@ -188,8 +190,8 @@ class DailyTelegram:
             raise ValueError("Dedicated bot identity mismatch")
         self.verified=True
 
-    def poll(self,offset):
-        return self._call("getUpdates",dict(offset=offset,limit=1,timeout=1,
+    def poll(self,offset,*,limit=1):
+        return self._call("getUpdates",dict(offset=offset,limit=limit,timeout=1,
                           allowed_updates=["message","callback_query"]))["result"]
 
     def outbound(self,method,body,kind):
@@ -1945,6 +1947,15 @@ def run(root,revision,host,*,recovery=None):
             review.chintan=Chintan(review)
         review.configure_vittiya()
         reliability.configure(review)
+        from dincharya.telegram_cursor import Queue
+        queue=Queue(gateway,a.owner,a.bot,gate) if review.reliable and Queue.installed(gateway) else None
+
+        def finished(update):
+            if queue is None:
+                gate("ack",update+1)
+            else:
+                queue.ack(update)
+
         review.tg=tg
         reliability.resume_pause(review,time.monotonic())
         review.host_status,review.approval_end=root/"host-status.json",a.end
@@ -2013,12 +2024,14 @@ def run(root,revision,host,*,recovery=None):
                     if not review.reliable:
                         raise
                     reliability.unconfirmed(review,original["update_id"],error)
-                gate("ack",original["update_id"]+1)
+                finished(original["update_id"])
                 pending=None
                 continue
-            batch=tg.poll(offset)
+            batch=queue.poll(tg,offset) if queue else tg.poll(offset)
             if stopped():
                 return
+            if batch is None:
+                continue
             if not isinstance(batch,list) or len(batch)>1:
                 raise ValueError("Unexpected polling batch")
             gap=reliability.looked(review,not batch)
@@ -2036,7 +2049,7 @@ def run(root,revision,host,*,recovery=None):
                     reliability.unconfirmed(review,update["update_id"],error)
                     pending=None
                 if pending is None:
-                    gate("ack",update["update_id"]+1)
+                    finished(update["update_id"])
 
 
 def main(argv=None):
