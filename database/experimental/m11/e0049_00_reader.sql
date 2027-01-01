@@ -61,7 +61,8 @@ DECLARE ep uuid:=beta.ui_owner(actor,bot_id);
 BEGIN
  IF first_day IS NULL OR last_day IS NULL OR last_day-first_day NOT BETWEEN 0 AND 41 THEN RAISE EXCEPTION 'invalid calendar window'; END IF;
  RETURN QUERY
- SELECT o.id,p.id,p.title,EXISTS(SELECT FROM beta.lunar_generic_rule g WHERE g.rule=p.id),o.starts,o.ends,o.duration_minutes,o.enabled,
+ SELECT o.id,p.id,p.title,(EXISTS(SELECT FROM beta.lunar_generic_rule g WHERE g.rule=p.id) OR EXISTS(SELECT FROM beta.lunar_schedule l WHERE l.rule=p.id)),
+  o.starts,o.ends,o.duration_minutes,o.enabled,
   EXISTS(SELECT FROM beta.slot s JOIN beta.daily_notice n ON n.slot=s.id WHERE s.occurrence=o.id AND n.epoch=ep AND n.closed='done'),
   (SELECT coalesce(jsonb_agg(jsonb_build_object('minutes_before',s.minutes,'due',s.due,'state',CASE
     WHEN s.state='sent' THEN 'sent'
