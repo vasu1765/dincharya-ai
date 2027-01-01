@@ -105,7 +105,7 @@ class CalendarScreenTest {
     fun `no number of appointments is said before they are read, and none is a number`() {
         val repository = mutableStateOf<Repository>(FakeRepository("agenda.empty"))
         compose.show { CalendarScreen(dataOf(repository.value), nav, CalendarView.Month, LocalDate.of(2027, 2, 1)) }
-        says("Sunday 21 February, Krishna Pratipada, No appointments")
+        says("Sunday 21 February, Krishna Pratipada, no appointments")
         val base = FakeRepository()
         repository.value = object : Repository by base {
             override fun agenda(from: LocalDate, to: LocalDate): Flow<Loaded<Agenda>> = flowOf(Loaded(problem = Problem.NotReachable))
