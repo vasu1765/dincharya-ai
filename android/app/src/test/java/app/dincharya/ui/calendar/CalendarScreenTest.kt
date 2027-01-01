@@ -161,7 +161,8 @@ class CalendarScreenTest {
     @Test
     fun `a week across two months, and its empty days`() {
         start(CalendarView.Week, "2027-03-31", FakeRepository("agenda.empty"))
-        says("29 Mar – 4 Apr"); says("Monday 29 March, Krishna Saptami"); far("Thursday 1 April"); says("nothing planned")
+        says("29 Mar – 4 Apr"); says("Monday 29 March, Krishna Saptami"); far("Thursday 1 April")
+        compose.onNode(hasText("Thursday 1 April", substring = true) and hasText("nothing planned", substring = true)).assertExists()
     }
 
     @Test
