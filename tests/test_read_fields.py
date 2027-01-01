@@ -155,7 +155,8 @@ class Conversation(unittest.TestCase):
                 self.assertIn(wanted, report.World(saved).say(text)["reply"])
 
     def test_a_day_that_is_over_says_so(self):
-        self.assertIn("only today and later", report.World().say("What did I have yesterday?")["reply"])
+        self.assertIn("That day is over", report.World().say("What did I have on 2026-12-01?")["reply"])
+        self.assertIn("Yesterday · Thu, 10 Dec 2026", report.World().say("What did I have yesterday?")["reply"])
 
     def test_a_tithi_repeat_in_other_words(self):
         meant = understand("har purnima ko shaam 7 baje deepak jalana hai, 1 ghanta pehle yaad dilana", NOW)

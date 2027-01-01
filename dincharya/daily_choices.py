@@ -665,7 +665,7 @@ class AnswerButtons:
         try:
             day = date.fromisoformat(words[0])
             if day < now.astimezone(IST).date():
-                return "That day is over. I can show only today and later."
+                return "That day is over. I can show /yesterday, today and later days."
             if command == "/day":
                 return agenda(self.day_rows(day, now), now, "/day", day=day)
             rest = " ".join(words[1:])
