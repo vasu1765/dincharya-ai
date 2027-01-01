@@ -1,0 +1,94 @@
+package app.dincharya.ui.settings
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.dincharya.R
+import app.dincharya.data.AppData
+import app.dincharya.data.DatabaseState
+import app.dincharya.data.ReminderHealth
+import app.dincharya.data.ReminderState
+import app.dincharya.ui.Navigator
+import app.dincharya.ui.Routes
+import app.dincharya.ui.areas.Scrolling
+import app.dincharya.ui.components.FactRow
+import app.dincharya.ui.components.PartTopBar
+import app.dincharya.ui.components.Screen
+import app.dincharya.ui.components.SecondLine
+import app.dincharya.ui.components.SettingsGroup
+import app.dincharya.ui.components.TitleAndLines
+import app.dincharya.ui.components.rememberNow
+import app.dincharya.ui.loaded
+import app.dincharya.ui.screenState
+import java.time.LocalDate
+
+/** "All details": the bot, its reminders of the last seven days and the work of the laptop at night. */
+@Composable
+fun StatusScreen(data: AppData, nav: Navigator) {
+    val answer by loaded(data) { data.repository.health() }
+    val now = rememberNow(data.clock)
+    val today = now.toLocalDate()
+    Screen(
+        { PartTopBar(stringResource(R.string.settings_laptop_group), onBack = nav::back) },
+        answer.screenState(), today, data.repository::refresh, { nav.open(Routes.CONNECTION) },
+    ) { health ->
+        Scrolling {
+            SettingsGroup(stringResource(R.string.settings_bot)) {
+                FactRow(stringResource(R.string.settings_state), health.bot.inWords())
+                FactRow(
+                    stringResource(R.string.settings_database),
+                    stringResource(
+                        when (health.database) {
+                            DatabaseState.Ok -> R.string.settings_bot_running
+                            DatabaseState.Unavailable -> R.string.settings_database_away
+                            DatabaseState.NotReady -> R.string.settings_database_not_ready
+                            DatabaseState.Other -> R.string.not_available
+                        },
+                    ),
+                )
+            }
+            health.reminders?.let { Reminders(it, today) }
+            SettingsGroup(stringResource(R.string.settings_nightly)) {
+                FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
+                FactRow(stringResource(R.string.settings_restore_check), health.restoreCheck?.inWords(today) ?: stringResource(R.string.not_available))
+                FactRow(stringResource(R.string.settings_backup_copy), health.backupCopy?.inWords(today) ?: stringResource(R.string.settings_no_copy))
+                ApprovalRow(health.approvalEnds, now)
+            }
+            SettingsGroup(stringResource(R.string.settings_versions)) {
+                FactRow(stringResource(R.string.settings_release), health.release ?: stringResource(R.string.not_available))
+                FactRow("API", health.api)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Reminders(reminders: ReminderHealth, today: LocalDate) {
+    SettingsGroup(stringResource(R.string.settings_now)) {
+        FactRow(stringResource(R.string.settings_waiting), count(reminders.dueNow))
+        FactRow(stringResource(R.string.settings_on_hold), count(reminders.datesOnHold))
+        if (reminders.datesOnHold > 0) SecondLine(stringResource(R.string.settings_on_hold_note), Modifier.padding(16.dp, 2.dp))
+    }
+    SettingsGroup(stringResource(R.string.settings_last_days)) {
+        FactRow(stringResource(R.string.settings_unconfirmed), count(reminders.unconfirmed))
+        FactRow(stringResource(R.string.settings_missed), count(reminders.missed))
+        FactRow(stringResource(R.string.settings_replies), count(reminders.repliesUnconfirmed))
+        FactRow(stringResource(R.string.settings_daily), count(reminders.dailyUnconfirmed))
+        for (event in reminders.events.asReversed()) {
+            val kind = when (event.kind) {
+                ReminderState.Unconfirmed -> stringResource(R.string.settings_event_unconfirmed)
+                ReminderState.Missed -> stringResource(R.string.settings_event_missed)
+                else -> null
+            }
+            TitleAndLines(
+                event.title, listOf(listOfNotNull(moment(event.starts, today), kind).joinToString(" · ")),
+                Modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics(mergeDescendants = true) {},
+            )
+        }
+    }
+}

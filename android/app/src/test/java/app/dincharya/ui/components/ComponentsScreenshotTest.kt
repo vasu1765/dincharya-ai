@@ -58,6 +58,8 @@ class ComponentsScreenshotTest {
     @Test @Config(qualifiers = "+h1560dp") fun statesLight() = picture("states-light") { Samples.States() }
     @Test @Config(qualifiers = "+h1560dp") fun statesHindiDark() = picture("states-hindi-dark", true, Language.Hindi) { Samples.States() }
 
+    @Test @Config(qualifiers = "+h2900dp") fun statesLarge() = picture("states-200", text = 2f) { Samples.States() }
+
     @Test
     fun settingsLight() = picture("settings-light") {
         val phone = FakePhoneChoices()

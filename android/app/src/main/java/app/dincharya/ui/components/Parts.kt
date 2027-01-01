@@ -64,7 +64,7 @@ fun GoalBlock(
     action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) = Column(modifier.fillMaxWidth()) {
-    val progress = pluralStringResource(R.plurals.topics_done, topics, done, topics)
+    val progress = if (topics == 0) stringResource(R.string.learning_no_topics) else pluralStringResource(R.plurals.topics_done, topics, done, topics)
     Column(
         Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
             .heightIn(min = 48.dp).padding(16.dp, 12.dp).semantics(mergeDescendants = true) { heading() },
@@ -73,7 +73,7 @@ fun GoalBlock(
         if (folded) SecondLine(listOfNotNull(progress, note).joinToString(" · "))
         else {
             if (by != null) SecondLine(stringResource(R.string.by_date, words().longDay(by)))
-            StepBar(done, topics, Modifier.padding(top = 12.dp, bottom = 6.dp))
+            if (topics > 0) StepBar(done, topics, Modifier.padding(top = 12.dp, bottom = 6.dp))
             Progress(progress, stringResource(R.string.reported, words().duration(minutes)))
             if (note != null) SecondLine(note)
         }
@@ -116,8 +116,8 @@ enum class TopicState(internal val word: Int) {
 fun TopicRow(
     position: Int, title: String, state: TopicState, modifier: Modifier = Modifier, score: String? = null, reviseOn: LocalDate? = null,
 ) = Row(modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics(mergeDescendants = true) {}) {
-    Position(position)
-    Column(Modifier.weight(1f)) {
+    Position(position, Modifier.alignByBaseline())
+    Column(Modifier.weight(1f).alignByBaseline()) {
         AppText(title, style = MaterialTheme.typography.titleMedium)
         val revise = reviseOn?.let { stringResource(R.string.revise_on, words().shortDay(it)) }
         SecondLine(
@@ -128,8 +128,8 @@ fun TopicRow(
 }
 
 @Composable
-private fun Position(number: Int) = AppText(
-    number.toString(), Modifier.widthIn(min = 28.dp).padding(end = 8.dp),
+private fun Position(number: Int, modifier: Modifier) = AppText(
+    number.toString(), modifier.widthIn(min = 28.dp).padding(end = 8.dp),
     MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight),
     MaterialTheme.colorScheme.onSurfaceVariant,
 )
@@ -327,7 +327,10 @@ internal const val HIDDEN = "₹ ••••"
 @Composable
 fun YearRow(text: String, onBefore: (() -> Unit)?, onAfter: (() -> Unit)?, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SectionTitle(text, Modifier.weight(1f))
+        AppText(
+            text, Modifier.weight(1f).padding(16.dp, 14.dp).semantics { heading() },
+            MaterialTheme.typography.labelLarge, MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Arrows(stringResource(R.string.year_before), onBefore, stringResource(R.string.year_after), onAfter)
     }
 
@@ -348,6 +351,6 @@ fun CountPair(written: Int, skipped: Int, modifier: Modifier = Modifier) = Row(
 @Composable
 fun QuestionRow(number: Int, text: String, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics(mergeDescendants = true) {}) {
-        Position(number)
-        AppText(text, style = MaterialTheme.typography.titleMedium)
+        Position(number, Modifier.alignByBaseline())
+        AppText(text, Modifier.alignByBaseline(), MaterialTheme.typography.titleMedium)
     }

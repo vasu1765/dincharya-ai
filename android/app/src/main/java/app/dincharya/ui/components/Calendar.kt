@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -160,13 +161,18 @@ fun LunarDateRow(
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val body = @Composable {
         Row {
-            if (tithi != null) MoonDisc(tithi, Modifier.padding(top = 2.dp), 20.dp) else Spacer(Modifier.size(20.dp))
+            // in the middle of the first line, whatever the size of the text
+            val line = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
+            if (tithi != null) MoonDisc(tithi, Modifier.padding(top = (line - 20.dp).coerceAtLeast(0.dp) / 2 + 1.dp), 20.dp) else Spacer(Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             TitleAndLines(title, listOfNotNull(note))
         }
     }
     if (largeText) Column(frame) { AppText(date, style = style, color = quiet); body() }
-    else Row(frame) { AppText(date, Modifier.widthIn(min = 72.dp).padding(end = 8.dp), style, quiet); body() }
+    else Row(frame) { 
+        AppText(date, Modifier.widthIn(min = 72.dp).padding(end = 8.dp).alignByBaseline(), style, quiet)
+        Box(Modifier.alignByBaseline()) { body() }
+    }
 }
 
 /** The head of one day in the week list; its entries follow as [EventRow]. A press opens the day. */
