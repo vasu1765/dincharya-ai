@@ -96,8 +96,8 @@ def run(work, revision=None):
         for old in (RECORDED, DIFFERENCES):
             shutil.rmtree(root.path / "src" / old, ignore_errors=True)
         code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}", f"build-{work}.log", limit)
-        if not code:
-            (root.path / "src.commit").write_text(commit + "\n")          # install.py names the revision it installs
+        if not code and work in APKS:
+            (root.path / "apk.commit").write_text(f"{work} {commit}\n")     # install.py names the revision it installs
     print("\n".join(summary(log, 80 if code else 15)))
     if code:
         print(f"FAILED {work} at {commit[:12]}" + (f": time limit of {limit}s" if code == winrun.TIMED_OUT else ""))
