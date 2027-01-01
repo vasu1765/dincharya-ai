@@ -323,49 +323,66 @@ The database refuses the SQL ones: the observer has no right to them, and the tr
 
 ## 4. Process
 
-**Versions.** In the image of the bot (Python 3.12): `fastapi==0.168.3`, `uvicorn==0.58.0`, `starlette==1.10.0`, `pydantic==2.14.4`, `psycopg==3.2.13` (already there). From the index on 1 January 2027.
-FastAPI had ten releases in the last four days, so a version two weeks old is pinned. It now also demands `opentelemetry-api`; nothing is configured to send. All packages are pinned with hashes when the image is built. The set has not been installed or run yet: that is the first step of WP-C.
+**Versions.** In the image of the bot (Python 3.12): `fastapi==0.168.3`, `uvicorn==0.58.0`, `starlette==1.10.0`, `pydantic==2.14.4`, `psycopg==3.2.13` (already there). All packages are pinned with hashes in `ops/api-requirements.txt`.
+FastAPI also demands `opentelemetry-api`; nothing is configured to send.
+
+**First proofs, 1 January 2027, both passed.** The set builds on the bot's image in 9 s and adds 24 MB; `pip check` is clean. A container in an internal network and a second bridge answers on `127.0.0.1:8788` from WSL and from Windows (`curl.exe`, HTTP 200 in 26 ms), reaches its neighbour in the internal network, and needs 40 MB.
 
 **Container.** `ops/api-compose.yaml`, project `dincharya-api`, one service `api`:
 
 | Setting | Value |
 | --- | --- |
-| Image | Built once from the bot's image, which already has the astronomy packages, by `ops/api.Dockerfile`; then pinned by its id, `pull_policy: never` |
-| Command | `uvicorn dincharya.api.app:app --host 0.0.0.0 --port 8787 --workers 1 --limit-concurrency 8 --no-access-log` |
+| Image | `setup` builds `dincharya-api:HASH` on the bot's image, which already has the astronomy packages. HASH covers that image, the build recipe (in `personal-api.py`) and the lock file, so a release with other packages asks for `setup` and never runs with old ones. `pull_policy: never`. The bot's image also gets the name `dincharya-api-base`; **leave it**: it protects that image from a clean-up |
+| Command | `uvicorn dincharya.api.app:create --factory`, one worker, `--limit-concurrency 32`, no access log. Each answer runs in a worker thread, so a slow month holds up nobody. Above 32 connections uvicorn itself answers 503 in plain text |
 | Mounts, read only | the release export at `/repo`; `STATE/api` at `/run/api`; the public kernel and wheel as two files. **Not** the operator folder: it holds the bot token |
 | Networks | `dincharya-personal_private` (external, to reach `db`) and an own bridge `reach`. A port is not published from an internal network alone |
 | Port | `127.0.0.1:8787:8787`. Docker Desktop opens it on the Windows loopback, where `adb reverse tcp:8787 tcp:8787` needs it |
 | Limits | 256 MB, `read_only`, `tmpfs /tmp`, `cap_drop: ALL`, the owner's uid, `restart: "no"` |
 
-An own project is necessary: the release tools accept only `db` and `relay` in `dincharya-personal` while it is parked (`rehearse-release-migration.py:351`). The port through two networks was not tried; WP-C checks it first.
+An own project is necessary: the release tools accept only `db` and `relay` in `dincharya-personal` while it is parked (`rehearse-release-migration.py:351`).
 
-**Start and stop.** `scripts/personal-api.py setup | start | stop | status | token`; `personal-operate.py` calls it. The bot and worker are untouched.
+**`dincharya/api/app.py`** only does HTTP. It calls `views.NAME(source, now, values...)`; `source` is what `reader.connect()` gives, and `None` for Panchang and festivals, which need no database. Values are dates, numbers and UUIDs, already checked. A view returns `data`, or `None` for an unknown id (404).
+`psycopg.OperationalError`, `views.NotReady` and `views.CalendarUnavailable` become the three 503 codes. `health(source, now, database)` is also called with `None` and `unavailable` or `not_ready`. Anything else becomes `internal`, and only its class is logged.
+
+**Start and stop.** `scripts/personal-api.py setup | start | stop | status | token`; `personal-operate.py` calls it with `--auto`. The bot and worker are untouched.
 
 | Event | What happens |
 | --- | --- |
-| `enable`, Windows login | After `start_db()`, if `STATE/api/enabled` exists: start the API. Best effort: a failure is logged and never delays the bot |
-| Bot stops, no internet, approval ended | API keeps reading. `/health` shows that the bot is not running |
+| `personal-api.py start`, `stop` | Now, and from then on with the bot (`STATE/api/enabled`). `start` refuses beside an upgrade or renewal |
+| `enable`, Windows login | After the database is up, if `STATE/api/enabled` exists: the API starts in its own process. The bot does not wait; a failure stands in `STATE/api/service.log` and in `personal-api.py status` |
+| Bot stops, no internet, approval ended | API keeps reading. `/health` shows that the bot is not running. After the end of the approval the next Windows login starts neither |
 | Nightly maintenance 03:30 | API stays up. The database runs, and reads do not change what the backup compares |
 | Database stops | 503 `database_unavailable`; the next request tries again. No crash, no retry loop |
-| `disable`, `renew`, `upgrade` | The API is stopped **first**: these steps demand that no other client is connected (`upgrade-session.py:311`). `upgrade` also refuses while an `api` container runs |
-| After an upgrade or renewal | `enable` starts it again with the new export |
-| Restore into a new volume | Run `setup` again: restored roles have no password |
+| `disable`, `renew` | The API is stopped before the database is used: a renewal demands that no other client is connected (`upgrade-session.py:311`). A start still under way holds the operation lock, so the stop always comes after it |
+| `upgrade` | Needs `disable` first, which stops the API. `upgrade` also refuses while an `api` container runs |
+| After an upgrade or renewal | `enable`, or the renewed background run, starts it again with the new export |
+| Restore into a new volume | Run `setup` again: restored roles have no password. The phone keeps its token |
 
-**Host facts.** `Installation.publish()` also writes `STATE/api/host-status.json` with the end of the approval. Mount the folder, not the file: the file is replaced, and a file mount would keep the old one.
+**Host facts.** `Installation.publish()` also writes `STATE/api/host-status.json`: the same facts and `approval_end`, in epoch seconds. The folder is mounted, not the file: the file is replaced, and a file mount would keep the old one.
 
 **Database login.** `setup` (owner, once) makes a random key, stores it in `STATE/api/db.key` (0600) and sets it for `personal_observer` through `docker exec psql`. The other use of this role, `daily-health.sh`, goes over the local socket and needs no password.
 
-**Token.** `token` makes 32 random bytes, prints them once, stores only the SHA-256 in `STATE/api/token.sha256`, and replaces the former one. Compare with `hmac.compare_digest`. Read the file on each request, so a new token counts at once.
+**Token.** `token` (and the first `setup`) makes 32 random bytes, prints them once, stores only the SHA-256 in `STATE/api/token.sha256`, and replaces the former one. Compare with `hmac.compare_digest`. Read the file on each request, so a new token counts at once.
 On the phone it lives in storage encrypted with a Keystore key. Never in Git, a log, the APK or a URL.
+
+**Writes of M12 fit in without `/v2`.** `POST /v1/actions` is a new path beside the present ones. It gets the same token check, error format and body reader (`content` in `app.py`, 16 KB) and its own codes. Its body can carry the idempotency key and, for a confirmation, the proposal's `id`, `revision` and `digest`. `/ask` already has the empty `proposal`, and schedules carry `revision`.
+Nothing of v1 changes, and the API still only writes to the inbox of section 5.
 
 **Release.** A normal upgrade with one database step:
 
 - `database/experimental/m11/` with its manifest; its entry in `regenerate-release-manifest.py SUFFIX`, and `dincharya/api/app.py` in `ENTRY_POINTS`
 - a stage e0047 → e0049 in `rehearse-release-migration.py`; `M11_SCOPE` and its steps in `upgrade-session.py`; `m11` in `tools/l2test/pg.py`, `runner.py`, `l3.py`, `scripts/l2test.py`
-- `ops/api-compose.yaml` and the package lock file in the manifest. The image id is pinned in the compose file
+- `scripts/personal-api.py`, `ops/api-compose.yaml` and `ops/api-requirements.txt` in the manifest
 - The number `e0048` belongs to draft #75. Whichever is released second follows the first and starts from its schema
 
-**Development.** The same image against the disposable database of `tools/l2test/pg.py` with invented rows, port 8788, its own token. Never against `dincharya-personal`.
+**Development.** One command, the same image, mounts and limits against a given disposable database of `tools/l2test/pg.py`:
+
+```sh
+python3 -B scripts/personal-api.py dev dincharya-l2test-NAME        # port 8788; a second argument is another port
+```
+
+It prints one JSON line `{"url", "token", "release", "container"}` when the service answers; `release` begins with `test-`. Ctrl+C or SIGTERM removes container and networks. It sets a new key for `personal_observer` in that database and refuses names of other databases.
+From Python: `with runpy.run_path("scripts/personal-api.py")["development"](name, port) as service:`. The tests of the HTTP layer run in the image; the command is in `tests/test_api_app.py`.
 
 ## 5. What M12 writes demand from M11
 
