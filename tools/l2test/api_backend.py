@@ -159,9 +159,11 @@ def service(env, port=8788):
 
 # -- invented data ------------------------------------------------------------------------------------------------------
 def quiet_minute(now=None):
-    """Seconds until no reminder of `full` comes while the data is made: it would stand between a question and its answer."""
+    """Seconds to wait: shortly after midnight, and until no reminder of `full` comes while the data is made: it would stand between a question and its answer."""
     now = now or datetime.now(IST)
     minutes = now.hour * 60 + now.minute + now.second / 60
+    if minutes < 17:                            # one appointment of today must be over already
+        return int((17 - minutes) * 60) + 1
     for text in CLOCKS:
         due = int(text[:2]) * 60 + int(text[3:])
         if due - 5 < minutes < due + 1:
@@ -218,7 +220,7 @@ def free_before(env, latest, minutes):
     while env.q("SELECT EXISTS(SELECT FROM beta.occurrence WHERE enabled AND tstzrange(starts,coalesce(ends,starts),'[]') && tstzrange(%s,%s,'[]'))",
                 (start, start + timedelta(minutes=minutes))) != [(False,)]:
         start -= timedelta(minutes=5)
-    check(start.date() == arogya.today(), "too early in the day: an hour after midnight at least")
+    check(start.date() == arogya.today(), "no free time today")
     return start
 
 
@@ -278,7 +280,7 @@ def full(env):
     # Today, already over: its reminder came and Done was pressed. Then yesterday with the three states a reminder can have.
     call, _ = approve(env, f"Schedule Call the bank on {at(1, 0, 0):%Y-%m-%d} at 11:05 AM for 15 minutes; at start")
     companion.pressed(env, companion.remind(env, "Call the bank", call), "Done", "Done.")
-    earlier(env, call, free_before(env, now - timedelta(hours=1), 15))
+    earlier(env, call, free_before(env, max(now - timedelta(hours=1), datetime.combine(day, clock_time(), IST)), 15))
     rules["Call the bank"] = call
     for name, clock, state, minutes in (("Yoga", (6, 30), "sent", 45), ("Walk", (17, 30), "uncertain", 30), ("Library", (11, 0), "cancelled", None)):
         past(env, rules[name], datetime.combine(day - timedelta(days=1), clock_time(*clock), IST), state, minutes)
