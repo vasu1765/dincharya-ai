@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Build or test the Android app on Windows from a committed revision.
+
+    ~/dincharya-handoff/tools/idle-run.sh PYTHON -B android-tools/build.py apk
+
+The committed android/ folder is copied to dincharya-android\\src and built there. Nobody edits src.
+Only debug builds of app.dincharya.dev exist here; there is no release build."""
+import argparse
+import hashlib
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+
+import winrun
+
+# name: (Gradle tasks, time limit in seconds)
+WORK = {"apk": ("assembleDebug", 1200),
+        "unit": ("testDebugUnitTest", 1200),
+        "screens": ("verifyRoborazziDebug", 1200),
+        "record": ("recordRoborazziDebug", 1200),
+        "test-apk": ("assembleDebug assembleDebugAndroidTest", 1200),
+        "lint": ("lintDebug", 1200)}
+OPTIONS = "--no-daemon --console=plain --stacktrace"
+GOLDEN = PurePosixPath("app/src/test/screenshots")     # reference images; `record` brings them back to WSL
+APKS = {"apk": ["app/build/outputs/apk/debug/app-debug.apk"],
+        "test-apk": ["app/build/outputs/apk/debug/app-debug.apk",
+                     "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"]}
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(winrun.REPO), *args], check=True, capture_output=True, timeout=60).stdout
+
+
+def committed_files(revision):
+    """The revision and the files of android/ in it; refuses changes that are not committed."""
+    if git("status", "--porcelain", "--", "android").strip():
+        raise winrun.Refused("android/ has changes that are not committed; commit them first")
+    try:
+        commit = git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
+        names = git("ls-tree", "-r", "-z", "--name-only", commit + ":android").decode().split("\0")[:-1]
+    except subprocess.CalledProcessError as exc:
+        raise winrun.Refused("this revision has no android/ folder") from exc
+    return commit, names
+
+
+def stale(old, new):
+    """Files of the last copy that the new revision no longer has. Names that leave src are refused."""
+    gone = sorted(set(old) - set(new))
+    for name in gone:
+        if PurePosixPath(name).is_absolute() or ".." in PurePosixPath(name).parts:
+            raise winrun.Refused("the file list of the build folder is damaged; delete src")
+    return gone
+
+
+def copy_source(root, commit, names):
+    """Replace the source files in src; build results stay, so that the next build is short."""
+    src, listing = root.path / "src", root.path / "src.files"
+    src.mkdir(parents=True, exist_ok=True)
+    for name in stale(listing.read_text().split("\n")[:-1] if listing.exists() else [], names):
+        (src / name).unlink(missing_ok=True)
+    listing.write_text("".join(n + "\n" for n in names))
+    archive = root.path / "src.tar"
+    archive.write_bytes(git("archive", "--format=tar", commit + ":android"))
+    # unpacked by Windows itself: writing many small files from WSL is about sixteen times slower
+    code, out = winrun.powershell(f"tar.exe -xf {winrun.quote(root.win + chr(92) + 'src.tar')} "
+                                  f"-C {winrun.quote(root.win + chr(92) + 'src')}; exit $LASTEXITCODE", 120)
+    archive.unlink()
+    if code:
+        raise winrun.Refused("copying the source failed: " + out.strip()[-300:])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("work", choices=WORK)
+    parser.add_argument("--revision", default="HEAD")
+    winrun.add_app_argument(parser)
+    args = parser.parse_args(argv)
+    winrun.require_app(args.app_id)
+    winrun.require_idle_run()
+    root = winrun.Root.find()
+    root.tool("jdk", "bin", "java.exe")
+    root.tool("sdk", "licenses", "android-sdk-license")
+    commit, names = committed_files(args.revision)
+    tasks, limit = WORK[args.work]
+    with winrun.build_lock():
+        copy_source(root, commit, names)
+        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}", f"build-{args.work}.log", limit)
+        print("\n".join(log.splitlines()[-40:]))
+        if code:
+            print(f"FAILED {args.work} at {commit[:12]}" + (f": time limit of {limit}s" if code == winrun.TIMED_OUT else ""))
+            return code
+        for name in APKS.get(args.work, ()):
+            data = root.tool("src", *name.split("/")).read_bytes()
+            print(f"{Path(name).name}  {len(data) / 1e6:.1f} MB  sha256 {hashlib.sha256(data).hexdigest()}")
+        if args.work == "record":
+            shutil.copytree(root.path / "src" / GOLDEN, winrun.REPO / "android" / GOLDEN, dirs_exist_ok=True)
+            print("reference images copied to android/; look at every changed image before you commit it")
+    print(f"PASSED {args.work} at {commit[:12]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(winrun.main_guard(main))
