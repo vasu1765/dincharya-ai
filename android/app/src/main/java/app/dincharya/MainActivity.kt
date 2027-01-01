@@ -1,6 +1,8 @@
 package app.dincharya
 
+import android.app.UiModeManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -12,13 +14,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import app.dincharya.data.AppData
+import app.dincharya.data.Appearance
 import app.dincharya.ui.App
 import app.dincharya.ui.Language
 import app.dincharya.ui.Screens
 import app.dincharya.ui.loaded
 import app.dincharya.ui.settings.isDark
 import app.dincharya.ui.theme.DincharyaTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,6 +32,16 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")                                        // before Android 11 the keyboard is known only with it
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val data = AppData.of(this)
+        if (Build.VERSION.SDK_INT >= 31) lifecycleScope.launch {         // the phone keeps it for the window before the first frame
+            val phone = getSystemService(UiModeManager::class.java)
+            data.choices.appearance.collect {
+                phone.setApplicationNightMode(when (it) {
+                    Appearance.Phone -> UiModeManager.MODE_NIGHT_AUTO   // for one app this means: as the phone
+                    Appearance.Light -> UiModeManager.MODE_NIGHT_NO
+                    Appearance.Dark -> UiModeManager.MODE_NIGHT_YES
+                })
+            }
+        }
         setContent {
             DincharyaApp(data) { dark ->                                 // the clock and the battery stay readable
                 val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }

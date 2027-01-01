@@ -1,5 +1,6 @@
 package app.dincharya.ui.calendar
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -79,6 +80,19 @@ class CalendarScreenTest {
             override fun panchangDay(date: LocalDate): Flow<Loaded<PanchangDay>> = flowOf(Loaded(problem = Problem.CalendarAway))
         })
         says("Tithi and sunrise are not available now."); says("Dentist"); silent("Sunrise"); silent("could not be read")
+    }
+
+    @Test
+    fun `a week and a month without the Panchang say so`() {
+        val base = FakeRepository()
+        val view = mutableStateOf(CalendarView.Week)
+        val data = dataOf(object : Repository by base {
+            override fun panchangMonth(month: YearMonth): Flow<Loaded<PanchangMonth>> = flowOf(Loaded(problem = Problem.CalendarAway))
+        })
+        compose.show { CalendarScreen(data, nav, view.value, null) }
+        says("Tithi and sunrise are not available now."); silent("could not be read")
+        view.value = CalendarView.Month
+        far("Tithi and sunrise are not available now."); says("Tuesday 9 February, today, 3 appointments"); silent("could not be read")
     }
 
     @Test
