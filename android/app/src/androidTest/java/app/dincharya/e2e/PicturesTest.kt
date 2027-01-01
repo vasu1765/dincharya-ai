@@ -63,10 +63,10 @@ class PicturesTest : Journey() {
         place(R.string.areas)
         picture("areas", word(R.string.bills))
         place(R.string.assistant)
-        find(hasSetTextAction()).performTextInput(if (name == "hi") "कल क्या है?" else "What is on tomorrow?")
+        find(hasSetTextAction()).performTextInput(if (name == "hi") "आज क्या है?" else "What is on tomorrow?")
         tap(R.string.send)
         closeKeyboard()
-        picture("assistant", "Dentist")
+        picture("assistant", if (name == "hi") "Call the bank" else "Dentist")
         place(R.string.settings)
         picture("settings", word(R.string.settings_token_saved))
     }
