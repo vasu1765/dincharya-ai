@@ -968,12 +968,13 @@ def optional_upgrade(env, milestone, tables):
     env._t0 = time.time()
     resume_worker(env, done, approval)
     if last:
+        from . import reliability
+        reliability.idle(env)                       # the numbers restart only after a week, when the last message is long confirmed
         env.api.user_send("/yesterday")
     got = wait_delivery(env, mark, f"L3 upgrade M{milestone} {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
     if milestone == 11:
-        from . import reliability
         sent = env.api.sent_texts(mark)
         check(sum(x.startswith("Yesterday") for x in sent) == 1 and not any("Tomorrow" in x or "I was off" in x for x in sent), f"{sent}")
         env.api.ahead = 0
