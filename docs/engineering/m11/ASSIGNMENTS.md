@@ -85,3 +85,4 @@ Step 1 of the backend needs only 1.
 ## Found during M11, for M12
 
 - **A full day blocks later appointments.** The overlap check reads at most 16 appointments of a day (`beta.ui_agenda_v2`, `daily_review.overlaps`). With 16 before the new time the bot prepares nothing and says "Please try again", which never helps. Proven on 1 January 2027 with M11's code; M10 has the same code. M12 needs a check of the exact time span in the database, used by Telegram and the app.
+- **"Schedule Train on DATE at 8 PM" is refused.** The rule against buying things (`SERVICE` in `dincharya/intents.py`) also takes "schedule" before train, flight, hotel, cab, ticket or table. With a date and a time it is an appointment. M10 has the same rule.
