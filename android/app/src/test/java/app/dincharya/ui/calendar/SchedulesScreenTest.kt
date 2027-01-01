@@ -17,6 +17,7 @@ import app.dincharya.ui.Recorder
 import app.dincharya.ui.assertReadable
 import app.dincharya.ui.dataOf
 import app.dincharya.ui.show
+import java.time.LocalDate
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -33,6 +34,10 @@ class SchedulesScreenTest {
     private fun all(repository: Repository = FakeRepository()) = compose.show { SchedulesScreen(dataOf(repository), nav) }
     private fun one(number: Int, repository: Repository = FakeRepository()) =
         compose.show { ScheduleScreen(dataOf(repository), nav, "5b0e6c1e-0000-4000-8000-%012d".format(number)) }
+    /** The example answer ends before the 40 days that the screen asks for. */
+    private val knowing8to14February = object : Repository by FakeRepository() {
+        override fun agenda(from: LocalDate, to: LocalDate) = FakeRepository().agenda(LocalDate.of(2027, 2, 8), LocalDate.of(2027, 2, 14))
+    }
     private fun says(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
     private fun silent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
     private fun far(text: String) = compose.onNode(hasScrollAction() and !hasSetTextAction()).performScrollToNode(hasText(text, substring = true))
@@ -70,7 +75,7 @@ class SchedulesScreenTest {
 
     @Test
     fun `a schedule has its reminders and the result of yesterday`() {
-        one(1)
+        one(1, knowing8to14February)
         says("Every day at 7:30 AM"); says("7:30 AM to 8:00 AM"); says("Today, 7:30 AM"); says("15 min before")
         compose.onNode(hasText("Yesterday") and hasText("Sent")).assertExists()
         far("use /rules in Telegram"); says("Yoga: 1 of 5 days this week")
@@ -80,9 +85,8 @@ class SchedulesScreenTest {
 
     @Test
     fun `a date that was left out or moved is named`() {
-        val base = FakeRepository()
-        one(1, object : Repository by base {
-            override fun agenda(from: java.time.LocalDate, to: java.time.LocalDate) = base.agenda(java.time.LocalDate.of(2027, 2, 8), java.time.LocalDate.of(2027, 2, 14)).map { answer ->
+        one(1, object : Repository by knowing8to14February {
+            override fun agenda(from: LocalDate, to: LocalDate) = knowing8to14February.agenda(from, to).map { answer ->
                 answer.copy(data = answer.data!!.copy(appointments = answer.data!!.appointments.map {
                     when (it.starts.dayOfMonth) { 11 -> it.copy(cancelled = true); 12 -> it.copy(starts = it.starts.withHour(9)); else -> it }
                 }))

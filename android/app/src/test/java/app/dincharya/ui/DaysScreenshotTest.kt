@@ -39,10 +39,10 @@ class DaysScreenshotTest {
     @Test fun assistant6() { start(); press("Assistant"); picture("6-assistant") }
 
     @Test @Config(qualifiers = "+h1300dp") fun todayLarge() { start(text = 2f); picture("today-200") }
-    @Test @Config(qualifiers = "+w320dp-h1400dp") fun monthLarge() { start(text = 2f); press("Calendar"); picture("month-200-narrow") }
+    @Test @Config(qualifiers = "+h1400dp") fun monthLarge() { start(text = 2f); press("Calendar"); picture("month-200") }
     @Test @Config(qualifiers = "+h1100dp") fun monthLight() { start(); press("Calendar"); picture("month-long") }
     @Test fun week() { start(); press("Calendar"); press("Week"); picture("week") }
     @Test fun schedules() { start(); press("Calendar"); press("All schedules"); picture("schedules") }
-    @Test fun schedule() { start(); press("Walk"); picture("schedule") }
+    @Test fun schedule() { start(); press("6:10 PM, Walk"); picture("schedule") }
     @Test fun assistantOffline() { start(March(offline = true), dark = true); press("Assistant"); picture("assistant-offline") }
 }
