@@ -750,6 +750,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             if getattr(self,"study",None) is not None and self.study.enabled():
                 from dincharya.adhyayan.gateway import HELP
                 more=HELP
+                if getattr(self.study,"cards",False):
+                    more+="\n/card Topic | Question | Answer · /recall Topic to practise your cards"
             if self.arogya is not None and self.arogya.enabled():
                 from dincharya.arogya import HELP
                 more+=HELP
@@ -1061,6 +1063,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.adhyayan.gateway import Study
         if self.journal_application is not None and getattr(self,"gregorian_recurrence",False) and Study.installed(self.conn):
             self.study=Study(self)
+            self.study.cards = self.conn.execute("SELECT to_regclass('adhyayan.card') IS NOT NULL").fetchone() == (True,)
 
     def projection_note(self):
         """The schedules whose coming dates could not be added at the last hourly update."""

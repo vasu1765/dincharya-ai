@@ -132,6 +132,14 @@ PARTS = {
         cardinality(q.answers) AS answered,q.items AS questions,q.answers AS chosen,q.goal AS goal_id
         FROM adhyayan.quiz_attempt q JOIN adhyayan.goal g ON g.id=q.goal JOIN adhyayan.topic t ON t.id=q.topic
         LEFT JOIN adhyayan.progress_event e ON e.attempt=q.id""", "started,topic", "SELECT count(*) FROM adhyayan.quiz_attempt"),
+    "learning-cards": (f"""SELECT c.id AS card,g.title AS goal,t.title AS topic,c.question,c.answer,{ist('c.created')} AS created
+        FROM adhyayan.card c JOIN adhyayan.goal g ON g.id=c.goal JOIN adhyayan.topic t ON t.id=c.topic""",
+                       "goal,topic,created,card", "SELECT count(*) FROM adhyayan.card"),
+    "learning-card-attempts": (f"""SELECT a.id AS attempt,a.card,{ist('a.started')} AS started,
+        EXISTS(SELECT FROM beta.ui_call u WHERE u.reply_update=a.back AND u.epoch=a.epoch
+               AND u.method='sendMessage' AND u.state='received') AS revealed,
+        a.rating,{ist('a.rated_at')} AS rated FROM adhyayan.card_attempt a""",
+                               "started,attempt", "SELECT count(*) FROM adhyayan.card_attempt"),
     "learning-revision": ("""SELECT i.due::text AS due,g.title AS goal,t.title AS topic,i.box AS step,i.last_result,i.goal AS goal_id
         FROM adhyayan.revision_item i JOIN adhyayan.goal g ON g.id=i.goal JOIN adhyayan.topic t ON t.id=i.topic""",
                           "due,goal,topic", "SELECT count(*) FROM adhyayan.revision_item"),

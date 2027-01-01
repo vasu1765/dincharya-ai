@@ -187,6 +187,8 @@ class AnswerButtons:
                 return self.message({"update_id": request, "message": m}, m, now)
             if kind == "named":
                 return self.choose(request, *rest, now) or self.reply(request, "That schedule changed in the meantime. Open /rules again.")
+            if kind == "card":
+                return self.study.save_card(request, *rest)
             if kind == "chintan":
                 return self.chintan.act(request, *rest)
             if kind == "bill":
