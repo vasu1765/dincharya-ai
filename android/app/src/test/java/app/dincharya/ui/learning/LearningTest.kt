@@ -4,11 +4,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import app.dincharya.data.FakeRepository
+import app.dincharya.data.Goal
+import app.dincharya.data.GoalState
+import app.dincharya.data.Learning
+import app.dincharya.data.Loaded
 import app.dincharya.data.Problem
+import app.dincharya.data.Repository
 import app.dincharya.data.Topic
 import app.dincharya.data.TopicState
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.ScreenTest
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -56,6 +62,18 @@ class LearningTest : ScreenTest() {
         says("/done Matrices 20 min")
         press("Matrix notes")
         assertEquals(listOf("https://example.org/matrices"), addresses)
+    }
+
+    @Test
+    fun `no report is not 0 minutes`() {
+        val fake = FakeRepository()
+        val fresh = object : Repository by fake {
+            override fun learning() = flowOf(Loaded(Learning(true, listOf(Goal("1", "New", GoalState.Active, null, null, 0, 0, 2, null, null, null, 0)))))
+        }
+        show { LearningScreen(data(fresh), way) }
+        fact("New", "no time reported")
+        fact("New", "0 of 2 topics done")
+        silent("0 min")
     }
 
     @Test

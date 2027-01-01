@@ -40,7 +40,7 @@
     <string name="bills_coming">Coming</string>
     <string name="bills_nothing_coming">Nothing is due in the next 31 days.</string>
     <string name="bills_paid_in">Paid in %1$d</string>
-    <string name="bills_no_payments">No payments.</string>
+    <string name="bills_no_payments">No payment is recorded in %1$d.</string>
     <string name="bills_note">The year is the year of payment. Done on a reminder does not mean paid.</string>
     <string name="reflection_time">One question a day at</string>
     <string name="reflection_no_time">No question is asked. To start, send this in Telegram:</string>
@@ -92,7 +92,7 @@
     <string name="settings_saved_data">Saved data</string>
     <string name="settings_delete">Delete saved data</string>
     <string name="settings_delete_note">Saved %1$s. The laptop keeps everything</string>
-    <string name="settings_delete_question">This deletes the copies and the conversation on this phone. The token stays, and nothing changes on the laptop.</string>
+    <string name="settings_delete_question">This deletes the copies and the conversation on this phone. The token stays, and nothing changes on the laptop. What you open afterwards is read and saved again.</string>
     <string name="settings_delete_do">Delete</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_address">Address of the laptop</string>
@@ -145,5 +145,19 @@
     <plurals name="routines_days">
         <item quantity="one">%1$d of %2$d day</item>
         <item quantity="other">%1$d of %2$d days</item>
+    </plurals>
+    <string name="areas_adhyayan">Adhyayan</string>
+    <string name="areas_arogya">Arogya</string>
+    <string name="areas_vittiya">Vittiya</string>
+    <string name="areas_chintan">Atma-Chintan</string>
+    <string name="areas_no_bill_was_open">No bill was open</string>
+    <string name="areas_not_read">Not read yet. This needs the connection to the laptop.</string>
+    <string name="learning_no_time">no time reported</string>
+    <string name="routines_nothing">nothing recorded</string>
+    <string name="reflection_nothing">Nothing is recorded for these days.</string>
+    <string name="settings_then">Reminders</string>
+    <plurals name="areas_bills_overdue">
+        <item quantity="one">%1$d open bill is past its date</item>
+        <item quantity="other">%1$d open bills are past their date</item>
     </plurals>
 </resources>

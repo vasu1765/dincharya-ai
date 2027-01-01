@@ -40,7 +40,7 @@
     <string name="bills_coming">आने वाले</string>
     <string name="bills_nothing_coming">अगले 31 दिनों में कुछ देना नहीं है।</string>
     <string name="bills_paid_in">%1$d में चुकाया</string>
-    <string name="bills_no_payments">कोई भुगतान नहीं।</string>
+    <string name="bills_no_payments">%1$d में कोई भुगतान दर्ज नहीं है।</string>
     <string name="bills_note">साल भुगतान का साल है। रिमाइंडर पर Done का मतलब चुकाया नहीं है।</string>
     <string name="reflection_time">हर दिन एक सवाल, समय</string>
     <string name="reflection_no_time">कोई सवाल नहीं पूछा जाता। शुरू करने के लिए Telegram में यह भेजें:</string>
@@ -92,7 +92,7 @@
     <string name="settings_saved_data">सेव डेटा</string>
     <string name="settings_delete">सेव डेटा मिटाएँ</string>
     <string name="settings_delete_note">%1$s सेव हुआ। लैपटॉप में सब रहता है</string>
-    <string name="settings_delete_question">इससे इस फ़ोन की कॉपियाँ और बातचीत मिटती हैं। टोकन रहता है, और लैपटॉप में कुछ नहीं बदलता।</string>
+    <string name="settings_delete_question">इससे इस फ़ोन की कॉपियाँ और बातचीत मिटती हैं। टोकन रहता है, और लैपटॉप में कुछ नहीं बदलता। बाद में जो आप खोलेंगे, वह फिर पढ़ा और सेव किया जाएगा।</string>
     <string name="settings_delete_do">मिटाएँ</string>
     <string name="settings_cancel">रद्द करें</string>
     <string name="settings_address">लैपटॉप का पता</string>
@@ -145,5 +145,19 @@
     <plurals name="routines_days">
         <item quantity="one">%2$d में से %1$d दिन</item>
         <item quantity="other">%2$d में से %1$d दिन</item>
+    </plurals>
+    <string name="areas_adhyayan">अध्ययन</string>
+    <string name="areas_arogya">आरोग्य</string>
+    <string name="areas_vittiya">वित्तीय</string>
+    <string name="areas_chintan">आत्म-चिंतन</string>
+    <string name="areas_no_bill_was_open">कोई बिल बाकी नहीं था</string>
+    <string name="areas_not_read">अभी पढ़ा नहीं गया। इसके लिए लैपटॉप से कनेक्शन चाहिए।</string>
+    <string name="learning_no_time">समय नहीं बताया</string>
+    <string name="routines_nothing">कुछ दर्ज नहीं</string>
+    <string name="reflection_nothing">इन दिनों का कुछ दर्ज नहीं है।</string>
+    <string name="settings_then">रिमाइंडर</string>
+    <plurals name="areas_bills_overdue">
+        <item quantity="one">%1$d बिल की तारीख निकल चुकी है</item>
+        <item quantity="other">%1$d बिलों की तारीख निकल चुकी है</item>
     </plurals>
 </resources>

@@ -74,7 +74,7 @@ fun GoalBlock(
         else {
             if (by != null) SecondLine(stringResource(R.string.by_date, words().longDay(by)))
             if (topics > 0) StepBar(done, topics, Modifier.padding(top = 12.dp, bottom = 6.dp))
-            Progress(progress, stringResource(R.string.reported, words().duration(minutes)))
+            Progress(progress, if (minutes == 0) stringResource(R.string.learning_no_time) else stringResource(R.string.reported, words().duration(minutes)))
             if (note != null) SecondLine(note)
         }
     }

@@ -1,5 +1,6 @@
 package app.dincharya.ui.settings
 
+import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,17 +9,31 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import app.dincharya.data.AnswerStore
+import app.dincharya.data.AppData
 import app.dincharya.data.Appearance
+import app.dincharya.data.ConnectionStore
 import app.dincharya.data.Connections
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
 import app.dincharya.data.FakeRepository
+import app.dincharya.data.Laptop
 import app.dincharya.data.Problem
+import app.dincharya.data.USUAL_ADDRESS
+import app.dincharya.data.Wire
+import app.dincharya.data.example
 import app.dincharya.data.exampleClock
+import app.dincharya.data.testKey
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.ScreenTest
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,6 +84,8 @@ class SettingsTest : ScreenTest() {
         show { SettingsScreen(data(FakeRepository(saved = true, problem = Problem.NotReachable), choices), way) }
         fact("Laptop", "Offline")
         says("Offline · as of 7:05 AM")
+        says("Reminders and laptop · as of 7:05 AM")
+        fact("Bot", "running · as of 7:05 AM")
         fact("Place", "New Delhi")
         press("Dark")
         press("Show bill amounts")
@@ -97,6 +114,39 @@ class SettingsTest : ScreenTest() {
         compose.onNode(hasText("Delete")).performClickInDialog()
         compose.runOnIdle { assertNull(connections.lastSaved.value) }
         fact("Saved data", "none")
+    }
+
+    @Test
+    fun `after the deletion the database of the phone is empty`() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val store = AnswerStore(app)
+        for ((path, file) in mapOf("bills" to "bills", "agenda?from=2027-02-09&to=2027-02-16" to "agenda.week", "settings" to "settings", "health" to "health"))
+            store.save(path, example(file), exampleClock.instant())
+        val keys = ConnectionStore(app) { testKey() }.apply { save(USUAL_ADDRESS, "invented") }
+        val away = object : Wire {
+            override suspend fun get(path: String): String = throw IOException("away")
+            override suspend fun ask(question: String): String = throw IOException("away")
+        }
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val laptop = Laptop(store, keys, scope, exampleClock, Dispatchers.Unconfined, { true }) { away }
+        show { SettingsScreen(AppData(laptop, laptop, FakePhoneChoices(), exampleClock), way) }
+        fact("Place", "New Delhi")
+        press("Delete saved data")
+        compose.onNode(hasText("Delete")).performClickInDialog()
+        fact("Saved data", "none")
+        fact("Last read", "not yet")
+        silent("New Delhi", "₹")
+        assertEquals(emptyList<String>(), AnswerStore(app).paths(""))
+        assertEquals("invented", keys.token())
+        scope.cancel()
+    }
+
+    @Test
+    fun `saved details never say now`() {
+        show { StatusScreen(data(FakeRepository("health.trouble", saved = true, problem = Problem.NotReachable)), way) }
+        fact("State", "stopped · as of 7:05 AM")
+        says("Reminders · as of 7:05 AM", "Last 7 days · as of 7:05 AM")
+        compose.onNode(hasText("Now")).assertDoesNotExist()
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.performClickInDialog() =

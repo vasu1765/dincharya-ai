@@ -40,7 +40,7 @@
     <string name="bills_coming">Aane wale</string>
     <string name="bills_nothing_coming">Agle 31 din mein kuch dena nahi hai.</string>
     <string name="bills_paid_in">%1$d mein chukaya</string>
-    <string name="bills_no_payments">Koi payment nahi.</string>
+    <string name="bills_no_payments">%1$d mein koi payment record nahi hai.</string>
     <string name="bills_note">Saal payment ka saal hai. Reminder par Done ka matlab chukaya nahi hai.</string>
     <string name="reflection_time">Har din ek sawal, time</string>
     <string name="reflection_no_time">Koi sawal nahi poochha jata. Shuru karne ke liye Telegram mein yeh bhejein:</string>
@@ -92,7 +92,7 @@
     <string name="settings_saved_data">Save kiya data</string>
     <string name="settings_delete">Save kiya data delete karein</string>
     <string name="settings_delete_note">%1$s save hua. Laptop mein sab rehta hai</string>
-    <string name="settings_delete_question">Isse is phone ki copies aur baatcheet delete hoti hain. Token rehta hai, aur laptop mein kuch nahi badalta.</string>
+    <string name="settings_delete_question">Isse is phone ki copies aur baatcheet delete hoti hain. Token rehta hai, aur laptop mein kuch nahi badalta. Baad mein jo aap kholenge, woh phir se padha aur save kiya jayega.</string>
     <string name="settings_delete_do">Delete karein</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_address">Laptop ka address</string>
@@ -145,5 +145,19 @@
     <plurals name="routines_days">
         <item quantity="one">%2$d mein se %1$d din</item>
         <item quantity="other">%2$d mein se %1$d din</item>
+    </plurals>
+    <string name="areas_adhyayan">Adhyayan</string>
+    <string name="areas_arogya">Arogya</string>
+    <string name="areas_vittiya">Vittiya</string>
+    <string name="areas_chintan">Atma-Chintan</string>
+    <string name="areas_no_bill_was_open">Koi bill baaki nahi tha</string>
+    <string name="areas_not_read">Abhi padha nahi gaya. Iske liye laptop se connection chahiye.</string>
+    <string name="learning_no_time">time report nahi kiya</string>
+    <string name="routines_nothing">kuch record nahi</string>
+    <string name="reflection_nothing">In dinon ka kuch record nahi hai.</string>
+    <string name="settings_then">Reminder</string>
+    <plurals name="areas_bills_overdue">
+        <item quantity="one">%1$d bill ki tarikh nikal chuki hai</item>
+        <item quantity="other">%1$d bill ki tarikh nikal chuki hai</item>
     </plurals>
 </resources>
