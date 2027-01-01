@@ -154,17 +154,23 @@ private fun NotConnected(onConnect: () -> Unit) = Column(Modifier.fillMaxWidth()
     }
 }
 
-/** An error of the app or the laptop above data that stays visible. */
+/** An error of the app or the laptop above data that stays visible. With large text the button stands below. */
 @Composable
-fun ErrorLine(text: String, onRetry: () -> Unit, modifier: Modifier = Modifier) = Row(
-    modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    AppText(
-        text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-        MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.error,
-    )
-    TextButton(onRetry, Modifier.heightIn(min = 48.dp)) {
-        AppText(stringResource(R.string.try_again), style = MaterialTheme.typography.labelLarge)
+fun ErrorLine(text: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val message = @Composable { space: Modifier ->
+        AppText(
+            text, space.semantics { liveRegion = LiveRegionMode.Polite },
+            MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.error,
+        )
+    }
+    val button = @Composable {
+        TextButton(onRetry, Modifier.heightIn(min = 48.dp)) {
+            AppText(stringResource(R.string.try_again), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (largeText) Column(modifier.fillMaxWidth().padding(horizontal = 4.dp)) { message(Modifier.padding(horizontal = 12.dp)); button() }
+    else Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        message(Modifier.weight(1f)); button()
     }
 }
 

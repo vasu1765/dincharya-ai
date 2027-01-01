@@ -7,12 +7,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import app.dincharya.core.now
+import app.dincharya.data.Exchange
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakeRepository
 import app.dincharya.data.Loaded
 import app.dincharya.data.Problem
 import app.dincharya.data.Reply
+import app.dincharya.data.ReplyKind
 import app.dincharya.data.Repository
+import app.dincharya.data.exampleClock
 import app.dincharya.ui.Language
 import app.dincharya.ui.March
 import app.dincharya.ui.Recorder
@@ -20,11 +24,13 @@ import app.dincharya.ui.assertReadable
 import app.dincharya.ui.dataOf
 import app.dincharya.ui.show
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class AssistantScreenTest {
@@ -65,6 +71,18 @@ class AssistantScreenTest {
         says("4:00 PM to 4:45 PM · Dentist"); field.assertTextContains("")
         compose.onNodeWithText("Open 9 February").performClick()
         assertEquals(listOf("calendar/day/2027-02-09"), nav.opened)
+    }
+
+    @Test
+    fun `hidden amounts are hidden in answers too, for eyes and for TalkBack, until a tap`() {
+        val base = FakeRepository()
+        val reply = Reply(ReplyKind.Answer, "Electricity ₹1,240.50, Rent ₹36,000", null, app.dincharya.data.Language.En, emptyList(), null)
+        val talk = MutableStateFlow(listOf(Exchange(1, exampleClock.now(), "How much did I pay?", reply)))
+        val data = dataOf(object : Repository by base { override val conversation = talk }, showAmounts = false)
+        compose.show { AssistantScreen(data, nav, null) }
+        says("Electricity ₹ ••••, Rent ₹ ••••"); silent("1,240"); silent("36,000")
+        compose.onNodeWithText("Electricity", substring = true).performClick()
+        says("Electricity ₹1,240.50, Rent ₹36,000")
     }
 
     @Test
@@ -135,7 +153,8 @@ class AssistantScreenTest {
     }
 
     @Test
-    fun `nothing is cut at 200 percent`() {
+    @Config(qualifiers = "+w320dp")
+    fun `nothing is cut at 320 dp and 200 percent`() {
         val march = March()
         compose.show(Language.Hindi, 2f) { AssistantScreen(dataOf(march, march.clock), nav, null) }
         compose.assertReadable()

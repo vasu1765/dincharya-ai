@@ -16,6 +16,8 @@ import app.dincharya.data.ReminderState
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.Scrolling
+import app.dincharya.ui.areas.asOf
+import app.dincharya.ui.areas.savedAsOf
 import app.dincharya.ui.components.FactRow
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.Screen
@@ -26,6 +28,7 @@ import app.dincharya.ui.components.rememberNow
 import app.dincharya.ui.loaded
 import app.dincharya.ui.screenState
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /** "All details": the bot, its reminders of the last seven days and the work of the laptop at night. */
 @Composable
@@ -37,9 +40,10 @@ fun StatusScreen(data: AppData, nav: Navigator) {
         { PartTopBar(stringResource(R.string.settings_laptop_group), onBack = nav::back) },
         answer.screenState(), today, data.repository::refresh, { nav.open(Routes.CONNECTION) },
     ) { health ->
+        val saved = answer.savedAsOf()
         Scrolling {
-            SettingsGroup(stringResource(R.string.settings_bot)) {
-                FactRow(stringResource(R.string.settings_state), health.bot.inWords())
+            SettingsGroup(stringResource(R.string.settings_bot).asOf(saved, today)) {
+                FactRow(stringResource(R.string.settings_state), health.bot.inWords().asOf(saved, today))
                 FactRow(
                     stringResource(R.string.settings_database),
                     stringResource(
@@ -52,10 +56,11 @@ fun StatusScreen(data: AppData, nav: Navigator) {
                     ),
                 )
             }
-            health.reminders?.let { Reminders(it, today) }
-            SettingsGroup(stringResource(R.string.settings_nightly)) {
+            if (health.reminders != null) Reminders(health.reminders, saved, today)
+            else SettingsGroup(stringResource(R.string.settings_then)) { SecondLine(stringResource(R.string.not_available), Modifier.padding(16.dp, 2.dp)) }
+            SettingsGroup(stringResource(R.string.settings_nightly).asOf(saved, today)) {
                 FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
-                FactRow(stringResource(R.string.settings_restore_check), health.restoreCheck?.inWords(today) ?: stringResource(R.string.not_available))
+                FactRow(stringResource(R.string.settings_restore_check), health.restoreCheck?.inWords(today) ?: stringResource(R.string.areas_nothing_recorded))
                 FactRow(stringResource(R.string.settings_backup_copy), health.backupCopy?.inWords(today) ?: stringResource(R.string.settings_no_copy))
                 ApprovalRow(health.approvalEnds, now)
             }
@@ -68,17 +73,18 @@ fun StatusScreen(data: AppData, nav: Navigator) {
 }
 
 @Composable
-private fun Reminders(reminders: ReminderHealth, today: LocalDate) {
-    SettingsGroup(stringResource(R.string.settings_now)) {
-        FactRow(stringResource(R.string.settings_waiting), count(reminders.dueNow))
-        FactRow(stringResource(R.string.settings_on_hold), count(reminders.datesOnHold))
+private fun Reminders(reminders: ReminderHealth, asOf: LocalDateTime?, today: LocalDate) {
+    // never "Now" above a saved number
+    SettingsGroup(stringResource(if (asOf == null) R.string.settings_now else R.string.settings_then).asOf(asOf, today)) {
+        FactRow(stringResource(R.string.settings_waiting), "${reminders.dueNow}")
+        FactRow(stringResource(R.string.settings_on_hold), "${reminders.datesOnHold}")
         if (reminders.datesOnHold > 0) SecondLine(stringResource(R.string.settings_on_hold_note), Modifier.padding(16.dp, 2.dp))
     }
-    SettingsGroup(stringResource(R.string.settings_last_days)) {
-        FactRow(stringResource(R.string.settings_unconfirmed), count(reminders.unconfirmed))
-        FactRow(stringResource(R.string.settings_missed), count(reminders.missed))
-        FactRow(stringResource(R.string.settings_replies), count(reminders.repliesUnconfirmed))
-        FactRow(stringResource(R.string.settings_daily), count(reminders.dailyUnconfirmed))
+    SettingsGroup(stringResource(R.string.settings_last_days).asOf(asOf, today)) {
+        FactRow(stringResource(R.string.settings_unconfirmed), "${reminders.unconfirmed}")
+        FactRow(stringResource(R.string.settings_missed), "${reminders.missed}")
+        FactRow(stringResource(R.string.settings_replies), "${reminders.repliesUnconfirmed}")
+        FactRow(stringResource(R.string.settings_daily), "${reminders.dailyUnconfirmed}")
         for (event in reminders.events.asReversed()) {
             val kind = when (event.kind) {
                 ReminderState.Unconfirmed -> stringResource(R.string.settings_event_unconfirmed)

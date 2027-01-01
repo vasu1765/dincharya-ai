@@ -35,7 +35,7 @@ internal fun moonEdge(tithi: Int): Float {
     return if (tithi <= 15) edge else -edge
 }
 
-/** The moon of a Tithi as seen from India. Silent for TalkBack: the Tithi always stands beside it. Sizes 16, 20, 36, 48. */
+/** A sign for the Tithi, not a picture of the real moon. Silent for TalkBack: the name of the Tithi is always there. Sizes 16, 20, 36, 48. */
 @Composable
 fun MoonDisc(tithi: Int, modifier: Modifier = Modifier, size: Dp = 16.dp) {
     val dark = MaterialTheme.extra.moonDark
@@ -67,7 +67,7 @@ private fun litShape(center: Offset, radius: Float, edge: Float, growing: Boolea
 }
 
 /**
- * The moon, "Krishna Ekadashi at sunrise" and the lines below (the next Tithi, lunar month, place).
+ * The sign, "Krishna Ekadashi at sunrise" and the lines below (the next Tithi, lunar month, place).
  * A null [tithi] is uncertain: no moon, and the sentence that says so. Never an estimate.
  */
 @Composable

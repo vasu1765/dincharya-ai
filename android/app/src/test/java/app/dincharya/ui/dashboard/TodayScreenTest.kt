@@ -1,6 +1,8 @@
 package app.dincharya.ui.dashboard
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import app.dincharya.core.IST
 import app.dincharya.data.FakeRepository
+import app.dincharya.data.Health
 import app.dincharya.data.Loaded
 import app.dincharya.data.Problem
 import app.dincharya.data.Repository
@@ -24,12 +27,15 @@ import app.dincharya.ui.dataOf
 import app.dincharya.ui.show
 import java.time.Clock
 import java.time.Instant
+import java.time.OffsetDateTime
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class TodayScreenTest {
@@ -55,6 +61,78 @@ class TodayScreenTest {
             listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004", "area/learning", "area/routines", "area/bills", "area/reflection", "settings"), nav.opened,
         )
         silent("may not have arrived on")
+    }
+
+    private fun at(time: String) = Clock.fixed(OffsetDateTime.parse("2027-02-09T$time:00+05:30").toInstant(), IST)
+    private fun changed(change: (Today) -> Today): Repository {
+        val base = FakeRepository()
+        return object : Repository by base { override fun today() = base.today().map { it.copy(data = change(it.data!!)) } }
+    }
+
+    @Test
+    fun `the next entry is highlighted, with the time until then`() {
+        start()
+        compose.onNodeWithText("Next, 7:30 AM, Yoga, in 25 min", substring = true).performClick()
+        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000001"), nav.opened)
+    }
+
+    @Test
+    fun `what is running is now, not next`() {
+        start(clock = at("16:10"))
+        says("Running now, 4:00 PM, Dentist"); silent("Next, ")
+    }
+
+    @Test
+    fun `what is done or left out is not next, and done is not over`() {
+        start(changed { it.copy(appointments = it.appointments!!.mapIndexed { i, one -> if (i == 0) one.copy(done = true) else if (i == 1) one.copy(cancelled = true) else one }) })
+        says("Next, 6:00 PM, Algebra"); says("Yoga, done"); says("Dentist, skipped"); silent("over")
+    }
+
+    @Test
+    fun `after the last entry nothing is next`() {
+        start(clock = at("22:00"))
+        says("3 earlier today"); silent("Next, "); silent("Running now")
+    }
+
+    @Test
+    fun `a list that was cut leads to the whole day`() {
+        start(changed { it.copy(more = true) })
+        far("All appointments of today")
+        compose.onNodeWithText("All appointments of today").performClick()
+        assertEquals(listOf("calendar/day/2027-02-09"), nav.opened)
+    }
+
+    @Test
+    fun `an overdue bill needs attention, and offline it says as of when`() {
+        start(FakeRepository("health.trouble", saved = true, problem = Problem.NotReachable))
+        says("1 reminder may not have arrived · as of 7:05 AM"); says("1 date on hold · as of 7:05 AM"); silent("Reminders are stopped")
+        compose.onNodeWithText("Electricity was due 4 days ago · as of 7:05 AM").performClick()
+        assertEquals(listOf("area/bills"), nav.opened)
+    }
+
+    @Test
+    fun `a typed amount does not appear when amounts are hidden, in text or for TalkBack`() {
+        val typed = changed {
+            it.copy(
+                appointments = it.appointments!!.map { one -> one.copy(title = "Pay Rent ₹36,000") },
+                bills = it.bills.copy(open = it.bills.open.map { bill -> bill.copy(name = "Rent ₹36,000") }, coming = it.bills.coming.map { bill -> bill.copy(name = "Maid ₹4,500") }),
+            )
+        }
+        compose.show { TodayScreen(dataOf(typed, showAmounts = false), nav) }
+        fun nothing() {
+            for (amount in listOf("36,000", "4,500")) {
+                compose.onAllNodes(hasText(amount, substring = true) or hasContentDescription(amount, substring = true), useUnmergedTree = true).assertCountEquals(0)
+            }
+        }
+        says("Rent ₹ •••• was due 4 days ago"); nothing()
+        far("Bills"); nothing()
+    }
+
+    @Test
+    fun `a status that was not read is not called healthy`() {
+        val base = FakeRepository()
+        start(object : Repository by base { override fun health() = flowOf(Loaded<Health>(problem = Problem.Unexpected)) })
+        says("Reminder status: not read yet")
     }
 
     @Test
@@ -134,7 +212,8 @@ class TodayScreenTest {
     }
 
     @Test
-    fun `nothing is cut at 200 percent, in Hindi too`() {
+    @Config(qualifiers = "+w320dp")
+    fun `nothing is cut at 320 dp and 200 percent, in Hindi too`() {
         compose.show(Language.Hindi, 2f) { March().let { TodayScreen(dataOf(it, it.clock), nav) } }
         compose.assertReadable()
         far("चिंतन")

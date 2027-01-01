@@ -56,7 +56,8 @@ fun ReflectionScreen(data: AppData, nav: Navigator) {
         Scrolling {
             Time(reflection)
             SectionTitle(stringResource(R.string.reflection_last_days))
-            CountPair(reflection.written, reflection.skipped)
+            if (reflection.written == 0 && reflection.skipped == 0) AppText(stringResource(R.string.reflection_nothing), Modifier.padding(16.dp, 4.dp))
+            else CountPair(reflection.written, reflection.skipped)
             SectionTitle(stringResource(R.string.reflection_questions))
             if (reflection.questions.isEmpty())
                 EmptyText(stringResource(R.string.reflection_none), example = "/chintan add What went well today?")

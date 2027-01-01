@@ -3,7 +3,9 @@ package app.dincharya.ui.components
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -12,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,7 +25,9 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -39,6 +44,7 @@ import app.dincharya.data.Appearance
 import app.dincharya.data.StoredPhoneChoices
 import app.dincharya.ui.App
 import app.dincharya.ui.Language
+import app.dincharya.ui.Place
 import app.dincharya.ui.Screens
 import app.dincharya.ui.settings.PhoneSettingsRows
 import app.dincharya.ui.theme.DincharyaTheme
@@ -81,6 +87,9 @@ class ComponentsTest {
         var opened = ""
         show { Samples.Month { opened = it.toString() } }
         says("Monday 1 March, Krishna Navami, 1 appointment")
+        says("Saturday 6 March, Krishna Trayodashi, 1 appointment, Maha Shivaratri")
+        says("Friday 5 March, Krishna Dwadashi, no appointments")
+        says("Tuesday 30 March, Krishna Saptami")                        // the appointments were not read yet
         says("Wednesday 31 March, 1 appointment")                        // an uncertain Tithi is not named
         compose.onNodeWithText("Thursday 4 March, today, Krishna Ekadashi, 4 appointments").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals("2027-03-04", opened)
@@ -122,31 +131,81 @@ class ComponentsTest {
     }
 
     @Test
-    fun `text of 200 percent is not cut`() {
+    @Config(qualifiers = "w412dp-h900dp")
+    fun `no text is cut on three widths, in three sizes and three languages`() {
         val content = mutableStateOf<@Composable () -> Unit>({})
         var language by mutableStateOf(Language.English)
+        var scale by mutableStateOf(1f)
+        var width by mutableStateOf(320)
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                DincharyaTheme(false, language) { content.value() }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                DincharyaTheme(false, language) { Box(Modifier.width(width.dp)) { content.value() } }
             }
         }
-        for (each in Language.entries) for (sample in listOf<@Composable () -> Unit>(
+        val wrong = mutableSetOf<String>()
+        for (w in listOf(320, 360, 412)) for (size in listOf(1f, 1.3f, 2f)) for (each in Language.entries) for (sample in listOf<@Composable () -> Unit>(
             { App(Screens(today = { Samples.Today() })) }, { Samples.Day() }, { Samples.Month() }, { Samples.Routines() },
-            { Samples.LearningAndBills() }, { Samples.Assistant() }, { Samples.States() },
+            { Samples.LearningAndBills() }, { Samples.Assistant() }, { Samples.States() }, { Samples.Next() },
+            { MainBar(Place.Today, {}) }, { MainBar(Place.Calendar, {}) }, { MainBar(Place.Assistant, {}) }, { MainBar(Place.Areas, {}) }, { MainBar(Place.Settings, {}) },
         )) {
-            language = each
+            width = w; scale = size; language = each
             content.value = sample
             val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue(texts.isNotEmpty())
             for (node in texts) {
                 val result = mutableListOf<TextLayoutResult>()
                 node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
                 val text = result[0]
+                val words = text.layoutInput.text.text
                 // not hasVisualOverflow: it also counts empty room to the right of a short line
                 val cut = text.multiParagraph.didExceedMaxLines || text.multiParagraph.height > text.size.height + 1 ||
                     (0 until text.lineCount).any { text.isLineEllipsized(it) || text.getLineRight(it) > text.size.width + 1 }
-                assertFalse("$each: ${text.layoutInput.text} is cut", cut)
+                val broken = (0 until text.lineCount - 1).map { text.getLineEnd(it) }.any { !words[it - 1].isWhitespace() && !words[it].isWhitespace() }
+                val left = node.positionInRoot.x
+                val outside = left < -0.5f || left + node.size.width > w * compose.density.density + 0.5f
+                if (cut || broken || outside) wrong += "$each, $w dp, $size: $words" + (if (cut) " is cut" else "") + (if (broken) " is broken inside a word" else "") + (if (outside) " is outside" else "")
             }
         }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp")
+    fun `TalkBack reads every name of the bar, and the chosen label is always written`() {
+        var width by mutableStateOf(320)
+        var scale by mutableStateOf(1f)
+        var chosen by mutableStateOf(Place.Today)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                DincharyaTheme { Box(Modifier.width(width.dp)) { MainBar(chosen, { chosen = it }) } }
+            }
+        }
+        for (w in listOf(320, 360, 412)) for (size in listOf(1f, 1.3f, 2f)) {
+            width = w; scale = size
+            for (name in listOf("Calendar", "Assistant", "Areas", "Settings", "Today")) {
+                compose.onNode(hasClickAction() and (hasText(name) or hasContentDescription(name))).performClick()
+                compose.onNode(hasClickAction() and hasText(name)).assertIsSelected().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                for (other in listOf("Calendar", "Assistant", "Areas", "Settings", "Today"))
+                    compose.onNode(hasClickAction() and (hasText(other) or hasContentDescription(other))).assertExists()
+            }
+            val written = compose.onAllNodes(hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes().size
+            if (size == 1f) assertEquals(5, written)
+            if (size == 2f) assertEquals(1, written)
+        }
+    }
+
+    @Test
+    fun `what runs comes before what follows, and the row says how long it takes`() {
+        val (yoga, call, plumber, walk) = Samples.events
+        assertEquals(plumber, nextEvent(Samples.events.reversed(), Samples.now))
+        assertEquals(yoga, nextEvent(Samples.events, Samples.today.atTime(6, 30)))
+        assertEquals(call, nextEvent(Samples.events, Samples.today.atTime(6, 46)))
+        assertEquals(walk, nextEvent(Samples.events, walk.start))
+        assertEquals(null, nextEvent(Samples.events, Samples.today.atTime(20, 0)))
+        show { Samples.Next() }
+        says("Next, 1:00 PM, Call the plumber, in 40 min")
+        says("Running now, 7:00 PM, Study: Statistics, now, to 7:45 PM, next topic Sampling")
+        says("Next, Sat, 6 Mar, 6:00 AM, Yoga")
     }
 
     @Test

@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class SchedulesScreenTest {
@@ -77,10 +78,20 @@ class SchedulesScreenTest {
     fun `a schedule has its reminders and the result of yesterday`() {
         one(1, knowing8to14February)
         says("Every day at 7:30 AM"); says("7:30 AM to 8:00 AM"); says("Today, 7:30 AM"); says("15 min before")
-        compose.onNode(hasText("Yesterday") and hasText("Sent")).assertExists()
+        compose.onNode(hasText("Yesterday") and hasText("Done · sent")).assertExists()
         far("use /rules in Telegram"); says("Yoga: 1 of 5 days this week")
         compose.onNodeWithText("Yoga: 1 of 5", substring = true).performClick()
         assertEquals(listOf("area/routines"), nav.opened)
+    }
+
+    @Test
+    fun `done yesterday is said only when Done was pressed`() {
+        one(1, object : Repository by knowing8to14February {
+            override fun agenda(from: LocalDate, to: LocalDate) = knowing8to14February.agenda(from, to).map { answer ->
+                answer.copy(data = answer.data!!.copy(appointments = answer.data!!.appointments.map { it.copy(done = false) }))
+            }
+        })
+        compose.onNode(hasText("Yesterday") and hasText("Sent")).assertExists()
     }
 
     @Test
@@ -114,14 +125,16 @@ class SchedulesScreenTest {
     }
 
     @Test
-    fun `nothing is cut at 200 percent`() {
+    @Config(qualifiers = "+w320dp")
+    fun `nothing is cut at 320 dp and 200 percent`() {
         val march = March()
         compose.show(Language.Hindi, 2f) { ScheduleScreen(dataOf(march, march.clock), nav, "Walk") }
         compose.assertReadable(); far("/rules"); compose.assertReadable()
     }
 
     @Test
-    fun `the list is not cut at 200 percent`() {
+    @Config(qualifiers = "+w320dp")
+    fun `the list is not cut at 320 dp and 200 percent`() {
         val march = March()
         compose.show(Language.Hinglish, 2f) { SchedulesScreen(dataOf(march, march.clock), nav) }
         compose.assertReadable(); far("Piano"); compose.assertReadable()

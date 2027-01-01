@@ -60,6 +60,14 @@ class ComponentsScreenshotTest {
 
     @Test @Config(qualifiers = "+h2900dp") fun statesLarge() = picture("states-200", text = 2f) { Samples.States() }
 
+    @Test @Config(qualifiers = "w412dp-h2500dp") fun bars() = picture("bars") { Samples.Bars() }
+    @Test @Config(qualifiers = "w412dp-h2500dp") fun barsHindi() = picture("bars-hindi-dark", true, Language.Hindi) { Samples.Bars() }
+    @Test @Config(qualifiers = "w412dp-h2500dp") fun barsHinglish() = picture("bars-hinglish", language = Language.Hinglish) { Samples.Bars() }
+    @Test @Config(qualifiers = "w320dp-h900dp") fun monthNarrow() = picture("month-320") { Samples.Month() }
+    @Test @Config(qualifiers = "w320dp-h1300dp") fun monthNarrowLarge() = picture("month-320-200-hinglish-dark", true, Language.Hinglish, 2f) { Samples.Month() }
+    @Test @Config(qualifiers = "w320dp-h320dp") fun next() = picture("next") { Samples.Next() }
+    @Test @Config(qualifiers = "w320dp-h700dp") fun nextLarge() = picture("next-200-hindi-dark", true, Language.Hindi, 2f) { Samples.Next() }
+
     @Test
     fun settingsLight() = picture("settings-light") {
         val phone = FakePhoneChoices()

@@ -3,6 +3,7 @@ package app.dincharya.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -29,7 +30,8 @@ class DaysScreenshotTest {
             DincharyaApp(march.app(if (dark) Appearance.Dark else Appearance.Light))
         }
     }
-    private fun press(text: String) = compose.onNode(hasText(text, substring = true) and hasClickAction()).performClick()
+    private fun press(text: String) =
+        compose.onNode((hasText(text, substring = true) or hasContentDescription(text)) and hasClickAction()).performClick()
     private fun picture(name: String) = compose.onRoot().assertPicture("days-$name")
 
     @Test fun today1() { start(); picture("1-today") }
@@ -39,7 +41,7 @@ class DaysScreenshotTest {
     @Test fun assistant6() { start(); press("Assistant"); picture("6-assistant") }
 
     @Test @Config(qualifiers = "+h1300dp") fun todayLarge() { start(text = 2f); picture("today-200") }
-    @Test @Config(qualifiers = "+h1400dp") fun monthLarge() { start(text = 2f); press("Calendar"); picture("month-200") }
+    @Test @Config(qualifiers = "+w320dp-h1400dp") fun monthLarge() { start(text = 2f); press("Calendar"); picture("month-200-narrow") }
     @Test @Config(qualifiers = "+h1100dp") fun monthLight() { start(); press("Calendar"); picture("month-long") }
     @Test fun week() { start(); press("Calendar"); press("Week"); picture("week") }
     @Test fun schedules() { start(); press("Calendar"); press("All schedules"); picture("schedules") }

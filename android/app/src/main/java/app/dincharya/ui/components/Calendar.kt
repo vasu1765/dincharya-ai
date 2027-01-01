@@ -1,20 +1,25 @@
 package app.dincharya.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -23,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -30,8 +37,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dincharya.R
+import app.dincharya.ui.LocalLanguage
+import app.dincharya.ui.inVoice
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -51,6 +63,7 @@ fun ViewSwitch(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
                     activeBorderColor = scheme.outline, inactiveContainerColor = scheme.surface,
                     inactiveContentColor = scheme.onSurface, inactiveBorderColor = scheme.outline,
                 ),
+                contentPadding = PaddingValues(4.dp, 8.dp),               // room for the words at 200 % on a narrow phone
                 icon = {},
             ) { AppText(option, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
@@ -73,10 +86,37 @@ fun AllSchedulesRow(onClick: () -> Unit, modifier: Modifier = Modifier) = Row(
     AppIcon(R.drawable.chevron_right, tint = color)
 }
 
-/** One date of the grid. [tithi] at sunrise, null while it is unknown or uncertain: then there is no moon. */
-data class MonthDate(val date: LocalDate, val tithi: Int?, val entries: Int)
+/**
+ * One date of the grid. [tithi] at sunrise, null while it is unknown or uncertain: then there is no sign.
+ * [entries] is null while it was not read yet: that is not the same as none.
+ * [festival] is its name: the grid shows a diamond, TalkBack reads the name, and a [LunarDateRow] below shows it.
+ */
+data class MonthDate(val date: LocalDate, val tithi: Int?, val entries: Int?, val festival: String? = null)
 
-/** The month from Monday. A date that is not in [days] yet is shown without moon and dots. */
+/** A diamond: another shape than the dots of the entries. */
+@Composable
+private fun FestivalSign(color: Color, modifier: Modifier = Modifier) =
+    Box(modifier.size(10.dp), Alignment.Center) { Box(Modifier.size(7.dp).rotate(45f).background(color)) }
+
+internal val weekdayStyle @Composable get() = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal)
+
+/** How far the short names of the weekdays may grow, so that the longest ("Mangal") fits its [place]. */
+@Composable
+internal fun weekdayScale(place: Dp): Float {
+    val words = words()
+    val voice = LocalLanguage.current
+    val one = Density(LocalDensity.current.density, 1f)
+    val style = LocalTextStyle.current.merge(weekdayStyle)
+    val measurer = rememberTextMeasurer()
+    val monday = LocalDate.of(2027, 3, 1)
+    val widest = (0L..6L).maxOf { measurer.measure(words.shortWeekday(monday.plusDays(it)).inVoice(voice), style, density = one).size.width }
+    return (with(one) { (place - 2.dp).toPx() } / widest).coerceAtMost(1.5f)
+}
+
+/**
+ * The month from Monday. A date that is not in [days] yet is shown without signs and dots.
+ * On a narrow phone the grid takes the whole width, so that a date is as wide as possible.
+ */
 @Composable
 fun MonthGrid(
     month: YearMonth,
@@ -84,13 +124,20 @@ fun MonthGrid(
     today: LocalDate,
     onDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
-) = Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val side = ((maxWidth - 48.dp * 7) / 2).coerceIn(0.dp, 12.dp)
+    val scale = weekdayScale((maxWidth - side * 2) / 7)
+    Column(Modifier.padding(horizontal = side)) { Weeks(month, days, today, onDay, scale) }
+}
+
+@Composable
+private fun Weeks(month: YearMonth, days: Map<LocalDate, MonthDate>, today: LocalDate, onDay: (LocalDate) -> Unit, scale: Float) {
     val monday = month.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
     val words = words()
-    TextAtMost(words.weekdayLimit) {
+    TextAtMost(scale) {
         Row(Modifier.clearAndSetSemantics {}) {                       // each day says its weekday itself
             for (i in 0L..6L) AppText(
-                words.shortWeekday(monday.plusDays(i)), Modifier.weight(1f), MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                words.shortWeekday(monday.plusDays(i)), Modifier.weight(1f), weekdayStyle,
                 MaterialTheme.colorScheme.onSurfaceVariant, androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
             )
         }
@@ -100,27 +147,32 @@ fun MonthGrid(
         for (i in 0L..6L) {
             val date = first.plusDays(i)
             if (YearMonth.from(date) != month) Spacer(Modifier.weight(1f))
-            else MonthDay(days[date] ?: MonthDate(date, null, 0), today, { onDay(date) }, Modifier.weight(1f))
+            else MonthDay(days[date] ?: MonthDate(date, null, null), today, { onDay(date) }, Modifier.weight(1f))
         }
     }
 }
 
-/** Date, moon and up to three dots. With large text the date grows to 150 % and the dots give way. */
+/** Date, sign of the Tithi, diamond of a festival, up to three dots. The date grows to 150 %. Today has an edge as well as a colour. */
 @Composable
 fun MonthDay(day: MonthDate, today: LocalDate, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val words = words()
     val isToday = day.date == today
-    val large = largeText
+    val ink = if (isToday) scheme.onPrimaryContainer else scheme.onSurface
     Column(
         modifier.clip(MaterialTheme.shapes.medium)
-            .then(if (isToday) Modifier.background(scheme.primaryContainer) else Modifier)
-            .clickable(onClick = onClick).height(64.dp).padding(top = 4.dp)
+            .then(if (isToday) Modifier.background(scheme.primaryContainer).border(1.5.dp, scheme.primary, MaterialTheme.shapes.medium) else Modifier)
+            .clickable(onClick = onClick).heightIn(min = 64.dp).padding(top = 4.dp, bottom = 6.dp)
             .sentence(
                 "${words.weekday(day.date)} ${words.day(day.date)}",
                 if (isToday) stringResource(R.string.day_today) else null,
                 day.tithi?.let(words::tithi),
-                if (day.entries > 0) pluralStringResource(R.plurals.appointments, day.entries, day.entries) else null,
+                when (day.entries) {
+                    null -> null
+                    0 -> stringResource(R.string.date_without_appointments)
+                    else -> pluralStringResource(R.plurals.appointments, day.entries, day.entries)
+                },
+                day.festival,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -128,21 +180,20 @@ fun MonthDay(day: MonthDate, today: LocalDate, onClick: () -> Unit, modifier: Mo
             AppText(
                 day.date.dayOfMonth.toString(),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium),
-                color = when {
-                    isToday -> scheme.onPrimaryContainer
-                    day.date < today -> scheme.onSurfaceVariant
-                    else -> scheme.onSurface
-                },
+                color = if (day.date < today) scheme.onSurfaceVariant else ink,
             )
         }
-        Box(Modifier.size(16.dp)) { if (day.tithi != null) MoonDisc(day.tithi) }
-        if (!large) Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(3.dp)) {
-            repeat(minOf(day.entries, 3)) { Box(Modifier.size(5.dp).background(scheme.primary, CircleShape)) }
+        Box(Modifier.height(16.dp), Alignment.Center) {
+            if (day.tithi != null) MoonDisc(day.tithi)
+            if (day.festival != null) FestivalSign(ink, Modifier.offset(x = 15.dp))
+        }
+        Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(3.dp)) {
+            repeat(minOf(day.entries ?: 0, 3)) { Box(Modifier.size(5.dp).background(scheme.primary, CircleShape)) }
         }
     }
 }
 
-/** Ekadashi, Purnima, Amavasya or a festival under the month. A Tithi at two sunrises has both [dates]. */
+/** Ekadashi, Purnima, Amavasya or a festival under the month. A Tithi at two sunrises has both [dates]. [festival] adds the sign of the grid. */
 @Composable
 fun LunarDateRow(
     dates: List<LocalDate>,
@@ -150,6 +201,7 @@ fun LunarDateRow(
     title: String,
     modifier: Modifier = Modifier,
     note: String? = if (dates.size > 1) stringResource(R.string.two_sunrises) else null,
+    festival: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val words = words()
@@ -165,7 +217,13 @@ fun LunarDateRow(
             val line = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
             if (tithi != null) MoonDisc(tithi, Modifier.padding(top = (line - 20.dp).coerceAtLeast(0.dp) / 2 + 1.dp), 20.dp) else Spacer(Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
-            TitleAndLines(title, listOfNotNull(note))
+            Column {
+                Row {
+                    AppText(title, Modifier.weight(1f, fill = false), MaterialTheme.typography.titleMedium)
+                    if (festival) FestivalSign(MaterialTheme.colorScheme.onSurface, Modifier.padding(start = 8.dp, top = (line - 10.dp) / 2 + 1.dp))
+                }
+                if (note != null) SecondLine(note)
+            }
         }
     }
     if (largeText) Column(frame) { AppText(date, style = style, color = quiet); body() }

@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +30,7 @@ import app.dincharya.ui.theme.extra
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 /** One appointment of a day, times in India. [detail] is a second line of its own: "next topic Sampling", "cancelled". */
 data class DayEvent(
@@ -161,6 +163,55 @@ fun EventRow(
     action?.invoke(event)
 }
 
+/** What is running now (the one that began last), otherwise what comes next; null when nothing is ahead. */
+fun nextEvent(events: List<DayEvent>, now: LocalDateTime): DayEvent? {
+    val ahead = events.filter { !it.isOver(now) }.sortedBy { it.start }
+    return ahead.lastOrNull { it.start <= now } ?: ahead.firstOrNull()
+}
+
+/**
+ * The one highlighted row at the top of Today: time, title and "in 40 min", or "now" while it is running.
+ * Take [event] from [nextEvent] and [now] from [rememberNow]; the phone's clock may move this also when offline.
+ */
+@Composable
+fun NextRow(
+    event: DayEvent,
+    now: LocalDateTime,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    action: (@Composable (DayEvent) -> Unit)? = null,
+) = Column(modifier.fillMaxWidth()) {
+    val words = words()
+    val scheme = MaterialTheme.colorScheme
+    val seconds = ChronoUnit.SECONDS.between(now, event.start)
+    val wait = when {
+        seconds <= 0 -> stringResource(R.string.next_now)
+        seconds < 24 * 3600 -> stringResource(R.string.next_in, words.duration(((seconds + 59) / 60).toInt()))
+        else -> null                                                       // the date says it
+    }
+    val time = words.moment(event.start, now.toLocalDate())
+    val end = event.end?.takeIf { it != event.start }?.let { stringResource(R.string.until, words.moment(it, now.toLocalDate())) }
+    val second = listOfNotNull(wait, end, event.detail)
+    val frame = Modifier.fillMaxWidth().padding(8.dp, 4.dp).clip(MaterialTheme.shapes.medium).background(scheme.primaryContainer)
+        .clickable(onClick = onClick).heightIn(min = 56.dp).padding(8.dp, 10.dp)
+        .sentence(stringResource(if (seconds <= 0) R.string.next_running else R.string.next), time, event.title, *second.toTypedArray())
+    val clock = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = MaterialTheme.typography.titleMedium.lineHeight)
+    val body = @Composable { space: Modifier ->
+        Column(space) {
+            AppText(event.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onPrimaryContainer)
+            if (second.isNotEmpty()) AppText(second.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer)
+        }
+    }
+    if (largeText || event.start.toLocalDate() != now.toLocalDate()) Column(frame) {
+        AppText(time, style = clock, color = scheme.onPrimaryContainer)
+        body(Modifier)
+    } else Row(frame) {
+        AppText(time, Modifier.width(72.dp).alignByBaseline(), clock, scheme.onPrimaryContainer)
+        body(Modifier.weight(1f).alignByBaseline())
+    }
+    action?.invoke(event)
+}
+
 /** A real line in the list, with its time below it. */
 @Composable
 internal fun SunLine(text: String) = Column(Modifier.fillMaxWidth()) {
@@ -178,7 +229,7 @@ internal fun NowLine(at: LocalTime) = Row(
     HorizontalDivider(Modifier.weight(1f), 1.5.dp, color)
 }
 
-/** "2 earlier today": what is over, folded into one line. */
+/** "2 earlier today": what is over, folded into one line. Over is not done, so there is no check mark. */
 @Composable
 internal fun EarlierLine(count: Int, open: Boolean, onClick: () -> Unit) {
     val state = stringResource(if (open) R.string.opened else R.string.folded)
@@ -188,8 +239,6 @@ internal fun EarlierLine(count: Int, open: Boolean, onClick: () -> Unit) {
             .semantics(mergeDescendants = true) { stateDescription = state },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(R.drawable.check, size = 20, tint = quiet)
-        Spacer(Modifier.width(10.dp))
         SecondLine(pluralStringResource(R.plurals.earlier_today, count, count), Modifier.weight(1f))
         AppIcon(R.drawable.chevron_right, tint = quiet, modifier = Modifier.rotate(if (open) -90f else 90f))
     }

@@ -146,7 +146,7 @@ fun AnswerItem(
 }
 
 private const val FIRST_LINES = 12
-private val AMOUNT = Regex("₹\\s?[0-9][0-9,]*(\\.[0-9]+)?")
+internal val AMOUNT = Regex("₹\\s?[0-9][0-9,]*(\\.[0-9]+)?")
 
 /** The first 12 lines, then "Show all 24 lines". Hidden amounts show after a tap, as on the screen of the bills. */
 @Composable
