@@ -1,0 +1,315 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "from": "2027-02-08",
+  "to": "2027-02-14",
+  "appointments": [
+   {
+    "id": "728",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-08T07:30:00+05:30",
+    "ends": "2027-02-08T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": true,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-08T07:15:00+05:30",
+      "state": "sent"
+     }
+    ]
+   },
+   {
+    "id": "729",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000002",
+    "title": "Walk",
+    "lunar": false,
+    "starts": "2027-02-08T17:30:00+05:30",
+    "ends": "2027-02-08T18:10:00+05:30",
+    "duration_minutes": 40,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 0,
+      "due": "2027-02-08T17:30:00+05:30",
+      "state": "sent"
+     }
+    ]
+   },
+   {
+    "id": "730",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-09T07:30:00+05:30",
+    "ends": "2027-02-09T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-09T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "731",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000004",
+    "title": "Dentist",
+    "lunar": false,
+    "starts": "2027-02-09T16:00:00+05:30",
+    "ends": "2027-02-09T16:45:00+05:30",
+    "duration_minutes": 45,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 1440,
+      "due": "2027-02-08T16:00:00+05:30",
+      "state": "sent"
+     },
+     {
+      "minutes_before": 60,
+      "due": "2027-02-09T15:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "732",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000005",
+    "title": "Algebra",
+    "lunar": false,
+    "starts": "2027-02-09T18:00:00+05:30",
+    "ends": "2027-02-09T19:00:00+05:30",
+    "duration_minutes": 60,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 0,
+      "due": "2027-02-09T18:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "733",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-10T07:30:00+05:30",
+    "ends": "2027-02-10T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-10T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "734",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000002",
+    "title": "Walk",
+    "lunar": false,
+    "starts": "2027-02-10T17:30:00+05:30",
+    "ends": "2027-02-10T18:10:00+05:30",
+    "duration_minutes": 40,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 0,
+      "due": "2027-02-10T17:30:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "735",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-11T07:30:00+05:30",
+    "ends": "2027-02-11T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-11T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "736",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000005",
+    "title": "Algebra",
+    "lunar": false,
+    "starts": "2027-02-11T18:00:00+05:30",
+    "ends": "2027-02-11T19:00:00+05:30",
+    "duration_minutes": 60,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 0,
+      "due": "2027-02-11T18:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "737",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-12T07:30:00+05:30",
+    "ends": "2027-02-12T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-12T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "738",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000011",
+    "title": "Pay the rent",
+    "lunar": false,
+    "starts": "2027-02-12T09:00:00+05:30",
+    "ends": null,
+    "duration_minutes": null,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 1440,
+      "due": "2027-02-11T09:00:00+05:30",
+      "state": "planned"
+     },
+     {
+      "minutes_before": 0,
+      "due": "2027-02-12T09:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "739",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000003",
+    "title": "परिवार को फ़ोन",
+    "lunar": false,
+    "starts": "2027-02-12T20:00:00+05:30",
+    "ends": null,
+    "duration_minutes": null,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 10,
+      "due": "2027-02-12T19:50:00+05:30",
+      "state": "planned"
+     },
+     {
+      "minutes_before": 0,
+      "due": "2027-02-12T20:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "740",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-13T07:30:00+05:30",
+    "ends": "2027-02-13T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-13T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "741",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000002",
+    "title": "Walk",
+    "lunar": false,
+    "starts": "2027-02-13T17:30:00+05:30",
+    "ends": "2027-02-13T18:10:00+05:30",
+    "duration_minutes": 40,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 0,
+      "due": "2027-02-13T17:30:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "742",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000010",
+    "title": "Night train to Jaipur",
+    "lunar": false,
+    "starts": "2027-02-13T23:15:00+05:30",
+    "ends": "2027-02-14T04:45:00+05:30",
+    "duration_minutes": 330,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 120,
+      "due": "2027-02-13T21:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "743",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-14T07:30:00+05:30",
+    "ends": "2027-02-14T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-14T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   }
+  ],
+  "more": false,
+  "planned_until": "2028-03-15"
+ }
+}

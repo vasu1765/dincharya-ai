@@ -90,12 +90,22 @@ def shown(name, year):
         f"{tradition} ({source}): {day:%d %B %Y}, {day:%A}" for tradition, day, source in rows) if rows else missing(name, year)
 
 
+def checked(since=None, year=None):
+    """Sorted (date, festival, tradition, source) of the table, from a day on or in one year."""
+    rows = ((date.fromisoformat(day), name, tradition, source) for name, tradition, day, source in TABLE)
+    return sorted(row for row in rows if (since is None or row[0] >= since) and (year is None or row[0].year == year))
+
+
+def absent(year):
+    """The festivals without a checked date in `year`."""
+    return [name for name in SPELLINGS if not dates(name, year)]
+
+
 def upcoming(today, year=None, first=False):
     """Show only reviewed rows from the local day forward. Keep conflicting traditions visible, even on the first one's date."""
-    checked = [(date.fromisoformat(day), name, tradition, source) for name, tradition, day, source in TABLE]
-    rows = sorted(row for row in checked if row[0] >= today and (year is None or row[0].year == year))
+    rows = checked(today, year)
     if not rows:
-        period = f" in {year}" if year is not None else f" after {max(checked)[0]:%d %B %Y}"
+        period = f" in {year}" if year is not None else f" after {checked()[-1][0]:%d %B %Y}"
         return f"I have no checked dates for upcoming festivals in Delhi{period}. My list covers selected festivals only."
     if first:
         day, name, *_ = rows[0]
@@ -108,9 +118,8 @@ def upcoming(today, year=None, first=False):
         lines.append("Where traditions differ, follow the calendar you use.")
     if not first:
         for y in sorted({day.year for day, *_ in rows}):
-            absent = [name.title() for name in SPELLINGS if not dates(name, y)]
-            if absent:
-                lines.append(f"I have no checked date in {y} for {', '.join(absent)}.")
+            if names := absent(y):
+                lines.append(f"I have no checked date in {y} for {', '.join(name.title() for name in names)}.")
             if y == 2027:
                 lines.append("Holi: published calendars differ for 2027.")
     return ui.fit("\n".join(lines))

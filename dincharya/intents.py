@@ -17,7 +17,7 @@ from dincharya.lunar_dates import lunar_question
 from dincharya.lunar_intent import Clarify, LUNAR, TITLE
 from dincharya.lunar_natural import MONTH, PAKSHA, TITHI
 from dincharya.plain_text import QUOTE, REMIND, Sentence, guarded, negated, reported, uncertain
-from dincharya.questions import only_sun, question, why_reminded, would_clash, unanswered
+from dincharya.questions import CONFIRMS, only_sun, question, why_reminded, would_clash, unanswered
 from dincharya.read_fields import MONTHS, NUMBER, ONE, POLITE, VERB_NAME, WEEKDAY, clock, read_clock, read_fields, read_length, read_reminders, read_title, lasting, short, which_time
 
 NOTHING = ("Nothing was drafted. To add something, send its activity, day and time. To change or stop a saved schedule, open /rules.")
@@ -72,6 +72,7 @@ class Meaning:
     note: str = ""
     options: tuple = ()
     templates: tuple = ()
+    answer: bool = False            # the reply answers a question
     only_sun: bool = False          # of a Panchang answer only sunrise and sunset were asked for
 
 
@@ -94,12 +95,12 @@ def understand(text, now, gregorian=True):
     if read_command(asked):
         return None
     if festival := festival_question(asked, local):
-        return Meaning(reply=festival)
+        return Meaning(reply=festival, answer=True)
     found = lunar_question(asked, local) or question(asked, local)
     if isinstance(found, str):
         return Meaning(found, note=unanswered(asked) if found.startswith("/panchang") else "", only_sun=found.startswith("/panchang") and only_sun(asked))
     if found:
-        return Meaning(reply=found[1], options=tuple(found[2]) if len(found) > 2 else ())
+        return Meaning(reply=found[1], options=tuple(found[2]) if len(found) > 2 else (), answer=found[1] == CONFIRMS)
     if not ASKS_ABOUT.match(sentence.plain) and (not sentence.find(CHANGE) or sentence.find(rf"^(?:please )?(?:{CREATE})")):
         beside = beside_festival(asked, local)
         if isinstance(beside, str):

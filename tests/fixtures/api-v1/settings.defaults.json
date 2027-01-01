@@ -1,0 +1,21 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "language": "en",
+  "place": "New Delhi",
+  "timezone": "Asia/Kolkata",
+  "lunar_convention": null,
+  "intercalation": null,
+  "reminders_before": null,
+  "usual_minutes": null,
+  "morning_message": null,
+  "parts": {
+   "learning": false,
+   "routines": false,
+   "bills": false,
+   "reflection": false
+  },
+  "study_windows": []
+ }
+}

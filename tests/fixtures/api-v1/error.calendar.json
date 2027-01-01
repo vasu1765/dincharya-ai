@@ -1,0 +1,6 @@
+{
+ "error": {
+  "code": "calendar_unavailable",
+  "message": "The calendar calculation is not available now"
+ }
+}

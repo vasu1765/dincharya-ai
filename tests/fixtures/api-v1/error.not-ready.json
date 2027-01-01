@@ -1,0 +1,6 @@
+{
+ "error": {
+  "code": "not_ready",
+  "message": "The database is not ready for this release"
+ }
+}

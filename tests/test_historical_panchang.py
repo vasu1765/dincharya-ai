@@ -88,6 +88,17 @@ class HistoricalReferenceTests(unittest.TestCase):
         birth = self.read("22 July 1995 at 14:57 in Delhi")
         self.assertEqual((birth["sunrise"], birth["interval"]["ordinal"]), (25, 26))
 
+    def test_a_month_has_the_values_of_its_days(self):
+        """The API calculates a month at once, by the same rules."""
+        from dincharya.delhi_sun import sun_times
+        for first, days in ((date(1947, 8, 1), (1, 15, 31)), (date(2026, 11, 1), (1, 8, 9, 30)), (date(2028, 2, 1), (1, 23, 29))):
+            month = self.history.month(first)
+            self.assertEqual([day for day, *_ in month], [first + timedelta(days=n) for n in range((first.replace(day=28) + timedelta(days=4)).replace(day=1).toordinal() - first.toordinal())])
+            for day, times, ordinal in month:
+                if day.day in days or ordinal is None:
+                    value = self.read(f"{day} Delhi")
+                    self.assertEqual((ordinal, times), (value["sunrise"], sun_times(os.environ["DINCHARYA_PUBLIC_DE440S"], day, value["dawns"])))
+
     def test_event_precision_is_independent_of_sunrise_guard(self):
         with self.assertRaisesRegex(Unsupported, "transition uncertainty"):
             self.read("7 December 2023 at 03:04:20 in Delhi")

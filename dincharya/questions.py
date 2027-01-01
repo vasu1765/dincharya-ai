@@ -31,6 +31,9 @@ PANCHANG = rf"tithi|panchang|panchaang|nakshatra|{SUN}|तिथि|पंचा
 PANCHANG_FILLER = r"delhi|दिल्ली|time|today|date|full|hindu|my|birthday|birth|wedding|anniversary|falls?|lunar|kaunsi|si|सी|sa|सा|see|exact|was|moon|it|details"
 
 
+CONFIRMS = "Nothing is saved or changed before you press Confirm under the preview. Reject withdraws the preview. A preview that you leave alone changes nothing."
+
+
 def known(sentence, words):
     """Whether every unread word is a filler or one of `words`."""
     return not whole(rf"(?!(?:{FILLER}|{words})(?!\S))[^\s•]+").search(sentence.free)
@@ -49,7 +52,7 @@ def question(text, now):
 def explanation(text, now):
     s = Sentence(text)
     if s.find(r"what|how|when|if|do") and s.find(r"confirm|approve|reject|preview") and s.find(r"happens?|if|need|have to|mean|forget|not") and text.rstrip().endswith("?") and not s.find(r"\d.*"):
-        return None, "Nothing is saved or changed before you press Confirm under the preview. Reject withdraws the preview. A preview that you leave alone changes nothing."
+        return None, CONFIRMS
     if s.find(r"^(?:can|could|do|does|is it possible)(?!\S)") and s.find(r"something|anything|things|activities|activitie|schedules|reminders?|events|appointments|repeats?|repeating") and text.rstrip().endswith("?") and not (
             s.find(rf"{FREE}|{CLASH}|{HELD}|have|\d\S*|noon|today|tomorrow|kal|parso|{WEEKDAY}")):
         return "/help"                                                  # "Can you repeat something every two weeks?"
