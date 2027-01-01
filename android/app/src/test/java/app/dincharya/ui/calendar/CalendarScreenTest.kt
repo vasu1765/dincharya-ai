@@ -1,6 +1,8 @@
 package app.dincharya.ui.calendar
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.Density
 import app.dincharya.data.FakeRepository
 import app.dincharya.data.Loaded
 import app.dincharya.data.PanchangDay
@@ -26,6 +29,7 @@ import app.dincharya.ui.Recorder
 import app.dincharya.ui.assertReadable
 import app.dincharya.ui.dataOf
 import app.dincharya.ui.show
+import app.dincharya.ui.theme.DincharyaTheme
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class CalendarScreenTest {
@@ -54,7 +59,7 @@ class CalendarScreenTest {
     @Test
     fun `a day has its sun, its lunar month and its appointments`() {
         day("2027-02-09")
-        says("Tuesday, today"); says("Shukla Tritiya at sunrise"); says("Magha (Purnimanta) · New Delhi")
+        says("Tuesday, today"); says("Shukla Tritiya at sunrise"); says("Magha (Purnimanta) · New Delhi · Indian time")
         says("Sunrise 7:04 AM"); says("Sunset 6:06 PM"); says("next topic Matrices")
         far("Dentist")
         compose.onNodeWithText("4:00 PM to 4:45 PM, Dentist").performClick()
@@ -211,6 +216,19 @@ class CalendarScreenTest {
         val march = March()
         compose.show(Language.Hindi, 2f) { CalendarScreen(dataOf(march, march.clock), nav, CalendarView.Month, null) }
         compose.assertReadable(); far("पूर्णिमा"); compose.assertReadable()
+    }
+
+    @Test
+    @Config(qualifiers = "+w320dp")
+    fun `nothing is cut at 320 dp and 200 percent, in each language`() {
+        val march = March()
+        val shown = mutableStateOf(Language.English to CalendarView.Day)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                DincharyaTheme(false, shown.value.first) { CalendarScreen(dataOf(march, march.clock), nav, shown.value.second, null) }
+            }
+        }
+        for (language in Language.entries) for (view in CalendarView.entries) { shown.value = language to view; compose.waitForIdle(); compose.assertReadable() }
     }
 
     @Test

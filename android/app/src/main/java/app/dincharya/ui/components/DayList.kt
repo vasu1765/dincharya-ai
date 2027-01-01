@@ -178,7 +178,7 @@ internal fun NowLine(at: LocalTime) = Row(
     HorizontalDivider(Modifier.weight(1f), 1.5.dp, color)
 }
 
-/** "2 earlier today": what is over, folded into one line. */
+/** "2 earlier today": what is over, folded into one line. Over is not done, so there is no check mark. */
 @Composable
 internal fun EarlierLine(count: Int, open: Boolean, onClick: () -> Unit) {
     val state = stringResource(if (open) R.string.opened else R.string.folded)
@@ -188,8 +188,6 @@ internal fun EarlierLine(count: Int, open: Boolean, onClick: () -> Unit) {
             .semantics(mergeDescendants = true) { stateDescription = state },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(R.drawable.check, size = 20, tint = quiet)
-        Spacer(Modifier.width(10.dp))
         SecondLine(pluralStringResource(R.plurals.earlier_today, count, count), Modifier.weight(1f))
         AppIcon(R.drawable.chevron_right, tint = quiet, modifier = Modifier.rotate(if (open) -90f else 90f))
     }

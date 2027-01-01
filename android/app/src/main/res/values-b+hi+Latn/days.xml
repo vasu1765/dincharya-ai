@@ -15,6 +15,13 @@
     <string name="no_appointments_today">Aaj koi appointment nahi.</string>
     <string name="no_list_today">Aaj ki list phone mein save nahi hai.</string>
     <string name="more_appointments">Aur bhi appointments hain.</string>
+    <string name="all_of_today">Aaj ke sabhi appointments</string>
+    <plurals name="bills_overdue">
+        <item quantity="one">%1$d bill ki date nikal gayi</item>
+        <item quantity="other">%1$d bills ki date nikal gayi</item>
+    </plurals>
+    <string name="reminders_not_read">Reminder status: abhi padha nahi gaya</string>
+    <string name="indian_time">Bharatiya samay</string>
     <string name="tithi_from">%2$s se %1$s</string>
     <string name="tithi_begins">%1$s %2$s par shuru</string>
     <string name="next_topic_is">agla topic %1$s</string>

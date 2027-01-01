@@ -15,6 +15,13 @@
     <string name="no_appointments_today">No appointments today.</string>
     <string name="no_list_today">No saved list for today.</string>
     <string name="more_appointments">More appointments exist.</string>
+    <string name="all_of_today">All appointments of today</string>
+    <plurals name="bills_overdue">
+        <item quantity="one">%1$d bill is overdue</item>
+        <item quantity="other">%1$d bills are overdue</item>
+    </plurals>
+    <string name="reminders_not_read">Reminder status: not read yet</string>
+    <string name="indian_time">Indian time</string>
     <string name="tithi_from">%1$s from %2$s</string>
     <string name="tithi_begins">%1$s begins at %2$s</string>
     <string name="next_topic_is">next topic %1$s</string>

@@ -196,7 +196,7 @@ private fun DaySky(sky: PanchangDay, convention: LunarConvention?) {
     val lines = sky.changes.orEmpty().after(sky.sunrise).map { stringResource(R.string.tithi_begins, words.tithi(it.ordinal), words.time(it.at.inIndia())) }
     val month = sky.month?.let { monthName(it, convention) }
     val place = if (sky.place == "New Delhi") stringResource(R.string.new_delhi) else sky.place
-    TithiRow(sky.tithiAtSunrise?.ordinal, lines + listOfNotNull(month, place).joinToString(" · "), moon = 48.dp)
+    TithiRow(sky.tithiAtSunrise?.ordinal, lines + listOfNotNull(month, place, stringResource(R.string.indian_time)).joinToString(" · "), moon = 48.dp)
 }
 
 /** In the saved convention. Nothing chosen: in both, because they differ for half of each month. */
