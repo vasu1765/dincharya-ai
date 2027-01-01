@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from dincharya.adhyayan.goal_text import DATED_UNTIL, SPAN, SPENT, DateQuestion, read_date, spent, split_goal, tidy
 from dincharya.gregorian import WEEKDAYS
 from dincharya.local_intent import NEGATIVE, WRITE
-from dincharya.lunar_intent import Clarify, DIGITS
+from dincharya.lunar_intent import Clarify, DIGITS, printable
 from dincharya.plain_text import Sentence, whole
 from dincharya.read_fields import COUNT, WEEKDAY, a_date, dates_in, number
 from dincharya.recurring_intent import clock_text
@@ -20,7 +20,7 @@ class LearningRequest:
 
 
 _COMMAND = re.compile(
-    r"/(learn|goals|goal|topics|topic|history|resources?|plan|done|partial|skip|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
+    r"/(learn|goals|goal|topics|topic|history|resources?|plan|done|partial|skip|card|recall|quiz|explain|review|progress|settings study)(?=\s|$)", re.I)
 _DAYS = {key.lower(): i for i, day in enumerate(WEEKDAYS) for key in (day, day[:3])}
 _CLOCK = r"(?:\d{1,2}(?::\d{2})?\s*[ap]m|\d{1,2}:\d{2})"
 _MINUTES = r"(?:min(?:ute)?s?|मिनट)"
@@ -42,7 +42,7 @@ def _title(value):
     value = value.strip()
     if quoted := re.fullmatch(r"[\"“]([^\"“”]+)[\"”]", value):
         value = quoted[1].strip()
-    if not 1 <= len(value) <= 80 or not value.isprintable():
+    if not 1 <= len(value) <= 80 or not printable(value):
         raise Clarify("Which short title should I use? Try Linear algebra (1–80 characters).")
     return value
 
@@ -511,7 +511,7 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
         if name == "learn" and re.search(r"\d\s*(?:am|pm)\b|\d:\d\d", value, re.I):
             raise Clarify("Is that a learning goal or a time in your calendar? For a goal, send /learn and what you want to learn. "
                           "For the calendar, start with Schedule, for example: Schedule yoga tomorrow at 6 AM.")
-    if len(text) > 1000 or not text.isprintable():
+    if len(text) > 1000 or not printable(text):
         raise Clarify("Could you use one line of up to 1000 characters? Try /learn Algebra.")
     if name in ("goal", "goals", "topic", "topics", "plan", "done", "partial", "skip", "progress", "history", "settings study"):
         value = tidy(value)
@@ -538,8 +538,14 @@ def parse_learning(text: str, today: date) -> LearningRequest | None:
                 return LearningRequest("report", {**_report(value, result).fields, "or_ask": str(error)})
             except Clarify:
                 raise error from None
-    if name == "quiz":
-        return LearningRequest("quiz", _topic(value))
+    if name == "card":
+        # Unlike timing fields, the owner's text must retain its own script, digits and punctuation.
+        parts = [part.strip() for part in text.strip()[len("/card"):].split("|")]
+        if len(parts) != 3 or not all(part and printable(part) for part in parts) or len(parts[1]) > 240 or len(parts[2]) > 500:
+            raise Clarify("Send /card Topic | Question | Answer on one line. Use up to 240 characters for the question and 500 for the answer.")
+        return LearningRequest("card", dict(**_topic(parts[0].translate(DIGITS)), question=parts[1], answer=parts[2]))
+    if name in ("quiz", "recall"):
+        return LearningRequest(name, _topic(value))
     if name == "explain":
         parts = re.split(r"[:?]", value, maxsplit=1)
         question = parts[1].strip() if len(parts) == 2 else None

@@ -276,7 +276,7 @@ class Interpretation:
 
 
 LONGEST = 400                   # characters of a sentence. Commands such as /topics can be longer.
-READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
+READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/yesterday","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
                                 "/details","/observance","/settings","/tithi","/arogya","/bills","/chintan"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
                     "or name a Tithi, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
@@ -286,6 +286,8 @@ RESTART = "Nothing was drafted. Send one complete request to start again."
 
 
 TELEGRAM_TEXT_LIMIT = 4096
+TOO_MANY_OVERLAPS = ("This would overlap your other schedules on more than 50 dates. Nothing was saved. "
+                     "Choose another time, or an end date, for example: until 31 January.")
 
 
 def _units(text):
@@ -733,31 +735,38 @@ class LiveReview(AnswerButtons,PersonalReview):
         lower=text.strip().casefold()
         if lower.split(maxsplit=1)[:1] == ["/lunar-rule"]:
             return self.generic_lunar_preview(request,text)
-        if lower=="/help":
-            more=""
-            if getattr(self,"study",None) is not None and self.study.enabled():
-                from dincharya.adhyayan.gateway import HELP
-                more=HELP
-            if self.arogya is not None and self.arogya.enabled():
-                from dincharya.arogya import HELP
-                more+=HELP
-            if self.chintan is not None:
-                from dincharya.chintan import HELP
-                more+=HELP
-            if self.vittiya is not None and self.vittiya.enabled():
-                from dincharya.vittiya import HELP
-                more+=HELP
-            return reply(EXAMPLES+more)
-        if lower.startswith("/help "):
-            from dincharya.daily_queries import HELD_HELP, LUNAR_HELP
-            if lower=="/help held":
+        if lower == "/help" or lower.startswith("/help "):
+            from dincharya.daily_queries import HELD_HELP, HELP_MORE, HINDI_HELP, HINGLISH_HELP, LUNAR_HELP
+            from dincharya.preference_review import reply_language
+            choice = " ".join(lower.split()[1:])
+            if choice == "held":
                 return reply(HELD_HELP)
-            return reply(LUNAR_HELP if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika",lower) else EXAMPLES)
+            if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika", choice):
+                return reply(LUNAR_HELP)
+            language = choice or reply_language(self)
+            language = {"hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi"}.get(language, language)
+            on = []
+            if getattr(self, "study", None) is not None and self.study.enabled():
+                on += ["study", "cards"] if self.study.cards else ["study"]
+            if self.arogya is not None and self.arogya.enabled():
+                on += ["arogya", "steps"] if self.arogya.steps_available else ["arogya"]
+            if self.chintan is not None:
+                on.append("chintan")
+            if self.vittiya is not None and self.vittiya.enabled():
+                on.append("vittiya")
+            if language in HELP_MORE:
+                text = HINDI_HELP if language == "hi" else HINGLISH_HELP
+                return reply(text + "\n" * bool(on) + "".join("\n" + HELP_MORE[language][name] for name in on))
+            from dincharya import arogya as routines, chintan as reflection, vittiya as bills
+            from dincharya.adhyayan import gateway as learning
+            lines = {"study": learning.HELP, "cards": learning.CARDS_HELP, "arogya": routines.HELP, "steps": routines.STEPS_HELP,
+                     "chintan": reflection.HELP, "vittiya": bills.HELP}
+            return reply(EXAMPLES + "".join(lines[name] for name in on))
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
         if lower=="/observance" or lower.startswith("/observance "):
             from dincharya.daily_observance import observance_reply
-            return reply(observance_reply(text))
+            return reply(observance_reply(text,day))
         if lower.split(maxsplit=1)[:1]==["/tithi"]:
             from dincharya.lunar_dates import lunar_dates
             return reply(lunar_dates(self.conn,self.owner,self.bot,text,now.astimezone(IST)))
@@ -788,6 +797,12 @@ class LiveReview(AnswerButtons,PersonalReview):
                          +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health)
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
             return reply(self.calendar_answer(text,now))
+        if lower=="/yesterday":
+            from dincharya.daily_queries import yesterday
+            if self.conn.execute("SELECT to_regprocedure('beta.yesterday(bigint,bigint)') IS NOT NULL").fetchone() != (True,):
+                return reply("Yesterday’s schedule is unavailable on this version.")
+            rows=self.conn.execute("SELECT * FROM beta.yesterday(%s,%s)",(self.owner,self.bot)).fetchall()
+            return reply(yesterday(rows, now))
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
             if lower=="/upcoming":
@@ -1054,6 +1069,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.adhyayan.gateway import Study
         if self.journal_application is not None and getattr(self,"gregorian_recurrence",False) and Study.installed(self.conn):
             self.study=Study(self)
+            self.study.cards = self.conn.execute("SELECT to_regclass('adhyayan.card') IS NOT NULL").fetchone() == (True,)
 
     def projection_note(self):
         """The schedules whose coming dates could not be added at the last hourly update."""
@@ -1083,6 +1099,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         from dincharya.arogya import Arogya
         if self.daily and Arogya.installed(self.conn):
             self.arogya=Arogya(self)
+            self.arogya.steps_available=self.conn.execute("SELECT to_regclass('beta.routine_step_list') IS NOT NULL").fetchone()==(True,)
 
     def send_daily_notice(self):
         from dincharya.daily_notice import send_due
@@ -1122,7 +1139,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             return send_next_review_notice(self.conn,router.transport,self.owner,self.bot,review_entry=True)
 
     def present_series_conflicts(self,proposal):
-        """Use the accepted disclosure and receipt path for an initial series."""
+        """Use the accepted disclosure and receipt path for an initial series. Returns (handled, message); handled is None when
+        the series overlaps on more dates than the database lets one decision cover (50)."""
         from dincharya.conflict_disclosure_receipt import ApprovalRefused, IncompleteRetrieval, NotRenderable
         from dincharya.conflict_gateway_routing import make_callback
 
@@ -1133,7 +1151,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             if getattr(error,"sqlstate",None)=="P2105":
                 return False,None
             if getattr(error,"sqlstate",None)=="P2101":
-                return True,None
+                return None,None
             raise
         if reservation is None:
             return False,None
@@ -1749,6 +1767,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                         while len(headings)>64:
                             headings.pop(next(iter(headings)))
                         handled,message=self.present_series_conflicts(callback[8:])
+                        if handled is None:         # the preview cannot be confirmed, so it is not shown
+                            return super().emit(ticket,method,dict(chat_id=self.owner,text=TOO_MANY_OVERLAPS))
                         if handled:
                             if message is None:
                                 self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,false,NULL)",(self.owner,self.bot,ticket))

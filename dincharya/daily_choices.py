@@ -51,7 +51,8 @@ class AnswerButtons:
         found = None
         if getattr(self, "choices", None) is not None and self.daily:
             from dincharya.clarify_options import Options
-            found = Options(now, getattr(self, "gregorian_recurrence", False)).find(
+            from dincharya.preference_review import reply_language
+            found = Options(now, getattr(self, "gregorian_recurrence", False), lambda: reply_language(self)).find(
                 text + ("; point" if u.get("explicit_point") and not re.search(r";\s*point\s*$", text, re.I) else ""))
         if not found:
             return self.reply(u["update_id"], reason)
@@ -186,6 +187,8 @@ class AnswerButtons:
                 return self.message({"update_id": request, "message": m}, m, now)
             if kind == "named":
                 return self.choose(request, *rest, now) or self.reply(request, "That schedule changed in the meantime. Open /rules again.")
+            if kind == "card":
+                return self.study.save_card(request, *rest)
             if kind == "chintan":
                 return self.chintan.act(request, *rest)
             if kind == "bill":
@@ -662,7 +665,7 @@ class AnswerButtons:
         try:
             day = date.fromisoformat(words[0])
             if day < now.astimezone(IST).date():
-                return "That day is over. I can show only today and later."
+                return "That day is over. I can show /yesterday, today and later days."
             if command == "/day":
                 return agenda(self.day_rows(day, now), now, "/day", day=day)
             rest = " ".join(words[1:])

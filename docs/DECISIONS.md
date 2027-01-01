@@ -1,5 +1,49 @@
 # Development decisions
 
+<a id="d39"></a>
+## D39 — M8 and M9 accepted (1 January 2027)
+
+The owner installed the M8 corrective release `dbb797597c4b` and M9 `b106130f3860`. All personal checks of both passed. M1 to M9 are accepted.
+The installed release is M9 at database step e0044. Its evidence is closed. M10 is next; M11 waits for the acceptance of M10.
+
+<a id="d38"></a>
+## D38 — Android first after M10 (1 January 2027)
+
+The owner approves the [Android-first roadmap](engineering/ANDROID-FIRST-ROADMAP.md) and the wider scope of the five personal parts. Android becomes the main interface;
+Telegram stays as the second channel and the fallback. This replaces the Telegram-only preference and the order of the later milestones in D34, not earlier evidence.
+M8 to M10 are finished first, without more scope. M11 starts only after M10 is personally accepted. D26 (one user) and D32 (no language model) stay.
+
+<a id="d37"></a>
+## D37 — Claude is the only provider; M7 accepted, M8 held (1 January 2027)
+
+Codex is not used until further notice. Claude agents do the parallel work and the independent review.
+Routine development, tests, branches, draft pull requests and documents need no approval. The owner decides on product questions,
+live installation, changes of personal data, outside accounts and paid services.
+
+M7 is accepted: all seven personal checks passed. M8 is installed at `dfbf65a`; the migration kept 5,632 rows in 87 tables, and backup, restore and cutover passed.
+Its acceptance is held by two defects, corrected by [M8 corrective release 1](engineering/CLAUDE-TAKEOVER.md). M9 is installed after M8 is accepted.
+The local language model and the Google Drive connection stay deferred.
+
+<a id="d36"></a>
+## D36 — Acceptance through M6 and next personal release (31 December 2026)
+
+The owner accepts M1 through M6. Preserve M3 and M4 under D35 and the earlier maintenance and restore evidence.
+All seven M5 checks passed. The owner installed M6 at `95a539772795` after a populated migration rehearsal preserved the full inventory.
+Backup, restore, migration and cutover passed. The later report closes all six M6 checks, including physical laptop sleep,
+late reminders, commands while offline and internet outage recovery. Personal participation is complete through M6.
+
+Use the [attended guide](engineering/PERSONAL-UPGRADES.md) starting at M7, followed by M8 and M9 in order.
+Keep the three qualified candidates and native evidence pinned. Continue independent development in drafts.
+Google Drive connection and transfers and local inference stay deferred.
+
+<a id="d35"></a>
+## D35 — Owner acceptance of M3 and M4 and release order
+
+The owner reported PASS for the guided and one-message Sanskrit goals and for an ordinary request in their own words, and confirmed all prior maintenance, restore and functional checks. M3 and M4 are accepted. Reopen only for a new defect.
+
+Proceed in order with [M5, M6 and M7](engineering/PERSONAL-UPGRADES.md). Keep each pinned migration, rehearsal, backup, restore, rollback and personal check.
+The owner runs each personal upgrade. Engineering qualification of M8 and M9 can proceed independently. Local inference stays deferred.
+
 ## D34 — Personal roadmap answers (29 December 2026)
 
 The owner accepted all seven [recommendations](PERSONAL_ROADMAP.md) in the Codex continuation request. They cover continued operation after an uncertain send,
@@ -7,7 +51,7 @@ a single missed list, encrypted off-device copies and paper recovery, M6 through
 M5 daily companion including one maintenance failure notice under STOP. M8 and M9 engineering can proceed before personal acceptance of earlier releases.
 
 Google Drive implementation is authorized. Connecting the account and transferring personal backups each require explicit authorization.
-The owner retains personal installation, migration, restoration, live operation and merging to main. M3 and M4 personal checks are tracked [separately](engineering/PERSONAL-UPGRADES.md).
+The owner retains personal installation, migration, restoration, live operation and merging to main. M3 and M4 personal results are recorded [together](engineering/PERSONAL-UPGRADES.md).
 
 ## D33 — A personal roadmap replaces the commercial one (28 December 2026)
 

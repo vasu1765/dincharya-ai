@@ -135,6 +135,11 @@ class UpgradeSession(unittest.TestCase):
             with self.assertRaisesRegex(U["Stop"], "no completed session"):
                 U["personal_target"]()
 
+    def test_the_plan_lists_whole_file_names(self):
+        # Plain names in a code-only plan, [name, digest] pairs in a plan with a database step.
+        for files in (["scripts/a.py", "dincharya/b.py"], [["scripts/a.py", "1" * 64], ["dincharya/b.py", "2" * 64]]):
+            self.assertEqual(U["file_names"](files), ["scripts/a.py", "dincharya/b.py"])
+
     def test_the_operation_lock_needs_a_stopped_bot(self):
         with mock.patch.dict(U["operation_lock"].__globals__, STATE=self.dir):
             held = U["operation_lock"]()

@@ -90,6 +90,9 @@ PARTS = {
         WHERE n.closed='done'""", "event,title,pressed", "SELECT count(*) FROM beta.daily_notice WHERE closed='done'"),
     "routines": (f"""SELECT r.name,r.weekly_goal AS days_a_week,r.state,{ist('r.created')} AS created,r.id AS routine
         FROM beta.routine r""", "created,routine", "SELECT count(*) FROM beta.routine"),
+    "routine-steps": (f"""SELECT s.routine,r.name,r.state,s.items AS steps,{ist('s.changed')} AS changed
+        FROM beta.routine_step_list s JOIN beta.routine r ON r.id=s.routine WHERE cardinality(s.items)>0""",
+                      "name,routine", "SELECT count(*) FROM beta.routine_step_list WHERE cardinality(items)>0"),
     "routine-schedules": (f"""SELECT r.name,s.title,{ist('l.linked')} AS linked,l.rule AS schedule,l.routine
         FROM beta.routine_schedule l JOIN beta.routine r ON r.id=l.routine JOIN beta.proposal s ON s.id=l.rule""",
                           "name,linked,schedule", "SELECT count(*) FROM beta.routine_schedule"),
@@ -132,6 +135,14 @@ PARTS = {
         cardinality(q.answers) AS answered,q.items AS questions,q.answers AS chosen,q.goal AS goal_id
         FROM adhyayan.quiz_attempt q JOIN adhyayan.goal g ON g.id=q.goal JOIN adhyayan.topic t ON t.id=q.topic
         LEFT JOIN adhyayan.progress_event e ON e.attempt=q.id""", "started,topic", "SELECT count(*) FROM adhyayan.quiz_attempt"),
+    "learning-cards": (f"""SELECT c.id AS card,g.title AS goal,t.title AS topic,c.question,c.answer,{ist('c.created')} AS created
+        FROM adhyayan.card c JOIN adhyayan.goal g ON g.id=c.goal JOIN adhyayan.topic t ON t.id=c.topic""",
+                       "goal,topic,created,card", "SELECT count(*) FROM adhyayan.card"),
+    "learning-card-attempts": (f"""SELECT a.id AS attempt,a.card,{ist('a.started')} AS started,
+        EXISTS(SELECT FROM beta.ui_call u WHERE u.reply_update=a.back AND u.epoch=a.epoch
+               AND u.method='sendMessage' AND u.state='received') AS revealed,
+        a.rating,{ist('a.rated_at')} AS rated FROM adhyayan.card_attempt a""",
+                               "started,attempt", "SELECT count(*) FROM adhyayan.card_attempt"),
     "learning-revision": ("""SELECT i.due::text AS due,g.title AS goal,t.title AS topic,i.box AS step,i.last_result,i.goal AS goal_id
         FROM adhyayan.revision_item i JOIN adhyayan.goal g ON g.id=i.goal JOIN adhyayan.topic t ON t.id=i.topic""",
                           "due,goal,topic", "SELECT count(*) FROM adhyayan.revision_item"),

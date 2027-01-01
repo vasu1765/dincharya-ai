@@ -199,6 +199,14 @@ def edit_overlap(env):
     check(rows == ["17:45:00"], f"{rows}")
 
 
+def overlaps_every_day(env):
+    """Two daily schedules at one time overlap on more dates than one decision may cover. That is said, and nothing can be saved."""
+    t = tag()
+    press(env, *confirmation([ask(env, f"Schedule Walk {t} every day at 4:40 AM; none")]))
+    answer = ask(env, f"Schedule Reading {t} every day at 4:40 AM; none", "more than 50 dates", "Nothing was saved", "another time")
+    check(not buttons(answer) and not [r for r in by_title(env, f"Reading {t}") if r[1] == "active"] and unsettled(env) == 0, "saved or unsettled")
+
+
 def old_draft_button(env):
     """Confirm under a withdrawn preview saves nothing."""
     t = tag()
@@ -354,6 +362,35 @@ def festival():
     return min(((name.title(), date.fromisoformat(d)) for name, _, d, _ in TABLE if date.fromisoformat(d) >= day(5)), key=lambda row: row[1])
 
 
+def hindi_help(env):
+    """Read-only language choice for this reply only."""
+    for text in ("/help हिंदी", "/help hi"):
+        quiet(env, text, "आज की सूची", "/rules", "/abort", "सोमवार से रोज़ सुबह 6 बजे योग")
+    quiet(env, "/help", "Schedule in IST", "/help हिंदी")
+    shown = ask(env, "सोमवार से रोज़ सुबह 6 बजे योग", "योग", "Every day at 6:00 AM")
+    confirmation([shown])
+    ask(env, "never mind", "withdrawn")          # an open preview called "योग" would take the next sentence about yoga as its change
+
+
+def saved_help(env):
+    """Use the saved language across replies and keep day buttons bound to their original dates."""
+    for language, sample, question, label in (("hi", "आज की सूची", "किस दिन", "कल"),
+                                               ("hinglish", "Aaj ki list", "Kis din", "Kal")):
+        entry = ask(env, f"/settings set language {language}")
+        press(env, *study.button(entry, "pref/yes/"))
+        quiet(env, "/help", sample, "/help en")
+        quiet(env, "/help en", "Schedule in IST")
+        quiet(env, "/help", sample)
+        page = quiet(env, "Schedule Reading at 7 pm", question)
+        tomorrow = day(1).isoformat()
+        preview = one(tap(env, page, f"{label}, {tomorrow}"))
+        confirmation([preview])
+        check("Reading" in preview["body"]["text"] and "7:00 PM" in preview["body"]["text"], "changed request")
+        ask(env, "/abort")
+    press(env, *study.button(ask(env, "/settings set language en"), "pref/yes/"))
+    quiet(env, "/help", "Schedule in IST")
+
+
 def festival_date(env):
     """A festival date is read from the table, with its source. A date that is not in it is refused."""
     name, when = festival()
@@ -361,6 +398,10 @@ def festival_date(env):
     quiet(env, "Diwali 2027 kab hai?", "29 October 2027")
     quiet(env, "When is Diwali in 2045?", "no checked date")
     quiet(env, "When is Holi?", "no checked date")
+    for text in ("Which festivals are coming?", "आने वाले त्योहार कौन से हैं?", "Aane wale tyohar dikhao", "/observance upcoming"):
+        quiet(env, text, "checked dates", "Delhi", f"{when:%d %B %Y}")
+    for text in ("What is Ekadashi?", "एकादशी क्या है?", "Ekadashi ka matlab kya hai?"):
+        quiet(env, text, "Ekadashi", "11th Tithi", "fast")
 
 
 def before_festival(env):
@@ -549,13 +590,13 @@ def replay_lunar(env):
 # The replays come first and leave no schedule: their conversations are about an empty calendar, and any other schedule could overlap.
 CASES = [("NL-REPLAY-NEW", replay_all("new")), ("NL-REPLAY-CORRECT", replay_all("correct")), ("NL-REPLAY-ASK", replay_all("ask")),
          ("NL-REPLAY-LUNAR", replay_lunar),
-         ("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
+         ("NL-HINDI-HELP", hindi_help), ("NL-HINDI-DAILY", hindi_daily), ("NL-HINGLISH-DAILY", hinglish_daily), ("NL-REFUSE", refuse), ("NL-QUOTED-TITLE", quoted_title),
          ("NL-QUOTED-COMMAND-WORDS", command_words_in_title), ("NL-LEFT-OVER-WORD", left_over_word),
          ("NL-HINDI-READ", hindi_read), ("NL-HINDI-LUNAR", hindi_lunar),
          ("NL-HINDI-CREATE", hindi_create), ("NL-HINGLISH-REMINDER", hinglish_reminder), ("NL-KAL", kal), ("NL-CAN-YOU", can_you),
-         ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
+         ("NL-READ-DAY", read_day), ("NL-EDIT-DRAFT", edit_draft), ("NL-EDIT-OVERLAP", edit_overlap), ("NL-OVERLAPS-EVERY-DAY", overlaps_every_day), ("NL-OLD-DRAFT-BUTTON", old_draft_button),
          ("NL-ANSWER-TYPED", answer_typed), ("NL-RESTART-FORGETS", restart_forgets), ("NL-LEARN-OR-SCHEDULE", learn_or_schedule),
          ("NL-MOVE-RULE", move_rule), ("NL-SKIP-ONE-DAY", skip_one_day), ("NL-TWO-MATCHES", two_matches), ("NL-AM-I-FREE", am_i_free),
          ("NL-CANCEL-ALL-ASKS", cancel_all_asks), ("NL-SAID-IN-PASSING", said_in_passing), ("NL-SEVERAL", several_requests), ("NL-OTHER-SCHEDULE", other_schedule),
          ("NL-COUNTED-DEADLINE", counted_deadline),
-         ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]
+         ("NL-SAVED-HELP", saved_help), ("NL-FESTIVAL-DATE", festival_date), ("NL-BEFORE-FESTIVAL", before_festival), ("NL-NEXT-EKADASHI", next_ekadashi)]

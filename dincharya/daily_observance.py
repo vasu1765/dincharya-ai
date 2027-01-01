@@ -90,9 +90,38 @@ def shown(name, year):
         f"{tradition} ({source}): {day:%d %B %Y}, {day:%A}" for tradition, day, source in rows) if rows else missing(name, year)
 
 
-def observance_reply(text):
-    """/observance diwali 2027"""
-    found = re.fullmatch(rf"/observance ({NAMED}) ([0-9]{{4}})", " ".join(text.casefold().split()))
+def upcoming(today, year=None, first=False):
+    """Show only reviewed rows from the local day forward. Keep conflicting traditions visible, even on the first one's date."""
+    checked = [(date.fromisoformat(day), name, tradition, source) for name, tradition, day, source in TABLE]
+    rows = sorted(row for row in checked if row[0] >= today and (year is None or row[0].year == year))
+    if not rows:
+        period = f" in {year}" if year is not None else f" after {max(checked)[0]:%d %B %Y}"
+        return f"I have no checked dates for upcoming festivals in Delhi{period}. My list covers selected festivals only."
+    if first:
+        day, name, *_ = rows[0]
+        rows = [row for row in rows if row[0] == day or (row[1] == name and row[0].year == day.year)]
+    lines = ["Upcoming festivals · Delhi · checked dates only"]
+    for day, name, tradition, source in rows:
+        when = "Today · " if day == today else ""
+        lines.append(f"{when}{day:%d %B %Y} · {name.title()} · {tradition} ({source})")
+    if any(len({d for _, d, _ in dates(name, day.year)}) > 1 for day, name, *_ in rows):
+        lines.append("Where traditions differ, follow the calendar you use.")
+    if not first:
+        for y in sorted({day.year for day, *_ in rows}):
+            absent = [name.title() for name in SPELLINGS if not dates(name, y)]
+            if absent:
+                lines.append(f"I have no checked date in {y} for {', '.join(absent)}.")
+            if y == 2027:
+                lines.append("Holi: published calendars differ for 2027.")
+    return ui.fit("\n".join(lines))
+
+
+def observance_reply(text, today=None):
+    """/observance diwali 2027 or /observance upcoming"""
+    command = " ".join(text.casefold().split())
+    if today is not None and command == "/observance upcoming":
+        return upcoming(today)
+    found = re.fullmatch(rf"/observance ({NAMED}) ([0-9]{{4}})", command)
     return shown(called(found[1]), int(found[2])) if found else (
         f"Send a festival and a year, such as /observance diwali 2027. I know {', '.join(name.title() for name in SPELLINGS)}.")
 
@@ -101,9 +130,34 @@ def said_year(word, today):
     return int(word) if word.isdigit() else today.year + {"next": 1, "this": 0, "last": -1}[word.split()[0]]
 
 
+# Whole questions only. A title, a time, a different place or a second request belongs to another reader.
+HINDI_FESTIVAL = r"(?:ty(?:o|au)ha{1,2}r|त्य[ोौ]हार|पर्व)"
+FESTIVALS = rf"(?:festivals|{HINDI_FESTIVAL}s?|त्य[ोौ]हारों)"
+COMING = r"(?:aane (?:wale|waale)|आने वाले)"
+AHEAD = rf"(?:upcoming|coming|next|{COMING}|आगामी)"
+LIST_YEAR = r"(?:[0-9]{4}|(?:next|this|is|इस) year)"
+LIST_DATES = (r"(?:(?:please )?(?:show(?: me)?(?: the)?|list(?: of| the)?|tell me) |(?:which|what|when) (?:are )?(?:the )?(?:(?:what )?from )?)?"
+        rf"(?:(?P<before>{LIST_YEAR})(?: ka)? )?(?:{AHEAD} )?{FESTIVALS}"
+        rf"(?: are (?:coming(?: up)?|upcoming|next)| (?:what (?:what )?from )?(?:{COMING} )?is)?"
+        rf"(?: (?:in |for )?(?P<after>{LIST_YEAR}))?(?: in (?:delhi|दिल्ली))?"
+        r"(?: ka (?:list|सूची|लिस्ट))?(?: (?:dikhao|batao|दिखाओ|बताओ))?")
+NEXT_ONE = rf"(?:(?:what|when|which) is (?:the )?)?next festival|which festival is next|next {HINDI_FESTIVAL} when is"
+
+
 def festival_question(text, now):
-    """The answer to "When is Diwali next year?", or None. `now` is the local time."""
+    """A Delhi festival date or list, a question on fasting traditions, or None. `now` is local."""
     s = Sentence(text)
+    words = s.plain.rstrip(" ?!.")
+    if re.fullmatch(NEXT_ONE, words):
+        return upcoming(now.date(), first=True)
+    if match := re.fullmatch(LIST_DATES, words):
+        if match["before"] and match["after"]:
+            return None
+        word = match["before"] or match["after"]
+        if word in ("is year", "इस year"):
+            word = "this year"
+        year = said_year(word, now.date()) if word else None
+        return upcoming(now.date(), year)
     if s.find("smarta?|smartha|स्मार्त") and s.find("vaishnava?|vaishnav|वैष्णव") and s.find("difference|differ|explain|meaning|what|antar|farq|अंतर|फर्क"):
         return FASTS
     name = s.read(NAMED)

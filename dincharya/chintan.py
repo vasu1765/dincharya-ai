@@ -4,6 +4,7 @@ from datetime import time
 
 from dincharya import telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
+from dincharya.lunar_intent import printable
 from dincharya.preference_review import day_time
 
 HELP = "\n\n/chintan · Set up a daily reflection question. Keep your writing outside Telegram."
@@ -44,7 +45,7 @@ class Chintan:
             clock = f"{ui.clock(chosen)} IST" if chosen is not None else "off"
             return self.review.reply(request, f"Daily reflection · {clock}\nLast 7 days · Written on {written} of 7 days · Not today: {skipped}"
                                       f"\n\n{listing or 'No questions yet.'}\n\n{PRIVACY}\n\n{USAGE}")
-        if action == "add" and 1 <= len(argument) <= 200 and argument.isprintable():
+        if action == "add" and 1 <= len(argument) <= 200 and printable(argument):
             question = f"Add this question to the rotation?\n{argument}\n\n{PRIVACY}"
         elif action == "remove" and re.fullmatch(r"[1-9]|10", argument):
             questions = self.sql("reflection_status(%s,%s)")[1]

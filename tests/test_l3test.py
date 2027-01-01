@@ -76,6 +76,7 @@ class Rehearsal(unittest.TestCase):
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-CODE-SESSION",     # a release without a migration, across a device-number change
+                                    "L3-M10-UPGRADE",      # e0045 to e0047 in one step, from a filled Milestone 9 database
                                     "L3-M9-UPGRADE",       # e0044, with rollback, earlier payments and morning history
                                     "L3-M8-UPGRADE",       # e0043, with rollback and the original routine
                                     "L3-M7-UPGRADE",       # the release that adds e0042, with a failure and rollback
@@ -88,6 +89,12 @@ class Rehearsal(unittest.TestCase):
                 self.assertIn(row.split("-")[0], ("OPS", "REM"))
                 self.assertIn(row, plan.replace("OPS-01/02", "OPS-01 OPS-02"))
         self.assertEqual([c[3] for c in l3.CASES].count(True), 1)   # only the deployment case exports a checkout
+
+    def test_renewal_and_code_only_cases_start_at_the_newest_schema(self):
+        stages = l3.rehearse_module()["STAGES"]
+        self.assertEqual(l3.NEWEST, len(stages) - 1)
+        files = [name for name, _, _ in stages[l3.NEWEST].chain(REPO)]
+        self.assertEqual([path.name for path in pg.Postgres(m10=True).migration_files()[-len(files):]], files)
 
     def test_without_docker_every_case_is_not_run(self):
         lines = []
