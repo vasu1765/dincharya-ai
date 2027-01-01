@@ -169,7 +169,10 @@ fun LunarDateRow(
         }
     }
     if (largeText) Column(frame) { AppText(date, style = style, color = quiet); body() }
-    else Row(frame) { AppText(date, Modifier.widthIn(min = 72.dp).padding(end = 8.dp), style, quiet); body() }
+    else Row(frame) { 
+        AppText(date, Modifier.widthIn(min = 72.dp).padding(end = 8.dp).alignByBaseline(), style, quiet)
+        Box(Modifier.alignByBaseline()) { body() }
+    }
 }
 
 /** The head of one day in the week list; its entries follow as [EventRow]. A press opens the day. */
