@@ -140,7 +140,7 @@ class LaptopTest {
     fun `nothing saved and no laptop is a problem, not an empty list`() = runTest {
         wire.failure = away
         val seen = screen(laptop().agenda(day))
-        assertEquals(listOf(Loaded(loading = true), Loaded(problem = Problem.NotReachable)), seen)
+        assertEquals(listOf<Loaded<Agenda>>(Loaded(loading = true), Loaded(problem = Problem.NotReachable)), seen)
     }
 
     @Test
