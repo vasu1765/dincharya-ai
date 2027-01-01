@@ -18,6 +18,7 @@ TEST_APP = APP + ".test"             # its test package; Android needs a second 
 RUNNER = TEST_APP + "/androidx.test.runner.AndroidJUnitRunner"
 REPO = Path(__file__).resolve().parents[1]
 TIMED_OUT = 124
+NATIVE = "/mnt/c/Windows"            # Windows programs start here: cmd.exe and Java do not work from a WSL path
 
 
 class Refused(Exception):
@@ -52,7 +53,8 @@ def run_bounded(command, timeout, stdin=subprocess.DEVNULL):
     keeps an inherited pipe open, and reading it would then never end."""
     with tempfile.TemporaryFile() as out:
         try:
-            code = subprocess.run(command, stdin=stdin, stdout=out, stderr=subprocess.STDOUT, timeout=timeout).returncode
+            code = subprocess.run(command, stdin=stdin, stdout=out, stderr=subprocess.STDOUT, timeout=timeout,
+                                  cwd=NATIVE if os.path.isdir(NATIVE) else None).returncode
         except FileNotFoundError as exc:
             raise Refused(f"{Path(command[0]).name} not found") from exc
         out.seek(0)

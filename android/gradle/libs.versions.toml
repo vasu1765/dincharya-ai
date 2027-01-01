@@ -1,0 +1,15 @@
+# Every version of the app. Only package A1 changes this file (docs/engineering/m11/TOOLCHAIN.md).
+[versions]
+agp = "9.4.1"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+activity = "1.13.1"
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
