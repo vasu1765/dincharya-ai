@@ -46,7 +46,7 @@ If something is missing, I ask and offer buttons. You can also type the answer.
 Change or stop: open /rules, or say Cancel Yoga, Pause Yoga or Modify Yoga.
 Find one: /rules yoga · /rules weekly · /rules paused
 Explained: /settings help · /help lunar · /details before a Panchang question
-/abort drops an unfinished request. /observance diwali 2027 shows checked festival dates.
+/abort drops an unfinished request. /observance upcoming lists checked festivals. For one: /observance diwali 2027.
 Lunar dates: /tithi ekadashi, or “When is the next Ekadashi?”
 Beside a festival: Remind me 2 days before Diwali at 9 AM
 I can’t repeat festivals every year, or read photos and voice messages."""
@@ -54,6 +54,7 @@ LUNAR_HELP = """Lunar words, in short
 
 Tithi: a lunar day. There are 30 in a lunar month, and the one at sunrise names the day.
 Paksha: half of the lunar month. Shukla is the waxing half, up to Purnima. Krishna is the waning half, up to Amavasya.
+Ekadashi: the 11th Tithi of each Paksha. The day of a fast can differ by tradition. Use /tithi ekadashi for Delhi sunrise dates.
 Purnimanta and Amanta: two ways to name months. Purnimanta months end at Purnima, Amanta months at Amavasya. Shukla dates have the same month name in both. Krishna dates differ by one month.
 Adhika: an extra lunar month, added about every third year. An ordinary month is any other month.
 
@@ -66,8 +67,9 @@ Every other date of the schedule stays as it is."""
 
 
 AGENDA_ROWS = 15        # the calendar returns one more than this for a day when there are others
-LUNAR_QUESTION = (r"(?:what (?:is|are|does)|explain|meaning of)(?: an?| the)? (?:tithi|paksha|shukla|krishna|purnimanta|amanta|adhika|"
-                  r"shukla paksha|krishna paksha|purnimanta and amanta|amanta and purnimanta|adhika month)(?: mean)?")
+LUNAR_QUESTION = (r"(?:what (?:is|are|does)|explain|meaning of)(?: an?| the)? (?:tithi|paksha|shukla|krishna|purnimanta|amanta|adhika|ekadashi|एकादशी|"
+                  r"shukla paksha|krishna paksha|purnimanta and amanta|amanta and purnimanta|adhika month)(?: mean)?|"
+                  r"(?:ekadashi|एकादशी) (?:ka matlab |का मतलब |का अर्थ )?(?:kya (?:hoti )?hai|क्या (?:होती )?है)")
 
 
 def health_lines(path, approval_end, now):

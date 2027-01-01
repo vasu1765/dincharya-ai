@@ -361,6 +361,10 @@ def festival_date(env):
     quiet(env, "Diwali 2027 kab hai?", "29 October 2027")
     quiet(env, "When is Diwali in 2045?", "no checked date")
     quiet(env, "When is Holi?", "no checked date")
+    for text in ("Which festivals are coming?", "आने वाले त्योहार कौन से हैं?", "Aane wale tyohar dikhao", "/observance upcoming"):
+        quiet(env, text, "checked dates", "Delhi", f"{when:%d %B %Y}")
+    for text in ("What is Ekadashi?", "एकादशी क्या है?", "Ekadashi ka matlab kya hai?"):
+        quiet(env, text, "Ekadashi", "11th Tithi", "fast")
 
 
 def before_festival(env):
