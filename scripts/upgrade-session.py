@@ -87,9 +87,14 @@ M10_TEXT = {**M7_TEXT,
             "START-DB": "docker start of the parked database only. It must be the Milestone 9 schema and idle.",
             "REHEARSE": "Restore it again and apply e0045_00, e0045_01, e0046_00 and e0047_00 there; every existing row must be unchanged."}
 M10_STEPS = tuple((name, M10_TEXT.get(name, text)) for name, text in STEPS)
+M11_SCOPE = "personal e0047 upgrade session"         # with R1 in between: e0048, "the R1 schema" below, and 11 in STAGE
+M11_TEXT = {**M7_TEXT,
+            "START-DB": "docker start of the parked database only. It must be the Milestone 10 schema and idle.",
+            "REHEARSE": "Restore it again and apply e0049_00 there; every existing row must be unchanged."}
+M11_STEPS = tuple((name, M11_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK), M9_SCOPE: (M9_STEPS, ROLLBACK),
-              M10_SCOPE: (M10_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, M10_SCOPE: 9}        # the entry of the release tool's STAGES a procedure applies
+              M10_SCOPE: (M10_STEPS, ROLLBACK), M11_SCOPE: (M11_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, M10_SCOPE: 9, M11_SCOPE: 10}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -645,7 +650,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else M10_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else M11_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -703,7 +708,7 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=M10_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=M11_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
         print("Changed files:", *file_names(json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

@@ -28,11 +28,12 @@ BEGIN
  RETURN epoch_id;
 END $$;
 
--- Two reads check the lock themselves.
+-- Three reads check the lock themselves.
 DO $$
 DECLARE target text; body text; old constant text:='beta.owned(''personal_gateway'')';
 BEGIN
- FOREACH target IN ARRAY ARRAY['beta.ui_gregorian_spec(bigint,bigint,uuid)','beta.ui_paused_conflict_rules(bigint,bigint,integer)'] LOOP
+ FOREACH target IN ARRAY ARRAY['beta.ui_gregorian_spec(bigint,bigint,uuid)','beta.ui_paused_conflict_rules(bigint,bigint,integer)',
+                               'beta.ui_lunar_dates(bigint,bigint,integer[])'] LOOP
    body:=pg_get_functiondef(target::regprocedure);
    IF length(body)-length(replace(body,old,''))<>length(old) THEN RAISE EXCEPTION 'unexpected %',target; END IF;
    EXECUTE replace(body,old,'('||old||' OR beta.reading())');
@@ -83,8 +84,9 @@ REVOKE ALL ON FUNCTION beta.reading(),beta.reader_scope(),beta.calendar(bigint,b
 GRANT USAGE ON SCHEMA adhyayan TO personal_observer;
 GRANT EXECUTE ON FUNCTION beta.reader_scope(),beta.calendar(bigint,bigint,date,date),beta.yesterday(bigint,bigint),
  beta.ui_rule_page_v2(bigint,bigint,integer),beta.ui_paused_conflict_rules(bigint,bigint,integer),beta.ui_gregorian_spec(bigint,bigint,uuid),
+ beta.ui_agenda_v2(bigint,bigint,date,date,boolean),beta.ui_status(bigint,bigint),beta.ui_lunar_dates(bigint,bigint,integer[]),
  beta.ui_projection_conflicts(bigint,bigint),beta.recent_trouble(bigint,bigint),beta.unconfirmed_daily_notices(bigint,bigint),
- beta.ui_preferences(bigint,bigint,bigint),adhyayan.load(bigint,bigint),
+ beta.ui_preferences(bigint,bigint,bigint),adhyayan.load(bigint,bigint),adhyayan.history(bigint,bigint,uuid,integer),
  beta.routines(bigint,bigint),beta.routine_days(bigint,bigint,date,date),beta.routine_steps(bigint,bigint,uuid),
  beta.bills(bigint,bigint),beta.bill_dues(bigint,bigint,date),beta.bill_totals(bigint,bigint,integer),beta.reflection_status(bigint,bigint)
  TO personal_observer;

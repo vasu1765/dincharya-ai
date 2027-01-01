@@ -878,7 +878,12 @@ def m10_upgrade(env):
     optional_upgrade(env, 10, ("adhyayan.card", "adhyayan.card_attempt", "routine_step_list"))
 
 
-def optional_upgrade(env, milestone, tables):
+def m11_upgrade(env):
+    """To M11 from the release before it, with every part in use. The file adds no table, and the observer reads afterwards."""
+    optional_upgrade(env, NEWEST + 1, (), "M11_SCOPE")
+
+
+def optional_upgrade(env, milestone, tables, scope=None):
     """A disposable database with learning on, one reminder that was closed with Done and a
     pending one. A failure right after the file and a rollback, then the complete session. Afterwards the pending reminder arrives
     once, routines can be switched on beside learning, and the Done from before the upgrade counts."""
@@ -899,16 +904,17 @@ def optional_upgrade(env, milestone, tables):
         ux.ask(env, "Paid walk bill 42", "Saved:", "₹42")
         env.admin.execute("INSERT INTO beta.daily_notice(epoch,kind,day,due,started_at,message) "
                           "SELECT epoch,'morning',current_date-3,now(),now(),123456 FROM beta.authority")
-    if milestone == 10:
+    if milestone >= 10:
         from . import chintan
         chintan.confirm(env, "add What went well today?")
+    if milestone == 10:
         ux.ask(env, "/yesterday", "unavailable")             # this release's program on the earlier schema
         study.ask(env, "/recall First topic", "unavailable")
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 upgrade M{milestone} {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.kill_worker()
     arogya.move(env, "rule", done_pid, datetime.now(IST).replace(hour=0, minute=0, second=7, microsecond=0))     # the event is today
-    U, R, operator, container, session = session_factory(env, milestone - 2, f"M{milestone}_SCOPE")
+    U, R, operator, container, session = session_factory(env, milestone - 2, scope or f"M{milestone}_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
@@ -926,7 +932,7 @@ def optional_upgrade(env, milestone, tables):
             raise Fail("the broken migration was not refused")
         finally:
             namespace["read_rehearsal"] = accept
-        check(tables[0] in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
+        check(not tables or tables[0] in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
         check(live(step.result) == "t", "the schema is not complete before the rollback")
         failing.rollback()
         failing.lock.close()
@@ -950,6 +956,14 @@ def optional_upgrade(env, milestone, tables):
     got = wait_delivery(env, mark, f"L3 upgrade M{milestone} {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
+    if scope == "M11_SCOPE":
+        from . import api
+        ux.ask(env, "/bills", "1 paid", "₹42")
+        ux.ask(env, "/chintan", "What went well today?")
+        ux.ask(env, "/arogya", "Walk: 1 of 3 days")
+        ux.ask(env, "/yesterday", "Yesterday", "IST")
+        api.after_upgrade(env, title)
+        return
     if milestone == 10:
         from . import cards
         ux.ask(env, "/bills", "1 paid", "₹42")
@@ -1199,6 +1213,7 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
+    ("L3-M11-UPGRADE", m11_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M10-UPGRADE", m10_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M9-UPGRADE", m9_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M8-UPGRADE", m8_upgrade, ("OPS-01", "OPS-04"), False),
@@ -1206,7 +1221,7 @@ CASES = [
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
-NEWEST = 9      # the release tool's last stage: the schema that a renewal or a code-only release finds
+NEWEST = 10      # the release tool's last stage: the schema that a renewal or a code-only release finds
 INSTALLED = {"L3-RELEASE-UPGRADE": 53, "L3-UPGRADE-SESSION": 53}   # through e0035_09, as the laptop's migration record lists
 
 
@@ -1223,7 +1238,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m10 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION")     # the current schema
+        env.pg.installed, env.pg.m11 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION")     # the current schema
+        env.pg.m10 = env.pg.m11 or cid == "L3-M11-UPGRADE"
         env.pg.m9 = env.pg.m10 or cid == "L3-M10-UPGRADE"
         env.pg.m8 = env.pg.m9 or cid == "L3-M9-UPGRADE"
         env.pg.m7 = env.pg.m8 or cid == "L3-M8-UPGRADE"
