@@ -1,4 +1,5 @@
-*.bat text eol=crlf
+# Stored with CRLF and never converted: the release check compares an export byte for byte with Git
+*.bat -text
 gradlew text eol=lf
 *.jar binary
 *.ttf binary
