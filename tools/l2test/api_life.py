@@ -24,6 +24,7 @@ PROJECT, PORT, NETWORK = "dincharya-m11-life", 8790, "dincharya-m11-life-private
 OTHER = {"scripts/personal-api.py": [('PROJECT, PORT = "dincharya-api", 8787', f'PROJECT, PORT = "{PROJECT}", {PORT}'),
                                      ('NETWORK = "dincharya-personal_private"', f'NETWORK = "{NETWORK}"')],
          "scripts/upgrade-session.py": [("project=dincharya-api", f"project={PROJECT}")]}
+AS_MAIN = "import runpy, sys; del sys.argv[0]; runpy.run_path(sys.argv[0], run_name='__main__')"
 SHIM = """#!/bin/sh
 case " $* " in
   *dincharya-personal*|*dincharya_personal_pg17*|*dincharya-ai*|*"project=dincharya-api "*|*" -p dincharya-api "*) echo "refused by the test" >&2; exit 97;;
@@ -105,7 +106,8 @@ def installation(env):
         outside = dict(HOME=str(folder), PATH=f"{programs}:/usr/bin:/bin")
 
         def command(script, *args, code=0):
-            done = subprocess.run([sys.executable, "-B", str(release / "scripts" / script), *args], env=before | outside, stdin=subprocess.DEVNULL,
+            # not as `python scripts/personal-operate.py disable`: idle-run.sh would take that for the owner's own and end the tests
+            done = subprocess.run([sys.executable, "-B", "-c", AS_MAIN, str(release / "scripts" / script), *args], env=before | outside, stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, timeout=300)
             check(done.returncode == code, f"{script} {args}: {done.returncode} {done.stdout[-600:]} {done.stderr[-600:]}")
             return done.stdout
