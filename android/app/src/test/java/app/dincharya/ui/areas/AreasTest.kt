@@ -1,14 +1,8 @@
 package app.dincharya.ui.areas
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.text.TextLayoutResult
 import app.dincharya.data.AppData
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
@@ -16,6 +10,7 @@ import app.dincharya.data.FakeRepository
 import app.dincharya.data.Problem
 import app.dincharya.ui.Language
 import app.dincharya.ui.Routes
+import app.dincharya.ui.assertReadable
 import app.dincharya.ui.bills.BillsScreen
 import app.dincharya.ui.learning.GoalScreen
 import app.dincharya.ui.learning.LearningScreen
@@ -26,8 +21,6 @@ import app.dincharya.ui.settings.ConnectionScreen
 import app.dincharya.ui.settings.SettingsScreen
 import app.dincharya.ui.settings.StatusScreen
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The list of the parts, and what all screens of this package have in common: the states of DESIGN section 3 and section 7. */
@@ -108,25 +101,10 @@ class AreasTest : ScreenTest() {
     fun `with 200 percent nothing is cut, and every control is 48 high`() {
         val trouble = data(FakeRepository("health.trouble"), FakePhoneChoices(showAmounts = false), FakeConnections())
         show(text = 2f) {}
-        for (each in Language.entries) for ((name, screen) in screens + settings) for (data in listOf(data(), trouble)) {
+        for (each in Language.entries) for (screen in (screens + settings).values) for (data in listOf(data(), trouble)) {
             language = each
             show { screen(data) }
-            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
-            assertTrue(name, texts.isNotEmpty())
-            for (node in texts) {
-                val result = mutableListOf<TextLayoutResult>()
-                node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
-                // not hasVisualOverflow: it also compares the free room around a short line that was measured again
-                with(result[0]) {
-                    val width = (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) }
-                    val cut = width > size.width + 1 || multiParagraph.height > size.height + 1 || (0 until lineCount).any(::isLineEllipsized)
-                    assertFalse("$each, $name: ${layoutInput.text} is cut: $width x ${multiParagraph.height} in $size", cut)
-                }
-            }
-            for (node in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
-                val height = node.size.height / compose.density.density
-                assertTrue("$name: ${node.config.getOrNull(SemanticsProperties.Text)} is $height high", height >= 47.9f)
-            }
+            compose.assertReadable()
         }
     }
 }
