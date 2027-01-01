@@ -119,6 +119,8 @@ def assistant(env):
         found, said = served.asked(text), told(env, text)
         # shortly after midnight the bot asks which day "Kal" is; then the app gets the choices
         check(found["kind"] == ("question" if found["options"] else "answer") and found["text"] == said, f"{text!r}: {found} / {said!r}")
+        if found["options"]:
+            told(env, "never mind")             # the bot would wait for the answer and take the next question for it
     before = reads.digests(env)[0]["beta.proposal"], env.q("SELECT count(*) FROM beta.bill_payment"), env.q("SELECT count(*) FROM beta.preference_revision")
     for text in CHANGES:
         found = served.asked(text)
