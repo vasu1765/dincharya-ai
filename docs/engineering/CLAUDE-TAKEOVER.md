@@ -8,9 +8,9 @@ Claude is the only provider (D37). This page replaces the state in the [Codex ha
 | --- | --- | --- |
 | M1 to M7 | | Accepted |
 | M8 Vittiya | `dfbf65a`, PR #66 | Installed on 31 December. Acceptance held by two defects |
-| M8 corrective release 1 | `dbb797597c4b`, PR #77 | Qualified. Code only, no database step. Next owner installation, see below |
+| M8 corrective release 1 | `dbb797597c4b`, PR #77 | Installed 1 January, 11:35. Code only, no database step. Personal checks in progress |
 | M9 Atma-Chintan | `b106130f3860`, PR #80: PR #67 and the M8 corrections | Qualified, folder ready. Install after M8 is accepted. The older folder `febc954a045f` must **not** be installed: it has the two defects |
-| M10 | `development/m10-integration-01`, in work | The drafts below as one release with one database step |
+| M10 | `development/m10-integration-01` | The drafts below as one release with one database step. See [M10-RELEASE](M10-RELEASE.md) |
 
 ## Installing the M8 corrective release (owner, about ten minutes)
 
@@ -42,12 +42,22 @@ an interrupted cutover. Two tests first failed for reasons of their own (weekday
 | #71, #73 | Own question cards `/card`, `/recall`; `/yesterday` | M10 |
 | #72 | Help in Hindi and Hinglish | M10, after its missing lines for the newer parts |
 | #76 | Own steps for a routine, `/steps` | M10 |
-| #74 | Compare several study times | Later: nothing can be saved yet. Finish one Confirm for the whole week first |
-| #75 | The bot still hears the owner when Telegram's message numbers restart after a quiet week | Later, as its own release on top of the M8 corrections; it changes the receiving loop |
+
+## Follow-up work, not in M10
+
+**F1, PR #75: still hear the owner after a quiet week.** Telegram can restart its update numbers lower after a week without any message. The bot then waits for higher numbers and hears nothing.
+It was reproduced only in a simulation. It changes the receiving loop, so it gets its own release, before Android work that touches message handling.
+To do: bring the branch onto M10 (its dispatch changes meet the M8 corrections); check that a slow laptop clock cannot repeat a message at the upgrade; one step e0048 after M10;
+suites reliability and the RL-IDLE cases, L3-POLL-UPGRADE; independent review. Until then: after a week without using the bot, send a message; if nothing answers, tell Claude.
+
+**F2, PR #74: plan several study times at once.** It can only compare times; nothing can be saved, and saving all sessions together exists only as a test. It belongs to M14 (Adhyayan 2.0: several sessions with one confirmation).
+To do there: one Confirm that saves or replaces the whole week or nothing, then reading and changing single dates.
+
+Both pull requests stay open as drafts.
 
 PR #75 was checked as a cause of the lost messages of 31 December. It is a different defect and leaves the faulty time check unchanged.
 
-## Not started, most useful first
+## Not started, most useful first (to be placed in M11 to M17)
 
 Things without a date, with Done · reminders a month ahead · "pause until Monday" · change the time of a lunar schedule · warn when a checked Ekadashi date is missing ·
 reminders at sunrise or sunset · several times a day · lunar schedules with an end · Nakshatra and Pradosh times · a weekly intention.

@@ -1,5 +1,7 @@
 # Personal roadmap
 
+**From 1 January 2027 ([D38](DECISIONS.md#d38)):** this page covers M2 to M10. From M11 on the [Android-first roadmap](engineering/ANDROID-FIRST-ROADMAP.md) holds. M11 is not started.
+
 **Accepted 29 December 2026 ([D34](DECISIONS.md#d34--personal-roadmap-answers-29-december-2026)).** It replaces the milestone sequence of the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md) (D33), because the owner is and stays the
 only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PERSONAL-REQUIREMENTS-A.md), [Arogya, Atma-Chintan and Vittiya](engineering/PERSONAL-REQUIREMENTS-B.md).
 
@@ -23,6 +25,7 @@ See the [five-domain comparison](engineering/FIVE-DOMAINS.md) for installed func
 | **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Accepted · 7/7 (D37) | S |
 | **M8 Vittiya** | Bills by due date and year, Undo, export | [Installed](engineering/M8-RELEASE.md). Acceptance waits for [corrective release 1](engineering/CLAUDE-TAKEOVER.md) | M |
 | **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | [PG17 qualified](engineering/M9-CHINTAN.md) after M8. Owner installation pending | S |
+| **M10 Daily use** | Question cards, steps of a routine, `/yesterday`, upcoming festivals, help in Hindi and Hinglish | [Release page](engineering/M10-RELEASE.md). Install after M9 is accepted | M |
 
 **[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", owner-written questions for `/recall` in draft #71, more festivals.
 

@@ -1,5 +1,12 @@
 # Development decisions
 
+<a id="d38"></a>
+## D38 — Android first after M10 (1 January 2027)
+
+The owner approves the [Android-first roadmap](engineering/ANDROID-FIRST-ROADMAP.md) and the wider scope of the five personal parts. Android becomes the main interface;
+Telegram stays as the second channel and the fallback. This replaces the Telegram-only preference and the order of the later milestones in D34, not earlier evidence.
+M8 to M10 are finished first, without more scope. M11 starts only after M10 is personally accepted. D26 (one user) and D32 (no language model) stay.
+
 <a id="d37"></a>
 ## D37 — Claude is the only provider; M7 accepted, M8 held (1 January 2027)
 
