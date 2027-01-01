@@ -64,7 +64,7 @@ fun GoalBlock(
     action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) = Column(modifier.fillMaxWidth()) {
-    val progress = pluralStringResource(R.plurals.topics_done, topics, done, topics)
+    val progress = if (topics == 0) stringResource(R.string.learning_no_topics) else pluralStringResource(R.plurals.topics_done, topics, done, topics)
     Column(
         Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
             .heightIn(min = 48.dp).padding(16.dp, 12.dp).semantics(mergeDescendants = true) { heading() },
@@ -73,7 +73,7 @@ fun GoalBlock(
         if (folded) SecondLine(listOfNotNull(progress, note).joinToString(" · "))
         else {
             if (by != null) SecondLine(stringResource(R.string.by_date, words().longDay(by)))
-            StepBar(done, topics, Modifier.padding(top = 12.dp, bottom = 6.dp))
+            if (topics > 0) StepBar(done, topics, Modifier.padding(top = 12.dp, bottom = 6.dp))
             Progress(progress, stringResource(R.string.reported, words().duration(minutes)))
             if (note != null) SecondLine(note)
         }

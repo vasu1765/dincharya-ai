@@ -6,12 +6,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.dincharya.R
 import app.dincharya.data.AppData
+import app.dincharya.ui.areas.AreasScreen
 import app.dincharya.ui.assistant.AssistantScreen
+import app.dincharya.ui.bills.BillsScreen
 import app.dincharya.ui.calendar.CalendarScreen
 import app.dincharya.ui.calendar.ScheduleScreen
 import app.dincharya.ui.calendar.SchedulesScreen
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.dashboard.TodayScreen
+import app.dincharya.ui.learning.GoalScreen
+import app.dincharya.ui.learning.LearningScreen
+import app.dincharya.ui.reflection.ReflectionScreen
+import app.dincharya.ui.routines.RoutineScreen
+import app.dincharya.ui.routines.RoutinesScreen
+import app.dincharya.ui.settings.ConnectionScreen
+import app.dincharya.ui.settings.SettingsScreen
+import app.dincharya.ui.settings.StatusScreen
 import java.time.LocalDate
 
 /** One place for each screen. The default shows only the title; the app uses [of]. */
@@ -46,7 +56,16 @@ class Screens(
             schedule = { nav, id -> ScheduleScreen(data, nav, id) },
             assistant = { nav, text -> AssistantScreen(data, nav, text) },
             // A5
-
+            areas = { AreasScreen(data, it) },
+            learning = { LearningScreen(data, it) },
+            goal = { nav, id -> GoalScreen(data, nav, id) },
+            routines = { RoutinesScreen(data, it) },
+            routine = { nav, id -> RoutineScreen(data, nav, id) },
+            bills = { BillsScreen(data, it) },
+            reflection = { ReflectionScreen(data, it) },
+            settings = { SettingsScreen(data, it) },
+            connection = { ConnectionScreen(data, it) },
+            status = { StatusScreen(data, it) },
         )
     }
 }
