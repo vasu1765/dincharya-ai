@@ -312,7 +312,7 @@ class Installation:
                 json.dump(facts, out)
             os.replace(draft, self.root / "host-status.json")
             if (STATE / "api").is_dir():        # the app's service reads no file of the bot
-                write_json("api/host-status.json", dict(facts, approval_ends=read_json("operator/approval.json")["end"]))
+                write_json("api/host-status.json", dict(facts, approval_end=read_json("operator/approval.json")["end"]))
         except Exception as exc:
             say(f"The facts for /status were not written: {type(exc).__name__}.")
 

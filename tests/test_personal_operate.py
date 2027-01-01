@@ -1059,7 +1059,7 @@ class AppServiceTests(unittest.TestCase):
         (self.state / "operator/approval.json").write_text(json.dumps(dict(end=T0 + 5)))
         it.publish()
         path = self.state / "api/host-status.json"
-        self.assertEqual(json.loads(path.read_bytes()), dict(maintenance=T0, check=None, passed=None, approval_ends=T0 + 5))
+        self.assertEqual(json.loads(path.read_bytes()), dict(maintenance=T0, check=None, passed=None, approval_end=T0 + 5))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
 

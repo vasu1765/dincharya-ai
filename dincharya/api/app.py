@@ -25,7 +25,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 FOLDER = Path("/run/api")
 TEXT, BODY = 1000, 16384        # characters of a question; bytes of a request, enough for 1000 escaped characters
 NOWHERE = "Nothing is here under that address"
-FIRST_DAY, CALENDAR, LAST_DAY = date(2020, 1, 1), date(1900, 1, 1), date(2100, 12, 31)
+FIRST_DAY, CALENDAR, LAST_DAY = date(2020, 1, 1), date(1901, 1, 1), date(2100, 12, 31)
 
 
 class Problem(Exception):
@@ -139,9 +139,12 @@ def create(views=None, connect=None, folder=FOLDER, documents=False, clock=lambd
     api = FastAPI(title="Dincharya", version="1.0", redirect_slashes=False, docs_url="/docs" if documents else None, redoc_url=None,
                   openapi_url="/openapi.json" if documents else None)
 
+    def moment():
+        return clock().astimezone(IST).replace(microsecond=0)
+
     def answer(name, *values, database=True, **more):
         """One view in one envelope. `database=False`: the calendar works without it."""
-        now = clock().astimezone(IST).replace(microsecond=0)
+        now = moment()
         try:
             with connect() if database else nullcontext() as source:
                 data = getattr(views, name)(source, now, *values, **more)
@@ -179,7 +182,16 @@ def create(views=None, connect=None, folder=FOLDER, documents=False, clock=lambd
 
     @api.get("/v1/health")
     def health():
-        return answer("health")
+        """Also without a database, so the app can say what is wrong."""
+        now = moment()
+        try:
+            with connect() as source:
+                return enveloped(now, views.health(source, now, "ok"))
+        except psycopg.OperationalError:
+            state = "unavailable"
+        except views.NotReady:
+            state = "not_ready"
+        return enveloped(now, views.health(None, now, state))
 
     @api.get("/v1/dashboard")
     def dashboard():
@@ -188,6 +200,7 @@ def create(views=None, connect=None, folder=FOLDER, documents=False, clock=lambd
     @api.get("/v1/agenda")
     def agenda(first: Annotated[Day, Query(alias="from")], last: Annotated[Day, Query(alias="to")]):
         within("from", first, FIRST_DAY, LAST_DAY)
+        within("to", last, FIRST_DAY, LAST_DAY)
         if last < first:
             raise invalid("to must not be before from")
         if (last - first).days > 41:
