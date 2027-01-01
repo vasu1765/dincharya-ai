@@ -155,8 +155,8 @@ fun EventRow(
         AppText(time, style = clock, color = quiet)
         body(Modifier)
     } else Row(row) {
-        AppText(time, Modifier.width(72.dp), clock, quiet)
-        body(Modifier.weight(1f))
+        AppText(time, Modifier.width(72.dp).alignByBaseline(), clock, quiet)
+        body(Modifier.weight(1f).alignByBaseline())
     }
     action?.invoke(event)
 }

@@ -116,8 +116,8 @@ enum class TopicState(internal val word: Int) {
 fun TopicRow(
     position: Int, title: String, state: TopicState, modifier: Modifier = Modifier, score: String? = null, reviseOn: LocalDate? = null,
 ) = Row(modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics(mergeDescendants = true) {}) {
-    Position(position)
-    Column(Modifier.weight(1f)) {
+    Position(position, Modifier.alignByBaseline())
+    Column(Modifier.weight(1f).alignByBaseline()) {
         AppText(title, style = MaterialTheme.typography.titleMedium)
         val revise = reviseOn?.let { stringResource(R.string.revise_on, words().shortDay(it)) }
         SecondLine(
@@ -128,8 +128,8 @@ fun TopicRow(
 }
 
 @Composable
-private fun Position(number: Int) = AppText(
-    number.toString(), Modifier.widthIn(min = 28.dp).padding(end = 8.dp),
+private fun Position(number: Int, modifier: Modifier) = AppText(
+    number.toString(), modifier.widthIn(min = 28.dp).padding(end = 8.dp),
     MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight),
     MaterialTheme.colorScheme.onSurfaceVariant,
 )
@@ -327,7 +327,10 @@ internal const val HIDDEN = "₹ ••••"
 @Composable
 fun YearRow(text: String, onBefore: (() -> Unit)?, onAfter: (() -> Unit)?, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SectionTitle(text, Modifier.weight(1f))
+        AppText(
+            text, Modifier.weight(1f).padding(16.dp, 14.dp).semantics { heading() },
+            MaterialTheme.typography.labelLarge, MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Arrows(stringResource(R.string.year_before), onBefore, stringResource(R.string.year_after), onAfter)
     }
 
@@ -348,6 +351,6 @@ fun CountPair(written: Int, skipped: Int, modifier: Modifier = Modifier) = Row(
 @Composable
 fun QuestionRow(number: Int, text: String, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics(mergeDescendants = true) {}) {
-        Position(number)
-        AppText(text, style = MaterialTheme.typography.titleMedium)
+        Position(number, Modifier.alignByBaseline())
+        AppText(text, Modifier.alignByBaseline(), MaterialTheme.typography.titleMedium)
     }

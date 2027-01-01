@@ -4,15 +4,20 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -39,6 +44,7 @@ import app.dincharya.ui.settings.PhoneSettingsRows
 import app.dincharya.ui.theme.DincharyaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,7 +90,7 @@ class ComponentsTest {
     fun `marks are words, and the connection says where it leads`() {
         show { Column { Samples.Routines() } }
         says("Wednesday, not marked")
-        says("Monday, marked")
+        compose.onAllNodes(hasText("Monday, marked")).assertCountEquals(2)
         says("Not marked: Wed · 1 h 10 min reported")
         compose.onNode(hasText("Yoga") and isHeading()).assertExists()
     }
@@ -134,7 +140,12 @@ class ComponentsTest {
             for (node in texts) {
                 val result = mutableListOf<TextLayoutResult>()
                 node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
-                assertFalse("$each: ${result[0].layoutInput.text} is cut", result[0].hasVisualOverflow)
+                val text = result[0]
+                val whole = text.multiParagraph
+                assertFalse(
+                    "$each: ${text.layoutInput.text} is cut: ${text.size} for ${whole.width} x ${whole.height}, ${text.lineCount} lines",
+                    text.hasVisualOverflow,
+                )
             }
         }
     }
@@ -273,6 +284,14 @@ class ComponentsTest {
         compose.onNode(hasText("Show bill amounts", substring = true)).performClick()
         val next = StoredPhoneChoices(context)
         assertEquals(Appearance.Dark to false, next.appearance.value to next.showAmounts.value)
+    }
+
+    @Test
+    fun `text on the bar colour is not written in the colour of an error`() {
+        var color: Color? = null
+        var error: Color? = null
+        show { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { color = LocalContentColor.current; error = MaterialTheme.colorScheme.error } }
+        compose.runOnIdle { assertNotEquals(error, color) }
     }
 
     @Test
