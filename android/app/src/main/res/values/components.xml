@@ -103,6 +103,7 @@
         <item quantity="one">%1$d earlier today</item>
         <item quantity="other">%1$d earlier today</item>
     </plurals>
+    <string name="date_without_appointments">no appointments</string>
     <plurals name="appointments">
         <item quantity="one">%1$d appointment</item>
         <item quantity="other">%1$d appointments</item>
