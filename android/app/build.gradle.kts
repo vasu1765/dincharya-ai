@@ -23,8 +23,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    // build.py puts tests/fixtures/api-v1 of the repository here: the same examples as the Python tests
-    sourceSets.named("test") { resources.directories.add("../fixtures") }
+    // build.py puts tests/fixtures/api-v1 of the repository here: the same examples as the Python tests.
+    // In the debug app, for local tests, previews and the phone; never in the app the owner uses daily.
+    sourceSets.named("debug") { resources.directories.add("../fixtures") }
 
     testOptions.unitTests {
         isIncludeAndroidResources = true
