@@ -1,7 +1,7 @@
 # Milestone 10 release and personal acceptance
 
 Six finished drafts in one release, on top of Milestone 9 with the M8 corrective release. Not installed and not accepted.
-It follows the acceptance of M9. No language model and no new account.
+M9 is accepted. No language model and no new account.
 
 ## What is new
 
@@ -35,7 +35,7 @@ One database step, from Milestone 9 (`e0044`) to Milestone 10. It applies four f
 3. `e0046_00_yesterday.sql`: one function that only reads
 4. `e0047_00_routine_steps.sql`: the steps
 
-Existing rows stay as they are, and the three new tables start empty. An older database is refused, so install and accept M9 first.
+Existing rows stay as they are, and the three new tables start empty. An older database is refused, M9 is already in place.
 Only the owner installs, outside 02:45 to 04:15 IST. Replace REV with the revision of the release folder:
 
 ```bash
@@ -54,7 +54,7 @@ Only if that succeeds:
   "$P" -B scripts/personal-operate.py enable
 ```
 
-Wait for `PASS upgrade session`. After an interruption run `upgrade` again. If a database file failed, run `"$P" -B scripts/upgrade-session.py rollback`:
+Wait for `Upgrade complete. STOP is in place.` After an interruption run `upgrade` again. If a database file failed, run `"$P" -B scripts/upgrade-session.py rollback`:
 it puts the Milestone 9 database back. This is possible only before the cutover. After it, repairs go forward.
 More in the [usual procedure](PERSONAL-UPGRADES.md#one-release-per-installation).
 
@@ -77,7 +77,16 @@ Report `M10 1–8 PASS`, or the number of the step that failed and what you saw 
 
 Only invented data, disposable PostgreSQL 17 databases and a simulated Telegram were used.
 
-Pending.
+| Test | Result |
+| --- | --- |
+| All offline tests | 3,144, no failure |
+| Live journeys: cards, yesterday, steps | all passed |
+| Live journeys: study 29, arogya 7, reflection 2, bills 7 | all passed |
+| Morning message, Later and Done (16) | passed before the last corrections, which do not touch them |
+| Language and calendar journeys, upgrade from a filled M9 database | see the pull request |
+
+An independent Claude review found no blocker and six small points; all are corrected. The language journeys then found one real defect, the missing answer about many overlaps
+described above; it is corrected and tested.
 
 ## Known limits
 
