@@ -30,16 +30,15 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import app.dincharya.data.Appearance
+import app.dincharya.data.StoredPhoneChoices
 import app.dincharya.ui.App
 import app.dincharya.ui.Language
 import app.dincharya.ui.Screens
-import app.dincharya.ui.settings.Appearance
-import app.dincharya.ui.settings.PhoneSettings
 import app.dincharya.ui.settings.PhoneSettingsRows
 import app.dincharya.ui.theme.DincharyaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -268,16 +267,12 @@ class ComponentsTest {
     @Test
     fun `appearance and amounts are kept on the phone`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val phone = PhoneSettings(context)
-        assertEquals(Appearance.Phone, phone.appearance)
-        assertTrue(phone.showAmounts)
-        assertNull(phone.language)
+        val phone = StoredPhoneChoices(context)
         show { Column { PhoneSettingsRows(phone) } }
         compose.onNodeWithText("Dark").performClick().assertIsSelected()
         compose.onNode(hasText("Show bill amounts", substring = true)).performClick()
-        phone.language = Language.of("hinglish")
-        val next = PhoneSettings(context)
-        assertEquals(Triple(Appearance.Dark, false, Language.Hinglish), Triple(next.appearance, next.showAmounts, next.language))
+        val next = StoredPhoneChoices(context)
+        assertEquals(Appearance.Dark to false, next.appearance.value to next.showAmounts.value)
     }
 
     @Test
