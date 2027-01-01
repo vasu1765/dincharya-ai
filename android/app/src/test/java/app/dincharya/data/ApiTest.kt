@@ -15,6 +15,8 @@ import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+private const val TOKEN = "invented"
+
 /** Example: HTTP against a fake server in the same process. */
 @RunWith(RobolectricTestRunner::class)
 class ApiTest {
@@ -26,7 +28,7 @@ class ApiTest {
         override fun finished(description: Description) = server.close()
     }
 
-    private val api by lazy { Api(server.url("/"), "invented-token") }
+    private val api by lazy { Api(server.url("/"), TOKEN) }
 
     private fun answer(code: Int, body: String) = server.enqueue(MockResponse(code = code, body = body))
 
@@ -36,7 +38,7 @@ class ApiTest {
         assertEquals("{}", api.get("dashboard"))
         val asked = server.takeRequest()
         assertEquals("GET /v1/dashboard", "${asked.method} ${asked.url.encodedPath}")
-        assertEquals("Bearer invented-token", asked.headers["Authorization"])
+        assertEquals("Bearer $TOKEN", asked.headers["Authorization"])
     }
 
     @Test
@@ -44,7 +46,7 @@ class ApiTest {
         answer(401, """{"error":{"code":"unauthorized","message":"x"}}""")
         val error = runCatching { api.get("health") }.exceptionOrNull() as ApiError
         assertEquals(401, error.status)
-        assertFalse(error.toString().contains("invented-token"))
+        assertFalse(error.toString().contains(TOKEN))
     }
 
     @Test

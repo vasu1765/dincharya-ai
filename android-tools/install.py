@@ -35,6 +35,8 @@ def main(argv=None):
         left = [p for p in (winrun.APP, winrun.TEST_APP) if f"package:{p}\n" in phone.text("shell", "pm", "list", "packages", p) + "\n"]
         print("still installed: " + ", ".join(left) if left else "removed")
         return 1 if left else 0
+    built = root.path / "src.commit"
+    print("revision", built.read_text()[:12] if built.is_file() else "unknown")
     for name, package in FILES[:2 if args.tests else 1]:
         apk = root.tool("src", *name.split("/"))
         verify(root, apk, package)

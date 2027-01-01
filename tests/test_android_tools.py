@@ -233,6 +233,17 @@ class Preflight(Base):
         for word in ("JDK 21", "command-line tools", "platform-tools", "android-37.0", "36.0.0", "licence"):
             self.assertIn(word, missing)
 
+    def test_says_what_to_do_with_the_phone(self):
+        for devices, word in (("", "Build number"), ("AAA111\tunauthorized\n", "press Allow"), ("AAA111\toffline\n", "connect it again")):
+            self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, ("List\n" + devices).encode())))
+            self.patch(winrun.Root, "tool", mock.Mock(return_value="adb"))
+            with self.subTest(word=word):
+                self.assertIn(word, " ".join(preflight.steps(preflight.phone_state(self.root))))
+        for level, state in (("25", "too old"), ("36", "ready"), ("", "too old")):
+            self.patch(winrun, "Phone", mock.Mock(return_value=mock.Mock(text=mock.Mock(return_value=level + "\n"))))
+            self.assertIn(state, preflight.phone_state(self.root))
+        self.assertEqual(preflight.steps("ready"), [])
+
     def test_complete_and_low_memory(self):
         for name in ("sdk/cmdline-tools/latest/bin/sdkmanager.bat", "sdk/platform-tools/adb.exe", "sdk/platforms/android-37.0/android.jar",
                      "sdk/build-tools/36.0.0/aapt2.exe", "sdk/licenses/android-sdk-license", "repo/android/gradlew.bat"):
