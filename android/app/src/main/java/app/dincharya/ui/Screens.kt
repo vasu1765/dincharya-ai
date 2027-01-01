@@ -6,7 +6,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.dincharya.R
 import app.dincharya.data.AppData
+import app.dincharya.ui.assistant.AssistantScreen
+import app.dincharya.ui.calendar.CalendarScreen
+import app.dincharya.ui.calendar.ScheduleScreen
+import app.dincharya.ui.calendar.SchedulesScreen
 import app.dincharya.ui.components.PartTopBar
+import app.dincharya.ui.dashboard.TodayScreen
 import java.time.LocalDate
 
 /** One place for each screen. The default shows only the title; the app uses [of]. */
@@ -35,7 +40,11 @@ class Screens(
         /** The real screens, one line for each: `goal = { nav, id -> GoalScreen(data, nav, id) },`. */
         fun of(data: AppData) = Screens(
             // A4
-
+            today = { TodayScreen(data, it) },
+            calendar = { nav, view, date -> CalendarScreen(data, nav, view, date) },
+            schedules = { SchedulesScreen(data, it) },
+            schedule = { nav, id -> ScheduleScreen(data, nav, id) },
+            assistant = { nav, text -> AssistantScreen(data, nav, text) },
             // A5
 
         )
