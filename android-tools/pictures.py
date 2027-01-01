@@ -71,6 +71,7 @@ def main(argv=None):
     parser.add_argument("--only-pictures", action="store_true", help="without the journeys")
     parser.add_argument("--out", help="folder outside the repository (default ~/dincharya-android-out)")
     parser.add_argument("--serial")
+    parser.add_argument("--note", default="", help="a line for the list, for example the proven commit of the app")
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
     winrun.require_idle_run()
@@ -87,6 +88,7 @@ def main(argv=None):
     folder.mkdir(mode=0o700)
     names = take(winrun.Phone(root, args.serial), folder)
     lines = [f"App: commit {commit}", f"Service and bot: commit {server}", f"Made: {datetime.now():%Y-%m-%d %H:%M}, invented data",
+             *([args.note] if args.note else []),
              *(f"{'PASSED' if passed else 'FAILED'}: {name.rsplit('.', 1)[1]}, {tests} tests, {failures} failed" for name, tests, failures, passed in results),
              "", *names]
     with open(os.open(folder / "list.txt", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:

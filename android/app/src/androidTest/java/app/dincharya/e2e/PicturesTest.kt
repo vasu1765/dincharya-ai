@@ -29,7 +29,14 @@ class PicturesTest : Journey() {
     private var variant = ""
 
     @Test
-    fun light() = all(dark = false, Language.English, "en", 100)
+    fun light() {
+        all(dark = false, Language.English, "en", 100)
+        data.choices.setShowAmounts(false)
+        first(R.string.areas)
+        press(word(R.string.bills))
+        find(says(word(R.string.amount_hidden)))
+        picture("bills-hidden", "Internet")
+    }
 
     @Test
     fun dark() = all(dark = true, Language.English, "en", 100)
