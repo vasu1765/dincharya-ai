@@ -110,7 +110,7 @@ class ComponentsTest {
             assertTrue(controls.isNotEmpty())
             for (node in controls) {
                 val name = node.config.getOrElseNullable(SemanticsProperties.Text) { null } ?: node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
-                val height = node.touchBoundsInRoot.height / compose.density.density
+                val height = node.size.height / compose.density.density
                 assertTrue("$name is $height high", height >= 47.9f)
             }
         }

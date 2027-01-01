@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -13,7 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -108,12 +107,11 @@ private class AppNavigator(
     private val here get() = controllers.getValue(place.value)
 
     /** Pressing an entry shows where it was left; pressing it again goes to its first screen. */
-    fun press(entry: Place) = if (entry == place.value) reset(entry.route) else place.value = entry
+    fun press(entry: Place) { if (entry == place.value) reset(entry.route) else place.value = entry }
 
     override fun open(route: String): Boolean {
         if (!Routes.isKnown(route)) return false
-        val root = Routes.rootOf(route)
-        when (root) {
+        when (val root = Routes.rootOf(route)) {
             null -> here.navigate(route)
             place.value -> reset(route)
             else -> { waiting.value = route; place.value = root }     // its graph exists only once it is on the screen
@@ -146,9 +144,7 @@ fun App(screens: Screens = Screens()) {
         BackHandler(place.value != Place.Today) { place.value = Place.Today }
         kept.SaveableStateProvider(place.value.name) {
             val controller = controllers.getValue(place.value)
-            Box(Modifier) {
-                NavHost(controller, startDestination = place.value.start) { screens(screens, navigator) }
-            }
+            NavHost(controller, startDestination = place.value.start) { screens(screens, navigator) }
             LaunchedEffect(waiting.value) {
                 waiting.value?.let { navigator.reset(it) }
                 waiting.value = null
@@ -186,4 +182,4 @@ private fun NavGraphBuilder.screens(screens: Screens, nav: Navigator) {
     composable(Routes.STATUS) { screens.status(nav) }
 }
 
-private fun androidx.navigation.NavBackStackEntry.text(name: String) = checkNotNull(arguments?.getString(name))
+private fun NavBackStackEntry.text(name: String) = checkNotNull(arguments?.getString(name))

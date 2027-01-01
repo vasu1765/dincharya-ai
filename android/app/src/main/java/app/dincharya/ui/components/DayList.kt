@@ -69,8 +69,8 @@ internal fun dayRows(
     val present = now?.takeIf { it.toLocalDate() == date }
     fun night(at: LocalDateTime) = at.toLocalDate() == date && sun?.isNight(at.toLocalTime()) == true ||
         at.toLocalDate() < date && sun?.sunrise != null                       // it began the evening before
-    val timed = buildList {
-        sun?.sunrise?.let { add(Triple(date.atTime(it), 0, DayRow.Sunrise(it) as DayRow)) }
+    val timed = buildList<Triple<LocalDateTime, Int, DayRow>> {
+        sun?.sunrise?.let { add(Triple(date.atTime(it), 0, DayRow.Sunrise(it))) }
         sun?.sunset?.let { add(Triple(date.atTime(it), 0, DayRow.Sunset(it))) }
         present?.let { add(Triple(it, 1, DayRow.Now(it.toLocalTime(), night(it)))) }
         for (e in events) add(Triple(e.start, 2, DayRow.Event(e, night(e.start), now != null && e.isOver(now))))

@@ -167,11 +167,12 @@ private fun AnswerText(block: TextBlock, hideAmounts: Boolean) {
 /** A thin line after 300 ms; after 10 s "No answer yet." Asking again is harmless: it only reads. */
 @Composable
 private fun NoAnswerYet(id: String, onRetry: () -> Unit) {
+    var asked by remember(id) { mutableStateOf(1) }
     var stage by remember(id) { mutableStateOf(0) }
-    LaunchedEffect(id, stage == 0) { if (stage == 0) { delay(300); stage = 1; delay(9_700); stage = 2 } }
+    LaunchedEffect(id, asked) { stage = 0; delay(300); stage = 1; delay(9_700); stage = 2 }
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         if (stage == 1) ProgressLine()
-        if (stage == 2) ErrorLine(stringResource(R.string.no_answer_yet), { stage = 0; onRetry() })
+        if (stage == 2) ErrorLine(stringResource(R.string.no_answer_yet), { asked++; onRetry() })
     }
 }
 
