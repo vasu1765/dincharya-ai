@@ -115,7 +115,8 @@ if __name__=="__main__":
         instant=lambda at: at and at.isoformat()
         sun=lambda times: {name:instant(at) for name,at in times.items()}
         if len(asked)==7:
-            days=reader.month(date.fromisoformat(asked+"-01"))
+            from dincharya.panchang_month import MonthPanchang
+            days=MonthPanchang(calendar).month(date.fromisoformat(asked+"-01"))
             sys.stdout.write(json.dumps(dict(days=[dict(date=day.isoformat(),sunrise=tithi,**sun(times)) for day,times,tithi in days])))
             raise SystemExit(0)
         value=reader.read(historical_text(date.fromisoformat(asked).isoformat()+" Delhi"))
