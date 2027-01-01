@@ -752,8 +752,8 @@ def idle_cutover(env):
     running(env)
 
 
-CASES = [("RL-IDLE-CURSOR", idle_cursor), ("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-CRASH", idle_crash), ("RL-IDLE-BURST", idle_burst),
-         ("RL-IDLE-PAYMENT", idle_payment), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay),
-         ("RL-SLOW-CLOCK", slow_clock), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+CASES = [("RL-SLOW-CLOCK", slow_clock), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
-         ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]
+         ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost),
+         ("RL-IDLE-CURSOR", idle_cursor), ("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-CRASH", idle_crash), ("RL-IDLE-BURST", idle_burst),
+         ("RL-IDLE-PAYMENT", idle_payment), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay)]
