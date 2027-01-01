@@ -43,8 +43,8 @@ class Chintan:
             chosen, questions, written, skipped = self.sql("reflection_status(%s,%s)")
             listing = "\n".join(f"{number}. {ui.label(question, 150)}" for number, question in enumerate(questions, 1))
             clock = f"{ui.clock(chosen)} IST" if chosen is not None else "off"
-            return self.review.reply(request, f"Daily reflection · {clock}\nLast 7 days · Written on {written} of 7 days · Not today: {skipped}"
-                                      f"\n\n{listing or 'No questions yet.'}\n\n{PRIVACY}\n\n{USAGE}")
+            return self.review.answer(request, f"Daily reflection · {clock}\nLast 7 days · Written on {written} of 7 days · Not today: {skipped}"
+                                      f"\n\n{listing or 'No questions yet.'}\n\n{PRIVACY}\n\n{USAGE}", "area/reflection")
         if action == "add" and 1 <= len(argument) <= 200 and printable(argument):
             question = f"Add this question to the rotation?\n{argument}\n\n{PRIVACY}"
         elif action == "remove" and re.fullmatch(r"[1-9]|10", argument):

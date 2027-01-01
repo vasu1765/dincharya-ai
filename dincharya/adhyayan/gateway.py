@@ -87,6 +87,11 @@ def study_plan(text, titles, local):
                                         count=int(count) if count else None))
 
 
+def reading(learning):
+    """Whether a request only shows what is saved."""
+    return learning.action in ("history", "goals", "references", "review", "progress") or learning.action == "topics" and not learning.fields["titles"]
+
+
 HISTORY = 100                   # the most rows that adhyayan.history returns
 
 
@@ -211,7 +216,7 @@ class Study:
                 return self.review.reply(request, str(error))
             if not answered and not self._other(text, now):
                 return self.review.reply(request, f"I did not understand that answer. {self._question()} To stop, send /abort.")
-        self.pending = None
+        self.pending = learning = None
         busy = any(p and p[0] > now.timestamp() for p in (self.review.pending_intent, self.review.pending_lunar_natural))
         try:
             if answered:
@@ -225,7 +230,9 @@ class Study:
             if learning is None:
                 return None
             if learning.action not in ("settings", "plan_pause", "plan_resume", "plan_cancel", "session") and not self.enabled():
-                return self.review.reply(request, OFF) if text.startswith("/") else None
+                if not text.startswith("/"):
+                    return None
+                return self.review.answer(request, OFF, screen()) if reading(learning) else self.review.reply(request, OFF)
             self.review.pending_lunar_natural = self.review.pending_intent = self.review.rule_edit = None
             if learning.action == "goal":
                 return self.goal(request, learning, now)
@@ -249,6 +256,8 @@ class Study:
                 self.review.pending_lunar_natural = self.review.pending_intent = self.review.rule_edit = None
                 self.pending = (now.timestamp() + 900, *(("goal", (error.request, error.partial)) if error.request.action == "goal" else
                                                          ("date", (error.request, error.field, error.partial))))
+            if learning is not None and reading(learning):
+                return self.review.answer(request, fit(str(error)), screen())
             return self.review.reply(request, fit(str(error)))
 
     def spoken(self, learning, text, now):
@@ -367,11 +376,11 @@ class Study:
             goal = _current([g for g in goals if g["title"].casefold() == f["goal"].casefold()]) or self.find_goal(f["goal"], goals)
         rows, = self.sql("SELECT adhyayan.history(%s,%s,%s,%s)", goal["id"] if goal else None, 30)
         if not rows:
-            return self.review.reply(request, "No reports yet. After studying, send /done with the topic, for example /done Matrices 40 min.")
+            return self.review.answer(request, "No reports yet. After studying, send /done with the topic, for example /done Matrices 40 min.", screen(goal))
         lines = [f"{day_text(r['day'])} · " + (r["topic"] if goal else f"{r['goal']} / {r['topic']}") + " · " + KINDS[r["kind"]]
                  + (f" · {r['minutes']} min" if r["minutes"] is not None else "") + (f" · {r['score']}/{r['out_of']}" if r["score"] is not None else "")
                  for r in rows]
-        return self.review.reply(request, fit("\n".join([f"Learning history{' · ' + goal['title'] if goal else ''}, newest first", *lines])))
+        return self.review.answer(request, fit("\n".join([f"Learning history{' · ' + goal['title'] if goal else ''}, newest first", *lines])), screen(goal))
 
     def find_topic(self, f):
         goals = self.goals()
@@ -393,8 +402,8 @@ class Study:
         goal = self.find_goal(f["goal"])
         if not f["titles"]:
             lines = [f"{t['position']}. {t['title']} · {MARKS[t['state']]}" for t in goal["topics"]]
-            return self.review.reply(request, fit("\n".join([goal["title"], *(lines or [
-                f"No topics yet. Try /topics {goal['title']}: first topic; second topic."])])))
+            return self.review.answer(request, fit("\n".join([goal["title"], *(lines or [
+                f"No topics yet. Try /topics {goal['title']}: first topic; second topic."])])), screen(goal))
         self.open_goal(goal)
         have = {t["title"].casefold() for t in goal["topics"]}
         again = [t for t in f["titles"] if t.casefold() in have]
@@ -422,8 +431,8 @@ class Study:
             found = [f"{r['kind']} · {r['title']}" + (f" · {r['locator']}" if r["locator"] not in (None, r["title"]) else "") for r in g["resources"] if r["topic"] == t["id"]]
             if found:
                 blocks.append("\n".join([f"{g['title']} / {t['title']}", *found]))
-        return self.review.reply(request, fit("Your saved references\n\n" + "\n\n".join(blocks)) if blocks else
-                                 f"No references are saved{' for ' + about if about else ''}. To add one: /resource {topics[0][1]['title'] if topics else 'Matrices'} book Chapter 2.")
+        return self.review.answer(request, fit("Your saved references\n\n" + "\n\n".join(blocks)) if blocks else
+                                  f"No references are saved{' for ' + about if about else ''}. To add one: /resource {topics[0][1]['title'] if topics else 'Matrices'} book Chapter 2.", screen(topics[0][0] if about else None))
 
     # -- plans ---------------------------------------------------------------------------------------------------
     def plan(self, u, m, learning, now):
@@ -571,7 +580,7 @@ class Study:
         if f["goal"] and goals[0]["topics"]:
             blocks.append("\n".join(f"{t['position']}. {t['title']} · {MARKS[t['state']]}" + (f" · last score {t['score']}" if t["score"] else "")
                                     + (f" · revise {day_text(t['due'])}" if t["due"] else "") for t in goals[0]["topics"]))
-        return self.review.reply(request, fit("\n\n".join(blocks)))
+        return self.review.answer(request, fit("\n\n".join(blocks)), screen(goals[0] if f["goal"] else None))
 
     def goals_command(self, request, f, now):
         every = self.goals(archived=True)
@@ -580,7 +589,7 @@ class Study:
             if f["archived"]:
                 raise Clarify("You have no archived goals.")
             self.find_goal(None, goals)
-        return self.review.reply(request, fit(("Archived goals\n" if f["archived"] else "Your learning goals\n") + "\n".join(self.goals_list(goals))))
+        return self.review.answer(request, fit(("Archived goals\n" if f["archived"] else "Your learning goals\n") + "\n".join(self.goals_list(goals))), screen())
 
     def review_command(self, request, f, now):
         today = now.astimezone(IST).date()
@@ -593,7 +602,7 @@ class Study:
         else:
             later = sorted((t["due"], t["title"]) for g in goals for t in g["topics"] if t["due"])
             lines = ["Nothing is due for revision today." + (f" Next: {later[0][1]} on {day_text(later[0][0])}." if later else "")]
-        return self.review.reply(request, fit("\n".join(lines)))
+        return self.review.answer(request, fit("\n".join(lines)), screen())
 
     def today(self, now):
         """([(goal, its next topic)] of the goals with an active plan, [(goal, topic)] due for revision)."""
@@ -732,7 +741,7 @@ class Study:
         enabled = "adhyayan" in snapshot.settings.get("enabled_domains", ()) if f["enabled"] is None else f["enabled"]
         text = _settings_text({**DEFAULTS, **learning}, enabled)
         if not f["changes"] and f["enabled"] is None:
-            return self.review.reply(request, text + "\n\nExamples: /settings study on · /settings study 45 min, revision 1 3 7 14, pass 80, reset 50")
+            return self.review.answer(request, text + "\n\nExamples: /settings study on · /settings study 45 min, revision 1 3 7 14, pass 80, reset 50", "settings")
         values = dict(snapshot.settings)
         if learning:
             values["learning"] = learning
@@ -850,6 +859,11 @@ def _goal_text(level, target, weekly):
 
 def _done(goal):
     return sum(t["state"] == "done" for t in goal["topics"])
+
+
+def screen(goal=None):
+    """The screen of the app for one goal, or for all."""
+    return f"area/learning/{goal['id']}" if goal and goal["state"] != "archived" else "area/learning"
 
 
 def next_topic(goal):

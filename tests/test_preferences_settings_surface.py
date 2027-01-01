@@ -33,6 +33,9 @@ class FakeReview:
         self.replies.append(text)
         return text
 
+    def answer(self, request, text, about=None):
+        return self.reply(request, text)
+
 
 class ChangeValueTest(unittest.TestCase):
     def test_unsupported_field_is_bounded_clarify(self):

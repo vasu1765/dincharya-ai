@@ -24,9 +24,9 @@ class Tracker:
     def claims(self, text, now):
         return self.meant(text, now) is not None
 
-    def answered(self, request, now, answer):
+    def answered(self, request, now, answer, about=None):
         """Send what `answer` returns: a text with None or rows of answers, or a record to save. A failure becomes a reply; a lost
-        database connection is left to the caller, as everywhere."""
+        database connection is left to the caller, as everywhere. `about`: a question was asked, see `answer` of the review."""
         from psycopg import OperationalError
         try:
             said = answer()
@@ -39,11 +39,11 @@ class Tracker:
             raise
         except Exception as error:
             self.log(error)
-            said, undo = (self.failed, None), None
+            said, undo, about = (self.failed, None), None, None
         if said[1]:
             return self.review.ask(request, said[0], said[1], now)
         draft = self.review.draft
-        result = self.review.reply(request, said[0], undo)
+        result = self.review.answer(request, said[0], about) if about else self.review.reply(request, said[0], undo)
         self.review.draft = draft                   # Undo is no preview: the open one can still be changed
         return result
 

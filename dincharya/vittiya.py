@@ -156,7 +156,7 @@ class Vittiya(Tracker):
         if self.waiting(now) or (choices and choices.waits(text, now.timestamp(), 1000)):
             return None
         if not self.enabled():
-            return ("off",) if _BILLS.search(text.rstrip("?.!। ")) and found[0] != "stop" and not WEEKDAY.search(text) else None
+            return ("off", found[0]) if _BILLS.search(text.rstrip("?.!। ")) and found[0] != "stop" and not WEEKDAY.search(text) else None
         if found == ("which",):
             return found
         what, name, *rest = found
@@ -178,7 +178,8 @@ class Vittiya(Tracker):
         found = self.meant(text, now)
         if found:
             sent = datetime.fromtimestamp(m["date"], IST).date()
-            return self.answered(request, now, lambda: self.reply_to(found, sent, now.astimezone(IST).date()))
+            return self.answered(request, now, lambda: self.reply_to(found, sent, now.astimezone(IST).date()),
+                                 "area/bills" if found[0] in ("show", "total") or found == ("off", "show") or found == ("off", "total") else None)
 
     def reply_to(self, found, sent, today):
         what, *rest = found

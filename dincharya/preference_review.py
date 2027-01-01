@@ -145,21 +145,21 @@ def settings_message(review, request, text, now=None):
     heading, unset, effect, _, _ = LABELS[settings.get("language", "en")]
     names = fields(review)
     if text == "/settings":
-        return review.reply(request, "\n".join([heading, *settings_lines(settings,unset,names), "",
+        return review.answer(request, "\n".join([heading, *settings_lines(settings,unset,names), "",
             effect + (" The morning message changes at once." if "morning_message" in names else ""),
             "Change one: /settings set FIELD VALUE, for example /settings set default_duration 45",
-            "What each one does: /settings help"]))
+            "What each one does: /settings help"]), "settings")
     parts = text.split(maxsplit=3)
     if parts[1:] == ["help"]:
-        return review.reply(request, "\n".join(["What each setting does", *(
+        return review.answer(request, "\n".join(["What each setting does", *(
             f"{name} ({field}): {purpose}" for field in names if field != "observance_preferences" for name, purpose, *_ in [EXPLAIN[field]]),
-            "", "Send /settings and a name for its values and an example, such as /settings default_duration"]))
+            "", "Send /settings and a name for its values and an example, such as /settings default_duration"]), "settings")
     if len(parts) in (2, 3) and parts[-1] in names and (len(parts) == 2 or parts[1] == "set"):
         answer, choices = explain_setting(parts[-1], settings, unset)
         ask = getattr(review, "ask", None)
         if choices and now is not None and ask is not None:
             return ask(request, answer, [choices[n:n+2] for n in range(0,len(choices),2)], now)
-        return review.reply(request, answer)
+        return review.answer(request, answer, "settings")
     if len(parts) != 4 or parts[1] != "set":
         return review.reply(request, "Use /settings set FIELD VALUE, for example /settings set default_duration 45. "
                                      "/settings help explains every setting.")

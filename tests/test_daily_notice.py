@@ -307,8 +307,8 @@ class OrdinaryReminders(unittest.TestCase):
 
 class Setting(unittest.TestCase):
     def review(self, settings=None, installed=True):
-        review = Mock(owner=101, bot=102, daily_notices=installed, spec=["owner", "bot", "daily_notices", "conn", "reply", "emit"])
-        review.reply.side_effect = lambda request, text: text
+        review = Mock(owner=101, bot=102, daily_notices=installed, spec=["owner", "bot", "daily_notices", "conn", "reply", "answer", "emit"])
+        review.reply.side_effect = review.answer.side_effect = lambda request, text, about=None: text
         review.conn.execute.side_effect = lambda sql, args=(): Mock(fetchone=Mock(
             return_value=(1, 3, settings or {}) if "ui_preferences" in sql else ("t", "k") if "draft" in sql else ("applied",)))
         return review
