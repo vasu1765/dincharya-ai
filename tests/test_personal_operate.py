@@ -78,6 +78,8 @@ class Fake:
     publishes = False
     def copy_backup(self): self.log += ["copy"] * self.copies
     copies = False
+    def app_service(self, action): self.log += ["service " + action] * self.serves
+    serves = False
 
     def launch(self):
         assert not self.stop.exists()
@@ -978,6 +980,89 @@ class ProcessTests(unittest.TestCase):
         self.assertIn("without a normal stop", self.do("status").stdout)
 
 
+class AppServiceTests(unittest.TestCase):
+    """The service for the phone beside the bot: a fault there is never one of the bot."""
+    setUp, installation, operate = TelegramNotices.setUp, TelegramNotices.installation, TelegramNotices.operate
+
+    def installed(self, script, enabled=True):
+        it = self.installation()
+        it.release, it.lock = self.state / "release", None
+        (it.release / "scripts").mkdir(parents=True)
+        (it.release / "scripts/personal-api.py").write_text(script)
+        if enabled is not None:
+            (self.state / "api").mkdir()
+        if enabled:
+            (self.state / "api/enabled").touch()
+        return it
+
+    def log(self):
+        return (self.state / "api/service.log").read_text()
+
+    def until_logged(self, text):
+        end = time.monotonic() + 20
+        while text not in self.log():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+
+    def test_it_starts_after_the_database_and_before_the_bot(self):
+        it = Fake(lives=[120], ends=T0 + 7200, scrub_age=600)
+        it.serves = True
+        self.operate(it)
+        self.assertEqual(it.log, ["db", "service start", "run", "run"])
+
+    def test_a_start_that_hangs_delays_nothing_and_keeps_the_lock(self):
+        it = self.installed("import sys, time; print(sys.argv[1:], flush=True); time.sleep(3)")
+        it.lock = self.g["take_lock"](0)
+        began = time.monotonic()
+        it.app_service("start")
+        self.assertLess(time.monotonic() - began, 2)
+        self.until_logged("['start', '--auto']")
+        it.lock.close()
+        self.assertIsNone(self.g["take_lock"](0))           # so disable and renew stop the service only after this start
+        lock = self.g["take_lock"](20)
+        self.assertIsNotNone(lock)
+        lock.close()
+
+    def test_switched_off_or_an_earlier_release_starts_nothing(self):
+        it = self.installed("raise SystemExit(1)", enabled=False)
+        it.app_service("start")
+        self.assertFalse((self.state / "api/service.log").exists())
+        (self.state / "api/enabled").touch()
+        (it.release / "scripts/personal-api.py").unlink()
+        it.app_service("start")
+        it.app_service("stop")
+        self.assertFalse((self.state / "api/service.log").exists())
+        self.assertEqual(self.said, [])
+
+    def test_stop_waits_also_when_switched_off_and_a_fault_is_only_said(self):
+        it = self.installed("import time; time.sleep(0.5); print('done')", enabled=False)
+        it.app_service("stop")
+        self.assertEqual(self.log(), "done\n")
+        (it.release / "scripts/personal-api.py").write_text("raise SystemExit(1)")
+        it.app_service("stop")
+        self.assertIn("did not stop", self.said[-1])
+        with mock.patch.object(self.g["subprocess"], "Popen", side_effect=OSError):
+            it.app_service("stop")
+        self.assertIn("The bot is not affected", self.said[-1])
+
+    def test_disable_stops_it_before_the_database_is_looked_at(self):
+        it = Fake()
+        it.serves, it.db_up = True, lambda: it.log.append("db?")
+        (self.state / "operator").mkdir()
+        with mock.patch.dict(self.g, Installation=lambda: it, windows=lambda script: None), mock.patch("builtins.print"):
+            self.assertEqual(M["disable"](), 0)
+        self.assertEqual(it.log, ["service stop", "db?"])
+
+    def test_the_service_gets_the_facts_and_the_end_of_the_approval(self):
+        it = self.installed("")
+        (self.state / "operator").mkdir(exist_ok=True)
+        (self.state / "operator/approval.json").write_text(json.dumps(dict(end=T0 + 5)))
+        it.publish()
+        path = self.state / "api/host-status.json"
+        self.assertEqual(json.loads(path.read_bytes()), dict(maintenance=T0, check=None, passed=None, approval_ends=T0 + 5))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+
 class RenewalTests(unittest.TestCase):
     """Which session renews, resumes or is refused. The session itself runs in the disposable case L3-RENEWAL."""
     REV = "a" * 40
@@ -1018,8 +1103,9 @@ class RenewalTests(unittest.TestCase):
         self.progress(1, ["NEW-RESTORE"], "CUTOVER")
         self.it.root.mkdir()
         (self.it.root / "approval.json").write_text(json.dumps(dict(end=T0)))
-        self.it.approval = self.it.put_stop = self.it.start_db = lambda: None
+        self.it.approval = self.it.put_stop = lambda: None
         seen, test = [], self
+        self.it.app_service, self.it.start_db = seen.append, lambda: seen.append("db")
 
         class Session:
             def __init__(self, plan, digest, ask, unlock):
@@ -1042,7 +1128,7 @@ class RenewalTests(unittest.TestCase):
         with mock.patch.dict(M["renew"].__globals__, park=lambda it: None, say=lambda text: None), \
                 mock.patch.object(M["runpy"], "run_path", lambda *a, **k: tool):
             M["renew"](self.it, unlock=None)
-        self.assertEqual(seen, [1, 2, "window", "cutover"])
+        self.assertEqual(seen, ["stop", "db", 1, 2, "window", "cutover"])    # the app's service ends before the database is needed
 
     def test_nothing_starts_after_an_upgrade_stopped_in_the_middle(self):
         work = self.state / "m2-release-new"
