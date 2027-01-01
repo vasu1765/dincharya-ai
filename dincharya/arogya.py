@@ -174,7 +174,8 @@ class Arogya(Tracker):
         found = self.meant(text, now)
         if found is None:
             return None
-        return self.answered(request, now, lambda: self.reply_to(found, text, datetime.fromtimestamp(m["date"], IST), now))
+        asked = found[0] in ("show", "asked") or found[0] == "steps" and "|" not in text
+        return self.answered(request, now, lambda: self.reply_to(found, text, datetime.fromtimestamp(m["date"], IST), now), "area/routines" if asked else None)
 
     def reply_to(self, found, text, sent, now):
         what, *rest = found

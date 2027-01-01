@@ -1,0 +1,203 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "enabled": true,
+  "weeks": [
+   {
+    "week_start": "2027-02-08",
+    "items": [
+     {
+      "id": "5b0e6c1e-0000-4000-8000-000000000021",
+      "name": "Yoga",
+      "goal_days": 5,
+      "marked_days": 1,
+      "minutes": 30,
+      "not_marked": [],
+      "days": [
+       {
+        "date": "2027-02-08",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-09",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-10",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-11",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-12",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-13",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-14",
+        "planned": true,
+        "marked": false
+       }
+      ]
+     },
+     {
+      "id": "5b0e6c1e-0000-4000-8000-000000000022",
+      "name": "Walk",
+      "goal_days": 3,
+      "marked_days": 0,
+      "minutes": 0,
+      "not_marked": [
+       "2027-02-08"
+      ],
+      "days": [
+       {
+        "date": "2027-02-08",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-09",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-10",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-11",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-12",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-13",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-14",
+        "planned": false,
+        "marked": false
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "week_start": "2027-02-01",
+    "items": [
+     {
+      "id": "5b0e6c1e-0000-4000-8000-000000000021",
+      "name": "Yoga",
+      "goal_days": 5,
+      "marked_days": 6,
+      "minutes": 65,
+      "not_marked": [
+       "2027-02-02"
+      ],
+      "days": [
+       {
+        "date": "2027-02-01",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-02",
+        "planned": true,
+        "marked": false
+       },
+       {
+        "date": "2027-02-03",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-04",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-05",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-06",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-07",
+        "planned": true,
+        "marked": true
+       }
+      ]
+     },
+     {
+      "id": "5b0e6c1e-0000-4000-8000-000000000022",
+      "name": "Walk",
+      "goal_days": 3,
+      "marked_days": 3,
+      "minutes": 85,
+      "not_marked": [],
+      "days": [
+       {
+        "date": "2027-02-01",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-02",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-03",
+        "planned": true,
+        "marked": true
+       },
+       {
+        "date": "2027-02-04",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-05",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-06",
+        "planned": false,
+        "marked": false
+       },
+       {
+        "date": "2027-02-07",
+        "planned": false,
+        "marked": true
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

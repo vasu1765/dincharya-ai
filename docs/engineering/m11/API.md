@@ -99,7 +99,7 @@ so the equality test of the probe becomes a permanent test. Never grant the obse
 ### Probe 2: Panchang as values
 
 Six dates (an ordinary day, Maha Shivaratri, Adhika month, Diwali, two others): the draft `data` mode gave values from which `concise` wrote **exactly the present text** each time.
-0.5 to 0.7 s a day, about 53 MB for that time. So: one calculation at a time, the last 64 days kept in memory, and no Tithi in the month view in v1.
+0.5 to 0.7 s a day, about 53 MB for that time. So: one calculation at a time, the last 64 days kept in memory. The month is one child as well (section 3).
 
 ## 3. API v1
 
@@ -107,16 +107,20 @@ Six dates (an ordinary day, Maha Shivaratri, Adhika month, Diwali, two others): 
 
 | Subject | Rule |
 | --- | --- |
-| Address | `http://127.0.0.1:8787/v1/...`; GET only; any other method gives 405 |
+| Address | `http://127.0.0.1:8787/v1/...`; GET, and POST for `/ask` only; any other method gives 405. No endpoint changes anything |
 | Access | `Authorization: Bearer TOKEN` on every path. No cookies, no CORS. `/docs` and `/openapi.json` are off outside tests |
 | Envelope | `{"as_of": string, "today": string, "data": object}` |
-| Instants | RFC 3339 with the offset `+05:30`, whole seconds |
+| Instants | RFC 3339 with the offset `+05:30`, whole seconds. In Panchang answers before 1946 the offset of that time |
 | Dates, clocks | `"2027-02-09"` and `"07:00"`, always IST |
 | Money | integer paise, names end in `_paise` |
 | Ids | opaque strings, also the numeric ones |
-| Nothing known | `null`. An empty list means "none" |
-| Part switched off | `"enabled": false`, and its lists are empty |
-| Words | JSON carries codes (`"sent"`); the app writes the words. Exception: `repeat_text`, made by the server, so the repeat rule exists once |
+| Nothing known | `null`. An empty list means "none". Every field is always present; `?` marks one that can be `null` |
+| Part switched off | `"enabled": false`, its lists are empty and its objects `null` |
+| Money on the screen | Amounts are always sent; the app hides them if the owner wants that |
+| A Tithi | Everywhere `{"ordinal": 1 to 30, "paksha": "shukla" or "krishna", "name"}`; 15 is Purnima, 30 Amavasya |
+| Weekdays | 1 is Monday, 7 is Sunday |
+| Examples | `tests/fixtures/api-v1/`: one file for each state, `index.json` lists them with path and status. They count where this page is silent |
+| Words | JSON carries codes (`"sent"`); the app writes the words. Exceptions: `repeat_text`, so the repeat rule exists once, and the answers of `/ask`, which are the bot's own |
 | Cache | `as_of` is the moment of the database picture. The app keeps the last answer for each path and shows its `as_of`. **No ETag in v1:** answers are a few KB |
 | Version | The path. New fields may appear and the app ignores unknown ones. Removing a field or changing its meaning needs `/v2` |
 | Size | `more: true` when a list was cut; never cut silently |
@@ -127,12 +131,12 @@ Error: `{"error": {"code": "invalid_parameter", "message": "to must be at most 4
 | --- | --- | --- |
 | 401 | `unauthorized` | Token missing or wrong |
 | 404 | `not_found` | Unknown path or id |
-| 405 | `method_not_allowed` | Not GET |
+| 405 | `method_not_allowed` | The path does not know this method |
 | 422 | `invalid_parameter` | Replaces FastAPI's own error format |
 | 500 | `internal` | Anything else; only the exception class goes to the log |
 | 503 | `database_unavailable` | No connection within 3 s, or a statement over 3 s |
 | 503 | `not_ready` | Wrong schema, or authority switched off after a restore |
-| 503 | `calendar_unavailable` | Panchang calculation failed; only for `/panchang/day` |
+| 503 | `calendar_unavailable` | Panchang calculation failed; only for `/panchang/...` and `/ask` |
 
 Validation messages name the parameter, never its value. Access logs are off: no titles or queries in logs.
 
@@ -144,13 +148,15 @@ No parameters. Reads `beta.health()`, `ui_projection_conflicts`, `recent_trouble
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{
  "api":"1.0","release":"0123456789ab","database":"ok",
  "bot":{"receiving":true,"sending":true},
- "reminders":{"due_now":0,"unconfirmed_7d":1,"missed_7d":0,"replies_unconfirmed_7d":0,"daily_unconfirmed_7d":0,"dates_on_hold":0},
+ "reminders":{"due_now":0,"unconfirmed_7d":1,"missed_7d":0,"replies_unconfirmed_7d":0,"daily_unconfirmed_7d":0,"dates_on_hold":0,
+  "events":[{"kind":"unconfirmed","title":"Yoga","starts":"2027-02-03T07:30:00+05:30"}]},
  "maintenance_at":"2027-02-09T03:31:00+05:30",
  "restore_check":{"at":"2027-02-07T03:40:00+05:30","passed_at":"2027-02-07T03:40:00+05:30"},
+ "backup_copy":{"at":"2027-02-09T03:45:00+05:30","passed_at":"2027-02-09T03:45:00+05:30"},
  "approval_ends":"2027-03-10T12:00:00+05:30"}}
 ```
 
-`database`: `ok`, `unavailable` or `not_ready`; then `bot` and `reminders` are `null`. Count distinct events, as `reliability.status_lines` does. Schedules that could not be projected are known only to the bot; they are not shown.
+`database`: `ok`, `unavailable` or `not_ready`; if not `ok`, `bot` and `reminders` are `null`. `events`: the newest 20 `unconfirmed` and `missed` ones, oldest first. A check failed when `at` differs from `passed_at?`. What the host did not report is `null`; `backup_copy` is `null` when none is set up. Count distinct events, as `reliability.status_lines` does. Schedules that could not be projected are known only to the bot; they are not shown.
 
 ### GET /v1/dashboard
 
@@ -162,15 +168,16 @@ No parameters. All database parts come from one transaction. `panchang` is `null
    "starts":"2027-02-09T07:30:00+05:30","ends":"2027-02-09T08:00:00+05:30","duration_minutes":30,"cancelled":false,"done":false,
    "reminders":[{"minutes_before":15,"due":"2027-02-09T07:15:00+05:30","state":"planned"}]}],
  "more":false,
- "panchang":{"sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:07:00+05:30","tithi":"Shukla Tritiya"},
- "routines":{"enabled":true,"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[]}]},
+ "panchang":{"sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:06:00+05:30","tithi_at_sunrise":{"ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"},
+  "changes":[{"at":"2027-02-09T01:06:00+05:30","ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"}]},
+ "routines":{"enabled":true,"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[],"days":[...]}]},
  "bills":{"enabled":true,"open":[{"bill_id":"5b0e6c1e-0000-4000-8000-000000000003","name":"Electricity","occurrence_id":"640","due":"2027-02-05T09:00:00+05:30"}],"coming":[]},
  "learning":{"enabled":true,"next":[{"goal_id":"5b0e6c1e-0000-4000-8000-000000000004","goal":"Algebra","topic_id":"5b0e6c1e-0000-4000-8000-000000000005","topic":"Matrices"}],"revision_due":2},
  "reflection":{"time":"21:30","questions":2,"written_7d":4,"skipped_7d":1}}}
 ```
 
 Reminder `state`: `planned`, `sent`, `unconfirmed`, `failed`, `missed`, `cancelled`, `unsettled` (due, not finished). `done` is the **Done** button of Telegram, not proof that something was done.
-"Over" and "now" are computed by the app from `starts` and `ends`. `not_marked` never means "not done".
+"Over" and "now" are computed by the app from `starts` and `ends`. `panchang` has the fields of `/panchang/day` that Today needs. `routines` is this week; on Monday it is last week, as in the morning message, and `week_start` says which. `next` names the next topic of each active goal with an active plan. Parts as in their own endpoints below.
 Today's reflection question is not shown: only `reserve_reflection` chooses it, and that writes.
 
 ### GET /v1/agenda?from=DATE&to=DATE
@@ -194,35 +201,49 @@ Default `active`. All at once; the database gives at most 100 active ones.
   "first_day":"2027-01-04","time":"07:30","duration_minutes":30,"reminders_before":[15],"next":"2027-02-09T07:30:00+05:30"}],"more":false}}
 ```
 
-`kind`: `once`, `daily`, `weekly`, `yearly`, `gregorian`, `lunar`. For a paused schedule the present function gives only id, revision and title; the other fields are `null`. Paused lunar schedules are missing there, as in Telegram; M12 decides about it.
+`kind`: `once`, `daily`, `weekly`, `yearly`, `gregorian`, `lunar`. Order: that of `/rules`, then paused ones. `first_day` is the date of a `once` schedule. `next?` is `null` when no date is planned yet. For a paused schedule the present function gives only id, revision and title; the other fields are `null`. Paused lunar schedules are missing there, as in Telegram; M12 decides about it.
 
 ### GET /v1/panchang/day?date=DATE
 
-Default today; 1900-01-01 to 2100-12-31. Delhi only.
+Default today; 1901-01-01 to 2100-12-31. Delhi only.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"date":"2027-02-09","place":"New Delhi",
- "sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:07:00+05:30",
- "tithi_at_sunrise":{"ordinal":3,"name":"Shukla Tritiya"},
+ "sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:06:00+05:30",
+ "tithi_at_sunrise":{"ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"},
  "month":{"purnimanta":{"name":"Magha","adhika":false},"amanta":{"name":"Magha","adhika":false}},
- "changes":[{"at":"2027-02-09T14:12:00+05:30","ordinal":4,"name":"Shukla Chaturthi"}],"festivals":[]}}
+ "changes":[{"at":"2027-02-09T01:06:00+05:30","ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"}],"festivals":[]}}
 ```
 
-`tithi_at_sunrise`, `sunrise`, `sunset` and each month can be `null`: uncertain, never guessed. The example values are invented, not checked.
+`tithi_at_sunrise?`, `sunrise?`, `sunset?` and each month can be `null`: uncertain, never guessed. `changes`: each Tithi that begins on that date, also before sunrise. `festivals` as in `/festivals`.
+
+### GET /v1/panchang/month?month=YYYY-MM
+
+Default this month. Every date of one month, for the moons of the grid; a grid that shows days of two months asks twice. The first answer for a month takes about one second, later ones none.
+
+```json
+{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"month":"2027-03","place":"New Delhi","days":[
+ {"date":"2027-03-01","sunrise":"2027-03-01T06:47:00+05:30","sunset":"2027-03-01T18:21:00+05:30","tithi_at_sunrise":{"ordinal":24,"paksha":"krishna","name":"Krishna Navami"}}],
+ "festivals":[{"date":"2027-03-06","name":"Maha Shivaratri","tradition":"Delhi","source":"IMD Rashtriya Panchang, Drik Panchang"}]}}
+```
+
+`null` as above, by the same guard. Two dates can have the same Tithi, and a short Tithi can be at no sunrise.
 
 ### GET /v1/festivals?year=YEAR
 
-Without `year`: from today on, as `/observance upcoming`.
+Without `year`: from today on, as `/observance upcoming`. With it: the whole year, past dates too.
 
 ```json
-{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"place":"Delhi","festivals":[
+{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"place":"New Delhi","festivals":[
  {"date":"2027-03-06","name":"Maha Shivaratri","tradition":"Delhi","source":"IMD Rashtriya Panchang, Drik Panchang"}],
  "missing":[{"year":2028,"names":["Ram Navami"]}]}}
 ```
 
+`missing`: festivals without a checked date in a year that the list covers.
+
 ### GET /v1/yesterday
 
-`beta.yesterday`, so the answer is exactly that of Telegram. Details of other past days come from `/agenda`.
+`beta.yesterday`, so the answer is exactly that of Telegram. At most 15 appointments; `reminders` has one state for each, with the words of the dashboard. Details of other past days come from `/agenda`.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"date":"2027-02-08",
@@ -233,12 +254,18 @@ Without `year`: from today on, as `/observance upcoming`.
 
 | Endpoint | `data` |
 | --- | --- |
-| `/v1/learning` | `enabled: bool`, `goals: [{id, title, state, target_date?, weekly_minutes?, minutes, topics_done, topics, next_topic?, next_session?, plan_state?, revision_due}]` |
-| `/v1/learning/goals/{id}` | one goal and `items: [{id, position, title, state, score?, revise_on?}]`, `resources: [{topic_id, kind, title, locator?}]` |
-| `/v1/routines` | `enabled`, `weeks: [this week, last week]`, each `{week_start, items}` as in the dashboard |
-| `/v1/routines/{id}` | one routine and `steps: [string]` |
-| `/v1/bills?year=YEAR` | `enabled`, `open`, `coming` as in the dashboard, `paid: {year, items: [{bill_id, name, payments, amount_paise}], total_paise}` |
+| `/v1/learning` | `enabled`, `goals: [{id, title, state, target_date?, weekly_minutes?, minutes, topics_done, topics, next_topic?, next_session?, plan_state?, revision_due}]`; archived goals are left out |
+| `/v1/learning/goals/{id}` | `enabled`, `goal` as above, `items: [{id, position, title, state, score?, out_of?, revise_on?}]`, `resources: [{topic_id, kind, title, locator?}]`, `reports: [{day, topic, result, minutes?, score?, out_of?}]`, the newest 30 |
+| `/v1/routines` | `enabled`, `weeks: [this week, last week]`, each `{week_start, items: [{id, name, goal_days, marked_days, minutes, not_marked, days: seven of {date, planned, marked}}]}` |
+| `/v1/routines/{id}` | The same with only this routine, and `steps: [string]` |
+| `/v1/bills?year=YEAR` | `enabled`, `open`, `coming` as in the dashboard, `paid?: {year, items: [{bill_id, name, payments, amount_paise}], total_paise}`; default this year, 2000 to 2100 |
 | `/v1/reflection` | `time?`, `questions: [string]`, `written_7d`, `skipped_7d`. No diary text exists on the server |
+| `/v1/settings` | `language` (`en`, `hi`, `hinglish`), `place`, `timezone`, `lunar_convention?` (`purnimanta`, `amanta`), `intercalation?` (`ordinary`, `adhika`, `both`), `reminders_before?: [minutes]`, `usual_minutes?`, `morning_message?`, `parts: {learning, routines, bills, reflection}`, `study_windows: [{weekdays, from, to}]` |
+
+Goal `state`: `active`, `completed`. Topic `state`: `pending`, `in_progress`, `done`, `skipped`. `result`: `done`, `partial`, `skipped`, `quiz_result`. `plan_state?`: `active`, `paused`.
+`not_marked`: planned dates before today without a mark. It never means "not done", and the app says so. `minutes` counts only what was reported.
+`open`: due today or before, every unpaid date. `coming`: for each bill its next date within 31 days. Both by date.
+In settings `null` means "not chosen", and `reminders_before: []` "none". `parts.reflection` is true when a time is set.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"enabled":true,"open":[],"coming":[],
@@ -253,13 +280,34 @@ Without `year`: from today on, as `/observance upcoming`.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"enabled":true,"weeks":[
- {"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[]}]},
+ {"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[],
+  "days":[{"date":"2027-02-08","planned":true,"marked":true},{"date":"2027-02-09","planned":true,"marked":false}]}]},
  {"week_start":"2027-02-01","items":[]}]}}
 ```
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"time":"21:30","questions":["What went well today?"],"written_7d":4,"skipped_7d":1}}
 ```
+
+### POST /v1/ask
+
+Body `{"text": "What is on today?"}`, 1 to 1000 characters, JSON. The question is read by the bot's own rules. Nothing is changed, drafted, logged or remembered: each question stands alone.
+
+```json
+{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"kind":"answer","text":"Wed, 10 Feb 2027 (IST)\nNo appointments.",
+ "link":"calendar/day/2027-02-10","language":"en","options":[],"proposal":null}}
+```
+
+| `kind` | `text` | The app |
+| --- | --- | --- |
+| `answer` | The bot's answer; also that a part is off | shows it, and `link?` under it |
+| `change` | The sentence as it was sent | says that it changes nothing, and offers the sentence for Telegram. Covers everything that would create, change, record or confirm, also settings, payments, `/quiz` and `/recall` |
+| `question` | What is unclear | shows `options: [{label, text}]` as buttons; each sends its `text` as a new question |
+| `unknown` | Why, in one sentence | shows it with its own examples |
+
+`link?` is a route of the app: `calendar/day/{date}`, `calendar/week/{date}`, `calendar/month/{month}`, `calendar/schedules`, `schedule/{id}`, `area/learning`, `area/learning/{id}`, `area/routines`, `area/routines/{id}`, `area/bills`, `area/reflection`, `settings`, `settings/status`.
+`language` is that of `text` (`en`, `hi`, `hinglish`), for reading aloud. When in doubt between `answer` and `change`, it is `change` or `unknown`. A bare date is a Panchang question, as in Telegram; an answer to an earlier question is not understood, because there is none.
+`proposal` is always `null` in M11. In M12 a `change` can carry `{id, revision, digest, preview, expires}` there, and the app answers with the id, the revision and the digest of what it showed.
 
 ### Never call these from the API
 
