@@ -148,10 +148,14 @@ interface Connections {
 
 enum class Appearance { Phone, Light, Dark }
 
-/** Two choices that belong to this phone only. */
+/** What belongs to this phone only. A change counts at once, and the phone keeps it. */
 interface PhoneChoices {
     val appearance: StateFlow<Appearance>
     val showAmounts: StateFlow<Boolean>
+
+    /** That of the last answer of [Repository.settings], so that the app starts in it. Null before the first connection. */
+    val language: StateFlow<Language?>
     fun setAppearance(value: Appearance)
     fun setShowAmounts(value: Boolean)
+    fun setLanguage(value: Language)
 }

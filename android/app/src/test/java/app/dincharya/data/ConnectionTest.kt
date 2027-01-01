@@ -57,13 +57,17 @@ class ConnectionTest {
     }
 
     @Test
-    fun `both choices of the phone stay after a restart`() {
+    fun `the choices of the phone stay after a restart`() {
         StoredPhoneChoices(app).run {
             assertEquals(Appearance.Phone to true, appearance.value to showAmounts.value)
+            assertNull(language.value)
             setAppearance(Appearance.Dark)
             setShowAmounts(false)
+            setLanguage(Language.Hinglish)
             assertEquals(Appearance.Dark to false, appearance.value to showAmounts.value)
         }
-        StoredPhoneChoices(app).run { assertEquals(Appearance.Dark to false, appearance.value to showAmounts.value) }
+        StoredPhoneChoices(app).run {
+            assertEquals(Triple(Appearance.Dark, false, Language.Hinglish), Triple(appearance.value, showAmounts.value, language.value))
+        }
     }
 }
