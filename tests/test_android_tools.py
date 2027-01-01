@@ -88,6 +88,27 @@ class Ending(Base):
                 self.assertEqual((job.returncode, "cleaned" in out), (130, True))
 
 
+class Install(Base):
+    def install(self, *args, built=None):
+        for name, _ in install.FILES:
+            (self.dir / "src" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / "src" / name).touch()
+        if built:
+            (self.dir / "apk.commit").write_text(built + " " + "c" * 40 + "\n")
+        fake = mock.Mock(text=mock.Mock(return_value="Success\nStatus: ok\n"))
+        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
+        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        self.patch(install, "verify", mock.Mock())
+        self.patch(winrun, "windows_path", str)
+        return fake, *quiet(install.main, list(args))
+
+    def test_the_test_package_belongs_to_the_last_build(self):
+        fake, code, _ = self.install("--tests", built="apk")
+        self.assertEqual((code, fake.text.call_count), (2, 0))
+        fake, code, text = self.install("--tests", "--start", built="test-apk")
+        self.assertEqual((code, fake.text.call_count, "cccc" in text, "started" in text), (0, 3, True, True))
+
+
 class Device(Base):
     def test_exactly_one_allowed_phone(self):
         text = "List of devices attached\r\nAAA111\tdevice\r\nBBB222\tunauthorized\r\n\r\n"
@@ -226,6 +247,14 @@ class EndToEnd(Base):
         self.assertEqual(e2e.result("OK (1 test)\n"), (1, True))
         for text in ("OK (0 tests)\n", "FAILURES!!!\nTests run: 3,  Failures: 1", "INSTRUMENTATION_FAILED: x", "Process crashed.", ""):
             self.assertFalse(e2e.result(text)[1])
+
+    def test_without_a_backend_nothing_is_forwarded(self):
+        fake = mock.Mock(text=mock.Mock(return_value="OK (1 test)\n"))
+        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
+        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        self.assertEqual(quiet(e2e.main, [])[0], 0)
+        self.assertIn("app.dincharya.StartTest", fake.text.call_args.args)
+        self.assertEqual([c.args[0] for c in fake.adb.call_args_list], ["shell"])
 
     def run_e2e(self, answer, output):
         fake = mock.Mock()
