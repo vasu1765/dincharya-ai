@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
+import app.dincharya.data.Agenda
 import app.dincharya.data.FakeRepository
 import app.dincharya.data.Loaded
 import app.dincharya.data.PanchangDay
@@ -101,6 +102,19 @@ class CalendarScreenTest {
     }
 
     @Test
+    fun `no number of appointments is said before they are read, and none is a number`() {
+        val repository = mutableStateOf<Repository>(FakeRepository("agenda.empty"))
+        compose.show { CalendarScreen(dataOf(repository.value), nav, CalendarView.Month, LocalDate.of(2027, 2, 1)) }
+        says("Sunday 21 February, Krishna Pratipada, No appointments")
+        val base = FakeRepository()
+        repository.value = object : Repository by base {
+            override fun agenda(from: LocalDate, to: LocalDate): Flow<Loaded<Agenda>> = flowOf(Loaded(problem = Problem.NotReachable))
+        }
+        compose.onNodeWithText("Sunday 21 February, Krishna Pratipada").assertExists()
+        says("The appointments of these days were not saved on the phone.")
+    }
+
+    @Test
     fun `offline a day without saved appointments is not a free day`() {
         val base = FakeRepository(saved = true, problem = Problem.NotReachable)
         day("2027-03-20", base)                                          // the moons of March are saved, its second half is not
@@ -179,9 +193,9 @@ class CalendarScreenTest {
     @Test
     fun `a Tithi at two sunrises has both dates, and a festival opens its day`() {
         start(CalendarView.Month, "2027-03-01")
-        says("Thursday 4 March, Krishna Ekadashi")
-        far("3, 4 Mar"); says("at two sunrises"); far("Maha Shivaratri"); says("checked date for Delhi")
-        compose.onNodeWithText("Maha Shivaratri", substring = true).performClick()
+        says("Thursday 4 March, Krishna Ekadashi"); says("Saturday 6 March, Krishna Trayodashi, Maha Shivaratri")
+        far("3, 4 Mar"); says("at two sunrises"); far("checked date for Delhi"); says("checked date for Delhi")
+        compose.onNode(hasText("Maha Shivaratri")).performClick()
         assertEquals(listOf("calendar/day/2027-03-06"), nav.opened)
     }
 

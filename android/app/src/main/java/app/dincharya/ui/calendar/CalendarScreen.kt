@@ -279,7 +279,12 @@ private fun MonthScreen(data: AppData, nav: Navigator, month: YearMonth, now: Lo
         loaded(data, month.year) { data.repository.festivals(month.year) }.value.data?.festivals?.isEmpty() == true
     val counts = agenda.data?.appointments.orEmpty().filter { !it.cancelled }.groupingBy { it.starts.inIndia().toLocalDate() }.eachCount()
     val moons = sky.data?.days.orEmpty().associate { it.date to it.tithiAtSunrise?.ordinal }
-    val days = (moons.keys + counts.keys).associateWith { MonthDate(it, moons[it], counts[it] ?: 0) }
+    val festivals = sky.data?.festivals.orEmpty().groupBy({ it.date }, { it.name })
+    // none is said only of a day whose appointments were read and are planned
+    val read = agenda.data?.let { list -> FIRST_KEPT..minOf(list.plannedUntil, if (list.more) counts.keys.maxOrNull()?.minusDays(1) ?: first.minusDays(1) else last) }
+    val days = (1..month.lengthOfMonth()).map(month::atDay).associateWith { day ->
+        MonthDate(day, moons[day], if (read != null && day in read) counts[day] ?: 0 else counts[day], festivals[day]?.joinToString(", "))
+    }
     fun open(day: LocalDate) { nav.open(Routes.day(day)) }
     Frame(data, nav, CalendarView.Month, first, last, now, words.month(month), null, agenda, listOf(sky)) {
         item("grid") { MonthGrid(month, days, now.toLocalDate(), ::open) }
@@ -291,7 +296,7 @@ private fun MonthScreen(data: AppData, nav: Navigator, month: YearMonth, now: Lo
             item("lunar title") { SectionTitle(stringResource(R.string.lunar_dates)) }
             items(lunarDates(moonsOf)) { row ->
                 LunarDateRow(
-                    row.dates, row.tithi, onClick = { open(row.dates.first()) },
+                    row.dates, row.tithi, festival = row.festival != null, onClick = { open(row.dates.first()) },
                     title = row.festival?.name ?: row.tithi?.let(words::tithi) ?: stringResource(R.string.tithi_unsure),
                     note = when {
                         row.festival != null -> stringResource(R.string.checked_for, tradition(row.festival))
