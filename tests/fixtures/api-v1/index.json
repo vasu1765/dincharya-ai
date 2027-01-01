@@ -48,7 +48,7 @@
  {"file": "settings.defaults.json", "method": "GET", "path": "/v1/settings", "status": 200, "about": "Nothing chosen yet"},
  {"file": "ask.answer.json", "method": "POST", "path": "/v1/ask", "body": {"text": "What is on today?"}, "status": 200, "about": "An answer, and the screen that shows more"},
  {"file": "ask.answer-hindi.json", "method": "POST", "path": "/v1/ask", "body": {"text": "आज की तिथि क्या है?"}, "status": 200, "about": "A Panchang answer in Hindi"},
- {"file": "ask.answer-no-link.json", "method": "POST", "path": "/v1/ask", "body": {"text": "Am I free tomorrow at 5 PM?"}, "status": 200, "about": "An answer without a screen of its own"},
+ {"file": "ask.answer-no-link.json", "method": "POST", "path": "/v1/ask", "body": {"text": "When is Maha Shivaratri?"}, "status": 200, "about": "An answer without a screen of its own"},
  {"file": "ask.part-off.json", "method": "POST", "path": "/v1/ask", "body": {"text": "Which bills are open?"}, "status": 200, "about": "The part asked about is off"},
  {"file": "ask.change.json", "method": "POST", "path": "/v1/ask", "body": {"text": "Move yoga to 8 AM tomorrow"}, "status": 200, "about": "Nothing was done. text is the sentence to send in Telegram"},
  {"file": "ask.question.json", "method": "POST", "path": "/v1/ask", "body": {"text": "Parso ka panchang"}, "status": 200, "about": "One more choice is needed. Each option is sent as a new question"},

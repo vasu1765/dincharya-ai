@@ -64,10 +64,10 @@ def database(settings=ON, **calls):
     values = dict(ui_preferences=[(uid(1), 1, settings)], calendar=calendar(fixture("agenda.day")), load=[(GOALS,)], history=[(HISTORY,)], routines=ROUTINES,
                   routine_days=lambda first, last: [row for row in DAYS if first <= row[1] <= last], routine_steps=[(1, fixture("routine")["steps"])],
                   bills=[(uid(31), "Electricity", 1), (uid(33), "Internet", 1), (uid(32), "Rent", 1)],
-                  bill_dues=lambda last: [row for row in DUES if row[2].astimezone(IST).date() <= last], bill_totals=TOTALS,
+                  bill_dues=lambda last: [row for row in DUES if last is None or row[2].astimezone(IST).date() <= last], bill_totals=TOTALS,
                   reflection_status=[(time(21, 30), ["What went well today?", "आज किस बात के लिए आभार है?"], 4, 1)],
                   ui_rule_page_v2=lambda page: RULES[6 * page - 6:6 * page], ui_paused_conflict_rules=lambda page: [(uid(9), 2, "Swimming")] if page == 1 else [],
-                  ui_gregorian_spec=lambda rule: [(SPECS[rule],)], yesterday=[("Yoga", utc("2027-02-08T07:30+05:30"), ["sent"]), ("Walk", utc("2027-02-08T17:30+05:30"), ["sent"]),
+                  ui_gregorian_spec=lambda rule: [(SPECS.get(rule),)], yesterday=[("Yoga", utc("2027-02-08T07:30+05:30"), ["sent"]), ("Walk", utc("2027-02-08T17:30+05:30"), ["sent"]),
                                                                              ("Water the plants", utc("2027-02-08T19:00+05:30"), [])],
                   health=[(True, True, True, 0, 1, 0, 0)], recent_trouble=[], unconfirmed_daily_notices=[(0,)], ui_projection_conflicts=[(0,)])
     return reader.Reader(Rows(**{**values, **calls}), 101, 102)

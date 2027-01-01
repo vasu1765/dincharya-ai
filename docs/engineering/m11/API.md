@@ -205,7 +205,7 @@ Default `active`. All at once; the database gives at most 100 active ones.
 
 ### GET /v1/panchang/day?date=DATE
 
-Default today; 1900-01-01 to 2100-12-31. Delhi only.
+Default today; 1901-01-01 to 2100-12-31. Delhi only.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"date":"2027-02-09","place":"New Delhi",
@@ -219,7 +219,7 @@ Default today; 1900-01-01 to 2100-12-31. Delhi only.
 
 ### GET /v1/panchang/month?month=YYYY-MM
 
-Default this month. Every date of one month, for the moons of the grid; a grid that shows days of two months asks twice. The first answer for a month takes one to two seconds, later ones none.
+Default this month. Every date of one month, for the moons of the grid; a grid that shows days of two months asks twice. The first answer for a month takes about one second, later ones none.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"month":"2027-03","place":"New Delhi","days":[
@@ -264,7 +264,7 @@ Without `year`: from today on, as `/observance upcoming`. With it: the whole yea
 
 Goal `state`: `active`, `completed`. Topic `state`: `pending`, `in_progress`, `done`, `skipped`. `result`: `done`, `partial`, `skipped`, `quiz_result`. `plan_state?`: `active`, `paused`.
 `not_marked`: planned dates before today without a mark. It never means "not done", and the app says so. `minutes` counts only what was reported.
-`open`: due today or before, every unpaid date. `coming`: for each bill its next date within 31 days.
+`open`: due today or before, every unpaid date. `coming`: for each bill its next date within 31 days. Both by date.
 In settings `null` means "not chosen", and `reminders_before: []` "none". `parts.reflection` is true when a time is set.
 
 ```json
@@ -306,7 +306,7 @@ Body `{"text": "What is on today?"}`, 1 to 1000 characters, JSON. The question i
 | `unknown` | Why, in one sentence | shows it with its own examples |
 
 `link?` is a route of the app: `calendar/day/{date}`, `calendar/week/{date}`, `calendar/month/{month}`, `calendar/schedules`, `schedule/{id}`, `area/learning`, `area/learning/{id}`, `area/routines`, `area/routines/{id}`, `area/bills`, `area/reflection`, `settings`, `settings/status`.
-`language` is that of `text` (`en`, `hi`, `hinglish`), for reading aloud. When in doubt between `answer` and `change`, it is `change` or `unknown`.
+`language` is that of `text` (`en`, `hi`, `hinglish`), for reading aloud. When in doubt between `answer` and `change`, it is `change` or `unknown`. A bare date is a Panchang question, as in Telegram; an answer to an earlier question is not understood, because there is none.
 `proposal` is always `null` in M11. In M12 a `change` can carry `{id, revision, digest, preview, expires}` there, and the app answers with the id, the revision and the digest of what it showed.
 
 ### Never call these from the API

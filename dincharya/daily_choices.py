@@ -300,7 +300,7 @@ class AnswerButtons(ScheduleReads):
         if len(found) > several.LIMIT:
             return self.reply(request, several.TOO_MANY)
         if all(item.command for item in found):
-            return self.reply(request, "\n\n".join(self.answered(request, m, item.text, now) for item in found))
+            return self.answer(request, "\n\n".join(self.answered(request, m, item.text, now) for item in found))
         listed = "\n".join(f"{n}. {item.label}" for n, item in enumerate(found, 1))
         rows = [[(f"{n}. {item.label}", ("item", local.date(), item.text))] for n, item in enumerate(found, 1)]
         return self.reply(request, f"I found {len(found)} requests and prepare one request at a time. Press each of them; only Confirm saves.\n\n{listed}",
@@ -308,12 +308,14 @@ class AnswerButtons(ScheduleReads):
 
     def answered(self, request, m, text, now):
         """The reply to one question, without sending it."""
-        said, m = [], {**m, "text": text}
+        said, m, before = [], {**m, "text": text}, self.__dict__.get("reply")
         self.reply = lambda request, text, rows=None: said.append(text) or text
         try:
             self.message({"update_id": request, "message": m}, m, now)
         finally:
             del self.reply
+            if before is not None:
+                self.reply = before
         return "\n".join(said)
 
     # -- schedules by name -----------------------------------------------------------------------------------------
@@ -348,7 +350,7 @@ class AnswerButtons(ScheduleReads):
         except Clarify:
             return None
         if len(days) == 1:
-            return self.reply(request, self.calendar_answer(f"/day {days[0]}", now))
+            return self.answer(request, self.calendar_answer(f"/day {days[0]}", now), f"calendar/day/{days[0]}")
         return self.rules_command(request, plain(named_ones[0].title), 1, now)
 
     def change_saved(self, request, m, text, said, wish, s, now):
@@ -593,9 +595,9 @@ class AnswerButtons(ScheduleReads):
             rows = [row for row in self.active_rules() if (words in self.kinds(row) if words in KINDS else named(row[2], words))]
             total, rows = len(rows), rows[(page - 1) * PAGE:page * PAGE]
         if not rows:
-            return self.reply(request, "No schedules on this page. Open /rules." if page > 1 else
+            return self.answer(request, "No schedules on this page. Open /rules." if page > 1 else
                               f"No active schedule matches {words}. See /rules or /rules paused." if words else
-                              "You have no active schedules. For example: Schedule Walk every day at 6:30 AM")
+                              "You have no active schedules. For example: Schedule Walk every day at 6:30 AM", "calendar/schedules")
         return self.rule_page(request, rows, total, page, words, now)
 
     def week_rows(self, first):
@@ -645,6 +647,13 @@ class AnswerButtons(ScheduleReads):
             return availability(self.day_rows(day, now), day, now, minutes=int(minutes), start=time.fromisoformat(clock))
         except (ValueError, IndexError):
             return f"Send a date too, such as {command} {now.astimezone(IST).date()}."
+
+    @staticmethod
+    def calendar_screen(text):
+        """The screen of the app that shows more than `calendar_answer`."""
+        command, *words = text.split()
+        return f"calendar/day/{words[0]}" if command in ("/day", "/free") and words and re.fullmatch(r"\d{4}-\d\d-\d\d", words[0]) else (
+            "calendar/schedules" if command in ("/next", "/why") else None)
 
     def why(self, clocks, now):
         """Which schedules start or remind at one of the times that the owner names."""
