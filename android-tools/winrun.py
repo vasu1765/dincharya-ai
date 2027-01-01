@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -36,7 +37,11 @@ def add_app_argument(parser):
 
 
 def main_guard(main):
-    """Exit codes: 0 done, 1 failed, 2 refused or a missing tool, 124 time limit."""
+    """Exit codes: 0 done, 1 failed, 2 refused or a missing tool, 124 time limit, 130 ended from outside.
+    idle-run.sh starts jobs with SIGINT ignored and ends them with SIGTERM; both must reach the cleaning code here."""
+    def end(*_):
+        raise KeyboardInterrupt
+    before = {number: signal.signal(number, end) for number in (signal.SIGINT, signal.SIGTERM)}
     try:
         return main()
     except Refused as exc:
@@ -45,6 +50,12 @@ def main_guard(main):
     except subprocess.TimeoutExpired as exc:
         print(f"TIME LIMIT of {exc.timeout:.0f}s reached", flush=True)
         return TIMED_OUT
+    except KeyboardInterrupt:
+        print("ENDED from outside", flush=True)
+        return 130
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 # -- Windows programs -------------------------------------------------------------------------------------------

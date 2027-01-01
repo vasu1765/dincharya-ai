@@ -36,11 +36,12 @@ def git(*args):
 
 
 def committed_files(revision):
-    """The revision and the files of android/ in it; refuses changes that are not committed."""
-    if git("status", "--porcelain", "--", "android").strip():
+    """The commit and its files of android/. Without a named revision it is HEAD, and then nothing may be uncommitted.
+    A named one is built exactly as it is, so that an agent can go on writing while its build waits in the queue."""
+    if revision is None and git("status", "--porcelain", "--", "android").strip():
         raise winrun.Refused("android/ has changes that are not committed; commit them first")
     try:
-        commit = git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
+        commit = git("rev-parse", "--verify", "--end-of-options", (revision or "HEAD") + "^{commit}").decode().strip()
         names = git("ls-tree", "-r", "-z", "--name-only", commit + ":android").decode().split("\0")[:-1]
     except subprocess.CalledProcessError as exc:
         raise winrun.Refused("this revision has no android/ folder") from exc
@@ -82,7 +83,7 @@ def unpack(root, archive, data):
         raise winrun.Refused("copying the source failed: " + out.strip()[-300:])
 
 
-def run(work, revision="HEAD"):
+def run(work, revision=None):
     """Build one committed revision. Returns (exit code, commit, root)."""
     winrun.require_idle_run()
     root = winrun.Root.find()
@@ -122,7 +123,7 @@ def pictures(source, target):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("work", choices=WORK)
-    parser.add_argument("--revision", default="HEAD")
+    parser.add_argument("--revision", help="a commit; default HEAD, without uncommitted changes in android/")
     winrun.add_app_argument(parser)
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
