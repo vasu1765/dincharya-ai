@@ -38,15 +38,17 @@ TEST_DATABASES = ("dincharya-l2test-", "dincharya-l3test-", "dincharya-m11")
 
 
 class Problem(Exception):
-    """Safe to show: never a command line, a key or database output."""
+    """Safe to show: never a key or database output."""
 
 
-def docker(*command, what, seconds=60, **options):
-    """Its output. `what` names the step for the message, because Docker's own text can hold paths and values."""
+def docker(*command, what, seconds=60, quiet=False, **options):
+    """Its output. `what` names the step for the message; Docker's own last line follows unless `quiet`, for the step with the key."""
     try:
         return subprocess.run(["docker", *command], check=True, capture_output=True, text=True, timeout=seconds, **options).stdout.strip()
     except (OSError, subprocess.SubprocessError) as exc:
-        raise Problem(f"{what} failed ({type(exc).__name__})") from None
+        said = "" if quiet else (getattr(exc, "stderr", None) or "")
+        said = (said.decode(errors="replace") if isinstance(said, bytes) else said).strip().splitlines()
+        raise Problem(f"{what} failed ({said[-1].strip() if said else type(exc).__name__})") from None
 
 
 def private(path, text):
@@ -90,7 +92,7 @@ def database_key(container, folder):
     docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "dincharya_personal_candidate",
            input=f"\\set key {key}\nSET log_statement='none'; SET log_min_error_statement='panic';\n"
                  "ALTER ROLE personal_observer LOGIN PASSWORD :'key';\n",
-           what="Setting the key of the read-only login")
+           quiet=True, what="Setting the key of the read-only login")
     private(folder / "db.key", key)
 
 

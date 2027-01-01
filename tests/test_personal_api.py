@@ -41,7 +41,7 @@ class Service(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.folder = self.state / "api"
 
-    def docker(self, *command, what, seconds=60, **options):
+    def docker(self, *command, what, seconds=60, quiet=False, **options):
         self.calls.append((command, options))
         if command[:2] == ("image", "ls"):
             return "i1" if self.images else ""
@@ -129,7 +129,14 @@ class Service(unittest.TestCase):
         (self.state / "operation-status.json").write_text(json.dumps(dict(state="running")))
         self.assertIsNone(self.run_it("start")[0])                              # the running bot holds the same lock
 
-    def test_a_failure_shows_neither_command_nor_value(self):
+    def test_a_failure_says_why_but_never_shows_the_key(self):
+        refused = M["subprocess"].CalledProcessError(1, ["docker"], stderr="Creating\nport is already allocated\n")
+        with mock.patch.object(M["subprocess"], "run", side_effect=refused):
+            with self.assertRaisesRegex(M["Problem"], r"^Starting failed \(port is already allocated\)$"):
+                M["docker"]("compose", what="Starting")
+            with self.assertRaisesRegex(M["Problem"], r"failed \(CalledProcessError\)$"), mock.patch.dict(G, docker=M["docker"]):
+                M["database_key"]("db-1", self.home)
+        self.assertFalse((self.home / "db.key").exists())
         with mock.patch.dict(G, docker=M["docker"]), mock.patch.object(M["subprocess"], "run",
                                                                        side_effect=OSError("secret")):
             self.assertEqual(self.run_it("stop")[0], "The service for the app, stop: Looking for the service failed (OSError).")
