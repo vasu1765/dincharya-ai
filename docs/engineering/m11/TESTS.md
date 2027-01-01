@@ -139,7 +139,7 @@ app on the phone   http://127.0.0.1:PORT
 | 3 | Telegram still works | API-FAULTS; suites m2, study, ux, language, lunar, companion, reliability, arogya, vittiya, chintan, cards, history, steps | V2 | `N/N passed` of each suite |
 | 4 | Telegram texts are unchanged | Guards of the splits R1 to R6 | V1 | Test result |
 | 5 | **The API cannot change data** | API-READONLY, API-GRANTS | V2 | Equal digests; list of grants |
-| 6 | The app cannot either | The client knows only GET; a test reads its interface | V3 | Test result |
+| 6 | The app cannot either | The client knows only GET and the one question `POST /v1/ask`, which changes nothing; a test reads its interface | V3 | Test result |
 | 7 | Both channels show the same | API-CROSSOVER, API-CHANGE, API-PARTS | V2, V6 | Case results |
 | 8 | A reminder comes once, also while the app reads | API-REMINDER | V2 | One `sendMessage` |
 | 9 | Without the token nothing is shown | 401 on every path; wrong token on the phone | V1, V6 | Case results |
