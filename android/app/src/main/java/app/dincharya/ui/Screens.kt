@@ -5,13 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.dincharya.R
+import app.dincharya.data.AppData
 import app.dincharya.ui.components.PartTopBar
 import java.time.LocalDate
 
-/**
- * The place where each screen is plugged in. A4 and A5 replace the default of their own lines by their screen,
- * for example `val today: … = { TodayScreen(it) }`; nothing else in the navigation has to change.
- */
+/** One place for each screen. The default shows only the title; the app uses [of]. */
 class Screens(
     // A4: ui/dashboard, ui/calendar
     val today: @Composable (Navigator) -> Unit = { Waiting(R.string.today) },
@@ -32,7 +30,17 @@ class Screens(
     val settings: @Composable (Navigator) -> Unit = { Waiting(R.string.settings) },
     val connection: @Composable (Navigator) -> Unit = { Waiting(R.string.settings, it) },
     val status: @Composable (Navigator) -> Unit = { Waiting(R.string.settings, it) },
-)
+) {
+    companion object {
+        /** The real screens, one line for each: `goal = { nav, id -> GoalScreen(data, nav, id) },`. */
+        fun of(data: AppData) = Screens(
+            // A4
+
+            // A5
+
+        )
+    }
+}
 
 /** Only the title, until the screen exists. */
 @Composable

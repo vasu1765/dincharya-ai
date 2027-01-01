@@ -14,14 +14,20 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.intl.LocaleList
 import java.util.Locale
 
-/** The language saved with /settings, by its [code] in the API. [voice] is the voice that TalkBack uses. */
-enum class Language(val code: String, internal val tag: String, internal val voice: String) {
-    English("en", "en-IN", "en-IN"),
-    Hindi("hi", "hi-IN", "hi-IN"),
-    Hinglish("hinglish", "hi-Latn-IN", "en-IN");
+/** The language saved with /settings. [voice] is the voice that TalkBack uses. */
+enum class Language(internal val tag: String, internal val voice: String) {
+    English("en-IN", "en-IN"),
+    Hindi("hi-IN", "hi-IN"),
+    Hinglish("hi-Latn-IN", "en-IN");
 
     companion object {
-        fun of(code: String?): Language? = entries.find { it.code == code }
+        /** Null for a language that this version does not know. */
+        fun of(saved: app.dincharya.data.Language?): Language? = when (saved) {
+            app.dincharya.data.Language.En -> English
+            app.dincharya.data.Language.Hi -> Hindi
+            app.dincharya.data.Language.Hinglish -> Hinglish
+            app.dincharya.data.Language.Other, null -> null
+        }
 
         /** Before the first connection: Hindi if the phone is Hindi, else English. */
         @Composable

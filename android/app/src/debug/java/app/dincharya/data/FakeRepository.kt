@@ -115,12 +115,16 @@ class FakeRepository(
     )
 }
 
-/** Both choices, kept only in memory. */
-class FakePhoneChoices(appearance: Appearance = Appearance.Phone, showAmounts: Boolean = true) : PhoneChoices {
+/** The choices of the phone, kept only in memory. */
+class FakePhoneChoices(
+    appearance: Appearance = Appearance.Phone, showAmounts: Boolean = true, language: Language? = null,
+) : PhoneChoices {
     override val appearance = MutableStateFlow(appearance)
     override val showAmounts = MutableStateFlow(showAmounts)
+    override val language = MutableStateFlow(language)
     override fun setAppearance(value: Appearance) { appearance.value = value }
     override fun setShowAmounts(value: Boolean) { showAmounts.value = value }
+    override fun setLanguage(value: Language) { language.value = value }
 }
 
 /** A connection without a laptop. [problem] is the result of the test. */

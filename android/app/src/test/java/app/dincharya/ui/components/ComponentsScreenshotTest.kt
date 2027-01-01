@@ -11,12 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
-import androidx.test.core.app.ApplicationProvider
+import app.dincharya.data.FakePhoneChoices
 import app.dincharya.ui.App
 import app.dincharya.ui.Language
 import app.dincharya.ui.Screens
 import app.dincharya.ui.assertPicture
-import app.dincharya.ui.settings.PhoneSettings
 import app.dincharya.ui.settings.PhoneSettingsRows
 import app.dincharya.ui.theme.DincharyaTheme
 import org.junit.Rule
@@ -61,7 +60,7 @@ class ComponentsScreenshotTest {
 
     @Test
     fun settingsLight() = picture("settings-light") {
-        val phone = PhoneSettings(ApplicationProvider.getApplicationContext())
+        val phone = FakePhoneChoices()
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SettingsGroup("Connection") {
                 FactRow("Laptop", "Connected")
