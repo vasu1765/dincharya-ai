@@ -1,0 +1,264 @@
+"""The Android scripts without a phone or an SDK. Real Windows calls run only with DINCHARYA_WINDOWS_TESTS=1."""
+import contextlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
+sys.path.insert(0, str(TOOLS))
+try:
+    winrun, preflight, build, install, screenshot, logs, e2e = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e"))
+finally:
+    sys.path.remove(str(TOOLS))
+
+WINDOWS = os.environ.get("DINCHARYA_WINDOWS_TESTS") == "1"
+GOOD = {"disk": 200, "commit": 8000, "free": 3000}
+
+
+def quiet(call, *args):
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+        return winrun.main_guard(lambda: call(*args)), out.getvalue()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.dir = Path(holder.name)
+        self.root = winrun.Root(self.dir, r"C:\x\dincharya-android")
+
+    def patch(self, target, name, value):
+        patcher = mock.patch.object(target, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class AppId(Base):
+    def test_every_script_refuses_another_app_before_it_calls_windows(self):
+        self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (e2e, ["--backend", "x"])):
+            for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
+                with self.subTest(module=module.__name__, other=other):
+                    code, out = quiet(module.main, [*args, "--app-id", other])
+                    self.assertEqual((code, "only app.dincharya.dev" in out), (2, True))
+
+    def test_the_package_comes_from_the_apk(self):
+        apk = self.dir / "app-debug.apk"
+        tool = self.dir / "sdk/build-tools/36.0.0/aapt2.exe"
+        tool.parent.mkdir(parents=True)
+        tool.touch()
+        self.patch(winrun, "windows_path", str)
+        for name, fine in (("app.dincharya.dev", True), ("app.dincharya", False), ("app.dincharya.dev.test", False)):
+            text = f"package: name='{name}' versionCode='1'\r\napplication-label:'x'\r\n".encode()
+            self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, text)))
+            with self.subTest(name=name):
+                if fine:
+                    install.verify(self.root, apk, winrun.APP)
+                else:
+                    self.assertRaises(winrun.Refused, install.verify, self.root, apk, winrun.APP)
+
+
+class Device(Base):
+    def test_exactly_one_allowed_phone(self):
+        text = "List of devices attached\r\nAAA111\tdevice\r\nBBB222\tunauthorized\r\n\r\n"
+        both = winrun.parse_devices(text)
+        self.assertEqual(both, [("AAA111", "device"), ("BBB222", "unauthorized")])
+        self.assertEqual(winrun.choose_device(both, "AAA111"), "AAA111")
+        for devices, serial in (([], None), (both, None), (both, "BBB222"), (both, "CCC"), ([("AAA111", "offline")], None)):
+            with self.subTest(devices=devices, serial=serial), self.assertRaises(winrun.Refused) as caught:
+                winrun.choose_device(devices, serial)
+            self.assertNotIn("111", str(caught.exception))
+
+    def test_front_app(self):
+        line = "  topResumedActivity=ActivityRecord{1a2b u0 %s/.MainActivity t12}\n"
+        self.assertEqual(winrun.resumed_package(line % "app.dincharya.dev"), winrun.APP)
+        self.assertEqual(winrun.resumed_package(line % "com.bank"), "com.bank")
+        self.assertIsNone(winrun.resumed_package("nothing"))
+
+    def phone(self, fronts, picture=b"\x89PNG\r\n\x1a\nx"):
+        fake = mock.Mock()
+        fake.text.side_effect = [f"topResumedActivity=ActivityRecord{{1 u0 {p}/.A t1}}" for p in fronts]
+        fake.adb.return_value = picture
+        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
+        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        return fake
+
+    def test_no_picture_of_another_app(self):
+        fake = self.phone(["com.bank"])
+        self.assertEqual(quiet(screenshot.main, ["--out", str(self.dir / "o")])[0], 2)
+        fake.adb.assert_not_called()
+        self.phone([winrun.APP, "com.bank"])
+        self.assertEqual(quiet(screenshot.main, ["--out", str(self.dir / "o")])[0], 2)
+        self.assertEqual(list((self.dir / "o").iterdir()), [])
+
+    def test_a_private_picture_outside_the_repository(self):
+        self.phone([winrun.APP] * 2)
+        self.assertEqual(quiet(screenshot.main, ["--out", str(self.dir / "o")])[0], 0)
+        made, = (self.dir / "o").iterdir()
+        self.assertEqual(made.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(quiet(screenshot.main, ["--out", str(winrun.REPO / "docs")])[0], 2)
+
+    def test_logs_only_by_process_number(self):
+        fake = self.phone([])
+        fake.pid.return_value = None
+        self.assertEqual(quiet(logs.main, [])[0], 2)
+        fake.text.assert_not_called()
+        fake.pid.return_value = "4242"
+        fake.text.side_effect = None
+        fake.text.return_value = "one\ntwo\nthree"
+        self.assertEqual(quiet(logs.main, ["--lines", "2"]), (0, "two\nthree\n"))
+        self.assertIn("--pid=4242", fake.text.call_args.args)
+        self.assertEqual(quiet(logs.main, ["--lines", "0"])[0], 2)
+
+
+class Build(Base):
+    def test_only_named_debug_work(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            build.main(["assembleRelease"])
+        self.assertFalse([t for t, _ in build.WORK.values() if "elease" in t or "connected" in t])
+
+    def test_needs_the_shared_lock(self):
+        self.patch(winrun, "under_idle_run", lambda: False)
+        code, out = quiet(build.main, ["apk"])
+        self.assertEqual((code, "idle-run.sh" in out), (2, True))
+
+    def test_finds_idle_run_among_the_parents(self):
+        script = self.dir / "idle-run.sh"
+        script.write_text('#!/bin/bash\n"$@" & wait $!\n')
+        code = f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import winrun; print(winrun.under_idle_run())"
+        command = [sys.executable, "-B", "-c", code]
+        run = lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20).stdout.strip()
+        self.assertEqual(run(["bash", str(script), *command]), "True")
+        self.assertEqual(run(["bash", "-c", '"$@"; true', "x", *command]), str(winrun.under_idle_run()))
+
+    def test_stale_files(self):
+        self.assertEqual(build.stale(["a", "b/c"], ["a"]), ["b/c"])
+        for name in ("../x", "/etc/x"):
+            self.assertRaises(winrun.Refused, build.stale, [name], [])
+
+    def test_copy_removes_old_source_and_keeps_build_results(self):
+        src = self.dir / "src"
+        (src / "build").mkdir(parents=True)
+        for name in ("old.kt", "keep.kt", "build/result"):
+            (src / name).write_text("x")
+        (self.dir / "src.files").write_text("old.kt\nkeep.kt\n")
+        self.patch(build, "git", mock.Mock(return_value=b"tar"))
+        self.patch(winrun, "powershell", mock.Mock(return_value=(0, "")))
+        build.copy_source(self.root, "c" * 40, ["keep.kt"])
+        self.assertEqual(sorted(p.name for p in src.rglob("*") if p.is_file()), ["keep.kt", "result"])
+        self.assertFalse((self.dir / "src.tar").exists())
+
+    def test_one_at_a_time(self):
+        with winrun.build_lock():
+            with self.assertRaises(winrun.Refused), winrun.build_lock():
+                pass
+
+
+class EndToEnd(Base):
+    def backend(self, mode=0o600, **change):
+        path = self.dir / "b.json"
+        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, **change}))
+        path.chmod(mode)
+        return str(path)
+
+    def test_backend_file(self):
+        self.assertEqual(e2e.read_backend(self.backend())[0], 45000)
+        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}):
+            with self.subTest(change=change):
+                self.assertRaises(winrun.Refused, e2e.read_backend, self.backend(**change))
+
+    def test_the_text_decides_about_success(self):
+        self.assertEqual(e2e.result("x\n\nOK (3 tests)\n"), (3, True))
+        self.assertEqual(e2e.result("OK (1 test)\n"), (1, True))
+        for text in ("OK (0 tests)\n", "FAILURES!!!\nTests run: 3,  Failures: 1", "INSTRUMENTATION_FAILED: x", "Process crashed.", ""):
+            self.assertFalse(e2e.result(text)[1])
+
+    def run_e2e(self, answer, output):
+        fake = mock.Mock()
+        fake.text.side_effect = output if isinstance(output, Exception) else None
+        fake.text.return_value = output
+        self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, json.dumps(answer).encode())))
+        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
+        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        return fake, *quiet(e2e.main, ["--backend", self.backend()])
+
+    def test_personal_service_is_refused_before_the_phone(self):
+        for answer in ({"error": {"code": "unauthorized"}}, {"data": {"release": "0123456789ab"}}, {"data": None}, [], "x"):
+            code = self.run_e2e(answer, "")[1]
+            self.assertEqual(code, 2)
+            winrun.Phone.assert_not_called()
+
+    def test_the_forwarding_is_always_removed_and_the_token_hidden(self):
+        for output, expected in (("t" * 32 + "\nOK (2 tests)\n", 0), ("FAILURES!!!", 1), (subprocess.TimeoutExpired("adb", 300), 124)):
+            fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, output)
+            self.assertEqual(code, expected)
+            self.assertNotIn("t" * 32, text)
+            self.assertEqual(fake.adb.call_args_list[-1].args, ("reverse", "--remove", "tcp:45000"))
+
+    def test_arguments(self):
+        for extra in (["--class", "x; rm"], ["--class", "com.bank.Test"], ["--timeout", "9999"]):
+            self.assertEqual(quiet(e2e.main, ["--backend", "x", *extra])[0], 2)
+
+
+class Preflight(Base):
+    def test_names_what_is_missing(self):
+        rows = preflight.check(self.root, GOOD, "not checked")
+        missing = " ".join(text for level, text in rows if level == "MISSING")
+        for word in ("JDK 21", "command-line tools", "platform-tools", "android-37.0", "36.0.0", "licence"):
+            self.assertIn(word, missing)
+
+    def test_complete_and_low_memory(self):
+        for name in ("sdk/cmdline-tools/latest/bin/sdkmanager.bat", "sdk/platform-tools/adb.exe", "sdk/platforms/android-37.0/android.jar",
+                     "sdk/build-tools/36.0.0/aapt2.exe", "sdk/licenses/android-sdk-license", "repo/android/gradlew.bat"):
+            (self.dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / name).touch()
+        (self.dir / "jdk").mkdir()
+        (self.dir / "jdk/release").write_text('JAVA_VERSION="21.0.13.1"\n')
+        self.patch(winrun, "REPO", self.dir / "repo")
+        levels = lambda **facts: [l for l, _ in preflight.check(self.root, {**GOOD, **facts}, "ready")]
+        self.assertEqual(set(levels()), {"OK"})
+        self.assertEqual(levels(free=800).count("NOTE"), 1)
+        self.assertEqual(levels(commit=1000).count("MISSING"), 1)
+
+
+@unittest.skipUnless(WINDOWS, "starts real Windows programs; set DINCHARYA_WINDOWS_TESTS=1")
+class RealWindows(Base):
+    def test_text_and_exit_code(self):
+        code, out = winrun.powershell("""Write-Output ('a"b ' + 'c''d $x ' + [char]0x0905); exit 3""", 30)
+        self.assertEqual((code, out.strip()), (3, "a\"b c'd $x \u0905"))
+
+    def test_bounded_command(self):
+        code, temp = winrun.powershell("[IO.Path]::GetTempPath()", 30)
+        win = temp.strip() + "dincharya m11 'test"
+        path = Path(subprocess.run(["wslpath", "-u", win], capture_output=True, text=True, check=True).stdout.strip())
+        (path / "src").mkdir(parents=True)
+        self.addCleanup(winrun.powershell, f"Remove-Item -LiteralPath {winrun.quote(win)} -Recurse -Force", 30)
+        root = winrun.Root(path, win)
+        code, out = winrun.run_in_src(root, "echo %JAVA_HOME%", "a.log", 20)
+        self.assertEqual((code, out.strip()), (0, win + "\\jdk"))
+        self.assertEqual(winrun.run_in_src(root, "exit 300", "b.log", 20)[0], 1)
+        listed = [n.decode() for n in subprocess.run(["git", "-C", str(winrun.REPO), "ls-tree", "-r", "-z", "--name-only", "HEAD:tools/l2test"],
+                                                     capture_output=True, check=True).stdout.split(b"\0")[:-1]]
+        tar = subprocess.run(["git", "-C", str(winrun.REPO), "archive", "--format=tar", "HEAD:tools/l2test"], capture_output=True, check=True).stdout
+        with mock.patch.object(build, "git", return_value=tar):
+            build.copy_source(root, "c" * 40, listed)
+        self.assertEqual(sorted(p.name for p in (path / "src").iterdir()), sorted(listed))
+        mark = str(20000 + os.getpid() % 9999)
+        started = time.monotonic()
+        self.assertEqual(winrun.run_in_src(root, f"ping -n 60 -w {mark} 127.0.0.1", "c.log", 3)[0], winrun.TIMED_OUT)
+        self.assertLess(time.monotonic() - started, 30)
+        left = winrun.powershell(f"@(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object {{ $_.CommandLine -like '*{mark}*' }}).Count", 30)[1]
+        self.assertEqual(left.strip(), "0")
+
+
+if __name__ == "__main__":
+    unittest.main()
