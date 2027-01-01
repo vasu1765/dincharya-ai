@@ -878,16 +878,27 @@ def m10_upgrade(env):
     optional_upgrade(env, 10, ("adhyayan.card", "adhyayan.card_attempt", "routine_step_list"))
 
 
+def poll_upgrade(env):
+    """Milestone 10 to R1. The last message before the upgrade was never confirmed to Telegram, and the numbers then start lower."""
+    optional_upgrade(env, 11, ("poll_receipt",))
+
+
 def m11_upgrade(env):
-    """To M11 from the release before it, with every part in use. The file adds no table, and the observer reads afterwards."""
-    optional_upgrade(env, NEWEST + 1, (), "M11_SCOPE")
+    """Milestone 10 to M11 in one session of two files, as on the laptop: everything that R1's own upgrade checks, and the observer reads."""
+    optional_upgrade(env, 12, ("poll_receipt",), "M10_M11_SCOPE", installed=9)
 
 
-def optional_upgrade(env, milestone, tables, scope=None):
+def r1_m11_upgrade(env):
+    """R1 to M11. The one file adds no table, and the observer reads afterwards."""
+    optional_upgrade(env, 12, (), "M11_SCOPE")
+
+
+def optional_upgrade(env, milestone, tables, scope=None, installed=None):
     """A disposable database with learning on, one reminder that was closed with Done and a
     pending one. A failure right after the file and a rollback, then the complete session. Afterwards the pending reminder arrives
     once, routines can be switched on beside learning, and the Done from before the upgrade counts."""
     from . import arogya, companion, study, ux
+    poll = "poll_receipt" in tables
     stage, t = env.stage, tag()
     entry = study.ask(env, "/settings study on")
     c.press(env, *study.button(entry, "pref/yes/"))
@@ -905,20 +916,33 @@ def optional_upgrade(env, milestone, tables, scope=None):
         env.admin.execute("INSERT INTO beta.daily_notice(epoch,kind,day,due,started_at,message) "
                           "SELECT epoch,'morning',current_date-3,now(),now(),123456 FROM beta.authority")
     if milestone >= 10:
-        from . import chintan
+        from . import cards, chintan
         chintan.confirm(env, "add What went well today?")
+    if poll:
+        preview = study.ask(env, f"/card First topic | {cards.QUESTION} | {cards.ANSWER}", cards.QUESTION)
+        ux.tap(env, preview, "Save")
+        ux.tap(env, ux.ask(env, "/steps Walk | Pack bag", "Save your steps"), "Save")
     if milestone == 10:
         ux.ask(env, "/yesterday", "unavailable")             # this release's program on the earlier schema
         study.ask(env, "/recall First topic", "unavailable")
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 upgrade M{milestone} {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+    last = None
+    if poll:
+        mark = env.api.mark()
+        with env.api.cond:
+            env.api.user_send("/tomorrow")
+            last = json.loads(json.dumps(env.api.updates[-1]))
+        c.settle(env, mark)
+        time.sleep(2)
     env.kill_worker()
     arogya.move(env, "rule", done_pid, datetime.now(IST).replace(hour=0, minute=0, second=7, microsecond=0))     # the event is today
-    U, R, operator, container, session = session_factory(env, milestone - 2, scope or f"M{milestone}_SCOPE")
+    scope = scope or ("R1_SCOPE" if poll else f"M{milestone}_SCOPE")
+    U, R, operator, container, session = session_factory(env, milestone - 2 if installed is None else installed, scope)
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
-        before, step = R["inventory"](live), R["STAGES"][milestone - 1]
+        before, step = R["inventory"](live), R["STAGES"][U["STAGE"][U[scope]]]
         failing = session(1)
         real = failing.R["migrate"]
         failing.R["migrate"] = lambda plan, chain, output: real(plan, [*chain, (*chain[0][:2], b"SELECT 1/0;")], output)
@@ -951,8 +975,14 @@ def optional_upgrade(env, milestone, tables, scope=None):
     finally:
         os.umask(previous)
     mark = env.api.mark()
+    if last:
+        env.api.updates[:], env.api.next_update, env.api.ahead = [last], last["update_id"] - 200, 30      # and a slow laptop clock
     env._t0 = time.time()
     resume_worker(env, done, approval)
+    if last:
+        from . import reliability
+        reliability.idle(env)                       # the numbers restart only after a week, when the last message is long confirmed
+        env.api.user_send("/yesterday")
     got = wait_delivery(env, mark, f"L3 upgrade M{milestone} {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
@@ -963,6 +993,21 @@ def optional_upgrade(env, milestone, tables, scope=None):
         ux.ask(env, "/arogya", "Walk: 1 of 3 days")
         ux.ask(env, "/yesterday", "Yesterday", "IST")
         api.after_upgrade(env, title)
+        return
+    if poll:
+        sent = env.api.sent_texts(mark)
+        check(sum(x.startswith("Yesterday") for x in sent) == 1 and not any("Tomorrow" in x or "I was off" in x for x in sent), f"{sent}")
+        env.api.ahead = 0
+        ux.ask(env, "/bills", "1 paid", "₹42")
+        ux.ask(env, "/chintan", "What went well today?")
+        ux.ask(env, "/arogya", "Walk: 1 of 3 days")
+        ux.ask(env, "/steps Walk", "1. Pack bag")
+        study.ask(env, "/recall First topic", cards.QUESTION)
+        reliability.idle_cursor(env)
+        delivered_once(env, pid, t)
+        if milestone == 12:
+            from . import api
+            api.after_upgrade(env, title)
         return
     if milestone == 10:
         from . import cards
@@ -1214,6 +1259,8 @@ CASES = [
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-M11-UPGRADE", m11_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-R1-M11-UPGRADE", r1_m11_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-POLL-UPGRADE", poll_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M10-UPGRADE", m10_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M9-UPGRADE", m9_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M8-UPGRADE", m8_upgrade, ("OPS-01", "OPS-04"), False),
@@ -1221,7 +1268,7 @@ CASES = [
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
-NEWEST = 10      # the release tool's last stage: the schema that a renewal or a code-only release finds
+NEWEST = 12      # the release tool's last stage: the schema that a renewal or a code-only release finds
 INSTALLED = {"L3-RELEASE-UPGRADE": 53, "L3-UPGRADE-SESSION": 53}   # through e0035_09, as the laptop's migration record lists
 
 
@@ -1239,7 +1286,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
         env.pg.installed, env.pg.m11 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION")     # the current schema
-        env.pg.m10 = env.pg.m11 or cid == "L3-M11-UPGRADE"
+        env.pg.r1 = env.pg.m11 or cid == "L3-R1-M11-UPGRADE"
+        env.pg.m10 = env.pg.r1 or cid in ("L3-POLL-UPGRADE", "L3-M11-UPGRADE")
         env.pg.m9 = env.pg.m10 or cid == "L3-M10-UPGRADE"
         env.pg.m8 = env.pg.m9 or cid == "L3-M9-UPGRADE"
         env.pg.m7 = env.pg.m8 or cid == "L3-M8-UPGRADE"

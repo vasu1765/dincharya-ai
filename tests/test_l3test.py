@@ -76,7 +76,9 @@ class Rehearsal(unittest.TestCase):
                                     "L3-DAILY-RESTORE",    # BL-16: the release daily-restore.sh
                                     "L3-UPGRADE-SESSION",  # the owner's one-approval session, its failure and rollback
                                     "L3-CODE-SESSION",     # a release without a migration, across a device-number change
-                                    "L3-M11-UPGRADE",      # e0049, which adds no table, from a filled database of the release before it
+                                    "L3-M11-UPGRADE",      # e0048 and e0049 in one step, from a filled Milestone 10 database
+                                    "L3-R1-M11-UPGRADE",   # e0049 alone, which adds no table, from R1
+                                    "L3-POLL-UPGRADE",     # e0048 from a filled Milestone 10 database, then lower numbers
                                     "L3-M10-UPGRADE",      # e0045 to e0047 in one step, from a filled Milestone 9 database
                                     "L3-M9-UPGRADE",       # e0044, with rollback, earlier payments and morning history
                                     "L3-M8-UPGRADE",       # e0043, with rollback and the original routine

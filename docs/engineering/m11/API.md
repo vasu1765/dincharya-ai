@@ -201,7 +201,7 @@ Default `active`. All at once; the database gives at most 100 active ones.
   "first_day":"2027-01-04","time":"07:30","duration_minutes":30,"reminders_before":[15],"next":"2027-02-09T07:30:00+05:30"}],"more":false}}
 ```
 
-`kind`: `once`, `daily`, `weekly`, `yearly`, `gregorian`, `lunar`. Order: that of `/rules`, then paused ones. `first_day` is the date of a `once` schedule. `next?` is `null` when no date is planned yet. For a paused schedule the present function gives only id, revision and title; the other fields are `null`. Paused lunar schedules are missing there, as in Telegram; M12 decides about it.
+`kind`: `once`, `daily`, `weekly`, `yearly`, `gregorian`, `lunar`. Order: that of `/rules`, then paused ones. `first_day` is the date of a `once` schedule. `next?` is `null` when no date is planned yet. For a paused schedule the present function gives only id, revision and title; the other fields are `null`. Paused lunar schedules are listed like the others.
 
 ### GET /v1/panchang/day?date=DATE
 

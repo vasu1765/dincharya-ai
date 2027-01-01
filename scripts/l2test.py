@@ -23,6 +23,7 @@ def main(argv=None):
     p.add_argument("--m8", action="store_true", help="include the M8 bills migration")
     p.add_argument("--m9", action="store_true", help="include the M9 reflection migration")
     p.add_argument("--m10", action="store_true", help="include the M10 migration (cards, yesterday, routine steps)")
+    p.add_argument("--r1", action="store_true", help="include the R1 migration (Telegram's numbers can start lower)")
     p.add_argument("--m11", action="store_true", help="include the M11 migration (the reads of the app's service)")
     p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
     p.add_argument("--keep-on-failure", action="store_true")
@@ -92,6 +93,8 @@ def run_group(group, args, live=None, api_factory=None):
         options = {**options, "m9": True}
     if getattr(args, "m10", False):
         options = {**options, "m10": True}
+    if getattr(args, "r1", False):
+        options = {**options, "r1": True}
     if getattr(args, "m11", False):
         options = {**options, "m11": True}
     env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)

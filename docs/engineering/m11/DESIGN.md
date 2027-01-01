@@ -159,7 +159,7 @@ Four lines: icon, name, one fact as on Today, or "Off". Order fixed: Learning, R
 - **Empty:** one sentence and six examples. They only name parts that are on. A tap sends the example. After the first question they are behind "Examples" at the top right.
 - **Offline:** the offline line; earlier answers stay readable with their time. The question stays in the field with "No connection to the laptop. Your question is still here." and **Try again**. It is never sent later by itself.
 - **Send** appears when the field has text. Enter makes a new line; at most 1,000 characters, as many lines as needed up to six, then the field scrolls.
-- **Kept:** the last 50 questions on this phone only, deleted with "Delete saved data". Amounts in answers follow "Show bill amounts".
+- **Kept:** nothing. The conversation is there until the app is closed; no question is stored on the phone or the laptop. Amounts in answers follow "Show bill amounts".
 
 **How it grows.** One entry holds: id, time, question, and a list of blocks. M11 knows the blocks `Text`, `Link`, `CopyForTelegram`, `Choices`. An unknown block shows "Update the app to see this."
 
