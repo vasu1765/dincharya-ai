@@ -22,7 +22,6 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
 IST = timezone(timedelta(hours=5, minutes=30))
-FOLDER = Path("/run/api")
 TEXT, BODY = 1000, 16384        # characters of a question; bytes of a request, enough for 1000 escaped characters
 NOWHERE = "Nothing is here under that address"
 FIRST_DAY, CALENDAR, LAST_DAY = date(2020, 1, 1), date(1901, 1, 1), date(2100, 12, 31)
@@ -129,7 +128,7 @@ class Gate:
             log(f"internal: {type(exc).__name__}")
 
 
-def create(views=None, connect=None, folder=FOLDER, documents=False, clock=lambda: datetime.now(IST)):
+def create(views=None, connect=None, folder=None, documents=False, clock=lambda: datetime.now(IST)):
     """The application. Tests give invented views and a connection that fails."""
     if views is None:
         from dincharya.api import views
@@ -264,6 +263,8 @@ def create(views=None, connect=None, folder=FOLDER, documents=False, clock=lambd
         text = written(await content(request), "text", TEXT)
         return await run_in_threadpool(answer, "ask", text)
 
+    if folder is None:
+        from dincharya.api.reader import FOLDER as folder
     return Gate(api, Path(folder) / "token.sha256")
 
 

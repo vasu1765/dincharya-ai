@@ -11,6 +11,8 @@ import unittest
 from hashlib import sha256
 from unittest import mock
 
+from dincharya.api import reader
+
 REPO = Path(__file__).resolve().parents[1]
 M = runpy.run_path(str(REPO / "scripts/personal-api.py"), run_name="personal_api_test")
 G = M["main"].__globals__
@@ -165,6 +167,8 @@ class Service(unittest.TestCase):
         mounts = [line.strip() for line in COMPOSE.splitlines() if line.strip().startswith("- ${")]
         self.assertEqual(len(mounts), 4)
         self.assertTrue(all(line.endswith(":ro") for line in mounts))
+        targets = [line.removesuffix(":ro").rsplit(":", 1)[1] for line in mounts]
+        self.assertEqual(targets, ["/repo", str(reader.FOLDER), str(reader.ASTRO / "de440s.bsp"), str(reader.ASTRO / M["WHEEL"])])
         for setting in ("read_only: true", "cap_drop: [ALL]", "--no-access-log", '"--workers", "1"', "pull_policy: never", 'restart: "no"'):
             self.assertIn(setting, COMPOSE)
 
