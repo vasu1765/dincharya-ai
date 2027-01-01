@@ -191,7 +191,7 @@ If Windows does not see the phone, try another cable, then wireless. The [driver
 | --- | --- | --- |
 | Navigation | `navigation-compose` with text routes | DESIGN wants routes such as `calendar/day/{date}`, a place kept for each bar entry, and links from widgets later. Navigation 3 has no ready answer for the kept places |
 | JSON | `kotlinx.serialization`; unknown fields are ignored | No reflection; the contract demands it |
-| HTTP | OkHttp, GET only, 10 s for the whole call, no redirects, no silent repetition | The class in Android has no limit for the whole call and can repeat a request by itself, which a write in M12 must not have |
+| HTTP | OkHttp, GET and the question `ask`, 10 s for the whole call, no redirects, no silent repetition | The class in Android has no limit for the whole call and can repeat a request by itself, which a write in M12 must not have |
 | Cache | One SQLite table, one row per path, with Android's own class | A write is complete or did not happen. M12 can add its waiting changes to the same file. Room would add a compiler step and memory for one table |
 | Screenshots | Roborazzi library; `app/build.gradle.kts` sets its switch. Proven: one changed colour (`0B5B60` to `0B5B70`) fails the picture test | Its plugin is built with AGP 8; it was not tried, because nothing needs it |
 | Release app | The variant is switched off | Only `app.dincharya.dev` can be built |
