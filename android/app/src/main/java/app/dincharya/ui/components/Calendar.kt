@@ -217,8 +217,13 @@ fun LunarDateRow(
             val line = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
             if (tithi != null) MoonDisc(tithi, Modifier.padding(top = (line - 20.dp).coerceAtLeast(0.dp) / 2 + 1.dp), 20.dp) else Spacer(Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
-            TitleAndLines(title, listOfNotNull(note), Modifier.weight(1f, fill = false))
-            if (festival) FestivalSign(MaterialTheme.colorScheme.onSurface, Modifier.padding(start = 8.dp, top = (line - 10.dp) / 2 + 1.dp))
+            Column {
+                Row {
+                    AppText(title, Modifier.weight(1f, fill = false), MaterialTheme.typography.titleMedium)
+                    if (festival) FestivalSign(MaterialTheme.colorScheme.onSurface, Modifier.padding(start = 8.dp, top = (line - 10.dp) / 2 + 1.dp))
+                }
+                if (note != null) SecondLine(note)
+            }
         }
     }
     if (largeText) Column(frame) { AppText(date, style = style, color = quiet); body() }
