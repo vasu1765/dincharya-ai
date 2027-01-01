@@ -18,6 +18,9 @@ It follows the acceptance of M9. No language model and no new account.
 The question "Which day?" also follows the saved language. Other questions stay in English. Hindi and Hinglish help name learning, routines,
 bills and reflection when they are on. The personal export contains the cards, your ratings and the steps.
 
+A new schedule that overlaps others on more than 50 dates (two daily schedules at the same time) used to get no preview, only
+"My answer … may not have arrived". Now the bot says so and asks for another time or an end date.
+
 On the laptop: `scripts/daily-retention.py FOLDER --summary-only` counts old backups and their size. `--protect NAME.cms` always keeps that one.
 It deletes nothing.
 

@@ -286,6 +286,8 @@ RESTART = "Nothing was drafted. Send one complete request to start again."
 
 
 TELEGRAM_TEXT_LIMIT = 4096
+TOO_MANY_OVERLAPS = ("This would overlap your other schedules on more than 50 dates. Nothing was saved. "
+                     "Choose another time, or an end date, for example: until 31 January.")
 
 
 def _units(text):
@@ -1137,7 +1139,8 @@ class LiveReview(AnswerButtons,PersonalReview):
             return send_next_review_notice(self.conn,router.transport,self.owner,self.bot,review_entry=True)
 
     def present_series_conflicts(self,proposal):
-        """Use the accepted disclosure and receipt path for an initial series."""
+        """Use the accepted disclosure and receipt path for an initial series. Returns (handled, message); handled is None when
+        the series overlaps on more dates than the database lets one decision cover (50)."""
         from dincharya.conflict_disclosure_receipt import ApprovalRefused, IncompleteRetrieval, NotRenderable
         from dincharya.conflict_gateway_routing import make_callback
 
@@ -1148,7 +1151,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             if getattr(error,"sqlstate",None)=="P2105":
                 return False,None
             if getattr(error,"sqlstate",None)=="P2101":
-                return True,None
+                return None,None
             raise
         if reservation is None:
             return False,None
@@ -1764,6 +1767,8 @@ class LiveReview(AnswerButtons,PersonalReview):
                         while len(headings)>64:
                             headings.pop(next(iter(headings)))
                         handled,message=self.present_series_conflicts(callback[8:])
+                        if handled is None:         # the preview cannot be confirmed, so it is not shown
+                            return super().emit(ticket,method,dict(chat_id=self.owner,text=TOO_MANY_OVERLAPS))
                         if handled:
                             if message is None:
                                 self.conn.execute("SELECT beta.ui_finish(%s,%s,%s,false,NULL)",(self.owner,self.bot,ticket))
