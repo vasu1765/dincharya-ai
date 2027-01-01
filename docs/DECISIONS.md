@@ -1,5 +1,17 @@
 # Development decisions
 
+<a id="d40"></a>
+## D40 — M10 accepted; M11 Android foundation started (1 January 2027)
+
+The owner installed M10 `12ed12ce06b9` and accepts it. M1 to M10 are accepted.
+M11 is developed without single approvals; the owner decides on product questions, licences, the phone and the live installation.
+
+- Android is built on Windows from the command line and tested on the owner's phone. No Android Studio and no emulator are required.
+- Bottom bar: Today, Calendar, Assistant, Areas, Settings. Schedules belong to Calendar. The Assistant uses the existing deterministic reading of sentences; a language model stays deferred (D32).
+- Bill amounts are visible, with a switch to hide them. Light and dark stay.
+- M11 reads only. Its interface and screens must take confirmed changes later without being rebuilt.
+- Draft #75 becomes its own small release R1.
+
 <a id="d39"></a>
 ## D39 — M8 and M9 accepted (1 January 2027)
 

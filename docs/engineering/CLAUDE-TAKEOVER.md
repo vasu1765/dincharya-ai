@@ -8,8 +8,10 @@ Claude is the only provider (D37). This page replaces the state in the [Codex ha
 | --- | --- | --- |
 | M1 to M7 | | Accepted |
 | M8 Vittiya | `dfbf65a`, corrected by `dbb797597c4b` (PR #77) | Accepted (D39) |
-| M9 Atma-Chintan | `b106130f3860`, PR #80 | **Installed**, accepted (D39) |
-| M10 | `development/m10-integration-01` | The drafts below as one release with one database step. See [M10-RELEASE](M10-RELEASE.md) |
+| M9 Atma-Chintan | `b106130f3860`, PR #80 | Accepted (D39) |
+| M10 | `12ed12ce06b9`, PR #81 | **Installed**, accepted (D40) |
+| R1, quiet week | `development/idle-cursor-02` | In qualification |
+| M11 Android foundation | `development/m11-*`, PR #82 | In development |
 
 The evidence of the M8 corrections is in `M8-FIX-01.md`. Do not install the older M9 `febc954a045f`.
 
