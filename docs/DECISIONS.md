@@ -1,5 +1,16 @@
 # Development decisions
 
+<a id="d37"></a>
+## D37 — Claude is the only provider; M7 accepted, M8 held (1 January 2027)
+
+Codex is not used until further notice. Claude agents do the parallel work and the independent review.
+Routine development, tests, branches, draft pull requests and documents need no approval. The owner decides on product questions,
+live installation, changes of personal data, outside accounts and paid services.
+
+M7 is accepted: all seven personal checks passed. M8 is installed at `dfbf65a`; the migration kept 5,632 rows in 87 tables, and backup, restore and cutover passed.
+Its acceptance is held by two defects, corrected by [M8 corrective release 1](engineering/CLAUDE-TAKEOVER.md). M9 is installed after M8 is accepted.
+The local language model and the Google Drive connection stay deferred.
+
 <a id="d36"></a>
 ## D36 — Acceptance through M6 and next personal release (31 December 2026)
 

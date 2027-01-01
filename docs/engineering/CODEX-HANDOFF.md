@@ -1,5 +1,7 @@
 # Handoff to Codex, updated 30 December 2026
 
+**The state below is from 31 December. The newest is in [CLAUDE-TAKEOVER](CLAUDE-TAKEOVER.md).**
+
 Codex is the primary developer while Claude is unavailable. This page is complete without the Claude conversation. Detail is in the linked pages; do not repeat accepted work.
 The repository is **public**: no names, bot names, ids, tokens or personal data in files, commits or pull requests.
 

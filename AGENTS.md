@@ -1,13 +1,10 @@
 # Dincharya AI — repository instructions
 
-**Primary development moved to Codex on 28 December 2026.** Start with the [handoff](docs/engineering/CODEX-HANDOFF.md): state of M3 to M9, tests, commands, decisions and work packages. It replaces older status lines below.
+**Claude is the only development provider since 1 January 2027 (D37); Codex is not used.** Start with the [takeover page](docs/engineering/CLAUDE-TAKEOVER.md): state of M1 to M10, tests, commands and open work.
+It replaces older status lines below.
 
-**29 December 2026.** M2 accepted (D28). The owner accepted M3 and M4 including both Sanskrit checks, the natural-language request and maintenance (D35).
-**31 December 2026.** M1 through M6 are personally accepted (D36). The installed release is M6 `95a539772795`.
-M7 Arogya is next, followed by M8 and M9. Keep all three qualified pins and the native engineering records.
-All seven [roadmap decisions](docs/PERSONAL_ROADMAP.md) are accepted (D34). M5–M7 passed engineering qualification.
-Follow the [personal checks and sequential upgrades](docs/engineering/PERSONAL-UPGRADES.md). The owner controls installation, live operation and merge to main.
-M8 and M9 passed disposable PG17 and worker qualification. See [handoff](docs/engineering/CODEX-HANDOFF.md) and [remaining work](docs/engineering/PERSONAL-PACKAGES.md).
+**1 January 2027.** M1 to M7 are accepted. M8 `dfbf65a` is installed; its acceptance waits for the corrective release 1 (messages lost when the laptop's clock is behind, a bill taken as a routine).
+M9 follows after that acceptance. The owner controls installation, live operation and merge to main.
 Earlier status and commercial milestone sequencing below are historical.
 [FINAL-05](docs/engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](docs/engineering/FINAL-04.md), [FINAL-03](docs/engineering/FINAL-03.md), [FINAL-01 ledger](docs/engineering/FINAL-01.md) and its
