@@ -32,19 +32,20 @@ import org.junit.Test
 
 /** The list of the parts, and what all screens of this package have in common: the states of DESIGN section 3 and section 7. */
 class AreasTest : ScreenTest() {
+    private fun screen(name: String, content: @Composable (AppData) -> Unit) = name to content
     private val screens: Map<String, @Composable (AppData) -> Unit> = mapOf(
-        "areas" to { AreasScreen(it, way) },
-        "learning" to { LearningScreen(it, way) },
-        "goal" to { GoalScreen(it, way, "1") },
-        "routines" to { RoutinesScreen(it, way) },
-        "routine" to { RoutineScreen(it, way, "1") },
-        "bills" to { BillsScreen(it, way) },
-        "reflection" to { ReflectionScreen(it, way) },
-        "status" to { StatusScreen(it, way) },
+        screen("areas") { AreasScreen(it, way) },
+        screen("learning") { LearningScreen(it, way) },
+        screen("goal") { GoalScreen(it, way, "1") },
+        screen("routines") { RoutinesScreen(it, way) },
+        screen("routine") { RoutineScreen(it, way, "1") },
+        screen("bills") { BillsScreen(it, way) },
+        screen("reflection") { ReflectionScreen(it, way) },
+        screen("status") { StatusScreen(it, way) },
     )
     private val settings: Map<String, @Composable (AppData) -> Unit> = mapOf(
-        "settings" to { SettingsScreen(it, way) },
-        "connection" to { ConnectionScreen(it, way) },
+        screen("settings") { SettingsScreen(it, way) },
+        screen("connection") { ConnectionScreen(it, way) },
     )
 
     @Test
