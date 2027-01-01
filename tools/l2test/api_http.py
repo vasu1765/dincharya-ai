@@ -8,6 +8,7 @@ import time
 from dincharya import telegram_ui as ui
 
 from . import api as reads
+from .api_life import installation
 from .api_backend import full, parts_off, service
 from .arogya import today
 from .cases import IST, approve, by_title, check, confirmation, press, say
@@ -225,4 +226,5 @@ def empty(env):
 
 
 CASES = [("HTTP-EMPTY", empty), ("HTTP-CROSSOVER", crossover), ("HTTP-PARTS", parts), ("HTTP-ASSISTANT", assistant), ("HTTP-CHANGE", change), ("HTTP-READONLY", readonly),
-         ("HTTP-FAULTS", faults), ("HTTP-ADDRESS", address), ("HTTP-OFF", off)]
+         ("HTTP-FAULTS", faults), ("HTTP-ADDRESS", address), ("HTTP-OFF", off),
+         ("HTTP-INSTALLATION", installation)]
