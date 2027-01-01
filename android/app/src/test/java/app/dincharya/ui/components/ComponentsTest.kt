@@ -141,11 +141,10 @@ class ComponentsTest {
                 val result = mutableListOf<TextLayoutResult>()
                 node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
                 val text = result[0]
-                val whole = text.multiParagraph
-                assertFalse(
-                    "$each: ${text.layoutInput.text} is cut: ${text.size} for ${whole.width} x ${whole.height}, ${text.lineCount} lines",
-                    text.hasVisualOverflow,
-                )
+                // not hasVisualOverflow: it also counts empty room to the right of a short line
+                val cut = text.multiParagraph.didExceedMaxLines || text.multiParagraph.height > text.size.height + 1 ||
+                    (0 until text.lineCount).any { text.isLineEllipsized(it) || text.getLineRight(it) > text.size.width + 1 }
+                assertFalse("$each: ${text.layoutInput.text} is cut", cut)
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.dincharya.R
@@ -160,7 +161,7 @@ internal object Samples {
         TithiRow(null, listOf("New Delhi"))
         EmptyText("No routines yet.", example = "Track yoga, 5 times a week")
         for (state in listOf(ScreenState.NotSaved(), ScreenState.NoToken))
-            Box(Modifier.height(220.dp)) { Screen({}, state, today, {}, {}) { _: Unit -> } }
+            Box(Modifier.height(220.dp * LocalDensity.current.fontScale)) { Screen({}, state, today, {}, {}) { _: Unit -> } }
         PartOff(Part.Bills)
         WeekDayRow(today, 26, today, false, {})
         EventRow(events[3], {})
