@@ -77,8 +77,13 @@ M8_TEXT = {**M7_TEXT,
            "START-DB": "docker start of the parked database only. It must be the Milestone 7 schema and idle.",
            "REHEARSE": "Restore it again and apply e0043_00 there; every existing row must be unchanged."}
 M8_STEPS = tuple((name, M8_TEXT.get(name, text)) for name, text in STEPS)
-PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7}        # the entry of the release tool's STAGES a procedure applies
+M9_SCOPE = "personal e0043 upgrade session"
+M9_TEXT = {**M7_TEXT,
+           "START-DB": "docker start of the parked database only. It must be the Milestone 8 schema and idle.",
+           "REHEARSE": "Restore it again and apply e0044_00 there; every existing row must be unchanged."}
+M9_STEPS = tuple((name, M9_TEXT.get(name, text)) for name, text in STEPS)
+PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK), M9_SCOPE: (M9_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -629,7 +634,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else M8_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else M9_SCOPE, migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -687,9 +692,9 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=M8_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=M9_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
-        print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
+        print("Changed files:", *(name for name, *_ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")
         return
     lock = operation_lock()                     # held until this program ends

@@ -6,7 +6,7 @@
 M4 `89e603b` is installed. The 29 December maintenance passed. One request in the owner's own words is left.
 All seven [roadmap decisions](PERSONAL_ROADMAP.md) are accepted (D34). M5–M7 passed engineering qualification.
 Follow the [personal checks and sequential upgrades](engineering/PERSONAL-UPGRADES.md). The owner controls installation, live operation and merge to main.
-Independent M8 and M9 development may proceed. See [handoff](engineering/CODEX-HANDOFF.md) and [remaining work](engineering/PERSONAL-PACKAGES.md).
+M8 and M9 have separate offline candidates. The next step is disposable PG17 qualification. See [handoff](engineering/CODEX-HANDOFF.md) and [remaining work](engineering/PERSONAL-PACKAGES.md).
 Earlier status and commercial milestone sequencing below are historical.
 [FINAL-05](engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](engineering/FINAL-04.md), [FINAL-03](engineering/FINAL-03.md), [FINAL-01 ledger](engineering/FINAL-01.md) and its

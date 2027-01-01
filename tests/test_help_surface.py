@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 from dincharya.vittiya import HELP as BILLS
 from dincharya.arogya import HELP as ROUTINES
+from dincharya.chintan import HELP as REFLECTION
 from dincharya.daily_live import READ_ONLY_COMMANDS
 from dincharya.daily_queries import EXAMPLES
 from test_m2_context_safe import NOW, make_review, say
@@ -16,7 +17,7 @@ NATURAL_PREFIXES = ("Once:", "Daily:", "Weekly:", "Yearly:", "Multiple:")
 
 class HelpSurfaceTests(unittest.TestCase):
     def test_help_names_every_routed_command(self):
-        missing = sorted(c for c in ROUTED_COMMANDS if c not in EXAMPLES + ROUTINES + BILLS)
+        missing = sorted(c for c in ROUTED_COMMANDS if c not in EXAMPLES + ROUTINES + BILLS + REFLECTION)
         self.assertEqual(missing, [])
 
     def test_help_reply_is_the_examples_text(self):

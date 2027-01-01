@@ -5,6 +5,11 @@ The repository is **public**: no names, bot names, ids, tokens or personal data 
 
 ## 1. State
 
+PRs #60, #61 and #65 checked against GitHub. [M8 draft #66](https://github.com/vasu1765/dincharya-ai/pull/66) targets M7. M4 maintenance is recorded in d495bac.
+M3's two goal previews and M4 step 14 await the owner. Use the [short acceptance run](PERSONAL-UPGRADES.md).
+M8 and M9 require the [bills](M8-RELEASE.md) and [reflection](M9-CHINTAN.md) checks on a disposable database.
+The engineering environment refused local sockets and Docker access. No native result is recorded.
+
 | | Branch and commit | Folder | PR | Status |
 | --- | --- | --- | --- | --- |
 | M2 | release `902282c` | | | Accepted (D28) |
@@ -13,8 +18,8 @@ The repository is **public**: no names, bot names, ids, tokens or personal data 
 | M5 Daily companion | `development/m5-integration-01` `e63985e` | `~/dincharya-m4-replay` (sic); release folder ready: `~/dincharya-release-e63985edc0f0` | #62 | Qualified, reviewed, not installed |
 | M6 Reliability | `development/m6-integration-01` `95a5397` (code `7854e91`) | `~/dincharya-m6` | #63 | Qualified, reviewed, not installed; no release folder yet |
 | M7 Arogya | `development/m7-arogya-01` `47d016d` (code `0dbb337`) | `~/dincharya-m7` | on top of #63 | Qualified, reviewed, not installed; no release folder yet |
-| M8 Vittiya | `development/m8-vittiya-02` | | | [Bills](M8-RELEASE.md) implemented after M7. Offline checks only. [Qualification pending](M8-RELEASE.md#candidate-checks) |
-| M9 Atma-Chintan | | | none | Authorized alongside M8. See section 5 of [requirements B](PERSONAL-REQUIREMENTS-B.md) |
+| M8 Vittiya | `development/m8-vittiya-02` | | #66 | [Bills](M8-RELEASE.md) implemented after M7. Offline checks only. [Qualification pending](M8-RELEASE.md#candidate-checks) |
+| M9 Atma-Chintan | `development/m9-chintan-01` | | | [Daily reflection](M9-CHINTAN.md) after M8. Focused offline checks only, synthetic PostgreSQL and rehearsal pending |
 | This page, roadmap | `docs/codex-handoff-01` | `~/dincharya-codex` | see the PR list | Documents only, on top of M6 |
 
 Each branch contains the one before it. No worktree listed here had uncommitted changes; the earlier M3–M7 branches are on GitHub. Verify publication of new candidates independently. All PRs are drafts; none may be merged without the owner. Source branches that are already contained and need
@@ -59,7 +64,7 @@ codex -C ~/dincharya-codex -s workspace-write -a on-request --add-dir ~/dinchary
 
 ## 5. Database steps
 
-One additive step for each release. The upgrade tool applies exactly one step, so releases are installed in order: M4 (e0039), M5, M6, M7, M8.
+One additive step for each release. The upgrade tool applies exactly one step, so releases are installed in order: M4 (e0039), M5, M6, M7, M8, M9.
 
 | Step | Release | Decision |
 | --- | --- | --- |
@@ -68,6 +73,7 @@ One additive step for each release. The upgrade tool applies exactly one step, s
 | `m6/e0041_00` | M6 | `beta.trouble`, `beta.last_look`; held messages no longer block `recording_ready()`. Frozen unless a defect is found before the installation |
 | `m7/e0042_00` | M7 | `beta.routine`, `routine_schedule`, `routine_record` in schema `beta` (a new schema would change the rehearsal tool). Not journaled: no reminder comes from it (D29) |
 | `m8/e0043_00` | M8 | `beta.bill`, `bill_schedule`, `bill_payment`; amounts in whole paise |
+| `m9/e0044_00` | M9 | `beta.reflection_question`, `reflection_setting` and three nullable columns on `daily_notice` |
 
 Rollback is possible only before the cutover of an upgrade; afterwards recovery is forward only. Each step has its `MANIFEST.sha256`.
 

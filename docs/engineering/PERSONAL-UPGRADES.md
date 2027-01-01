@@ -63,4 +63,4 @@ The M7 executable alone starts with e0041. A direct M4 → M7 command cannot run
 
 Combining would need a new resumable upgrade path, evidence of rollback at each intermediate failure and the three sets of personal checks.
 A single final run could hide M5 delivery failures behind M6 recovery and would lose the opportunity to use each release before the next.
-Keep the three rehearsed paths. Save time by preparing the next checkout and checking its manifest while the current release runs.
+Keep the three rehearsed paths. The M8 and M9 drafts likewise start at e0042 and e0043 respectively. Save time by preparing the next checkout and checking its manifest while the current release runs.

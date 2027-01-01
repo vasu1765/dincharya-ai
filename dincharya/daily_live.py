@@ -277,7 +277,7 @@ class Interpretation:
 
 LONGEST = 400                   # characters of a sentence. Commands such as /topics can be longer.
 READ_ONLY_COMMANDS = frozenset(("/help","/date","/status","/today","/tomorrow","/week","/upcoming","/rules","/rule","/panchang",
-                                "/details","/observance","/settings","/tithi","/arogya","/bills"))
+                                "/details","/observance","/settings","/tithi","/arogya","/bills","/chintan"))
 OBSERVANCE_REPLY = ("I can’t schedule a festival by name, because traditions differ on the date. Give the date yourself, "
                     "or name a Tithi, for example Schedule Puja every Shukla Ekadashi at 6 AM.")
 NO_LUNAR_DATES = ("I have no checked dates for that lunar schedule, so nothing was saved. Try the other month naming "
@@ -350,6 +350,7 @@ class LiveReview(AnswerButtons,PersonalReview):
     lunar_continuity=False      # set by configure_lunar_continuity when e0039_01 is installed
     lunar_notice_after=0
     daily_notices=False         # set by configure_daily_notices when e0040_00 is installed
+    chintan=None                # configured in daily mode from e0044_00
     vittiya=None
     arogya=None                 # set by configure_arogya when e0042_00 is installed
     reliable=False              # set by reliability.configure when e0041_00 is installed
@@ -546,6 +547,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         text=re.sub(r"[^\S\n]{2,}"," ",text.strip())
         if len(text)>LONGEST and not text.startswith("/"):
             return reply(f"That message is too long. Send one request of at most {LONGEST} characters.")
+        if self.chintan is not None and text.partition(" ")[0].casefold()=="/chintan":
+            return self.chintan.message(request,text,now)
         choices=getattr(self,"choices",None)
         if choices is not None and self.daily:
             asked=choices.question if choices.waits(text,now.timestamp(),1000) else None
@@ -737,6 +740,9 @@ class LiveReview(AnswerButtons,PersonalReview):
                 more=HELP
             if self.arogya is not None and self.arogya.enabled():
                 from dincharya.arogya import HELP
+                more+=HELP
+            if self.chintan is not None:
+                from dincharya.chintan import HELP
                 more+=HELP
             if self.vittiya is not None and self.vittiya.enabled():
                 from dincharya.vittiya import HELP
@@ -1250,6 +1256,8 @@ class LiveReview(AnswerButtons,PersonalReview):
         if isinstance(data,str) and data.startswith("rem/"):
             from dincharya.daily_notice import callback
             return callback(self,q)     # an open preview or question stays open
+        if isinstance(data,str) and data.startswith("ch/") and self.chintan is not None:
+            return self.chintan.callback(q)
         if isinstance(data,str) and data.startswith("bi/undo/") and self.vittiya is not None:
             return self.vittiya.callback(q,now)
         if isinstance(data,str) and data.startswith("ar/") and self.arogya is not None:
@@ -1912,6 +1920,9 @@ def run(root,revision,host,*,recovery=None):
         review.configure_lunar_continuity()
         review.configure_daily_notices()
         review.configure_arogya()
+        from dincharya.chintan import Chintan
+        if review.daily_notices and Chintan.installed(gateway):
+            review.chintan=Chintan(review)
         review.configure_vittiya()
         reliability.configure(review)
         review.tg=tg

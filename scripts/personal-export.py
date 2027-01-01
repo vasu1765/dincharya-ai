@@ -96,6 +96,10 @@ PARTS = {
     "routine-records": (f"""SELECT x.day::text AS day,r.name,x.minutes,{ist('x.said_at')} AS said,
         CASE WHEN x.removed_at IS NULL THEN 'counts' ELSE 'undone' END AS state,x.routine
         FROM beta.routine_record x JOIN beta.routine r ON r.id=x.routine""", "day,said,routine", "SELECT count(*) FROM beta.routine_record"),
+    "reflection-questions": ("""SELECT id,question,active FROM beta.reflection_question""",
+                             "id", "SELECT count(*) FROM beta.reflection_question"),
+    "reflection-days": ("""SELECT reflection_day::text AS day,question_id,CASE answer WHEN 'written' THEN 'Written' ELSE 'Not today' END AS choice
+        FROM beta.daily_notice WHERE answer IS NOT NULL""", "day,question_id", "SELECT count(*) FROM beta.daily_notice WHERE answer IS NOT NULL"),
     "bills": (f"""SELECT name,state,{ist('created')} AS created,id AS bill FROM beta.bill""",
               "created,bill", "SELECT count(*) FROM beta.bill"),
     "bill-schedules": (f"""SELECT b.name,p.title,s.first_due::text AS first_due,{ist('s.linked')} AS linked,s.rule AS schedule,s.bill
