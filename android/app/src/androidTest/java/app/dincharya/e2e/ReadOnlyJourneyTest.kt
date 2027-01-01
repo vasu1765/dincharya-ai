@@ -1,8 +1,12 @@
 package app.dincharya.e2e
 
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.dincharya.DincharyaApp
 import app.dincharya.R
 import app.dincharya.core.IST
 import app.dincharya.data.Appearance
@@ -177,6 +182,23 @@ class ReadOnlyJourneyTest : Journey() {
         compose.waitForIdle()
         assertTrue("dark is not darker than light", brightness() < light / 3)
         find(says("Walk")).assertIsDisplayed()
+    }
+
+    /** Twice the text size, inside the app only. The five entries and the parts stay readable and can be pressed. */
+    @Test
+    fun largeTextKeepsEverythingInReach() {
+        compose.runOnUiThread {
+            compose.activity.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) { DincharyaApp(data) } }
+        }
+        see("Walk")
+        part(R.string.bills)
+        see(unpaid)
+        part(R.string.learning)
+        see("Vectors")
+        for (label in listOf(R.string.calendar, R.string.assistant, R.string.settings, R.string.today)) {
+            first(label)
+            find(hasText(word(label)) and isSelectable()).assertIsDisplayed()
+        }
     }
 
     private fun part(name: Int) {

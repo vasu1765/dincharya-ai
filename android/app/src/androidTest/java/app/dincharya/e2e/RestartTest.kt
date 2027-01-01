@@ -29,9 +29,11 @@ class RestartTest : Journey() {
             backend("api on")
             runBlocking { data.connections.forgetToken() }
         }
-        see(word(R.string.no_token))
-        assertFalse(runBlocking { data.connections.state.first { it != null }!!.hasToken })
-        AnswerStore(app).use { assertNull("saved answers stay after the token is gone", it.newest()) }
+        try {
+            see(word(R.string.no_token))
+            assertFalse(runBlocking { data.connections.state.first { it?.hasToken == false }!!.hasToken })
+            AnswerStore(app).use { assertNull("saved answers stay after the token is gone", it.newest()) }
+        } finally { disconnect() }
     }
 
     /** An app may read its own lines. It looks at all that are still there, also those of the process before. */

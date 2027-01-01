@@ -256,10 +256,13 @@ class EndToEnd(Base):
         self.assertIn("app.dincharya.StartTest", fake.text.call_args.args)
         self.assertEqual([c.args[0] for c in fake.adb.call_args_list], ["shell"])
 
-    def run_e2e(self, answer, output):
+    def run_e2e(self, answer, output, there=""):
+        def answers(output):
+            if isinstance(output, Exception):
+                raise output
+            return output
         fake = mock.Mock()
-        fake.text.side_effect = output if isinstance(output, Exception) else None
-        fake.text.return_value = output
+        fake.text.side_effect = lambda *args, **_: there if args[0] == "reverse" else answers(output)
         self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, json.dumps(answer).encode())))
         self.patch(winrun, "Phone", mock.Mock(return_value=fake))
         self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
@@ -282,9 +285,16 @@ class EndToEnd(Base):
 
     def test_every_journey_runs_in_a_new_process_also_after_a_failure(self):
         fake, code, _ = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "FAILURES!!!")
-        ran = [call.args[call.args.index("class") + 1] for call in fake.text.call_args_list]
+        ran = [call.args[call.args.index("class") + 1] for call in fake.text.call_args_list if "class" in call.args]
         stops = [call for call in fake.adb.call_args_list if "force-stop" in call.args]
         self.assertEqual((code, ran, len(stops)), (1, list(e2e.JOURNEYS), 2))
+
+    def test_a_locked_phone_is_named_and_a_forwarding_from_before_stays(self):
+        fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "x: PHONE IS LOCKED\nFAILURES!!!", "ABC tcp:45000 tcp:45000\n")
+        self.assertEqual(code, 2)
+        self.assertIn("unlock it", text)
+        self.assertEqual([c.args for c in fake.adb.call_args_list if c.args[0] == "reverse"],
+                         [("reverse", "tcp:45001", "tcp:45001"), ("reverse", "--remove", "tcp:45001")])
 
     def test_arguments(self):
         for extra in (["--class", "x; rm"], ["--class", "com.bank.Test"], ["--timeout", "9999"]):

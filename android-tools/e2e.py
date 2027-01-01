@@ -19,6 +19,7 @@ import winrun
 HEALTH = "/v1/health"
 PERSONAL_PORT = 8787
 JOURNEYS = ("app.dincharya.e2e.ReadOnlyJourneyTest", "app.dincharya.e2e.RestartTest")      # the last one deletes the test token again
+LOCKED = "PHONE IS LOCKED"                             # Journey.kt
 TEST_CLASS = re.compile(r"app\.dincharya(\.[a-z][a-z0-9_]*)*\.[A-Z]\w*(#\w+)?")
 
 
@@ -77,20 +78,24 @@ def main(argv=None):
         check_backend(port, token, release)
         extra, ports = ["-e", "port", str(port), "-e", "control", str(control), "-e", "token", token], (port, control)
     phone = winrun.Phone(winrun.Root.find(), args.serial)
+    there = re.findall(r" tcp:(\d+) ", phone.text("reverse", "--list")) if ports else []
+    new = [port for port in ports if str(port) not in there]              # only what this run adds is removed
     try:
-        for port in ports:
+        for port in new:
             phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
         for name in classes:
             try:
                 output = phone.text("shell", "am", "instrument", "-w", "-e", "class", name, *extra, winrun.RUNNER, timeout=args.timeout)
             finally:
                 phone.adb("shell", "am", "force-stop", winrun.APP, check=False)
+            if LOCKED in output:
+                raise winrun.Refused("the phone is locked or its screen is off: unlock it, keep it unlocked, and start again")
             print((output.replace(token, "TOKEN") if token else output).strip()[-4000:])
             tests, passed = result(output)
             print(f"{'PASSED' if passed else 'FAILED'}: {name.rsplit('.', 1)[1]}, {tests} tests", flush=True)
             failed += not passed
     finally:
-        for port in ports:
+        for port in new:
             phone.adb("reverse", "--remove", f"tcp:{port}", check=False)
     return 1 if failed else 0
 

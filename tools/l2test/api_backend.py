@@ -259,11 +259,14 @@ def full(env):
     time.sleep(quiet_minute())
     day, now = arogya.today(), datetime.now(IST)
     for text in ("Yoga every day at 6:30 AM for 45 minutes; 15 minutes before and at start", "Walk every day at 5:30 PM for 30 minutes; at start",
-                 "Team meeting every Monday at 10 AM for 1 hour; 10 minutes before", "Library every 2 weeks on Saturday at 11 AM for 2 hours; none",
-                 "Rent on the 5th of every month at 9 AM; at start", f"School reunion every year on {at(40, 0, 0):%m-%d} at 1 PM for 3 hours; 1 day before",
+                 "Team meeting every Monday at 10 AM for 1 hour; 10 minutes before", "Library every 2 weeks on Saturday at 11 AM; none",
+                 "Rent on the 5th of every month at 9 AM; at start", f"School reunion every year on {at(40, 0, 0):%m-%d} at 1 PM; 1 day before",
                  "Evening class every Tuesday at 7 PM for 1 hour; at start", f"Dentist on {at(1, 0, 0):%Y-%m-%d} at 4:15 PM for 45 minutes; 1 hour before",
                  f"Night train on {at(2, 0, 0):%Y-%m-%d} at 11:40 PM for 90 minutes; 2 hours before"):
-        approve(env, "Schedule " + text)
+        try:
+            approve(env, "Schedule " + text)
+        except Exception as exc:
+            raise type(exc)(f"{text}: {exc}") from None
     names = ("Yoga", "Walk", "Team meeting", "Library", "Rent", "School reunion", "Evening class", "Dentist", "Night train")
     rules = {name: by_title(env, name)[0][0] for name in names}
     change_date(env, rules["Yoga"], at(4, 6, 30))
@@ -277,7 +280,7 @@ def full(env):
     companion.pressed(env, companion.remind(env, "Call the bank", call), "Done", "Done.")
     earlier(env, call, free_before(env, now - timedelta(hours=1), 15))
     rules["Call the bank"] = call
-    for name, clock, state, minutes in (("Yoga", (6, 30), "sent", 45), ("Walk", (17, 30), "uncertain", 30), ("Library", (11, 0), "cancelled", 120)):
+    for name, clock, state, minutes in (("Yoga", (6, 30), "sent", 45), ("Walk", (17, 30), "uncertain", 30), ("Library", (11, 0), "cancelled", None)):
         past(env, rules[name], datetime.combine(day - timedelta(days=1), clock_time(*clock), IST), state, minutes)
     parts(env)
     press(env, *study.button(ask(env, "/settings set default_duration 45"), "pref/yes/"))

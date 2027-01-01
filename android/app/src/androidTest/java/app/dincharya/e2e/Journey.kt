@@ -1,8 +1,11 @@
 package app.dincharya.e2e
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.PowerManager
+import android.view.WindowManager
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
@@ -20,19 +23,33 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.dincharya.MainActivity
 import app.dincharya.R
 import app.dincharya.data.AppData
+import app.dincharya.data.ConnectionStore
+import app.dincharya.data.USUAL_ADDRESS
 import java.net.Socket
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.ExternalResource
 
 /**
  * The phone against the disposable backend of tools/l2test/api_backend.py with its invented month. android-tools/e2e.py starts
  * these tests and gives port, token and control as arguments. Nothing of them may stand in a message of a test.
  */
 abstract class Journey {
-    @get:Rule
+    /** Before the app starts: behind the lock nothing is drawn, and every test would wait in vain. e2e.py knows these words. */
+    @get:Rule(order = 0)
+    val unlocked = object : ExternalResource() {
+        override fun before() {
+            val locked = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            check(!locked && app.getSystemService(PowerManager::class.java).isInteractive) { "PHONE IS LOCKED" }
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     protected val app: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -47,9 +64,34 @@ abstract class Journey {
     protected fun word(id: Int, vararg values: Any) = english.getString(id, *values)
     protected fun count(id: Int, number: Int, vararg values: Any) = english.getQuantityString(id, number, *values)
 
+    /** The connection of the debug app from before the tests waits here, encrypted like the other; RestartTest puts it back. */
+    private val before = ConnectionStore(app, "before-tests")
+    private val present = ConnectionStore(app)
+
+    private val appearance = data.choices.appearance.value
+    private val showAmounts = data.choices.showAmounts.value
+
+    @Before
+    fun screenStaysOn() = compose.runOnUiThread { compose.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+
+    @After
+    fun choicesAsBefore() {
+        data.choices.setAppearance(appearance)
+        data.choices.setShowAmounts(showAmounts)
+    }
+
     protected fun connected() {
         assumeTrue("only with e2e.py --backend", token.isNotEmpty())
+        present.token()?.let { if (present.address() != address) before.save(present.address(), it) }
         runBlocking { assertNull(data.connections.connect(address, token)) }
+    }
+
+    /** Deletes the test token and the answers, and gives the app back its earlier connection. */
+    protected fun disconnect() = runBlocking {
+        data.connections.forgetToken()
+        before.token()?.let { data.connections.connect(before.address(), it) }
+            ?: data.connections.connect(USUAL_ADDRESS, "none").also { data.connections.forgetToken() }
+        app.deleteSharedPreferences("before-tests")
     }
 
     /** Something outside the phone: `api off`, `confirm Schedule …`. See the head of api_backend.py. */
