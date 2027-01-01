@@ -734,7 +734,7 @@ class LiveReview(AnswerButtons,PersonalReview):
         if lower.split(maxsplit=1)[:1] == ["/lunar-rule"]:
             return self.generic_lunar_preview(request,text)
         if lower == "/help" or lower.startswith("/help "):
-            from dincharya.daily_queries import HELD_HELP, HINDI_HELP, HINGLISH_HELP, LUNAR_HELP
+            from dincharya.daily_queries import HELD_HELP, HELP_MORE, HINDI_HELP, HINGLISH_HELP, LUNAR_HELP
             from dincharya.preference_review import reply_language
             choice = " ".join(lower.split()[1:])
             if choice == "held":
@@ -742,28 +742,24 @@ class LiveReview(AnswerButtons,PersonalReview):
             if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika", choice):
                 return reply(LUNAR_HELP)
             language = choice or reply_language(self)
-            if language in ("hi", "hindi", "हिंदी", "हिन्दी"):
-                return reply(HINDI_HELP)
-            if language == "hinglish":
-                return reply(HINGLISH_HELP)
-            more=""
-            if getattr(self,"study",None) is not None and self.study.enabled():
-                from dincharya.adhyayan.gateway import HELP
-                more=HELP
-                if getattr(self.study,"cards",False):
-                    more+="\n/card Topic | Question | Answer · /recall Topic to practise your cards"
+            language = {"hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi"}.get(language, language)
+            on = []
+            if getattr(self, "study", None) is not None and self.study.enabled():
+                on += ["study", "cards"] if self.study.cards else ["study"]
             if self.arogya is not None and self.arogya.enabled():
-                from dincharya.arogya import HELP
-                more+=HELP
-                if self.arogya.steps_available:
-                    more+="\n"+self.arogya.steps_help
+                on += ["arogya", "steps"] if self.arogya.steps_available else ["arogya"]
             if self.chintan is not None:
-                from dincharya.chintan import HELP
-                more+=HELP
+                on.append("chintan")
             if self.vittiya is not None and self.vittiya.enabled():
-                from dincharya.vittiya import HELP
-                more+=HELP
-            return reply(EXAMPLES+more)
+                on.append("vittiya")
+            if language in HELP_MORE:
+                text = HINDI_HELP if language == "hi" else HINGLISH_HELP
+                return reply(text + "\n" * bool(on) + "".join("\n" + HELP_MORE[language][name] for name in on))
+            from dincharya import arogya as routines, chintan as reflection, vittiya as bills
+            from dincharya.adhyayan import gateway as learning
+            lines = {"study": learning.HELP, "cards": learning.CARDS_HELP, "arogya": routines.HELP, "steps": routines.STEPS_HELP,
+                     "chintan": reflection.HELP, "vittiya": bills.HELP}
+            return reply(EXAMPLES + "".join(lines[name] for name in on))
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
         if lower=="/observance" or lower.startswith("/observance "):

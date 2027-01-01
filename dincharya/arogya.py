@@ -20,6 +20,7 @@ HELP = """
 
 Routines: Track yoga, 5 times a week · Did yoga 40 minutes · Stop tracking yoga
 /arogya shows your week."""
+STEPS_HELP = "\n/steps Yoga shows your own steps · /steps Yoga | First step | Next step saves them"
 TOO_LONG = "A day has at most 24 hours, so nothing was saved."
 FAILED = "That did not work. Look at /arogya, then try again."
 OUTCOMES = {"saved": "Saved. /arogya shows your week.", "study": "That is a study plan. /progress counts it.",

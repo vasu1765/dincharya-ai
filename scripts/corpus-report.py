@@ -272,6 +272,11 @@ class World:
             self.did.append({"kind": "agenda_upcoming" if last > first else "agenda_today" if first == today else
                              "agenda_tomorrow" if first == today + timedelta(days=1) else "agenda_day", "date": first.isoformat(), "last": last.isoformat()})
             rows = self.agenda(first, last, args[4])
+        elif "beta.yesterday" in statement:
+            first, row = today - timedelta(days=1), (True,)              # the installed check, then the read
+            if args:
+                self.did.append({"kind": "agenda_day", "date": first.isoformat(), "last": first.isoformat()})
+                rows = [(title, start, ["sent"]) for title, start, _, _ in self.agenda(first, first, True)]
         elif "ui_availability" in statement:
             first, last = (value.astimezone(IST) for value in args[2:4])
             self.did.append({"kind": "availability", "date": first.date().isoformat(), "last": last.date().isoformat()})

@@ -76,6 +76,22 @@ Panchang /panchang · Tyohar /observance upcoming · Tarikh /date
 Saare commands English mein dekhne ke liye /help en bhejein."""
 
 
+# One line for each feature that is on, as in the English help. Cards and steps only where they are installed.
+HELP_MORE = {
+    "hi": {"study": "पढ़ाई: /learn · /topics · /plan · /done · /quiz · /review · /progress · /settings study",
+           "cards": "अपने सवालों के कार्ड: /card विषय | सवाल | जवाब · अभ्यास के लिए /recall विषय",
+           "arogya": "रूटीन: योग हफ़्ते में 5 बार ट्रैक करो · योग किया 40 मिनट · इस हफ़्ते की गिनती /arogya",
+           "steps": "रूटीन के चरण: देखने के लिए /steps योग · सहेजने के लिए /steps योग | पहला चरण | अगला चरण",
+           "chintan": "रोज़ का चिंतन सवाल: /chintan · जवाब Telegram के बाहर लिखें।",
+           "vittiya": "बिल: /bills · Paid electricity bill 1240"},
+    "hinglish": {"study": "Padhai: /learn · /topics · /plan · /done · /quiz · /review · /progress · /settings study",
+                 "cards": "Apne sawalon ke card: /card Topic | Sawal | Jawab · Abhyas ke liye /recall Topic",
+                 "arogya": "Routine: Yoga hafte mein 5 baar track karo · Yoga kiya 40 minute · Is hafte ki ginti /arogya",
+                 "steps": "Routine ke steps: dekhne ke liye /steps Yoga · save karne ke liye /steps Yoga | Pehla step | Agla step",
+                 "chintan": "Roz ka chintan sawal: /chintan · Jawab Telegram ke bahar likhein.",
+                 "vittiya": "Bill: /bills · Paid electricity bill 1240"}}
+
+
 LUNAR_HELP = """Lunar words, in short
 
 Tithi: a lunar day. There are 30 in a lunar month, and the one at sunrise names the day.

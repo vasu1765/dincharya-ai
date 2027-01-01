@@ -47,6 +47,7 @@ OFF = "Learning is off. Send /settings study on to turn it on."
 HELP = ("\n\nLearning: /learn Linear algebra by 30 June 2028, beginner, 4 hours a week"
         "\n/goal finish, archive, reopen, rename or change · /history"
         "\n/topics · /resource (with only a topic it lists what you saved) · /plan · /done · /quiz · /explain · /review · /progress · /settings study")
+CARDS_HELP = "\n/card Topic | Question | Answer · /recall Topic to practise your cards"
 
 
 def fit(text, limit=3900):
