@@ -67,5 +67,5 @@ private fun scheme(
     surfaceBright = ground, surfaceDim = ground, surfaceContainerLowest = ground, surfaceContainerLow = ground,
     surfaceContainer = container, surfaceContainerHigh = container, surfaceContainerHighest = container,
     inverseSurface = text, inverseOnSurface = ground, outline = edge, outlineVariant = divider,
-    error = error, onError = ground, errorContainer = container, onErrorContainer = error,
+    error = error, onError = ground, errorContainer = ground, onErrorContainer = error,
 )

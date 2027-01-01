@@ -49,7 +49,8 @@ fun MoonDisc(tithi: Int, modifier: Modifier = Modifier, size: Dp = 16.dp) {
             30 -> Unit
             else -> drawPath(litShape(center, radius, edge, growing = tithi < 15), lit)
         }
-        if (tithi % 15 == 0) drawCircle(dark, radius, style = Stroke(radius * 0.12f))
+        // the edge, so that a white crescent stands out from a light ground
+        drawCircle(dark, radius, style = Stroke(radius * if (tithi % 15 == 0) 0.12f else 0.06f))
     }
 }
 
