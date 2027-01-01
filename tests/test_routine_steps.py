@@ -49,9 +49,17 @@ class RoutineSteps(TestCase):
         self.assertFalse(w.saved)
         self.assertIn("No steps", w.say("/steps Yoga")["reply"])
 
+    def test_looking_at_steps_leaves_an_open_question_and_joiners_are_text(self):
+        from test_arogya import NOW
+        w = Steps()
+        self.assertTrue(w.review.arogya.beside("/steps Yoga", NOW))
+        self.assertFalse(w.review.arogya.beside("/steps Yoga | Mat", NOW))
+        w.button(w.say("/steps Yoga | क्\u200dष र\u200cय"), "Save")
+        self.assertEqual(w.saved, ["क्\u200dष र\u200cय"])
+
     def test_invalid_disabled_and_no_schema(self):
         w = Steps()
-        for text in ("/steps", "/steps Run", "/steps Yoga | | A", "/steps Yoga | " + "X"*121):
+        for text in ("/steps", "/steps Run", "/steps Yoga | | A", "/steps Yoga | \u200d", "/steps Yoga | " + "X"*121):
             self.assertFalse(w.say(text)["buttons"])
         cmd = "/steps Yoga | Take mat"
         self.assertEqual(Steps(False).say(cmd)["reply"], OFF)

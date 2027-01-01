@@ -74,22 +74,31 @@ def exported(env):
     msg, reveal = study.button(front, "ad/reveal/")
 
     # Synthetic crash after committing turn_card but before reserving a sendMessage.
-    # A replay of the very same update must never give a "closed" reply an answer receipt.
+    # The repeated update sends the answer that the first try could not.
     missing = reveal.split("/")[-1]
     request = env.api.next_update + 1
     env.admin.execute("UPDATE adhyayan.card_attempt SET back=%s WHERE id=%s::uuid", (request, missing))
-    env.api.user_press(msg, reveal)
-    front = study.ask(env, recall, QUESTION)   # queue barrier
-    check(not env.q("SELECT FROM beta.ui_call WHERE reply_update=%s", (request,)), "false answer receipt on replay")
-    check(any("confirm delivery" in s for s in texts(press(env, msg, reveal))), "missing receipt")
+    said = texts(press(env, msg, reveal))
+    check(any(ANSWER in s for s in said), f"the repeated update stayed silent: {said}")
+    check(env.q("SELECT state FROM beta.ui_call WHERE reply_update=%s", (request,)) == [("received",)], "no receipt for the repeated update")
+    check(any("Already revealed" in s for s in texts(press(env, msg, reveal))), "a second press")
+    front = study.ask(env, recall, QUESTION)
 
     uncertain = study.button(front, "ad/reveal/")[1].split("/")[-1]
-    env.api.add_fault("deliver-drop", contains=ANSWER)
-    lost = tap(env, front, "Reveal")
-    check(any(e["outcome"] == "deliver-drop" for e in lost), "lost acknowledgement fault unused")
+    # The worker dies after Telegram took the answer, so Telegram hands out the same update again. It is not sent twice.
+    env.api.add_fault("deliver-kill", contains=ANSWER)
+    mark = env.api.mark()
+    tap(env, front, "Reveal")
+    env.proc.wait(30)
+    pending = [u["update_id"] for u in env.api.updates]
+    env.restart(kill=False)
+    study.ask(env, "/date", "IST")
+    sent = [e["outcome"] for e in env.api.since(mark) if ANSWER in e["body"].get("text", "")]
+    check(sent == ["deliver-kill"], f"the answer was sent {sent}")
+    taken = env.q("SELECT back FROM adhyayan.card_attempt WHERE id=%s::uuid", (uncertain,))[0][0]
+    check(pending[:1] == [taken], f"the same update was not repeated: {pending}, {taken}")
     answer = [m for m in env.api.messages.values() if ANSWER in m["text"] and m["text"].startswith("Your answer:")][-1]    # not another case's
     button = answer["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
-    env.restart(kill=True)
     said = texts(press(env, answer["message_id"], button))
     check(any("closed" in s for s in said), f"accepted an uncertain answer: {said}")
     check(any("confirm delivery" in s for s in texts(tap(env, front, "Reveal"))), "uncertain retry")
@@ -111,7 +120,7 @@ def exported(env):
     check(len(mine) == 1 and (mine[0]["question"], mine[0]["answer"]) == (QUESTION, ANSWER), "lost card")
     # Export timestamps are local minutes. UUID tie-breaking is independent of delivery order.
     attempts = {row["attempt"]: (row["revealed"], row["rating"]) for row in days if row["card"] == mine[0]["card"]}
-    check(attempts == {missing: (False, None), uncertain: (False, None), proven: (True, "again")},
+    check(attempts == {missing: (True, None), uncertain: (False, None), proven: (True, "again")},
           "the card export confused a reserved send with a confirmed reveal")
     check(study.one(env, "SELECT count(*) FROM adhyayan.card WHERE goal=%s", goal) == (1,), "card count")
 

@@ -33,6 +33,8 @@ class HelpSurfaceTests(unittest.TestCase):
         review = make_review()
         for command in ("/help हिंदी", "/help हिन्दी", "/help hi", "/help Hindi"):
             self.assertIn("आज", say(review, command))
+            self.assertIn("/yesterday", say(review, command))
+        self.assertIn("/yesterday", say(review, "/help hinglish"))
         self.assertEqual(say(review, "/help"), EXAMPLES)
         review.reserve_preview.assert_not_called()
 

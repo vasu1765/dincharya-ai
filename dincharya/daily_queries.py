@@ -58,7 +58,7 @@ HINDI_HELP = """पहले समय और काम की जाँच क�
 उदाहरण के लिए यह संदेश भेजें
 सोमवार से रोज़ सुबह 6 बजे योग
 
-आज की सूची /today · कल की सूची /tomorrow · इस हफ़्ते /week
+आज की सूची /today · आने वाले कल की /tomorrow · बीते कल की /yesterday · इस हफ़्ते /week
 समय बदलने या रोकने के लिए /rules खोलें।
 अधूरा अनुरोध छोड़ने के लिए /abort भेजें।
 पंचांग /panchang · त्योहार /observance upcoming · तारीख /date
@@ -69,7 +69,7 @@ HINGLISH_HELP = """Reminder save karne se pehle din, samay aur kaam check karein
 Misal ke liye bhejein
 mujhe yoga har din 6 am
 
-Aaj ki list /today · Kal ki list /tomorrow · Is hafte /week
+Aaj ki list /today · Aane wale kal ki /tomorrow · Beete kal ki /yesterday · Is hafte /week
 Samay badalne ya reminder rokne ke liye /rules kholein.
 Adhoori request chhodne ke liye /abort bhejein.
 Panchang /panchang · Tyohar /observance upcoming · Tarikh /date

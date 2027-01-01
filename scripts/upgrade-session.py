@@ -185,6 +185,11 @@ def changed_files(operator_root, database=False):
     return names
 
 
+def file_names(files):
+    """A code-only plan lists plain names, a plan with a database step [name, digest]."""
+    return [name if isinstance(name, str) else name[0] for name in files]
+
+
 def render(target, hours, now=None, scope=SCOPE, migrated=False):
     """`migrated`: an earlier attempt already applied this revision's database files, so only the code is left."""
     opens = int(now or time.time())
@@ -700,7 +705,7 @@ def main(argv=None):
         target = personal_target()
         raw = render(target, args.hours, scope=M10_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
-        print("Changed files:", *(name for name, *_ in json.loads(raw)["files"]), sep="\n  ")
+        print("Changed files:", *file_names(json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")
         return
     lock = operation_lock()                     # held until this program ends

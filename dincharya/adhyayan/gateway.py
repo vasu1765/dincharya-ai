@@ -703,8 +703,6 @@ class Study:
         if row is None:
             return self.review.reply(request, "This card is closed. Start a fresh /recall with its topic.")
         result, value = row
-        if result == "replay":
-            return "preview"
         if result == "unconfirmed":
             return self.review.reply(request, "I couldn't confirm delivery of the answer. Start a fresh /recall with its topic.")
         if result == "shown" and value is None:

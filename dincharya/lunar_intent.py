@@ -4,6 +4,15 @@ import re
 import unicodedata
 
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+JOINERS = re.compile("[\u200c\u200d]")          # invisible, and part of ordinary Hindi text
+
+
+def printable(text):
+    """Whether `text` can be shown on one line and shows something."""
+    shown = JOINERS.sub("", text)
+    return shown.isprintable() and (not text or bool(shown.strip()))
+
+
 TITLE = re.compile(r'"([^"\n]+)"|“([^”\n]+)”')
 LUNAR = re.compile(r"(?<!\w)(?:lunar|tithi|tithi-based|panchang|amanta|purnimanta|purnimant|"
                    r"तिथि|पंचांग|चंद्र|अमांत|अमान्त|पूर्णिमांत|पूर्णिमान्त)(?!\w)", re.I)

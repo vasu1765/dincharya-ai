@@ -80,7 +80,7 @@ class Cards(TestCase):
         action.return_value = ("repeat", "again")
         self.assertIn("Already rated: Again", w.press(mid, f"ad/recalled/{w.attempt}")["reply"])
 
-    def test_reveal_replay_never_fabricates_a_rating_or_an_answer_receipt(self):
+    def test_a_repeated_reveal_shows_what_is_known_and_the_same_update_the_answer(self):
         w = World()
         mid, _, reveal = w.say("/recall " + TITLE)["buttons"][0]
         action = Mock()
@@ -89,10 +89,19 @@ class Cards(TestCase):
                                     ("unconfirmed", None, "confirm delivery")):
             action.return_value = (status, value)
             self.assertIn(text, w.press(mid, reveal)["reply"])
-        action.return_value = ("replay", None)
-        w.review.reply = Mock(side_effect=AssertionError("answer update reused for a different reply"))
-        w.press(mid, reveal)
-        w.review.reply.assert_not_called()
+        # The same update after a crash gets the answer again; the reply ticket prevents a second message (L2-AD-CARDS-EXPORT).
+        sql = (report.ROOT / "database/experimental/m10/e0045_01_reveal_receipts.sql").read_text()
+        again = sql[sql.index("IF attempt.back=req THEN"):].partition("END IF;")[0]
+        self.assertIn("SELECT 'answer'::text,c.answer FROM adhyayan.card c WHERE c.id=attempt.card;", again)
+
+    def test_hindi_digits_in_the_topic_and_joiners_in_the_text(self):
+        w = World()
+        w.goals["Cases"] = ["Chapter 2"]
+        entry = w.say("/card Chapter २ | अध्याय २ में क्\u200dष? | र\u200cय २")
+        mid, _, data = entry["buttons"][0]
+        w.press(mid, data)
+        self.assertEqual(w.saved[0][-2:], ("अध्याय २ में क्\u200dष?", "र\u200cय २"))
+        self.assertFalse(w.say("/card Chapter 2 | \u200d | A")["buttons"])
 
     def test_off_before_save_and_no_deck_fallback(self):
         w = World()

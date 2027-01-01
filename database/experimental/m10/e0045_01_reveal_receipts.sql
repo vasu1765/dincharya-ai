@@ -27,10 +27,9 @@ BEGIN
     AND u.message=origin AND u.method='sendMessage' AND u.reply_update=CASE WHEN action_arg='reveal' THEN attempt.front ELSE attempt.back END)
  THEN RETURN; END IF;
  IF action_arg='reveal' THEN
-   -- A crash may leave the reveal allocated before the Telegram ticket exists.
-   -- Sending a different reply with that update would give it a false answer receipt.
+   -- The same update again, after a crash: the same answer. beta.ui_reply gives an update one ticket, so it is never sent twice.
    IF attempt.back=req THEN
-     RETURN QUERY SELECT 'replay'::text,NULL::text;
+     RETURN QUERY SELECT 'answer'::text,c.answer FROM adhyayan.card c WHERE c.id=attempt.card;
      RETURN;
    END IF;
    IF attempt.back IS NOT NULL THEN

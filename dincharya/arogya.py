@@ -8,7 +8,7 @@ from dincharya import telegram_ui as ui
 from dincharya.adhyayan.goal_text import SPENT, spent, tidy
 from dincharya.tracker import Tracker
 from dincharya.feedback_intent import IST
-from dincharya.lunar_intent import DIGITS
+from dincharya.lunar_intent import DIGITS, printable
 from dincharya.plain_text import guarded
 from dincharya.read_fields import NUMBERS
 
@@ -167,7 +167,7 @@ class Arogya(Tracker):
     def beside(self, text, now):
         """Whether the answer to `text` asks nothing, so that an open question can stay open."""
         found = self.meant(text, now)
-        return found is not None and found[0] not in ("track", "steps")
+        return found is not None and found[0] != "track" and not (found[0] == "steps" and "|" in text)
 
     def message(self, request, text, m, now):
         """The reply to a sentence about a routine, or None when `text` is something else."""
@@ -223,7 +223,7 @@ class Arogya(Tracker):
     def steps(self, command):
         """The owner's own checklist, displayed on request. The preview keeps the revision it showed."""
         title, *items = [part.strip() for part in command.split("|")]
-        if not title or len(items) > 8 or any(not step.isprintable() or not 1 <= len(step) <= 120 for step in items):
+        if not title or len(items) > 8 or any(not printable(step) or not 1 <= len(step) <= 120 for step in items):
             return self.steps_help + " Use up to 8 steps of 120 characters each.", None
         found = self.routine(title)
         if not found:

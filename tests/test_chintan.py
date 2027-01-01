@@ -110,6 +110,10 @@ class Reflection(TestCase):
         world.review.record.assert_not_called()
         self.assertEqual(world.review.acknowledge_replay.call_args.args[0]["text"], "This prompt is closed.")
 
+    def test_a_question_may_contain_hindi_joiners(self):
+        question = "आज क्\u200dया सीखा?"
+        self.assertEqual(World().say("/chintan add " + question)["buttons"][0][1], "Confirm")
+
     def test_the_status_text_and_help_require_the_release(self):
         world = World()
         self.assertIn("/chintan", world.say("/help")["reply"])
