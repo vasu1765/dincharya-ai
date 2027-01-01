@@ -54,12 +54,12 @@ class PicturesTest : Journey() {
                 }
             }
         }
-        picture("today", earlier())
+        picture("today", count(R.plurals.reminders_unsure, 1, 1), "Electricity")
         place(R.string.calendar)
         picture("calendar-month", count(R.plurals.appointments, 2, 2).substringAfter(' '), texts.getStringArray(R.array.tithis)[29])
         tap(R.string.view_day)
         tap(R.string.day_after)
-        picture("calendar-day", "Yoga")
+        picture("calendar-day", word(R.string.indian_time), *if (size == 100) arrayOf("Yoga") else emptyArray())
         place(R.string.areas)
         picture("areas", word(R.string.bills))
         place(R.string.assistant)
@@ -70,8 +70,6 @@ class PicturesTest : Journey() {
         place(R.string.settings)
         picture("settings", word(R.string.settings_token_saved))
     }
-
-    private fun earlier() = count(R.plurals.earlier_today, 7, 7).replace("7", "").trim()
 
     /** Waits for the texts without scrolling, so that each picture shows the top of its screen. */
     private fun picture(screen: String, vararg shown: String) {
