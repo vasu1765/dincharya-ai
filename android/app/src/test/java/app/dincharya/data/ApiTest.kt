@@ -49,6 +49,38 @@ class ApiTest {
     }
 
     @Test
+    fun `a question goes in the body of a POST`() = runTest {
+        answer(200, "{}")
+        api.ask("आज \"योग\"?")
+        val asked = server.takeRequest()
+        assertEquals("POST /v1/ask", "${asked.method} ${asked.url.encodedPath}")
+        assertEquals(null, asked.url.query)
+        assertEquals("""{"text":"आज \\"योग\\"?"}""", asked.body!!.utf8())
+        assertEquals("Bearer $TOKEN", asked.headers["Authorization"])
+    }
+
+    @Test
+    fun `nothing is asked twice, not even when the service wishes it`() = runTest {
+        server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "0").body("""{"error":{"code":"not_ready","message":"x"}}""").build())
+        answer(200, "{}")
+        val error = runCatching { api.ask("What is on today?") }.exceptionOrNull() as ApiError
+        assertEquals("not_ready", error.code)
+        assertFalse(error.toString().contains("today"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `each request has its own connection`() = runTest {
+        repeat(2) { answer(200, "{}") }
+        repeat(2) { api.get("health") }
+        assertEquals(listOf(0, 0), List(2) { server.takeRequest().exchangeIndex })
+    }
+
+    @Test
+    fun `it can read and ask, and nothing else`() =
+        assertEquals(setOf("get", "ask"), Wire::class.java.declaredMethods.map { it.name }.toSet())
+
+    @Test
     fun `no laptop is an IOException`() {
         server.close()
         assertThrows(IOException::class.java) { runTest { api.get("health") } }
