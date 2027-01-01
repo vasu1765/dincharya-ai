@@ -17,12 +17,15 @@ import winrun
 # name: (Gradle tasks, time limit in seconds)
 WORK = {"apk": ("assembleDebug", 1200),
         "unit": ("testDebugUnitTest", 1200),
-        "screens": ("verifyRoborazziDebug", 1200),
-        "record": ("recordRoborazziDebug", 1200),
+        "screens": ("testDebugUnitTest --tests *ScreenshotTest", 1200),
+        "record": ("testDebugUnitTest --tests *ScreenshotTest -Pscreens=record -PscreensDir=build/screens", 1200),
         "test-apk": ("assembleDebug assembleDebugAndroidTest", 1200),
         "lint": ("lintDebug", 1200)}
-OPTIONS = "--no-daemon --console=plain --stacktrace"
-GOLDEN = PurePosixPath("app/src/test/screenshots")     # reference images; `record` brings them back to WSL
+OPTIONS = "--no-daemon --console=plain"
+GOLDEN = "android/app/src/test/screenshots"            # reference images in the repository
+RECORDED = "app/build/screens"                         # what `record` and gallery.py draw
+DIFFERENCES = "app/build/outputs/roborazzi"            # *_compare.png of a failed comparison
+FIXTURES = "tests/fixtures/api-v1"                     # the examples of the API contract, tested on both sides
 APKS = {"apk": ["app/build/outputs/apk/debug/app-debug.apk"],
         "test-apk": ["app/build/outputs/apk/debug/app-debug.apk",
                      "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"]}
@@ -41,7 +44,8 @@ def committed_files(revision):
         names = git("ls-tree", "-r", "-z", "--name-only", commit + ":android").decode().split("\0")[:-1]
     except subprocess.CalledProcessError as exc:
         raise winrun.Refused("this revision has no android/ folder") from exc
-    return commit, names
+    fixtures = git("ls-tree", "-r", "-z", "--name-only", commit, "--", FIXTURES).decode().split("\0")[:-1]
+    return commit, names + ["fixtures/api-v1" + n[len(FIXTURES):] for n in fixtures]
 
 
 def stale(old, new):
@@ -61,13 +65,58 @@ def copy_source(root, commit, names):
         (src / name).unlink(missing_ok=True)
     listing.write_text("".join(n + "\n" for n in names))
     archive = root.path / "src.tar"
-    archive.write_bytes(git("archive", "--format=tar", commit + ":android"))
+    parts = [git("archive", "--format=tar", commit + ":android")]
+    if any(n.startswith("fixtures/") for n in names):
+        parts.append(git("archive", "--format=tar", "--prefix=fixtures/api-v1/", f"{commit}:{FIXTURES}"))
+    for part in parts:
+        unpack(root, archive, part)
+
+
+def unpack(root, archive, data):
+    archive.write_bytes(data)
     # unpacked by Windows itself: writing many small files from WSL is about sixteen times slower
     code, out = winrun.powershell(f"tar.exe -xf {winrun.quote(root.win + chr(92) + 'src.tar')} "
                                   f"-C {winrun.quote(root.win + chr(92) + 'src')}; exit $LASTEXITCODE", 120)
     archive.unlink()
     if code:
         raise winrun.Refused("copying the source failed: " + out.strip()[-300:])
+
+
+def run(work, revision="HEAD"):
+    """Build one committed revision. Returns (exit code, commit, root)."""
+    winrun.require_idle_run()
+    root = winrun.Root.find()
+    root.tool("jdk", "bin", "java.exe")
+    root.tool("sdk", "licenses", "android-sdk-license")
+    commit, names = committed_files(revision)
+    tasks, limit = WORK[work]
+    with winrun.build_lock():
+        copy_source(root, commit, names)
+        for old in (RECORDED, DIFFERENCES):
+            shutil.rmtree(root.path / "src" / old, ignore_errors=True)
+        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}", f"build-{work}.log", limit)
+        if not code:
+            (root.path / "src.commit").write_text(commit + "\n")          # install.py names the revision it installs
+    print("\n".join(summary(log, 80 if code else 15)))
+    if code:
+        print(f"FAILED {work} at {commit[:12]}" + (f": time limit of {limit}s" if code == winrun.TIMED_OUT else ""))
+    return code, commit, root
+
+
+def summary(log, lines):
+    """The end of a Gradle log without its list of tasks that went well."""
+    return [line for line in log.splitlines() if line.strip() and not (line.startswith("> Task") and not line.endswith("FAILED"))][-lines:]
+
+
+def pictures(source, target):
+    """Replace the pictures in `target` by those of `source`; returns their names."""
+    made = {p.name: p.read_bytes() for p in sorted(Path(source).glob("*.png"))}
+    target.mkdir(parents=True, exist_ok=True)
+    for old in target.glob("*.png"):
+        old.unlink()
+    for name, data in made.items():
+        (target / name).write_bytes(data)
+    return list(made)
 
 
 def main(argv=None):
@@ -77,25 +126,18 @@ def main(argv=None):
     winrun.add_app_argument(parser)
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
-    winrun.require_idle_run()
-    root = winrun.Root.find()
-    root.tool("jdk", "bin", "java.exe")
-    root.tool("sdk", "licenses", "android-sdk-license")
-    commit, names = committed_files(args.revision)
-    tasks, limit = WORK[args.work]
-    with winrun.build_lock():
-        copy_source(root, commit, names)
-        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}", f"build-{args.work}.log", limit)
-        print("\n".join(log.splitlines()[-40:]))
-        if code:
-            print(f"FAILED {args.work} at {commit[:12]}" + (f": time limit of {limit}s" if code == winrun.TIMED_OUT else ""))
-            return code
-        for name in APKS.get(args.work, ()):
-            data = root.tool("src", *name.split("/")).read_bytes()
-            print(f"{Path(name).name}  {len(data) / 1e6:.1f} MB  sha256 {hashlib.sha256(data).hexdigest()}")
-        if args.work == "record":
-            shutil.copytree(root.path / "src" / GOLDEN, winrun.REPO / "android" / GOLDEN, dirs_exist_ok=True)
-            print("reference images copied to android/; look at every changed image before you commit it")
+    code, commit, root = run(args.work, args.revision)
+    if code:
+        if list((root.path / "src" / DIFFERENCES).glob("*.png")):
+            folder = winrun.output_folder(None) / "differences"
+            print(f"differences in {folder}:", *pictures(root.path / "src" / DIFFERENCES, folder))
+        return code
+    for name in APKS.get(args.work, ()):
+        data = root.tool("src", *name.split("/")).read_bytes()
+        print(f"{Path(name).name}  {len(data) / 1e6:.1f} MB  sha256 {hashlib.sha256(data).hexdigest()}")
+    if args.work == "record":
+        made = pictures(root.path / "src" / RECORDED, winrun.REPO / GOLDEN)
+        print(f"{len(made)} reference images are in {GOLDEN}; look at every changed image before you commit it")
     print(f"PASSED {args.work} at {commit[:12]}")
     return 0
 

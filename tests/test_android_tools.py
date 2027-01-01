@@ -15,8 +15,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -45,7 +45,7 @@ class Base(unittest.TestCase):
 class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
-        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (e2e, ["--backend", "x"])):
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (e2e, ["--backend", "x"])):
             for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])
@@ -151,13 +151,30 @@ class Build(Base):
         for name in ("old.kt", "keep.kt", "build/result"):
             (src / name).write_text("x")
         (self.dir / "src.files").write_text("old.kt\nkeep.kt\n")
-        self.patch(build, "git", mock.Mock(return_value=b"tar"))
+        git = mock.Mock(return_value=b"tar")
+        self.patch(build, "git", git)
         self.patch(winrun, "powershell", mock.Mock(return_value=(0, "")))
-        build.copy_source(self.root, "c" * 40, ["keep.kt"])
+        build.copy_source(self.root, "c" * 40, ["keep.kt", "fixtures/api-v1/health.json"])
+        self.assertEqual(git.call_args.args[2:], ("--prefix=fixtures/api-v1/", "c" * 40 + ":tests/fixtures/api-v1"))
         self.assertEqual(sorted(p.name for p in src.rglob("*") if p.is_file()), ["keep.kt", "result"])
         self.assertFalse((self.dir / "src.tar").exists())
 
+    def test_gallery_names_new_and_changed_pictures_and_drops_old_ones(self):
+        drawn, repo, out = self.dir / "src" / build.RECORDED, self.dir / "repo", self.dir / "out"
+        for folder, files in ((drawn, {"a": b"1", "b": b"2", "c": b"3"}), (repo / build.GOLDEN, {"a": b"1", "b": b"x"}), (out, {"old": b"0"})):
+            folder.mkdir(parents=True)
+            for name, data in files.items():
+                (folder / f"{name}.png").write_bytes(data)
+        self.patch(winrun, "REPO", repo)
+        self.patch(winrun, "output_folder", Path)
+        self.patch(build, "run", mock.Mock(return_value=(0, "c" * 40, self.root)))
+        code, text = quiet(gallery.main, ["--out", str(out)])
+        self.assertEqual((code, [line.split()[0] for line in text.splitlines()[:3]]), (0, ["same", "CHANGED", "new"]))
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["a.png", "b.png", "c.png"])
+        self.assertEqual((repo / build.GOLDEN / "b.png").read_bytes(), b"x")
+
     def test_one_at_a_time(self):
+        self.patch(winrun.tempfile, "gettempdir", lambda: str(self.dir))     # a real build may hold the real lock
         with winrun.build_lock():
             with self.assertRaises(winrun.Refused), winrun.build_lock():
                 pass
