@@ -83,8 +83,7 @@ internal fun dayRows(
     return buildList {
         if (earlierOpen != null && earlier > 0) add(DayRow.Earlier(earlier, earlierOpen))
         addAll(shown)
-        if (shown.lastOrNull()?.let { it.night && !(it is DayRow.Event && it.event.start.toLocalTime() < (sun?.sunrise ?: LocalTime.MIN)) } == true)
-            add(DayRow.NightEnd)
+        if (shown.lastOrNull()?.night == true) add(DayRow.NightEnd)
     }
 }
 
