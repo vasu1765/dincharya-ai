@@ -117,11 +117,28 @@ def installation(env):
             subprocess.run(["docker", "network", "connect", "--alias", "db", NETWORK, container], check=True, capture_output=True)
             os.environ.update(outside)
             life(command, release, state)
+            beside_the_maintenance(release, container)
         finally:
             os.environ.clear()
             os.environ.update(before)
             os.chdir(REPO)
             tidy(container)
+
+
+def beside_the_maintenance(release, container):
+    """A request of the app during the nightly check of the journal: it asks for no other session, and the one of the service does not count.
+    The session of this test suite stays open meanwhile, so the counts are compared with those before."""
+    tool = runpy.run_path(str(release / "scripts/rehearse-release-migration.py"), run_name="api_life")
+    ask = tool["reader"](container, "postgres")
+    before = [int(ask(tool[name])) for name in ("SESSIONS", "SCRUB_SESSIONS")]
+    with subprocess.Popen(["docker", "exec", "-i", container, "psql", "-XqAt", "-U", "personal_observer", "-d", "dincharya_personal_candidate"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as request:
+        request.stdin.write("SELECT 1;\n")
+        request.stdin.flush()
+        check(request.stdout.readline() == "1\n", "no session of the service")
+        during = [int(ask(tool[name])) for name in ("SESSIONS", "SCRUB_SESSIONS")]
+        request.stdin.close()
+    check(during == [before[0] + 1, before[1]], f"sessions before {before}, during a request {during}")
 
 
 def life(command, release, state):
