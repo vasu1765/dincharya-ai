@@ -59,8 +59,10 @@ def crossover(env):
     lunar = [item for item in month if item["lunar"]]
     check(lunar and all(moon[item["starts"][:10]]["ordinal"] == 11 for item in lunar), f"{lunar}")
     listed = served.get("schedules?state=all")["schedules"]
-    known = {str(row[0]): (row[1], row[2], row[3]) for row in env.q("SELECT id,state,title,frequency FROM beta.proposal WHERE state IN ('active','paused')")}
-    check({row["id"]: (row["state"], row["title"]) for row in listed} == {key: row[:2] for key, row in known.items()}, f"{listed} {known}")
+    known = {str(row[0]): (row[1], row[2]) for row in env.q("SELECT id,state,title FROM beta.proposal WHERE state IN ('active','paused')")
+             if row[2] not in ("Call the bank", "Electricity")}                         # one date, which is over: the bot lists neither
+    ask(env, "/rules Call the bank", "No active schedule matches")
+    check({row["id"]: (row["state"], row["title"]) for row in listed} == known, f"{listed} {known}")
     first = told(env, "/rules")
     check(sum(row["title"] in first and row["repeat_text"] in first for row in listed if row["repeat_text"]) >= 6, f"{first} {[r['repeat_text'] for r in listed]}")
     sky, said = served.get("panchang/day"), told(env, "/panchang")
@@ -73,6 +75,7 @@ def parts(env):
     """Each part, its line on Today and the settings against the bot's replies."""
     full(env)
     served = service(env)
+    served.host_facts()
     board = served.get("dashboard")
     week, said = served.get("routines"), told(env, "/arogya")
     rows = {item["name"]: item for item in week["weeks"][0]["items"]}
