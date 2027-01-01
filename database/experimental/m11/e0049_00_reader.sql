@@ -1,5 +1,5 @@
 -- M11 over Milestone 10. The app's service reads as `personal_observer`, beside the running bot. No table and no row changes.
--- Contract: docs/engineering/m11/API.md, section 2. R1 (e0048) may be installed or not: this file needs nothing of it.
+-- Contract: docs/engineering/m11/API.md, section 2. It needs Milestone 10; it works with and without R1 (e0048).
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17

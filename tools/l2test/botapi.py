@@ -188,7 +188,7 @@ class BotApi:
         with self.cond:
             self.next_update += 1
             self.updates.append(dict(update_id=self.next_update, callback_query=dict(
-                id=f"cb{self.next_update}", data=data, message=json.loads(json.dumps(self.messages[message_id])),
+                id=f"cb{len(self.log)}-{self.next_update}", data=data, message=json.loads(json.dumps(self.messages[message_id])),
                 **{"from": {"id": user, "is_bot": False, "first_name": "Tester"}})))
             self.cond.notify_all()
 

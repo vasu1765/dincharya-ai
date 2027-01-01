@@ -420,6 +420,340 @@ def slow_clock(env):
     running(env)
 
 
+def idle_cursor(env):
+    """A fresh lower request survives an idle restart without reviving an old approval."""
+    from .ux import proposals
+    from .cases import confirmation, occurrences, press, say
+
+    api = env.api
+    # Only the local adapter may be rewound. Track poll parameters without logging message bodies.
+    check(hasattr(api, "next_update") and hasattr(api, "updates"), "fake adapter required")
+    title = f"Practice {tag()}"
+    preview = say(env, f"Schedule {title} tomorrow at 8 AM")
+    message, payload = confirmation(preview)
+    before = proposals(env)
+    pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
+    with api.cond:
+        previous = api.next_update
+        check(api.cond.wait_for(lambda: not api.updates, timeout=15), "first message was not acknowledged")
+    env.stop_worker()
+    off_for(env, 8 * 86400)
+    env.admin.execute("UPDATE beta.proposal SET expires=now()-interval '8 days' WHERE title=%s", (title,))
+    with api.cond:
+        api.next_update = previous - 100
+        api.user_press(message, payload)            # undated, and the bot was off: the one answer of the gap
+        low = api.user_send("/today")
+    observed = []
+    original = api.get_updates
+
+    def poll(body):
+        with api.cond:
+            observed.append(body.get("offset", 0))
+            api.cond.notify_all()
+        return original(body)
+
+    api.get_updates = poll
+    mark = api.mark()
+    try:
+        env.boot()
+        with api.cond:
+            check(api.cond.wait_for(lambda: len(observed) >= 2, timeout=30), "no two polls after a restart")
+        check(observed[0] == 0, "a stale high number could confirm unread updates")
+        wait_notice(env, mark, "Today,", timeout=20)
+        with api.cond:
+            check(api.cond.wait_for(lambda: not api.updates, timeout=20), "lower update left on the wire")
+        check(sum("Today," in text for text in api.sent_texts(mark)) == 1, "fresh request lost or sent twice")
+        rows = env.q("SELECT request,transport,completed FROM beta.poll_receipt ORDER BY request DESC LIMIT 3")
+        check([r[1] for r in rows] == [low, low - 1, previous], "transport ordering")
+        check(rows[0][0] > rows[1][0] > rows[2][0] and all(row[2] for row in rows), "request ordering")
+        check(proposals(env) == before, "an earlier button added a proposal")
+        check(env.q("SELECT state FROM beta.proposal WHERE id=%s", (pid,)) in ([("pending",)], [("expired",)]),
+              "a stale button approved a proposal")
+        check(api.sent_texts(mark).count(OFF_PRESS) == 1, f"{api.sent_texts(mark)}")
+        # A rising sequence remains a control. Its response proves that the transport is still working.
+        with api.cond:
+            api.next_update = previous + 100
+        ask(env, "/tomorrow", "Tomorrow")
+        # A repeat of the same Telegram button with a fresh update number really reaches the callback code.
+        press(env, message, payload)
+        env.restart(kill=False)
+        ask(env, "/today", "Today")
+        check(not occurrences(env, pid), "expired confirmation scheduled an event on replay")
+        check(proposals(env) == before, "replay created an additional proposal")
+        running(env)
+    finally:
+        api.get_updates = original
+
+
+def idle_payment(env):
+    """A settled reply can reappear after Undo. A reused transport number must still allow a genuinely new amount."""
+    from copy import deepcopy
+    from . import companion, vittiya, study
+    from .ux import one
+    from .cases import press, settle
+
+    api = env.api
+    check(hasattr(api, "next_update"), "local simulator required")
+    vittiya.switch(env)
+    title, pid = companion.make(env, "Bus", 10)
+    key = vittiya.link(env, title)
+    mark = api.mark()
+    with api.cond:
+        old = api.user_send(f"Paid {title} bill 210")
+        settled = deepcopy(api.updates[-1])
+    receipt = one(settle(env, mark))
+    check("Saved:" in receipt["body"]["text"], "payment missing")
+    press(env, *study.button(receipt, "bi/undo/"))
+    check("Removed" in api.messages[receipt["result"]["message_id"]]["text"], "before replay")
+    env.stop_worker()
+    mark = api.mark()
+    with api.cond:
+        # Telegram has retained a duplicate. Its new wire number no longer matches the number of the original command.
+        api.updates.clear()
+        api.next_update = old - 80
+        settled["update_id"] = api.next_update
+        api.updates.append(settled)
+        fresh = api.user_send(f"Paid {title} bill 260")
+    env.boot()
+    wait_notice(env, mark, "Saved:", timeout=20)
+    ask(env, "/bills", "1 paid", "₹260")
+    rows = env.q("SELECT amount_paise,removed_at IS NULL FROM beta.bill_payment WHERE bill=%s ORDER BY said_at", (key,))
+    check(rows == [(21000, False), (26000, True)], "replay revived the old amount or fresh request lost")
+    check(sum("Saved:" in body for body in api.sent_texts(mark)) == 1, "replayed the receipt")
+    check(len(env.q("SELECT FROM beta.poll_receipt WHERE transport=%s", (fresh,))) == 1, "missing fresh receipt")
+    running(env)
+
+
+def idle_in_flight(env):
+    """Crash immediately after Telegram took a fresh reply, before the worker finished the input receipt."""
+    api = env.api
+    mark = api.mark()
+    api.add_fault("deliver-kill", contains="Today,")
+    transport = api.user_send("/today")
+    crash(env)
+    saved = env.q("SELECT request,completed FROM beta.poll_receipt WHERE transport=%s", (transport,))
+    check(len(saved) == 1 and not saved[0][1], "did not interrupt this receipt")
+    env.restart(kill=False)
+    ask(env, "/tomorrow", "Tomorrow")
+    check(len(notices(env, mark, "Today,")) == 1, "restart repeated a delivered reply")
+    check(env.q("SELECT request,completed FROM beta.poll_receipt WHERE transport=%s", (transport,))
+          == [(saved[0][0], True)], "restart allocated another request")
+    running(env)
+
+
+def idle_replay(env):
+    """Replay an acknowledged delivery after restart, then reuse its number for a different message."""
+    from copy import deepcopy
+    from .ux import proposals
+
+    api = env.api
+    before = proposals(env)
+    mark = api.mark()
+    with api.cond:
+        raw = api.user_send("/today")
+        duplicate = deepcopy(api.updates[-1])
+    wait_notice(env, mark, "Today,")
+    env.stop_worker()
+    check(env.q("SELECT completed FROM beta.poll_receipt WHERE transport=%s ORDER BY request DESC LIMIT 1", (raw,)) == [(True,)],
+          "lost the committed receipt")
+    # Re-deliver the committed head as if Telegram had missed the poll confirming it.
+    with api.cond:
+        api.updates[:] = [duplicate]
+        api.next_update = raw - 1
+        same = api.user_send("/tomorrow")
+    check(raw == same, "need the actual id collision")
+    env.boot()
+    wait_notice(env, mark, "Tomorrow,", timeout=20)
+    check(sum("Today," in text for text in api.sent_texts(mark)) == 1, "replayed a confirmed reply")
+    check(len(env.q("SELECT request FROM beta.poll_receipt WHERE transport=%s AND completed", (raw,))) == 2,
+          "two real messages sharing a transport number need two completed requests")
+    check(proposals(env) == before, "replay changed a proposal")
+    running(env)
+
+
+def idle(env):
+    """Wait until everything was confirmed and the bot looks at an empty queue again."""
+    with env.api.cond:
+        check(env.api.cond.wait_for(lambda: not env.api.updates, timeout=20), "an update was not confirmed")
+    time.sleep(2.5)
+
+
+def restarted_numbers(env, lower=40):
+    """What Telegram may do after a week without updates."""
+    idle(env)
+    env.api.next_update -= lower
+
+
+def _replies(env, mark, *commands):
+    """Each command sent at once has one reply, and nothing else came."""
+    until = time.monotonic() + 30
+    sent = lambda: texts(env.api.since(mark, ("sendMessage",)))
+    while len(sent()) < len(commands) and time.monotonic() < until:
+        time.sleep(0.2)
+    time.sleep(2)
+    got = sent()
+    check(len(got) == len(commands), f"{len(got)} replies to {len(commands)} messages: {got}; log: {env.worker_log(tail=600)}")
+    return got
+
+
+def idle_burst(env):
+    """Messages sent quickly all get their one reply, in order, with rising and with lower numbers, also with a slow clock; a press works
+    at once after a quiet week when the bot was on; messages from the time it was off get one answer."""
+    from .cases import confirmation, occurrences, say
+    api, commands = env.api, ("/today", "/tomorrow", "/help", "/rules", "/status", "/tomorrow")
+    try:
+        for lower, ahead in ((0, 0), (40, 0), (40, 20), (40, -20)):
+            title = f"Quick {tag()}"
+            mid, payload = confirmation(say(env, f"Schedule {title} tomorrow at {1 + env.shared.setdefault('quick', 0)} PM"))
+            env.shared["quick"] += 1
+            pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
+            restarted_numbers(env, lower)
+            api.ahead, mark = ahead, api.mark()
+            api.user_press(mid, payload)
+            for command in commands:
+                api.user_send(command)
+            got = _replies(env, mark, *commands)
+            check("Today," in got[0] and all("Tomorrow," in got[n] for n in (1, 5)), f"{got}")
+            check(len(occurrences(env, pid)) == 1, "the press did not save the schedule once")
+    finally:
+        api.ahead = 0
+    for lower in (0, 40):
+        restarted_numbers(env, lower)
+        env.stop_worker()
+        name = f"Lost {tag()}"
+        for text in (f"Schedule {name} tomorrow at 6:00 AM", "/today", "/rules"):
+            api.user_send(text)
+        age(env, 300)
+        off_for(env, 300)
+        api.user_send("/tomorrow")
+        mark = api.mark()
+        env.restart(kill=False)
+        got = _replies(env, mark, "off", "/tomorrow")
+        check(got[0] == OFF_MESSAGE and "Tomorrow," in got[1] and not by_title(env, name), f"{got}")
+    running(env)
+
+
+def idle_crash(env):
+    """A crash at each point between receiving, recording, saving, replying, finishing and confirming, with rising and with lower numbers:
+    a payment and a routine record are saved once and never answered twice."""
+    from . import arogya, companion, vittiya
+    api = env.api
+    vittiya.switch(env)
+    arogya.switch(env)
+    # point: how often "Saved" reaches the owner. Without its reply the owner hears that the answer may not have arrived.
+    for n, (point, replies) in enumerate(dict(received=1, recorded=1, saved=0, replied=1, answered=1, finished=1).items()):
+        title, _ = companion.make(env, "Water", 11, minute=5 * n)
+        bill, routine = vittiya.link(env, title), ("Walk", "Swim", "Row", "Piano", "Stretch", "Dance")[n]
+        arogya.track(env, routine, 3)
+        for text, saved, count in (
+                (f"Paid {title} bill {310 + n}", f"₹{310 + n}", ("SELECT count(*) FROM beta.bill_payment WHERE bill=%s", bill)),
+                (f"did {routine} {40 + n} minutes", f"{40 + n} min", ("SELECT count(*) FROM beta.routine_record WHERE routine=%s", arogya.key(env, routine)))):
+            restarted_numbers(env, 40 * (n % 2))
+            mark, hook = api.mark(), Crash(env, point, saved)
+            number = api.user_send(text)
+            hook.wait(number)
+            env.restart(kill=False)
+            api.user_send("/tomorrow")
+            wait_notice(env, mark, "Tomorrow,", 20)
+            idle(env)
+            check(env.q(count[0], (count[1],)) == [(1,)], f"{point}: {text!r} was saved {env.q(count[0], (count[1],))} times")
+            check(len(notices(env, mark, saved)) == replies, f"{point}: {notices(env, mark, saved)}")
+            check(env.q("SELECT count(*),bool_and(completed) FROM beta.poll_receipt WHERE request>"
+                        "(SELECT max(request)-2 FROM beta.poll_receipt)") == [(2, True)], f"{point}: receipts")
+        running(env)
+
+
+class Crash:
+    """End the worker at one point of one message. A lock in the database stands for the crash where only the database is involved: the
+    worker gives up after two seconds, with everything before it committed."""
+
+    def __init__(self, env, point, reply):
+        self.env, self.point, self.reply, self.hold = env, point, reply, None
+        self.real = env.api.get_updates, env.api.handle
+        self.head = None
+        env.api.get_updates, env.api.handle = self.updates, self.handle
+        time.sleep(1.5)                                     # the look that is under way ends first
+
+    def block(self, table):
+        self.hold = self.env.pg.connect()
+        self.hold.execute("BEGIN")
+        self.hold.execute(f"LOCK TABLE beta.{table} IN EXCLUSIVE MODE")
+
+    def updates(self, body):
+        if self.point == "finished" and self.head and body.get("offset") == self.head + 1:
+            self.env.kill_worker()
+            return dict(ok=True, result=[])
+        got = self.real[0](body)
+        if got["result"] and self.head is None:
+            self.head = got["result"][0]["update_id"]
+            if self.point == "received":
+                self.env.kill_worker()
+            if self.point == "recorded":
+                self.block("last_look")
+        return got
+
+    def handle(self, method, body):
+        if method == "sendMessage" and self.reply in body["text"]:
+            if self.point == "saved":
+                self.env.kill_worker()
+                return "drop", None
+            if self.point == "answered":
+                self.block("poll_receipt")
+            got = self.real[1](method, body)
+            if self.point == "replied":
+                self.env.kill_worker()
+            return got
+        return self.real[1](method, body)
+
+    def wait(self, number):
+        try:
+            self.env.proc.wait(30)
+            check(self.head == number, "another update was interrupted")
+        finally:
+            del self.env.api.get_updates, self.env.api.handle
+            if self.hold:
+                self.hold.rollback()
+                self.hold.close()
+
+
+def idle_cutover(env):
+    """The first look after the upgrade, with Telegram's clock ahead, equal and behind the laptop's: the last message of the program
+    before comes again, finished or only answered. It is not answered or saved again, and a new lower message is answered."""
+    from copy import deepcopy
+    from . import companion, vittiya
+    api = env.api
+    vittiya.switch(env)
+    try:
+        for n, (ahead, finished_) in enumerate((a, f) for a in (45, 0, -20) for f in (True, False)):
+            title, _ = companion.make(env, "Phone", 12, minute=5 * n)
+            bill = vittiya.link(env, title)
+            idle(env)
+            api.ahead = ahead
+            api.next_update = env.q("SELECT max(request) FROM beta.poll_receipt")[0][0] + 5     # as before the upgrade: both numbers are equal
+            with api.cond:
+                number = api.user_send(f"Paid {title} bill {510 + n}")
+                last = deepcopy(api.updates[-1])
+            wait_notice(env, 0, f"₹{510 + n}", 20)
+            idle(env)
+            env.stop_worker()
+            env.admin.execute("TRUNCATE beta.poll_receipt")
+            env.admin.execute("UPDATE beta.cutover_progress SET cursor_id=%s", (number + finished_,))
+            mark = api.mark()
+            with api.cond:
+                api.updates[:], api.next_update = [last], number - 40
+                api.user_send("/tomorrow")
+            env.boot()
+            got = _replies(env, mark, "/tomorrow")
+            check("Tomorrow," in got[0], f"{got}")
+            check(env.q("SELECT count(*) FROM beta.bill_payment WHERE bill=%s", (bill,)) == [(1,)], "the payment was saved twice")
+            api.next_update = number + 1
+    finally:
+        api.ahead = 0
+    running(env)
+
+
 CASES = [("RL-SLOW-CLOCK", slow_clock), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
-         ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]
+         ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost),
+         ("RL-IDLE-CURSOR", idle_cursor), ("RL-IDLE-CUTOVER", idle_cutover), ("RL-IDLE-CRASH", idle_crash), ("RL-IDLE-BURST", idle_burst),
+         ("RL-IDLE-PAYMENT", idle_payment), ("RL-IDLE-IN-FLIGHT", idle_in_flight), ("RL-IDLE-REPLAY", idle_replay)]

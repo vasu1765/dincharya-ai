@@ -154,6 +154,34 @@ class UpgradeSession(unittest.TestCase):
             with self.assertRaisesRegex(U["Stop"], "STOP is not in place"):
                 U["operation_lock"]()
 
+    def test_the_running_service_of_the_app_is_refused_with_the_command_that_stops_it(self):
+        space, ran = U["Session"].source_checks.__globals__, []
+        session = mock.Mock(plan=dict(revision="a" * 40), t=dict(operator_root="operator"))
+        for found in ("b" * 12, ""):
+            def run(*argv, **_):
+                ran.append(argv)
+                return found if argv[:2] == ("docker", "ps") else ""
+            with mock.patch.dict(space, run=run):
+                if found:
+                    with self.assertRaisesRegex(U["Stop"], r"scripts/personal-api\.py stop"):
+                        U["Session"].source_checks(session)
+                    self.assertEqual(len(ran), 1)                    # before anything else
+                else:
+                    U["Session"].source_checks(session)
+                    self.assertEqual(ran[-1][0], "bash")
+        self.assertIn("label=com.docker.compose.project=dincharya-api", ran[0])
+
+    def test_the_migration_record_chooses_the_step_from_milestone_10_or_from_r1(self):
+        stages = U["release"]()["STAGES"]
+        for installed, scope, files in ((9, "M10_M11_SCOPE", ["e0048_00", "e0049_00"]), (10, "M11_SCOPE", ["e0049_00"])):
+            record = self.write("migration.json", canonical(dict(scope=stages[installed].migration)))
+            self.assertEqual(U["upgrade_scope"](dict(migration=str(record))), U[scope])
+            stage = stages[U["STAGE"][U[scope]]]
+            self.assertEqual([name[:8] for name, _, _ in stage.chain(U["REPO"])], files)
+            self.assertTrue(stage.schema.startswith(stages[installed].result.rstrip(";")))
+            text = " ".join(text for _, text in U["PROCEDURES"][U[scope]][0])
+            self.assertTrue(all(name in text for name in files))
+
     def test_an_interrupted_upgrade_starts_again_until_its_cutover(self):
         space, revision, made, changed = U["next_attempt"].__globals__, "b" * 40, [], [True]
 
@@ -169,7 +197,8 @@ class UpgradeSession(unittest.TestCase):
             self.write(f"{work.name}/progress.json", canonical(dict(state, done=list(done), started=started, results={})))
             return work / "session-plan.json"
 
-        with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render, database_changed=lambda _: changed[0]):
+        with mock.patch.dict(space, STATE=self.dir, personal_target=target, render=render, database_changed=lambda _: changed[0],
+                             upgrade_scope=lambda _: U["M10_M11_SCOPE"]):
             plan = lambda: U["next_attempt"](revision)[0]
             self.assertEqual(plan().parent.name, "m2-release-" + "b" * 12)
             ends(1, ["BACKUP"])                                  # nothing changed yet: afresh, with the migration

@@ -123,20 +123,31 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh = RUNNER["STAGES"]
+        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, direct = RUNNER["STAGES"]
         scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration, fourth.rehearsal,
                   fourth.migration, fifth.rehearsal, fifth.migration, sixth.rehearsal, sixth.migration, seventh.rehearsal, seventh.migration,
                   eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration, tenth.rehearsal, tenth.migration,
-                  eleventh.rehearsal, eleventh.migration]
-        self.assertEqual(len(set(scopes)), 22)
+                  eleventh.rehearsal, eleventh.migration, twelfth.rehearsal, twelfth.migration,
+                  direct.rehearsal, direct.migration]
+        self.assertEqual(len(set(scopes)), 26)
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth,
                                                                                fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth,
-                                                                               tenth, tenth, eleventh, eleventh])
+                                                                               tenth, tenth, eleventh, eleventh, twelfth, twelfth, direct, direct])
+        self.assertIn("beta.poll_receipt') IS  NULL", eleventh.schema)
+        self.assertIn("beta.poll_receipt') IS NOT NULL", eleventh.result)
+        self.assertEqual([name[:8] for name, _, _ in eleventh.chain(ROOT)], ["e0048_00"])
         for name in ("beta.reading()", "beta.reader_scope()", "beta.calendar(bigint,bigint,date,date)"):
-            self.assertIn(f"{name}') IS  NULL", eleventh.schema)
-            self.assertIn(f"{name}') IS NOT NULL", eleventh.result)
-        self.assertTrue(eleventh.schema.startswith(tenth.result.rstrip(";")))
-        self.assertEqual([name[:8] for name, _, _ in eleventh.chain(ROOT)], ["e0049_00"])
+            self.assertIn(f"{name}') IS  NULL", twelfth.schema)
+            self.assertIn(f"{name}') IS NOT NULL", twelfth.result)
+        self.assertTrue(twelfth.schema.startswith(eleventh.result.rstrip(";")))
+        self.assertEqual([name[:8] for name, _, _ in twelfth.chain(ROOT)], ["e0049_00"])
+        # Milestone 10 reaches M11 in one step that equals both, and ends at the same schema.
+        self.assertEqual(direct.chain(ROOT), eleventh.chain(ROOT) + twelfth.chain(ROOT))
+        self.assertEqual(direct.result, twelfth.result)
+        self.assertTrue(direct.schema.startswith(tenth.result.rstrip(";")))
+        for name in ("beta.poll_receipt", "beta.calendar(bigint,bigint,date,date)"):
+            self.assertIn(f"{name}') IS  NULL", direct.schema)
+        self.assertEqual(len({stage.schema for stage in RUNNER["STAGES"]}), 13)
         for name in ("adhyayan.card", "adhyayan.card_attempt", "beta.yesterday(bigint,bigint)", "beta.routine_step_list"):
             self.assertIn(f"{name}') IS  NULL", tenth.schema)
             self.assertIn(f"{name}') IS NOT NULL", tenth.result)

@@ -35,6 +35,7 @@ SUFFIX = {
     "database/experimental/m9/MANIFEST.sha256": ["e0044_00_chintan.sql"],
     "database/experimental/m10/MANIFEST.sha256": ["e0045_00_cards.sql", "e0045_01_reveal_receipts.sql",
                                                   "e0046_00_yesterday.sql", "e0047_00_routine_steps.sql"],
+    "database/experimental/poll_order/MANIFEST.sha256": ["e0048_00_poll_order.sql"],
     "database/experimental/m11/MANIFEST.sha256": ["e0049_00_reader.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
