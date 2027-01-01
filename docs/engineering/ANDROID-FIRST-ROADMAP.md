@@ -22,7 +22,7 @@ Current release and acceptance authority stays with the owner. Reconcile the exa
 | Milestone | Scope and acceptance outcome |
 | --- | --- |
 | M8–M10 (existing) | Finish existing Vittiya, Atma-Chintan and integration/reliability assignments. Resolve observed Telegram non-response and cross-domain routing. Retain prior acceptance and release evidence; record remaining limits honestly. No Android implementation during this cycle. |
-| M11 Android foundation | API contracts and shared services; Android project, theme, navigation, single-owner access, dashboard, basic read-only offline cache. A repeatable build, disposable backend and on-device APK smoke test. |
+| M11 Android foundation | API contracts and shared services; Android project, theme, navigation, single-owner access, dashboard, simple read-only offline cache. A repeatable build, disposable backend and on-device APK smoke test. |
 | M12 Dincharya Android | Day/week/month calendar, Panchang and lunar recurrence, schedule creation/edit/pause/cancel, conflict preview/confirm, reliable notifications with shared delivery state. |
 | M13 Arogya 2.0 | Owner-defined workout/yoga routines and steps, sets/reps/weights, running distance/duration/pace, meal notes and optional nutrient estimates from known data, weight/measurements, water and sleep logs, weekly/monthly trends. No diagnosis or treatment; no arbitrary health advice. |
 | M14 Adhyayan 2.0 | Multiple study sessions with atomic confirmation, owner-written learning cards, revision, interactive quizzes/assessments, topic/goal progress and study reports. |
