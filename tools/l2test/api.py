@@ -104,8 +104,9 @@ def fill(env):
     check(env.q("SELECT count(*) FROM beta.proposal WHERE state='paused'") == [(2,)], "not paused")
     study.make(env, "Algebra", "Matrices", "Vectors")
     study.save(env, study.ask(env, "/done Matrices 25 min"), "Report saved")
-    title, names["Walk"] = companion.make(env, "Walk", 7)
-    companion.pressed(env, companion.remind(env, title, names["Walk"]), "Done", "Done.")
+    title, walk = companion.make(env, "Walk", 7)
+    companion.pressed(env, companion.remind(env, title, walk), "Done", "Done.")
+    names["Walk"] = UUID(walk)
     arogya.switch(env)
     arogya.track(env, "Walk", 3)
     tap(env, ask(env, "/steps Walk | Pack bag", "Save your steps"), "Save")
@@ -349,7 +350,7 @@ def after_upgrade(env, title):
     """For L3: the migrated database answers the reader beside the started bot, and the grants are complete."""
     with reader(env) as call:
         rows = call("calendar", today(), today() + timedelta(days=41))
-        found = [row for row in rows if row[2] == title]
+        found = [row for row in rows if row[2] == title and row[4].astimezone(IST).date() == today()]      # the test moved this date to today
         check(len(found) == 1 and found[0][8] and [r["state"] for r in found[0][9]] == ["sent"], f"{found}")
         check([row[3] for row in call("bill_totals", today().year)] == [4200], "the payment")
     grants(env)
