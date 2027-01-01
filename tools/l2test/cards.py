@@ -87,7 +87,7 @@ def exported(env):
     env.api.add_fault("deliver-drop", contains=ANSWER)
     lost = tap(env, front, "Reveal")
     check(any(e["outcome"] == "deliver-drop" for e in lost), "lost acknowledgement fault unused")
-    answer = next(m for m in env.api.messages.values() if ANSWER in m["text"] and m["text"].startswith("Your answer:"))
+    answer = [m for m in env.api.messages.values() if ANSWER in m["text"] and m["text"].startswith("Your answer:")][-1]    # not another case's
     button = answer["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
     env.restart(kill=True)
     said = texts(press(env, answer["message_id"], button))
