@@ -1,5 +1,6 @@
 package app.dincharya.ui.calendar
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -82,6 +83,19 @@ class CalendarScreenTest {
     }
 
     @Test
+    fun `a week and a month without the Panchang say so`() {
+        val base = FakeRepository()
+        val view = mutableStateOf(CalendarView.Week)
+        val data = dataOf(object : Repository by base {
+            override fun panchangMonth(month: YearMonth): Flow<Loaded<PanchangMonth>> = flowOf(Loaded(problem = Problem.CalendarAway))
+        })
+        compose.show { CalendarScreen(data, nav, view.value, null) }
+        says("Tithi and sunrise are not available now."); silent("could not be read")
+        view.value = CalendarView.Month
+        far("Tithi and sunrise are not available now."); says("Tuesday 9 February, today, 3 appointments"); silent("could not be read")
+    }
+
+    @Test
     fun `offline a day without saved appointments is not a free day`() {
         val base = FakeRepository(saved = true, problem = Problem.NotReachable)
         day("2027-03-20", base)                                          // the moons of March are saved, its second half is not
@@ -147,7 +161,8 @@ class CalendarScreenTest {
     @Test
     fun `a week across two months, and its empty days`() {
         start(CalendarView.Week, "2027-03-31", FakeRepository("agenda.empty"))
-        says("29 Mar – 4 Apr"); says("Monday 29 March, Krishna Saptami"); far("Thursday 1 April"); says("nothing planned")
+        says("29 Mar – 4 Apr"); says("Monday 29 March, Krishna Saptami"); far("Thursday 1 April")
+        compose.onNode(hasText("Thursday 1 April", substring = true) and hasText("nothing planned", substring = true)).assertExists()
     }
 
     @Test
