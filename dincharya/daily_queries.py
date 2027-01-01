@@ -116,10 +116,11 @@ LUNAR_QUESTION = (r"(?:what (?:is|are|does)|explain|meaning of)(?: an?| the)? (?
 
 def host_facts(path):
     """What the host script wrote before the last start of the bot (docs/engineering/M5-HEALTH.md): `maintenance`, the last restore
-    `check` and the last one that `passed`, and `copy` with `at` and `passed` when the owner set it up. Raises when something is wrong."""
+    `check` and the last one that `passed`, and `copy` with `at` and `passed` when the owner set it up. `approval_end` is only in the file for
+    the app's service; the bot has it from the approval itself. Raises when something is wrong."""
     facts = json.loads(path.read_bytes())
     copy = facts.get("copy")
-    return dict(maintenance=facts["maintenance"], check=facts["check"], passed=facts["passed"],
+    return dict(maintenance=facts["maintenance"], check=facts["check"], passed=facts["passed"], approval_end=facts.get("approval_end"),
                 copy=dict(at=copy["at"], passed=copy["passed"]) if copy else None)
 
 
