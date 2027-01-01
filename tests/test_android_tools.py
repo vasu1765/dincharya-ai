@@ -16,8 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
 class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
-        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (e2e, ["--backend", "x"])):
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (start_window, []), (e2e, ["--backend", "x"])):
             for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])
@@ -318,6 +318,14 @@ class Pictures(Base):
     def test_it_waits_its_turn(self):
         self.patch(winrun, "under_idle_run", lambda: False)
         self.assertEqual(quiet(pictures.main, [])[0], 2)
+
+
+class StartWindow(Base):
+    def test_a_flash_of_the_other_theme_is_found(self):
+        rows = start_window.frames("1798750000000 aa bb cc ff\nnoise\n1798750000120 f4 f6 f4 ff\n1798750000300 10 18 17 ff\n")
+        self.assertEqual(rows[1:], [(120, (0xF4, 0xF6, 0xF4)), (300, (0x10, 0x18, 0x17))])
+        self.assertEqual(start_window.wrong(rows, "Dark"), rows[1:2])
+        self.assertEqual(start_window.wrong(rows, "Light"), rows[2:])
 
 
 class Preflight(Base):
