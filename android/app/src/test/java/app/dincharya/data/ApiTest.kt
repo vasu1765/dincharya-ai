@@ -55,7 +55,7 @@ class ApiTest {
         val asked = server.takeRequest()
         assertEquals("POST /v1/ask", "${asked.method} ${asked.url.encodedPath}")
         assertEquals(null, asked.url.query)
-        assertEquals("""{"text":"आज \\"योग\\"?"}""", asked.body!!.utf8())
+        assertEquals("""{"text":"आज \"योग\"?"}""", asked.body!!.utf8())
         assertEquals("Bearer $TOKEN", asked.headers["Authorization"])
     }
 

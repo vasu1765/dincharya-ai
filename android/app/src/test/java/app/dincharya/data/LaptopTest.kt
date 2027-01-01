@@ -168,15 +168,16 @@ class LaptopTest {
         runCurrent()
         assertEquals(Problem.NotReachable, seen.last().problem)
         val before = seen.size
-        advanceTimeBy(60_000)
+        val asked = wire.asked.size
+        advanceTimeBy(61_000)
+        assertEquals(asked + 1, wire.asked.size)
         assertEquals(before, seen.size)
         wire.failure = null
         advanceTimeBy(60_000)
         assertNull(seen.last().problem)
         assertFalse(seen.last().saved)
-        val asked = wire.asked.size
         advanceTimeBy(600_000)
-        assertEquals(asked, wire.asked.size)
+        assertEquals(asked + 2, wire.asked.size)
     }
 
     @Test
