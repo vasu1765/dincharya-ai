@@ -1,0 +1,143 @@
+package app.dincharya.ui.dashboard
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import app.dincharya.core.IST
+import app.dincharya.data.FakeRepository
+import app.dincharya.data.Loaded
+import app.dincharya.data.Problem
+import app.dincharya.data.Repository
+import app.dincharya.data.Today
+import app.dincharya.data.exampleClock
+import app.dincharya.ui.Language
+import app.dincharya.ui.March
+import app.dincharya.ui.Recorder
+import app.dincharya.ui.assertReadable
+import app.dincharya.ui.dataOf
+import app.dincharya.ui.show
+import java.time.Clock
+import java.time.Instant
+import kotlinx.coroutines.flow.map
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class TodayScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+    private val nav = Recorder()
+
+    private fun start(repository: Repository = FakeRepository(), clock: Clock = exampleClock) = compose.show { TodayScreen(dataOf(repository, clock), nav) }
+    private fun says(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
+    private fun silent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+    private fun far(text: String) = compose.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = true))
+
+    @Test
+    fun `the day, its moon, its appointments and the parts lead on`() {
+        start()
+        says("9 February"); says("Tuesday"); says("Shukla Tritiya at sunrise")
+        silent("Shukla Tritiya from")                                    // it began before sunrise: it is named already
+        says("Now 7:05 AM"); says("next topic Matrices")
+        compose.onNodeWithText("4:00 PM to 4:45 PM, Dentist").performClick()
+        for (part in listOf("Learning", "Routines", "Bills", "Reflection")) { far(part); compose.onNodeWithText(part, substring = true).performClick() }
+        compose.onNodeWithContentDescription("Connected, as of 7:05 AM. Opens connection").performClick()
+        assertEquals(
+            listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004", "area/learning", "area/routines", "area/bills", "area/reflection", "settings"), nav.opened,
+        )
+        silent("may not have arrived on")
+    }
+
+    @Test
+    fun `what is over is one line, and opens`() {
+        start(clock = Clock.fixed(Instant.parse("2027-02-09T11:45:00Z"), IST))         // 5:15 PM
+        says("Now 5:15 PM"); silent("Yoga, over")
+        compose.onNodeWithText("2 earlier today").performClick()
+        says("7:30 AM to 8:00 AM, Yoga, over")
+    }
+
+    @Test
+    fun `no appointments, and no parts that are off`() {
+        start(FakeRepository("dashboard.empty"))
+        says("No appointments today.")
+    }
+
+    @Test
+    fun `a part that is off has no line`() {
+        start(FakeRepository("dashboard.parts-off"))
+        for (part in listOf("Learning", "Routines", "Bills", "Reflection")) silent(part)
+        says("Dentist")
+    }
+
+    @Test
+    fun `without the Panchang the appointments stay`() {
+        start(FakeRepository("dashboard.no-panchang"))
+        says("Tithi and sunrise are not available now."); says("Dentist"); silent("Sunset")
+    }
+
+    @Test
+    fun `no saved list for today is not a free day`() {
+        val base = FakeRepository(saved = true, problem = Problem.NotReachable)
+        start(object : Repository by base {
+            override fun today() = base.today().map { it.copy(data = it.data!!.copy(appointments = null)) as Loaded<Today> }
+        })
+        says("No saved list for today."); silent("No appointments"); says("Offline · as of 7:05 AM")
+    }
+
+    @Test
+    fun `offline with nothing saved offers to try again`() {
+        val away = FakeRepository(problem = Problem.NotReachable)
+        start(away)
+        says("This was not saved on the phone.")
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals(1, away.refreshed)
+        compose.onNodeWithContentDescription("Offline. Opens connection").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an unreadable answer keeps the saved day`() {
+        start(FakeRepository(saved = true, problem = Problem.Unexpected))
+        says("The laptop answered, but this could not be read."); says("Dentist"); silent("Offline · as of")
+    }
+
+    @Test
+    fun `loading shows nothing at first, then the grey lines`() {
+        compose.mainClock.autoAdvance = false
+        start(FakeRepository(loading = true))
+        compose.onNodeWithTag("loading").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag("loading").assertExists()
+    }
+
+    @Test
+    fun `a missing token leads to the connection`() {
+        start(FakeRepository(problem = Problem.NotConnected))
+        compose.onNodeWithText("Connect").performClick()
+        assertEquals(listOf("settings/connection"), nav.opened)
+    }
+
+    @Test
+    fun `what needs attention stands above the list and opens the status`() {
+        start(FakeRepository("health.trouble"))
+        says("Reminders are stopped. See Settings."); says("1 date on hold"); says("Approval ends on 12 Feb")
+        compose.onNodeWithText("1 reminder may not have arrived").performClick()
+        assertEquals(listOf("settings/status"), nav.opened)
+    }
+
+    @Test
+    fun `nothing is cut at 200 percent, in Hindi too`() {
+        compose.show(Language.Hindi, 2f) { March().let { TodayScreen(dataOf(it, it.clock), nav) } }
+        compose.assertReadable()
+        far("चिंतन")
+        compose.assertReadable()
+    }
+}
