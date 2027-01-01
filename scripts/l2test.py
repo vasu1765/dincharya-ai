@@ -23,6 +23,7 @@ def main(argv=None):
     p.add_argument("--m8", action="store_true", help="include the M8 bills migration")
     p.add_argument("--m9", action="store_true", help="include the M9 reflection migration")
     p.add_argument("--m10", action="store_true", help="include the M10 migration (cards, yesterday, routine steps)")
+    p.add_argument("--r1", action="store_true", help="include the R1 migration (Telegram's numbers can start lower)")
     p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
     p.add_argument("--keep-on-failure", action="store_true")
     p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
@@ -33,7 +34,7 @@ def main(argv=None):
                  "cards": cards, "history": history, "steps": routine_steps}[args.suite].CASES
         if args.mode == "live":
             p.error(f"the {args.suite} suite runs offline only")
-        args.m10 = True                 # all need the current schema
+        args.r1 = True                  # all need the current schema
         chosen = [c for c in suite if not args.case or c[0] in args.case]
         if len(chosen) != len(set(args.case or [c[0] for c in suite])):
             p.error("unknown case id")
@@ -91,6 +92,8 @@ def run_group(group, args, live=None, api_factory=None):
         options = {**options, "m9": True}
     if getattr(args, "m10", False):
         options = {**options, "m10": True}
+    if getattr(args, "r1", False):
+        options = {**options, "r1": True}
     env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
     results = []
     try:
