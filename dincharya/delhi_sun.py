@@ -11,6 +11,10 @@ def sun_times(kernel, day, dawns):
         dusks = _sunsets(kernel, day)
     except ValueError:                                      # astronomy.Unsupported included
         dusks = ()
+    return agreed_times(dawns, dusks)
+
+
+def agreed_times(dawns, dusks):
     return dict(sunrise_at=_agreed(dawns, min), sunset_at=_agreed(dusks, max))
 
 
@@ -20,15 +24,20 @@ def _agreed(times, choose):
 
 
 def _sunsets(kernel, day):
+    from prototypes.panchang.astronomy import Astronomy
+    with Astronomy(kernel) as astronomy:
+        return sunsets(astronomy, day)
+
+
+def sunsets(astronomy, day):
     from skyfield import almanac
     from dincharya.historical_intent import civil_start
-    from prototypes.panchang.astronomy import MODELS, Astronomy, Unsupported, aware
-    with Astronomy(kernel) as astronomy:
-        first, last = (astronomy.ts.from_datetime(civil_start(day + timedelta(days=n))) for n in (0, 1))
-        found = []
-        for horizon in MODELS.values():
-            times, real = almanac.find_settings(astronomy.observer, astronomy.sun, first, last, horizon_degrees=horizon)
-            if len(times) != 1 or not bool(real[0]):
-                raise Unsupported("Missing or ambiguous sunset")
-            found.append(aware(times[0].utc_datetime()))
-        return found
+    from prototypes.panchang.astronomy import MODELS, Unsupported, aware
+    first, last = (astronomy.ts.from_datetime(civil_start(day + timedelta(days=n))) for n in (0, 1))
+    found = []
+    for horizon in MODELS.values():
+        times, real = almanac.find_settings(astronomy.observer, astronomy.sun, first, last, horizon_degrees=horizon)
+        if len(times) != 1 or not bool(real[0]):
+            raise Unsupported("Missing or ambiguous sunset")
+        found.append(aware(times[0].utc_datetime()))
+    return found

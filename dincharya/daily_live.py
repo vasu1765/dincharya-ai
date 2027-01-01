@@ -1122,16 +1122,6 @@ class LiveReview(AnswerButtons,PersonalReview):
     def legacy_conflict_heading(self,proposal):
         return self.gregorian_summary(proposal) if getattr(self,"gregorian_recurrence",False) else ""
 
-    def gregorian_summary(self,rule,clock=None):
-        found=self.gregorian_rule(rule)
-        return found.summary(clock) if found is not None else ""
-
-    def gregorian_rule(self,rule):
-        from dincharya.gregorian import GregorianRecurrence
-
-        spec,=self.conn.execute("SELECT beta.ui_gregorian_spec(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()
-        return GregorianRecurrence.from_payload(spec) if spec is not None else None
-
     def send_unified_notice(self):
         router=getattr(self,"conflict_router",None)
         if router is not None:

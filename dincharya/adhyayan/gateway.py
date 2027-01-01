@@ -559,13 +559,13 @@ class Study:
             self.find_goal(None, goals)
         blocks = []
         for g in goals:
-            upcoming = next((t["title"] for t in g["topics"] if t["state"] in ("pending", "in_progress")), None)
+            upcoming = next_topic(g)
             plan = g["plan"]
             when = (f"{datetime.fromisoformat(plan['next']).astimezone(IST):%a %d %b %Y, %H:%M}" if plan and plan["next"] else None)
             blocks.append("\n".join([
                 g["title"] + (" · finished" if g["state"] == "completed" else f" · by {day_text(g['target_date'])}" if g["target_date"] else ""),
                 f"{_done(g)} of {len(g['topics'])} topics done · {g['minutes']} min reported",
-                f"Next topic: {upcoming or 'none'}",
+                f"Next topic: {upcoming['title'] if upcoming else 'none'}",
                 "Next session: " + (when or ("plan paused" if plan and plan["state"] == "paused" else "none planned")),
                 f"Revision due: {len(_due([g], today))}"]))
         if f["goal"] and goals[0]["topics"]:
@@ -595,16 +595,20 @@ class Study:
             lines = ["Nothing is due for revision today." + (f" Next: {later[0][1]} on {day_text(later[0][0])}." if later else "")]
         return self.review.reply(request, fit("\n".join(lines)))
 
+    def today(self, now):
+        """([(goal, its next topic)] of the goals with an active plan, [(goal, topic)] due for revision)."""
+        goals = self.goals()
+        return ([(g, t) for g in goals if g["state"] == "active" and g["plan"] and g["plan"]["state"] == "active" for t in [next_topic(g)] if t],
+                _due(goals, now.astimezone(IST).date()))
+
     def agenda_note(self, now):
         """One line for /today. Reading never records progress."""
         if not self.enabled():
             return ""
-        today, goals = now.astimezone(IST).date(), self.goals()
-        lines = [f"{g['title']}: next topic {t['title']}" for g in goals if g["state"] == "active" and g["plan"] and g["plan"]["state"] == "active"
-                 for t in [next((t for t in g["topics"] if t["state"] in ("pending", "in_progress")), None)] if t]
-        due = len(_due(goals, today))
+        following, due = self.today(now)
+        lines = [f"{g['title']}: next topic {t['title']}" for g, t in following]
         if due:
-            lines.append(f"Revision due: {due} · /review")
+            lines.append(f"Revision due: {len(due)} · /review")
         return "\n\nStudy\n" + "\n".join(lines[:10]) if lines else ""
 
     # -- generated practice (mock only) --------------------------------------------------------------------------
@@ -846,6 +850,10 @@ def _goal_text(level, target, weekly):
 
 def _done(goal):
     return sum(t["state"] == "done" for t in goal["topics"])
+
+
+def next_topic(goal):
+    return next((t for t in goal["topics"] if t["state"] in ("pending", "in_progress")), None)
 
 
 def _due(goals, today):

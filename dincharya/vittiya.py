@@ -294,21 +294,30 @@ class Vittiya(Tracker):
                 result.setdefault(bill, []).append((occurrence, starts.astimezone(IST)))
         return result
 
+    def paid(self, year):
+        """Rows of (bill, name, number of payments, paise)."""
+        return self.sql("bill_totals(%s,%s,%s::integer)", year).fetchall()
+
     def totals(self, year, only=None):
-        rows = self.sql("bill_totals(%s,%s,%s::integer)", year).fetchall()
-        lines = [f"{name}: {count} paid · {money(value)}" for bill, name, count, value in rows if only is None or bill == only]
+        lines = [f"{name}: {count} paid · {money(value)}" for bill, name, count, value in self.paid(year) if only is None or bill == only]
         return "\n".join([f"Paid in {year}", *(lines or ["No payments."])])
+
+    def standing(self, today):
+        """(every unpaid date up to today, the next one of each bill within 31 days), as (bill, name, occurrence, date)."""
+        dates = self.open_dates(today + timedelta(days=31))
+        opened, coming = [], []
+        for bill, name, _ in self.bills():
+            rows = [(bill, name, occurrence, day) for occurrence, day in dates.get(bill, [])]
+            opened += [row for row in rows if row[3].date() <= today]
+            coming += [row for row in rows if row[3].date() > today][:1]
+        return opened, coming
 
     def summary(self, today, year):
         if year:
             return ui.fit(self.totals(year))
-        dates = self.open_dates(today + timedelta(days=31))
-        opened, coming = [], []
-        for bill, name, _ in self.bills():
-            days = [day for _, day in dates.get(bill, [])]
-            opened.extend(f"{name} · was due {due_text(day)}" for day in days if day.date() <= today)
-            if upcoming := next((day for day in days if day.date() > today), None):
-                coming.append(f"{name} · due {due_text(upcoming)}")
+        opened, coming = self.standing(today)
+        opened = [f"{name} · was due {due_text(day)}" for _, name, _, day in opened]
+        coming = [f"{name} · due {due_text(day)}" for _, name, _, day in coming]
         return ui.fit("\n\n".join(["\n".join(["Open", *(opened or ["None."])]),
                                    "\n".join(["Coming", *(coming or ["None."])]), self.totals(today.year)]))
 
