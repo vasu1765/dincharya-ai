@@ -114,21 +114,30 @@ LUNAR_QUESTION = (r"(?:what (?:is|are|does)|explain|meaning of)(?: an?| the)? (?
                   r"(?:ekadashi|एकादशी) (?:ka matlab |का मतलब |का अर्थ )?(?:kya (?:hoti )?hai|क्या (?:होती )?है)")
 
 
+def host_facts(path):
+    """What the host script wrote before the last start of the bot (docs/engineering/M5-HEALTH.md): `maintenance`, the last restore
+    `check` and the last one that `passed`, and `copy` with `at` and `passed` when the owner set it up. `approval_end` is only in the file for
+    the app's service; the bot has it from the approval itself. Raises when something is wrong."""
+    facts = json.loads(path.read_bytes())
+    copy = facts.get("copy")
+    return dict(maintenance=facts["maintenance"], check=facts["check"], passed=facts["passed"], approval_end=facts.get("approval_end"),
+                copy=dict(at=copy["at"], passed=copy["passed"]) if copy else None)
+
+
 def health_lines(path, approval_end, now):
-    """The operation facts in /status. The host script writes `path` before each start of the bot (docs/engineering/M5-HEALTH.md);
-    whatever is wrong with that file, only these lines say so."""
+    """The operation facts in /status. Whatever is wrong with the file of the host script, only these lines say so."""
     def moment(value):
         at = datetime.fromtimestamp(value, IST)
         return f"{ui.day(at)}, {ui.clock(at)}"
 
     try:
-        facts = json.loads(path.read_bytes())
+        facts = host_facts(path)
         checked, passed = facts["check"], facts["passed"]
         lines = [f"Last backup and maintenance: {moment(facts['maintenance'])}",
                  "Weekly restore check: " + ("not yet" if checked is None else f"passed {moment(checked)}" if checked == passed else
                                              f"FAILED {moment(checked)}. Last passed: {moment(passed) if passed else 'never'}. "
                                              "It is repeated every night.")]
-        if copy := facts.get("copy"):           # only when the owner set it up
+        if copy := facts["copy"]:
             made = copy["passed"]
             lines.append("Backup copy outside the laptop: " + (f"made {moment(made)}" if copy["at"] == made else
                          f"FAILED {moment(copy['at'])}. Last made: {moment(made) if made else 'never'}. The next one is tried tomorrow."))

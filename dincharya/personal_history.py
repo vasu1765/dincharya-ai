@@ -60,6 +60,17 @@ def lookup(question,detailed,kernel,wheel,*,structured=False,seconds=None):
     return json.loads(r.stdout) if structured else r.stdout
 
 
+def calendar_values(asked,kernel,wheel,*,seconds=None):
+    """The same calculation as values instead of text, for the API: {"day": ...} for "2027-02-09", {"days": [...]} for "2027-02"."""
+    from dincharya.attended_runtime import verify_wheel
+    verify_wheel(wheel)
+    r=child([sys.executable,"-I","-S","-B",str(Path(__file__).resolve()),str(wheel),str(kernel),"data"],input=asked,text=True,
+            env=_child_env(),cwd="/",timeout=30,seconds=seconds,capture_output=True,close_fds=True)
+    if r.returncode or not 0<len(r.stdout)<=8192:
+        raise RuntimeError("Calendar calculation unavailable")
+    return json.loads(r.stdout)
+
+
 def anniversary(rule,year,kernel,wheel,*,diagnostics=False):
     from dincharya.attended_runtime import verify_wheel
     verify_wheel(wheel)
@@ -74,7 +85,7 @@ def anniversary(rule,year,kernel,wheel,*,diagnostics=False):
 if __name__=="__main__":
     wheel,kernel,mode=sys.argv[1:]
     if not (sys.flags.isolated and sys.flags.no_site and Path(wheel).is_absolute() and Path(kernel).is_absolute()
-            and mode in ("detail","brief","structured-detail","structured-brief","guarded-anniversary","guarded-assessment")):
+            and mode in ("detail","brief","structured-detail","structured-brief","guarded-anniversary","guarded-assessment","data")):
         raise SystemExit(2)
     sys.path[:0]=[wheel,str(Path(__file__).resolve().parents[1])]
     sys.path.extend([sysconfig.get_path("purelib"),sysconfig.get_path("platlib")])
@@ -96,6 +107,21 @@ if __name__=="__main__":
             sys.stdout.write(json.dumps(result))
         except (Unsupported, Clarify, ValueError):
             sys.stdout.write('{ "status": "unqualified" }' if mode=="guarded-assessment" else "null")
+        raise SystemExit(0)
+    if mode=="data":
+        from datetime import date
+        asked=sys.stdin.read(11)
+        reader=HistoricalPanchang(calendar)
+        instant=lambda at: at and at.isoformat()
+        sun=lambda times: {name:instant(at) for name,at in times.items()}
+        if len(asked)==7:
+            days=reader.month(date.fromisoformat(asked+"-01"))
+            sys.stdout.write(json.dumps(dict(days=[dict(date=day.isoformat(),sunrise=tithi,**sun(times)) for day,times,tithi in days])))
+            raise SystemExit(0)
+        value=reader.read(historical_text(date.fromisoformat(asked).isoformat()+" Delhi"))
+        value.update(sun_times(kernel,date.fromisoformat(asked),value["dawns"]))
+        sys.stdout.write(json.dumps(dict(day={name:value.get(name) for name in ("sunrise","sunrise_months","transitions")}|
+                                         sun({name:value[name] for name in ("sunrise_at","sunset_at")}))))
         raise SystemExit(0)
     context=None
     try:

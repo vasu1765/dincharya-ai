@@ -1,0 +1,95 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "place": "New Delhi",
+  "festivals": [
+   {
+    "date": "2027-03-06",
+    "name": "Maha Shivaratri",
+    "tradition": "Delhi",
+    "source": "IMD Rashtriya Panchang, Drik Panchang"
+   },
+   {
+    "date": "2027-04-15",
+    "name": "Ram Navami",
+    "tradition": "Smarta and ISKCON",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2027-08-17",
+    "name": "Raksha Bandhan",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2027-08-25",
+    "name": "Janmashtami",
+    "tradition": "Smarta and Vaishnava",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2027-09-04",
+    "name": "Ganesh Chaturthi",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2027-10-09",
+    "name": "Dussehra",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2027-10-29",
+    "name": "Diwali",
+    "tradition": "Lakshmi Puja",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2028-02-23",
+    "name": "Maha Shivaratri",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, timeanddate.com"
+   },
+   {
+    "date": "2028-08-05",
+    "name": "Raksha Bandhan",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, timeanddate.com"
+   },
+   {
+    "date": "2028-08-13",
+    "name": "Janmashtami",
+    "tradition": "Smarta and Vaishnava",
+    "source": "Drik Panchang, timeanddate.com"
+   },
+   {
+    "date": "2028-08-23",
+    "name": "Ganesh Chaturthi",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, timeanddate.com"
+   },
+   {
+    "date": "2028-09-27",
+    "name": "Dussehra",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, timeanddate.com"
+   },
+   {
+    "date": "2028-10-17",
+    "name": "Diwali",
+    "tradition": "Lakshmi Puja",
+    "source": "Drik Panchang, timeanddate.com"
+   }
+  ],
+  "missing": [
+   {
+    "year": 2028,
+    "names": [
+     "Ram Navami"
+    ]
+   }
+  ]
+ }
+}

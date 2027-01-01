@@ -99,7 +99,7 @@ so the equality test of the probe becomes a permanent test. Never grant the obse
 ### Probe 2: Panchang as values
 
 Six dates (an ordinary day, Maha Shivaratri, Adhika month, Diwali, two others): the draft `data` mode gave values from which `concise` wrote **exactly the present text** each time.
-0.5 to 0.7 s a day, about 53 MB for that time. So: one calculation at a time, the last 64 days kept in memory, and no Tithi in the month view in v1.
+0.5 to 0.7 s a day, about 53 MB for that time. So: one calculation at a time, the last 64 days kept in memory. The month is one child as well (section 3).
 
 ## 3. API v1
 
@@ -107,16 +107,20 @@ Six dates (an ordinary day, Maha Shivaratri, Adhika month, Diwali, two others): 
 
 | Subject | Rule |
 | --- | --- |
-| Address | `http://127.0.0.1:8787/v1/...`; GET only; any other method gives 405 |
+| Address | `http://127.0.0.1:8787/v1/...`; GET, and POST for `/ask` only; any other method gives 405. No endpoint changes anything |
 | Access | `Authorization: Bearer TOKEN` on every path. No cookies, no CORS. `/docs` and `/openapi.json` are off outside tests |
 | Envelope | `{"as_of": string, "today": string, "data": object}` |
-| Instants | RFC 3339 with the offset `+05:30`, whole seconds |
+| Instants | RFC 3339 with the offset `+05:30`, whole seconds. In Panchang answers before 1946 the offset of that time |
 | Dates, clocks | `"2027-02-09"` and `"07:00"`, always IST |
 | Money | integer paise, names end in `_paise` |
 | Ids | opaque strings, also the numeric ones |
-| Nothing known | `null`. An empty list means "none" |
-| Part switched off | `"enabled": false`, and its lists are empty |
-| Words | JSON carries codes (`"sent"`); the app writes the words. Exception: `repeat_text`, made by the server, so the repeat rule exists once |
+| Nothing known | `null`. An empty list means "none". Every field is always present; `?` marks one that can be `null` |
+| Part switched off | `"enabled": false`, its lists are empty and its objects `null` |
+| Money on the screen | Amounts are always sent; the app hides them if the owner wants that |
+| A Tithi | Everywhere `{"ordinal": 1 to 30, "paksha": "shukla" or "krishna", "name"}`; 15 is Purnima, 30 Amavasya |
+| Weekdays | 1 is Monday, 7 is Sunday |
+| Examples | `tests/fixtures/api-v1/`: one file for each state, `index.json` lists them with path and status. They count where this page is silent |
+| Words | JSON carries codes (`"sent"`); the app writes the words. Exceptions: `repeat_text`, so the repeat rule exists once, and the answers of `/ask`, which are the bot's own |
 | Cache | `as_of` is the moment of the database picture. The app keeps the last answer for each path and shows its `as_of`. **No ETag in v1:** answers are a few KB |
 | Version | The path. New fields may appear and the app ignores unknown ones. Removing a field or changing its meaning needs `/v2` |
 | Size | `more: true` when a list was cut; never cut silently |
@@ -127,12 +131,12 @@ Error: `{"error": {"code": "invalid_parameter", "message": "to must be at most 4
 | --- | --- | --- |
 | 401 | `unauthorized` | Token missing or wrong |
 | 404 | `not_found` | Unknown path or id |
-| 405 | `method_not_allowed` | Not GET |
+| 405 | `method_not_allowed` | The path does not know this method |
 | 422 | `invalid_parameter` | Replaces FastAPI's own error format |
 | 500 | `internal` | Anything else; only the exception class goes to the log |
 | 503 | `database_unavailable` | No connection within 3 s, or a statement over 3 s |
 | 503 | `not_ready` | Wrong schema, or authority switched off after a restore |
-| 503 | `calendar_unavailable` | Panchang calculation failed; only for `/panchang/day` |
+| 503 | `calendar_unavailable` | Panchang calculation failed; only for `/panchang/...` and `/ask` |
 
 Validation messages name the parameter, never its value. Access logs are off: no titles or queries in logs.
 
@@ -144,13 +148,15 @@ No parameters. Reads `beta.health()`, `ui_projection_conflicts`, `recent_trouble
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{
  "api":"1.0","release":"0123456789ab","database":"ok",
  "bot":{"receiving":true,"sending":true},
- "reminders":{"due_now":0,"unconfirmed_7d":1,"missed_7d":0,"replies_unconfirmed_7d":0,"daily_unconfirmed_7d":0,"dates_on_hold":0},
+ "reminders":{"due_now":0,"unconfirmed_7d":1,"missed_7d":0,"replies_unconfirmed_7d":0,"daily_unconfirmed_7d":0,"dates_on_hold":0,
+  "events":[{"kind":"unconfirmed","title":"Yoga","starts":"2027-02-03T07:30:00+05:30"}]},
  "maintenance_at":"2027-02-09T03:31:00+05:30",
  "restore_check":{"at":"2027-02-07T03:40:00+05:30","passed_at":"2027-02-07T03:40:00+05:30"},
+ "backup_copy":{"at":"2027-02-09T03:45:00+05:30","passed_at":"2027-02-09T03:45:00+05:30"},
  "approval_ends":"2027-03-10T12:00:00+05:30"}}
 ```
 
-`database`: `ok`, `unavailable` or `not_ready`; then `bot` and `reminders` are `null`. Count distinct events, as `reliability.status_lines` does. Schedules that could not be projected are known only to the bot; they are not shown.
+`database`: `ok`, `unavailable` or `not_ready`; if not `ok`, `bot` and `reminders` are `null`. `events`: the newest 20 `unconfirmed` and `missed` ones, oldest first. A check failed when `at` differs from `passed_at?`. What the host did not report is `null`; `backup_copy` is `null` when none is set up. Count distinct events, as `reliability.status_lines` does. Schedules that could not be projected are known only to the bot; they are not shown.
 
 ### GET /v1/dashboard
 
@@ -162,15 +168,16 @@ No parameters. All database parts come from one transaction. `panchang` is `null
    "starts":"2027-02-09T07:30:00+05:30","ends":"2027-02-09T08:00:00+05:30","duration_minutes":30,"cancelled":false,"done":false,
    "reminders":[{"minutes_before":15,"due":"2027-02-09T07:15:00+05:30","state":"planned"}]}],
  "more":false,
- "panchang":{"sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:07:00+05:30","tithi":"Shukla Tritiya"},
- "routines":{"enabled":true,"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[]}]},
+ "panchang":{"sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:06:00+05:30","tithi_at_sunrise":{"ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"},
+  "changes":[{"at":"2027-02-09T01:06:00+05:30","ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"}]},
+ "routines":{"enabled":true,"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[],"days":[...]}]},
  "bills":{"enabled":true,"open":[{"bill_id":"5b0e6c1e-0000-4000-8000-000000000003","name":"Electricity","occurrence_id":"640","due":"2027-02-05T09:00:00+05:30"}],"coming":[]},
  "learning":{"enabled":true,"next":[{"goal_id":"5b0e6c1e-0000-4000-8000-000000000004","goal":"Algebra","topic_id":"5b0e6c1e-0000-4000-8000-000000000005","topic":"Matrices"}],"revision_due":2},
  "reflection":{"time":"21:30","questions":2,"written_7d":4,"skipped_7d":1}}}
 ```
 
 Reminder `state`: `planned`, `sent`, `unconfirmed`, `failed`, `missed`, `cancelled`, `unsettled` (due, not finished). `done` is the **Done** button of Telegram, not proof that something was done.
-"Over" and "now" are computed by the app from `starts` and `ends`. `not_marked` never means "not done".
+"Over" and "now" are computed by the app from `starts` and `ends`. `panchang` has the fields of `/panchang/day` that Today needs. `routines` is this week; on Monday it is last week, as in the morning message, and `week_start` says which. `next` names the next topic of each active goal with an active plan. Parts as in their own endpoints below.
 Today's reflection question is not shown: only `reserve_reflection` chooses it, and that writes.
 
 ### GET /v1/agenda?from=DATE&to=DATE
@@ -194,35 +201,49 @@ Default `active`. All at once; the database gives at most 100 active ones.
   "first_day":"2027-01-04","time":"07:30","duration_minutes":30,"reminders_before":[15],"next":"2027-02-09T07:30:00+05:30"}],"more":false}}
 ```
 
-`kind`: `once`, `daily`, `weekly`, `yearly`, `gregorian`, `lunar`. For a paused schedule the present function gives only id, revision and title; the other fields are `null`. Paused lunar schedules are missing there, as in Telegram; M12 decides about it.
+`kind`: `once`, `daily`, `weekly`, `yearly`, `gregorian`, `lunar`. Order: that of `/rules`, then paused ones. `first_day` is the date of a `once` schedule. `next?` is `null` when no date is planned yet. For a paused schedule the present function gives only id, revision and title; the other fields are `null`. Paused lunar schedules are missing there, as in Telegram; M12 decides about it.
 
 ### GET /v1/panchang/day?date=DATE
 
-Default today; 1900-01-01 to 2100-12-31. Delhi only.
+Default today; 1901-01-01 to 2100-12-31. Delhi only.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"date":"2027-02-09","place":"New Delhi",
- "sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:07:00+05:30",
- "tithi_at_sunrise":{"ordinal":3,"name":"Shukla Tritiya"},
+ "sunrise":"2027-02-09T07:04:00+05:30","sunset":"2027-02-09T18:06:00+05:30",
+ "tithi_at_sunrise":{"ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"},
  "month":{"purnimanta":{"name":"Magha","adhika":false},"amanta":{"name":"Magha","adhika":false}},
- "changes":[{"at":"2027-02-09T14:12:00+05:30","ordinal":4,"name":"Shukla Chaturthi"}],"festivals":[]}}
+ "changes":[{"at":"2027-02-09T01:06:00+05:30","ordinal":3,"paksha":"shukla","name":"Shukla Tritiya"}],"festivals":[]}}
 ```
 
-`tithi_at_sunrise`, `sunrise`, `sunset` and each month can be `null`: uncertain, never guessed. The example values are invented, not checked.
+`tithi_at_sunrise?`, `sunrise?`, `sunset?` and each month can be `null`: uncertain, never guessed. `changes`: each Tithi that begins on that date, also before sunrise. `festivals` as in `/festivals`.
+
+### GET /v1/panchang/month?month=YYYY-MM
+
+Default this month. Every date of one month, for the moons of the grid; a grid that shows days of two months asks twice. The first answer for a month takes about one second, later ones none.
+
+```json
+{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"month":"2027-03","place":"New Delhi","days":[
+ {"date":"2027-03-01","sunrise":"2027-03-01T06:47:00+05:30","sunset":"2027-03-01T18:21:00+05:30","tithi_at_sunrise":{"ordinal":24,"paksha":"krishna","name":"Krishna Navami"}}],
+ "festivals":[{"date":"2027-03-06","name":"Maha Shivaratri","tradition":"Delhi","source":"IMD Rashtriya Panchang, Drik Panchang"}]}}
+```
+
+`null` as above, by the same guard. Two dates can have the same Tithi, and a short Tithi can be at no sunrise.
 
 ### GET /v1/festivals?year=YEAR
 
-Without `year`: from today on, as `/observance upcoming`.
+Without `year`: from today on, as `/observance upcoming`. With it: the whole year, past dates too.
 
 ```json
-{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"place":"Delhi","festivals":[
+{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"place":"New Delhi","festivals":[
  {"date":"2027-03-06","name":"Maha Shivaratri","tradition":"Delhi","source":"IMD Rashtriya Panchang, Drik Panchang"}],
  "missing":[{"year":2028,"names":["Ram Navami"]}]}}
 ```
 
+`missing`: festivals without a checked date in a year that the list covers.
+
 ### GET /v1/yesterday
 
-`beta.yesterday`, so the answer is exactly that of Telegram. Details of other past days come from `/agenda`.
+`beta.yesterday`, so the answer is exactly that of Telegram. At most 15 appointments; `reminders` has one state for each, with the words of the dashboard. Details of other past days come from `/agenda`.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"date":"2027-02-08",
@@ -233,12 +254,18 @@ Without `year`: from today on, as `/observance upcoming`.
 
 | Endpoint | `data` |
 | --- | --- |
-| `/v1/learning` | `enabled: bool`, `goals: [{id, title, state, target_date?, weekly_minutes?, minutes, topics_done, topics, next_topic?, next_session?, plan_state?, revision_due}]` |
-| `/v1/learning/goals/{id}` | one goal and `items: [{id, position, title, state, score?, revise_on?}]`, `resources: [{topic_id, kind, title, locator?}]` |
-| `/v1/routines` | `enabled`, `weeks: [this week, last week]`, each `{week_start, items}` as in the dashboard |
-| `/v1/routines/{id}` | one routine and `steps: [string]` |
-| `/v1/bills?year=YEAR` | `enabled`, `open`, `coming` as in the dashboard, `paid: {year, items: [{bill_id, name, payments, amount_paise}], total_paise}` |
+| `/v1/learning` | `enabled`, `goals: [{id, title, state, target_date?, weekly_minutes?, minutes, topics_done, topics, next_topic?, next_session?, plan_state?, revision_due}]`; archived goals are left out |
+| `/v1/learning/goals/{id}` | `enabled`, `goal` as above, `items: [{id, position, title, state, score?, out_of?, revise_on?}]`, `resources: [{topic_id, kind, title, locator?}]`, `reports: [{day, topic, result, minutes?, score?, out_of?}]`, the newest 30 |
+| `/v1/routines` | `enabled`, `weeks: [this week, last week]`, each `{week_start, items: [{id, name, goal_days, marked_days, minutes, not_marked, days: seven of {date, planned, marked}}]}` |
+| `/v1/routines/{id}` | The same with only this routine, and `steps: [string]` |
+| `/v1/bills?year=YEAR` | `enabled`, `open`, `coming` as in the dashboard, `paid?: {year, items: [{bill_id, name, payments, amount_paise}], total_paise}`; default this year, 2000 to 2100 |
 | `/v1/reflection` | `time?`, `questions: [string]`, `written_7d`, `skipped_7d`. No diary text exists on the server |
+| `/v1/settings` | `language` (`en`, `hi`, `hinglish`), `place`, `timezone`, `lunar_convention?` (`purnimanta`, `amanta`), `intercalation?` (`ordinary`, `adhika`, `both`), `reminders_before?: [minutes]`, `usual_minutes?`, `morning_message?`, `parts: {learning, routines, bills, reflection}`, `study_windows: [{weekdays, from, to}]` |
+
+Goal `state`: `active`, `completed`. Topic `state`: `pending`, `in_progress`, `done`, `skipped`. `result`: `done`, `partial`, `skipped`, `quiz_result`. `plan_state?`: `active`, `paused`.
+`not_marked`: planned dates before today without a mark. It never means "not done", and the app says so. `minutes` counts only what was reported.
+`open`: due today or before, every unpaid date. `coming`: for each bill its next date within 31 days. Both by date.
+In settings `null` means "not chosen", and `reminders_before: []` "none". `parts.reflection` is true when a time is set.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"enabled":true,"open":[],"coming":[],
@@ -253,13 +280,34 @@ Without `year`: from today on, as `/observance upcoming`.
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"enabled":true,"weeks":[
- {"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[]}]},
+ {"week_start":"2027-02-08","items":[{"id":"5b0e6c1e-0000-4000-8000-000000000002","name":"Yoga","goal_days":5,"marked_days":1,"minutes":30,"not_marked":[],
+  "days":[{"date":"2027-02-08","planned":true,"marked":true},{"date":"2027-02-09","planned":true,"marked":false}]}]},
  {"week_start":"2027-02-01","items":[]}]}}
 ```
 
 ```json
 {"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"time":"21:30","questions":["What went well today?"],"written_7d":4,"skipped_7d":1}}
 ```
+
+### POST /v1/ask
+
+Body `{"text": "What is on today?"}`, 1 to 1000 characters, JSON. The question is read by the bot's own rules. Nothing is changed, drafted, logged or remembered: each question stands alone.
+
+```json
+{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","data":{"kind":"answer","text":"Wed, 10 Feb 2027 (IST)\nNo appointments.",
+ "link":"calendar/day/2027-02-10","language":"en","options":[],"proposal":null}}
+```
+
+| `kind` | `text` | The app |
+| --- | --- | --- |
+| `answer` | The bot's answer; also that a part is off | shows it, and `link?` under it |
+| `change` | The sentence as it was sent | says that it changes nothing, and offers the sentence for Telegram. Covers everything that would create, change, record or confirm, also settings, payments, `/quiz` and `/recall` |
+| `question` | What is unclear | shows `options: [{label, text}]` as buttons; each sends its `text` as a new question |
+| `unknown` | Why, in one sentence | shows it with its own examples |
+
+`link?` is a route of the app: `calendar/day/{date}`, `calendar/week/{date}`, `calendar/month/{month}`, `calendar/schedules`, `schedule/{id}`, `area/learning`, `area/learning/{id}`, `area/routines`, `area/routines/{id}`, `area/bills`, `area/reflection`, `settings`, `settings/status`.
+`language` is that of `text` (`en`, `hi`, `hinglish`), for reading aloud. When in doubt between `answer` and `change`, it is `change` or `unknown`. A bare date is a Panchang question, as in Telegram; an answer to an earlier question is not understood, because there is none.
+`proposal` is always `null` in M11. In M12 a `change` can carry `{id, revision, digest, preview, expires}` there, and the app answers with the id, the revision and the digest of what it showed.
 
 ### Never call these from the API
 
@@ -275,49 +323,66 @@ The database refuses the SQL ones: the observer has no right to them, and the tr
 
 ## 4. Process
 
-**Versions.** In the image of the bot (Python 3.12): `fastapi==0.168.3`, `uvicorn==0.58.0`, `starlette==1.10.0`, `pydantic==2.14.4`, `psycopg==3.2.13` (already there). From the index on 1 January 2027.
-FastAPI had ten releases in the last four days, so a version two weeks old is pinned. It now also demands `opentelemetry-api`; nothing is configured to send. All packages are pinned with hashes when the image is built. The set has not been installed or run yet: that is the first step of WP-C.
+**Versions.** In the image of the bot (Python 3.12): `fastapi==0.168.3`, `uvicorn==0.58.0`, `starlette==1.10.0`, `pydantic==2.14.4`, `psycopg==3.2.13` (already there). All packages are pinned with hashes in `ops/api-requirements.txt`.
+FastAPI also demands `opentelemetry-api`; nothing is configured to send.
+
+**First proofs, 1 January 2027, both passed.** The set builds on the bot's image in 9 s and adds 24 MB; `pip check` is clean. A container in an internal network and a second bridge answers on `127.0.0.1:8788` from WSL and from Windows (`curl.exe`, HTTP 200 in 26 ms), reaches its neighbour in the internal network, and needs 40 MB.
 
 **Container.** `ops/api-compose.yaml`, project `dincharya-api`, one service `api`:
 
 | Setting | Value |
 | --- | --- |
-| Image | Built once from the bot's image, which already has the astronomy packages, by `ops/api.Dockerfile`; then pinned by its id, `pull_policy: never` |
-| Command | `uvicorn dincharya.api.app:app --host 0.0.0.0 --port 8787 --workers 1 --limit-concurrency 8 --no-access-log` |
+| Image | `setup` builds `dincharya-api:HASH` on the bot's image, which already has the astronomy packages. HASH covers that image, the build recipe (in `personal-api.py`) and the lock file, so a release with other packages asks for `setup` and never runs with old ones. `pull_policy: never`. The bot's image also gets the name `dincharya-api-base`; **leave it**: it protects that image from a clean-up |
+| Command | `uvicorn dincharya.api.app:create --factory`, one worker, `--limit-concurrency 32`, no access log. Each answer runs in a worker thread, so a slow month holds up nobody. Above 32 connections uvicorn itself answers 503 in plain text |
 | Mounts, read only | the release export at `/repo`; `STATE/api` at `/run/api`; the public kernel and wheel as two files. **Not** the operator folder: it holds the bot token |
 | Networks | `dincharya-personal_private` (external, to reach `db`) and an own bridge `reach`. A port is not published from an internal network alone |
 | Port | `127.0.0.1:8787:8787`. Docker Desktop opens it on the Windows loopback, where `adb reverse tcp:8787 tcp:8787` needs it |
 | Limits | 256 MB, `read_only`, `tmpfs /tmp`, `cap_drop: ALL`, the owner's uid, `restart: "no"` |
 
-An own project is necessary: the release tools accept only `db` and `relay` in `dincharya-personal` while it is parked (`rehearse-release-migration.py:351`). The port through two networks was not tried; WP-C checks it first.
+An own project is necessary: the release tools accept only `db` and `relay` in `dincharya-personal` while it is parked (`rehearse-release-migration.py:351`).
 
-**Start and stop.** `scripts/personal-api.py setup | start | stop | status | token`; `personal-operate.py` calls it. The bot and worker are untouched.
+**`dincharya/api/app.py`** only does HTTP. It calls `views.NAME(source, now, values...)`; `source` is what `reader.connect()` gives, and `None` for Panchang and festivals, which need no database. Values are dates, numbers and UUIDs, already checked. A view returns `data`, or `None` for an unknown id (404).
+`psycopg.OperationalError`, `views.NotReady` and `views.CalendarUnavailable` become the three 503 codes. `health(source, now, database)` is also called with `None` and `unavailable` or `not_ready`. Anything else becomes `internal`, and only its class is logged.
+
+**Start and stop.** `scripts/personal-api.py setup | start | stop | status | token`; `personal-operate.py` calls it with `--auto`. The bot and worker are untouched.
 
 | Event | What happens |
 | --- | --- |
-| `enable`, Windows login | After `start_db()`, if `STATE/api/enabled` exists: start the API. Best effort: a failure is logged and never delays the bot |
-| Bot stops, no internet, approval ended | API keeps reading. `/health` shows that the bot is not running |
+| `personal-api.py start`, `stop` | Now, and from then on with the bot (`STATE/api/enabled`). `start` refuses beside an upgrade or renewal |
+| `enable`, Windows login | After the database is up, if `STATE/api/enabled` exists: the API starts in its own process. The bot does not wait; a failure stands in `STATE/api/service.log` and in `personal-api.py status` |
+| Bot stops, no internet, approval ended | API keeps reading. `/health` shows that the bot is not running. After the end of the approval the next Windows login starts neither |
 | Nightly maintenance 03:30 | API stays up. The database runs, and reads do not change what the backup compares |
 | Database stops | 503 `database_unavailable`; the next request tries again. No crash, no retry loop |
-| `disable`, `renew`, `upgrade` | The API is stopped **first**: these steps demand that no other client is connected (`upgrade-session.py:311`). `upgrade` also refuses while an `api` container runs |
-| After an upgrade or renewal | `enable` starts it again with the new export |
-| Restore into a new volume | Run `setup` again: restored roles have no password |
+| `disable`, `renew` | The API is stopped before the database is used: a renewal demands that no other client is connected (`upgrade-session.py:311`). A start still under way holds the operation lock, so the stop always comes after it |
+| `upgrade` | Refuses until `disable` was run, which stops the API. `personal-api.py start` refuses while an upgrade or renewal is at work |
+| After an upgrade or renewal | `enable`, or the renewed background run, starts it again with the new export |
+| Restore into a new volume | Run `setup` again: restored roles have no password. The phone keeps its token |
 
-**Host facts.** `Installation.publish()` also writes `STATE/api/host-status.json` with the end of the approval. Mount the folder, not the file: the file is replaced, and a file mount would keep the old one.
+**Host facts.** `Installation.publish()` also writes `STATE/api/host-status.json`: the same facts and `approval_end`, in epoch seconds. The folder is mounted, not the file: the file is replaced, and a file mount would keep the old one.
 
 **Database login.** `setup` (owner, once) makes a random key, stores it in `STATE/api/db.key` (0600) and sets it for `personal_observer` through `docker exec psql`. The other use of this role, `daily-health.sh`, goes over the local socket and needs no password.
 
-**Token.** `token` makes 32 random bytes, prints them once, stores only the SHA-256 in `STATE/api/token.sha256`, and replaces the former one. Compare with `hmac.compare_digest`. Read the file on each request, so a new token counts at once.
+**Token.** `token` (and the first `setup`) makes 32 random bytes, prints them once, stores only the SHA-256 in `STATE/api/token.sha256`, and replaces the former one. Compare with `hmac.compare_digest`. Read the file on each request, so a new token counts at once.
 On the phone it lives in storage encrypted with a Keystore key. Never in Git, a log, the APK or a URL.
+
+**Writes of M12 fit in without `/v2`.** `POST /v1/actions` is a new path beside the present ones. It gets the same token check, error format and body reader (`content` in `app.py`, 16 KB) and its own codes. Its body can carry the idempotency key and, for a confirmation, the proposal's `id`, `revision` and `digest`. `/ask` already has the empty `proposal`, and schedules carry `revision`.
+Nothing of v1 changes, and the API still only writes to the inbox of section 5.
 
 **Release.** A normal upgrade with one database step:
 
 - `database/experimental/m11/` with its manifest; its entry in `regenerate-release-manifest.py SUFFIX`, and `dincharya/api/app.py` in `ENTRY_POINTS`
 - a stage e0047 → e0049 in `rehearse-release-migration.py`; `M11_SCOPE` and its steps in `upgrade-session.py`; `m11` in `tools/l2test/pg.py`, `runner.py`, `l3.py`, `scripts/l2test.py`
-- `ops/api-compose.yaml` and the package lock file in the manifest. The image id is pinned in the compose file
+- `scripts/personal-api.py`, `ops/api-compose.yaml` and `ops/api-requirements.txt` in the manifest
 - The number `e0048` belongs to draft #75. Whichever is released second follows the first and starts from its schema
 
-**Development.** The same image against the disposable database of `tools/l2test/pg.py` with invented rows, port 8788, its own token. Never against `dincharya-personal`.
+**Development.** One command, the same image, mounts and limits against a given disposable database of `tools/l2test/pg.py`:
+
+```sh
+python3 -B scripts/personal-api.py dev dincharya-l2test-NAME        # port 8788; a second argument is another port
+```
+
+It prints one JSON line `{"url", "token", "release", "container"}` when the service answers; `release` begins with `test-`. Ctrl+C or SIGTERM removes container and networks. It sets a new key for `personal_observer` in that database and refuses names of other databases.
+From Python: `with runpy.run_path("scripts/personal-api.py")["development"](name, port) as service:`. The tests of the HTTP layer run in the image; the command is in `tests/test_api_app.py`.
 
 ## 5. What M12 writes demand from M11
 

@@ -10,6 +10,7 @@ from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import TITLE, Clarify
 from dincharya.plain_text import whole
 from dincharya.read_fields import counted
+from dincharya.schedule_reads import PAGE, ScheduleReads
 
 # A typed answer to an open question holds only times, dates and repeat words. Anything else is a new request.
 ANSWER = re.compile(
@@ -27,13 +28,11 @@ WITH_KIND = (re.compile(rf"(.+?)\s+({GENERIC})", re.I), re.compile(r"(?P<kind>re
 OPERATION = {"delete": "cancel", "remove": "cancel", "stop": "cancel", "change": "modify", "edit": "modify"}
 KINDS = ("once", "daily", "weekly", "monthly", "yearly", "lunar")
 WITHDRAWN = ("Already cancelled.", "This preview expired. Please send the request again.", "Nothing was changed.")
-RULE_PAGES = 17                 # the most pages the calendar serves
-PAGE = 6
 CAN_I = re.compile(r"\s*can\s+(?:i|we)\s+((?:please\s+)?(?:move|shift|change|cancel|skip|pause|resume|reschedule|postpone|push|delete|remove)\s.+?)\s*\??", re.I)
 NONE_OF_THEM = whole(r"(?:(?:neither|none|not either|(?:in|inme|इनमें|dono|दोनों|koi|कोई)(?: from)?(?: (?:koi|कोई|dono|दोनों))? not)(?: of (?:them|these|those|the two))?(?: (?:date|day|time|one|is))*(?: \.)?)")
 
 
-class AnswerButtons:
+class AnswerButtons(ScheduleReads):
     """Mixed into the live review, which supplies the connection, the transport and the message handler."""
 
     # -- asking ----------------------------------------------------------------------------------------------------
@@ -301,7 +300,7 @@ class AnswerButtons:
         if len(found) > several.LIMIT:
             return self.reply(request, several.TOO_MANY)
         if all(item.command for item in found):
-            return self.reply(request, "\n\n".join(self.answered(request, m, item.text, now) for item in found))
+            return self.answer(request, "\n\n".join(self.answered(request, m, item.text, now) for item in found))
         listed = "\n".join(f"{n}. {item.label}" for n, item in enumerate(found, 1))
         rows = [[(f"{n}. {item.label}", ("item", local.date(), item.text))] for n, item in enumerate(found, 1)]
         return self.reply(request, f"I found {len(found)} requests and prepare one request at a time. Press each of them; only Confirm saves.\n\n{listed}",
@@ -309,34 +308,17 @@ class AnswerButtons:
 
     def answered(self, request, m, text, now):
         """The reply to one question, without sending it."""
-        said, m = [], {**m, "text": text}
+        said, m, before = [], {**m, "text": text}, self.__dict__.get("reply")
         self.reply = lambda request, text, rows=None: said.append(text) or text
         try:
             self.message({"update_id": request, "message": m}, m, now)
         finally:
             del self.reply
+            if before is not None:
+                self.reply = before
         return "\n".join(said)
 
     # -- schedules by name -----------------------------------------------------------------------------------------
-    def active_rules(self):
-        """Every active schedule row, as beta.ui_rule_page_v2 returns them."""
-        found = []
-        for page in range(1, RULE_PAGES + 1):
-            rows = self.conn.execute("SELECT * FROM beta.ui_rule_page_v2(%s,%s,%s)", (self.owner, self.bot, page)).fetchall()
-            found += rows
-            if not rows or len(found) >= rows[0][-1]:
-                break
-        return found
-
-    def paused_rules(self):
-        found = []
-        for page in range(1, RULE_PAGES + 1):
-            rows = self.conn.execute("SELECT * FROM beta.ui_paused_conflict_rules(%s,%s,%s)", (self.owner, self.bot, page)).fetchall()
-            found += rows
-            if len(rows) < PAGE:
-                break
-        return found
-
     def saved_schedule(self, request, m, text, now):
         """The answer to "move my yoga to 7", "Skip yoga tomorrow" or "Cancel the 5 PM walk", or None when `text` is something else."""
         from dincharya import intents
@@ -368,7 +350,7 @@ class AnswerButtons:
         except Clarify:
             return None
         if len(days) == 1:
-            return self.reply(request, self.calendar_answer(f"/day {days[0]}", now))
+            return self.answer(request, self.calendar_answer(f"/day {days[0]}", now), f"calendar/day/{days[0]}")
         return self.rules_command(request, plain(named_ones[0].title), 1, now)
 
     def change_saved(self, request, m, text, said, wish, s, now):
@@ -588,17 +570,6 @@ class AnswerButtons:
         return self.rule_operation(request, operation, rule, revision, *([note] if note else []))
 
     # -- schedule lists --------------------------------------------------------------------------------------------
-    def repeat_text(self, row):
-        """How one listed schedule repeats, with its time."""
-        rule, _, _, freq, day, clock, *_ = row
-        if freq == "gregorian" and getattr(self, "gregorian_recurrence", False):
-            return self.gregorian_summary(rule, clock)
-        if freq == "once":
-            return f"{ui.day(day)} at {ui.clock(clock)}"
-        words = {"daily": "Every day", "weekly": f"Every {day:%A}", "yearly": f"Every year on {day.day} {day:%b}", "lunar once": "One lunar date",
-                 "lunar monthly": "Every lunar month", "lunar annual": "Every lunar year"}.get(freq, freq.capitalize())
-        return f"{words} at {ui.clock(clock)}"
-
     def details(self, row):
         """Everything that tells one listed schedule from another with the same title."""
         *_, offsets, upcoming, duration, _ = row
@@ -624,9 +595,9 @@ class AnswerButtons:
             rows = [row for row in self.active_rules() if (words in self.kinds(row) if words in KINDS else named(row[2], words))]
             total, rows = len(rows), rows[(page - 1) * PAGE:page * PAGE]
         if not rows:
-            return self.reply(request, "No schedules on this page. Open /rules." if page > 1 else
+            return self.answer(request, "No schedules on this page. Open /rules." if page > 1 else
                               f"No active schedule matches {words}. See /rules or /rules paused." if words else
-                              "You have no active schedules. For example: Schedule Walk every day at 6:30 AM")
+                              "You have no active schedules. For example: Schedule Walk every day at 6:30 AM", "calendar/schedules")
         return self.rule_page(request, rows, total, page, words, now)
 
     def week_rows(self, first):
@@ -676,6 +647,13 @@ class AnswerButtons:
             return availability(self.day_rows(day, now), day, now, minutes=int(minutes), start=time.fromisoformat(clock))
         except (ValueError, IndexError):
             return f"Send a date too, such as {command} {now.astimezone(IST).date()}."
+
+    @staticmethod
+    def calendar_screen(text):
+        """The screen of the app that shows more than `calendar_answer`."""
+        command, *words = text.split()
+        return f"calendar/day/{words[0]}" if command in ("/day", "/free") and words and re.fullmatch(r"\d{4}-\d\d-\d\d", words[0]) else (
+            "calendar/schedules" if command in ("/next", "/why") else None)
 
     def why(self, clocks, now):
         """Which schedules start or remind at one of the times that the owner names."""

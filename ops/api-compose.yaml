@@ -1,0 +1,32 @@
+# The app's service beside the bot, in its own project; docs/engineering/m11/API.md section 4. scripts/personal-api.py fills in the values.
+name: dincharya-api
+services:
+  api:
+    image: ${API_IMAGE:?built by setup}
+    pull_policy: never
+    restart: "no"
+    user: ${API_USER:?owner}
+    working_dir: /repo
+    command: ["python", "-B", "-m", "uvicorn", "dincharya.api.app:create", "--factory", "--host", "0.0.0.0", "--port", "8787",
+              "--workers", "1", "--limit-concurrency", "32", "--no-access-log", "--no-server-header", "--timeout-graceful-shutdown", "3"]
+    environment:
+      PYTHONPATH: /repo
+      PYTHONUNBUFFERED: "1"
+      DINCHARYA_API_RELEASE: ${API_RELEASE:?release}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    stop_grace_period: 5s
+    logging: {driver: json-file, options: {max-size: 1m, max-file: "2"}}
+    volumes:
+      - ${API_SOURCE:?release export}:/repo:ro
+      - ${API_STATE:?token and database key}:/run/api:ro
+      - ${API_KERNEL:?public kernel}:/run/astro/de440s.bsp:ro
+      - ${API_WHEEL:?public wheel}:/run/astro/certifi-2025.10.5-py3-none-any.whl:ro
+    networks: [private, reach]
+    ports: ["127.0.0.1:${API_PORT:-8787}:8787"]
+networks:
+  private: {external: true, name: "${API_NETWORK:?network of the database}"}
+  reach: {}

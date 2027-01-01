@@ -233,6 +233,11 @@ class Review:
         self.emit(ticket,"sendMessage",body)
         return text
 
+    def answer(self,request,text,about=None):
+        """The reply to a question, which changes nothing and asks nothing back. Telegram gets it as any other reply; the app shows only
+        these as answers (dincharya/api/asking.py), with `about`, the screen of the app that shows more."""
+        return self.reply(request,text)
+
     def clarify(self,u,text,reason,now):
         """Say what is missing. The live review adds known answers as buttons."""
         return self.reply(u["update_id"],reason)

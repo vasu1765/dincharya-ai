@@ -1,0 +1,40 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "date": "2027-02-22",
+  "place": "New Delhi",
+  "sunrise": "2027-02-22T06:54:00+05:30",
+  "sunset": "2027-02-22T18:16:00+05:30",
+  "tithi_at_sunrise": {
+   "ordinal": 17,
+   "paksha": "krishna",
+   "name": "Krishna Dwitiya"
+  },
+  "month": {
+   "purnimanta": {
+    "name": "Phalguna",
+    "adhika": false
+   },
+   "amanta": {
+    "name": "Magha",
+    "adhika": false
+   }
+  },
+  "changes": [
+   {
+    "at": "2027-02-22T02:03:00+05:30",
+    "ordinal": 17,
+    "paksha": "krishna",
+    "name": "Krishna Dwitiya"
+   },
+   {
+    "at": "2027-02-22T23:39:00+05:30",
+    "ordinal": 18,
+    "paksha": "krishna",
+    "name": "Krishna Tritiya"
+   }
+  ],
+  "festivals": []
+ }
+}
