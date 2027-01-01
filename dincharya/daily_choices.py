@@ -51,7 +51,8 @@ class AnswerButtons:
         found = None
         if getattr(self, "choices", None) is not None and self.daily:
             from dincharya.clarify_options import Options
-            found = Options(now, getattr(self, "gregorian_recurrence", False)).find(
+            from dincharya.preference_review import reply_language
+            found = Options(now, getattr(self, "gregorian_recurrence", False), lambda: reply_language(self)).find(
                 text + ("; point" if u.get("explicit_point") and not re.search(r";\s*point\s*$", text, re.I) else ""))
         if not found:
             return self.reply(u["update_id"], reason)

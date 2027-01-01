@@ -43,7 +43,8 @@ SAYS_WHEN = re.compile(r"\d|\b(?:today|tomorrow|yesterday|tonight|noon|midnight|
 
 
 class Options:
-    def __init__(self, now, gregorian):
+    def __init__(self, now, gregorian, language=None):
+        self.language = language
         self.now, self.local, self.gregorian, self.seen = now, now.astimezone(IST), gregorian, {}
 
     # -- does the ordinary route accept this text? -------------------------------------------------------------------
@@ -255,9 +256,17 @@ class Options:
                 or any(found.search(title) for found in (LUNAR, CALENDAR_WORD, OBSERVANCE))):
             return None
         today = self.local.date()
-        return ("Which day? Choose one, or type a day such as Friday or 2027-01-15.",
-                [(f"{word.title()}, {ui.day(today + timedelta(days=n), year=False)}", f"{head} on {today + timedelta(days=n)}{rest}{tail}")
-                 for n, word in enumerate(("today", "tomorrow"))] + [("Every day", f"{head} every day{rest}{tail}")],
+        language = self.language() if self.language else "en"
+        question, first, second, daily = {
+            "hi": ("किस दिन? एक विकल्प चुनें या तारीख लिखें, जैसे 2027-01-15।", "आज", "कल", "रोज़"),
+            "hinglish": ("Kis din? Ek din chunein ya 2027-01-15 jaisi tarikh likhein.", "Aaj", "Kal", "Roz"),
+        }.get(language, ("Which day? Choose one, or type a day such as Friday or 2027-01-15.", "Today", "Tomorrow", "Every day"))
+        choices = []
+        for n, word in enumerate((first, second)):
+            day = today + timedelta(days=n)
+            label = day.isoformat() if language in ("hi", "hinglish") else ui.day(day, year=False)
+            choices.append((f"{word}, {label}", f"{head} on {day}{rest}{tail}"))
+        return (question, choices + [(daily, f"{head} every day{rest}{tail}")],
                 (f"{head} ", rest + tail), (f"{head} on ", rest + tail))
 
 

@@ -733,7 +733,19 @@ class LiveReview(AnswerButtons,PersonalReview):
         lower=text.strip().casefold()
         if lower.split(maxsplit=1)[:1] == ["/lunar-rule"]:
             return self.generic_lunar_preview(request,text)
-        if lower=="/help":
+        if lower == "/help" or lower.startswith("/help "):
+            from dincharya.daily_queries import HELD_HELP, HINDI_HELP, HINGLISH_HELP, LUNAR_HELP
+            from dincharya.preference_review import reply_language
+            choice = " ".join(lower.split()[1:])
+            if choice == "held":
+                return reply(HELD_HELP)
+            if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika", choice):
+                return reply(LUNAR_HELP)
+            language = choice or reply_language(self)
+            if language in ("hi", "hindi", "हिंदी", "हिन्दी"):
+                return reply(HINDI_HELP)
+            if language == "hinglish":
+                return reply(HINGLISH_HELP)
             more=""
             if getattr(self,"study",None) is not None and self.study.enabled():
                 from dincharya.adhyayan.gateway import HELP
@@ -748,11 +760,6 @@ class LiveReview(AnswerButtons,PersonalReview):
                 from dincharya.vittiya import HELP
                 more+=HELP
             return reply(EXAMPLES+more)
-        if lower.startswith("/help "):
-            from dincharya.daily_queries import HELD_HELP, LUNAR_HELP
-            if lower=="/help held":
-                return reply(HELD_HELP)
-            return reply(LUNAR_HELP if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika",lower) else EXAMPLES)
         if lower=="/date":
             return reply(f"{day:%A, %d %B %Y} · IST")
         if lower=="/observance" or lower.startswith("/observance "):

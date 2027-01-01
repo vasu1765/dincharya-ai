@@ -20,7 +20,7 @@ EXPLAIN = {
                          "1 hour before, 15 minutes before", ("none", "at start", "15 minutes before", "1 hour before")),
     "default_duration": ("Usual length", "How long an activity lasts if a request doesn’t say.",
                          "1 to 1440 minutes, or point for no length", "45", ("point", "30", "45", "60")),
-    "language": ("Language", "The language of settings and confirmation buttons.", "en, hi or hinglish", "hinglish", ("en", "hi", "hinglish")),
+    "language": ("Language", "The language of settings, confirmation buttons, help and day choices.", "en, hi or hinglish", "hinglish", ("en", "hi", "hinglish")),
     "lunar_convention": ("Lunar month names", "Purnimanta months end at the full moon, Amanta months at the new moon. "
                          "It only changes the month name of Krishna dates.", "purnimanta or amanta", "purnimanta", ("purnimanta", "amanta")),
     "intercalation": ("Extra lunar months", "Whether lunar schedules use ordinary months, the extra Adhika month, or both.",
@@ -64,6 +64,12 @@ def load_preferences(review, request=None):
         "SELECT * FROM beta.ui_preferences(%s,%s,%s)",
         (review.owner, review.bot, request)).fetchone()
     return PreferenceSnapshot(owner_scope=str(epoch), revision=revision, settings=values)
+
+
+def reply_language(review):
+    if not getattr(review, "daily_notices", False):
+        return "en"
+    return load_preferences(review).settings.get("language", "en")
 
 
 def change_value(settings, field, value):
