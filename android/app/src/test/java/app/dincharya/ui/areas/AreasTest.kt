@@ -116,7 +116,7 @@ class AreasTest : ScreenTest() {
             for (node in texts) {
                 val result = mutableListOf<TextLayoutResult>()
                 node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
-                assertFalse("$each, $name: ${result[0].layoutInput.text} is cut", result[0].hasVisualOverflow)
+                assertFalse("$each, $name: ${result[0].layoutInput.text} is cut: ${result[0].size} of ${result[0].layoutInput.constraints}, ${result[0].lineCount} lines, ${result[0].multiParagraph.width} x ${result[0].multiParagraph.height}", result[0].hasVisualOverflow)
             }
             for (node in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
                 val height = node.size.height / compose.density.density

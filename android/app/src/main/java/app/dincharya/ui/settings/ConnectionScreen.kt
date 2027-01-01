@@ -1,5 +1,6 @@
 package app.dincharya.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -83,7 +85,11 @@ private fun Entry(data: AppData, state: ConnectionState) {
     )
     SecondLine(stringResource(R.string.settings_token_note), Modifier.padding(16.dp, 4.dp))
     FlowRow(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ work(save = false) }, Modifier.heightIn(min = 48.dp), enabled = !busy, shape = MaterialTheme.shapes.medium) {
+        OutlinedButton(
+            { work(save = false) }, Modifier.heightIn(min = 48.dp), enabled = !busy, shape = MaterialTheme.shapes.medium,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
             AppText(stringResource(R.string.settings_test), style = MaterialTheme.typography.labelLarge)
         }
         Button({ work(save = true) }, Modifier.heightIn(min = 48.dp), enabled = !busy, shape = MaterialTheme.shapes.medium) {

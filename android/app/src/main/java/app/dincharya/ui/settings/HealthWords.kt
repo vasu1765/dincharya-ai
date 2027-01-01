@@ -32,6 +32,13 @@ internal fun Bot?.inWords(): String = stringResource(
 internal fun moment(at: OffsetDateTime?, today: LocalDate): String =
     at?.let { words().moment(it.inIndia(), today) } ?: stringResource(R.string.not_available)
 
+/** The same with the day always: Thu, 4 Mar, 3:05 AM. */
+@Composable
+internal fun backupTime(at: OffsetDateTime?, today: LocalDate): String {
+    val words = words()
+    return at?.inIndia()?.let { "${words.shortDate(it.toLocalDate(), today)}, ${words.time(it)}" } ?: stringResource(R.string.not_available)
+}
+
 /** A number, or "none": the laptop has counted, so this is no missing fact. */
 @Composable
 internal fun count(number: Int): String = if (number == 0) stringResource(R.string.settings_none) else number.toString()
