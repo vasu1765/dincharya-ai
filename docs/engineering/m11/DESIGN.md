@@ -81,7 +81,7 @@ One part that fails does not hide the others: its line on Today says "not availa
 - **Arrows** change the day, week or month; swipe does the same. Pressing the title goes to today.
 - **Uncertain Tithi:** no moon in the grid; in the day "Uncertain. The Tithi changes too close to sunrise to name one." Never an estimate. A Tithi at two sunrises is named once with both dates.
 - **Festivals** only from the checked table. A month without one shows none; a year without a table says "No checked festival dates for 2029."
-- **Past days:** the moon and Panchang always. Appointments only for today and yesterday; before that "Appointments before yesterday cannot be shown yet."
+- **Past days:** the moon and Panchang always. Appointments too, as far back as they were kept.
 - **Panchang not available:** the appointments stay, and "Tithi and sunrise are not available now." The list is then without sun lines and night colour.
 - **Offline:** saved are the seven days ahead with entries, and this month and the next with moons.
 - **Later:** M12 past days, Nakshatra and further festivals in the day header, press on an empty day to add, move and skip in the entry, conflict view. M13 to M16 add their entries to the same list with their icon; the grid does not change.
