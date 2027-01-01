@@ -9,7 +9,7 @@ Claude is the only provider (D37). This page replaces the state in the [Codex ha
 | M1 to M7 | | Accepted |
 | M8 Vittiya | `dfbf65a`, PR #66 | Installed on 31 December. Acceptance held by two defects |
 | M8 corrective release 1 | `dbb797597c4b`, PR #77 | Qualified. Code only, no database step. Next owner installation, see below |
-| M9 Atma-Chintan | `development/m9-chintan-02` = PR #67 and the M8 corrections | Installed after M8 is accepted. The older folder `febc954a045f` must **not** be installed: it has the two defects |
+| M9 Atma-Chintan | `b106130f3860`, PR #79: PR #67 and the M8 corrections | Qualified, folder ready. Install after M8 is accepted. The older folder `febc954a045f` must **not** be installed: it has the two defects |
 | M10 | `development/m10-integration-01`, in work | The drafts below as one release with one database step |
 
 ## Installing the M8 corrective release (owner, about ten minutes)
