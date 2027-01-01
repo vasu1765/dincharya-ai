@@ -42,7 +42,7 @@ class RestartTest : Journey() {
         val log = Runtime.getRuntime().exec(arrayOf("logcat", "-d")).inputStream.bufferedReader().readText()
         assertTrue("no log to read", log.isNotEmpty())
         assertFalse("the token stands in the log", token.isNotEmpty() && token in log)
-        for (word in listOf("Electricity", "Algebra", "Ekadashi fast", "What went well")) assertFalse("in the log: $word", word in log)
+        for (word in listOf("Electricity", "Algebra", "Puja at home", "What went well")) assertFalse("in the log: $word", word in log)
     }
 }
 

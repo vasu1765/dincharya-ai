@@ -274,7 +274,7 @@ def full(env):
     press(env, *confirmation(say(env, "Pause Evening class")))
     days = tithi_days(11, day + timedelta(days=1), day + timedelta(days=74))
     lunar.publish(env, 11, -5, 75, days)
-    rules["Ekadashi fast"] = UUID(lunar.make(env, "Ekadashi fast", 11, "5:15 AM"))
+    rules["Puja at home"] = UUID(lunar.make(env, "Puja at home", 11, "5:15 AM"))
     # Today, already over: its reminder came and Done was pressed. Then yesterday with the three states a reminder can have.
     call, _ = approve(env, f"Schedule Call the bank on {at(1, 0, 0):%Y-%m-%d} at 11:05 AM for 15 minutes; at start")
     companion.pressed(env, companion.remind(env, "Call the bank", call), "Done", "Done.")

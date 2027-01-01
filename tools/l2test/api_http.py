@@ -220,7 +220,8 @@ def empty(env):
     """Nothing planned: empty lists, never an error."""
     served, day = service(env), today()
     check(served.get(f"agenda?from={day}&to={day}")["appointments"] == served.get("schedules?state=all")["schedules"] == served.get("yesterday")["appointments"] == [], "not empty")
-    check(served.get("dashboard")["panchang"]["tithi_at_sunrise"], "Panchang needs no appointments")
+    # it waits two seconds for the first calculation of a day and then answers without it
+    served.until(lambda: (served.get("dashboard")["panchang"] or {}).get("tithi_at_sunrise"))
 
 
 CASES = [("HTTP-EMPTY", empty), ("HTTP-CROSSOVER", crossover), ("HTTP-PARTS", parts), ("HTTP-ASSISTANT", assistant), ("HTTP-CHANGE", change), ("HTTP-READONLY", readonly),

@@ -112,7 +112,7 @@ class ReadOnlyJourneyTest : Journey() {
     fun allSchedulesLeadToOne() {
         first(R.string.calendar)
         tap(R.string.all_schedules)
-        see("Ekadashi fast", "Library", "Evening class")
+        see("Puja at home", "Library", "Evening class")
         press("Library")
         see("11:00 AM")
         back()
