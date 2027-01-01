@@ -270,6 +270,7 @@ class ComponentsTest {
         compose.onNodeWithText("No answer yet.").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(2_000)
         compose.onNodeWithText("Try again").performClick()
+        compose.waitForIdle()                                            // the change of state reaches the composition
         compose.mainClock.advanceTimeBy(100)
         assertEquals(1, again)
         compose.onNodeWithText("No answer yet.").assertDoesNotExist()
