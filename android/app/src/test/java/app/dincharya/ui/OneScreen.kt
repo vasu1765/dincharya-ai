@@ -43,7 +43,11 @@ fun ComposeContentTestRule.assertReadable() {
     for (node in texts) {
         val result = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
-        assertFalse("${result[0].layoutInput.text} is cut", result[0].hasVisualOverflow)
+        // as in ComponentsTest: hasVisualOverflow also counts empty room to the right of a short line
+        val text = result[0]
+        val cut = text.multiParagraph.didExceedMaxLines || text.multiParagraph.height > text.size.height + 1 ||
+            (0 until text.lineCount).any { text.isLineEllipsized(it) || text.getLineRight(it) > text.size.width + 1 }
+        assertFalse("${text.layoutInput.text} is cut", cut)
     }
     for (node in onAllNodes(hasClickAction()).fetchSemanticsNodes()) assertTrue("${node.config} is too low", node.size.height / density.density >= 47.9f)
 }

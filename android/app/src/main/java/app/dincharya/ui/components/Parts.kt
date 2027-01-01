@@ -202,7 +202,7 @@ fun WeekMarks(days: List<Pair<LocalDate, DayMark>>, modifier: Modifier = Modifie
             Modifier.weight(1f).sentence(words.weekday(date), stringResource(mark.word)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TextAtMost(1.5f) {
+            TextAtMost(words.weekdayLimit) {
                 AppText(
                     words.shortWeekday(date), maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),

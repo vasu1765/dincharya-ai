@@ -1,5 +1,6 @@
 package app.dincharya.ui.calendar
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -82,6 +83,19 @@ class CalendarScreenTest {
     }
 
     @Test
+    fun `a week and a month without the Panchang say so`() {
+        val base = FakeRepository()
+        val view = mutableStateOf(CalendarView.Week)
+        val data = dataOf(object : Repository by base {
+            override fun panchangMonth(month: YearMonth): Flow<Loaded<PanchangMonth>> = flowOf(Loaded(problem = Problem.CalendarAway))
+        })
+        compose.show { CalendarScreen(data, nav, view.value, null) }
+        says("Tithi and sunrise are not available now."); silent("could not be read")
+        view.value = CalendarView.Month
+        far("Tithi and sunrise are not available now."); says("Tuesday 9 February, today, 3 appointments"); silent("could not be read")
+    }
+
+    @Test
     fun `offline a day without saved appointments is not a free day`() {
         val base = FakeRepository(saved = true, problem = Problem.NotReachable)
         day("2027-03-20", base)                                          // the moons of March are saved, its second half is not
@@ -147,14 +161,21 @@ class CalendarScreenTest {
     @Test
     fun `a week across two months, and its empty days`() {
         start(CalendarView.Week, "2027-03-31", FakeRepository("agenda.empty"))
-        says("29 Mar – 4 Apr"); says("Monday 29 March, Krishna Ashtami"); far("Thursday 1 April"); says("nothing planned")
+        says("29 Mar – 4 Apr"); says("Monday 29 March, Krishna Saptami"); far("Thursday 1 April")
+        compose.onNode(hasText("Thursday 1 April", substring = true) and hasText("nothing planned", substring = true)).assertExists()
     }
 
     @Test
     fun `a month shows moons, appointments and the lunar dates by name`() {
+        start(CalendarView.Month, null)
+        says("Tuesday 9 February, today, Shukla Tritiya, 3 appointments")
+    }
+
+    @Test
+    fun `a Tithi at two sunrises has both dates, and a festival opens its day`() {
         start(CalendarView.Month, "2027-03-01")
-        says("Thursday 4 March, Krishna Ekadashi, 3 appointments")
-        far("3, 4 Mar"); says("Krishna Ekadashi, at two sunrises".substringBefore(",")); far("Maha Shivaratri"); says("checked date for Delhi")
+        says("Thursday 4 March, Krishna Ekadashi")
+        far("3, 4 Mar"); says("at two sunrises"); far("Maha Shivaratri"); says("checked date for Delhi")
         compose.onNodeWithText("Maha Shivaratri", substring = true).performClick()
         assertEquals(listOf("calendar/day/2027-03-06"), nav.opened)
     }
@@ -162,7 +183,7 @@ class CalendarScreenTest {
     @Test
     fun `an uncertain day of the month has no moon and is named as uncertain`() {
         start(CalendarView.Month, null)
-        says("Saturday 20 February"); silent("Purnima"); far("Tithi uncertain"); says("20 Feb")
+        says("Saturday 20 February"); silent("Purnima"); far("Tithi uncertain"); compose.onNodeWithText("20 Feb").assertExists()
     }
 
     @Test

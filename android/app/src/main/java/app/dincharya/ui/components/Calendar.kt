@@ -87,7 +87,7 @@ fun MonthGrid(
 ) = Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
     val monday = month.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
     val words = words()
-    TextAtMost(1.5f) {
+    TextAtMost(words.weekdayLimit) {
         Row(Modifier.clearAndSetSemantics {}) {                       // each day says its weekday itself
             for (i in 0L..6L) AppText(
                 words.shortWeekday(monday.plusDays(i)), Modifier.weight(1f), MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),

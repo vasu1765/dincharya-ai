@@ -248,6 +248,7 @@ private fun WeekScreen(data: AppData, nav: Navigator, date: LocalDate, now: Loca
     val title = if (first.month == last.month) "${first.dayOfMonth}–${words.day(last)}" else "${words.shortDay(first)} – ${words.shortDay(last)}"
     val subtitle = listOfNotNull("${last.year}", if (today in first..last) stringResource(R.string.this_week) else null).joinToString(", ")
     Frame(data, nav, CalendarView.Week, first, last, now, title, subtitle, agenda, skies) {
+        if (skies.any { it.data == null && !it.loading }) item("no sky") { PanchangMissing() }
         val list = agenda.data
         if (list == null) withoutAgenda(agenda, data.repository::refresh)
         else if (list.appointments.isEmpty() && last < FIRST_KEPT) item("none") { Sentence(stringResource(R.string.none_before_2020)) }
