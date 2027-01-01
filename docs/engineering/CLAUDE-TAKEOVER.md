@@ -8,9 +8,30 @@ Claude is the only provider (D37). This page replaces the state in the [Codex ha
 | --- | --- | --- |
 | M1 to M7 | | Accepted |
 | M8 Vittiya | `dfbf65a`, PR #66 | Installed on 31 December. Acceptance held by two defects |
-| M8 corrective release 1 | `development/m8-fix-01` | Code only, no database step. Details: `docs/engineering/M8-FIX-01.md` on that branch |
+| M8 corrective release 1 | `dbb797597c4b`, PR #77 | Qualified. Code only, no database step. Next owner installation, see below |
 | M9 Atma-Chintan | `development/m9-chintan-02` = PR #67 and the M8 corrections | Installed after M8 is accepted. The older folder `febc954a045f` must **not** be installed: it has the two defects |
 | M10 | `development/m10-integration-01`, in work | The drafts below as one release with one database step |
+
+## Installing the M8 corrective release (owner, about ten minutes)
+
+```bash
+P=~/venvs/m2-context-safe/bin/python
+cd ~/dincharya-release-dbb797597c4b &&
+  "$P" -B scripts/personal-operate.py disable &&
+  "$P" -B scripts/upgrade-session.py upgrade &&
+  "$P" -B scripts/personal-operate.py enable
+```
+
+Type `upgrade` and `enable` when asked. Not between 02:45 and 04:15, and not just before a reminder. Then check:
+
+1. Send `/help`, `/rules`, `/settings`, `/arogya`, `/bills`, then the same five again quickly. Each gets one reply.
+2. Send `/settings vittiya off` and confirm. "Track the electricity bill" answers that bills are off. Turn bills on again.
+3. Do the five [M8 checks](M8-RELEASE.md).
+
+Report `M8 fix 1-3 PASS`, or the number that failed.
+
+Evidence: 3,098 offline tests; on a disposable PostgreSQL with a simulated Telegram: reliability 14, vittiya 7, arogya 7, ux 24, companion 16, study 29, language 35; the code-only upgrade from a filled M8 database, with
+an interrupted cutover. Two tests first failed for reasons of their own (weekday, order within one minute), were corrected and passed.
 
 ## Drafts
 
