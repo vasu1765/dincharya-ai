@@ -90,7 +90,8 @@ def exported(env):
     answer = next(m for m in env.api.messages.values() if ANSWER in m["text"] and m["text"].startswith("Your answer:"))
     button = answer["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
     env.restart(kill=True)
-    check(any("closed" in s for s in texts(press(env, answer["message_id"], button))), "accepted an uncertain answer")
+    said = texts(press(env, answer["message_id"], button))
+    check(any("closed" in s for s in said), f"accepted an uncertain answer: {said}")
     check(any("confirm delivery" in s for s in texts(tap(env, front, "Reveal"))), "uncertain retry")
 
     front = study.ask(env, recall, QUESTION)

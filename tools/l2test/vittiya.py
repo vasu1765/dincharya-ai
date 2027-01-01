@@ -209,7 +209,7 @@ def exported(env):
             for name in ("bills", "bill-schedules", "bill-payments")}
     check([row["state"] for row in data["bills"]] == ["active"], "missing bill")
     check([row["schedule"] for row in data["bill-schedules"]] == [str(rule)], "wrong schedule")
-    amounts = [(row["rupees"], row["state"]) for row in data["bill-payments"]]
+    amounts = sorted((row["rupees"], row["state"]) for row in data["bill-payments"])     # both said in the same minute
     check(amounts == [("200.00", "removed"), ("299.99", "counts")], f"amounts {amounts}")
     with arogya.gateway(env) as (sql, _, _):
         live = next(r[3] for r in sql("bill_totals", arogya.today().year) if r[0] == key)
