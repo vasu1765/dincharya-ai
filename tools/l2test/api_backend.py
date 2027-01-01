@@ -262,12 +262,12 @@ def full(env):
                  "Team meeting every Monday at 10 AM for 1 hour; 10 minutes before", "Library every 2 weeks on Saturday at 11 AM; none",
                  "Rent on the 5th of every month at 9 AM; at start", f"School reunion every year on {at(40, 0, 0):%m-%d} at 1 PM; 1 day before",
                  "Evening class every Tuesday at 7 PM for 1 hour; at start", f"Dentist on {at(1, 0, 0):%Y-%m-%d} at 4:15 PM for 45 minutes; 1 hour before",
-                 f"Night train on {at(2, 0, 0):%Y-%m-%d} at 11:40 PM for 90 minutes; 2 hours before"):
+                 f"Night bus on {at(2, 0, 0):%Y-%m-%d} at 11:40 PM for 90 minutes; 2 hours before"):
         try:
             approve(env, "Schedule " + text)
         except Exception as exc:
             raise type(exc)(f"{text}: {exc}") from None
-    names = ("Yoga", "Walk", "Team meeting", "Library", "Rent", "School reunion", "Evening class", "Dentist", "Night train")
+    names = ("Yoga", "Walk", "Team meeting", "Library", "Rent", "School reunion", "Evening class", "Dentist", "Night bus")
     rules = {name: by_title(env, name)[0][0] for name in names}
     change_date(env, rules["Yoga"], at(4, 6, 30))
     change_date(env, rules["Yoga"], at(5, 6, 30), at(5, 8, 15))
