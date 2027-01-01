@@ -153,7 +153,7 @@
     <string name="areas_no_bill_was_open">कोई बिल बाकी नहीं था</string>
     <string name="areas_not_read">अभी पढ़ा नहीं गया। इसके लिए लैपटॉप से कनेक्शन चाहिए।</string>
     <string name="learning_no_time">समय नहीं बताया</string>
-    <string name="routines_nothing">कुछ दर्ज नहीं</string>
+    <string name="areas_nothing_recorded">कुछ दर्ज नहीं</string>
     <string name="reflection_nothing">इन दिनों का कुछ दर्ज नहीं है।</string>
     <string name="settings_then">रिमाइंडर</string>
     <plurals name="areas_bills_overdue">

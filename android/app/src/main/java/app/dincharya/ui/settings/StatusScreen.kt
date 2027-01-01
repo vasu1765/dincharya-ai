@@ -56,10 +56,11 @@ fun StatusScreen(data: AppData, nav: Navigator) {
                     ),
                 )
             }
-            health.reminders?.let { Reminders(it, saved, today) }
+            if (health.reminders != null) Reminders(health.reminders, saved, today)
+            else SettingsGroup(stringResource(R.string.settings_then)) { SecondLine(stringResource(R.string.not_available), Modifier.padding(16.dp, 2.dp)) }
             SettingsGroup(stringResource(R.string.settings_nightly).asOf(saved, today)) {
                 FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
-                FactRow(stringResource(R.string.settings_restore_check), health.restoreCheck?.inWords(today) ?: stringResource(R.string.not_available))
+                FactRow(stringResource(R.string.settings_restore_check), health.restoreCheck?.inWords(today) ?: stringResource(R.string.areas_nothing_recorded))
                 FactRow(stringResource(R.string.settings_backup_copy), health.backupCopy?.inWords(today) ?: stringResource(R.string.settings_no_copy))
                 ApprovalRow(health.approvalEnds, now)
             }
@@ -75,15 +76,15 @@ fun StatusScreen(data: AppData, nav: Navigator) {
 private fun Reminders(reminders: ReminderHealth, asOf: LocalDateTime?, today: LocalDate) {
     // never "Now" above a saved number
     SettingsGroup(stringResource(if (asOf == null) R.string.settings_now else R.string.settings_then).asOf(asOf, today)) {
-        FactRow(stringResource(R.string.settings_waiting), count(reminders.dueNow))
-        FactRow(stringResource(R.string.settings_on_hold), count(reminders.datesOnHold))
+        FactRow(stringResource(R.string.settings_waiting), "${reminders.dueNow}")
+        FactRow(stringResource(R.string.settings_on_hold), "${reminders.datesOnHold}")
         if (reminders.datesOnHold > 0) SecondLine(stringResource(R.string.settings_on_hold_note), Modifier.padding(16.dp, 2.dp))
     }
     SettingsGroup(stringResource(R.string.settings_last_days).asOf(asOf, today)) {
-        FactRow(stringResource(R.string.settings_unconfirmed), count(reminders.unconfirmed))
-        FactRow(stringResource(R.string.settings_missed), count(reminders.missed))
-        FactRow(stringResource(R.string.settings_replies), count(reminders.repliesUnconfirmed))
-        FactRow(stringResource(R.string.settings_daily), count(reminders.dailyUnconfirmed))
+        FactRow(stringResource(R.string.settings_unconfirmed), "${reminders.unconfirmed}")
+        FactRow(stringResource(R.string.settings_missed), "${reminders.missed}")
+        FactRow(stringResource(R.string.settings_replies), "${reminders.repliesUnconfirmed}")
+        FactRow(stringResource(R.string.settings_daily), "${reminders.dailyUnconfirmed}")
         for (event in reminders.events.asReversed()) {
             val kind = when (event.kind) {
                 ReminderState.Unconfirmed -> stringResource(R.string.settings_event_unconfirmed)

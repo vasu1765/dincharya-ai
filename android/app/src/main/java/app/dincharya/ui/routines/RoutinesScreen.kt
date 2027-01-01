@@ -103,7 +103,7 @@ private fun Week(routine: RoutineCount, known: LocalDate, steps: List<String>, o
 /** 5 of 5 days · 3 h 20 min */
 @Composable
 private fun RoutineCount.inWords(): String {
-    if (markedDays == 0) return stringResource(R.string.routines_nothing)
+    if (markedDays == 0) return stringResource(R.string.areas_nothing_recorded)
     val days = pluralStringResource(R.plurals.routines_days, goalDays, markedDays, goalDays)
     return if (minutes == 0) days else "$days · ${words().duration(minutes)}"
 }

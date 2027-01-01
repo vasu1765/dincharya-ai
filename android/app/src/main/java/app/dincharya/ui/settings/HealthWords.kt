@@ -36,12 +36,8 @@ internal fun moment(at: OffsetDateTime?, today: LocalDate): String =
 @Composable
 internal fun backupTime(at: OffsetDateTime?, today: LocalDate): String {
     val words = words()
-    return at?.inIndia()?.let { "${words.shortDate(it.toLocalDate(), today)}, ${words.time(it)}" } ?: stringResource(R.string.not_available)
+    return at?.inIndia()?.let { "${words.shortDate(it.toLocalDate(), today)}, ${words.time(it)}" } ?: stringResource(R.string.areas_nothing_recorded)
 }
-
-/** A number, or "none": the laptop has counted, so this is no missing fact. */
-@Composable
-internal fun count(number: Int): String = if (number == 0) stringResource(R.string.settings_none) else number.toString()
 
 /** The end of the seven-day approval; from five days before with the days that are left and what to do. */
 @Composable

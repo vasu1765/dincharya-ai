@@ -153,7 +153,7 @@
     <string name="areas_no_bill_was_open">No bill was open</string>
     <string name="areas_not_read">Not read yet. This needs the connection to the laptop.</string>
     <string name="learning_no_time">no time reported</string>
-    <string name="routines_nothing">nothing recorded</string>
+    <string name="areas_nothing_recorded">nothing recorded</string>
     <string name="reflection_nothing">Nothing is recorded for these days.</string>
     <string name="settings_then">Reminders</string>
     <plurals name="areas_bills_overdue">

@@ -49,8 +49,8 @@ class SettingsTest : ScreenTest() {
         fact("Last read", "7:05 AM")
         fact("Token", "saved on this phone")
         fact("Bot", "running")
-        fact("Waiting to be sent", "none")
-        fact("May not have arrived", "none in 7 days")
+        fact("Waiting to be sent", "0")
+        fact("May not have arrived", "0 in 7 days")
         fact("Last backup", "Tue, 9 Feb, 3:31 AM")
         fact("Approval ends", "Wed, 10 Mar")
         fact("Language", "Hinglish")
@@ -222,6 +222,6 @@ class SettingsTest : ScreenTest() {
         show { StatusScreen(data("health.no-database"), way) }
         fact("State", "not available now")
         fact("Database", "does not run")
-        fact("Last backup", "not available now")
+        fact("Last backup", "nothing recorded")
     }
 }

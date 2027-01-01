@@ -131,8 +131,8 @@ private fun HealthRows(health: Health, asOf: LocalDateTime?, now: LocalDateTime,
     val today = now.toLocalDate()
     FactRow(stringResource(R.string.settings_bot), health.bot.inWords().asOf(asOf, today))
     health.reminders?.let {
-        FactRow(stringResource(R.string.settings_waiting), count(it.dueNow))
-        FactRow(stringResource(R.string.settings_unconfirmed), stringResource(R.string.settings_in_seven_days, count(it.unconfirmed)))
+        FactRow(stringResource(R.string.settings_waiting), "${it.dueNow}")
+        FactRow(stringResource(R.string.settings_unconfirmed), stringResource(R.string.settings_in_seven_days, "${it.unconfirmed}"))
     }
     FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
     ApprovalRow(health.approvalEnds, now)
