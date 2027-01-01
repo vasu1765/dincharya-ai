@@ -22,6 +22,7 @@ import app.dincharya.ui.components.SecondLine
 import app.dincharya.ui.components.SunTimes
 import app.dincharya.ui.inIndia
 import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 
 // What Today and the calendar share: the appointments and the sun of the API as the components want them.
 
@@ -37,7 +38,10 @@ internal fun List<Appointment>.events(next: List<NextTopic> = emptyList(), hideA
     DayEvent(one.id, one.title.hidingAmounts(hideAmounts), one.starts.inIndia(), one.ends?.inIndia(), detail)
 }
 
-internal fun sun(sunrise: OffsetDateTime?, sunset: OffsetDateTime?) = SunTimes(sunrise?.inIndia()?.toLocalTime(), sunset?.inIndia()?.toLocalTime())
+/** To the nearest minute, as Telegram shows them: 7:13:49 is 7:14. */
+internal fun sun(sunrise: OffsetDateTime?, sunset: OffsetDateTime?) = SunTimes(sunrise?.nearestMinute(), sunset?.nearestMinute())
+
+private fun OffsetDateTime.nearestMinute() = inIndia().plusSeconds(30).truncatedTo(ChronoUnit.MINUTES).toLocalTime()
 
 /** The Tithis that begin after sunrise. What begins before is the Tithi at sunrise, which is named already. */
 internal fun List<TithiChange>.after(sunrise: OffsetDateTime?) = filter { sunrise == null || it.at > sunrise }
