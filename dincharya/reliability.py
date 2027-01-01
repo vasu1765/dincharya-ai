@@ -1,6 +1,7 @@
 """What Telegram did not confirm, what came too late, and messages from the time the bot was off. The database decides what is told
 and that it is told once (e0041_00); see docs/engineering/M6-RELIABILITY.md. Nothing here may stop or delay the ordinary reminders."""
 from datetime import datetime, timezone
+import sys
 
 import httpx
 
@@ -19,6 +20,9 @@ IDLE = 30       # without a look at Telegram: ask for a sign of life before send
 LISTED = 30
 OFF_MESSAGE = "I was off when you wrote. Please send it again."
 OFF_PRESS = "I was off when you pressed a button. Please press it again."
+LATE_MESSAGE = "That message reached me more than a minute late, so I did nothing. Please send it again."
+CLOCK_MESSAGE = "The laptop’s clock is behind, so I did nothing. Please send it again in a few minutes."
+AHEAD = 50      # seconds by which the laptop's clock may be behind Telegram's; the signed envelope allows 60
 
 
 def configure(review):
@@ -121,13 +125,18 @@ def send_trouble(review, now):
         review.trouble_after = now + QUIET
 
 
-def was_off(review, update, pressed):
-    """The one answer to the messages and button presses of a gap. They are never acted upon."""
+def not_read(reason):
+    """An update that is not acted upon leaves a trace in the log, without anything from it."""
+    print(f"update=not_read reason={reason}", file=sys.stderr, flush=True)
+
+
+def was_off(review, update, pressed, text=None):
+    """The one answer to the messages and button presses of a gap. They are never acted upon. `text`: another reason than a gap."""
     ticket, = review.conn.execute("SELECT beta.off_answer(%s,%s,%s)", (review.owner, review.bot, update)).fetchone()
     if ticket is None:
         return
     try:
-        review.emit(ticket, "sendMessage", dict(chat_id=review.owner, text=OFF_PRESS if pressed else OFF_MESSAGE))
+        review.emit(ticket, "sendMessage", dict(chat_id=review.owner, text=text or (OFF_PRESS if pressed else OFF_MESSAGE)))
     except (Unconfirmed, NotSent) as error:
         refused = isinstance(error, NotSent)        # by the database or the journal: the runtime ends, and the next start asks again
         if not refused and not isinstance(error.__cause__, (NotSent, httpx.ConnectError, httpx.ConnectTimeout)):

@@ -1,18 +1,20 @@
 """One unconfirmed message no longer stops the bot; missed reminders and messages from a gap are named once. Offline, invented data."""
+import contextlib
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
+import io
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 from uuid import UUID, uuid4
 
 import httpx
 import psycopg
 
-from dincharya import daily_live, reliability as rl
+from dincharya import daily_live, reliability as rl, telegram_ui as ui
 from dincharya.authority_journal import InvalidTransition
 from dincharya.daily_live import DailyTelegram, dispatch
 from dincharya.daily_review import Review, Unconfirmed
@@ -138,9 +140,48 @@ class Gap(unittest.TestCase):
 
     def test_without_a_gap_everything_is_as_before(self):
         old = int(NOW.timestamp()) - 300
-        self.assertEqual(self.run_dispatch(update(old), False).log, [])
+        self.assertEqual(self.run_dispatch(update(old), False).log[-1][1], rl.LATE_MESSAGE)
         press = self.run_dispatch(update(old, True), False)
         press.handle.assert_called_once()
+
+    def test_a_slow_clock_loses_no_message(self):
+        """The laptop's clock falls behind and is set right again, so a message can carry a later time than the clock shows
+        (31 December 2026: 11 of 26 messages and presses had no reply)."""
+        for ahead in (1, 2, 30, rl.AHEAD):
+            with self.subTest(ahead=ahead):
+                review = self.run_dispatch(update(int(NOW.timestamp()) + ahead), False)
+                review.handle.assert_called_once()
+                self.assertEqual(review.handle.call_args.args[2].timestamp(), int(NOW.timestamp()) + ahead)     # Telegram's time counts
+                self.assertEqual(review.log, [])
+        review = self.run_dispatch(update(int(NOW.timestamp()) + rl.AHEAD + 1), False)
+        review.handle.assert_not_called()
+        self.assertEqual(review.log[-1][1], rl.CLOCK_MESSAGE)
+
+    def test_every_message_of_the_owner_gets_an_answer_or_a_log_line(self):
+        late = self.run_dispatch(update(int(NOW.timestamp()) - 61), False)
+        late.handle.assert_not_called()
+        self.assertEqual(late.log[-1][1], rl.LATE_MESSAGE)
+        for item, reason in ((update(int(NOW.timestamp()) - 61), "late"), (update(int(NOW.timestamp()) + 500), "clock"),
+                             ({"update_id": 9, "message": {}, "other": 1}, "shape")):
+            with self.subTest(reason=reason), contextlib.redirect_stderr(io.StringIO()) as log:
+                self.run_dispatch(item, False)
+            self.assertEqual(log.getvalue(), f"update=not_read reason={reason}\n")
+
+    def test_a_press_that_nothing_knows_is_answered_once(self):
+        for answered in (False, True):
+            review = FakeReview(gap=[False])
+            review.key, review.notice = "a" * 64, Mock()
+            tg = SimpleNamespace(approval=SimpleNamespace(owner=101, bot=102, start=1000, profile="daily", commands=()), callback_id=None)
+
+            def handle(*_):
+                tg.pressed = answered
+                return "denied"
+            review.handle = handle
+            item = update(int(NOW.timestamp()), True)
+            with contextlib.redirect_stderr(io.StringIO()) as log:
+                dispatch(review, tg, item, NOW, Mock(), None, False)
+            self.assertEqual(log.getvalue(), "update=not_read reason=denied\n")
+            self.assertEqual(review.notice.call_args_list, [] if answered else [call(item["callback_query"], ui.EXPIRED)])
 
     def test_a_stranger_gets_no_answer(self):
         item = update(int(NOW.timestamp()) - 300)

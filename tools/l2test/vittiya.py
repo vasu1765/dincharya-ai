@@ -216,4 +216,20 @@ def exported(env):
         check(sum(int(value.replace(".", "")) for value, state in amounts if state == "counts") == live, "exported sum")
 
 
-CASES = [("VI-JOURNEY", journey), ("VI-LATER", later), ("VI-EDITS", edits), ("VI-HISTORY", history), ("VI-CALENDAR", calendar), ("VI-EXPORT", exported)]
+def switched_off(env):
+    """31 December 2026: routines on, bills off. A bill is never offered as a routine, and the reply says how to switch bills on."""
+    from dincharya.vittiya import ASK_ON
+    if "vittiya" in env.shared:          # on a fresh database bills are off already
+        switch(env, False)
+    arogya.switch(env, True)
+    for text in ("Track the electricity bill", "Bijli ka bill track karo", "Paid electricity bill 1240"):
+        check(texts(say(env, text)) == [ASK_ON], text)
+    for text in ("Track the electricity bill daily", "Track electricity bill 2 times a week"):
+        said = " ".join(texts(say(env, text)))
+        check(said and "Routine" not in said and "days a week" not in said, f"{text}: {said}")
+    check(env.q("SELECT count(*) FROM beta.routine WHERE lower(name) LIKE '%%bill%%'") == [(0,)], "a bill became a routine")
+    switch(env)
+    ask(env, "Track the electricity bill", "A bill needs a schedule")
+
+
+CASES = [("VI-OFF", switched_off), ("VI-JOURNEY", journey), ("VI-LATER", later), ("VI-EDITS", edits), ("VI-HISTORY", history), ("VI-CALENDAR", calendar), ("VI-EXPORT", exported)]

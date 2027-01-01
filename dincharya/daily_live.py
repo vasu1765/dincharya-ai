@@ -142,6 +142,7 @@ class DailyTelegram:
         self.base=api_base+"/bot"+token+"/"
         self.gate,self.stopped=gate,stopped
         self.callback_id=None
+        self.pressed=False              # whether the current button press has its answer
         self.verified=False
         self.consumed=set()
         self.lost,self.lost_at=0,0          # messages in a row without a known outcome, and when the last one was
@@ -197,6 +198,7 @@ class DailyTelegram:
         if method=="answerCallbackQuery":
             if not self.callback_id or body.get("callback_query_id")!=self.callback_id:
                 raise ValueError("Callback origin mismatch")
+            self.pressed=True
         elif method not in ("sendMessage","editMessageText") or body.get("chat_id")!=self.approval.owner:
             raise ValueError("Destination mismatch")
         try:
@@ -1784,20 +1786,32 @@ def dispatch(review,tg,update,now,relay,interpret=None,gap=False):
     a=tg.approval
     if (not isinstance(update,dict) or set(update) not in ({"message","update_id"},{"callback_query","update_id"})
             or not positive(update.get("update_id"))):
-        return
+        return reliability.not_read("shape")
     callback=update.get("callback_query")
     item=callback if "callback_query" in update else update["message"]
     if not isinstance(item,dict) or not identity(item.get("from"),a.owner,False):
-        return
+        return reliability.not_read("sender")
     msg=item.get("message") if callback is not None else item
     if not isinstance(msg,dict) or not private(msg.get("chat"),a.owner):
-        return
+        return reliability.not_read("chat")
     if callback is not None and not identity(msg.get("from"),a.bot,True):
-        return
+        return reliability.not_read("chat")
+    received=now
     if callback is None:
         stamp=msg.get("date")
-        if type(stamp)!=int or not 0<=now.timestamp()-stamp<=60 or stamp<a.start:
-            return reliability.was_off(review,update["update_id"],False) if gap else None
+        if type(stamp)!=int:
+            return reliability.not_read("date")
+        # The laptop's clock can fall behind Telegram's for a while. A message from "the future" is a fresh one, and its own time counts.
+        ahead=stamp-now.timestamp()
+        slow=ahead>reliability.AHEAD
+        if slow or ahead<-60 or stamp<a.start:
+            reliability.not_read("clock" if slow else "late")
+            if gap or getattr(review,"reliable",False):
+                reliability.was_off(review,update["update_id"],False,
+                                    reliability.CLOCK_MESSAGE if slow else None if gap else reliability.LATE_MESSAGE)
+            return
+        if ahead>0:
+            now=datetime.fromtimestamp(stamp,timezone.utc)
         if gap:
             reliability.looked(review,True)     # everything older was read
         if a.profile=="bounded":
@@ -1807,17 +1821,22 @@ def dispatch(review,tg,update,now,relay,interpret=None,gap=False):
             # The bounded database gate prohibits restarting a consumed session.
             tg.consumed.add(command)
     elif gap:                                   # a press has no time of its own
+        reliability.not_read("late")
         return reliability.was_off(review,update["update_id"],True)
     value,sig=envelope(review.key,dict(operation="daily_review",recipient=a.owner,bot_id=a.bot,update=update),
-                       update["update_id"],now.timestamp)
+                       update["update_id"],received.timestamp)
     relay(value,sig)
     if interpret is not None and callback is None:
         candidate=review.model_candidate(update,now)
         if candidate is not None:
             return interpret.offer(*candidate),update,time.monotonic()+22
     tg.callback_id=item.get("id") if callback is not None else None
+    tg.pressed=False
     try:
-        review.handle(value,sig,now)
+        if review.handle(value,sig,now)=="denied":
+            reliability.not_read("denied")
+            if tg.callback_id and not tg.pressed:   # a press that nothing knows any more, for example of a preview that was never confirmed
+                review.notice(callback,ui.EXPIRED)
     finally:
         tg.callback_id=None
 

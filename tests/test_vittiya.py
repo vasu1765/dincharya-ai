@@ -5,7 +5,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from test_arogya import World, TODAY, NOW, report_draft
-from dincharya import vittiya as v
+from dincharya import arogya, vittiya as v
 
 
 class Bills(World):
@@ -14,12 +14,13 @@ class Bills(World):
         self.review.vittiya = v.Vittiya(self.review)
         self.settings["enabled_domains"].append("vittiya")
         self.bill = uuid4()
+        self.sql_bills = [(self.bill, "Electricity", [])]
         self.dues = []
         self.paid = []
 
     def sql(self, statement, args=()):
         if "beta.bills(" in statement:
-            return Mock(fetchall=lambda: [(self.bill, "Electricity", [])])
+            return Mock(fetchall=lambda: self.sql_bills)
         if "beta.bill_dues(" in statement:
             return Mock(fetchall=lambda: [(self.bill, i, NOW + timedelta(days=n, hours=i), None, "Power") for i, n in enumerate(self.dues)])
         if "beta.pay_bill(" in statement:
@@ -32,6 +33,67 @@ class Bills(World):
         if "beta.bill_totals(" in statement:
             return Mock(fetchall=lambda: [(self.bill, "Electricity", 3, 124050)])
         return super().sql(statement, args)
+
+
+class SwitchedOff(unittest.TestCase):
+    """31 December 2026: with routines on and bills off, "Track the electricity bill" was offered as a weekly routine."""
+    TRACK = ("Track the electricity bill", "track my water bill", "Please track the rent bill.", "Bijli ka bill track karo", "बिजली का बिल ट्रैक करो")
+
+    def world(self, *domains):
+        world = Bills(routines=[])
+        world.settings["enabled_domains"][:] = domains
+        world.dues = [0]
+        return world
+
+    def test_a_bill_is_never_a_routine(self):
+        for domains in ((), ("arogya",), ("vittiya",), ("arogya", "vittiya")):
+            for text in (*self.TRACK, "Track the electricity bill daily", "Track electricity bill 2 times a week", "Bijli ka bill hafte mein 2 baar track karo"):
+                with self.subTest(domains=domains, text=text):
+                    world = self.world(*domains)
+                    seen = world.say(text)
+                    self.assertFalse([d for d in world.did if d["kind"] == "routine"])
+                    self.assertNotIn("days a week", seen["reply"])
+                    self.assertNotIn("Routine", seen["reply"])
+
+    MANY = ("Track my bills", "Track electricity bills", "Bills track karo", "Track the electricity bill payment", "Track electricity bill please", "बिजली के बिलों को ट्रैक करो")
+
+    def test_bills_in_other_words_are_no_routine_either(self):
+        for domains, reply in ((("arogya",), v.ASK_ON), (("arogya", "vittiya"), v.WHICH)):
+            for text in self.MANY:
+                with self.subTest(domains=domains, text=text):
+                    world = self.world(*domains)
+                    self.assertEqual(world.say(text)["reply"], reply)
+                    self.assertFalse(world.did)
+        for domains in (("arogya",), ("arogya", "vittiya")):
+            self.assertNotIn("days a week", self.world(*domains).say("Track my water bill monthly")["reply"])
+
+    def test_bills_that_are_off_say_how_to_switch_them_on(self):
+        for domains in ((), ("arogya",)):
+            for text in (*self.TRACK, "Paid electricity bill 1240", "Bijli ka bill bhar diya 1240", "Which bills are open?"):
+                with self.subTest(domains=domains, text=text):
+                    world = self.world(*domains)
+                    self.assertEqual(world.say(text)["reply"], v.ASK_ON)
+                    self.assertFalse(world.paid)
+
+    def test_what_is_no_bill_stays_as_it_was(self):
+        world = self.world("arogya")
+        self.assertIn("days a week", world.say("Track yoga")["reply"])
+        for text in ("Paid leave tomorrow at 10 AM", "Pay electricity bill tomorrow at 10 AM", "Call Bill tomorrow at 5 PM", "Bill paid workshop Friday evening"):
+            self.assertNotEqual(self.world("arogya").say(text)["reply"], v.ASK_ON, text)
+
+    def test_a_routine_saved_by_mistake_can_be_stopped(self):
+        for domains in (("arogya",), ("arogya", "vittiya")):
+            world = Bills(routines=[("The electricity bill", 7)])
+            world.settings["enabled_domains"][:] = domains
+            world.sql_bills = []
+            self.assertIn("no longer tracked", world.say("Stop tracking the electricity bill")["reply"])
+            self.assertFalse(world.routines)
+
+    def test_routines_that_are_off_say_so_too(self):
+        world = self.world()
+        for text in ("Track yoga, 5 times a week", "Yoga track karo, hafte mein 5 baar"):
+            self.assertEqual(world.say(text)["reply"], arogya.ASK_ON, text)
+        self.assertFalse(world.did)
 
 
 class Payments(unittest.TestCase):

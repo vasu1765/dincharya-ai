@@ -13,6 +13,9 @@ from dincharya.plain_text import guarded
 from dincharya.read_fields import NUMBERS
 
 OFF = "Routines are off. /settings arogya on turns them on."
+ASK_ON = "I can track routines, but routines are off. Send /settings arogya on, then your message again. Nothing was saved."
+BILL = r"(?:bill|bil|बिल)"
+_BILLS = re.compile(r"(?:^| )(?:bills?|bil|बिल(?:ों)?)(?= |$)", re.I)      # "Track the electricity bill" is about a bill, never a routine
 HELP = """
 
 Routines: Track yoga, 5 times a week · Did yoga 40 minutes · Stop tracking yoga
@@ -84,7 +87,7 @@ def read(text, now):
     found, rest = without(_GOAL, text)
     if found and found["n"]:
         rest = without(_A_WEEK, rest)[1]            # "5 days of yoga a week"
-    if (name := name_in(_TRACK, rest)) and not _CALENDAR.search(name) and not dated(rest, now):
+    if (name := name_in(_TRACK, rest)) and not _CALENDAR.search(name) and not _BILLS.search(name) and not dated(rest, now):
         goal = found and not found["low"] and (int(n) if (n := found["n"] or "").isdigit() else NUMBERS[n.casefold()] if n else
                           {"once": 1, "twice": 2, "thrice": 3}.get((found["word"] or "").casefold(), 7))
         return "track", name, goal if goal and goal <= 7 else None
@@ -152,7 +155,9 @@ class Arogya(Tracker):
             return found
         if self.waiting(now):
             return None
-        return found if self.enabled() and (found[0] == "track" or self.routine(found[1])) else None
+        if not self.enabled():
+            return ("off",) if found[0] == "track" and found[2] else None       # a weekly goal: nothing else is meant
+        return found if found[0] == "track" or self.routine(found[1]) else None
 
     def beside(self, text, now):
         """Whether the answer to `text` asks nothing, so that an open question can stay open."""
@@ -170,6 +175,8 @@ class Arogya(Tracker):
         what, *rest = found
         if what == "show":
             return (self.week(now) if self.enabled() else OFF), None
+        if what == "off":
+            return ASK_ON, None
         if what == "track":
             return self.track(*rest)
         key_, name, *_ = self.routine(rest[0])
