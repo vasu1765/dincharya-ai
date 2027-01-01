@@ -232,13 +232,13 @@ class Build(Base):
 class EndToEnd(Base):
     def backend(self, mode=0o600, **change):
         path = self.dir / "b.json"
-        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, **change}))
+        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, "control": 45001, **change}))
         path.chmod(mode)
         return str(path)
 
     def test_backend_file(self):
         self.assertEqual(e2e.read_backend(self.backend())[0], 45000)
-        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}):
+        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}, {"control": 8787}, {"control": 45000}):
             with self.subTest(change=change):
                 self.assertRaises(winrun.Refused, e2e.read_backend, self.backend(**change))
 
@@ -276,7 +276,15 @@ class EndToEnd(Base):
             fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, output)
             self.assertEqual(code, expected)
             self.assertNotIn("t" * 32, text)
-            self.assertEqual(fake.adb.call_args_list[-1].args, ("reverse", "--remove", "tcp:45000"))
+            calls = [call.args for call in fake.adb.call_args_list]
+            self.assertEqual(calls[:2], [("reverse", f"tcp:{port}", f"tcp:{port}") for port in (45000, 45001)])
+            self.assertEqual(calls[-2:], [("reverse", "--remove", f"tcp:{port}") for port in (45000, 45001)])
+
+    def test_every_journey_runs_in_a_new_process_also_after_a_failure(self):
+        fake, code, _ = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "FAILURES!!!")
+        ran = [call.args[call.args.index("class") + 1] for call in fake.text.call_args_list]
+        stops = [call for call in fake.adb.call_args_list if "force-stop" in call.args]
+        self.assertEqual((code, ran, len(stops)), (1, list(e2e.JOURNEYS), 2))
 
     def test_arguments(self):
         for extra in (["--class", "x; rm"], ["--class", "com.bank.Test"], ["--timeout", "9999"]):

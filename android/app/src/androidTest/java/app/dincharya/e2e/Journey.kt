@@ -1,0 +1,87 @@
+package app.dincharya.e2e
+
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.platform.app.InstrumentationRegistry
+import app.dincharya.MainActivity
+import app.dincharya.R
+import app.dincharya.data.AppData
+import java.net.Socket
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+
+/**
+ * The phone against the disposable backend of tools/l2test/api_backend.py with its invented month. android-tools/e2e.py starts
+ * these tests and gives port, token and control as arguments. Nothing of them may stand in a message of a test.
+ */
+abstract class Journey {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    protected val app: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    protected val data = AppData.of(app)
+    private val arguments: Bundle = InstrumentationRegistry.getArguments()
+    protected val token = arguments.getString("token").orEmpty()
+    protected val address = "http://127.0.0.1:${arguments.getString("port")}"
+
+    /** The invented owner has English saved; the phone may have another language. */
+    private val english = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale.ENGLISH) }).resources
+
+    protected fun word(id: Int, vararg values: Any) = english.getString(id, *values)
+    protected fun count(id: Int, number: Int, vararg values: Any) = english.getQuantityString(id, number, *values)
+
+    protected fun connected() {
+        assumeTrue("only with e2e.py --backend", token.isNotEmpty())
+        runBlocking { assertNull(data.connections.connect(address, token)) }
+    }
+
+    /** Something outside the phone: `api off`, `confirm Schedule …`. See the head of api_backend.py. */
+    protected fun backend(command: String): String =
+        Socket("127.0.0.1", checkNotNull(arguments.getString("control")).toInt()).use { line ->
+            line.soTimeout = 120_000
+            line.getOutputStream().write("$token $command\n".toByteArray())
+            line.getInputStream().bufferedReader().readLine().orEmpty()
+        }.also { check(it.isNotEmpty() && !it.startsWith("FAILED")) { "the backend could not do: ${command.substringBefore(' ')}" } }
+
+    /** Seen or read aloud; a row is one sentence for TalkBack. */
+    protected fun says(text: String) = hasText(text, substring = true) or hasContentDescription(text, substring = true)
+
+    private fun there(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+
+    /** Waits, and scrolls a long list to it. */
+    protected fun find(what: SemanticsMatcher): SemanticsNodeInteraction {
+        compose.waitUntil("shown: ${what.description}", 20_000) {
+            there(what) || compose.onAllNodes(hasScrollToNodeAction()).run {
+                fetchSemanticsNodes().indices.any { runCatching { get(it).performScrollToNode(what) }.isSuccess }
+            }
+        }
+        return compose.onAllNodes(what).onFirst().also { runCatching { it.performScrollTo() } }
+    }
+
+    protected fun see(vararg texts: String) { for (text in texts) find(says(text)).assertExists() }
+    protected fun notShown(text: String) = check(!there(says(text))) { "shown, but should not be: $text" }
+    protected fun press(text: String) { find(says(text) and hasClickAction()).performClick() }
+    protected fun place(label: Int) { find(hasText(word(label)) and isSelectable()).performClick() }
+    protected fun title(id: Int) { find(hasText(word(id)) and isHeading()) }
+    protected fun back() { find(hasContentDescription(word(R.string.back))).performClick() }
+
+    /** Goes to the first screen of an entry of the bar, wherever it was left. */
+    protected fun first(label: Int) { place(label); place(label) }
+}
