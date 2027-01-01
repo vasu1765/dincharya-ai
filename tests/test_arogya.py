@@ -109,7 +109,7 @@ class Records(unittest.TestCase):
         return seen["did"], seen["shown"], [label for _, label, _ in seen["buttons"]], seen["error"]
 
     def test_switched_off_nothing_changes(self):
-        for text in ("did yoga 40 minutes", "yoga ho gaya 40 minute", "Track yoga, 5 times a week", "Stop tracking yoga", "How often did I do yoga this week?",
+        for text in ("did yoga 40 minutes", "yoga ho gaya 40 minute", "Track yoga", "Stop tracking yoga", "How often did I do yoga this week?",
                      "Is hafte kitni baar yoga kiya?", "/help", "/settings", "/today"):
             with self.subTest(text=text):
                 self.assertEqual(self.answer(text, False, [("Yoga", 5)]), self.answer(text, None, ()))

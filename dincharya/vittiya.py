@@ -3,16 +3,19 @@ from datetime import datetime, timedelta
 import re
 
 from dincharya import telegram_ui as ui
-from dincharya.arogya import _CALENDAR, _TRACK, _STOP, dated, name_in, when
+from dincharya.arogya import BILL, _BILLS, _CALENDAR, _TRACK, _STOP, dated, name_in, when
 from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import DIGITS
 from dincharya.tracker import Tracker
 
 OFF = "Bills are off. /settings vittiya on turns them on."
+ASK_ON = "That is about a bill, but bills are off. Send /settings vittiya on, then your message again. Nothing was saved."
 HELP = """
 
 Bills: Track the electricity bill · Paid electricity bill 1240 · Stop tracking the electricity bill
 /bills shows open and coming bills. /bills 2026 shows payments in that year."""
+WHICH = "Which bill? Send one name, for example: Track the electricity bill. Nothing was saved."
+WEEKDAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
 INVALID = "I can’t read that amount. Send one number, for example 1240 or 1240.50. Nothing was saved."
 MISSING = "How much was it? Send for example: Paid electricity bill 1240. Nothing was saved."
 NUMBER = "That looks like an account or card number. Nothing was saved."
@@ -24,7 +27,6 @@ OUTCOMES = {"saved": "Saved. /bills shows what is open.", "study": "That is a st
             "active": "This bill already has a schedule. Change it in /rules.",
             "gone": "That schedule changed. Please send it again."}
 ALIASES = {"bijli": "electricity", "बिजली": "electricity", "kiraya": "rent", "किराया": "rent", "pani": "water", "पानी": "water"}
-BILL = r"(?:bill|bil|बिल)"
 RUPEES = r"(?:₹|rs\.?|rupees?|रुपये|रुपए)"
 AMOUNT = re.compile(rf"(?:{RUPEES} *)?([0-9]+|[1-9][0-9]?(?:[0-9]|(?:,[0-9]{{2}})+)?,[0-9]{{3}})(?:\.([0-9]{{2}}))?(?: *{RUPEES})?", re.I)
 PAST = r"(?:paid|bhar diya|de diya|भर दिया|दे दिया)"
@@ -76,7 +78,7 @@ def read(text, now):
         return "show", int(match[1]) if match[1] else None
     if text.startswith("/") or len(text) > 200:
         return None
-    text = text.rstrip("!।")
+    text = text.rstrip("!।. ")
     question = text.rstrip("? ")
     if question in ("which bills are open", "kaunse bill baaki hain", "कौन से बिल बाकी हैं"):
         return "show", None
@@ -89,7 +91,7 @@ def read(text, now):
         if name := name_in(patterns, text):
             if key(name) and re.search(rf" {BILL}$", name) and not _CALENDAR.search(name) and not dated(name, now):
                 return action, key(name)
-            return None
+            return ("which",) if action == "track" and _BILLS.search(name) and not dated(text, now) else None
     if not re.search(rf"(?:^| ){PAST}(?: |$)", text):
         return None
     day = DAY.search(text)
@@ -151,8 +153,12 @@ class Vittiya(Tracker):
         if not found or text.casefold().startswith("/bills"):
             return found
         choices = getattr(self.review, "choices", None)
-        if self.waiting(now) or (choices and choices.waits(text, now.timestamp(), 1000)) or not self.enabled():
+        if self.waiting(now) or (choices and choices.waits(text, now.timestamp(), 1000)):
             return None
+        if not self.enabled():
+            return ("off",) if _BILLS.search(text.rstrip("?.!। ")) and found[0] != "stop" and not WEEKDAY.search(text) else None
+        if found == ("which",):
+            return found
         what, name, *rest = found
         if what in ("show", "track"):
             return found
@@ -178,6 +184,10 @@ class Vittiya(Tracker):
         what, *rest = found
         if what == "show":
             return (self.summary(today, *rest) if self.enabled() else OFF), None
+        if what == "off":
+            return ASK_ON, None
+        if what == "which":
+            return WHICH, None
         if what == "track":
             return self.track(rest[0], today)
         if what == "total":

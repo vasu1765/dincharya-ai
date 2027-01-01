@@ -131,7 +131,7 @@ class CallbackOutcomeTests(unittest.TestCase):
         update={"update_id":1,"message":{"from":{"id":903,"is_bot":False},"chat":{"id":903,"type":"private"},
                                         "date":110,"text":"/rules"}}
         route=Mock()
-        dispatch(Mock(),tg,update,datetime.fromtimestamp(190,timezone.utc),route)
+        dispatch(Mock(reliable=False),tg,update,datetime.fromtimestamp(190,timezone.utc),route)
         route.assert_not_called()
 
 

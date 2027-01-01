@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import signal
 import time
 
-from dincharya.reliability import HOLD, OFF_MESSAGE, OFF_PRESS, QUIET
+from dincharya.reliability import CLOCK_MESSAGE, HOLD, OFF_MESSAGE, OFF_PRESS, QUIET
 
 from .cases import IST, approve, bookkeeping, by_title, check, slot_state, texts
 from .companion import due_in, named, remind, wait_named
@@ -394,6 +394,32 @@ def notice_lost(env):
     running(env)
 
 
-CASES = [("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
+def slow_clock(env):
+    """The laptop's clock falls up to some seconds behind Telegram's, as on 31 December 2026: every command still gets its one reply,
+    also when it is sent again; a clock that is minutes behind is named and nothing is done."""
+    try:
+        for ahead in (0, 1, 2, 7, 30):
+            env.api.ahead = ahead
+            for text in ("/help", "/rules", "/settings", "/arogya", "/bills", "/help"):
+                mark = env.api.mark()
+                env.api.user_send(text)
+                until = time.monotonic() + 15
+                while not env.api.since(mark) and time.monotonic() < until:
+                    time.sleep(0.1)
+                time.sleep(0.5)
+                got = texts(env.api.since(mark))
+                check(len(got) == 1, f"{text} with the clock {ahead} s behind: {len(got)} replies; log: {env.worker_log(tail=600)}")
+        env.api.ahead, mark = 300, env.api.mark()
+        env.api.user_send("Remind me to call Ravi tomorrow at 5 PM")
+        time.sleep(4)
+        check(texts(env.api.since(mark)) == [CLOCK_MESSAGE], f"{texts(env.api.since(mark))}")
+        check("update=not_read reason=clock" in env.worker_log(tail=2000), "no trace in the log")
+    finally:
+        env.api.ahead = 0
+    ask(env, "/today")
+    running(env)
+
+
+CASES = [("RL-SLOW-CLOCK", slow_clock), ("RL-HELD", held), ("RL-CRASH-AFTER-SEND", crash_after_send), ("RL-CRASH-POINTS", crash_points),
          ("RL-REFUSED", refused_by_database), ("RL-OUTAGE", outage), ("RL-OFF-RELEASED", off_released), ("RL-REPLY-LOST", reply_lost), ("RL-PRESS-LOST", press_lost),
          ("RL-MISSED", missed), ("RL-OFF", off), ("RL-SLEPT", slept), ("RL-THREE", three), ("RL-NOTICE-LOST", notice_lost)]

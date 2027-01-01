@@ -12,6 +12,7 @@ class BotApi:
         self.token, self.bot_id, self.username = token, bot_id, username
         self.cond = threading.Condition()
         self.updates, self.next_update, self.next_message = [], 1000, 5000
+        self.ahead = 0          # seconds by which Telegram's clock is ahead of the laptop's
         self.messages = {}          # bot-sent messages by id (latest text/markup)
         self.log = []               # every request: dict(seq, t, method, body, outcome)
         self.faults = []            # one-shot fault rules, see add_fault
@@ -176,7 +177,7 @@ class BotApi:
             self.next_update += 1
             self.next_message += 1
             update = dict(update_id=self.next_update, message=dict(
-                message_id=self.next_message, date=int(time.time()), text=text,
+                message_id=self.next_message, date=int(time.time() + self.ahead), text=text,
                 **{"from": {"id": user, "is_bot": False, "first_name": "Tester"}},
                 chat={"id": chat or user, "type": "private"}))
             self.updates.append(update)
