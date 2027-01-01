@@ -68,8 +68,8 @@ powershell.exe -ExecutionPolicy Bypass -File "$(wslpath -w ~/dincharya-m11/andro
 It ends with `DONE. The Android tools are ready.` Claude never answers the licence question and no script does.
 Check: `~/venvs/m2-context-safe/bin/python -B android-tools/preflight.py`. Everything except `android/` must say OK.
 
-Google calls `sdkmanager` [deprecated](https://developer.android.com/tools/sdkmanager) in favour of `android sdk install`, which is in the same package. It is used here because its licence question is documented.
-The new command's page says nothing about licences, and it reports usage to Google unless `--no-metrics` is given.
+The script uses Google's new `android` command with `--no-metrics`. The old `sdkmanager.bat` only forwards to it and splits `platforms;android-37.0` at the semicolon.
+Installed and checked on 1 January 2027: Temurin 21.0.13.1, platform-tools 37.0.3, platform android-37.0, build-tools 36.0.0. A second run downloads nothing.
 
 ## 5. Windows or WSL?
 

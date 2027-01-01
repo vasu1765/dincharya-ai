@@ -26,11 +26,20 @@ try {
   Install-Checked 'Android command-line tools' 'https://dl.google.com/android/repository/commandlinetools-win-17093898_latest.zip' `
     'SHA1' '967ec3b35648fec8bb5720e2745b04073767a1ce' 'cmdline-tools' "$R\sdk\cmdline-tools\latest"
   $env:JAVA_HOME = "$R\jdk"
-  Write-Host "`nGoogle's Android SDK licence follows. Read it, and type y only if you agree.`n"
-  & "$R\sdk\cmdline-tools\latest\bin\sdkmanager.bat" "--sdk_root=$R\sdk" 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0'
-  foreach ($File in 'platform-tools\adb.exe', 'platforms\android-37.0\android.jar', 'build-tools\36.0.0\aapt2.exe') {
-    if (-not (Test-Path "$R\sdk\$File")) { throw "the package with $File is missing (licence not accepted, or no internet)" }
+  Set-Location $R                              # Windows programs started from a \\wsl folder fail
+  $Packages = [ordered]@{ 'platform-tools' = 'platform-tools\adb.exe'; 'platforms/android-37.0' = 'platforms\android-37.0\android.jar'
+                          'build-tools/36.0.0' = 'build-tools\36.0.0\aapt2.exe' }
+  $Missing = @($Packages.Keys | Where-Object { -not (Test-Path "$R\sdk\$($Packages[$_])") })
+  if ($Missing.Count) {
+    if (-not (Test-Path "$R\sdk\licenses\android-sdk-license")) { Write-Host "`nGoogle's Android SDK licence follows. Read it, and type y only if you agree.`n" }
+    & "$R\sdk\cmdline-tools\latest\bin\android.exe" --no-metrics "--sdk=$R\sdk" sdk install @Missing
   }
+  foreach ($File in $Packages.Values) {
+    if (-not (Test-Path "$R\sdk\$File")) { throw "$File is missing (licence not accepted, or no internet)" }
+  }
+  & "$R\jdk\bin\java.exe" --version | Select-Object -First 1
+  & "$R\sdk\platform-tools\adb.exe" version | Select-Object -Skip 1 -First 1
+  if ($LASTEXITCODE) { throw 'adb does not start' }
   Write-Host "`nDONE. The Android tools are ready."
 } catch {
   Write-Host "`nSTOPPED: $($_.Exception.Message). You can run this again."
