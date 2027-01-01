@@ -1,11 +1,14 @@
 """Exercise the backup transfer boundary using real CMS and a fake Drive client."""
+import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +47,8 @@ remote = Path(__file__).with_name("remote")
 assert not any(k.startswith("RCLONE_") for k in os.environ)
 assert "dincharya-drive:" in " ".join(args)
 if "copyto" in args:
+    if os.getenv("SYNTHETIC_UPLOAD_FAILURE"):
+        sys.exit(1)
     assert "--immutable" in args
     shutil.copyfile(args[-2], remote)
 elif "cat" in args:
@@ -77,6 +82,46 @@ else:
         with self.assertRaises(OSError):
             UPLOAD(path, self.config, self.folder, self.rclone)
         self.assertFalse((self.root / "remote").exists())
+
+    def test_one_notice_across_upload_and_readback_failures_then_recovery(self):
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        operation = runpy.run_path(str(scripts / "personal-operate.py"), run_name="copy_fixture")
+        copy = operation["Installation"].copy_backup
+        notices, publications = [], []
+        fixture = SimpleNamespace(
+            work=self.root,
+            root=self.root,
+            notify=lambda key, message: operation["notify"](self.root, key, message),
+            publish=lambda: publications.append(operation["read_json"]("backup-copy-status.json")),
+        )
+        folder = self.root / "daily-backups"
+        folder.mkdir(mode=0o700)
+        (self.root / "approval.json").write_text(json.dumps({"owner": 101}))
+        (self.root / "bot.key").write_text("invented")
+        certificate = self.root / "recipient.pem"
+        fingerprint = hashlib.sha256(certificate.read_bytes()).hexdigest()
+        def capture_notice(token, owner, message):
+            notices.append(message)
+            return True
+
+        with patch.dict(copy.__globals__, STATE=self.root, say=lambda line: None, telegram=capture_notice), contextlib.chdir(scripts.parent):
+            operation["write_json"]("backup-copy.json", dict(folder=self.folder, config=str(self.config), rclone=str(self.rclone)))
+            for night, fault in enumerate(("SYNTHETIC_UPLOAD_FAILURE", "SYNTHETIC_CORRUPTION", None)):
+                with (self.root / "invented").open("rb") as source:
+                    digest = seal(source, folder, certificate, fingerprint)
+                archive = folder / (digest + ".cms")
+                os.utime(archive, (1000 + night, 1000 + night))
+                with patch.dict(os.environ, {fault: "1"} if fault else {}):
+                    copy(fixture)
+                    copy(fixture)
+                self.assertEqual(len(publications), night + 1)
+                self.assertEqual(publications[-1]["archive"], archive.name)
+                self.assertEqual(len(notices), 1)
+                self.assertIn("copy of your backup outside the laptop failed", notices[0])
+                self.assertEqual("passed" in publications[-1], fault is None)
+                self.assertEqual((self.root / "remote").exists(), night > 0)
+        self.assertEqual(publications[-1]["passed"], publications[-1]["at"])
+        self.assertEqual((self.root / "remote").read_bytes(), archive.read_bytes())
 
     def test_remote_corruption_is_a_failure(self):
         with patch.dict(os.environ, {"SYNTHETIC_CORRUPTION": "1"}), self.assertRaises(ValueError):
