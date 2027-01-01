@@ -26,6 +26,10 @@
     <string name="panchang_missing">Tithi aur suryoday abhi available nahi hain.</string>
     <string name="sunrise">Suryoday %1$s</string>
     <string name="sunset">Suryast %1$s</string>
+    <string name="next">Agla</string>
+    <string name="next_running">Abhi chal raha hai</string>
+    <string name="next_now">abhi</string>
+    <string name="next_in">%1$s mein</string>
     <string name="now">Abhi %1$s</string>
     <string name="until">%1$s tak</string>
     <string name="from_to">%1$s se %2$s tak</string>
