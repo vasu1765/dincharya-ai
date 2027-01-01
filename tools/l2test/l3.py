@@ -1170,7 +1170,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m8 = INSTALLED.get(cid), cid == "L3-RENEWAL"     # renewed at the current schema
+        env.pg.installed, env.pg.m8 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION")     # at the current schema
         env.pg.m7 = env.pg.m8 or cid == "L3-M8-UPGRADE"
         env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 = env.pg.m7 or cid == "L3-M7-UPGRADE"
         created |= {env.pg.name, env.pg.volume}
