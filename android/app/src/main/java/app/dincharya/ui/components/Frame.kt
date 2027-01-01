@@ -1,0 +1,236 @@
+package app.dincharya.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.dincharya.R
+import app.dincharya.ui.Place
+import app.dincharya.ui.theme.extra
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** The frame of every screen. The bar hides while the keyboard is open; the content is at most 600 dp wide. */
+@Composable
+fun AppScaffold(selected: Place, onSelect: (Place) -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = { if (!typing) MainBar(selected, onSelect) },
+    ) { space ->
+        Box(Modifier.fillMaxSize().padding(space).consumeWindowInsets(space), Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 600.dp).fillMaxSize(), content = content)
+        }
+    }
+}
+
+/** Five entries. Each has 72 dp on a small phone, so the labels grow to 120 % at most. */
+@Composable
+fun MainBar(selected: Place, onSelect: (Place) -> Unit) = NavigationBar(
+    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    tonalElevation = 0.dp,
+) {
+    val colors = NavigationBarItemDefaults.colors(
+        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    for (place in Place.entries) NavigationBarItem(
+        selected = place == selected,
+        onClick = { onSelect(place) },
+        icon = { AppIcon(place.icon) },
+        label = {
+            TextAtMost(1.2f) {
+                AppText(
+                    stringResource(place.label), maxLines = 1,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (place == selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                )
+            }
+        },
+        colors = colors,
+    )
+}
+
+/** Inside, text grows with the phone's setting up to this factor only. For the few places with a fixed width. */
+@Composable
+internal fun TextAtMost(factor: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides if (density.fontScale > factor) Density(density.density, factor) else density,
+        content = content,
+    )
+}
+
+/**
+ * The large title of Today and the calendar: a date or a month, with the weekday below.
+ * [onTitle] goes to today where that makes sense. [trailing] holds [ConnectionButton] or [Arrows].
+ */
+@Composable
+fun DateHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onTitle: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) = Row(modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp)) {
+    val label = stringResource(R.string.go_to_today)
+    Column(
+        Modifier.weight(1f)
+            .then(if (onTitle == null) Modifier else Modifier.clickable(onClickLabel = label, onClick = onTitle))
+            .heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) { heading() },
+    ) {
+        AppText(title, style = MaterialTheme.typography.headlineLarge)
+        if (subtitle != null) AppText(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    trailing()
+}
+
+/** One step back and one ahead: day, week, month or year. Null: no step that way. */
+@Composable
+fun Arrows(before: String, onBefore: (() -> Unit)?, after: String, onAfter: (() -> Unit)?) = Row {
+    Arrow(R.drawable.chevron_left, before, onBefore)
+    Arrow(R.drawable.chevron_right, after, onAfter)
+}
+
+@Composable
+private fun Arrow(icon: Int, label: String, onClick: (() -> Unit)?) =
+    if (onClick == null) Spacer(Modifier.size(48.dp))
+    else IconButton(onClick, Modifier.size(48.dp)) { AppIcon(icon, label) }
+
+/** The title of every other screen. Without [onBack] it is the first screen of its entry. [off]: the part is switched off. */
+@Composable
+fun PartTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    part: Part? = null,
+    off: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) = Row(
+    modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = if (onBack == null) 16.dp else 4.dp, top = 8.dp, end = 4.dp, bottom = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    if (onBack != null) IconButton(onBack, Modifier.size(48.dp)) { AppIcon(R.drawable.arrow_back, stringResource(R.string.back)) }
+    if (part != null) {
+        AppIcon(part.icon, tint = if (off) MaterialTheme.colorScheme.onSurfaceVariant else part.color)
+        Spacer(Modifier.width(8.dp))
+    }
+    AppText(title, Modifier.weight(1f).semantics { heading() }, MaterialTheme.typography.headlineSmall)
+    actions()
+}
+
+/** The cloud on Today. */
+@Composable
+fun ConnectionButton(connected: Boolean, asOf: LocalDateTime?, today: LocalDate, onClick: () -> Unit) {
+    val state = stringResource(if (connected) R.string.connected else R.string.offline)
+    val time = asOf?.let { ", " + stringResource(R.string.as_of, words().moment(it, today)) }.orEmpty()
+    val opens = stringResource(R.string.opens_connection)
+    IconButton(onClick, Modifier.size(48.dp)) {
+        AppIcon(
+            if (connected) R.drawable.cloud_done else R.drawable.cloud_off, "$state$time. $opens",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** "Offline · as of 8:10 AM". TalkBack says it once when it appears. */
+@Composable
+fun StaleBanner(asOf: LocalDateTime, today: LocalDate, modifier: Modifier = Modifier) =
+    Surface(modifier.fillMaxWidth(), color = MaterialTheme.extra.notice, contentColor = MaterialTheme.extra.onNotice) {
+        Row(
+            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.padding(16.dp, 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(R.drawable.cloud_off, size = 20)
+            Spacer(Modifier.width(10.dp))
+            AppText(
+                stringResource(R.string.offline) + " · " + stringResource(R.string.as_of, words().moment(asOf, today)),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            )
+        }
+    }
+
+/** A line above the list of Today: "2 reminders may not have arrived". It opens the status. */
+@Composable
+fun NoticeLine(text: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth()
+        .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
+        .heightIn(min = 48.dp).padding(16.dp, 8.dp)
+        .semantics(mergeDescendants = true) {},
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    AppText(text, Modifier.weight(1f), MaterialTheme.typography.titleMedium)
+    if (onClick != null) AppIcon(R.drawable.chevron_right, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** The title of a group of lines. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) = AppText(
+    text, modifier.fillMaxWidth().padding(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 6.dp).semantics { heading() },
+    MaterialTheme.typography.labelLarge, MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/** A word that opens another screen: "Connect again", "All details", "All 8 topics". */
+@Composable
+fun LinkRow(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) { LinkWords(text) }
+
+@Composable
+internal fun LinkWords(text: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+    AppText(
+        text, Modifier.weight(1f, fill = false), MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+        MaterialTheme.colorScheme.primary,
+    )
+    AppIcon(R.drawable.chevron_right, tint = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+internal fun AppIcon(
+    icon: Int,
+    description: String? = null,
+    size: Int = 24,
+    tint: androidx.compose.ui.graphics.Color = androidx.compose.material3.LocalContentColor.current,
+    modifier: Modifier = Modifier,
+) = Icon(painterResource(icon), description, modifier.size(size.dp), tint)

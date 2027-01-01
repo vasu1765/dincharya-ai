@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -45,7 +46,7 @@ class Base(unittest.TestCase):
 class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
-        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (e2e, ["--backend", "x"])):
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (e2e, ["--backend", "x"])):
             for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])
@@ -65,6 +66,47 @@ class AppId(Base):
                     install.verify(self.root, apk, winrun.APP)
                 else:
                     self.assertRaises(winrun.Refused, install.verify, self.root, apk, winrun.APP)
+
+
+class Ending(Base):
+    def test_idle_run_can_end_a_script_and_its_cleaning_still_runs(self):
+        # idle-run.sh starts its job in the background: SIGINT is ignored there, and SIGTERM would end Python at once
+        code = (f"import sys, time; sys.path.insert(0, {str(TOOLS)!r}); import winrun\n"
+                "def work():\n    print('started', flush=True)\n    try: time.sleep(20)\n    finally: print('cleaned', flush=True)\n"
+                "sys.exit(winrun.main_guard(work))")
+        for name in ("SIGINT", "SIGTERM"):
+            with self.subTest(name=name), subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, text=True,
+                                                           preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)) as job:
+                self.addCleanup(job.kill)
+                job.stdout.readline()
+                job.send_signal(getattr(signal, name))
+                try:
+                    out, _ = job.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    job.kill()
+                    self.fail("the signal was ignored")
+                self.assertEqual((job.returncode, "cleaned" in out), (130, True))
+
+
+class Install(Base):
+    def install(self, *args, built=None):
+        for name, _ in install.FILES:
+            (self.dir / "src" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / "src" / name).touch()
+        if built:
+            (self.dir / "apk.commit").write_text(built + " " + "c" * 40 + "\n")
+        fake = mock.Mock(text=mock.Mock(return_value="Success\nStatus: ok\n"))
+        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
+        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        self.patch(install, "verify", mock.Mock())
+        self.patch(winrun, "windows_path", str)
+        return fake, *quiet(install.main, list(args))
+
+    def test_the_test_package_belongs_to_the_last_build(self):
+        fake, code, _ = self.install("--tests", built="apk")
+        self.assertEqual((code, fake.text.call_count), (2, 0))
+        fake, code, text = self.install("--tests", "--start", built="test-apk")
+        self.assertEqual((code, fake.text.call_count, "cccc" in text, "started" in text), (0, 3, True, True))
 
 
 class Device(Base):
@@ -140,6 +182,13 @@ class Build(Base):
         self.assertEqual(run(["bash", str(script), *command]), "True")
         self.assertEqual(run(["bash", "-c", '"$@"; true', "x", *command]), str(winrun.under_idle_run()))
 
+    def test_uncommitted_changes_matter_only_without_a_named_revision(self):
+        answers = {"status": b" M android/x\n", "rev-parse": b"c" * 40 + b"\n"}
+        listed = {"c" * 40 + ":android": b"app/a.kt\0", "tests/fixtures/api-v1": b"tests/fixtures/api-v1/health.json\0"}
+        self.patch(build, "git", lambda *a: answers.get(a[0]) or listed[a[-1]])
+        self.assertRaises(winrun.Refused, build.committed_files, None)
+        self.assertEqual(build.committed_files("abc"), ("c" * 40, ["app/a.kt", "fixtures/api-v1/health.json"]))
+
     def test_stale_files(self):
         self.assertEqual(build.stale(["a", "b/c"], ["a"]), ["b/c"])
         for name in ("../x", "/etc/x"):
@@ -151,13 +200,30 @@ class Build(Base):
         for name in ("old.kt", "keep.kt", "build/result"):
             (src / name).write_text("x")
         (self.dir / "src.files").write_text("old.kt\nkeep.kt\n")
-        self.patch(build, "git", mock.Mock(return_value=b"tar"))
+        git = mock.Mock(return_value=b"tar")
+        self.patch(build, "git", git)
         self.patch(winrun, "powershell", mock.Mock(return_value=(0, "")))
-        build.copy_source(self.root, "c" * 40, ["keep.kt"])
+        build.copy_source(self.root, "c" * 40, ["keep.kt", "fixtures/api-v1/health.json"])
+        self.assertEqual(git.call_args.args[2:], ("--prefix=fixtures/api-v1/", "c" * 40 + ":tests/fixtures/api-v1"))
         self.assertEqual(sorted(p.name for p in src.rglob("*") if p.is_file()), ["keep.kt", "result"])
         self.assertFalse((self.dir / "src.tar").exists())
 
+    def test_gallery_names_new_and_changed_pictures_and_drops_old_ones(self):
+        drawn, repo, out = self.dir / "src" / build.RECORDED, self.dir / "repo", self.dir / "out"
+        for folder, files in ((drawn, {"a": b"1", "b": b"2", "c": b"3"}), (repo / build.GOLDEN, {"a": b"1", "b": b"x"}), (out, {"old": b"0"})):
+            folder.mkdir(parents=True)
+            for name, data in files.items():
+                (folder / f"{name}.png").write_bytes(data)
+        self.patch(winrun, "REPO", repo)
+        self.patch(winrun, "output_folder", Path)
+        self.patch(build, "run", mock.Mock(return_value=(0, "c" * 40, self.root)))
+        code, text = quiet(gallery.main, ["--out", str(out)])
+        self.assertEqual((code, [line.split()[0] for line in text.splitlines()[:3]]), (0, ["same", "CHANGED", "new"]))
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["a.png", "b.png", "c.png"])
+        self.assertEqual((repo / build.GOLDEN / "b.png").read_bytes(), b"x")
+
     def test_one_at_a_time(self):
+        self.patch(winrun.tempfile, "gettempdir", lambda: str(self.dir))     # a real build may hold the real lock
         with winrun.build_lock():
             with self.assertRaises(winrun.Refused), winrun.build_lock():
                 pass
@@ -181,6 +247,14 @@ class EndToEnd(Base):
         self.assertEqual(e2e.result("OK (1 test)\n"), (1, True))
         for text in ("OK (0 tests)\n", "FAILURES!!!\nTests run: 3,  Failures: 1", "INSTRUMENTATION_FAILED: x", "Process crashed.", ""):
             self.assertFalse(e2e.result(text)[1])
+
+    def test_without_a_backend_nothing_is_forwarded(self):
+        fake = mock.Mock(text=mock.Mock(return_value="OK (1 test)\n"))
+        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
+        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        self.assertEqual(quiet(e2e.main, [])[0], 0)
+        self.assertIn("app.dincharya.StartTest", fake.text.call_args.args)
+        self.assertEqual([c.args[0] for c in fake.adb.call_args_list], ["shell"])
 
     def run_e2e(self, answer, output):
         fake = mock.Mock()
@@ -215,6 +289,17 @@ class Preflight(Base):
         missing = " ".join(text for level, text in rows if level == "MISSING")
         for word in ("JDK 21", "command-line tools", "platform-tools", "android-37.0", "36.0.0", "licence"):
             self.assertIn(word, missing)
+
+    def test_says_what_to_do_with_the_phone(self):
+        for devices, word in (("", "Build number"), ("AAA111\tunauthorized\n", "press Allow"), ("AAA111\toffline\n", "connect it again")):
+            self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, ("List\n" + devices).encode())))
+            self.patch(winrun.Root, "tool", mock.Mock(return_value="adb"))
+            with self.subTest(word=word):
+                self.assertIn(word, " ".join(preflight.steps(preflight.phone_state(self.root))))
+        for level, state in (("25", "too old"), ("36", "ready"), ("", "too old")):
+            self.patch(winrun, "Phone", mock.Mock(return_value=mock.Mock(text=mock.Mock(return_value=level + "\n"))))
+            self.assertIn(state, preflight.phone_state(self.root))
+        self.assertEqual(preflight.steps("ready"), [])
 
     def test_complete_and_low_memory(self):
         for name in ("sdk/cmdline-tools/latest/bin/sdkmanager.bat", "sdk/platform-tools/adb.exe", "sdk/platforms/android-37.0/android.jar",

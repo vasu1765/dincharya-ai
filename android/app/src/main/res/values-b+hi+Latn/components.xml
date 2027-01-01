@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of ui/components, ui/settings and the names of the parts. Each package keeps its own file; names are shared. -->
+<resources>
+    <string name="back">Wapas</string>
+    <string name="go_to_today">Aaj par jayein</string>
+    <string name="connected">Connected</string>
+    <string name="offline">Offline</string>
+    <string name="as_of">%1$s tak ka</string>
+    <string name="opens_connection">Connection kholta hai</string>
+    <string name="loading">Load ho raha hai</string>
+    <string name="still_loading">Abhi bhi load ho raha hai.</string>
+    <string name="not_saved">Yeh phone mein save nahi tha. Iske liye laptop se connection chahiye.</string>
+    <string name="unreadable">Laptop ne jawab diya, par yeh padha nahi ja saka.</string>
+    <string name="no_token">Yeh phone abhi aapke laptop se juda nahi hai.</string>
+    <string name="connect">Connect karein</string>
+    <string name="try_again">Phir koshish karein</string>
+    <string name="not_available">abhi available nahi</string>
+    <string name="day_today">aaj</string>
+    <string name="day_tomorrow">aane wala kal</string>
+    <string name="day_yesterday">beeta kal</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$d ghante</string>
+    <string name="hours_minutes">%1$d ghante %2$d min</string>
+    <string name="at_sunrise">Suryoday par %1$s</string>
+    <string name="tithi_uncertain">Pakka nahi. Tithi suryoday ke itne paas badalti hai ki koi ek nahi batayi ja sakti.</string>
+    <string name="panchang_missing">Tithi aur suryoday abhi available nahi hain.</string>
+    <string name="sunrise">Suryoday %1$s</string>
+    <string name="sunset">Suryast %1$s</string>
+    <string name="now">Abhi %1$s</string>
+    <string name="until">%1$s tak</string>
+    <string name="from_to">%1$s se %2$s tak</string>
+    <string name="since">%1$s se</string>
+    <string name="over">ho chuka</string>
+    <string name="opened">khula</string>
+    <string name="folded">band</string>
+    <string name="view_day">Din</string>
+    <string name="view_week">Hafta</string>
+    <string name="view_month">Mahina</string>
+    <string name="all_schedules">Sabhi schedule</string>
+    <string name="schedules">Schedule</string>
+    <string name="two_sunrises">do suryoday par</string>
+    <string name="nothing_planned">kuch tay nahi</string>
+    <string name="learning">Padhai</string>
+    <string name="routines">Routine</string>
+    <string name="bills">Bill</string>
+    <string name="reflection">Chintan</string>
+    <string name="learning_off">Padhai band hai</string>
+    <string name="routines_off">Routine band hain</string>
+    <string name="bills_off">Bill band hain</string>
+    <string name="reflection_off">Chintan band hai</string>
+    <string name="learning_purpose">Chalu hone par aapke goal, agla topic aur revision ke topic dikhte hain.</string>
+    <string name="routines_purpose">Chalu hone par is hafte aur pichhle hafte ke mark kiye din dikhte hain.</string>
+    <string name="bills_purpose">Chalu hone par baaki bill, agli tarikhein aur saal mein kitna chukaya dikhta hai.</string>
+    <string name="reflection_purpose">Koi sawal nahi poochha jata. Aapke sawal save rehte hain.</string>
+    <string name="learning_kept">Pehle ke goal aur report save hain.</string>
+    <string name="routines_kept">Pehle ke mark save hain.</string>
+    <string name="bills_kept">Pehle ke payment save hain.</string>
+    <string name="reflection_kept">Pehle ke mark save hain.</string>
+    <string name="turn_on">Chalu karne ke liye Telegram mein yeh bhejein:</string>
+    <string name="send_in_telegram">Telegram mein bhejein:</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copy ho gaya</string>
+    <string name="by_date">%1$s tak</string>
+    <string name="reported">%1$s report kiye</string>
+    <string name="topic_pending">shuru nahi</string>
+    <string name="topic_in_progress">chal raha hai</string>
+    <string name="topic_done">poora</string>
+    <string name="topic_skipped">chhoda gaya</string>
+    <string name="revise_on">%1$s ko revise karein</string>
+    <string name="marked">mark kiya</string>
+    <string name="not_marked">mark nahi kiya</string>
+    <string name="planned">tay</string>
+    <string name="not_marked_days">Mark nahi kiya: %1$s</string>
+    <string name="your_steps">Aapke steps</string>
+    <string name="due_today">aaj dena hai</string>
+    <string name="due_tomorrow">kal dena hai</string>
+    <string name="due_in">%1$d din mein dena hai</string>
+    <string name="amount_hidden">Amount chhupa hai</string>
+    <string name="show">dikhayein</string>
+    <string name="year_before">Pichhla saal</string>
+    <string name="year_after">Agla saal</string>
+    <string name="written">Likha</string>
+    <string name="not_today">Aaj nahi</string>
+    <string name="you_asked">Aap, %1$s</string>
+    <string name="only_in_telegram">Main abhi app se kuch badal nahi sakta. Telegram mein yeh bhejein:</string>
+    <string name="update_app">Ise dekhne ke liye app update karein.</string>
+    <string name="no_answer_yet">Abhi koi jawab nahi.</string>
+    <string name="question_kept">Laptop se connection nahi hai. Aapka sawal yahin hai.</string>
+    <string name="ask_hint">Apne dinon ke baare mein poochhein</string>
+    <string name="send">Bhejein</string>
+    <string name="for_example">Jaise</string>
+    <string name="appearance">Look</string>
+    <string name="follow_phone">Phone ke hisaab se</string>
+    <string name="light">Light</string>
+    <string name="dark">Dark</string>
+    <string name="show_amounts">Bill ke amount dikhayein</string>
+    <string name="show_amounts_note">Band: tap karne par ek amount dikhta hai</string>
+    <plurals name="earlier_today">
+        <item quantity="one">Aaj pehle ka %1$d</item>
+        <item quantity="other">Aaj pehle ke %1$d</item>
+    </plurals>
+    <plurals name="appointments">
+        <item quantity="one">%1$d appointment</item>
+        <item quantity="other">%1$d appointments</item>
+    </plurals>
+    <plurals name="topics_done">
+        <item quantity="one">%2$d mein se %1$d topic poora</item>
+        <item quantity="other">%2$d mein se %1$d topic poore</item>
+    </plurals>
+    <plurals name="of_days">
+        <item quantity="one">/ %1$d din</item>
+        <item quantity="other">/ %1$d din</item>
+    </plurals>
+    <plurals name="was_due">
+        <item quantity="one">%1$d din pehle dena tha</item>
+        <item quantity="other">%1$d din pehle dena tha</item>
+    </plurals>
+    <plurals name="paid">
+        <item quantity="one">%1$d baar chukaya</item>
+        <item quantity="other">%1$d baar chukaya</item>
+    </plurals>
+    <plurals name="show_lines">
+        <item quantity="one">Sabhi %1$d lines dikhayein</item>
+        <item quantity="other">Sabhi %1$d lines dikhayein</item>
+    </plurals>
+    <string-array name="months">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="months_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
+    <string-array name="weekdays">
+        <item>Somvar</item>
+        <item>Mangalvar</item>
+        <item>Budhvar</item>
+        <item>Guruvar</item>
+        <item>Shukravar</item>
+        <item>Shanivar</item>
+        <item>Ravivar</item>
+    </string-array>
+    <string-array name="weekdays_short">
+        <item>Som</item>
+        <item>Mangal</item>
+        <item>Budh</item>
+        <item>Guru</item>
+        <item>Shukr</item>
+        <item>Shani</item>
+        <item>Ravi</item>
+    </string-array>
+    <string-array name="tithis">
+        <item>Shukla Pratipada</item>
+        <item>Shukla Dwitiya</item>
+        <item>Shukla Tritiya</item>
+        <item>Shukla Chaturthi</item>
+        <item>Shukla Panchami</item>
+        <item>Shukla Shashthi</item>
+        <item>Shukla Saptami</item>
+        <item>Shukla Ashtami</item>
+        <item>Shukla Navami</item>
+        <item>Shukla Dashami</item>
+        <item>Shukla Ekadashi</item>
+        <item>Shukla Dwadashi</item>
+        <item>Shukla Trayodashi</item>
+        <item>Shukla Chaturdashi</item>
+        <item>Purnima</item>
+        <item>Krishna Pratipada</item>
+        <item>Krishna Dwitiya</item>
+        <item>Krishna Tritiya</item>
+        <item>Krishna Chaturthi</item>
+        <item>Krishna Panchami</item>
+        <item>Krishna Shashthi</item>
+        <item>Krishna Saptami</item>
+        <item>Krishna Ashtami</item>
+        <item>Krishna Navami</item>
+        <item>Krishna Dashami</item>
+        <item>Krishna Ekadashi</item>
+        <item>Krishna Dwadashi</item>
+        <item>Krishna Trayodashi</item>
+        <item>Krishna Chaturdashi</item>
+        <item>Amavasya</item>
+    </string-array>
+</resources>

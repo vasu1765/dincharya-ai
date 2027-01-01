@@ -1,0 +1,284 @@
+package app.dincharya.ui.components
+
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import app.dincharya.data.Appearance
+import app.dincharya.data.StoredPhoneChoices
+import app.dincharya.ui.App
+import app.dincharya.ui.Language
+import app.dincharya.ui.Screens
+import app.dincharya.ui.settings.PhoneSettingsRows
+import app.dincharya.ui.theme.DincharyaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What TalkBack hears, touch targets, 200 % text, and what the components do. DESIGN sections 3, 4 and 7. */
+@RunWith(RobolectricTestRunner::class)
+class ComponentsTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun show(language: Language = Language.English, text: Float = 1f, content: @Composable () -> Unit) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, text)) {
+            DincharyaTheme(false, language) { content() }
+        }
+    }
+    private fun says(text: String) = compose.onNodeWithText(text).assertExists()
+
+    @Test
+    fun `an entry is one sentence, and the day is read in the order of the clock`() {
+        show { Samples.Today() }
+        says("5:30 PM to 6:10 PM, Walk")
+        says("7:00 PM to 7:45 PM, Study: Statistics, next topic Sampling")
+        says("1:00 PM, Call the plumber")
+        val top = { text: String -> compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y }
+        val order = listOf("2 earlier today", "Now 12:10 PM", "1:00 PM, Call the plumber", "5:30 PM to 6:10 PM, Walk", "Sunset 6:23 PM").map(top)
+        assertEquals(order.sorted(), order)
+    }
+
+    @Test
+    fun `a day of the month says weekday, date, Tithi and appointments`() {
+        var opened = ""
+        show { Samples.Month { opened = it.toString() } }
+        says("Monday 1 March, Krishna Navami, 1 appointment")
+        says("Wednesday 31 March, 1 appointment")                        // an uncertain Tithi is not named
+        compose.onNodeWithText("Thursday 4 March, today, Krishna Ekadashi, 4 appointments").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals("2027-03-04", opened)
+    }
+
+    @Test
+    fun `marks are words, and the connection says where it leads`() {
+        show { Column { Samples.Routines() } }
+        says("Wednesday, not marked")
+        says("Monday, marked")
+        says("Not marked: Wed · 1 h 10 min reported")
+        compose.onNode(hasText("Yoga") and isHeading()).assertExists()
+    }
+
+    @Test
+    fun `the cloud says state, time and target`() {
+        show { Column { ConnectionButton(true, Samples.now, Samples.today) {}; ConnectionButton(false, Samples.today.minusDays(1).atTime(8, 10), Samples.today) {} } }
+        compose.onNodeWithContentDescription("Connected, as of 12:10 PM. Opens connection").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Offline, as of Wed, 3 Mar, 8:10 AM. Opens connection").assertExists()
+    }
+
+    @Test
+    fun `every control is at least 48 high`() {
+        val content = mutableStateOf<@Composable () -> Unit>({})
+        show { content.value() }
+        for (sample in listOf<@Composable () -> Unit>(
+            { App(Screens(today = { Samples.Today() })) }, { Samples.Day() }, { Samples.Month() }, { Samples.Routines() },
+            { Samples.LearningAndBills() }, { Samples.Assistant() }, { Samples.AssistantOffline() }, { Samples.States() },
+        )) {
+            content.value = sample
+            val controls = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+            assertTrue(controls.isNotEmpty())
+            for (node in controls) {
+                val name = node.config.getOrElseNullable(SemanticsProperties.Text) { null } ?: node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
+                val height = node.size.height / compose.density.density
+                assertTrue("$name is $height high", height >= 47.9f)
+            }
+        }
+    }
+
+    @Test
+    fun `text of 200 percent is not cut`() {
+        val content = mutableStateOf<@Composable () -> Unit>({})
+        var language by mutableStateOf(Language.English)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                DincharyaTheme(false, language) { content.value() }
+            }
+        }
+        for (each in Language.entries) for (sample in listOf<@Composable () -> Unit>(
+            { App(Screens(today = { Samples.Today() })) }, { Samples.Day() }, { Samples.Month() }, { Samples.Routines() },
+            { Samples.LearningAndBills() }, { Samples.Assistant() }, { Samples.States() },
+        )) {
+            language = each
+            content.value = sample
+            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            for (node in texts) {
+                val result = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
+                assertFalse("$each: ${result[0].layoutInput.text} is cut", result[0].hasVisualOverflow)
+            }
+        }
+    }
+
+    @Test
+    fun `Hindi and Hinglish come from the saved language, not from the phone`() {
+        var language by mutableStateOf(Language.Hindi)
+        compose.setContent { DincharyaTheme(false, language) { Column { SectionTitle(words().weekday(Samples.today) + " " + words().day(Samples.today)); PartOff(Part.Bills) } } }
+        says("गुरुवार 4 मार्च")
+        says("बिल बंद हैं")
+        language = Language.Hinglish
+        says("Guruvar 4 March")
+        says("Bill band hain")
+        says("/settings vittiya on")
+        val marks = compose.onNodeWithText("Bill band hain").fetchSemanticsNode().config[SemanticsProperties.Text].single().spanStyles
+        assertEquals("en-IN", marks.single().item.localeList!![0].toLanguageTag())
+    }
+
+    @Test
+    fun `dates, amounts and times`() = show {
+        val words = words()
+        assertEquals(
+            listOf("₹0", "₹999", "₹1,240.50", "₹36,000", "₹1,24,000", "₹1,23,45,678"),
+            listOf(0L, 99_900, 124_050, 3_600_000, 12_400_000, 1_234_567_800).map(words::rupees),
+        )
+        assertEquals(listOf("45 min", "2 h", "1 h 10 min"), listOf(45, 120, 70).map(words::duration))
+        val today = Samples.today
+        assertEquals(listOf("yesterday", "today", "tomorrow", "Sat, 6 Mar"), (-1L..2L).map { words.relative(today.plusDays(it), today) })
+        assertEquals("Sat, 1 Jan 2028", words.relative(java.time.LocalDate.of(2028, 1, 1), today))
+        assertEquals("12:05 AM", words.time(java.time.LocalTime.of(0, 5)))
+    }
+
+    @Test
+    fun `loading waits 300 ms, and says more after 5 s`() {
+        compose.mainClock.autoAdvance = false
+        show { Screen({ PartTopBar("Bills") }, ScreenState.Loading, Samples.today, {}, {}) { _: Unit -> } }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithTag("loading").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag("loading").assertIsDisplayed()
+        compose.onNodeWithText("Still loading.").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithText("Still loading.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `each state has its words and its way out`() {
+        var state by mutableStateOf<ScreenState<Unit>>(ScreenState.NotSaved())
+        var refreshed = 0
+        var connected = 0
+        show { Screen({}, state, Samples.today, { refreshed++ }, { connected++ }) { SectionTitle("saved data") } }
+        says("This was not saved on the phone. It needs the connection to the laptop.")
+        compose.onNodeWithText("Try again").performClick()
+        state = ScreenState.NotSaved("No saved list for today."); says("No saved list for today.")
+        state = ScreenState.Unreadable; says("The laptop answered, but this could not be read.")
+        compose.onNodeWithText("Try again").performClick()
+        state = ScreenState.Ready(Unit, DataStatus(unreadable = true, offlineAsOf = Samples.today.minusDays(1).atTime(8, 10)))
+        says("saved data"); says("The laptop answered, but this could not be read."); says("Offline · as of Wed, 3 Mar, 8:10 AM")
+        state = ScreenState.NoToken; says("This phone is not connected to your laptop yet.")
+        compose.onNodeWithText("Connect").performClick()
+        assertEquals(2 to 1, refreshed to connected)
+    }
+
+    @Test
+    fun `a hidden amount shows after a tap, only this one`() {
+        show { Column { PaidRow("Internet", 2, 199_800, true); PaidRow("Rent", 2, 3_600_000, true) } }
+        compose.onNodeWithText("₹1,998").assertDoesNotExist()
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Amount hidden")))[0].performClick()
+        says("₹1,998")
+        compose.onNodeWithText("₹36,000").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Copy takes the sentence exactly as it is`() {
+        show { CopyCommand("Move Dentist tomorrow to 5 PM") }
+        compose.onNodeWithText("Copy").assertHeightIsAtLeast(48.dp).performClick()
+        says("Copied")
+        val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+        assertEquals("Move Dentist tomorrow to 5 PM", clipboard.primaryClip!!.getItemAt(0).text.toString())
+    }
+
+    @Test
+    fun `an answer leads on, and its amounts follow the switch`() {
+        val links = mutableListOf<String>()
+        val questions = mutableListOf<String>()
+        show { Samples.Assistant(AnswerActions(links::add, questions::add)) }
+        says("You, 12:04 PM: What do I have tomorrow?")
+        compose.onNode(hasText("bill, ₹ ••••", substring = true)).performClick()
+        compose.onNode(hasText("bill, ₹999", substring = true)).assertExists()
+        compose.onNodeWithText("Open 5 March").performClick()
+        compose.onNodeWithText("Yesterday").performClick()
+        assertEquals(listOf("calendar/day/2027-03-05"), links)
+        assertEquals(listOf("What did I have yesterday?"), questions)
+    }
+
+    @Test
+    fun `a long answer opens in place`() {
+        show { AnswerItem(listOf(TextBlock((1..24).joinToString("\n") { "line $it" }, Language.English), UnknownBlock), false, AnswerActions({}, {})) }
+        compose.onNode(hasText("line 13", substring = true)).assertDoesNotExist()
+        compose.onNodeWithText("Show all 24 lines").performClick()
+        compose.onNode(hasText("line 24", substring = true)).assertExists()
+        says("Update the app to see this.")
+    }
+
+    @Test
+    fun `Send appears with the first letter, and a question has at most 1000 characters`() {
+        var text by mutableStateOf("")
+        var sent = ""
+        show { AskField(text, { text = it }, { sent = text }) }
+        compose.onNodeWithContentDescription("Send").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Ask about your days").performTextInput("a".repeat(1_200))
+        compose.onNodeWithContentDescription("Send").performClick()
+        assertEquals(1_000, sent.length)
+    }
+
+    @Test
+    fun `no answer after 10 s offers to ask again`() {
+        compose.mainClock.autoAdvance = false
+        var again = 0
+        show { Conversation(listOf(Exchange("1", Samples.now, "Kal?", null)), Samples.today, false, AnswerActions({}, {}), { again++ }) {} }
+        compose.mainClock.advanceTimeBy(9_000)
+        compose.onNodeWithText("No answer yet.").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("Try again").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(1, again)
+        compose.onNodeWithText("No answer yet.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `appearance and amounts are kept on the phone`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val phone = StoredPhoneChoices(context)
+        show { Column { PhoneSettingsRows(phone) } }
+        compose.onNodeWithText("Dark").performClick().assertIsSelected()
+        compose.onNode(hasText("Show bill amounts", substring = true)).performClick()
+        val next = StoredPhoneChoices(context)
+        assertEquals(Appearance.Dark to false, next.appearance.value to next.showAmounts.value)
+    }
+
+    @Test
+    @Config(qualifiers = "+hi")
+    fun `before the first connection a Hindi phone gives Hindi`() {
+        compose.setContent { DincharyaTheme { SectionTitle(words().month(java.time.YearMonth.of(2027, 3))) } }
+        compose.onNode(isHeading()).assertTextEquals("मार्च 2027")
+    }
+}

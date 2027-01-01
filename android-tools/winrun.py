@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -18,6 +19,7 @@ TEST_APP = APP + ".test"             # its test package; Android needs a second 
 RUNNER = TEST_APP + "/androidx.test.runner.AndroidJUnitRunner"
 REPO = Path(__file__).resolve().parents[1]
 TIMED_OUT = 124
+NATIVE = "/mnt/c/Windows"            # Windows programs start here: cmd.exe and Java do not work from a WSL path
 
 
 class Refused(Exception):
@@ -35,7 +37,11 @@ def add_app_argument(parser):
 
 
 def main_guard(main):
-    """Exit codes: 0 done, 1 failed, 2 refused or a missing tool, 124 time limit."""
+    """Exit codes: 0 done, 1 failed, 2 refused or a missing tool, 124 time limit, 130 ended from outside.
+    idle-run.sh starts jobs with SIGINT ignored and ends them with SIGTERM; both must reach the cleaning code here."""
+    def end(*_):
+        raise KeyboardInterrupt
+    before = {number: signal.signal(number, end) for number in (signal.SIGINT, signal.SIGTERM)}
     try:
         return main()
     except Refused as exc:
@@ -44,6 +50,12 @@ def main_guard(main):
     except subprocess.TimeoutExpired as exc:
         print(f"TIME LIMIT of {exc.timeout:.0f}s reached", flush=True)
         return TIMED_OUT
+    except KeyboardInterrupt:
+        print("ENDED from outside", flush=True)
+        return 130
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 # -- Windows programs -------------------------------------------------------------------------------------------
@@ -52,7 +64,8 @@ def run_bounded(command, timeout, stdin=subprocess.DEVNULL):
     keeps an inherited pipe open, and reading it would then never end."""
     with tempfile.TemporaryFile() as out:
         try:
-            code = subprocess.run(command, stdin=stdin, stdout=out, stderr=subprocess.STDOUT, timeout=timeout).returncode
+            code = subprocess.run(command, stdin=stdin, stdout=out, stderr=subprocess.STDOUT, timeout=timeout,
+                                  cwd=NATIVE if os.path.isdir(NATIVE) else None).returncode
         except FileNotFoundError as exc:
             raise Refused(f"{Path(command[0]).name} not found") from exc
         out.seek(0)

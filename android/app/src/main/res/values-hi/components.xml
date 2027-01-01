@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of ui/components, ui/settings and the names of the parts. Each package keeps its own file; names are shared. -->
+<resources>
+    <string name="back">वापस</string>
+    <string name="go_to_today">आज पर जाएँ</string>
+    <string name="connected">जुड़ा है</string>
+    <string name="offline">ऑफ़लाइन</string>
+    <string name="as_of">%1$s तक का</string>
+    <string name="opens_connection">कनेक्शन खोलता है</string>
+    <string name="loading">लोड हो रहा है</string>
+    <string name="still_loading">अभी भी लोड हो रहा है।</string>
+    <string name="not_saved">यह फ़ोन में सेव नहीं था। इसके लिए लैपटॉप से कनेक्शन चाहिए।</string>
+    <string name="unreadable">लैपटॉप ने जवाब दिया, पर यह पढ़ा नहीं जा सका।</string>
+    <string name="no_token">यह फ़ोन अभी आपके लैपटॉप से जुड़ा नहीं है।</string>
+    <string name="connect">जोड़ें</string>
+    <string name="try_again">फिर कोशिश करें</string>
+    <string name="not_available">अभी उपलब्ध नहीं</string>
+    <string name="day_today">आज</string>
+    <string name="day_tomorrow">आने वाला कल</string>
+    <string name="day_yesterday">बीता कल</string>
+    <string name="minutes">%1$d मिनट</string>
+    <string name="hours">%1$d घंटे</string>
+    <string name="hours_minutes">%1$d घंटे %2$d मिनट</string>
+    <string name="at_sunrise">सूर्योदय पर %1$s</string>
+    <string name="tithi_uncertain">अनिश्चित। तिथि सूर्योदय के इतने पास बदलती है कि कोई एक नहीं बताई जा सकती।</string>
+    <string name="panchang_missing">तिथि और सूर्योदय अभी उपलब्ध नहीं हैं।</string>
+    <string name="sunrise">सूर्योदय %1$s</string>
+    <string name="sunset">सूर्यास्त %1$s</string>
+    <string name="now">अभी %1$s</string>
+    <string name="until">%1$s तक</string>
+    <string name="from_to">%1$s से %2$s तक</string>
+    <string name="since">%1$s से</string>
+    <string name="over">हो चुका</string>
+    <string name="opened">खुला</string>
+    <string name="folded">बंद</string>
+    <string name="view_day">दिन</string>
+    <string name="view_week">हफ़्ता</string>
+    <string name="view_month">महीना</string>
+    <string name="all_schedules">सभी शेड्यूल</string>
+    <string name="schedules">शेड्यूल</string>
+    <string name="two_sunrises">दो सूर्योदय पर</string>
+    <string name="nothing_planned">कुछ तय नहीं</string>
+    <string name="learning">पढ़ाई</string>
+    <string name="routines">रूटीन</string>
+    <string name="bills">बिल</string>
+    <string name="reflection">चिंतन</string>
+    <string name="learning_off">पढ़ाई बंद है</string>
+    <string name="routines_off">रूटीन बंद हैं</string>
+    <string name="bills_off">बिल बंद हैं</string>
+    <string name="reflection_off">चिंतन बंद है</string>
+    <string name="learning_purpose">चालू होने पर आपके लक्ष्य, अगला विषय और दोहराने के विषय दिखते हैं।</string>
+    <string name="routines_purpose">चालू होने पर इस हफ़्ते और पिछले हफ़्ते के दर्ज दिन दिखते हैं।</string>
+    <string name="bills_purpose">चालू होने पर बाकी बिल, अगली तारीखें और साल भर में चुकाई रकम दिखती है।</string>
+    <string name="reflection_purpose">कोई सवाल नहीं पूछा जाता। आपके सवाल सेव रहते हैं।</string>
+    <string name="learning_kept">पहले के लक्ष्य और रिपोर्ट सेव हैं।</string>
+    <string name="routines_kept">पहले के दर्ज दिन सेव हैं।</string>
+    <string name="bills_kept">पहले के भुगतान सेव हैं।</string>
+    <string name="reflection_kept">पहले के निशान सेव हैं।</string>
+    <string name="turn_on">चालू करने के लिए Telegram में यह भेजें:</string>
+    <string name="send_in_telegram">Telegram में भेजें:</string>
+    <string name="copy">कॉपी</string>
+    <string name="copied">कॉपी हो गया</string>
+    <string name="by_date">%1$s तक</string>
+    <string name="reported">%1$s बताए गए</string>
+    <string name="topic_pending">शुरू नहीं</string>
+    <string name="topic_in_progress">चल रहा है</string>
+    <string name="topic_done">पूरा</string>
+    <string name="topic_skipped">छोड़ा गया</string>
+    <string name="revise_on">%1$s को दोहराएँ</string>
+    <string name="marked">दर्ज</string>
+    <string name="not_marked">दर्ज नहीं</string>
+    <string name="planned">तय</string>
+    <string name="not_marked_days">दर्ज नहीं: %1$s</string>
+    <string name="your_steps">आपके चरण</string>
+    <string name="due_today">आज देना है</string>
+    <string name="due_tomorrow">कल देना है</string>
+    <string name="due_in">%1$d दिन में देना है</string>
+    <string name="amount_hidden">रकम छिपी है</string>
+    <string name="show">दिखाएँ</string>
+    <string name="year_before">पिछला साल</string>
+    <string name="year_after">अगला साल</string>
+    <string name="written">लिखा</string>
+    <string name="not_today">आज नहीं</string>
+    <string name="you_asked">आप, %1$s</string>
+    <string name="only_in_telegram">मैं अभी ऐप से कुछ बदल नहीं सकता। Telegram में यह भेजें:</string>
+    <string name="update_app">इसे देखने के लिए ऐप अपडेट करें।</string>
+    <string name="no_answer_yet">अभी कोई जवाब नहीं।</string>
+    <string name="question_kept">लैपटॉप से कनेक्शन नहीं है। आपका सवाल यहीं है।</string>
+    <string name="ask_hint">अपने दिनों के बारे में पूछें</string>
+    <string name="send">भेजें</string>
+    <string name="for_example">जैसे</string>
+    <string name="appearance">रंग</string>
+    <string name="follow_phone">फ़ोन के अनुसार</string>
+    <string name="light">हल्का</string>
+    <string name="dark">गहरा</string>
+    <string name="show_amounts">बिल की रकम दिखाएँ</string>
+    <string name="show_amounts_note">बंद: छूने पर एक रकम दिखती है</string>
+    <plurals name="earlier_today">
+        <item quantity="one">आज पहले का %1$d</item>
+        <item quantity="other">आज पहले के %1$d</item>
+    </plurals>
+    <plurals name="appointments">
+        <item quantity="one">%1$d अपॉइंटमेंट</item>
+        <item quantity="other">%1$d अपॉइंटमेंट</item>
+    </plurals>
+    <plurals name="topics_done">
+        <item quantity="one">%2$d में से %1$d विषय पूरा</item>
+        <item quantity="other">%2$d में से %1$d विषय पूरे</item>
+    </plurals>
+    <plurals name="of_days">
+        <item quantity="one">/ %1$d दिन</item>
+        <item quantity="other">/ %1$d दिन</item>
+    </plurals>
+    <plurals name="was_due">
+        <item quantity="one">%1$d दिन पहले देना था</item>
+        <item quantity="other">%1$d दिन पहले देना था</item>
+    </plurals>
+    <plurals name="paid">
+        <item quantity="one">%1$d बार चुकाया</item>
+        <item quantity="other">%1$d बार चुकाया</item>
+    </plurals>
+    <plurals name="show_lines">
+        <item quantity="one">सभी %1$d पंक्तियाँ दिखाएँ</item>
+        <item quantity="other">सभी %1$d पंक्तियाँ दिखाएँ</item>
+    </plurals>
+    <string-array name="months">
+        <item>जनवरी</item>
+        <item>फ़रवरी</item>
+        <item>मार्च</item>
+        <item>अप्रैल</item>
+        <item>मई</item>
+        <item>जून</item>
+        <item>जुलाई</item>
+        <item>अगस्त</item>
+        <item>सितंबर</item>
+        <item>अक्टूबर</item>
+        <item>नवंबर</item>
+        <item>दिसंबर</item>
+    </string-array>
+    <string-array name="months_short">
+        <item>जनवरी</item>
+        <item>फ़रवरी</item>
+        <item>मार्च</item>
+        <item>अप्रैल</item>
+        <item>मई</item>
+        <item>जून</item>
+        <item>जुलाई</item>
+        <item>अगस्त</item>
+        <item>सितंबर</item>
+        <item>अक्टूबर</item>
+        <item>नवंबर</item>
+        <item>दिसंबर</item>
+    </string-array>
+    <string-array name="weekdays">
+        <item>सोमवार</item>
+        <item>मंगलवार</item>
+        <item>बुधवार</item>
+        <item>गुरुवार</item>
+        <item>शुक्रवार</item>
+        <item>शनिवार</item>
+        <item>रविवार</item>
+    </string-array>
+    <string-array name="weekdays_short">
+        <item>सोम</item>
+        <item>मंगल</item>
+        <item>बुध</item>
+        <item>गुरु</item>
+        <item>शुक्र</item>
+        <item>शनि</item>
+        <item>रवि</item>
+    </string-array>
+    <string-array name="tithis">
+        <item>शुक्ल प्रतिपदा</item>
+        <item>शुक्ल द्वितीया</item>
+        <item>शुक्ल तृतीया</item>
+        <item>शुक्ल चतुर्थी</item>
+        <item>शुक्ल पंचमी</item>
+        <item>शुक्ल षष्ठी</item>
+        <item>शुक्ल सप्तमी</item>
+        <item>शुक्ल अष्टमी</item>
+        <item>शुक्ल नवमी</item>
+        <item>शुक्ल दशमी</item>
+        <item>शुक्ल एकादशी</item>
+        <item>शुक्ल द्वादशी</item>
+        <item>शुक्ल त्रयोदशी</item>
+        <item>शुक्ल चतुर्दशी</item>
+        <item>पूर्णिमा</item>
+        <item>कृष्ण प्रतिपदा</item>
+        <item>कृष्ण द्वितीया</item>
+        <item>कृष्ण तृतीया</item>
+        <item>कृष्ण चतुर्थी</item>
+        <item>कृष्ण पंचमी</item>
+        <item>कृष्ण षष्ठी</item>
+        <item>कृष्ण सप्तमी</item>
+        <item>कृष्ण अष्टमी</item>
+        <item>कृष्ण नवमी</item>
+        <item>कृष्ण दशमी</item>
+        <item>कृष्ण एकादशी</item>
+        <item>कृष्ण द्वादशी</item>
+        <item>कृष्ण त्रयोदशी</item>
+        <item>कृष्ण चतुर्दशी</item>
+        <item>अमावस्या</item>
+    </string-array>
+</resources>

@@ -1,0 +1,49 @@
+package app.dincharya
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dincharya.data.AppData
+import app.dincharya.ui.App
+import app.dincharya.ui.Language
+import app.dincharya.ui.Screens
+import app.dincharya.ui.loaded
+import app.dincharya.ui.settings.isDark
+import app.dincharya.ui.theme.DincharyaTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        @Suppress("DEPRECATION")                                        // before Android 11 the keyboard is known only with it
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        val data = AppData.of(this)
+        setContent {
+            DincharyaApp(data) { dark ->                                 // the clock and the battery stay readable
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+        }
+    }
+}
+
+/** The app in the appearance of this phone and the saved language. A language changed in Telegram shows after the next refresh. */
+@Composable
+fun DincharyaApp(data: AppData, onDark: (Boolean) -> Unit = {}) {
+    val appearance by data.choices.appearance.collectAsStateWithLifecycle()
+    val language by data.choices.language.collectAsStateWithLifecycle()
+    val settings by loaded(data) { data.repository.settings() }
+    val dark = appearance.isDark()
+    LaunchedEffect(dark) { onDark(dark) }
+    LaunchedEffect(settings.data?.language) { settings.data?.let { data.choices.setLanguage(it.language) } }
+    DincharyaTheme(dark, Language.of(language) ?: Language.ofPhone()) { App(remember(data) { Screens.of(data) }) }
+}
