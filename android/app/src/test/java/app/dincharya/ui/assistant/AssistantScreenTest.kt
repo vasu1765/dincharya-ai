@@ -1,0 +1,145 @@
+package app.dincharya.ui.assistant
+
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import app.dincharya.data.FakeConnections
+import app.dincharya.data.FakeRepository
+import app.dincharya.data.Loaded
+import app.dincharya.data.Problem
+import app.dincharya.data.Reply
+import app.dincharya.data.Repository
+import app.dincharya.ui.Language
+import app.dincharya.ui.March
+import app.dincharya.ui.Recorder
+import app.dincharya.ui.assertReadable
+import app.dincharya.ui.dataOf
+import app.dincharya.ui.show
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AssistantScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+    private val nav = Recorder()
+
+    private fun start(repository: Repository = FakeRepository(), text: String? = null) = compose.show { AssistantScreen(dataOf(repository), nav, text) }
+    private val field get() = compose.onNode(hasSetTextAction())
+    private fun says(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
+    private fun silent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+    private fun ask(text: String) { field.performTextInput(text); compose.onNodeWithContentDescription("Send").performClick() }
+
+    @Test
+    fun `at first there are examples, and a tap sends one`() {
+        val repository = FakeRepository()
+        start(repository)
+        says("Nothing can be changed here yet."); says("How often did I do Yoga this week?")
+        compose.onNodeWithText("Which bills are open?").performClick()
+        assertEquals(listOf("Which bills are open?"), repository.asked)
+        silent("What is the Tithi today?")
+        compose.onNodeWithText("Examples").performClick()
+        says("What is the Tithi today?")
+        compose.onNodeWithText("Examples").performClick()
+        says("but bills are off")
+    }
+
+    @Test
+    fun `examples name only parts that are on`() {
+        start(FakeRepository("settings.defaults"))
+        says("What is the Tithi today?"); silent("bills are open?"); silent("How often")
+    }
+
+    @Test
+    fun `an answer has a link that opens the screen`() {
+        start()
+        ask("What is on today?")
+        says("4:00 PM to 4:45 PM · Dentist"); field.assertTextContains("")
+        compose.onNodeWithText("Open 9 February").performClick()
+        assertEquals(listOf("calendar/day/2027-02-09"), nav.opened)
+    }
+
+    @Test
+    fun `a wish to change something is handed to Telegram`() {
+        start()
+        ask("Move yoga to 8 AM tomorrow")
+        says("I can’t change anything from the app yet."); says("Copy"); silent("Open ")
+    }
+
+    @Test
+    fun `an unclear question has choices, and each sends its full question`() {
+        val repository = FakeRepository()
+        start(repository)
+        ask("Parso ka panchang")
+        says("Which day do you mean?")
+        compose.onNodeWithText("Two days ago, 7 Feb").performClick()
+        assertEquals(listOf("Parso ka panchang", "/panchang 2027-02-07"), repository.asked)
+        says("I can’t help with that."); says("What do I have today?")
+    }
+
+    @Test
+    fun `offline the question stays in the field and is not sent later`() {
+        val repository = FakeRepository(saved = true, problem = Problem.NotReachable)
+        start(repository)
+        says("Offline · as of 7:05 AM")
+        ask("Which bills?")
+        says("No connection to the laptop. Your question is still here."); field.assertTextContains("Which bills?")
+        assertEquals(1, repository.asked.size)
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals(listOf("Which bills?", "Which bills?"), repository.asked)
+    }
+
+    @Test
+    fun `another trouble is not called a missing connection`() {
+        val base = FakeRepository()
+        start(object : Repository by base { override suspend fun ask(question: String) = Loaded<Reply>(problem = Problem.CalendarAway) })
+        ask("Tithi?")
+        says("The Panchang is not available now."); silent("No connection"); field.assertTextContains("Tithi?")
+    }
+
+    @Test
+    fun `without an answer after 10 s it can be asked again`() {
+        var asked = 0
+        val base = FakeRepository()
+        start(object : Repository by base { override suspend fun ask(question: String): Loaded<Reply> { asked++; awaitCancellation() } })
+        ask("Tithi?")
+        says("Tithi?")
+        compose.mainClock.advanceTimeBy(10_500)
+        says("No answer yet.")
+        compose.onNodeWithText("Try again").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun `a text from elsewhere fills the field and is not sent`() {
+        val repository = FakeRepository()
+        start(repository, "Kal 5 baje?")
+        field.assertTextContains("Kal 5 baje?")
+        assertEquals(emptyList<String>(), repository.asked)
+    }
+
+    @Test
+    fun `without a token it leads to the connection`() {
+        compose.show { AssistantScreen(dataOf(FakeRepository(problem = Problem.NotConnected), connections = FakeConnections(hasToken = false)), nav, null) }
+        compose.onNodeWithText("Connect").performClick()
+        assertEquals(listOf("settings/connection"), nav.opened)
+    }
+
+    @Test
+    fun `nothing is cut at 200 percent`() {
+        val march = March()
+        compose.show(Language.Hindi, 2f) { AssistantScreen(dataOf(march, march.clock), nav, null) }
+        compose.assertReadable()
+        compose.onNodeWithText("उदाहरण").performClick()
+        compose.assertReadable()
+    }
+}

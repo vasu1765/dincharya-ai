@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of ui/dashboard, ui/calendar and ui/assistant. Names are shared with the other files of this folder. -->
+<resources>
+    <plurals name="reminders_unsure">
+        <item quantity="one">शायद %1$d रिमाइंडर नहीं पहुँचा</item>
+        <item quantity="other">शायद %1$d रिमाइंडर नहीं पहुँचे</item>
+    </plurals>
+    <plurals name="dates_on_hold">
+        <item quantity="one">%1$d तारीख रुकी है</item>
+        <item quantity="other">%1$d तारीखें रुकी हैं</item>
+    </plurals>
+    <string name="approval_ends">मंज़ूरी %1$s को खत्म होगी</string>
+    <string name="approval_ended">मंज़ूरी %1$s को खत्म हुई</string>
+    <string name="reminders_stopped">रिमाइंडर रुके हैं। सेटिंग देखें।</string>
+    <string name="no_appointments_today">आज कोई अपॉइंटमेंट नहीं।</string>
+    <string name="no_list_today">आज की सूची फ़ोन में सेव नहीं है।</string>
+    <string name="more_appointments">और भी अपॉइंटमेंट हैं।</string>
+    <string name="tithi_from">%2$s से %1$s</string>
+    <string name="tithi_begins">%1$s %2$s पर शुरू</string>
+    <string name="next_topic_is">अगला विषय %1$s</string>
+    <string name="skipped_date">छोड़ी गई</string>
+    <string name="day_before">पिछला दिन</string>
+    <string name="day_after">अगला दिन</string>
+    <string name="week_before">पिछला हफ़्ता</string>
+    <string name="week_after">अगला हफ़्ता</string>
+    <string name="month_before">पिछला महीना</string>
+    <string name="month_after">अगला महीना</string>
+    <string name="this_week">यह हफ़्ता</string>
+    <string name="no_appointments">कोई अपॉइंटमेंट नहीं।</string>
+    <string name="not_planned_yet">अभी तय नहीं। तारीखें %1$s तक तय हैं।</string>
+    <string name="none_before_2020">2020 से पहले के अपॉइंटमेंट नहीं रखे गए।</string>
+    <string name="appointments_not_saved">इन दिनों के अपॉइंटमेंट फ़ोन में सेव नहीं थे।</string>
+    <string name="lunar_dates">चंद्र तिथियाँ और त्योहार</string>
+    <string name="checked_for">%1$s के लिए जाँची हुई तारीख</string>
+    <string name="no_festival_dates">%1$d के लिए त्योहारों की जाँची हुई तारीखें नहीं हैं।</string>
+    <string name="tithi_unsure">तिथि अनिश्चित</string>
+    <string name="tithi_too_close">सूर्योदय के बहुत पास बदलती है</string>
+    <string name="purnimanta">पूर्णिमांत</string>
+    <string name="amanta">अमांत</string>
+    <string name="adhika_month">अधिक %1$s</string>
+    <string name="lunar_month_unsure">चंद्र मास अनिश्चित</string>
+    <string name="delhi">दिल्ली</string>
+    <string name="new_delhi">नई दिल्ली</string>
+    <string name="find_title">नाम से खोजें</string>
+    <string name="group_this_week">इस हफ़्ते</string>
+    <string name="group_later">बाद में</string>
+    <string name="paused">रुके हुए</string>
+    <string name="no_date_yet">अभी कोई तारीख तय नहीं</string>
+    <string name="at_start">शुरू होने पर</string>
+    <string name="time_before">%1$s पहले</string>
+    <plurals name="days_long">
+        <item quantity="one">%1$d दिन</item>
+        <item quantity="other">%1$d दिन</item>
+    </plurals>
+    <string name="no_reminder">कोई रिमाइंडर नहीं</string>
+    <string name="next_date">अगला: %1$s</string>
+    <string name="last_known_date">आख़िरी पता तारीख: %1$s</string>
+    <string name="no_schedules">अभी कोई शेड्यूल नहीं।</string>
+    <string name="no_such_title">किसी नाम में “%1$s” नहीं है।</string>
+    <string name="more_schedules">और भी शेड्यूल हैं।</string>
+    <string name="schedule_gone">यह शेड्यूल बदला या रद्द किया गया।</string>
+    <string name="fact_next">अगला</string>
+    <string name="fact_length">अवधि</string>
+    <string name="fact_reminders">रिमाइंडर</string>
+    <string name="fact_yesterday">बीता कल</string>
+    <string name="all_sent">सभी भेजे गए</string>
+    <string name="both_sent">दोनों भेजे गए</string>
+    <string name="state_planned">तय</string>
+    <string name="state_sent">भेजा गया</string>
+    <string name="state_unconfirmed">शायद नहीं पहुँचा</string>
+    <string name="state_failed">नहीं भेजा जा सका</string>
+    <string name="state_missed">छूट गया</string>
+    <string name="state_cancelled">रद्द</string>
+    <string name="state_unsettled">अभी पूरा नहीं</string>
+    <string name="state_other">पता नहीं</string>
+    <string name="changed_dates">बदली हुई तारीखें</string>
+    <string name="time_instead">%2$s की जगह %1$s पर</string>
+    <string name="dates_not_known">बीता कल और बदली तारीखें अभी उपलब्ध नहीं हैं।</string>
+    <string name="use_rules">बदलने, रोकने या रद्द करने के लिए Telegram में /rules भेजें।</string>
+    <string name="days_this_week">%1$s: इस हफ़्ते %3$d में से %2$d दिन</string>
+    <string name="days_last_week">%1$s: पिछले हफ़्ते %3$d में से %2$d दिन</string>
+    <string name="bill_open">%1$s: %2$s से बाकी</string>
+    <string name="bill_due">%1$s: %2$s को देना है</string>
+    <string name="ask_intro">किसी दिन, पंचांग, शेड्यूल, रूटीन या बिल के बारे में पूछें। यहाँ से अभी कुछ बदला नहीं जा सकता।</string>
+    <string name="examples">उदाहरण</string>
+    <string name="ask_today">आज क्या है?</string>
+    <string name="ask_yesterday">कल क्या था?</string>
+    <string name="ask_tithi">आज की तिथि क्या है?</string>
+    <string name="ask_festivals">कौन से त्योहार आने वाले हैं?</string>
+    <string name="ask_routine">इस हफ़्ते %1$s कितनी बार किया?</string>
+    <string name="ask_bills">कौन से बिल बाकी हैं?</string>
+    <string name="open_named">%1$s खोलें</string>
+    <string name="open_week_of">%1$s वाला हफ़्ता खोलें</string>
+    <string name="open_schedule">शेड्यूल खोलें</string>
+    <string name="question_kept_error">जवाब पढ़ा नहीं जा सका। आपका सवाल यहीं है।</string>
+    <string name="question_kept_calendar">पंचांग अभी उपलब्ध नहीं है। आपका सवाल यहीं है।</string>
+    <string-array name="lunar_months">
+        <item>चैत्र</item>
+        <item>वैशाख</item>
+        <item>ज्येष्ठ</item>
+        <item>आषाढ़</item>
+        <item>श्रावण</item>
+        <item>भाद्रपद</item>
+        <item>आश्विन</item>
+        <item>कार्तिक</item>
+        <item>मार्गशीर्ष</item>
+        <item>पौष</item>
+        <item>माघ</item>
+        <item>फाल्गुन</item>
+    </string-array>
+</resources>

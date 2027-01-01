@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of ui/dashboard, ui/calendar and ui/assistant. Names are shared with the other files of this folder. -->
+<resources>
+    <plurals name="reminders_unsure">
+        <item quantity="one">Shayad %1$d reminder nahi pahuncha</item>
+        <item quantity="other">Shayad %1$d reminder nahi pahunche</item>
+    </plurals>
+    <plurals name="dates_on_hold">
+        <item quantity="one">%1$d date hold par hai</item>
+        <item quantity="other">%1$d dates hold par hain</item>
+    </plurals>
+    <string name="approval_ends">Approval %1$s ko khatam hoga</string>
+    <string name="approval_ended">Approval %1$s ko khatam hua</string>
+    <string name="reminders_stopped">Reminder ruke hain. Settings dekhein.</string>
+    <string name="no_appointments_today">Aaj koi appointment nahi.</string>
+    <string name="no_list_today">Aaj ki list phone mein save nahi hai.</string>
+    <string name="more_appointments">Aur bhi appointments hain.</string>
+    <string name="tithi_from">%2$s se %1$s</string>
+    <string name="tithi_begins">%1$s %2$s par shuru</string>
+    <string name="next_topic_is">agla topic %1$s</string>
+    <string name="skipped_date">chhodi gayi</string>
+    <string name="day_before">Pichhla din</string>
+    <string name="day_after">Agla din</string>
+    <string name="week_before">Pichhla hafta</string>
+    <string name="week_after">Agla hafta</string>
+    <string name="month_before">Pichhla mahina</string>
+    <string name="month_after">Agla mahina</string>
+    <string name="this_week">yeh hafta</string>
+    <string name="no_appointments">Koi appointment nahi.</string>
+    <string name="not_planned_yet">Abhi tay nahi. Dates %1$s tak tay hain.</string>
+    <string name="none_before_2020">2020 se pehle ke appointments nahi rakhe gaye.</string>
+    <string name="appointments_not_saved">In dinon ke appointments phone mein save nahi the.</string>
+    <string name="lunar_dates">Chandra tithiyan aur tyohar</string>
+    <string name="checked_for">%1$s ke liye jaanchi hui tarikh</string>
+    <string name="no_festival_dates">%1$d ke liye tyoharon ki jaanchi hui tarikhein nahi hain.</string>
+    <string name="tithi_unsure">Tithi pakki nahi</string>
+    <string name="tithi_too_close">suryoday ke bahut paas badalti hai</string>
+    <string name="purnimanta">Purnimanta</string>
+    <string name="amanta">Amanta</string>
+    <string name="adhika_month">Adhik %1$s</string>
+    <string name="lunar_month_unsure">Chandra maas pakka nahi</string>
+    <string name="delhi">Delhi</string>
+    <string name="new_delhi">Nayi Dilli</string>
+    <string name="find_title">Naam se khojein</string>
+    <string name="group_this_week">Is hafte</string>
+    <string name="group_later">Baad mein</string>
+    <string name="paused">Ruke hue</string>
+    <string name="no_date_yet">Abhi koi tarikh tay nahi</string>
+    <string name="at_start">shuru hone par</string>
+    <string name="time_before">%1$s pehle</string>
+    <plurals name="days_long">
+        <item quantity="one">%1$d din</item>
+        <item quantity="other">%1$d din</item>
+    </plurals>
+    <string name="no_reminder">koi reminder nahi</string>
+    <string name="next_date">Agla: %1$s</string>
+    <string name="last_known_date">Aakhri pata tarikh: %1$s</string>
+    <string name="no_schedules">Abhi koi schedule nahi.</string>
+    <string name="no_such_title">Kisi naam mein “%1$s” nahi hai.</string>
+    <string name="more_schedules">Aur bhi schedules hain.</string>
+    <string name="schedule_gone">Yeh schedule badla ya cancel kiya gaya.</string>
+    <string name="fact_next">Agla</string>
+    <string name="fact_length">Kitni der</string>
+    <string name="fact_reminders">Reminder</string>
+    <string name="fact_yesterday">Beeta kal</string>
+    <string name="all_sent">sabhi bheje gaye</string>
+    <string name="both_sent">dono bheje gaye</string>
+    <string name="state_planned">tay</string>
+    <string name="state_sent">bheja gaya</string>
+    <string name="state_unconfirmed">shayad nahi pahuncha</string>
+    <string name="state_failed">nahi bheja ja saka</string>
+    <string name="state_missed">chhoot gaya</string>
+    <string name="state_cancelled">cancel</string>
+    <string name="state_unsettled">abhi poora nahi</string>
+    <string name="state_other">pata nahi</string>
+    <string name="changed_dates">Badli hui tarikhein</string>
+    <string name="time_instead">%2$s ki jagah %1$s par</string>
+    <string name="dates_not_known">Beeta kal aur badli tarikhein abhi available nahi hain.</string>
+    <string name="use_rules">Badalne, rokne ya cancel karne ke liye Telegram mein /rules bhejein.</string>
+    <string name="days_this_week">%1$s: is hafte %3$d mein se %2$d din</string>
+    <string name="days_last_week">%1$s: pichhle hafte %3$d mein se %2$d din</string>
+    <string name="bill_open">%1$s: %2$s se baaki</string>
+    <string name="bill_due">%1$s: %2$s ko dena hai</string>
+    <string name="ask_intro">Kisi din, Panchang, schedule, routine ya bill ke baare mein poochhein. Yahan se abhi kuch badla nahi ja sakta.</string>
+    <string name="examples">Examples</string>
+    <string name="ask_today">Aaj kya hai?</string>
+    <string name="ask_yesterday">Kal kya tha?</string>
+    <string name="ask_tithi">Aaj ki tithi kya hai?</string>
+    <string name="ask_festivals">Agle festivals</string>
+    <string name="ask_routine">Is hafte %1$s kitni baar kiya?</string>
+    <string name="ask_bills">Kaunse bill baaki hain?</string>
+    <string name="open_named">%1$s kholein</string>
+    <string name="open_week_of">%1$s wala hafta kholein</string>
+    <string name="open_schedule">Schedule kholein</string>
+    <string name="question_kept_error">Jawab padha nahi ja saka. Aapka sawal yahin hai.</string>
+    <string name="question_kept_calendar">Panchang abhi available nahi hai. Aapka sawal yahin hai.</string>
+    <string-array name="lunar_months">
+        <item>Chaitra</item>
+        <item>Vaishakh</item>
+        <item>Jyeshth</item>
+        <item>Ashadh</item>
+        <item>Shravan</item>
+        <item>Bhadrapad</item>
+        <item>Ashwin</item>
+        <item>Kartik</item>
+        <item>Margashirsh</item>
+        <item>Paush</item>
+        <item>Magh</item>
+        <item>Phalgun</item>
+    </string-array>
+</resources>

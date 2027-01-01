@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -113,7 +114,7 @@ fun QuestionItem(text: String, asked: LocalDateTime, today: LocalDate, modifier:
         val time = words().moment(asked, today)
         Surface(
             Modifier.widthIn(max = 296.dp).sentence(stringResource(R.string.you_asked, time) + ": " + text),
-            MaterialTheme.shapes.medium, MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.shapes.medium, MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface,
         ) {
             Column(Modifier.padding(14.dp, 8.dp)) {
                 AppText(text, style = MaterialTheme.typography.titleMedium)
@@ -232,6 +233,7 @@ private fun Chips(labels: List<String>, modifier: Modifier, onClick: (Int) -> Un
                 label = { AppText(label, Modifier.padding(vertical = 4.dp), MaterialTheme.typography.titleMedium) },
                 modifier = Modifier.heightIn(min = 48.dp),
                 shape = MaterialTheme.shapes.medium,
+                colors = SuggestionChipDefaults.suggestionChipColors(labelColor = MaterialTheme.colorScheme.onSurface),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             )
         }

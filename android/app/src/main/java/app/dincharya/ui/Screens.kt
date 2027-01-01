@@ -7,8 +7,13 @@ import androidx.compose.ui.res.stringResource
 import app.dincharya.R
 import app.dincharya.data.AppData
 import app.dincharya.ui.areas.AreasScreen
+import app.dincharya.ui.assistant.AssistantScreen
 import app.dincharya.ui.bills.BillsScreen
+import app.dincharya.ui.calendar.CalendarScreen
+import app.dincharya.ui.calendar.ScheduleScreen
+import app.dincharya.ui.calendar.SchedulesScreen
 import app.dincharya.ui.components.PartTopBar
+import app.dincharya.ui.dashboard.TodayScreen
 import app.dincharya.ui.learning.GoalScreen
 import app.dincharya.ui.learning.LearningScreen
 import app.dincharya.ui.reflection.ReflectionScreen
@@ -45,7 +50,11 @@ class Screens(
         /** The real screens, one line for each: `goal = { nav, id -> GoalScreen(data, nav, id) },`. */
         fun of(data: AppData) = Screens(
             // A4
-
+            today = { TodayScreen(data, it) },
+            calendar = { nav, view, date -> CalendarScreen(data, nav, view, date) },
+            schedules = { SchedulesScreen(data, it) },
+            schedule = { nav, id -> ScheduleScreen(data, nav, id) },
+            assistant = { nav, text -> AssistantScreen(data, nav, text) },
             // A5
             areas = { AreasScreen(data, it) },
             learning = { LearningScreen(data, it) },

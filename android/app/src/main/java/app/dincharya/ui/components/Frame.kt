@@ -1,6 +1,7 @@
 package app.dincharya.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -118,6 +119,7 @@ fun DateHeader(
             .then(if (onTitle == null) Modifier else Modifier.clickable(onClickLabel = label, onClick = onTitle))
             .heightIn(min = 48.dp)
             .semantics(mergeDescendants = true) { heading() },
+        Arrangement.spacedBy((-6).dp),                                   // the font leaves much room below the large line
     ) {
         AppText(title, style = MaterialTheme.typography.headlineLarge)
         if (subtitle != null) AppText(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -128,14 +130,9 @@ fun DateHeader(
 /** One step back and one ahead: day, week, month or year. Null: no step that way. */
 @Composable
 fun Arrows(before: String, onBefore: (() -> Unit)?, after: String, onAfter: (() -> Unit)?) = Row {
-    Arrow(R.drawable.chevron_left, before, onBefore)
-    Arrow(R.drawable.chevron_right, after, onAfter)
+    if (onBefore != null) IconButton(onBefore, Modifier.size(48.dp)) { AppIcon(R.drawable.chevron_left, before) }
+    if (onAfter != null) IconButton(onAfter, Modifier.size(48.dp)) { AppIcon(R.drawable.chevron_right, after) }
 }
-
-@Composable
-private fun Arrow(icon: Int, label: String, onClick: (() -> Unit)?) =
-    if (onClick == null) Spacer(Modifier.size(48.dp))
-    else IconButton(onClick, Modifier.size(48.dp)) { AppIcon(icon, label) }
 
 /** The title of every other screen. Without [onBack] it is the first screen of its entry. [off]: the part is switched off. */
 @Composable
@@ -155,7 +152,7 @@ fun PartTopBar(
         AppIcon(part.icon, tint = if (off) MaterialTheme.colorScheme.onSurfaceVariant else part.color)
         Spacer(Modifier.width(8.dp))
     }
-    AppText(title, Modifier.weight(1f).semantics { heading() }, MaterialTheme.typography.headlineSmall)
+    AppText(title, Modifier.weight(1f).padding(top = 5.dp).semantics { heading() }, MaterialTheme.typography.headlineSmall)
     actions()
 }
 
