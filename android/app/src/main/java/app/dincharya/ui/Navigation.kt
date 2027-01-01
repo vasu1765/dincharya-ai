@@ -1,64 +1,189 @@
 package app.dincharya.ui
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import app.dincharya.R
+import app.dincharya.ui.components.AppScaffold
+import java.time.LocalDate
+import java.time.YearMonth
 
-/** The five entries of the bar. Package A2 gives each its icon and its own graph of detail screens. */
-enum class Place(val route: String, @param:StringRes val label: Int) {
-    Today("today", R.string.today),
-    Calendar("calendar", R.string.calendar),
-    Assistant("assistant", R.string.assistant),
-    Areas("areas", R.string.areas),
-    Settings("settings", R.string.settings),
+/** The five entries of the bar. */
+enum class Place(val route: String, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
+    Today("today", R.string.today, R.drawable.light_mode),
+    Calendar("calendar", R.string.calendar, R.drawable.calendar_month),
+    Assistant("assistant", R.string.assistant, R.drawable.chat_bubble),
+    Areas("areas", R.string.areas, R.drawable.category),
+    Settings("settings", R.string.settings, R.drawable.settings),
 }
 
-@Composable
-fun App(nav: NavHostController = rememberNavController()) {
-    val here by nav.currentBackStackEntryAsState()
-    Scaffold(bottomBar = {
-        NavigationBar {
-            for (place in Place.entries) NavigationBarItem(
-                selected = here?.destination?.route == place.route,
-                onClick = { nav.open(place) },
-                icon = {},
-                label = { Text(stringResource(place.label)) },
-            )
+enum class CalendarView { Day, Week, Month }
+
+/** The addresses of all screens: DESIGN section 2. The API sends the same words in `link` of an answer. */
+object Routes {
+    const val TODAY = "today"
+    const val CALENDAR = "calendar"
+    const val SCHEDULES = "calendar/schedules"
+    const val AREAS = "areas"
+    const val LEARNING = "area/learning"
+    const val ROUTINES = "area/routines"
+    const val BILLS = "area/bills"
+    const val REFLECTION = "area/reflection"
+    const val SETTINGS = "settings"
+    const val CONNECTION = "settings/connection"
+    const val STATUS = "settings/status"
+
+    fun day(date: LocalDate) = "calendar/day/$date"
+    fun week(date: LocalDate) = "calendar/week/$date"
+    fun month(month: YearMonth) = "calendar/month/$month"
+    fun calendar(view: CalendarView, date: LocalDate) = when (view) {
+        CalendarView.Day -> day(date)
+        CalendarView.Week -> week(date)
+        CalendarView.Month -> month(YearMonth.from(date))
+    }
+    fun schedule(id: String) = "schedule/${Uri.encode(id)}"
+    fun goal(id: String) = "$LEARNING/${Uri.encode(id)}"
+    fun routine(id: String) = "$ROUTINES/${Uri.encode(id)}"
+
+    /** Fills the field of the Assistant and sends nothing. */
+    fun assistant(text: String) = "assistant?text=${Uri.encode(text)}"
+
+    private val fixed = setOf(SCHEDULES, LEARNING, ROUTINES, BILLS, REFLECTION, CONNECTION, STATUS)
+
+    /** True for an address that [Navigator.open] can show. A link from a newer API may be unknown here. */
+    fun isKnown(route: String): Boolean {
+        if (route in fixed || rootOf(route) != null) return true
+        val last = route.substringAfterLast('/', "")
+        return last.isNotEmpty() && when (route.substringBeforeLast('/')) {
+            "calendar/day", "calendar/week" -> runCatching { LocalDate.parse(last) }.isSuccess
+            "calendar/month" -> runCatching { YearMonth.parse(last) }.isSuccess
+            "schedule", LEARNING, ROUTINES -> '?' !in last && '#' !in last
+            else -> false
         }
-    }) { space ->
-        NavHost(nav, startDestination = Place.Today.route, Modifier.padding(space)) {
-            for (place in Place.entries) composable(place.route) {
-                Text(
-                    stringResource(place.label),
-                    Modifier.padding(16.dp).semantics { heading() },
-                    style = MaterialTheme.typography.headlineLarge,
-                )
+    }
+
+    internal fun rootOf(route: String): Place? = Place.entries.find { it.route == route }
+        ?: Place.Assistant.takeIf { route.startsWith("assistant?text=") }
+}
+
+/** What a screen may do with the navigation. */
+interface Navigator {
+    /**
+     * Opens a screen on top of the present one in the same entry of the bar; Back returns here.
+     * The first screen of an entry (`settings`, `areas`, `assistant?text=…`) changes to that entry instead.
+     * An unknown address does nothing and gives false.
+     */
+    fun open(route: String): Boolean
+
+    /** The same place with other content: another day, or Week instead of Month. Back does not return here. */
+    fun replace(route: String)
+
+    fun back()
+}
+
+/** One controller for each entry, so each keeps its own screens and scroll positions. */
+private class AppNavigator(
+    private val controllers: Map<Place, NavHostController>,
+    private val place: MutableState<Place>,
+    private val waiting: MutableState<String?>,
+) : Navigator {
+    private val here get() = controllers.getValue(place.value)
+
+    /** Pressing an entry shows where it was left; pressing it again goes to its first screen. */
+    fun press(entry: Place) = if (entry == place.value) reset(entry.route) else place.value = entry
+
+    override fun open(route: String): Boolean {
+        if (!Routes.isKnown(route)) return false
+        val root = Routes.rootOf(route)
+        when (root) {
+            null -> here.navigate(route)
+            place.value -> reset(route)
+            else -> { waiting.value = route; place.value = root }     // its graph exists only once it is on the screen
+        }
+        return true
+    }
+
+    override fun replace(route: String) {
+        val now = here.currentDestination ?: return
+        here.navigate(route) { popUpTo(now.id) { inclusive = true } }
+    }
+
+    override fun back() {
+        if (here.previousBackStackEntry != null) here.popBackStack() else place.value = Place.Today
+    }
+
+    fun reset(route: String) = here.navigate(route) { popUpTo(here.graph.id) { inclusive = true } }
+}
+
+/** The whole app: the bar and the screen of the present entry. */
+@Composable
+fun App(screens: Screens = Screens()) {
+    val controllers = Place.entries.associateWith { key(it) { rememberNavController() } }
+    val place = rememberSaveable { mutableStateOf(Place.Today) }
+    val waiting = rememberSaveable { mutableStateOf<String?>(null) }
+    val navigator = remember { AppNavigator(controllers, place, waiting) }
+    val kept = rememberSaveableStateHolder()
+    AppScaffold(place.value, navigator::press) {
+        // Below the NavHost, which takes Back first while it has a screen to go up to. On Today, Back leaves the app.
+        BackHandler(place.value != Place.Today) { place.value = Place.Today }
+        kept.SaveableStateProvider(place.value.name) {
+            val controller = controllers.getValue(place.value)
+            Box(Modifier) {
+                NavHost(controller, startDestination = place.value.start) { screens(screens, navigator) }
+            }
+            LaunchedEffect(waiting.value) {
+                waiting.value?.let { navigator.reset(it) }
+                waiting.value = null
             }
         }
     }
 }
 
-/** Each entry keeps its own place; back leads to Today and then out of the app. */
-private fun NavHostController.open(place: Place) = navigate(place.route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
-    launchSingleTop = true
-    restoreState = true
+private val Place.start get() = if (this == Place.Assistant) ASSISTANT else route
+private const val ASSISTANT = "assistant?text={text}"
+
+/** Every entry knows every screen: a schedule opened from Today stays in Today. */
+private fun NavGraphBuilder.screens(screens: Screens, nav: Navigator) {
+    composable(Routes.TODAY) { screens.today(nav) }
+    composable(Routes.CALENDAR) { screens.calendar(nav, CalendarView.Month, null) }
+    composable("calendar/day/{date}") { screens.calendar(nav, CalendarView.Day, LocalDate.parse(it.text("date"))) }
+    composable("calendar/week/{date}") { screens.calendar(nav, CalendarView.Week, LocalDate.parse(it.text("date"))) }
+    composable("calendar/month/{month}") {
+        screens.calendar(nav, CalendarView.Month, YearMonth.parse(it.text("month")).atDay(1))
+    }
+    composable(Routes.SCHEDULES) { screens.schedules(nav) }
+    composable("schedule/{id}") { screens.schedule(nav, it.text("id")) }
+    composable(ASSISTANT, listOf(navArgument("text") { type = NavType.StringType; nullable = true })) {
+        screens.assistant(nav, it.arguments?.getString("text"))
+    }
+    composable(Routes.AREAS) { screens.areas(nav) }
+    composable(Routes.LEARNING) { screens.learning(nav) }
+    composable("area/learning/{id}") { screens.goal(nav, it.text("id")) }
+    composable(Routes.ROUTINES) { screens.routines(nav) }
+    composable("area/routines/{id}") { screens.routine(nav, it.text("id")) }
+    composable(Routes.BILLS) { screens.bills(nav) }
+    composable(Routes.REFLECTION) { screens.reflection(nav) }
+    composable(Routes.SETTINGS) { screens.settings(nav) }
+    composable(Routes.CONNECTION) { screens.connection(nav) }
+    composable(Routes.STATUS) { screens.status(nav) }
 }
+
+private fun androidx.navigation.NavBackStackEntry.text(name: String) = checkNotNull(arguments?.getString(name))

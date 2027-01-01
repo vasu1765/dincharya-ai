@@ -1,0 +1,57 @@
+package app.dincharya.ui
+
+import android.content.res.Configuration
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.intl.LocaleList
+import java.util.Locale
+
+/** The language saved with /settings, by its [code] in the API. [voice] is the voice that TalkBack uses. */
+enum class Language(val code: String, internal val tag: String, internal val voice: String) {
+    English("en", "en-IN", "en-IN"),
+    Hindi("hi", "hi-IN", "hi-IN"),
+    Hinglish("hinglish", "hi-Latn-IN", "en-IN");
+
+    companion object {
+        fun of(code: String?): Language? = entries.find { it.code == code }
+
+        /** Before the first connection: Hindi if the phone is Hindi, else English. */
+        @Composable
+        @ReadOnlyComposable
+        fun ofPhone(): Language {
+            val phone = LocalConfiguration.current.locales[0]
+            return if (phone.language == "hi" && phone.script != "Latn") Hindi else English
+        }
+    }
+}
+
+internal val LocalLanguage = staticCompositionLocalOf { Language.English }
+
+/** All texts inside come from the resources of this language. The context stays that of the activity. */
+@Composable
+internal fun InLanguage(language: Language, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val phone = LocalConfiguration.current
+    val configuration = remember(phone, language) {
+        Configuration(phone).apply { setLocale(Locale.forLanguageTag(language.tag)) }
+    }
+    val resources = remember(context, configuration) { context.createConfigurationContext(configuration).resources }
+    CompositionLocalProvider(
+        LocalConfiguration provides configuration,
+        LocalResources provides resources,
+        LocalLanguage provides language,
+        content = content,
+    )
+}
+
+/** A text of the app with its language mark for TalkBack. */
+internal fun String.inVoice(language: Language) =
+    AnnotatedString(this, SpanStyle(localeList = LocaleList(language.voice)))

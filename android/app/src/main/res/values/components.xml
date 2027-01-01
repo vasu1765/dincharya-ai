@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of ui/components, ui/settings and the names of the parts. Each package keeps its own file; names are shared. -->
+<resources>
+    <string name="back">Back</string>
+    <string name="go_to_today">Go to today</string>
+    <string name="connected">Connected</string>
+    <string name="offline">Offline</string>
+    <string name="as_of">as of %1$s</string>
+    <string name="opens_connection">Opens connection</string>
+    <string name="loading">Loading</string>
+    <string name="still_loading">Still loading.</string>
+    <string name="not_saved">This was not saved on the phone. It needs the connection to the laptop.</string>
+    <string name="unreadable">The laptop answered, but this could not be read.</string>
+    <string name="no_token">This phone is not connected to your laptop yet.</string>
+    <string name="connect">Connect</string>
+    <string name="try_again">Try again</string>
+    <string name="not_available">not available now</string>
+    <string name="day_today">today</string>
+    <string name="day_tomorrow">tomorrow</string>
+    <string name="day_yesterday">yesterday</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$d h</string>
+    <string name="hours_minutes">%1$d h %2$d min</string>
+    <string name="at_sunrise">%1$s at sunrise</string>
+    <string name="tithi_uncertain">Uncertain. The Tithi changes too close to sunrise to name one.</string>
+    <string name="panchang_missing">Tithi and sunrise are not available now.</string>
+    <string name="sunrise">Sunrise %1$s</string>
+    <string name="sunset">Sunset %1$s</string>
+    <string name="now">Now %1$s</string>
+    <string name="until">to %1$s</string>
+    <string name="from_to">%1$s to %2$s</string>
+    <string name="since">since %1$s</string>
+    <string name="over">over</string>
+    <string name="opened">open</string>
+    <string name="folded">closed</string>
+    <string name="view_day">Day</string>
+    <string name="view_week">Week</string>
+    <string name="view_month">Month</string>
+    <string name="all_schedules">All schedules</string>
+    <string name="schedules">Schedules</string>
+    <string name="two_sunrises">at two sunrises</string>
+    <string name="nothing_planned">nothing planned</string>
+    <string name="learning">Learning</string>
+    <string name="routines">Routines</string>
+    <string name="bills">Bills</string>
+    <string name="reflection">Reflection</string>
+    <string name="learning_off">Learning is off</string>
+    <string name="routines_off">Routines are off</string>
+    <string name="bills_off">Bills are off</string>
+    <string name="reflection_off">Reflection is off</string>
+    <string name="learning_purpose">When it is on, you see your goals, the next topic and what is due for revision.</string>
+    <string name="routines_purpose">When they are on, you see the marked days of this week and last week.</string>
+    <string name="bills_purpose">When they are on, you see open bills, the next due dates and what you paid in a year.</string>
+    <string name="reflection_purpose">No question is asked. Your questions stay saved.</string>
+    <string name="learning_kept">Earlier goals and reports are kept.</string>
+    <string name="routines_kept">Earlier marks are kept.</string>
+    <string name="bills_kept">Earlier payments are kept.</string>
+    <string name="reflection_kept">Earlier marks are kept.</string>
+    <string name="turn_on">To turn this on, send this in Telegram:</string>
+    <string name="send_in_telegram">In Telegram, send:</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="by_date">by %1$s</string>
+    <string name="reported">%1$s reported</string>
+    <string name="topic_pending">not started</string>
+    <string name="topic_in_progress">in progress</string>
+    <string name="topic_done">done</string>
+    <string name="topic_skipped">skipped</string>
+    <string name="revise_on">revise %1$s</string>
+    <string name="marked">marked</string>
+    <string name="not_marked">not marked</string>
+    <string name="planned">planned</string>
+    <string name="not_marked_days">Not marked: %1$s</string>
+    <string name="your_steps">Your steps</string>
+    <string name="due_today">due today</string>
+    <string name="due_tomorrow">due tomorrow</string>
+    <string name="due_in">due in %1$d days</string>
+    <string name="amount_hidden">Amount hidden</string>
+    <string name="show">show</string>
+    <string name="year_before">Year before</string>
+    <string name="year_after">Year after</string>
+    <string name="written">Written</string>
+    <string name="not_today">Not today</string>
+    <string name="you_asked">You, %1$s</string>
+    <string name="only_in_telegram">I can’t change anything from the app yet. Send this in Telegram:</string>
+    <string name="update_app">Update the app to see this.</string>
+    <string name="no_answer_yet">No answer yet.</string>
+    <string name="question_kept">No connection to the laptop. Your question is still here.</string>
+    <string name="ask_hint">Ask about your days</string>
+    <string name="send">Send</string>
+    <string name="for_example">For example</string>
+    <string name="appearance">Appearance</string>
+    <string name="follow_phone">Follow the phone</string>
+    <string name="light">Light</string>
+    <string name="dark">Dark</string>
+    <string name="show_amounts">Show bill amounts</string>
+    <string name="show_amounts_note">Off: a tap shows one amount</string>
+    <plurals name="earlier_today">
+        <item quantity="one">%1$d earlier today</item>
+        <item quantity="other">%1$d earlier today</item>
+    </plurals>
+    <plurals name="appointments">
+        <item quantity="one">%1$d appointment</item>
+        <item quantity="other">%1$d appointments</item>
+    </plurals>
+    <plurals name="topics_done">
+        <item quantity="one">%1$d of %2$d topic done</item>
+        <item quantity="other">%1$d of %2$d topics done</item>
+    </plurals>
+    <plurals name="of_days">
+        <item quantity="one">of %1$d day</item>
+        <item quantity="other">of %1$d days</item>
+    </plurals>
+    <plurals name="was_due">
+        <item quantity="one">was due %1$d day ago</item>
+        <item quantity="other">was due %1$d days ago</item>
+    </plurals>
+    <plurals name="paid">
+        <item quantity="one">%1$d paid</item>
+        <item quantity="other">%1$d paid</item>
+    </plurals>
+    <plurals name="show_lines">
+        <item quantity="one">Show all %1$d lines</item>
+        <item quantity="other">Show all %1$d lines</item>
+    </plurals>
+    <string-array name="months">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="months_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
+    <string-array name="weekdays">
+        <item>Monday</item>
+        <item>Tuesday</item>
+        <item>Wednesday</item>
+        <item>Thursday</item>
+        <item>Friday</item>
+        <item>Saturday</item>
+        <item>Sunday</item>
+    </string-array>
+    <string-array name="weekdays_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+    <string-array name="tithis">
+        <item>Shukla Pratipada</item>
+        <item>Shukla Dwitiya</item>
+        <item>Shukla Tritiya</item>
+        <item>Shukla Chaturthi</item>
+        <item>Shukla Panchami</item>
+        <item>Shukla Shashthi</item>
+        <item>Shukla Saptami</item>
+        <item>Shukla Ashtami</item>
+        <item>Shukla Navami</item>
+        <item>Shukla Dashami</item>
+        <item>Shukla Ekadashi</item>
+        <item>Shukla Dwadashi</item>
+        <item>Shukla Trayodashi</item>
+        <item>Shukla Chaturdashi</item>
+        <item>Purnima</item>
+        <item>Krishna Pratipada</item>
+        <item>Krishna Dwitiya</item>
+        <item>Krishna Tritiya</item>
+        <item>Krishna Chaturthi</item>
+        <item>Krishna Panchami</item>
+        <item>Krishna Shashthi</item>
+        <item>Krishna Saptami</item>
+        <item>Krishna Ashtami</item>
+        <item>Krishna Navami</item>
+        <item>Krishna Dashami</item>
+        <item>Krishna Ekadashi</item>
+        <item>Krishna Dwadashi</item>
+        <item>Krishna Trayodashi</item>
+        <item>Krishna Chaturdashi</item>
+        <item>Amavasya</item>
+    </string-array>
+</resources>
