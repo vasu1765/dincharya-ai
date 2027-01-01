@@ -65,8 +65,9 @@ def crossover(env):
     check({row["id"]: (row["state"], row["title"]) for row in listed} == known, f"{listed} {known}")
     first = told(env, "/rules")
     check(sum(row["title"] in first and row["repeat_text"] in first for row in listed if row["repeat_text"]) >= 6, f"{first} {[r['repeat_text'] for r in listed]}")
+    # the API gives seconds, the bot says the nearest minute
     sky, said = served.get("panchang/day"), told(env, "/panchang")
-    check(sky["tithi_at_sunrise"]["name"] in said and ui.clock(when(sky["sunrise"])) in said and ui.clock(when(sky["sunset"])) in said, f"{sky} {said}")
+    check(sky["tithi_at_sunrise"]["name"] in said and all(ui.clock(when(sky[name]) + timedelta(seconds=30)) in said for name in ("sunrise", "sunset")), f"{sky} {said}")
     coming, said = served.get("festivals")["festivals"], told(env, "/observance upcoming")
     check(coming and all(item["name"].lower() in said.lower() for item in coming[:3]), f"{coming[:3]} {said}")
 

@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -80,10 +81,18 @@ class ReadOnlyJourneyTest : Journey() {
         see("Call the bank", "Walk")
         for (part in listOf(R.string.learning, R.string.routines, R.string.bills, R.string.reflection)) see(word(part))
         see(unpaid)
-        press("Walk")
-        see("5:30 PM")
+        press("5:30 PM")                                                 // the row of Walk; its name also stands in Routines
+        see(word(R.string.fact_reminders), word(R.string.at_start))
         back()
         see("Walk")
+    }
+
+    @Test
+    fun sunriseIsTheMinuteThatTelegramSays() {
+        val told = checkNotNull(Regex("Sunrise: (\\d+:\\d\\d [AP]M)").find(backend("say /panchang"))) { "no sunrise in the reply of the bot" }
+        first(R.string.calendar)
+        tap(R.string.view_day)
+        see(word(R.string.sunrise, told.groupValues[1]))
     }
 
     @Test
@@ -211,7 +220,7 @@ class ReadOnlyJourneyTest : Journey() {
         see("Vectors")
         for (label in listOf(R.string.calendar, R.string.assistant, R.string.settings, R.string.today)) {
             first(label)
-            find(hasText(word(label)) and isSelectable()).assertIsDisplayed()
+            find((hasText(word(label)) or hasContentDescription(word(label))) and isSelectable()).assertIsDisplayed()
         }
     }
 

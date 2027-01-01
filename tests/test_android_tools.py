@@ -16,8 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e, gallery = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
 class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
-        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (e2e, ["--backend", "x"])):
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (e2e, ["--backend", "x"])):
             for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])
@@ -303,6 +303,21 @@ class EndToEnd(Base):
     def test_arguments(self):
         for extra in (["--class", "x; rm"], ["--class", "com.bank.Test"], ["--timeout", "9999"]):
             self.assertEqual(quiet(e2e.main, ["--backend", "x", *extra])[0], 2)
+
+
+class Pictures(Base):
+    def test_only_pictures_of_the_test_leave_the_phone_and_go_from_it(self):
+        fake = mock.Mock()
+        fake.adb.side_effect = lambda *args, **_: (b"today-dark-hi-200.png\n../x.png\nother.png\n" if "ls" in args else pictures.PNG + b"x")
+        self.assertEqual(pictures.take(fake, self.dir), ["today-dark-hi-200.png"])
+        self.assertEqual((self.dir / "today-dark-hi-200.png").stat().st_mode & 0o777, 0o600)
+        calls = [call.args for call in fake.adb.call_args_list]
+        self.assertTrue(all(call[:5] == ("exec-out", "run-as", winrun.APP, "--user", "0") for call in calls))
+        self.assertEqual((len(calls), calls[-1][5:]), (3, ("rm", "-r", "files/pictures")))
+
+    def test_it_waits_its_turn(self):
+        self.patch(winrun, "under_idle_run", lambda: False)
+        self.assertEqual(quiet(pictures.main, [])[0], 2)
 
 
 class Preflight(Base):

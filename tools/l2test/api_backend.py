@@ -10,7 +10,7 @@ phone: one line `TOKEN COMMAND` to 127.0.0.1:CONTROL (the port after that of the
   api off | api on            the laptop cannot be reached, and again
   database off | database on  the service runs, its database does not answer
   bot off | bot on            no worker: no reminders
-  say TEXT                    the owner writes to the bot in Telegram; the answer's first line comes back
+  say TEXT                    the owner writes to the bot in Telegram; its answer comes back in one line
   confirm TEXT                the same, and presses the button that confirms
   stop                        end"""
 import argparse
@@ -40,10 +40,10 @@ from tools.l2test.ux import ask, at, change_date, tap  # noqa: E402
 STATES = ("full", "parts-off", "empty")
 FILE = Path.home() / "dincharya-android-out/backend.json"
 CLOCKS = ("06:15", "06:30", "09:00", "09:50", "17:30", "18:00", "21:30")      # when something in `full` is due
-SWEEP = """read dir; read database; read project; read folder; cat >/dev/null
+SWEEP = """read dir; read database; read project; read folder; read file; cat >/dev/null
 pkill -f -- "$dir"
 for name in "$database" $(docker ps -aq --filter "label=com.docker.compose.project=$project"); do docker rm -f "$name"; done
-docker network rm "${project}-private" "${project}_reach"; rm -rf -- "$dir" ${folder:+"$folder"}"""
+docker network rm "${project}-private" "${project}_reach"; rm -rf -- "$dir" ${folder:+"$folder"} ${file:+"$file"}"""
 
 
 def docker(*command):
@@ -310,7 +310,7 @@ def obey(env, served, line):
     if word in ("api", "database", "bot") and rest in ("on", "off"):
         served.switch(word, rest == "on")
     elif word == "say" and rest:
-        return texts(say(env, rest))[0].splitlines()[0]
+        return " | ".join(texts(say(env, rest))[0].splitlines())
     elif word == "confirm" and rest:
         return texts(press(env, *confirmation(say(env, rest))))[0].splitlines()[0]
     elif word != "stop":
@@ -386,6 +386,7 @@ def main(argv=None):
         with open(os.open(args.file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
             os.fchmod(out.fileno(), 0o600)
             json.dump(dict(url=served.url, port=args.port, token=served.token, release=served.release, control=args.port + 1), out)
+        tell(served.sweeper, str(args.file.resolve()))
         for word in off:
             served.switch(word, False)
         print(f"ready {served.url} state={args.state} away={','.join(off) or 'nothing'}; token and release in {args.file}", flush=True)

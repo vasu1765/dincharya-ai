@@ -3,6 +3,7 @@ package app.dincharya.e2e
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
@@ -60,10 +61,13 @@ abstract class Journey {
     protected val address = "http://127.0.0.1:${arguments.getString("port")}"
 
     /** The invented owner has English saved; the phone may have another language. */
-    private val english = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale.ENGLISH) }).resources
+    protected var texts: Resources = textsOf("en-IN")
 
-    protected fun word(id: Int, vararg values: Any) = english.getString(id, *values)
-    protected fun count(id: Int, number: Int, vararg values: Any) = english.getQuantityString(id, number, *values)
+    protected fun textsOf(tag: String): Resources =
+        app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }).resources
+
+    protected fun word(id: Int, vararg values: Any) = texts.getString(id, *values)
+    protected fun count(id: Int, number: Int, vararg values: Any) = texts.getQuantityString(id, number, *values)
 
     /** The connection of the debug app from before the tests waits here, encrypted like the other; RestartTest puts it back. */
     private val before = ConnectionStore(app, "before-tests")
@@ -106,7 +110,7 @@ abstract class Journey {
     /** Seen or read aloud; a row is one sentence for TalkBack. */
     protected fun says(text: String) = hasText(text, substring = true) or hasContentDescription(text, substring = true)
 
-    private fun there(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+    protected fun there(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
 
     /** Waits, and scrolls a long list to it. */
     protected fun find(what: SemanticsMatcher): SemanticsNodeInteraction {
@@ -126,10 +130,10 @@ abstract class Journey {
     protected fun press(text: String) { find(says(text) and hasClickAction()).performClick() }
     protected fun place(label: Int) {
         closeKeyboard()                                                  // the bar hides while it is open
-        find(hasText(word(label)) and isSelectable()).performClick()
+        find((hasText(word(label)) or hasContentDescription(word(label))) and isSelectable()).performClick()
     }
 
-    private fun closeKeyboard() = compose.runOnUiThread {
+    protected fun closeKeyboard() = compose.runOnUiThread {
         val window = compose.activity.window.decorView
         compose.activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(window.windowToken, 0)
     }

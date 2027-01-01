@@ -58,6 +58,38 @@ def check_backend(port, token, release):
         raise winrun.Refused("the service on this port is not the disposable test backend, or Windows cannot reach it")
 
 
+def run(classes, backend, serial, timeout):
+    """Each class in a new process of the app: [(name, tests, failures, passed)]."""
+    extra, ports, token, results = [], (), None, []
+    if backend:
+        port, token, release, control = read_backend(backend)
+        check_backend(port, token, release)
+        extra, ports = ["-e", "port", str(port), "-e", "control", str(control), "-e", "token", token], (port, control)
+    phone = winrun.Phone(winrun.Root.find(), serial)
+    there = re.findall(r" tcp:(\d+) ", phone.text("reverse", "--list")) if ports else []
+    new = [port for port in ports if str(port) not in there]              # only what this run adds is removed
+    try:
+        for port in new:
+            phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
+        for name in classes:
+            try:
+                output = phone.text("shell", "am", "instrument", "--user", "0", "-w", "-e", "class", name, *extra, winrun.RUNNER, timeout=timeout)
+            finally:
+                phone.adb("shell", "am", "force-stop", "--user", "0", winrun.APP, check=False)
+            if LOCKED in output:
+                raise winrun.Refused("the phone is locked or its screen is off: unlock it, keep it unlocked, and start again")
+            print((output.replace(token, "TOKEN") if token else output).strip()[-4000:])
+            tests, passed = result(output)
+            failures = re.search(r"^Tests run: (\d+),\s+Failures: (\d+)", output, re.M)
+            tests, failures = (int(failures[1]), int(failures[2])) if failures else (tests, 0)
+            print(f"{'PASSED' if passed else 'FAILED'}: {name.rsplit('.', 1)[1]}, {tests} tests, {failures} failed", flush=True)
+            results.append((name, tests, failures, passed))
+    finally:
+        for port in new:
+            phone.adb("reverse", "--remove", f"tcp:{port}", check=False)
+    return results
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     winrun.add_app_argument(parser)
@@ -72,32 +104,7 @@ def main(argv=None):
         raise winrun.Refused("only test classes of app.dincharya can run")
     if not 10 <= args.timeout <= 900:
         raise winrun.Refused("--timeout must be 10 to 900")
-    extra, ports, token, failed = [], (), None, 0
-    if args.backend:
-        port, token, release, control = read_backend(args.backend)
-        check_backend(port, token, release)
-        extra, ports = ["-e", "port", str(port), "-e", "control", str(control), "-e", "token", token], (port, control)
-    phone = winrun.Phone(winrun.Root.find(), args.serial)
-    there = re.findall(r" tcp:(\d+) ", phone.text("reverse", "--list")) if ports else []
-    new = [port for port in ports if str(port) not in there]              # only what this run adds is removed
-    try:
-        for port in new:
-            phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
-        for name in classes:
-            try:
-                output = phone.text("shell", "am", "instrument", "--user", "0", "-w", "-e", "class", name, *extra, winrun.RUNNER, timeout=args.timeout)
-            finally:
-                phone.adb("shell", "am", "force-stop", "--user", "0", winrun.APP, check=False)
-            if LOCKED in output:
-                raise winrun.Refused("the phone is locked or its screen is off: unlock it, keep it unlocked, and start again")
-            print((output.replace(token, "TOKEN") if token else output).strip()[-4000:])
-            tests, passed = result(output)
-            print(f"{'PASSED' if passed else 'FAILED'}: {name.rsplit('.', 1)[1]}, {tests} tests", flush=True)
-            failed += not passed
-    finally:
-        for port in new:
-            phone.adb("reverse", "--remove", f"tcp:{port}", check=False)
-    return 1 if failed else 0
+    return 0 if all(passed for *_, passed in run(classes, args.backend, args.serial, args.timeout)) else 1
 
 
 if __name__ == "__main__":
