@@ -1,0 +1,58 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "place": "New Delhi",
+  "festivals": [
+   {
+    "date": "2026-02-15",
+    "name": "Maha Shivaratri",
+    "tradition": "Delhi",
+    "source": "Drik Panchang, Government of India"
+   },
+   {
+    "date": "2026-03-26",
+    "name": "Ram Navami",
+    "tradition": "Smarta",
+    "source": "IMD Rashtriya Panchang, Drik Panchang"
+   },
+   {
+    "date": "2026-03-27",
+    "name": "Ram Navami",
+    "tradition": "ISKCON",
+    "source": "Drik Panchang"
+   },
+   {
+    "date": "2026-08-28",
+    "name": "Raksha Bandhan",
+    "tradition": "Delhi",
+    "source": "IMD Rashtriya Panchang, Drik Panchang"
+   },
+   {
+    "date": "2026-09-04",
+    "name": "Janmashtami",
+    "tradition": "Smarta and Vaishnava",
+    "source": "IMD Rashtriya Panchang"
+   },
+   {
+    "date": "2026-09-14",
+    "name": "Ganesh Chaturthi",
+    "tradition": "Delhi",
+    "source": "IMD Rashtriya Panchang, Drik Panchang"
+   },
+   {
+    "date": "2026-10-20",
+    "name": "Dussehra",
+    "tradition": "Delhi",
+    "source": "IMD Rashtriya Panchang, Drik Panchang"
+   },
+   {
+    "date": "2026-11-08",
+    "name": "Diwali",
+    "tradition": "Lakshmi Puja",
+    "source": "IMD Rashtriya Panchang, Drik Panchang"
+   }
+  ],
+  "missing": []
+ }
+}

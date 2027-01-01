@@ -1,0 +1,106 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "appointments": [
+   {
+    "id": "730",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000001",
+    "title": "Yoga",
+    "lunar": false,
+    "starts": "2027-02-09T07:30:00+05:30",
+    "ends": "2027-02-09T08:00:00+05:30",
+    "duration_minutes": 30,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 15,
+      "due": "2027-02-09T07:15:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "731",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000004",
+    "title": "Dentist",
+    "lunar": false,
+    "starts": "2027-02-09T16:00:00+05:30",
+    "ends": "2027-02-09T16:45:00+05:30",
+    "duration_minutes": 45,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 1440,
+      "due": "2027-02-08T16:00:00+05:30",
+      "state": "sent"
+     },
+     {
+      "minutes_before": 60,
+      "due": "2027-02-09T15:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   },
+   {
+    "id": "732",
+    "schedule_id": "5b0e6c1e-0000-4000-8000-000000000005",
+    "title": "Algebra",
+    "lunar": false,
+    "starts": "2027-02-09T18:00:00+05:30",
+    "ends": "2027-02-09T19:00:00+05:30",
+    "duration_minutes": 60,
+    "cancelled": false,
+    "done": false,
+    "reminders": [
+     {
+      "minutes_before": 0,
+      "due": "2027-02-09T18:00:00+05:30",
+      "state": "planned"
+     }
+    ]
+   }
+  ],
+  "more": false,
+  "panchang": {
+   "sunrise": "2027-02-09T07:04:00+05:30",
+   "sunset": "2027-02-09T18:06:00+05:30",
+   "tithi_at_sunrise": {
+    "ordinal": 3,
+    "paksha": "shukla",
+    "name": "Shukla Tritiya"
+   },
+   "changes": [
+    {
+     "at": "2027-02-09T01:06:00+05:30",
+     "ordinal": 3,
+     "paksha": "shukla",
+     "name": "Shukla Tritiya"
+    }
+   ]
+  },
+  "routines": {
+   "enabled": false,
+   "week_start": "2027-02-08",
+   "items": []
+  },
+  "bills": {
+   "enabled": false,
+   "open": [],
+   "coming": []
+  },
+  "learning": {
+   "enabled": false,
+   "next": [],
+   "revision_due": 0
+  },
+  "reflection": {
+   "time": null,
+   "questions": 0,
+   "written_7d": 0,
+   "skipped_7d": 0
+  }
+ }
+}
