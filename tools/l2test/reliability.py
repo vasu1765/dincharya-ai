@@ -601,10 +601,12 @@ def idle_burst(env):
     at once after a quiet week when the bot was on; messages from the time it was off get one answer."""
     from .cases import confirmation, occurrences, say
     api, commands = env.api, ("/today", "/tomorrow", "/help", "/rules", "/status", "/tomorrow")
+    free = datetime.now(IST).date() + timedelta(days=40)
     try:
         for lower, ahead in ((0, 0), (40, 0), (40, 20), (40, -20)):
             title = f"Quick {tag()}"
-            mid, payload = confirmation(say(env, f"Schedule {title} tomorrow at {1 + env.shared.setdefault('quick', 0)} PM"))
+            # Not tomorrow: the earlier cases fill it, and behind sixteen appointments of a day the bot cannot check an overlap.
+            mid, payload = confirmation(say(env, f"Schedule {title} on {free:%d %b %Y} at {1 + env.shared.setdefault('quick', 0)} PM"))
             env.shared["quick"] += 1
             pid, = env.q("SELECT id FROM beta.proposal WHERE title=%s", (title,))[0]
             restarted_numbers(env, lower)
