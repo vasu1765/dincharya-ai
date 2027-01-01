@@ -26,6 +26,10 @@
     <string name="panchang_missing">तिथि और सूर्योदय अभी उपलब्ध नहीं हैं।</string>
     <string name="sunrise">सूर्योदय %1$s</string>
     <string name="sunset">सूर्यास्त %1$s</string>
+    <string name="next">अगला</string>
+    <string name="next_running">अभी चल रहा है</string>
+    <string name="next_now">अभी</string>
+    <string name="next_in">%1$s में</string>
     <string name="now">अभी %1$s</string>
     <string name="until">%1$s तक</string>
     <string name="from_to">%1$s से %2$s तक</string>
