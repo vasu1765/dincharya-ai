@@ -20,8 +20,8 @@ See the [five-domain comparison](engineering/FIVE-DOMAINS.md) for installed func
 | M4 | Ordinary sentences in English, Hindi, Hinglish; lunar continuation | Personally accepted (D35) | |
 | M5 Daily companion | Later and Done, morning message, health in Telegram, export | Accepted · 7/7 (D36) | |
 | **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Installed and accepted · 6/6 (D36) | M |
-| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Qualified · next attended upgrade (D36) | S |
-| **M8 Vittiya** | Bills by due date and year, Undo, export | [PG17 qualified](engineering/M8-RELEASE.md). Owner installation pending | M |
+| **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Accepted · 7/7 (D37) | S |
+| **M8 Vittiya** | Bills by due date and year, Undo, export | [Installed](engineering/M8-RELEASE.md). Acceptance waits for [corrective release 1](engineering/CLAUDE-TAKEOVER.md) | M |
 | **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | [PG17 qualified](engineering/M9-CHINTAN.md) after M8. Owner installation pending | S |
 
 **[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", owner-written questions for `/recall` in draft #71, more festivals.
