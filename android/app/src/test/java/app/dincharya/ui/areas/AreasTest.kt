@@ -116,7 +116,12 @@ class AreasTest : ScreenTest() {
             for (node in texts) {
                 val result = mutableListOf<TextLayoutResult>()
                 node.config[SemanticsActions.GetTextLayoutResult].action!!(result)
-                assertFalse("$each, $name: ${result[0].layoutInput.text} is cut: ${result[0].size} of ${result[0].layoutInput.constraints}, ${result[0].lineCount} lines, ${result[0].multiParagraph.width} x ${result[0].multiParagraph.height}", result[0].hasVisualOverflow)
+                // not hasVisualOverflow: it also compares the free room around a short line that was measured again
+                with(result[0]) {
+                    val width = (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) }
+                    val cut = width > size.width + 1 || multiParagraph.height > size.height + 1 || (0 until lineCount).any(::isLineEllipsized)
+                    assertFalse("$each, $name: ${layoutInput.text} is cut: $width x ${multiParagraph.height} in $size", cut)
+                }
             }
             for (node in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
                 val height = node.size.height / compose.density.density

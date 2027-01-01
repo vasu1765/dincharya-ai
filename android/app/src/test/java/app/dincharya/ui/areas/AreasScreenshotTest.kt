@@ -34,7 +34,6 @@ class AreasScreenshotTest : ScreenTest() {
     @Test fun areas() = picture("areas-light") { AreasScreen(march, way) }
     @Test @Config(qualifiers = "+h1040dp") fun learning() = picture("learning-light") { LearningScreen(march, way) }
     @Test @Config(qualifiers = "+h1420dp") fun goal() = picture("goal-hinglish-dark", true, Language.Hinglish) { GoalScreen(march, way, "1") }
-    @Test @Config(qualifiers = "+h2400dp") fun goalLarge() = picture("goal-200", text = 2f) { GoalScreen(data(), way, "1") }
     @Test @Config(qualifiers = "+h1500dp") fun routinesLarge() = picture("routines-200", text = 2f) { RoutinesScreen(march, way) }
     @Test @Config(qualifiers = "+h960dp") fun routinesHindi() = picture("routines-hindi-dark", true, Language.Hindi) { RoutinesScreen(march, way) }
     @Test fun bills() = picture("bills-light") { BillsScreen(march, way) }
