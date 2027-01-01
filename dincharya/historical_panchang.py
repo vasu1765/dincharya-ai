@@ -22,24 +22,13 @@ class HistoricalPanchang:
     def read(self, event):
         if event.profile != PROFILE or self.calendar.specification != development_profile():
             raise Unsupported("Historical location or calculation profile requires review")
-        reference_bytes = REFERENCE_PATH.with_name("historical-references.json").read_bytes()
-        primary = [r for r in json.loads(reference_bytes)["observations"] if r["use"] == "delhi_civil_and_geocentric"]
+        reference_bytes, observed, endpoints = self.references()
         with Astronomy(self.calendar.kernel) as astronomy:
-            observed = dict(delhi_observations())
-            observed.update({r["day"]: r["sunrise_ordinal"] for r in primary})
-            endpoints = publisher_endpoints() + tuple((r["entering"], r["transition"]) for r in primary)
             start = civil_start(event.day)
             end = civil_start(event.day + timedelta(days=1))
             dawns = sorted(astronomy.sunrise(event.day, model) for model in MODELS)
-            sunrise_ordinals = {astronomy.tithi_at(dawn) for dawn in dawns}
             transitions = astronomy.transitions(start, end)
-            sunrise = next(iter(sunrise_ordinals)) if len(sunrise_ordinals) == 1 else None
-            if sunrise is not None and observed.get(event.day.isoformat(), sunrise) != sunrise:
-                sunrise = None
-            for row in transitions:
-                low, high = edge_window(datetime.fromisoformat(row["at"]), row["ordinal"], endpoints)
-                if low <= dawns[-1] + timedelta(seconds=DATE_GUARD_SECONDS) and high >= dawns[0] - timedelta(seconds=DATE_GUARD_SECONDS):
-                    sunrise = None
+            sunrise = self.at_sunrise(astronomy, event.day, dawns, transitions, observed, endpoints)
             profile = dict(version=VERSION, selection=self.calendar.specification,
                            historical_references=hashlib.sha256(reference_bytes).hexdigest())
             provenance = hashlib.sha256(json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -57,6 +46,53 @@ class HistoricalPanchang:
             if event.clock is not None:
                 result.update(self.instant_details(astronomy, event.instant(), endpoints))
             return result
+
+    @staticmethod
+    def references():
+        """(the file, the published Tithi at sunrise by date, the published Tithi changes)."""
+        reference_bytes = REFERENCE_PATH.with_name("historical-references.json").read_bytes()
+        primary = [r for r in json.loads(reference_bytes)["observations"] if r["use"] == "delhi_civil_and_geocentric"]
+        observed = dict(delhi_observations())
+        observed.update({r["day"]: r["sunrise_ordinal"] for r in primary})
+        return reference_bytes, observed, publisher_endpoints() + tuple((r["entering"], r["transition"]) for r in primary)
+
+    @staticmethod
+    def at_sunrise(astronomy, day, dawns, transitions, observed, endpoints):
+        """The Tithi at sunrise, or None when it changes too close to sunrise or a publication differs."""
+        sunrise_ordinals = {astronomy.tithi_at(dawn) for dawn in dawns}
+        sunrise = next(iter(sunrise_ordinals)) if len(sunrise_ordinals) == 1 else None
+        if sunrise is not None and observed.get(day.isoformat(), sunrise) != sunrise:
+            sunrise = None
+        for row in transitions:
+            low, high = edge_window(datetime.fromisoformat(row["at"]), row["ordinal"], endpoints)
+            if low <= dawns[-1] + timedelta(seconds=DATE_GUARD_SECONDS) and high >= dawns[0] - timedelta(seconds=DATE_GUARD_SECONDS):
+                sunrise = None
+        return sunrise
+
+    def month(self, first):
+        """[(date, sunrise and sunset as sun_times gives them, Tithi at sunrise or None)] for the month that begins on `first`. Without month
+        names, which take most of the time of `read`. A date that `read` refuses has only None."""
+        from dincharya.delhi_sun import agreed_times, sunsets
+        if self.calendar.specification != development_profile():
+            raise Unsupported("Historical location or calculation profile requires review")
+        _, observed, endpoints = self.references()
+        days = [first + timedelta(days=n) for n in range(31) if (first + timedelta(days=n)).month == first.month]
+        found = []
+        with Astronomy(self.calendar.kernel) as astronomy:
+            rows = astronomy.transitions(civil_start(first), civil_start(days[-1] + timedelta(days=1)))
+            for day in days:
+                start, end = civil_start(day), civil_start(day + timedelta(days=1))
+                try:
+                    dawns = sorted(astronomy.sunrise(day, model) for model in MODELS)
+                    sunrise = self.at_sunrise(astronomy, day, dawns, [r for r in rows if start < datetime.fromisoformat(r["at"]) <= end], observed, endpoints)
+                except Unsupported:
+                    dawns, sunrise = (), None
+                try:
+                    dusks = sunsets(astronomy, day)
+                except Unsupported:
+                    dusks = ()
+                found.append((day, agreed_times(dawns, dusks), sunrise))
+        return found
 
     @staticmethod
     def instant_details(astronomy, instant, endpoints):

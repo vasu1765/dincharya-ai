@@ -10,6 +10,7 @@ from dincharya.feedback_intent import IST
 from dincharya.lunar_intent import TITLE, Clarify
 from dincharya.plain_text import whole
 from dincharya.read_fields import counted
+from dincharya.schedule_reads import PAGE, ScheduleReads
 
 # A typed answer to an open question holds only times, dates and repeat words. Anything else is a new request.
 ANSWER = re.compile(
@@ -27,13 +28,11 @@ WITH_KIND = (re.compile(rf"(.+?)\s+({GENERIC})", re.I), re.compile(r"(?P<kind>re
 OPERATION = {"delete": "cancel", "remove": "cancel", "stop": "cancel", "change": "modify", "edit": "modify"}
 KINDS = ("once", "daily", "weekly", "monthly", "yearly", "lunar")
 WITHDRAWN = ("Already cancelled.", "This preview expired. Please send the request again.", "Nothing was changed.")
-RULE_PAGES = 17                 # the most pages the calendar serves
-PAGE = 6
 CAN_I = re.compile(r"\s*can\s+(?:i|we)\s+((?:please\s+)?(?:move|shift|change|cancel|skip|pause|resume|reschedule|postpone|push|delete|remove)\s.+?)\s*\??", re.I)
 NONE_OF_THEM = whole(r"(?:(?:neither|none|not either|(?:in|inme|इनमें|dono|दोनों|koi|कोई)(?: from)?(?: (?:koi|कोई|dono|दोनों))? not)(?: of (?:them|these|those|the two))?(?: (?:date|day|time|one|is))*(?: \.)?)")
 
 
-class AnswerButtons:
+class AnswerButtons(ScheduleReads):
     """Mixed into the live review, which supplies the connection, the transport and the message handler."""
 
     # -- asking ----------------------------------------------------------------------------------------------------
@@ -318,25 +317,6 @@ class AnswerButtons:
         return "\n".join(said)
 
     # -- schedules by name -----------------------------------------------------------------------------------------
-    def active_rules(self):
-        """Every active schedule row, as beta.ui_rule_page_v2 returns them."""
-        found = []
-        for page in range(1, RULE_PAGES + 1):
-            rows = self.conn.execute("SELECT * FROM beta.ui_rule_page_v2(%s,%s,%s)", (self.owner, self.bot, page)).fetchall()
-            found += rows
-            if not rows or len(found) >= rows[0][-1]:
-                break
-        return found
-
-    def paused_rules(self):
-        found = []
-        for page in range(1, RULE_PAGES + 1):
-            rows = self.conn.execute("SELECT * FROM beta.ui_paused_conflict_rules(%s,%s,%s)", (self.owner, self.bot, page)).fetchall()
-            found += rows
-            if len(rows) < PAGE:
-                break
-        return found
-
     def saved_schedule(self, request, m, text, now):
         """The answer to "move my yoga to 7", "Skip yoga tomorrow" or "Cancel the 5 PM walk", or None when `text` is something else."""
         from dincharya import intents
@@ -588,17 +568,6 @@ class AnswerButtons:
         return self.rule_operation(request, operation, rule, revision, *([note] if note else []))
 
     # -- schedule lists --------------------------------------------------------------------------------------------
-    def repeat_text(self, row):
-        """How one listed schedule repeats, with its time."""
-        rule, _, _, freq, day, clock, *_ = row
-        if freq == "gregorian" and getattr(self, "gregorian_recurrence", False):
-            return self.gregorian_summary(rule, clock)
-        if freq == "once":
-            return f"{ui.day(day)} at {ui.clock(clock)}"
-        words = {"daily": "Every day", "weekly": f"Every {day:%A}", "yearly": f"Every year on {day.day} {day:%b}", "lunar once": "One lunar date",
-                 "lunar monthly": "Every lunar month", "lunar annual": "Every lunar year"}.get(freq, freq.capitalize())
-        return f"{words} at {ui.clock(clock)}"
-
     def details(self, row):
         """Everything that tells one listed schedule from another with the same title."""
         *_, offsets, upcoming, duration, _ = row
