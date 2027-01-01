@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Phone test against a disposable backend: phone -> adb reverse -> Windows 127.0.0.1 -> WSL or Docker -> test API.
+"""Tests on the phone. Without --backend: the class StartTest or another one that needs no server.
+
+With --backend, against a disposable backend: phone -> adb reverse -> Windows 127.0.0.1 -> WSL or Docker -> test API.
 
 The test backend (package T2) must already run; it writes a 0600 JSON file with `port`, `token` and `release`.
 `release` is a random word, test-..., that the test API returns as `data.release` of /v1/health (see docs/engineering/m11/API.md).
@@ -56,27 +58,33 @@ def check_backend(port, token, release):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     winrun.add_app_argument(parser)
-    parser.add_argument("--backend", required=True, help="JSON file written by the test backend")
-    parser.add_argument("--class", dest="test_class", default="app.dincharya.e2e.ReadOnlyJourneyTest")
+    parser.add_argument("--backend", help="JSON file written by the test backend")
+    parser.add_argument("--class", dest="test_class", help="default StartTest, or ReadOnlyJourneyTest with a backend")
     parser.add_argument("--serial")
     parser.add_argument("--timeout", type=int, default=300, help="seconds for the tests on the phone (at most 900)")
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
-    if not TEST_CLASS.fullmatch(args.test_class):
+    test_class = args.test_class or ("app.dincharya.e2e.ReadOnlyJourneyTest" if args.backend else "app.dincharya.StartTest")
+    if not TEST_CLASS.fullmatch(test_class):
         raise winrun.Refused("only test classes of app.dincharya can run")
     if not 10 <= args.timeout <= 900:
         raise winrun.Refused("--timeout must be 10 to 900")
-    port, token, release = read_backend(args.backend)
-    check_backend(port, token, release)
+    extra, port, token = [], None, None
+    if args.backend:
+        port, token, release = read_backend(args.backend)
+        check_backend(port, token, release)
+        extra = ["-e", "port", str(port), "-e", "token", token]
     phone = winrun.Phone(winrun.Root.find(), args.serial)
-    phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
+    if port:
+        phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
     try:
-        output = phone.text("shell", "am", "instrument", "-w", "-e", "class", args.test_class, "-e", "port", str(port),
-                            "-e", "token", token, winrun.RUNNER, timeout=args.timeout)
+        output = phone.text("shell", "am", "instrument", "-w", "-e", "class", test_class, *extra,
+                            winrun.RUNNER, timeout=args.timeout)
     finally:
         phone.adb("shell", "am", "force-stop", winrun.APP, check=False)
-        phone.adb("reverse", "--remove", f"tcp:{port}", check=False)
-    print(output.replace(token, "TOKEN").strip()[-4000:])
+        if port:
+            phone.adb("reverse", "--remove", f"tcp:{port}", check=False)
+    print((output.replace(token, "TOKEN") if token else output).strip()[-4000:])
     tests, passed = result(output)
     print(f"{'PASSED' if passed else 'FAILED'}: {tests} tests")
     return 0 if passed else 1

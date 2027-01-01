@@ -24,6 +24,7 @@ def main(argv=None):
     winrun.add_app_argument(parser)
     parser.add_argument("--serial", help="needed only with more than one device")
     parser.add_argument("--tests", action="store_true", help="install the test package too")
+    parser.add_argument("--start", action="store_true", help="open the app afterwards")
     parser.add_argument("--remove", action="store_true", help="remove the debug app, its cache and the test package")
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
@@ -35,8 +36,11 @@ def main(argv=None):
         left = [p for p in (winrun.APP, winrun.TEST_APP) if f"package:{p}\n" in phone.text("shell", "pm", "list", "packages", p) + "\n"]
         print("still installed: " + ", ".join(left) if left else "removed")
         return 1 if left else 0
-    built = root.path / "src.commit"
-    print("revision", built.read_text()[:12] if built.is_file() else "unknown")
+    built = root.path / "apk.commit"
+    work, commit = built.read_text().split() if built.is_file() else ("nothing", "")
+    if args.tests and work != "test-apk":
+        raise winrun.Refused("the last build made no test package: run build.py test-apk")
+    print("revision", commit[:12] or "unknown")
     for name, package in FILES[:2 if args.tests else 1]:
         apk = root.tool("src", *name.split("/"))
         verify(root, apk, package)
@@ -44,6 +48,11 @@ def main(argv=None):
         if "Success" not in answer:
             raise winrun.Refused("the phone did not install it: " + answer.strip()[-300:])
         print("installed", package)
+    if args.start:
+        answer = phone.text("shell", "am", "start", "-W", "-n", winrun.APP + "/app.dincharya.MainActivity", timeout=60)
+        if "Status: ok" not in answer:
+            raise winrun.Refused("the app did not start: " + answer.strip()[-300:])
+        print("started")
     return 0
 
 
