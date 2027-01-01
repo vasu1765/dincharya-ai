@@ -2,7 +2,6 @@ package app.dincharya.data
 
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.Serializable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
@@ -53,19 +52,5 @@ class ApiTest {
     fun `no laptop is an IOException`() {
         server.close()
         assertThrows(IOException::class.java) { runTest { api.get("health") } }
-    }
-}
-
-/** Example: plain JUnit, no Android. */
-class AnswerTest {
-    @Serializable
-    data class Health(val api: String, val database: String)
-
-    @Test
-    fun `unknown fields are ignored`() {
-        val text = """{"as_of":"2027-02-09T07:05:00+05:30","today":"2027-02-09","new":1,"data":{"api":"1.0","database":"ok","later":[]}}"""
-        val answer = apiJson.decodeFromString<Answer<Health>>(text)
-        assertEquals("2027-02-09", answer.today)
-        assertEquals(Health("1.0", "ok"), answer.data)
     }
 }

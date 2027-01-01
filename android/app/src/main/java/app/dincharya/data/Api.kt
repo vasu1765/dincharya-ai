@@ -4,18 +4,9 @@ import java.io.IOException
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-
-/** New fields may appear in v1; the app ignores what it does not know. */
-val apiJson = Json { ignoreUnknownKeys = true }
-
-/** The envelope around every answer of /v1. */
-@Serializable
-data class Answer<T>(val as_of: String, val today: String, val data: T)
 
 /** The laptop answered, but not with data. The text never holds the token or the answer itself. */
 class ApiError(val status: Int) : IOException("HTTP $status")
