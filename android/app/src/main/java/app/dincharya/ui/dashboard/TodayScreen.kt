@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dincharya.R
 import app.dincharya.data.AppData
 import app.dincharya.data.Health
@@ -24,7 +25,10 @@ import app.dincharya.data.Sky
 import app.dincharya.data.Today
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
+import app.dincharya.ui.areas.asOf
 import app.dincharya.ui.areas.facts
+import app.dincharya.ui.areas.overdue
+import app.dincharya.ui.areas.savedAsOf
 import app.dincharya.ui.calendar.Sentence
 import app.dincharya.ui.calendar.after
 import app.dincharya.ui.calendar.events
@@ -58,6 +62,8 @@ fun TodayScreen(data: AppData, nav: Navigator) {
     val answer by loaded(data) { data.repository.today() }
     val health by loaded(data) { data.repository.health() }
     val date = answer.data?.date ?: now.toLocalDate()                    // the list and its title change together at midnight
+    val showAmounts by data.choices.showAmounts.collectAsStateWithLifecycle()
+    val hideAmounts = !showAmounts
     var earlier by rememberSaveable(date.toEpochDay()) { mutableStateOf(false) }
     val words = words()
     Screen(
@@ -68,13 +74,13 @@ fun TodayScreen(data: AppData, nav: Navigator) {
         },
         state = answer.screenState(), today = date, onRefresh = data.repository::refresh, onConnect = { nav.open(Routes.CONNECTION) },
     ) { today ->
-        val events = today.appointments?.events(today.learning.next)
+        val events = today.appointments?.events(today.learning.next, hideAmounts)
         val settled = today.appointments.orEmpty().filter { it.cancelled || it.done }.map { it.id }
         fun open(event: DayEvent) { today.appointments?.find { it.id == event.id }?.let { nav.open(Routes.schedule(it.scheduleId)) } }
         val next = nextEvent(events.orEmpty().filter { it.id !in settled }, now)
         val notices = notices(health, now)
-        val overdue = overdue(today, date, answer)
-        val parts = Part.entries.map { it to today.facts(it, date) }.filter { it.second.isNotEmpty() }
+        val overdue = today.bills.overdue(date, answer.savedAsOf(), hideAmounts)
+        val parts = Part.entries.map { it to today.facts(it, date, answer.savedAsOf(), hideAmounts) }.filter { it.second.isNotEmpty() }
         LazyColumn(Modifier.fillMaxSize()) {
             if (next != null) item("next") { NextRow(next, now, { open(next) }, Modifier.padding(bottom = 8.dp)) }
             if (overdue != null) item("overdue") { NoticeLine(overdue, { nav.open(Part.Bills.route) }) }
@@ -107,37 +113,23 @@ private fun TodaySky(sky: Sky) {
     )
 }
 
-/** Bills whose date has passed, in one line. Out of saved data it says of when it is. */
-@Composable
-private fun overdue(today: Today, date: LocalDate, answer: Loaded<Today>): String? {
-    val late = today.bills.open.filter { it.due.inIndia().toLocalDate() < date }.sortedBy { it.due }.distinctBy { it.billId }
-    if (!today.bills.enabled || late.isEmpty()) return null
-    val text = if (late.size > 1) pluralStringResource(R.plurals.bills_overdue, late.size, late.size)
-    else stringResource(R.string.areas_open_since, late[0].name, words().shortDay(late[0].due.inIndia().toLocalDate()))
-    return text + asOf(answer, date)
-}
-
-/** " · as of 8:10 AM" behind what the phone's clock cannot know. */
-@Composable
-private fun asOf(answer: Loaded<*>, today: LocalDate) =
-    answer.asOf?.takeIf { answer.problem != null }?.let { " · " + stringResource(R.string.as_of, words().moment(it.inIndia(), today)) }.orEmpty()
-
 private const val WARNING_DAYS = 5L
 
 /** What needs attention, only if there is something. Each line opens the status. */
 @Composable
 private fun notices(health: Loaded<Health>, now: LocalDateTime): List<String> {
     val state = health.data ?: return if (health.loading) emptyList() else listOf(stringResource(R.string.reminders_not_read))
-    val asOf = asOf(health, now.toLocalDate())
+    val today = now.toLocalDate()
+    val asOf = health.savedAsOf()                                        // the phone's clock cannot know whether it changed since
     val unsure = state.reminders?.unconfirmed ?: 0
     val held = state.reminders?.datesOnHold ?: 0
     val ends = state.approvalEnds?.inIndia()
     return listOfNotNull(
         if (health.problem == null && state.bot?.run { receiving && sending } == false) stringResource(R.string.reminders_stopped) else null,
-        if (state.reminders == null) stringResource(R.string.reminders_not_read) + asOf else null,
-        if (unsure > 0) pluralStringResource(R.plurals.reminders_unsure, unsure, unsure) + asOf else null,
-        if (held > 0) pluralStringResource(R.plurals.dates_on_hold, held, held) + asOf else null,
+        if (state.reminders == null) stringResource(R.string.reminders_not_read).asOf(asOf, today) else null,
+        if (unsure > 0) pluralStringResource(R.plurals.reminders_unsure, unsure, unsure).asOf(asOf, today) else null,
+        if (held > 0) pluralStringResource(R.plurals.dates_on_hold, held, held).asOf(asOf, today) else null,
         if (ends == null || ends > now.plusDays(WARNING_DAYS)) null
-        else stringResource(if (ends > now) R.string.approval_ends else R.string.approval_ended, words().shortDay(ends.toLocalDate())) + asOf,
+        else stringResource(if (ends > now) R.string.approval_ends else R.string.approval_ended, words().shortDay(ends.toLocalDate())).asOf(asOf, today),
     )
 }

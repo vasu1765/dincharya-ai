@@ -15,6 +15,7 @@ import app.dincharya.R
 import app.dincharya.data.Appointment
 import app.dincharya.data.NextTopic
 import app.dincharya.data.TithiChange
+import app.dincharya.ui.areas.hidingAmounts
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.DayEvent
 import app.dincharya.ui.components.SecondLine
@@ -24,16 +25,16 @@ import java.time.OffsetDateTime
 
 // What Today and the calendar share: the appointments and the sun of the API as the components want them.
 
-/** [next] are the next topics of the goals; the title of a study session is "Study: " and the goal, cut when it is long. */
+/** [hideAmounts] hides one that was typed into a title, such as that of a bill. [next] are the next topics of the goals; the title of a study session is "Study: " and the goal, cut when it is long. */
 @Composable
-internal fun List<Appointment>.events(next: List<NextTopic> = emptyList()): List<DayEvent> = map { one ->
+internal fun List<Appointment>.events(next: List<NextTopic> = emptyList(), hideAmounts: Boolean = false): List<DayEvent> = map { one ->
     val topic = next.find { one.title == it.goal || one.title == "Study: ${it.goal}" || one.title.endsWith("…") && "Study: ${it.goal}".startsWith(one.title.dropLast(1)) }
     val detail = when {
         one.cancelled -> stringResource(R.string.skipped_date)
         one.done -> stringResource(R.string.topic_done)                  // Done was pressed; a time that has passed is only "over"
         else -> topic?.let { stringResource(R.string.next_topic_is, it.topic) }
     }
-    DayEvent(one.id, one.title, one.starts.inIndia(), one.ends?.inIndia(), detail)
+    DayEvent(one.id, one.title.hidingAmounts(hideAmounts), one.starts.inIndia(), one.ends?.inIndia(), detail)
 }
 
 internal fun sun(sunrise: OffsetDateTime?, sunset: OffsetDateTime?) = SunTimes(sunrise?.inIndia()?.toLocalTime(), sunset?.inIndia()?.toLocalTime())

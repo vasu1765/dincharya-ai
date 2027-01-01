@@ -1,6 +1,8 @@
 package app.dincharya.ui.dashboard
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -104,8 +106,26 @@ class TodayScreenTest {
     fun `an overdue bill needs attention, and offline it says as of when`() {
         start(FakeRepository("health.trouble", saved = true, problem = Problem.NotReachable))
         says("1 reminder may not have arrived · as of 7:05 AM"); says("1 date on hold · as of 7:05 AM"); silent("Reminders are stopped")
-        compose.onNodeWithText("Electricity open since 5 Feb · as of 7:05 AM").performClick()
+        compose.onNodeWithText("Electricity was due 4 days ago · as of 7:05 AM").performClick()
         assertEquals(listOf("area/bills"), nav.opened)
+    }
+
+    @Test
+    fun `a typed amount does not appear when amounts are hidden, in text or for TalkBack`() {
+        val typed = changed {
+            it.copy(
+                appointments = it.appointments!!.map { one -> one.copy(title = "Pay Rent ₹36,000") },
+                bills = it.bills.copy(open = it.bills.open.map { bill -> bill.copy(name = "Rent ₹36,000") }, coming = it.bills.coming.map { bill -> bill.copy(name = "Maid ₹4,500") }),
+            )
+        }
+        compose.show { TodayScreen(dataOf(typed, showAmounts = false), nav) }
+        fun nothing() {
+            for (amount in listOf("36,000", "4,500")) {
+                compose.onAllNodes(hasText(amount, substring = true) or hasContentDescription(amount, substring = true), useUnmergedTree = true).assertCountEquals(0)
+            }
+        }
+        says("Rent ₹ •••• was due 4 days ago"); nothing()
+        far("Bills"); nothing()
     }
 
     @Test

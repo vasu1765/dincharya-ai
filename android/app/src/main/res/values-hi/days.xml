@@ -16,10 +16,6 @@
     <string name="no_list_today">आज की सूची फ़ोन में सेव नहीं है।</string>
     <string name="more_appointments">और भी अपॉइंटमेंट हैं।</string>
     <string name="all_of_today">आज के सभी अपॉइंटमेंट</string>
-    <plurals name="bills_overdue">
-        <item quantity="one">%1$d बिल की तारीख निकल गई</item>
-        <item quantity="other">%1$d बिलों की तारीख निकल गई</item>
-    </plurals>
     <string name="reminders_not_read">रिमाइंडर की स्थिति: अभी पढ़ी नहीं गई</string>
     <string name="indian_time">भारतीय समय</string>
     <string name="tithi_from">%2$s से %1$s</string>
