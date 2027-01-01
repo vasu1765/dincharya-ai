@@ -354,7 +354,7 @@ An own project is necessary: the release tools accept only `db` and `relay` in `
 | Nightly maintenance 03:30 | API stays up. The database runs, and reads do not change what the backup compares |
 | Database stops | 503 `database_unavailable`; the next request tries again. No crash, no retry loop |
 | `disable`, `renew` | The API is stopped before the database is used: a renewal demands that no other client is connected (`upgrade-session.py:311`). A start still under way holds the operation lock, so the stop always comes after it |
-| `upgrade` | Needs `disable` first, which stops the API. `upgrade` also refuses while an `api` container runs |
+| `upgrade` | Refuses until `disable` was run, which stops the API. `personal-api.py start` refuses while an upgrade or renewal is at work |
 | After an upgrade or renewal | `enable`, or the renewed background run, starts it again with the new export |
 | Restore into a new volume | Run `setup` again: restored roles have no password. The phone keeps its token |
 
