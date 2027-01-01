@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -47,6 +48,22 @@ class ReadOnlyJourneyTest : Journey() {
     fun laptopIsBack() { if (token.isNotEmpty()) backend("api on") }
 
     @Test
+    fun connectWithAddressAndToken() {
+        runBlocking { data.connections.forgetToken() }
+        see(word(R.string.no_token))
+        tap(R.string.connect)
+        find(hasSetTextAction())
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(address)
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput(token)
+        tap(R.string.settings_test)
+        see(word(R.string.settings_test_good))
+        tap(R.string.settings_save)
+        see(word(R.string.settings_saved))
+        first(R.string.today)
+        see("Walk")
+    }
+
+    @Test
     fun aWrongTokenShowsNothing() {
         see("Yoga")
         runBlocking {
@@ -54,7 +71,7 @@ class ReadOnlyJourneyTest : Journey() {
             data.connections.connect(address, "invented-wrong-token")
         }
         see(word(R.string.no_token))
-        notShown("Yoga")
+        gone("Yoga")
     }
 
     @Test
@@ -71,33 +88,30 @@ class ReadOnlyJourneyTest : Journey() {
 
     @Test
     fun dayWeekAndMonthShowTheSameDentist() {
-        val tomorrow = today.plusDays(1)
         first(R.string.calendar)
-        press(word(R.string.view_day))
-        if (tomorrow.dayOfMonth != 1) press(word(R.string.day_after))
-        else { press(word(R.string.view_month)); press(word(R.string.month_after)); press(" 1 ") }
+        tap(R.string.view_day)
+        tap(R.string.day_after)
         see("Dentist", "4:15 PM")
-        press(word(R.string.view_week))
+        tap(R.string.view_week)
         see("Dentist")
-        press(word(R.string.view_month))
+        tap(R.string.view_month)
         see(count(R.plurals.appointments, 2, 2).substringAfter(' '))
     }
 
     @Test
     fun aMovedDateStandsAtItsNewTime() {
         first(R.string.calendar)
-        press(word(R.string.view_day))
-        repeat(5) { press(word(R.string.day_after)) }
+        tap(R.string.view_day)
+        repeat(5) { tap(R.string.day_after) }
         see("8:15 AM")
-        press(word(R.string.day_before))
-        find(says(word(R.string.sunrise, "").trim()))
-        notShown("Yoga")
+        tap(R.string.day_before)
+        gone("Yoga")
     }
 
     @Test
     fun allSchedulesLeadToOne() {
         first(R.string.calendar)
-        press(word(R.string.all_schedules))
+        tap(R.string.all_schedules)
         see("Ekadashi fast", "Library", "Evening class")
         press("Library")
         see("11:00 AM")
@@ -133,8 +147,8 @@ class ReadOnlyJourneyTest : Journey() {
         find(hasText(word(R.string.show_amounts), substring = true) and isToggleable()).performClick()
         part(R.string.bills)
         see("Internet")
-        notShown("1,240.50")
-        press(word(R.string.amount_hidden))
+        gone("1,240.50")
+        tap(R.string.amount_hidden)
         see("₹1,240.50")
     }
 
@@ -150,7 +164,7 @@ class ReadOnlyJourneyTest : Journey() {
         backend("api on")
         first(R.string.today)
         refresh()
-        compose.waitUntil("online again", 30_000) { runCatching { notShown(word(R.string.offline) + " · ") }.isSuccess }
+        gone(word(R.string.offline) + " · ", 30_000)
         see("Walk")
     }
 
@@ -158,15 +172,15 @@ class ReadOnlyJourneyTest : Journey() {
     fun whatTelegramConfirmsAppearsAfterPullingDown() {
         val title = "Haircut ${System.currentTimeMillis() % 100_000}"
         first(R.string.calendar)
-        press(word(R.string.all_schedules))
+        tap(R.string.all_schedules)
         see("Library")
-        notShown(title)
+        gone(title)
         backend("confirm Schedule $title on ${today.plusDays(3)} at 2:25 PM; none")
         refresh()
         see(title)
         backend("confirm Cancel $title")
         refresh()
-        compose.waitUntil("cancelled: gone", 20_000) { runCatching { notShown(title) }.isSuccess }
+        gone(title)
     }
 
     @Test
@@ -209,7 +223,7 @@ class ReadOnlyJourneyTest : Journey() {
 
     private fun ask(question: String) {
         find(hasSetTextAction()).performTextInput(question)
-        press(word(R.string.send))
+        tap(R.string.send)
     }
 
     private fun refresh() {

@@ -32,8 +32,8 @@ def main(argv=None):
     phone = winrun.Phone(root, args.serial)
     if args.remove:
         for package in (winrun.TEST_APP, winrun.APP):
-            phone.adb("uninstall", package, timeout=60, check=False)
-        left = [p for p in (winrun.APP, winrun.TEST_APP) if f"package:{p}\n" in phone.text("shell", "pm", "list", "packages", p) + "\n"]
+            phone.adb("uninstall", "--user", "0", package, timeout=60, check=False)
+        left = [p for p in (winrun.APP, winrun.TEST_APP) if f"package:{p}\n" in phone.text("shell", "pm", "list", "packages", "--user", "0", p) + "\n"]
         print("still installed: " + ", ".join(left) if left else "removed")
         return 1 if left else 0
     built = root.path / "apk.commit"
@@ -44,12 +44,12 @@ def main(argv=None):
     for name, package in FILES[:2 if args.tests else 1]:
         apk = root.tool("src", *name.split("/"))
         verify(root, apk, package)
-        answer = phone.text("install", "-r", "-t", winrun.windows_path(apk), timeout=180)
+        answer = phone.text("install", "--user", "0", "-r", "-t", winrun.windows_path(apk), timeout=180)
         if "Success" not in answer:
             raise winrun.Refused("the phone did not install it: " + answer.strip()[-300:])
         print("installed", package)
     if args.start:
-        answer = phone.text("shell", "am", "start", "-W", "-n", winrun.APP + "/app.dincharya.MainActivity", timeout=60)
+        answer = phone.text("shell", "am", "start", "--user", "0", "-W", "-n", winrun.APP + "/app.dincharya.MainActivity", timeout=60)
         if "Status: ok" not in answer:
             raise winrun.Refused("the app did not start: " + answer.strip()[-300:])
         print("started")

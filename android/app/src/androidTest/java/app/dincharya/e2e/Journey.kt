@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
@@ -118,9 +119,20 @@ abstract class Journey {
     }
 
     protected fun see(vararg texts: String) { for (text in texts) find(says(text)).assertExists() }
-    protected fun notShown(text: String) = check(!there(says(text))) { "shown, but should not be: $text" }
+    protected fun gone(text: String, millis: Long = 20_000) = compose.waitUntil("not shown any more: $text", millis) { !there(says(text)) }
+
+    /** A button by its whole word. */
+    protected fun tap(id: Int) = find((hasText(word(id)) or hasContentDescription(word(id))) and hasClickAction()).performClick()
     protected fun press(text: String) { find(says(text) and hasClickAction()).performClick() }
-    protected fun place(label: Int) { find(hasText(word(label)) and isSelectable()).performClick() }
+    protected fun place(label: Int) {
+        closeKeyboard()                                                  // the bar hides while it is open
+        find(hasText(word(label)) and isSelectable()).performClick()
+    }
+
+    private fun closeKeyboard() = compose.runOnUiThread {
+        val window = compose.activity.window.decorView
+        compose.activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(window.windowToken, 0)
+    }
     protected fun title(id: Int) { find(hasText(word(id)) and isHeading()) }
     protected fun back() { find(hasContentDescription(word(R.string.back))).performClick() }
 

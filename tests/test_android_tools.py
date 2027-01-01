@@ -158,6 +158,10 @@ class Device(Base):
         fake.text.side_effect = None
         fake.text.return_value = "one\ntwo\nthree"
         self.assertEqual(quiet(logs.main, ["--lines", "2"]), (0, "two\nthree\n"))
+        fake.text.return_value = "\n".join(f"01-01 10:00:00.000 {row}" for row in (
+            "D/SamsungThing( 42): a", "I/Dincharya( 42): b", "W/Other( 42): c", "E/AndroidRuntime( 42): d"))
+        self.assertEqual([line.split(" ")[-1] for line in quiet(logs.main, [])[1].splitlines()], ["b", "c", "d"])
+        self.assertEqual(len(quiet(logs.main, ["--all"])[1].splitlines()), 4)
         self.assertIn("--pid=4242", fake.text.call_args.args)
         self.assertEqual(quiet(logs.main, ["--lines", "0"])[0], 2)
 

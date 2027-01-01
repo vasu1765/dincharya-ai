@@ -85,9 +85,9 @@ def main(argv=None):
             phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
         for name in classes:
             try:
-                output = phone.text("shell", "am", "instrument", "-w", "-e", "class", name, *extra, winrun.RUNNER, timeout=args.timeout)
+                output = phone.text("shell", "am", "instrument", "--user", "0", "-w", "-e", "class", name, *extra, winrun.RUNNER, timeout=args.timeout)
             finally:
-                phone.adb("shell", "am", "force-stop", winrun.APP, check=False)
+                phone.adb("shell", "am", "force-stop", "--user", "0", winrun.APP, check=False)
             if LOCKED in output:
                 raise winrun.Refused("the phone is locked or its screen is off: unlock it, keep it unlocked, and start again")
             print((output.replace(token, "TOKEN") if token else output).strip()[-4000:])
