@@ -369,6 +369,7 @@ def hindi_help(env):
     quiet(env, "/help", "Schedule in IST", "/help हिंदी")
     shown = ask(env, "सोमवार से रोज़ सुबह 6 बजे योग", "योग", "Every day at 6:00 AM")
     confirmation([shown])
+    ask(env, "/abort")          # an open preview called "योग" would take the next sentence about yoga as its change
 
 
 def saved_help(env):
