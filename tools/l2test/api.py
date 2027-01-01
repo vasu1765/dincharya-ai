@@ -4,8 +4,10 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 import re
 import secrets
+from uuid import UUID
 
 from psycopg import sql
+from psycopg.errors import NoDataFound
 
 from . import arogya, chintan, companion, history, lunar, study, vittiya
 from .cases import IST, approve, by_title, check, confirmation, press, say, texts
@@ -89,14 +91,14 @@ def fill(env):
     press(env, *confirmation([one(say(env, f"Cancel {gone}"))]))         # its reminder of yesterday stays history
     for text in (f"Swim {t} every day at 2:20 AM for 30 minutes; 15 minutes before and at start", f"Rent {t} on the 5th of every month at 4:10 AM",
                  f"Harp {t} every 2 weeks on {at(3, 0, 0):%A} at 1:10 AM; none", f"Chess {t} every Monday at 4:40 AM", f"Nap {t} every day at 1:40 PM; at start",
-                 f"Gala {t} every year on {at(20, 0, 0):%m-%d} at 3:20 AM; none", f"Train {t} on {at(2, 0, 0):%Y-%m-%d} at 11:40 PM for 1 hour; at start"):
+                 f"Gala {t} every year on {at(20, 0, 0):%m-%d} at 3:20 AM; none", f"Vigil {t} on {at(2, 0, 0):%Y-%m-%d} at 11:40 PM for 1 hour; at start"):
         approve(env, "Schedule " + text)
-    names = {name: by_title(env, f"{name} {t}")[0][0] for name in ("Swim", "Rent", "Harp", "Chess", "Nap", "Gala", "Train")}
+    names = {name: by_title(env, f"{name} {t}")[0][0] for name in ("Swim", "Rent", "Harp", "Chess", "Nap", "Gala", "Vigil")}
     change_date(env, names["Swim"], at(4, 2, 20))
     change_date(env, names["Swim"], at(5, 2, 20), at(5, 3, 40))
     lunar.publish(env, 2, -5, 60, (3, 32))
     lunar.publish(env, 3, -5, 60, (4, 33))
-    names["Aarti"], names["Kirtan"] = lunar.make(env, f"Aarti {t}", 2, "5 AM"), lunar.make(env, f"Kirtan {t}", 3, "5 AM")
+    names["Aarti"], names["Kirtan"] = (UUID(lunar.make(env, f"{name} {t}", ordinal, "5 AM")) for name, ordinal in (("Aarti", 2), ("Kirtan", 3)))
     for name in ("Nap", "Kirtan"):
         press(env, *confirmation([one(say(env, f"Pause {name} {t}"))]))
     check(env.q("SELECT count(*) FROM beta.proposal WHERE state='paused'") == [(2,)], "not paused")
@@ -107,7 +109,7 @@ def fill(env):
     arogya.switch(env)
     arogya.track(env, "Walk", 3)
     tap(env, ask(env, "/steps Walk | Pack bag", "Save your steps"), "Save")
-    ask(env, "did Walk 20 minutes", "Saved:")
+    ask(env, "did walk 20 minutes", "Saved:")
     vittiya.switch(env)
     vittiya.link(env, "Walk")
     ask(env, "Paid walk bill 42", "Saved:", "₹42")
@@ -127,7 +129,7 @@ def reads(call, names):
              ("ui_status",), ("routines",), ("routine_days", first - timedelta(days=13), first + timedelta(days=6)),
              ("routine_steps", routine), ("bills",), ("bill_dues", first + timedelta(days=7)), ("bill_totals", first.year), ("reflection_status",)]
     found = {item: call(*item) for item in calls}
-    found["lunar"] = call("ui_lunar_dates", [2, 3])      # a list cannot be a key
+    found["lunar"] = call("ui_lunar_dates", "{2,3}")
     return found
 
 
@@ -155,7 +157,7 @@ def lock(env):
     check(found == 1 and without == original, f"the bot's branch changed: {body}")
 
 
-def same_rows(names, day, agenda, found):
+def same_rows(day, agenda, found):
     """One day as /today reads it against the same day of beta.calendar, whose title is plain."""
     shown = [(row[0].split(" · lunar ")[0], " · lunar " in row[0], *row[1:]) for row in agenda]
     check(len(agenda) < 16 and shown == [(title, moon, starts, ends, length) for _, _, title, moon, starts, ends, length, *_ in found], f"{day}: {shown} {found}")
@@ -173,7 +175,7 @@ def calendar(env):
     with bot(env) as call:
         agenda, past = [call("ui_agenda_v2", day, day, day == first) for day in days], call("yesterday")
     for day, rows, found in zip(days, agenda, daily):
-        same_rows(names, day, rows, found)
+        same_rows(day, rows, found)
     check(whole == sorted({row[0]: row for rows in daily for row in rows}.values(), key=lambda row: (row[4], row[0])), "42 days differ from the single days")
     check([(row[2], row[4], [r["state"] for r in row[9]]) for row in before] == past and len(past) == 3, f"{before} {past}")
     check([row[0] for row in joined] == [row[0] for row in before] + [row[0] for row in whole if row[4].astimezone(IST).date() < days[-1]], "a window over midnight")
@@ -186,8 +188,8 @@ def calendar(env):
     check(not on("Nap") and not on("Kirtan"), "a paused schedule has dates")
     check(on("Aarti") == [at(3, 5, 0), at(32, 5, 0)] and len(on("Harp")) in (2, 3) and on("Rent") and len(on("Chess")) in (5, 6) and on("Gala") == [at(20, 3, 20)], "repeated dates")
     check([row[3] for row in whole if row[1] == names["Aarti"]] == [True, True] and sum(row[3] for row in whole) == 2, "lunar mark")
-    train = [n for n, rows in enumerate(daily) if any(row[1] == names["Train"] for row in rows)]
-    check(train == [2, 3], f"overnight {train}")
+    vigil = [n for n, rows in enumerate(daily) if any(row[1] == names["Vigil"] for row in rows)]
+    check(vigil == [2, 3], f"overnight {vigil}")
     planned = next(row for row in whole if row[1] == names["Swim"] and row[4].astimezone(IST).replace(tzinfo=None) == at(6, 2, 20))
     shown = [(r["minutes_before"], datetime.fromisoformat(r["due"]).astimezone(IST).replace(tzinfo=None), r["state"]) for r in planned[9]]
     check(shown == [(15, at(6, 2, 5), "planned"), (0, at(6, 2, 20), "planned")] and planned[6] == 30 and not planned[8], f"{planned}")
@@ -328,11 +330,15 @@ def off(env):
         check(conn.execute("SELECT * FROM beta.ui_paused_conflict_rules(%s,%s,1)", who).fetchall() == [], "paused schedules without authority")
         for name, rest in (("calendar", ",current_date,current_date"), ("yesterday", ""), ("ui_rule_page_v2", ",1"), ("ui_gregorian_spec", f",'{names['Rent']}'"),
                            ("recent_trouble", ""), ("unconfirmed_daily_notices", ""), ("ui_preferences", ",NULL"), ("routines", ""), ("ui_projection_conflicts", ""),
-                           ("routine_days", ",current_date,current_date"), ("routine_steps", f",'{names['Walk']}'"), ("bills", ""), ("bill_dues", ",current_date"),
+                           ("routine_days", ",current_date,current_date"), ("bills", ""), ("bill_dues", ",current_date"),
                            ("ui_agenda_v2", ",current_date,current_date,false"), ("ui_status", ""), ("ui_lunar_dates", ",'{2}'::int[]"),
                            ("bill_totals", ",2027"), ("reflection_status", "")):
             refused(conn, f"SELECT * FROM beta.{name}(%s,%s{rest})", who, "NoDataFound")
         refused(conn, "SELECT adhyayan.load(%s,%s)", who, "NoDataFound")
+        try:                                             # an empty answer or the refusal, as the planner orders its join
+            check(conn.execute("SELECT * FROM beta.routine_steps(%s,%s,%s)", (*who, arogya.key(env, "Walk"))).fetchall() == [], "steps without authority")
+        except NoDataFound:
+            pass
         refused(conn, "SELECT adhyayan.history(%s,%s,NULL,30)", who, "NoDataFound")
         env.admin.execute("UPDATE beta.authority SET enabled=true")
         env.admin.execute("RESET session_replication_role")
