@@ -319,13 +319,15 @@ def replace_after_skip(env):
     check(all(at(n, 2, 25) in starts(env, new) for n in range(2, 8)), "the new schedule misses a date")
     shown = ask(env, f"/modify {new} Schedule Oboe {t} every day at 2:30 AM; at start", "2:30 AM")
     check("Single-date" not in shown["body"]["text"], "names changes that do not exist")
-    change_date(env, harp, at(3, 2, 50), at(5, 2, 55))
+    first = starts(env, harp)[0]            # two weeks count from this week's Monday, so it can be 3 or 10 days away
+    moved = first + timedelta(days=2, minutes=5)
+    change_date(env, harp, first, moved)
     ask(env, f"Change Harp {t}", "Send the new version in full")
     press(env, *confirmation([ask(env, f"Replace with Schedule Harp {t} every 2 weeks on {at(3, 0, 0):%A} at 2:50 AM; none", "Moved: ")]))
     new = next(r[0] for r in by_title(env, f"Harp {t}") if r[1] == "active")
-    check(starts(env, new)[0] == at(3, 2, 50) and at(5, 2, 55) not in starts(env, new), f"{starts(env, new)[:3]}")
+    check(starts(env, new)[0] == first and moved not in starts(env, new), f"{starts(env, new)[:3]}")
     env.restart(kill=False)
-    check(starts(env, new)[0] == at(3, 2, 50) and not starts(env, harp), "a restart changed the dates")
+    check(starts(env, new)[0] == first and not starts(env, harp), "a restart changed the dates")
     clean(env)
 
 

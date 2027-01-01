@@ -694,7 +694,7 @@ def main(argv=None):
         target = personal_target()
         raw = render(target, args.hours, scope=M9_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
-        print("Changed files:", *(name for name, _ in json.loads(raw)["files"]), sep="\n  ")
+        print("Changed files:", *(name for name, *_ in json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")
         return
     lock = operation_lock()                     # held until this program ends
