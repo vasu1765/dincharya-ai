@@ -3,8 +3,8 @@
 **Claude is the only development provider since 1 January 2027 (D37); Codex is not used.** Start with the [takeover page](engineering/CLAUDE-TAKEOVER.md): state of M1 to M10, tests, commands and open work.
 It replaces older status lines below.
 
-**1 January 2027.** M1 to M7 are accepted. M8 `dfbf65a` is installed; its acceptance waits for the corrective release 1 (messages lost when the laptop's clock is behind, a bill taken as a routine).
-M9 follows after that acceptance. The owner controls installation, live operation and merge to main.
+**1 January 2027.** M1 to M9 are accepted (D39). Installed: M9 `b106130f3860`. M10 is the next release; the Android work (M11) starts only after M10 is accepted (D38).
+The owner controls installation, live operation and merge to main.
 Earlier status and commercial milestone sequencing below are historical.
 [FINAL-05](engineering/FINAL-05.md) holds the accepted PAN-07 result. Run `scripts/adhika-future-date.py` for future-date regression.
 Earlier records: [FINAL-04](engineering/FINAL-04.md), [FINAL-03](engineering/FINAL-03.md), [FINAL-01 ledger](engineering/FINAL-01.md) and its

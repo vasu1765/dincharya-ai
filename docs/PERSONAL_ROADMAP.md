@@ -23,9 +23,9 @@ See the [five-domain comparison](engineering/FIVE-DOMAINS.md) for installed func
 | M5 Daily companion | Later and Done, morning message, health in Telegram, export | Accepted · 7/7 (D36) | |
 | **M6 Reliability** | One unconfirmed message no longer stops the bot. A list of missed reminders after the laptop slept. An answer when a message came while the bot was off. A message for every stop. A copy of the backup outside the laptop. Small fixes without a database change | Installed and accepted · 6/6 (D36) | M |
 | **M7 Arogya** | Weekly count for chosen routines: "Yoga: 4 of 5 this week" | Accepted · 7/7 (D37) | S |
-| **M8 Vittiya** | Bills by due date and year, Undo, export | [Installed](engineering/M8-RELEASE.md). Acceptance waits for [corrective release 1](engineering/CLAUDE-TAKEOVER.md) | M |
-| **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | [PG17 qualified](engineering/M9-CHINTAN.md) after M8. Owner installation pending | S |
-| **M10 Daily use** | Question cards, steps of a routine, `/yesterday`, upcoming festivals, help in Hindi and Hinglish | [Release page](engineering/M10-RELEASE.md). Install after M9 is accepted | M |
+| **M8 Vittiya** | Bills by due date and year, Undo, export | Accepted with [corrective release 1](engineering/CLAUDE-TAKEOVER.md) (D39) | M |
+| **M9 Atma-Chintan** | Daily owner prompt, Written or Not today. The diary stays out of chat | Accepted (D39) | S |
+| **M10 Daily use** | Question cards, steps of a routine, `/yesterday`, upcoming festivals, help in Hindi and Hinglish | [Release page](engineering/M10-RELEASE.md). Next | M |
 
 **[Independent work packages](engineering/PERSONAL-PACKAGES.md)** by real use include a list of things without a date, "pause until Monday", reminders a month ahead, "at sunset", owner-written questions for `/recall` in draft #71, more festivals.
 

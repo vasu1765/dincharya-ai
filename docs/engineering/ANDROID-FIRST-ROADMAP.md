@@ -33,6 +33,35 @@ Current release and acceptance authority stays with the owner. Reconcile the exa
 
 This sequence is approved direction; later detailed work packages and acceptance criteria should follow actual use. Do not start every future milestone in parallel or replace existing release pins. Prioritize shared reliability and data preservation over new functionality.
 
+## Unfinished requirements and where they go
+
+M10 finishes: question cards, routine steps, `/yesterday`, the list of checked festivals, help in Hindi and Hinglish, the report of backup space.
+Everything else that was asked for and is not built is placed here. The order within a milestone follows real use. Package numbers are from [PERSONAL-PACKAGES](PERSONAL-PACKAGES.md).
+
+| Open requirement | Milestone |
+| --- | --- |
+| The bot still hears the owner after a quiet week (draft #75, package 25) | Own small release after M10, before Android work on messages |
+| Clean-up of old backups, only after the owner approves it (23) | Any time; the owner decides |
+| 2028 lunar dates, to be published by 2 November 2027 (22) | Fixed date, separate from the milestones |
+| One reminder on both channels never counts twice | M11 and M12 |
+| Things without a date, with Done (G1) | M12 |
+| "Pause until Monday" (G2) | M12 |
+| Reminders a month ahead (G3) | M12 |
+| Events at sunrise or sunset (G4) | M12 |
+| Several times a day (G5) | M12 |
+| Change the time or reminders of a lunar schedule (10); its end and exceptions (18) | M12 |
+| Warning when a checked lunar date is missing (16) | M12 |
+| More festivals with checked sources; Nakshatra and Pradosh times (17, 19) | M12 |
+| History of any past day, not only yesterday (rest of 14) | M12 |
+| More ordinary sentences; questions other than "Which day?" in Hindi and Hinglish (7, 24) | M12, without a language model |
+| Meal notes, water and sleep as numbers | M13 |
+| Several study times confirmed together (draft #74, package 15); reading and changing single dates of such a week | M14 |
+| Change or delete a saved card; richer quizzes | M14 |
+| Bills without a schedule, expected amounts, partial payments, notes; budgets and the invoice register | M15 |
+| A weekly intention with a later check-in; private journal | M16 |
+| Copy of the backup to Google Drive (4) | Waits for the owner's decision to connect the account |
+| Local or cloud language model, lessons from uploaded material | M18 |
+
 ## Development environment recommendation
 
 - Windows: native Android Studio, SDK/platform tools, Gradle, Jetpack Compose previews, Android Debug Bridge (ADB). Keep a Windows-side app working copy in the same Git repository (or an isolated worktree/clone); use Git commits to transfer changes between Windows and WSL, with one writer per checkout. Pin Gradle wrapper and dependencies. Do not have Windows Gradle and Linux Gradle concurrently use the same build/cache directory.

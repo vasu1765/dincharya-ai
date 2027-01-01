@@ -1,5 +1,7 @@
 # What each of the five personal domains can do
 
+**M1 to M9 are accepted and M9 is installed (D39).** M10 brings drafts #69 to #73 and #76 together. Older status lines below are from 31 December.
+
 The [personal roadmap](../PERSONAL_ROADMAP.md) and [decisions D32–D36](../DECISIONS.md) set the order and limits.
 The [Dincharya and Adhyayan assessment](PERSONAL-REQUIREMENTS-A.md) and the [other three domains](PERSONAL-REQUIREMENTS-B.md)
 describe the M5 baseline. Their examples include suggestions. Use the release records below to tell which features actually shipped.

@@ -1,5 +1,11 @@
 # Development decisions
 
+<a id="d39"></a>
+## D39 — M8 and M9 accepted (1 January 2027)
+
+The owner installed the M8 corrective release `dbb797597c4b` and M9 `b106130f3860`. All personal checks of both passed. M1 to M9 are accepted.
+The installed release is M9 at database step e0044. Its evidence is closed. M10 is next; M11 waits for the acceptance of M10.
+
 <a id="d38"></a>
 ## D38 — Android first after M10 (1 January 2027)
 
