@@ -91,8 +91,9 @@ class HistoricalReferenceTests(unittest.TestCase):
     def test_a_month_has_the_values_of_its_days(self):
         """The API calculates a month at once, by the same rules."""
         from dincharya.delhi_sun import sun_times
+        from dincharya.panchang_month import MonthPanchang
         for first, days in ((date(1947, 8, 1), (1, 15, 31)), (date(2026, 11, 1), (1, 8, 9, 30)), (date(2028, 2, 1), (1, 23, 29))):
-            month = self.history.month(first)
+            month = MonthPanchang(self.history.calendar).month(first)
             self.assertEqual([day for day, *_ in month], [first + timedelta(days=n) for n in range((first.replace(day=28) + timedelta(days=4)).replace(day=1).toordinal() - first.toordinal())])
             for day, times, ordinal in month:
                 if day.day in days or ordinal is None:
