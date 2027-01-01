@@ -81,22 +81,17 @@ def m9_files():
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m9", "MANIFEST.sha256", ("e0044_00_chintan.sql",))]
 
 
-def card_files():
-    """A13 is a separate opt-in fixture following the M9 schema."""
+def m10_files():
+    """Study cards, yesterday and routine steps."""
     from tools.uat.isolated.environment import pinned_files
-    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/cards", "MANIFEST.sha256", ("e0045_00_cards.sql", "e0045_01_reveal_receipts.sql"))]
-
-
-def history_files():
-    from tools.uat.isolated.environment import pinned_files
-    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/history", "MANIFEST.sha256", ("e0046_00_yesterday.sql",))]
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m10", "MANIFEST.sha256", (
+        "e0045_00_cards.sql", "e0045_01_reveal_receipts.sql", "e0046_00_yesterday.sql", "e0047_00_routine_steps.sql"))]
 
 
 class Postgres:
-    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, cards=False, history=False):
-        self.history = history
-        self.cards = cards or history
-        self.m9 = m9 or self.cards
+    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, m10=False):
+        self.m10 = m10
+        self.m9 = m9 or m10
         self.m8 = m8 or self.m9
         self.m7 = m7 or self.m8
         self.m6 = m6 or self.m7
@@ -165,7 +160,7 @@ class Postgres:
         return (migration_files() + (learning_files() if self.learning else []) + (m4_files() if self.m4 else [])
                 + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else [])
                 + (m8_files() if self.m8 else []) + (m9_files() if self.m9 else [])
-                + (card_files() if self.cards else []) + (history_files() if self.history else []))
+                + (m10_files() if self.m10 else []))
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

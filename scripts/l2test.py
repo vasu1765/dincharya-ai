@@ -13,8 +13,8 @@ from tools.l2test.runner import Env  # noqa: E402
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("offline", "live"), default="offline")
-    p.add_argument("--suite", choices=("m2", "study", "ux", "language", "lunar", "companion", "reliability", "arogya", "vittiya", "chintan", "cards", "history"), default="m2",
-                   help="study: the Adhyayan journeys; ux: buttons, lists and wording; language: ordinary sentences; lunar: warning and continuation; companion: reminder buttons and the morning message; reliability: unconfirmed messages, gaps and crashes; arogya: routines; vittiya: bills; chintan: reflection; cards: owner-authored cards; history: previous local day (all offline only)")
+    p.add_argument("--suite", choices=("m2", "study", "ux", "language", "lunar", "companion", "reliability", "arogya", "vittiya", "chintan", "cards", "history", "steps"), default="m2",
+                   help="study: the Adhyayan journeys; ux: buttons, lists and wording; language: ordinary sentences; lunar: warning and continuation; companion: reminder buttons and the morning message; reliability: unconfirmed messages, gaps and crashes; arogya: routines; vittiya: bills; chintan: reflection; cards: the owner's study cards; history: yesterday; steps: the steps of a routine (all offline only)")
     p.add_argument("--learning", action="store_true", help="run the m2 suite with the learning schema installed and learning off")
     p.add_argument("--m4", action="store_true", help="run any suite with the learning and M4 schema installed")
     p.add_argument("--m5", action="store_true", help="run the m2 suite with the learning, M4 and M5 schema installed")
@@ -22,16 +22,18 @@ def main(argv=None):
     p.add_argument("--m7", action="store_true", help="run any suite with the M7 schema installed as well")
     p.add_argument("--m8", action="store_true", help="include the M8 bills migration")
     p.add_argument("--m9", action="store_true", help="include the M9 reflection migration")
+    p.add_argument("--m10", action="store_true", help="include the M10 migration (cards, yesterday, routine steps)")
     p.add_argument("--case", action="append", help="run only these case ids (repeatable)")
     p.add_argument("--keep-on-failure", action="store_true")
     p.add_argument("--credentials", type=Path, help="live mode: directory with bot.key, telethon.json (0600)")
     args = p.parse_args(argv)
     if args.suite != "m2":
-        from tools.l2test import arogya, cards, chintan, vittiya, companion, history, language, lunar, reliability, study, ux
-        suite = {"study": study, "ux": ux, "language": language, "lunar": lunar, "companion": companion, "reliability": reliability, "arogya": arogya, "vittiya": vittiya, "chintan": chintan, "cards": cards, "history": history}[args.suite].CASES
+        from tools.l2test import arogya, cards, chintan, companion, history, language, lunar, reliability, routine_steps, study, ux, vittiya
+        suite = {"study": study, "ux": ux, "language": language, "lunar": lunar, "companion": companion, "reliability": reliability, "arogya": arogya, "vittiya": vittiya, "chintan": chintan,
+                 "cards": cards, "history": history, "steps": routine_steps}[args.suite].CASES
         if args.mode == "live":
             p.error(f"the {args.suite} suite runs offline only")
-        args.m9 = True                  # all need the current schema
+        args.m10 = True                 # all need the current schema
         chosen = [c for c in suite if not args.case or c[0] in args.case]
         if len(chosen) != len(set(args.case or [c[0] for c in suite])):
             p.error("unknown case id")
@@ -87,10 +89,8 @@ def run_group(group, args, live=None, api_factory=None):
         options = {**options, "m8": True}
     if getattr(args, "m9", False):
         options = {**options, "m9": True}
-    if args.suite == "cards":
-        options = {**options, "cards": True}
-    if args.suite == "history":
-        options = {**options, "history": True}
+    if getattr(args, "m10", False):
+        options = {**options, "m10": True}
     env = Env(keep_on_failure=args.keep_on_failure, live=live, **options)
     results = []
     try:

@@ -873,14 +873,9 @@ def m9_upgrade(env):
     optional_upgrade(env, 9, ("reflection_question", "reflection_setting"))
 
 
-def cards_upgrade(env):
-    """A13 after M9. Preserve reflection settings and the study goal across rollback and retry."""
-    optional_upgrade(env, 10, ("adhyayan.card", "adhyayan.card_attempt"))
-
-
-def history_upgrade(env):
-    """A14 adds a single reader, with the card and its answer retained through recovery."""
-    optional_upgrade(env, 11, ())
+def m10_upgrade(env):
+    """M9 to M10 in one step of four files, with a reflection question, a payment and a counted routine."""
+    optional_upgrade(env, 10, ("adhyayan.card", "adhyayan.card_attempt", "routine_step_list"))
 
 
 def optional_upgrade(env, milestone, tables):
@@ -904,47 +899,40 @@ def optional_upgrade(env, milestone, tables):
         ux.ask(env, "Paid walk bill 42", "Saved:", "₹42")
         env.admin.execute("INSERT INTO beta.daily_notice(epoch,kind,day,due,started_at,message) "
                           "SELECT epoch,'morning',current_date-3,now(),now(),123456 FROM beta.authority")
-    if milestone >= 10:
+    if milestone == 10:
         from . import chintan
         chintan.confirm(env, "add What went well today?")
-    if milestone == 11:
-        from . import cards
-        entry = study.ask(env, f"/card First topic | {cards.QUESTION} | {cards.ANSWER}", cards.QUESTION)
-        ux.tap(env, entry, "Save")
-        check(study.one(env, "SELECT count(*) FROM adhyayan.card WHERE goal=%s", gid) == (1,), "seed card")
-        ux.ask(env, "/yesterday", "unavailable")
+        ux.ask(env, "/yesterday", "unavailable")             # this release's program on the earlier schema
+        study.ask(env, "/recall First topic", "unavailable")
     due = c.next_minute_due(260)
     pid, _ = c.approve(env, f"Schedule L3 upgrade M{milestone} {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.kill_worker()
     arogya.move(env, "rule", done_pid, datetime.now(IST).replace(hour=0, minute=0, second=7, microsecond=0))     # the event is today
-    scope = {10: "CARDS_SCOPE", 11: "HISTORY_SCOPE"}.get(milestone, f"M{milestone}_SCOPE")
-    U, R, operator, container, session = session_factory(env, milestone - 2, scope)
+    U, R, operator, container, session = session_factory(env, milestone - 2, f"M{milestone}_SCOPE")
     previous = os.umask(0o077)
     try:
         live = R["reader"](container, "personal_backup")
-        before = R["inventory"](live)
+        before, step = R["inventory"](live), R["STAGES"][milestone - 1]
         failing = session(1)
         real = failing.R["migrate"]
-        failing.R["migrate"] = lambda plan, chain, output: real(plan, [chain[0], (*chain[0][:2], b"SELECT 1/0;")], output)
+        failing.R["migrate"] = lambda plan, chain, output: real(plan, [*chain, (*chain[0][:2], b"SELECT 1/0;")], output)
         namespace = real.__globals__
         accept, namespace["read_rehearsal"] = namespace["read_rehearsal"], lambda plan, chain: None
         try:
             failing.execute()
         except RuntimeError as exc:
-            check("1 earlier files are committed" in str(exc), f"unexpected migration failure: {exc}")
+            check(f"{len(step.chain(REPO))} earlier files are committed" in str(exc), f"unexpected migration failure: {exc}")
         else:
             raise Fail("the broken migration was not refused")
         finally:
             namespace["read_rehearsal"] = accept
-        check(live(R["STAGES"][milestone - 1].result) == "t", "the migration left no trace before rollback")
-        if tables:
-            check(tables[0] in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
+        check(tables[0] in R["inventory"](live)[1], "the file left no trace, so rollback proves nothing")
+        check(live(step.result) == "t", "the schema is not complete before the rollback")
         failing.rollback()
         failing.lock.close()
         env.pg.docker("start", container)
         env.pg.wait_ready()
-        check(R["inventory"](live) == before, "rollback did not restore the database")
-        check(live(R["STAGES"][milestone - 1].schema) == "t", "rollback left parts of the migration behind")
+        check(R["inventory"](live) == before and live(step.schema) == "t", "rollback did not restore the database")
         done = session(2)
         done.cutover.__globals__["LEAD"] = 45
         done.execute()
@@ -962,21 +950,23 @@ def optional_upgrade(env, milestone, tables):
     got = wait_delivery(env, mark, f"L3 upgrade M{milestone} {t} · ", (due - datetime.now(IST)).total_seconds() + 90)
     check(got, "reminder not delivered after the upgrade; log: " + env.worker_log(tail=600))
     delivered_once(env, pid, t)
-    if milestone == 11:
-        ux.ask(env, "/yesterday", "Yesterday", "IST")
-        front = study.ask(env, "/recall First topic", cards.QUESTION)
-        check(any(cards.ANSWER in line for line in c.texts(ux.tap(env, front, "Reveal"))), "owner answer after recovery")
-        return
     if milestone == 10:
         from . import cards
         ux.ask(env, "/bills", "1 paid", "₹42")
         ux.ask(env, "/chintan", "What went well today?")
+        ux.ask(env, "/arogya", "Walk: 1 of 3 days")
+        ux.ask(env, "/yesterday", "Yesterday", "IST")
         study.ask(env, "/recall First topic", "No cards yet")
         preview = study.ask(env, f"/card First topic | {cards.QUESTION} | {cards.ANSWER}", cards.QUESTION)
-        saved = c.texts(ux.tap(env, preview, "Save"))
-        check(any("Card saved." in line for line in saved), f"save after recovery: {saved!r}")
+        check(any("Card saved." in line for line in c.texts(ux.tap(env, preview, "Save"))), "the card was not saved")
         front = study.ask(env, "/recall First topic", cards.QUESTION)
-        check(any(cards.ANSWER in line for line in c.texts(ux.tap(env, front, "Reveal"))), "answer after recovery")
+        check(any(cards.ANSWER in line for line in c.texts(ux.tap(env, front, "Reveal"))), "the answer was not shown")
+        records = env.q("SELECT * FROM beta.routine_record ORDER BY id")
+        ux.ask(env, "/steps Walk", "No steps")
+        preview = ux.ask(env, "/steps Walk | Pack bag | चाबी २", "Save your steps")
+        check("Steps saved." in c.texts(ux.tap(env, preview, "Save")), "the steps were not saved")
+        ux.ask(env, "/steps Walk", "1. Pack bag", "2. चाबी २")
+        check(env.q("SELECT * FROM beta.routine_record ORDER BY id") == records, "saving steps changed the routine's records")
         return
     if milestone == 9:
         from . import chintan
@@ -1017,7 +1007,7 @@ def code_session(env):
     pid, _ = c.approve(env, f"Schedule L3 code {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     env.kill_worker()
     env.db_restart()
-    U, R, operator, container, session = session_factory(env, 1, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, NEWEST, "CODE_SCOPE")
     new_device_number(stage)
     previous = os.umask(0o077)
     try:
@@ -1108,7 +1098,7 @@ def renewal(env):
     check(env.proc.poll() is None and [r[0] for r in slots(env, held)] == ["uncertain"] and c.unsettled(env) == 1, "the bot did not go on")
     env.stop_worker()
     env.db_restart()
-    U, R, operator, container, session = session_factory(env, 5, "CODE_SCOPE")
+    U, R, operator, container, session = session_factory(env, NEWEST, "CODE_SCOPE")
     previous, approvals, archives = os.umask(0o077), [], []
     try:
         custody = {}
@@ -1209,14 +1199,14 @@ CASES = [
     ("L3-DAILY-RESTORE", daily_restore, ("OPS-04",), False),
     ("L3-RELEASE-UPGRADE", release_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-UPGRADE-SESSION", upgrade_session, ("OPS-01", "OPS-04", "OPS-05"), False),
-    ("L3-HISTORY-UPGRADE", history_upgrade, ("OPS-01", "OPS-04"), False),
-    ("L3-CARDS-UPGRADE", cards_upgrade, ("OPS-01", "OPS-04"), False),
+    ("L3-M10-UPGRADE", m10_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M9-UPGRADE", m9_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M8-UPGRADE", m8_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-M7-UPGRADE", m7_upgrade, ("OPS-01", "OPS-04"), False),
     ("L3-CODE-SESSION", code_session, ("OPS-01", "OPS-04", "OPS-05"), False),
     ("L3-RENEWAL", renewal, ("OPS-01", "OPS-06"), False),
 ]
+NEWEST = 9      # the release tool's last stage: the schema that a renewal or a code-only release finds
 INSTALLED = {"L3-RELEASE-UPGRADE": 53, "L3-UPGRADE-SESSION": 53}   # through e0035_09, as the laptop's migration record lists
 
 
@@ -1233,8 +1223,8 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.cards = cid in ("L3-RENEWAL", "L3-HISTORY-UPGRADE")
-        env.pg.installed, env.pg.m9 = INSTALLED.get(cid), env.pg.cards or cid == "L3-CARDS-UPGRADE"     # renewed at the current schema
+        env.pg.installed, env.pg.m10 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION")     # the current schema
+        env.pg.m9 = env.pg.m10 or cid == "L3-M10-UPGRADE"
         env.pg.m8 = env.pg.m9 or cid == "L3-M9-UPGRADE"
         env.pg.m7 = env.pg.m8 or cid == "L3-M8-UPGRADE"
         env.pg.learning = env.pg.m4 = env.pg.m5 = env.pg.m6 = env.pg.m7 or cid == "L3-M7-UPGRADE"
