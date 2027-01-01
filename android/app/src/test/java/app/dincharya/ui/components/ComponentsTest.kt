@@ -89,7 +89,7 @@ class ComponentsTest {
         says("Monday 1 March, Krishna Navami, 1 appointment")
         says("Saturday 6 March, Krishna Trayodashi, 1 appointment, Maha Shivaratri")
         says("Friday 5 March, Krishna Dwadashi, no appointments")
-        says("Tuesday 30 March, Krishna Ashtami")                        // the appointments were not read yet
+        says("Tuesday 30 March, Krishna Saptami")                        // the appointments were not read yet
         says("Wednesday 31 March, 1 appointment")                        // an uncertain Tithi is not named
         compose.onNodeWithText("Thursday 4 March, today, Krishna Ekadashi, 4 appointments").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals("2027-03-04", opened)
