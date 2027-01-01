@@ -30,6 +30,8 @@ import app.dincharya.data.SavedSettings
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.Scrolling
+import app.dincharya.ui.areas.asOf
+import app.dincharya.ui.areas.savedAsOf
 import app.dincharya.ui.components.ActionRow
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.DataStatus
@@ -75,11 +77,11 @@ fun SettingsScreen(data: AppData, nav: Navigator) {
             }
             if (state?.hasToken == true) {
                 listOfNotNull(health.status().offlineAsOf, saved.status().offlineAsOf).minOrNull()?.let { StaleBanner(it, today) }
-                SettingsGroup(stringResource(R.string.settings_laptop_group)) {
-                    Answered(health) { HealthRows(it, now) { nav.open(Routes.STATUS) } }
+                SettingsGroup(stringResource(R.string.settings_laptop_group).asOf(health.savedAsOf(), today)) {
+                    Answered(health) { HealthRows(it, health.savedAsOf(), now) { nav.open(Routes.STATUS) } }
                 }
                 RowDivider()
-                SettingsGroup(stringResource(R.string.settings_saved_group)) { Answered(saved) { SavedRows(it) } }
+                SettingsGroup(stringResource(R.string.settings_saved_group).asOf(saved.savedAsOf(), today)) { Answered(saved) { SavedRows(it) } }
                 RowDivider()
             }
             SettingsGroup(stringResource(R.string.settings_phone_group)) {
@@ -105,7 +107,7 @@ private fun ConnectionGroup(state: ConnectionState, health: Loaded<Health>, last
                 },
             ),
         )
-        if (lastSaved != null) FactRow(stringResource(R.string.settings_last_read), moment(lastSaved, today))
+        if (state.hasToken) FactRow(stringResource(R.string.settings_last_read), if (lastSaved == null) stringResource(R.string.settings_not_yet) else moment(lastSaved, today))
         FactRow(stringResource(R.string.settings_token), stringResource(if (state.hasToken) R.string.settings_token_saved else R.string.settings_token_missing))
         LinkRow(stringResource(if (state.hasToken) R.string.settings_connect_again else R.string.connect), onConnect)
     }
@@ -118,19 +120,19 @@ private fun <T> Answered(answer: Loaded<T>, content: @Composable (T) -> Unit) {
         value != null -> content(value)
         answer.problem == null -> LoadingLines()
         else -> AppText(
-            if (answer.problem == Problem.NotReachable) stringResource(R.string.not_saved) else answer.problem.inWords(),
+            if (answer.problem == Problem.NotReachable) stringResource(R.string.areas_not_read) else answer.problem.inWords(),
             Modifier.padding(16.dp, 4.dp),
         )
     }
 }
 
 @Composable
-private fun HealthRows(health: Health, now: LocalDateTime, onDetails: () -> Unit) {
+private fun HealthRows(health: Health, asOf: LocalDateTime?, now: LocalDateTime, onDetails: () -> Unit) {
     val today = now.toLocalDate()
-    FactRow(stringResource(R.string.settings_bot), health.bot.inWords())
+    FactRow(stringResource(R.string.settings_bot), health.bot.inWords().asOf(asOf, today))
     health.reminders?.let {
-        FactRow(stringResource(R.string.settings_waiting), count(it.dueNow))
-        FactRow(stringResource(R.string.settings_unconfirmed), stringResource(R.string.settings_in_seven_days, count(it.unconfirmed)))
+        FactRow(stringResource(R.string.settings_waiting), "${it.dueNow}")
+        FactRow(stringResource(R.string.settings_unconfirmed), stringResource(R.string.settings_in_seven_days, "${it.unconfirmed}"))
     }
     FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
     ApprovalRow(health.approvalEnds, now)

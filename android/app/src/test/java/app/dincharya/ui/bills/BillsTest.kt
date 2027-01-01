@@ -65,13 +65,21 @@ class BillsTest : ScreenTest() {
         }
         show { BillsScreen(data(old), way) }
         year("Year before")
-        says("Paid in 2026", "This was not saved on the phone. It needs the connection to the laptop.", "Rent, 12 February, due in 3 days")
+        says("Paid in 2026", "Not read yet. This needs the connection to the laptop.", "Rent, 12 February, due in 3 days")
+    }
+
+    @Test
+    fun `offline says as of, never that a bill is open or paid now`() {
+        show { BillsScreen(data(FakeRepository(saved = true, problem = Problem.NotReachable)), way) }
+        says("Open · as of 7:05 AM", "Paid in 2027 · as of 7:05 AM")
+        show { BillsScreen(data(FakeRepository("bills.empty", saved = true, problem = Problem.NotReachable)), way) }
+        says("No payment is recorded in 2027.", "Paid in 2027 · as of 7:05 AM")
     }
 
     @Test
     fun `empty and off say what to send`() {
         show { BillsScreen(data("bills.empty"), way) }
-        says("No bills yet.", "Track the electricity bill", "No payments.")
+        says("No bills yet.", "Track the electricity bill", "No payment is recorded in 2027.")
         show { BillsScreen(data("bills.off"), way) }
         says("Bills are off", "/settings vittiya on", "Earlier payments are kept.")
         silent("Paid in")
