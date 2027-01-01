@@ -343,3 +343,24 @@ Fixed clock, invented data of `screens.html`, 360 × 800 dp, compared as images.
 ## 11. Decided by the owner (1 January 2027)
 
 The look is approved. The bar is Today, Calendar, Assistant, Areas, Settings; schedules are in Calendar. Bill amounts are visible, and "Show bill amounts" in Settings hides them. No open question.
+
+## 12. Changes after the product review of 1 January 2027
+
+The look stays. These points win over older sentences on this page.
+
+| Point | Decision |
+| --- | --- |
+| What is next | The entry that is running or comes next is one highlighted row at the top of Today: time, title, "in 40 min". Nothing else gets a card |
+| Problems | Lines that need action (reminders not confirmed, dates on hold, approval ending, overdue bill) stand above the lines of the parts |
+| More than 15 entries | "All appointments of today" opens the day in Calendar. Nothing is hidden without a way to it |
+| Over is not done | An entry whose time has passed is "over". "Done" appears only when Done was pressed. Reminder states stay apart: sent, not confirmed, missed, failed |
+| Offline | The phone's clock moves only "now" and "over". Reminder state, bills and bot status keep "as of"; nothing says that something is healthy, paid or sent now |
+| Bar with large text | No limit at 120 %. Labels grow and may take two lines; when they do not fit, the bar shows icons and the label of the chosen entry. TalkBack always reads every name |
+| Widths | 320, 360 and 412 dp, with long Hindi words and 200 % text |
+| Touch | At least 48 × 48 dp. Month cells at 320 dp are about 45 dp wide, so there the grid uses the full width and cells are at least 56 dp high |
+| Moon | A sign for the Tithi, not a picture of the real moon. TalkBack reads the Tithi; the day view has the words beside it |
+| Month without colour | TalkBack reads the number of entries; today has an outline and bold text; festivals have a sign and their name below |
+| Panchang of a day | Tithi at sunrise, when the next begins, place and "Indian time", and "uncertain" where it is |
+| Names of the parts | Areas shows both: **Learning** · Adhyayan, **Routines** · Arogya, **Bills** · Vittiya, **Reflection** · Atma-Chintan |
+| Hidden amounts | On Today, Bills and in answers of the Assistant, also for TalkBack |
+| No data | "Not read yet", "nothing recorded" and a real 0 are three different texts |
