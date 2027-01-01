@@ -21,7 +21,7 @@ def state(drawn, reference):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     winrun.add_app_argument(parser)
-    parser.add_argument("--revision", default="HEAD")
+    parser.add_argument("--revision", help="a commit; default HEAD, without uncommitted changes in android/")
     parser.add_argument("--out", help="folder outside the repository (default ~/dincharya-android-out/gallery)")
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
