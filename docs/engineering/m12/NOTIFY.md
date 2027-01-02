@@ -84,25 +84,26 @@ A change in a schedule always makes another reminder, so **the list of ids is th
 
 **At the due time**: ask the laptop (at most 2.5 s), ring unless the id is `settled`, store the receipt, send it. Without an answer it rings, and says "Not checked since 6:40 AM" if that is over an hour ago.
 
-**It looks for changes** when the app comes to the front, at each reminder, after Done and Later, after each change made in the app, and every hour (in Doze less often). So a phone that is away can miss a change made in Telegram: the old reminder rings with the line above.
+**It looks for changes** when the app comes to the front, at each reminder, after each change made in the app, and every hour (in Doze less often). So a phone that is away can miss a change made in Telegram: the old reminder rings with the line above.
 
 **Restart, update, time or zone change**: all alarms are set again from the phone's own list, without the laptop. Alarms are instants; another zone moves nothing. What became due in the last hour while the phone was off is shown now; older ones become one line, "3 reminders were due while the phone was off".
 
 **Receipts** wait on the phone in order until the laptop answers, also over a restart, visible as "not sent yet".
 
-**Notification**: title, time of the event, Later 10 min, Later 1 hour, Done, in the language of the app. If the owner hides amounts, they are hidden in titles, and the lock screen shows only "Reminder".
+**Notification**: title, time of the event, Later 10 min, Later 1 hour, Done, in the language of the app. If the owner hides amounts, they are hidden in titles. A lock screen that hides private content shows only "Reminder".
 
 **Switching on**: the choice, then the question of Android, then the first fetch. After a refusal the page says that Telegram goes on alone, and opens the system settings. "Shown" is only reported when notifications and the channel are on.
 
 ### For the page (package U): `app.dincharya.reminders.Reminders`
 
-`state`: `channel`, `next` (title, time), `armed`, `confirmedAt`, `checkedAt`, `unsent` (what, title, time), and `missing`: `OtherPhone`, `NoPermission`, `ChannelOff`, `NoExactAlarms`, `BatteryLimited`, `NotConfirmed`.
-`choose(channel)`, `refresh()`, `settingsFor(missing)`: an intent, and `askPermission`.
+`Reminders.of(context)`: `state` has `channel`, `next`, `armed`, `confirmedAt`, `checkedAt`, `unsent`, and `missing`: `OtherPhone`, `NoPermission`, `ChannelOff`, `NoExactAlarms`, `BatteryLimited`, `NotConfirmed`.
+`choose(channel)` gives the laptop's answer back; `refresh(always = true)` when the page opens; `look()` after the system settings. `Reminders.permissionToAsk(context)` and `settingsFor(context, missing)` give the permission and the settings page.
+`MainActivity.onStart` needs one line, `Reminders.refreshSoon(this)`. It also brings the alarms back after a force stop.
 
 ## 6. Database, e0051
 
 Two tables: `beta.phone_choice` (one row: channel, phone, armed ids, time, epoch) and `beta.phone_receipt` (one row for each action). `beta.daily_notice` gets one optional column for a Later or Done without a Telegram message.
-Replaced: `beta.claim` (one more condition), `beta.take_trouble` (the two hours), `beta.calendar` and `beta.yesterday` (a phone receipt is `sent`). New: one read for the service, the writes for the bot, one question for the worker.
+Replaced: `beta.claim` (one more condition), `beta.take_trouble` (the two hours, and no answers to the app), `beta.press_reminder` (closed after Done on the phone), `beta.calendar` and `beta.yesterday` (a phone receipt is `sent`). It needs e0050. New: one read for the service, the writes for the bot, one question for the worker.
 
 ## 7. Needed from others
 
@@ -121,10 +122,11 @@ Replaced: `beta.claim` (one more condition), `beta.take_trouble` (the two hours)
 | Changed in Telegram while the phone could not look | The old one rings, and the new one comes by Telegram |
 | Do not disturb, or the phone silent | Shown without a sound, and it counts as shown. The same is true of Telegram |
 | Connection lost at the moment of Telegram's answer | `uncertain`, as today: it may be missing in Telegram |
+| The phone was off at the due time and starts within the hour, with a laptop that ran | **Twice**: the backup came by Telegram, and the phone shows it after its start |
 | The laptop was off at the due time and comes back within five minutes | A backup can come although the phone rang |
 
 ## 9. Tests
 
 - **Unit, fake clock** (Kotlin): every order of fetch, ring, Done, Later, second ring, cancel, offline, restart, zone, clock, refusal; the queue
 - **`l2test --suite notify`**: the real bot and the simulated Telegram: never chosen, phone first with and without receipt, both, late, twice, after the backup, Done in each order, Later and its backup, cancelled after arming, old arming, another phone, uncertain Telegram, restart
-- **Phone, lab app only**: Doze, screen off, process ended, and one short step of the owner for a restart
+- **Phone, lab app only**: `android-tools/ring.py` without a laptop: another app in front, screen off, process ended, Doze. A restart is one step of the owner between `ring.py before-restart` and `ring.py after-restart`
