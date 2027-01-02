@@ -64,6 +64,25 @@ class Connect(unittest.TestCase):
                 self.run_main("--token", answer=answer, code=code)
         self.assertEqual(self.typed, [])
 
+    def test_keep_sets_a_lost_link_again_and_says_only_changes(self):
+        class End(Exception):
+            pass
+        lists = iter(["", "x tcp:8787 tcp:8787\n", "x tcp:8787 tcp:8787\n", "", winrun.Refused("no phone"), winrun.Refused("no phone"), ""])
+        phone, pauses, out = mock.Mock(), [], io.StringIO()
+
+        def connected():
+            found = next(lists, None)
+            if found is None:
+                raise End
+            if isinstance(found, Exception):
+                raise found
+            phone.text.return_value = found
+            return phone
+        with redirect_stdout(out), self.assertRaises(End):
+            connect.keep(connected, pauses.append, lambda: "T")
+        self.assertEqual(out.getvalue().splitlines(), ["T linked", "T linked again", "T the phone is away", "T linked again"])
+        self.assertEqual((phone.adb.call_count, set(pauses)), (3, {5}))
+
     def test_another_app_id_is_refused(self):
         with self.assertRaises(winrun.Refused):
             self.run_main("--app-id", "com.example.other")
