@@ -58,7 +58,7 @@ class TodayScreenTest {
         for (part in listOf("Learning", "Routines", "Bills", "Reflection")) { far(part); compose.onNodeWithText(part, substring = true).performClick() }
         compose.onNodeWithContentDescription("Connected, as of 7:05 AM. Opens connection").performClick()
         assertEquals(
-            listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004", "area/learning", "area/routines", "area/bills", "area/reflection", "settings"), nav.opened,
+            listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004?starts=2027-02-09T16%3A00%2B05%3A30", "area/learning", "area/routines", "area/bills", "area/reflection", "settings"), nav.opened,
         )
         silent("may not have arrived on")
     }
@@ -72,26 +72,39 @@ class TodayScreenTest {
     @Test
     fun `the next entry is highlighted, with the time until then`() {
         start()
-        compose.onNodeWithText("Next, 7:30 AM, Yoga, in 25 min", substring = true).performClick()
-        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000001"), nav.opened)
+        compose.onNodeWithText("Next up, 7:30 AM, Yoga, in 25 min", substring = true).performClick()
+        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000001?starts=2027-02-09T07%3A30%2B05%3A30"), nav.opened)
+    }
+
+    @Test
+    fun `Next up is visible as a word, not only for TalkBack`() {
+        start()
+        compose.onNodeWithText("Next up", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Connected", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `saved data is not called connected before the laptop answered`() {
+        start(FakeRepository(saved = true))
+        compose.onNodeWithContentDescription("Checking, as of 7:05 AM. Opens connection").assertExists()
     }
 
     @Test
     fun `what is running is now, not next`() {
         start(clock = at("16:10"))
-        says("Running now, 4:00 PM, Dentist"); silent("Next, ")
+        says("Running now, 4:00 PM, Dentist"); silent("Next up, ")
     }
 
     @Test
     fun `what is done or left out is not next, and done is not over`() {
         start(changed { it.copy(appointments = it.appointments!!.mapIndexed { i, one -> if (i == 0) one.copy(done = true) else if (i == 1) one.copy(cancelled = true) else one }) })
-        says("Next, 6:00 PM, Algebra"); says("Yoga, done"); says("Dentist, skipped"); silent("over")
+        says("Next up, 6:00 PM, Algebra"); says("Yoga, done"); says("Dentist, skipped"); silent("over")
     }
 
     @Test
     fun `after the last entry nothing is next`() {
         start(clock = at("22:00"))
-        says("3 earlier today"); silent("Next, "); silent("Running now")
+        says("3 earlier today"); silent("Next up, "); silent("Running now")
     }
 
     @Test

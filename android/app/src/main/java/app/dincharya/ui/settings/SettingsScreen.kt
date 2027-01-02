@@ -1,5 +1,6 @@
 package app.dincharya.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -32,6 +33,7 @@ import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.Scrolling
 import app.dincharya.ui.areas.asOf
 import app.dincharya.ui.areas.savedAsOf
+import app.dincharya.ui.change.Setting
 import app.dincharya.ui.components.ActionRow
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.DataStatus
@@ -43,6 +45,7 @@ import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.RowDivider
 import app.dincharya.ui.components.Screen
 import app.dincharya.ui.components.ScreenState
+import app.dincharya.ui.components.SecondLine
 import app.dincharya.ui.components.SettingsGroup
 import app.dincharya.ui.components.StaleBanner
 import app.dincharya.ui.components.TelegramHint
@@ -81,10 +84,11 @@ fun SettingsScreen(data: AppData, nav: Navigator) {
                     Answered(health) { HealthRows(it, health.savedAsOf(), now) { nav.open(Routes.STATUS) } }
                 }
                 RowDivider()
-                SettingsGroup(stringResource(R.string.settings_saved_group).asOf(saved.savedAsOf(), today)) { Answered(saved) { SavedRows(it) } }
+                SettingsGroup(stringResource(R.string.settings_saved_group).asOf(saved.savedAsOf(), today)) { Answered(saved) { SavedRows(it, nav) } }
                 RowDivider()
             }
             SettingsGroup(stringResource(R.string.settings_phone_group)) {
+                LinkRow(stringResource(R.string.reminders_title), { nav.open(Routes.PHONE_REMINDERS) }, Modifier.fillMaxWidth())
                 PhoneSettingsRows(data.choices)
                 DeleteSavedData(data, lastSaved, today)
                 FactRow(stringResource(R.string.settings_version), appVersion())
@@ -140,7 +144,8 @@ private fun HealthRows(health: Health, asOf: LocalDateTime?, now: LocalDateTime,
 }
 
 @Composable
-private fun SavedRows(settings: SavedSettings) {
+private fun SavedRows(settings: SavedSettings, nav: Navigator) {
+    fun opens(setting: Setting): (() -> Unit)? = if (settings.revision == null) null else ({ nav.open(setting.route) })
     val none = stringResource(R.string.settings_not_chosen)
     FactRow(
         stringResource(R.string.settings_language),
@@ -150,8 +155,8 @@ private fun SavedRows(settings: SavedSettings) {
             Language.Hinglish -> "Hinglish"
             Language.Other -> stringResource(R.string.not_available)
         },
+        onClick = opens(Setting.Language),
     )
-    FactRow(stringResource(R.string.settings_place), settings.place)
     FactRow(
         stringResource(R.string.settings_lunar),
         when (settings.lunarConvention) {
@@ -160,11 +165,15 @@ private fun SavedRows(settings: SavedSettings) {
             LunarConvention.Other -> stringResource(R.string.not_available)
             null -> none
         },
+        onClick = opens(Setting.Lunar),
     )
-    FactRow(stringResource(R.string.settings_reminders), settings.remindersBefore?.let { remindersBefore(it) } ?: none)
-    FactRow(stringResource(R.string.settings_morning), settings.morningMessage?.let { words().time(it) } ?: none)
-    FactRow(stringResource(R.string.settings_parts), partsOn(settings.parts))
-    TelegramHint(stringResource(R.string.settings_hint))
+    FactRow(stringResource(R.string.settings_reminders), settings.remindersBefore?.let { remindersBefore(it) } ?: none, onClick = opens(Setting.Reminders))
+    FactRow(stringResource(R.string.settings_usual_length), settings.usualMinutes?.let { words().duration(it) } ?: none, onClick = opens(Setting.Length))
+    FactRow(stringResource(R.string.settings_morning), settings.morningMessage?.let { words().time(it) } ?: none, onClick = opens(Setting.Morning))
+    FactRow(stringResource(R.string.settings_parts), partsOn(settings.parts), onClick = opens(Setting.Parts))
+    FactRow(stringResource(R.string.settings_place), settings.place)
+    if (settings.revision == null) TelegramHint(stringResource(R.string.settings_hint))
+    else SecondLine(stringResource(R.string.settings_shared_note), Modifier.padding(16.dp, 4.dp))
 }
 
 /** 15 min before, at start */

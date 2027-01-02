@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="checking">Dekh rahe hain</string>
+    <string name="signs_title">In nishaanon ka matlab?</string>
+    <string name="signs_moon">Chaand: suryoday ki Tithi</string>
+    <string name="signs_dots">Dots: appointments. Teen dots yaani teen ya zyada</string>
+    <string name="signs_festival">Diamond: tyohaar, naam neeche hai</string>
+</resources>

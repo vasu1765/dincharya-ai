@@ -111,7 +111,7 @@
     <string name="settings_problem_token">लैपटॉप यह टोकन नहीं मानता। लैपटॉप पर नया टोकन बनाएँ।</string>
     <string name="settings_problem_database">लैपटॉप जवाब देता है, पर उसका डेटाबेस नहीं चल रहा।</string>
     <string name="settings_problem_not_ready">लैपटॉप जवाब देता है, पर वहाँ दिनचर्या चालू नहीं है।</string>
-    <string name="settings_problem_address">यह पता काम नहीं करता। https चाहिए, या केबल से http://127.0.0.1।</string>
+    <string name="settings_problem_address">यह पता काम नहीं करता। यह https से शुरू होना चाहिए।</string>
     <string name="settings_database">डेटाबेस</string>
     <string name="settings_database_away">नहीं चल रहा</string>
     <string name="settings_database_not_ready">चालू नहीं</string>

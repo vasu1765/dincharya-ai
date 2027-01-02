@@ -79,12 +79,10 @@
     <string name="changed_dates">Changed dates</string>
     <string name="time_instead">at %1$s instead of %2$s</string>
     <string name="dates_not_known">Yesterday and changed dates are not available now.</string>
-    <string name="use_rules">To change, pause or cancel it, use /rules in Telegram.</string>
     <string name="days_this_week">%1$s: %2$d of %3$d days this week</string>
     <string name="days_last_week">%1$s: %2$d of %3$d days last week</string>
     <string name="bill_open">%1$s: open since %2$s</string>
     <string name="bill_due">%1$s: due %2$s</string>
-    <string name="ask_intro">Ask about a day, the Panchang, your schedules, routines or bills. Nothing can be changed here yet.</string>
     <string name="examples">Examples</string>
     <string name="ask_today">What do I have today?</string>
     <string name="ask_yesterday">What did I have yesterday?</string>

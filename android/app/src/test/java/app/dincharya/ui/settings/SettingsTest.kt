@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import app.dincharya.core.now
 import app.dincharya.data.Action
 import app.dincharya.data.AnswerStore
 import app.dincharya.data.AppData
@@ -20,6 +21,8 @@ import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
 import app.dincharya.data.FakeRepository
 import app.dincharya.data.Laptop
+import app.dincharya.data.Link
+import app.dincharya.data.LinkState
 import app.dincharya.data.Problem
 import app.dincharya.data.USUAL_ADDRESS
 import app.dincharya.data.Wire
@@ -59,7 +62,7 @@ class SettingsTest : ScreenTest() {
         fact("Usual reminders", "15 min before, at start")
         fact("Morning message", "7:00 AM")
         fact("Parts on", "Learning, Routines, Bills, Reflection")
-        says("To change these, use /settings in Telegram.")
+        says("For this phone and for Telegram. Usual reminders and length count for new schedules only.")
         silent("Without a renewal", "Offline")
         press("Connect again")
         press("All details")
@@ -165,6 +168,8 @@ class SettingsTest : ScreenTest() {
     fun `a token is tested and saved, and never shown again`() {
         val connections = Recorded(FakeConnections(hasToken = false))
         show { ConnectionScreen(data(connections = connections), way) }
+        says("This phone is not connected to your laptop yet."); says("1. On the laptop, run the command “pair”. It shows a picture.")
+        press("Type address and token instead")
         fact("Token", "missing")
         silent("Forget the token")
         val fields = compose.onAllNodes(hasSetTextAction())
@@ -190,8 +195,16 @@ class SettingsTest : ScreenTest() {
         press("Forget the token")
         assertTrue(connections.state.value!!.hasToken)
         compose.onNode(hasText("Forget")).performClickInDialog()
-        fact("Token", "missing")
+        says("This phone is not connected to your laptop yet.")
         assertFalse(connections.state.value!!.hasToken)
+    }
+
+    @Test
+    fun `a laptop that is away says why, and that the phone tries by itself`() {
+        val connections = FakeConnections()
+        connections.link.value = Link(LinkState.LaptopAway, lastGood = exampleClock.now())
+        show { ConnectionScreen(data(connections = connections), way) }
+        says("The laptop does not answer. Is it on, and is Tailscale on at both ends?"); says("The phone tries again by itself."); fact("Last read", "7:05 AM")
     }
 
     @Test
@@ -200,11 +213,11 @@ class SettingsTest : ScreenTest() {
             Problem.NotConnected to "Enter the token first.",
             Problem.NotReachable to "No answer from the laptop. Is it on, and is the phone connected to it?",
             Problem.TokenRefused to "The laptop does not accept this token. Make a new one on the laptop.",
-            Problem.BadAddress to "This address cannot be used. It needs https, or http://127.0.0.1 through the cable.",
+            Problem.BadAddress to "This address cannot be used. It must begin with https.",
             Problem.Unexpected to "The laptop answered, but this could not be read.",
         )) {
             show { ConnectionScreen(data(connections = FakeConnections(problem = problem)), way) }
-            press("Test")
+            press("Type address and token instead"); press("Test")
             says(text)
         }
     }

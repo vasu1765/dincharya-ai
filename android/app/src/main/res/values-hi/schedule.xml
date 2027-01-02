@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="checking">देख रहे हैं</string>
+    <string name="signs_title">इन निशानों का मतलब?</string>
+    <string name="signs_moon">चाँद: सूर्योदय की तिथि</string>
+    <string name="signs_dots">बिंदु: कार्यक्रम। तीन बिंदु यानी तीन या ज़्यादा</string>
+    <string name="signs_festival">हीरा: त्योहार, नाम नीचे है</string>
+</resources>
