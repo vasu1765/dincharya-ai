@@ -113,6 +113,9 @@
     <string name="ask_now">अभी पूछें</string>
     <string name="t_offline">लैपटॉप से कनेक्शन नहीं है। कुछ सेव नहीं हुआ।</string>
     <string name="entries_stay">आपका लिखा यहीं है।</string>
+    <string name="telegram_away">लैपटॉप उस तक नहीं पहुँच रहा</string>
+    <string name="telegram_refused">बॉट को मना करता है। लैपटॉप पर उसका टोकन देखें</string>
+    <string name="telegram_second">कोई दूसरा प्रोग्राम बॉट के संदेश पढ़ रहा है। रिमाइंडर फिर भी जाते हैं</string>
     <string name="t_service_away">लैपटॉप मिला, पर ऐप की सेवा नहीं चल रही। कुछ सेव नहीं हुआ।</string>
     <string name="t_not_connected">यह फ़ोन लैपटॉप से जुड़ा नहीं है। कुछ सेव नहीं हुआ।</string>
     <string name="t_not_run">लैपटॉप ने यह नहीं किया। कुछ नहीं बदला। फिर कोशिश करें।</string>

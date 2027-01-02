@@ -51,7 +51,7 @@ class ModelTest {
 
     /** The fields of M12 may be missing: an older laptop does not send them. Null and missing mean the same there. */
     private fun JsonElement.withoutNew(): JsonElement = when (this) {
-        is JsonObject -> JsonObject(filterNot { (name, value) -> value is JsonNull && name in setOf("repeat", "revision", "two_days", "birth_basis") }.mapValues { it.value.withoutNew() })
+        is JsonObject -> JsonObject(filterNot { (name, value) -> value is JsonNull && name in setOf("repeat", "revision", "two_days", "birth_basis", "changed", "telegram") }.mapValues { it.value.withoutNew() })
         is JsonArray -> JsonArray(map { it.withoutNew() })
         else -> this
     }

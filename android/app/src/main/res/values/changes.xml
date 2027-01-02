@@ -113,6 +113,9 @@
     <string name="ask_now">Ask now</string>
     <string name="t_offline">No connection to the laptop. Nothing was saved.</string>
     <string name="entries_stay">Your entries stay here.</string>
+    <string name="telegram_away">the laptop cannot reach it</string>
+    <string name="telegram_refused">refuses the bot. Check its token on the laptop</string>
+    <string name="telegram_second">another program reads the bot’s messages. Reminders still go out</string>
     <string name="t_service_away">The laptop is there, but its service for the app does not run. Nothing was saved.</string>
     <string name="t_not_connected">This phone is not connected to the laptop. Nothing was saved.</string>
     <string name="t_not_run">The laptop did not do this. Nothing was changed. Try again.</string>

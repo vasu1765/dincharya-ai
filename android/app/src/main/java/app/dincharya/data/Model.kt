@@ -40,7 +40,15 @@ enum class DatabaseState { Ok, Unavailable, NotReady, Other }
 object DatabaseStates : Codes<DatabaseState>("DatabaseState", DatabaseState.entries, DatabaseState.Other)
 
 @Serializable
-data class Bot(val receiving: Boolean, val sending: Boolean)
+data class Bot(val receiving: Boolean, val sending: Boolean, /** Null: not known, or a service before this. */ val telegram: TelegramLook? = null)
+
+/** What Telegram last said to the bot. [code]: 401 for a token that does not count, 409 for a second reader. */
+@Serializable
+data class TelegramLook(val state: TelegramState, val code: Int?, val since: OffsetDateTime)
+
+@Serializable(with = TelegramStates::class)
+enum class TelegramState { Ok, Away, Refused, Other }
+object TelegramStates : Codes<TelegramState>("TelegramState", TelegramState.entries, TelegramState.Other)
 
 @Serializable
 data class ReminderHealth(

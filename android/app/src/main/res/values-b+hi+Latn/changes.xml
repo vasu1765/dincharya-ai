@@ -113,6 +113,9 @@
     <string name="ask_now">Abhi poochhein</string>
     <string name="t_offline">Laptop se connection nahi hai. Kuch save nahi hua.</string>
     <string name="entries_stay">Aapka likha yahin hai.</string>
+    <string name="telegram_away">laptop us tak nahi pahunch raha</string>
+    <string name="telegram_refused">bot ko mana karta hai. Laptop par uska token dekhein</string>
+    <string name="telegram_second">koi doosra program bot ke messages padh raha hai. Reminders phir bhi jaate hain</string>
     <string name="t_service_away">Laptop mila, par app ki service nahi chal rahi. Kuch save nahi hua.</string>
     <string name="t_not_connected">Yeh phone laptop se juda nahi hai. Kuch save nahi hua.</string>
     <string name="t_not_run">Laptop ne yeh nahi kiya. Kuch nahi badla. Phir koshish karein.</string>

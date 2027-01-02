@@ -1,6 +1,10 @@
 package app.dincharya.ui.settings
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +19,7 @@ import app.dincharya.data.Action
 import app.dincharya.data.AnswerStore
 import app.dincharya.data.AppData
 import app.dincharya.data.Appearance
+import app.dincharya.data.Bot
 import app.dincharya.data.ConnectionStore
 import app.dincharya.data.Connections
 import app.dincharya.data.FakeConnections
@@ -24,6 +29,9 @@ import app.dincharya.data.Laptop
 import app.dincharya.data.Link
 import app.dincharya.data.LinkState
 import app.dincharya.data.Problem
+import app.dincharya.data.Repository
+import app.dincharya.data.TelegramLook
+import app.dincharya.data.TelegramState
 import app.dincharya.data.USUAL_ADDRESS
 import app.dincharya.data.Wire
 import app.dincharya.data.example
@@ -38,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -144,6 +153,19 @@ class SettingsTest : ScreenTest() {
         assertEquals(emptyList<String>(), AnswerStore(app).paths(""))
         assertEquals("invented", keys.token())
         scope.cancel()
+    }
+
+    @Test
+    fun `a Telegram that refuses the bot is said, and a good one is not`() {
+        var look by mutableStateOf(TelegramLook(TelegramState.Ok, null, exampleClock.now()))
+        val base = FakeRepository("health")
+        val some = object : Repository by base {
+            override fun health() = base.health().map { it.copy(data = it.data!!.copy(bot = Bot(true, true, look))) }
+        }
+        show { key(look) { StatusScreen(data(some), way) } }
+        silent("Telegram")
+        look = look.copy(state = TelegramState.Refused, code = 401); fact("Telegram", "refuses the bot. Check its token on the laptop")
+        look = look.copy(code = 409); fact("Telegram", "another program reads the bot’s messages. Reminders still go out")
     }
 
     @Test
