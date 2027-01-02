@@ -11,8 +11,8 @@ from dincharya import actions
 from dincharya.api import acting
 from dincharya.api.reader import Reader
 from .api import observer
-from .cases import check, occurrences
-from .ux import IST, ask, clean, tag, tap
+from .cases import PAN15, approve, check, occurrences, pan15_precheck
+from .ux import IST, ask, at, change_date, clean, starts, tag, tap
 
 
 @contextmanager
@@ -300,6 +300,40 @@ def both(env):
     clean(env)
 
 
+def across(env):
+    """Made in Telegram, changed in the app, moved in Telegram, put back in the app, cancelled in Telegram."""
+    name = f"Across {tag()}"
+    rule, _ = approve(env, f"Schedule {name} every day at 2:47 AM for 20 minutes; 10 minutes before")
+    found = facts(env, rule)
+    check((found["title"], found["time"], found["duration"], found["offsets"]) == (name, "02:47", 20, [10]), str(found))
+    rule = done(confirm(env, done(act(env, "schedule.change", dict(schedule_id=rule, revision=found["revision"], time="02:57")))), "saved")["schedule_id"]
+    ask(env, f"/rules {name}", name, "2:57 AM")
+    change_date(env, rule, at(3, 2, 57), at(3, 3, 37))
+    done(confirm(env, done(act(env, "date.restore", dict(schedule_id=rule, starts=f"{ahead(3)}T03:37:00+05:30")))), "saved")
+    check(at(3, 2, 57) in starts(env, rule) and at(3, 3, 37) not in starts(env, rule), "the date is back")
+    tap(env, tap(env, ask(env, f"/rules {name}", name), "Cancel 1")[0], "Confirm")
+    check(facts(env, rule)["state"] == "cancelled", "cancelled")
+    clean(env)
+
+
+def moon(env):
+    """Lunar schedules as Telegram offers them: one half, both halves, a choice from Settings, and a yearly one without checked dates."""
+    def asked(**more):
+        return act(env, "schedule.create", dict(title=f"Moon {tag()}", time="06:00", duration_minutes=60, reminders_before=[15], repeat={"kind": "lunar_monthly", "tithi": 11, **more}))
+    refused(asked(paksha="shukla"), "needs_choice")
+    both_halves = dict(months="ordinary", convention="purnimanta", two_days="review")
+    for paksha in ("shukla", "krishna", "both"):
+        shown = done(asked(paksha=paksha, **both_halves))
+        check(shown["after"]["repeat"] == dict(kind="lunar_monthly", tithi=11, paksha=paksha, **both_halves) and shown["after"]["first"], str(shown))
+        rule = done(confirm(env, shown), "saved")["schedule_id"]
+        check([f"{one:%Y-%m-%dT%H:%M}:00+05:30" for one in starts(env, rule)][:3] == shown["after"]["dates"][:3], f"{starts(env, rule)} {shown['after']}")
+        revision = facts(env, rule)["revision"]
+        refused(act(env, "schedule.change", dict(schedule_id=rule, revision=revision, time="07:00")), "unsupported")
+        check(done(confirm(env, done(act(env, "schedule.cancel", dict(schedule_id=rule, revision=revision)))), "saved")["outcome"] == "cancelled", "cancel")
+    refused(act(env, "schedule.create", dict(title="Moon", time="06:00", repeat=dict(kind="lunar_yearly", tithi=2, paksha="shukla", month="kartika", **both_halves))), "no_lunar_dates")
+    clean(env)
+
+
 def overlaps(env):
     """All overlaps in fields, and saving anyway."""
     first = make(env, f"A very long title for an appointment that the page of Telegram has to shorten {tag()}"[:80], "05:10", duration_minutes=30)
@@ -375,6 +409,7 @@ def telegram_away(env):
     ask(env, "/rules started", "Started offline")
 
 
+OWN_DATABASE = [("L2-ACT-LUNAR", dict(lunar=PAN15), pan15_precheck)]
 CASES = [("L2-ACT-INBOX", inbox), ("L2-ACT-CREATE", create), ("L2-ACT-FORM", form_errors), ("L2-ACT-SETTINGS", defaults), ("L2-ACT-EDIT", edit), ("L2-ACT-DATE", one_date),
-         ("L2-ACT-PROOF", proof), ("L2-ACT-EXPIRED", expired), ("L2-ACT-CRASH", crash), ("L2-ACT-BOTH", both), ("L2-ACT-OVERLAP", overlaps), ("L2-ACT-BUSY", busy_day),
+         ("L2-ACT-PROOF", proof), ("L2-ACT-EXPIRED", expired), ("L2-ACT-CRASH", crash), ("L2-ACT-BOTH", both), ("L2-ACT-ACROSS", across), ("L2-ACT-LUNAR", moon), ("L2-ACT-OVERLAP", overlaps), ("L2-ACT-BUSY", busy_day),
          ("L2-ACT-TEXT", sentences), ("L2-ACT-AWAY", telegram_away), ("L2-ACT-OFF", bot_off)]

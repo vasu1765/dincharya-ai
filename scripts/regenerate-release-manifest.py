@@ -148,7 +148,8 @@ def render():
     existing = [line.split("  ", 1)[1] for line in MANIFEST.read_text().splitlines()]
     python = [p for p in existing if p.endswith(".py") and p.split("/")[0] in ("dincharya", "prototypes")]
     release = [*pinned_migrations(), *candidate_migrations(), PINS, UNIFIED, *SUFFIX, *EVIDENCE, *SERVICE]
-    added = (closure([*python, *ENTRY_POINTS]) | set(release)) - set(existing)
+    found = [path.relative_to(ROOT).as_posix() for folder in ("actions", "api") for path in (ROOT / "dincharya" / folder).glob("*.py")]      # the bot finds these by itself
+    added = (closure([*python, *ENTRY_POINTS, *found]) | set(release)) - set(existing)
     paths = existing + sorted(added)
     for path in paths:
         if not (ROOT / path).is_file():
