@@ -80,7 +80,9 @@ internal val ChangeState.hasCheck get() = preview != null || saved != null || sa
 internal fun CheckPage(change: Change, hide: Boolean, today: LocalDate, after: After, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
-        PartTopBar(stringResource(R.string.check) + " · IST", onBack = onBack)
+        val india = java.time.ZoneId.of("Asia/Kolkata")
+        val zone = if (java.time.ZoneId.systemDefault().rules == india.rules) "" else " · IST"
+        PartTopBar(stringResource(R.string.check) + zone, onBack = onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             CheckBlock(change, hide, today, after, Modifier.padding(horizontal = 16.dp))
         }
@@ -201,7 +203,7 @@ private fun Facts(old: Version?, new: Version, hide: Boolean, today: LocalDate) 
     }
     if (dates.isNotEmpty()) FactRow(
         stringResource(if (dates.size == 1) R.string.pick_date else R.string.first_dates),
-        dates.joinToString("; ") { words.shortDate(it.inIndia().toLocalDate(), today) },
+        dates.joinToString("; ") { words.longDay(it.inIndia().toLocalDate()) },
     )
     line(R.string.pick_reminders) { one -> one.remindersBefore?.let { reminders(it) } }
 }
