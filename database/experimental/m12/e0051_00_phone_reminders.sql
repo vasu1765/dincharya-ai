@@ -1,5 +1,5 @@
 -- M12, package N: the phone rings from its own alarms and sends a receipt. Contract: docs/engineering/m12/NOTIFY.md.
--- Two new tables, one optional column, four functions with one more condition. Without a row in beta.phone_choice nothing behaves differently.
+-- Two new tables, one optional column, five functions with one more condition. Without a row in beta.phone_choice nothing behaves differently.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
@@ -92,6 +92,10 @@ BEGIN
   -- The answer to a change from the app (e0050) never goes to Telegram.
   ['beta.take_trouble(bigint,bigint)','c.state=''uncertain'' AND c.epoch=ep',
    'c.state=''uncertain'' AND c.epoch=ep AND NOT beta.app_call(c)'],
+  -- Done was pressed on the phone, and the message still has its buttons.
+  ['beta.press_reminder(bigint,bigint,bigint,text)','SELECT * INTO n FROM beta.daily_notice l WHERE l.epoch=ep AND l.source_message=message_arg;',
+   'SELECT * INTO n FROM beta.daily_notice l WHERE l.epoch=ep AND l.source_message=message_arg;
+ IF EXISTS(SELECT FROM beta.daily_notice l WHERE l.slot=reminder AND l.phone_action IS NOT NULL AND l.closed=''done'') THEN outcome:=''closed''; RETURN NEXT; RETURN; END IF;'],
   ['beta.calendar(bigint,bigint,date,date)','WHEN s.state=''sent'' THEN ''sent''','WHEN s.state=''sent'' OR s.state<>''pending'' AND beta.phone_showed(s.id) THEN ''sent'''],
   ['beta.calendar(bigint,bigint,date,date)','(s.state IN (''sent'',''uncertain'',''dead'') OR','(s.state IN (''sent'',''uncertain'',''dead'') OR beta.phone_showed(s.id) OR'],
   ['beta.yesterday(bigint,bigint)','WHEN s.state=''sent'' THEN ''sent''','WHEN s.state=''sent'' OR s.state<>''pending'' AND beta.phone_showed(s.id) THEN ''sent'''],

@@ -147,7 +147,8 @@ def done(env):
     got = receipt(env, "done", phone, slot)
     check(text_of(env, entry) == (entry["body"]["text"].replace(dn.BACKUP, "Done on the phone."), []), str(text_of(env, entry)))
     check(result(env, got["id"])["result"] == got["result"], "the same answer again")
-    press(env, entry["result"]["message_id"], "rem/done")       # the old button, pressed on a slow phone
+    for button in ("rem/10", "rem/done"):                       # the old buttons, as if the edit had not arrived
+        check("Already closed." in press(env, entry["result"]["message_id"], button)[0]["body"]["text"], button)
     count = "SELECT count(*) FROM beta.daily_notice WHERE slot=%s AND closed='done'"
     check(env.q(count, (int(slot),)) == [(1,)], "Done counted twice")
     title, slot, phone, entry = backup(env, "Horn", 17)
