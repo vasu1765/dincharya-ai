@@ -64,10 +64,13 @@ fun linkOf(error: IOException, online: Boolean, local: Boolean): LinkState = whe
         else -> LinkState.Connected                                      // it answered; this one question had another trouble
     }
     !online && !local -> LinkState.PhoneOffline
-    error is SSLHandshakeException || error is SSLPeerUnverifiedException -> LinkState.CertificateRefused
-    error is ConnectException && "${error.message} ${error.cause?.message}".contains("refused", ignoreCase = true) -> LinkState.ServiceAway
+    error.any { it is SSLHandshakeException || it is SSLPeerUnverifiedException } -> LinkState.CertificateRefused
+    error.any { it is ConnectException && it.message.orEmpty().contains("refused", ignoreCase = true) } -> LinkState.ServiceAway
     else -> LinkState.LaptopAway
 }
+
+/** A name can have several addresses; OkHttp throws what the last one said and hangs the others on it. */
+private fun Throwable.any(what: (Throwable) -> Boolean): Boolean = what(this) || cause?.any(what) == true || suppressed.any { it.any(what) }
 
 /** The network of the phone. Nothing is registered while nobody collects [changes], so it costs nothing in the background. */
 interface PhoneNetwork {

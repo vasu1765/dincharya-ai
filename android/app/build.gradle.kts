@@ -37,7 +37,6 @@ android {
         kotlin.directories.add("src/debug/java")
         res.directories.add("src/debug/res")
         resources.directories.add("../fixtures")
-        manifest.srcFile("src/debug/AndroidManifest.xml")
     }
 
     testOptions.unitTests {

@@ -19,7 +19,7 @@ import okhttp3.Response
 /** The laptop answered, but not with data. The text never holds the token, the question or the answer itself. */
 class ApiError(val status: Int, val code: String? = null, val said: String? = null) : IOException("HTTP $status") {
     /** From something before the service, such as `tailscale serve`: the laptop is there, the service is not. */
-    val behind get() = code == null && status in 502..504
+    val behind get() = code == null && (status == 502 || status == 504)
 }
 
 /** No connection was made, so nothing of the request left the phone. */
