@@ -1,6 +1,9 @@
 package app.dincharya.e2e
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -341,7 +344,7 @@ class ActionJourneyTest : Journey() {
         val last = fields.fetchSemanticsNodes().size - 1
         fields[last].performTextReplacement("$minute")
         fields[last - 1].performTextReplacement("$hour")
-        find(hasText(half, ignoreCase = true) and hasClickAction()).performClick()
+        find(SemanticsMatcher(half) { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.replace(".", "").equals(half, true) } } and hasClickAction()).performClick()          // also "p.m."
         tap(R.string.done_choosing)
         gone(word(R.string.settings_cancel))
     }
