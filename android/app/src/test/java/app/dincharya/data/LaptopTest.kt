@@ -37,6 +37,7 @@ internal class ExampleWire : Wire {
     val changed = mutableMapOf<String, String>()
     val asked = mutableListOf<String>()
     var gate: CompletableDeferred<Unit>? = null
+    var gated = ""                                                   // only paths that begin so wait at the gate
 
     override suspend fun get(path: String): String = answer(path, path.substringBefore('?').replace("panchang/", "panchang-").let {
         when {
@@ -52,7 +53,7 @@ internal class ExampleWire : Wire {
 
     private suspend fun answer(path: String, file: String): String {
         asked += path
-        gate?.await()
+        if (path.startsWith(gated)) gate?.await()
         failure?.let { throw it }
         return changed[path] ?: example(file)
     }
@@ -171,15 +172,17 @@ class LaptopTest {
     fun `an answer that was under way at the change is not taken for fresh`() = runTest {
         val laptop = laptop()
         val gate = CompletableDeferred<Unit>().also { wire.gate = it }
-        val screen = backgroundScope.launch { laptop.today().first { !it.loading } }      // it also fetches the days ahead
+        wire.gated = "agenda"
+        val job = backgroundScope.launch { laptop.today().collect {} }                    // it also fetches the days ahead, by itself
         runCurrent()
+        job.cancel()
         laptop.refresh()
         gate.complete(Unit)
-        screen.join()
         runCurrent()
-        assertEquals(1, wire.asked.count { it == "dashboard" })
-        laptop.today().first { !it.loading }
-        assertEquals(2, wire.asked.count { it == "dashboard" })
+        fun asked() = wire.asked.count { it.startsWith("agenda") }
+        assertEquals(1, asked())
+        laptop.agenda(LocalDate.parse("2027-02-08"), LocalDate.parse("2027-02-16")).first { !it.loading }
+        assertEquals(2, asked())
     }
 
     @Test
