@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -80,10 +81,11 @@ class ReadOnlyJourneyTest : Journey() {
         see("Call the bank", "Walk")
         for (part in listOf(R.string.learning, R.string.routines, R.string.bills, R.string.reflection)) see(word(part))
         see(unpaid)
-        press("Call the bank")                                           // Walk is only there when the backend started before 5:30 PM
+        if (!there(says("5:30 PM") and hasClickAction())) return          // Walk is only there when the backend started before; allSchedulesLeadToOne opens one in any case
+        press("5:30 PM")                                                 // the row of Walk; its name also stands in Routines
         see(word(R.string.fact_reminders), word(R.string.at_start))
         back()
-        see("Call the bank")
+        see("Walk")
     }
 
     @Test
