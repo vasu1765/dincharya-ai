@@ -8,6 +8,8 @@ import app.dincharya.data.Action
 import app.dincharya.data.ActionState
 import app.dincharya.data.AppData
 import app.dincharya.data.Calls
+import app.dincharya.data.Copies
+import app.dincharya.data.Problem
 import app.dincharya.data.Sent
 import java.time.Clock
 import java.time.Duration
@@ -44,6 +46,8 @@ data class RemindersState(
     /** Shown, Done and Later that the laptop does not have yet. */
     val unsent: List<Receipt> = emptyList(),
     val missing: List<Missing> = emptyList(),
+    /** The phone was chosen, but its data was deleted or its token forgotten: nothing rings here until the laptop answers again. */
+    val stopped: Boolean = false,
 )
 
 /** The phone itself: the one part of this package that only Android can answer. */
@@ -57,18 +61,21 @@ interface Device {
     /** [uncheckedSince]: the laptop did not answer, and what the phone knows is that old. */
     fun show(reminder: Reminder, uncheckedSince: OffsetDateTime?)
     fun hide(reminderId: String)
+    fun hideAll()
     fun showOverdue(count: Int)
     /** [hourly]: look for changes. [soon]: something is still to be sent. */
     fun plan(hourly: Boolean, soon: Boolean)
 }
 
-class Reminders(private val device: Device, private val calls: Calls, private val clock: Clock = appClock) {
+class Reminders(private val device: Device, private val calls: Calls, private val clock: Clock = appClock) : Copies {
     private val lock = Mutex()                                  // the book; never held while the laptop is asked
     private val talk = Mutex()                                  // one conversation with the laptop at a time
     private val ringing = Mutex()                               // two alarms of one minute ring one after the other
     @Volatile
     private var book = device.load() ?: Book().also(device::save)
     private val shown = MutableStateFlow(stateOf(book))
+    @Volatile
+    private var clearings = 0                                   // what was asked before a clearing must not fill the book again
 
     val state: StateFlow<RemindersState> = shown
 
@@ -79,8 +86,9 @@ class Reminders(private val device: Device, private val calls: Calls, private va
     suspend fun choose(channel: Channel): Sent {
         val sent = talk.withLock {
             calls.perform(action("reminder.channel") { put("channel", channel.code) }).also {
-                if (it.ended == ActionState.Done) change { book ->
-                    book.copy(channel = channel, otherPhone = false, confirmed = emptySet(), confirmedAt = null)
+                if (it.ended == ActionState.Done) {
+                    change { book -> book.chosen(channel) }
+                    arm()
                 }
             }
         }
@@ -90,7 +98,7 @@ class Reminders(private val device: Device, private val calls: Calls, private va
 
     /**
      * Sends what waits, looks for changes, sets the alarms and confirms them. Call it when the app comes to the front and after each
-     * change in the app. Does nothing while this phone is not chosen, unless [always]. True when nothing is left to send.
+     * change in the app. Does nothing while this phone is not chosen, unless [always]. True when the laptop knows everything.
      */
     suspend fun refresh(always: Boolean = false): Boolean {
         ringDue()
@@ -104,7 +112,7 @@ class Reminders(private val device: Device, private val calls: Calls, private va
         }
         ringDue()
         plan()
-        return book.receipts.isEmpty()
+        return !open()
     }
 
     /** An alarm went off, or the phone was restarted: whatever is due rings, once. */
@@ -159,12 +167,44 @@ class Reminders(private val device: Device, private val calls: Calls, private va
     }
 
     private suspend fun plan() = lock.withLock {
-        device.plan(hourly = book.channel != Channel.Telegram, soon = book.receipts.isNotEmpty() || toConfirm() != null)
+        device.plan(hourly = book.channel != Channel.Telegram, soon = open())
     }
 
-    private suspend fun fetch(limit: Long) {
-        val feed = calls.get("reminders?phone=${book.phone}", Feed.serializer(), limit).takeIf { !it.saved && it.problem == null }?.data ?: return
+    /** Something is still to be said, and trying again can help: without a token it cannot. */
+    private fun open() = !book.cleared && (book.receipts.isNotEmpty() || toConfirm() != null)
+
+    // -- the connection or the saved data goes ----------------------------------------------------------------------------
+
+    /** Before the token goes: Telegram takes over at once, and what still waits is sent, if the laptop answers soon. */
+    override suspend fun leaving() {
+        withTimeoutOrNull(AT_LEAVING) {
+            talk.withLock {
+                if (book.channel != Channel.Telegram) calls.perform(armed(emptySet()), AT_LEAVING)
+                send()
+            }
+        }
+    }
+
+    /** Alarms, notifications and titles go at once, also while something else talks with the laptop. */
+    override suspend fun clear(receiptsToo: Boolean) {
         change { old ->
+            clearings++
+            (old.alarms + old.rings.map { it.key }).forEach(device::cancelAlarm)
+            device.hideAll()
+            old.cleared(receiptsToo).copy(alarms = emptySet())
+        }
+        plan()
+    }
+
+    override fun lookAgain() { background.launch { refresh() } }
+
+    private suspend fun fetch(limit: Long) {
+        val asked = clearings
+        val answer = calls.get("reminders?phone=${book.phone}", Feed.serializer(), limit)
+        if (answer.problem == Problem.NotConnected && !book.cleared) return clear(receiptsToo = false)      // the token is gone
+        val feed = answer.takeIf { !it.saved && it.problem == null }?.data ?: return
+        change { old ->
+            if (clearings != asked) return@change old
             old.settledBy(feed).forEach(device::hide)
             old.fetched(feed, clock.now())
         }
@@ -182,9 +222,11 @@ class Reminders(private val device: Device, private val calls: Calls, private va
 
     private suspend fun confirm() {
         val ids = toConfirm() ?: return
-        val sent = calls.perform(action("reminder.armed") { put("reminders", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }) }, CONFIRM_PATIENCE)
-        if (sent.ended == ActionState.Done) change { it.confirmed(ids, clock.now()) }
+        val asked = clearings
+        if (calls.perform(armed(ids), CONFIRM_PATIENCE).ended == ActionState.Done) change { if (clearings == asked) it.confirmed(ids, clock.now()) else it }
     }
+
+    private fun armed(ids: Set<String>) = action("reminder.armed") { put("reminders", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }) }
 
     /** In their order. The first that stays open ends the round, so a Done never overtakes the Later before it. */
     private suspend fun send() {
@@ -223,6 +265,7 @@ class Reminders(private val device: Device, private val calls: Calls, private va
         return RemindersState(
             book.channel, book.rings.filter { it.at > clock.now() }.minByOrNull { it.at }, book.alarms.size, book.confirmedAt, book.checkedAt, book.receipts,
             listOfNotNull(Missing.OtherPhone.takeIf { book.otherPhone }) + if (chosen) device.missing() + listOfNotNull(Missing.NotConfirmed.takeIf { old }) else emptyList(),
+            stopped = chosen && book.cleared,
         )
     }
 
@@ -264,6 +307,7 @@ private val DAY = Duration.ofHours(24)
 private val FRESH = Duration.ofSeconds(10)
 private const val AT_RING = 2_500L
 private const val AT_PRESS = 5_500L                             // with AT_RING below the ten seconds of a receiver
+private const val AT_LEAVING = 4_000L
 private const val LIMIT = 10_000L
 private const val RECEIPT_PATIENCE = 5_000L
 private const val CONFIRM_PATIENCE = 10_000L

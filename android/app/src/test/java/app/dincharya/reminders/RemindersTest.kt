@@ -51,6 +51,7 @@ private class FakeDevice : Device {
     override fun cancelAlarm(key: String) { alarms.remove(key) }
     override fun show(reminder: Reminder, uncheckedSince: OffsetDateTime?) { screen += reminder.id; rang += reminder.id; unchecked = uncheckedSince }
     override fun hide(reminderId: String) { screen -= reminderId }
+    override fun hideAll() = screen.clear()
     override fun showOverdue(count: Int) { overdue += count }
     override fun plan(hourly: Boolean, soon: Boolean) { jobs = hourly to soon }
 }
@@ -357,5 +358,70 @@ class RemindersTest {
         val finished = reminders.refresh()                               // ReminderJob: jobFinished(params, wantsReschedule = !finished)
         assertEquals("something is still to be said", true, device.jobs.second)
         assertFalse("the job calls itself finished, and plan() leaves the running one as it is", finished)
+    }
+
+    // -- the token or the saved data goes ------------------------------------------------------------------------------
+
+    private fun titles() = device.saved!!.run { reminders + again.map { it.reminder } + receipts.map { it.reminder } }.map { it.title }.filter { it != "" }
+
+    @Test
+    fun `before the token goes Telegram takes over and what waits is sent, then nothing is left`() = phone { reminders ->
+        laptop.away = true
+        until("07:15")
+        reminders.ring()
+        reminders.later(reminder("1", "07:15"), 10)
+        assertEquals("for the question", 2, reminders.state.value.unsent.size)
+        laptop.away = false
+        laptop.got.clear()
+        reminders.leaving()
+        assertEquals(listOf("armed", "shown", "later"), laptop.kinds)
+        assertEquals(emptyList<String>(), lastArmed())
+        reminders.clear(receiptsToo = true)
+        laptop.cut = Problem.NotConnected
+        assertTrue(device.alarms.isEmpty() && device.screen.isEmpty() && titles().isEmpty())
+        assertTrue(reminders.state.value.stopped)
+        assertTrue("trying again cannot help", reminders.refresh())
+        assertEquals(true to false, device.jobs)
+        laptop.cut = null
+        reminders.refresh()
+        assertEquals("a new token brings them back", setOf("2"), device.alarms.keys.toSet())
+        assertFalse(reminders.state.value.stopped)
+    }
+
+    @Test
+    fun `without the laptop forgetting takes some seconds and drops what waits`() = phone { reminders ->
+        laptop.away = true
+        until("07:15")
+        reminders.ring()
+        val before = currentTime
+        reminders.leaving()
+        reminders.clear(receiptsToo = true)
+        assertTrue(currentTime - before <= 4_000)
+        assertTrue(device.saved!!.receipts.isEmpty() && device.alarms.isEmpty() && device.screen.isEmpty())
+    }
+
+    @Test
+    fun `deleted data leaves no title, loses no receipt and comes back at once`() = phone { reminders ->
+        laptop.away = true
+        until("07:15")
+        reminders.ring()
+        reminders.clear(receiptsToo = false)
+        assertTrue(titles().isEmpty() && device.alarms.isEmpty() && device.screen.isEmpty())
+        laptop.away = false
+        reminders.refresh()
+        assertEquals(listOf("shown", "armed"), laptop.kinds.takeLast(2))
+        assertEquals(setOf("2"), device.alarms.keys.toSet())
+        reminders.ring()
+        assertEquals("what rang does not ring again", listOf("1"), device.rang)
+    }
+
+    @Test
+    fun `an answer that was asked for before the clearing brings nothing back`() = phone { reminders ->
+        laptop.slow = 3_000
+        launch { reminders.refresh() }
+        advanceTimeBy(1_000)
+        reminders.clear(receiptsToo = true)
+        advanceTimeBy(20_000)
+        assertTrue(titles().isEmpty() && device.alarms.isEmpty() && device.saved!!.confirmed.isEmpty())
     }
 }

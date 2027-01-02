@@ -60,6 +60,8 @@ data class Book(
     /** What the laptop knows to ring here, and since when. */
     val confirmed: Set<String> = emptySet(),
     val confirmedAt: OffsetDateTime? = null,
+    /** Cleared, and not fetched again since: nothing can ring here. The choice stays, so the next answer of the laptop brings all back. */
+    val cleared: Boolean = false,
 ) {
     val rings get() = reminders.filter { it.id !in rung }.map { Ring(it, it.due) } + again.map { Ring(it.reminder, it.at, it.id) }
 
@@ -71,7 +73,7 @@ data class Book(
     fun fetched(feed: Feed, now: OffsetDateTime): Book {
         if (!feed.thisPhone || feed.channel == Channel.Telegram) return copy(
             channel = Channel.Telegram, otherPhone = !feed.thisPhone && feed.channel != Channel.Telegram, checkedAt = now,
-            reminders = emptyList(), again = emptyList(), confirmed = emptySet(), confirmedAt = null,
+            reminders = emptyList(), again = emptyList(), confirmed = emptySet(), confirmedAt = null, cleared = false,
         )
         val settled = settledBy(feed)
         val coming = feed.reminders.map { it.id }.toSet()
@@ -82,9 +84,21 @@ data class Book(
             reminders = (sentThere + feed.reminders).filter { it.id !in settled && it.due > now - KEPT },
             again = again.filter { it.reminder.id !in settled },
             rung = rung.filterValues { it > now - KEPT },
-            confirmed = if (feed.armed == 0) emptySet() else confirmed,
+            confirmed = if (feed.armed == 0) emptySet() else confirmed, cleared = false,
         )
     }
+
+    /** What the laptop confirmed: [now] counts at once, also when the next look is lost. */
+    fun chosen(now: Channel) = copy(
+        channel = now, otherPhone = false, confirmed = emptySet(), confirmedAt = null, cleared = false,
+        reminders = if (now == Channel.Telegram) emptyList() else reminders, again = if (now == Channel.Telegram) emptyList() else again,
+    )
+
+    /** No title stays. Receipts need none to be sent; with [receiptsToo] they are lost. */
+    fun cleared(receiptsToo: Boolean) = copy(
+        reminders = emptyList(), again = emptyList(), checkedAt = null, confirmed = emptySet(), confirmedAt = null, cleared = true,
+        receipts = if (receiptsToo) emptyList() else receipts.map { it.copy(reminder = it.reminder.copy(title = "")) },
+    )
 
     /** It is on the screen. Without [shown], as with notifications off, the laptop hears nothing and Telegram sends its backup. */
     fun rang(ring: Ring, now: OffsetDateTime, shown: Boolean = true) = copy(
@@ -115,7 +129,7 @@ data class Book(
 
     /** What to tell the laptop about the alarms, or null when it knows. */
     fun toConfirm(rings: Boolean, now: OffsetDateTime): Set<String>? {
-        if (channel == Channel.Telegram) return null
+        if (channel == Channel.Telegram || cleared) return null
         val here = if (rings) reminders.filter { it.id !in rung }.map { it.id }.toSet() else emptySet()
         val old = confirmedAt == null || confirmedAt < now - CONFIRM || confirmedAt > now
         return here.takeIf { old || !confirmed.containsAll(here) || here.isEmpty() && confirmed.isNotEmpty() && !rings }

@@ -332,6 +332,27 @@ class LaptopTest {
     }
 
     @Test
+    fun `the reminders go with the token and the saved data, and are told while the token still counts`() = runTest {
+        keys().save(USUAL_ADDRESS, "invented")
+        val heard = mutableListOf<String>()
+        val copies = object : Copies {
+            override suspend fun leaving() { heard += "leaving, token ${keys().token()}" }
+            override suspend fun clear(receiptsToo: Boolean) { heard += "clear $receiptsToo, token ${keys().token()}" }
+            override fun lookAgain() { heard += "look" }
+        }
+        val laptop = Laptop(AnswerStore(app), keys(), backgroundScope, testClock(MORNING), StandardTestDispatcher(testScheduler), { true }, copies = { copies }) { wire }
+        laptop.deleteSavedData()
+        laptop.connect(USUAL_ADDRESS)
+        laptop.connect(USUAL_ADDRESS, "other")
+        laptop.forgetToken()
+        laptop.connect(USUAL_ADDRESS, "third")
+        assertEquals(
+            listOf("clear false, token invented", "look", "look", "clear false, token other", "look", "leaving, token other", "clear true, token null", "look"),
+            heard,
+        )
+    }
+
+    @Test
     fun `an answer that arrives after the deletion is not saved`() = runTest {
         val laptop = laptop()
         val gate = CompletableDeferred<Unit>().also { wire.gate = it }
