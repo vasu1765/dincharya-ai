@@ -17,7 +17,7 @@ import e2e
 import pictures
 import winrun
 
-CLASSES = [name.rsplit(".", 1)[1] for name in e2e.JOURNEYS[:-1]]          # RestartTest needs a second process
+CLASSES = [name.rsplit(".", 1)[1] for name in (*e2e.JOURNEYS[:-1], pictures.PICTURES)]          # RestartTest needs a second process
 REPORTS = "app/build/test-results/testLabUnitTest"
 
 
