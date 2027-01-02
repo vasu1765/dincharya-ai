@@ -268,6 +268,7 @@ class ActionJourneyTest : Journey() {
         back()
         see(word(R.string.unfinished_one, name))
         backend("found")
+        until("how it ended", 40_000) { there(says(word(R.string.unfinished_saved, name))) }          // the phone asks less and less often
         press(word(R.string.unfinished_saved, name))
         gone(word(R.string.unfinished_saved, name))
         proves("saved $name", "active once 16:30")
@@ -299,10 +300,11 @@ class ActionJourneyTest : Journey() {
         write(sentence)
         backend("api off")
         tap(R.string.preview)
-        see(word(R.string.t_offline))
+        see(word(R.string.link_service_away), word(R.string.unsure_saved))                  // a sentence can save at once, as with a bill
         find(hasText(sentence)).assertExists()
         assertEquals("nothing", backend("saved $name"))
         backend("api on")
+        until("the answer of the laptop", 40_000) { there(says(word(R.string.t_not_run))) }
         tap(R.string.preview)
         see(word(R.string.not_saved_yet))
         confirm()

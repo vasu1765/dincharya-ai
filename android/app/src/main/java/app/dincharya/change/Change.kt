@@ -150,7 +150,8 @@ class Change(
                     is Look.NotHandedIn -> {
                         changes.unfinished.remove(now.id)                // the same id waits for the next tap
                         val trouble = if (seen.message != null) Trouble.Refused else when (seen.problem) {
-                            Problem.NotReachable, Problem.NotFound -> Trouble.Offline
+                            Problem.NotReachable -> Trouble.Offline
+                            Problem.NotFound -> Trouble.NotRun                  // the laptop is there again and does not know it: it never arrived
                             Problem.BotOff -> Trouble.BotOff
                             Problem.NotConnected, Problem.TokenRefused, Problem.BadAddress -> Trouble.NotConnected
                             else -> Trouble.Internal

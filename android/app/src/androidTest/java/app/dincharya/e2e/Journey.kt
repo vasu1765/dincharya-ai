@@ -14,6 +14,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -153,7 +155,11 @@ abstract class Journey {
                 }
             }
         } catch (late: ComposeTimeoutException) {
-            if (Rehearsal.on) println("INSTEAD OF ${what.description}\n" + compose.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().joinToString("\n") { "${it.boundsInRoot} ${it.config.toList().filter { (key) -> key.name in SHOWN }.joinToString { (key, value) -> "${key.name}=$value" }}" }.lines().filter { "=" in it }.joinToString("\n"))
+            if (Rehearsal.on) println(
+                compose.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().reversed().map { node ->          // a dialog comes first
+                    node.config.toList().filter { (key) -> key.name in SHOWN }.joinToString { (key, value) -> if (key.name == "OnClick") "button" else "$value" }
+                }.filter { it.isNotEmpty() }.joinToString("\n", "INSTEAD OF ${what.description}\n"),
+            )
             throw late
         }
         return compose.onAllNodes(what).onFirst().also { runCatching { it.performScrollTo() } }
@@ -195,6 +201,7 @@ abstract class Journey {
     }
 
     protected fun refresh() {
+        compose.onAllNodes(hasScrollToIndexAction()).run { fetchSemanticsNodes().indices.forEach { runCatching { get(it).performScrollToIndex(0) } } }          // further down the finger only scrolls
         compose.onRoot().performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.85f, durationMillis = 400) }
         compose.waitForIdle()
     }

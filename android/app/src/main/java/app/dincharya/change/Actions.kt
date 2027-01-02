@@ -101,7 +101,7 @@ internal suspend fun Calls.handIn(action: Action): Look = when (val sent = send(
 
 /** [Look.NotHandedIn] only when the laptop itself does not know this id. */
 internal suspend fun Calls.seek(id: String): Look = when (val sent = look(id)) {
-    is Sent.NotSent -> if (sent.problem == Problem.NotFound) Look.NotHandedIn(Problem.NotReachable) else Look.Unsure(sent.problem)
+    is Sent.NotSent -> if (sent.problem == Problem.NotFound) Look.NotHandedIn(Problem.NotFound) else Look.Unsure(sent.problem)
     is Sent.Answered -> sent.answer.read()
     is Sent.Unknown -> Look.Unsure(sent.problem)
 }

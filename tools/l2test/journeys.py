@@ -28,7 +28,7 @@ class Phone:
         return answer
 
     def call(self, path, body=None):
-        """(status, data) through the front door, or None when the connection just ended."""
+        """(status, data) through the front door, or None when the connection just ended. A service that does not run is 502, as with tailscale serve."""
         port, self.served.port = self.served.port, PORT
         try:
             status, answer = self.served.call("/v1/" + path, "GET" if body is None else "POST", body and json.dumps(body))
@@ -205,7 +205,7 @@ def away(env):
         phone.tell("bot on")
     phone.tell("api off")
     try:
-        check(phone.act("schedule.create", **fields) is None, "the service answered")
+        check(phone.act("schedule.create", **fields) == (502, None, None), "the service answered")
         phone.tell(f"saved {name}", "nothing")
     finally:
         phone.tell("api on")
