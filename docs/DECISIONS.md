@@ -1,5 +1,12 @@
 # Development decisions
 
+<a id="d42"></a>
+## D42 — The phone reaches the laptop through Tailscale (2 January 2027)
+
+The owner chose Tailscale (free personal plan) with `tailscale serve` in front of the service on `127.0.0.1:8787`. It works at home and away, and opens no port.
+Accepted: a free account at an outside company, which the owner opens; the laptop's neutral name in the public list of certificates. There is no other VPN on the phone.
+Funnel, the public access of Tailscale, is never used. The way over ADB stays for development. Comparison: `docs/engineering/m12/CONNECT.md` on `development/m12-connect-01`.
+
 <a id="d41"></a>
 ## D41 — M11 accepted; M12 makes Android the daily interface (2 January 2027)
 
