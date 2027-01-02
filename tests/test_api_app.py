@@ -222,7 +222,8 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.ask("GET", f"/v1/actions/{ID}")[0], 202)
         Source.row = None
         self.refused("error.not-found.json", "GET", f"/v1/actions/{ID}")
-        Source.installed = False
+        from dincharya.api.reader import NotReady
+        Source.installed, self.views.NotReady = False, NotReady        # as the real views name it
         self.assertEqual((act()[0], act()[1]["error"]["code"]), (503, "not_ready"))
         self.assertEqual(self.ask("POST", "/v1/actions", b"{}", headers={})[0], 401)
 
