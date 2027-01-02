@@ -7,7 +7,7 @@ import re
 import sys
 import unicodedata
 
-from dincharya.lunar_intent import DIGITS, Clarify
+from dincharya.lunar_intent import DIGITS, JOINERS, Clarify
 
 UNREADABLE = "I could not read that message, so nothing was changed. Please say it in other words, for example: Schedule Dentist tomorrow at 5 PM"
 
@@ -64,7 +64,7 @@ SPELLINGS = {
 }
 PLAIN = {unicodedata.normalize("NFC", word): name for name, words in SPELLINGS.items() for word in words.split()}
 LETTER = r"(?:[^\W\d_]|[\u0900-\u0963\u0970-\u097f])"
-TOKEN = re.compile(rf"\"[^\"\n]*\"|“[^”\n]*”|(?<!\S)['‘][^'‘’\n]+ [^'‘’\n]+['’](?!\w)|\d+(?:st|nd|rd|th)(?!\w)|\d+(?:[:/.\-]\d+)*|{LETTER}(?:{LETTER}|\d)*(?:['’\-.]{LETTER}+)*|[^\w\s]", re.I)
+TOKEN = re.compile(rf"\"[^\"\n]*\"|“[^”\n]*”|(?<!\S)['‘][^'‘’\n]+ [^'‘’\n]+['’](?!\w)|\d+(?:st|nd|rd|th)(?!\w)|\d+(?:[:/.\-]\d+)*|{LETTER}(?:{LETTER}|[\d\u200c\u200d])*(?:['’\-.]{LETTER}+)*|[^\w\s]", re.I)
 DAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 QUOTE = "“title”"
 USED = "•"
@@ -73,7 +73,7 @@ USED = "•"
 def plain_word(word):
     if word[0] in "\"“" and len(word) > 1 or word[0] in "'‘" and " " in word:
         return QUOTE
-    word = word.casefold().replace("’", "'")
+    word = JOINERS.sub("", word).casefold().replace("’", "'")
     base = word.removesuffix("'s")
     return PLAIN.get(word) or PLAIN.get(base) or base
 
@@ -83,7 +83,7 @@ class Sentence:
 
     def __init__(self, text):
         self.text = unicodedata.normalize("NFC", text).translate(DIGITS).strip()
-        self.words = [m for m in TOKEN.finditer(self.text) if m[0] not in "।॥\u200d"]
+        self.words = [m for m in TOKEN.finditer(self.text) if m[0] not in "।॥\u200c\u200d"]
         plain = [plain_word(m[0]) for m in self.words]
         self.at, position = [], 0
         for word in plain:

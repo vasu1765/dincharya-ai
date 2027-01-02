@@ -41,6 +41,12 @@ def today_of(now):
 
 
 # -- service -----------------------------------------------------------------------------------------------------------------
+def telegram(source):
+    """Whether the running bot reaches Telegram. None: not known, also before e0050."""
+    row = source.telegram()
+    return row and dict(state=row[0], code=row[1], since=at(row[2]))
+
+
 def health(source, now, database="ok"):
     """Also without a database: then `source` is None and `database` says why."""
     try:
@@ -55,7 +61,7 @@ def health(source, now, database="ok"):
         _, poller, worker, due, *_ = source.conn.execute("SELECT * FROM beta.health()").fetchone()
         found = source.rows("beta.recent_trouble")
         events = sorted({(starts, {"held": "unconfirmed", "late": "missed"}[kind], title) for kind, title, starts in found if kind != "reply"})
-        bot = dict(receiving=poller, sending=worker)
+        bot = dict(receiving=poller, sending=worker, telegram=telegram(source) if poller else None)
         reminders = dict(due_now=due, unconfirmed_7d=sum(kind == "unconfirmed" for _, kind, _ in events),
                          missed_7d=sum(kind == "missed" for _, kind, _ in events), replies_unconfirmed_7d=sum(row[0] == "reply" for row in found),
                          daily_unconfirmed_7d=source.value("beta.unconfirmed_daily_notices"), dates_on_hold=source.value("beta.ui_projection_conflicts"),
@@ -89,6 +95,8 @@ def schedules(source, now, state="active"):
         side = facts and shape(facts)
         if forms:
             one["repeat"] = side and side["repeat"]
+            one["changed"] = [dict(date, starts=at(datetime.fromisoformat(date["starts"])), back_to=at(datetime.fromisoformat(date["back_to"])))
+                              for date in (facts or {}).get("changed", ())]
         if side and one["state"] == "paused":           # without e0050 a paused one has only its title
             one |= dict(kind="lunar" if facts["is_lunar"] else facts["frequency"], repeat_text=side["repeat_text"], first_day=facts["starts"], time=side["time"],
                         duration_minutes=side["duration_minutes"], reminders_before=side["reminders_before"])

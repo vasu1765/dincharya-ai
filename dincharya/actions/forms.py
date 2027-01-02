@@ -8,7 +8,7 @@ from dincharya import telegram_ui as ui
 from dincharya.actions import Invalid, Refused
 from dincharya.daily_review import IST, endless, recurrence_text
 from dincharya.gregorian import GregorianRecurrence
-from dincharya.lunar_intent import FIELDS
+from dincharya.lunar_intent import FIELDS, printable
 from dincharya.recurring_intent import GREGORIAN_LABEL
 
 UNITS = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year"}
@@ -82,7 +82,7 @@ def reminders(value, name="reminders_before"):
 
 def title(value):
     value = value.strip() if isinstance(value, str) else ""
-    if not 1 <= len(value) <= 80 or not value.isprintable():
+    if not 1 <= len(value) <= 80 or not printable(value):
         raise Invalid("title must be a text of 1 to 80 characters")
     return value
 
@@ -191,7 +191,8 @@ def form_of(facts):
     if kind == "once":
         return dict(kind=kind, date=str(start))
     if kind != "gregorian":
-        return {"kind": kind, **({"weekdays": [start.isoweekday()]} if kind == "weekly" else {}), "from": str(start)}
+        leap = kind == "yearly" and (start.month, start.day) == (2, 29)         # the plain yearly rule waits for the next leap year
+        return {"kind": kind, **({"weekdays": [start.isoweekday()]} if kind == "weekly" else {}), "from": str(start), **({"short_months": "skip"} if leap else {})}
     form = {"kind": {unit: name for name, unit in UNITS.items()}[spec["unit"]], "from": spec["anchor"]}
     anchor = date.fromisoformat(spec["anchor"])
     if spec["interval"] != 1:

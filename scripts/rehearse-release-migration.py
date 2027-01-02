@@ -168,7 +168,7 @@ DEFAULTS_E0047 = "SELECT count(*) FROM beta.poll_receipt;"
 DEFAULTS_E0048 = ("SELECT count(*) FROM pg_class WHERE relnamespace IN ('beta'::regnamespace,'adhyayan'::regnamespace) AND relkind IN ('r','v','p')"
                        " AND has_table_privilege('personal_observer',oid,'SELECT,INSERT,UPDATE,DELETE');")
 DEFAULTS_E0047_M11 = f"SELECT ({DEFAULTS_E0047[:-1]})+({DEFAULTS_E0048[:-1]});"
-DEFAULTS_E0049 = ("SELECT (SELECT count(*) FROM beta.app_number)+(SELECT count(*) FROM beta.app_action)+(SELECT count(*) FROM beta.app_card)"
+DEFAULTS_E0049 = ("SELECT (SELECT count(*) FROM beta.app_number)+(SELECT count(*) FROM beta.app_action)+(SELECT count(*) FROM beta.app_card)+(SELECT count(*) FROM beta.telegram_state)"
                   f"+({DEFAULTS_E0048[:-1]});")
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
