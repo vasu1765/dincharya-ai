@@ -169,15 +169,6 @@ class ActionJourneyTest : Journey() {
         tap(R.string.view_day)
         repeat(3) { tap(R.string.day_after) }
         press("12:20 PM")
-        tap(R.string.skip_date)
-        see(word(R.string.does_skip))
-        confirm()
-        assertFalse(short(day) in proves("saved $name", "active"))
-        tap(R.string.close)
-        tap(R.string.bring_back)
-        confirm()
-        proves("saved $name", "${short(day)} 12:20")
-        tap(R.string.close)
         tap(R.string.move_date)
         time(2, 50, "PM")
         tap(R.string.preview)
@@ -189,6 +180,17 @@ class ActionJourneyTest : Journey() {
         tap(R.string.bring_back)
         confirm()
         assertFalse("${short(day)} 14:50" in proves("saved $name", "${short(day)} 12:20"))
+        tap(R.string.close)
+        back()
+        press("12:20 PM")
+        tap(R.string.skip_date)
+        see(word(R.string.does_skip))
+        confirm()
+        assertFalse(short(day) in proves("saved $name", "active"))
+        open(name)                                                       // no day shows it any longer: only the page of the schedule brings it back
+        press(word(R.string.bring_back_date, "").trim())
+        confirm()
+        proves("saved $name", "${short(day)} 12:20")
     }
 
     @Test
