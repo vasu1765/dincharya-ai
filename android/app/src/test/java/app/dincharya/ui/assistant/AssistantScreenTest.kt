@@ -112,7 +112,8 @@ class AssistantScreenTest {
         val laptop = FakeCalls()
         laptop.next += List(4) { FakeCalls.botOff }
         var language by mutableStateOf(Language.Hindi)
-        compose.setContent { DincharyaTheme(false, language) { AssistantScreen(AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop), nav, "Move yoga to 8 AM tomorrow") } }
+        val data = AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop)
+        compose.setContent { DincharyaTheme(false, language) { AssistantScreen(data, nav, "Move yoga to 8 AM tomorrow") } }
         compose.onNodeWithContentDescription("भेजें").performClick(); says("बदलाव के लिए बॉट चाहिए")
         language = Language.Hinglish; compose.waitForIdle(); says("badlav ke liye bot chahiye")
         language = Language.English; compose.waitForIdle(); says("changes need the bot")

@@ -14,7 +14,6 @@ import app.dincharya.data.exampleClock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -182,7 +181,7 @@ class ChangeTest {
         }
         val one = shown()
         laptop.next += done("""{"type":"something new"}""")
-        one.confirm(); advanceUntilIdle()
+        one.confirm(); runCurrent()
         assertEquals(Trouble.Internal, one.state.trouble)
     }
 
