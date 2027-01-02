@@ -17,9 +17,9 @@ class StartTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun theDebugAppStarts() {
+    fun theLabAppStarts() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("app.dincharya.dev", app.packageName)
+        assertEquals("app.dincharya.test", app.packageName)
         compose.onNode(hasText(app.getString(R.string.today)) and isHeading()).assertExists()
     }
 }

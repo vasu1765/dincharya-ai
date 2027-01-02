@@ -14,7 +14,8 @@ import signal
 import subprocess
 import tempfile
 
-APP = "app.dincharya.dev"            # the only app these scripts touch
+APP = "app.dincharya.test"           # the lab app: invented data, the only app these scripts touch
+PERSONAL = "app.dincharya.dev"       # the owner's app with real data: only `install.py --personal` updates it, connect.py links it
 TEST_APP = APP + ".test"             # its test package; Android needs a second id for it. Never selectable
 RUNNER = TEST_APP + "/androidx.test.runner.AndroidJUnitRunner"
 REPO = Path(__file__).resolve().parents[1]
@@ -27,6 +28,8 @@ class Refused(Exception):
 
 
 def require_app(app_id):
+    if app_id == PERSONAL:
+        raise Refused(f"{PERSONAL} is the personal app with real data; only {APP} is allowed")
     if app_id != APP:
         raise Refused(f"only {APP} is allowed")
     return app_id
@@ -208,6 +211,8 @@ class Phone:
         self.serial = choose_device(parse_devices(run_bounded([self.adb_exe, "devices"], 20)[1].decode("utf-8", "replace")), serial)
 
     def adb(self, *args, timeout=30, check=True):
+        if any(PERSONAL in str(arg) for arg in args):
+            raise Refused("no command may name the personal app")
         code, out = run_bounded([self.adb_exe, "-s", self.serial, *args], timeout)
         if code and check:
             raise Refused(f"adb {args[0]} failed: " + out.decode("utf-8", "replace").replace(self.serial, "PHONE").strip()[-300:])

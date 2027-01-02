@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One picture of the phone screen, only while the debug app is in front.
+"""One picture of the phone screen, only while the lab app is in front.
 
 The status bar of the phone is in the picture. Turn on Do Not Disturb, look at the picture, and never commit it:
 pictures for the repository come from the screenshot tests, which draw invented data on the laptop."""
