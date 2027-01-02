@@ -71,6 +71,7 @@ After Confirm the buttons give way to one line: "Dentist is saved. Confirmed at 
 | What happens | What is said | What can be done |
 | --- | --- | --- |
 | No connection when Preview is pressed | "No connection to the laptop. Nothing was saved. Your entries stay here." | Try again. Nothing is sent later by itself |
+| The bot is stopped on the laptop | "You can read everything, but changes need the bot, and it is not running on the laptop. Nothing was saved. Your entries stay here." | Start it, then try again |
 | The laptop has not answered yet | "Still working on it." after one second | wait; Back is possible |
 | Connection lost after Confirm | "I don't know yet whether this was saved. The phone asks the laptop again by itself and saves nothing twice." | Ask now. No second Confirm |
 | The laptop did not run it in time | "The laptop did not do this. Nothing was changed." | Try again, with a new number |
@@ -94,7 +95,7 @@ Red is used for the sentence only, never for a button.
 
 ## 7. Reminders on this phone
 
-- **Where reminders come:** Telegram only · This phone first, Telegram as backup (recommended) · Both at the same time. Choosing the phone asks for the permission first. Refused: Telegram goes on alone, and the page says so and opens the settings of Android.
+- **Where reminders come:** Telegram only · This phone first, Telegram as backup (recommended) · Both at the same time. After the choice of the phone, Android asks for the permission. Refused: Telegram goes on alone, and the page says so and opens the settings of Android.
 - **What the backup is**, in the choice itself: "If the laptop has no word from the phone after 90 seconds, Telegram sends the reminder too and calls it a backup."
 - **This phone:** next reminder, how many are set, when it was checked with the laptop, what waits to be sent. What is missing stands as a line with the way to repair it: notifications off, channel off, battery limited, chosen on another phone, not confirmed by the laptop.
 - Two plain sentences: "The alarm sign at the top of the screen is normal: a reminder is set." "The morning message and the reflection question stay in Telegram for now."

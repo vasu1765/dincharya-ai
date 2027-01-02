@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import app.dincharya.change.Changes
 import app.dincharya.change.Channel
@@ -56,6 +57,7 @@ import app.dincharya.ui.dashboard.TodayScreen
 import app.dincharya.ui.show
 import app.dincharya.ui.theme.DincharyaTheme
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -170,6 +172,18 @@ class ChangeScreensTest {
         laptop.next.clear(); laptop.next += done(FakeCalls.SAVED)
         press("Ask now"); compose.mainClock.advanceTimeBy(300)
         says("It is saved."); assertEquals(2, laptop.sent.size)
+    }
+
+    @Test
+    fun `turning the phone and the end of the app keep the form and the check`() {
+        val handle = SavedStateHandle()
+        fun model() = FormModel(handle, Changes(laptop, unfinished, reminders), data, null)
+        val filled = Draft("Walk", LocalDate.of(2027, 3, 9), LocalTime.of(17, 30), RepeatDraft(RepeatKind.Weekly, weekdays = setOf(2)), reminders = listOf(15))
+        val first = model()
+        first.set(filled); assertEquals(filled, model().draft)
+        first.preview(); compose.waitForIdle()
+        val again = model()
+        assertEquals("Walk", again.change.state.preview!!.title); assertEquals(filled, again.draft); assertEquals(1, laptop.sent.size)
     }
 
     @Test
