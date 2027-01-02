@@ -30,6 +30,7 @@ from dincharya.personal_service import deliver_due, roll_forward
 
 TELEGRAM_API="https://api.telegram.org"
 AWAY=5                     # seconds between two looks for a Telegram that could not be reached
+REFUSED=(5,15,60,300)       # and for one that refuses: a revoked token (401, 404), a second reader (409)
 APP_NUMBERS=2**62           # requests and messages of the app begin here; Telegram's numbers have at most 52 bits
 NO_TELEGRAM=75              # exit code: Telegram could not be reached; the host starts the runtime again
 # Test-run overrides. The release entry point reads none from its environment; only the L2/L3 harness launcher
@@ -1649,12 +1650,12 @@ class LiveReview(AnswerButtons,PersonalReview):
 
     def lunar_preview(self,u,intent,now):
         from dincharya.daily_review import IST, when
-        from dincharya.lunar_intent import Clarify
+        from dincharya.lunar_intent import Clarify, printable
         if self.anniversary is None:
             raise Clarify("I have no checked date for that Tithi yet.")
         clock=intent["clock"]
         rule=intent["rule"]
-        if clock.second or not intent["title"] or not intent["title"].isprintable():
+        if clock.second or not intent["title"] or not printable(intent["title"]):
             raise Clarify("Give a short plain title and a time such as 7 AM.")
         if intent.get("monthly"):
             return self.monthly_dashami_preview(u,intent,now)
@@ -1989,16 +1990,35 @@ def run(root,revision,host,*,recovery=None):
             review.exact_overlaps=True
             stack.callback(lambda:tg.reading and tg.reading.shutdown(wait=False,cancel_futures=True))
             tg.meanwhile=lambda:inbox.serve(stopped)
-        online,retry=inbox is None,0
+        online,retry,refusals,read_after,told=inbox is None,0,0,0,None
+
+        def tell(state,code=None):
+            """For the app and the log: whether Telegram works."""
+            nonlocal told
+            if inbox is not None and told!=(state,code):
+                told=state,code
+                gateway.execute("SELECT beta.app_telegram(%s,%s,%s,%s)",(a.owner,a.bot,state,code))
+                if state=="refused":
+                    print(f"operation=telegram_refused status={code}",file=sys.stderr,flush=True)
+
+        def pause(error):
+            """Seconds until the next look, longer with each refusal in a row."""
+            nonlocal refusals
+            if not telegram_answered(error):
+                tell("away")
+                return AWAY
+            refusals+=1
+            tell("refused",error.response.status_code)
+            return REFUSED[min(refusals,len(REFUSED))-1]
 
         def away(error):
-            """With the app's inbox, a Telegram that cannot be reached does not end the runtime. It serves the app and looks again."""
+            """With the app's inbox, a Telegram that cannot be reached or refuses does not end the runtime. It serves the app and looks again."""
             nonlocal online,retry
-            if inbox is None or telegram_answered(error):
+            if inbox is None:
                 return False
             if online or not retry:
                 model_failure(error,"telegram_away")
-            online,retry=False,time.monotonic()+AWAY
+            online,retry=False,time.monotonic()+pause(error)
             return True
 
         def connected():
@@ -2080,12 +2100,20 @@ def run(root,revision,host,*,recovery=None):
                 finished(original["update_id"])
                 pending=None
                 continue
+            if time.monotonic()<read_after:
+                time.sleep(0.2)
+                continue
             try:
                 batch=queue.poll(tg,offset) if queue else tg.poll(offset)
             except httpx.HTTPError as error:
+                if inbox is not None and telegram_answered(error) and error.response.status_code==409:
+                    read_after=time.monotonic()+pause(error)    # another reader: nothing was read here, and sending still works
+                    continue
                 if not away(error):
                     raise
                 continue
+            refusals=0
+            tell("ok")
             if stopped():
                 return
             if batch is None:

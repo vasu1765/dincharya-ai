@@ -42,6 +42,11 @@ class Reader(ScheduleReads):
             return {}
         return {row["id"]: row for row, in self.rows("beta.app_rules", None)}
 
+    def telegram(self):
+        if self.conn.execute("SELECT to_regprocedure('beta.app_telegram_state(bigint,bigint)') IS NOT NULL").fetchone() != (True,):
+            return None
+        return next(iter(self.rows("beta.app_telegram_state")), None)
+
     def value(self, call, *args):
         return self.rows(call, *args)[0][0]
 

@@ -68,6 +68,7 @@ What is left out of a lunar one comes from Settings; if it is not set there eith
 
 `values` of `settings.change`, only what changes: `language`, `morning_message` (clock or `null`), `reminders_before` (list or `null` = not set), `usual_minutes` (number, `"none"` = no length, `null` = not set), `lunar_convention`, `intercalation`, `two_days`, `birth_basis` (`instant`, `sunrise`), each also `null`; `parts: {"routines": bool, "bills": bool}`.
 `GET /v1/settings` gets `revision`, `two_days` and `birth_basis`. `GET /v1/schedules` gets `repeat`, in the form above, and for paused ones all fields.
+It also gets `changed`, the single dates that can be brought back, by time, at most 50, `[]` if none and for paused ones: `{"kind": "skipped" or "moved", "starts", "back_to"}`. `starts` is exactly what `date.restore` takes: of a skipped date its own time, of a moved one where it is now. `back_to` is where it returns to. Only the last change of a date is listed: one that was moved and then skipped is `skipped`, and after the restore `moved`. Before e0050 the field is missing. Today, Calendar, /ask and the overlap check do not show skipped dates.
 
 ## 3. Preview and confirmation
 
@@ -113,7 +114,7 @@ What is left out of a lunar one comes from Settings; if it is not set there eith
 | `unsupported` | For example changing a lunar schedule |
 | `unchanged` | It is already so |
 | `not_executed` | The bot did not run within the lifetime. Nothing was changed |
-| `internal` | An error on the laptop. Nothing is known to be changed: show the schedule again |
+| `internal` | An error on the laptop, or the bot ended in between. It may have been saved: say so and let the owner look first |
 
 ## 5. For package N: one generic entry
 
@@ -131,7 +132,7 @@ KINDS = {"reminder.done": Kind(check, run, lifetime=7 * 86400), "reminder.later"
 ```
 
 `do`: `conn` (the bot's connection `personal_gateway`, autocommit, with its lock), `owner`, `bot`, `now`, `action` (the UUID), `request` (a number for this action that no Telegram update can have), `review` (the live review of Telegram).
-`run` is called **again with the same `action` and `request`** if the bot ended before the answer was stored. So the change and its mark belong in one transaction, keyed by `action`. The phone sends each action until it gets `done` or `refused`.
+`run` is called **again with the same `action` and `request`** if the bot ended before the answer was stored, or after an error. So the change and its mark belong in one transaction, keyed by `action`. The phone sends each action until it gets `done` or `refused`.
 After a restore from a backup, actions that had not run are not executed; the phone sends them again and gets 404 or the stored answer.
 
 `dincharya/api/notify.py` with `def add(api, answer)` adds GET routes: `answer("name", ...)` calls `dincharya.api.notify.VIEWS["name"](source, now, ...)`.
@@ -143,11 +144,12 @@ Never invent a Telegram message number. If a function demands one, give it a sib
 | --- | --- |
 | Inbox | `beta.app_action`: one row for each UUID. `personal_observer` may execute `beta.app_submit` (only while the bot holds its lock), `beta.app_result` and `beta.app_rules`, and nothing else that is new |
 | Execution | By the bot's own process, on its one connection, at the top of every round before any reminder is claimed, and every 0.2 s while it waits for Telegram. So nothing runs at the same time, and both channels are served in one order |
-| No Telegram | The long poll runs in a second thread without a database. If Telegram or the internet is away, the process stays and serves the app; reminders by Telegram wait as before |
+| No Telegram | The long poll runs in a second thread without a database. If Telegram or the internet is away, the process stays and serves the app; reminders by Telegram wait as before. A Telegram that refuses (revoked token, second reader) is looked at again after 5, 15, 60 and then every 300 s; with a second reader (409) only reading stops, sending goes on. `GET /v1/health` has `bot.telegram`: `null` or `{state: ok, away or refused, code, since}` |
 | Same rules | `dincharya/actions/talk.py`: a second `LiveReview` with its own conversation, whose transport is the app instead of Telegram. `changes.py` has the kinds, `forms.py` the fields |
 | Numbers | The functions demand a request and a message number. The app's come from a range of its own, from 2^62 on, given by the database. Telegram's have at most 52 bits, and the bot refuses a larger one from Telegram. `beta.app_call(ui_call)` tells them apart |
 | Proof | `beta.app_card`: the preview as sent, its number, revision and digest. Only `beta.app_card_open` with the right id, revision and digest gives the number out, and without the number no decision is possible |
-| A bot that ended | The same action runs again with the same number. A confirmation first reads what was already decided (`look`). An action after its time is only looked up, never carried out. After three attempts it is refused as `internal` |
+| A bot that ended | The same action runs again with the same number. A confirmation first reads what was already decided (`look`). An action after its time is only looked up, never carried out. `text.send` and `choice` can save at once and have no such mark, so they **never run a second time**: interrupted, they are refused as `internal` |
+| An error | The action stays open and comes again after 1 and 3 s, one with a longer lifetime after 15 and 300 s, while the others go on. After three attempts it is refused as `internal` |
 | One date back | `beta.date_restore` and `beta.retired_date`. The restore check knows a change that was taken back |
 | Overlaps | `beta.ui_overlapping` looks at the exact span of time, in both channels. Before, a day with more than 16 entries could not be checked |
 | Origin | From the number: `beta.origin_of(request)` is `android` or `telegram` |

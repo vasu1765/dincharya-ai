@@ -42,6 +42,7 @@ CREATE TABLE beta.app_action (
  expires timestamptz NOT NULL,
  state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','done','refused')),
  attempts integer NOT NULL DEFAULT 0,
+ again timestamptz,
  number bigint UNIQUE CHECK(number IS NULL OR beta.of_app(number)),
  finished timestamptz,
  result jsonb,
@@ -69,6 +70,12 @@ CREATE TABLE beta.app_card (
  result jsonb
 );
 CREATE INDEX app_card_action ON beta.app_card(action);
+
+CREATE TABLE beta.telegram_state (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ state text NOT NULL CHECK(state IN ('ok','away','refused')), code integer, since timestamptz NOT NULL DEFAULT clock_timestamp());
+CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON beta.telegram_state FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync();
+REVOKE ALL ON beta.telegram_state FROM PUBLIC;
+GRANT SELECT ON beta.telegram_state TO personal_backup;
 CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON beta.app_number FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync();
 CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON beta.app_action FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync();
 CREATE TRIGGER journal_sync BEFORE INSERT OR UPDATE OR DELETE ON beta.app_card FOR EACH STATEMENT EXECUTE FUNCTION beta.journal_force_sync();
@@ -126,12 +133,35 @@ DECLARE ep uuid:=beta.ui_owner(actor,bot_id); x beta.app_action;
 BEGIN
  IF NOT beta.owned('personal_gateway') THEN RAISE EXCEPTION 'gateway fenced' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT FROM beta.app_action a WHERE a.state IN ('queued','running')) THEN RETURN; END IF;
- UPDATE beta.app_action a SET state='refused',finished=clock_timestamp(),refusal=jsonb_build_object('code',CASE WHEN a.attempts>=3 THEN 'internal' ELSE 'not_executed' END)
+ UPDATE beta.app_action a SET state='refused',finished=clock_timestamp(),refusal=jsonb_build_object('code',CASE WHEN a.state='running' THEN 'internal' ELSE 'not_executed' END)
   WHERE a.state='queued' AND a.expires<=clock_timestamp() OR a.state IN ('queued','running') AND (a.epoch<>ep OR a.attempts>=3);
- SELECT * INTO x FROM beta.app_action a WHERE a.state IN ('queued','running') ORDER BY a.submitted,a.id LIMIT 1 FOR UPDATE;
+ SELECT * INTO x FROM beta.app_action a WHERE a.state IN ('queued','running') AND (a.again IS NULL OR a.again<=clock_timestamp()) ORDER BY a.submitted,a.id LIMIT 1 FOR UPDATE;
  IF NOT FOUND THEN RETURN; END IF;
- UPDATE beta.app_action a SET state='running',attempts=a.attempts+1,number=coalesce(a.number,beta.app_number(actor,bot_id)) WHERE a.id=x.id RETURNING * INTO x;
+ UPDATE beta.app_action a SET state='running',again=NULL,attempts=a.attempts+1,number=coalesce(a.number,beta.app_number(actor,bot_id)) WHERE a.id=x.id RETURNING * INTO x;
  RETURN QUERY SELECT x.id,x.kind,x.body,x.number,x.attempts,x.expires<=clock_timestamp();
+END $$;
+
+-- An error that may pass: the action stays open and comes again after a pause. The others go on.
+CREATE FUNCTION beta.app_later(actor bigint,bot_id bigint,action_arg uuid,seconds integer) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ep uuid:=beta.ui_owner(actor,bot_id);
+BEGIN
+ UPDATE beta.app_action a SET again=clock_timestamp()+seconds*interval '1 second' WHERE a.id=action_arg AND a.epoch=ep AND a.state='running';
+END $$;
+
+-- Whether the bot reaches Telegram, for the app. `code`: what Telegram answered when it refused.
+CREATE FUNCTION beta.app_telegram(actor bigint,bot_id bigint,state_arg text,code_arg integer) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ PERFORM beta.ui_owner(actor,bot_id);
+ INSERT INTO beta.telegram_state AS x(state,code) VALUES(state_arg,code_arg)
+ ON CONFLICT (singleton) DO UPDATE SET state=excluded.state,code=excluded.code,since=clock_timestamp() WHERE (x.state,x.code) IS DISTINCT FROM (excluded.state,excluded.code);
+END $$;
+CREATE FUNCTION beta.app_telegram_state(actor bigint,bot_id bigint) RETURNS TABLE(state text,code integer,since timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ PERFORM beta.ui_owner(actor,bot_id);
+ RETURN QUERY SELECT x.state,x.code,x.since FROM beta.telegram_state x;
 END $$;
 
 CREATE FUNCTION beta.app_done(actor bigint,bot_id bigint,action_arg uuid,result_arg jsonb,refusal_arg jsonb) RETURNS boolean
@@ -196,11 +226,19 @@ CREATE FUNCTION beta.rule_facts(p beta.proposal) RETURNS jsonb LANGUAGE sql STAB
      'ordinals',(SELECT jsonb_agg(l.ordinal ORDER BY m.position) FROM beta.lunar_rule_member m JOIN beta.lunar_profile l ON l.digest=m.profile WHERE m.rule=p.id))
     FROM beta.lunar_generic_rule g JOIN beta.lunar_profile f ON f.digest=g.profile WHERE g.rule=p.id))
 $$;
+-- Single dates whose last change can still be taken back: `starts` is what the restore takes, `back_to` where it puts the date.
+CREATE FUNCTION beta.changed_dates(p beta.proposal) RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT coalesce(jsonb_agg(jsonb_build_object('kind',c.kind,'starts',c.starts,'back_to',c.back_to) ORDER BY c.starts),'[]') FROM (
+  SELECT CASE WHEN e.replacement IS NULL THEN 'skipped' ELSE 'moved' END AS kind,shown.starts,back.starts AS back_to FROM beta.gregorian_occurrence_edit e
+   JOIN beta.occurrence back ON back.id=e.source JOIN beta.occurrence shown ON shown.id=coalesce(e.replacement,e.source)
+  WHERE p.state='active' AND back.rule=p.id AND e.operation IS NOT NULL AND (e.replacement IS NULL OR NOT beta.gregorian_exception_source(e.replacement))
+   AND shown.starts>clock_timestamp() AND back.starts>clock_timestamp() ORDER BY shown.starts LIMIT 50) c
+$$;
 CREATE FUNCTION beta.app_rules(actor bigint,bot_id bigint,rule_arg uuid) RETURNS SETOF jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE ep uuid:=beta.ui_owner(actor,bot_id);
 BEGIN
- RETURN QUERY SELECT beta.rule_facts(p) FROM beta.proposal p
+ RETURN QUERY SELECT beta.rule_facts(p)||jsonb_build_object('changed',beta.changed_dates(p)) FROM beta.proposal p
   WHERE p.epoch=ep AND CASE WHEN rule_arg IS NULL THEN p.state IN ('active','paused') ELSE p.id=rule_arg END ORDER BY p.starts,p.at_time,p.id LIMIT 300;
 END $$;
 
@@ -412,16 +450,16 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION beta.of_app(bigint),beta.origin_of(bigint),beta.app_call(beta.ui_call),beta.app_number(bigint,bigint),
- beta.app_submit(bigint,bigint,uuid,text,jsonb,integer),beta.app_card_closed(beta.app_card),beta.app_result(bigint,bigint,uuid),beta.app_take(bigint,bigint),
+ beta.app_submit(bigint,bigint,uuid,text,jsonb,integer),beta.app_card_closed(beta.app_card),beta.app_result(bigint,bigint,uuid),beta.app_take(bigint,bigint),beta.app_later(bigint,bigint,uuid,integer),beta.app_telegram(bigint,bigint,text,integer),beta.app_telegram_state(bigint,bigint),
  beta.app_done(bigint,bigint,uuid,jsonb,jsonb),beta.app_show(bigint,bigint,uuid,uuid,integer,text,bigint,jsonb,uuid,uuid,bigint,timestamptz),
- beta.app_card_open(bigint,bigint,uuid,integer,text),beta.app_card_close(bigint,bigint,uuid,text,jsonb),beta.app_clean(bigint,bigint),beta.rule_facts(beta.proposal),
+ beta.app_card_open(bigint,bigint,uuid,integer,text),beta.app_card_close(bigint,bigint,uuid,text,jsonb),beta.app_clean(bigint,bigint),beta.rule_facts(beta.proposal),beta.changed_dates(beta.proposal),
  beta.app_rules(bigint,bigint,uuid),beta.app_draft(bigint,bigint,uuid),beta.app_settings_draft(bigint,bigint,uuid),beta.ui_overlapping(bigint,bigint,timestamptz,timestamptz),beta.reopen_date(bigint),
  beta.date_restore_status(beta.proposal,bigint,bigint,timestamptz),beta.ui_date_restore_draft(bigint,bigint,bigint,uuid,timestamptz),
  beta.decide_date_restore(uuid,bigint,bigint,uuid,beta.proposal,boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION beta.app_number(bigint,bigint),beta.app_take(bigint,bigint),beta.app_done(bigint,bigint,uuid,jsonb,jsonb),
+GRANT EXECUTE ON FUNCTION beta.app_number(bigint,bigint),beta.app_take(bigint,bigint),beta.app_later(bigint,bigint,uuid,integer),beta.app_telegram(bigint,bigint,text,integer),beta.app_done(bigint,bigint,uuid,jsonb,jsonb),
  beta.app_show(bigint,bigint,uuid,uuid,integer,text,bigint,jsonb,uuid,uuid,bigint,timestamptz),beta.app_card_open(bigint,bigint,uuid,integer,text),
  beta.app_card_close(bigint,bigint,uuid,text,jsonb),beta.app_clean(bigint,bigint),beta.app_rules(bigint,bigint,uuid),beta.app_draft(bigint,bigint,uuid),beta.app_settings_draft(bigint,bigint,uuid),
  beta.ui_overlapping(bigint,bigint,timestamptz,timestamptz),beta.ui_date_restore_draft(bigint,bigint,bigint,uuid,timestamptz) TO personal_gateway;
--- The service: one write, which only hands in, and two reads.
-GRANT EXECUTE ON FUNCTION beta.app_submit(bigint,bigint,uuid,text,jsonb,integer),beta.app_result(bigint,bigint,uuid),beta.app_rules(bigint,bigint,uuid) TO personal_observer;
+-- The service: one write, which only hands in, and its reads.
+GRANT EXECUTE ON FUNCTION beta.app_submit(bigint,bigint,uuid,text,jsonb,integer),beta.app_result(bigint,bigint,uuid),beta.app_rules(bigint,bigint,uuid),beta.app_telegram_state(bigint,bigint) TO personal_observer;
 COMMIT;
