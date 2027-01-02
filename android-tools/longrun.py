@@ -254,10 +254,11 @@ def run(lab, address, hours, every):
 
 # -- scripted losses ----------------------------------------------------------------------------------------------------
 def service(lab, stub):
+    """Long enough for an open screen that asks only every two minutes while all is well."""
     stub.stop()
-    time.sleep(20)
+    time.sleep(150)
     stub.start()
-    return 20
+    return 150
 
 
 def screen(lab, stub):
@@ -267,30 +268,32 @@ def screen(lab, stub):
     return None
 
 
+def undone(lab, change, seconds, undo):
+    """The phone itself takes the change back: the undo is its own process there and waits before the change is made."""
+    lab.background(f"sleep {seconds}; {undo}")
+    if not lab.shell(f"sleep 1; pgrep -f '^sleep {seconds}$'", check=False).strip():
+        raise winrun.Refused("the undo does not wait on the phone: nothing was changed")
+    lab.background(change)
+
+
 def doze(lab, stub):
-    """Android ends the forced Doze when the screen goes on. The looks come from a receiver, like those of a reminder."""
-    lab.shell("input", "keyevent", "SLEEP")
-    lab.shell("dumpsys", "battery", "unplug")
-    try:
-        lab.shell("dumpsys", "deviceidle", "force-idle")
-        for _ in range(3):
-            time.sleep(20)
-            lab.tell("LOOK")
-        time.sleep(28)
-    finally:
-        lab.shell("dumpsys", "deviceidle", "unforce")
-        lab.shell("dumpsys", "battery", "reset")
-        lab.shell("input", "keyevent", "WAKEUP")
+    """The looks come from a receiver, like those of a reminder, and are started on the phone: the connection may end in Doze."""
+    look = f"am broadcast --user 0 -f 32 -n {winrun.APP}/{LAB}.Recorder -a {LAB}.LOOK"
+    undone(lab, "input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle force-idle; "
+                f"for i in 1 2 3; do sleep 20; {look}; done",
+           95, "dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP")
+    time.sleep(100)
+    lab.phone(seconds=180)
     return None
 
 
 def wifi(lab, stub):
-    lab.background(f"svc wifi disable; sleep {WIFI_BACK}; svc wifi enable")
+    undone(lab, "svc wifi disable", WIFI_BACK, "svc wifi enable")
     return WIFI_BACK
 
 
 def airplane(lab, stub):
-    lab.background(f"cmd connectivity airplane-mode enable; sleep {WIFI_BACK}; cmd connectivity airplane-mode disable")
+    undone(lab, "cmd connectivity airplane-mode enable", WIFI_BACK, "cmd connectivity airplane-mode disable")
     return WIFI_BACK
 
 
