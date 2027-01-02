@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
@@ -145,10 +146,15 @@ abstract class Journey {
 
     /** Waits, and scrolls a long list to it. */
     protected fun find(what: SemanticsMatcher): SemanticsNodeInteraction {
-        until("shown: ${what.description}") {
-            there(what) || compose.onAllNodes(hasScrollToNodeAction()).run {
-                fetchSemanticsNodes().indices.any { runCatching { get(it).performScrollToNode(what) }.isSuccess }
+        try {
+            until("shown: ${what.description}") {
+                there(what) || compose.onAllNodes(hasScrollToNodeAction()).run {
+                    fetchSemanticsNodes().indices.any { runCatching { get(it).performScrollToNode(what) }.isSuccess }
+                }
             }
+        } catch (late: ComposeTimeoutException) {
+            if (Rehearsal.on) println("INSTEAD OF ${what.description}\n" + compose.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().joinToString("\n") { "${it.boundsInRoot} ${it.config.toList().filter { (key) -> key.name in SHOWN }.joinToString { (key, value) -> "${key.name}=$value" }}" }.lines().filter { "=" in it }.joinToString("\n"))
+            throw late
         }
         return compose.onAllNodes(what).onFirst().also { runCatching { it.performScrollTo() } }
     }
@@ -194,6 +200,7 @@ abstract class Journey {
     }
 
     private companion object {
+        val SHOWN = setOf("Text", "ContentDescription", "EditableText", "OnClick", "Selected")
         val control by lazy { OkHttpClient.Builder().readTimeout(Duration.ofSeconds(120)).build() }
     }
 }

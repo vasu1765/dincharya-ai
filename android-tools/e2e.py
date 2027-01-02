@@ -57,13 +57,17 @@ def result(output):
 
 def check_backend(port, token, release):
     """Asked through Windows, on the same way the phone will use."""
-    code, body = winrun.run_bounded(["curl.exe", "-sS", "-m", "10", "-H", "Authorization: Bearer " + token,
-                                     f"http://127.0.0.1:{port}{HEALTH}"], 20)
-    try:
-        found = json.loads(body)["data"]["release"]
-    except (ValueError, KeyError, TypeError):
-        found = None
-    if code or found != release:
+    for attempt in range(6):                               # Windows learns of a new listener in WSL with a delay
+        code, body = winrun.run_bounded(["curl.exe", "-sS", "-m", "10", "-H", "Authorization: Bearer " + token,
+                                         f"http://127.0.0.1:{port}{HEALTH}"], 20)
+        try:
+            found = json.loads(body)["data"]["release"]
+        except (ValueError, KeyError, TypeError):
+            found = None
+        if not code and found == release:
+            return
+        time.sleep(5 if attempt < 5 else 0)
+    else:
         raise winrun.Refused("the service on this port is not the disposable test backend, or Windows cannot reach it")
 
 
