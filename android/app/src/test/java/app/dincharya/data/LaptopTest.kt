@@ -32,7 +32,7 @@ import org.robolectric.shadows.ShadowLog
 private const val MORNING = "2027-02-09T07:05:00+05:30"
 
 /** The laptop with its example files, for any test that needs the real Repository. */
-private class ExampleWire : Wire {
+internal class ExampleWire : Wire {
     var failure: IOException? = null
     val changed = mutableMapOf<String, String>()
     val asked = mutableListOf<String>()
@@ -48,6 +48,7 @@ private class ExampleWire : Wire {
     })
 
     override suspend fun ask(question: String): String = answer("ask:$question", "ask.answer")
+    override suspend fun act(action: Action): String = throw IOException("not here")
 
     private suspend fun answer(path: String, file: String): String {
         asked += path
@@ -168,16 +169,18 @@ class LaptopTest {
         runCurrent()
         assertEquals(Problem.NotReachable, seen.last().problem)
         val before = seen.size
-        val asked = wire.asked.size
         advanceTimeBy(61_000)
-        assertEquals(asked + 1, wire.asked.size)
+        assertEquals(2 + 1, wire.asked.count { it == "learning" })     // only one small question looks for the laptop
         assertEquals(before, seen.size)
         wire.failure = null
         advanceTimeBy(60_000)
         assertNull(seen.last().problem)
         assertFalse(seen.last().saved)
+        val asked = wire.asked.size
+        val shown = seen.size
         advanceTimeBy(600_000)
-        assertEquals(asked + 2, wire.asked.size)
+        assertEquals(List(5) { "learning" }, wire.asked.drop(asked))   // every two minutes, and nothing on the screen moves
+        assertEquals(shown, seen.size)
     }
 
     @Test
