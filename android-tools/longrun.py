@@ -296,6 +296,8 @@ def undone(lab, change, seconds, undo):
 def doze(lab, stub):
     """The looks come from a receiver, like those of a reminder, and are started on the phone: the connection may end in Doze."""
     look = f"am broadcast --user 0 -f 32 -n {winrun.APP}/{LAB}.Recorder -a {LAB}.LOOK"
+    if lab.shell("dumpsys deviceidle get force").strip() != "false" or "UPDATES STOPPED" in lab.shell("dumpsys battery"):
+        raise winrun.Refused("idle or battery already overridden")
     # a phone on its charger turns the screen on when the power goes, so the power goes first
     undone(lab, "dumpsys battery unplug; sleep 3; input keyevent SLEEP; sleep 3; dumpsys deviceidle force-idle; "
                 f"for i in 1 2 3; do sleep 20; {look}; done",
@@ -339,8 +341,12 @@ def verdict(name, rows, gone):
     if gone and lost:
         words += f"; the way was cut for {gone} s"
     if name in ("wifi", "airplane"):
-        if not any(row["what"] == "look" and row["state"] == "Connected" for row in looks):
-            return False, "no successful probe after network restoration"
+        if not looks or looks[-1]["state"] != "Connected" or "wifi" not in looks[-1]["net"].split("+"):
+            return False, "no successful probe over restored Wi-Fi"
+        if not any("wifi" not in row["net"].split("+") for row in rows):
+            return False, "no evidence of leaving Wi-Fi"
+        if name == "airplane" and not any(row["state"] == "PhoneOffline" for row in rows):
+            return False, "no offline state in airplane mode"
     return bool(lost) or name != "service", words
 
 
@@ -356,6 +362,8 @@ def cases(lab, address, names):
             gone = CASES[name](lab, stub)
             time.sleep((WIFI_BACK if name in ("wifi", "airplane") else 0) + 45)
             if name in ("wifi", "airplane"):
+                # The VPN can be back minutes before wireless debugging advertises itself again.
+                lab.phone(seconds=360)
                 require_network(lab)
                 lab.tell("LOOK")
                 time.sleep(28)

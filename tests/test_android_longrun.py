@@ -65,6 +65,10 @@ class LongRun(unittest.TestCase):
         self.assertFalse(longrun.verdict("service", [], 20)[0])                      # the cut must have been seen
         self.assertTrue(longrun.verdict("screen", [], None)[0])
         self.assertFalse(longrun.verdict("wifi", rows(link(0, "PhoneOffline")), 25)[0])
+        self.assertFalse(longrun.verdict("wifi", rows(look(0)), 25)[0])
+        self.assertFalse(longrun.verdict("wifi", rows(look(1, net="mobile+vpn")), 25)[0])
+        self.assertTrue(longrun.verdict("wifi", rows(look(1, net="mobile+vpn"), look(2)), 25)[0])
+        self.assertFalse(longrun.verdict("airplane", rows(look(1, net="mobile+vpn"), look(2)), 25)[0])
         dozing = [look(n, doze="yes") for n in range(3)]
         self.assertTrue(longrun.verdict("doze", rows(*dozing), None)[0])
         self.assertFalse(longrun.verdict("doze", rows(*dozing[:2], look(3)), None)[0])
