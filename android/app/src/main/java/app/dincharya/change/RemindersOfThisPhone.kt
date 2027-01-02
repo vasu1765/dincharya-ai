@@ -1,8 +1,6 @@
 package app.dincharya.change
 
 import android.content.Context
-import app.dincharya.data.ActionState
-import app.dincharya.data.Sent
 import app.dincharya.reminders.Reminders
 import app.dincharya.reminders.What
 import kotlinx.coroutines.CoroutineScope
@@ -20,8 +18,8 @@ class RemindersOfThisPhone(private val context: Context, private val reminders: 
     override val state = reminders.state.map(::inWords).stateIn(scope, SharingStarted.Eagerly, inWords(reminders.state.value))
 
     override suspend fun choose(channel: Channel): Boolean {
-        val sent = reminders.choose(app.dincharya.reminders.Channel.valueOf(channel.name))
-        return sent is Sent.Answered && sent.answer.state == ActionState.Done
+        reminders.choose(app.dincharya.reminders.Channel.valueOf(channel.name))
+        return reminders.state.value.channel.name == channel.name          // the answer may be lost although it counts: what was read afterwards decides
     }
 
     override fun refresh(always: Boolean) { scope.launch { reminders.refresh(always) } }
@@ -31,11 +29,12 @@ class RemindersOfThisPhone(private val context: Context, private val reminders: 
 
 internal fun inWords(state: app.dincharya.reminders.RemindersState) = RemindersState(
     // before the laptop was asked, the phone only assumes Telegram
-    channel = state.checkedAt?.let { Channel.valueOf(state.channel.name) },
+    channel = Channel.valueOf(state.channel.name).takeIf { state.checkedAt != null || state.stopped },
     nextTitle = state.next?.reminder?.title,
     nextAt = state.next?.at,
     armed = state.armed,
     checkedAt = state.checkedAt,
     unsent = state.unsent.filter { it.what != What.Shown }.map { Unsent(it.what == What.Done, it.reminder.title, it.at) },
     missing = state.missing.map { Missing.valueOf(it.name) }.toSet(),
+    stopped = state.stopped,
 )

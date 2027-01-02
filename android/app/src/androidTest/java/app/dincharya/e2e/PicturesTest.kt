@@ -11,11 +11,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.dincharya.R
+import app.dincharya.core.IST
 import app.dincharya.ui.App
 import app.dincharya.ui.Language
 import app.dincharya.ui.Screens
 import app.dincharya.ui.theme.DincharyaTheme
 import java.io.File
+import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -76,12 +78,24 @@ class PicturesTest : Journey() {
         picture("assistant", if (name == "hi") "Call the bank" else "Dentist")
         place(R.string.settings)
         picture("settings", word(R.string.settings_token_saved))
+        tap(R.string.reminders_title)
+        picture("reminders", word(R.string.channel_phone))
+        back()
+        place(R.string.today)
+        tap(R.string.add)
+        closeKeyboard()
+        picture("form", word(R.string.or_choose))
+        find(hasSetTextAction()).performTextInput("Piano lesson on ${LocalDate.now(IST).plusDays(7)} at 5:10 PM for 30 minutes")
+        closeKeyboard()
+        tap(R.string.preview)
+        picture("check", word(R.string.not_saved_yet), "Piano lesson")
+        tap(R.string.dont_save)
     }
 
     /** Waits for the texts without scrolling, so that each picture shows the top of its screen. */
     private fun picture(screen: String, vararg shown: String) {
-        for (text in shown) compose.waitUntil("for the picture $screen: $text", 20_000) { there(says(text)) }
-        compose.waitUntil("loaded: $screen", 20_000) { !there(says(word(R.string.loading))) }
+        for (text in shown) until("for the picture $screen: $text") { there(says(text)) }
+        until("loaded: $screen") { !there(says(word(R.string.loading))) }
         Thread.sleep(700)                                                // the ripple of the last press ends
         compose.waitForIdle()
         folder.mkdirs()

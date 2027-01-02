@@ -27,6 +27,10 @@ import kotlinx.serialization.json.putJsonArray
 
 const val TITLE_LIMIT = 80
 
+/** Pasted text can hold tabs and spaces that do not break. The laptop takes only ordinary spaces. */
+internal fun String.onlySpaces() = map { if (it.isWhitespace() && it != '\n') ' ' else it }.joinToString("")
+internal fun String.oneLine() = onlySpaces().replace(Regex("[ \n]+"), " ").trim()
+
 enum class RepeatKind { No, Daily, Weekly, Monthly, Yearly, Lunar }
 enum class Ends { Never, On, After }
 

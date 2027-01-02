@@ -31,6 +31,9 @@ enum class Problem {
     /** No answer from the laptop: off, no cable, service stopped, or too slow. */
     NotReachable,
 
+    /** Only for a change: the laptop is there, its service is not. Whether the service got it is not known. */
+    ServiceAway,
+
     /** The laptop does not accept this token. */
     TokenRefused,
 
@@ -145,10 +148,10 @@ interface Connections {
     /** Saves address and token without asking the laptop. Another address or token deletes the saved data. */
     suspend fun connect(address: String, token: String = ""): Problem?
 
-    /** Deletes the token, and with it the saved data. */
+    /** Deletes the token, and with it the saved data, the reminders on this phone and what they still had to send. */
     suspend fun forgetToken()
 
-    /** "Delete saved data on this phone": the saved answers and the conversation, not the token. */
+    /** "Delete saved data on this phone": the saved answers, the conversation and the reminders, not the token. */
     suspend fun deleteSavedData()
 }
 

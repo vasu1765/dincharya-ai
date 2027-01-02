@@ -910,6 +910,14 @@ class BackupCopyTests(unittest.TestCase):
         self.operate(it)
         self.assertEqual(it.log, ["db", "maintain 26 22:00", "publish", "run", "copy"])
 
+    def test_a_start_without_internet_does_not_use_up_the_one_try(self):
+        """Review M12: with the app on, the bot starts before the Wi-Fi is back. The copy of last night must still be made."""
+        it = Fake(ends=T0 + 7200, scrub_age=20 * 3600)
+        it.serves, it.offline, copied = True, T0 + 600, []
+        it.copy_backup = lambda: copied.append(it.online())
+        self.operate(it)
+        self.assertTrue(copied and all(copied), f"copies tried with a connection: {copied}")
+
 
 # The real program and real processes; only the installation is a stand-in: a shell that runs until STOP.
 STAND_IN = """

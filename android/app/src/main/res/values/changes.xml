@@ -113,6 +113,10 @@
     <string name="ask_now">Ask now</string>
     <string name="t_offline">No connection to the laptop. Nothing was saved.</string>
     <string name="entries_stay">Your entries stay here.</string>
+    <string name="telegram_away">the laptop cannot reach it</string>
+    <string name="telegram_refused">refuses the bot. Check its token on the laptop</string>
+    <string name="telegram_second">another program reads the bot’s messages. Reminders still go out</string>
+    <string name="t_service_away">The laptop is there, but its service for the app does not run. Nothing was saved.</string>
     <string name="t_not_connected">This phone is not connected to the laptop. Nothing was saved.</string>
     <string name="t_not_run">The laptop did not do this. Nothing was changed. Try again.</string>
     <string name="t_expired">Nothing was saved. The preview was older than 15 minutes.</string>
@@ -128,6 +132,7 @@
     <string name="skip_date">Skip it</string>
     <string name="skip_note">The other dates stay</string>
     <string name="bring_back">Bring it back</string>
+    <string name="bring_back_date">Bring back %1$s</string>
     <string name="bring_back_note">As the schedule says</string>
     <string name="change_it">Change</string>
     <string name="change_note">Name, time, repeat, length, reminders</string>
@@ -155,6 +160,7 @@
     <string name="closed_unknown">Without the laptop I can’t see how this ended.</string>
     <string name="check_again">Check it again</string>
     <string name="unfinished_saved">“%1$s” was saved. Close</string>
+    <string name="unfinished_error">“%1$s”: the laptop had an error, so it may have been saved or not. Look before you enter it again. Close</string>
     <string name="unfinished_not">“%1$s” was not saved. Close</string>
     <string name="ask_intro_change">Ask about a day, the Panchang, your schedules, routines or bills. Or say what to change: you see it before anything is saved.</string>
     <string name="settings_shared_note">For this phone and for Telegram. Usual reminders and length count for new schedules only.</string>
@@ -189,6 +195,10 @@
     <string name="alarm_sign">The alarm sign at the top of the screen is normal: a reminder is set.</string>
     <string name="stays_telegram">The morning message and the reflection question stay in Telegram for now.</string>
     <string name="may_not_ring">This phone may not ring. Telegram sends the reminders.</string>
+    <string name="phone_stopped">Reminders do not ring on this phone until the laptop answers again. While the bot runs on the laptop, Telegram sends them.</string>
+    <string name="reminder_plain">a reminder</string>
+    <string name="forget_unsent">The laptop does not have %1$d× Done or Later from this phone yet. That is lost.</string>
+    <string name="forgetting">Telling the laptop, then removing the token</string>
     <string name="missing_other">Another phone rings. Choose again to use this one.</string>
     <string name="missing_permission">Notifications are not allowed</string>
     <string name="missing_channel">The reminder notifications are switched off</string>

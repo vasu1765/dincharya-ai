@@ -44,6 +44,8 @@ import app.dincharya.ui.change.After
 import app.dincharya.ui.change.CheckBlock
 import app.dincharya.ui.change.EdgeLink
 import app.dincharya.ui.change.hasCheck
+import app.dincharya.ui.change.oneLine
+import app.dincharya.ui.change.onlySpaces
 import app.dincharya.ui.components.AnswerActions
 import app.dincharya.ui.components.AnswerBlock
 import app.dincharya.ui.components.AppText
@@ -80,8 +82,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** The laptop takes a change only as one line. */
-private fun String.oneLine() = trim().replace(Regex("\\s+"), " ")
-
 /** What is typed and what is on its way. It lives as long as the entry of the bar, also while another screen is open. */
 internal class AssistantModel(private val data: AppData, private val changes: Changes, handle: SavedStateHandle, text: String?) : ViewModel() {
     private val repository = data.repository
@@ -104,25 +104,29 @@ internal class AssistantModel(private val data: AppData, private val changes: Ch
         private set
     private var number = 0
 
-    fun send(text: String) {
-        if (change.state.work != Work.Idle) return                       // its result comes first
-        if (change.state.said?.asks == true) return answer(text)
-        val question = Question("waiting ${++number}", text.trim(), clock.now().inIndia())
-        if (question.text.isEmpty()) return
+    /** False: not taken, so the words stay where they are. */
+    fun send(text: String): Boolean {
+        if (change.state.work != Work.Idle || text.isBlank()) return false        // the result of the other comes first
+        if (change.state.said?.asks == true) { answer(text); return true }
+        val question = Question("waiting ${++number}", text.onlySpaces().trim(), clock.now().inIndia())
         problem = null
         waiting += question
         question.job = viewModelScope.launch {
             val trouble = repository.ask(question.text).problem
             waiting -= question
             if (trouble != null) {                                       // back into the field, and never sent again by itself
-                field = listOf(question.text, field).filter { it.isNotBlank() }.joinToString("\n")
+                back(question.text)
                 problem = trouble
             } else repository.conversation.value.lastOrNull()?.takeIf { it.reply.kind == ReplyKind.Change }?.let(::begin)
         }
+        return true
     }
+
+    private fun back(text: String) { field = listOf(text, field).filter { it.isNotBlank() }.joinToString("\n") }
 
     /** The laptop reads the sentence again, now as a change, and answers with its preview. */
     fun begin(exchange: app.dincharya.data.Exchange) {
+        if (change.state.work != Work.Idle) return                       // an older one can be checked when the result of this one is there
         if (changing != exchange.id) settle()                            // trying again keeps its id
         closed -= exchange.id
         changing = exchange.id
@@ -130,10 +134,11 @@ internal class AssistantModel(private val data: AppData, private val changes: Ch
     }
 
     /** To the question that is open, typed instead of pressed. */
-    private fun answer(text: String) { if (text.isNotBlank()) change.start("text.send", buildJsonObject { put("text", text.oneLine()) }, text.trim()) }
+    private fun answer(text: String) =
+        change.start("text.send", buildJsonObject { put("text", text.oneLine()) }, text.trim(), onNotTaken = { back(text.trim()) })
 
     private fun settle() {
-        val id = changing ?: return
+        val id = changing ?: return change.clear()                       // what Android brought back belongs to no line of this conversation
         change.state.saved?.let { said[id] = it.text }
         if (change.state.preview != null) { closed[id] = Ended.Superseded; change.decline() } else change.clear()
     }
@@ -145,10 +150,15 @@ internal class AssistantModel(private val data: AppData, private val changes: Ch
     fun exchange(id: Long) = repository.conversation.value.find { it.id == id }
     fun tryAgain() { changing?.let(::exchange)?.let { begin(it) } }
 
-    fun sendField() { val text = field; field = ""; send(text) }
+    fun sendField() {
+        val text = field
+        field = ""
+        if (!send(text)) field = text
+    }
 
     fun again(id: String) {
         val question = waiting.find { it.id == id } ?: return
+        if (change.state.work != Work.Idle) return
         question.job?.cancel()
         waiting -= question
         send(question.text)
@@ -179,7 +189,7 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
     val noToken = connection?.hasToken == false || settings.problem.needsToken || model.problem.needsToken
     val offline = settings.problem == Problem.NotReachable || model.problem == Problem.NotReachable
     val status = DataStatus(offlineAsOf = if (offline) (lastSaved ?: settings.asOf)?.inIndia() else null)
-    fun ask(question: String) { examplesOpen = false; model.send(question) }
+    fun ask(question: String) { examplesOpen = false; if (!model.send(question)) model.field = question }
 
     BackHandler(examplesOpen) { examplesOpen = false }
     Screen(
@@ -255,7 +265,7 @@ private fun Earlier(model: AssistantModel, id: Long, hide: Boolean) {
         },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (ended != null && ended != Ended.Saved && ended != Ended.Superseded) EdgeLink(stringResource(R.string.check_again)) { model.begin(exchange) }
+    if (ended != null && ended != Ended.Saved && ended != Ended.Superseded && model.change.state.work == Work.Idle) EdgeLink(stringResource(R.string.check_again)) { model.begin(exchange) }
 }
 
 /** One answer of the laptop as the kinds of block that the conversation can show. */

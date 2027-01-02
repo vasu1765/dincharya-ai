@@ -11,7 +11,7 @@ from dincharya import actions
 from dincharya.api import acting
 from dincharya.api.reader import Reader
 from .api import observer
-from .cases import PAN15, approve, check, occurrences, pan15_precheck
+from .cases import PAN15, approve, check, next_minute_due, occurrences, pan15_precheck
 from .ux import IST, ask, at, change_date, clean, starts, tag, tap
 
 
@@ -412,7 +412,177 @@ def telegram_away(env):
     ask(env, "/rules started", "Started offline")
 
 
+def said_twice(env):
+    """Review M12: a sentence that saves at once, and the bot ends between that and the answer (the same step as in `crash`)."""
+    from . import arogya
+    arogya.switch(env)
+    arogya.track(env, "Stretching", 3)
+    count = "SELECT count(*) FROM beta.routine_record WHERE removed_at IS NULL AND minutes=30"
+    wrong = []
+    for hours, before in ((1, 1), (0, 2)):
+        key = str(uuid4())
+        done(act(env, "text.send", dict(text="stretching done 30 min"), key=key), "answer")
+        check(env.q(count) == [(before,)], f"saved {env.q(count)}")
+        env.kill_worker()
+        env.admin.execute("UPDATE beta.app_action SET state='running',attempts=1,finished=NULL,result=NULL,expires=now()+interval '40 seconds'-%s*interval '1 hour' WHERE id=%s", (hours, key))
+        env.boot()
+        found = result(env, key)
+        if env.q(count) != [(before,)]:
+            wrong.append(f"saved {env.q(count)[0][0] - before + 1} times")
+        if (found["refusal"] or {}).get("code") == "not_executed":
+            wrong.append("told that nothing was changed, but it was saved")
+    from . import vittiya
+    vittiya.switch(env)
+    name = f"Gas {tag()}"
+    make(env, name, "00:31", {"kind": "monthly", "days": [5]})
+    vittiya.link(env, name)
+    count, paid = "SELECT count(*) FROM beta.bill_payment", []
+    for hours in (1, 0):
+        key = str(uuid4())
+        check("Saved" in done(act(env, "text.send", dict(text=f"Paid {name} bill 500"), key=key), "answer")["text"], "the payment")
+        paid.append(env.q(count)[0][0])
+        env.kill_worker()
+        env.admin.execute("UPDATE beta.app_action SET state='running',attempts=1,finished=NULL,result=NULL,expires=now()+interval '40 seconds'-%s*interval '1 hour' WHERE id=%s", (hours, key))
+        env.boot()
+        refused(result(env, key), "internal")
+        if env.q(count)[0][0] != paid[-1]:
+            wrong.append("paid twice")
+    check(paid[1] == paid[0] + 1, f"payments {paid}")
+    check(not wrong, str(wrong))
+
+
+def brought_back(env):
+    """What the schedule's page reads is what the restore takes: a skipped date, one moved to another day at the same hour, and both in a row."""
+    from dincharya.api import views
+
+    def listed(rule):
+        with app(env) as source:
+            return next(one for one in views.schedules(source, datetime.now(IST))["schedules"] if one["id"] == rule)["changed"]
+
+    def change(rule, kind, **fields):
+        done(confirm(env, done(act(env, kind, dict(schedule_id=rule, **fields)))), "saved")
+
+    def reads(rule, *expected):
+        check(listed(rule) == [dict(kind=kind, starts=at, back_to=back) for kind, at, back in expected], f"{expected}: {listed(rule)}")
+
+    def back(rule):
+        change(rule, "date.restore", starts=listed(rule)[-1]["starts"])
+    weekly = {"kind": "weekly", "weekdays": [datetime.now(IST).isoweekday()]}
+    rule = make(env, f"Back {tag()}", "00:37", weekly, reminders_before=[5])
+    before = starts(env, rule)
+    week, later = (f"{ahead(n)}T00:37:00+05:30" for n in (7, 14))
+    next_day, far = f"{ahead(8)}T00:37:00+05:30", f"{ahead(9)}T01:13:00+05:30"
+    reads(rule)
+    change(rule, "date.skip", starts=week)
+    reads(rule, ("skipped", week, week))
+    back(rule)
+    reads(rule)
+    check(starts(env, rule) == before, "the skipped date is back")
+    change(rule, "date.move", starts=week, to=next_day)
+    reads(rule, ("moved", next_day, week))
+    back(rule)
+    reads(rule)
+    check(starts(env, rule) == before, "the moved date is back")
+    change(rule, "date.move", starts=week, to=next_day)
+    change(rule, "date.move", starts=next_day, to=far)
+    reads(rule, ("moved", far, next_day))
+    change(rule, "date.skip", starts=far)
+    change(rule, "date.skip", starts=later)
+    reads(rule, ("skipped", far, far), ("skipped", later, later))
+    for left in ([("skipped", far, far)], [("moved", far, next_day)], [("moved", next_day, week)], []):
+        back(rule)
+        reads(rule, *left)
+    check(starts(env, rule) == before, "all are back")
+    clean(env)
+
+
+def joiners(env):
+    """Hindi spellings and emoji with their invisible joiners arrive unchanged in the preview, the database and Telegram, from a form and as a sentence."""
+    for name, at_time in (("शक्\u200dति पूजा", "01:41"), ("श्री\u200cमान भोज", "01:43"), ("Family 👨\u200d👩\u200d👧 dinner", "01:47")):
+        shown = done(act(env, "schedule.create", dict(title=name, time=at_time, repeat={"kind": "once", "date": ahead(6)})))
+        check(shown["title"] == shown["after"]["title"] == name and name in shown["text"], ascii(shown))
+        check(facts(env, done(confirm(env, shown), "saved")["schedule_id"])["title"] == name, "the saved title")
+        said = done(act(env, "text.send", dict(text=f"{name} on {ahead(7)} at 2:13 AM")))
+        check(said["title"] == name, ascii(said))
+        done(confirm(env, said), "saved")
+        tap(env, ask(env, f"Schedule {name} on {ahead(8)} at 2:17 AM", name), "Confirm")
+        check(env.q("SELECT count(*) FROM beta.proposal WHERE title=%s AND state='active'", (name,)) == [(3,)], ascii(name))
+    clean(env)
+
+
+def once_more(env):
+    """A database error of a moment: the action stays open and is carried out at the next attempt; Telegram is served meanwhile."""
+    key = str(uuid4())
+    with env.admin.transaction():
+        env.admin.execute("LOCK TABLE beta.app_card IN EXCLUSIVE MODE")
+        found = act(env, "schedule.create", dict(title="Once more", time="00:33", repeat={"kind": "daily"}), key=key, wait=3.5)
+        check(found["state"] == "waiting", str(found))
+    until = time.monotonic() + 15
+    while (found := result(env, key))["state"] == "waiting" and time.monotonic() < until:
+        time.sleep(0.2)
+    done(confirm(env, done(found)), "saved")
+    check(env.q("SELECT attempts>1 FROM beta.app_action WHERE id=%s", (key,)) == [(True,)], "no second attempt")
+    clean(env)
+
+
+def leap(env):
+    """A yearly schedule of 29 February, made in Telegram, changes in the app and keeps its day."""
+    name = f"Leap {tag()}"
+    rule, _ = approve(env, f"Schedule {name} every year on 2028-02-29 at 12:51 AM; none")
+    shown = done(act(env, "schedule.change", dict(schedule_id=rule, revision=facts(env, rule)["revision"], time="00:57")))
+    check(shown["after"]["first"] == "2028-02-29T00:57:00+05:30" and shown["after"]["repeat"]["from"] == "2028-02-29", str(shown))
+    done(confirm(env, shown), "saved")
+    clean(env)
+
+
+def telegram_refuses(env):
+    """A revoked token (401) and a second reader (409): the bot stays, the app works and says so, the looks become rarer. With 409
+    reminders still go out, and what was written meanwhile is answered once."""
+    from dincharya.api import views
+
+    def told():
+        with app(env) as source:
+            return views.health(source, datetime.now(IST))["bot"]["telegram"]
+
+    def until(state, seconds):
+        end = time.monotonic() + seconds
+        while told()["state"] != state and time.monotonic() < end:
+            time.sleep(0.3)
+        check(told()["state"] == state, str(told()))
+    for code, method in ((401, "*"), (409, "getUpdates")):
+        env.api.refusals.clear()
+        env.api.refusing[method] = code
+        try:
+            until("refused", 12)
+            check(told()["code"] == code, str(told()))
+            began = time.monotonic()
+            make(env, f"Refused {tag()}", "00:4" + str(code % 10))
+            check(time.monotonic() - began < 4, "slow")
+            if code == 409:
+                mark = env.api.mark()
+                due = next_minute_due(20)
+                name = f"Bell {tag()}"
+                make(env, name, f"{due:%H:%M}", {"kind": "once", "date": str(due.date())}, reminders_before=[0], duration_minutes=None)
+                while not [e for e in env.api.since(mark, ("sendMessage",)) if name in e["body"]["text"]] and time.time() < due.timestamp() + 20:
+                    time.sleep(0.5)
+                check(len([e for e in env.api.since(mark, ("sendMessage",)) if name in e["body"]["text"]]) == 1, "the reminder by Telegram")
+                env.api.user_send("/tomorrow")
+            else:
+                time.sleep(22)
+            times = [at for at, _ in env.api.refusals]
+            check(len(times) < 8 and times[-1] - times[-2] > 9, f"looks {[round(b - a, 1) for a, b in zip(times, times[1:])]}")
+            check(env.proc.poll() is None, "the bot ended")
+        finally:
+            env.api.refusing.clear()
+        until("ok", 75)
+        time.sleep(3)
+        if code == 409:
+            check(len([e for e in env.api.since(mark, ("sendMessage",)) if "Tomorrow" in e["body"]["text"]]) == 1, "answered once")
+    ask(env, "/rules refused", "Refused")
+
+
 OWN_DATABASE = [("L2-ACT-LUNAR", dict(lunar=PAN15), pan15_precheck)]
 CASES = [("L2-ACT-INBOX", inbox), ("L2-ACT-CREATE", create), ("L2-ACT-FORM", form_errors), ("L2-ACT-SETTINGS", defaults), ("L2-ACT-EDIT", edit), ("L2-ACT-DATE", one_date),
          ("L2-ACT-PROOF", proof), ("L2-ACT-EXPIRED", expired), ("L2-ACT-CRASH", crash), ("L2-ACT-BOTH", both), ("L2-ACT-ACROSS", across), ("L2-ACT-LUNAR", moon), ("L2-ACT-OVERLAP", overlaps), ("L2-ACT-BUSY", busy_day),
-         ("L2-ACT-TEXT", sentences), ("L2-ACT-AWAY", telegram_away), ("L2-ACT-OFF", bot_off)]
+         ("L2-ACT-TEXT", sentences), ("L2-ACT-AWAY", telegram_away), ("L2-ACT-OFF", bot_off),
+         ("L2-ACT-SAID-TWICE", said_twice), ("L2-ACT-CHANGED", brought_back), ("L2-ACT-JOINERS", joiners), ("L2-ACT-AGAIN", once_more), ("L2-ACT-LEAP", leap), ("L2-ACT-REFUSED", telegram_refuses)]

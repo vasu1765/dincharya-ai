@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -39,6 +41,10 @@ android {
         resources.directories.add("../fixtures")
     }
 
+    // android-tools/rehearse.py: the journeys of the phone on the computer, against the service named in this private file
+    val journeys = providers.gradleProperty("journeys").orNull?.let { path -> Properties().apply { file(path).reader().use(::load) } }
+    if (journeys != null) sourceSets.named("test") { kotlin.directories.add("src/androidTest/java/app/dincharya/e2e") }
+
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all { test ->
@@ -50,6 +56,7 @@ android {
             test.systemProperty("roborazzi.test.$mode", "true")
             test.systemProperty("dincharya.screens", pictures)
             test.systemProperty("maven.repo.local", gradle.gradleUserHomeDir.resolve("robolectric").path)
+            journeys?.forEach { (name, value) -> test.systemProperty("journey.$name", value) }
             test.inputs.files(fileTree("src/test/screenshots")).withPropertyName("screenshots")
             if (mode == "record") test.outputs.upToDateWhen { false }
             test.outputs.cacheIf { mode == "verify" }

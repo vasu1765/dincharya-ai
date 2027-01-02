@@ -3,26 +3,32 @@ simulated Telegram and the API in its own container. One command, through idle-r
 
   PYTHON -B -m tools.l2test.api_backend [--state full|parts-off|empty] [--off bot,database,api] [--port 8788] [--file PRIVATE]
 
-It writes url, port, token, release and control to a 0600 file, prints `ready` and runs until Ctrl+C or its time limit. Everything is
-removed at the end, also when it is killed. Commands come from `... api_backend send COMMAND` in another terminal, or from the tests on the
-phone: one line `TOKEN COMMAND` to 127.0.0.1:CONTROL (the port after that of the API), one line back.
+It writes url, port, token and release to a 0600 file, prints `ready` and runs until Ctrl+C or its time limit. Everything is removed at
+the end, also when it is killed. The phone talks to a small front door on that port, which hands everything to the service behind it (the
+port after it). So one address, also an https one, is enough for the app and for the tests: `... api_backend send COMMAND` in another
+terminal, or POST /control with the token and the command as text, gives one line back.
 
   api off | api on            the laptop cannot be reached, and again
   database off | database on  the service runs, its database does not answer
   bot off | bot on            no worker: no reminders
   say TEXT                    the owner writes to the bot in Telegram; its answer comes back in one line
-  confirm TEXT                the same, and presses the button that confirms
+  confirm TEXT                the same, and presses the button that confirms, also in spite of an overlap
+  saved TITLE                 each schedule of this name in the database: state, rule, origin, and its next dates
+  mark                        from here on `sent` and `press` look at Telegram
+  sent TEXT                   the messages with TEXT that the bot sent since then, as they look now, with their buttons
+  press BUTTON, TEXT          presses it on the newest of them
+  reminder TITLE              what the database knows of the reminders of this name that are due or were
+  lose KIND                   the service gets the next action of this KIND and does it, but no answer about actions comes back any more
+  found                       answers come back again
   stop                        end"""
 import argparse
 from contextlib import contextmanager
 from datetime import date, datetime, time as clock_time, timedelta
-import hmac
 import json
 import os
 from pathlib import Path
 import runpy
 import signal
-import socket
 import subprocess
 import sys
 import sysconfig
@@ -32,7 +38,8 @@ from uuid import UUID
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.l2test import arogya, chintan, companion, lunar, study, vittiya  # noqa: E402
-from tools.l2test.cases import IST, approve, by_title, check, confirmation, press, say, texts  # noqa: E402
+from tools.l2test.cases import IST, approve, buttons, by_title, check, confirmation, press, say, texts  # noqa: E402
+from tools.l2test.front import Front, ask_front  # noqa: E402
 from tools.l2test.pg import REPO  # noqa: E402
 from tools.l2test.stage import ASSETS  # noqa: E402
 from tools.l2test.ux import ask, at, change_date, tap  # noqa: E402
@@ -306,7 +313,35 @@ FILL = {"full": full, "parts-off": parts_off, "empty": lambda env: None}
 
 
 # -- the command --------------------------------------------------------------------------------------------------------
-def obey(env, served, line):
+def saved(env, title):
+    """A change makes a new schedule and ends the old one; only the one that counts has dates."""
+    rows = env.q("SELECT id,state,frequency,to_char(at_time,'HH24:MI'),coalesce(duration_minutes::text,'-'),offsets,beta.origin_of(request_id) FROM beta.proposal "
+                 "WHERE title=%s ORDER BY request_id", (title,))
+    return " | ".join(f"{state} {' '.join(map(str, rule))} {[f'{when[0].astimezone(IST):%m-%d %H:%M}' for when in env.q(DATES, (key,))]}" for key, state, *rule in rows)
+
+
+DATES = "SELECT starts FROM beta.occurrence WHERE rule=%s AND enabled AND starts>now() ORDER BY starts LIMIT 8"
+
+
+def shown(env, text):
+    """The newest state of each message with this text, sent since `mark`."""
+    ids = [e["result"]["message_id"] for e in env.api.since(env.shared.get("mark", 0), ("sendMessage",)) if e["result"] and text in e["body"]["text"]]
+    return [(key, env.api.messages[key]) for key in ids]
+
+
+def as_line(message):
+    names = "".join(f" [{b['text']}]" for b in buttons(dict(body=message)))
+    return " / ".join(message["text"].splitlines()) + names
+
+
+def reminder(env, title):
+    rows = env.q("SELECT s.id,s.state,(SELECT count(*) FROM beta.daily_notice n WHERE n.slot=s.id AND n.closed='done'),"
+                 "(SELECT string_agg(r.what,',' ORDER BY r.at) FROM beta.phone_receipt r WHERE r.slot=s.id) "
+                 "FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence JOIN beta.proposal p ON p.id=o.rule WHERE p.title=%s ORDER BY s.due LIMIT 3", (title,))
+    return " | ".join(f"{state} done={done} phone={receipts or '-'}" for _, state, done, receipts in rows)
+
+
+def obey(env, served, line, front=None):
     """One command of `send`."""
     word, _, rest = line.partition(" ")
     if word in ("api", "database", "bot") and rest in ("on", "off"):
@@ -314,42 +349,40 @@ def obey(env, served, line):
     elif word == "say" and rest:
         return " | ".join(texts(say(env, rest))[0].splitlines())
     elif word == "confirm" and rest:
-        return texts(press(env, *confirmation(say(env, rest))))[0].splitlines()[0]
+        found = say(env, rest)
+        anyway = [(e["result"]["message_id"], b["callback_data"]) for e in found for b in buttons(e) if b["text"] == "Save anyway"]
+        return texts(press(env, *(anyway or [confirmation(found)])[0]))[0].splitlines()[0]
+    elif word == "saved" and rest:
+        return saved(env, rest) or "nothing"
+    elif word == "mark":
+        env.shared["mark"] = env.api.mark()
+    elif word == "sent" and rest:
+        return " | ".join(as_line(message) for _, message in shown(env, rest)) or "nothing"
+    elif word == "press" and ", " in rest:
+        name, text = rest.split(", ", 1)
+        key, message = shown(env, text)[-1]
+        data = next(b["callback_data"] for b in buttons(dict(body=message)) if b["text"] == name)
+        return " | ".join(filter(None, (" / ".join(e["body"].get("text", "").splitlines()) for e in press(env, key, data))))
+    elif word == "reminder" and rest:
+        return reminder(env, rest) or "nothing"
+    elif word == "lose" and rest and front:
+        front.loses = rest
+    elif word == "found" and front:
+        front.loses = front.lost = None
     elif word != "stop":
         raise ValueError("unknown command")
     return "done"
 
 
-def serve(env, served, door, seconds):
-    """Commands one after another, until `stop`, a signal or the time limit."""
-    until = time.monotonic() + seconds
-    while (left := until - time.monotonic()) > 0:
-        door.settimeout(left)
-        try:
-            line, _ = door.accept()
-        except TimeoutError:
-            return
-        with line:
-            line.settimeout(10)
-            try:
-                token, _, command = line.makefile(encoding="utf-8").readline().strip().partition(" ")
-                if not hmac.compare_digest(token.encode(), served.token.encode()):
-                    continue
-                answer = obey(env, served, command)
-            except Exception as exc:
-                answer = f"FAILED {type(exc).__name__}: {exc}".splitlines()[0]
-            try:
-                line.sendall((answer + "\n").encode())
-            except OSError:
-                continue
-        if command == "stop":
-            return
+def answered(env, served, line, front=None):
+    try:
+        return obey(env, served, line, front)
+    except Exception as exc:
+        return f"FAILED {type(exc).__name__}: {exc}".splitlines()[0]
 
 
 def send(facts, command, timeout=120):
-    with socket.create_connection(("127.0.0.1", facts["control"]), timeout) as line:
-        line.sendall(f"{facts['token']} {command}\n".encode())
-        answer = line.makefile(encoding="utf-8").readline().strip()
+    answer = ask_front(facts["port"], facts["token"], command, timeout)
     if not answer or answer.startswith("FAILED"):
         raise RuntimeError(f"{command.split()[0]}: {answer or 'the backend ended'}")
     return answer
@@ -374,28 +407,27 @@ def main(argv=None):
         parser.error("--off knows bot, database and api; 8787 is the port of the personal service")
     from tools.l2test.runner import Env
     args.file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    env, door = Env(m12=True), socket.socket()
-    door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    env, front = Env(m12=True), None
     try:
-        sweeper(env, args.port)
+        sweeper(env, args.port + 1)
         env.up()
         env.boot()
         FILL[args.state](env)
-        served = service(env, args.port)
+        served = service(env, args.port + 1)
         served.host_facts()
-        door.bind(("127.0.0.1", args.port + 1))
-        door.listen()
+        front = Front(args.port, args.port + 1, served.token)
         with open(os.open(args.file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
             os.fchmod(out.fileno(), 0o600)
-            json.dump(dict(url=served.url, port=args.port, token=served.token, release=served.release, control=args.port + 1), out)
+            json.dump(dict(url=front.url, port=args.port, token=served.token, release=served.release), out)
         tell(served.sweeper, str(args.file.resolve()))
         for word in off:
             served.switch(word, False)
-        print(f"ready {served.url} state={args.state} away={','.join(off) or 'nothing'}; token and release in {args.file}", flush=True)
-        serve(env, served, door, args.minutes * 60)
+        print(f"ready {front.url} state={args.state} away={','.join(off) or 'nothing'}; token and release in {args.file}", flush=True)
+        front.serve(lambda line: answered(env, served, line, front), args.minutes * 60)
     finally:
         args.file.unlink(missing_ok=True)
-        door.close()
+        if front:
+            front.close()
         env.close()
     return 1 if env.cleanup_error else 0
 

@@ -254,13 +254,24 @@ class Answers(unittest.TestCase):
         self.same("settings.defaults", views.settings(database({}, reflection_status=[(None, [], 0, 0)]), NOW))
         self.assertEqual(views.settings(database({"reminder_offsets": []}), NOW)["reminders_before"], [])
 
+    def test_health_says_whether_telegram_works(self):
+        seen = dict(to_regprocedure=[(True,)], app_telegram_state=[("refused", 409, utc("2027-02-09T07:00+05:30"))])
+        self.assertEqual(views.health(database(**seen), NOW)["bot"]["telegram"], dict(state="refused", code=409, since="2027-02-09T07:00:00+05:30"))
+        seen["health"] = [(True, False, False, 0, 1, 0, 0)]                       # the bot is off: what it knew last says nothing
+        self.assertIsNone(views.health(database(**seen), NOW)["bot"]["telegram"])
+
     def test_schedules_carry_the_fields_of_the_form(self):
         """From e0050 on: `repeat` as the app sends it, and everything about a paused one."""
         facts = dict(id=str(uid(9)), revision=2, state="paused", title="Swimming", frequency="weekly", starts="2027-02-02", time="18:30", offsets=[15], duration=45, gregorian=None,
-                     is_lunar=False, lunar=None)
+                     is_lunar=False, lunar=None, changed=[dict(kind="moved", starts="2027-02-17T13:00:00+00:00", back_to="2027-02-16T13:00:00+00:00")])
         found, = views.schedules(database(to_regprocedure=[(True,)], app_rules=lambda rule: [(facts,)]), NOW, "paused")["schedules"]
         self.assertEqual(found, dict(id=str(uid(9)), revision=2, title="Swimming", state="paused", kind="weekly", repeat_text="Every Tuesday at 6:30 PM", first_day="2027-02-02", time="18:30",
-                                     duration_minutes=45, reminders_before=[15], next=None, repeat={"kind": "weekly", "weekdays": [2], "from": "2027-02-02"}))
+                                     duration_minutes=45, reminders_before=[15], next=None, repeat={"kind": "weekly", "weekdays": [2], "from": "2027-02-02"},
+                                     changed=[dict(kind="moved", starts="2027-02-17T18:30:00+05:30", back_to="2027-02-16T18:30:00+05:30")]))
+        facts.update(state="active", changed=[dict(kind="moved", starts="2027-02-17T13:00:00+00:00", back_to="2027-02-16T13:00:00+00:00"),
+                                              dict(kind="skipped", starts="2027-02-23T13:00:00+00:00", back_to="2027-02-23T13:00:00+00:00")])
+        row = (uid(9), 2, "Swimming", "weekly", date(2027, 2, 2), time(18, 30), [15], utc("2027-02-17T18:30+05:30"), 45)
+        self.same("schedules.changed", views.schedules(database(to_regprocedure=[(True,)], app_rules=lambda rule: [(facts,)], ui_rule_page_v2=lambda page: [row] if page == 1 else []), NOW))
 
     def test_health(self):
         facts = dict(maintenance=utc("2027-02-09T03:31+05:30"), check=utc("2027-02-07T03:40+05:30"), passed=utc("2027-02-07T03:40+05:30"),

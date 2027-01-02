@@ -13,8 +13,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -206,7 +204,7 @@ class ReadOnlyJourneyTest : Journey() {
         compose.waitForIdle()
         assertTrue("dark is not darker than light", brightness() < light / 3)
         find(says("Walk")).assertIsDisplayed()
-        compose.waitUntil("a light strip behind the buttons of Android", 5_000) {
+        until("a light strip behind the buttons of Android", 5_000) {
             compose.onRoot().captureToImage().asAndroidBitmap().run { android.graphics.Color.luminance(getPixel(2, height - 20)) < 0.1f }
         }
     }
@@ -226,21 +224,5 @@ class ReadOnlyJourneyTest : Journey() {
             first(label)
             find((hasText(word(label)) or hasContentDescription(word(label))) and isSelectable()).assertIsDisplayed()
         }
-    }
-
-    private fun part(name: Int) {
-        first(R.string.areas)
-        press(word(name))
-        title(name)
-    }
-
-    private fun ask(question: String) {
-        find(hasSetTextAction()).performTextInput(question)
-        tap(R.string.send)
-    }
-
-    private fun refresh() {
-        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.85f, durationMillis = 400) }
-        compose.waitForIdle()
     }
 }

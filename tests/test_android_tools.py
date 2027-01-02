@@ -256,16 +256,19 @@ class Build(Base):
                 pass
 
 
+GOOD_BACKEND = {"data": {"release": "test-" + "r" * 12}}
+
+
 class EndToEnd(Base):
     def backend(self, mode=0o600, **change):
         path = self.dir / "b.json"
-        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, "control": 45001, **change}))
+        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, **change}))
         path.chmod(mode)
         return str(path)
 
     def test_backend_file(self):
         self.assertEqual(e2e.read_backend(self.backend())[0], 45000)
-        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}, {"control": 8787}, {"control": 45000}):
+        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}):
             with self.subTest(change=change):
                 self.assertRaises(winrun.Refused, e2e.read_backend, self.backend(**change))
 
@@ -275,25 +278,36 @@ class EndToEnd(Base):
         for text in ("OK (0 tests)\n", "FAILURES!!!\nTests run: 3,  Failures: 1", "INSTRUMENTATION_FAILED: x", "Process crashed.", ""):
             self.assertFalse(e2e.result(text)[1])
 
-    def test_without_a_backend_nothing_is_forwarded(self):
-        fake = mock.Mock(text=mock.Mock(return_value="OK (1 test)\n"))
+    def phone(self, output, there=""):
+        """A phone that runs the job it gets and then has its output in the file."""
+        self.ran = []
+
+        def text(*args, **_):
+            if args[0] == "reverse":
+                return there
+            if args[:2] == ("exec-out", "cat"):
+                if isinstance(output, Exception):
+                    raise output
+                return output + e2e.END + "\n"
+            self.ran.append(args[1])
+            return ""
+        fake = mock.Mock()
+        fake.text.side_effect = text
         self.patch(winrun, "Phone", mock.Mock(return_value=fake))
         self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        self.patch(e2e.time, "sleep", lambda _: None)
+        return fake
+
+    def test_without_a_backend_nothing_is_forwarded(self):
+        fake = self.phone("OK (1 test)\n")
         self.assertEqual(quiet(e2e.main, [])[0], 0)
-        self.assertIn("app.dincharya.StartTest", fake.text.call_args.args)
+        self.assertIn("app.dincharya.StartTest", self.ran[0])
         self.assertEqual([c.args[0] for c in fake.adb.call_args_list], ["shell"])
 
-    def run_e2e(self, answer, output, there=""):
-        def answers(output):
-            if isinstance(output, Exception):
-                raise output
-            return output
-        fake = mock.Mock()
-        fake.text.side_effect = lambda *args, **_: there if args[0] == "reverse" else answers(output)
+    def run_e2e(self, answer, output, *more, there=""):
+        fake = self.phone(output, there)
         self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, json.dumps(answer).encode())))
-        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
-        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
-        return fake, *quiet(e2e.main, ["--backend", self.backend()])
+        return fake, *quiet(e2e.main, ["--backend", self.backend(), *more])
 
     def test_personal_service_is_refused_before_the_phone(self):
         for answer in ({"error": {"code": "unauthorized"}}, {"data": {"release": "0123456789ab"}}, {"data": None}, [], "x"):
@@ -302,26 +316,43 @@ class EndToEnd(Base):
             winrun.Phone.assert_not_called()
 
     def test_the_forwarding_is_always_removed_and_the_token_hidden(self):
-        for output, expected in (("t" * 32 + "\nOK (2 tests)\n", 0), ("FAILURES!!!", 1), (subprocess.TimeoutExpired("adb", 300), 124)):
-            fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, output)
+        for output, expected in (("t" * 32 + "\nOK (2 tests)\n", 0), ("FAILURES!!!", 1)):
+            fake, code, text = self.run_e2e(GOOD_BACKEND, output)
             self.assertEqual(code, expected)
             self.assertNotIn("t" * 32, text)
             calls = [call.args for call in fake.adb.call_args_list]
-            self.assertEqual(calls[:2], [("reverse", f"tcp:{port}", f"tcp:{port}") for port in (45000, 45001)])
-            self.assertEqual(calls[-2:], [("reverse", "--remove", f"tcp:{port}") for port in (45000, 45001)])
+            self.assertEqual((calls[0], calls[-1]), (("reverse", "tcp:45000", "tcp:45000"), ("reverse", "--remove", "tcp:45000")))
 
-    def test_every_journey_runs_in_a_new_process_also_after_a_failure(self):
-        fake, code, _ = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "FAILURES!!!")
-        ran = [call.args[call.args.index("class") + 1] for call in fake.text.call_args_list if "class" in call.args]
-        stops = [call for call in fake.adb.call_args_list if "force-stop" in call.args]
-        self.assertEqual((code, ran, len(stops)), (1, list(e2e.JOURNEYS), 2))
+    def test_a_phone_that_does_not_come_back_ends_at_the_time_limit(self):
+        clock = iter(range(0, 100_000, 50))
+        self.patch(e2e.time, "monotonic", lambda: next(clock))
+        fake, code, _ = self.run_e2e(GOOD_BACKEND, winrun.Refused("no phone"))
+        self.assertEqual((code, fake.adb.call_args.args[:2]), (124, ("reverse", "--remove")))
+
+    def test_an_address_needs_no_forwarding_and_is_not_printed(self):
+        file = self.dir / "address"
+        file.write_text("https://laptop.invented.example\n")
+        file.chmod(0o600)
+        fake, code, text = self.run_e2e(GOOD_BACKEND, "at laptop.invented.example\nOK (2 tests)\n", "--address-file", str(file))
+        self.assertEqual((code, "invented.example" in text, "-e address https://laptop.invented.example" in self.ran[0]), (0, False, True))
+        self.assertFalse([call for call in fake.adb.call_args_list if "reverse" in call.args])
+        file.chmod(0o644)
+        self.assertEqual(quiet(e2e.main, ["--backend", self.backend(), "--address-file", str(file)])[0], 2)
+
+    def test_every_journey_is_a_job_of_the_phone_in_a_new_process(self):
+        code = self.run_e2e(GOOD_BACKEND, "FAILURES!!!")[1]
+        self.assertEqual((code, [name in line for name, line in zip(e2e.JOURNEYS, self.ran)], len(self.ran)), (1, [True] * 4, 4))
+        for name, line in zip(e2e.JOURNEYS, self.ran):
+            self.assertIn("nohup setsid", line)
+            self.assertIn(f"am force-stop --user 0 {winrun.APP}", line)
+            self.assertNotIn(winrun.PERSONAL, line)
+            self.assertEqual(("pm grant" in line, "pm revoke" in line), (name == e2e.REMINDERS,) * 2)         # it is taken back on the phone
 
     def test_a_locked_phone_is_named_and_a_forwarding_from_before_stays(self):
-        fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "x: PHONE IS LOCKED\nFAILURES!!!", "ABC tcp:45000 tcp:45000\n")
+        fake, code, text = self.run_e2e(GOOD_BACKEND, "x: PHONE IS LOCKED\nFAILURES!!!", there="ABC tcp:45000 tcp:45000\n")
         self.assertEqual(code, 2)
         self.assertIn("unlock it", text)
-        self.assertEqual([c.args for c in fake.adb.call_args_list if c.args[0] == "reverse"],
-                         [("reverse", "tcp:45001", "tcp:45001"), ("reverse", "--remove", "tcp:45001")])
+        self.assertFalse([c for c in fake.adb.call_args_list if c.args[0] == "reverse"])
 
     def test_arguments(self):
         for extra in (["--class", "x; rm"], ["--class", "com.bank.Test"], ["--timeout", "9999"]):

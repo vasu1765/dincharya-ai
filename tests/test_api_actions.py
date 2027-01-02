@@ -30,6 +30,15 @@ class FormTests(unittest.TestCase):
             with self.subTest(form):
                 self.assertEqual(forms.form_of(saved(form)), forms.repeat(form))
 
+    def test_a_plain_year_on_29_february_can_be_changed(self):
+        """Made in Telegram. It waits for the next leap year, and the form has to say so."""
+        facts = dict(saved({"kind": "daily"}), frequency="yearly", starts="2028-02-29", gregorian=None)
+        form = forms.form_of(facts)
+        self.assertEqual(form, {"kind": "yearly", "from": "2028-02-29", "short_months": "skip"})
+        self.assertEqual(forms.repeat(form), form)
+        self.assertEqual(forms.request("Yoga", "08:00", form, NOW)["activity"]["recurrence_rule"]["start_date"], "2028-02-29")
+        self.assertEqual(forms.shape(facts, planned=True)["first"], "2028-02-29T07:30:00+05:30")
+
     def test_first_date(self):
         def first(form, at="07:30"):
             return saved(form, at)["starts"]
@@ -54,6 +63,21 @@ class FormTests(unittest.TestCase):
             with self.subTest(form), self.assertRaises(Invalid):
                 forms.repeat(form)
         self.assertNotIn("short_months", forms.repeat({"kind": "monthly", "days": [5], "short_months": "clamp"}))       # it changes nothing there
+
+    def test_invisible_joiners_belong_to_hindi_and_emoji(self):
+        """ZWJ and ZWNJ are part of words and of one emoji. Everything else that is invisible stays refused, and they alone are no title."""
+        from dincharya import intents
+        for name in ("शक्\u200dति पूजा", "श्री\u200cमान भोज", "Family 👨\u200d👩\u200d👧 dinner"):
+            self.assertEqual(forms.title(name), name)
+            self.assertEqual(actions.kinds()["text.send"].check({"text": name + " tomorrow at 5 PM"})["text"], name + " tomorrow at 5 PM")
+            for text in (f"{name} tomorrow at 5 PM", f"Schedule {name} tomorrow at 5 PM", f'Schedule "{name}" on 2027-02-10 at 5 PM', f"कल शाम 5 बजे {name}"):
+                meant = intents.understand(text, NOW)
+                self.assertTrue(meant is None or f'Schedule "{name}" on 2027-02-10 at 17:00' == meant.text, ascii((text, meant)))
+        for wrong in ("\u200d", "\u200c \u200d", "a\u200bb", "a\u202eb", "a\nb", "a\x00b", "a\ufeffb"):
+            with self.subTest(ascii(wrong)), self.assertRaises(Invalid):
+                forms.title(wrong)
+            with self.assertRaises(Invalid):
+                actions.kinds()["text.send"].check({"text": wrong})
 
     def test_side_of_a_preview(self):
         side = forms.shape(saved({"kind": "weekly", "weekdays": [1, 3]}), planned=True)
@@ -131,6 +155,66 @@ class InboxTests(unittest.TestCase):
         self.assertEqual(actions.Inbox.carry_out(kind._replace(look=lambda *_: {"found": 1}), do, {}, True), {"found": 1})
         with self.assertRaises(Refused):
             actions.Inbox.carry_out(None, do, {}, False)
+
+    def serve(self, kind, *, attempts=1, late=False):
+        """One request through Inbox.serve. Returns (result, refusal) as stored."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        stored, rows = [], [(RULE, "a.kind", {}, 2**62, attempts, late)]
+
+        class Conn:
+            def execute(self, sql, args=()):
+                if "app_done" in sql:
+                    stored.append(tuple(value and value.obj for value in args[3:]))
+                return SimpleNamespace(fetchone=lambda: rows.pop() if "app_take" in sql and rows else None)
+        review = SimpleNamespace(conn=Conn(), owner=101, bot=102)
+        with patch.object(actions, "kinds", lambda: {"a.kind": kind}), patch.object(actions, "log"):
+            actions.Inbox(review, lambda: NOW).serve()
+        return stored[0] if stored else None
+
+    def test_review_an_interrupted_sentence_is_not_called_not_executed(self):
+        """Review M12: attempt 2 means that the bot ended while it ran. "Nothing was changed" may then be false."""
+        from dincharya.actions import changes
+        for kind in ("text.send", "choice"):
+            with self.subTest(kind):
+                _, refusal = self.serve(changes.KINDS[kind], attempts=2, late=True)
+                self.assertNotEqual(refusal["code"], "not_executed")
+
+    def test_review_one_database_error_does_not_lose_a_done_of_the_phone(self):
+        """Review M12: a receipt has seven days and three attempts. One timeout must not be its final answer: the phone then drops it."""
+        from dincharya.actions import notify
+
+        def timeout(do, fields):
+            raise TimeoutError("lock timeout")
+        stored = self.serve(notify.KINDS["reminder.done"]._replace(run=timeout))
+        self.assertIsNone(stored, f"refused for good: {stored}")
+
+    def test_an_error_comes_again_after_a_pause_three_times(self):
+        """A receipt has minutes between its attempts; a form, for which the app waits, seconds. What saves at once never comes again."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        def broken(do, fields):
+            raise TimeoutError
+        for lifetime, once, wanted in ((7 * 86400, False, [15, 300, "internal"]), (60, False, [1, 3, "internal"]), (60, True, ["internal"] * 3)):
+            seen = []
+            for attempt in (1, 2, 3):
+                rows = [(RULE, "a.kind", {}, 2**62, attempt, False), (RULE, "other", {}, 2**62 + 1, 1, False)]
+
+                def execute(sql, args=()):
+                    if "app_later" in sql:
+                        seen.append(args[3])
+                    elif "app_done" in sql and args[4]:
+                        seen.append(args[4].obj["code"])
+                    elif "app_done" in sql:
+                        others.append(args[3].obj)
+                    return SimpleNamespace(fetchone=lambda: rows.pop(0) if "app_take" in sql and rows else None)
+                others, review = [], SimpleNamespace(conn=SimpleNamespace(execute=execute), owner=101, bot=102)
+                found = {"a.kind": actions.Kind(None, broken, lifetime, once=once), "other": actions.Kind(None, lambda *_: {"ran": 1})}
+                with patch.object(actions, "kinds", lambda: found), patch.object(actions, "log"):
+                    actions.Inbox(review, lambda: NOW).serve()
+                self.assertEqual(others, [{"ran": 1}])                 # and the next one did not wait
+            self.assertEqual(seen, wanted)
 
 
 if __name__ == "__main__":

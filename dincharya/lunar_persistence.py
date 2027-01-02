@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-from dincharya.lunar_intent import Clarify, FIELDS
+from dincharya.lunar_intent import Clarify, FIELDS, printable
 from dincharya.recurring_intent import clock_text, notification
 
 MAX_ARTIFACT = 65536
@@ -113,7 +113,7 @@ def parse_command(text):
     profile, policy, clock, title = match.groups()
     clock = clock_text(clock)
     title = title.strip()
-    if not title or not title.isprintable():
+    if not title or not printable(title):
         raise Clarify("Use a plain appointment title.")
     duration, offsets = None, None
     for option in options:

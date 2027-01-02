@@ -23,6 +23,8 @@ data class RemindersState(
     val checkedAt: OffsetDateTime? = null,
     val unsent: List<Unsent> = emptyList(),
     val missing: Set<Missing> = emptySet(),
+    /** The phone was chosen, but nothing rings here until the laptop answers again. */
+    val stopped: Boolean = false,
 )
 
 /** The reminders of this phone as the pages need them. Package N has them; the app joins the two in one place. */

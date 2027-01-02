@@ -70,6 +70,7 @@ internal fun Problem.inWords(): String = stringResource(
     when (this) {
         Problem.NotConnected -> R.string.settings_problem_no_token
         Problem.NotReachable -> R.string.settings_problem_not_reachable
+        Problem.ServiceAway -> R.string.link_service_away
         Problem.TokenRefused -> R.string.settings_problem_token
         Problem.DatabaseAway -> R.string.settings_problem_database
         Problem.NotReady -> R.string.settings_problem_not_ready

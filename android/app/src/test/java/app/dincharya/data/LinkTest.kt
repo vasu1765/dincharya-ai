@@ -229,6 +229,12 @@ class LinkTest {
     }
 
     @Test
+    fun `Tailscale answers for a service that does not run, and nobody knows whether it got the action`() = runTest {
+        for (status in listOf(502, 504)) assertEquals(Sent.Unknown(Problem.ServiceAway), laptop(way = Inbox(ApiError(status))).send(action))
+        assertEquals(Sent.Unknown(Problem.ServiceAway), laptop(way = Inbox(ApiError(502))).look(action.id))
+    }
+
+    @Test
     fun `a receiver has its limit, for an action and for a read`() = runTest {
         val laptop = laptop(way = Inbox(60_000L, 60_000L, "done"))
         val start = testScheduler.currentTime

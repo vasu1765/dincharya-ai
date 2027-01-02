@@ -113,6 +113,10 @@
     <string name="ask_now">Abhi poochhein</string>
     <string name="t_offline">Laptop se connection nahi hai. Kuch save nahi hua.</string>
     <string name="entries_stay">Aapka likha yahin hai.</string>
+    <string name="telegram_away">laptop us tak nahi pahunch raha</string>
+    <string name="telegram_refused">bot ko mana karta hai. Laptop par uska token dekhein</string>
+    <string name="telegram_second">koi doosra program bot ke messages padh raha hai. Reminders phir bhi jaate hain</string>
+    <string name="t_service_away">Laptop mila, par app ki service nahi chal rahi. Kuch save nahi hua.</string>
     <string name="t_not_connected">Yeh phone laptop se juda nahi hai. Kuch save nahi hua.</string>
     <string name="t_not_run">Laptop ne yeh nahi kiya. Kuch nahi badla. Phir koshish karein.</string>
     <string name="t_expired">Kuch save nahi hua. Preview 15 minute se purana tha.</string>
@@ -128,6 +132,7 @@
     <string name="skip_date">Ise chhodein</string>
     <string name="skip_note">Baaki tareekhein rehti hain</string>
     <string name="bring_back">Ise wapas layein</string>
+    <string name="bring_back_date">%1$s wapas laayein</string>
     <string name="bring_back_note">Jaisa schedule mein hai</string>
     <string name="change_it">Badlein</string>
     <string name="change_note">Naam, samay, repeat, avadhi, reminders</string>
@@ -155,6 +160,7 @@
     <string name="closed_unknown">Laptop ke bina nahi dikhta ki iska kya hua.</string>
     <string name="check_again">Phir check karein</string>
     <string name="unfinished_saved">“%1$s” save ho gaya tha. Band karein</string>
+    <string name="unfinished_error">“%1$s”: laptop par error aaya, isliye pata nahi ki yeh save hua ya nahi. Phir se likhne se pehle dekh lein. Band karein</string>
     <string name="unfinished_not">“%1$s” save nahi hua tha. Band karein</string>
     <string name="ask_intro_change">Kisi din, Panchang, schedule, routine ya bill ke baare mein poochhein. Ya batayein ki kya badalna hai: save se pehle aap use dekhte hain.</string>
     <string name="settings_shared_note">Is phone aur Telegram dono ke liye. Usual reminders aur avadhi sirf naye schedules par lagu hain.</string>
@@ -189,6 +195,10 @@
     <string name="alarm_sign">Screen ke upar alarm ka nishaan normal hai: reminder laga hai.</string>
     <string name="stays_telegram">Subah ka message aur chintan ka sawaal abhi Telegram mein hi aate hain.</string>
     <string name="may_not_ring">Ho sakta hai yeh phone na baje. Telegram reminders bhejta hai.</string>
+    <string name="phone_stopped">Jab tak laptop phir jawab nahi deta, is phone par reminders nahi bajte. Laptop par bot chalta rahe, to Telegram unhein bhejta hai.</string>
+    <string name="reminder_plain">ek reminder</string>
+    <string name="forget_unsent">Is phone se %1$d baar Done ya Later abhi laptop tak nahi pahuncha. Woh kho jayega.</string>
+    <string name="forgetting">Laptop ko bata rahe hain, phir token hatega</string>
     <string name="missing_other">Doosra phone bajta hai. Iske liye phir chunein.</string>
     <string name="missing_permission">Notifications ki permission nahi hai</string>
     <string name="missing_channel">Reminder ke notifications band hain</string>

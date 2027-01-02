@@ -113,6 +113,10 @@
     <string name="ask_now">अभी पूछें</string>
     <string name="t_offline">लैपटॉप से कनेक्शन नहीं है। कुछ सेव नहीं हुआ।</string>
     <string name="entries_stay">आपका लिखा यहीं है।</string>
+    <string name="telegram_away">लैपटॉप उस तक नहीं पहुँच रहा</string>
+    <string name="telegram_refused">बॉट को मना करता है। लैपटॉप पर उसका टोकन देखें</string>
+    <string name="telegram_second">कोई दूसरा प्रोग्राम बॉट के संदेश पढ़ रहा है। रिमाइंडर फिर भी जाते हैं</string>
+    <string name="t_service_away">लैपटॉप मिला, पर ऐप की सेवा नहीं चल रही। कुछ सेव नहीं हुआ।</string>
     <string name="t_not_connected">यह फ़ोन लैपटॉप से जुड़ा नहीं है। कुछ सेव नहीं हुआ।</string>
     <string name="t_not_run">लैपटॉप ने यह नहीं किया। कुछ नहीं बदला। फिर कोशिश करें।</string>
     <string name="t_expired">कुछ सेव नहीं हुआ। जाँच 15 मिनट से पुरानी थी।</string>
@@ -128,6 +132,7 @@
     <string name="skip_date">इसे छोड़ें</string>
     <string name="skip_note">बाकी तारीख़ें रहती हैं</string>
     <string name="bring_back">इसे वापस लाएँ</string>
+    <string name="bring_back_date">%1$s वापस लाएँ</string>
     <string name="bring_back_note">जैसा शेड्यूल में है</string>
     <string name="change_it">बदलें</string>
     <string name="change_note">नाम, समय, दोहराव, अवधि, रिमाइंडर</string>
@@ -155,6 +160,7 @@
     <string name="closed_unknown">लैपटॉप के बिना नहीं दिखता कि इसका क्या हुआ।</string>
     <string name="check_again">फिर जाँचें</string>
     <string name="unfinished_saved">“%1$s” सेव हो गया था। बंद करें</string>
+    <string name="unfinished_error">“%1$s”: लैपटॉप पर गड़बड़ी हुई, इसलिए पता नहीं कि यह सेव हुआ या नहीं। फिर से लिखने से पहले देख लें। बंद करें</string>
     <string name="unfinished_not">“%1$s” सेव नहीं हुआ था। बंद करें</string>
     <string name="ask_intro_change">किसी दिन, पंचांग, शेड्यूल, दिनचर्या या बिल के बारे में पूछें। या बताएँ कि क्या बदलना है: सेव से पहले आप उसे देखते हैं।</string>
     <string name="settings_shared_note">इस फ़ोन और Telegram दोनों के लिए। हमेशा के रिमाइंडर और अवधि सिर्फ़ नए शेड्यूल पर लागू हैं।</string>
@@ -189,6 +195,10 @@
     <string name="alarm_sign">स्क्रीन के ऊपर अलार्म का निशान सामान्य है: रिमाइंडर लगा है।</string>
     <string name="stays_telegram">सुबह का संदेश और चिंतन का सवाल अभी Telegram में ही आते हैं।</string>
     <string name="may_not_ring">हो सकता है यह फ़ोन न बजे। Telegram रिमाइंडर भेजता है।</string>
+    <string name="phone_stopped">जब तक लैपटॉप फिर जवाब नहीं देता, इस फ़ोन पर रिमाइंडर नहीं बजते। लैपटॉप पर बॉट चलता रहे, तो Telegram उन्हें भेजता है।</string>
+    <string name="reminder_plain">एक रिमाइंडर</string>
+    <string name="forget_unsent">इस फ़ोन से %1$d बार “हो गया” या “बाद में” अभी लैपटॉप तक नहीं पहुँचा। वह खो जाएगा।</string>
+    <string name="forgetting">लैपटॉप को बता रहे हैं, फिर टोकन हटेगा</string>
     <string name="missing_other">दूसरा फ़ोन बजता है। इसके लिए फिर चुनें।</string>
     <string name="missing_permission">नोटिफ़िकेशन की अनुमति नहीं है</string>
     <string name="missing_channel">रिमाइंडर के नोटिफ़िकेशन बंद हैं</string>

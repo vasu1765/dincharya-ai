@@ -8,6 +8,7 @@ import sys
 
 MINUTE = 60
 ATTEMPTS = 3
+PAUSES, LONG_PAUSES = (1, 3), (15, 300)         # seconds after an error, before the second and the third attempt: the app waits, or a receipt may take days
 MESSAGES = {
     "changed": "This changed in the meantime.",
     "expired": "This preview is older than 15 minutes.",
@@ -17,11 +18,12 @@ MESSAGES = {
     "mismatch": "This is not the preview that was shown.",
     "not_found": "This is not there any more.",
     "not_executed": "The bot did not run in time, so nothing was changed.",
-    "internal": "An error on the laptop. Look at the schedule again.",
+    "internal": "An error on the laptop. It may have been saved, so look first.",
 }
 
+# `once`: it can save at once and cannot be recognised when it comes again, so it never runs a second time.
 # `look`: for a request whose time is over and that may have been carried out already. It only reads and returns the result, or None.
-Kind = namedtuple("Kind", "check run lifetime look", defaults=(MINUTE, None))
+Kind = namedtuple("Kind", "check run lifetime look once", defaults=(MINUTE, None, False))
 # `request`: a number for this action that no Telegram update can have; the same again if the bot ended before its answer was stored.
 Do = namedtuple("Do", "conn owner bot now action request review fresh")
 
@@ -66,7 +68,7 @@ class Inbox:
         return self.conn.execute("SELECT beta.app_number(%s,%s)", self.who).fetchone()[0]
 
     def serve(self, stopped=lambda: False):
-        """Work off what waits. An error of one request is its answer; only one that leaves the journal open ends the runtime."""
+        """Work off what waits. An error of one request ends nothing else; only one that leaves the journal open ends the runtime."""
         from psycopg.types.json import Jsonb
         now = self.clock()
         if now.timestamp() > self.cleaned + 3600:
@@ -76,10 +78,12 @@ class Inbox:
             row = self.conn.execute("SELECT * FROM beta.app_take(%s,%s)", self.who).fetchone()
             if row is None:
                 return
-            action, kind, body, request, _, late = row
-            result = refusal = None
+            action, kind, body, request, attempt, late = row
+            result, refusal, known = None, None, kinds().get(kind)
             try:
-                result = self.carry_out(kinds().get(kind), Do(self.conn, *self.who, self.clock(), action, request, self.review, self.number), body, late)
+                if known and known.once and attempt > 1:
+                    raise Refused("internal")
+                result = self.carry_out(known, Do(self.conn, *self.who, self.clock(), action, request, self.review, self.number), body, late)
             except Refused as refused:
                 refusal = dict(code=refused.code, message=refused.message, **({"preview": refused.preview} if refused.preview else {}))
             except Exception as error:
@@ -87,6 +91,10 @@ class Inbox:
                 journal = getattr(self.review, "journal_application", None)
                 if journal is not None:
                     journal.operations.journal.require_settled_operations()
+                if attempt < ATTEMPTS and not known.once:       # it stays open and comes again after a pause; the others go on
+                    seconds = (PAUSES if known.lifetime <= MINUTE else LONG_PAUSES)[attempt - 1]
+                    self.conn.execute("SELECT beta.app_later(%s,%s,%s,%s)", (*self.who, action, seconds))
+                    continue
                 refusal = dict(code="internal", message=MESSAGES["internal"])
             self.conn.execute("SELECT beta.app_done(%s,%s,%s,%s,%s)", (*self.who, action, result and Jsonb(result), refusal and Jsonb(refusal)))
 

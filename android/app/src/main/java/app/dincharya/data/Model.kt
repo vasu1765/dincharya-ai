@@ -40,7 +40,15 @@ enum class DatabaseState { Ok, Unavailable, NotReady, Other }
 object DatabaseStates : Codes<DatabaseState>("DatabaseState", DatabaseState.entries, DatabaseState.Other)
 
 @Serializable
-data class Bot(val receiving: Boolean, val sending: Boolean)
+data class Bot(val receiving: Boolean, val sending: Boolean, /** Null: not known, or a service before this. */ val telegram: TelegramLook? = null)
+
+/** What Telegram last said to the bot. [code]: 401 for a token that does not count, 409 for a second reader. */
+@Serializable
+data class TelegramLook(val state: TelegramState, val code: Int?, val since: OffsetDateTime)
+
+@Serializable(with = TelegramStates::class)
+enum class TelegramState { Ok, Away, Refused, Other }
+object TelegramStates : Codes<TelegramState>("TelegramState", TelegramState.entries, TelegramState.Other)
 
 @Serializable
 data class ReminderHealth(
@@ -115,7 +123,17 @@ data class Schedule(
     val next: OffsetDateTime?,
     /** From M12 on: the rule in the form of WRITES.md section 2, for the form that changes it. */
     val repeat: JsonObject? = null,
+    /** The dates ahead that differ from the rule and can go back. Null from a service before this. */
+    val changed: List<ChangedDate>? = null,
 )
+
+/** [starts] is what `date.restore` takes: of a moved date where it is now. [backTo]: where it goes then. */
+@Serializable
+data class ChangedDate(val kind: ChangedKind, val starts: OffsetDateTime, val backTo: OffsetDateTime)
+
+@Serializable(with = ChangedKinds::class)
+enum class ChangedKind { Skipped, Moved, Other }
+object ChangedKinds : Codes<ChangedKind>("ChangedKind", ChangedKind.entries, ChangedKind.Other)
 
 @Serializable(with = ScheduleStates::class)
 enum class ScheduleState { Active, Paused, Other }

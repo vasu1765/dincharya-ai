@@ -39,6 +39,8 @@ import app.dincharya.change.changes
 import app.dincharya.core.IST
 import app.dincharya.data.AppData
 import app.dincharya.data.Appointment
+import app.dincharya.data.ChangedDate
+import app.dincharya.data.ChangedKind
 import app.dincharya.data.DateText
 import app.dincharya.data.Schedule
 import app.dincharya.data.ScheduleKind
@@ -155,7 +157,7 @@ internal fun ScheduleActions(model: ScheduleModel, one: Schedule, date: Appointm
         val at = date.starts.inIndia()
         SectionTitle(stringResource(R.string.this_date, words.shortDate(at.toLocalDate(), now.inIndia().toLocalDate())))
         val starts = date.starts.asText()
-        val moved = one.time != null && at.toLocalTime() != one.time
+        val moved = one.changed?.any { it.kind == ChangedKind.Moved && it.starts.isEqual(date.starts) } ?: (one.time != null && at.toLocalTime() != one.time)
         if (!date.cancelled) {
             ActionLine(R.drawable.event, stringResource(R.string.move_date), stringResource(R.string.move_note)) {
                 model.change.clear()
@@ -178,6 +180,15 @@ internal fun ScheduleActions(model: ScheduleModel, one: Schedule, date: Appointm
     }
     if (one.state == ScheduleState.Paused) ActionLine(R.drawable.play_arrow, stringResource(R.string.resume_it), null) { model.all("schedule.resume", one) }
     if (one.state != ScheduleState.Other) ActionLine(R.drawable.close, stringResource(R.string.cancel_it), stringResource(R.string.cancel_note)) { model.all("schedule.cancel", one) }
+}
+
+/** One of the dates ahead that differ from the rule, with its way back. */
+@Composable
+internal fun ChangedDateLine(model: ScheduleModel, one: Schedule, date: ChangedDate, today: LocalDate) {
+    val words = words()
+    fun at(moment: OffsetDateTime) = moment.inIndia().let { "${words.shortDate(it.toLocalDate(), today)}, ${words.time(it)}" }
+    val now = if (date.kind == ChangedKind.Skipped) stringResource(R.string.skipped_date) else stringResource(R.string.move_from, at(date.starts))
+    ActionLine(R.drawable.undo, stringResource(R.string.bring_back_date, at(date.backTo)), now) { model.date("date.restore", one, date.starts.asText()) }
 }
 
 /** An icon, what happens, and what it means. Null [onClick]: only said. */

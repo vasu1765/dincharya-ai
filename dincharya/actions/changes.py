@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from dincharya.actions import MESSAGES, Invalid, Kind, Refused
 from dincharya.actions import forms
+from dincharya.lunar_intent import printable
 
 SHOWN = ("preview_id", "revision", "digest")
 TIMED = ("title", "time", "repeat", "duration_minutes", "reminders_before")
@@ -62,7 +63,7 @@ def check_settings(fields):
 def check_text(fields):
     forms.only(fields, "text")
     text = fields.get("text")
-    if not isinstance(text, str) or not text.strip() or len(text) > 1000 or not all(c.isprintable() for c in text.strip()):
+    if not isinstance(text, str) or not text.strip() or len(text) > 1000 or not printable(text.strip()):
         raise Invalid("text must be one line of 1 to 1000 characters")
     return dict(text=text.strip())
 
@@ -393,6 +394,6 @@ KINDS = {
     "schedule.create": Kind(check_create, create), "schedule.change": Kind(check_change, about(change)), "schedule.cancel": Kind(check_state, about(cancel)),
     "schedule.pause": Kind(check_state, about(switch("pause"))), "schedule.resume": Kind(check_state, about(switch("resume"))),
     "date.skip": Kind(check_date(), date_change), "date.move": Kind(check_date("to"), date_change), "date.restore": Kind(check_date(), date_restore),
-    "settings.change": Kind(check_settings, change_settings), "text.send": Kind(check_text, send_text), "choice": Kind(check_choice, choose),
+    "settings.change": Kind(check_settings, change_settings), "text.send": Kind(check_text, send_text, once=True), "choice": Kind(check_choice, choose, once=True),
     "preview.confirm": Kind(check_confirm, confirm, look=look), "preview.decline": Kind(check_decline, decline),
 }

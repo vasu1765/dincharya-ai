@@ -116,6 +116,9 @@ class AndroidDevice(private val context: Context) : Device {
 
     override fun hide(reminderId: String) = notifications.cancel(reminderId, 1)
 
+    /** This app shows no other notifications. */
+    override fun hideAll() = notifications.cancelAll()
+
     override fun showOverdue(count: Int) {
         val texts = texts()
         notifications.notify(OVERDUE, 2, builder(texts).setContentTitle(texts.getQuantityString(R.plurals.reminders_overdue, count, count)).setAutoCancel(true).build())
