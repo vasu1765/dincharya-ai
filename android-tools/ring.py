@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does a reminder ring on the phone, and how late? Only the lab app, with an invented reminder and without a laptop.
 
-    ring.py                  the cases below, about two minutes each. The phone must not be in use: the screen goes off.
+    ring.py                  the cases below, about two minutes each, Doze 42. The phone must not be in use: the screen goes off.
     ring.py --case doze      one of them
     ring.py before-restart   prepares a restart; then the owner restarts and unlocks the phone
     ring.py after-restart    looks what happened, within 25 minutes
@@ -20,10 +20,10 @@ import install
 import winrun
 
 CASES = {"background": "screen on, another app in front", "off": "screen off", "killed": "screen off, process ended",
-         "doze": "screen off, process ended, Doze forced"}
+         "doze": "screen off, process ended, deep Doze forced"}
 BOOK = "no_backup/reminders.json"
 IST = timezone(timedelta(hours=5, minutes=30))
-SOON, LATER = 100, 1500              # seconds from the installation to the due time
+SOON, LATER, DEEP = 100, 1500, 2400  # seconds from the preparation to the due time. Nearer than half an hour Android refuses deep Doze
 
 
 def book(now, due):
@@ -94,7 +94,7 @@ class Lab:
 
 
 def run(lab, case):
-    due = lab.prepare(SOON)["900"]
+    due = lab.prepare(DEEP if case == "doze" else SOON)["900"]
     lab.shell("input keyevent KEYCODE_HOME")
     if case != "background":
         lab.shell("input keyevent KEYCODE_SLEEP")
@@ -104,11 +104,17 @@ def run(lab, case):
         time.sleep(2)
         if lab.phone.pid():
             print("  note: the process still lives")
-    idle = lab.shell("dumpsys deviceidle force-idle").strip().splitlines()[-1] if case == "doze" else ""
+    idle = ""
+    if case == "doze":
+        # The phone ends it by itself too, if this computer loses it.
+        lab.shell(f"nohup sh -c 'sleep {DEEP + 120}; dumpsys deviceidle unforce' >/dev/null 2>&1 &")
+        idle = lab.shell("dumpsys deviceidle force-idle").strip().splitlines()[-1]
+        if "deep idle mode" not in idle:
+            raise winrun.Refused("no deep Doze: " + idle)
     left = (due - lab.now()).total_seconds()
     if left < 5:
         raise winrun.Refused("the preparation took too long")
-    print(f"{case}: {CASES[case]}. {idle} Due in {left:.0f} s", flush=True)
+    print(f"{case}: {CASES[case]}. {idle}. Due in {left:.0f} s", flush=True)
     time.sleep(left + 15)
     seconds, shown = late(lab.saved(), "900"), lab.on_screen("900")
     passed = seconds is not None and seconds <= 10 and shown
