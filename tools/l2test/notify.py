@@ -300,17 +300,17 @@ def phone_rows(env):
 def shown_counts(env):
     """What the phone showed counts as sent: the date cannot be skipped, moved or put back any more, and the export says so."""
     wrong = []
-    for channel in ("phone_first", "both"):
+    for channel, hour in (("phone_first", "02"), ("both", "05")):
         phone = choose(env, channel)
         name = f"Date {actions.tag()}"
-        rule = actions.make(env, name, "02:07", reminders_before=[15])
-        day, moved = (f"{actions.ahead(4)}T{time_}:00+05:30" for time_ in ("02:07", "03:33"))
+        rule = actions.make(env, name, f"{hour}:07", reminders_before=[15])
+        day, moved = (f"{actions.ahead(4)}T{time_}:00+05:30" for time_ in (f"{hour}:07", f"{hour}:33"))
         actions.done(actions.confirm(env, actions.done(actions.act(env, "date.move", dict(schedule_id=rule, starts=day, to=moved)))), "saved")
         slot, = env.q("SELECT s.id FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s AND o.starts=%s AND o.enabled", (rule, moved))[0]
         old = actions.done(actions.act(env, "date.skip", dict(schedule_id=rule, starts=moved)))
         receipt(env, "shown", phone, str(slot))
         actions.confirm(env, old)                               # a preview from before
-        for kind, more in (("date.skip", {}), ("date.move", {"to": f"{actions.ahead(4)}T04:44:00+05:30"}), ("date.restore", {})):
+        for kind, more in (("date.skip", {}), ("date.move", {"to": f"{actions.ahead(4)}T{hour}:44:00+05:30"}), ("date.restore", {})):
             got = actions.act(env, kind, dict(schedule_id=rule, starts=moved, **more))
             if (got["refusal"] or {}).get("code") != "reminder_sent":
                 wrong.append((channel, kind, got))
