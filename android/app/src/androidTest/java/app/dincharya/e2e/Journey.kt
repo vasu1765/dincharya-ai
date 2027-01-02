@@ -131,6 +131,7 @@ abstract class Journey {
     protected fun proves(command: String, vararg texts: String, millis: Long = 10_000): String {
         val end = System.currentTimeMillis() + millis
         while (true) {
+            compose.waitForIdle()                                        // in a rehearsal a pressed notification arrives only so
             val answer = backend(command)
             val missing = texts.filter { it !in answer }
             if (missing.isEmpty()) return answer

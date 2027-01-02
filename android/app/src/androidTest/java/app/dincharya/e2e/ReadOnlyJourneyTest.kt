@@ -80,10 +80,10 @@ class ReadOnlyJourneyTest : Journey() {
         see("Call the bank", "Walk")
         for (part in listOf(R.string.learning, R.string.routines, R.string.bills, R.string.reflection)) see(word(part))
         see(unpaid)
-        press("5:30 PM")                                                 // the row of Walk; its name also stands in Routines
+        press("Call the bank")                                           // Walk is only there when the backend started before 5:30 PM
         see(word(R.string.fact_reminders), word(R.string.at_start))
         back()
-        see("Walk")
+        see("Call the bank")
     }
 
     @Test
