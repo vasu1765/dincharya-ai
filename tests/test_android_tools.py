@@ -1,5 +1,6 @@
 """The Android scripts without a phone or an SDK. Real Windows calls run only with DINCHARYA_WINDOWS_TESTS=1."""
 import contextlib
+from datetime import datetime, timedelta
 import importlib
 import io
 import json
@@ -103,16 +104,33 @@ class DeviceCases(Base):
                 longrun.airplane(lab, None)
             lab.background.assert_not_called()
 
-    def test_a_live_process_cannot_count_as_recovery_and_the_phone_is_cleaned(self):
+    def test_a_case_that_does_not_prove_its_state_fails_and_the_phone_is_cleaned(self):
+        now = datetime(2030, 1, 1, tzinfo=ring.IST)
+        due = now + timedelta(seconds=100)
+        good = "mWakefulness=Dozing pid= deep=IDLE"
+        for case, line, code in (("killed", good, 0), ("killed", "mWakefulness=Asleep pid=111 deep=ACTIVE", 1), ("killed", "", 1),
+                                 ("off", "mWakefulness=Awake pid= deep=IDLE", 1), ("doze", "mWakefulness=Asleep pid= deep=ACTIVE", 1),
+                                 ("doze", good, 0), ("background", "mWakefulness=Awake pid=111 deep=ACTIVE", 0)):
+            lab = mock.Mock()
+            lab.now.return_value = now
+            lab.prepare.return_value = {"900": due}
+            lab.saved.return_value = dict(receipts=[dict(what="Shown", at=str(due), reminder=dict(id="900", due=str(due)))])
+            noted = "".join(f"{int(now.timestamp()) + n} {words}\n" for n, words in ((50, good), (90, line)) if line)
+            lab.shell.side_effect = lambda text, **_: noted if text.startswith("cat ") else "Now forced in to deep idle mode"
+            self.patch(ring, "Lab", mock.Mock(return_value=lab))
+            self.patch(ring.time, "sleep", mock.Mock())
+            with self.subTest(case=case, line=line):
+                self.assertEqual(quiet(ring.main, ["--case", case])[0], code)
+                lab.clean.assert_called_once()
+
+    def test_nothing_is_changed_without_a_watcher_on_the_phone(self):
         lab = mock.Mock()
-        lab.shell.return_value = "mWakefulness=Asleep"
-        lab.prepare.return_value = {"900": None}
-        lab.phone.pid.return_value = "111"
+        lab.now.return_value = datetime(2030, 1, 1, tzinfo=ring.IST)
+        lab.prepare.return_value = {"900": lab.now() + timedelta(hours=1)}
+        lab.watch.side_effect = winrun.Refused("no watcher")
         self.patch(ring, "Lab", mock.Mock(return_value=lab))
-        code, _ = quiet(ring.main, ["--case", "killed"])
-        self.assertEqual(code, 2)
-        lab.shell.assert_called_with("input keyevent WAKEUP", check=False)
-        lab.clean.assert_called_once()
+        self.assertEqual(quiet(ring.main, ["--case", "doze"])[0], 2)
+        self.assertNotIn("force-idle", str(lab.mock_calls))
 
     def test_restart_preparation_failure_also_cleans_the_lab(self):
         lab = mock.Mock()

@@ -11,15 +11,15 @@ from .ux import ask, one, tag, tap
 LABELS = ["Later 10 min", "Later 1 hour", "Done"]
 
 
-def tomorrow(hour, minute=0):
-    day = datetime.now(IST).date() + timedelta(days=1)
+def tomorrow(hour, minute=0, days=1):
+    day = datetime.now(IST).date() + timedelta(days=days)
     return datetime(day.year, day.month, day.day, hour, minute, tzinfo=IST)
 
 
-def make(env, name, hour, reminders="at start", minute=0):
-    """(title, schedule) of one appointment tomorrow."""
+def make(env, name, hour, reminders="at start", minute=0, days=1):
+    """(title, schedule) of one appointment, tomorrow or later."""
     title = f"{name} {tag()}"
-    pid, _ = approve(env, f"Schedule {title} on {tomorrow(hour, minute):%Y-%m-%d} at {hour:02d}:{minute:02d}; {reminders}")
+    pid, _ = approve(env, f"Schedule {title} on {tomorrow(hour, minute, days):%Y-%m-%d} at {hour:02d}:{minute:02d}; {reminders}")
     return title, pid
 
 
