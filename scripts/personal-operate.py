@@ -620,10 +620,15 @@ def operate(it, clock=time.time, pause=time.sleep):
         it.stop.unlink()
         child, began = it.launch(), clock()
         it.note("running")
-        threading.Thread(target=tell_problems, args=(it, now, ends), daemon=True).start()
+        look = began                            # without internet the one try of this start waits for it, as long as this runtime lives
         say(f"Running. Next maintenance {when(due)}. Approval ends {when(ends)}."
             + (" That is soon: run renew." if ends - now < WARN else ""))
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
+            if look is not None and clock() >= look:
+                online, look = online or it.online(), clock() + 15
+                if online:
+                    threading.Thread(target=tell_problems, args=(it, now, ends), daemon=True).start()
+                    look = None
             pause(1)
         if os.path.lexists(it.stop) and not it.stopping:    # not ours: only the owner or another command lifts it again
             raise OwnStop("STOP was put in place")
