@@ -113,6 +113,7 @@
     <string name="ask_now">Abhi poochhein</string>
     <string name="t_offline">Laptop se connection nahi hai. Kuch save nahi hua.</string>
     <string name="entries_stay">Aapka likha yahin hai.</string>
+    <string name="t_bot_off">Sab padh sakte hain, par badlav ke liye bot chahiye, aur woh laptop par nahi chal raha. Kuch save nahi hua.</string>
     <string name="t_not_connected">Yeh phone laptop se juda nahi hai. Kuch save nahi hua.</string>
     <string name="t_not_run">Laptop ne yeh nahi kiya. Kuch nahi badla. Phir koshish karein.</string>
     <string name="t_expired">Kuch save nahi hua. Preview 15 minute se purana tha.</string>

@@ -215,6 +215,7 @@ internal fun TroubleText(state: ChangeState, modifier: Modifier = Modifier, stay
     val sentence = when (trouble) {
         Trouble.Offline -> stringResource(R.string.t_offline)
         Trouble.NotConnected -> stringResource(R.string.t_not_connected)
+        Trouble.BotOff -> stringResource(R.string.t_bot_off)
         Trouble.NotRun -> stringResource(R.string.t_not_run)
         Trouble.Expired -> stringResource(R.string.t_expired)
         Trouble.Changed -> stringResource(R.string.t_changed)
@@ -225,7 +226,7 @@ internal fun TroubleText(state: ChangeState, modifier: Modifier = Modifier, stay
     }
     val more = when {
         state.preview != null && (trouble == Trouble.Expired || trouble == Trouble.Changed) -> " " + stringResource(R.string.t_new_preview)
-        stays && (trouble == Trouble.Offline || trouble == Trouble.NotConnected) -> " " + stringResource(R.string.entries_stay)
+        stays && (trouble == Trouble.Offline || trouble == Trouble.NotConnected || trouble == Trouble.BotOff) -> " " + stringResource(R.string.entries_stay)
         else -> ""
     }
     MissingText(sentence + more, modifier)

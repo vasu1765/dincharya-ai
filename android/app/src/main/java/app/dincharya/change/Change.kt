@@ -23,7 +23,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Why there is no result, or another one than expected. */
-enum class Trouble { Offline, NotConnected, NotRun, Expired, Changed, Closed, Gone, Internal, Refused }
+enum class Trouble { Offline, NotConnected, BotOff, NotRun, Expired, Changed, Closed, Gone, Internal, Refused }
 
 enum class Work {
     Idle,
@@ -135,7 +135,7 @@ class Change(
                     }
                     is Look.NotHandedIn -> {
                         changes.unfinished.remove(now.id)                // the same id waits for the next tap
-                        val trouble = when (seen.problem) {
+                        val trouble = if (seen.code == "bot_off") Trouble.BotOff else when (seen.problem) {
                             Problem.NotReachable, Problem.NotFound -> Trouble.Offline
                             Problem.NotConnected, Problem.TokenRefused, Problem.BadAddress -> Trouble.NotConnected
                             else -> Trouble.Internal

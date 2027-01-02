@@ -113,6 +113,7 @@
     <string name="ask_now">Ask now</string>
     <string name="t_offline">No connection to the laptop. Nothing was saved.</string>
     <string name="entries_stay">Your entries stay here.</string>
+    <string name="t_bot_off">You can read everything, but changes need the bot, and it is not running on the laptop. Nothing was saved.</string>
     <string name="t_not_connected">This phone is not connected to the laptop. Nothing was saved.</string>
     <string name="t_not_run">The laptop did not do this. Nothing was changed. Try again.</string>
     <string name="t_expired">Nothing was saved. The preview was older than 15 minutes.</string>

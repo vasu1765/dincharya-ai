@@ -49,6 +49,7 @@ class FakeCalls : Calls {
             Sent.Answered(ActionAnswer("", "", ActionState.Refused, refusal = Refusal(code, message, preview?.let(::json))))
         val waiting: Sent = Sent.Answered(ActionAnswer("", "", ActionState.Waiting))
         val unknown: Sent = Sent.Unknown(Problem.NotReachable)
+        val botOff: Sent = Sent.NotSent(Problem.Unexpected, "bot_off", "The bot does not run now, so nothing was handed in")
         val offline: Sent = Sent.NotSent(Problem.NotReachable)
     }
 }

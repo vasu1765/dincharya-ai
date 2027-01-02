@@ -116,7 +116,7 @@ internal class AssistantModel(private val data: AppData, changes: Changes, handl
 
     /** The laptop reads the sentence again, now as a change, and answers with its preview. */
     private fun begin(exchange: app.dincharya.data.Exchange) {
-        settle()
+        if (changing != exchange.id) settle()                            // trying again keeps its id
         changing = exchange.id
         change.start("text.send", buildJsonObject { put("text", exchange.reply.text) }, exchange.reply.text)
     }

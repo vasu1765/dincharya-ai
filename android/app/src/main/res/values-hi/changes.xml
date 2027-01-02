@@ -113,6 +113,7 @@
     <string name="ask_now">अभी पूछें</string>
     <string name="t_offline">लैपटॉप से कनेक्शन नहीं है। कुछ सेव नहीं हुआ।</string>
     <string name="entries_stay">आपका लिखा यहीं है।</string>
+    <string name="t_bot_off">सब पढ़ा जा सकता है, पर बदलाव के लिए बॉट चाहिए, और वह लैपटॉप पर नहीं चल रहा। कुछ सेव नहीं हुआ।</string>
     <string name="t_not_connected">यह फ़ोन लैपटॉप से जुड़ा नहीं है। कुछ सेव नहीं हुआ।</string>
     <string name="t_not_run">लैपटॉप ने यह नहीं किया। कुछ नहीं बदला। फिर कोशिश करें।</string>
     <string name="t_expired">कुछ सेव नहीं हुआ। जाँच 15 मिनट से पुरानी थी।</string>

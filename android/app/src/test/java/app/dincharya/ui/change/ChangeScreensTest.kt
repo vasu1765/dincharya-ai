@@ -150,6 +150,16 @@ class ChangeScreensTest {
     }
 
     @Test
+    fun `with the bot off the form and the check say what is needed and stay`() {
+        form()
+        laptop.next += FakeCalls.botOff
+        field.performTextInput("Dentist tomorrow 4 pm"); press("Preview")
+        says("You can read everything, but changes need the bot"); says("Nothing was saved. Your entries stay here."); field.assertTextContains("Dentist tomorrow 4 pm")
+        press("Preview"); laptop.next += FakeCalls.botOff; far("Confirm").performClick()
+        says("it is not running on the laptop"); far("Confirm").performClick(); says("It is saved."); assertEquals(1, laptop.saved.size)
+    }
+
+    @Test
     fun `a typed form is not left without a question`() {
         form()
         field.performTextInput("Dentist"); compose.onNodeWithContentDescription("Back").performClick()

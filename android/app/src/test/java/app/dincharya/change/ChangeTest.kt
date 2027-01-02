@@ -82,6 +82,17 @@ class ChangeTest {
     }
 
     @Test
+    fun `with the bot off nothing was handed in, and the same id may go again`() = runTest {
+        val one = shown()
+        laptop.next += FakeCalls.botOff
+        one.confirm(); runCurrent()
+        assertEquals(Trouble.BotOff, one.state.trouble); assertEquals("Walk", one.state.preview!!.title); assertTrue(unfinished.list.value.isEmpty())
+        advanceTimeBy(60_000); assertEquals(2, laptop.sent.size)         // never again by itself
+        one.confirm(); runCurrent()
+        assertEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("created", one.state.saved!!.outcome)
+    }
+
+    @Test
     fun `another content has another id`() = runTest {
         laptop.next += offline
         val one = change()

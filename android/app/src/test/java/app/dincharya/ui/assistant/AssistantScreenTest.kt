@@ -1,5 +1,8 @@
 package app.dincharya.ui.assistant
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -27,6 +30,7 @@ import app.dincharya.ui.Recorder
 import app.dincharya.ui.assertReadable
 import app.dincharya.ui.dataOf
 import app.dincharya.ui.show
+import app.dincharya.ui.theme.DincharyaTheme
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -101,6 +105,20 @@ class AssistantScreenTest {
         ask("Move yoga to 8 AM tomorrow")                                // only the newest has buttons
         says("Dentist: Fri, 5 Mar 2027 at 4:00 PM"); compose.onNodeWithText("Don’t save").performScrollTo().performClick()
         says("Not saved."); assertEquals("preview.decline", laptop.sent.last().kind)
+    }
+
+    @Test
+    fun `with the bot off a wish says so in each language, and can be tried again`() {
+        val laptop = FakeCalls()
+        laptop.next += List(4) { FakeCalls.botOff }
+        var language by mutableStateOf(Language.Hindi)
+        compose.setContent { DincharyaTheme(false, language) { AssistantScreen(AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop), nav, "Move yoga to 8 AM tomorrow") } }
+        compose.onNodeWithContentDescription("भेजें").performClick(); says("बदलाव के लिए बॉट चाहिए")
+        language = Language.Hinglish; compose.waitForIdle(); says("badlav ke liye bot chahiye")
+        language = Language.English; compose.waitForIdle(); says("changes need the bot")
+        laptop.next.clear()
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        says("Not saved yet"); assertEquals(1, laptop.sent.map { it.id }.toSet().size)
     }
 
     @Test

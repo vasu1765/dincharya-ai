@@ -83,7 +83,7 @@ sealed interface Look {
     data object Waiting : Look
 
     /** It certainly never reached the laptop, so nothing was changed. */
-    data class NotHandedIn(val problem: Problem) : Look
+    data class NotHandedIn(val problem: Problem, val code: String? = null) : Look
 
     /** The connection broke: it may have been handed in. */
     data object Unsure : Look
@@ -91,7 +91,7 @@ sealed interface Look {
 
 /** Nothing is repeated here: [Change] decides that, with the same id. */
 internal suspend fun Calls.handIn(action: Action): Look = when (val sent = send(action)) {
-    is Sent.NotSent -> Look.NotHandedIn(sent.problem)
+    is Sent.NotSent -> Look.NotHandedIn(sent.problem, sent.code)
     is Sent.Answered -> sent.answer.read()
     is Sent.Unknown -> Look.Unsure
 }
