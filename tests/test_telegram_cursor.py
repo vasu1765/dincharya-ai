@@ -116,8 +116,18 @@ class Cursor(TestCase):
         self.assertFalse(self.ledger.rows)
 
     def test_a_repeated_look_after_a_lost_connection_confirms_nothing(self):
-        telegram, offsets = Mock(approval=SimpleNamespace(profile="daily")), []
+        self.repeated_look(None)
+
+    def test_it_confirms_nothing_while_the_app_is_served(self):
+        served = []
+        self.repeated_look(lambda: served.append(1))
+        self.assertTrue(served)
+
+    def repeated_look(self, meanwhile):
+        telegram, offsets = Mock(approval=SimpleNamespace(profile="daily"), meanwhile=meanwhile, reading=None), []
         telegram.stopped.return_value = False
+        telegram._beside = lambda *look: DailyTelegram._beside(telegram, *look)
+        self.addCleanup(lambda: telegram.reading and telegram.reading.shutdown())
 
         def request(method, body):
             offsets.append(body["offset"])
