@@ -39,7 +39,7 @@ def backend():
             until = time.monotonic() + 420
             while "\nready " not in "\n" + log.read_text():
                 if process.poll() is not None or time.monotonic() > until:
-                    raise winrun.Refused("the test backend did not start: " + log.read_text().strip()[-400:])
+                    raise winrun.Refused(f"the test backend did not start (exit {process.poll()}): " + log.read_text().strip()[-400:])
                 time.sleep(1)
             yield str(file)
         finally:
