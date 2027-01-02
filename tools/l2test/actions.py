@@ -412,7 +412,30 @@ def telegram_away(env):
     ask(env, "/rules started", "Started offline")
 
 
+def said_twice(env):
+    """Review M12: a sentence that saves at once, and the bot ends between that and the answer (the same step as in `crash`)."""
+    from . import arogya
+    arogya.switch(env)
+    arogya.track(env, "Stretching", 3)
+    count = "SELECT count(*) FROM beta.routine_record WHERE removed_at IS NULL AND minutes=30"
+    wrong = []
+    for hours, before in ((1, 1), (0, 2)):
+        key = str(uuid4())
+        done(act(env, "text.send", dict(text="stretching done 30 min"), key=key), "answer")
+        check(env.q(count) == [(before,)], f"saved {env.q(count)}")
+        env.kill_worker()
+        env.admin.execute("UPDATE beta.app_action SET state='running',attempts=1,finished=NULL,result=NULL,expires=now()+interval '40 seconds'-%s*interval '1 hour' WHERE id=%s", (hours, key))
+        env.boot()
+        found = result(env, key)
+        if env.q(count) != [(before,)]:
+            wrong.append(f"saved {env.q(count)[0][0] - before + 1} times")
+        if (found["refusal"] or {}).get("code") == "not_executed":
+            wrong.append("told that nothing was changed, but it was saved")
+    check(not wrong, str(wrong))
+
+
 OWN_DATABASE = [("L2-ACT-LUNAR", dict(lunar=PAN15), pan15_precheck)]
 CASES = [("L2-ACT-INBOX", inbox), ("L2-ACT-CREATE", create), ("L2-ACT-FORM", form_errors), ("L2-ACT-SETTINGS", defaults), ("L2-ACT-EDIT", edit), ("L2-ACT-DATE", one_date),
          ("L2-ACT-PROOF", proof), ("L2-ACT-EXPIRED", expired), ("L2-ACT-CRASH", crash), ("L2-ACT-BOTH", both), ("L2-ACT-ACROSS", across), ("L2-ACT-LUNAR", moon), ("L2-ACT-OVERLAP", overlaps), ("L2-ACT-BUSY", busy_day),
-         ("L2-ACT-TEXT", sentences), ("L2-ACT-AWAY", telegram_away), ("L2-ACT-OFF", bot_off)]
+         ("L2-ACT-TEXT", sentences), ("L2-ACT-AWAY", telegram_away), ("L2-ACT-OFF", bot_off),
+         ("L2-ACT-SAID-TWICE", said_twice)]

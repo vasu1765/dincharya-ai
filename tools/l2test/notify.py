@@ -236,5 +236,51 @@ def uncertain(env):
     check(state(env, slot) == "uncertain" and unsettled(env) >= 0, state(env, slot))
 
 
+def old_later(env):
+    """Review M12: the phone was away. Its Later of half an hour ago arrives, and the receipt of the second ringing follows a moment later."""
+    title, _, slot, phone = prepared(env, "Lyre", 4)
+    due(env, slot)
+    receipt(env, "shown", phone, slot)
+    mark, pressed = env.api.mark(), datetime.now(IST) - timedelta(minutes=30)
+    wish = tell(env, "later", phone, reminder=slot, at=pressed.isoformat(), minutes=10)
+    time.sleep(8)
+    tell(env, "shown", phone, reminder=slot, at=(pressed + timedelta(minutes=10)).isoformat(), repeat=wish["id"])
+    check(not named(env, mark, title), f"a backup without any wait: {[e['body']['text'] for e in named(env, mark, title)]}")
+
+
+def long_off(env):
+    """Review M12: the laptop was off for more than a day, and the phone rang from its alarm. Its receipt is still on the way."""
+    title, _, slot, phone = prepared(env, "Reed", 3)
+    env.stop_worker()
+    env.admin.execute("UPDATE beta.phone_choice SET armed_at=now()-interval '30 hours'")
+    due(env, slot, -3 * 3600)
+    mark = env.api.mark()
+    env.restart(kill=False)
+    time.sleep(9)
+    told = [e["body"]["text"] for e in env.api.since(mark, ("sendMessage",)) if title in e["body"]["text"]]
+    check(not told, f"told at once: {told}")
+
+
+def outage(env):
+    """Review M12: "both", and the internet is away while the phone rings at home and reports it. Nothing was missed."""
+    title, _, slot, phone = prepared(env, "Shawm", 2, "both")
+    env.api.outage()
+    try:
+        time.sleep(8)
+        due(env, slot, -6 * 60)
+        receipt(env, "shown", phone, slot)
+    finally:
+        mark = env.api.mark()
+        env.api.resume()
+    until = time.monotonic() + 30
+    while state(env, slot) == "pending" and time.monotonic() < until:
+        time.sleep(0.3)
+    env.admin.execute("UPDATE beta.trouble SET noted_at=now()-interval '3 hours' WHERE slot=%s", (int(slot),))
+    time.sleep(9)
+    told = [e["body"]["text"] for e in env.api.since(mark, ("sendMessage",)) if title in e["body"]["text"]]
+    check(not told, f"told as missed: {told}")
+
+
 CASES = [("L2-NOT-NEVER", never), ("L2-NOT-FIRST", first), ("L2-NOT-UNARMED", unarmed), ("L2-NOT-BOTH", both), ("L2-NOT-DONE", done),
-         ("L2-NOT-LATER", later), ("L2-NOT-NEWEST", newest), ("L2-NOT-CANCELLED", cancelled), ("L2-NOT-RESTART", restart), ("L2-NOT-UNCERTAIN", uncertain)]
+         ("L2-NOT-LATER", later), ("L2-NOT-NEWEST", newest), ("L2-NOT-CANCELLED", cancelled), ("L2-NOT-RESTART", restart), ("L2-NOT-UNCERTAIN", uncertain),
+         ("L2-NOT-OLD-LATER", old_later), ("L2-NOT-LONG-OFF", long_off), ("L2-NOT-OUTAGE", outage)]
