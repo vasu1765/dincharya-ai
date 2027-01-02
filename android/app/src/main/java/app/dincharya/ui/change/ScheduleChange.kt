@@ -57,6 +57,7 @@ import app.dincharya.ui.inIndia
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.buildJsonObject
@@ -70,6 +71,9 @@ internal data class Move(val starts: String, val date: LocalDate, val time: Loca
     val to: OffsetDateTime get() = date.atTime(time).atZone(IST).toOffsetDateTime()
 }
 
+/** With seconds, as the API writes it. */
+private fun OffsetDateTime.asText() = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(this)
+
 internal class ScheduleModel(private val handle: SavedStateHandle, changes: Changes, data: AppData) : ViewModel() {
     val change = Change(changes, viewModelScope, data.clock, handle) { move(null); data.repository.refresh() }
     var move by mutableStateOf(handle.get<String>("move")?.let { apiJson.decodeFromString(Move.serializer(), it) })
@@ -80,7 +84,7 @@ internal class ScheduleModel(private val handle: SavedStateHandle, changes: Chan
     fun all(kind: String, one: Schedule) =
         change.start(kind, buildJsonObject { put("schedule_id", one.id); put("revision", one.revision) }, one.title)
     fun date(kind: String, one: Schedule, starts: String, to: OffsetDateTime? = null) = change.start(
-        kind, buildJsonObject { put("schedule_id", one.id); put("starts", starts); if (to != null) put("to", "$to") }, one.title,
+        kind, buildJsonObject { put("schedule_id", one.id); put("starts", starts); if (to != null) put("to", to.asText()) }, one.title,
     )
 }
 
@@ -150,7 +154,7 @@ internal fun ScheduleActions(model: ScheduleModel, one: Schedule, date: Appointm
     if (date != null && !once && one.state == ScheduleState.Active && date.starts > now && !date.done) {
         val at = date.starts.inIndia()
         SectionTitle(stringResource(R.string.this_date, words.shortDate(at.toLocalDate(), now.inIndia().toLocalDate())))
-        val starts = "${date.starts}"
+        val starts = date.starts.asText()
         val moved = one.time != null && at.toLocalTime() != one.time
         if (!date.cancelled) {
             ActionLine(R.drawable.event, stringResource(R.string.move_date), stringResource(R.string.move_note)) {

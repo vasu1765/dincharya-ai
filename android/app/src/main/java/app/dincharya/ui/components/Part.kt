@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -105,21 +106,25 @@ fun ScheduleRow(title: String, lines: List<String>, onClick: () -> Unit, modifie
 }
 
 /**
- * "Name: value". With large text the value stands below its name. [onClick] is the place where a saved setting becomes
- * editable in M12.
+ * "Name: value". With large text the value stands below its name. With [onClick] it opens something and shows an arrow.
  */
 @Composable
 fun FactRow(name: String, value: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val frame = modifier.fillMaxWidth()
-        .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick).heightIn(min = 48.dp))
+        .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp))
         .padding(16.dp, 6.dp).semantics(mergeDescendants = true) {}
     val strong = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    if (largeText) Column(frame) {
-        AppText(name, color = quiet)
-        AppText(value, style = strong)
-    } else Row(frame, Arrangement.spacedBy(16.dp)) {
+    val arrow = @Composable { if (onClick != null) AppIcon(R.drawable.chevron_right, tint = quiet) }
+    if (largeText) Row(frame, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            AppText(name, color = quiet)
+            AppText(value, style = strong)
+        }
+        arrow()
+    } else Row(frame, Arrangement.spacedBy(16.dp), if (onClick == null) Alignment.Top else Alignment.CenterVertically) {
         AppText(name, color = quiet)
         AppText(value, Modifier.weight(1f), strong, align = androidx.compose.ui.text.style.TextAlign.End)
+        arrow()
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import app.dincharya.core.now
+import app.dincharya.data.Action
 import app.dincharya.data.Problem
 import app.dincharya.data.apiJson
 import java.time.Clock
@@ -122,7 +123,7 @@ class Change(
         show(state.copy(work = if (known) Work.Unsure else Work.Busy, trouble = null, message = null))
         scope.launch {
             var pause = 2_000L
-            var look = if (known) changes.actions.look(now.id) else changes.actions.send(now)
+            var look = if (known) changes.calls.seek(now.id) else changes.calls.handIn(now)
             while (true) {
                 when (val seen = look) {
                     Look.Waiting -> delay(1_000)
@@ -142,9 +143,9 @@ class Change(
                         return@launch show(state.copy(work = Work.Idle, trouble = trouble))
                     }
                     is Look.Done -> return@launch finish(now) { done(seen.result) }
-                    is Look.Refused -> return@launch finish(now) { refused(seen.refusal) }
+                    is Look.Refused -> return@launch finish(now) { refused(seen) }
                 }
-                look = changes.actions.look(now.id)
+                look = changes.calls.seek(now.id)
             }
         }
     }
@@ -164,7 +165,7 @@ class Change(
         Result.Declined -> ChangeState()
     }
 
-    private fun refused(refusal: Refusal): ChangeState {
+    private fun refused(refusal: Look.Refused): ChangeState {
         val trouble = when (refusal.code) {
             "not_executed" -> Trouble.NotRun
             "expired" -> Trouble.Expired

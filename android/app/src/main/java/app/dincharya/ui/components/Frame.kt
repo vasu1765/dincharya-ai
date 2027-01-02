@@ -206,7 +206,7 @@ fun PartTopBar(
 }
 
 /** `Checking`: saved data is shown and the laptop has not answered yet. It is not called connected before. */
-enum class Link(internal val word: Int) {
+enum class Cloud(internal val word: Int) {
     Connected(R.string.connected), Checking(R.string.checking), Offline(R.string.offline);
 
     companion object {
@@ -223,13 +223,13 @@ enum class Link(internal val word: Int) {
  * the sign. [wide]: on a line of its own under the title, where there is no room beside it: see [roomBesideTitle].
  */
 @Composable
-fun ConnectionButton(link: Link, asOf: LocalDateTime?, today: LocalDate, onClick: () -> Unit, wide: Boolean = false) {
-    val state = stringResource(link.word)
+fun ConnectionButton(cloud: Cloud, asOf: LocalDateTime?, today: LocalDate, onClick: () -> Unit, wide: Boolean = false) {
+    val state = stringResource(cloud.word)
     val moment = asOf?.let { words().moment(it, today) }
     val time = moment?.let { ", " + stringResource(R.string.as_of, it) }.orEmpty()
     val opens = stringResource(R.string.opens_connection)
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    val sign = @Composable { AppIcon(if (link == Link.Offline) R.drawable.cloud_off else R.drawable.cloud_done, tint = quiet) }
+    val sign = @Composable { AppIcon(if (cloud == Cloud.Offline) R.drawable.cloud_off else R.drawable.cloud_done, tint = quiet) }
     Row(
         Modifier.clickable(onClick = onClick).semantics { contentDescription = "$state$time. $opens" }
             .sizeIn(48.dp, 48.dp).padding(horizontal = if (wide) 16.dp else 12.dp),
@@ -237,7 +237,7 @@ fun ConnectionButton(link: Link, asOf: LocalDateTime?, today: LocalDate, onClick
     ) {
         val style = MaterialTheme.typography.labelMedium
         if (wide) sign()
-        if (link != Link.Offline) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = if (wide) Alignment.Start else Alignment.End) {
+        if (cloud != Cloud.Offline) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = if (wide) Alignment.Start else Alignment.End) {
             AppText(state, style = style, color = quiet)
             if (moment != null) AppText(moment, style = style.copy(fontWeight = FontWeight.Normal), color = quiet)
         }

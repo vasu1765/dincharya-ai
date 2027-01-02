@@ -58,7 +58,7 @@ class TodayScreenTest {
         for (part in listOf("Learning", "Routines", "Bills", "Reflection")) { far(part); compose.onNodeWithText(part, substring = true).performClick() }
         compose.onNodeWithContentDescription("Connected, as of 7:05 AM. Opens connection").performClick()
         assertEquals(
-            listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004", "area/learning", "area/routines", "area/bills", "area/reflection", "settings"), nav.opened,
+            listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004?starts=2027-02-09T16%3A00%2B05%3A30", "area/learning", "area/routines", "area/bills", "area/reflection", "settings"), nav.opened,
         )
         silent("may not have arrived on")
     }
@@ -73,7 +73,7 @@ class TodayScreenTest {
     fun `the next entry is highlighted, with the time until then`() {
         start()
         compose.onNodeWithText("Next up, 7:30 AM, Yoga, in 25 min", substring = true).performClick()
-        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000001"), nav.opened)
+        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000001?starts=2027-02-09T07%3A30%2B05%3A30"), nav.opened)
     }
 
     @Test

@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
-import app.dincharya.data.Problem
+import app.dincharya.data.Action
+import app.dincharya.data.AppData
+import app.dincharya.data.Calls
 import app.dincharya.data.apiJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,12 +20,12 @@ import kotlinx.serialization.Serializable
 
 /** What the pages that change something get from outside. Tests put a fake into [LocalChanges]. */
 class Changes(
-    val actions: Actions,
+    val calls: Calls,
     val unfinished: Unfinished,
     val reminders: PhoneReminders = NoPhoneReminders,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
-    internal fun inBackground(work: suspend Actions.() -> Unit) { scope.launch { actions.work() } }
+    internal fun inBackground(work: suspend Calls.() -> Unit) { scope.launch { calls.work() } }
 
     /** After each confirmed change the phone fetches its reminders again. */
     internal fun saved() = reminders.refresh()
@@ -32,25 +34,18 @@ class Changes(
         @Volatile
         private var only: Changes? = null
 
-        fun of(context: Context): Changes = only ?: synchronized(this) {
-            only ?: context.applicationContext.let { app ->
-                Changes(NoActions, Unfinished(app.getSharedPreferences("changes", Context.MODE_PRIVATE))).also { only = it }
-            }
+        /** The one of this process, beside the one [AppData]. */
+        fun of(context: Context, data: AppData): Changes = only?.takeIf { it.calls === data.calls } ?: synchronized(this) {
+            Changes(data.calls, Unfinished(context.applicationContext.getSharedPreferences("changes", Context.MODE_PRIVATE))).also { only = it }
         }
     }
-}
-
-/** Until the common call of package C is here. */
-private object NoActions : Actions {
-    override suspend fun send(action: Action) = Look.NotHandedIn(Problem.NotReachable)
-    override suspend fun look(id: String) = Look.Unsure
 }
 
 val LocalChanges = staticCompositionLocalOf<Changes?> { null }
 
 @Composable
 @ReadOnlyComposable
-internal fun changes(): Changes = LocalChanges.current ?: Changes.of(LocalContext.current)
+internal fun changes(data: AppData): Changes = LocalChanges.current ?: Changes.of(LocalContext.current, data)
 
 /** Changes that were handed in and whose result this phone has not seen: it keeps them when the app is closed. */
 class Unfinished(private val store: SharedPreferences) {

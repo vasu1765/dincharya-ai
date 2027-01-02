@@ -101,7 +101,7 @@ class CalendarScreenTest {
         says("Sunrise 7:04 AM"); says("Sunset 6:06 PM"); says("next topic Matrices")
         far("Dentist")
         compose.onNodeWithText("4:00 PM to 4:45 PM, Dentist").performClick()
-        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004"), nav.opened)
+        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004?starts=2027-02-09T16%3A00%2B05%3A30"), nav.opened)
     }
 
     @Test

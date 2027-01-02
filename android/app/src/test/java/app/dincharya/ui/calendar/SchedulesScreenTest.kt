@@ -110,7 +110,7 @@ class SchedulesScreenTest {
         one(1, knowing8to14February)
         says("Every day at 7:30 AM"); says("7:30 AM to 8:00 AM"); says("Today, 7:30 AM"); says("15 min before")
         compose.onNode(hasText("Yesterday") and hasText("Done · sent")).assertExists()
-        far("use /rules in Telegram"); says("Yoga: 1 of 5 days this week")
+        far("Yoga: 1 of 5 days this week")
         compose.onNodeWithText("Yoga: 1 of 5", substring = true).performClick()
         assertEquals(listOf("area/routines"), nav.opened)
     }
@@ -160,7 +160,7 @@ class SchedulesScreenTest {
     fun `nothing is cut at 320 dp and 200 percent`() {
         val march = March()
         compose.show(Language.Hindi, 2f) { ScheduleScreen(dataOf(march, march.clock), nav, "Walk") }
-        compose.assertReadable(); far("/rules"); compose.assertReadable()
+        compose.assertReadable(); far("शेड्यूल रद्द करें"); compose.assertReadable()
     }
 
     @Test

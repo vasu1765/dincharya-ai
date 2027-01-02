@@ -32,12 +32,13 @@ import app.dincharya.ui.CalendarView
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.hidesAmounts
+import app.dincharya.ui.change.ADD_END
+import app.dincharya.ui.change.AddButton
 import app.dincharya.ui.components.AllSchedulesRow
 import app.dincharya.ui.components.Arrows
 import app.dincharya.ui.components.DataStatus
 import app.dincharya.ui.components.DateHeader
 import app.dincharya.ui.components.EventRow
-import app.dincharya.ui.components.LIST_END
 import app.dincharya.ui.components.LoadingLines
 import app.dincharya.ui.components.LunarDateRow
 import app.dincharya.ui.components.MonthDate
@@ -113,8 +114,9 @@ private fun Frame(
                 if (moved > 64.dp.toPx()) before?.invoke() else if (moved < -64.dp.toPx()) after?.invoke()
             }) { _, by -> moved += by }
         },
+        add = { AddButton { nav.open(Routes.newSchedule(first.takeIf { view == CalendarView.Day && it >= today })) } },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = LIST_END) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = ADD_END) {
             item("views") {
                 ViewSwitch(calendarViews(), view.ordinal, {
                     nav.replace(Routes.calendar(CalendarView.entries[it], if (today in first..last) today else first))
@@ -158,7 +160,7 @@ private fun LazyListScope.withoutAgenda(agenda: Loaded<Agenda>, onRetry: () -> U
 
 private fun LazyListScope.more(agenda: Agenda) { if (agenda.more) item("more") { Sentence(stringResource(R.string.more_appointments)) } }
 
-private fun Navigator.schedule(agenda: Agenda, id: String) { agenda.appointments.find { it.id == id }?.let { open(Routes.schedule(it.scheduleId)) } }
+private fun Navigator.schedule(agenda: Agenda, id: String) { agenda.appointments.find { it.id == id }?.let { open(Routes.schedule(it.scheduleId, it.starts)) } }
 
 // -- day --------------------------------------------------------------------------------------------------------------
 

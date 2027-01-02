@@ -107,7 +107,7 @@ class ComponentsTest {
 
     @Test
     fun `the cloud says state, time and target`() {
-        show { Column { ConnectionButton(Link.Connected, Samples.now, Samples.today, {}); ConnectionButton(Link.Offline, Samples.today.minusDays(1).atTime(8, 10), Samples.today, {}) } }
+        show { Column { ConnectionButton(Cloud.Connected, Samples.now, Samples.today, {}); ConnectionButton(Cloud.Offline, Samples.today.minusDays(1).atTime(8, 10), Samples.today, {}) } }
         compose.onNodeWithContentDescription("Connected, as of 12:10 PM. Opens connection").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Offline, as of Wed, 3 Mar, 8:10 AM. Opens connection").assertExists()
     }

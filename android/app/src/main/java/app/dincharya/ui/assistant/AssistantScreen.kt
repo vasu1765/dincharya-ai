@@ -9,43 +9,53 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dincharya.R
+import app.dincharya.change.Change
+import app.dincharya.change.Changes
+import app.dincharya.change.Work
+import app.dincharya.change.changes
 import app.dincharya.core.now
 import app.dincharya.data.AppData
-import app.dincharya.data.Exchange as Answered
 import app.dincharya.data.Problem
 import app.dincharya.data.Reply
 import app.dincharya.data.ReplyKind
-import app.dincharya.data.Repository
 import app.dincharya.ui.Language
 import app.dincharya.ui.LocalLanguage
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
+import app.dincharya.ui.areas.hidingAmounts
+import app.dincharya.ui.change.After
+import app.dincharya.ui.change.CheckBlock
+import app.dincharya.ui.change.hasCheck
 import app.dincharya.ui.components.AnswerActions
 import app.dincharya.ui.components.AnswerBlock
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.AskField
+import app.dincharya.ui.components.ChangeBlock
 import app.dincharya.ui.components.Choice
 import app.dincharya.ui.components.ChoicesBlock
+import app.dincharya.ui.components.Cloud
 import app.dincharya.ui.components.ConnectionButton
 import app.dincharya.ui.components.Conversation
-import app.dincharya.ui.components.CopyBlock
 import app.dincharya.ui.components.DataStatus
 import app.dincharya.ui.components.ErrorLine
 import app.dincharya.ui.components.ExampleChips
 import app.dincharya.ui.components.Exchange
-import app.dincharya.ui.components.Link
 import app.dincharya.ui.components.LinkBlock
+import app.dincharya.ui.components.LinkRow
 import app.dincharya.ui.components.Part
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.Screen
@@ -58,15 +68,27 @@ import app.dincharya.ui.components.words
 import app.dincharya.ui.inIndia
 import app.dincharya.ui.loaded
 import app.dincharya.ui.needsToken
-import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** What is typed and what is on its way. It lives as long as the entry of the bar, also while another screen is open. */
-internal class AssistantModel(private val repository: Repository, private val clock: Clock, text: String?) : ViewModel() {
+internal class AssistantModel(private val data: AppData, changes: Changes, handle: SavedStateHandle, text: String?) : ViewModel() {
+    private val repository = data.repository
+    private val clock = data.clock
+
+    /** Only the newest wish to change something is open. */
+    val change = Change(changes, viewModelScope, clock, handle) { repository.refresh() }
+    var changing by mutableStateOf<Long?>(null)
+        private set
+
+    /** How the earlier ones ended: the sentence of the laptop, or null for not saved. */
+    val ended = mutableStateMapOf<Long, String?>()
+
     class Question(val id: String, val text: String, val asked: LocalDateTime) { internal var job: Job? = null }
 
     var field by mutableStateOf(text.orEmpty())
@@ -76,6 +98,8 @@ internal class AssistantModel(private val repository: Repository, private val cl
     private var number = 0
 
     fun send(text: String) {
+        if (change.state.work != Work.Idle) return                       // its result comes first
+        if (change.state.said?.asks == true) return answer(text)
         val question = Question("waiting ${++number}", text.trim(), clock.now().inIndia())
         if (question.text.isEmpty()) return
         problem = null
@@ -86,9 +110,28 @@ internal class AssistantModel(private val repository: Repository, private val cl
             if (trouble != null) {                                       // back into the field, and never sent again by itself
                 field = listOf(question.text, field).filter { it.isNotBlank() }.joinToString("\n")
                 problem = trouble
-            }
+            } else repository.conversation.value.lastOrNull()?.takeIf { it.reply.kind == ReplyKind.Change }?.let(::begin)
         }
     }
+
+    /** The laptop reads the sentence again, now as a change, and answers with its preview. */
+    private fun begin(exchange: app.dincharya.data.Exchange) {
+        settle()
+        changing = exchange.id
+        change.start("text.send", buildJsonObject { put("text", exchange.reply.text) }, exchange.reply.text)
+    }
+
+    /** To the question that is open, typed instead of pressed. */
+    private fun answer(text: String) { if (text.isNotBlank()) change.start("text.send", buildJsonObject { put("text", text.trim()) }, text.trim()) }
+
+    private fun settle() {
+        val id = changing ?: return
+        ended[id] = change.state.saved?.text
+        if (change.state.preview != null) change.decline() else change.clear()
+    }
+
+    fun declined() { changing?.let { ended[it] = null }; changing = null }
+    fun tryAgain() { changing?.let { id -> repository.conversation.value.find { it.id == id } }?.let { begin(it) } }
 
     fun sendField() { val text = field; field = ""; send(text) }
 
@@ -100,10 +143,11 @@ internal class AssistantModel(private val repository: Repository, private val cl
     }
 }
 
-/** Ask in one's own words. The laptop answers with the rules of the bot; nothing can be changed here. [text] only fills the field. */
+/** Ask in one's own words. The laptop answers with the rules of the bot, and a change is saved only after Confirm. [text] only fills the field. */
 @Composable
 fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
-    val model = viewModel { AssistantModel(data.repository, data.clock, text) }
+    val changes = changes(data)
+    val model = viewModel { AssistantModel(data, changes, createSavedStateHandle(), text) }
     val today = rememberNow(data.clock).toLocalDate()
     val answered by data.repository.conversation.collectAsStateWithLifecycle()
     val connection by data.connections.state.collectAsStateWithLifecycle()
@@ -118,7 +162,7 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
         stringResource(R.string.ask_today), stringResource(R.string.ask_yesterday), stringResource(R.string.ask_tithi), stringResource(R.string.ask_festivals),
         routine?.let { stringResource(R.string.ask_routine, it) }, if (parts?.bills == true) stringResource(R.string.ask_bills) else null,
     )
-    val talk = answered.map { Exchange("${it.id}", it.at.inIndia(), it.question, blocks(it.reply, examples)) } +
+    val talk = answered.map { Exchange("${it.id}", it.at.inIndia(), it.question, if (it.reply.kind == ReplyKind.Change) listOf(ChangeBlock { ChangeAnswer(model, it.id, !showAmounts, today, nav) }) else blocks(it.reply, examples)) } +
         model.waiting.map { Exchange(it.id, it.asked, it.text, null) }
     val noToken = connection?.hasToken == false || settings.problem.needsToken || model.problem.needsToken
     val offline = settings.problem == Problem.NotReachable || model.problem == Problem.NotReachable
@@ -131,7 +175,7 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
             val beside = roomBesideTitle
             val link = @Composable {
                 if (!noToken) ConnectionButton(
-                    if (offline) Link.Offline else Link.of(settings), settings.asOf?.inIndia(), today, { nav.open(Routes.SETTINGS) }, wide = !beside,
+                    if (offline) Cloud.Offline else Cloud.of(settings), settings.asOf?.inIndia(), today, { nav.open(Routes.SETTINGS) }, wide = !beside,
                 )
             }
             Column {
@@ -150,7 +194,7 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
         Conversation(
             if (examplesOpen) emptyList() else talk, today, !showAmounts, AnswerActions({ nav.open(it) }, ::ask), { model.again(it.id) },
             empty = {
-                AppText(stringResource(R.string.ask_intro), Modifier.padding(16.dp, 10.dp))
+                AppText(stringResource(R.string.ask_intro_change), Modifier.padding(16.dp, 10.dp))
                 ExampleChips(examples, ::ask)
             },
         ) {
@@ -170,13 +214,26 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
     }
 }
 
+/** The check in the conversation. An earlier one only says how it ended. */
+@Composable
+private fun ChangeAnswer(model: AssistantModel, id: Long, hide: Boolean, today: LocalDate, nav: Navigator) {
+    val change = model.change
+    if (model.changing != id) return AppText(
+        if (id !in model.ended) stringResource(R.string.change_open_elsewhere) else model.ended[id]?.hidingAmounts(hide) ?: stringResource(R.string.change_not_saved),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val state = change.state
+    CheckBlock(change, hide, today, After(onSchedule = { nav.open(Routes.schedule(it)) }, onDecline = model::declined))
+    if (!state.hasCheck && state.work == Work.Idle && state.trouble != null) LinkRow(stringResource(R.string.try_again), model::tryAgain)
+}
+
 /** One answer of the laptop as the kinds of block that the conversation can show. */
 @Composable
 private fun blocks(reply: Reply, examples: List<String>): List<AnswerBlock> {
     val text = TextBlock(reply.text, Language.of(reply.language) ?: LocalLanguage.current)
     return when (reply.kind) {
         ReplyKind.Answer -> listOfNotNull(text, reply.link?.let { route -> linkWords(route)?.let { LinkBlock(it, route) } })
-        ReplyKind.Change -> listOf(CopyBlock(reply.text))
+        ReplyKind.Change -> emptyList()                                  // see ChangeAnswer
         ReplyKind.Question -> listOf(text, ChoicesBlock(reply.options.map { Choice(it.label, it.text) }))
         ReplyKind.Unknown -> listOf(text, ChoicesBlock(examples.take(3).map { Choice(it, it) }))
         ReplyKind.Other -> listOf(UnknownBlock)

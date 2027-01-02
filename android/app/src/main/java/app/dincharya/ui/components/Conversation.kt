@@ -53,8 +53,7 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 
 /**
- * The kinds of answer. A new kind is one more class here and one more branch in [AnswerItem]:
- * the preview with Don't save and Confirm (M12) takes the place of [CopyBlock].
+ * The kinds of answer. A new kind is one more class here and one more branch in [AnswerItem].
  */
 sealed interface AnswerBlock
 
@@ -70,6 +69,9 @@ data class CopyBlock(val sentence: String) : AnswerBlock
 /** The bot needs to know which one is meant. Each choice sends its [Choice.question]. */
 data class ChoicesBlock(val choices: List<Choice>) : AnswerBlock
 data class Choice(val label: String, val question: String)
+
+/** The check of a change, with its own buttons: ui/change/Check.kt. */
+class ChangeBlock(val content: @Composable () -> Unit) : AnswerBlock
 
 /** A kind that this version of the app does not know. */
 data object UnknownBlock : AnswerBlock
@@ -142,6 +144,7 @@ fun AnswerItem(
             CopyCommand(block.sentence, Modifier.padding(top = 10.dp))
         }
         is ChoicesBlock -> Chips(block.choices.map { it.label }, Modifier.padding(top = 8.dp)) { actions.onQuestion(block.choices[it].question) }
+        is ChangeBlock -> block.content()
         UnknownBlock -> AppText(stringResource(R.string.update_app), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

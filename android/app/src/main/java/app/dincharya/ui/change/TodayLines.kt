@@ -29,6 +29,7 @@ import app.dincharya.change.Look
 import app.dincharya.change.Result
 import app.dincharya.change.Unfinished
 import app.dincharya.change.changes
+import app.dincharya.change.seek
 import app.dincharya.data.AppData
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
@@ -60,7 +61,7 @@ private fun UnfinishedLine(changes: Changes, one: Unfinished.One, hide: Boolean,
     LaunchedEffect(one.id) {
         var pause = 1_000L
         while (saved == null) {
-            when (val look = changes.actions.look(one.id)) {
+            when (val look = changes.calls.seek(one.id)) {
                 is Look.Done -> { saved = look.result is Result.Saved; if (saved == true) { changes.saved(); onSaved() } }
                 is Look.Refused, is Look.NotHandedIn -> saved = false
                 Look.Waiting, Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }

@@ -6,10 +6,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import app.dincharya.core.now
+import app.dincharya.data.AppData
 import app.dincharya.data.Exchange
+import app.dincharya.data.FakeCalls
 import app.dincharya.data.FakeConnections
+import app.dincharya.data.FakePhoneChoices
 import app.dincharya.data.FakeRepository
 import app.dincharya.data.Loaded
 import app.dincharya.data.Problem
@@ -48,7 +52,7 @@ class AssistantScreenTest {
     fun `at first there are examples, and a tap sends one`() {
         val repository = FakeRepository()
         start(repository)
-        says("Nothing can be changed here yet."); says("How often did I do Yoga this week?")
+        says("you see it before anything is saved."); says("How often did I do Yoga this week?")
         compose.onNodeWithText("Which bills are open?").performClick()
         assertEquals(listOf("Which bills are open?"), repository.asked)
         silent("What is the Tithi today?")
@@ -86,10 +90,28 @@ class AssistantScreenTest {
     }
 
     @Test
-    fun `a wish to change something is handed to Telegram`() {
-        start()
+    fun `a wish to change something shows the check, and Confirm saves it once`() {
+        val laptop = FakeCalls()
+        compose.show { AssistantScreen(AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop), nav, null) }
         ask("Move yoga to 8 AM tomorrow")
-        says("I can’t change anything from the app yet."); says("Copy"); silent("Open ")
+        says("Not saved yet"); assertEquals(0, laptop.saved.size)
+        compose.onNodeWithText("Confirm").performScrollTo().performClick()
+        says("It is saved."); silent("Don’t save"); assertEquals(1, laptop.saved.size)
+        assertEquals(listOf("text.send", "preview.confirm"), laptop.sent.map { it.kind })
+        ask("Move yoga to 8 AM tomorrow")                                // only the newest has buttons
+        says("Dentist: Fri, 5 Mar 2027 at 4:00 PM"); compose.onNodeWithText("Don’t save").performScrollTo().performClick()
+        says("Not saved."); assertEquals("preview.decline", laptop.sent.last().kind)
+    }
+
+    @Test
+    fun `a question of the laptop can be pressed or typed`() {
+        val laptop = FakeCalls()
+        laptop.next += FakeCalls.done("""{"type":"question","text":"Is that 4 AM or 4 PM?","options":[{"label":"4 AM","choice":"c1"},{"label":"4 PM","choice":"c2"}]}""")
+        compose.show { AssistantScreen(AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop), nav, null) }
+        ask("Move yoga to 8 AM tomorrow")
+        says("Is that 4 AM or 4 PM?")
+        ask("4 pm")
+        assertEquals(listOf("text.send", "text.send"), laptop.sent.map { it.kind }); says("Not saved yet")
     }
 
     @Test
