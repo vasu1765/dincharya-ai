@@ -1,0 +1,239 @@
+"""Reminders on the phone (docs/engineering/m12/NOTIFY.md) with the real bot, database and journal and the simulated Telegram. The phone is
+this file: it asks and tells as the app does. A reminder is made due by changing its stored time; the clock is never changed."""
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+import time
+
+from psycopg.types.json import Jsonb
+
+from dincharya import daily_notice as dn
+from dincharya.actions import kinds
+from dincharya.api import notify
+
+from .actions import act, app, result
+from .cases import IST, buttons, check, confirmation, press, say, unsettled
+from .companion import make, make_due as telegram_due, named, nothing, one, wait_named
+
+WAIT = 90
+
+
+def feed(env, phone):
+    with app(env) as source:
+        return notify.VIEWS["reminders"](source, datetime.now(timezone.utc), UUID(phone))
+
+
+def tell(env, kind, phone, outcome="stored", **fields):
+    got = act(env, f"reminder.{kind}", dict(phone=phone, **fields))
+    check(got["state"] == "done" and got["result"] == {"type": "reminder", "outcome": outcome}, f"{kind}: {got}")
+    return got
+
+
+def receipt(env, kind, phone, slot, outcome="stored", **more):
+    return tell(env, kind, phone, outcome, reminder=slot, at=datetime.now(IST).isoformat(), **more)
+
+
+def choose(env, channel, phone=None):
+    phone = phone or str(uuid4())
+    tell(env, "channel", phone, channel=channel)
+    return phone
+
+
+def arm(env, phone):
+    tell(env, "armed", phone, reminders=[r["id"] for r in feed(env, phone)["reminders"]])
+
+
+def slot_of(env, pid):
+    return str(env.q("SELECT s.id FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0])
+
+
+def state(env, slot):
+    return env.q("SELECT state FROM beta.slot WHERE id=%s", (int(slot),))[0][0]
+
+
+def due(env, slot, seconds=0):
+    env.admin.execute("UPDATE beta.slot SET due=now()+%s*interval '1 second' WHERE id=%s", (seconds, int(slot)))
+
+
+def again_due(env, slot):
+    env.admin.execute("UPDATE beta.daily_notice SET due=now() WHERE slot=%s AND closed IS NULL", (int(slot),))
+
+
+def text_of(env, entry):
+    now = env.api.messages[entry["result"]["message_id"]]
+    return now["text"], [b["text"] for row in now.get("reply_markup", {}).get("inline_keyboard", []) for b in row]
+
+
+def prepared(env, name, hour, channel="phone_first", armed=True):
+    title, pid = make(env, name, hour)
+    phone = choose(env, channel)
+    if armed:
+        arm(env, phone)
+    return title, pid, slot_of(env, pid), phone
+
+
+def backup(env, name, hour):
+    """A reminder that the phone did not confirm, so Telegram sent it."""
+    title, pid, slot, phone = prepared(env, name, hour)
+    mark = env.api.mark()
+    due(env, slot, -WAIT - 5)
+    entry = one(wait_named(env, mark, title))
+    check(entry["body"]["text"].endswith(f"\n{dn.BACKUP}"), entry["body"]["text"])
+    return title, slot, phone, entry
+
+
+def never(env):
+    """Nobody chose the phone: at once, without a word about it. A phone that asks sees only that."""
+    title, pid = make(env, "Yoga", 6)
+    mark = env.api.mark()
+    due(env, slot_of(env, pid))
+    entry = one(wait_named(env, mark, title, 8))
+    check(dn.BACKUP not in entry["body"]["text"] and len(buttons(entry)) == 3, str(entry["body"]))
+    found = feed(env, str(uuid4()))
+    check((found["channel"], found["this_phone"], found["reminders"]) == ("telegram", False, []), str(found))
+    check(act(env, "reminder.armed", dict(phone=str(uuid4()), reminders=[]))["refusal"]["code"] == "changed", "a phone that was not chosen")
+
+
+def first(env):
+    """Phone first: its receipt ends the reminder; without it the backup comes once, after the wait and not before."""
+    title, _, slot, phone = prepared(env, "Tabla", 7)
+    check(slot in [r["id"] for r in feed(env, phone)["reminders"]], "not in the list")
+    due(env, slot)
+    nothing(env, title, 5)
+    receipt(env, "shown", phone, slot)
+    due(env, slot, -WAIT - 5)
+    nothing(env, title, 5)
+    check(state(env, slot) == "cancelled", state(env, slot))
+    title, slot, phone, entry = backup(env, "Sitar", 8)
+    receipt(env, "shown", phone, slot)                          # after the backup: nothing more
+    nothing(env, title, 4)
+    check(text_of(env, entry)[0] == entry["body"]["text"] and state(env, slot) == "sent", "the late receipt changed something")
+
+
+def unarmed(env):
+    """Not armed, armed too long ago, by another phone, or with notifications off: Telegram does not wait."""
+    for name, hour, spoil in (
+            ("Veena", 9, None),
+            ("Harp", 10, lambda phone: env.admin.execute("UPDATE beta.phone_choice SET armed_at=now()-interval '25 hours'")),
+            ("Cello", 11, lambda phone: choose(env, "phone_first")),
+            ("Flute", 12, lambda phone: tell(env, "armed", phone, reminders=[])),
+            ("Viola", 13, lambda phone: choose(env, "telegram", phone))):
+        title, _, slot, phone = prepared(env, name, hour, armed=spoil is not None)
+        if spoil:
+            spoil(phone)
+        mark = env.api.mark()
+        due(env, slot)
+        entry = one(wait_named(env, mark, title, 8))
+        check(dn.BACKUP not in entry["body"]["text"], f"{name}: {entry['body']['text']}")
+
+
+def both(env):
+    """Both: Telegram at once, also after the phone's receipt. Done on the phone before it stops it."""
+    title, _, slot, phone = prepared(env, "Drum", 14, "both")
+    receipt(env, "shown", phone, slot)
+    mark = env.api.mark()
+    due(env, slot)
+    entry = one(wait_named(env, mark, title, 8))
+    check(dn.BACKUP not in entry["body"]["text"], entry["body"]["text"])
+    title, _, slot, phone = prepared(env, "Gong", 15, "both")
+    env.admin.execute("UPDATE beta.slot SET due=now()+interval '200 seconds' WHERE id=%s", (int(slot),))
+    receipt(env, "done", phone, slot)
+    due(env, slot)
+    nothing(env, title, 5)
+
+
+def done(env):
+    """Done counts once, in each order, and closes the other channel."""
+    title, slot, phone, entry = backup(env, "Bell", 16)
+    got = receipt(env, "done", phone, slot)
+    check(text_of(env, entry) == (entry["body"]["text"].replace(dn.BACKUP, "Done on the phone."), []), str(text_of(env, entry)))
+    check(result(env, got["id"])["result"] == got["result"], "the same answer again")
+    press(env, entry["result"]["message_id"], "rem/done")       # the old button, pressed on a slow phone
+    count = "SELECT count(*) FROM beta.daily_notice WHERE slot=%s AND closed='done'"
+    check(env.q(count, (int(slot),)) == [(1,)], "Done counted twice")
+    title, slot, phone, entry = backup(env, "Horn", 17)
+    press(env, entry["result"]["message_id"], "rem/done")
+    check(slot in feed(env, phone)["settled"], "the phone is not told")
+    receipt(env, "done", phone, slot, "closed")
+    receipt(env, "later", phone, slot, "closed", minutes=10)
+    check(env.q(count, (int(slot),)) == [(1,)], "Done counted twice")
+
+
+def later(env):
+    """Later on the phone: the second ringing ends it. Without its receipt Telegram repeats it once, as a backup."""
+    title, _, slot, phone = prepared(env, "Lute", 18)
+    due(env, slot)
+    receipt(env, "shown", phone, slot)
+    wish = receipt(env, "later", phone, slot, minutes=10)
+    planned, = env.q("SELECT due FROM beta.daily_notice WHERE slot=%s", (int(slot),))[0]
+    check(timedelta(minutes=11) < planned - datetime.now(timezone.utc) < timedelta(minutes=12), f"due {planned}")
+    receipt(env, "shown", phone, slot, repeat=wish["id"])
+    again_due(env, slot)
+    nothing(env, title, 5)
+    receipt(env, "later", phone, slot, minutes=60)
+    mark = env.api.mark()
+    again_due(env, slot)
+    entry = one(wait_named(env, mark, title))
+    check(entry["body"]["text"].endswith(dn.BACKUP) and len(buttons(entry)) == 3, str(entry["body"]))
+    receipt(env, "done", phone, slot)
+    check(text_of(env, entry)[1] == [], "its buttons stayed")
+
+
+def newest(env):
+    """Later in both channels: the newest press counts, and the other message says so."""
+    title, slot, phone, entry = backup(env, "Oboe", 19)
+    press(env, entry["result"]["message_id"], "rem/10")
+    check(slot in feed(env, phone)["settled"], "the phone would ring too")
+    receipt(env, "later", phone, slot, minutes=60)
+    check("on the phone." in text_of(env, entry)[0] and slot not in feed(env, phone)["settled"], str(text_of(env, entry)))
+    telegram_due(env, entry)
+    nothing(env, title, 5)
+    press(env, entry["result"]["message_id"], "rem/done")
+    again_due(env, slot)
+    nothing(env, title, 5)
+
+
+def cancelled(env):
+    """Cancelled after the phone armed it: the phone hears it, and its receipt does no harm."""
+    title, _, slot, phone = prepared(env, "Fife", 20)
+    press(env, *confirmation([one(say(env, f"Cancel {title}"))]))
+    due(env, slot)
+    check(slot in feed(env, phone)["settled"], "not settled")
+    receipt(env, "shown", phone, slot)
+    receipt(env, "later", phone, slot, "gone", minutes=10)
+    nothing(env, title, 5)
+
+
+def restart(env):
+    """The bot was off while the phone rang: the receipt that waits is read before anything is sent. Nothing is sent twice."""
+    title, _, slot, phone = prepared(env, "Zither", 21)
+    env.stop_worker()
+    fields = kinds()["reminder.shown"].check(dict(phone=phone, reminder=slot, at=datetime.now(IST).isoformat()))
+    env.admin.execute("INSERT INTO beta.app_action(id,epoch,kind,body,expires) SELECT gen_random_uuid(),epoch,'reminder.shown',%s,now()+interval '7 days' "
+                      "FROM beta.authority", (Jsonb(fields),))          # as if handed in at the last moment
+    due(env, slot, -WAIT - 30)
+    mark = env.api.mark()
+    env.restart(kill=False)
+    time.sleep(4)
+    check(not named(env, mark, title) and state(env, slot) == "cancelled", f"{state(env, slot)}")
+    title, slot, phone, entry = backup(env, "Banjo", 22)
+    env.restart(kill=True)
+    nothing(env, title)
+
+
+def uncertain(env):
+    """The answer of Telegram to the backup is lost: uncertain as today, never repeated; Done on the phone still counts."""
+    title, _, slot, phone = prepared(env, "Viol", 5)
+    env.api.add_fault("drop", contains=f"{title} · ")
+    due(env, slot, -WAIT - 5)
+    until = time.monotonic() + 20
+    while state(env, slot) != "uncertain" and time.monotonic() < until:
+        time.sleep(0.3)
+    check(state(env, slot) == "uncertain", state(env, slot))
+    nothing(env, title, 5)
+    receipt(env, "done", phone, slot)
+    nothing(env, title, 3)
+    check(state(env, slot) == "uncertain" and unsettled(env) >= 0, state(env, slot))
+
+
+CASES = [("L2-NOT-NEVER", never), ("L2-NOT-FIRST", first), ("L2-NOT-UNARMED", unarmed), ("L2-NOT-BOTH", both), ("L2-NOT-DONE", done),
+         ("L2-NOT-LATER", later), ("L2-NOT-NEWEST", newest), ("L2-NOT-CANCELLED", cancelled), ("L2-NOT-RESTART", restart), ("L2-NOT-UNCERTAIN", uncertain)]

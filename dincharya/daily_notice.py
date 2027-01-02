@@ -17,6 +17,7 @@ NO_CALENDAR = "Tithi and sunrise are not available now. Try /panchang."
 UNKNOWN = "I can’t match this message to a reminder. See /today."
 REPLACED = "Replaced by a newer Later."
 GONE = "This schedule was cancelled or changed. No later reminder."
+BACKUP = "Backup: your phone has not confirmed this reminder."
 
 
 def reminder_text(title, starts):
@@ -103,7 +104,8 @@ def _prepared(review, now, ticket, day):
 
 def _deliver(review, now, who, ticket, what, day, title, starts, origin):
     if what == "cancelled":
-        _edit(review, origin, f"{reminder_text(title, starts)}\n{GONE}", [])
+        if origin is not None:      # None: Later was pressed on the phone
+            _edit(review, origin, f"{reminder_text(title, starts)}\n{GONE}", [])
         return False
     body = dict(chat_id=review.owner)
     if what == "reflection":
@@ -114,7 +116,7 @@ def _deliver(review, now, who, ticket, what, day, title, starts, origin):
         if body["text"] is None:
             return False
     else:
-        body.update(text=reminder_text(title, starts), reply_markup=BUTTONS)
+        body.update(text=reminder_text(title, starts) + (f"\n{BACKUP}" if origin is None else ""), reply_markup=BUTTONS)
     if review.conn.execute("SELECT beta.start_daily_notice(%s,%s,%s)", (*who, ticket)).fetchone() != (True,):
         return False
     try:
@@ -178,7 +180,7 @@ def callback(review, query):
     if line:        # also for a repeated press: the first one may have ended before its edit
         _edit(review, origin["message_id"], f"{reminder_text(title, starts)}\n{line}",
               [[DONE]] if outcome in ("set", "already", "next") else [])
-    for message in replaced or ():
+    for message in filter(None, replaced or ()):        # None: a Later of the phone, which has no message
         _edit(review, message, f"{reminder_text(title, starts)}\n{'Done.' if outcome in ('done', 'closed') else REPLACED}", [])
     return outcome
 

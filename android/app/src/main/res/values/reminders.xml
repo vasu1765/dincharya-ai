@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminder_channel">Reminders</string>
+    <string name="reminder_locked">Reminder</string>
+    <string name="reminder_later_10">Later 10 min</string>
+    <string name="reminder_later_60">Later 1 hour</string>
+    <string name="reminder_done">Done</string>
+    <string name="reminder_unchecked">Not checked since %1$s</string>
+    <plurals name="reminders_overdue">
+        <item quantity="one">%1$d reminder was due while the phone was off</item>
+        <item quantity="other">%1$d reminders were due while the phone was off</item>
+    </plurals>
+</resources>
