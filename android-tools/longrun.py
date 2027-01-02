@@ -264,7 +264,10 @@ def service(lab, stub):
 def screen(lab, stub):
     lab.shell("input", "keyevent", "SLEEP")
     time.sleep(90)
+    asleep = "Awake" not in lab.shell("dumpsys power | grep mWakefulness=")
     lab.shell("input", "keyevent", "WAKEUP")
+    if not asleep:
+        raise winrun.Refused("the screen did not stay off: this case proves nothing")
     return None
 
 
@@ -279,10 +282,11 @@ def undone(lab, change, seconds, undo):
 def doze(lab, stub):
     """The looks come from a receiver, like those of a reminder, and are started on the phone: the connection may end in Doze."""
     look = f"am broadcast --user 0 -f 32 -n {winrun.APP}/{LAB}.Recorder -a {LAB}.LOOK"
-    undone(lab, "input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle force-idle; "
+    # a phone on its charger turns the screen on when the power goes, so the power goes first
+    undone(lab, "dumpsys battery unplug; sleep 3; input keyevent SLEEP; sleep 3; dumpsys deviceidle force-idle; "
                 f"for i in 1 2 3; do sleep 20; {look}; done",
-           95, "dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP")
-    time.sleep(100)
+           105, "dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP")
+    time.sleep(110)
     lab.phone(seconds=180)
     return None
 
