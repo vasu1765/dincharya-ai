@@ -1,5 +1,7 @@
 package app.dincharya.ui.calendar
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -43,6 +45,35 @@ class SchedulesScreenTest {
     private fun silent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
     private fun far(text: String) = compose.onNode(hasScrollAction() and !hasSetTextAction()).performScrollToNode(hasText(text, substring = true))
 
+    private fun nowhere(amount: String) =
+        compose.onAllNodes(hasText(amount, substring = true) or hasContentDescription(amount, substring = true), useUnmergedTree = true).assertCountEquals(0)
+    private val rent = object : Repository by FakeRepository() {
+        override fun schedules() = FakeRepository().schedules().map { it.copy(data = it.data!!.copy(schedules = it.data!!.schedules.map { one -> one.copy(title = "Pay Rent ₹36,000") })) }
+    }
+
+    @Test
+    fun `a typed amount is hidden in the list`() {
+        compose.show { SchedulesScreen(dataOf(rent, showAmounts = false), nav) }
+        compose.onAllNodes(hasText("Rent ₹ ••••", substring = true))[0].assertExists(); nowhere("36,000")
+    }
+
+    @Test
+    fun `a typed amount is hidden in the title of a schedule`() {
+        compose.show { ScheduleScreen(dataOf(rent, showAmounts = false), nav, "5b0e6c1e-0000-4000-8000-000000000001") }
+        says("Rent ₹ ••••"); nowhere("36,000")
+    }
+
+    @Test
+    fun `a long name is not cut at 200 percent`() {
+        val long = "Collect the corrected certificates from the university office with both copies"
+        val base = March()
+        val march = object : Repository by base {
+            override fun schedules() = base.schedules().map { it.copy(data = it.data!!.copy(schedules = it.data!!.schedules.map { one -> one.copy(title = long) })) }
+        }
+        compose.show(text = 2f) { ScheduleScreen(dataOf(march, base.clock), nav, "Walk") }
+        says(long); compose.assertReadable()
+    }
+
     @Test
     fun `the next date comes first, in groups`() {
         all()
@@ -79,7 +110,7 @@ class SchedulesScreenTest {
         one(1, knowing8to14February)
         says("Every day at 7:30 AM"); says("7:30 AM to 8:00 AM"); says("Today, 7:30 AM"); says("15 min before")
         compose.onNode(hasText("Yesterday") and hasText("Done · sent")).assertExists()
-        far("use /rules in Telegram"); says("Yoga: 1 of 5 days this week")
+        far("Yoga: 1 of 5 days this week")
         compose.onNodeWithText("Yoga: 1 of 5", substring = true).performClick()
         assertEquals(listOf("area/routines"), nav.opened)
     }
@@ -129,7 +160,7 @@ class SchedulesScreenTest {
     fun `nothing is cut at 320 dp and 200 percent`() {
         val march = March()
         compose.show(Language.Hindi, 2f) { ScheduleScreen(dataOf(march, march.clock), nav, "Walk") }
-        compose.assertReadable(); far("/rules"); compose.assertReadable()
+        compose.assertReadable(); far("शेड्यूल रद्द करें"); compose.assertReadable()
     }
 
     @Test

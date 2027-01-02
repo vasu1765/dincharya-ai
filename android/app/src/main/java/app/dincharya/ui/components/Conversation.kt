@@ -1,5 +1,6 @@
 package app.dincharya.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +13,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
@@ -52,8 +53,7 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 
 /**
- * The kinds of answer. A new kind is one more class here and one more branch in [AnswerItem]:
- * the preview with Don't save and Confirm (M12) takes the place of [CopyBlock].
+ * The kinds of answer. A new kind is one more class here and one more branch in [AnswerItem].
  */
 sealed interface AnswerBlock
 
@@ -63,12 +63,12 @@ data class TextBlock(val text: String, val language: Language) : AnswerBlock
 /** A word that opens a screen; [route] as the API sends it. */
 data class LinkBlock(val label: String, val route: String) : AnswerBlock
 
-/** A wish to change something: the sentence exactly as typed, for Telegram. */
-data class CopyBlock(val sentence: String) : AnswerBlock
-
 /** The bot needs to know which one is meant. Each choice sends its [Choice.question]. */
 data class ChoicesBlock(val choices: List<Choice>) : AnswerBlock
 data class Choice(val label: String, val question: String)
+
+/** The check of a change, with its own buttons: ui/change/Check.kt. */
+class ChangeBlock(val content: @Composable () -> Unit) : AnswerBlock
 
 /** A kind that this version of the app does not know. */
 data object UnknownBlock : AnswerBlock
@@ -136,11 +136,8 @@ fun AnswerItem(
         is LinkBlock -> Box(
             Modifier.clickable { actions.onLink(block.route) }.heightIn(min = 48.dp), Alignment.CenterStart,
         ) { LinkWords(block.label) }
-        is CopyBlock -> {
-            AppText(stringResource(R.string.only_in_telegram))
-            CopyCommand(block.sentence, Modifier.padding(top = 10.dp))
-        }
         is ChoicesBlock -> Chips(block.choices.map { it.label }, Modifier.padding(top = 8.dp)) { actions.onQuestion(block.choices[it].question) }
+        is ChangeBlock -> block.content()
         UnknownBlock -> AppText(stringResource(R.string.update_app), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -178,7 +175,7 @@ private fun NoAnswerYet(id: String, onRetry: () -> Unit) {
 }
 
 /**
- * The field above the bar. Send appears with the first letter; Enter makes a new line; at most 1,000 characters.
+ * The field above the bar. Send is always there, and off while the field is empty; Enter makes a new line; at most 1,000 characters.
  * With [onRetry] the question could not be sent: it stays, and it is never sent later by itself.
  * The voice button of M18 takes the place of Send while the field is empty.
  */
@@ -196,16 +193,18 @@ fun AskField(text: String, onText: (String) -> Unit, onSend: () -> Unit, modifie
             textStyle = MaterialTheme.typography.bodyLarge,
             placeholder = { AppText(label) },
             trailingIcon = when {
-                text.isBlank() -> null
                 onRetry != null -> ({
                     TextButton(onRetry, Modifier.heightIn(min = 48.dp)) {
                         AppText(stringResource(R.string.try_again), style = MaterialTheme.typography.labelLarge)
                     }
                 })
                 else -> ({
-                    IconButton(onSend, Modifier.size(48.dp)) {
-                        AppIcon(R.drawable.send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.primary)
-                    }
+                    IconButton(
+                        onSend, Modifier.size(48.dp), enabled = text.isNotBlank(),
+                        colors = IconButtonDefaults.iconButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary, disabledContentColor = MaterialTheme.colorScheme.outline,
+                        ),
+                    ) { AppIcon(R.drawable.send, stringResource(R.string.send)) }
                 })
             },
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import app.dincharya.ui.theme.DincharyaTheme
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +48,8 @@ class NavigationTest {
         today = { Shown(it, "today") },
         calendar = { nav, view, date -> Shown(nav, "$view $date") },
         schedules = { Shown(it, "schedules") },
-        schedule = { nav, id -> Shown(nav, "schedule $id") },
+        schedule = { nav, id, starts -> Shown(nav, "schedule $id" + (starts?.let { " $it" } ?: "")) },
+        form = { nav, id, date -> Shown(nav, "form $id $date") },
         assistant = { nav, text -> Shown(nav, "assistant $text") },
         areas = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -65,6 +67,8 @@ class NavigationTest {
         settings = { Shown(it, "settings") },
         connection = { Shown(it, "connection") },
         status = { Shown(it, "status") },
+        reminders = { Shown(it, "reminders") },
+        setting = { nav, name -> Shown(nav, "setting $name") },
     )
 
     private fun start() = compose.setContent { DincharyaTheme { App(screens) } }
@@ -93,6 +97,9 @@ class NavigationTest {
             Routes.schedule("a/b 1") to "schedule a/b 1", Routes.LEARNING to "learning", Routes.goal("7") to "goal 7",
             Routes.ROUTINES to "routines", Routes.routine("8") to "routine 8", Routes.BILLS to "bills",
             Routes.REFLECTION to "reflection", Routes.CONNECTION to "connection", Routes.STATUS to "status",
+            Routes.schedule("w", OffsetDateTime.parse("2027-03-04T17:30:00+05:30")) to "schedule w 2027-03-04T17:30+05:30",
+            Routes.NEW_SCHEDULE to "form null null", Routes.newSchedule(day) to "form null 2027-03-04", Routes.changeSchedule("a/b") to "form a/b null",
+            Routes.PHONE_REMINDERS to "reminders", Routes.setting("language") to "setting language",
         )) {
             open(route)
             shows(text)

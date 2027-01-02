@@ -53,6 +53,7 @@ class ReadOnlyJourneyTest : Journey() {
         runBlocking { data.connections.forgetToken() }
         see(word(R.string.no_token))
         tap(R.string.connect)
+        tap(R.string.pair_typed)
         find(hasSetTextAction())
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(address)
         compose.onAllNodes(hasSetTextAction())[1].performTextInput(token)
@@ -135,7 +136,7 @@ class ReadOnlyJourneyTest : Journey() {
         ask("What is on tomorrow?")
         see("4:15 PM to 5:00 PM · Dentist")
         ask("Cancel Walk")
-        see(word(R.string.only_in_telegram), word(R.string.copy))
+        see(word(R.string.not_saved_yet))
         first(R.string.today)
         see("Walk")
     }

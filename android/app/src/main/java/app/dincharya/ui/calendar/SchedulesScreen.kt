@@ -24,9 +24,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.dincharya.R
 import app.dincharya.core.monday
+import app.dincharya.core.now
 import app.dincharya.data.Agenda
 import app.dincharya.data.AppData
 import app.dincharya.data.Appointment
+import app.dincharya.data.Loaded
 import app.dincharya.data.ReminderState
 import app.dincharya.data.Schedule
 import app.dincharya.data.ScheduleKind
@@ -35,17 +37,24 @@ import app.dincharya.data.Schedules
 import app.dincharya.data.Today
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
+import app.dincharya.ui.areas.hidesAmounts
+import app.dincharya.ui.areas.hidingAmounts
+import app.dincharya.ui.change.ADD_END
+import app.dincharya.ui.change.AddButton
+import app.dincharya.ui.change.ScheduleActions
+import app.dincharya.ui.change.changingSchedule
+import app.dincharya.ui.change.scheduleModel
 import app.dincharya.ui.components.AppIcon
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.EmptyText
 import app.dincharya.ui.components.FactRow
+import app.dincharya.ui.components.LIST_END
 import app.dincharya.ui.components.Part
 import app.dincharya.ui.components.PartRow
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.ScheduleRow
 import app.dincharya.ui.components.Screen
 import app.dincharya.ui.components.SectionTitle
-import app.dincharya.ui.components.TelegramHint
 import app.dincharya.ui.components.TitleAndLines
 import app.dincharya.ui.components.rememberNow
 import app.dincharya.ui.components.words
@@ -54,6 +63,7 @@ import app.dincharya.ui.loaded
 import app.dincharya.ui.screenState
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 
 // -- all schedules ----------------------------------------------------------------------------------------------------
 
@@ -61,13 +71,13 @@ import java.time.LocalDateTime
 @Composable
 fun SchedulesScreen(data: AppData, nav: Navigator) {
     val now = rememberNow(data.clock)
-    val answer by loaded(data) { data.repository.schedules() }
+    val answer = loaded(data) { data.repository.schedules() }.value.hidingAmounts(hidesAmounts(data))
     var title by rememberSaveable { mutableStateOf("") }
     Screen(
         { PartTopBar(stringResource(R.string.schedules), onBack = nav::back) }, answer.screenState(), now.toLocalDate(),
-        data.repository::refresh, { nav.open(Routes.CONNECTION) },
+        data.repository::refresh, { nav.open(Routes.CONNECTION) }, add = { AddButton { nav.open(Routes.newSchedule()) } },
     ) { all ->
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = ADD_END) {
             if (all.schedules.isNotEmpty()) item("find") { FindField(title) { title = it } }
             schedules(all, now, title.trim()) { nav.open(Routes.schedule(it)) }
         }
@@ -83,6 +93,9 @@ private fun FindField(title: String, onTitle: (String) -> Unit) {
         singleLine = true, shape = MaterialTheme.shapes.medium,
     )
 }
+
+private fun Loaded<Schedules>.hidingAmounts(hidden: Boolean) =
+    if (!hidden) this else copy(data = data?.let { all -> all.copy(schedules = all.schedules.map { it.copy(title = it.title.hidingAmounts(true)) }) })
 
 private enum class Group(val title: Int) {
     Week(R.string.group_this_week), Later(R.string.group_later), Paused(R.string.paused), NoDate(R.string.no_date_yet);
@@ -129,7 +142,7 @@ private fun String.capital() = replaceFirstChar(Char::titlecase)
 
 /** "15 min before, at start": in the order in which they come. */
 @Composable
-private fun reminders(minutes: List<Int>) =
+internal fun reminders(minutes: List<Int>) =
     if (minutes.isEmpty()) stringResource(R.string.no_reminder) else minutes.sortedDescending().map { before(it) }.joinToString(", ")
 
 @Composable
@@ -141,20 +154,28 @@ private fun before(minutes: Int): String = when {
 
 // -- one schedule -----------------------------------------------------------------------------------------------------
 
-/** One schedule with its reminders. M12 puts Change, Skip, Move, Pause and Cancel in the place of the sentence at the end. */
+/** One schedule with its reminders and what can be done with it. [starts]: the date that was opened; else the next one. */
 @Composable
-fun ScheduleScreen(data: AppData, nav: Navigator, id: String) {
+fun ScheduleScreen(data: AppData, nav: Navigator, id: String, starts: OffsetDateTime? = null) {
     val now = rememberNow(data.clock)
     val today = now.toLocalDate()
-    val answer by loaded(data) { data.repository.schedules() }
+    val hide = hidesAmounts(data)
+    val exact by loaded(data) { data.repository.schedules() }
+    val answer = exact.hidingAmounts(hide)
     val dates by loaded(data, today) { data.repository.agenda(today.minusDays(1), today.plusDays(40)) }
     val parts by loaded(data) { data.repository.today() }
+    val model = scheduleModel(data)
+    val chosen = starts ?: answer.data?.schedules?.find { it.id == id }?.next
+    val day = chosen?.inIndia()?.toLocalDate()
+    // a date far ahead is not among the next 40 days
+    val far = if (day == null || day in today.minusDays(1)..today.plusDays(40)) null else loaded(data, day) { data.repository.agenda(day) }.value.data
+    if (changingSchedule(model, exact.data?.schedules?.find { it.id == id }, hide, today, nav)) return
     val title = answer.data?.schedules?.find { it.id == id }?.title ?: stringResource(R.string.schedules)
     Screen(
         { PartTopBar(title, onBack = nav::back) }, answer.screenState(), today, data.repository::refresh, { nav.open(Routes.CONNECTION) },
     ) { all ->
         val one = all.schedules.find { it.id == id }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = LIST_END) {
             if (one == null) {
                 item("gone") { Sentence(stringResource(R.string.schedule_gone)) }
                 schedules(all, now, "") { nav.open(Routes.schedule(it)) }
@@ -163,8 +184,9 @@ fun ScheduleScreen(data: AppData, nav: Navigator, id: String) {
                 val near = dates.data
                 if (near != null) nearDates(one, near, today)
                 else if (!dates.loading && one.state == ScheduleState.Active) item("no dates") { Sentence(stringResource(R.string.dates_not_known)) }
-                item("part") { parts.data?.let { PartOf(one, it, dates.data, nav) } }
-                item("hint") { TelegramHint(stringResource(R.string.use_rules), command = "/rules") }
+                item("part") { parts.data?.let { part -> exact.data?.schedules?.find { it.id == id }?.let { PartOf(it, part, dates.data, nav, hide) } } }
+                val date = (far ?: near)?.appointments?.find { it.scheduleId == id && chosen != null && it.starts.isEqual(chosen) }
+                item("actions") { ScheduleActions(model, exact.data?.schedules?.find { it.id == id } ?: one, date, data.clock.now(), nav) }
             }
         }
     }
@@ -240,7 +262,7 @@ private val ReminderState.word get() = when (this) {
  * the API does not say which schedules they count.
  */
 @Composable
-private fun PartOf(one: Schedule, today: Today, agenda: Agenda?, nav: Navigator) {
+private fun PartOf(one: Schedule, today: Today, agenda: Agenda?, nav: Navigator, hide: Boolean) {
     val words = words()
     val ids = agenda?.appointments.orEmpty().filter { it.scheduleId == one.id }.map { it.id }.toSet()
     val open = today.bills.open.find { it.occurrenceId in ids }
@@ -258,5 +280,5 @@ private fun PartOf(one: Schedule, today: Today, agenda: Agenda?, nav: Navigator)
         else -> return
     }
     Spacer(Modifier.height(12.dp))
-    PartRow(part, listOf(line), { nav.open(part.route) })
+    PartRow(part, listOf(line.hidingAmounts(hide)), { nav.open(part.route) })
 }

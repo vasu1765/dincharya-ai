@@ -111,7 +111,7 @@
     <string name="settings_problem_token">The laptop does not accept this token. Make a new one on the laptop.</string>
     <string name="settings_problem_database">The laptop answers, but its database does not run.</string>
     <string name="settings_problem_not_ready">The laptop answers, but Dincharya is not switched on there.</string>
-    <string name="settings_problem_address">This address cannot be used. It needs https, or http://127.0.0.1 through the cable.</string>
+    <string name="settings_problem_address">This address cannot be used. It must begin with https.</string>
     <string name="settings_database">Database</string>
     <string name="settings_database_away">does not run</string>
     <string name="settings_database_not_ready">not switched on</string>

@@ -111,7 +111,7 @@
     <string name="settings_problem_token">Laptop yeh token nahi maanta. Laptop par naya token banayein.</string>
     <string name="settings_problem_database">Laptop jawab deta hai, par uska database nahi chal raha.</string>
     <string name="settings_problem_not_ready">Laptop jawab deta hai, par wahan Dincharya chalu nahi hai.</string>
-    <string name="settings_problem_address">Yeh address kaam nahi karta. https chahiye, ya cable se http://127.0.0.1.</string>
+    <string name="settings_problem_address">Yeh address kaam nahi karta. Yeh https se shuru hona chahiye.</string>
     <string name="settings_database">Database</string>
     <string name="settings_database_away">nahi chal raha</string>
     <string name="settings_database_not_ready">chalu nahi</string>

@@ -5,5 +5,5 @@
     <string name="pair_bad">यह चित्र या लिंक आपके लैपटॉप का नहीं है। वहाँ नया बनाएँ।</string>
     <string name="pair_yes">जोड़ें</string>
     <string name="pair_no">रद्द करें</string>
-    <string name="problem_bot_off">लैपटॉप पर दिनचर्या बंद है, इसलिए कुछ नहीं बदला। उसे वहाँ चालू करें, फिर दोबारा कोशिश करें।</string>
+    <string name="problem_bot_off">सब पढ़ा जा सकता है, पर बदलाव के लिए बॉट चाहिए, और वह लैपटॉप पर नहीं चल रहा। कुछ सेव नहीं हुआ।</string>
 </resources>

@@ -9,6 +9,7 @@ import java.time.YearMonth
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonElement
 
 // The answers of API.md section 3, field by field. ModelTest compares them with every file of tests/fixtures/api-v1.
@@ -112,6 +113,8 @@ data class Schedule(
     val durationMinutes: Int?,
     val remindersBefore: List<Int>?,
     val next: OffsetDateTime?,
+    /** From M12 on: the rule in the form of WRITES.md section 2, for the form that changes it. */
+    val repeat: JsonObject? = null,
 )
 
 @Serializable(with = ScheduleStates::class)
@@ -328,6 +331,10 @@ data class SavedSettings(
     val morningMessage: LocalTime?,
     val parts: Parts,
     val studyWindows: List<StudyWindow>,
+    /** From M12 on; without it the settings can only be read. */
+    val revision: Int? = null,
+    val twoDays: String? = null,
+    val birthBasis: String? = null,
 )
 
 @Serializable(with = Languages::class)

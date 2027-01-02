@@ -21,8 +21,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.dincharya.R
+import app.dincharya.ui.change.Setting
 import app.dincharya.ui.components.AppScaffold
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.YearMonth
 
 /** The five entries of the bar. */
@@ -49,6 +51,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val CONNECTION = "settings/connection"
     const val STATUS = "settings/status"
+    const val PHONE_REMINDERS = "settings/reminders"
+    const val NEW_SCHEDULE = "schedule/new"
 
     fun day(date: LocalDate) = "calendar/day/$date"
     fun week(date: LocalDate) = "calendar/week/$date"
@@ -58,22 +62,32 @@ object Routes {
         CalendarView.Week -> week(date)
         CalendarView.Month -> month(YearMonth.from(date))
     }
-    fun schedule(id: String) = "schedule/${Uri.encode(id)}"
+    /** [starts]: the date of it that was opened, which then can be moved or skipped. */
+    fun schedule(id: String, starts: OffsetDateTime? = null) = "schedule/${Uri.encode(id)}" + (starts?.let { "?starts=${Uri.encode("$it")}" } ?: "")
+    fun changeSchedule(id: String) = "schedule/${Uri.encode(id)}/change"
+    fun newSchedule(date: LocalDate? = null) = NEW_SCHEDULE + (date?.let { "?date=$it" } ?: "")
+    fun setting(name: String) = "settings/edit/$name"
     fun goal(id: String) = "$LEARNING/${Uri.encode(id)}"
     fun routine(id: String) = "$ROUTINES/${Uri.encode(id)}"
 
     /** Fills the field of the Assistant and sends nothing. */
     fun assistant(text: String) = "assistant?text=${Uri.encode(text)}"
 
-    private val fixed = setOf(SCHEDULES, LEARNING, ROUTINES, BILLS, REFLECTION, CONNECTION, STATUS)
+    private val fixed = setOf(SCHEDULES, LEARNING, ROUTINES, BILLS, REFLECTION, CONNECTION, STATUS, PHONE_REMINDERS, NEW_SCHEDULE)
 
     /** True for an address that [Navigator.open] can show. A link from a newer API may be unknown here. */
     fun isKnown(route: String): Boolean {
         if (route in fixed || rootOf(route) != null) return true
+        if (route.startsWith("$NEW_SCHEDULE?date=")) return runCatching { LocalDate.parse(route.substringAfter('=')) }.isSuccess
+        if (route.startsWith("schedule/") && "?starts=" in route) {
+            return runCatching { OffsetDateTime.parse(Uri.decode(route.substringAfter("?starts="))) }.isSuccess && isKnown(route.substringBefore('?'))
+        }
+        if (route.startsWith("schedule/") && route.endsWith("/change")) return isKnown(route.removeSuffix("/change"))
         val last = route.substringAfterLast('/', "")
         return last.isNotEmpty() && when (route.substringBeforeLast('/')) {
             "calendar/day", "calendar/week" -> runCatching { LocalDate.parse(last) }.isSuccess
             "calendar/month" -> runCatching { YearMonth.parse(last) }.isSuccess
+            "settings/edit" -> Setting.of(last) != null
             "schedule", LEARNING, ROUTINES -> '?' !in last && '#' !in last
             else -> false
         }
@@ -166,8 +180,12 @@ private fun NavGraphBuilder.screens(screens: Screens, nav: Navigator) {
         screens.calendar(nav, CalendarView.Month, YearMonth.parse(it.text("month")).atDay(1))
     }
     composable(Routes.SCHEDULES) { screens.schedules(nav) }
-    composable("schedule/{id}") { screens.schedule(nav, it.text("id")) }
-    composable(ASSISTANT, listOf(navArgument("text") { type = NavType.StringType; nullable = true })) {
+    composable("schedule/{id}?starts={starts}", listOf(optional("starts"))) {
+        screens.schedule(nav, it.text("id"), it.arguments?.getString("starts")?.let(OffsetDateTime::parse))
+    }
+    composable("${Routes.NEW_SCHEDULE}?date={date}", listOf(optional("date"))) { screens.form(nav, null, it.arguments?.getString("date")?.let(LocalDate::parse)) }
+    composable("schedule/{id}/change") { screens.form(nav, it.text("id"), null) }
+    composable(ASSISTANT, listOf(optional("text"))) {
         screens.assistant(nav, it.arguments?.getString("text"))
     }
     composable(Routes.AREAS) { screens.areas(nav) }
@@ -180,6 +198,9 @@ private fun NavGraphBuilder.screens(screens: Screens, nav: Navigator) {
     composable(Routes.SETTINGS) { screens.settings(nav) }
     composable(Routes.CONNECTION) { screens.connection(nav) }
     composable(Routes.STATUS) { screens.status(nav) }
+    composable(Routes.PHONE_REMINDERS) { screens.reminders(nav) }
+    composable("settings/edit/{name}") { screens.setting(nav, it.text("name")) }
 }
 
+private fun optional(name: String) = navArgument(name) { type = NavType.StringType; nullable = true }
 private fun NavBackStackEntry.text(name: String) = checkNotNull(arguments?.getString(name))

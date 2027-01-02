@@ -38,7 +38,7 @@ internal object Samples {
         val present = if (offline) today.atTime(15, 25) else now
         val status = DataStatus(offlineAsOf = if (offline) today.atTime(8, 10) else null)
         Screen(
-            { DateHeader(words().day(today), subtitle = words().weekday(today)) { ConnectionButton(!offline, now, today) {} } },
+            { DateHeader(words().day(today), subtitle = words().weekday(today)) { ConnectionButton(if (offline) Cloud.Offline else Cloud.Connected, now, today, {}) } },
             ScreenState.Ready(Unit, status), today, {}, {},
         ) {
             LazyColumn {
@@ -157,7 +157,6 @@ internal object Samples {
             TextBlock("Which day do you mean?", Language.English),
             ChoicesBlock(listOf(Choice("Yesterday", "What did I have yesterday?"), Choice("Tomorrow", "What do I have tomorrow?"))),
         )),
-        Exchange("3", today.atTime(12, 9), "Move Dentist tomorrow to 5 PM", listOf(CopyBlock("Move Dentist tomorrow to 5 PM"))),
     )
 
     @Composable

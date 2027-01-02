@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -106,7 +107,7 @@ class ComponentsTest {
 
     @Test
     fun `the cloud says state, time and target`() {
-        show { Column { ConnectionButton(true, Samples.now, Samples.today) {}; ConnectionButton(false, Samples.today.minusDays(1).atTime(8, 10), Samples.today) {} } }
+        show { Column { ConnectionButton(Cloud.Connected, Samples.now, Samples.today, {}); ConnectionButton(Cloud.Offline, Samples.today.minusDays(1).atTime(8, 10), Samples.today, {}) } }
         compose.onNodeWithContentDescription("Connected, as of 12:10 PM. Opens connection").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Offline, as of Wed, 3 Mar, 8:10 AM. Opens connection").assertExists()
     }
@@ -203,9 +204,9 @@ class ComponentsTest {
         assertEquals(walk, nextEvent(Samples.events, walk.start))
         assertEquals(null, nextEvent(Samples.events, Samples.today.atTime(20, 0)))
         show { Samples.Next() }
-        says("Next, 1:00 PM, Call the plumber, in 40 min")
+        says("Next up, 1:00 PM, Call the plumber, in 40 min")
         says("Running now, 7:00 PM, Study: Statistics, now, to 7:45 PM, next topic Sampling")
-        says("Next, Sat, 6 Mar, 6:00 AM, Yoga")
+        says("Next up, Sat, 6 Mar, 6:00 AM, Yoga")
     }
 
     @Test
@@ -309,12 +310,12 @@ class ComponentsTest {
     }
 
     @Test
-    fun `Send appears with the first letter, and a question has at most 1000 characters`() {
+    fun `Send is always there, off without text, and a question has at most 1000 characters`() {
         var text by mutableStateOf("")
         var sent = ""
         show { AskField(text, { text = it }, { sent = text }) }
-        compose.onNodeWithContentDescription("Send").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Ask about your days").performTextInput("a".repeat(1_200))
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Ask or write a change").performTextInput("a".repeat(1_200))
         compose.onNodeWithContentDescription("Send").performClick()
         assertEquals(1_000, sent.length)
     }

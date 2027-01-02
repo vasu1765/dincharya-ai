@@ -193,21 +193,27 @@ fun NextRow(
     val end = event.end?.takeIf { it != event.start }?.let { stringResource(R.string.until, words.moment(it, now.toLocalDate())) }
     val second = listOfNotNull(wait, end, event.detail)
     val frame = Modifier.fillMaxWidth().padding(8.dp, 4.dp).clip(MaterialTheme.shapes.medium).background(scheme.primaryContainer)
-        .clickable(onClick = onClick).heightIn(min = 56.dp).padding(8.dp, 10.dp)
-        .sentence(stringResource(if (seconds <= 0) R.string.next_running else R.string.next), time, event.title, *second.toTypedArray())
+        .clickable(onClick = onClick).heightIn(min = 56.dp).padding(start = 8.dp, top = 10.dp, end = 4.dp, bottom = 10.dp)
     val clock = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = MaterialTheme.typography.titleMedium.lineHeight)
+    val label = stringResource(if (seconds <= 0) R.string.next_running else R.string.next)
     val body = @Composable { space: Modifier ->
         Column(space) {
             AppText(event.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onPrimaryContainer)
             if (second.isNotEmpty()) AppText(second.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer)
         }
     }
-    if (largeText || event.start.toLocalDate() != now.toLocalDate()) Column(frame) {
-        AppText(time, style = clock, color = scheme.onPrimaryContainer)
-        body(Modifier)
-    } else Row(frame) {
-        AppText(time, Modifier.width(72.dp).alignByBaseline(), clock, scheme.onPrimaryContainer)
-        body(Modifier.weight(1f).alignByBaseline())
+    Row(frame.sentence(label, time, event.title, *second.toTypedArray()), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            AppText(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onPrimaryContainer)
+            if (largeText || event.start.toLocalDate() != now.toLocalDate()) {
+                AppText(time, style = clock, color = scheme.onPrimaryContainer)
+                body(Modifier)
+            } else Row {
+                AppText(time, Modifier.width(72.dp).alignByBaseline(), clock, scheme.onPrimaryContainer)
+                body(Modifier.weight(1f).alignByBaseline())
+            }
+        }
+        AppIcon(R.drawable.chevron_right, tint = scheme.onPrimaryContainer)
     }
     action?.invoke(event)
 }
