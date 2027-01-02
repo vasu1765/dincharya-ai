@@ -63,6 +63,8 @@ class Lab:
     def prepare(self, *seconds):
         """Keys and due times, with their alarms set."""
         self.shell(f"pm grant --user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS", check=False)
+        # After a force stop, as by clean(), Android tells an app nothing until it is opened, not even its update.
+        self.shell(f"am start --user 0 -W -n {winrun.APP}/app.dincharya.MainActivity", timeout=60)
         now = self.now()
         due = {str(900 + n): now + timedelta(seconds=s) for n, s in enumerate(seconds)}
         text = base64.b64encode(json.dumps(book(now, due)).encode()).decode()
