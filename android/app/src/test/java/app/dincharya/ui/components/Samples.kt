@@ -38,7 +38,7 @@ internal object Samples {
         val present = if (offline) today.atTime(15, 25) else now
         val status = DataStatus(offlineAsOf = if (offline) today.atTime(8, 10) else null)
         Screen(
-            { DateHeader(words().day(today), subtitle = words().weekday(today)) { ConnectionButton(!offline, now, today) {} } },
+            { DateHeader(words().day(today), subtitle = words().weekday(today)) { ConnectionButton(if (offline) Link.Offline else Link.Connected, now, today, {}) } },
             ScreenState.Ready(Unit, status), today, {}, {},
         ) {
             LazyColumn {

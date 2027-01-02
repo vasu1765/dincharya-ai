@@ -26,7 +26,7 @@
     <string name="panchang_missing">Tithi and sunrise are not available now.</string>
     <string name="sunrise">Sunrise %1$s</string>
     <string name="sunset">Sunset %1$s</string>
-    <string name="next">Next</string>
+    <string name="next">Next up</string>
     <string name="next_running">Running now</string>
     <string name="next_now">now</string>
     <string name="next_in">in %1$s</string>
@@ -98,7 +98,7 @@
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="show_amounts">Show bill amounts</string>
-    <string name="show_amounts_note">Off: a tap shows one amount</string>
+    <string name="show_amounts_note">Off: amounts are hidden, also in titles. A tap shows one amount</string>
     <plurals name="earlier_today">
         <item quantity="one">%1$d earlier today</item>
         <item quantity="other">%1$d earlier today</item>

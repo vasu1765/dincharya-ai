@@ -26,7 +26,7 @@
     <string name="panchang_missing">Tithi aur suryoday abhi available nahi hain.</string>
     <string name="sunrise">Suryoday %1$s</string>
     <string name="sunset">Suryast %1$s</string>
-    <string name="next">Agla</string>
+    <string name="next">Iske baad</string>
     <string name="next_running">Abhi chal raha hai</string>
     <string name="next_now">abhi</string>
     <string name="next_in">%1$s mein</string>
@@ -98,7 +98,7 @@
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="show_amounts">Bill ke amount dikhayein</string>
-    <string name="show_amounts_note">Band: tap karne par ek amount dikhta hai</string>
+    <string name="show_amounts_note">Band: amount chhupe rehte hain, titles mein bhi. Tap karne par ek amount dikhta hai</string>
     <plurals name="earlier_today">
         <item quantity="one">Aaj pehle ka %1$d</item>
         <item quantity="other">Aaj pehle ke %1$d</item>

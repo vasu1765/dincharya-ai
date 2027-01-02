@@ -26,7 +26,7 @@
     <string name="panchang_missing">तिथि और सूर्योदय अभी उपलब्ध नहीं हैं।</string>
     <string name="sunrise">सूर्योदय %1$s</string>
     <string name="sunset">सूर्यास्त %1$s</string>
-    <string name="next">अगला</string>
+    <string name="next">इसके बाद</string>
     <string name="next_running">अभी चल रहा है</string>
     <string name="next_now">अभी</string>
     <string name="next_in">%1$s में</string>
@@ -98,7 +98,7 @@
     <string name="light">हल्का</string>
     <string name="dark">गहरा</string>
     <string name="show_amounts">बिल की रकम दिखाएँ</string>
-    <string name="show_amounts_note">बंद: छूने पर एक रकम दिखती है</string>
+    <string name="show_amounts_note">बंद: रकम छिपी रहती है, शीर्षकों में भी। छूने पर एक रकम दिखती है</string>
     <plurals name="earlier_today">
         <item quantity="one">आज पहले का %1$d</item>
         <item quantity="other">आज पहले के %1$d</item>

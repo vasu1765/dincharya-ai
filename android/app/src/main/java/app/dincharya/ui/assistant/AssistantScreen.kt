@@ -37,12 +37,14 @@ import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.AskField
 import app.dincharya.ui.components.Choice
 import app.dincharya.ui.components.ChoicesBlock
+import app.dincharya.ui.components.ConnectionButton
 import app.dincharya.ui.components.Conversation
 import app.dincharya.ui.components.CopyBlock
 import app.dincharya.ui.components.DataStatus
 import app.dincharya.ui.components.ErrorLine
 import app.dincharya.ui.components.ExampleChips
 import app.dincharya.ui.components.Exchange
+import app.dincharya.ui.components.Link
 import app.dincharya.ui.components.LinkBlock
 import app.dincharya.ui.components.Part
 import app.dincharya.ui.components.PartTopBar
@@ -51,6 +53,7 @@ import app.dincharya.ui.components.ScreenState
 import app.dincharya.ui.components.TextBlock
 import app.dincharya.ui.components.UnknownBlock
 import app.dincharya.ui.components.rememberNow
+import app.dincharya.ui.components.roomBesideTitle
 import app.dincharya.ui.components.words
 import app.dincharya.ui.inIndia
 import app.dincharya.ui.loaded
@@ -125,10 +128,20 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
     BackHandler(examplesOpen) { examplesOpen = false }
     Screen(
         header = {
-            PartTopBar(stringResource(R.string.assistant)) {
-                if (talk.isNotEmpty() && !noToken) TextButton({ examplesOpen = !examplesOpen }, Modifier.heightIn(min = 48.dp)) {
-                    AppText(stringResource(R.string.examples), style = MaterialTheme.typography.labelLarge)
+            val beside = roomBesideTitle
+            val link = @Composable {
+                if (!noToken) ConnectionButton(
+                    if (offline) Link.Offline else Link.of(settings), settings.asOf?.inIndia(), today, { nav.open(Routes.SETTINGS) }, wide = !beside,
+                )
+            }
+            Column {
+                PartTopBar(stringResource(R.string.assistant)) {
+                    if (talk.isNotEmpty() && !noToken) TextButton({ examplesOpen = !examplesOpen }, Modifier.heightIn(min = 48.dp)) {
+                        AppText(stringResource(R.string.examples), style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (beside) link()
                 }
+                if (!beside) link()
             }
         },
         state = if (noToken) ScreenState.NoToken else ScreenState.Ready(Unit, status),

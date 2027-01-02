@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="checking">Checking</string>
+    <string name="signs_title">What do the signs mean?</string>
+    <string name="signs_moon">Moon: the Tithi at sunrise</string>
+    <string name="signs_dots">Dots: appointments. Three dots mean three or more</string>
+    <string name="signs_festival">Diamond: a festival, named below</string>
+</resources>

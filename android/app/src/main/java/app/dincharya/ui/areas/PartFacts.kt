@@ -2,12 +2,15 @@ package app.dincharya.ui.areas
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dincharya.R
 import app.dincharya.core.DayName
 import app.dincharya.core.monday
 import app.dincharya.core.seenFrom
+import app.dincharya.data.AppData
 import app.dincharya.data.Loaded
 import app.dincharya.data.Today
 import app.dincharya.data.TodayBills
@@ -29,6 +32,13 @@ fun Loaded<*>.savedAsOf(): LocalDateTime? = asOf?.takeIf { saved }?.inIndia()
 @Composable
 fun String.asOf(time: LocalDateTime?, today: LocalDate): String =
     if (time == null) this else this + " · " + stringResource(R.string.as_of, words().moment(time, today))
+
+/** True when "Show bill amounts" is off. */
+@Composable
+fun hidesAmounts(data: AppData): Boolean {
+    val shown by data.choices.showAmounts.collectAsStateWithLifecycle()
+    return !shown
+}
 
 /** A name that the owner typed with an amount in it. */
 internal fun String.hidingAmounts(hidden: Boolean) = if (hidden) AMOUNT.replace(this, HIDDEN) else this
