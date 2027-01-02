@@ -406,6 +406,13 @@ class EndToEnd(Base):
             self.assertNotIn(winrun.PERSONAL, line)
             self.assertEqual(("pm grant" in line, "pm revoke" in line), (name == e2e.REMINDERS,) * 2)         # it is taken back on the phone
 
+    def test_the_reminder_journey_preserves_an_existing_permission(self):
+        line = e2e.job(e2e.REMINDERS, [], 60)
+        self.assertIn("granted=true*) ;;", line)
+        self.assertIn("granted=false*) pm grant", line)
+        self.assertIn("trap 'pm revoke", line)
+        self.assertIn("EXIT", line)
+
     def test_a_locked_phone_is_named_and_a_forwarding_from_before_stays(self):
         fake, code, text = self.run_e2e(GOOD_BACKEND, "x: PHONE IS LOCKED\nFAILURES!!!", there="ABC tcp:45000 tcp:45000\n")
         self.assertEqual(code, 2)

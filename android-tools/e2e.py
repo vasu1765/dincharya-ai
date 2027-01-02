@@ -73,7 +73,14 @@ def job(name, extra, timeout):
     permission = f"--user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS"
     steps = [test, f"am force-stop --user 0 {winrun.APP}"]
     if name.startswith(REMINDERS):
-        steps = [f"pm grant {permission}", *steps, f"pm revoke {permission}"]
+        # A pre-existing grant belongs to the owner. The shell on the phone survives a lost ADB connection.
+        query = f"dumpsys package {winrun.APP} | grep -F 'android.permission.POST_NOTIFICATIONS: granted='"
+        steps = [
+            f'case "$({query})" in '
+            f'*granted=true*) ;; *granted=false*) pm grant {permission} || exit 1; '
+            f"trap 'pm revoke {permission}' EXIT ;; *) echo 'unknown notification permission'; exit 1 ;; esac",
+            *steps,
+        ]
     return f"({'; '.join(steps)}) > {OUTPUT} 2>&1; echo {END} >> {OUTPUT}"
 
 
