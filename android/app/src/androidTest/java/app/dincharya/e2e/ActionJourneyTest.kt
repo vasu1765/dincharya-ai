@@ -48,16 +48,16 @@ class ActionJourneyTest : Journey() {
     fun oneLineWithAQuestion() {
         val name = named("Violin")
         tap(R.string.add)
-        write("$name on ${today.plusDays(9)} at 5")
+        write("$name on ${today.plusDays(9)} at 8")
         tap(R.string.preview)
-        choose("5 PM")
-        see(word(R.string.not_saved_yet), name, "5:00 PM")
+        choose("8 PM")
+        see(word(R.string.not_saved_yet), name, "8:00 PM")
         assertFalse("saved before Confirm", "active" in backend("saved $name"))
         confirm()
-        proves("saved $name", "active once 17:00", "android", "['${short(today.plusDays(9))} 17:00']")
-        proves("say /rules $name", name, "5:00 PM")
+        proves("saved $name", "active once 20:00", "android", "['${short(today.plusDays(9))} 20:00']")
+        proves("say /rules $name", name, "8:00 PM")
         tap(R.string.open_schedule)
-        see(name, "5:00 PM")
+        see(name, "8:00 PM")
     }
 
     @Test
@@ -339,7 +339,7 @@ class ActionJourneyTest : Journey() {
         val last = fields.fetchSemanticsNodes().size - 1
         fields[last].performTextReplacement("$minute")
         fields[last - 1].performTextReplacement("$hour")
-        find(hasText(half) and hasClickAction()).performClick()
+        find(hasText(half, ignoreCase = true) and hasClickAction()).performClick()
         tap(R.string.done_choosing)
         gone(word(R.string.settings_cancel))
     }
