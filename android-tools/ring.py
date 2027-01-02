@@ -12,6 +12,7 @@ import argparse
 import base64
 from datetime import datetime, timedelta, timezone
 import json
+import shutil
 import sys
 import time
 
@@ -44,8 +45,11 @@ class Lab:
     def __init__(self, serial):
         self.root = winrun.Root.find()
         self.phone = winrun.Phone(self.root, serial)
-        self.apk = self.root.tool("src", *install.FILES[0][0].split("/"))
+        built = self.root.tool("src", *install.FILES[0][0].split("/"))
+        self.apk = self.root.path / "out" / "ring.apk"              # a copy: another agent may build meanwhile
+        shutil.copyfile(built, self.apk)
         install.verify(self.root, self.apk, winrun.APP)
+        print("revision", (self.root.path / "apk.commit").read_text().split()[-1][:12])
 
     def shell(self, line, **options):
         return self.phone.text("shell", line, **options)
