@@ -49,7 +49,7 @@ Then the service, once. The bot goes on meanwhile. `setup` may take some minutes
   "$P" -B scripts/personal-api.py start
 ```
 
-Then the phone, connected by USB and unlocked, with the app installed. The command asks you to open **Settings**, **Connect** and the field **Token**, and types a new token there:
+Then the phone, unlocked, with the app installed, connected by USB or by Android's wireless debugging. The command asks you to open **Settings**, **Connect** and the field **Token**, and types a new token there:
 
 ```bash
 "$P" -B android-tools/connect.py --token
@@ -57,7 +57,7 @@ Then the phone, connected by USB and unlocked, with the app installed. The comma
 
 Tap **Save** on the phone. The app then shows your own data.
 
-**Every day:** the service starts and stops with the bot. After the cable was out, or after a restart, run `"$P" -B android-tools/connect.py` once. Without the cable the app shows the saved data.
+**Every day:** the service starts and stops with the bot. After the connection was away, or after a restart, run `"$P" -B android-tools/connect.py` once. Without a connection the app shows the saved data.
 
 **To take it back:** `"$P" -B scripts/personal-api.py stop` ends only the service. The bot does not need it.
 
@@ -71,20 +71,36 @@ Tap **Save** on the phone. The app then shows your own data.
 | 4 | **Areas**: open each part that you use | The same numbers as `/progress`, `/arogya`, `/bills` and `/reflect` |
 | 5 | **Assistant**: "What do I have tomorrow?", then "Schedule tea at 5 pm" | The right answer, then a note that changes are made in Telegram. Nothing is saved |
 | 6 | **Settings**: dark, your language, amounts hidden, and back | The app changes at once; the amounts disappear |
-| 7 | Take the cable out, close the app, open it again | The saved data with its time, and a note that the laptop is not reached |
-| 8 | Add an appointment in Telegram, connect the cable, run `connect.py`, pull Today down | The new appointment |
+| 7 | Take the cable out or switch wireless debugging off, close the app, open it again | The saved data with its time, and a note that the laptop is not reached |
+| 8 | Add an appointment in Telegram, connect again, run `connect.py`, pull Today down | The new appointment |
 | 9 | The next morning | Morning message and reminders in Telegram as usual, each once |
 
 Report `M11 1–9 PASS`, or the number of the step that failed and what you saw instead. Leave out private text.
 
 ## Evidence
 
-Only invented data, disposable PostgreSQL 17 databases, a simulated Telegram, and the debug app on the owner's phone were used. Filled in when the release is sealed.
+Only invented data, disposable PostgreSQL 17 databases, a simulated Telegram, and the debug app on the owner's phone were used.
+
+| Test | Result |
+| --- | --- |
+| All offline tests | 3,242. In the full run one old M2 timing test failed; alone it passed three of three |
+| App on the laptop, with all reference pictures | passed |
+| App on the phone: journeys, pictures, restart | 14, 5 and 2, all passed |
+| First frame in light and in dark on the phone | passed |
+| Reading for the app, in the database | 7 of 7 |
+| The service over HTTP, with its start and stop beside the installation scripts | 10 of 10, in two runs |
+| Reliability, with messages after a quiet week | 21 of 21 |
+| The ten Telegram suites | passed before the last corrections, which do not touch them |
+| Upgrade from M10 and from M10 with R1, each with an injected failure, rollback and retry; renewal | passed |
+| `connect.py` on the phone | the link and the typing of an invented token worked; with the installed service it is first used in the installation |
+
+An independent Claude review of the backend found two defects, both corrected with tests: a request of the app during the nightly journal check stopped the bot,
+and lunar birthdays had no lunar mark. The pictures from the phone are on the branch `review/m11-pictures-01`.
 
 ## Known limits
 
 - The app reads only. Changing, confirming and reminders from the app belong to Milestone 12.
-- It needs the USB cable and the running laptop for new data.
+- New data needs the running laptop, and USB or wireless debugging.
 - Amounts that you typed into a title are hidden on Today and in Bills, not in Calendar and the list of schedules.
 - The coming dates of a single schedule are not saved for use without the laptop.
 - With sixteen appointments on one day the bot refuses a later one on that day. Milestone 10 does the same; the correction belongs to Milestone 12.
