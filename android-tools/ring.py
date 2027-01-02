@@ -45,6 +45,7 @@ PERMISSION = f"--user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS"
 PORT = 8791                                            # only for the moment of connecting, over adb
 NOTES = "/data/local/tmp/dincharya-ring"
 IST = timezone(timedelta(hours=5, minutes=30))
+RESTART, AROUND, AFTER = (100, 130, 160), ("900", "901", "902"), "903"      # due while the owner restarts the phone, and the later one
 SOON, LATER, DEEP = 180, 1500, 3900  # seconds from the preparation to the due time. This phone refuses deep Doze with an alarm clock within an hour
 
 
@@ -55,14 +56,22 @@ def book(now, due):
                 reminders=[dict(id=key, event_id=key, title="Invented reminder", starts=at(when), due=at(when)) for key, when in due.items()])
 
 
-def restarted(saved, booted):
-    """(passed, words) for the reminder that came due while the phone was off and for the later one."""
-    first, later = late(saved, "900"), "901" in saved.get("alarms", ())
-    rang = first is not None and next(datetime.fromisoformat(row["at"]).timestamp() for row in saved["receipts"] if row["reminder"]["id"] == "900")
-    if rang is not False and rang < booted:
-        return False, "NOT PROVED: the first reminder rang before the phone started again"
-    return first is not None and later, (f"due during the restart: {'no receipt' if first is None else f'shown {first:.0f} s late'}; "
-                                         f"the later alarm is {'set' if later else 'NOT set'}")
+def restarted(saved, booted, now):
+    """(passed or None while it is too early, words) for the reminders due around the restart and for the later one, the last of them."""
+    due = {row["id"]: datetime.fromisoformat(row["due"]).timestamp() for row in saved.get("reminders", ())}
+    for row in saved.get("receipts", ()):
+        due[row["reminder"]["id"]] = datetime.fromisoformat(row["reminder"]["due"]).timestamp()
+    seconds = {key: late(saved, key) for key in AROUND}
+    later = AFTER in saved.get("alarms", ())
+    words = ", ".join(f"{key} " + ("no receipt" if value is None else f"shown {value:.0f} s late") for key, value in seconds.items())
+    words += f"; the later alarm is {'set' if later else 'NOT set'}"
+    if any(key not in due for key in AROUND) or any(seconds[key] is None for key in AROUND):
+        return (None if now < max((due[key] for key in AROUND if key in due), default=now) + 150 and all(key in due for key in AROUND) else False), words
+    # shown after the start of the phone, and too late for an alarm that was set: it was off, or had not yet started up
+    caught = [key for key in AROUND if due[key] + seconds[key] >= booted and seconds[key] > 5]
+    if not caught:
+        return False, "NOT PROVED: none came due while the phone was off; " + words
+    return later, words
 
 
 def late(saved, key):
@@ -312,7 +321,7 @@ def main(argv=None):
     keep, laptop = False, Laptop(lab, args.backend, args.address_file) if args.backend else None
     try:
         if args.step == "before-restart":
-            lab.prepare(SOON + 60, LATER)
+            lab.prepare(*RESTART, LATER)
             keep = True
             print("Ready. Restart the phone now and unlock it once.")
             return 0
@@ -321,8 +330,11 @@ def main(argv=None):
             print("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time")
             return 1 if seconds is None or not 0 <= seconds <= 10 else 0
         if args.step == "after-restart":
-            uptime = float(lab.shell("cat /proc/uptime").split()[0])
-            passed, words = restarted(lab.saved(), lab.now().timestamp() - uptime)
+            booted = lab.now().timestamp() - float(lab.shell("cat /proc/uptime").split()[0])
+            until = time.monotonic() + 240
+            while (found := restarted(lab.saved(), booted, lab.now().timestamp()))[0] is None and time.monotonic() < until:
+                time.sleep(5)
+            passed, words = found
             if passed and winrun.APP not in lab.shell(f"dumpsys alarm | grep {winrun.APP}", check=False):
                 passed, words = False, words + ", but Android has none"
             print("PASSED:" if passed else "FAILED:", words)

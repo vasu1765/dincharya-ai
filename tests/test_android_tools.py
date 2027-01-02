@@ -132,13 +132,23 @@ class DeviceCases(Base):
         self.assertEqual(quiet(ring.main, ["--case", "doze"])[0], 2)
         self.assertNotIn("force-idle", str(lab.mock_calls))
 
-    def test_a_restart_counts_only_when_the_phone_started_after_the_preparation(self):
-        due = datetime(2030, 1, 1, tzinfo=ring.IST)
-        saved = dict(alarms=["901"], receipts=[dict(what="Shown", at=str(due + timedelta(seconds=40)), reminder=dict(id="900", due=str(due)))])
-        self.assertTrue(ring.restarted(saved, due.timestamp() + 20)[0])
-        self.assertFalse(ring.restarted(saved, due.timestamp() + 60)[0])
-        self.assertFalse(ring.restarted(dict(saved, alarms=[]), due.timestamp() + 20)[0])
-        self.assertFalse(ring.restarted(dict(saved, receipts=[]), due.timestamp() + 20)[0])
+    def test_a_restart_counts_only_when_a_reminder_came_due_while_the_phone_was_off(self):
+        start = datetime(2030, 1, 1, tzinfo=ring.IST)
+        due = {key: start + timedelta(seconds=30 * n) for n, key in enumerate(ring.AROUND)}
+        rows = [dict(id=key, due=str(at)) for key, at in due.items()]
+
+        def saved(*late, alarms=(ring.AFTER,)):
+            return dict(alarms=list(alarms), reminders=rows[len(late):], receipts=[
+                dict(what="Shown", at=str(due[row["id"]] + timedelta(seconds=s)), reminder=row) for row, s in zip(rows, late)])
+        at = start.timestamp()
+        self.assertTrue(ring.restarted(saved(70, 40, 10), at + 20, at + 90)[0])
+        self.assertTrue(ring.restarted(saved(0, 40, 10), at + 20, at + 90)[0])           # one rang before the restart
+        self.assertIs(ring.restarted(saved(0, 0, 0), at + 200, at + 300)[0], False)     # all before it
+        self.assertIs(ring.restarted(saved(0, 0, 0), at - 20, at + 90)[0], False)       # all after it, by their own alarms
+        self.assertIs(ring.restarted(saved(70, 40, 10, alarms=()), at + 20, at + 90)[0], False)
+        self.assertIsNone(ring.restarted(saved(70), at + 20, at + 90)[0])                # too early to say
+        self.assertIs(ring.restarted(saved(70), at + 20, at + 400)[0], False)
+        self.assertIs(ring.restarted({}, at + 20, at + 90)[0], False)
 
     def test_restart_preparation_failure_also_cleans_the_lab(self):
         lab = mock.Mock()
