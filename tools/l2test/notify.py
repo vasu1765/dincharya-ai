@@ -68,17 +68,17 @@ def text_of(env, entry):
     return now["text"], [b["text"] for row in now.get("reply_markup", {}).get("inline_keyboard", []) for b in row]
 
 
-def prepared(env, name, hour, channel="phone_first", armed=True):
-    title, pid = make(env, name, hour)
+def prepared(env, name, hour, channel="phone_first", armed=True, days=1):
+    title, pid = make(env, name, hour, days=days)
     phone = choose(env, channel)
     if armed:
         arm(env, phone)
     return title, pid, slot_of(env, pid), phone
 
 
-def backup(env, name, hour):
+def backup(env, name, hour, days=1):
     """A reminder that the phone did not confirm, so Telegram sent it."""
-    title, pid, slot, phone = prepared(env, name, hour)
+    title, pid, slot, phone = prepared(env, name, hour, days=days)
     mark = env.api.mark()
     due(env, slot, -WAIT - 5)
     entry = one(wait_named(env, mark, title))
@@ -337,8 +337,9 @@ def shown_counts(env):
 
 
 def covered(env):
-    """Later in Telegram, then another reminder of the same event is shown on the phone only: the Later does not come as well."""
-    title, pid = make(env, "Celesta", 22, "1 hour before, at start")
+    """Later in Telegram, then another reminder of the same event is shown on the phone only: the Later does not come as well.
+    The day after tomorrow, because the other cases fill each hour of tomorrow."""
+    title, pid = make(env, "Celesta", 12, "1 hour before, at start", days=2)
     phone = choose(env, "phone_first")
     first, second = (str(key) for key, in env.q("SELECT s.id FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s ORDER BY s.minutes DESC", (pid,)))
     mark = env.api.mark()
@@ -353,7 +354,7 @@ def covered(env):
     check(env.q("SELECT closed FROM beta.daily_notice WHERE slot=%s", (int(first),)) == [("covered",)], "not covered")
     press(env, entry["result"]["message_id"], "rem/done")
     # A receipt that is older than the press, but arrives after it, ends nothing.
-    title, slot, phone, entry = backup(env, "Dulcimer", 21)
+    title, slot, phone, entry = backup(env, "Dulcimer", 15, days=2)
     rang = datetime.now(IST) - timedelta(seconds=90)
     press(env, entry["result"]["message_id"], "rem/10")
     tell(env, "shown", phone, reminder=slot, at=rang.isoformat())
