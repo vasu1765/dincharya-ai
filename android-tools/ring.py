@@ -3,6 +3,7 @@
 
     ring.py                  the cases below, about two minutes each, Doze 42. The phone must not be in use: the screen goes off.
     ring.py --case doze      one of them
+    ring.py --again look     what happened, after the connection to the phone was lost
     ring.py before-restart   prepares a restart; then the owner restarts and unlocks the phone
     ring.py after-restart    looks what happened, within 25 minutes
 
@@ -39,6 +40,10 @@ def late(saved, key):
         if receipt["reminder"]["id"] == key and receipt["what"] == "Shown":
             return (datetime.fromisoformat(receipt["at"]) - datetime.fromisoformat(receipt["reminder"]["due"])).total_seconds()
     return None
+
+
+class Away(winrun.Refused):
+    pass
 
 
 class Lab:
@@ -106,8 +111,12 @@ def run(lab, case):
             print("  note: the process still lives")
     idle = ""
     if case == "doze":
-        # The phone ends it by itself too, if this computer loses it.
-        lab.shell(f"nohup sh -c 'sleep {DEEP + 120}; dumpsys deviceidle unforce' >/dev/null 2>&1 &")
+        # Doze can end wireless debugging, so the phone itself must end Doze; without that process it does not begin.
+        ending = f"sleep {DEEP + 60}; dumpsys deviceidle unforce"
+        lab.shell(f"nohup setsid sh -c '{ending}' >/dev/null 2>&1 </dev/null &")
+        time.sleep(1)
+        if ending not in lab.shell("ps -A -o ARGS"):
+            raise winrun.Refused("the phone would not end Doze by itself")
         idle = lab.shell("dumpsys deviceidle force-idle").strip().splitlines()[-1]
         if "deep idle mode" not in idle:
             raise winrun.Refused("no deep Doze: " + idle)
@@ -116,6 +125,8 @@ def run(lab, case):
         raise winrun.Refused("the preparation took too long")
     print(f"{case}: {CASES[case]}. {idle}. Due in {left:.0f} s", flush=True)
     time.sleep(left + 15)
+    if "here" not in lab.shell("echo here", check=False):
+        raise Away("the phone left wireless debugging; its receipt stays there. When it is back: ring.py --again look")
     seconds, shown = late(lab.saved(), "900"), lab.on_screen("900")
     passed = seconds is not None and seconds <= 10 and shown
     print(f"{'PASSED' if passed else 'FAILED'}: {case}, " + ("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time") + (", on the screen" if shown else ", not on the screen"), flush=True)
@@ -125,7 +136,7 @@ def run(lab, case):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     winrun.add_app_argument(parser)
-    parser.add_argument("step", nargs="?", choices=("cases", "before-restart", "after-restart"), default="cases")
+    parser.add_argument("step", nargs="?", choices=("cases", "look", "before-restart", "after-restart"), default="cases")
     parser.add_argument("--case", action="append", choices=CASES)
     parser.add_argument("--again", action="store_true", help="the APK of the last run of this script, not that of the last build")
     parser.add_argument("--serial")
@@ -136,7 +147,12 @@ def main(argv=None):
         lab.prepare(SOON, LATER)
         print("Ready. Restart the phone now and unlock it once.")
         return 0
+    keep = False
     try:
+        if args.step == "look":
+            seconds = late(lab.saved(), "900")
+            print("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time")
+            return 1 if seconds is None else 0
         if args.step == "after-restart":
             saved = lab.saved()
             first, second = late(saved, "900"), "901" in saved.get("alarms", ())
@@ -144,8 +160,12 @@ def main(argv=None):
             print(f"due during the restart: {'no receipt' if first is None else f'shown {first:.0f} s late'}; the later alarm is {'set' if second and there else 'NOT set'}")
             return 0 if first is not None and second and there else 1
         return 0 if all([run(lab, case) for case in args.case or CASES]) else 1
+    except Away:
+        keep = True
+        raise
     finally:
-        lab.clean()
+        if not keep:
+            lab.clean()
 
 
 if __name__ == "__main__":
