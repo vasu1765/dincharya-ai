@@ -4,7 +4,8 @@
     ~/dincharya-handoff/tools/idle-run.sh PYTHON -B android-tools/build.py apk
 
 The committed android/ folder is copied to dincharya-android\\src and built there. Nobody edits src.
-Only debug builds of app.dincharya.dev exist here; there is no release build."""
+`apk` and every test build the lab app app.dincharya.test. `personal` builds app.dincharya.dev, the owner's app; only the lead needs it.
+There is no release build."""
 import argparse
 import hashlib
 from pathlib import Path, PurePosixPath
@@ -15,20 +16,28 @@ import sys
 import winrun
 
 # name: (Gradle tasks, time limit in seconds)
-WORK = {"apk": ("assembleDebug", 1200),
-        "unit": ("testDebugUnitTest", 1200),
-        "screens": ("testDebugUnitTest --tests *ScreenshotTest", 1200),
-        "record": ("testDebugUnitTest --tests *ScreenshotTest -Pscreens=record -PscreensDir=build/screens", 1200),
-        "test-apk": ("assembleDebug assembleDebugAndroidTest", 1200),
-        "lint": ("lintDebug", 1200)}
+WORK = {"apk": ("assembleLab", 1200),
+        "personal": ("assembleDebug", 1200),
+        "unit": ("testLabUnitTest", 1200),
+        "screens": ("testLabUnitTest --tests *ScreenshotTest", 1200),
+        "record": ("testLabUnitTest --tests *ScreenshotTest -Pscreens=record -PscreensDir=build/screens", 1200),
+        "rehearse": ("testLabUnitTest", 1500),                       # only through rehearse.py, which has the backend
+        "test-apk": ("assembleLab assembleLabAndroidTest", 1200),
+        "lint": ("lintLab", 1200)}
 OPTIONS = "--no-daemon --console=plain"
 GOLDEN = "android/app/src/test/screenshots"            # reference images in the repository
 RECORDED = "app/build/screens"                         # what `record` and gallery.py draw
 DIFFERENCES = "app/build/outputs/roborazzi"            # *_compare.png of a failed comparison
 FIXTURES = "tests/fixtures/api-v1"                     # the examples of the API contract, tested on both sides
-APKS = {"apk": ["app/build/outputs/apk/debug/app-debug.apk"],
-        "test-apk": ["app/build/outputs/apk/debug/app-debug.apk",
-                     "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"]}
+LAB_APK = "app/build/outputs/apk/lab/app-lab.apk"
+APKS = {"apk": [LAB_APK],
+        "personal": ["app/build/outputs/apk/debug/app-debug.apk"],
+        "test-apk": [LAB_APK, "app/build/outputs/apk/androidTest/lab/app-lab-androidTest.apk"]}
+
+
+def built_file(work):
+    """Which revision the last APK is. The personal app has its own file, so a lab build cannot pass for it."""
+    return "personal.commit" if work == "personal" else "apk.commit"
 
 
 def git(*args):
@@ -83,8 +92,8 @@ def unpack(root, archive, data):
         raise winrun.Refused("copying the source failed: " + out.strip()[-300:])
 
 
-def run(work, revision=None):
-    """Build one committed revision. Returns (exit code, commit, root)."""
+def run(work, revision=None, more=""):
+    """Build one committed revision, with `more` for Gradle. Returns (exit code, commit, root)."""
     winrun.require_idle_run()
     root = winrun.Root.find()
     root.tool("jdk", "bin", "java.exe")
@@ -95,9 +104,9 @@ def run(work, revision=None):
         copy_source(root, commit, names)
         for old in (RECORDED, DIFFERENCES):
             shutil.rmtree(root.path / "src" / old, ignore_errors=True)
-        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}", f"build-{work}.log", limit)
+        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}{more}", f"build-{work}.log", limit)
         if not code and work in APKS:
-            (root.path / "apk.commit").write_text(f"{work} {commit}\n")     # install.py names the revision it installs
+            (root.path / built_file(work)).write_text(f"{work} {commit}\n")     # install.py names the revision it installs
     print("\n".join(summary(log, 80 if code else 15)))
     if code:
         print(f"FAILED {work} at {commit[:12]}" + (f": time limit of {limit}s" if code == winrun.TIMED_OUT else ""))
@@ -122,7 +131,7 @@ def pictures(source, target):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("work", choices=WORK)
+    parser.add_argument("work", choices=[work for work in WORK if work != "rehearse"])
     parser.add_argument("--revision", help="a commit; default HEAD, without uncommitted changes in android/")
     winrun.add_app_argument(parser)
     args = parser.parse_args(argv)

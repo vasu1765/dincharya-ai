@@ -32,11 +32,12 @@ import org.robolectric.shadows.ShadowLog
 private const val MORNING = "2027-02-09T07:05:00+05:30"
 
 /** The laptop with its example files, for any test that needs the real Repository. */
-private class ExampleWire : Wire {
+internal class ExampleWire : Wire {
     var failure: IOException? = null
     val changed = mutableMapOf<String, String>()
     val asked = mutableListOf<String>()
     var gate: CompletableDeferred<Unit>? = null
+    var gated = ""                                                   // only paths that begin so wait at the gate
 
     override suspend fun get(path: String): String = answer(path, path.substringBefore('?').replace("panchang/", "panchang-").let {
         when {
@@ -48,10 +49,11 @@ private class ExampleWire : Wire {
     })
 
     override suspend fun ask(question: String): String = answer("ask:$question", "ask.answer")
+    override suspend fun act(action: Action): String = throw IOException("not here")
 
     private suspend fun answer(path: String, file: String): String {
         asked += path
-        gate?.await()
+        if (path.startsWith(gated)) gate?.await()
         failure?.let { throw it }
         return changed[path] ?: example(file)
     }
@@ -157,6 +159,33 @@ class LaptopTest {
     }
 
     @Test
+    fun `after refresh a screen that is opened later asks too`() = runTest {
+        val laptop = laptop()
+        suspend fun look() = laptop.learning().first { !it.loading }
+        look()
+        laptop.refresh()                                             // a saved change, while nobody looks at this path
+        look()
+        assertEquals(2, wire.asked.size)
+    }
+
+    @Test
+    fun `an answer that was under way at the change is not taken for fresh`() = runTest {
+        val laptop = laptop()
+        val gate = CompletableDeferred<Unit>().also { wire.gate = it }
+        wire.gated = "agenda"
+        val job = backgroundScope.launch { laptop.today().collect {} }                    // it also fetches the days ahead, by itself
+        runCurrent()
+        job.cancel()
+        laptop.refresh()
+        gate.complete(Unit)
+        runCurrent()
+        fun asked() = wire.asked.count { it.startsWith("agenda") }
+        assertEquals(1, asked())
+        laptop.agenda(LocalDate.parse("2027-02-08"), LocalDate.parse("2027-02-16")).first { !it.loading }
+        assertEquals(2, asked())
+    }
+
+    @Test
     fun `refresh asks once more, and a screen recovers by itself`() = runTest {
         val laptop = laptop()
         val seen = screen(laptop.learning())
@@ -168,16 +197,18 @@ class LaptopTest {
         runCurrent()
         assertEquals(Problem.NotReachable, seen.last().problem)
         val before = seen.size
-        val asked = wire.asked.size
         advanceTimeBy(61_000)
-        assertEquals(asked + 1, wire.asked.size)
+        assertEquals(2 + 1, wire.asked.count { it == "learning" })     // only one small question looks for the laptop
         assertEquals(before, seen.size)
         wire.failure = null
         advanceTimeBy(60_000)
         assertNull(seen.last().problem)
         assertFalse(seen.last().saved)
+        val asked = wire.asked.size
+        val shown = seen.size
         advanceTimeBy(600_000)
-        assertEquals(asked + 2, wire.asked.size)
+        assertEquals(List(5) { "learning" }, wire.asked.drop(asked))   // every two minutes, and nothing on the screen moves
+        assertEquals(shown, seen.size)
     }
 
     @Test
@@ -298,6 +329,27 @@ class LaptopTest {
         assertEquals(ConnectionState(USUAL_ADDRESS, hasToken = false), laptop.state.value)
         assertEquals(Problem.NotConnected, screen(laptop.learning()).last().problem)
         assertEquals(Problem.NotConnected, laptop.ask("x").problem)
+    }
+
+    @Test
+    fun `the reminders go with the token and the saved data, and are told while the token still counts`() = runTest {
+        keys().save(USUAL_ADDRESS, "invented")
+        val heard = mutableListOf<String>()
+        val copies = object : Copies {
+            override suspend fun leaving() { heard += "leaving, token ${keys().token()}" }
+            override suspend fun clear(receiptsToo: Boolean) { heard += "clear $receiptsToo, token ${keys().token()}" }
+            override fun lookAgain() { heard += "look" }
+        }
+        val laptop = Laptop(AnswerStore(app), keys(), backgroundScope, testClock(MORNING), StandardTestDispatcher(testScheduler), { true }, copies = { copies }) { wire }
+        laptop.deleteSavedData()
+        laptop.connect(USUAL_ADDRESS)
+        laptop.connect(USUAL_ADDRESS, "other")
+        laptop.forgetToken()
+        laptop.connect(USUAL_ADDRESS, "third")
+        assertEquals(
+            listOf("clear false, token invented", "look", "look", "clear false, token other", "look", "leaving, token other", "clear true, token null", "look"),
+            heard,
+        )
     }
 
     @Test

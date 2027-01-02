@@ -1,5 +1,6 @@
 package app.dincharya.ui.dashboard
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,23 +17,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dincharya.R
 import app.dincharya.data.AppData
 import app.dincharya.data.Health
 import app.dincharya.data.Loaded
 import app.dincharya.data.Sky
-import app.dincharya.data.Today
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.asOf
 import app.dincharya.ui.areas.facts
+import app.dincharya.ui.areas.hidesAmounts
 import app.dincharya.ui.areas.overdue
 import app.dincharya.ui.areas.savedAsOf
 import app.dincharya.ui.calendar.Sentence
 import app.dincharya.ui.calendar.after
 import app.dincharya.ui.calendar.events
 import app.dincharya.ui.calendar.sun
+import app.dincharya.ui.change.AddButton
+import app.dincharya.ui.change.ChangeNotices
+import app.dincharya.ui.components.Cloud
 import app.dincharya.ui.components.ConnectionButton
 import app.dincharya.ui.components.DateHeader
 import app.dincharya.ui.components.DayEvent
@@ -48,11 +51,11 @@ import app.dincharya.ui.components.TithiRow
 import app.dincharya.ui.components.dayList
 import app.dincharya.ui.components.nextEvent
 import app.dincharya.ui.components.rememberNow
+import app.dincharya.ui.components.roomBesideTitle
 import app.dincharya.ui.components.words
 import app.dincharya.ui.inIndia
 import app.dincharya.ui.loaded
 import app.dincharya.ui.screenState
-import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** What comes next today, and what needs attention, in one look. */
@@ -62,26 +65,30 @@ fun TodayScreen(data: AppData, nav: Navigator) {
     val answer by loaded(data) { data.repository.today() }
     val health by loaded(data) { data.repository.health() }
     val date = answer.data?.date ?: now.toLocalDate()                    // the list and its title change together at midnight
-    val showAmounts by data.choices.showAmounts.collectAsStateWithLifecycle()
-    val hideAmounts = !showAmounts
+    val hideAmounts = hidesAmounts(data)
     var earlier by rememberSaveable(date.toEpochDay()) { mutableStateOf(false) }
     val words = words()
     Screen(
         header = {
-            DateHeader(words.day(date), subtitle = words.weekday(date)) {
-                ConnectionButton(answer.problem == null, answer.asOf?.inIndia(), date) { nav.open(Routes.SETTINGS) }
+            val beside = roomBesideTitle
+            val connection = @Composable { ConnectionButton(Cloud.of(answer), answer.asOf?.inIndia(), date, { nav.open(Routes.SETTINGS) }, wide = !beside) }
+            Column {
+                DateHeader(words.day(date), subtitle = words.weekday(date)) { if (beside) connection() }
+                if (!beside) connection()
             }
         },
         state = answer.screenState(), today = date, onRefresh = data.repository::refresh, onConnect = { nav.open(Routes.CONNECTION) },
+        add = { AddButton { nav.open(Routes.newSchedule()) } },
     ) { today ->
         val events = today.appointments?.events(today.learning.next, hideAmounts)
         val settled = today.appointments.orEmpty().filter { it.cancelled || it.done }.map { it.id }
-        fun open(event: DayEvent) { today.appointments?.find { it.id == event.id }?.let { nav.open(Routes.schedule(it.scheduleId)) } }
+        fun open(event: DayEvent) { today.appointments?.find { it.id == event.id }?.let { nav.open(Routes.schedule(it.scheduleId, it.starts)) } }
         val next = nextEvent(events.orEmpty().filter { it.id !in settled }, now)
         val notices = notices(health, now)
         val overdue = today.bills.overdue(date, answer.savedAsOf(), hideAmounts)
         val parts = Part.entries.map { it to today.facts(it, date, answer.savedAsOf(), hideAmounts) }.filter { it.second.isNotEmpty() }
         LazyColumn(Modifier.fillMaxSize()) {
+            item("changes") { ChangeNotices(data, hideAmounts, date, nav) }
             if (next != null) item("next") { NextRow(next, now, { open(next) }, Modifier.padding(bottom = 8.dp)) }
             if (overdue != null) item("overdue") { NoticeLine(overdue, { nav.open(Part.Bills.route) }) }
             items(notices) { NoticeLine(it, { nav.open(Routes.STATUS) }) }

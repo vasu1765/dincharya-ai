@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/daily-release.sha256"
 ENTRY_POINTS = ("dincharya/daily_live.py", "dincharya/daily_launcher.py", "dincharya/api/app.py")
-SERVICE = ("scripts/personal-api.py", "ops/api-compose.yaml", "ops/api-requirements.txt")        # the app's service
+SERVICE = ("scripts/personal-api.py", "scripts/qr.py", "ops/api-compose.yaml", "ops/api-requirements.txt")        # the app's service
 PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = "database/experimental/unified/MANIFEST.sha256"
 SUFFIX = {
@@ -37,7 +37,8 @@ SUFFIX = {
     "database/experimental/m10/MANIFEST.sha256": ["e0045_00_cards.sql", "e0045_01_reveal_receipts.sql",
                                                   "e0046_00_yesterday.sql", "e0047_00_routine_steps.sql"],
     "database/experimental/poll_order/MANIFEST.sha256": ["e0048_00_poll_order.sql"],
-    "database/experimental/m11/MANIFEST.sha256": ["e0049_00_reader.sql"]}
+    "database/experimental/m11/MANIFEST.sha256": ["e0049_00_reader.sql"],
+    "database/experimental/m12/MANIFEST.sha256": ["e0050_00_actions.sql", "e0051_00_phone_reminders.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",
@@ -147,7 +148,8 @@ def render():
     existing = [line.split("  ", 1)[1] for line in MANIFEST.read_text().splitlines()]
     python = [p for p in existing if p.endswith(".py") and p.split("/")[0] in ("dincharya", "prototypes")]
     release = [*pinned_migrations(), *candidate_migrations(), PINS, UNIFIED, *SUFFIX, *EVIDENCE, *SERVICE]
-    added = (closure([*python, *ENTRY_POINTS]) | set(release)) - set(existing)
+    found = [path.relative_to(ROOT).as_posix() for folder in ("actions", "api") for path in (ROOT / "dincharya" / folder).glob("*.py")]      # the bot finds these by itself
+    added = (closure([*python, *ENTRY_POINTS, *found]) | set(release)) - set(existing)
     paths = existing + sorted(added)
     for path in paths:
         if not (ROOT / path).is_file():

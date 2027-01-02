@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import os
 
 from dincharya import daily_observance, daily_queries
+from dincharya.actions.forms import shape
 from dincharya.adhyayan import gateway as learning_part
 from dincharya.api import reader
 from dincharya.api.reader import CalendarUnavailable, NotReady      # noqa: F401 (the service catches them here)
@@ -40,6 +41,12 @@ def today_of(now):
 
 
 # -- service -----------------------------------------------------------------------------------------------------------------
+def telegram(source):
+    """Whether the running bot reaches Telegram. None: not known, also before e0050."""
+    row = source.telegram()
+    return row and dict(state=row[0], code=row[1], since=at(row[2]))
+
+
 def health(source, now, database="ok"):
     """Also without a database: then `source` is None and `database` says why."""
     try:
@@ -54,7 +61,7 @@ def health(source, now, database="ok"):
         _, poller, worker, due, *_ = source.conn.execute("SELECT * FROM beta.health()").fetchone()
         found = source.rows("beta.recent_trouble")
         events = sorted({(starts, {"held": "unconfirmed", "late": "missed"}[kind], title) for kind, title, starts in found if kind != "reply"})
-        bot = dict(receiving=poller, sending=worker)
+        bot = dict(receiving=poller, sending=worker, telegram=telegram(source) if poller else None)
         reminders = dict(due_now=due, unconfirmed_7d=sum(kind == "unconfirmed" for _, kind, _ in events),
                          missed_7d=sum(kind == "missed" for _, kind, _ in events), replies_unconfirmed_7d=sum(row[0] == "reply" for row in found),
                          daily_unconfirmed_7d=source.value("beta.unconfirmed_daily_notices"), dates_on_hold=source.value("beta.ui_projection_conflicts"),
@@ -82,6 +89,17 @@ def schedules(source, now, state="active"):
                   first_day=str(row[4]), time=clock(row[5]), duration_minutes=row[8], reminders_before=sorted(row[6]), next=at(row[7])) for row in active]
     found += [dict(id=str(rule), revision=revision, title=title, state="paused", kind=None, repeat_text=None, first_day=None, time=None, duration_minutes=None,
                    reminders_before=None, next=None) for rule, revision, title in paused]
+    forms = source.forms()
+    for one in found:
+        facts = forms.get(one["id"])
+        side = facts and shape(facts)
+        if forms:
+            one["repeat"] = side and side["repeat"]
+            one["changed"] = [dict(date, starts=at(datetime.fromisoformat(date["starts"])), back_to=at(datetime.fromisoformat(date["back_to"])))
+                              for date in (facts or {}).get("changed", ())]
+        if side and one["state"] == "paused":           # without e0050 a paused one has only its title
+            one |= dict(kind="lunar" if facts["is_lunar"] else facts["frequency"], repeat_text=side["repeat_text"], first_day=facts["starts"], time=side["time"],
+                        duration_minutes=side["duration_minutes"], reminders_before=side["reminders_before"])
     return dict(schedules=found, more=len(active) >= 100 or len(paused) >= 102)       # the most that the calendar gives
 
 
@@ -212,9 +230,10 @@ def reflection(source, now):
 
 
 def settings(source, now):
-    values, parts = chosen(source)
+    stored = load_preferences(source)
+    values, parts = stored.settings, stored.settings.get("enabled_domains", ())
     offsets = values.get("reminder_offsets")
-    return dict(language=values.get("language") or "en", place=PLACE, timezone="Asia/Kolkata", lunar_convention=values.get("lunar_convention"),
+    return dict(revision=stored.revision, two_days=values.get("repeat_policy"), birth_basis=values.get("birth_basis"), language=values.get("language") or "en", place=PLACE, timezone="Asia/Kolkata", lunar_convention=values.get("lunar_convention"),
                 intercalation=values.get("intercalation"), reminders_before=None if offsets is None else list(offsets), usual_minutes=values.get("default_duration"),
                 morning_message=values.get("morning_message"),
                 parts=dict(learning="adhyayan" in parts, routines="arogya" in parts, bills="vittiya" in parts, reflection=reflection(source, now)["time"] is not None),

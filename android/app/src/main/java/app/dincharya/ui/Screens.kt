@@ -12,6 +12,9 @@ import app.dincharya.ui.bills.BillsScreen
 import app.dincharya.ui.calendar.CalendarScreen
 import app.dincharya.ui.calendar.ScheduleScreen
 import app.dincharya.ui.calendar.SchedulesScreen
+import app.dincharya.ui.change.FormScreen
+import app.dincharya.ui.change.RemindersScreen
+import app.dincharya.ui.change.SettingScreen
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.dashboard.TodayScreen
 import app.dincharya.ui.learning.GoalScreen
@@ -23,6 +26,7 @@ import app.dincharya.ui.settings.ConnectionScreen
 import app.dincharya.ui.settings.SettingsScreen
 import app.dincharya.ui.settings.StatusScreen
 import java.time.LocalDate
+import java.time.OffsetDateTime
 
 /** One place for each screen. The default shows only the title; the app uses [of]. */
 class Screens(
@@ -31,7 +35,9 @@ class Screens(
     /** The date is null when the calendar opens from the bar: today. In a month view it is the first of the month. */
     val calendar: @Composable (Navigator, CalendarView, LocalDate?) -> Unit = { _, _, _ -> Waiting(R.string.calendar) },
     val schedules: @Composable (Navigator) -> Unit = { Waiting(R.string.schedules, it) },
-    val schedule: @Composable (Navigator, String) -> Unit = { nav, _ -> Waiting(R.string.schedules, nav) },
+    val schedule: @Composable (Navigator, String, OffsetDateTime?) -> Unit = { nav, _, _ -> Waiting(R.string.schedules, nav) },
+    /** A new schedule, perhaps with its date, or the change of the one with this id. */
+    val form: @Composable (Navigator, String?, LocalDate?) -> Unit = { nav, _, _ -> Waiting(R.string.new_schedule, nav) },
     /** The text, if there is one, goes into the field and is not sent. */
     val assistant: @Composable (Navigator, String?) -> Unit = { _, _ -> Waiting(R.string.assistant) },
     // A5: the parts and the status
@@ -45,6 +51,8 @@ class Screens(
     val settings: @Composable (Navigator) -> Unit = { Waiting(R.string.settings) },
     val connection: @Composable (Navigator) -> Unit = { Waiting(R.string.settings, it) },
     val status: @Composable (Navigator) -> Unit = { Waiting(R.string.settings, it) },
+    val reminders: @Composable (Navigator) -> Unit = { Waiting(R.string.reminders_title, it) },
+    val setting: @Composable (Navigator, String) -> Unit = { nav, _ -> Waiting(R.string.settings, nav) },
 ) {
     companion object {
         /** The real screens, one line for each: `goal = { nav, id -> GoalScreen(data, nav, id) },`. */
@@ -53,7 +61,8 @@ class Screens(
             today = { TodayScreen(data, it) },
             calendar = { nav, view, date -> CalendarScreen(data, nav, view, date) },
             schedules = { SchedulesScreen(data, it) },
-            schedule = { nav, id -> ScheduleScreen(data, nav, id) },
+            schedule = { nav, id, starts -> ScheduleScreen(data, nav, id, starts) },
+            form = { nav, id, date -> FormScreen(data, nav, id, date) },
             assistant = { nav, text -> AssistantScreen(data, nav, text) },
             // A5
             areas = { AreasScreen(data, it) },
@@ -66,6 +75,8 @@ class Screens(
             settings = { SettingsScreen(data, it) },
             connection = { ConnectionScreen(data, it) },
             status = { StatusScreen(data, it) },
+            reminders = { RemindersScreen(data, it) },
+            setting = { nav, name -> SettingScreen(data, nav, name) },
         )
     }
 }

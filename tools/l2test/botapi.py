@@ -21,6 +21,7 @@ class BotApi:
         self.last_poll = 0.0
         self.conns = set()
         self.delay_seconds = 0
+        self.refusing, self.refusals = {}, []       # method or "*" -> HTTP status, until it is taken out; when it refused
         self.last_getme = 0.0
         api = self
 
@@ -40,6 +41,10 @@ class BotApi:
                 parts = self.path.strip("/").split("/")
                 if len(parts) != 2 or parts[0] != "bot" + api.token or parts[1] not in METHODS:
                     return self.reply(404, {"ok": False, "error_code": 404, "description": "Not Found"})
+                code = api.refusing.get(parts[1]) or api.refusing.get("*")
+                if code:
+                    api.refusals.append((time.monotonic(), parts[1]))
+                    return self.reply(code, {"ok": False, "error_code": code, "description": "Refused"})
                 action, payload = api.handle(parts[1], body)
                 if action == "drop":
                     self.close_connection = True

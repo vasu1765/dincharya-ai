@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The last log lines of the debug app's own process, and of no other app: crashes, errors and warnings, and everything under the app's
+"""The last log lines of the lab app's own process, and of no other app: crashes, errors and warnings, and everything under the app's
 own tags. --all adds the lines that Android and the maker of the phone write there. Nothing is followed; the command ends."""
 import argparse
 import re

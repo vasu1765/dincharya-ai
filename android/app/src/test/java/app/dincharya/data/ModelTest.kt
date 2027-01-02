@@ -3,8 +3,11 @@ package app.dincharya.data
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNamingStrategy
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,8 +45,15 @@ class ModelTest {
         assertTrue(files().size > 50)
         for (file in files()) {
             val text = example(file)
-            assertEquals(file, strict.parseToJsonElement(text), again(file, text))
+            assertEquals(file, strict.parseToJsonElement(text).withoutNew(), again(file, text).withoutNew())
         }
+    }
+
+    /** The fields of M12 may be missing: an older laptop does not send them. Null and missing mean the same there. */
+    private fun JsonElement.withoutNew(): JsonElement = when (this) {
+        is JsonObject -> JsonObject(filterNot { (name, value) -> value is JsonNull && name in setOf("repeat", "revision", "two_days", "birth_basis", "changed", "telegram") }.mapValues { it.value.withoutNew() })
+        is JsonArray -> JsonArray(map { it.withoutNew() })
+        else -> this
     }
 
     @Test

@@ -2,13 +2,15 @@
 """Link the app on the phone with the service on this laptop, over the USB cable.
 
 Run it again after the cable, the phone or the laptop was off: Android forgets the link.
-With --token it also makes a new token and types it into the field that you tapped. The token is not shown."""
+It serves the personal app and its service, for the time until the app has its own connection. With --keep it stays and sets the link again each time it is lost: wireless debugging breaks every few minutes and comes
+back alone, but without the link. Ctrl+C ends it. With --token it also makes a new token and types it into the field that you tapped. The token is not shown."""
 import argparse
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import time
 
 import winrun
 
@@ -17,6 +19,24 @@ PORT = 8787
 
 def link(phone):
     phone.adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+
+
+def keep(connect, pause=time.sleep, now=lambda: time.strftime("%H:%M:%S")):
+    """Looks every five seconds. Says only what changed, so the times of the losses can be read afterwards."""
+    state = None
+    while True:
+        try:
+            phone = connect()
+            there = f"tcp:{PORT} " in phone.text("reverse", "--list", timeout=10)
+            if not there:
+                link(phone)
+            new = "linked" if there or state is None else "linked again"
+        except (winrun.Refused, subprocess.TimeoutExpired):
+            new = "the phone is away"
+        if new != state and not (new == "linked" and state == "linked again"):
+            print(now(), new, flush=True)
+        state = new
+        pause(5)
 
 
 def new_token(release):
@@ -31,7 +51,7 @@ def new_token(release):
 def type_token(phone, make):
     """Through the input of the shell, so that the token is in no command line."""
     front = winrun.resumed_package(phone.text("shell", "dumpsys", "activity", "activities"))
-    if front != winrun.APP:
+    if front != winrun.PERSONAL:
         raise winrun.Refused("open Dincharya on the phone, then Settings, Connect, and tap the field Token")
     with tempfile.TemporaryFile() as keys:
         keys.write(f"input text {make()}\nexit\n".encode())
@@ -43,12 +63,15 @@ def type_token(phone, make):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    winrun.add_app_argument(parser)
     parser.add_argument("--serial", help="needed only with more than one device")
     parser.add_argument("--token", action="store_true", help="also make a new token and type it on the phone")
+    parser.add_argument("--keep", action="store_true", help="stay and set the link again whenever it is lost")
     args = parser.parse_args(argv)
-    winrun.require_app(args.app_id)
-    phone = winrun.Phone(winrun.Root.find(), args.serial)
+    root = winrun.Root.find()
+    if args.keep:
+        print("The link stays while this window is open. Ctrl+C ends it.")
+        keep(lambda: winrun.Phone(root, args.serial))
+    phone = winrun.Phone(root, args.serial)
     link(phone)
     print(f"The phone reaches the laptop at http://127.0.0.1:{PORT} while the cable is connected.")
     if args.token:

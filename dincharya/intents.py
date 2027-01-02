@@ -306,4 +306,5 @@ def refusal(sentence):
 def out_of_scope(text):
     """Whether nothing in `text` points to a schedule. Only asked once every reader has given up."""
     sentence = Sentence(text)
-    return bool(re.fullmatch(SERVICE, sentence.plain)) or not sentence.find(rf"{CREATE}|cancel|delete|remove|modify|change|reschedule|every|daily|yearly|weekly|monthly")
+    at = sentence.find(rf"^(?:please )?schedule .*(?:(?:{ONE}) (?:am|pm)|\d\d?:\d\d)")            # "Schedule Train on 15 January at 8 PM" is an appointment
+    return bool(re.fullmatch(SERVICE, sentence.plain)) and not at or not sentence.find(rf"{CREATE}|cancel|delete|remove|modify|change|reschedule|every|daily|yearly|weekly|monthly")

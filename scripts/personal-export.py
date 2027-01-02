@@ -70,13 +70,17 @@ PARTS = {
                      "starts,number", """SELECT count(*) FROM beta.occurrence o WHERE o.enabled AND o.starts>now() AND o.rule IN
         (SELECT p.id FROM beta.proposal p JOIN beta.authority a ON a.epoch=p.epoch WHERE p.state='active')"""),
     "reminders": (f"""SELECT s.title,{ist('o.starts')} AS event,l.minutes AS minutes_before,{ist('l.due')} AS due,
-        CASE l.state WHEN 'pending' THEN 'planned' WHEN 'uncertain' THEN 'may not have arrived' WHEN 'cancelled' THEN 'not sent' ELSE l.state END AS state,
-        (SELECT {ist('max(a.at)')} FROM beta.attempt a WHERE a.slot_id=l.id AND a.outcome='sent') AS sent,s.id AS schedule
-        FROM beta.slot l JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule""",
+        CASE l.state WHEN 'pending' THEN 'planned' WHEN 'uncertain' THEN 'may not have arrived'
+             WHEN 'cancelled' THEN CASE WHEN r.shown IS NULL THEN 'not sent' ELSE 'shown on the phone' END ELSE l.state END AS state,
+        {ist('r.shown')} AS shown_on_phone,(SELECT {ist('max(a.at)')} FROM beta.attempt a WHERE a.slot_id=l.id AND a.outcome='sent') AS sent,s.id AS schedule
+        FROM beta.slot l JOIN beta.occurrence o ON o.id=l.occurrence JOIN beta.proposal s ON s.id=o.rule
+        CROSS JOIN LATERAL (SELECT min(x.at) AS shown FROM beta.phone_receipt x WHERE x.slot=l.id) r""",
                   "due,title,minutes_before", "SELECT count(*) FROM beta.slot"),
     # Done without Later is stored with its due time equal to the press; it is no reminder.
     "later-reminders": (f"""SELECT s.title,{ist('o.starts')} AS event,{ist('n.pressed_at')} AS pressed,{ist('n.due')} AS due,
-        CASE WHEN n.closed='done' THEN 'done' WHEN n.closed='covered' THEN 'replaced by another reminder' WHEN n.closed='cancelled' THEN 'not sent'
+        CASE WHEN n.closed='done' THEN 'done'
+             WHEN EXISTS(SELECT FROM beta.phone_receipt r WHERE r.repeat=n.phone_action) THEN 'shown on the phone'
+             WHEN n.closed='covered' THEN 'replaced by another reminder' WHEN n.closed='cancelled' THEN 'not sent'
              WHEN n.started_at IS NULL THEN CASE WHEN n.epoch<>(SELECT epoch FROM beta.authority) THEN 'ended by a restore'
                   WHEN s.state='active' AND o.enabled THEN 'planned' ELSE 'not sent' END
              WHEN n.message IS NULL THEN 'may not have arrived' ELSE 'sent' END AS state,

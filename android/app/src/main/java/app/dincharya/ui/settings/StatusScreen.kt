@@ -13,10 +13,13 @@ import app.dincharya.data.AppData
 import app.dincharya.data.DatabaseState
 import app.dincharya.data.ReminderHealth
 import app.dincharya.data.ReminderState
+import app.dincharya.data.TelegramState
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.Scrolling
 import app.dincharya.ui.areas.asOf
+import app.dincharya.ui.areas.hidesAmounts
+import app.dincharya.ui.areas.hidingAmounts
 import app.dincharya.ui.areas.savedAsOf
 import app.dincharya.ui.components.FactRow
 import app.dincharya.ui.components.PartTopBar
@@ -44,6 +47,11 @@ fun StatusScreen(data: AppData, nav: Navigator) {
         Scrolling {
             SettingsGroup(stringResource(R.string.settings_bot).asOf(saved, today)) {
                 FactRow(stringResource(R.string.settings_state), health.bot.inWords().asOf(saved, today))
+                when (health.bot?.telegram?.state) {
+                    TelegramState.Away -> R.string.telegram_away
+                    TelegramState.Refused -> if (health.bot?.telegram?.code == 409) R.string.telegram_second else R.string.telegram_refused
+                    else -> null
+                }?.let { FactRow("Telegram", stringResource(it)) }
                 FactRow(
                     stringResource(R.string.settings_database),
                     stringResource(
@@ -56,7 +64,7 @@ fun StatusScreen(data: AppData, nav: Navigator) {
                     ),
                 )
             }
-            if (health.reminders != null) Reminders(health.reminders, saved, today)
+            if (health.reminders != null) Reminders(health.reminders, saved, today, hidesAmounts(data))
             else SettingsGroup(stringResource(R.string.settings_then)) { SecondLine(stringResource(R.string.not_available), Modifier.padding(16.dp, 2.dp)) }
             SettingsGroup(stringResource(R.string.settings_nightly).asOf(saved, today)) {
                 FactRow(stringResource(R.string.settings_backup), backupTime(health.maintenanceAt, today))
@@ -73,7 +81,7 @@ fun StatusScreen(data: AppData, nav: Navigator) {
 }
 
 @Composable
-private fun Reminders(reminders: ReminderHealth, asOf: LocalDateTime?, today: LocalDate) {
+private fun Reminders(reminders: ReminderHealth, asOf: LocalDateTime?, today: LocalDate, hide: Boolean) {
     // never "Now" above a saved number
     SettingsGroup(stringResource(if (asOf == null) R.string.settings_now else R.string.settings_then).asOf(asOf, today)) {
         FactRow(stringResource(R.string.settings_waiting), "${reminders.dueNow}")
@@ -92,7 +100,7 @@ private fun Reminders(reminders: ReminderHealth, asOf: LocalDateTime?, today: Lo
                 else -> null
             }
             TitleAndLines(
-                event.title, listOf(listOfNotNull(moment(event.starts, today), kind).joinToString(" · ")),
+                event.title.hidingAmounts(hide), listOf(listOfNotNull(moment(event.starts, today), kind).joinToString(" · ")),
                 Modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics(mergeDescendants = true) {},
             )
         }

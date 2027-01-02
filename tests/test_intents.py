@@ -77,6 +77,10 @@ class Refusals(unittest.TestCase):
                 seen = report.World().say(text)
                 self.assertEqual((seen["did"], "but I can remind you" in seen["reply"]), ([], True))
         self.assertFalse(out_of_scope("Schedule tea"))
+        for text in ("Schedule Train on 2027-01-15 at 8 PM", "Schedule Train tomorrow at 8 PM", "Schedule Hotel check-in every day at 14:00", "Schedule Flight to Pune on 2027-01-15 at 6:30 AM; none"):
+            self.assertFalse(out_of_scope(text), text)          # its own appointment, not an errand
+        for text in ("Schedule a flight to Delhi", "Book a train on 2027-01-15 at 8 PM", "Schedule a taxi"):
+            self.assertTrue(out_of_scope(text), text)
 
     def test_an_activity_is_never_guessed(self):
         for text in ("Schedule something tomorrow at 5 PM", "Schedule it every day at 7 AM"):

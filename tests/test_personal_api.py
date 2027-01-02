@@ -143,6 +143,31 @@ class Service(unittest.TestCase):
         with mock.patch.dict(G, down=mock.Mock(side_effect=ValueError("secret"))):
             self.assertNotIn("secret", self.run_it("stop")[0])
 
+    def test_pairing_changes_the_token_only_when_the_address_answers(self):
+        address, asked = "https://home-one.invented.ts.net", []
+        self.assertIn("setup first", self.run_it("pair", address)[0])
+        self.run_it("setup")
+        before = (self.folder / "token.sha256").read_text()
+        for wrong in ("", "http://home-one.invented.ts.net", "https://x", address + "/v1", "https://a@b.example", address + "?x=1"):
+            self.assertIn("give the address", self.run_it("pair", wrong)[0])
+        answer = {"now": False}
+        with mock.patch.dict(G, reached=lambda to: asked.append(to) or answer["now"]):
+            self.assertIn("nothing was changed", self.run_it("pair", address)[0])
+            self.assertEqual((self.folder / "token.sha256").read_text(), before)
+            self.assertFalse((self.folder / "address").exists())
+            answer["now"] = True
+            with mock.patch.dict(G, show=mock.Mock()) as patched:
+                self.assertEqual(self.run_it("pair", address + "/"), (None, ""))
+                self.assertIsNone(self.run_it("pair")[0])                       # the address is remembered
+                calls = patched["show"].call_args_list
+            self.assertEqual([call.args[0] for call in calls], [address] * 2)
+            self.assertEqual((self.folder / "token.sha256").read_text(), sha256(calls[-1].args[1].encode()).hexdigest())
+            said = self.run_it("pair")[1]
+        self.assertEqual(asked, [address] * 4)
+        self.assertIn("\u2588", said)
+        self.assertNotIn("token=", said)
+        self.assertEqual((self.folder / "address").stat().st_mode & 0o777, 0o600)
+
     def test_the_development_service_refuses_a_real_database(self):
         for name in ("dincharya-personal-db-1", "dincharya-ai-postgres-1", "other"):
             self.assertIn("only a disposable test database", self.run_it("dev", name)[0])

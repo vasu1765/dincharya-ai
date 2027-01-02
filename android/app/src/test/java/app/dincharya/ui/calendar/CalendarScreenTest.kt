@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,6 +38,7 @@ import java.time.YearMonth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -57,6 +60,40 @@ class CalendarScreenTest {
     private fun silent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
     private fun far(text: String) = compose.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = true))
 
+    private fun nowhere(amount: String) =
+        compose.onAllNodes(hasText(amount, substring = true) or hasContentDescription(amount, substring = true), useUnmergedTree = true).assertCountEquals(0)
+    private fun rent() = FakeRepository().let { base ->
+        object : Repository by base {
+            override fun agenda(from: LocalDate, to: LocalDate) = base.agenda(from, to).map { it.copy(data = it.data?.copy(appointments = it.data!!.appointments.map { one -> one.copy(title = "Pay Rent ₹36,000") })) }
+        }
+    }
+
+    @Test
+    fun `a typed amount is hidden in the day and in the week`() {
+        val view = mutableStateOf(CalendarView.Day)
+        val data = dataOf(rent(), showAmounts = false)
+        compose.show { CalendarScreen(data, nav, view.value, null) }
+        far("Rent ₹ ••••"); nowhere("36,000")
+        view.value = CalendarView.Week
+        far("Rent ₹ ••••"); nowhere("36,000")
+    }
+
+    @Test
+    fun `a day says the exact number behind its dots`() {
+        day("2027-02-09")
+        says("Tuesday, today · 3 appointments")
+    }
+
+    @Test
+    fun `the signs of the month are explained until the owner closes that`() {
+        start(CalendarView.Month, null)
+        far("Diamond: a festival"); says("three or more")
+        compose.onNodeWithText("What do the signs mean?").performClick()
+        silent("Diamond: a festival")
+        compose.onNodeWithText("What do the signs mean?").performClick()
+        says("Diamond: a festival")
+    }
+
     @Test
     fun `a day has its sun, its lunar month and its appointments`() {
         day("2027-02-09")
@@ -64,7 +101,7 @@ class CalendarScreenTest {
         says("Sunrise 7:04 AM"); says("Sunset 6:06 PM"); says("next topic Matrices")
         far("Dentist")
         compose.onNodeWithText("4:00 PM to 4:45 PM, Dentist").performClick()
-        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004"), nav.opened)
+        assertEquals(listOf("schedule/5b0e6c1e-0000-4000-8000-000000000004?starts=2027-02-09T16%3A00%2B05%3A30"), nav.opened)
     }
 
     @Test

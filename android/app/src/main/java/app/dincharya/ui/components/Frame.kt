@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -33,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,11 +43,13 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -57,6 +62,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.dincharya.R
+import app.dincharya.data.Loaded
 import app.dincharya.ui.LocalLanguage
 import app.dincharya.ui.Place
 import app.dincharya.ui.inVoice
@@ -199,19 +205,52 @@ fun PartTopBar(
     actions()
 }
 
-/** The cloud on Today. */
-@Composable
-fun ConnectionButton(connected: Boolean, asOf: LocalDateTime?, today: LocalDate, onClick: () -> Unit) {
-    val state = stringResource(if (connected) R.string.connected else R.string.offline)
-    val time = asOf?.let { ", " + stringResource(R.string.as_of, words().moment(it, today)) }.orEmpty()
-    val opens = stringResource(R.string.opens_connection)
-    IconButton(onClick, Modifier.size(48.dp)) {
-        AppIcon(
-            if (connected) R.drawable.cloud_done else R.drawable.cloud_off, "$state$time. $opens",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+/** `Checking`: saved data is shown and the laptop has not answered yet. It is not called connected before. */
+enum class Cloud(internal val word: Int) {
+    Connected(R.string.connected), Checking(R.string.checking), Offline(R.string.offline);
+
+    companion object {
+        fun of(answer: Loaded<*>) = when {
+            answer.problem != null -> Offline
+            answer.saved || answer.data == null -> Checking
+            else -> Connected
+        }
     }
 }
+
+/**
+ * The cloud on Today and in the Assistant, with the state and its time in words. Offline the line below says it, so here is only
+ * the sign. [wide]: on a line of its own under the title, where there is no room beside it: see [roomBesideTitle].
+ */
+@Composable
+fun ConnectionButton(cloud: Cloud, asOf: LocalDateTime?, today: LocalDate, onClick: () -> Unit, wide: Boolean = false) {
+    val state = stringResource(cloud.word)
+    val moment = asOf?.let { words().moment(it, today) }
+    val time = moment?.let { ", " + stringResource(R.string.as_of, it) }.orEmpty()
+    val opens = stringResource(R.string.opens_connection)
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val sign = @Composable { AppIcon(if (cloud == Cloud.Offline) R.drawable.cloud_off else R.drawable.cloud_done, tint = quiet) }
+    Row(
+        Modifier.clickable(onClick = onClick).semantics { contentDescription = "$state$time. $opens" }
+            .sizeIn(48.dp, 48.dp).padding(horizontal = if (wide) 16.dp else 12.dp),
+        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        val style = MaterialTheme.typography.labelMedium
+        if (wide) sign()
+        if (cloud != Cloud.Offline) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = if (wide) Alignment.Start else Alignment.End) {
+            AppText(state, style = style, color = quiet)
+            if (moment != null) AppText(moment, style = style.copy(fontWeight = FontWeight.Normal), color = quiet)
+        }
+        if (!wide) sign()
+    }
+}
+
+/** False with large text and on a narrow phone. */
+internal val roomBesideTitle: Boolean
+    @Composable @ReadOnlyComposable get() = !largeText && LocalConfiguration.current.screenWidthDp >= 360
+
+/** The free space at the end of a list, so that its last line is not at the edge. */
+internal val LIST_END = PaddingValues(bottom = 24.dp)
 
 /** "Offline · as of 8:10 AM". TalkBack says it once when it appears. */
 @Composable

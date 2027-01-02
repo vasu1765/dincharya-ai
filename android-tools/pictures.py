@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Pictures of the app on the phone with invented data, and the tests of the same version. Through idle-run.sh, after build.py test-apk:
+"""The whole run on the phone with invented data: the journeys and the pictures of one version. Through idle-run.sh, after build.py test-apk:
 
-    pictures.py [--only-pictures] [--out FOLDER]
+    pictures.py [--address-file FILE] [--only-pictures] [--out FOLDER]
 
-It installs that build, starts the disposable backend, runs the journeys (e2e.py) and PicturesTest, takes the pictures off the phone and deletes
-them there, and ends the backend. A new folder of ~/dincharya-android-out holds SCREEN-THEME-LANGUAGE-SIZE.png and list.txt with the
+It starts the disposable backend (some minutes, the phone is not needed yet), installs that build, runs the journeys (e2e.py) and PicturesTest,
+takes the pictures off the phone and deletes them there, and ends the backend. From the installation on the phone lies unlocked and is not
+used, for about 15 minutes. A new folder of ~/dincharya-android-out holds SCREEN-THEME-LANGUAGE-SIZE.png and list.txt with the
 commit and the results. Only the app's own window is in them, without the status bar. Look at them before anything goes into Git."""
 import argparse
 from contextlib import contextmanager
@@ -20,6 +21,7 @@ import time
 
 import e2e
 import install
+import longrun
 import winrun
 
 PICTURES = "app.dincharya.e2e.PicturesTest"
@@ -33,10 +35,10 @@ def backend():
     with tempfile.TemporaryDirectory(prefix="dincharya-pictures-") as folder:
         file, log = Path(folder) / "backend.json", Path(folder) / "log"
         with open(log, "wb") as out:
-            process = subprocess.Popen([sys.executable, "-B", "-m", "tools.l2test.api_backend", "--minutes", "25", "--file", str(file)],
+            process = subprocess.Popen([sys.executable, "-B", "-m", "tools.l2test.api_backend", "--minutes", "40", "--file", str(file)],
                                        cwd=winrun.REPO, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            until = time.monotonic() + 420
+            until = time.monotonic() + 1200                # also through the quiet minutes of the invented month
             while "\nready " not in "\n" + log.read_text():
                 if process.poll() is not None or time.monotonic() > until:
                     raise winrun.Refused(f"the test backend did not start (exit {process.poll()}): " + log.read_text().strip()[-400:])
@@ -70,6 +72,7 @@ def main(argv=None):
     winrun.add_app_argument(parser)
     parser.add_argument("--only-pictures", action="store_true", help="without the journeys")
     parser.add_argument("--out", help="folder outside the repository (default ~/dincharya-android-out)")
+    parser.add_argument("--address-file", help="private file with the https address that leads to the backend; else adb reverse")
     parser.add_argument("--serial")
     parser.add_argument("--note", default="", help="a line for the list, for example the proven commit of the app")
     args = parser.parse_args(argv)
@@ -77,17 +80,20 @@ def main(argv=None):
     winrun.require_idle_run()
     folder = winrun.output_folder(args.out) / f"pictures-{datetime.now():%Y%m%d-%H%M%S}"
     phone_options = ["--serial", args.serial] if args.serial else []
-    if install.main(["--tests", *phone_options]):
-        return 1
     root = winrun.Root.find()
     commit = (root.path / "apk.commit").read_text().split()[1]
     server = subprocess.run(["git", "-C", str(winrun.REPO), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     classes = (PICTURES, e2e.JOURNEYS[-1]) if args.only_pictures else (*e2e.JOURNEYS[:-1], PICTURES, e2e.JOURNEYS[-1])
+    longrun.address_of(args.address_file)                               # refused now and not after the preparation
     with backend() as file:
-        results = e2e.run(classes, file, args.serial, 600)
+        if install.main(["--tests", *phone_options]):
+            return 1
+        began = time.monotonic()
+        results = e2e.run(classes, file, args.serial, 600, args.address_file)
+        minutes = (time.monotonic() - began) / 60
     folder.mkdir(mode=0o700)
-    names = take(winrun.Phone(root, args.serial), folder)
-    lines = [f"App: commit {commit}", f"Service and bot: commit {server}", f"Made: {datetime.now():%Y-%m-%d %H:%M}, invented data",
+    names = take(longrun.Lab(args.serial).phone(), folder)
+    lines = [f"App: commit {commit}", f"Service and bot: commit {server}", f"Made: {datetime.now():%Y-%m-%d %H:%M}, invented data, {minutes:.1f} minutes of the phone",
              *([args.note] if args.note else []),
              *(f"{'PASSED' if passed else 'FAILED'}: {name.rsplit('.', 1)[1]}, {tests} tests, {failures} failed" for name, tests, failures, passed in results),
              "", *names]

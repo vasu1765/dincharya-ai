@@ -114,7 +114,7 @@ class RuntimeCustody:
         return JournalGateway(self.journal,self.attestor,gateway,runtime=True)
 
     def worker(self, connection, record, owner, bot, learning=False, buttons=False, hold=False):
-        from dincharya.daily_notice import BUTTONS, reminder_text
+        from dincharya.daily_notice import BACKUP, BUTTONS, reminder_text
 
         store = PostgresJournalDelivery(self.attestor,connection)
 
@@ -133,6 +133,8 @@ class RuntimeCustody:
                     for label,action in (("Done","done"),("Partly","partial"),("Skip","skipped"))]]}
             elif buttons:               # an ordinary reminder: Later and Done
                 message["reply_markup"] = BUTTONS
+            if buttons and store.backup(claim):
+                text += f"\n{BACKUP}"
             return {**message,"text":text}
 
         def transport(claim, operation):

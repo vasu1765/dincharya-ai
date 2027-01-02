@@ -59,6 +59,7 @@ class Fake:
     def ready(self): return self.now >= self.docker
     db_up = ready
     def online(self): return self.now >= self.offline
+    def app_on(self): return self.serves
     def note(self, state, reason=None): self.notes.append((state, reason))
     def put_stop(self): self.stop.touch()
 
@@ -210,6 +211,19 @@ class PersonalOperateTests(unittest.TestCase):
             self.operate(it)
         self.assertEqual(it.log, ["db", "run"])
         self.assertTrue(it.stop.exists())
+
+    def test_with_the_app_the_bot_also_starts_without_internet(self):
+        """The app changes schedules then. A bot that cannot stay without Telegram is not started over and over."""
+        for lives, runs in (([], 1), ([1], 2)):
+            it = Fake(lives=lives, ends=T0 + 7200)
+            it.serves, it.offline, it.code = True, T0 + 3000, M["NO_TELEGRAM"]
+            self.operate(it)
+            self.assertEqual(it.log.count("run"), runs)
+            self.assertNotEqual(it.notes[0][0], "waiting for the internet")
+        it = Fake(ends=T0 + 7200)
+        it.offline = T0 + 3000
+        self.operate(it)
+        self.assertEqual(it.notes[0][0], "waiting for the internet")
 
     def test_a_stop_placed_just_before_maintenance_stays(self):
         it = Fake()
@@ -895,6 +909,14 @@ class BackupCopyTests(unittest.TestCase):
         it.copies = it.publishes = True
         self.operate(it)
         self.assertEqual(it.log, ["db", "maintain 26 22:00", "publish", "run", "copy"])
+
+    def test_a_start_without_internet_does_not_use_up_the_one_try(self):
+        """Review M12: with the app on, the bot starts before the Wi-Fi is back. The copy of last night must still be made."""
+        it = Fake(ends=T0 + 7200, scrub_age=20 * 3600)
+        it.serves, it.offline, copied = True, T0 + 600, []
+        it.copy_backup = lambda: copied.append(it.online())
+        self.operate(it)
+        self.assertTrue(copied and all(copied), f"copies tried with a connection: {copied}")
 
 
 # The real program and real processes; only the installation is a stand-in: a shell that runs until STOP.

@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -30,6 +31,8 @@ import app.dincharya.data.SunDay
 import app.dincharya.ui.CalendarView
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
+import app.dincharya.ui.areas.hidesAmounts
+import app.dincharya.ui.change.AddButton
 import app.dincharya.ui.components.AllSchedulesRow
 import app.dincharya.ui.components.Arrows
 import app.dincharya.ui.components.DataStatus
@@ -43,6 +46,7 @@ import app.dincharya.ui.components.PanchangMissing
 import app.dincharya.ui.components.Screen
 import app.dincharya.ui.components.ScreenState
 import app.dincharya.ui.components.SectionTitle
+import app.dincharya.ui.components.Signs
 import app.dincharya.ui.components.TithiRow
 import app.dincharya.ui.components.TitleAndLines
 import app.dincharya.ui.components.ViewSwitch
@@ -109,6 +113,7 @@ private fun Frame(
                 if (moved > 64.dp.toPx()) before?.invoke() else if (moved < -64.dp.toPx()) after?.invoke()
             }) { _, by -> moved += by }
         },
+        add = { AddButton { nav.open(Routes.newSchedule(first.takeIf { view == CalendarView.Day && it >= today })) } },
     ) {
         LazyColumn(Modifier.fillMaxSize()) {
             item("views") {
@@ -154,7 +159,7 @@ private fun LazyListScope.withoutAgenda(agenda: Loaded<Agenda>, onRetry: () -> U
 
 private fun LazyListScope.more(agenda: Agenda) { if (agenda.more) item("more") { Sentence(stringResource(R.string.more_appointments)) } }
 
-private fun Navigator.schedule(agenda: Agenda, id: String) { agenda.appointments.find { it.id == id }?.let { open(Routes.schedule(it.scheduleId)) } }
+private fun Navigator.schedule(agenda: Agenda, id: String) { agenda.appointments.find { it.id == id }?.let { open(Routes.schedule(it.scheduleId, it.starts)) } }
 
 // -- day --------------------------------------------------------------------------------------------------------------
 
@@ -166,10 +171,10 @@ private fun DayScreen(data: AppData, nav: Navigator, date: LocalDate, now: Local
     val sky by loaded(data, date) { data.repository.panchangDay(date) }
     val settings by loaded(data) { data.repository.settings() }
     val topics = if (date == today) loaded(data) { data.repository.today() }.value.data?.learning?.next else null
-    val events = agenda.data?.appointments?.events(topics.orEmpty())
+    val events = agenda.data?.appointments?.events(topics.orEmpty(), hidesAmounts(data))
     val subtitle = listOfNotNull(
         words.weekday(date), if (date == today) stringResource(R.string.day_today) else null, if (date.year != today.year) "${date.year}" else null,
-    ).joinToString(", ")
+    ).joinToString(", ") + agenda.data.count(date)
     Frame(data, nav, CalendarView.Day, date, date, now, words.day(date), subtitle, agenda, listOf(sky)) {
         item("sky") {
             val known = sky.data
@@ -188,6 +193,13 @@ private fun DayScreen(data: AppData, nav: Navigator, date: LocalDate, now: Local
         dayList(date, events.orEmpty(), sky.data?.run { sun(sunrise, sunset) }, now, { nav.schedule(list!!, it.id) })
         if (list != null) more(list)
     }
+}
+
+/** " · 5 appointments": the exact number, for the day whose three dots mean three or more. */
+@Composable
+private fun Agenda?.count(date: LocalDate): String {
+    val planned = this?.appointments?.count { !it.cancelled && it.starts.inIndia().toLocalDate() == date } ?: 0
+    return if (planned == 0 || this!!.more) "" else " · " + pluralStringResource(R.plurals.appointments, planned, planned)
 }
 
 @Composable
@@ -244,7 +256,7 @@ private fun WeekScreen(data: AppData, nav: Navigator, date: LocalDate, now: Loca
     val skies = setOf(YearMonth.from(first), YearMonth.from(last)).map { month -> loaded(data, month) { data.repository.panchangMonth(month) }.value }
     val moons = skies.flatMap { it.data?.days.orEmpty() }.associate { it.date to it.tithiAtSunrise?.ordinal }
     // what began before Monday and still runs stands on Monday
-    val entries = agenda.data?.appointments?.events()?.groupBy { maxOf(it.start.toLocalDate(), first) }
+    val entries = agenda.data?.appointments?.events(hideAmounts = hidesAmounts(data))?.groupBy { maxOf(it.start.toLocalDate(), first) }
     val title = if (first.month == last.month) "${first.dayOfMonth}–${words.day(last)}" else "${words.shortDay(first)} – ${words.shortDay(last)}"
     val subtitle = listOfNotNull("${last.year}", if (today in first..last) stringResource(R.string.this_week) else null).joinToString(", ")
     Frame(data, nav, CalendarView.Week, first, last, now, title, subtitle, agenda, skies) {
@@ -288,6 +300,7 @@ private fun MonthScreen(data: AppData, nav: Navigator, month: YearMonth, now: Lo
     fun open(day: LocalDate) { nav.open(Routes.day(day)) }
     Frame(data, nav, CalendarView.Month, first, last, now, words.month(month), null, agenda, listOf(sky)) {
         item("grid") { MonthGrid(month, days, now.toLocalDate(), ::open) }
+        item("signs") { Signs() }
         val list = agenda.data
         if (list != null) more(list) else withoutAgenda(agenda, data.repository::refresh)
         val moonsOf = sky.data

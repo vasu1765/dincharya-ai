@@ -79,12 +79,10 @@
     <string name="changed_dates">Badli hui tarikhein</string>
     <string name="time_instead">%2$s ki jagah %1$s par</string>
     <string name="dates_not_known">Beeta kal aur badli tarikhein abhi available nahi hain.</string>
-    <string name="use_rules">Badalne, rokne ya cancel karne ke liye Telegram mein /rules bhejein.</string>
     <string name="days_this_week">%1$s: is hafte %3$d mein se %2$d din</string>
     <string name="days_last_week">%1$s: pichhle hafte %3$d mein se %2$d din</string>
     <string name="bill_open">%1$s: %2$s se baaki</string>
     <string name="bill_due">%1$s: %2$s ko dena hai</string>
-    <string name="ask_intro">Kisi din, Panchang, schedule, routine ya bill ke baare mein poochhein. Yahan se abhi kuch badla nahi ja sakta.</string>
     <string name="examples">Examples</string>
     <string name="ask_today">Aaj kya hai?</string>
     <string name="ask_yesterday">Kal kya tha?</string>

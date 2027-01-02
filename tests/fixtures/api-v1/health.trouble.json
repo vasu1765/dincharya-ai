@@ -7,7 +7,8 @@
   "database": "ok",
   "bot": {
    "receiving": false,
-   "sending": false
+   "sending": false,
+   "telegram": null
   },
   "reminders": {
    "due_now": 1,

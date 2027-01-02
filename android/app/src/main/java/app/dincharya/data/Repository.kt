@@ -31,6 +31,9 @@ enum class Problem {
     /** No answer from the laptop: off, no cable, service stopped, or too slow. */
     NotReachable,
 
+    /** Only for a change: the laptop is there, its service is not. Whether the service got it is not known. */
+    ServiceAway,
+
     /** The laptop does not accept this token. */
     TokenRefused,
 
@@ -39,6 +42,9 @@ enum class Problem {
 
     /** The database runs, but Dincharya is not switched on in it, as after a restore. */
     NotReady,
+
+    /** Only for a change: the service runs, the bot that would do it does not. Nothing was handed in; the same action may be sent again. */
+    BotOff,
 
     /** Only Panchang, and questions about it. */
     CalendarAway,
@@ -127,6 +133,9 @@ data class ConnectionState(val address: String, val hasToken: Boolean)
 const val USUAL_ADDRESS = "http://127.0.0.1:8787"
 
 interface Connections {
+    /** How the laptop is reached at this moment, for one line on the screen. It changes only while a screen is open or a call is made. */
+    val link: StateFlow<Link>
+
     /** Null until it has been read from the phone. */
     val state: StateFlow<ConnectionState?>
 
@@ -139,10 +148,10 @@ interface Connections {
     /** Saves address and token without asking the laptop. Another address or token deletes the saved data. */
     suspend fun connect(address: String, token: String = ""): Problem?
 
-    /** Deletes the token, and with it the saved data. */
+    /** Deletes the token, and with it the saved data, the reminders on this phone and what they still had to send. */
     suspend fun forgetToken()
 
-    /** "Delete saved data on this phone": the saved answers and the conversation, not the token. */
+    /** "Delete saved data on this phone": the saved answers, the conversation and the reminders, not the token. */
     suspend fun deleteSavedData()
 }
 

@@ -244,6 +244,10 @@ class Installation:
         except OSError:
             return False
 
+    def app_on(self):
+        """The owner switched the app's service on. The bot then also works without the internet."""
+        return (STATE / "api/enabled").exists()
+
     def health(self):
         with open("scripts/daily-health.sh", "rb") as script:
             out = subprocess.run(["docker", "exec", "-i", self.db, "bash", "-s"], stdin=script, check=True,
@@ -572,7 +576,7 @@ def operate(it, clock=time.time, pause=time.sleep):
         raise Halt("stopped by you")
     if not opens <= clock() < ends:
         raise Halt("the approval is not open; run renew")
-    failures, away, offline = 0, 0, False
+    failures, away, offline, stays = 0, 0, False, True
     it.put_stop()
     it.start_db()
     it.app_service("start")
@@ -599,7 +603,9 @@ def operate(it, clock=time.time, pause=time.sleep):
             raise Halt("stopped by you")
         if clock() >= min(due, ends):       # maintenance itself can pass a deadline
             continue
-        if not it.online():                     # the runtime ends without a connection; that is not a failure of it
+        online = it.online()
+        stays = stays or online                 # False: this bot ended without a connection, so it waits for one
+        if not online and not (stays and it.app_on()):
             if not offline:
                 it.note("waiting for the internet")
                 say("No internet connection. Waiting for it.")
@@ -614,10 +620,15 @@ def operate(it, clock=time.time, pause=time.sleep):
         it.stop.unlink()
         child, began = it.launch(), clock()
         it.note("running")
-        threading.Thread(target=tell_problems, args=(it, now, ends), daemon=True).start()
+        look = began                            # without internet the one try of this start waits for it, as long as this runtime lives
         say(f"Running. Next maintenance {when(due)}. Approval ends {when(ends)}."
             + (" That is soon: run renew." if ends - now < WARN else ""))
         while child.poll() is None and not it.stopping and clock() < min(due, ends):
+            if look is not None and clock() >= look:
+                online, look = online or it.online(), clock() + 15
+                if online:
+                    threading.Thread(target=tell_problems, args=(it, now, ends), daemon=True).start()
+                    look = None
             pause(1)
         if os.path.lexists(it.stop) and not it.stopping:    # not ours: only the owner or another command lifts it again
             raise OwnStop("STOP was put in place")
@@ -629,6 +640,7 @@ def operate(it, clock=time.time, pause=time.sleep):
             it.note("waiting for Telegram")
             say("The runtime could not reach Telegram.")
             if not it.online():                 # start again as soon as the connection is back
+                stays = False
                 continue
             again = clock() + AWAY[min(away, len(AWAY)) - 1]
         else:

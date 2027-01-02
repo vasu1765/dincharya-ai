@@ -16,8 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window, ring, longrun = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window", "ring", "longrun"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -46,19 +46,19 @@ class Base(unittest.TestCase):
 class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
-        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (start_window, []), (e2e, ["--backend", "x"])):
-            for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (start_window, []), (ring, []), (e2e, ["--backend", "x"])):
+            for other in ("app.dincharya", winrun.PERSONAL, winrun.TEST_APP, "app.dincharya.test ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])
-                    self.assertEqual((code, "only app.dincharya.dev" in out), (2, True))
+                    self.assertEqual((code, "only app.dincharya.test" in out), (2, True))
 
     def test_the_package_comes_from_the_apk(self):
-        apk = self.dir / "app-debug.apk"
+        apk = self.dir / "app-lab.apk"
         tool = self.dir / "sdk/build-tools/36.0.0/aapt2.exe"
         tool.parent.mkdir(parents=True)
         tool.touch()
         self.patch(winrun, "windows_path", str)
-        for name, fine in (("app.dincharya.dev", True), ("app.dincharya", False), ("app.dincharya.dev.test", False)):
+        for name, fine in (("app.dincharya.test", True), ("app.dincharya.dev", False), ("app.dincharya.test.test", False)):
             text = f"package: name='{name}' versionCode='1'\r\napplication-label:'x'\r\n".encode()
             self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, text)))
             with self.subTest(name=name):
@@ -66,6 +66,72 @@ class AppId(Base):
                     install.verify(self.root, apk, winrun.APP)
                 else:
                     self.assertRaises(winrun.Refused, install.verify, self.root, apk, winrun.APP)
+
+
+    def test_no_command_to_the_phone_names_the_personal_app(self):
+        phone = winrun.Phone.__new__(winrun.Phone)
+        self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("adb was called")))
+        for command in (("uninstall", winrun.PERSONAL), ("shell", "run-as " + winrun.PERSONAL + " ls"), ("shell", "pm", "clear", winrun.PERSONAL)):
+            with self.subTest(command=command):
+                self.assertRaises(winrun.Refused, phone.adb, *command)
+
+
+class DeviceCases(Base):
+    def setUp(self):
+        super().setUp()
+        self.patch(time, "sleep", lambda _: None)
+
+    def test_missing_sleep_evidence_still_wakes_the_phone(self):
+        for status in ("", "mWakefulness=Awake", "mWakefulness=Unknown", "mWakefulness=Asleep"):
+            lab = mock.Mock()
+            lab.shell.side_effect = ["100", "", status, ""]
+            lab.lines.return_value = ""
+            with self.subTest(status=status), self.assertRaises(winrun.Refused):
+                longrun.screen(lab, None)
+            self.assertEqual(lab.shell.call_args, mock.call("input", "keyevent", "WAKEUP"))
+
+    def test_doze_needs_three_screen_off_answers(self):
+        row = dict(what="look", doze="yes", first="Connected", screen="off", ms="50")
+        self.assertTrue(longrun.verdict("doze", [row] * 3, None)[0])
+        self.assertFalse(longrun.verdict("doze", [row, row, dict(row, screen="on")], None)[0])
+
+    def test_never_turn_on_wifi_or_turn_off_airplane_mode_for_the_owner(self):
+        for state in (["1"], ["0", "0"], [""]):
+            lab = mock.Mock()
+            lab.shell.side_effect = state
+            with self.subTest(state=state), self.assertRaises(winrun.Refused):
+                longrun.airplane(lab, None)
+            lab.background.assert_not_called()
+
+    def test_a_live_process_cannot_count_as_recovery_and_the_phone_is_cleaned(self):
+        lab = mock.Mock()
+        lab.shell.return_value = "mWakefulness=Asleep"
+        lab.prepare.return_value = {"900": None}
+        lab.phone.pid.return_value = "111"
+        self.patch(ring, "Lab", mock.Mock(return_value=lab))
+        code, _ = quiet(ring.main, ["--case", "killed"])
+        self.assertEqual(code, 2)
+        lab.shell.assert_called_with("input keyevent WAKEUP", check=False)
+        lab.clean.assert_called_once()
+
+    def test_restart_preparation_failure_also_cleans_the_lab(self):
+        lab = mock.Mock()
+        lab.prepare.side_effect = winrun.Refused("no alarms")
+        self.patch(ring, "Lab", mock.Mock(return_value=lab))
+        self.assertEqual(quiet(ring.main, ["before-restart"])[0], 2)
+        lab.clean.assert_called_once()
+
+    def test_wifi_needs_a_successful_probe_after_switching_back(self):
+        self.assertFalse(longrun.verdict("wifi", [], 25)[0])
+        self.assertTrue(longrun.verdict("wifi", [dict(what="look", state="Connected")], 25)[0])
+
+    def test_revoke_only_a_temporary_lab_grant(self):
+        for marker in ("temporary", ""):
+            lab = ring.Lab.__new__(ring.Lab)
+            lab.shell = mock.Mock()
+            lab.inside = mock.Mock(return_value=marker)
+            lab.clean()
+            self.assertEqual(mock.call(f"pm revoke {ring.PERMISSION}") in lab.shell.call_args_list, bool(marker))
 
 
 class Ending(Base):
@@ -90,11 +156,11 @@ class Ending(Base):
 
 class Install(Base):
     def install(self, *args, built=None):
-        for name, _ in install.FILES:
+        for name, _ in install.FILES + install.PERSONAL:
             (self.dir / "src" / name).parent.mkdir(parents=True, exist_ok=True)
             (self.dir / "src" / name).touch()
         if built:
-            (self.dir / "apk.commit").write_text(built + " " + "c" * 40 + "\n")
+            (self.dir / build.built_file(built)).write_text(built + " " + "c" * 40 + "\n")
         fake = mock.Mock(text=mock.Mock(return_value="Success\nStatus: ok\n"))
         self.patch(winrun, "Phone", mock.Mock(return_value=fake))
         self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
@@ -107,6 +173,21 @@ class Install(Base):
         self.assertEqual((code, fake.text.call_count), (2, 0))
         fake, code, text = self.install("--tests", "--start", built="test-apk")
         self.assertEqual((code, fake.text.call_count, "cccc" in text, "started" in text), (0, 3, True, True))
+
+
+    def test_the_personal_app_is_only_updated(self):
+        for other in ("--remove", "--tests", "--start"):
+            fake, code, _ = self.install("--personal", other, built="personal")
+            self.assertEqual((code, fake.text.call_count, fake.adb.call_count), (2, 0, 0))
+        fake, code, _ = self.install("--personal", built="personal")
+        (command,), (verified,) = fake.text.call_args_list, install.verify.call_args_list
+        self.assertEqual((code, command.args[:5], verified.args[2]), (0, ("install", "--user", "0", "-r", "-t"), winrun.PERSONAL))
+        self.assertTrue(command.args[5].endswith("app-debug.apk"))
+        fake.adb.assert_not_called()
+
+    def test_a_lab_build_is_no_personal_build(self):
+        fake, code, _ = self.install("--personal", built="apk")
+        self.assertEqual((code, fake.text.call_count), (2, 0))
 
 
 class Device(Base):
@@ -122,7 +203,7 @@ class Device(Base):
 
     def test_front_app(self):
         line = "  topResumedActivity=ActivityRecord{1a2b u0 %s/.MainActivity t12}\n"
-        self.assertEqual(winrun.resumed_package(line % "app.dincharya.dev"), winrun.APP)
+        self.assertEqual(winrun.resumed_package(line % "app.dincharya.test"), winrun.APP)
         self.assertEqual(winrun.resumed_package(line % "com.bank"), "com.bank")
         self.assertIsNone(winrun.resumed_package("nothing"))
 
@@ -233,16 +314,19 @@ class Build(Base):
                 pass
 
 
+GOOD_BACKEND = {"data": {"release": "test-" + "r" * 12}}
+
+
 class EndToEnd(Base):
     def backend(self, mode=0o600, **change):
         path = self.dir / "b.json"
-        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, "control": 45001, **change}))
+        path.write_text(json.dumps({"port": 45000, "token": "t" * 32, "release": "test-" + "r" * 12, **change}))
         path.chmod(mode)
         return str(path)
 
     def test_backend_file(self):
         self.assertEqual(e2e.read_backend(self.backend())[0], 45000)
-        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}, {"control": 8787}, {"control": 45000}):
+        for change in ({"mode": 0o644}, {"port": 80}, {"port": 8787}, {"token": "a b"}, {"release": "0123456789ab"}, {"port": None}):
             with self.subTest(change=change):
                 self.assertRaises(winrun.Refused, e2e.read_backend, self.backend(**change))
 
@@ -252,25 +336,36 @@ class EndToEnd(Base):
         for text in ("OK (0 tests)\n", "FAILURES!!!\nTests run: 3,  Failures: 1", "INSTRUMENTATION_FAILED: x", "Process crashed.", ""):
             self.assertFalse(e2e.result(text)[1])
 
-    def test_without_a_backend_nothing_is_forwarded(self):
-        fake = mock.Mock(text=mock.Mock(return_value="OK (1 test)\n"))
+    def phone(self, output, there=""):
+        """A phone that runs the job it gets and then has its output in the file."""
+        self.ran = []
+
+        def text(*args, **_):
+            if args[0] == "reverse":
+                return there
+            if args[:2] == ("exec-out", "cat"):
+                if isinstance(output, Exception):
+                    raise output
+                return output + e2e.END + "\n"
+            self.ran.append(args[1])
+            return ""
+        fake = mock.Mock()
+        fake.text.side_effect = text
         self.patch(winrun, "Phone", mock.Mock(return_value=fake))
         self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
+        self.patch(e2e.time, "sleep", lambda _: None)
+        return fake
+
+    def test_without_a_backend_nothing_is_forwarded(self):
+        fake = self.phone("OK (1 test)\n")
         self.assertEqual(quiet(e2e.main, [])[0], 0)
-        self.assertIn("app.dincharya.StartTest", fake.text.call_args.args)
+        self.assertIn("app.dincharya.StartTest", self.ran[0])
         self.assertEqual([c.args[0] for c in fake.adb.call_args_list], ["shell"])
 
-    def run_e2e(self, answer, output, there=""):
-        def answers(output):
-            if isinstance(output, Exception):
-                raise output
-            return output
-        fake = mock.Mock()
-        fake.text.side_effect = lambda *args, **_: there if args[0] == "reverse" else answers(output)
+    def run_e2e(self, answer, output, *more, there=""):
+        fake = self.phone(output, there)
         self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, json.dumps(answer).encode())))
-        self.patch(winrun, "Phone", mock.Mock(return_value=fake))
-        self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
-        return fake, *quiet(e2e.main, ["--backend", self.backend()])
+        return fake, *quiet(e2e.main, ["--backend", self.backend(), *more])
 
     def test_personal_service_is_refused_before_the_phone(self):
         for answer in ({"error": {"code": "unauthorized"}}, {"data": {"release": "0123456789ab"}}, {"data": None}, [], "x"):
@@ -279,26 +374,50 @@ class EndToEnd(Base):
             winrun.Phone.assert_not_called()
 
     def test_the_forwarding_is_always_removed_and_the_token_hidden(self):
-        for output, expected in (("t" * 32 + "\nOK (2 tests)\n", 0), ("FAILURES!!!", 1), (subprocess.TimeoutExpired("adb", 300), 124)):
-            fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, output)
+        for output, expected in (("t" * 32 + "\nOK (2 tests)\n", 0), ("FAILURES!!!", 1)):
+            fake, code, text = self.run_e2e(GOOD_BACKEND, output)
             self.assertEqual(code, expected)
             self.assertNotIn("t" * 32, text)
             calls = [call.args for call in fake.adb.call_args_list]
-            self.assertEqual(calls[:2], [("reverse", f"tcp:{port}", f"tcp:{port}") for port in (45000, 45001)])
-            self.assertEqual(calls[-2:], [("reverse", "--remove", f"tcp:{port}") for port in (45000, 45001)])
+            self.assertEqual((calls[0], calls[-1]), (("reverse", "tcp:45000", "tcp:45000"), ("reverse", "--remove", "tcp:45000")))
 
-    def test_every_journey_runs_in_a_new_process_also_after_a_failure(self):
-        fake, code, _ = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "FAILURES!!!")
-        ran = [call.args[call.args.index("class") + 1] for call in fake.text.call_args_list if "class" in call.args]
-        stops = [call for call in fake.adb.call_args_list if "force-stop" in call.args]
-        self.assertEqual((code, ran, len(stops)), (1, list(e2e.JOURNEYS), 2))
+    def test_a_phone_that_does_not_come_back_ends_at_the_time_limit(self):
+        clock = iter(range(0, 100_000, 50))
+        self.patch(e2e.time, "monotonic", lambda: next(clock))
+        fake, code, _ = self.run_e2e(GOOD_BACKEND, winrun.Refused("no phone"))
+        self.assertEqual((code, fake.adb.call_args.args[:2]), (124, ("reverse", "--remove")))
+
+    def test_an_address_needs_no_forwarding_and_is_not_printed(self):
+        file = self.dir / "address"
+        file.write_text("https://laptop.invented.example\n")
+        file.chmod(0o600)
+        fake, code, text = self.run_e2e(GOOD_BACKEND, "at laptop.invented.example\nOK (2 tests)\n", "--address-file", str(file))
+        self.assertEqual((code, "invented.example" in text, "-e address https://laptop.invented.example" in self.ran[0]), (0, False, True))
+        self.assertFalse([call for call in fake.adb.call_args_list if "reverse" in call.args])
+        file.chmod(0o644)
+        self.assertEqual(quiet(e2e.main, ["--backend", self.backend(), "--address-file", str(file)])[0], 2)
+
+    def test_every_journey_is_a_job_of_the_phone_in_a_new_process(self):
+        code = self.run_e2e(GOOD_BACKEND, "FAILURES!!!")[1]
+        self.assertEqual((code, [name in line for name, line in zip(e2e.JOURNEYS, self.ran)], len(self.ran)), (1, [True] * 4, 4))
+        for name, line in zip(e2e.JOURNEYS, self.ran):
+            self.assertIn("nohup setsid", line)
+            self.assertIn(f"am force-stop --user 0 {winrun.APP}", line)
+            self.assertNotIn(winrun.PERSONAL, line)
+            self.assertEqual(("pm grant" in line, "pm revoke" in line), (name == e2e.REMINDERS,) * 2)         # it is taken back on the phone
+
+    def test_the_reminder_journey_preserves_an_existing_permission(self):
+        line = e2e.job(e2e.REMINDERS, [], 60)
+        self.assertIn("granted=true*) ;;", line)
+        self.assertIn("granted=false*) pm grant", line)
+        self.assertIn("trap 'pm revoke", line)
+        self.assertIn("EXIT", line)
 
     def test_a_locked_phone_is_named_and_a_forwarding_from_before_stays(self):
-        fake, code, text = self.run_e2e({"data": {"release": "test-" + "r" * 12}}, "x: PHONE IS LOCKED\nFAILURES!!!", "ABC tcp:45000 tcp:45000\n")
+        fake, code, text = self.run_e2e(GOOD_BACKEND, "x: PHONE IS LOCKED\nFAILURES!!!", there="ABC tcp:45000 tcp:45000\n")
         self.assertEqual(code, 2)
         self.assertIn("unlock it", text)
-        self.assertEqual([c.args for c in fake.adb.call_args_list if c.args[0] == "reverse"],
-                         [("reverse", "tcp:45001", "tcp:45001"), ("reverse", "--remove", "tcp:45001")])
+        self.assertFalse([c for c in fake.adb.call_args_list if c.args[0] == "reverse"])
 
     def test_arguments(self):
         for extra in (["--class", "x; rm"], ["--class", "com.bank.Test"], ["--timeout", "9999"]):

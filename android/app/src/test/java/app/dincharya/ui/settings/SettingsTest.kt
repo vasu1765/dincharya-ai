@@ -1,6 +1,10 @@
 package app.dincharya.ui.settings
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -10,16 +14,24 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import app.dincharya.core.now
+import app.dincharya.data.Action
 import app.dincharya.data.AnswerStore
 import app.dincharya.data.AppData
 import app.dincharya.data.Appearance
+import app.dincharya.data.Bot
 import app.dincharya.data.ConnectionStore
 import app.dincharya.data.Connections
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
 import app.dincharya.data.FakeRepository
 import app.dincharya.data.Laptop
+import app.dincharya.data.Link
+import app.dincharya.data.LinkState
 import app.dincharya.data.Problem
+import app.dincharya.data.Repository
+import app.dincharya.data.TelegramLook
+import app.dincharya.data.TelegramState
 import app.dincharya.data.USUAL_ADDRESS
 import app.dincharya.data.Wire
 import app.dincharya.data.example
@@ -34,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -58,7 +71,7 @@ class SettingsTest : ScreenTest() {
         fact("Usual reminders", "15 min before, at start")
         fact("Morning message", "7:00 AM")
         fact("Parts on", "Learning, Routines, Bills, Reflection")
-        says("To change these, use /settings in Telegram.")
+        says("For this phone and for Telegram. Usual reminders and length count for new schedules only.")
         silent("Without a renewal", "Offline")
         press("Connect again")
         press("All details")
@@ -126,6 +139,7 @@ class SettingsTest : ScreenTest() {
         val away = object : Wire {
             override suspend fun get(path: String): String = throw IOException("away")
             override suspend fun ask(question: String): String = throw IOException("away")
+            override suspend fun act(action: Action): String = throw IOException("away")
         }
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         val laptop = Laptop(store, keys, scope, exampleClock, Dispatchers.Unconfined, { true }) { away }
@@ -139,6 +153,19 @@ class SettingsTest : ScreenTest() {
         assertEquals(emptyList<String>(), AnswerStore(app).paths(""))
         assertEquals("invented", keys.token())
         scope.cancel()
+    }
+
+    @Test
+    fun `a Telegram that refuses the bot is said, and a good one is not`() {
+        var look by mutableStateOf(TelegramLook(TelegramState.Ok, null, exampleClock.now()))
+        val base = FakeRepository("health")
+        val some = object : Repository by base {
+            override fun health() = base.health().map { it.copy(data = it.data!!.copy(bot = Bot(true, true, look))) }
+        }
+        show { key(look) { StatusScreen(data(some), way) } }
+        silent("Telegram")
+        look = look.copy(state = TelegramState.Refused, code = 401); fact("Telegram", "refuses the bot. Check its token on the laptop")
+        look = look.copy(code = 409); fact("Telegram", "another program reads the bot’s messages. Reminders still go out")
     }
 
     @Test
@@ -163,6 +190,8 @@ class SettingsTest : ScreenTest() {
     fun `a token is tested and saved, and never shown again`() {
         val connections = Recorded(FakeConnections(hasToken = false))
         show { ConnectionScreen(data(connections = connections), way) }
+        says("This phone is not connected to your laptop yet."); says("1. On the laptop, run the command “pair”. It shows a picture.")
+        press("Type address and token instead")
         fact("Token", "missing")
         silent("Forget the token")
         val fields = compose.onAllNodes(hasSetTextAction())
@@ -188,8 +217,16 @@ class SettingsTest : ScreenTest() {
         press("Forget the token")
         assertTrue(connections.state.value!!.hasToken)
         compose.onNode(hasText("Forget")).performClickInDialog()
-        fact("Token", "missing")
+        says("This phone is not connected to your laptop yet.")
         assertFalse(connections.state.value!!.hasToken)
+    }
+
+    @Test
+    fun `a laptop that is away says why, and that the phone tries by itself`() {
+        val connections = FakeConnections()
+        connections.link.value = Link(LinkState.LaptopAway, lastGood = exampleClock.now())
+        show { ConnectionScreen(data(connections = connections), way) }
+        says("The laptop does not answer. Is it on, and is Tailscale on at both ends?"); says("The phone tries again by itself."); fact("Last read", "7:05 AM")
     }
 
     @Test
@@ -198,11 +235,11 @@ class SettingsTest : ScreenTest() {
             Problem.NotConnected to "Enter the token first.",
             Problem.NotReachable to "No answer from the laptop. Is it on, and is the phone connected to it?",
             Problem.TokenRefused to "The laptop does not accept this token. Make a new one on the laptop.",
-            Problem.BadAddress to "This address cannot be used. It needs https, or http://127.0.0.1 through the cable.",
+            Problem.BadAddress to "This address cannot be used. It must begin with https.",
             Problem.Unexpected to "The laptop answered, but this could not be read.",
         )) {
             show { ConnectionScreen(data(connections = FakeConnections(problem = problem)), way) }
-            press("Test")
+            press("Type address and token instead"); press("Test")
             says(text)
         }
     }

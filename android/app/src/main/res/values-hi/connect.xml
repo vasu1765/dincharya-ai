@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_title">इस लैपटॉप से जुड़ें?</string>
+    <string name="pair_note">तभी आगे बढ़ें जब यह चित्र आपने अभी अपने लैपटॉप पर बनाया हो। यह अभी के कनेक्शन की जगह लेगा।</string>
+    <string name="pair_bad">यह चित्र या लिंक आपके लैपटॉप का नहीं है। वहाँ नया बनाएँ।</string>
+    <string name="pair_yes">जोड़ें</string>
+    <string name="pair_no">रद्द करें</string>
+    <string name="problem_bot_off">सब पढ़ा जा सकता है, पर बदलाव के लिए बॉट चाहिए, और वह लैपटॉप पर नहीं चल रहा। कुछ सेव नहीं हुआ।</string>
+</resources>

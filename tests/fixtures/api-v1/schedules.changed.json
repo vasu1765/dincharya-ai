@@ -1,0 +1,43 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "schedules": [
+   {
+    "id": "5b0e6c1e-0000-4000-8000-000000000009",
+    "revision": 2,
+    "title": "Swimming",
+    "state": "active",
+    "kind": "weekly",
+    "repeat_text": "Every Tuesday at 6:30 PM",
+    "first_day": "2027-02-02",
+    "time": "18:30",
+    "duration_minutes": 45,
+    "reminders_before": [
+     15
+    ],
+    "next": "2027-02-17T18:30:00+05:30",
+    "repeat": {
+     "kind": "weekly",
+     "weekdays": [
+      2
+     ],
+     "from": "2027-02-02"
+    },
+    "changed": [
+     {
+      "kind": "moved",
+      "starts": "2027-02-17T18:30:00+05:30",
+      "back_to": "2027-02-16T18:30:00+05:30"
+     },
+     {
+      "kind": "skipped",
+      "starts": "2027-02-23T18:30:00+05:30",
+      "back_to": "2027-02-23T18:30:00+05:30"
+     }
+    ]
+   }
+  ],
+  "more": false
+ }
+}

@@ -125,6 +125,11 @@ M11 = (" AND to_regprocedure('beta.reading()') IS {0} NULL AND to_regprocedure('
        " AND to_regprocedure('beta.calendar(bigint,bigint,date,date)') IS {0} NULL;")
 SCHEMA_E0048, SCHEMA_M11 = (SCHEMA_R1.rstrip(";") + M11.format(n) for n in ("", "NOT"))
 SCHEMA_E0047_M11 = SCHEMA_E0047.rstrip(";") + M11.format("")         # Milestone 10 without R1
+M12 = (" AND to_regclass('beta.app_action') IS {0} NULL AND to_regclass('beta.app_card') IS {0} NULL"
+       " AND to_regprocedure('beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)') IS {0} NULL"
+       " AND to_regclass('beta.phone_choice') IS {0} NULL AND to_regclass('beta.phone_receipt') IS {0} NULL"
+       " AND to_regprocedure('beta.phone_feed(bigint,bigint,uuid)') IS {0} NULL;")
+SCHEMA_E0049, SCHEMA_M12 = (SCHEMA_M11.rstrip(";") + M12.format(n) for n in ("", "NOT"))
 SCOPE_0032, SCOPE_RELEASE = "parked schema-0032 capture", "parked release capture"
 VERIFY_SCOPE = "release restore verification"
 NOLOGIN = "SELECT NOT EXISTS (SELECT FROM pg_roles WHERE left(rolname,9)='personal_' AND rolcanlogin);"
@@ -165,6 +170,9 @@ DEFAULTS_E0047 = "SELECT count(*) FROM beta.poll_receipt;"
 DEFAULTS_E0048 = ("SELECT count(*) FROM pg_class WHERE relnamespace IN ('beta'::regnamespace,'adhyayan'::regnamespace) AND relkind IN ('r','v','p')"
                        " AND has_table_privilege('personal_observer',oid,'SELECT,INSERT,UPDATE,DELETE');")
 DEFAULTS_E0047_M11 = f"SELECT ({DEFAULTS_E0047[:-1]})+({DEFAULTS_E0048[:-1]});"
+DEFAULTS_E0049 = ("SELECT (SELECT count(*) FROM beta.app_number)+(SELECT count(*) FROM beta.app_action)+(SELECT count(*) FROM beta.app_card)+(SELECT count(*) FROM beta.telegram_state)"
+                  "+(SELECT count(*) FROM beta.phone_choice)+(SELECT count(*) FROM beta.phone_receipt)"
+                  f"+({DEFAULTS_E0048[:-1]});")
 UNVALIDATED = ("SELECT count(*) FROM pg_constraint WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('beta','adhyayan'))"
                " AND NOT convalidated;")
 SENDING = "SELECT NOT EXISTS (SELECT FROM beta.slot WHERE state='sending');"
@@ -281,6 +289,13 @@ def m10_to_m11_chain(checkout):
     return suffix_chain(checkout, ("poll_order", "m11"), ["e0048_00", "e0049_00"])
 
 
+def m12_chain(checkout):
+    """Everything that the manifest of Milestone 12 lists: the changes from the app, then the reminders on the phone."""
+    listed = (checkout / "database/experimental/m12/MANIFEST.sha256").read_text().split()[1::2]
+    require(listed and listed[0].startswith("e0050_00") and listed == sorted(listed), "the order of the Milestone 12 files")
+    return suffix_chain(checkout, ("m12",), [name[:8] for name in listed])
+
+
 # One migration step: its approval scopes, the capture and schema it starts from, its files, and its column defaults.
 Stage = namedtuple("Stage", "rehearsal migration capture schema name chain defaults result")
 STAGES = (
@@ -309,6 +324,8 @@ STAGES = (
           m11_chain, DEFAULTS_E0048, SCHEMA_M11),
     Stage("schema-e0047 to e0049 migration rehearsal", "personal e0047 to e0049 release migration", SCOPE_RELEASE, SCHEMA_E0047_M11, "e0047",
           m10_to_m11_chain, DEFAULTS_E0047_M11, SCHEMA_M11),
+    Stage("schema-e0049 migration rehearsal", "personal e0049 release migration", SCOPE_RELEASE, SCHEMA_E0049, "e0049",
+          m12_chain, DEFAULTS_E0049, SCHEMA_M12),
 )
 
 

@@ -79,12 +79,10 @@
     <string name="changed_dates">बदली हुई तारीखें</string>
     <string name="time_instead">%2$s की जगह %1$s पर</string>
     <string name="dates_not_known">बीता कल और बदली तारीखें अभी उपलब्ध नहीं हैं।</string>
-    <string name="use_rules">बदलने, रोकने या रद्द करने के लिए Telegram में /rules भेजें।</string>
     <string name="days_this_week">%1$s: इस हफ़्ते %3$d में से %2$d दिन</string>
     <string name="days_last_week">%1$s: पिछले हफ़्ते %3$d में से %2$d दिन</string>
     <string name="bill_open">%1$s: %2$s से बाकी</string>
     <string name="bill_due">%1$s: %2$s को देना है</string>
-    <string name="ask_intro">किसी दिन, पंचांग, शेड्यूल, रूटीन या बिल के बारे में पूछें। यहाँ से अभी कुछ बदला नहीं जा सकता।</string>
     <string name="examples">उदाहरण</string>
     <string name="ask_today">आज क्या है?</string>
     <string name="ask_yesterday">कल क्या था?</string>
