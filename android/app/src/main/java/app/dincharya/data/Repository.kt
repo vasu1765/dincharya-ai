@@ -40,6 +40,9 @@ enum class Problem {
     /** The database runs, but Dincharya is not switched on in it, as after a restore. */
     NotReady,
 
+    /** Only for a change: the service runs, the bot that would do it does not. Nothing was handed in; the same action may be sent again. */
+    BotOff,
+
     /** Only Panchang, and questions about it. */
     CalendarAway,
 

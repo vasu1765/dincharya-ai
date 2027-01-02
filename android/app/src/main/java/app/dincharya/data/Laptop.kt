@@ -445,6 +445,7 @@ private fun problemOf(error: IOException): Problem = when {
     error.status == 404 -> Problem.NotFound
     error.code == "database_unavailable" -> Problem.DatabaseAway
     error.code == "not_ready" -> Problem.NotReady
+    error.code == "bot_off" -> Problem.BotOff
     error.code == "calendar_unavailable" -> Problem.CalendarAway
     else -> Problem.Unexpected
 }

@@ -74,7 +74,7 @@ class LinkTest {
         assertEquals(LinkState.TokenRefused, state(ApiError(401, "unauthorized")))
         assertEquals(LinkState.DatabaseAway, state(ApiError(503, "database_unavailable")))
         assertEquals(LinkState.NotReady, state(ApiError(503, "not_ready")))
-        for (other in listOf(ApiError(404, "not_found"), ApiError(503, "calendar_unavailable"), ApiError(500, "internal")))
+        for (other in listOf(ApiError(404, "not_found"), ApiError(503, "bot_off"), ApiError(503, "calendar_unavailable"), ApiError(500, "internal")))
             assertEquals(LinkState.Connected, state(other))
     }
 
@@ -219,6 +219,7 @@ class LinkTest {
             NeverLeft(away) to Sent.NotSent(Problem.NotReachable),
             ApiError(422, "invalid_parameter", "title is missing") to Sent.NotSent(Problem.Unexpected, "invalid_parameter", "title is missing"),
             ApiError(503, "not_ready", "x") to Sent.NotSent(Problem.NotReady, "not_ready", "x"),
+            ApiError(503, "bot_off", "x") to Sent.NotSent(Problem.BotOff, "bot_off", "x"),
         )) {
             val inbox = Inbox(error)
             assertEquals(sent, laptop(way = inbox).perform(action))
