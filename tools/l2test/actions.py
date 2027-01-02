@@ -303,14 +303,14 @@ def both(env):
 def across(env):
     """Made in Telegram, changed in the app, moved in Telegram, put back in the app, cancelled in Telegram."""
     name = f"Across {tag()}"
-    rule, _ = approve(env, f"Schedule {name} every day at 2:47 AM for 20 minutes; 10 minutes before")
+    rule, _ = approve(env, f"Schedule {name} every day at 12:11 AM for 20 minutes; 10 minutes before")
     found = facts(env, rule)
-    check((found["title"], found["time"], found["duration"], found["offsets"]) == (name, "02:47", 20, [10]), str(found))
-    rule = done(confirm(env, done(act(env, "schedule.change", dict(schedule_id=rule, revision=found["revision"], time="02:57")))), "saved")["schedule_id"]
-    ask(env, f"/rules {name}", name, "2:57 AM")
-    change_date(env, rule, at(3, 2, 57), at(3, 3, 37))
-    done(confirm(env, done(act(env, "date.restore", dict(schedule_id=rule, starts=f"{ahead(3)}T03:37:00+05:30")))), "saved")
-    check(at(3, 2, 57) in starts(env, rule) and at(3, 3, 37) not in starts(env, rule), "the date is back")
+    check((found["title"], found["time"], found["duration"], found["offsets"]) == (name, "00:11", 20, [10]), str(found))
+    rule = done(confirm(env, done(act(env, "schedule.change", dict(schedule_id=rule, revision=found["revision"], time="00:21")))), "saved")["schedule_id"]
+    ask(env, f"/rules {name}", name, "12:21 AM")
+    change_date(env, rule, at(3, 0, 21), at(3, 0, 41))
+    done(confirm(env, done(act(env, "date.restore", dict(schedule_id=rule, starts=f"{ahead(3)}T00:41:00+05:30")))), "saved")
+    check(at(3, 0, 21) in starts(env, rule) and at(3, 0, 41) not in starts(env, rule), "the date is back")
     tap(env, tap(env, ask(env, f"/rules {name}", name), "Cancel 1")[0], "Confirm")
     check(facts(env, rule)["state"] == "cancelled", "cancelled")
     clean(env)
@@ -375,6 +375,9 @@ def sentences(env):
     shown = done(act(env, "text.send", dict(text=f"Schedule Train on {ahead(12)} at 8 PM")))
     check((shown["title"], shown["after"]["time"]) == ("Train", "20:00"), str(shown))
     quiet_telegram(env, mark)
+    for text, time_of_day in (("Visit dentist tomorrow 4 pm", "16:00"), ("make it 5 pm", "17:00"), ("kal 4 baje visit dentist", "16:00")):       # an open preview for 5 PM answers "AM or PM?"
+        check(done(act(env, "text.send", dict(text=text)))["after"]["time"] == time_of_day, text)
+        ask(env, text, f"{int(time_of_day[:2]) - 12}:00 PM")
     ask(env, f"Schedule Train on {ahead(12)} at 8 PM", "Train", "8:00 PM")
 
 
