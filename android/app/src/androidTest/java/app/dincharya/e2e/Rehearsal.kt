@@ -28,6 +28,8 @@ internal object Rehearsal {
         only(AppData::class.java, AppData(laptop, laptop, StoredPhoneChoices(app), calls = laptop))
         only(Changes::class.java, null)
         only(Reminders::class.java, null)
+        // as on the phone; Robolectric itself is not on the way of the phone's tests
+        Class.forName("org.robolectric.shadows.ShadowAlarmManager").getMethod("setCanScheduleExactAlarms", Boolean::class.java).invoke(null, true)
     }
 
     private fun only(of: Class<*>, value: Any?) = of.getDeclaredField("only").run { isAccessible = true; set(null, value) }
