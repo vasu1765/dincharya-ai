@@ -197,7 +197,12 @@ BEGIN
   RETURN NEXT; RETURN;
  END IF;
  outcome:=CASE WHEN what_arg<>'shown' AND EXISTS(SELECT FROM beta.daily_notice n WHERE n.slot=slot_arg AND n.closed='done') THEN 'closed'
-  WHEN what_arg='later' AND NOT event.stands THEN 'gone' ELSE 'stored' END;
+  WHEN what_arg='later' AND NOT event.stands THEN 'gone'
+  -- A delayed offline Later must not replace a newer Telegram press for the same event.
+  WHEN what_arg='later' AND EXISTS(SELECT FROM beta.daily_notice n JOIN beta.slot s ON s.id=n.slot
+    WHERE n.epoch=ep AND s.occurrence=event.occurrence AND n.source_message IS NOT NULL
+     AND n.pressed_at>=least(at_arg,moment)) THEN 'closed'
+  ELSE 'stored' END;
  INSERT INTO beta.phone_receipt(action,epoch,phone,slot,what,at,minutes,repeat,outcome)
   VALUES(action_arg,ep,phone_arg,slot_arg,what_arg,at_arg,minutes_arg,repeat_arg,outcome);
  -- The reminder reached the owner. With "both", Telegram still sends its own, unless the owner already pressed a button.

@@ -129,9 +129,12 @@ class Change(
     private fun work(now: Action, known: Boolean = false, title: String = "", onNotTaken: () -> Unit = {}) {
         action = now
         if (!known && !now.kind.startsWith("preview.")) onCheck(now.id)
-        if (now.decides && !known) changes.unfinished.add(now, title)
         show(state.copy(work = if (known) Work.Unsure else Work.Busy, serviceAway = false, trouble = null, message = null))
         scope.launch {
+            if (now.decides && !known && !changes.unfinished.add(now, title)) {
+                onNotTaken()
+                return@launch show(state.copy(work = Work.Idle, trouble = Trouble.Internal))
+            }
             var pause = 2_000L
             var look = if (known) changes.calls.seek(now.id) else changes.calls.handIn(now)
             while (true) {

@@ -149,9 +149,12 @@ class ReleaseChainTests(unittest.TestCase):
             self.assertIn(f"{name}') IS  NULL", direct.schema)
         self.assertEqual(len({stage.schema for stage in RUNNER["STAGES"]}), 14)
         self.assertTrue(actions.schema.startswith(direct.result.rstrip(";")))
-        for name in ("beta.app_action", "beta.app_card", "beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)"):
+        for name in ("beta.app_action", "beta.app_card", "beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)",
+                     "beta.phone_choice", "beta.phone_receipt", "beta.phone_feed(bigint,bigint,uuid)"):
             self.assertIn(f"{name}') IS  NULL", actions.schema)
             self.assertIn(f"{name}') IS NOT NULL", actions.result)
+        for table in ("beta.phone_choice", "beta.phone_receipt"):
+            self.assertIn(f"count(*) FROM {table}", actions.defaults)
         folder = ROOT / "database/experimental/m12"
         self.assertEqual([name for name, _, _ in actions.chain(ROOT)], sorted(path.name for path in folder.glob("*.sql")))      # no file without its line
         for name in ("adhyayan.card", "adhyayan.card_attempt", "beta.yesterday(bigint,bigint)", "beta.routine_step_list"):

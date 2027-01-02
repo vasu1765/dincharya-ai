@@ -433,11 +433,11 @@ def said_twice(env):
             wrong.append("told that nothing was changed, but it was saved")
     from . import vittiya
     vittiya.switch(env)
-    name = f"Gas {tag()}"
-    make(env, name, "00:31", {"kind": "monthly", "days": [5]})
-    vittiya.link(env, name)
     count, paid = "SELECT count(*) FROM beta.bill_payment", []
-    for hours in (1, 0):
+    for hours in (1, 0):                                    # a bill each: a second payment in a month is asked about first
+        name = f"Gas {tag()}"
+        make(env, name, f"00:3{1 + hours}", {"kind": "monthly", "days": [datetime.now(IST).day % 28 + 1]})
+        vittiya.link(env, name)
         key = str(uuid4())
         check("Saved" in done(act(env, "text.send", dict(text=f"Paid {name} bill 500"), key=key), "answer")["text"], "the payment")
         paid.append(env.q(count)[0][0])

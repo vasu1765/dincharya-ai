@@ -33,7 +33,6 @@ import app.dincharya.ui.calendar.Sentence
 import app.dincharya.ui.calendar.after
 import app.dincharya.ui.calendar.events
 import app.dincharya.ui.calendar.sun
-import app.dincharya.ui.change.ADD_END
 import app.dincharya.ui.change.AddButton
 import app.dincharya.ui.change.ChangeNotices
 import app.dincharya.ui.components.Cloud
@@ -88,7 +87,7 @@ fun TodayScreen(data: AppData, nav: Navigator) {
         val notices = notices(health, now)
         val overdue = today.bills.overdue(date, answer.savedAsOf(), hideAmounts)
         val parts = Part.entries.map { it to today.facts(it, date, answer.savedAsOf(), hideAmounts) }.filter { it.second.isNotEmpty() }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = ADD_END) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item("changes") { ChangeNotices(data, hideAmounts, date, nav) }
             if (next != null) item("next") { NextRow(next, now, { open(next) }, Modifier.padding(bottom = 8.dp)) }
             if (overdue != null) item("overdue") { NoticeLine(overdue, { nav.open(Part.Bills.route) }) }

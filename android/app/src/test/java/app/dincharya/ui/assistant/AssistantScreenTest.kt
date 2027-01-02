@@ -120,13 +120,13 @@ class AssistantScreenTest {
         val laptop = FakeCalls()
         compose.show { AssistantScreen(AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop), nav, null) }
         ask("Move yoga to 8 AM tomorrow")
-        says("Not saved yet"); assertEquals(0, laptop.saved.size)
+        says("No changes made yet"); assertEquals(0, laptop.saved.size)
         compose.onNodeWithText("Confirm").performScrollTo().performClick()
         says("It is saved."); silent("Don’t save"); assertEquals(1, laptop.saved.size)
         assertEquals(listOf("text.send", "preview.confirm"), laptop.sent.map { it.kind })
         ask("Move yoga to 8 AM tomorrow")                                // only the newest has buttons
         says("Yoga is moved."); compose.onNodeWithText("Don’t save").performScrollTo().performClick()
-        says("Not saved. “Don’t save” was pressed."); compose.onNodeWithText("Check it again").performScrollTo().performClick(); says("Not saved yet")
+        says("Not saved. “Don’t save” was pressed."); compose.onNodeWithText("Check it again").performScrollTo().performClick(); says("No changes made yet")
     }
 
     @Test
@@ -137,7 +137,7 @@ class AssistantScreenTest {
         var visit by mutableStateOf(0)                                   // another visit has another model, as after leaving the Assistant
         compose.show { CompositionLocalProvider(LocalChanges provides changes) { key(visit) { CompositionLocalProvider(LocalViewModelStoreOwner provides remember { Owner() }) { AssistantScreen(data, nav, null) } } } }
         ask("Move yoga to 8 AM tomorrow")
-        says("Not saved yet")
+        says("No changes made yet")
         for ((code, words) in listOf(
             "saved" to "“Move yoga to 8 AM tomorrow” was saved.", "declined" to "Not saved. “Don’t save” was pressed.", "expired" to "Not saved. Nobody confirmed it within 15 minutes.",
             "changed" to "Not saved. It was changed in the meantime.", "superseded" to "Not saved. A newer one took its place.",
@@ -172,7 +172,7 @@ class AssistantScreenTest {
         language = Language.English; compose.waitForIdle(); says("changes need the bot")
         laptop.next.clear()
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        says("Not saved yet"); assertEquals(1, laptop.sent.map { it.id }.toSet().size)
+        says("No changes made yet"); assertEquals(1, laptop.sent.map { it.id }.toSet().size)
     }
 
     @Test
@@ -183,7 +183,7 @@ class AssistantScreenTest {
         ask("Move yoga to 8 AM tomorrow")
         says("Is that 4 AM or 4 PM?")
         ask("4 pm")
-        assertEquals(listOf("text.send", "text.send"), laptop.sent.map { it.kind }); says("Not saved yet")
+        assertEquals(listOf("text.send", "text.send"), laptop.sent.map { it.kind }); says("No changes made yet")
     }
 
     @Test

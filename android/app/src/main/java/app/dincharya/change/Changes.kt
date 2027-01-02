@@ -60,10 +60,12 @@ class Unfinished(private val store: SharedPreferences) {
     })
     val list: StateFlow<List<One>> = all
 
-    internal fun add(action: Action, title: String) {
+    internal fun add(action: Action, title: String): Boolean {
         val one = One(action.id, title)
-        store.edit().putString(one.id, apiJson.encodeToString(One.serializer(), one)).apply()
+        // Recovery must survive a process death immediately after the POST.
+        if (!store.edit().putString(one.id, apiJson.encodeToString(One.serializer(), one)).commit()) return false
         all.value = all.value.filter { it.id != one.id } + one
+        return true
     }
 
     fun remove(id: String) {

@@ -91,18 +91,22 @@ fun <T> Screen(
         if (loading && !pulled && state is ScreenState.Ready) ProgressLine()
     }
     PullToRefreshBox(pulled, { pulled = true; onRefresh() }, Modifier.weight(1f).fillMaxWidth()) {
-        when (state) {
-            ScreenState.Loading -> Scrolled { LoadingLines() }
-            is ScreenState.NotSaved -> Scrolled { Problem(state.text ?: stringResource(R.string.not_saved), onRefresh) }
-            ScreenState.Unreadable -> Scrolled { Problem(stringResource(R.string.unreadable), onRefresh) }
-            ScreenState.NoToken -> Scrolled { NotConnected(onConnect) }
-            is ScreenState.Ready -> Column(Modifier.fillMaxSize()) {
-                state.status.offlineAsOf?.let { StaleBanner(it, today, Modifier.padding(bottom = 12.dp)) }
-                if (state.status.unreadable) ErrorLine(stringResource(R.string.unreadable), onRefresh)
-                Box(Modifier.weight(1f)) { content(state.value) }
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                when (state) {
+                    ScreenState.Loading -> Scrolled { LoadingLines() }
+                    is ScreenState.NotSaved -> Scrolled { Problem(state.text ?: stringResource(R.string.not_saved), onRefresh) }
+                    ScreenState.Unreadable -> Scrolled { Problem(stringResource(R.string.unreadable), onRefresh) }
+                    ScreenState.NoToken -> Scrolled { NotConnected(onConnect) }
+                    is ScreenState.Ready -> Column(Modifier.fillMaxSize()) {
+                        state.status.offlineAsOf?.let { StaleBanner(it, today, Modifier.padding(bottom = 12.dp)) }
+                        if (state.status.unreadable) ErrorLine(stringResource(R.string.unreadable), onRefresh)
+                        Box(Modifier.weight(1f)) { content(state.value) }
+                    }
+                }
             }
+            if (add != null) Box(Modifier.fillMaxWidth()) { add() }
         }
-        add?.invoke(this)
     }
 }
 

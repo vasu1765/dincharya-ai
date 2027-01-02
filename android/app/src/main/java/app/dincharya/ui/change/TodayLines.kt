@@ -2,7 +2,6 @@ package app.dincharya.ui.change
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -66,8 +65,8 @@ private fun UnfinishedLine(changes: Changes, one: Unfinished.One, hide: Boolean,
             when (val look = changes.calls.seek(one.id)) {
                 is Look.Done -> { saved = look.result is Result.Saved; if (saved == true) { changes.saved(); onSaved() } }
                 is Look.Refused -> if (look.code == "internal") error = true else saved = false
-                is Look.NotHandedIn -> saved = false
-                Look.Waiting, is Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
+                // A lookup can reach the laptop before the original request.
+                is Look.NotHandedIn, Look.Waiting, is Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
             }
         }
     }
@@ -80,7 +79,7 @@ private fun UnfinishedLine(changes: Changes, one: Unfinished.One, hide: Boolean,
     }
 }
 
-/** Bottom right, with its word. A list below it ends with [ADD_END]. */
+/** Bottom right, with its word. Its own row keeps it clear of the list at large text sizes. */
 @Composable
 internal fun BoxScope.AddButton(onClick: () -> Unit) = FloatingActionButton(
     onClick, Modifier.align(Alignment.BottomEnd).padding(16.dp), MaterialTheme.shapes.medium,
@@ -92,5 +91,3 @@ internal fun BoxScope.AddButton(onClick: () -> Unit) = FloatingActionButton(
         AppText(stringResource(R.string.add), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
     }
 }
-
-internal val ADD_END = PaddingValues(bottom = 96.dp)

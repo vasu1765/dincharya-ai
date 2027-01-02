@@ -261,14 +261,28 @@ def service(lab, stub):
     return 150
 
 
+def screen_off(lab):
+    status = lab.shell("dumpsys power | grep mWakefulness=")
+    state = re.search(r"mWakefulness=(\w+)", status)
+    if not state or state[1] not in ("Awake", "Dozing", "Asleep"):
+        raise winrun.Refused("cannot verify the screen state")
+    return state[1] != "Awake"
+
+
 def screen(lab, stub):
-    lab.shell("input", "keyevent", "SLEEP")
-    time.sleep(90)
-    asleep = "Awake" not in lab.shell("dumpsys power | grep mWakefulness=")
-    lab.shell("input", "keyevent", "WAKEUP")
-    if not asleep:
-        raise winrun.Refused("the screen did not stay off: this case proves nothing")
-    return None
+    try:
+        begun = float(lab.shell("date", "+%s"))
+        lab.shell("input", "keyevent", "SLEEP")
+        time.sleep(90)
+        if not screen_off(lab):
+            raise winrun.Refused("the screen did not stay off: this case proves nothing")
+        lab.tell("LOOK")
+        time.sleep(28)  # LOOK can retry for 25 seconds before it writes the line
+        if not any(row["at"] >= begun and row["what"] == "look" and row["screen"] == "off"
+                   and row["state"] == "Connected" for row in read(lab.lines())):
+            raise winrun.Refused("no connected look while the screen was off")
+    finally:
+        lab.shell("input", "keyevent", "WAKEUP")
 
 
 def undone(lab, change, seconds, undo):
@@ -291,12 +305,21 @@ def doze(lab, stub):
     return None
 
 
+def require_network(lab):
+    if lab.shell("settings get global airplane_mode_on").strip() != "0":
+        raise winrun.Refused("airplane mode must start and finish off")
+    if lab.shell("settings get global wifi_on").strip() != "1":
+        raise winrun.Refused("Wi-Fi must start and finish on")
+
+
 def wifi(lab, stub):
+    require_network(lab)
     undone(lab, "svc wifi disable", WIFI_BACK, "svc wifi enable")
     return WIFI_BACK
 
 
 def airplane(lab, stub):
+    require_network(lab)
     undone(lab, "cmd connectivity airplane-mode enable", WIFI_BACK, "cmd connectivity airplane-mode disable")
     return WIFI_BACK
 
@@ -308,13 +331,16 @@ def verdict(name, rows, gone):
     """(passed, words). `gone`: for how long the way was really cut; what is longer is the time the app needed."""
     looks, lost = [row for row in rows if row["what"] == "look"], losses(rows)
     if name == "doze":
-        good = sum(row["first"] == "Connected" and row["doze"] == "yes" for row in looks)
+        good = sum(row["first"] == "Connected" and row["doze"] == "yes" and row["screen"] == "off" for row in looks)
         return good == len(looks) >= 3, f"{good} of {len(looks)} looks in Doze answered at the first try, slowest {max([int(r['ms']) for r in looks] or [0])} ms"
     if any(seconds is None for *_, seconds in lost):
         return False, "the app did not come back"
     words = "; ".join(f"{state} for {seconds} s" for _, state, seconds in lost) or "no loss was seen"
     if gone and lost:
         words += f"; the way was cut for {gone} s"
+    if name in ("wifi", "airplane"):
+        if not any(row["what"] == "look" and row["state"] == "Connected" for row in looks):
+            return False, "no successful probe after network restoration"
     return bool(lost) or name != "service", words
 
 
@@ -329,6 +355,10 @@ def cases(lab, address, names):
             begun = float(lab.shell("date", "+%s"))
             gone = CASES[name](lab, stub)
             time.sleep((WIFI_BACK if name in ("wifi", "airplane") else 0) + 45)
+            if name in ("wifi", "airplane"):
+                require_network(lab)
+                lab.tell("LOOK")
+                time.sleep(28)
             text = lab.lines()
             passed, words = verdict(name, [row for row in read(text) if row["at"] >= begun], gone)
             bad += not passed

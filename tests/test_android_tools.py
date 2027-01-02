@@ -16,8 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window, ring = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window", "ring"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window, ring, longrun = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window", "ring", "longrun"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -74,6 +74,64 @@ class AppId(Base):
         for command in (("uninstall", winrun.PERSONAL), ("shell", "run-as " + winrun.PERSONAL + " ls"), ("shell", "pm", "clear", winrun.PERSONAL)):
             with self.subTest(command=command):
                 self.assertRaises(winrun.Refused, phone.adb, *command)
+
+
+class DeviceCases(Base):
+    def setUp(self):
+        super().setUp()
+        self.patch(time, "sleep", lambda _: None)
+
+    def test_missing_sleep_evidence_still_wakes_the_phone(self):
+        for status in ("", "mWakefulness=Awake", "mWakefulness=Unknown", "mWakefulness=Asleep"):
+            lab = mock.Mock()
+            lab.shell.side_effect = ["100", "", status, ""]
+            lab.lines.return_value = ""
+            with self.subTest(status=status), self.assertRaises(winrun.Refused):
+                longrun.screen(lab, None)
+            self.assertEqual(lab.shell.call_args, mock.call("input", "keyevent", "WAKEUP"))
+
+    def test_doze_needs_three_screen_off_answers(self):
+        row = dict(what="look", doze="yes", first="Connected", screen="off", ms="50")
+        self.assertTrue(longrun.verdict("doze", [row] * 3, None)[0])
+        self.assertFalse(longrun.verdict("doze", [row, row, dict(row, screen="on")], None)[0])
+
+    def test_never_turn_on_wifi_or_turn_off_airplane_mode_for_the_owner(self):
+        for state in (["1"], ["0", "0"], [""]):
+            lab = mock.Mock()
+            lab.shell.side_effect = state
+            with self.subTest(state=state), self.assertRaises(winrun.Refused):
+                longrun.airplane(lab, None)
+            lab.background.assert_not_called()
+
+    def test_a_live_process_cannot_count_as_recovery_and_the_phone_is_cleaned(self):
+        lab = mock.Mock()
+        lab.shell.return_value = "mWakefulness=Asleep"
+        lab.prepare.return_value = {"900": None}
+        lab.phone.pid.return_value = "111"
+        self.patch(ring, "Lab", mock.Mock(return_value=lab))
+        code, _ = quiet(ring.main, ["--case", "killed"])
+        self.assertEqual(code, 2)
+        lab.shell.assert_called_with("input keyevent WAKEUP", check=False)
+        lab.clean.assert_called_once()
+
+    def test_restart_preparation_failure_also_cleans_the_lab(self):
+        lab = mock.Mock()
+        lab.prepare.side_effect = winrun.Refused("no alarms")
+        self.patch(ring, "Lab", mock.Mock(return_value=lab))
+        self.assertEqual(quiet(ring.main, ["before-restart"])[0], 2)
+        lab.clean.assert_called_once()
+
+    def test_wifi_needs_a_successful_probe_after_switching_back(self):
+        self.assertFalse(longrun.verdict("wifi", [], 25)[0])
+        self.assertTrue(longrun.verdict("wifi", [dict(what="look", state="Connected")], 25)[0])
+
+    def test_revoke_only_a_temporary_lab_grant(self):
+        for marker in ("temporary", ""):
+            lab = ring.Lab.__new__(ring.Lab)
+            lab.shell = mock.Mock()
+            lab.inside = mock.Mock(return_value=marker)
+            lab.clean()
+            self.assertEqual(mock.call(f"pm revoke {ring.PERMISSION}") in lab.shell.call_args_list, bool(marker))
 
 
 class Ending(Base):

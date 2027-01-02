@@ -39,7 +39,6 @@ import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.hidesAmounts
 import app.dincharya.ui.areas.hidingAmounts
-import app.dincharya.ui.change.ADD_END
 import app.dincharya.ui.change.AddButton
 import app.dincharya.ui.change.ChangedDateLine
 import app.dincharya.ui.change.ScheduleActions
@@ -79,7 +78,7 @@ fun SchedulesScreen(data: AppData, nav: Navigator) {
         { PartTopBar(stringResource(R.string.schedules), onBack = nav::back) }, answer.screenState(), now.toLocalDate(),
         data.repository::refresh, { nav.open(Routes.CONNECTION) }, add = { AddButton { nav.open(Routes.newSchedule()) } },
     ) { all ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = ADD_END) {
+        LazyColumn(Modifier.fillMaxSize()) {
             if (all.schedules.isNotEmpty()) item("find") { FindField(title) { title = it } }
             schedules(all, now, title.trim()) { nav.open(Routes.schedule(it)) }
         }

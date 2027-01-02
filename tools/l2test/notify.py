@@ -189,6 +189,12 @@ def newest(env):
     title, slot, phone, entry = backup(env, "Oboe", 19)
     press(env, entry["result"]["message_id"], "rem/10")
     check(slot in feed(env, phone)["settled"], "the phone would ring too")
+    previous = datetime.now(IST) - timedelta(seconds=30)
+    before = text_of(env, entry)
+    tell(env, "later", phone, "closed", reminder=slot, at=previous.isoformat(), minutes=60)
+    check(text_of(env, entry) == before and slot in feed(env, phone)["settled"], "an older offline press won")
+    check(env.q("SELECT source_message FROM beta.daily_notice WHERE slot=%s AND closed IS NULL AND started_at IS NULL",
+                (int(slot),)) == [(entry["result"]["message_id"],)], "the Telegram Later was replaced")
     receipt(env, "later", phone, slot, minutes=60)
     check("on the phone." in text_of(env, entry)[0] and slot not in feed(env, phone)["settled"], str(text_of(env, entry)))
     telegram_due(env, entry)

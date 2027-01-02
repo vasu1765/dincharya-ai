@@ -342,6 +342,31 @@ class RemindersTest {
     }
 
     @Test
+    fun `switching to Telegram removes visible reminders and a delayed Later cannot rearm them`() = phone { reminders ->
+        until("07:15")
+        reminders.ring()
+        assertEquals(listOf("1"), device.screen)
+        laptop.silent = true
+        reminders.choose(Channel.Telegram)
+        assertTrue(device.screen.isEmpty())
+        reminders.later(reminder("1", "07:15"), 10)
+        assertTrue(device.alarms.isEmpty())
+        assertEquals(false to false, device.jobs)
+        assertEquals(listOf("channel", "armed", "shown", "channel"), laptop.kinds)
+    }
+
+    @Test
+    fun `a delayed notification press cannot bring back data after forgetting the token`() = phone { reminders ->
+        until("07:15")
+        reminders.ring()
+        reminders.clear(receiptsToo = true)
+        laptop.cut = Problem.NotConnected
+        reminders.later(reminder("1", "07:15"), 10)
+        reminders.done(reminder("1", "07:15"))
+        assertTrue(device.alarms.isEmpty() && device.saved!!.receipts.isEmpty() && titles().isEmpty())
+    }
+
+    @Test
     fun `after the token is forgotten no titles stay and nothing rings for days`() = phone { reminders ->
         laptop.cut = Problem.NotConnected
         reminders.refresh(always = true)

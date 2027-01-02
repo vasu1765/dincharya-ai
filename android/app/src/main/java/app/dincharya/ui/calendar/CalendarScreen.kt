@@ -32,7 +32,6 @@ import app.dincharya.ui.CalendarView
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.hidesAmounts
-import app.dincharya.ui.change.ADD_END
 import app.dincharya.ui.change.AddButton
 import app.dincharya.ui.components.AllSchedulesRow
 import app.dincharya.ui.components.Arrows
@@ -116,7 +115,7 @@ private fun Frame(
         },
         add = { AddButton { nav.open(Routes.newSchedule(first.takeIf { view == CalendarView.Day && it >= today })) } },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = ADD_END) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item("views") {
                 ViewSwitch(calendarViews(), view.ordinal, {
                     nav.replace(Routes.calendar(CalendarView.entries[it], if (today in first..last) today else first))

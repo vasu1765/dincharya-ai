@@ -18,11 +18,14 @@ import sys
 import time
 
 import install
+import longrun
 import winrun
 
 CASES = {"background": "screen on, another app in front", "off": "screen off", "killed": "screen off, process ended",
          "doze": "screen off, process ended, deep Doze forced"}
 BOOK = "no_backup/reminders.json"
+GRANT = "no_backup/ring-grant"
+PERMISSION = f"--user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS"
 IST = timezone(timedelta(hours=5, minutes=30))
 SOON, LATER, DEEP = 100, 1500, 2400  # seconds from the preparation to the due time. Nearer than half an hour Android refuses deep Doze
 
@@ -67,7 +70,13 @@ class Lab:
 
     def prepare(self, *seconds):
         """Keys and due times, with their alarms set."""
-        self.shell(f"pm grant --user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS", check=False)
+        # The next step can be after a restart. Keep the original choice with the invented book.
+        permission = self.shell(f"dumpsys package {winrun.APP} | grep -F 'android.permission.POST_NOTIFICATIONS: granted='")
+        if "granted=false" in permission:
+            self.inside(f"mkdir -p no_backup; touch {GRANT}")
+            self.shell(f"pm grant {PERMISSION}")
+        elif "granted=true" not in permission:
+            raise winrun.Refused("unknown notification permission")
         # After a force stop, as by clean(), Android tells an app nothing until it is opened, not even its update.
         self.shell(f"am start --user 0 -W -n {winrun.APP}/app.dincharya.MainActivity", timeout=60)
         now = self.now()
@@ -93,9 +102,10 @@ class Lab:
         return f"tag={key}" in self.shell(f"dumpsys notification | grep NotificationRecord | grep pkg={winrun.APP}", check=False)
 
     def clean(self):
-        self.shell("dumpsys deviceidle unforce", check=False)
         self.shell(f"am force-stop --user 0 {winrun.APP}", check=False)
-        self.inside(f"rm -f {BOOK}", check=False)
+        if "temporary" in self.inside(f"test -f {GRANT} && echo temporary", check=False):
+            self.shell(f"pm revoke {PERMISSION}")
+        self.inside(f"rm -f {BOOK} {GRANT}", check=False)
 
 
 def run(lab, case):
@@ -104,20 +114,22 @@ def run(lab, case):
     if case != "background":
         lab.shell("input keyevent KEYCODE_SLEEP")
         time.sleep(3)
+        if not longrun.screen_off(lab):
+            raise winrun.Refused("the screen did not go off")
     if case in ("killed", "doze"):
         lab.shell(f"am kill --user 0 {winrun.APP}")
         time.sleep(2)
         if lab.phone.pid():
-            print("  note: the process still lives")
+            raise winrun.Refused("the process still lives")
     idle = ""
     if case == "doze":
         # Doze can end wireless debugging, so the phone itself must end Doze; without that process it does not begin.
-        ending = f"sleep {DEEP + 60}; dumpsys deviceidle unforce"
+        ending = f"sleep {DEEP + 60}; dumpsys deviceidle unforce; input keyevent WAKEUP"
         lab.shell(f"nohup setsid sh -c '{ending}' >/dev/null 2>&1 </dev/null &")
         time.sleep(1)
         if ending not in lab.shell("ps -A -o ARGS"):
             raise winrun.Refused("the phone would not end Doze by itself")
-        idle = lab.shell("dumpsys deviceidle force-idle").strip().splitlines()[-1]
+        idle = lab.shell("dumpsys deviceidle force-idle").strip()
         if "deep idle mode" not in idle:
             raise winrun.Refused("no deep Doze: " + idle)
     left = (due - lab.now()).total_seconds()
@@ -128,7 +140,7 @@ def run(lab, case):
     if "here" not in lab.shell("echo here", check=False):
         raise Away("the phone left wireless debugging; its receipt stays there. When it is back: ring.py --again look")
     seconds, shown = late(lab.saved(), "900"), lab.on_screen("900")
-    passed = seconds is not None and seconds <= 10 and shown
+    passed = seconds is not None and 0 <= seconds <= 10 and shown
     print(f"{'PASSED' if passed else 'FAILED'}: {case}, " + ("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time") + (", on the screen" if shown else ", not on the screen"), flush=True)
     return passed
 
@@ -143,23 +155,33 @@ def main(argv=None):
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
     lab = Lab(args.serial, args.again)
-    if args.step == "before-restart":
-        lab.prepare(SOON, LATER)
-        print("Ready. Restart the phone now and unlock it once.")
-        return 0
     keep = False
     try:
+        if args.step == "before-restart":
+            lab.prepare(SOON, LATER)
+            keep = True
+            print("Ready. Restart the phone now and unlock it once.")
+            return 0
         if args.step == "look":
             seconds = late(lab.saved(), "900")
             print("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time")
-            return 1 if seconds is None else 0
+            return 1 if seconds is None or not 0 <= seconds <= 10 else 0
         if args.step == "after-restart":
             saved = lab.saved()
             first, second = late(saved, "900"), "901" in saved.get("alarms", ())
             there = winrun.APP in lab.shell(f"dumpsys alarm | grep {winrun.APP}", check=False)
             print(f"due during the restart: {'no receipt' if first is None else f'shown {first:.0f} s late'}; the later alarm is {'set' if second and there else 'NOT set'}")
             return 0 if first is not None and second and there else 1
-        return 0 if all([run(lab, case) for case in args.case or CASES]) else 1
+        results = []
+        for case in args.case or CASES:
+            try:
+                results.append(run(lab, case))
+            finally:
+                if case == "doze":
+                    lab.shell("dumpsys deviceidle unforce", check=False)
+                if case != "background":
+                    lab.shell("input keyevent WAKEUP", check=False)
+        return 0 if all(results) else 1
     except Away:
         keep = True
         raise

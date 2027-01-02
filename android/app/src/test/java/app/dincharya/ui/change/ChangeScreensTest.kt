@@ -139,9 +139,9 @@ class ChangeScreensTest {
         form()
         field.performTextInput("Dentist\ntomorrow 4 pm"); press("Preview")     // pasted: the laptop takes one line
         laptop.sent.single().let { assertEquals("text.send", it.kind); it.same("""{"text":"Dentist tomorrow 4 pm"}""") }
-        says("Not saved yet"); says("4:00 PM to 4:30 PM"); says("Fri, 5 Mar"); says("You can answer until 12:25 PM")
+        says("No changes made yet"); says("4:00 PM to 4:30 PM"); says("Fri, 5 Mar"); says("You can answer until 12:25 PM")
         compose.onNodeWithText("Confirm").performScrollTo().performClick()
-        says("It is saved."); says("Confirmed at 12:10 PM"); silent("Not saved yet"); silent("Don’t save"); assertEquals(1, reminders.refreshed)
+        says("It is saved."); says("Confirmed at 12:10 PM"); silent("No changes made yet"); silent("Don’t save"); assertEquals(1, reminders.refreshed)
         press("Open the schedule"); assertEquals(listOf("schedule/Dentist"), nav.replaced)
     }
 
@@ -151,7 +151,7 @@ class ChangeScreensTest {
         laptop.next += done("""{"type":"question","text":"Is that 4 AM or 4 PM?","options":[{"label":"4 AM","choice":"c1"},{"label":"4 PM","choice":"c2"}]}""")
         field.performTextInput("Dentist tomorrow at 4"); press("Preview")
         says("Is that 4 AM or 4 PM?"); field.assertTextContains("Dentist tomorrow at 4")
-        press("4 PM"); laptop.sent.last().same("""{"choice":"c2"}"""); says("Not saved yet")
+        press("4 PM"); laptop.sent.last().same("""{"choice":"c2"}"""); says("No changes made yet")
     }
 
     @Test
@@ -159,7 +159,7 @@ class ChangeScreensTest {
         form(LocalDate.of(2027, 3, 9))
         says("Tue, 9 Mar"); press("Preview")
         says("Write what it is."); says("Choose a time."); assertTrue(laptop.sent.isEmpty())
-        says("Something is chosen below, so this is only the name.")
+        says("Only the title goes here. Check the date and time below.")
     }
 
     @Test
@@ -168,7 +168,7 @@ class ChangeScreensTest {
         laptop.next += FakeCalls.offline
         field.performTextInput("Dentist tomorrow 4 pm"); press("Preview")
         says("Nothing was saved. Your entries stay here."); field.assertTextContains("Dentist tomorrow 4 pm")
-        press("Preview"); says("Not saved yet"); assertEquals(1, laptop.sent.map { it.id }.toSet().size)
+        press("Preview"); says("No changes made yet"); assertEquals(1, laptop.sent.map { it.id }.toSet().size)
     }
 
     @Test
@@ -188,9 +188,9 @@ class ChangeScreensTest {
         compose.mainClock.autoAdvance = false                            // it would ask until it knows
         laptop.next += listOf(FakeCalls.unknown, FakeCalls.unknown)
         compose.onNodeWithText("Confirm").performClick(); compose.mainClock.advanceTimeBy(300)
-        says("I don’t know yet whether this was saved."); silent("Confirm"); silent("Don’t save"); silent("Not saved yet"); silent("You can answer")
+        says("I don’t know yet whether this was saved."); silent("Confirm"); silent("Don’t save"); silent("No changes made yet"); silent("You can answer")
         laptop.next.clear(); laptop.next += done(FakeCalls.SAVED)
-        press("Ask now"); compose.mainClock.advanceTimeBy(300)
+        press("Check save status"); compose.mainClock.advanceTimeBy(300)
         says("It is saved."); assertEquals(2, laptop.sent.size)
     }
 
@@ -311,7 +311,7 @@ class ChangeScreensTest {
         compose.onNodeWithText("Preview").assertIsNotEnabled()
         press("हिन्दी"); press("Preview")
         laptop.sent.single().let { assertEquals("settings.change", it.kind); it.same("""{"revision":4,"values":{"language":"hi"}}""") }
-        says("Not saved yet"); press("Confirm"); says("It is saved."); press("Close"); assertEquals(1, nav.backs)
+        says("No changes made yet"); press("Confirm"); says("It is saved."); press("Close"); assertEquals(1, nav.backs)
     }
 
     @Test
@@ -348,6 +348,17 @@ class ChangeScreensTest {
     }
 
     @Test
+    fun `Today keeps checking when the lookup overtakes the save`() {
+        unfinished.add(Action("early", "preview.confirm", JsonObject(emptyMap())), "Dentist")
+        show { TodayScreen(data, nav) }
+        compose.onNodeWithText("was not saved", substring = true).assertDoesNotExist()
+        laptop.next += done(FakeCalls.SAVED)
+        compose.mainClock.advanceTimeBy(1_500)
+        says("“Dentist” was saved.")
+        assertTrue(laptop.sent.isEmpty())
+    }
+
+    @Test
     fun `Today says what is not known, asks once more and then how it ended`() {
         unfinished.add(Action("id-1", "preview.confirm", JsonObject(emptyMap())), "Dentist")
         laptop.next += done(FakeCalls.SAVED)
@@ -361,7 +372,7 @@ class ChangeScreensTest {
     fun `Today says that the phone may not ring and what is not sent`() {
         reminders.state.value = RemindersState(Channel.PhoneFirst, missing = setOf(Missing.NoPermission), unsent = listOf(Unsent(false, "Team call", OffsetDateTime.parse("2027-03-04T09:31:00+05:30"))))
         show { TodayScreen(data, nav) }
-        says("Not sent yet: Later for Team call, 9:31 AM")
+        says("Waiting to sync: Later for Team call, 9:31 AM")
         compose.onNodeWithText("This phone may not ring.", substring = true).performClick(); assertEquals(listOf("settings/reminders"), nav.opened)
     }
 

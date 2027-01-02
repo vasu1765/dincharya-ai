@@ -145,7 +145,8 @@ class Reminders(private val device: Device, private val calls: Calls, private va
     suspend fun later(reminder: Reminder, minutes: Int) = press(reminder) { later(reminder, minutes, clock.now()) }
 
     private suspend fun press(reminder: Reminder, step: Book.() -> Book) {
-        change { it.step() }
+        // A notification action may already be in transit when the owner switches to Telegram or clears the phone.
+        change { old -> if (old.cleared || old.channel == Channel.Telegram) old else old.step() }
         device.hide(reminder.id)
         arm()
         deliver()
@@ -253,6 +254,7 @@ class Reminders(private val device: Device, private val calls: Calls, private va
     private suspend fun change(step: (Book) -> Book) = lock.withLock {
         val new = step(book)
         if (new != book) {
+            if (book.channel != Channel.Telegram && new.channel == Channel.Telegram) device.hideAll()
             device.save(new)
             book = new
         }
