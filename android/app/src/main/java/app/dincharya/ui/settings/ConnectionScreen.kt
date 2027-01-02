@@ -2,6 +2,7 @@ package app.dincharya.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import app.dincharya.data.AppData
 import app.dincharya.data.ConnectionState
 import app.dincharya.data.DatabaseState
 import app.dincharya.data.Health
+import app.dincharya.data.LinkState
 import app.dincharya.data.Loaded
 import app.dincharya.data.Problem
 import app.dincharya.ui.Navigator
@@ -42,17 +44,63 @@ import app.dincharya.ui.areas.Scrolling
 import app.dincharya.ui.components.ActionRow
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.FactRow
+import app.dincharya.ui.components.LinkRow
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.ProgressLine
 import app.dincharya.ui.components.SecondLine
+import app.dincharya.ui.components.SectionTitle
+import app.dincharya.ui.components.rememberNow
+import app.dincharya.ui.components.words
+import app.dincharya.ui.inIndia
 import kotlinx.coroutines.launch
 
 /** Address and token. A saved token is never shown again; an empty field keeps it. */
 @Composable
-fun ConnectionScreen(data: AppData, nav: Navigator) = androidx.compose.foundation.layout.Column {
+fun ConnectionScreen(data: AppData, nav: Navigator) = Column {
     PartTopBar(stringResource(R.string.settings_connection), onBack = nav::back)
     val state by data.connections.state.collectAsStateWithLifecycle()
-    state?.let { Scrolling { Entry(data, it) } }
+    state?.let { Scrolling { State(data, it.hasToken); Steps(); Typed(data, it) } }
+}
+
+/** What the last attempt found, in words that say what the owner could do. */
+@Composable
+private fun State(data: AppData, hasToken: Boolean) {
+    val link by data.connections.link.collectAsStateWithLifecycle()
+    if (!hasToken) return AppText(stringResource(R.string.no_token), Modifier.padding(16.dp, 8.dp))
+    val words = when (link.state) {
+        LinkState.NotSet -> R.string.no_token
+        LinkState.Trying -> R.string.link_trying
+        LinkState.Connected -> R.string.connected
+        LinkState.PhoneOffline -> R.string.link_phone_offline
+        LinkState.LaptopAway -> R.string.link_laptop_away
+        LinkState.ServiceAway -> R.string.link_service_away
+        LinkState.CertificateRefused -> R.string.link_certificate
+        LinkState.TokenRefused -> R.string.settings_problem_token
+        LinkState.DatabaseAway -> R.string.settings_problem_database
+        LinkState.NotReady -> R.string.settings_problem_not_ready
+    }
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.padding(16.dp, 8.dp)) {
+        AppText(stringResource(words), style = MaterialTheme.typography.titleMedium)
+        if (link.state.mayReturn) SecondLine(stringResource(R.string.link_tries))
+    }
+    val today = rememberNow(data.clock).toLocalDate()
+    FactRow(stringResource(R.string.settings_last_read), link.lastGood?.let { words().moment(it.inIndia(), today) } ?: stringResource(R.string.settings_not_yet))
+    LinkRow(stringResource(R.string.link_check_now), data.repository::refresh)
+}
+
+@Composable
+private fun Steps() {
+    SectionTitle(stringResource(R.string.pair_how))
+    for (step in listOf(R.string.pair_step_laptop, R.string.pair_step_camera, R.string.pair_step_connect)) AppText(stringResource(step), Modifier.padding(16.dp, 4.dp))
+}
+
+/** The other way: by hand. */
+@Composable
+private fun Typed(data: AppData, state: ConnectionState) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (!open) LinkRow(stringResource(R.string.pair_typed), { open = true }, Modifier.padding(top = 8.dp)) else Entry(data, state)
+    val scope = rememberCoroutineScope()
+    if (state.hasToken) ForgetToken { scope.launch { data.connections.forgetToken() } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -97,7 +145,6 @@ private fun Entry(data: AppData, state: ConnectionState) {
         }
     }
     result?.let { AppText(it.inWords(), Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
-    if (state.hasToken && !busy) ForgetToken { scope.launch { data.connections.forgetToken(); token = ""; result = null } }
 }
 
 private class Result(val saved: Boolean, val answer: Loaded<Health>) {
