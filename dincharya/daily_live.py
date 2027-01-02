@@ -1,6 +1,6 @@
 """Owner-provisioned Telegram release. Import and default CLI invocation are inert."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -29,6 +29,8 @@ from dincharya.personal_service import deliver_due, roll_forward
 
 
 TELEGRAM_API="https://api.telegram.org"
+AWAY=5                     # seconds between two looks for a Telegram that could not be reached
+APP_NUMBERS=2**62           # requests and messages of the app begin here; Telegram's numbers have at most 52 bits
 NO_TELEGRAM=75              # exit code: Telegram could not be reached; the host starts the runtime again
 # Test-run overrides. The release entry point reads none from its environment; only the L2/L3 harness launcher
 # (tools/l2test/runner.LAUNCHER) sets this mapping before calling main(), so an ambient variable cannot redirect the
@@ -146,6 +148,7 @@ class DailyTelegram:
         self.verified=False
         self.consumed=set()
         self.lost,self.lost_at=0,0          # messages in a row without a known outcome, and when the last one was
+        self.meanwhile,self.reading=None,None       # what the main thread does while a look at Telegram waits; the thread of that look
 
     def _call(self,method,body,*,operation=None):
         # Repeat only read operations at the same durable cursor. Never re-reserve
@@ -154,6 +157,8 @@ class DailyTelegram:
         for n, delay in enumerate(delays):
             deadline=time.monotonic()+delay
             while not self.stopped() and deadline>time.monotonic():
+                if self.meanwhile:
+                    self.meanwhile()
                 time.sleep(min(0.2,max(0,deadline-time.monotonic())))
             if self.stopped():
                 raise NotSent("Transport stopped")
@@ -161,10 +166,20 @@ class DailyTelegram:
                 body=dict(body,offset=0)        # the laptop may have slept in between: a repeated look confirms nothing
             try:
                 with operation_diagnostic(operation or method,report_success=method!="getUpdates" or n>0):
-                    return self._request(method,body)
+                    return self._beside(method,body) if self.meanwhile and len(delays)>1 else self._request(method,body)
             except (httpx.ReadTimeout,httpx.ConnectTimeout,httpx.ReadError,httpx.RemoteProtocolError):
                 if n+1==len(delays):
                     raise
+
+    def _beside(self,method,body):
+        """A look at Telegram in its own thread, which touches neither the database nor the journal. The main thread serves the app."""
+        if self.reading is None:
+            self.reading=ThreadPoolExecutor(max_workers=1,thread_name_prefix="telegram")
+        job=self.reading.submit(self._request,method,body)
+        while not job.done():
+            self.meanwhile()
+            wait((job,),0.1)
+        return job.result()
 
     def _request(self,method,body):
         if self.stopped() or method not in ("getMe","getUpdates","sendMessage","editMessageText","answerCallbackQuery"):
@@ -1815,6 +1830,8 @@ def dispatch(review,tg,update,now,relay,interpret=None,gap=False):
         return reliability.not_read("chat")
     if callback is not None and not identity(msg.get("from"),a.bot,True):
         return reliability.not_read("chat")
+    if update["update_id"]>=APP_NUMBERS or callback is not None and positive(msg.get("message_id")) and msg["message_id"]>=APP_NUMBERS:
+        return reliability.not_read("number")       # those belong to the app (e0050)
     received=now
     if callback is None:
         stamp=msg.get("date")
@@ -1964,7 +1981,38 @@ def run(root,revision,host,*,recovery=None):
                  else lambda:deliver_due(worker,tg.reminder,a.owner,a.bot))
         route=stack.enter_context(signed_route(key,client(httpx.HTTPTransport(retries=0,trust_env=False))))
         gate("start")
-        tg.verify()
+        from dincharya.actions import Inbox
+        inbox=Inbox(review,lambda:datetime.now(timezone.utc)) if review.reliable and Inbox.installed(gateway) else None
+        if inbox is None:
+            tg.verify()
+        else:
+            review.exact_overlaps=True
+            stack.callback(lambda:tg.reading and tg.reading.shutdown(wait=False,cancel_futures=True))
+            tg.meanwhile=lambda:inbox.serve(stopped)
+        online,retry=inbox is None,0
+
+        def away(error):
+            """With the app's inbox, a Telegram that cannot be reached does not end the runtime. It serves the app and looks again."""
+            nonlocal online,retry
+            if inbox is None or telegram_answered(error):
+                return False
+            if online or not retry:
+                model_failure(error,"telegram_away")
+            online,retry=False,time.monotonic()+AWAY
+            return True
+
+        def connected():
+            nonlocal online
+            if time.monotonic()<retry:
+                return False
+            try:
+                tg.verify()
+            except httpx.HTTPError as error:
+                if not away(error):
+                    raise
+                return False
+            online=True
+            return True
         interpret,pending=None,None
         if a.profile=="daily":
             try:
@@ -1988,8 +2036,13 @@ def run(root,revision,host,*,recovery=None):
         projection=0
         looked=time.time()
         while not stopped():
-            if review.reliable and time.time()-looked>reliability.IDLE:
-                tg.verify()     # the laptop slept: without a connection this ends the run before a reminder is tried
+            if inbox is not None:
+                inbox.serve(stopped)        # before any reminder: a receipt of the phone may wait
+            if review.reliable and online and time.time()-looked>reliability.IDLE:
+                online=inbox is not None and connected()
+                if inbox is None:
+                    tg.verify()     # the laptop slept: without a connection this ends the run before a reminder is tried
+                    online=True
             looked=time.time()
             offset=gate("check")
             if offset<0:
@@ -1999,6 +2052,9 @@ def run(root,revision,host,*,recovery=None):
             if time.monotonic()>=projection:
                 review.not_projected=roll_forward(worker)
                 projection=time.monotonic()+3600
+            if not online and not connected():
+                time.sleep(0.1)
+                continue
             if reliability.may_send(tg,time.monotonic()):
                 deliver()
             reliability.send_trouble(review,time.monotonic())
@@ -2024,7 +2080,12 @@ def run(root,revision,host,*,recovery=None):
                 finished(original["update_id"])
                 pending=None
                 continue
-            batch=queue.poll(tg,offset) if queue else tg.poll(offset)
+            try:
+                batch=queue.poll(tg,offset) if queue else tg.poll(offset)
+            except httpx.HTTPError as error:
+                if not away(error):
+                    raise
+                continue
             if stopped():
                 return
             if batch is None:

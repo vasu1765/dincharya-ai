@@ -2,6 +2,9 @@
  "as_of": "2027-02-09T07:05:00+05:30",
  "today": "2027-02-09",
  "data": {
+  "revision": 1,
+  "two_days": null,
+  "birth_basis": null,
   "language": "hinglish",
   "place": "New Delhi",
   "timezone": "Asia/Kolkata",

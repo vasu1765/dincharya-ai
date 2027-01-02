@@ -123,16 +123,16 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertEqual(everything[-24:], [name for name, _, _ in RUNNER["release_chain"](ROOT) + chain])
 
     def test_each_plan_scope_selects_one_stage_and_stages_never_share_a_starting_schema(self):
-        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, direct = RUNNER["STAGES"]
+        first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, direct, actions = RUNNER["STAGES"]
         scopes = [first.rehearsal, first.migration, second.rehearsal, second.migration, third.rehearsal, third.migration, fourth.rehearsal,
                   fourth.migration, fifth.rehearsal, fifth.migration, sixth.rehearsal, sixth.migration, seventh.rehearsal, seventh.migration,
                   eighth.rehearsal, eighth.migration, ninth.rehearsal, ninth.migration, tenth.rehearsal, tenth.migration,
                   eleventh.rehearsal, eleventh.migration, twelfth.rehearsal, twelfth.migration,
-                  direct.rehearsal, direct.migration]
-        self.assertEqual(len(set(scopes)), 26)
+                  direct.rehearsal, direct.migration, actions.rehearsal, actions.migration]
+        self.assertEqual(len(set(scopes)), 28)
         self.assertEqual([RUNNER["stage_of"]({"scope": s}) for s in scopes], [first, first, second, second, third, third, fourth, fourth,
                                                                                fifth, fifth, sixth, sixth, seventh, seventh, eighth, eighth, ninth, ninth,
-                                                                               tenth, tenth, eleventh, eleventh, twelfth, twelfth, direct, direct])
+                                                                               tenth, tenth, eleventh, eleventh, twelfth, twelfth, direct, direct, actions, actions])
         self.assertIn("beta.poll_receipt') IS  NULL", eleventh.schema)
         self.assertIn("beta.poll_receipt') IS NOT NULL", eleventh.result)
         self.assertEqual([name[:8] for name, _, _ in eleventh.chain(ROOT)], ["e0048_00"])
@@ -147,7 +147,13 @@ class ReleaseChainTests(unittest.TestCase):
         self.assertTrue(direct.schema.startswith(tenth.result.rstrip(";")))
         for name in ("beta.poll_receipt", "beta.calendar(bigint,bigint,date,date)"):
             self.assertIn(f"{name}') IS  NULL", direct.schema)
-        self.assertEqual(len({stage.schema for stage in RUNNER["STAGES"]}), 13)
+        self.assertEqual(len({stage.schema for stage in RUNNER["STAGES"]}), 14)
+        self.assertTrue(actions.schema.startswith(direct.result.rstrip(";")))
+        for name in ("beta.app_action", "beta.app_card", "beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)"):
+            self.assertIn(f"{name}') IS  NULL", actions.schema)
+            self.assertIn(f"{name}') IS NOT NULL", actions.result)
+        folder = ROOT / "database/experimental/m12"
+        self.assertEqual([name for name, _, _ in actions.chain(ROOT)], sorted(path.name for path in folder.glob("*.sql")))      # no file without its line
         for name in ("adhyayan.card", "adhyayan.card_attempt", "beta.yesterday(bigint,bigint)", "beta.routine_step_list"):
             self.assertIn(f"{name}') IS  NULL", tenth.schema)
             self.assertIn(f"{name}') IS NOT NULL", tenth.result)
