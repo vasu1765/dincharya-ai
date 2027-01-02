@@ -187,7 +187,8 @@ class Lab:
         raise Away("the phone left wireless debugging; its receipt stays there. When it is back: ring.py --again look")
 
     def clean(self):
-        self.shell(f"pkill -f '[d]incharya-ring'; rm -f {NOTES}", check=False)
+        self.shell("pkill -f '[d]incharya-ring'", check=False)          # alone: it would also end a shell whose own line has that name
+        self.shell(f"rm -f {NOTES}", check=False)
         try:
             longrun.Lab(self.serial).connect()                      # without a token: the app forgets the connection
         except winrun.Refused as exc:
@@ -311,7 +312,7 @@ def main(argv=None):
     keep, laptop = False, Laptop(lab, args.backend, args.address_file) if args.backend else None
     try:
         if args.step == "before-restart":
-            lab.prepare(SOON, LATER)
+            lab.prepare(SOON + 60, LATER)
             keep = True
             print("Ready. Restart the phone now and unlock it once.")
             return 0
