@@ -47,18 +47,18 @@ class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
         for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (start_window, []), (e2e, ["--backend", "x"])):
-            for other in ("app.dincharya", "app.dincharya.dev.test", "app.dincharya.dev ", "com.example", ""):
+            for other in ("app.dincharya", winrun.PERSONAL, winrun.TEST_APP, "app.dincharya.test ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])
-                    self.assertEqual((code, "only app.dincharya.dev" in out), (2, True))
+                    self.assertEqual((code, "only app.dincharya.test" in out), (2, True))
 
     def test_the_package_comes_from_the_apk(self):
-        apk = self.dir / "app-debug.apk"
+        apk = self.dir / "app-lab.apk"
         tool = self.dir / "sdk/build-tools/36.0.0/aapt2.exe"
         tool.parent.mkdir(parents=True)
         tool.touch()
         self.patch(winrun, "windows_path", str)
-        for name, fine in (("app.dincharya.dev", True), ("app.dincharya", False), ("app.dincharya.dev.test", False)):
+        for name, fine in (("app.dincharya.test", True), ("app.dincharya.dev", False), ("app.dincharya.test.test", False)):
             text = f"package: name='{name}' versionCode='1'\r\napplication-label:'x'\r\n".encode()
             self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, text)))
             with self.subTest(name=name):
@@ -66,6 +66,14 @@ class AppId(Base):
                     install.verify(self.root, apk, winrun.APP)
                 else:
                     self.assertRaises(winrun.Refused, install.verify, self.root, apk, winrun.APP)
+
+
+    def test_no_command_to_the_phone_names_the_personal_app(self):
+        phone = winrun.Phone.__new__(winrun.Phone)
+        self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("adb was called")))
+        for command in (("uninstall", winrun.PERSONAL), ("shell", "run-as " + winrun.PERSONAL + " ls"), ("shell", "pm", "clear", winrun.PERSONAL)):
+            with self.subTest(command=command):
+                self.assertRaises(winrun.Refused, phone.adb, *command)
 
 
 class Ending(Base):
@@ -90,11 +98,11 @@ class Ending(Base):
 
 class Install(Base):
     def install(self, *args, built=None):
-        for name, _ in install.FILES:
+        for name, _ in install.FILES + install.PERSONAL:
             (self.dir / "src" / name).parent.mkdir(parents=True, exist_ok=True)
             (self.dir / "src" / name).touch()
         if built:
-            (self.dir / "apk.commit").write_text(built + " " + "c" * 40 + "\n")
+            (self.dir / build.built_file(built)).write_text(built + " " + "c" * 40 + "\n")
         fake = mock.Mock(text=mock.Mock(return_value="Success\nStatus: ok\n"))
         self.patch(winrun, "Phone", mock.Mock(return_value=fake))
         self.patch(winrun.Root, "find", mock.Mock(return_value=self.root))
@@ -107,6 +115,21 @@ class Install(Base):
         self.assertEqual((code, fake.text.call_count), (2, 0))
         fake, code, text = self.install("--tests", "--start", built="test-apk")
         self.assertEqual((code, fake.text.call_count, "cccc" in text, "started" in text), (0, 3, True, True))
+
+
+    def test_the_personal_app_is_only_updated(self):
+        for other in ("--remove", "--tests", "--start"):
+            fake, code, _ = self.install("--personal", other, built="personal")
+            self.assertEqual((code, fake.text.call_count, fake.adb.call_count), (2, 0, 0))
+        fake, code, _ = self.install("--personal", built="personal")
+        (command,), (verified,) = fake.text.call_args_list, install.verify.call_args_list
+        self.assertEqual((code, command.args[:5], verified.args[2]), (0, ("install", "--user", "0", "-r", "-t"), winrun.PERSONAL))
+        self.assertTrue(command.args[5].endswith("app-debug.apk"))
+        fake.adb.assert_not_called()
+
+    def test_a_lab_build_is_no_personal_build(self):
+        fake, code, _ = self.install("--personal", built="apk")
+        self.assertEqual((code, fake.text.call_count), (2, 0))
 
 
 class Device(Base):
@@ -122,7 +145,7 @@ class Device(Base):
 
     def test_front_app(self):
         line = "  topResumedActivity=ActivityRecord{1a2b u0 %s/.MainActivity t12}\n"
-        self.assertEqual(winrun.resumed_package(line % "app.dincharya.dev"), winrun.APP)
+        self.assertEqual(winrun.resumed_package(line % "app.dincharya.test"), winrun.APP)
         self.assertEqual(winrun.resumed_package(line % "com.bank"), "com.bank")
         self.assertIsNone(winrun.resumed_package("nothing"))
 
