@@ -341,7 +341,7 @@ class Laptop(
         when {
             error is NeverLeft -> Sent.NotSent(problemOf(error))
             error is ApiError && error.code != null && error.code != "internal" -> Sent.NotSent(problemOf(error), error.code, error.said)
-            error != null -> Sent.Unknown(problemOf(error))
+            error != null -> Sent.Unknown(if (error is ApiError && error.behind) Problem.ServiceAway else problemOf(error))
             else -> text?.let { parse(it, ActionAnswer.serializer()) }?.let { Sent.Answered(it.data) } ?: Sent.Unknown(Problem.Unexpected)
         }
     } ?: Sent.NotSent(Problem.NotConnected)

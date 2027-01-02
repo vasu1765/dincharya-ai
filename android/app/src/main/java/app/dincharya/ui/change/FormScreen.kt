@@ -226,7 +226,7 @@ private fun ColumnScope.Main(model: FormModel, data: AppData, today: LocalDate) 
     LaunchedEffect(Unit) { if (asNew && draft.text.isEmpty()) field.requestFocus() }
 
     OutlinedTextField(
-        draft.text, { model.set(draft.copy(text = it.replace('\n', ' ').take(QUESTION_LIMIT))) }, Modifier.fillMaxWidth().padding(16.dp, 8.dp).focusRequester(field),
+        draft.text, { model.set(draft.copy(text = it.onlySpaces().replace('\n', ' ').take(QUESTION_LIMIT))) }, Modifier.fillMaxWidth().padding(16.dp, 8.dp).focusRequester(field),
         label = { AppText(stringResource(if (sentence) R.string.what_and_when else R.string.name_of_schedule)) },
         textStyle = MaterialTheme.typography.bodyLarge, maxLines = 6, shape = MaterialTheme.shapes.medium,
         isError = Needs.Text in missing || Needs.ShortName in missing, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),

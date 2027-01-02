@@ -58,17 +58,20 @@ internal fun ChangeNotices(data: AppData, hide: Boolean, today: LocalDate, nav: 
 @Composable
 private fun UnfinishedLine(changes: Changes, one: Unfinished.One, hide: Boolean, onSaved: () -> Unit) {
     var saved by remember { mutableStateOf<Boolean?>(null) }
+    var error by remember { mutableStateOf(false) }
     LaunchedEffect(one.id) {
         var pause = 1_000L
-        while (saved == null) {
+        while (saved == null && !error) {
             when (val look = changes.calls.seek(one.id)) {
                 is Look.Done -> { saved = look.result is Result.Saved; if (saved == true) { changes.saved(); onSaved() } }
-                is Look.Refused, is Look.NotHandedIn -> saved = false
-                Look.Waiting, Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
+                is Look.Refused -> if (look.code == "internal") error = true else saved = false
+                is Look.NotHandedIn -> saved = false
+                Look.Waiting, is Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
             }
         }
     }
     val name = one.title.ifBlank { stringResource(R.string.unfinished_plain) }.hidingAmounts(hide)
+    if (error) return NoticeLine(stringResource(R.string.unfinished_error, name), { changes.unfinished.remove(one.id) })
     when (saved) {
         null -> NoticeLine(stringResource(R.string.unfinished_one, name), null)
         true -> NoticeLine(stringResource(R.string.unfinished_saved, name), { changes.unfinished.remove(one.id) })

@@ -186,7 +186,7 @@ internal fun DateDialog(start: LocalDate?, today: LocalDate, onClose: () -> Unit
     val state = rememberDatePickerState(
         initialSelectedDateMillis = start?.atStartOfDay()?.toInstant(ZoneOffset.UTC)?.toEpochMilli(),
         initialDisplayedMonthMillis = (start ?: today).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
-        yearRange = today.year..today.year + 20,
+        yearRange = minOf(start?.year ?: today.year, today.year)..today.year + 20,
         initialDisplayMode = if (narrow) DisplayMode.Input else DisplayMode.Picker,
     )
     DatePickerDialog(

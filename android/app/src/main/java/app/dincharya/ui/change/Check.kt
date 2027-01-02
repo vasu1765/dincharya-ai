@@ -258,6 +258,7 @@ internal fun TroubleText(state: ChangeState, modifier: Modifier = Modifier, stay
     val trouble = state.trouble ?: return
     val sentence = when (trouble) {
         Trouble.Offline -> stringResource(R.string.t_offline)
+        Trouble.ServiceAway -> stringResource(R.string.t_service_away)
         Trouble.NotConnected -> stringResource(R.string.t_not_connected)
         Trouble.BotOff -> stringResource(R.string.problem_bot_off)
         Trouble.NotRun -> stringResource(R.string.t_not_run)
@@ -270,7 +271,7 @@ internal fun TroubleText(state: ChangeState, modifier: Modifier = Modifier, stay
     }
     val more = when {
         state.preview != null && (trouble == Trouble.Expired || trouble == Trouble.Changed) -> " " + stringResource(R.string.t_new_preview)
-        stays && (trouble == Trouble.Offline || trouble == Trouble.NotConnected || trouble == Trouble.BotOff) -> " " + stringResource(R.string.entries_stay)
+        stays && trouble in listOf(Trouble.Offline, Trouble.ServiceAway, Trouble.NotConnected, Trouble.BotOff) -> " " + stringResource(R.string.entries_stay)
         else -> ""
     }
     MissingText(sentence + more, modifier)
@@ -284,6 +285,7 @@ internal fun WorkText(change: Change, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(top = 10.dp)) {
         ProgressLine()
         if (work == Work.Unsure) {
+            if (change.state.serviceAway) AppText("${stringResource(R.string.link_service_away)} ${stringResource(R.string.link_tries)}", Modifier.padding(top = 8.dp))
             AppText(stringResource(R.string.unsure_saved), Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
             EdgeLink(stringResource(R.string.ask_now), change::askNow)
         } else {

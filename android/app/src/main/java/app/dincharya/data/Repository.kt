@@ -31,6 +31,9 @@ enum class Problem {
     /** No answer from the laptop: off, no cable, service stopped, or too slow. */
     NotReachable,
 
+    /** Only for a change: the laptop is there, its service is not. Whether the service got it is not known. */
+    ServiceAway,
+
     /** The laptop does not accept this token. */
     TokenRefused,
 

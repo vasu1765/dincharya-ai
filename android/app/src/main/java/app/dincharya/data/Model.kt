@@ -115,7 +115,17 @@ data class Schedule(
     val next: OffsetDateTime?,
     /** From M12 on: the rule in the form of WRITES.md section 2, for the form that changes it. */
     val repeat: JsonObject? = null,
+    /** The dates ahead that differ from the rule and can go back. Null from a service before this. */
+    val changed: List<ChangedDate>? = null,
 )
+
+/** [starts] is what `date.restore` takes: of a moved date where it is now. [backTo]: where it goes then. */
+@Serializable
+data class ChangedDate(val kind: ChangedKind, val starts: OffsetDateTime, val backTo: OffsetDateTime)
+
+@Serializable(with = ChangedKinds::class)
+enum class ChangedKind { Skipped, Moved, Other }
+object ChangedKinds : Codes<ChangedKind>("ChangedKind", ChangedKind.entries, ChangedKind.Other)
 
 @Serializable(with = ScheduleStates::class)
 enum class ScheduleState { Active, Paused, Other }

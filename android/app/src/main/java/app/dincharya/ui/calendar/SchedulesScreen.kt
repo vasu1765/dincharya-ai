@@ -41,7 +41,9 @@ import app.dincharya.ui.areas.hidesAmounts
 import app.dincharya.ui.areas.hidingAmounts
 import app.dincharya.ui.change.ADD_END
 import app.dincharya.ui.change.AddButton
+import app.dincharya.ui.change.ChangedDateLine
 import app.dincharya.ui.change.ScheduleActions
+import app.dincharya.ui.change.ScheduleModel
 import app.dincharya.ui.change.changingSchedule
 import app.dincharya.ui.change.scheduleModel
 import app.dincharya.ui.components.AppIcon
@@ -182,7 +184,7 @@ fun ScheduleScreen(data: AppData, nav: Navigator, id: String, starts: OffsetDate
             } else {
                 item("facts") { Facts(one, now) }
                 val near = dates.data
-                if (near != null) nearDates(one, near, today)
+                if (near != null) nearDates(one, near, today, model)
                 else if (!dates.loading && one.state == ScheduleState.Active) item("no dates") { Sentence(stringResource(R.string.dates_not_known)) }
                 item("part") { parts.data?.let { part -> exact.data?.schedules?.find { it.id == id }?.let { PartOf(it, part, dates.data, nav, hide) } } }
                 val date = (far ?: near)?.appointments?.find { it.scheduleId == id && chosen != null && it.starts.isEqual(chosen) }
@@ -216,9 +218,14 @@ private fun Facts(one: Schedule, now: LocalDateTime) {
 }
 
 /** The result of yesterday, and the dates ahead that differ from the rule: left out, or at another time. */
-private fun LazyListScope.nearDates(one: Schedule, agenda: Agenda, today: LocalDate) {
+private fun LazyListScope.nearDates(one: Schedule, agenda: Agenda, today: LocalDate, model: ScheduleModel) {
     val own = agenda.appointments.filter { it.scheduleId == one.id }.groupBy { it.starts.inIndia().toLocalDate() < today }
     own[true]?.lastOrNull()?.let { item("yesterday") { FactRow(stringResource(R.string.fact_yesterday), result(it)) } }
+    one.changed?.let { dates ->
+        if (dates.isNotEmpty()) item("changed") { SectionTitle(stringResource(R.string.changed_dates)) }
+        items(dates) { ChangedDateLine(model, one, it, today) }
+        return
+    }
     val changed = own[false].orEmpty().filter { it.cancelled || one.time != null && it.starts.inIndia().toLocalTime() != one.time }
     if (changed.isEmpty()) return
     item("changed") { SectionTitle(stringResource(R.string.changed_dates)) }

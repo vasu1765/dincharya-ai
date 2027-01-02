@@ -85,25 +85,25 @@ sealed interface Look {
     /** The bot has not finished it. That is not "failed". */
     data object Waiting : Look
 
-    /** It certainly never reached the laptop, so nothing was changed. */
-    data class NotHandedIn(val problem: Problem) : Look
+    /** It certainly never reached the laptop, or not as it was: nothing was changed. [message]: what the laptop says about the entries. */
+    data class NotHandedIn(val problem: Problem, val message: String? = null) : Look
 
     /** The connection broke: it may have been handed in. */
-    data object Unsure : Look
+    data class Unsure(val problem: Problem) : Look
 }
 
 /** Nothing is repeated here: [Change] decides that, with the same id. */
 internal suspend fun Calls.handIn(action: Action): Look = when (val sent = send(action)) {
-    is Sent.NotSent -> Look.NotHandedIn(sent.problem)
+    is Sent.NotSent -> Look.NotHandedIn(sent.problem, sent.message.takeIf { sent.code == "invalid_parameter" })
     is Sent.Answered -> sent.answer.read()
-    is Sent.Unknown -> Look.Unsure
+    is Sent.Unknown -> Look.Unsure(sent.problem)
 }
 
 /** [Look.NotHandedIn] only when the laptop itself does not know this id. */
 internal suspend fun Calls.seek(id: String): Look = when (val sent = look(id)) {
-    is Sent.NotSent -> if (sent.problem == Problem.NotFound) Look.NotHandedIn(Problem.NotReachable) else Look.Unsure
+    is Sent.NotSent -> if (sent.problem == Problem.NotFound) Look.NotHandedIn(Problem.NotReachable) else Look.Unsure(sent.problem)
     is Sent.Answered -> sent.answer.read()
-    is Sent.Unknown -> Look.Unsure
+    is Sent.Unknown -> Look.Unsure(sent.problem)
 }
 
 /** How a preview ended. [Open]: it can still be confirmed. */
