@@ -3,7 +3,7 @@ from dataclasses import asdict
 from datetime import date, time, timedelta
 import re
 
-from dincharya.lunar_intent import Clarify, DIGITS, LUNAR, TITLE, parse_request
+from dincharya.lunar_intent import Clarify, DIGITS, LUNAR, TITLE, parse_request, printable
 
 POLICIES = ("none", "at_start", "before_start", "before_and_at_start")
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -241,7 +241,7 @@ def parse_recurring(text, today, now=None, *, civil_only=False, allow_calendar_t
     check_title_residue(name)
     quoted = TITLE.fullmatch(name.strip())
     title = (quoted[0][1:-1] if quoted else name).strip()              # "Deep work" block keeps both marks
-    if not title or len(title) > 80 or any(not c.isprintable() for c in title):
+    if not title or len(title) > 80 or not printable(title):
         raise Clarify("Use a short activity title.")
     clock = clock_text(re.sub(r"^(\d{1,2})\s*([ap]m)$", r"\1:00 \2", at, flags=re.I))
     start = today

@@ -9,6 +9,7 @@ from dincharya import telegram_ui as ui
 from dincharya.attended_gateway import identity, positive, private
 from dincharya.beta_preview import preview
 from dincharya.journal_delivery import NotSent
+from dincharya.lunar_intent import printable
 from dincharya.lunar_service import sign
 from dincharya.recurring_intent import gregorian_label
 
@@ -303,7 +304,7 @@ class Review:
         if not extended and (freq not in ("once","daily","weekly","yearly") or rule.get("interval_count")!=1):
             return reply("I can’t schedule that kind of repeat yet.")
         title=a["title"]
-        if not isinstance(title,str) or not title.isprintable() or not 1<=len(title)<=80:
+        if not isinstance(title,str) or not printable(title) or not 1<=len(title)<=80:
             return reply("Please give a short activity name.")
         day=datetime.fromisoformat(rule["start_date"]).date()
         clock=datetime.strptime(a["start_time"],"%H:%M").time()

@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 import re
 
 from dincharya.gregorian import GregorianRecurrence, ORDINALS, WEEKDAYS
-from dincharya.lunar_intent import Clarify, DIGITS, LUNAR, TITLE
+from dincharya.lunar_intent import Clarify, DIGITS, LUNAR, TITLE, printable
 
 
 _ALIASES = {"daily": (1, "day"), "weekly": (1, "week"), "fortnightly": (2, "week"),
@@ -176,7 +176,7 @@ def parse_gregorian(text, today, now):
     if refuses(raw):
         raise Clarify(REFUSED)
     title, interval, unit, raw_selectors = _rule_text(match[1])
-    if not 1 <= len(title) <= 80 or not title.isprintable():
+    if not 1 <= len(title) <= 80 or not printable(title):
         raise Clarify("Give a short activity name.")
     start = today + timedelta(days=now is not None and clock <= now.strftime("%H:%M"))
     try:
