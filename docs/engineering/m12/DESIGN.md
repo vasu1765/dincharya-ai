@@ -1,6 +1,6 @@
 # M12: design of changes, reminders and connection
 
-Look: [screens.html](screens.html), one file, opens in any browser. Invented data. It extends the accepted [M11 design](../m11/DESIGN.md): same colours, type, bar and components.
+Look: [screens.html](screens.html) (its words are from before the review of 2 January 2027; this text and the app count), one file, opens in any browser. Invented data. It extends the accepted [M11 design](../m11/DESIGN.md): same colours, type, bar and components.
 Contracts: `WRITES.md` for changes, `NOTIFY.md` for reminders, `CONNECT.md` for the connection, each on the branch of its package until the merge. Where a contract says something else, the contract wins.
 
 ## 1. Decisions
@@ -8,11 +8,11 @@ Contracts: `WRITES.md` for changes, `NOTIFY.md` for reminders, `CONNECT.md` for 
 | Question | Decision | Why |
 | --- | --- | --- |
 | Shortest way | **Add, type "Dentist tomorrow 4 pm", Preview, Confirm**: three taps and one line | The laptop reads the sentence with the rules of Telegram. The phone reads nothing |
-| One line or fields | One form. Its first field takes a whole sentence. As soon as a date, a time or a repeat is chosen below, the field is only the name and says so | No second screen, no switch to understand |
+| One line or fields | One form. Its first field takes a whole sentence. As soon as a date, a time or a repeat is chosen below, the field is called "Title" and says so | No second screen, no switch to understand |
 | Something unclear | The laptop's question ("Is that 4 AM or 4 PM?") stands under the line, with its answers as buttons | The form stays |
-| Check before saving | One page **"Check"** for every change: create, change, pause, resume, cancel, skip, move, bring back, settings. In the Assistant the same block stands in the conversation | One thing to learn. A page and not a sheet: at 200 % a sheet has no room, and Back leads to the filled form |
+| Check before saving | One page **"Review changes"** (called "check" below) for every change: create, change, pause, resume, cancel, skip, move, bring back, settings. In the Assistant the same block stands in the conversation | One thing to learn. A page and not a sheet: at 200 % a sheet has no room, and Back leads to the filled form |
 | One date or all | Two titled groups in the schedule: **"This date: Thu, 4 March"** and **"All dates"** | The owner sees what it applies to before the tap, and is not asked afterwards |
-| Overlaps | All are listed in the check, above the buttons. The button then says **"Save anyway"**. If it cannot be saved, there is "Change the time" instead | Nothing is saved over something unseen |
+| Overlaps | All are listed in the check with their number, above the buttons. The button then says **"Save anyway"**. If it cannot be saved, there is "Change the time" instead | Nothing is saved over something unseen |
 | Dates of a repeat | Only in the check, from the laptop | No calculation in Kotlin |
 | Date, time | Material 3 dialogs, with typing as their own alternative | Known, and read by TalkBack |
 | Send | Always visible; grey, and "off" for TalkBack, while the field is empty | Review |
@@ -39,7 +39,7 @@ New addresses. Each belongs to the entry of the bar from which it was opened, an
 
 | Line | Default | Choice |
 | --- | --- | --- |
-| What and when / Name | empty, keyboard open | up to 80 characters as a name, 1,000 as a sentence |
+| What and when / Title | empty, keyboard open | up to 80 characters as a title, 1,000 as a sentence |
 | Date | not chosen; from a calendar day: that day | date dialog |
 | Time | not chosen | time dialog, typing possible |
 | Repeats | no | see below |
@@ -55,7 +55,7 @@ New addresses. Each belongs to the entry of the bar from which it was opened, an
 
 ## 4. Check
 
-Order: "Not saved yet", title, what is now and what is new (only what differs), time, first dates, end, reminders, overlaps, notes of the laptop, buttons, "You can answer until 12:24 PM".
+Order: "No changes made yet", title, what is now and what is new (only what differs), time, first dates, end, reminders, overlaps, notes of the laptop, buttons, "You can answer until 12:24 PM". Dates stand in full, with the year. If the phone is not in Indian time, the page says "IST" in its title.
 
 | Change | Title | Buttons |
 | --- | --- | --- |
@@ -72,33 +72,33 @@ After Confirm the buttons give way to one line: "Dentist is saved. Confirmed at 
 
 | What happens | What is said | What can be done |
 | --- | --- | --- |
-| No connection when Preview is pressed | "No connection to the laptop. Nothing was saved. Your entries stay here." | Try again. Nothing is sent later by itself |
+| No connection when Preview is pressed | "No connection to the laptop. Your entries stay here." It does not say "nothing was saved": that is only known before Confirm | Try again. Nothing is sent later by itself |
 | The bot is stopped on the laptop | "You can read everything, but changes need the bot, and it is not running on the laptop. Nothing was saved. Your entries stay here." | Start it, then try again |
 | The laptop has not answered yet | "Still working on it." after one second | wait; Back is possible |
-| Connection lost after Confirm | "I don't know yet whether this was saved. The phone asks the laptop again by itself and saves nothing twice." | Ask now. No second Confirm |
+| Connection lost after Confirm | "I don't know yet whether this was saved. The phone asks the laptop again by itself and saves nothing twice." If the service is stopped: "The laptop is there, but its service does not run" | Check save status. No second Confirm |
 | The laptop did not run it in time | "The laptop did not do this. Nothing was changed." | Try again, with a new number |
 | Preview expired (15 minutes) | "Nothing was saved. This preview was open until 12:24 PM." | The new preview, or the form |
 | Changed meanwhile, in Telegram or here | "This was changed in the meantime. Nothing was saved." and the new check with today's values | Confirm the new one, or the form |
 | Confirmed or declined elsewhere | "It is saved already." or "This was declined." | Open the schedule |
 | Schedule is gone | "This schedule was changed or cancelled." | the list |
 | Error on the laptop | "The laptop reports an error. Look at the schedule before you try again." | Open the schedule |
-| App closed while an answer was awaited | On the next start the app asks for the answer and shows it in the same place | |
+| App closed while an answer was awaited | On the next start the app asks for the answer and shows it in the same place. On Today it asks for a minute if the laptop does not know the change, then says "was not saved" | Close |
 
 Red is used for the sentence only, never for a button.
 
 ## 6. Today, Calendar, Assistant
 
 - **Next up** opens the schedule at that date, like the line in the list. Below the title: "in 50 min". Whether this phone rings stands on the page for reminders.
-- **Add** stands at the bottom right as one button with its word. Every list ends with free space, so that its last line can be scrolled above it and above the field of the Assistant.
+- **Add** stands at the bottom right as one button with its word. It has its own row below the list and covers no line.
 - **Legend**, once under the month until it is closed, later behind "What do the signs mean?": "Moon: the Tithi at sunrise. Dots: appointments; three dots mean three or more. Diamond: festival." TalkBack reads the exact number in any case.
 - **Hidden amounts** are hidden in every list and title of Today, Calendar, Schedules, Check and Assistant. In a field that is being edited the owner sees what is typed. The note under the switch says so.
-- **Assistant:** a wish to change something no longer gives a sentence for Telegram, but the check in the conversation. Questions of the bot are buttons. Only the newest check of a conversation has buttons. An earlier one says how it ended, here or in Telegram: saved, declined, expired, changed in the meantime, replaced by a newer one; or "Not saved yet" with "Check it again".
-- **Not sent yet:** if Done or Later waits for a connection, Today says "Not sent yet: Done for Team call, 9:31 AM" and opens the page of the reminders.
+- **Assistant:** a wish to change something no longer gives a sentence for Telegram, but the check in the conversation. Questions of the bot are buttons. Only the newest check of a conversation has buttons. An earlier one says how it ended, here or in Telegram: saved, declined, expired, changed in the meantime, replaced by a newer one; or "No changes made yet" with "Check it again".
+- **Waiting to sync:** if Done or Later waits for a connection, Today says "Waiting to sync: Done for Team call, 9:31 AM" and opens the page of the reminders.
 
 ## 7. Reminders on this phone
 
-- **Where reminders come:** Telegram only · This phone first, Telegram as backup (recommended) · Both at the same time. After the choice of the phone, Android asks for the permission. Refused: Telegram goes on alone, and the page says so and opens the settings of Android.
-- **What the backup is**, in the choice itself: "If the laptop has no word from the phone after 90 seconds, Telegram sends the reminder too and calls it a backup."
+- **Where reminders come:** Telegram only · This phone first, Telegram as backup · Both at the same time. After the choice of the phone, Android asks for the permission. Refused: Telegram goes on alone, and the page says so and opens the settings of Android.
+- **What the backup is**, in the choice itself: "Synced reminders can ring offline if Android allows alarms and notifications. With the laptop online, Telegram sends a backup after 90 seconds without confirmation. You may get both. Done counts once."
 - **This phone:** next reminder, how many are set, when it was checked with the laptop, what waits to be sent. What is missing stands as a line with the way to repair it: notifications off, channel off, battery limited, chosen on another phone, not confirmed by the laptop.
 - Two plain sentences: "The alarm sign at the top of the screen is normal: a reminder is set." "The morning message and the reflection question stay in Telegram for now."
 - If something is missing later, Today has one line above the list: "This phone may not ring. Telegram sends the reminders."
@@ -127,22 +127,24 @@ Red is used for the sentence only, never for a button.
 | Add | जोड़ें | Jodein |
 | New schedule | नया शेड्यूल | Naya schedule |
 | What and when | क्या और कब | Kya aur kab |
-| One line is enough. The laptop reads it. | एक पंक्ति काफ़ी है। इसे लैपटॉप पढ़ता है। | Ek line kaafi hai. Ise laptop padhta hai. |
+| Title | शीर्षक | Title |
+| Or choose the details | या विवरण चुनें | Ya details chunein |
 | Preview | जाँचें | Check karein |
-| Check | जाँच | Check |
-| Not saved yet | अभी सेव नहीं हुआ | Abhi save nahi hua |
+| Review changes | बदलाव जाँचें | Badlaav dekhein |
+| No changes made yet | अभी कोई बदलाव नहीं हुआ | Abhi koi badlaav nahi hua |
+| Check save status | सेव की स्थिति जाँचें | Save ka status dekhein |
 | Confirm · Don't save | पुष्टि करें · सेव न करें | Confirm · Save na karein |
 | Save anyway | फिर भी सेव करें | Phir bhi save karein |
 | This date · All dates | यह तारीख़ · सभी तारीख़ें | Yeh tareekh · Sabhi tareekhein |
 | Move · Skip · Bring back | बदलें · छोड़ें · वापस लाएँ | Badlein · Chhodein · Wapas layein |
 | Pause · Resume | रोकें · फिर शुरू करें | Rokein · Phir shuru karein |
 | Cancel the schedule · Keep it | शेड्यूल रद्द करें · रहने दें | Schedule cancel karein · Rehne dein |
-| No connection to the laptop. Nothing was saved. Your entries stay here. | लैपटॉप से कनेक्शन नहीं है। कुछ सेव नहीं हुआ। आपका लिखा यहीं है। | Laptop se connection nahi hai. Kuch save nahi hua. Aapka likha yahin hai. |
+| No connection to the laptop. Your entries stay here. | लैपटॉप से कनेक्शन नहीं है। आपका लिखा यहीं है। | Laptop se connection nahi hai. Aapka likha yahin hai. |
 | I don't know yet whether this was saved. | अभी पता नहीं कि यह सेव हुआ या नहीं। | Abhi pata nahi ki yeh save hua ya nahi. |
 | Next up | इसके बाद | Iske baad |
 | Later 10 min · Later 1 hour · Done | 10 मिनट बाद · 1 घंटे बाद · हो गया | 10 min baad · 1 ghante baad · Ho gaya |
 | This phone first, Telegram as backup | पहले यह फ़ोन, ज़रूरत पर Telegram | Pehle yeh phone, zaroorat par Telegram |
-| Not sent yet | अभी भेजा नहीं गया | Abhi bheja nahi gaya |
+| Waiting to sync | सिंक होना बाकी है | Sync hona baaki hai |
 
 Text that the bot writes itself (notes, questions, refusals) comes in the language the bot has. Lines that the app can build from the values of the preview follow the saved language.
 

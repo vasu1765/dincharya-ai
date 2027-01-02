@@ -61,12 +61,14 @@ private fun UnfinishedLine(changes: Changes, one: Unfinished.One, hide: Boolean,
     var error by remember { mutableStateOf(false) }
     LaunchedEffect(one.id) {
         var pause = 1_000L
+        var unknown = 0L
         while (saved == null && !error) {
             when (val look = changes.calls.seek(one.id)) {
                 is Look.Done -> { saved = look.result is Result.Saved; if (saved == true) { changes.saved(); onSaved() } }
                 is Look.Refused -> if (look.code == "internal") error = true else saved = false
-                // A lookup can reach the laptop before the original request.
-                is Look.NotHandedIn, Look.Waiting, is Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
+                // A lookup can overtake the original request, but not by a minute: then it never arrived.
+                is Look.NotHandedIn -> if (unknown >= 60_000) saved = false else { delay(pause); unknown += pause; pause = (pause * 2).coerceAtMost(15_000) }
+                Look.Waiting, is Look.Unsure -> { delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
             }
         }
     }

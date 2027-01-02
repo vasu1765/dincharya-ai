@@ -359,6 +359,14 @@ class ChangeScreensTest {
     }
 
     @Test
+    fun `what never reached the laptop is called not saved after a minute, and can be closed`() {
+        unfinished.add(Action("never", "preview.confirm", JsonObject(emptyMap())), "Dentist")
+        show { TodayScreen(data, nav) }
+        silent("was not saved"); compose.mainClock.advanceTimeBy(90_000)
+        compose.onNodeWithText("“Dentist” was not saved.", substring = true).performClick(); silent("“Dentist”")
+    }
+
+    @Test
     fun `Today says what is not known, asks once more and then how it ended`() {
         unfinished.add(Action("id-1", "preview.confirm", JsonObject(emptyMap())), "Dentist")
         laptop.next += done(FakeCalls.SAVED)
